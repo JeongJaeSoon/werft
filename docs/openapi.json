@@ -5517,6 +5517,149 @@
         ],
         "additionalProperties": false
       },
+      "ConnectEngineMonitoringRequest": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "destination": {
+                    "type": "string",
+                    "const": "grafana_cloud"
+                  },
+                  "endpoint": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "instance_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "pattern": "^[\\x21-\\x39\\x3b-\\x7e]+$"
+                  }
+                },
+                "required": [
+                  "destination",
+                  "endpoint",
+                  "instance_id"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "destination": {
+                    "type": "string",
+                    "const": "datadog"
+                  },
+                  "site": {
+                    "type": "string",
+                    "enum": [
+                      "ap1.datadoghq.com",
+                      "ap2.datadoghq.com",
+                      "datadoghq.com",
+                      "us3.datadoghq.com",
+                      "us5.datadoghq.com",
+                      "datadoghq.eu"
+                    ]
+                  }
+                },
+                "required": [
+                  "destination",
+                  "site"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "destination": {
+                    "type": "string",
+                    "const": "langfuse"
+                  },
+                  "region": {
+                    "type": "string",
+                    "enum": [
+                      "jp",
+                      "us",
+                      "eu"
+                    ]
+                  },
+                  "project_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "pattern": "^[\\x21-\\x39\\x3b-\\x7e]+$"
+                  }
+                },
+                "required": [
+                  "destination",
+                  "region",
+                  "project_id"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "destination": {
+                    "type": "string",
+                    "const": "custom"
+                  },
+                  "endpoint": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  }
+                },
+                "required": [
+                  "destination",
+                  "endpoint"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "signals": {
+            "minItems": 1,
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "logs",
+                "metrics",
+                "traces"
+              ]
+            }
+          },
+          "credential": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "pattern": "^[\\x20-\\x7e]+$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "include_content": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "target",
+          "signals"
+        ],
+        "additionalProperties": false
+      },
       "CloseLostCheckpointNoticesRequest": {
         "type": "object",
         "properties": {
@@ -33137,6 +33280,9 @@
                   "from_environment": {
                     "type": "boolean"
                   },
+                  "include_content": {
+                    "type": "boolean"
+                  },
                   "updated_at": {
                     "type": "string",
                     "format": "date-time",
@@ -33150,6 +33296,7 @@
                   "last_sent_at",
                   "signals",
                   "from_environment",
+                  "include_content",
                   "updated_at"
                 ],
                 "additionalProperties": false
@@ -33158,10 +33305,287 @@
                 "type": "null"
               }
             ]
+          },
+          "engines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "engine": {
+                  "type": "string",
+                  "enum": [
+                    "claude_agent_sdk",
+                    "pi_coding_agent"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "beta_signals": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "logs",
+                      "metrics",
+                      "traces"
+                    ]
+                  }
+                },
+                "connection": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "target": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "destination": {
+                                  "type": "string",
+                                  "const": "grafana_cloud"
+                                },
+                                "endpoint": {
+                                  "type": "string"
+                                },
+                                "instance_id": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "destination",
+                                "endpoint",
+                                "instance_id"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "destination": {
+                                  "type": "string",
+                                  "const": "datadog"
+                                },
+                                "site": {
+                                  "type": "string",
+                                  "enum": [
+                                    "ap1.datadoghq.com",
+                                    "ap2.datadoghq.com",
+                                    "datadoghq.com",
+                                    "us3.datadoghq.com",
+                                    "us5.datadoghq.com",
+                                    "datadoghq.eu"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "destination",
+                                "site"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "destination": {
+                                  "type": "string",
+                                  "const": "langfuse"
+                                },
+                                "region": {
+                                  "type": "string",
+                                  "enum": [
+                                    "jp",
+                                    "us",
+                                    "eu"
+                                  ]
+                                },
+                                "project_id": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "destination",
+                                "region",
+                                "project_id"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "destination": {
+                                  "type": "string",
+                                  "const": "custom"
+                                },
+                                "endpoint": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "destination",
+                                "endpoint"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "has_credential": {
+                          "type": "boolean"
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "connected",
+                            "partly_failing",
+                            "failing"
+                          ]
+                        },
+                        "last_sent_at": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "signals": {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "signal": {
+                                "type": "string",
+                                "enum": [
+                                  "logs",
+                                  "metrics",
+                                  "traces"
+                                ]
+                              },
+                              "last_sent_at": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "format": "date-time",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "failure": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "reason": {
+                                        "type": "string",
+                                        "enum": [
+                                          "credential_refused",
+                                          "not_found",
+                                          "too_large",
+                                          "too_many_requests",
+                                          "redirected",
+                                          "request_refused",
+                                          "receiver_error",
+                                          "records_refused",
+                                          "unreachable",
+                                          "timed_out",
+                                          "address_not_allowed",
+                                          "https_required",
+                                          "credential_required",
+                                          "addresses_pending",
+                                          "credential_unreadable"
+                                        ]
+                                      },
+                                      "status": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "at": {
+                                        "type": "string",
+                                        "format": "date-time",
+                                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                      }
+                                    },
+                                    "required": [
+                                      "reason",
+                                      "status",
+                                      "at"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "signal",
+                              "last_sent_at",
+                              "failure"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "from_environment": {
+                          "type": "boolean"
+                        },
+                        "include_content": {
+                          "type": "boolean"
+                        },
+                        "updated_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        }
+                      },
+                      "required": [
+                        "target",
+                        "has_credential",
+                        "state",
+                        "last_sent_at",
+                        "signals",
+                        "from_environment",
+                        "include_content",
+                        "updated_at"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "engine",
+                "name",
+                "beta_signals",
+                "connection"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
-          "connection"
+          "connection",
+          "engines"
         ],
         "additionalProperties": false
       },
@@ -33386,6 +33810,9 @@
                   "from_environment": {
                     "type": "boolean"
                   },
+                  "include_content": {
+                    "type": "boolean"
+                  },
                   "updated_at": {
                     "type": "string",
                     "format": "date-time",
@@ -33399,6 +33826,7 @@
                   "last_sent_at",
                   "signals",
                   "from_environment",
+                  "include_content",
                   "updated_at"
                 ],
                 "additionalProperties": false
@@ -33825,6 +34253,9 @@
               "from_environment": {
                 "type": "boolean"
               },
+              "include_content": {
+                "type": "boolean"
+              },
               "updated_at": {
                 "type": "string",
                 "format": "date-time",
@@ -33838,6 +34269,7 @@
               "last_sent_at",
               "signals",
               "from_environment",
+              "include_content",
               "updated_at"
             ],
             "additionalProperties": false
@@ -117091,7 +117523,7 @@
           "Installation settings"
         ],
         "summary": "Where the server's logs, metrics and traces are sent",
-        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. `connection` is null while nothing is sent. `has_credential` says whether a credential is stored; no answer, receipt or log holds it or any part of it. `state` is `connected`, `partly_failing` (the latest try of some signals failed) or `failing` (of all). Each signal gives when it last went through and why the latest try did not: `reason` is Werft's own word and `status` the HTTP status, where the receiver answered. What the receiver wrote is not kept. A signal with nothing to send is not failing. `from_environment` is true while the connection is the one carried over from the server's `OTEL_*` environment, still to that address, and sends traces alone. The connection is the whole installation's.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. `connection` is null while nothing is sent. `has_credential` says whether a credential is stored; no answer, receipt or log holds it or any part of it. `state` is `connected`, `partly_failing` (the latest try of some signals failed) or `failing` (of all). Each signal gives when it last went through and why the latest try did not: `reason` is Werft's own word and `status` the HTTP status, where the receiver answered. What the receiver wrote is not kept. A signal with nothing to send is not failing. `from_environment` is true while the connection is the one carried over from the server's `OTEL_*` environment, still to that address, and sends traces alone. The connections are the whole installation's. `engines` lists the engines whose own logs, metrics and traces can be sent, each through a connection of its own: `beta_signals` are those its maker calls a beta, and `include_content` is true while the words of conversations and code go too. It is never true of the server's own.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -117100,7 +117532,7 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": "The connection, and how the latest tries went.",
+            "description": "The connections, and how the latest tries went.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -117134,8 +117566,19 @@
                       }
                     ],
                     "from_environment": false,
+                    "include_content": false,
                     "updated_at": "2026-01-01T00:00:00.000Z"
-                  }
+                  },
+                  "engines": [
+                    {
+                      "engine": "claude_agent_sdk",
+                      "name": "Claude Code",
+                      "beta_signals": [
+                        "traces"
+                      ],
+                      "connection": null
+                    }
+                  ]
                 },
                 "schema": {
                   "$ref": "#/components/schemas/Monitoring"
@@ -117581,7 +118024,7 @@
         ],
         "responses": {
           "200": {
-            "description": "No connection.",
+            "description": "No connection for the server's own data.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -117590,7 +118033,17 @@
             "content": {
               "application/json": {
                 "example": {
-                  "connection": null
+                  "connection": null,
+                  "engines": [
+                    {
+                      "engine": "claude_agent_sdk",
+                      "name": "Claude Code",
+                      "beta_signals": [
+                        "traces"
+                      ],
+                      "connection": null
+                    }
+                  ]
                 },
                 "schema": {
                   "$ref": "#/components/schemas/Monitoring"
@@ -117823,6 +118276,7 @@
                       }
                     ],
                     "from_environment": false,
+                    "include_content": false,
                     "updated_at": "2026-01-01T00:00:00.000Z"
                   }
                 },
@@ -117891,6 +118345,939 @@
                               "type": "string",
                               "enum": [
                                 "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. There is no connection (`details.reason_code: monitoring_connection_changed`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REVISION_CONFLICT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/monitoring/engines/{engine}": {
+      "put": {
+        "operationId": "connectEngineMonitoring",
+        "tags": [
+          "Installation settings"
+        ],
+        "summary": "Test where an engine's own logs, metrics and traces go, and store it when every test went",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. As `PUT /v1/monitoring`, for what the engine writes about itself in sessions and conversations. It has a connection and a credential of its own; the server's stays as it is. Engines started from then on send, and those running go on as they are. Each record carries the ids of its workspace and agent, and its session's or conversation's, as Werft knows them. With `include_content` the text of prompts and answers, commands, code and tool results is sent too, with registered secret values masked; without it none of that leaves. Turning it off holds at once for engines that are running. No engine is given the address or the credential: it hands its data to Werft, which sends it.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "engine",
+            "in": "path",
+            "required": true,
+            "description": "The engine, as GET /v1/monitoring lists it.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "claude_agent_sdk",
+                "pi_coding_agent"
+              ]
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "target": {
+                  "destination": "langfuse",
+                  "region": "eu",
+                  "project_id": "<id>"
+                },
+                "signals": [
+                  "traces"
+                ],
+                "credential": "<secret key>",
+                "include_content": true
+              },
+              "schema": {
+                "$ref": "#/components/schemas/ConnectEngineMonitoringRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Stored, or why not.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "outcome": "refused",
+                  "field": "credential",
+                  "reason": "credential_required"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectMonitoringResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. This installation runs no such engine.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The connection was changed or removed while this one was tested (`details.reason_code: monitoring_connection_changed`); nothing was stored.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REVISION_CONFLICT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "disconnectEngineMonitoring",
+        "tags": [
+          "Installation settings"
+        ],
+        "summary": "Stop sending an engine's own data and delete the stored credential",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Writes a `disconnect_monitoring` receipt; with no connection it changes nothing. It holds at once, for engines that are running too. What was sent stays with the receiver.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "engine",
+            "in": "path",
+            "required": true,
+            "description": "The engine, as GET /v1/monitoring lists it.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "claude_agent_sdk",
+                "pi_coding_agent"
+              ]
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "No connection for this engine's data.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "connection": {
+                    "target": {
+                      "destination": "datadog",
+                      "site": "us5.datadoghq.com"
+                    },
+                    "has_credential": true,
+                    "state": "partly_failing",
+                    "last_sent_at": "2026-01-01T00:01:00.000Z",
+                    "signals": [
+                      {
+                        "signal": "logs",
+                        "last_sent_at": "2026-01-01T00:01:00.000Z",
+                        "failure": null
+                      },
+                      {
+                        "signal": "traces",
+                        "last_sent_at": "2026-01-01T00:00:00.000Z",
+                        "failure": {
+                          "reason": "too_many_requests",
+                          "status": 429,
+                          "at": "2026-01-01T00:01:00.000Z"
+                        }
+                      }
+                    ],
+                    "from_environment": false,
+                    "include_content": false,
+                    "updated_at": "2026-01-01T00:00:00.000Z"
+                  },
+                  "engines": [
+                    {
+                      "engine": "claude_agent_sdk",
+                      "name": "Claude Code",
+                      "beta_signals": [
+                        "traces"
+                      ],
+                      "connection": null
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Monitoring"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. This installation runs no such engine.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/monitoring/engines/{engine}/test": {
+      "post": {
+        "operationId": "testEngineMonitoring",
+        "tags": [
+          "Installation settings"
+        ],
+        "summary": "Send a test record through an engine's connection as it is stored",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. As `POST /v1/monitoring/test`, through the engine's connection.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "engine",
+            "in": "path",
+            "required": true,
+            "description": "The engine, as GET /v1/monitoring lists it.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "claude_agent_sdk",
+                "pi_coding_agent"
+              ]
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How each signal went, and the connection after it.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "results": [
+                    {
+                      "signal": "logs",
+                      "failure": null
+                    },
+                    {
+                      "signal": "traces",
+                      "failure": {
+                        "reason": "too_many_requests",
+                        "status": 429
+                      }
+                    }
+                  ],
+                  "connection": {
+                    "target": {
+                      "destination": "datadog",
+                      "site": "us5.datadoghq.com"
+                    },
+                    "has_credential": true,
+                    "state": "partly_failing",
+                    "last_sent_at": "2026-01-01T00:01:00.000Z",
+                    "signals": [
+                      {
+                        "signal": "logs",
+                        "last_sent_at": "2026-01-01T00:01:00.000Z",
+                        "failure": null
+                      },
+                      {
+                        "signal": "traces",
+                        "last_sent_at": "2026-01-01T00:00:00.000Z",
+                        "failure": {
+                          "reason": "too_many_requests",
+                          "status": 429,
+                          "at": "2026-01-01T00:01:00.000Z"
+                        }
+                      }
+                    ],
+                    "from_environment": false,
+                    "include_content": false,
+                    "updated_at": "2026-01-01T00:00:00.000Z"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/TestMonitoringResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. This installation runs no such engine.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
                               ]
                             }
                           }

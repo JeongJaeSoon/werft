@@ -52,6 +52,13 @@ import { registerMonitoringRoutes } from "./monitoring.ts";
 const createApiApp = recordRouteErrors("routes/limits/monitoring.test.ts");
 
 const PATH = "/v1/monitoring";
+const ENGINE_PATH = `${PATH}/engines/claude_agent_sdk`;
+const ENGINE = {
+  engine: "claude_agent_sdk",
+  name: "Claude Code",
+  beta_signals: ["traces"],
+  connection: null,
+};
 const GRAFANA: MonitoringTarget = {
   destination: "grafana_cloud",
   endpoint: "https://otlp-gateway-one.example.com/otlp",
@@ -69,6 +76,7 @@ let ws: string;
 let store: MonitoringStore;
 let net: ReturnType<typeof fakeReceivers>;
 let pipeline: MonitoringPipeline;
+let engine: { store: MonitoringStore; pipeline: MonitoringPipeline };
 let log: ReturnType<typeof recordingLogger>;
 const people = { admin: "", member: "" };
 
@@ -100,26 +108,36 @@ beforeEach(async () => {
   log = recordingLogger();
   pipeline = createMonitoringPipeline({
     local: log.logger,
+    source: "werft",
     resource: processResource({ service: "werft-api", version: "1" }),
-    sharedResource: processResource({ service: "werft", version: "1" }),
   });
   await pipeline.start(sending(null));
+  engine = {
+    store: createPostgresMonitoringStore(db, () => key, "claude_agent_sdk"),
+    pipeline: createMonitoringPipeline({
+      local: log.logger,
+      source: "claude_agent_sdk",
+      resource: processResource({ service: "claude-code", version: "1" }),
+    }),
+  };
+  await engine.pipeline.start({ ...sending(null), store: engine.store });
 });
 
 const sending = (environment: EnvironmentCollector | null) => ({
   store,
   deliver: net.deliverFrom(environment),
   environment,
-  sharedFamilies: async () => [],
-  ownFamilies: () => [],
 });
 
 afterEach(async () => {
   await pipeline.close();
+  await engine.pipeline.close();
   await pool.close();
 });
 
-function api(options: { secretStoreOn?: boolean } = {}) {
+/** `at`: the connection asked about, the server's own when left out. */
+function api(options: { secretStoreOn?: boolean; at?: string } = {}) {
+  const at = options.at ?? PATH;
   const web = fakeWebSessions(ws);
   const service = createMonitoringService({
     authorization: createAuthorizationPolicy({
@@ -127,9 +145,15 @@ function api(options: { secretStoreOn?: boolean } = {}) {
       agents: createDatabaseAgentAuthority(db),
       decisions: createPostgresDecisionLog(db),
     }),
-    store,
+    server: { store, pipeline },
+    engines: [
+      {
+        engine: "claude_agent_sdk",
+        telemetry: { name: "Claude Code", betaSignals: ["traces"] },
+        ...engine,
+      },
+    ],
     secretStoreOn: options.secretStoreOn ?? true,
-    pipeline,
     network: net.network,
   });
   const app = createApiApp({
@@ -151,7 +175,7 @@ function api(options: { secretStoreOn?: boolean } = {}) {
     as: keyof typeof headersOf = "admin",
   ) => {
     const response = await app.request(
-      method === "POST" ? `${PATH}/test` : PATH,
+      method === "GET" ? PATH : method === "POST" ? `${at}/test` : at,
       {
         method,
         headers: {
@@ -173,12 +197,12 @@ function api(options: { secretStoreOn?: boolean } = {}) {
       expect(response.status).toBe(200);
       return connectMonitoringResponseSchema.parse(await response.json());
     },
-    read: async () =>
-      monitoringResponseSchema.parse(await (await ask("GET")).json())
-        .connection,
+    read: async () => (await overview(ask)).connection,
   };
 }
 
+const overview = async (ask: ReturnType<typeof api>["ask"]) =>
+  monitoringResponseSchema.parse(await (await ask("GET")).json());
 const kept = async () => (await store.open())?.credential ?? null;
 /** Which signals were asked for at which host since the last look. */
 const asked = () =>
@@ -188,17 +212,19 @@ const asked = () =>
   });
 
 test("only a person who manages the installation may look or change it", async () => {
-  const { ask } = api();
-  for (const as of ["member", "key"] as const) {
-    for (const [method, body] of [
-      ["GET"],
-      ["PUT", { target: CUSTOM, signals: ["traces"] }],
-      ["POST"],
-      ["DELETE"],
-    ] as const) {
-      const refused = await ask(method, body, as);
-      expect([method, refused.status]).toEqual([method, 403]);
-      expect((await errorOf(refused)).code).toBe("FORBIDDEN");
+  for (const at of [PATH, ENGINE_PATH]) {
+    const { ask } = api({ at });
+    for (const as of ["member", "key"] as const) {
+      for (const [method, body] of [
+        ["GET"],
+        ["PUT", { target: CUSTOM, signals: ["traces"] }],
+        ["POST"],
+        ["DELETE"],
+      ] as const) {
+        const refused = await ask(method, body, as);
+        expect([at, method, refused.status]).toEqual([at, method, 403]);
+        expect((await errorOf(refused)).code).toBe("FORBIDDEN");
+      }
     }
   }
   expect(asked()).toEqual([]);
@@ -402,40 +428,47 @@ describe("connecting", () => {
     expect(asked()).toEqual([]);
   });
 
-  test("one changed by somebody else during the test is 409, and theirs stays", async () => {
-    const { ask, connect, read } = api();
-    let raced = false;
-    net.answer = async () => {
-      if (!raced) {
-        raced = true;
-        await store.save({
-          target: { ...CUSTOM, endpoint: "http://other.corp:4318" },
-          signals: ["logs"],
-          credential: null,
-          includeContent: false,
-          ifRevision: null,
-          audit: {
-            userId: people.admin,
-            workspaceId: ws,
-            receiptId: randomUUID(),
-            requestId: randomUUID(),
-          },
-        });
-      }
-      return new Response(null, { status: 200 });
-    };
-    const refused = await ask("PUT", { target: CUSTOM, signals: ["traces"] });
-    expect(refused.status).toBe(409);
-    expect((await errorOf(refused)).details).toEqual({
-      reason_code: "monitoring_connection_changed",
-    });
-    expect((await read())?.target).toMatchObject({
-      endpoint: "http://other.corp:4318",
-    });
-    expect(await connect({ target: CUSTOM })).toMatchObject({
-      outcome: "connected",
-    });
-  });
+  test.each([
+    ["the server's", PATH],
+    ["an engine's", ENGINE_PATH],
+  ])(
+    "%s, changed by somebody else during the test, is 409, and theirs stays",
+    async (_, at) => {
+      const { ask, connect } = api({ at });
+      const theirs = at === PATH ? store : engine.store;
+      let raced = false;
+      net.answer = async () => {
+        if (!raced) {
+          raced = true;
+          await theirs.save({
+            target: { ...CUSTOM, endpoint: "http://other.corp:4318" },
+            signals: ["logs"],
+            credential: null,
+            includeContent: false,
+            ifRevision: null,
+            audit: {
+              userId: people.admin,
+              workspaceId: ws,
+              receiptId: randomUUID(),
+              requestId: randomUUID(),
+            },
+          });
+        }
+        return new Response(null, { status: 200 });
+      };
+      const refused = await ask("PUT", { target: CUSTOM, signals: ["traces"] });
+      expect(refused.status).toBe(409);
+      expect((await errorOf(refused)).details).toEqual({
+        reason_code: "monitoring_connection_changed",
+      });
+      expect((await theirs.read())?.target).toMatchObject({
+        endpoint: "http://other.corp:4318",
+      });
+      expect(await connect({ target: CUSTOM })).toMatchObject({
+        outcome: "connected",
+      });
+    },
+  );
 
   test("a server with no master key stores no key, and connects where none is needed", async () => {
     const { ask, connect } = api({ secretStoreOn: false });
@@ -500,7 +533,7 @@ test("disconnecting stops the sending and deletes the key", async () => {
   const response = await ask("DELETE");
   expect([response.status, await response.json()]).toEqual([
     200,
-    { connection: null },
+    { connection: null, engines: [ENGINE] },
   ]);
   expect(await db.select().from(secretValues)).toEqual([]);
   expect(await read()).toBeNull();
@@ -510,6 +543,76 @@ test("disconnecting stops the sending and deletes the key", async () => {
   await pipeline.close();
   expect(asked()).toEqual([]);
   expect((await ask("DELETE")).status).toBe(200);
+});
+
+describe("an engine's connection", () => {
+  test("is made, tested and taken off beside the server's, which stays as it is", async () => {
+    const server = api();
+    await server.connect({ target: GRAFANA, credential: newKey() });
+    const before = await server.read();
+    const { ask, connect } = api({ at: ENGINE_PATH });
+    const ofEngine = async () => (await overview(ask)).engines[0]?.connection;
+    expect((await ask("POST")).status).toBe(409);
+
+    asked();
+    expect(
+      await connect({ target: CUSTOM, signals: ["logs", "traces"] }),
+    ).toMatchObject({
+      outcome: "connected",
+      connection: { target: CUSTOM, include_content: false },
+    });
+    expect(asked()).toEqual([
+      "collector.corp:4318 logs",
+      "collector.corp:4318 traces",
+    ]);
+    expect((await ask("POST")).status).toBe(200);
+    expect(asked()).toEqual([
+      "collector.corp:4318 logs",
+      "collector.corp:4318 traces",
+    ]);
+    expect(await server.read()).toEqual(before);
+
+    const response = await ask("DELETE");
+    expect([response.status, await response.json()]).toEqual([
+      200,
+      { connection: before, engines: [ENGINE] },
+    ]);
+    expect(await ofEngine()).toBeNull();
+    expect(engine.pipeline.sends()).toBeNull();
+    expect(pipeline.wants("traces")).toBe(true);
+  });
+
+  test("[보안] the words go only when asked for, and a change that leaves that out stops them", async () => {
+    const { connect } = api({ at: ENGINE_PATH });
+    const connected = async (more: Record<string, unknown>) => {
+      const answer = await connect({ target: CUSTOM, ...more });
+      if (answer.outcome !== "connected") throw new Error(answer.outcome);
+      expect(engine.pipeline.sends()?.includeContent).toBe(
+        answer.connection.include_content,
+      );
+      return answer.connection.include_content;
+    };
+    expect(await connected({ include_content: true })).toBe(true);
+    expect(await connected({})).toBe(false);
+  });
+
+  test("[보안] the server's own takes no words, and an engine there is none of is 404", async () => {
+    const words = { target: CUSTOM, signals: ["logs"], include_content: true };
+    expect((await api().ask("PUT", words)).status).toBe(400);
+    const { ask: ofEngine } = api({ at: ENGINE_PATH });
+    const unread = { ...words, include_content: "yes" };
+    expect((await ofEngine("PUT", unread)).status).toBe(400);
+    for (const name of ["pi_coding_agent", "werft", "another"]) {
+      const { ask } = api({ at: `${PATH}/engines/${name}` });
+      for (const method of ["PUT", "POST", "DELETE"] as const)
+        expect([name, method, (await ask(method, words)).status]).toEqual([
+          name,
+          method,
+          404,
+        ]);
+    }
+    expect(asked()).toEqual([]);
+  });
 });
 
 test("the environment's tenant header goes with a test and with real traces alike, while the address is the environment's", async () => {

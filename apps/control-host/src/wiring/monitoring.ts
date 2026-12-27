@@ -2,6 +2,7 @@
 // api's logger and tracer are built on, and the console's connection behind
 // it.
 import { randomUUID } from "node:crypto";
+import type { MonitoringSource } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
   createPostgresMonitoringStore,
@@ -23,6 +24,7 @@ import {
   SECRET_STORE_OFF,
   type SecretKey,
 } from "@werft-ai/platform";
+import { installedDescriptors } from "@werft-ai/runtime-codecs";
 import { drizzle } from "drizzle-orm/node-postgres";
 import {
   createEgressLogHandler,
@@ -65,9 +67,22 @@ export function startMonitoring(
   const environment = environmentCollector(env);
   const pipeline = createMonitoringPipeline({
     local,
+    source: "werft",
     resource: processResource({ service, version, instanceId }),
-    sharedResource: processResource({ service: "werft", version }),
   });
+  const descriptor = installedDescriptors.find(({ telemetry }) => telemetry);
+  const engine = descriptor?.telemetry && {
+    kind: descriptor.kind,
+    telemetry: descriptor.telemetry,
+    pipeline: createMonitoringPipeline({
+      local,
+      source: descriptor.kind,
+      resource: processResource({
+        service: descriptor.telemetry.serviceName,
+        version: descriptor.engineVersion,
+      }),
+    }),
+  };
   setProcessLogSink(pipeline.logSink);
   const tracer = createOtelTracer({
     serviceName: service,
@@ -77,7 +92,7 @@ export function startMonitoring(
     wanted: () => pipeline.wants("traces"),
     resourceAttributes: { "service.instance.id": instanceId },
   });
-  return { pipeline, local, environment, tracer };
+  return { pipeline, engine, local, environment, tracer, version };
 }
 
 /**
@@ -97,13 +112,20 @@ export function connectMonitoring(deps: {
   ownFamilies: () => Family[];
 }) {
   const { db, secretKey } = deps;
-  const { pipeline, local, environment, tracer } = deps.monitoring;
+  const { pipeline, engine, local, environment, tracer, version } =
+    deps.monitoring;
   // Said on stdout alone: this is asked of each address that is sent to.
   const network = sayingHeld(deps.network, local);
-  const store: MonitoringStore = createPostgresMonitoringStore(db, () => {
-    if (secretKey === null) throw SECRET_STORE_OFF();
-    return secretKey;
-  });
+  const storeOf = (source: MonitoringSource): MonitoringStore =>
+    createPostgresMonitoringStore(
+      db,
+      () => {
+        if (secretKey === null) throw SECRET_STORE_OFF();
+        return secretKey;
+      },
+      source,
+    );
+  const store = storeOf("werft");
   // Apart from the api's own pool: reading every figure takes a moment, and
   // no request waits for it.
   const figuresPool = createEnforcedPool(
@@ -114,19 +136,31 @@ export function connectMonitoring(deps: {
     { readOnly: true, max: 1 },
   );
   const figures = drizzle(figuresPool, { schema });
+  const sending = {
+    request: createProviderRequest({ lookup: freshLookup }),
+    network,
+    own: deps.own,
+  };
   void pipeline.start({
     store,
-    deliver: createDeliver({
-      request: createProviderRequest({ lookup: freshLookup }),
-      network,
-      own: deps.own,
-      environment,
-    }),
+    deliver: createDeliver({ ...sending, environment }),
     environment,
-    sharedFamilies: () =>
-      readPlatformFamilies(figures, deps.installationConfig),
-    ownFamilies: deps.ownFamilies,
+    families: {
+      shared: () => readPlatformFamilies(figures, deps.installationConfig),
+      own: deps.ownFamilies,
+      sharedResource: processResource({ service: "werft", version }),
+    },
   });
+  // The environment's collector is the server's alone.
+  const engines = engine
+    ? [{ ...engine, engine: engine.kind, store: storeOf(engine.kind) }]
+    : [];
+  for (const line of engines)
+    void line.pipeline.start({
+      store: line.store,
+      deliver: createDeliver({ ...sending, environment: null }),
+      environment: null,
+    });
   void carryOverEnvironmentCollector({
     environment,
     store,
@@ -137,9 +171,9 @@ export function connectMonitoring(deps: {
   return {
     service: createMonitoringService({
       authorization: deps.authorization,
-      store,
+      server: { store, pipeline },
+      engines,
       secretStoreOn: secretKey !== null,
-      pipeline,
       network,
     }),
     /** `rest`, with the log lines of whoever bears `token` taken off the front. */
@@ -157,7 +191,7 @@ export function connectMonitoring(deps: {
       ),
     async close() {
       await tracer.shutdown();
-      await pipeline.close();
+      await Promise.all([pipeline.close(), engine?.pipeline.close()]);
       setProcessLogSink(undefined);
       await figuresPool.end();
     },

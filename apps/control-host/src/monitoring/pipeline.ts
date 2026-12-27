@@ -1,14 +1,18 @@
 import { randomBytes } from "node:crypto";
 import {
+  MONITORING_DESTINATIONS,
   MONITORING_SIGNAL_VALUES,
   type MonitoringSignal,
+  type MonitoringSource,
   type MonitoringTestResult,
 } from "@werft-ai/contracts";
 import type { MonitoringStore, OpenMonitoringRecord } from "@werft-ai/db";
 import {
   type LogSink,
   type OtlpLog,
+  type OtlpMetric,
   type OtlpResource,
+  type OtlpTemporality,
   otlpLogOf,
   roughBytes,
   SEVERITY_NUMBERS,
@@ -50,19 +54,37 @@ export type MonitoringDeps = {
   >;
   deliver: Deliver;
   environment: EnvironmentCollector | null;
-  /** The figures /metrics reads from the database. */
-  sharedFamilies: () => Promise<Family[]>;
-  /** What this process alone counts. */
-  ownFamilies: () => Family[];
+  /** The server's own figures; an engine hands its own in. */
+  families?: {
+    /** Those /metrics reads from the database. */
+    shared: () => Promise<Family[]>;
+    /** What this process alone counts. */
+    own: () => Family[];
+    /** The installation, on the figures any api may send: no process in it. */
+    sharedResource: OtlpResource;
+  };
 };
 
 export type MonitoringPipeline = {
+  readonly resource: OtlpResource;
   /** Beside stdout, for the api's own logger. */
   readonly logSink: LogSink;
   /** Where the api's own spans, and those handed in by others, go. */
   readonly spanExporter: SpanExporterLike;
   /** A line another process handed in. */
   log(log: OtlpLog): void;
+  /** A figure an engine handed in, in the way of counting it was asked for. */
+  metric(metric: OtlpMetric): void;
+  /**
+   * What an engine that starts now is to send, null while nothing goes
+   * anywhere or the connection was not read yet.
+   */
+  sends(): {
+    signals: readonly MonitoringSignal[];
+    includeContent: boolean;
+    /** Null where no metric is taken. */
+    metrics: OtlpTemporality | null;
+  } | null;
   /** Whether a signal goes anywhere now. Unknown yet counts as yes. */
   wants(signal: MonitoringSignal): boolean;
   start(deps: MonitoringDeps): Promise<void>;
@@ -120,9 +142,26 @@ function testBody(signal: MonitoringSignal, resource: OtlpResource): OtlpBody {
   ]);
 }
 
+/** The points of one metric together, in the order they were handed in. */
+function byName(metrics: readonly OtlpMetric[]): OtlpMetric[] {
+  const merged = new Map<string, OtlpMetric>();
+  for (const metric of metrics) {
+    const key = JSON.stringify([
+      metric.name,
+      metric.kind,
+      "temporality" in metric && metric.temporality,
+    ]);
+    const same = merged.get(key);
+    if (same) (same.points as unknown[]).push(...metric.points);
+    else
+      merged.set(key, { ...metric, points: [...metric.points] } as OtlpMetric);
+  }
+  return [...merged.values()];
+}
+
 /**
- * Everything the server sends to a monitoring tool goes through here, in the
- * api process alone. What is handed in is held in memory of a fixed size and
+ * Everything the server sends to a monitoring tool goes through here, its own
+ * data and an engine's each through one of these, in the api process alone. What is handed in is held in memory of a fixed size and
  * sent in the background: no request, turn or shutdown waits for the
  * receiver, and what does not fit or does not go is dropped and counted.
  *
@@ -131,12 +170,12 @@ function testBody(signal: MonitoringSignal, resource: OtlpResource): OtlpBody {
  */
 export function createMonitoringPipeline(options: {
   local: Pick<StructuredLogger, "info" | "warn">;
-  /** The api process, on its own lines and on what it alone counts. */
+  /** Whose data it is, which this says of its own sending. */
+  source: MonitoringSource;
+  /** The api process, on its own lines and on what it alone counts; or the engine. */
   resource: OtlpResource;
-  /** The installation, on the figures any api may send: no process in it. */
-  sharedResource: OtlpResource;
 }): MonitoringPipeline {
-  const { local, resource, sharedResource } = options;
+  const { local, resource, source } = options;
   /** undefined until it is read once: what comes before that is held. */
   let connection: OpenMonitoringRecord | null | undefined;
   let deps: MonitoringDeps | undefined;
@@ -164,6 +203,7 @@ export function createMonitoringPipeline(options: {
       if (failure)
         local.warn("Monitoring data was not sent", {
           event: "monitoring.send_failed",
+          source,
           signal,
           reason_code: failure.reason,
           status: failure.status,
@@ -171,6 +211,7 @@ export function createMonitoringPipeline(options: {
       else if (last !== undefined)
         local.info("Monitoring data is being sent", {
           event: "monitoring.sent",
+          source,
           signal,
         });
     }
@@ -242,7 +283,14 @@ export function createMonitoringPipeline(options: {
         : { ok: true };
     },
   });
-  const queues = { logs, traces: spans };
+  // One metric with every engine's points: a receiver may keep one of two
+  // under one name.
+  const metrics = createSendQueue<OtlpMetric>({
+    sizeOf: roughBytes,
+    send: (batch) =>
+      deliverNow("metrics", encodeMetrics(resource, byName(batch))),
+  });
+  const queues = { logs, metrics, traces: spans };
 
   let asked = 0;
   let answered = 0;
@@ -263,19 +311,21 @@ export function createMonitoringPipeline(options: {
       if (!unread)
         local.warn("The monitoring connection could not be read", {
           event: "monitoring.read_failed",
+          source,
           error,
         });
       unread = true;
       return;
     }
     if (!wants("logs")) logs.clear();
+    if (!wants("metrics")) metrics.clear();
     if (!wants("traces")) spans.clear();
   };
 
   let own: ReturnType<typeof createOwnMetrics> | undefined;
   const sendMetrics = async () => {
     const now = connection;
-    if (!deps || !now || !wants("metrics")) return;
+    if (!deps?.families || !now || !wants("metrics")) return;
     const send = (to: OpenMonitoringRecord, body: OtlpBody) =>
       deliverNow("metrics", body, to);
     await Promise.all([
@@ -283,8 +333,8 @@ export function createMonitoringPipeline(options: {
       sendSharedMetrics({
         connection: now,
         store: deps.store,
-        families: deps.sharedFamilies,
-        resource: sharedResource,
+        families: deps.families.shared,
+        resource: deps.families.sharedResource,
         send,
       }),
     ]);
@@ -293,12 +343,13 @@ export function createMonitoringPipeline(options: {
   let dropsLoggedAt = 0;
   const logDrops = () => {
     if (Date.now() - dropsLoggedAt < DROPS_LOGGED_MS) return;
-    for (const signal of ["logs", "traces"] as const) {
+    for (const signal of MONITORING_SIGNAL_VALUES) {
       const count = queues[signal].takeDropped();
       if (count === 0) continue;
       dropsLoggedAt = Date.now();
       local.warn("Monitoring data was dropped", {
         event: "monitoring.dropped",
+        source,
         signal,
         count,
       });
@@ -330,6 +381,7 @@ export function createMonitoringPipeline(options: {
   };
 
   return {
+    resource,
     logSink: { write: (record) => pushLog(otlpLogOf(record, resource)) },
     log: pushLog,
     spanExporter: {
@@ -340,14 +392,27 @@ export function createMonitoringPipeline(options: {
       forceFlush: async () => {},
       shutdown: async () => {},
     },
+    metric(metric) {
+      if (wants("metrics")) metrics.push(metric);
+    },
+    sends: () =>
+      connection && !closed
+        ? {
+            signals: connection.signals.map(({ signal }) => signal),
+            includeContent: connection.includeContent,
+            metrics:
+              MONITORING_DESTINATIONS[connection.target.destination].metrics,
+          }
+        : null,
     wants,
     async start(given) {
       deps = given;
-      own = createOwnMetrics({
-        families: given.ownFamilies,
-        resource,
-        send: (to, body) => deliverNow("metrics", body, to),
-      });
+      if (given.families)
+        own = createOwnMetrics({
+          families: given.families.own,
+          resource,
+          send: (to, body) => deliverNow("metrics", body, to),
+        });
       await refresh();
       timer = setInterval(() => void beat(), BEAT_MS);
       timer.unref();
@@ -371,7 +436,9 @@ export function createMonitoringPipeline(options: {
     },
     async close() {
       clearInterval(timer);
-      await Promise.all([logs.close(CLOSE_MS), spans.close(CLOSE_MS)]);
+      await Promise.all(
+        Object.values(queues).map((queue) => queue.close(CLOSE_MS)),
+      );
       closed = true;
     },
   };

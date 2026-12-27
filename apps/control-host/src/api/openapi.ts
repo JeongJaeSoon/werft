@@ -92,6 +92,7 @@ import {
   completeSlackSystemAppInstallRequestSchema,
   completeSlackSystemAppInstallResponseSchema,
   completeWorkspaceMcpOAuthRequestSchema,
+  connectEngineMonitoringRequestSchema,
   connectMonitoringRequestSchema,
   connectMonitoringResponseSchema,
   connectWorkspaceMcpServerRequestSchema,
@@ -343,6 +344,7 @@ import {
   memoryHeldRevisionResponseSchema,
   memoryIndexResponseSchema,
   modelCallIdParamsSchema,
+  monitoringEngineParamsSchema,
   monitoringResponseSchema,
   myLoginMethodParamsSchema,
   newAgentPackagesRequestSchema,
@@ -818,6 +820,7 @@ const requestComponents = {
   RetryGitHubWebhookUpdatesRequest: retryGitHubWebhookUpdatesRequestSchema,
   UpdateInstallationConfigRequest: updateInstallationConfigRequestSchema,
   ConnectMonitoringRequest: connectMonitoringRequestSchema,
+  ConnectEngineMonitoringRequest: connectEngineMonitoringRequestSchema,
   CloseLostCheckpointNoticesRequest: closeLostCheckpointNoticesRequestSchema,
   SetLoginProviderSecretRequest: setLoginProviderSecretRequestSchema,
   AuditRetentionRequest: auditRetentionRequestSchema,
@@ -2395,7 +2398,15 @@ const EXAMPLE_MONITORING_CONNECTION = {
     },
   ],
   from_environment: false,
+  include_content: false,
   updated_at: "2026-01-01T00:00:00.000Z",
+};
+
+const EXAMPLE_ENGINE_MONITORING = {
+  engine: "claude_agent_sdk",
+  name: "Claude Code",
+  beta_signals: ["traces"],
+  connection: null,
 };
 
 const EXAMPLE_CONVERSATION_RUNTIME_TOKEN = {
@@ -5384,13 +5395,16 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "getMonitoring",
     tag: "Installation settings",
     summary: "Where the server's logs, metrics and traces are sent",
-    description: `${SETTINGS_MANAGERS} \`connection\` is null while nothing is sent. \`has_credential\` says whether a credential is stored; no answer, receipt or log holds it or any part of it. \`state\` is \`connected\`, \`partly_failing\` (the latest try of some signals failed) or \`failing\` (of all). Each signal gives when it last went through and why the latest try did not: \`reason\` is Werft's own word and \`status\` the HTTP status, where the receiver answered. What the receiver wrote is not kept. A signal with nothing to send is not failing. \`from_environment\` is true while the connection is the one carried over from the server's \`OTEL_*\` environment, still to that address, and sends traces alone. The connection is the whole installation's.`,
+    description: `${SETTINGS_MANAGERS} \`connection\` is null while nothing is sent. \`has_credential\` says whether a credential is stored; no answer, receipt or log holds it or any part of it. \`state\` is \`connected\`, \`partly_failing\` (the latest try of some signals failed) or \`failing\` (of all). Each signal gives when it last went through and why the latest try did not: \`reason\` is Werft's own word and \`status\` the HTTP status, where the receiver answered. What the receiver wrote is not kept. A signal with nothing to send is not failing. \`from_environment\` is true while the connection is the one carried over from the server's \`OTEL_*\` environment, still to that address, and sends traces alone. The connections are the whole installation's. \`engines\` lists the engines whose own logs, metrics and traces can be sent, each through a connection of its own: \`beta_signals\` are those its maker calls a beta, and \`include_content\` is true while the words of conversations and code go too. It is never true of the server's own.`,
     auth: "session",
     success: {
       status: 200,
       schema: "Monitoring",
-      description: "The connection, and how the latest tries went.",
-      example: { connection: EXAMPLE_MONITORING_CONNECTION },
+      description: "The connections, and how the latest tries went.",
+      example: {
+        connection: EXAMPLE_MONITORING_CONNECTION,
+        engines: [EXAMPLE_ENGINE_MONITORING],
+      },
     },
     errors: [401, 403, 503],
   },
@@ -5443,8 +5457,8 @@ export const API_ROUTE_DECLARATIONS = [
     success: {
       status: 200,
       schema: "Monitoring",
-      description: "No connection.",
-      example: { connection: null },
+      description: "No connection for the server's own data.",
+      example: { connection: null, engines: [EXAMPLE_ENGINE_MONITORING] },
     },
     errors: [401, 403, 503],
     idempotent: false,
@@ -5475,6 +5489,96 @@ export const API_ROUTE_DECLARATIONS = [
     errors: [401, 403, 409, 503],
     errorCodes: { 409: ["REVISION_CONFLICT"] },
     errorNotes: {
+      REVISION_CONFLICT:
+        "There is no connection (`details.reason_code: monitoring_connection_changed`).",
+    },
+    idempotent: false,
+  },
+  {
+    method: "put",
+    path: "/v1/monitoring/engines/{engine}",
+    operationId: "connectEngineMonitoring",
+    tag: "Installation settings",
+    summary:
+      "Test where an engine's own logs, metrics and traces go, and store it when every test went",
+    description: `${SETTINGS_MANAGERS} As \`PUT /v1/monitoring\`, for what the engine writes about itself in sessions and conversations. It has a connection and a credential of its own; the server's stays as it is. Engines started from then on send, and those running go on as they are. Each record carries the ids of its workspace and agent, and its session's or conversation's, as Werft knows them. With \`include_content\` the text of prompts and answers, commands, code and tool results is sent too, with registered secret values masked; without it none of that leaves. Turning it off holds at once for engines that are running. No engine is given the address or the credential: it hands its data to Werft, which sends it.`,
+    auth: "session",
+    body: "ConnectEngineMonitoringRequest",
+    requestExample: {
+      target: { destination: "langfuse", region: "eu", project_id: "<id>" },
+      signals: ["traces"],
+      credential: "<secret key>",
+      include_content: true,
+    },
+    success: {
+      status: 200,
+      schema: "ConnectMonitoringResponse",
+      description: "Stored, or why not.",
+      example: {
+        outcome: "refused",
+        field: "credential",
+        reason: "credential_required",
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      NOT_FOUND: "This installation runs no such engine.",
+      REVISION_CONFLICT:
+        "The connection was changed or removed while this one was tested (`details.reason_code: monitoring_connection_changed`); nothing was stored.",
+    },
+    idempotent: false,
+  },
+  {
+    method: "delete",
+    path: "/v1/monitoring/engines/{engine}",
+    operationId: "disconnectEngineMonitoring",
+    tag: "Installation settings",
+    summary:
+      "Stop sending an engine's own data and delete the stored credential",
+    description: `${SETTINGS_MANAGERS} Writes a \`disconnect_monitoring\` receipt; with no connection it changes nothing. It holds at once, for engines that are running too. What was sent stays with the receiver.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "Monitoring",
+      description: "No connection for this engine's data.",
+      example: {
+        connection: EXAMPLE_MONITORING_CONNECTION,
+        engines: [EXAMPLE_ENGINE_MONITORING],
+      },
+    },
+    errors: [401, 403, 404, 503],
+    errorNotes: { NOT_FOUND: "This installation runs no such engine." },
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/monitoring/engines/{engine}/test",
+    operationId: "testEngineMonitoring",
+    tag: "Installation settings",
+    summary:
+      "Send a test record through an engine's connection as it is stored",
+    description: `${SETTINGS_MANAGERS} As \`POST /v1/monitoring/test\`, through the engine's connection.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "TestMonitoringResponse",
+      description: "How each signal went, and the connection after it.",
+      example: {
+        results: [
+          { signal: "logs", failure: null },
+          {
+            signal: "traces",
+            failure: { reason: "too_many_requests", status: 429 },
+          },
+        ],
+        connection: EXAMPLE_MONITORING_CONNECTION,
+      },
+    },
+    errors: [401, 403, 404, 409, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      NOT_FOUND: "This installation runs no such engine.",
       REVISION_CONFLICT:
         "There is no connection (`details.reason_code: monitoring_connection_changed`).",
     },
@@ -16168,6 +16272,7 @@ const PATH_PARAMETER_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "tools/{name}": "The tool's name as its `tool_use` event recorded it.",
   "topics/{topic_id}":
     "The topic's id, as GET /v1/agents/{id}/dm/topics gives it.",
+  "engines/{engine}": "The engine, as GET /v1/monitoring lists it.",
   "turns/{turn_id}": "The turn's id.",
   "users/{user_id}": "The user's id.",
   "versions/{id}": "The skill version's id.",
@@ -16418,6 +16523,9 @@ function paramsSchemaFor(path: string): z.ZodObject {
   }
   if (path === "/v1/auth/me/login-methods/{provider_id}/link/start") {
     return linkMyLoginMethodParamsSchema;
+  }
+  if (path.startsWith("/v1/monitoring/engines/{engine}")) {
+    return monitoringEngineParamsSchema;
   }
   if (path.startsWith("/v1/conversation-runtime-tokens/{token_id}")) {
     return conversationRuntimeTokenParamsSchema;

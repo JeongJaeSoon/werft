@@ -40,7 +40,7 @@ describe("startTelemetryIngest", () => {
         pipeline: createMonitoringPipeline({
           local: createLogger({ sinks: [] }),
           resource: {},
-          sharedResource: {},
+          source: "werft",
         }),
         logger: createLogger({ sinks: [sink] }),
         guard: ambiguousPathGuard({ info: () => {} }),

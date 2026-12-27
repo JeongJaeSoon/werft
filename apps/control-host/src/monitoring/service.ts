@@ -1,8 +1,10 @@
 import type {
+  ConnectEngineMonitoringRequest,
   ConnectMonitoringRequest,
   ConnectMonitoringResponse,
   MonitoringConnection,
   MonitoringResponse,
+  MonitoringSource,
   TestMonitoringResponse,
 } from "@werft-ai/contracts";
 import {
@@ -19,6 +21,7 @@ import {
   SECRET_STORE_OFF,
   SessionServiceError,
 } from "@werft-ai/platform";
+import type { EngineTelemetry, RuntimeKind } from "@werft-ai/runtime-core";
 import type { EndpointNetworkCheck } from "./delivery.ts";
 import { baseUrlOf, credentialOf, sameReceiver } from "./destinations.ts";
 import type { MonitoringPipeline } from "./pipeline.ts";
@@ -52,6 +55,7 @@ export function monitoringView(record: MonitoringRecord): MonitoringConnection {
     from_environment:
       record.environmentUrl !== null &&
       record.signals.every(({ signal }) => signal === "traces"),
+    include_content: record.includeContent,
     updated_at: record.updatedAt.toISOString(),
   };
 }
@@ -63,21 +67,45 @@ const refused = (
   reason: Refusal["reason"],
 ): Refusal => ({ outcome: "refused", field, reason });
 
+/** One connection: where it is kept, and what sends through it. */
+export type MonitoringLine = {
+  store: MonitoringStore;
+  pipeline: Pick<MonitoringPipeline, "test" | "refresh">;
+};
+
+export type EngineMonitoring = MonitoringLine & {
+  engine: RuntimeKind;
+  telemetry: Pick<EngineTelemetry, "name" | "betaSignals">;
+};
+
 /**
- * The admins' side of where the server's monitoring data goes. A change is
+ * The admins' side of where the server's monitoring data goes, and each
+ * engine's, through a connection of its own. A change is
  * sent through first and stored only when every signal went; until then the
  * connection there is goes on. No answer holds a credential, or a word the
  * receiver wrote.
  */
 export function createMonitoringService(deps: {
   authorization: AuthorizationPolicy;
-  store: MonitoringStore;
+  server: MonitoringLine;
+  engines: readonly EngineMonitoring[];
   /** False without a master key: no credential can be stored. */
   secretStoreOn: boolean;
-  pipeline: Pick<MonitoringPipeline, "test" | "refresh">;
   network: EndpointNetworkCheck;
 }) {
-  const { authorization, pipeline, network, store } = deps;
+  const { authorization, network } = deps;
+
+  const lineOf = (source: MonitoringSource): MonitoringLine => {
+    const line =
+      source === "werft"
+        ? deps.server
+        : deps.engines.find(({ engine }) => engine === source);
+    if (line) return line;
+    throw new SessionServiceError(
+      "NOT_FOUND",
+      "This installation runs no such engine, or it writes no monitoring data",
+    );
+  };
 
   /** The credential to send with, `ask` when it has to be typed. */
   const credentialFor = (
@@ -123,7 +151,7 @@ export function createMonitoringService(deps: {
     return credential ? null : refused("credential", "credential_required");
   };
 
-  const readView = async () => {
+  const readView = async ({ store }: Pick<MonitoringLine, "store">) => {
     const record = await store.read();
     return record && monitoringView(record);
   };
@@ -136,17 +164,35 @@ export function createMonitoringService(deps: {
       { reason_code: "monitoring_connection_changed" },
     );
 
+  const overview = async (): Promise<MonitoringResponse> => {
+    const [connection, engines] = await Promise.all([
+      readView(deps.server),
+      Promise.all(
+        deps.engines.map(async ({ engine, telemetry, store }) => ({
+          engine,
+          name: telemetry.name,
+          beta_signals: [...telemetry.betaSignals],
+          connection: await readView({ store }),
+        })),
+      ),
+    ]);
+    return { connection, engines };
+  };
+
   return {
     async get(caller: Caller): Promise<MonitoringResponse> {
       await requireSignInAdmin(authorization, caller);
-      return { connection: await readView() };
+      return overview();
     },
 
     async connect(
       caller: Caller,
-      request: ConnectMonitoringRequest,
+      source: MonitoringSource,
+      request: ConnectMonitoringRequest | ConnectEngineMonitoringRequest,
     ): Promise<ConnectMonitoringResponse> {
       const audit = await requireSignInAdmin(authorization, caller);
+      const line = lineOf(source);
+      const { store, pipeline } = line;
       if (request.credential && !deps.secretStoreOn) throw SECRET_STORE_OFF();
       const { target, signals } = request;
       const before = await store.open();
@@ -160,10 +206,11 @@ export function createMonitoringService(deps: {
 
       const change: Pick<
         Parameters<MonitoringStore["save"]>[0],
-        "target" | "signals" | "credential"
+        "target" | "signals" | "includeContent" | "credential"
       > = {
         target,
         signals,
+        includeContent: "include_content" in request && request.include_content,
         credential: credential.keep ? "keep" : credential.use,
       };
       // Sent as it will be once saved, or a test would prove another request.
@@ -180,20 +227,23 @@ export function createMonitoringService(deps: {
 
       const saved = await store.save({
         ...change,
-        includeContent: false,
         ifRevision: before?.revision ?? null,
         audit,
       });
       if (saved === "changed") throw gone();
       await pipeline.refresh();
-      const connection = await readView();
+      const connection = await readView(line);
       if (!connection) throw gone();
       return { outcome: "connected", connection };
     },
 
     /** Sends one of each through the connection there is. */
-    async test(caller: Caller): Promise<TestMonitoringResponse> {
+    async test(
+      caller: Caller,
+      source: MonitoringSource,
+    ): Promise<TestMonitoringResponse> {
       await requireSignInAdmin(authorization, caller);
+      const { store, pipeline } = lineOf(source);
       const record = await store.open();
       if (!record) throw gone();
       const results = await pipeline.test(
@@ -206,16 +256,20 @@ export function createMonitoringService(deps: {
           signal,
           failure,
         });
-      const connection = await readView();
+      const connection = await readView({ store });
       if (!connection) throw gone();
       return { results, connection };
     },
 
-    async disconnect(caller: Caller): Promise<MonitoringResponse> {
+    async disconnect(
+      caller: Caller,
+      source: MonitoringSource,
+    ): Promise<MonitoringResponse> {
       const audit = await requireSignInAdmin(authorization, caller);
+      const { store, pipeline } = lineOf(source);
       await store.disconnect(audit);
       await pipeline.refresh();
-      return { connection: null };
+      return overview();
     },
   };
 }
