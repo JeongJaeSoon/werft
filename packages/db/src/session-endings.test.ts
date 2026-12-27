@@ -1821,27 +1821,33 @@ describe("a turn its worker ended on a request that expired", () => {
     },
   );
 
-  test("that saves keep failing is in the inbox of whoever asked when Slack never took it, until a save goes through", async () => {
-    const w = await world();
-    const s = await working(w);
-    await savesFail(s, async () => "undelivered");
-    expect(await inbox(w, w.admin)).toEqual([]);
-    expect(await inbox(w, w.requester)).toMatchObject([
-      {
-        cause: "saves_failing",
-        as: "requester",
-        session: { title: "Fix the build" },
-        workKinds: [],
-      },
-    ]);
-    // It says nothing was cut off, so the session lists no such work.
-    expect(await unconfirmedWorkOf(db, s.sessionId)).toEqual([]);
-    await db
-      .update(sessions)
-      .set({ checkpointCommittedAt: new Date(Date.now() + 1_000) })
-      .where(eq(sessions.id, s.sessionId));
-    expect(await inbox(w, w.requester)).toEqual([]);
-  });
+  test.each([
+    [
+      "a save goes through",
+      { checkpointCommittedAt: new Date(Date.now() + 3_600_000) },
+    ],
+    ["the session starts over", { contextResetTurnSequence: 1 }],
+  ])(
+    "that saves keep failing is in the inbox of whoever asked when Slack never took it, until %s",
+    async (_until, ends) => {
+      const w = await world();
+      const s = await working(w);
+      await savesFail(s, async () => "undelivered");
+      expect(await inbox(w, w.admin)).toEqual([]);
+      expect(await inbox(w, w.requester)).toMatchObject([
+        {
+          cause: "saves_failing",
+          as: "requester",
+          session: { title: "Fix the build" },
+          workKinds: [],
+        },
+      ]);
+      // It says nothing was cut off, so the session lists no such work.
+      expect(await unconfirmedWorkOf(db, s.sessionId)).toEqual([]);
+      await db.update(sessions).set(ends).where(eq(sessions.id, s.sessionId));
+      expect(await inbox(w, w.requester)).toEqual([]);
+    },
+  );
 
   test("a direct message Slack did not take is in the inbox instead, when work was cut off", async () => {
     const w = await world();

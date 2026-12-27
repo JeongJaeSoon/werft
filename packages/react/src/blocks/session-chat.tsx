@@ -69,14 +69,18 @@ import type {
   SessionEventFrame,
 } from "../sessions.ts";
 import { groupTools, withRestarts } from "./session-chat-lines.ts";
-import { savesGoneOnFrom, WentOnLine } from "./session-from-save.tsx";
+import {
+  CutTurnGoOn,
+  savesGoneOnFrom,
+  WentOnLine,
+} from "./session-from-save.tsx";
 import {
   isByAgent,
   type SessionHandoffs,
   withHandoffs,
 } from "./session-handoff-lines.ts";
 import { HandedOn, HandoffMessage } from "./session-handoffs.tsx";
-import { cutOffReasonWords, cutTurnNotes } from "./session-steps.ts";
+import { cutOffReasonWords } from "./session-steps.ts";
 import { UnconfirmedWorkLine } from "./session-stopped.tsx";
 import type { SessionReminder, SessionWatching } from "./session-watching.ts";
 import { SlackSource } from "./slack-message-link.tsx";
@@ -993,27 +997,6 @@ export function askerOf(
   // A server from before a turn's own routine: the session's opened it.
   if (opensForRoutine) return "routine";
   return kind === "api_key" || kind === "slack_bot" ? kind : "unrecorded";
-}
-
-/** The button that goes on from a cut-off turn, and what to know of it. */
-function CutTurnGoOn({
-  workerGone,
-  outside,
-  action,
-}: {
-  readonly workerGone: boolean | undefined;
-  readonly outside: boolean | undefined;
-  readonly action: ReactNode;
-}) {
-  const { t, locale } = useBlockText();
-  const goesOn = Boolean(action);
-  const notes = cutTurnNotes({ workerGone, outside, goesOn }, t, locale);
-  return (
-    <>
-      {action}
-      {notes ? <span className="text-muted-foreground">{notes}</span> : null}
-    </>
-  );
 }
 
 const ROUTINE_STARTED = {
