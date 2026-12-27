@@ -30,6 +30,7 @@ import { memoryDocuments, memoryFolders, memoryRevisions } from "../schema.ts";
 import { agentOf, teamMemory } from "../testing/memory-scenes.ts";
 import { type OldRevision, oldMemoryScene } from "../testing/old-memory.ts";
 import { idOf, joinTeam, newTeam, person } from "../testing/people.ts";
+import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
 import { deleteMemoryAgain, memoryFoldersOf } from "./index.ts";
 
 let client: PGlite;
@@ -251,6 +252,20 @@ describe("the memory files in an agent's folders", () => {
           [],
         ]);
       }
+    }
+    // Asked of another agent, the same person is told of none of them.
+    const { workspaceId } = s;
+    const release = await makeFixtureRelease(db, { workspaceId });
+    const another = readerOf(s.inside, await releaseAgent(db, release), true, [
+      s.first,
+      s.shared,
+    ]);
+    for (const { name, id } of placed) {
+      expect([
+        name,
+        await s.store.read(another, id),
+        await s.store.edit(another, id, { revision: 2, body: "- mine\n" }),
+      ]).toEqual([name, null, { outcome: "not_found" }]);
     }
     expect(await receipts()).toEqual(earlier);
     expect(records).toEqual([]);
