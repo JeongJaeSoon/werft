@@ -104,19 +104,19 @@ describe("the Slack permission card and its view model", () => {
       tool: "Bash",
       input: { command: "git status", description: "Check the tree" },
       context: { folder: "payments" },
-      lines: ["Run a command", "Folder ·payments/\nWhy · Check the tree"],
+      lines: ["Run a command", "Folder · payments/\nWhy · Check the tree"],
     },
     {
       tool: "Bash",
       input: { command: "ls" },
       context: { folder: "." },
-      lines: ["Run a command: ls", "Folder ·Top folder of the workspace"],
+      lines: ["Run a command: ls", "Folder · Top folder of the workspace"],
     },
     {
       tool: "Bash",
       input: { command: "ls" },
       context: { folder: null },
-      lines: ["Run a command: ls", "Folder ·Outside the workspace"],
+      lines: ["Run a command: ls", "Folder · Outside the workspace"],
     },
   ])(
     "the $tool card lists the named values under its line, each value once",
