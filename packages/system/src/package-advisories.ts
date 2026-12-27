@@ -398,9 +398,7 @@ export function packAdvisoryList(
 }
 
 /** The list in a compressed file's bytes; null for anything else. */
-export function unpackAdvisoryList(
-  packed: Uint8Array<ArrayBuffer>,
-): AdvisoryList | null {
+export function unpackAdvisoryList(packed: Uint8Array): AdvisoryList | null {
   if (packed.byteLength > MAX_PACKAGE_ADVISORIES_BYTES) return null;
   // gzip's last four bytes are the length it unpacks to.
   const length =
@@ -412,7 +410,7 @@ export function unpackAdvisoryList(
         ).getUint32(0, true);
   if (length === 0 || length > MAX_UNPACKED_BYTES) return null;
   try {
-    return readAdvisoryList(Bun.gunzipSync(packed));
+    return readAdvisoryList(Bun.gunzipSync(new Uint8Array(packed)));
   } catch {
     return null;
   }

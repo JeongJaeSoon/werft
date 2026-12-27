@@ -5,7 +5,7 @@
 set -euo pipefail
 
 file=package-advisories-v1.gz
-url="https://github.com/${GITHUB_REPOSITORY}/releases/download/package-security-data/${file}"
+url="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/package-security-data/${file}"
 if ! curl -fsSL --retry 3 --max-time 120 -o "$file" "$url"; then
   echo "::warning::the published package advisory list could not be fetched; making one"
   bun .github/scripts/package-advisories.ts --out "$file"
