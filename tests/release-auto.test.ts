@@ -1460,7 +1460,7 @@ esac
       expect(run.code).toBe(1);
       expect(run.err).toContain("once that head's push run has passed");
       expect(run.err).toContain(
-        "conformance, k8s-smoke, e2e, quickstart, workspace-quota, compose-scenes, otel-ingest, web-e2e and web-snapshots evidence of its own",
+        "conformance, k8s-smoke, e2e, quickstart, workspace-quota, compose-scenes, otel-ingest, web-e2e, web-snapshots and test-ops evidence of its own",
       );
     });
 
@@ -2157,6 +2157,9 @@ jq -r "$q" "${directory}/$f"
       ],
       "web-e2e": [["web-e2e", "Scenes in the browser"]],
       "web-snapshots": [["web-snapshots", "Screens against the baseline"]],
+      "test-ops": [
+        ["test-ops", "Installation scripts against PostgreSQL and LocalStack"],
+      ],
     };
     const passing = (only: string, attempt = 1): JobRow[] =>
       (want[only] ?? []).map(([name, step]) => ({
@@ -2183,7 +2186,12 @@ jq -r "$q" "${directory}/$f"
       expect(steps("workspace-quota")).toContain(
         "Workspace suite against a quota-capable daemon",
       );
-      for (const job of ["compose-scenes", "otel-ingest", "web-e2e"])
+      for (const job of [
+        "compose-scenes",
+        "otel-ingest",
+        "web-e2e",
+        "test-ops",
+      ])
         expect(steps(job)).toContain(want[job]?.[0]?.[1]);
       // A run that only takes a new baseline goes by another name.
       expect(steps("web-snapshots")).toContain(
@@ -2209,7 +2217,13 @@ jq -r "$q" "${directory}/$f"
       );
     });
 
-    test.each(["compose-scenes", "otel-ingest", "web-e2e", "web-snapshots"])(
+    test.each([
+      "compose-scenes",
+      "otel-ingest",
+      "web-e2e",
+      "web-snapshots",
+      "test-ops",
+    ])(
       "a %s that failed, was cancelled or has no result holds the release",
       (only) => {
         const [row] = passing(only);

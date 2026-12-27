@@ -335,9 +335,9 @@ domains:
       - packages/react/
       - apps/web/
   # Object storage: checkpoint objects, the S3 transport and its bounds.
-  # PostgreSQL for test-ops' re-pin, which reads and writes checkpoint rows.
+  # tests/test-ops.test.ts is not here: ci.yml's test-ops job runs it.
   - domain: storage
-    postgres: true
+    postgres: false
     localstack: true
     docker: false
     inputs:
@@ -359,7 +359,6 @@ domains:
       - tests/fixtures/test-ops-release-manifest.json
       - tests/object-route-fixture.
     weights:
-      tests/test-ops.test.ts: 251
       tests/object-store-route.test.ts: 70
       packages/storage/src/s3-request-bounds.test.ts: 28
       packages/storage/src/git-workspace-bundle-verifier.test.ts: 20

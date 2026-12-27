@@ -194,7 +194,7 @@ ci() {
     if [ "$status" = completed ]; then
       # ci.yml's main group drops a waiting push run for a newer push's.
       [ "$conclusion" != cancelled ] \
-        || fail "ci.yml on ${sha} concluded cancelled: ${url}. A retry releases main's head: start the Images workflow again on main (gh workflow run images.yml --ref main) once that head's push run has passed, and that head has conformance, k8s-smoke, e2e, quickstart, workspace-quota, compose-scenes, otel-ingest, web-e2e and web-snapshots evidence of its own (a manual ci.yml run with that only= value on it where its push run ran none)"
+        || fail "ci.yml on ${sha} concluded cancelled: ${url}. A retry releases main's head: start the Images workflow again on main (gh workflow run images.yml --ref main) once that head's push run has passed, and that head has conformance, k8s-smoke, e2e, quickstart, workspace-quota, compose-scenes, otel-ingest, web-e2e, web-snapshots and test-ops evidence of its own (a manual ci.yml run with that only= value on it where its push run ran none)"
       [ "$conclusion" = success ] || fail "ci.yml on ${sha} concluded ${conclusion}: ${url}"
       echo "ci.yml: green (${url})"
       return 0
@@ -354,7 +354,7 @@ k8s_upgrade() {
 # The suites a release holds its commit to besides conformance and k8s-smoke,
 # named by ci.yml's `only` value, and each job of one with the step that runs
 # its tests (job<TAB>step); tests/release-auto.test.ts holds them to ci.yml.
-release_suites=(e2e quickstart workspace-quota compose-scenes otel-ingest web-e2e web-snapshots)
+release_suites=(e2e quickstart workspace-quota compose-scenes otel-ingest web-e2e web-snapshots test-ops)
 suite_jobs() {
   case "$1" in
     e2e)
@@ -374,6 +374,7 @@ suite_jobs() {
     otel-ingest) printf 'otel-ingest\tTrace ingest against the compose stack\n' ;;
     web-e2e) printf 'web-e2e\tScenes in the browser\n' ;;
     web-snapshots) printf 'web-snapshots\tScreens against the baseline\n' ;;
+    test-ops) printf 'test-ops\tInstallation scripts against PostgreSQL and LocalStack\n' ;;
     *) fail "no suite '$1': one of ${release_suites[*]}" ;;
   esac
 }

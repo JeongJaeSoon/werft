@@ -183,6 +183,7 @@ function plan(
     observed,
     compose_scenes: composeScenes,
     web_e2e: webE2e,
+    test_ops: testOps,
     otel,
     k8s_levels: k8sLevels,
     planned_as: plannedAs,
@@ -211,6 +212,8 @@ function plan(
     composeScenes,
     /** Whether web-e2e runs: tested on its own, below. */
     webE2e,
+    /** Whether test-ops runs: tested on its own, below. */
+    testOps,
     /** Whether otel-ingest runs: tested on its own, below. */
     otel,
     /** Whether k8s-smoke-levels runs: tested on its own, below. */
@@ -924,6 +927,7 @@ describe("the heavy jobs of a main push and a manual run", () => {
     k8sLevels: result.k8sLevels,
     composeScenes: result.composeScenes,
     webE2e: result.webE2e,
+    testOps: result.testOps,
     otel: result.otel,
   });
   const every = {
@@ -931,6 +935,7 @@ describe("the heavy jobs of a main push and a manual run", () => {
     k8sLevels: "true",
     composeScenes: "true",
     webE2e: "true",
+    testOps: "true",
     otel: "true",
   };
   const none = {
@@ -938,6 +943,7 @@ describe("the heavy jobs of a main push and a manual run", () => {
     k8sLevels: "false",
     composeScenes: "false",
     webE2e: "false",
+    testOps: "false",
     otel: "false",
   };
 
@@ -1020,6 +1026,26 @@ describe("web-e2e", () => {
       "4210": "false",
       "4212": "false",
     });
+  });
+});
+
+describe("test-ops", () => {
+  test.each([
+    ["scripts/test-ops.sh", "true"],
+    ["scripts/verify-restore.sh", "true"],
+    ["scripts/lib/checkpoint-pins-cli.ts", "true"],
+    ["infra/compose.test-ops.s3.yml", "true"],
+    ["infra/test-ops.env.example", "true"],
+    ["tests/test-ops.test.ts", "true"],
+    ["apps/web/src/a.tsx", "false"],
+    ["packages/storage/src/checkpoint-objects.ts", "false"],
+    ["packages/db/src/a.ts", "false"],
+    ["tests/test-ops-bundle.test.ts", "false"],
+    [".github/workflows/ci.yml", "false"],
+    ["bun.lock", "false"],
+    ["docs/a.md", "false"],
+  ])("a pull request of %s plans it: %s", (path, planned) => {
+    expect(plan(fixture(undefined, [path])).testOps).toBe(planned);
   });
 });
 
@@ -1538,7 +1564,7 @@ describe("another workflow's file", () => {
     ) as { jobs: Record<string, { if?: string }> };
     // The jobs a pull request plans by path (docs, helm-chart, k8s-smoke, …).
     const planned = Object.keys(jobs).filter((id) =>
-      /needs\.changes\.outputs\.(site|helm|ui_pack|k8s|compose_scenes|otel|web_e2e) == 'true'/.test(
+      /needs\.changes\.outputs\.(site|helm|ui_pack|k8s|compose_scenes|otel|web_e2e|test_ops) == 'true'/.test(
         jobs[id]?.if ?? "",
       ),
     );
@@ -1548,6 +1574,7 @@ describe("another workflow's file", () => {
       "helm-chart",
       "k8s-smoke",
       "otel-ingest",
+      "test-ops",
       "ui-pack",
       "web-e2e",
       "web-snapshots",
