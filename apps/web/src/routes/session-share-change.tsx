@@ -262,7 +262,7 @@ function ShareChange({
             >
               {CHOICES.map((value) => (
                 <Fragment key={value}>
-                  <Field orientation="horizontal">
+                  <Field orientation="horizontal" className="max-md:py-1.5">
                     <RadioGroupItem id={`${itemId}-${value}`} value={value} />
                     <FieldContent>
                       <FieldLabel htmlFor={`${itemId}-${value}`}>

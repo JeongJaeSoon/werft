@@ -108,7 +108,6 @@ export function MemoryCount({
   );
 }
 
-/** The agent's memory: its folders, one file, and who may hear it. */
 export function MemoryFiles({
   agentId,
   teamId,

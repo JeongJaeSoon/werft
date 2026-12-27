@@ -271,10 +271,10 @@ function MoveForm({
             : refusalText(t, move.error, "agent.manage", role)}
         </FormError>
       ) : null}
-      <div className="flex flex-wrap gap-2">
+      <div data-window-foot="" className="flex flex-wrap gap-2">
         <Button
           type="submit"
-          className="h-auto min-h-(--werft-control-height) min-w-0 shrink whitespace-normal wrap-anywhere"
+          className="h-auto! min-h-(--werft-control-height) min-w-0 shrink whitespace-normal wrap-anywhere max-md:min-h-11"
           disabled={goal === undefined || move.isPending}
         >
           {goal === undefined

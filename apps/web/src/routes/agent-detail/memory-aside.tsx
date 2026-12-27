@@ -33,7 +33,6 @@ import { shownPath } from "./memory-text.ts";
 const FACES = 11;
 const CHANGES = 3;
 
-/** Who may hear a file, where it is read and who changed it. */
 export function MemoryAside({
   file,
   folders,

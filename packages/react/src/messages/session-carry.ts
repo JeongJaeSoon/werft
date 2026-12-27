@@ -1,4 +1,3 @@
-/** What a session carries on from another, at the top of its conversation. */
 export const sessionCarryKo = {
   "session.carry.from": "‘{title}’에서 이어받은 대화",
   "session.carry.fromHidden": "지금은 볼 수 없는 세션에서 이어받은 대화",

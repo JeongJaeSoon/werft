@@ -278,7 +278,6 @@ function CarryCommand({
   );
 }
 
-/** The ways into a new session that carries this one on. */
 export function carryOnOf(
   session: SessionDetail,
   at: "foot" | "tab",

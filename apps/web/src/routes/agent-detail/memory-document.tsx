@@ -160,7 +160,6 @@ type DocumentProps = {
   readonly onDone: (text: string) => void;
 };
 
-/** One file: read, edited, or parts of it deleted, and who can hear it. */
 export function MemoryDocument({
   agentId,
   file,

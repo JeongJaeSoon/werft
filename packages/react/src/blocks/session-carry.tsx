@@ -190,17 +190,17 @@ export function CarriedConversation({
             strokeWidth={1.5}
             aria-hidden="true"
           />
-          <span
-            id={titleId}
-            className="min-w-0 [overflow-wrap:anywhere] md:truncate"
-          >
-            {title}
+          {/* One run of text on a phone; beside each other where the title is cut. */}
+          <span className="min-w-0 md:flex md:gap-1">
+            <span id={titleId} className="[overflow-wrap:anywhere] md:truncate">
+              {title}
+            </span>{" "}
+            {said ? (
+              <span className="whitespace-nowrap md:shrink-0">
+                {`· ${t("session.carry.count", { count: said.length })}`}
+              </span>
+            ) : null}
           </span>
-          {said ? (
-            <span className="shrink-0 whitespace-nowrap">
-              · {t("session.carry.count", { count: said.length })}
-            </span>
-          ) : null}
           <ChevronRight
             className="ms-auto size-4 shrink-0 transition-transform group-open/carried:rotate-90 motion-reduce:transition-none"
             strokeWidth={1.5}

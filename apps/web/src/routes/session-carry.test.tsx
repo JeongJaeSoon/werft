@@ -1,6 +1,6 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import type { SessionDetail } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
@@ -12,6 +12,8 @@ import {
 import { appHarness } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
+
+afterEach(() => setViewport({ width: 1440, height: 900 }));
 
 const AT = "2026-12-17T05:00:00.000Z";
 const SESSION_ID = crypto.randomUUID();
@@ -409,6 +411,16 @@ describe("이어 하는 새 세션", () => {
     expect(keys[1]).toBe(keys[0] as string);
     expect(keys[2]).not.toBe(keys[1] as string);
     expect(((await box()) as HTMLTextAreaElement).value).toBe("이어서");
+  });
+
+  test("폰에서는 맨 위 줄이 새 세션이라 말하고 원래 세션으로 돌아가며, 탭 줄이 글 칸을 가리지 않는다", async () => {
+    setViewport({ width: 390, height: 844 });
+    renderAt(`/sessions/${SESSION_ID}/carry`, await routes(viewer));
+    await box();
+    const back = screen.getByRole("link", { name: "뒤로" });
+    expect(back.getAttribute("href")).toBe(`/sessions/${SESSION_ID}`);
+    expect(back.closest("header")?.textContent).toContain("새 세션");
+    expect(screen.queryByRole("link", { name: "더보기" })).toBeNull();
   });
 
   test("막힌 세션이면 글 칸이 꺼지고 까닭이 위에 있다", async () => {

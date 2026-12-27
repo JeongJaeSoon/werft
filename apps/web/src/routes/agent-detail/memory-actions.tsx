@@ -213,7 +213,6 @@ export function useMemoryActions({
   };
 }
 
-/** What was just done, with the way back from a move. */
 function WhatWasDone({
   agentId,
   said,
