@@ -3,6 +3,7 @@ import {
   CONVERSATION_TOPIC_SESSION_IDLE_MS,
   CONVERSATION_TOPIC_SESSION_MAX_BYTES,
   CONVERSATION_TURN_FRESH_TEXT_MAX,
+  CONVERSATION_TURN_TEXT_MAX,
   type ConversationRuntimeTurn,
   type ConversationTurnId,
   conversationIdSchema,
@@ -68,6 +69,7 @@ function contexts() {
     assembled: [] as TopicRef[],
     instructions: [] as string[],
     rooms: [] as (number | undefined)[],
+    clocks: [] as (string | undefined)[],
     leftOut: false,
     result: null as TopicTurnContext | "throw" | null,
     checkThrows: false,
@@ -81,6 +83,7 @@ function contexts() {
       state.assembled.push(topic);
       state.instructions.push(input.instructions);
       state.rooms.push(input.room);
+      state.clocks.push(input.clock);
       if (state.result === "throw") throw new Error("database down");
       if (state.result !== null) return state.result;
       return {
@@ -109,7 +112,9 @@ const agentTurn = (): ConversationRuntimeTurn => ({
   repository_read_tools: ["read_repository_file"],
 });
 
-function setup(options: { repositoryReads?: false } = {}) {
+function setup(
+  options: { repositoryReads?: false; clockNote?: () => Promise<string> } = {},
+) {
   let clock = 0;
   const c = contexts();
   // What the agent may read now, as the repository reads say it.
@@ -162,6 +167,9 @@ function setup(options: { repositoryReads?: false } = {}) {
       warn: (message, fields) => warned.push({ message, ...fields }),
     },
     now: () => clock,
+    ...(options.clockNote === undefined
+      ? {}
+      : { clockNote: options.clockNote }),
   });
   const row = (turn: ConversationRuntimeTurn) =>
     rows.push({
@@ -494,9 +502,14 @@ describe("a topic session and its agent's instructions", () => {
 });
 
 describe("a topic session that may hold the agent's memory", () => {
-  const withMemory = (): ConversationRuntimeTurn => ({
+  const withMemory = (key = "everyone"): ConversationRuntimeTurn => ({
     ...turnOf(),
-    memory: { files: [{ path: "note.md", body: "kept" }] },
+    memory_folders: {
+      key,
+      folders: ["everyone"],
+      index: "",
+      files: [{ folder: "everyone", path: "note.md", body: "kept" }],
+    },
   });
 
   test("a turn carrying none starts anew after one that carried it, and the one after goes on", async () => {
@@ -505,20 +518,32 @@ describe("a topic session that may hold the agent's memory", () => {
     expect((await s.serve(withMemory())).topic_session).toBe("keep");
     const lower = await s.serve();
     expect(lower.topic_session).toBe("drop");
-    expect(lower).not.toHaveProperty("memory");
+    expect(lower).not.toHaveProperty("memory_folders");
     expect((await s.serve()).topic_session).toBe("keep");
   });
 
-  test("a turn carrying it goes on after one that carried none, and is what the next is held to", async () => {
+  test("a turn carrying other folders than the one before starts anew, whichever has more, and is what the next is held to", async () => {
     const s = setup();
     await s.serve();
-    expect((await s.serve(withMemory())).topic_session).toBe("keep");
-    expect((await s.serve()).topic_session).toBe("drop");
+    for (const [key, session] of [
+      ["everyone", "drop"],
+      ["everyone,channel", "drop"],
+      ["everyone,channel", "keep"],
+      ["shared", "drop"],
+      ["everyone", "drop"],
+    ] as const) {
+      expect([key, (await s.serve(withMemory(key))).topic_session]).toEqual([
+        key,
+        session,
+      ]);
+    }
   });
 
   test("an empty folder is one carried", async () => {
     const s = setup();
-    await s.serve({ ...turnOf(), memory: { files: [] } });
+    const turn = withMemory();
+    if (turn.memory_folders) turn.memory_folders.files = [];
+    await s.serve(turn);
     expect((await s.serve()).topic_session).toBe("drop");
   });
 
@@ -838,6 +863,43 @@ describe("createTopicSessionChecks", () => {
     await s.serve(turnOf(), true, runtimeB);
     s.state.result = null;
     expect((await s.serve()).topic_session).toBe("drop");
+  });
+
+  test("a session that goes on past midnight is told the new day in its next turn", async () => {
+    let day = "It is now Saturday.";
+    const s = setup({ clockNote: async () => day });
+    const first = await s.serve();
+    expect(first.topic_session).toBe("drop");
+    expect(s.state.clocks).toEqual(["It is now Saturday."]);
+    day = "It is now Sunday.";
+    const next = await s.serve();
+    expect(next.topic_session).toBe("keep");
+    expect(next.input.text).toBe("It is now Sunday.\n\nhi");
+    expect(s.state.clocks.at(-1)).toBe("It is now Sunday.");
+  });
+
+  test("words with no room left for the time start anew, where there is some; they are handed as they are", async () => {
+    const s = setup({ clockNote: async () => "It is now Sunday." });
+    await s.serve();
+    const text = "a".repeat(CONVERSATION_TURN_TEXT_MAX);
+    const long = turnOf();
+    const out = await s.serve({ ...long, input: { ...long.input, text } });
+    expect(out.topic_session).toBe("drop");
+    expect(out.input.text).toBe(text);
+    expect(conversationRuntimeTurnSchema.safeParse(out).success).toBe(true);
+    expect(s.state.clocks.at(-1)).toBe("It is now Sunday.");
+  });
+
+  test("the time goes with the turn's words when its context could not be read, and a time not read goes nowhere", async () => {
+    const s = setup({ clockNote: async () => "It is now Sunday." });
+    s.state.result = "throw";
+    expect((await s.serve()).fresh_input.text).toBe("It is now Sunday.\n\nhi");
+    const unread = setup({
+      clockNote: () => Promise.reject(new Error("database down")),
+    });
+    const out = await unread.serve();
+    expect(out.input.text).toBe("hi");
+    expect(unread.state.clocks).toEqual([undefined]);
   });
 
   test("another topic's session is checked apart", async () => {

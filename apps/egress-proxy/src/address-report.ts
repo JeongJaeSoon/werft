@@ -3,6 +3,7 @@ import { networkInterfaces } from "node:os";
 import { classifyAddress } from "@werft-ai/system/ip-address";
 import { addressKey } from "./host-key.ts";
 import type { ProxyLogger } from "./logger.ts";
+import { unawaited } from "./unawaited.ts";
 
 /** Every address this host answers on: the listeners bind them all. */
 export function interfaceAddresses(): string[] {
@@ -236,16 +237,24 @@ export function startAddressReports(options: {
         );
       clearTimeout(retry);
       // Rounded up: a timer may wake a fraction early, before it is due.
-      retry = setTimeout(() => void look(), Math.ceil(due - now()) + 1);
+      retry = setTimeout(lookAlone, Math.ceil(due - now()) + 1);
       retry.unref();
     }
     sending = false;
     // Addresses that changed while this one was on its way go out now.
-    void look();
+    lookAlone();
   }
 
-  void look();
-  const timer = setInterval(() => void look(), options.watchMs ?? WATCH_MS);
+  function lookAlone(): void {
+    unawaited(options.logger, "own addresses", look, () => {
+      // Looked at again at the next tick.
+      sending = false;
+      tried = null;
+    });
+  }
+
+  lookAlone();
+  const timer = setInterval(lookAlone, options.watchMs ?? WATCH_MS);
   timer.unref();
   return {
     stop: () => {

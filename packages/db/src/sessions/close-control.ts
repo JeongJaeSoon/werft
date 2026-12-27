@@ -249,6 +249,7 @@ export function closeAtomic(
     const write = {
       principal: input.principal,
       action: "session.control",
+      act: "stop",
     } as const;
     const opened = await openControl(tx, attempt, scope, write, {
       payloadHash: input.payloadHash,

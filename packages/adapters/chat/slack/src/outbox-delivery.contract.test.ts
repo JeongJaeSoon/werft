@@ -61,6 +61,7 @@ const bodies: Record<SurfaceOutboxKind, SurfaceOutboxClaim["body"]> = {
     text: "The work asked for is done.",
     finished: { channel_id: "C0OPS" },
   },
+  file_post: { text: "", files: [{ id: "F0REPORT", title: "report.docx" }] },
   task_proposal: {
     text: "The nightly build keeps failing. I can look into it.",
     proposal_id: crypto.randomUUID() as TaskProposalId,
@@ -106,6 +107,10 @@ const bodies: Record<SurfaceOutboxKind, SurfaceOutboxClaim["body"]> = {
     text: "This agent reached 80% of this month's budget.",
     locale: "en",
     look: "notice",
+  },
+  thread_post: {
+    text: "Three meetings tomorrow.",
+    foot: { text: "Used <@U0ADA>'s calendar account" },
   },
   handoff_line: { text: "Waiting for Numbers · 1 message", locale: "en" },
 };

@@ -13,7 +13,6 @@ import type {
   RuntimeEvent,
   RuntimeModule,
 } from "@werft-ai/runtime-core";
-import { valueMasker } from "../apps/control-host/src/ingest/adapters.ts";
 import { ForwardQueue } from "../apps/control-host/src/ingest/forward-queue.ts";
 import { createIngestHandler } from "../apps/control-host/src/ingest/listener.ts";
 import {
@@ -151,14 +150,14 @@ async function traced(contentMode: TraceContentMode) {
     authenticator: authenticatorOf({}),
     turns: turnsOf([]),
     queue: new ForwardQueue(sink, drops),
-    masker: valueMasker,
+    lines: { wanted: () => false, write: () => {} },
+    spansWanted: () => true,
+    ownProcesses: { serviceOf: async () => null },
     drops,
     sizes: async () => ({
       maxRequestBytes: 4 * 1024 * 1024,
       maxBytesPerMinute: 32 * 1024 * 1024,
-      maxBytesPerTrace: 20 * 1024 * 1024,
     }),
-    contentMode: async () => "full",
     limits: { fencedGraceSec: 300, maxConcurrent: 8 },
     logger: recordingLogger().logger,
     conversationRuntime: {
@@ -223,6 +222,16 @@ test("a turn's spans reach the listener under its lease and are forwarded as one
     expect(span.attributes["werft.conversation_turn_id"]).toBe(lease.turnId);
     if (span !== rootSpan) expect(span.parentSpanId).toBe(rootSpan?.spanId);
   }
+});
+
+test("[보안] what was asked and answered goes no further than the listener, though the worker sends it", async () => {
+  // A worker from before the setting was retired still sends content.
+  const { posted, forwarded } = await traced("full");
+  const words = ["a question", ANSWER, "read "];
+  expect(posted.map(({ body }) => body).join("\n")).toContain("read ");
+  expect(forwarded.length).toBeGreaterThan(0);
+  for (const said of words)
+    expect(JSON.stringify(forwarded)).not.toContain(said);
 });
 
 test.each(["metadata", "full"] as const)(

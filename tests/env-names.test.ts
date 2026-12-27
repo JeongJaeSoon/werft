@@ -331,6 +331,7 @@ const SEEN = [
   "KUBECONFIG",
   "KUBERNETES_SERVICE_HOST",
   "KUBERNETES_SERVICE_PORT",
+  "LOG_FORMAT",
   "LOG_LEVEL",
   "METRICS_PORT",
   "MOCK_GITHUB_API_URL",
@@ -507,6 +508,8 @@ const ADDED: Readonly<Record<string, string>> = {
   GIT_HTTP_PROXY_AUTHMETHOD:
     "git's own variable, written into the engine's environment and the worker's own git's, and never read: it makes that git send the egress trace ID to the proxy with its first request. Its value is a code constant, and no operator sets it",
   GIT_SSL_CAINFO: TOOL_TRUST,
+  PACKAGE_ADVISORIES_URL:
+    "a fact of the network, not a behavior switch: where the api fetches the list of packages known to be malicious, for an installation that reaches outside only through an address of its own. The operator who narrows the api's outbound addresses sets it beside them. It takes no value that turns the checks off",
   PGPASSWORD:
     "pg's own variable, which the driver sends when DATABASE_URL names no password. The api reads it only to refuse compose.core.yml's public app password, as it does the one in the URL; it sets nothing of Werft's",
   PUSH_SCRATCH_DIR:
@@ -543,7 +546,6 @@ const INDEXES_BY_NAME: Readonly<Record<string, number>> = {
   "packages/adapters/runtimes/claude/src/profile.ts": 2,
   "packages/contracts/src/shared/settings.ts": 2,
   "packages/observability/src/tracing/config.ts": 1,
-  "packages/observability/src/tracing/otel-tracer.ts": 3,
   "packages/platform/src/extensions/builtin/version.ts": 1,
   "packages/platform/src/scheduler/worker-images.ts": 3,
 };
@@ -568,6 +570,7 @@ const NOT_NAMES_PASSED: Readonly<
     componentHosts: 1,
     counters: 1,
     reportingHosts: 1,
+    tracingSettings: 1,
   },
   "apps/control-host/src/api/slack-config.ts": { set: 1 },
   "apps/control-host/src/cli/demo-data.ts": { await: 1 },
@@ -575,6 +578,7 @@ const NOT_NAMES_PASSED: Readonly<
     PASS_LOOP_ROLES: 2,
     execution: 2,
     stop: 1,
+    telemetry: 1,
   },
   "apps/control-host/src/pass-loop/health.ts": { role: 1 },
   "apps/control-host/src/pass-loop/loop.ts": { role: 1 },
@@ -582,9 +586,11 @@ const NOT_NAMES_PASSED: Readonly<
     docker: 1,
     installedDescriptors: 1,
   },
+  "apps/control-host/src/slack/main.ts": { telemetry: 3 },
   "apps/control-host/src/wiring/installation-config-carry.ts": {
     createPostgresInstallationConfigStore: 1,
   },
+  "apps/control-host/src/wiring/role-telemetry.ts": { service: 1 },
   "apps/worker/src/config.ts": { egressCredentialUrl: 1, name: 1 },
   "apps/worker/src/conversation/config.ts": { name: 1 },
   "apps/worker/src/workspace.ts": { extra: 1, transport: 1 },

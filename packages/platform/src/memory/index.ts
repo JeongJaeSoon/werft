@@ -14,6 +14,7 @@ export {
   memoryFileMove,
   memoryHarvestRefusal,
 } from "./document-machine.ts";
+export { memoryFrontMatter, memoryIndexOf } from "./folder-index.ts";
 export {
   bodyBytes,
   checkMemoryFile,
@@ -34,9 +35,22 @@ export {
   memoryFolderFull,
 } from "./limits.ts";
 export {
-  type MemoryTurnPlace,
-  turnMemoryAccess,
-} from "./memory-access.ts";
+  type HeldMemoryFolder,
+  MEMORY_FOLDER_DIRECTORIES,
+  MEMORY_FOLDER_TABLE,
+  type MemoryAudience,
+  type MemoryFolderDirectory,
+  type MemoryFolderKey,
+  type MemoryPlan,
+  type MemorySaving,
+  type MemoryTurnReach,
+  memoryAccessOfPlan,
+  memoryFolderKeyText,
+  memoryFoldersFor,
+  memoryPlanOf,
+  memorySavingOf,
+  sameMemoryFolder,
+} from "./memory-folders.ts";
 export type {
   MemoryAccessStore,
   SetAgentMemoryAccessResult,
@@ -59,6 +73,8 @@ export type {
 export {
   createMemoryService,
   type MemoryHandedFile,
+  type MemoryHandedFolders,
+  type MemoryHandedUnread,
   type MemoryService,
   type WorkerMemory,
 } from "./service.ts";

@@ -27,7 +27,7 @@ import {
   type GitHubGate,
   hashToken,
   type SecretBox,
-  type SessionPlaceObserver,
+  type SessionToolsGate,
   signEgressLeaf,
 } from "@werft-ai/platform";
 import { z } from "zod";
@@ -181,7 +181,7 @@ export function createEgressForwardHandler(deps: {
       return Response.json(answer);
     } catch (error) {
       deps.logger.warn("Egress trace ID bind not answered", {
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
       return unavailable("The token could not be bound");
     } finally {
@@ -212,7 +212,7 @@ export function createEgressForwardHandler(deps: {
       return Response.json(answer);
     } catch (error) {
       deps.logger.warn("Egress identity question not answered", {
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
       return unavailable("The token's attempt could not be read");
     } finally {
@@ -252,7 +252,7 @@ export function createEgressForwardHandler(deps: {
       deps.logger.warn("Forward mark not written", {
         host,
         port,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
       return unavailable("The turn could not be marked");
     } finally {
@@ -353,7 +353,7 @@ export function createEgressForwardHandler(deps: {
       deps.logger.warn("Forward question not answered", {
         host,
         port,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
       return unavailable("The allowed addresses could not be read");
     } finally {
@@ -376,15 +376,14 @@ export function routeEgressReports(
     /** Where the object store route sends; null with checkpoints off. */
     objectStoreUrl: string | null;
     secretKey: SecretBox;
-    /** Asks Slack again before a key goes where its word has grown old. */
-    observePlace: SessionPlaceObserver;
+    tools: SessionToolsGate;
     github: Pick<GitHubGate, "sessionGrant">;
   },
   rest: (request: Request) => Promise<Response>,
 ): (request: Request) => Promise<Response> {
   const { db, logger, token } = deps;
   const record = (report: Parameters<typeof recordEgressDenial>[1]) =>
-    recordEgressDenial(db, report);
+    recordEgressDenial(db, report, logger);
   const credential = egressCredentialRoutesOf(db, deps.objectStoreUrl);
   const service = createEgressForwardService({
     read: createPostgresEgressForwardRead(db),
@@ -400,7 +399,7 @@ export function routeEgressReports(
     recordDenial: record,
     recordFailed: (error) =>
       logger.warn("Egress denial not recorded", {
-        error: error instanceof Error ? error.message : String(error),
+        error,
       }),
   });
   const forward = createEgressForwardHandler({ service, logger, token });
@@ -408,9 +407,9 @@ export function routeEgressReports(
   const authorities = createPostgresEgressCaStore(db, masterKey);
   const connectionRequest = createEgressConnectionRequestHandler({
     answer: createApiConnectionRequestService({
-      store: createPostgresApiConnectionRequests(db, masterKey),
+      store: createPostgresApiConnectionRequests(db, masterKey, logger),
       secretKey: masterKey,
-      observePlace: deps.observePlace,
+      tools: deps.tools,
       holds: (question) => service.mark(question),
       github: {
         api: (sessionId, at) => sessionGitHubApi(db, sessionId, at),

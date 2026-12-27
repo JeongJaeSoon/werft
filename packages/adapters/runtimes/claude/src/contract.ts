@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import {
   type SessionEvent,
+  THREAD_POST_REQUEST_TOOL,
   type TurnCompactionReport,
   writesToAgent,
 } from "@werft-ai/contracts";
@@ -46,7 +47,7 @@ import {
   servedMcpTools,
   type ToolDecisionObserver,
 } from "@werft-ai/runtime-core";
-import { holdsUnseen } from "@werft-ai/system";
+import { holdsUnseen, redactValue } from "@werft-ai/system";
 
 import type { ClaudeRuntimeConfig, RuntimeProfile } from "./config.ts";
 import type {
@@ -93,6 +94,14 @@ const CANCELLED: Record<CancelReason, string> = {
   expired: "No answer arrived in time",
   refused: "The answer could not be applied",
 };
+
+function shownFolder(folder: string | null) {
+  const shown = redactValue(folder);
+  return {
+    folder: shown,
+    ...(shown === folder ? {} : { folderHidden: true as const }),
+  };
+}
 
 export type ClaudeProfileConfig = Pick<
   Extract<ClaudeRuntimeConfig, { mode: "new" }>,
@@ -691,29 +700,33 @@ class ClaudeContractRun implements AgentRun {
           "The AskUserQuestion arguments are not a question that can be shown",
       };
     }
-    // An allow sends the text as the model wrote it. Where the person would
-    // not see all of it, they are not asked, and nothing is sent.
+    // An allow posts or sends the text as the model wrote it. Where the person
+    // would not see all of it, they are not asked, and nothing leaves.
+    const refusal =
+      request.tool === THREAD_POST_REQUEST_TOOL
+        ? { not: "Not posted", again: " and post that" }
+        : writesToAgent(request.tool)
+          ? { not: "Not sent", again: "" }
+          : null;
     if (
-      writesToAgent(request.tool) &&
+      refusal !== null &&
       Object.values(request.input).some(
         (value) => typeof value === "string" && holdsUnseen(value),
       )
     ) {
       return {
         behavior: "deny",
-        message:
-          "Not sent, and nobody was asked: this text holds characters people cannot see, or that change the order they read it in, such as zero-width, direction and tag characters. Write it again without them.",
+        message: `${refusal.not}, and nobody was asked: this text holds characters people cannot see, or that change the order they read it in, such as zero-width, direction and tag characters. Write it again without them${refusal.again}.`,
       };
     }
     if (
-      writesToAgent(request.tool) &&
+      refusal !== null &&
       view.kind === "permission" &&
       approvalInputHash(request.tool, view.display) !== inputHash
     ) {
       return {
         behavior: "deny",
-        message:
-          "Not sent, and nobody was asked: part of this text is hidden from people, as a password, key or token is, and as whatever follows such a word and a colon is. Write it again without that part.",
+        message: `${refusal.not}, and nobody was asked: part of this text is hidden from people, as a password, key or token is, and as whatever follows such a word and a colon is. Write it again without that part${refusal.again}.`,
       };
     }
     // What the person is offered is the redacted copy; what the engine is
@@ -736,6 +749,9 @@ class ClaudeContractRun implements AgentRun {
       inputHash,
       askedAt,
       ...view,
+      ...(view.kind === "permission" && request.folder !== undefined
+        ? shownFolder(request.folder)
+        : {}),
       ...(view.kind === "permission" && shown.length > 0
         ? { rememberOffer: shown }
         : {}),
@@ -895,13 +911,21 @@ class ClaudeContractRun implements AgentRun {
     // The mapper gives each content block an event of its own, so a call is
     // named right after the one that carries it and stored no later.
     const unplaced = [...calls];
-    const events = frame.events.flatMap((event): RuntimeEvent[] => {
+    const { maskedSecrets } = frame;
+    const events = frame.events.flatMap((event, index): RuntimeEvent[] => {
       const carried = unplaced.findIndex(
         (call) => call.toolCallId === toolCallIdOf(event),
       );
       const [call] = carried === -1 ? [] : unplaced.splice(carried, 1);
       return [
-        { type: "public", event, ...(inputs === undefined ? {} : { inputs }) },
+        {
+          type: "public",
+          event,
+          ...(inputs === undefined ? {} : { inputs }),
+          ...(index > 0 || maskedSecrets === undefined
+            ? {}
+            : { maskedSecrets }),
+        },
         ...(call === undefined
           ? []
           : [{ type: "tool.called", ...call } satisfies RuntimeEvent]),

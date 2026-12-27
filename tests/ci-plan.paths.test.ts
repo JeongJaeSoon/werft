@@ -42,33 +42,33 @@ const ROWS: [path: string, accepted: string][] = [
   ["scripts/verify/up.sh", "compose_scenes"],
   [
     ".github/workflows/ci.yml",
-    "k8s ci_core site helm ui_pack compose_scenes web otel",
+    "k8s ci_core site helm ui_pack compose_scenes otel",
   ],
   [
     ".github/actions/setup/README.md",
-    "k8s ci_core site helm ui_pack compose_scenes web otel",
+    "k8s ci_core site helm ui_pack compose_scenes otel",
   ],
   [
     ".github/scripts/ci-plan.sh",
-    "k8s ci_core site helm ui_pack compose_scenes web otel",
+    "k8s ci_core site helm ui_pack compose_scenes otel",
   ],
   [
     ".github/scripts/ci-reuse.sh",
-    "ci_core site helm ui_pack compose_scenes web otel",
+    "ci_core site helm ui_pack compose_scenes otel",
   ],
   // Only an existing .md file directly in changelog.d/ is a fragment; anything
   // else there is a path no list sorts.
   ["changelog.d/94S-1.md", "doc fragment"],
-  ["changelog.d/94S-2.md", "ci_core site helm ui_pack compose_scenes web otel"],
+  ["changelog.d/94S-2.md", "ci_core site helm ui_pack compose_scenes otel"],
+  ["changelog.d/94S-1.txt", "ci_core site helm ui_pack compose_scenes otel"],
+  ["changelog.d/a/94S-1.md", "ci_core site helm ui_pack compose_scenes otel"],
+  ["changelog.d/.md", "ci_core site helm ui_pack compose_scenes otel"],
+  // An upgrade note is one too, while it exists.
   [
-    "changelog.d/94S-1.txt",
-    "ci_core site helm ui_pack compose_scenes web otel",
+    "apps/docs/content/upgrade.d/94S-1/upgrade-compose.mdx",
+    "doc fragment site",
   ],
-  [
-    "changelog.d/a/94S-1.md",
-    "ci_core site helm ui_pack compose_scenes web otel",
-  ],
-  ["changelog.d/.md", "ci_core site helm ui_pack compose_scenes web otel"],
+  ["apps/docs/content/upgrade.d/94S-2/upgrade-compose.mdx", "site"],
   // What the kind install builds or runs: a pull request runs k8s-smoke.
   ["deploy/kind/up.sh", "k8s"],
   ["deploy/kind/smoke.sh", "k8s"],
@@ -85,15 +85,15 @@ const ROWS: [path: string, accepted: string][] = [
   ["infra/localstack/init/10-create-resources.sh", "k8s helm"],
   ["apps/worker/Dockerfile", "k8s compose_scenes"],
   ["apps/web/Dockerfile", "k8s web"],
-  [".dockerignore", "k8s ci_core site helm ui_pack compose_scenes web otel"],
-  ["bun.lock", "k8s ci_core site helm ui_pack compose_scenes web otel"],
+  [".dockerignore", "k8s ci_core site helm ui_pack compose_scenes otel"],
+  ["bun.lock", "k8s ci_core site helm ui_pack compose_scenes otel"],
   [
     "scripts/bun-install.sh",
-    "k8s ci_core site helm ui_pack compose_scenes web otel",
+    "k8s ci_core site helm ui_pack compose_scenes otel",
   ],
   [
     ".github/actions/image-cache/action.yml",
-    "k8s ci_core site helm ui_pack compose_scenes web otel",
+    "k8s ci_core site helm ui_pack compose_scenes otel",
   ],
   // App code, tests and generated API docs: no conditional job's own path.
   ["packages/db/src/a.ts", ""],
@@ -115,10 +115,10 @@ const ROWS: [path: string, accepted: string][] = [
   ["scripts/image-prune.sh", "publish"],
   ["scripts/server-commands.txt", "publish"],
   ["scripts/fetch-pinned.ts", "helm publish"],
-  ["package.json", "ci_core site helm ui_pack compose_scenes web otel publish"],
+  ["package.json", "ci_core site helm ui_pack compose_scenes otel publish"],
   [
     "apps/worker/package.json",
-    "ci_core site helm ui_pack compose_scenes web otel publish",
+    "ci_core site helm ui_pack compose_scenes otel publish",
   ],
   [
     "apps/web/package.json",
@@ -126,12 +126,12 @@ const ROWS: [path: string, accepted: string][] = [
   ],
   [
     "packages/db/package.json",
-    "ci_core site helm ui_pack compose_scenes web otel publish",
+    "ci_core site helm ui_pack compose_scenes otel publish",
   ],
-  ["bunfig.toml", "ci_core site helm ui_pack compose_scenes web otel publish"],
+  ["bunfig.toml", "ci_core site helm ui_pack compose_scenes otel publish"],
   [
     "tsconfig.base.json",
-    "ci_core site helm ui_pack compose_scenes web otel publish",
+    "ci_core site helm ui_pack compose_scenes otel publish",
   ],
   ["packages/adapters/runtimes/registry/src/index.ts", "publish"],
   ["packages/runtime-core/src/image-runtime.ts", "helm publish"],
@@ -151,21 +151,20 @@ const ROWS: [path: string, accepted: string][] = [
   [".github/workflows/pages.yml", ""],
   [".github/workflows/k8s-upgrade.yml", ""],
   // Root files other than prose and directories no list knows: everything.
-  ["biome.json", "ci_core site helm ui_pack compose_scenes web otel"],
-  ["compose.yaml", "ci_core site helm ui_pack compose_scenes web otel"],
-  ["LICENSE", "ci_core site helm ui_pack compose_scenes web otel"],
-  [
-    "new-directory/notes.md",
-    "ci_core site helm ui_pack compose_scenes web otel",
-  ],
-  [
-    "new-directory/file.md",
-    "ci_core site helm ui_pack compose_scenes web otel",
-  ],
+  ["biome.json", "ci_core site helm ui_pack compose_scenes otel"],
+  ["compose.yaml", "ci_core site helm ui_pack compose_scenes otel"],
+  ["LICENSE", "ci_core site helm ui_pack compose_scenes otel"],
+  ["new-directory/notes.md", "ci_core site helm ui_pack compose_scenes otel"],
+  ["new-directory/file.md", "ci_core site helm ui_pack compose_scenes otel"],
   // Each conditional job's own paths.
   ["apps/docs/app/page.tsx", "site"],
   ["docs/openapi.json", "site"],
   ["packages/ui/src/button.tsx", "site ui_pack web"],
+  ["packages/react/src/blocks/a.tsx", "web"],
+  // What the console is built from but does not draw: the daily run's.
+  ["packages/client/src/a.ts", ""],
+  ["packages/contracts/src/domain/a.ts", ""],
+  ["packages/core/src/a.ts", ""],
   ["scripts/ui-pack-smoke.ts", "ui_pack"],
   ["tests/compose-scenes/run.ts", "compose_scenes"],
   ["infra/compose.core.yml", "compose_scenes"],
@@ -209,6 +208,9 @@ function classify(paths: string[]) {
   mkdirSync(join(cwd, "changelog.d/a"), { recursive: true });
   for (const file of ["94S-1.md", "94S-1.txt", "a/94S-1.md", ".md"])
     writeFileSync(join(cwd, "changelog.d", file), "");
+  const note = join(cwd, "apps/docs/content/upgrade.d/94S-1");
+  mkdirSync(note, { recursive: true });
+  writeFileSync(join(note, "upgrade-compose.mdx"), "");
   const loop = FUNCTIONS.map(
     (name) => `is_${name}_path "$p" && printf ' %s' ${name};`,
   ).join(" ");

@@ -61,6 +61,7 @@ export async function botTalkWaits(
     sessionLinkId: link.id,
     notice: { message: "botTalkWaitsForPerson" },
     onceKey,
+    unasked: true,
     held: { fromTs: ts, turns: facts.lastSequence, bots: true },
   });
   // A line said already keeps its row: the mark is moved back for a

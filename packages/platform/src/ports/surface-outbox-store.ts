@@ -21,7 +21,10 @@ import type {
 import type { StoredSourceSet } from "../conversations/index.ts";
 import type { PendingRequestDisplay } from "../sessions/ports/pending-requests.ts";
 import type { SurfaceRoutineProposalCard } from "../surface/ports/routine-proposal-card.ts";
-import type { SurfacePendingPrompt } from "../surface/ports/surface-pending-prompt.ts";
+import type {
+  SurfaceOwnerPrompt,
+  SurfacePendingPrompt,
+} from "../surface/ports/surface-pending-prompt.ts";
 import type {
   SurfacePostFoot,
   SurfaceProgressDue,
@@ -135,8 +138,10 @@ export type SurfacePromptCard = {
  * with a link to the session it is about (`body.session_id`; the row has no
  * `sessionId`, see there). No request waits behind it, so it goes while that
  * person is still the agent's admin and nothing more. Keyed once per agent,
- * person and run of lowered launches (`isolationLoweredDmKey`), or once per
- * person and guest pause of a channel's agent account. The one telling a
+ * person and run of lowered launches (`isolationLoweredDmKey`), once per
+ * person and guest pause of a channel's agent account, or once per person and
+ * window of a session (`sessionSignalsDmKey`), which names the session only to
+ * who is sure to be able to open it. The one telling a
  * person that the addresses they asked for were cancelled goes to them as
  * the asker, an admin still or not (`addressRequestsCancelledDmKey`).
  * `look_around_post`: the one post at the top of a look-around routine's
@@ -161,6 +166,15 @@ export type SurfacePromptCard = {
  * monthly budget, once per agent, month and line, at the top of its home
  * channel (`threadTs` ""), with no session. It goes only while the agent
  * still stands at that line and no other organization shares the channel.
+ * `file_post`: the files a turn's agent picked, in one post with no text right
+ * under the turn's answer (`body.files`), once per link and turn. Slack holds
+ * their bytes already and nobody sees them until this send, so it is judged as
+ * the answer was, again, and never sent a second time. An image from before the
+ * kind leaves its rows pending.
+ * `thread_post`: a result a personal session attached to a thread posts to
+ * that thread with its post tool, as the agent's words over a line naming
+ * whose accounts it was made with (`body.foot`). The session has no link: the
+ * thread is its attachment's, checked again when the row is claimed.
  * `handoff_line`: a look of a thread's one line on handed-on work, with no
  * session, edited in place as `progress` is (`progressKey`). `body` holds no
  * words of the work: what they are is read as it is sent.
@@ -194,7 +208,9 @@ export const SURFACE_OUTBOX_KIND_VALUES = [
   "look_around_proposal",
   "budget_notice",
   "finish_dm",
+  "thread_post",
   "handoff_line",
+  "file_post",
 ] as const;
 export type SurfaceOutboxKind = (typeof SURFACE_OUTBOX_KIND_VALUES)[number];
 
@@ -238,7 +254,9 @@ export const SURFACE_OUTBOX_KIND_TABLE = {
   look_around_proposal: { send: "direct", aiLabelled: true, look: "answer" },
   budget_notice: { send: "direct", aiLabelled: false, look: "notice" },
   finish_dm: { send: "direct", aiLabelled: false, look: "notice" },
+  thread_post: { send: "direct", aiLabelled: true, look: "answer" },
   handoff_line: { send: "direct", aiLabelled: false, look: "notice" },
+  file_post: { send: "direct", aiLabelled: false, look: "answer" },
 } as const satisfies SurfaceOutboxKindTable;
 
 /** Every kind's row of the table; a kind missing any column does not compile. */
@@ -287,6 +305,54 @@ export function surfaceOutboxKindsSentBy<S extends SurfaceOutboxSend>(
       SURFACE_OUTBOX_KIND_TABLE[kind].send === send,
   );
 }
+
+/**
+ * What an emergency stop over a row makes of it, by kind. `ends`: it does not
+ * go, then or once the stop is over. `edits`: the same while Slack holds no
+ * post of its message; an edit of one it holds goes, and puts up no post in
+ * its place. `goes`: the stop's own line. A line of Werft's own (`look`
+ * `notice`) of an `ends` kind can be let through one by one (`under_stop`);
+ * the agent's words never are. A new kind has to say which.
+ */
+export const SURFACE_OUTBOX_UNDER_STOP = {
+  instruction: "ends",
+  reply: "ends",
+  notice: "ends",
+  failure_notice: "ends",
+  input_notice: "ends",
+  welcome: "ends",
+  action_notice: "ends",
+  model_notice: "ends",
+  input_mirror: "ends",
+  channel_notice: "ends",
+  progress: "edits",
+  reaction: "ends",
+  conversation_reply: "ends",
+  emergency_stop_notice: "goes",
+  approval_dm: "ends",
+  task_proposal: "ends",
+  routine_notice: "ends",
+  routine_proposal: "ends",
+  channel_introduction: "ends",
+  publish_notice: "ends",
+  channel_scope_notice: "ends",
+  agent_admin_dm: "ends",
+  listen_change: "ends",
+  publish_dm: "ends",
+  look_around_post: "ends",
+  look_around_proposal: "ends",
+  budget_notice: "ends",
+  finish_dm: "ends",
+  thread_post: "ends",
+  handoff_line: "edits",
+  file_post: "ends",
+} as const satisfies SurfaceOutboxUnderStopTable;
+
+/** Every kind's word; a kind without one does not compile. */
+export type SurfaceOutboxUnderStopTable = Record<
+  SurfaceOutboxKind,
+  "ends" | "edits" | "goes"
+>;
 
 /**
  * The sends a reaction gets, its lease running out included: asking again
@@ -349,6 +415,14 @@ export type SurfaceOutboxBody = {
   blocks?: unknown[];
   /** A line of Werft's own in a kind that is otherwise the agent's words. */
   look?: "notice";
+  /**
+   * On a line of Werft's own (`surfaceOutboxLook` `notice`): an emergency stop
+   * of its agent or workspace does not end it. `goes`: the one answer to what
+   * a person just did in Slack, or word no other place has. `only`: it says
+   * the agent is stopped, so it ends unsent once the stop is over. A stop of
+   * its channel ends either.
+   */
+  under_stop?: "goes" | "only";
   /**
    * On a `reply` or `conversation_reply`, set by the store: no person asked
    * for it (a routine's report, the agent speaking first), so a long one may
@@ -420,8 +494,9 @@ export type SurfaceOutboxBody = {
   looked_at?: string[];
   /**
    * On a `look_around_post` or `look_around_proposal` that tells of channels
-   * other than its own: it goes up only where nobody is a guest or of another
-   * organization, judged at each try to send.
+   * other than its own, and on a `thread_post` no person approved: it goes up
+   * only where nobody is a guest or of another organization, judged at each
+   * try to send.
    */
   members_only?: true;
   /**
@@ -459,6 +534,11 @@ export type SurfaceOutboxBody = {
   /** The line ends in a link to its row's session. */
   opens_session?: true;
   /**
+   * On a line of a thread its row names no session of: the work it tells of,
+   * which goes on elsewhere. An emergency stop there ends the line.
+   */
+  work_session_id?: string;
+  /**
    * On an `agent_admin_dm` that a repository file turned Docker on: the agent
    * its [Block] names and its link opens.
    */
@@ -481,6 +561,8 @@ export type SurfaceOutboxBody = {
    * went on in, if any, whose thread there is checked again before it goes.
    */
   finished?: { channel_id: string; session_id?: string };
+  /** On a `file_post`: Slack's ids of the files it holds unseen, and their names. */
+  files?: { id: string; title: string }[];
   /**
    * On an `approval_dm`: whether its person was told as the requester or as
    * one of the agent's admins, which is checked again before it goes.
@@ -674,6 +756,11 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
   /** Of the first answer after a session started over; else null or absent. */
   startedOver?: { outsideUnknown: boolean } | null;
   /**
+   * When the save the session went on from was made, of the first answer
+   * after it whose people were not told as it was cut off; else absent.
+   */
+  wentOnFrom?: Date;
+  /**
    * Of a turn whose worker went away: `again`, its input runs again by
    * itself, so its notice says that in place of [Continue]; `gave_up`, the
    * turn was the last such run, so its notice says the runs did not get it
@@ -686,6 +773,9 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    * a person wrote it, null when the routine is not found.
    */
   outsideRoutine?: { name: string | null; by: "guest" | "unconfirmed" };
+  /** Of a cut-off turn a person goes on from: it may have done something
+   * outside. */
+  reachedOutside?: true;
   /**
    * A failed turn a budget account refused (recordBudgetAccountRefusal):
    * its notice says so in place of "try again". `first`: the session's first
@@ -1019,8 +1109,9 @@ export type SurfaceCardClaim = SurfaceCardFence & {
   /** The session's parent conversation, as the outbox claim reads it. */
   conversationScope?: SurfaceConversationScope | null;
   /**
-   * The thread is its session's no longer: once its request ends, the card
-   * says so and neither what was asked nor the answer.
+   * The thread is its session's no longer, or its channel's calls are turned
+   * off: once its request ends, the card says so and neither what was asked
+   * nor the answer.
    */
   detached?: boolean;
   /** As on `SurfaceOutboxClaim`: held, the card is drawn as a detached one's. */
@@ -1295,6 +1386,12 @@ export interface SurfaceOutboxStore {
   }): Promise<SurfaceProgressLink | "earlier" | null>;
   /** Requests of live linked sessions without their `input_notice` row. */
   unpromptedRequests(limit: number): Promise<SurfacePendingPrompt[]>;
+  /**
+   * Requests of sessions attached to a thread for their requester alone
+   * (ThreadPersonalSession) without their `notice` row to that requester;
+   * none of a requester with no Slack account linked to the thread's team.
+   */
+  unpromptedOwnerRequests(limit: number): Promise<SurfaceOwnerPrompt[]>;
   /** Moves `sending` rows whose lease ran out to `uncertain`. */
   expireSending(): Promise<SurfaceOutboxLost[]>;
   /**
@@ -1370,6 +1467,7 @@ export type SurfaceOutboxDue = Pick<
   | "unpostedInstructions"
   | "unmirroredInputs"
   | "unpromptedRequests"
+  | "unpromptedOwnerRequests"
 >;
 
 /** A message's send from claim to settle, and the passes that close the rest. */

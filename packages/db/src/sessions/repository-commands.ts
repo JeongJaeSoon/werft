@@ -101,6 +101,7 @@ export async function withSessionEnvironment(
     input.reportsRepositoryCommands === true,
     standInKey,
     input.attachedEnvironment === true,
+    input.checksFiles === true,
   );
   return { ...binding, repositoryOnWire };
 }
@@ -250,6 +251,7 @@ export async function claimRepositoryEnvironment(
   reportsResults: boolean,
   standInKey: Buffer | null,
   setsAttached = false,
+  checksFiles = false,
 ) {
   return db.transaction(async (tx) => {
     const [session] = await tx
@@ -268,6 +270,7 @@ export async function claimRepositoryEnvironment(
         acceptsSessionEnvironment: acceptsEnvironment,
         reportsRepositoryCommands: reportsResults,
         setsAttachedEnvironment: setsAttached,
+        checksFiles,
       })
       .where(eq(attempts.id, scope.attempt_id));
     if (!acceptsEnvironment) return {};

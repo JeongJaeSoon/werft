@@ -144,8 +144,9 @@
 | `memory_candidate_releases` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `memory_candidates` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `memory_derivations` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
-| `memory_documents` | `memory` | Logbuch. 에이전트 기억 폴더의 파일. `memory/memory-store.ts`가 쓴다 |
+| `memory_documents` | `memory` | Logbuch. 에이전트 기억 폴더의 파일. `memory/memory-store.ts`가 쓰고, 폴더가 생기기 전의 파일을 폴더에 놓는 것은 `memory/put-in-folder.ts`, 사람이 옮기고 삭제하는 것은 `memory/unplaced-files.ts`다 |
 | `memory_dropped_paths` | `memory` | Logbuch. 세션의 read-write turn이 바꾸고 넘기지 못해 아직 어느 turn에도 알리지 못한 파일의 경로. 세션마다 1,000개까지 두고, 넘친 수는 경로 `''` 행 하나에 센다. release가 더하고, 다음 attempt의 mount가 가져가며, 그 attempt의 turn이 finalize되면 지운다. 세션이 닫히면 지운다(`memory/dropped-paths.ts`) |
+| `memory_folders` | `memory` | Logbuch. 에이전트 기억의 폴더. 누가 읽는지(모두, 담당 팀, 사람, 채널)를 key로 에이전트마다 하나씩 두고, 턴에 처음 줄 때 만든다(`memory/folder-rows.ts`) |
 | `memory_harvest_answers` | `memory` | Logbuch. 거두기 요청 하나에 준 답을 (세션, turn, 요청 hash)마다 한 줄로 남긴다. 같은 요청이 다시 오면 그 답을 돌려주고 아무것도 쓰지 않는다. 경로·본문·줄은 남기지 않는다. 세션의 뒤 turn이 답을 쓰면 앞 turn의 줄을 지운다 |
 | `memory_harvest_refusals` | `memory` | Logbuch. 거둘 때 거절한 파일을 (에이전트, 경로, 본문 hash)마다 한 줄로 남긴다. 본문은 남기지 않는다. 통째로 거절한 turn도 경로 `(turn)`으로 한 줄 남긴다 |
 | `memory_index_lines` | `memory` | Logbuch. 색인 파일의 줄과 그 줄을 쓴 turn의 출처. `memory/memory-store.ts`가 쓴다 |
@@ -154,6 +155,9 @@
 | `memory_revisions` | `memory` | Logbuch. 파일의 revision. `memory/memory-store.ts`가 쓴다 |
 | `memory_tombstones` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `memory_workspace_settings` | `memory` | Logbuch. 워크스페이스의 기억 상한. 턴을 내줄 때와 거둘 때 읽는다(`memory/ceiling.ts`, `memory/memory-store.ts`) |
+| `package_advisory_list` | `package-security` | Kiel. 한 행. 지금 쓰는 악성 패키지·고친 버전 목록 파일과, 새 목록을 마지막으로 받아 본 때와 그 결과 |
+| `package_versions` | `package-security` | Kiel. 세션들이 설치한 공개 패키지의 버전마다 한 행. 세션을 적지 않고, 세션을 정리해도 남는다 |
+| `session_package_versions` | `package-security` | Kiel. 어느 세션이 어느 버전을 설치했나. 기다리는 기간 전에 받은 것은 그 까닭(고친 버전, 잠금 파일)도 둔다 |
 | `look_around_channels` | `routines` | Wache. 둘러보기 회차가 볼 채널마다 한 줄: 읽었는지, 못 읽은 까닭, 글의 개수. 읽은 글은 없다. 에이전트가 자기 말로 정리한 몇 줄은 회차의 세션에 넘기거나 회차가 끝날 때 비운다. 회차가 지워지면 같이 지워진다 |
 | `look_around_marks` | `routines` | Wache. 둘러보기가 보는 저장소의 바뀜 표지(기본 브랜치의 최신 커밋, 이슈와 PR의 마지막 바뀜, 끝난 CI 실행)를 저장소와 종류마다 한 줄. api가 GitHub에서 읽어 쓰고, slack이 회차를 열지 정할 때 읽는다. 읽지 못하면 비운다 |
 | `routine_proposals` | `routines` | Wache. 사람이 Slack 채널에서 청한 routine의 초안 카드. 모델이 읽은 초안만 두고 스레드 글은 없다. 누가 [시작]을 누르면 routine을 만들고 `started`, 기한이 지나면 `expired`. 제안한 turn이 지워지면 같이 지워진다 |
@@ -201,6 +205,7 @@
 | `hidden_sessions` | `sessions` | Kiel. 관리자가 대화와 함께 숨긴 세션. 숨긴 대화마다 한 줄이고, 줄이 하나라도 있으면 숨겨진다 |
 | `installation_component_addresses` | `sessions` | Kiel |
 | `installation_config` | `sessions` | Kiel |
+| `installation_host_addresses` | `sessions` | Kiel. 설치 자신의 호스트 이름이 답한 주소와 마지막으로 답한 때. API가 물을 때마다 쓰고, 5분 안의 것은 모든 API가 함께 읽는다 |
 | `neutral_field_progress` | `sessions` | Kiel |
 | `no_approver_notices` | `sessions` | Kiel |
 | `outcome_refresh_quotas` | `sessions` | Kiel |
@@ -225,6 +230,7 @@
 | `session_repository_attachments` | `sessions` | Kiel |
 | `session_repository_commands` | `sessions` | Kiel |
 | `session_repository_pins` | `sessions` | Kiel |
+| `session_signal_windows` | `sessions` | Kiel. 세션마다 한 행. 지금 10분 창에서 막히거나 가려진 것의 수(`sessions/signal-windows.ts`) |
 | `session_stops` | `sessions` | Kiel |
 | `session_title_requests` | `sessions` | Kiel |
 | `sessions` | `sessions` | Kiel |
@@ -237,6 +243,7 @@
 | `tool_calls` | `sessions` | Kiel |
 | `tool_descriptions` | `sessions` | Kiel |
 | `turn_continuations` | `sessions` | Kiel |
+| `turn_failed_totals` | `sessions` | Kiel. 실패로 끝난 턴을 오류 코드별로 더한 수. 코드가 없는 턴은 `none`이다. `turn_settled_totals`와 같은 trigger가 함께 올린다 |
 | `turn_settled_totals` | `sessions` | Kiel. 끝난 턴을 상태·길이 칸별로 더한 수. `turns`의 trigger가 그 턴을 쓰는 transaction에서 올리고, metrics 역할이 scrape 때 읽는다 |
 | `turns` | `sessions` | Kiel |
 | `unassigned_sessions` | `sessions` | Kiel |
@@ -258,9 +265,12 @@
 | `slack_channel_kind_checks` | `surface` | Wache. 매일 채널 종류 확인이 채널마다 마지막으로 본 시각. 가장 오래 안 본 채널부터 돌게 한다 |
 | `slack_channel_lifecycle` | `surface` | Wache. Slack 채널 연결의 상태 |
 | `slack_channel_member_cache` | `surface` | Wache |
+| `session_opened_files` | `surface` | Wache. 부탁받아 연, 같은 스레드의 앞선 글에 붙은 파일. 파일의 Slack id, 글의 자리와 이름을 둔다. 글이나 파일이 Slack에서 지워지면 지우고, 앱을 지운 뒤의 정리에서 이름을 비운다 |
+| `session_sent_files` | `surface` | Wache. 에이전트가 답 아래에 올리려고 고른 파일과 어디까지 갔는지. 올리지 않았으면 까닭도 둔다. 확인에서 무엇을 찾았는지는 두지 않는다. 긴급 정지가 오면 `stopped_at`을 적고 그 뒤로 올리지 않는다. 앱을 지운 뒤의 정리에서 지운다 |
 | `session_unread_files` | `surface` | Wache. 세션의 글에 붙은 파일 가운데 작업이 읽지 못한 것. 파일의 Slack id와 까닭만 두고, 이름은 글의 행(`slack_post_authors.files`)에서 읽는다. 나중에 읽으면 지운다 |
 | `slack_config_tokens` | `surface` | Wache |
 | `slack_emoji_asks` | `surface` | Wache. 사람이 글에 붙인 이모지로 부탁한 일. 글과 이모지마다 한 행이라 여러 사람이 붙이거나 이벤트가 여러 번 와도 일은 하나다. 글 본문은 두지 않는다 |
+| `slack_held_files` | `surface` | Wache. 턴의 입력이 된 글에 붙었지만 세션이 읽지 않는 파일의 Slack id, 이름, 까닭. 옛 image가 읽지 않게 `slack_post_authors.files`와 따로 두고, 글의 행과 함께 지워진다 |
 | `slack_inbound_events` | `surface` | Wache |
 | `slack_install_states` | `surface` | Wache |
 | `slack_installations` | `surface` | Wache |
@@ -284,6 +294,10 @@
 | `session_model_usage` | `usage` | 걸침. trigger가 쓴다(사용량 집계) |
 | `session_pre_metering_cost` | `usage` | 걸침. trigger가 쓴다(사용량 집계) |
 | `inbound_events` | `inbound` | Wache. 바깥에서 에이전트로 온 일(GitHub를 읽어 본 것, 기다리기에 닿은 Slack 스레드 답장)과 그 결말 한 줄. 글은 담지 않는다. 지우지 않고, 결말 칸만 한 번 고친다. 세션 정리에서 남긴다 |
+| `monitoring_connections` | `monitoring` | 걸침. 서버의 로그·메트릭·트레이스를 보낼 곳. 줄은 하나이고 지우지 않는다. 연결을 해제하면 대상만 비워, 환경 변수의 수집기를 다시 옮겨 오지 않는다. 자격 증명은 `secret_values`에 둔다 |
+| `monitoring_metric_turns` | `monitoring` | 걸침. 메트릭을 보낼 차례와 마지막으로 보낸 누적값. 다른 api가 이어받아도 두 번 세지 않게 한다 |
+| `monitoring_signal_states` | `monitoring` | 걸침. 항목마다 마지막으로 보낸 때와 실패의 까닭. 받는 쪽이 준 글은 두지 않는다 |
+| `telemetry_sender_tokens` | `monitoring` | 걸침. slack·scheduler·reconciler가 api의 수신 포트에만 쓰는 짧은 토큰의 해시 |
 | `agent_waits` | `waits` | Wache. 에이전트가 "이 일이 생기면 이어서 할게요"를 건 한 줄. 걸 때부터 끝날 때까지 한 줄이고, 깨어나 다시 걸어도 같은 줄이다. 자리(세션 또는 대화 스레드. 둘 다 마지막으로 건 턴을 함께 적는다)와 대상(PR 체크·리뷰·머지, Slack 스레드 답장)이 같은 열린 줄은 하나이고 다시 걸면 바뀐다. 메모는 열려 있는 동안만 남는다. 세션 정리에서 남긴다 |
 | `agent_handoffs` | `handoffs` | Lotse. 에이전트가 다른 에이전트에게 맡긴 일 하나에 한 줄. 맡긴 턴(세션이나 대화)과 `send_key`가 같으면 한 줄이라 턴이 다시 돌아도 한 번만 맡긴다. 대화의 id에는 FK를 두지 않는다(Wache의 표). 처음 부탁한 사람과 그 사람이 들어온 길(`requester_auth`)을 함께 적어, 움직일 때마다 그 사람을 다시 판정한다. 세션 정리에서 남기고 제목만 비운다 |
 | `handoff_messages` | `handoffs` | Lotse. 두 에이전트가 주고받은 글. `written_key`가 같으면 한 줄이다. 온 Slack 글이 지워지거나 세션이 정리되면 글을 비운다 |

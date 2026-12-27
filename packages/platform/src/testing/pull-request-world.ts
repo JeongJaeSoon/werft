@@ -324,6 +324,7 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
   const repository = options.repository ?? fakeRepositoryReads({});
   const forge: GitHubApi = {
     maxBodyLength: options.maxBodyLength ?? 65_536,
+    history: {} as GitHubApi["history"],
     ...repository.reads,
     getRepository: async () => ({
       ...(await repository.reads.getRepository()),
@@ -360,6 +361,9 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
         (one) => one.head === branch && one.state === "open",
       );
       return open === undefined ? null : answered(open);
+    },
+    pullRequestsOpenedFrom: async () => {
+      throw new Error("not used");
     },
     createPullRequest: async (input) => {
       world.calls.push(`create ${input.head}`);

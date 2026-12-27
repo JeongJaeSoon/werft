@@ -70,6 +70,8 @@ export const WIRE_VALUES = {
   conversationCallToken: { kind: "token", prefix: "wec_", masked: true },
   titleToken: { kind: "token", prefix: "wet_", masked: true },
   judgmentToken: { kind: "token", prefix: "wej_", masked: true },
+  /** Of one of the server's processes, to hand its logs and spans to the api. */
+  telemetrySenderToken: { kind: "token", prefix: "wts_", masked: true },
   /** Between a conversation runtime and the engine beside it. */
   conversationRelayKey: {
     kind: "token",
@@ -94,6 +96,8 @@ export const LOG_IDS = [
   "turn_id",
   "conversation_turn_id",
   "attempt_id",
+  // One model call, by its number in `model_calls`.
+  "exchange_id",
   "workspace_id",
   // A conversation runtime token's id, never the token.
   "runtime_token_id",

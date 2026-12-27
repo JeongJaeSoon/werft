@@ -4,6 +4,7 @@ import { type ApiClientOptions, createApiClient } from "@werft-ai/client";
 import {
   CONFIRMED_HAND_OFF_REQUEST_TOOL,
   type PendingRequest,
+  THREAD_POST_REQUEST_TOOL,
 } from "@werft-ai/contracts";
 import { queryKeysOf, withQueryScope } from "@werft-ai/core";
 import { setupDom, setupUser } from "@werft-ai/ui/test-support/dom";
@@ -422,7 +423,7 @@ describe("ApprovalInbox", () => {
     expect(document.activeElement === toggle).toBe(true);
   });
 
-  test("받은 요청이 다른 에이전트에게 보낼 글이면 그 글을 접지 않고 줄 바꿈째 보이고, 다른 도구의 입력은 접는다", () => {
+  test("받은 요청이 다른 에이전트에게 보내거나 스레드에 올릴 글이면 그 글을 접지 않고 줄 바꿈째 보이고, 다른 도구의 입력은 접는다", () => {
     const drawn = (request: PendingRequest) =>
       renderInbox({
         open: [],
@@ -446,6 +447,17 @@ describe("ApprovalInbox", () => {
     expect(
       written.querySelectorAll('[data-slot="to-agent-note"]'),
     ).toHaveLength(1);
+
+    // So is a post to the thread, which goes to no agent.
+    const post = drawn({
+      ...permission("req_3", THREAD_POST_REQUEST_TOOL),
+      input: { text },
+    } as PendingRequest);
+    expect(post.querySelector("details")).toBeNull();
+    expect(
+      post.querySelector('[data-slot="inbox-input"] pre')?.textContent,
+    ).toBe(`text:\n${text}`);
+    expect(post.querySelector('[data-slot="to-agent-note"]')).toBeNull();
 
     const other = drawn(permission("req_2", "Bash"));
     expect(other.querySelector("details")).not.toBeNull();

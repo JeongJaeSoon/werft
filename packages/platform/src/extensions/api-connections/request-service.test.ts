@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { EntryRule } from "@werft-ai/system/entry-rules";
+import type { SessionToolsGate } from "../../access-control/index.ts";
 import { ForgeCredentialError } from "../../action/ports/forge.ts";
 import { GitHubGateError } from "../../github/ports/github-gate.ts";
 import { SecretKey } from "../../secrets/secret-cipher.ts";
+import { openTools } from "../../testing/session-tools.ts";
 import { egressClientAddressOf } from "../../workers/egress-forward-service.ts";
 import {
   type ApiConnectionCaller,
@@ -35,7 +37,6 @@ const caller: ApiConnectionCaller = {
   requesterId: "person",
   requesterSlackKind: null,
   attemptRequesters: "inside",
-  place: "internal",
   readOnly: false,
 };
 
@@ -71,8 +72,6 @@ function setUp(options: {
   fields: ApiConnectionRequestField[];
   keys?: Partial<Record<"agent" | "workspace", Map<number, string>>>;
   caller?: Partial<ApiConnectionCaller> | null;
-  /** Each token's own session, where a test drives more than one. */
-  callerOf?: (tokenHash: Uint8Array) => Partial<ApiConnectionCaller>;
   holds?: string;
   record?: () => Promise<string>;
   refused?: () => Promise<void>;
@@ -80,8 +79,8 @@ function setUp(options: {
   allowed?: EntryRule[];
   /** Whether a block row covers the address. */
   blocked?: () => Promise<boolean>;
-  /** What asking Slack about the session's channels does. */
-  observe?: (of: { sessionId: string }) => Promise<void>;
+  /** What the session's channels let it use. */
+  tools?: SessionToolsGate;
   github?: SessionGitHubIdentity;
 }) {
   const rows: ApiConnectionRequestRecord[] = [];
@@ -95,10 +94,8 @@ function setUp(options: {
         kept.push(refusal);
       }),
     blocked: options.blocked ?? (async () => false),
-    caller: async (tokenHash) =>
-      options.caller === null
-        ? null
-        : { ...caller, ...options.caller, ...options.callerOf?.(tokenHash) },
+    caller: async () =>
+      options.caller === null ? null : { ...caller, ...options.caller },
     fields: async () => options.fields,
     allowedApart: async () => options.allowed ?? null,
     key: async ({ level }) => {
@@ -117,8 +114,7 @@ function setUp(options: {
     store,
     secretKey: () => secretKey,
     holds: async () => options.holds ?? "token",
-    observePlace: { observe: options.observe ?? (async () => undefined) },
-    placeWaitMs: 50,
+    tools: options.tools ?? openTools,
     ...(options.github === undefined ? {} : { github: options.github }),
     refusalNotKept: (error) => lost.push(error),
   });
@@ -128,13 +124,12 @@ function setUp(options: {
       methods?: string[];
       path?: string;
       recorded?: string;
-      tokenHash?: Buffer;
       host?: string;
       port?: number;
     } = {},
   ) =>
     answer({
-      tokenHash: request.tokenHash ?? randomBytes(32),
+      tokenHash: randomBytes(32),
       client,
       host:
         request.host ??
@@ -211,7 +206,15 @@ test("each refusal is kept for the session's list under its own word, and a sess
       "traversal",
     ],
     [{ fields: [bearer], caller: { readOnly: true } }, sent, {}, "look_around"],
-    [{ fields: [bearer], caller: { place: "external" } }, sent, {}, "place"],
+    [
+      {
+        fields: [bearer],
+        tools: async () => ({ refused: "shared_tools_channel_off" }),
+      },
+      sent,
+      {},
+      "place",
+    ],
     [{ fields: [bearer] }, sent, {}, "no_key"],
     [
       { fields: [bearer], keys: { workspace: new Map() } },
@@ -361,9 +364,6 @@ test("another value in a key header, and two connections' stand-ins at once, are
 });
 
 test.each([
-  { place: "external" },
-  { place: "unconfirmed" },
-  { place: "stale" },
   { requesterSlackKind: "guest" },
   { requesterSlackKind: "external" },
   { requesterSlackKind: "unknown" },
@@ -504,92 +504,47 @@ test("[보안] a block row on an opened address stops its key, and so does a blo
   });
 });
 
-test("a channel heard too long ago is asked about once for requests that wait together, and no key goes out without an answer", async () => {
-  const bearer = field();
-  const fields = [bearer];
-  const keys = { workspace: new Map([[1, realValue()]]) };
-  const sent = { authorization: `Bearer ${standInOf(bearer)}` };
-  const from: Partial<ApiConnectionCaller> = { place: "stale" };
-  let asks = 0;
-  const heard = setUp({
-    fields,
-    keys,
-    caller: from,
-    observe: async () => {
-      asks += 1;
-      await Bun.sleep(5);
-      from.place = "internal";
-    },
-  });
-  const [one, two] = await Promise.all([heard.ask(sent), heard.ask(sent)]);
-  expect([one.decision, two.decision, asks]).toEqual(["allow", "allow", 1]);
-  // The next word grown old is asked for again.
-  from.place = "stale";
-  await heard.ask(sent);
-  expect(asks).toBe(2);
-  for (const observe of [
-    () => new Promise<void>(() => undefined),
-    async () => {
-      throw new Error("Slack is down");
-    },
-  ]) {
-    const silent = setUp({ fields, keys, caller: { place: "stale" }, observe });
-    expect(await silent.ask(sent)).toEqual({
-      decision: "deny",
-      reason: "place",
+test("a channel another organization shares sends the workspace's own key, and never the agent's", async () => {
+  const keys = {
+    agent: new Map([[1, realValue()]]),
+    workspace: new Map([[1, realValue()]]),
+  };
+  const decided = async (of: ApiConnectionRequestField) => {
+    const { ask, read } = setUp({
+      fields: [of],
+      keys,
+      tools: async () => ({ refused: null, shared: true }),
     });
-    expect(silent.read).toEqual([]);
-  }
+    const { decision } = await ask({
+      authorization: `Bearer ${standInOf(of)}`,
+    });
+    return [decision, read];
+  };
+  expect(await decided(field())).toEqual(["allow", ["workspace"]]);
+  expect(await decided(field({ agentId: caller.agentId }))).toEqual([
+    "deny",
+    [],
+  ]);
 });
 
-test("[보안] who asked is judged again after Slack is asked, and each session asks its own question", async () => {
+test("who asked is judged after Slack is asked about the channel", async () => {
   const bearer = field();
-  const session = () => ({
-    tokenHash: randomBytes(32),
-    from: {
-      sessionId: randomUUID(),
-      place: "stale",
-      attemptRequesters: "inside",
-    } as Partial<ApiConnectionCaller>,
-  });
-  const joined = session();
-  const kept = session();
-  const asked: string[] = [];
-  const { ask, read } = setUp({
-    fields: [bearer],
-    keys: { workspace: new Map([[1, realValue()]]) },
-    callerOf: (tokenHash) =>
-      joined.tokenHash.equals(tokenHash) ? joined.from : kept.from,
-    observe: async ({ sessionId }) => {
-      asked.push(sessionId);
-      await Bun.sleep(5);
-      for (const { from } of [joined, kept]) {
-        if (from.sessionId === sessionId) from.place = "internal";
-      }
-      // A guest's turn started while Slack was being asked.
-      if (sessionId === joined.from.sessionId) {
-        joined.from.attemptRequesters = "outside";
-      }
-    },
-  });
-  const askAs = ({ tokenHash, from }: ReturnType<typeof session>) =>
-    ask(
-      {
-        authorization: `Bearer ${apiConnectionStandIn(
-          standInKey,
-          { sessionId: from.sessionId as string, ...bearer },
-          bearer,
-        )}`,
+  // A guest's turn started, or the attempt ended, while Slack was asked.
+  for (const after of [{ attemptRequesters: "outside" }, null] as const) {
+    const options: Parameters<typeof setUp>[0] = {
+      fields: [bearer],
+      keys: { workspace: new Map([[1, realValue()]]) },
+      tools: async () => {
+        options.caller = after;
+        return { refused: null, shared: false };
       },
-      { tokenHash },
+    };
+    const { ask, read } = setUp(options);
+    expect(await ask({ authorization: `Bearer ${standInOf(bearer)}` })).toEqual(
+      { decision: "deny", reason: "place" },
     );
-  const [refused, allowed] = await Promise.all([askAs(joined), askAs(kept)]);
-  expect(refused).toEqual({ decision: "deny", reason: "place" });
-  expect(allowed).toMatchObject({ decision: "allow" });
-  expect(asked).toEqual(
-    [joined, kept].map(({ from }) => from.sessionId as string),
-  );
-  expect(read).toEqual(["workspace"]);
+    expect(read).toEqual([]);
+  }
 });
 
 test("no key is answered when its row cannot be written", async () => {
@@ -728,6 +683,15 @@ describe("[보안] a session's own requests to GitHub's API", () => {
     [{ caller: { requesterSlackKind: "unknown" } }, {}, "place"],
     [{ caller: { attemptRequesters: "outside" } }, {}, "place"],
     [{ caller: { attemptRequesters: "none" } }, {}, "place"],
+    [
+      {
+        tools: async (): ReturnType<SessionToolsGate> => ({
+          refused: "shared_tools_channel_off",
+        }),
+      },
+      {},
+      "place",
+    ],
     [
       {},
       { refusal: async (): Promise<"access_lost"> => "access_lost" },

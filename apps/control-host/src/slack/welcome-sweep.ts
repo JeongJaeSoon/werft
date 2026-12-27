@@ -125,7 +125,7 @@ export async function slackWelcomeSweepStep(
     if (sent > 0) logger.info("Slack welcome sweep pass", { sent, waiting });
   } catch (error) {
     logger.warn("Slack welcome sweep pass failed", {
-      error: error instanceof Error ? error.message : "error",
+      error,
     });
   }
 }

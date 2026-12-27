@@ -73,6 +73,7 @@ import {
 } from "./action-notices.ts";
 import { enqueueIsolationLoweredDms } from "./isolation-lowered-notices.ts";
 import { redrawParkedCards } from "./parked-card-redraws.ts";
+import { enqueueSignalDms } from "./session-signals-notices.ts";
 
 /**
  * The stream's `MODEL_NOT_ALLOWED` error event and the notice that goes with
@@ -460,15 +461,16 @@ export async function tellNotSaved(
 /**
  * The thread hears that work which still cannot be saved is given up, once a
  * stretch. Only this line counts as told: the others about a save that
- * failed do not say that anything is lost.
+ * failed do not say that anything is lost. With no thread to post to, or
+ * nothing posted, no one has been told, as when Slack never took the post.
  */
 export async function tellSavesFailing(
   tx: Database,
   input: FailingSaves & { sessionId: string },
-): Promise<Date | null> {
+): Promise<Date | null | "undelivered"> {
   const { sessionId } = input;
   const link = await sessionNoticeThread(tx, sessionId, "through_mute");
-  if (!link) return dbNow(tx);
+  if (!link) return "undelivered";
   const dedupeKey = (workspaceId: string, linkId: string) =>
     savesFailingDedupeKey(workspaceId, sessionId, input, linkId);
   const [told] = await tx
@@ -482,9 +484,10 @@ export async function tellSavesFailing(
       text: savesFailingNoticeText,
       dedupeKey,
     });
-    return written === 0 ? dbNow(tx) : null;
+    return written === 0 ? "undelivered" : null;
   }
   if (told.status === "pending" || told.status === "sending") return null;
+  if (told.status !== "sent") return "undelivered";
   // A post's ts is the time Slack took it, in seconds.
   const sentAt = Number(told.slackTs ?? Number.NaN) * 1_000;
   return Number.isFinite(sentAt) ? new Date(sentAt) : dbNow(tx);
@@ -556,6 +559,7 @@ export const slackSessionThreadNotices: SessionThreadNotices = {
   enqueueReleaseUnappliedNotices,
   enqueueWorkerImageReplacedNotices,
   enqueueIsolationLoweredDms,
+  enqueueSignalDms,
   enqueueCheckpointFallbackNotices,
   enqueueCheckpointStorageLimitNotices,
   enqueueCheckpointRefusalNotices,
@@ -591,7 +595,7 @@ export function enqueueDrainHeldNotice(
   });
 }
 
-async function enqueueThreadNotice(
+export async function enqueueThreadNotice(
   tx: Database,
   sessionId: string,
   notice: {

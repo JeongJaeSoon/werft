@@ -15,6 +15,7 @@ import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import type { SessionRow } from "./fence.ts";
 import { sessionRepositoryOf } from "./session-repository.ts";
+import { threadAttachedOf } from "./thread-attachment.ts";
 import { sessionWorkspaceMcpOf } from "./workspace-mcp-egress.ts";
 
 /**
@@ -66,6 +67,7 @@ export async function earlierConfigs(
         platformPrompt: held.platformPrompt,
         repository: sessionRepositoryOf(held),
         callerToolsDeny: builtinToolsDenyOf(held.callerLimit),
+        threadAttached: await threadAttachedOf(tx, held.id),
       },
       LEGACY_CONFIG_TOKEN,
     ),

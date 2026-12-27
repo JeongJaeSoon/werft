@@ -3,7 +3,6 @@ import {
   type IdentityStore,
   type LoginMethodStore,
   type LoginSettingsStore,
-  messageOf,
   passwordClosedTo,
   type ResolvedWebSession,
 } from "@werft-ai/platform";
@@ -50,7 +49,7 @@ export async function readPersonalNotices(
   const of = [workspaceId, userId, since] as const;
   const read = <T, E>(name: string, work: () => Promise<T>, none: E) =>
     work().catch((error: unknown) => {
-      deps.logger?.warn(`${name} notice not read`, { error: messageOf(error) });
+      deps.logger?.warn(`${name} notice not read`, { error });
       return none;
     });
   const { loginMethods } = deps;

@@ -489,7 +489,7 @@ describe("the packages route", () => {
     const auth = authorizer(`http://registry.test:${registry.port}`);
     const { server, logged } = proxy(auth.url, registry.port);
     const response = await fetch(
-      `http://127.0.0.1:${server.port}/packages/rubygems/gems/rake.gem`,
+      `http://127.0.0.1:${server.port}/packages/rubygems/gems/rake-13.0.0.gem`,
       { headers: { authorization: `Bearer ${PACKAGES_TOKEN}` } },
     );
     expect(response.status).toBe(502);

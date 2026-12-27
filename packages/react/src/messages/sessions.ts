@@ -36,6 +36,7 @@ import {
   sessionSettingsJa,
   sessionSettingsKo,
 } from "./session-settings.ts";
+import { turnOutputEn, turnOutputJa, turnOutputKo } from "./turn-output.ts";
 
 /**
  * The session module's default messages. The web console spreads them into
@@ -177,9 +178,9 @@ export const sessionsKo = {
   "session.blocked.sourceDeleted":
     "원본 Slack 메시지가 지워져 세션이 멈췄습니다.",
   "session.checkpointHeld.tooLarge":
-    "작업 공간이 저장 지점의 크기 상한을 넘어 저장하지 못했습니다. 저장할 때까지 이 세션이 작업 자리를 계속 씁니다. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀립니다. 커밋은 256 MiB까지만 저장되므로, 큰 파일을 커밋했다면 그 커밋도 되돌려야 합니다.",
+    "작업 공간이 저장 지점의 크기 상한을 넘어 저장하지 못했습니다. 계속 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경은 사라집니다. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀립니다. 커밋은 256 MiB까지만 저장되므로, 큰 파일을 커밋했다면 그 커밋도 되돌려야 합니다.",
   "session.checkpointHeld.failed":
-    "작업 공간의 저장 지점을 남기지 못했습니다. 저장할 때까지 이 세션이 작업 자리를 계속 씁니다.",
+    "작업 공간의 저장 지점을 남기지 못했습니다. 계속 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경은 사라집니다.",
   "session.progress.tools": "도구 호출 {count}",
   "session.progress.toolsAtLeast": "도구 호출 {count}+",
   "session.progress.time": "시간 {duration}",
@@ -204,6 +205,7 @@ export const sessionsKo = {
   "action.tool.closePullRequest": "PR 닫기",
   "action.tool.reopenPullRequest": "PR 다시 열기",
   "action.tool.attachRepository": "저장소 붙이기",
+  "action.tool.postToThread": "스레드에 올리기",
   "action.tool.handOffWork": "다른 에이전트에게 맡기기",
   "action.tool.answerAgent": "에이전트의 질문에 답하기",
   "action.tool.useTool": "{tool} 도구 사용",
@@ -411,6 +413,8 @@ export const sessionsKo = {
   "session.event.workerGone": "하던 턴이 끊겼습니다.",
   "session.event.workerGoneNote":
     "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
+  "session.event.cutTurnOutsideNote":
+    "이어서 하면, push나 댓글처럼 바깥에 이미 한 일이 있는지 먼저 확인하라고 에이전트에게 알립니다.",
   "session.event.storageUnavailable":
     "저장 서버에 닿지 못해 이 요청이 멈췄습니다. 이 요청에서 바뀐 파일은 저장되지 않았습니다.",
   "session.event.cutTurnRetrying": "하던 턴이 끊겨 다시 시도합니다.",
@@ -486,6 +490,8 @@ export const sessionsKo = {
   ...inputWaitsKo,
   "session.event.heavyTokenUsePaused":
     "토큰을 많이 써서 일시 정지했습니다. 계속하려면 메시지를 남겨 주세요.",
+  "session.event.threadPostsStopped":
+    "긴급 정지로 스레드에 올라가지 않은 글이 있습니다. 정지를 풀어도 저절로 올라가지 않습니다.",
   "session.event.agentDeleted": "에이전트가 삭제되어 이 작업을 멈췄습니다.",
   "session.event.permissionRevoked":
     "이 작업을 요청한 사람이나 API 키의 권한이 거둬져 멈췄습니다.",
@@ -496,18 +502,7 @@ export const sessionsKo = {
   "session.event.turnCancelled": "이 작업은 취소되었습니다.",
   "session.event.noApproverChannel":
     "이 요청을 승인할 수 있는 사람이 이 채널에 없어 진행하지 않았습니다. 에이전트 관리자가 이 채널에 참여하고 Slack 계정을 연결하게 해 주세요.",
-  "session.event.init": "세션 시작",
-  "session.event.vcsChanged": "작업 트리 변경",
-  "session.event.thinkingTokens": "생각 중 ({count})",
-  "session.event.thought": "생각함",
-  "session.event.toolResult": "{tool} 결과",
-  "session.event.toolResult.unknown": "도구 결과",
-  "session.event.toolResult.ok": "성공",
-  "session.event.toolResult.error": "오류",
-  "session.event.toolResult.lines": "{count}줄",
-  "session.event.result.success": "턴 완료",
-  "session.event.result.other": "턴 끝남({subtype})",
-  "session.event.result.tokens": "토큰 {count}",
+  ...turnOutputKo,
 } as const;
 
 export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
@@ -652,9 +647,9 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.blocked.sourceDeleted":
     "The Slack message it came from was deleted, so the session stopped.",
   "session.checkpointHeld.tooLarge":
-    "The workspace is over the checkpoint storage limit, so it could not be saved. Until it is, this session keeps holding its place to run. Delete large files or move them out of the workspace to free it. Commits are saved only up to 256 MiB, so a commit that added a large file has to be undone too.",
+    "The workspace is over the checkpoint storage limit, so it could not be saved. If it still cannot be saved, the work stops and the changes that were not saved are lost. Delete large files or move them out of the workspace to free it. Commits are saved only up to 256 MiB, so a commit that added a large file has to be undone too.",
   "session.checkpointHeld.failed":
-    "The workspace could not be saved to a checkpoint. Until it is, this session keeps holding its place to run.",
+    "The workspace could not be saved to a checkpoint. If it still cannot be saved, the work stops and the changes that were not saved are lost.",
   "session.progress.tools": "Tool calls {count}",
   "session.progress.toolsAtLeast": "Tool calls {count}+",
   "session.progress.time": "Time {duration}",
@@ -679,6 +674,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "action.tool.closePullRequest": "Close a PR",
   "action.tool.reopenPullRequest": "Reopen a PR",
   "action.tool.attachRepository": "Attach a repository",
+  "action.tool.postToThread": "Post to thread",
   "action.tool.handOffWork": "Hand work to another agent",
   "action.tool.answerAgent": "Answer an agent's question",
   "action.tool.useTool": "Use the {tool} tool",
@@ -895,6 +891,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.workerGone": "The turn was cut off.",
   "session.event.workerGoneNote":
     "Work done after the last save may still be there.",
+  "session.event.cutTurnOutsideNote":
+    "If you continue, the agent is told to check first for anything it already did outside, such as a push or a comment.",
   "session.event.storageUnavailable":
     "Stopped because the storage server couldn't be reached. Files changed in this request weren't saved.",
   "session.event.cutTurnRetrying": "The turn was cut off. Trying again.",
@@ -973,6 +971,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   ...inputWaitsEn,
   "session.event.heavyTokenUsePaused":
     "Paused because this work has used a lot of tokens. Send a message to keep going.",
+  "session.event.threadPostsStopped":
+    "A message was not posted to the thread because of an emergency stop. It will not be posted automatically after the stop is lifted.",
   "session.event.agentDeleted":
     "This work stopped because the agent was deleted.",
   "session.event.permissionRevoked":
@@ -984,18 +984,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.turnCancelled": "This work was cancelled.",
   "session.event.noApproverChannel":
     "No one in this channel can approve this request, so it was not carried out. Ask an agent admin to join this channel and connect their Slack account.",
-  "session.event.init": "Session started",
-  "session.event.vcsChanged": "Working tree changed",
-  "session.event.thinkingTokens": "Thinking ({count})",
-  "session.event.thought": "Thought",
-  "session.event.toolResult": "{tool} result",
-  "session.event.toolResult.unknown": "Tool result",
-  "session.event.toolResult.ok": "Succeeded",
-  "session.event.toolResult.error": "Failed",
-  "session.event.toolResult.lines": "{count} lines",
-  "session.event.result.success": "Turn complete",
-  "session.event.result.other": "Turn ended ({subtype})",
-  "session.event.result.tokens": "{count} tokens",
+  ...turnOutputEn,
 };
 
 export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
@@ -1136,9 +1125,9 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.blocked.sourceDeleted":
     "元の Slack メッセージが削除されたため、セッションは停止しました。",
   "session.checkpointHeld.tooLarge":
-    "作業スペースが保存ポイントの容量上限を超えたため、保存できませんでした。保存できるまで、このセッションは作業枠を使い続けます。大きなファイルを削除するか作業スペースの外へ移すと解放されます。コミットは 256 MiB までしか保存されないため、大きなファイルをコミットした場合はそのコミットも取り消す必要があります。",
+    "作業スペースが保存ポイントの容量上限を超えたため、保存できませんでした。このまま保存できないと作業を止め、保存できなかった変更は失われます。大きなファイルを削除するか作業スペースの外へ移すと解放されます。コミットは 256 MiB までしか保存されないため、大きなファイルをコミットした場合はそのコミットも取り消す必要があります。",
   "session.checkpointHeld.failed":
-    "作業スペースの保存ポイントを残せませんでした。保存できるまで、このセッションは作業枠を使い続けます。",
+    "作業スペースの保存ポイントを残せませんでした。このまま保存できないと作業を止め、保存できなかった変更は失われます。",
   "session.progress.tools": "ツール呼び出し {count}",
   "session.progress.toolsAtLeast": "ツール呼び出し {count}+",
   "session.progress.time": "時間 {duration}",
@@ -1163,6 +1152,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "action.tool.closePullRequest": "PRをクローズ",
   "action.tool.reopenPullRequest": "PRを再オープン",
   "action.tool.attachRepository": "リポジトリ追加",
+  "action.tool.postToThread": "スレッドに投稿",
   "action.tool.handOffWork": "別のエージェントへの依頼",
   "action.tool.answerAgent": "エージェントの質問への回答",
   "action.tool.useTool": "{tool}ツールの使用",
@@ -1369,6 +1359,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.workerGone": "作業中のターンが途切れました。",
   "session.event.workerGoneNote":
     "最後の保存の後に行った作業は残っている場合があります。",
+  "session.event.cutTurnOutsideNote":
+    "続けると、push やコメントなど、外部ですでに行ったことがないか先に確認するよう、エージェントに伝えます。",
   "session.event.storageUnavailable":
     "保存サーバーに接続できず、この依頼は止まりました。この依頼で変更したファイルは保存されていません。",
   "session.event.cutTurnRetrying":
@@ -1448,6 +1440,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   ...inputWaitsJa,
   "session.event.heavyTokenUsePaused":
     "トークンを多く使ったため一時停止しました。続けるにはメッセージを残してください。",
+  "session.event.threadPostsStopped":
+    "緊急停止のため、スレッドに投稿されなかったメッセージがあります。停止が解除されても自動では投稿されません。",
   "session.event.agentDeleted":
     "エージェントが削除されたため、この作業を停止しました。",
   "session.event.permissionRevoked":
@@ -1459,18 +1453,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.turnCancelled": "この作業はキャンセルされました。",
   "session.event.noApproverChannel":
     "このチャンネルにはこのリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者にこのチャンネルへの参加とSlackアカウントの連携を依頼してください。",
-  "session.event.init": "セッション開始",
-  "session.event.vcsChanged": "作業ツリーの変更",
-  "session.event.thinkingTokens": "思考中（{count}）",
-  "session.event.thought": "思考内容",
-  "session.event.toolResult": "{tool}の結果",
-  "session.event.toolResult.unknown": "ツール結果",
-  "session.event.toolResult.ok": "成功",
-  "session.event.toolResult.error": "エラー",
-  "session.event.toolResult.lines": "{count}行",
-  "session.event.result.success": "ターン完了",
-  "session.event.result.other": "ターン終了（{subtype}）",
-  "session.event.result.tokens": "{count}トークン",
+  ...turnOutputJa,
   "session.events.more": "もっと見る",
   "session.events.less": "閉じる",
   "session.events.table": "表",

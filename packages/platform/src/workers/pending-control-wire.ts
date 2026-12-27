@@ -1,4 +1,5 @@
 import {
+  type AllowCheckRequest,
   INT4_MAX,
   type PendingControlRequest,
   type PendingControlResponse,
@@ -12,6 +13,7 @@ import type {
   PendingControlInput,
   PendingControlQuiet,
   PendingControlResult,
+  SessionAllowInput,
   WorkerPendingStore,
 } from "../sessions/ports/pending-requests.ts";
 import type {
@@ -181,6 +183,23 @@ export function pendingControlInputOf(
               : { declined: request.boundary_stop_declined },
         }
       : {}),
+  };
+}
+
+/** What a worker's `/allow-check` asks of the store. */
+export function allowCheckInputOf(
+  fence: WorkerFence,
+  request: AllowCheckRequest,
+  olderWorker: boolean,
+): SessionAllowInput {
+  return {
+    fence,
+    grantRequestId: request.request_id,
+    turnId: request.turn_id,
+    allow: request.allow,
+    inputHash: request.input_hash,
+    ...(request.folder === undefined ? {} : { folder: request.folder }),
+    ...(olderWorker ? { olderWorker: true as const } : {}),
   };
 }
 

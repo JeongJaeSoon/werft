@@ -4,6 +4,7 @@ import {
   slackStartChannelSchema,
   surfaceKindSchema,
 } from "../agents/surfaces.ts";
+import { SENT_FILE_KEPT_VALUES } from "../domain/sent-file.ts";
 import { TURN_FILE_UNREAD_VALUES } from "../domain/turn-file-unread.ts";
 import {
   attemptIdSchema,
@@ -128,10 +129,35 @@ export const turnUnreadFileSchema = z.object({
   }),
   reason: z.enum(TURN_FILE_UNREAD_VALUES).meta({
     description:
-      "`no_permission`: the agent's Slack app may read no files. `unsupported`: neither a picture, a PDF nor text. `external`: kept outside Slack. `failed`: it did not arrive, and is asked for again.",
+      "`no_permission`: the agent's Slack app may read no files. `too_large`: over 64 MB. `too_many`: past the first 20 files of its message. `outsider`: posted by a person of another organization. `unknown_poster`: Slack did not say who posted it. `unsupported`: of a kind read before v0.6.21 refused. `external`: kept outside Slack. `failed`: it did not arrive, and is asked for again.",
   }),
 });
 export type TurnUnreadFile = z.infer<typeof turnUnreadFileSchema>;
+
+export const turnUnsentFileSchema = z.object({
+  path: z.string().min(1).meta({
+    description: "Where the agent made it, from the session's workspace.",
+  }),
+  reason: z.enum(SENT_FILE_KEPT_VALUES).meta({
+    description:
+      "`secret`: its name or contents have a value given to the session as a secret. `unchecked`: it could not be opened to be checked. `too_large`: over what the session keeps. `missing`: not there once the turn ended. `shared`: the channel is shared with another organization, or Slack did not say. `no_answer`: the answer it goes under is not in Slack, or its thread takes no more. `withheld`: someone in the channel may not read what the session read. `no_permission`: the agent's Slack app may post no files. `refused`: Slack did not take it. `unsure`: Slack did not confirm it. `stopped`: an emergency stop came first.",
+  }),
+});
+export type TurnUnsentFile = z.infer<typeof turnUnsentFileSchema>;
+
+const mcpRefusalSchema = z.union([
+  z.object({
+    server: z.string(),
+    reason: z.enum(["reconnect", "forbidden"]),
+    account: z.enum(["own", "agent", "workspace"]).meta({
+      description: "Whose account the call was to go out on.",
+    }),
+  }),
+  z.object({
+    server: z.string(),
+    reason: z.enum(["not_connected", "no_account", "blocked", "unavailable"]),
+  }),
+]);
 
 export const turnSummarySchema = z.object({
   turn_id: turnIdSchema,
@@ -217,14 +243,30 @@ export const turnSummarySchema = z.object({
     description:
       "The files attached to the turn's message, or to an answer it asked for, that the agent could not read. Absent when there are none, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field.",
   }),
+  unsent_files: z.array(turnUnsentFileSchema).min(1).optional().meta({
+    description:
+      "The files the agent picked to go under its answer in Slack that are not there. Absent when there are none, for a deleted source, and from a server before the field.",
+  }),
   slack_late_answers: z.array(z.string().min(1)).min(1).optional().meta({
     description:
       "The answers the agent gave on its own after the turn ended (`after_turn`) that were not posted to the Slack thread, as a day had passed since each was given: the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field.",
   }),
+  thread_posts_stopped: z.literal(true).optional().meta({
+    description:
+      "Present when a post this turn made to the Slack thread its session is attached to did not go up, as an emergency stop met it. It is not posted later by itself; the mark goes once the session posts the same text anew. Absent otherwise, for a deleted source, and from a server before the field.",
+  }),
   terminal_reason: z.string().min(1).nullable(),
+  error_code: z.string().min(1).nullable().default(null).meta({
+    description:
+      "The code of the error that ended a `failed` turn; the logs, the metrics and the turn's trace carry the same one. When the model gave no answer: `PROVIDER_BUSY` (its provider turned the call away for its load), `PROVIDER_REFUSED` (it did not take the connection's key, permission or payment), `PROVIDER_UNREACHED` (it could not be reached), `PROVIDER_INTERRUPTED` (its answer was cut off partway) or `PROVIDER_FAILED` (any other error of its). Otherwise one of `BACKEND_UNAVAILABLE`, `BUDGET_EXCEEDED`, `CATALOG_MISMATCH`, `FORBIDDEN`, `LAUNCH_FAILED`, `SESSION_STOPPED`, `SOURCE_DELETED`, `WORKER_OWNERSHIP_LOST` and `WORKSPACE_QUOTA_EXCEEDED`. More may be added. Null for a turn that did not fail, for a failure no code names, when Slack deleted the message the turn's instruction came from, and from a server before the field.",
+  }),
   prepended_turn_id: turnIdSchema.nullable().default(null).meta({
     description:
       "The turn right before this one, which ended `failed` with `terminal_reason` `worker_ownership_lost`, `worker_gone` or `storage_unavailable`, whose input the worker was given first, after a line saying that request was cut off midway: that input came after the checkpoint this turn starts from. Recorded when the turn is first handed to a worker, and a retried delivery gives it once, never twice. Null when no such turn came right before, when the turn was started by continuing it (`POST /v1/sessions/{id}/turns/{turn_id}/continue`, or the platform running it again by itself), when that turn left a trace of reaching outside (a call let out to an allowed address, an accepted MCP tool call), when its message was deleted, when the turn has not yet been handed over, and from a server before the field.",
+  }),
+  may_have_reached_outside: z.boolean().optional().meta({
+    description:
+      "True on a turn that was cut off after its request may have done something outside (a call let out to an allowed address, a push, an accepted MCP tool call), in this turn or in one it went on from. A turn that continues it is told to look first whether that is already done. Absent on any other turn, and from a server before the field.",
   }),
   checkpoint_revision: revisionSchema.nullable().meta({
     description:
@@ -267,6 +309,10 @@ export const turnSummarySchema = z.object({
       description:
         "MCP servers the turn called on the `used` account, not the person's own: theirs needs `sign_in_again`, or is `not_connected` and the call could write. With `none` there was no other account and the server had no tools: said of the session's first turn so, until they sign in.",
     }),
+  mcp_refusals: z.array(mcpRefusalSchema).optional().meta({
+    description:
+      "MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `no_account`, nobody has, and the server takes none of a person's own; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. Only in what the person who asked for the turn reads.",
+  }),
 });
 export const turnDetailSchema = turnSummarySchema.extend({
   result: z.unknown().nullable(),
@@ -284,6 +330,7 @@ export type PostSessionMessageResponse = z.infer<
   typeof postSessionMessageResponseSchema
 >;
 export type TurnSummary = z.infer<typeof turnSummarySchema>;
+export type McpRefusal = z.infer<typeof mcpRefusalSchema>;
 /** One server a turn used another account than the person's own on, or none. */
 export type OwnAccountUnused = NonNullable<
   TurnSummary["own_accounts_unused"]

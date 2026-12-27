@@ -17,6 +17,7 @@ import {
   testSpecSource,
 } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
+import { openTools } from "../testing/session-tools.ts";
 import { WERFT_MCP_UPSTREAM_PATH } from "./mcp-egress/werft-mcp-egress.ts";
 import type {
   WorkerBinding,
@@ -308,6 +309,7 @@ describe("the built-in werft server's egress route", () => {
       {
         workspaceMcp: {
           store: workspaceStore,
+          tools: openTools,
           credentialFor: async () => null,
         },
         ...(withKey

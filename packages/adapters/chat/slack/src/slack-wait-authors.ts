@@ -1,8 +1,7 @@
-import {
-  type AskedAuthor,
-  type AuthorStanding,
-  messageOf,
-  type WaitAuthorStore,
+import type {
+  AskedAuthor,
+  AuthorStanding,
+  WaitAuthorStore,
 } from "@werft-ai/platform";
 import { SlackRateLimitedError } from "./slack-config-api.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
@@ -45,7 +44,7 @@ export async function checkWaitAuthors(deps: {
   } catch (error) {
     // The pass's other work goes on; the wait is asked for again, or ends.
     deps.logger.warn("A wait's writers were not asked about", {
-      error: messageOf(error),
+      error,
     });
   }
 }

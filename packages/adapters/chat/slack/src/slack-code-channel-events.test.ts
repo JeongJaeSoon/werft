@@ -5,6 +5,7 @@ import {
   codeChannelId,
   SLACK_CHANNEL_THREAD_TS,
   type SlackBlockActionsPayload,
+  type SlackEphemeralBlockActionsPayload,
 } from "@werft-ai/contracts";
 import type {
   CodeChannelStore,
@@ -12,6 +13,7 @@ import type {
   SurfaceInboundClaim,
 } from "@werft-ai/platform";
 import {
+  alonePressInCodeChannel,
   createSlackCodeChannelEvents,
   createSlackCodeChannelInput,
   placeInCodeChannel,
@@ -123,6 +125,23 @@ describe("what is said in a code channel", () => {
     expect(await pressInCodeChannel(deps, APP, elsewhere)).toBe(elsewhere);
     const off = payload("C0CODE");
     expect(await pressInCodeChannel({}, APP, off)).toBe(off);
+  });
+
+  test("so is a press on what one person alone sees there", async () => {
+    const payload = (id: string) =>
+      ({
+        team: { id: APP.teamId },
+        channel: { id },
+        container: { message_ts: "960.1" },
+      }) as unknown as SlackEphemeralBlockActionsPayload;
+    const deps = { codeChannels: store };
+    const there = await alonePressInCodeChannel(deps, APP, payload("C0CODE"));
+    expect(there.container).toMatchObject({
+      message_ts: "960.1",
+      thread_ts: SLACK_CHANNEL_THREAD_TS,
+    });
+    const elsewhere = payload("C0OTHER");
+    expect(await alonePressInCodeChannel(deps, APP, elsewhere)).toBe(elsewhere);
   });
 });
 

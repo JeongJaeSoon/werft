@@ -1,4 +1,4 @@
-import { type PendingRequest, writesToAgent } from "@werft-ai/contracts";
+import type { PendingRequest } from "@werft-ai/contracts";
 import {
   Button,
   CodeBlock,
@@ -15,6 +15,7 @@ import {
 import { Busy } from "../components/session/busy.tsx";
 import { ClassifierNote } from "../components/session/classifier-note.tsx";
 import { useExpired } from "../components/session/expiry.ts";
+import { readWhole } from "../components/session/input-text.ts";
 import { InputView } from "../components/session/input-view.tsx";
 import { markdownPlainText } from "../components/session/markdown-text.ts";
 import { QuestionCard } from "../components/session/question-card.tsx";
@@ -23,7 +24,7 @@ import { useWerft } from "../provider.tsx";
 import { useAnswer, useSessionEvents, useSessionTurns } from "../sessions.ts";
 import { type SessionActionProps, useRefusal } from "./session-actions.tsx";
 import { chatItems } from "./session-chat.tsx";
-import { useBlockText } from "./text.ts";
+import { inputNamesOf, useBlockText } from "./text.ts";
 import { instructionOf } from "./turn-words.tsx";
 
 /** The design's small buttons: 10px sides and a 1px edge, the filled one's in its own colour. */
@@ -149,13 +150,8 @@ export function InboxRequest({
           <div className="mt-2">
             <InputView
               request={request}
-              names={{
-                tool: t("session.input.tool"),
-                change: t("session.input.change"),
-                reason: t("session.input.reason"),
-              }}
-              // What an allow sends another agent is read whole, not folded.
-              {...(writesToAgent(request.tool)
+              names={inputNamesOf(t)}
+              {...(readWhole(request.tool)
                 ? {}
                 : { rawLabel: t("session.input.raw") })}
             />

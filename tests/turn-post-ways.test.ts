@@ -66,6 +66,8 @@ const ORIGINS: Record<string, string[]> = {
     ALONE,
     TOGETHER,
   ],
+  // The post of the person whose own session it is.
+  "packages/platform/src/surface/own-account-work.ts": [ALONE],
 };
 
 test("each place that gives a turn its posts has its way in the test that judges them", async () => {
@@ -123,13 +125,15 @@ test("each place that names a post read beside a turn's own keeps who wrote it",
     [`${db}/surface/channel-introduction-turns.ts`]: 1,
     // A session's own message and the replies taken together with it.
     [`${db}/surface/session-input-participation.ts`]: 1,
+    // An earlier message of a session's thread whose file its agent opened.
+    [`${db}/surface/thread-files.ts`]: 1,
   });
 });
 
-test("all three judgments read the writers from the one list", () => {
+test("all four judgments read the writers from the one list", () => {
   const file = `${db}/sessions/attempt-requesters.ts`;
   const text = sources.find(({ path }) => path === file)?.text ?? "";
-  expect(text.match(/of await voicesOf\(/g)).toHaveLength(3);
+  expect(text.match(/of await voicesOf\(/g)).toHaveLength(4);
   expect(text.match(/\btext_authors\b/g)).toHaveLength(1);
   expect(
     sources

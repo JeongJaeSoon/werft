@@ -66,6 +66,14 @@ const EPHEMERAL_UNREACHABLE: ReadonlySet<string> = new Set([
   "user_not_found",
 ]);
 
+/** Errors of Slack's own after which it may have done what was asked. */
+const IN_DOUBT: ReadonlySet<string> = new Set([
+  "fatal_error",
+  "internal_error",
+  "request_timeout",
+  "service_unavailable",
+]);
+
 export function slackOutboxSettleFor(
   attempts: number,
   response: SlackSendResponse,
@@ -146,6 +154,7 @@ export type RowDeliveryDeps = {
     | "editMessage"
     | "deleteMessage"
     | "addReaction"
+    | "postFiles"
   > &
     Partial<SlackDirectMessageApi>;
   /** Null when the app has no readable token: the row waits, unsent. */
@@ -206,6 +215,10 @@ const blocksRefused = (response: SlackSendResponse) => {
 // Nothing but formatting marks left: Slack would show an empty message.
 const isBlank = (text: string) => /^[\s*_~`>#|-]*$/.test(text);
 
+/** Whether Slack would show nothing of a text that says something. */
+export const slackShowsNothing = (text: string, guard: SlackTextGuard) =>
+  !isBlank(text) && isBlank(slackOutboxText({ text: guard(text) }, guard));
+
 /**
  * The row with the one guard its text goes through: on its Markdown here, and
  * again on the text Slack reads once rendered (the render can join pieces),
@@ -259,7 +272,9 @@ function guardedRow(
         foot,
       ).length;
       const rendered =
-        kind === "input_notice" && body.blocks !== undefined
+        // A card's text is escaped already, whoever sees it.
+        (kind === "input_notice" || kind === "notice") &&
+        body.blocks !== undefined
           ? body.text
           : slackOutboxText(body, guard, reserve);
       const shown = orEmpty(body, rendered) ?? body;
@@ -561,6 +576,48 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     return outcomeOf(slackOutboxSettleFor(attempts, response));
   };
 
+  // Shows files Slack holds unseen, in one post. The call is made once: asked
+  // again it could show them twice, so only a refusal for the rate limit is,
+  // and an answer that leaves doubt is `uncertain`. Slack names no post in its
+  // answer, so the row keeps its thread's, as a reaction's does.
+  const postFiles = async (
+    botToken: string,
+    claim: SurfaceOutboxClaim,
+    attempts: number,
+  ): Promise<DeliveryOutcome> => {
+    if (deps.slack.postFiles === undefined) {
+      return { kind: "failed", code: "unsupported" };
+    }
+    let response: SlackSendResponse;
+    try {
+      response = await deps.slack.postFiles(botToken, {
+        channelId: claim.channelId,
+        threadTs: claim.threadTs,
+        files: claim.body.files ?? [],
+      });
+    } catch (error) {
+      return {
+        kind: "uncertain",
+        code: error instanceof SlackApiError ? error.code : "send_threw",
+      };
+    }
+    const body = response.body as { ok?: unknown; error?: unknown } | null;
+    if (body?.ok === true) return { kind: "sent", ref: claim.threadTs };
+    if (response.httpStatus === 429 || body?.error === "ratelimited") {
+      return outcomeOf(slackOutboxSettleFor(attempts, response));
+    }
+    const code =
+      typeof body?.error === "string"
+        ? body.error
+        : `http_${response.httpStatus}`;
+    const refused =
+      response.httpStatus < 500 &&
+      (body === null
+        ? response.httpStatus >= 400
+        : body.ok === false && !IN_DOUBT.has(code));
+    return { kind: refused ? "failed" : "uncertain", code };
+  };
+
   const deliver = async (input: RowDeliveryInput): Promise<DeliveryOutcome> => {
     const { row, attempts } = input;
     const { guard, dropped, body: said, words } = guardedRow(row);
@@ -585,6 +642,13 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     // Nor does a row that would stand at the top of a DM, however written.
     if (slackOutboxDmThreadRefused(claim)) {
       return { kind: "failed", code: SLACK_DM_THREAD_REQUIRED_CODE };
+    }
+    // A post is its own words or nothing: none stand in for them.
+    if (
+      claim.kind === "thread_post" &&
+      slackShowsNothing(row.body.text, guard)
+    ) {
+      return { kind: "failed", code: "empty_text" };
     }
     let botToken: string | null;
     try {
@@ -611,6 +675,9 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       claim = { ...claim, body: { ...claim.body, text: postedAs.text } };
     }
     if (claim.kind === "reaction") return react(botToken, claim, attempts);
+    if (claim.kind === "file_post") {
+      return postFiles(botToken, claim, attempts);
+    }
 
     // A card's text is its own, escaped and linked already.
     // A model notice links the session, where the fix is made; an approval

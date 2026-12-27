@@ -3,6 +3,7 @@
 
 // The built-in werft server belongs to this domain (extensions/builtin).
 export {
+  THREAD_POST_REQUEST_TOOL,
   toolInputSchema,
   WERFT_MCP_METHODS,
   type WerftMcpCall,
@@ -49,8 +50,7 @@ export {
 } from "./mcp/session-attachments.ts";
 export {
   type InstallationHostsCause,
-  installationHostsRetry,
-  installationHostsUnknown,
+  installationHostsRefusal,
 } from "./ports/installation-hosts.ts";
 export {
   WORKSPACE_MCP_WORKSPACE,

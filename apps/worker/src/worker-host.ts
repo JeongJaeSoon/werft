@@ -21,6 +21,7 @@ import {
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
 } from "@werft-ai/contracts";
 import {
+  type AgentInput,
   type AgentRun,
   type EventCodec,
   isOwnershipLost,
@@ -60,7 +61,11 @@ import {
   scrubbingLogger,
 } from "./secret-scrubber.ts";
 import { protectSession, type TelemetrySession } from "./telemetry/session.ts";
-import { type CheckpointSpan, NO_TURN_SPANS } from "./telemetry/turn-spans.ts";
+import {
+  type CheckpointSpan,
+  NO_TURN_SPANS,
+  turnStart,
+} from "./telemetry/turn-spans.ts";
 import { ToolAuditCollector } from "./tool-audit.ts";
 import { LIMIT_CUTS, type TurnLimit } from "./turn-limits.ts";
 import { TurnPhases } from "./turn-phases.ts";
@@ -84,6 +89,7 @@ import {
   INTERRUPT_GRACE_MS,
   inputUuid,
   limitTerminal,
+  logFinalized,
   MEMORY_HARVEST_BUDGET_MS,
   PARK_NOT_NOW_MAX,
   RELEASE_RESERVE_MS,
@@ -494,7 +500,7 @@ export class WorkerHost {
         ? { policyDigest: permissionPolicyDigest(claim.runtime_config) }
         : {}),
     });
-    const toolAudit = new ToolAuditCollector({
+    const toolAudit = new ToolAuditCollector(claim.runtime_config, {
       scrubber: () => this.scrubber,
       turnId: () => this.scope.turn_id,
       requestOf: (localId) => this.pending?.requestOf(localId),
@@ -1344,14 +1350,14 @@ export class WorkerHost {
         noteTurnCoAuthor(claim, input.co_author);
       }
     }
-    // An input that says nothing of it comes from an older control host: the
-    // folder stays closed. A turn without memory whose folder cannot be taken
-    // out is not started, as with the trailer files; any other runs anyway.
+    // An older control host says nothing of it: the folder stays closed. A turn
+    // whose folder has to go and cannot is not started; any other runs anyway.
     if (this.startup.memoryDirectory !== undefined) {
+      const { memory_access: access, memory_folder: writes } = input;
       try {
-        this.options.memory?.turnStarts(input.memory_access);
+        this.options.memory?.turnStarts(access, writes);
       } catch (error) {
-        const off = input.memory_access === "off";
+        const off = access === "off";
         const at = { turn_id: input.turn_id, reason: describe(error) };
         const event = off ? "not_cleared" : "not_opened";
         this.logger.warn(`worker.memory.${event}`, at);
@@ -1372,24 +1378,7 @@ export class WorkerHost {
     const telemetry = claim?.telemetry;
     if (this.tracing !== undefined && telemetry?.enabled === true) {
       turn.spans = this.tracing.emitter.beginTurn(
-        {
-          turnId: input.turn_id,
-          message: input.message,
-          traceContext: input.trace_context,
-          checkpointRevision: this.checkpointRevision,
-          ...(input.queued_at === undefined
-            ? {}
-            : {
-                queued: {
-                  at: Date.parse(input.queued_at),
-                  until: Date.parse(input.delivery_started_at),
-                },
-              }),
-        },
-        {
-          mode: input.content_mode ?? telemetry.content_mode,
-          maxBytes: telemetry.content_max_bytes,
-        },
+        ...turnStart(input, telemetry, this.checkpointRevision),
       );
     }
     this.logger.info("worker.turn.started", {
@@ -1430,12 +1419,9 @@ export class WorkerHost {
         agentsMdPreface(input.preface),
         files,
       ].filter((line) => line !== undefined);
-      await this.deliver(
-        run,
-        turn,
-        [...lines, input.message].join("\n\n"),
-        checking,
-      );
+      const message = [...lines, input.message].join("\n\n");
+      const words = { message, note: input.clock_note };
+      await this.deliver(run, turn, words, checking);
       if (turn.sent) {
         this.wakeups.lineSent();
         this.options.memory?.noticeSent();
@@ -1478,15 +1464,28 @@ export class WorkerHost {
       unwatch?.();
       clearTurnTimers(turn);
       await this.settleMemory(turn.turnId, input.memory_access);
+      await this.checkSentFiles(turn.turnId);
       // After the checkpoint and the finalize, so `werft.checkpoint` is inside
       // the root; sending starts at once and waits for nobody.
       turn.spans.end({
         status: settledAs?.status ?? "outcome_unknown",
         reason: settledAs?.reason ?? null,
+        errorCode: turn.errorCode,
         usage: settledAs?.usage,
       });
       this.tracing?.flush();
     }
+  }
+
+  /** After the finalize, so its answer goes out while the files are checked. */
+  private async checkSentFiles(turnId: string): Promise<void> {
+    const turn = this.ownerLost ? undefined : this.turns.at(-1);
+    if (turn?.turnId !== turnId || turn.status !== "completed") return;
+    await this.options.sentFiles?.(
+      { ...this.scope, turn_id: turnId },
+      this.scrubber,
+      () => this.stopping !== undefined || this.ownerLost,
+    );
   }
 
   /**
@@ -1595,7 +1594,7 @@ export class WorkerHost {
   private async deliver(
     run: AgentRun,
     turn: Turn,
-    message: string,
+    words: Pick<AgentInput, "message" | "note">,
     checking: Promise<boolean | undefined>,
   ) {
     const held = await checking;
@@ -1612,7 +1611,7 @@ export class WorkerHost {
       return;
     }
     const { uuid } = turn;
-    run.send({ message, uuid, ...this.approvals.carriedAnswers(turn) });
+    run.send({ ...words, uuid, ...this.approvals.carriedAnswers(turn) });
     turn.sent = true;
     this.checkpoints.inputSent?.();
     this.armStall(run, turn);
@@ -2090,12 +2089,9 @@ export class WorkerHost {
         status: terminal.status,
         reason: terminal.reason,
       });
-      this.logger.info("worker.turn.finalized", {
-        turn_id: turnId,
-        status: terminal.status,
-        // The control plane's verification of the checkpoint, retries included.
-        finalize_ms: Math.round(performance.now() - finalizeStarted),
-      });
+      const { error_code: errorCode } = finalized;
+      if (this.turn?.turnId === turnId) this.turn.errorCode = errorCode;
+      logFinalized(this.logger, turnId, terminal, errorCode, finalizeStarted);
       this.turn = undefined;
       this.scope.turn_id = null;
     } finally {
@@ -2671,7 +2667,7 @@ export class WorkerHost {
             if (isActivity(event, this.eventCodec)) turn.stall?.touch();
           }
           const settling = routeRuntimeEvent(event, {
-            public: ({ event: published }) => {
+            public: ({ event: published, maskedSecrets: masked }) => {
               if (
                 framed == null &&
                 turn?.closed !== false &&
@@ -2679,7 +2675,7 @@ export class WorkerHost {
               ) {
                 this.owedCapture.outputUncaptured = true;
               }
-              this.publisher?.publish([published], framed ?? null);
+              this.publisher?.publish([published], framed ?? null, masked);
             },
             "inputs.named": ({ inputs }) => {
               this.frameTurn(inputs);

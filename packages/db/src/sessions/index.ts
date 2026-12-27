@@ -7,12 +7,14 @@ export { hideSessions, unhideSessions } from "./admin-hidden.ts";
 export type { ApprovalWaitNotice } from "./approval-reminders.ts";
 export { spendCallApproval } from "./approval-spends.ts";
 export { type AskerKindParticipation, askerNow } from "./asker-now.ts";
+export { requestAttemptRelaunch } from "./attempt-relaunch.ts";
 export {
   askedInsideAgent,
   attemptRequestersOf,
   carryingOnNeedsPerson,
   creditedRequesterKindOf,
   outsideRoutineOfTurn,
+  outsiderBefore,
   requestAskedOnlyBy,
   requesterSlackKindOf,
   turnRequesterKindOf,
@@ -37,13 +39,18 @@ export {
   reusableStamp,
 } from "./context-restart.ts";
 export { controlClock, lockSessionForControl } from "./control-locks.ts";
-export { expireOverdueTerminations } from "./control-unit-of-work.ts";
+export {
+  cancelQueuedInput,
+  expireOverdueTerminations,
+} from "./control-unit-of-work.ts";
 export {
   type CutTurnRequesterParticipation,
   requesterStands,
   type SubmittedTurn,
   submitterStands,
 } from "./cut-turn-retry.ts";
+export { cutRequestTrace } from "./cut-turn-trace.ts";
+export { turnGoesOnColumns, withHowItGoesOn } from "./cut-turn-wait.ts";
 export {
   type DepartedTurnsSurface,
   stopRequesterTurns,
@@ -72,7 +79,12 @@ export {
   stoppableSessions,
   stopSessionsWork,
 } from "./emergency-stop.ts";
-export type { EndingMessages, EndingNoticeOf } from "./ending-rows.ts";
+export {
+  cutOffWork,
+  type EndingMessages,
+  type EndingNoticeOf,
+  sessionOfEnding,
+} from "./ending-rows.ts";
 export { enqueueWithin } from "./enqueue.ts";
 export { eventWithNeutralFields } from "./event-payload.ts";
 export { executionQueueFlow, seatSessions } from "./execution-queue.ts";
@@ -118,14 +130,16 @@ export {
   recordMcpRefusal,
   runningTurnId,
 } from "./mcp-egress.ts";
+export { conversationAudiences, sessionAudiences } from "./memory-audience.ts";
 export {
+  conversationMemory,
   lockSessionUnlessClosed,
-  type MemoryReaders,
   markMemoryMounted,
-  memoryAccessOfNext,
-  memoryAccessSince,
+  memoryOfNext,
   memorySessionOf,
+  memorySince,
   memoryTurnOf,
+  wroteOther,
 } from "./memory-turns.ts";
 export type {
   OutsideStop,
@@ -200,7 +214,10 @@ export {
   systemReceipt,
   unlinkedReceipt,
 } from "./receipt-writes.ts";
-export { lastWorkspaceMcpCalls } from "./recent-mcp-calls.ts";
+export {
+  lastWorkspaceMcpCalls,
+  ownAccountServersOf,
+} from "./recent-mcp-calls.ts";
 export {
   closeSessionRow,
   messageStartsOver,
@@ -232,6 +249,12 @@ export {
   waitedSinceCapacityWait,
 } from "./room-wait.ts";
 export {
+  cutTurnAtSave,
+  mayGoOnFromCut,
+  waitsAtSave,
+  waitsOnPerson,
+} from "./saved-point.ts";
+export {
   readSchedulerPassTotals,
   recordSchedulerPass,
   type SchedulerPassTotals,
@@ -242,7 +265,11 @@ export {
   sessionCallTargetOf,
   sessionConnectionId,
 } from "./session-connection.ts";
-export type { EndingNotice, SessionEndingParts } from "./session-endings.ts";
+export type {
+  AtSaveNotice,
+  EndingNotice,
+  SessionEndingParts,
+} from "./session-endings.ts";
 export type {
   ArchiveChunkRow,
   ArchivedEventCache,
@@ -272,6 +299,7 @@ export {
   turnOfOrigin,
   turnsForStatus,
 } from "./session-lookups.ts";
+export { nextMcpTurn, userSubjectOf } from "./session-mcp-audience.ts";
 export {
   adoptParent,
   holdSessionKey,
@@ -303,6 +331,7 @@ export {
   joinLatestPullRequest,
   joinSession,
   leftJoinSession,
+  leftReason,
   linkedSessionNarrowed,
   type OutboxRowName,
   parentConversationOf,
@@ -341,6 +370,7 @@ export type {
 } from "./source-participation.ts";
 export { takesUpEarlierMessage } from "./standing-refusals.ts";
 export {
+  leftUnknown,
   SETTLED_TURN_STATUSES,
   UNSETTLED_TURN_STATUSES,
 } from "./status-sets.ts";
@@ -350,7 +380,6 @@ export {
   sessionClosedUnstarted,
   stopKeyedAfter,
 } from "./stop-control.ts";
-export { startedOverOfTurn } from "./stopped-before-answer.ts";
 export {
   lastTurnOf,
   type StoppedWork,
@@ -363,6 +392,7 @@ export {
   releaseAwaitingTakeover,
 } from "./takeover-marks.ts";
 export { readTaskFields } from "./task-fields.ts";
+export { threadAttachedOf } from "./thread-attachment.ts";
 export type { ModelCut, SessionThreadNotices } from "./thread-notices.ts";
 export {
   HEAVY_TOKEN_USE,
@@ -392,10 +422,12 @@ export {
   answerableTurnAt,
   answerSurfaceOf,
   answersSaid,
+  attemptChecksFiles,
   attemptsJoined,
   budgetRefusalOfTurn,
   budgetRefusedOnTurn,
   capacityWaitMark,
+  checkpointRevisionOfTurn,
   cutTurnRetryOf,
   executionsJoined,
   firstAnswerableTurn,
@@ -423,7 +455,7 @@ export {
   sessionLimitOfTurn,
   sessionOpen,
   sessionPaused,
-  sessionTurnIn,
+  sessionTurnUnknown,
   sourcedTurnsOf,
   sourcesThroughTurn,
   type TurnPlace,
@@ -445,6 +477,7 @@ export {
 } from "./turn-projections.ts";
 export {
   collectObjectsAgain,
+  collectObjectsOfSessionsAgain,
   inputTurnOfSession,
   latestTurnSources,
   lockSessionForSourceInput,

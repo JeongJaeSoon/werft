@@ -433,6 +433,7 @@ async function drainFixture(
     progressLink: async () => null,
     postedCard: async () => null,
     unpromptedRequests: async () => [],
+    unpromptedOwnerRequests: async () => [],
     expireSending: async () => [],
     closeUnaddressed: async () => [],
     closeOverdueHeld: async () => 0,
@@ -483,7 +484,7 @@ async function drainFixture(
         return "gone";
       },
     },
-    sharingOf: async () => null,
+    sharingOf: async () => "internal",
     logger: { info: () => {}, warn: () => {} },
     consoleOrigin,
     batchSize: 10,

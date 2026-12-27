@@ -120,6 +120,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
       renamed_extension_plugins: true,
       repository_instructions: true,
       agent_memory: true,
+      agent_memory_folders: true,
       boundary_stop: true,
       egress_start_bind: true,
       egress_trust: true,
@@ -134,6 +135,9 @@ describe("claim against a control-host older than platform_tool_trust", () => {
       workspace_stale: true,
       remote_base_restore: true,
       workspace_reuse: true,
+      file_check: true,
+      grant_folder: true,
+      classifier_blocked: true,
     });
   });
 
@@ -166,6 +170,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         renamed_extension_plugins: true,
         repository_instructions: true,
         agent_memory: true,
+        agent_memory_folders: true,
         boundary_stop: true,
         egress_start_bind: true,
         egress_trust: true,
@@ -180,6 +185,9 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         workspace_stale: true,
         remote_base_restore: true,
         workspace_reuse: true,
+        file_check: true,
+        grant_folder: true,
+        classifier_blocked: true,
       },
       {
         approval_remember: true,
@@ -200,6 +208,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         renamed_extension_plugins: true,
         repository_instructions: true,
         agent_memory: true,
+        agent_memory_folders: true,
         boundary_stop: true,
         egress_start_bind: true,
         egress_trust: true,
@@ -214,6 +223,9 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         workspace_stale: true,
         remote_base_restore: true,
         workspace_reuse: true,
+        file_check: true,
+        grant_folder: true,
+        classifier_blocked: true,
       },
     ]);
   });
@@ -258,6 +270,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         renamed_extension_plugins: true,
         repository_instructions: true,
         agent_memory: true,
+        agent_memory_folders: true,
         boundary_stop: true,
         egress_start_bind: true,
         egress_trust: true,
@@ -272,6 +285,9 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         workspace_stale: true,
         remote_base_restore: true,
         workspace_reuse: true,
+        file_check: true,
+        grant_folder: true,
+        classifier_blocked: true,
       },
       {
         approval_remember: true,
@@ -292,6 +308,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         renamed_extension_plugins: true,
         repository_instructions: true,
         agent_memory: true,
+        agent_memory_folders: true,
         boundary_stop: true,
         egress_start_bind: true,
         egress_trust: true,
@@ -306,6 +323,9 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         workspace_stale: true,
         remote_base_restore: true,
         workspace_reuse: true,
+        file_check: true,
+        grant_folder: true,
+        classifier_blocked: true,
       },
       {
         approval_remember: true,
@@ -326,6 +346,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         renamed_extension_plugins: true,
         repository_instructions: true,
         agent_memory: true,
+        agent_memory_folders: true,
         boundary_stop: true,
         egress_start_bind: true,
         egress_trust: true,
@@ -340,6 +361,9 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         workspace_stale: true,
         remote_base_restore: true,
         workspace_reuse: true,
+        file_check: true,
+        grant_folder: true,
+        classifier_blocked: true,
       },
     ]);
   });
@@ -423,6 +447,7 @@ describe("claim against a control-host older than user_env", () => {
         renamed_extension_plugins: true,
         repository_instructions: true,
         agent_memory: true,
+        agent_memory_folders: true,
         boundary_stop: true,
         egress_start_bind: true,
         egress_trust: true,
@@ -437,6 +462,9 @@ describe("claim against a control-host older than user_env", () => {
         workspace_stale: true,
         remote_base_restore: true,
         workspace_reuse: true,
+        file_check: true,
+        grant_folder: true,
+        classifier_blocked: true,
       },
       {
         approval_remember: true,
@@ -458,6 +486,7 @@ describe("claim against a control-host older than user_env", () => {
         renamed_extension_plugins: true,
         repository_instructions: true,
         agent_memory: true,
+        agent_memory_folders: true,
         boundary_stop: true,
         egress_start_bind: true,
         egress_trust: true,
@@ -472,6 +501,9 @@ describe("claim against a control-host older than user_env", () => {
         workspace_stale: true,
         remote_base_restore: true,
         workspace_reuse: true,
+        file_check: true,
+        grant_folder: true,
+        classifier_blocked: true,
       },
     ]);
   });
@@ -505,6 +537,7 @@ describe("claim against a control-host older than user_env", () => {
         renamed_extension_plugins: true,
         repository_instructions: true,
         agent_memory: true,
+        agent_memory_folders: true,
         boundary_stop: true,
         egress_start_bind: true,
         egress_trust: true,
@@ -519,6 +552,9 @@ describe("claim against a control-host older than user_env", () => {
         workspace_stale: true,
         remote_base_restore: true,
         workspace_reuse: true,
+        file_check: true,
+        grant_folder: true,
+        classifier_blocked: true,
       },
       {
         approval_remember: true,
@@ -539,6 +575,7 @@ describe("claim against a control-host older than user_env", () => {
         renamed_extension_plugins: true,
         repository_instructions: true,
         agent_memory: true,
+        agent_memory_folders: true,
         boundary_stop: true,
         egress_start_bind: true,
         egress_trust: true,
@@ -553,6 +590,9 @@ describe("claim against a control-host older than user_env", () => {
         workspace_stale: true,
         remote_base_restore: true,
         workspace_reuse: true,
+        file_check: true,
+        grant_folder: true,
+        classifier_blocked: true,
       },
     ]);
   });
@@ -604,6 +644,7 @@ describe("claim against a control-host older than user_env", () => {
         renamed_extension_plugins: true,
         repository_instructions: true,
         agent_memory: true,
+        agent_memory_folders: true,
         boundary_stop: true,
         egress_start_bind: true,
         egress_trust: true,
@@ -618,6 +659,9 @@ describe("claim against a control-host older than user_env", () => {
         workspace_stale: true,
         remote_base_restore: true,
         workspace_reuse: true,
+        file_check: true,
+        grant_folder: true,
+        classifier_blocked: true,
       },
       {
         approval_remember: true,
@@ -639,6 +683,7 @@ describe("claim against a control-host older than user_env", () => {
         renamed_extension_plugins: true,
         repository_instructions: true,
         agent_memory: true,
+        agent_memory_folders: true,
         boundary_stop: true,
         egress_start_bind: true,
         egress_trust: true,
@@ -653,6 +698,9 @@ describe("claim against a control-host older than user_env", () => {
         workspace_stale: true,
         remote_base_restore: true,
         workspace_reuse: true,
+        file_check: true,
+        grant_folder: true,
+        classifier_blocked: true,
       },
       {
         approval_remember: true,
@@ -674,6 +722,7 @@ describe("claim against a control-host older than user_env", () => {
         renamed_extension_plugins: true,
         repository_instructions: true,
         agent_memory: true,
+        agent_memory_folders: true,
         boundary_stop: true,
         egress_start_bind: true,
         egress_trust: true,
@@ -688,6 +737,9 @@ describe("claim against a control-host older than user_env", () => {
         workspace_stale: true,
         remote_base_restore: true,
         workspace_reuse: true,
+        file_check: true,
+        grant_folder: true,
+        classifier_blocked: true,
       },
       {
         approval_remember: true,
@@ -708,6 +760,7 @@ describe("claim against a control-host older than user_env", () => {
         renamed_extension_plugins: true,
         repository_instructions: true,
         agent_memory: true,
+        agent_memory_folders: true,
         boundary_stop: true,
         egress_start_bind: true,
         egress_trust: true,
@@ -722,6 +775,9 @@ describe("claim against a control-host older than user_env", () => {
         workspace_stale: true,
         remote_base_restore: true,
         workspace_reuse: true,
+        file_check: true,
+        grant_folder: true,
+        classifier_blocked: true,
       },
     ]);
   });
@@ -755,6 +811,7 @@ describe("claim against a control-host older than user_env", () => {
         renamed_extension_plugins: true,
         repository_instructions: true,
         agent_memory: true,
+        agent_memory_folders: true,
         boundary_stop: true,
         egress_start_bind: true,
         egress_trust: true,
@@ -769,6 +826,9 @@ describe("claim against a control-host older than user_env", () => {
         workspace_stale: true,
         remote_base_restore: true,
         workspace_reuse: true,
+        file_check: true,
+        grant_folder: true,
+        classifier_blocked: true,
       },
       {
         approval_remember: true,
@@ -790,6 +850,7 @@ describe("claim against a control-host older than user_env", () => {
         renamed_extension_plugins: true,
         repository_instructions: true,
         agent_memory: true,
+        agent_memory_folders: true,
         boundary_stop: true,
         egress_start_bind: true,
         egress_trust: true,
@@ -804,6 +865,9 @@ describe("claim against a control-host older than user_env", () => {
         workspace_stale: true,
         remote_base_restore: true,
         workspace_reuse: true,
+        file_check: true,
+        grant_folder: true,
+        classifier_blocked: true,
       },
     ]);
   });
@@ -830,10 +894,29 @@ describe("claim against a control-host older than user_env", () => {
     "workspace_reuse",
     "attached_environment",
     "session_allow_rules",
+    "agent_memory_folders",
+    "grant_folder",
+    "classifier_blocked",
   ] as const;
 
-  test("the table of keys refused alone has twenty-one rows", () => {
-    expect(REFUSED_ALONE).toHaveLength(21);
+  test("the table of keys refused alone has twenty-four rows", () => {
+    expect(REFUSED_ALONE).toHaveLength(24);
+  });
+
+  test("a control-host that knows neither agent_memory_folders nor grant_folder is claimed again without both", async () => {
+    const { gateway, sent } = gatewayAgainst((request) =>
+      lacks(request, "agent_memory_folders") && lacks(request, "grant_folder")
+        ? json(200, claimAnswer)
+        : badRequest(refusing("agent_memory_folders", "grant_folder")),
+    );
+    await gateway.bootstrapClaim(withUserEnv);
+    expect(sent).toHaveLength(2);
+    const [first, second] = sent.map(
+      (entry) => entry.body.capabilities as Record<string, unknown>,
+    );
+    const { agent_memory_folders, grant_folder, ...rest } = first ?? {};
+    expect([agent_memory_folders, grant_folder]).toEqual([true, true]);
+    expect(second).toEqual(rest);
   });
 
   test.each(REFUSED_ALONE)(

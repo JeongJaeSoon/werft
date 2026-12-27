@@ -178,10 +178,17 @@ export function sessionStart(
         fork?: { id: string; linkId?: string };
         /** As `AcceptSessionInput.threadLinkId`. */
         threadLinkId?: string;
+        /** As `AcceptSessionInput.accountAskId`; needs `private`. */
+        accountAskId?: string;
         /** As `AcceptSessionInput.handoffId`. */
         handoffId?: string;
+        /** Of handed work: whose channel the conversation is. */
+        giverAgentId?: string;
       },
     ): Promise<CreateSessionResponse> {
+      if (input.accountAskId !== undefined && input.shareScope !== "private") {
+        throw new Error("a session on a person's own account is theirs alone");
+      }
       if (
         input.shareScope === "private_channel" &&
         input.parentConversationId === undefined
@@ -259,12 +266,25 @@ export function sessionStart(
         (await deps.releases?.agentGitHubSettings(release.agent_id)) ?? null,
         release.policy_pins.github,
       );
-      const repositoryId = startRepositoryOf(
-        input.body.repository_id,
-        policy,
-        release.repository_id,
-      );
-      const sent = input.body.attached_repository_ids;
+      // Cloning is one of the connected tools: where the channel keeps those
+      // off, a session starts with no repository.
+      const cloned =
+        deps.tools === undefined ||
+        input.parentConversationId === undefined ||
+        (
+          await deps.tools({
+            agentId: input.giverAgentId ?? release.agent_id,
+            parentConversationId: input.parentConversationId,
+          })
+        ).refused === null;
+      const repositoryId = cloned
+        ? startRepositoryOf(
+            input.body.repository_id,
+            policy,
+            release.repository_id,
+          )
+        : null;
+      const sent = cloned ? input.body.attached_repository_ids : [];
       const refusal = await startRepositoryRefusal(catalog, {
         policy,
         repositoryId,
@@ -437,6 +457,7 @@ export function sessionStart(
         ...(input.threadLinkId === undefined
           ? {}
           : { threadLinkId: input.threadLinkId }),
+        ...(input.accountAskId && { accountAskId: input.accountAskId }),
         message: input.body.message,
         limits: await inputLimits(),
       });

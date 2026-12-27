@@ -1320,7 +1320,7 @@ describe("sessions list", () => {
         summary(SESSION_ID, {
           title: "미리 본 세션",
           preview: true,
-          status: "idle",
+          status: "failed",
           admission_state: "recovery_required",
           agent: {
             id: OTHER_ID,
@@ -1345,10 +1345,10 @@ describe("sessions list", () => {
     ).closest("tr") as HTMLElement;
     const cells = within(row).getAllByRole("cell");
     expect(cells[0]?.textContent).toMatch(
-      /^미리 본 세션미리보기쉬는 중 복구 필요·Release helper\d+월 .+·—$/,
+      /^미리 본 세션미리보기실패 복구 필요·Release helper\d+월 .+·—$/,
     );
     expect(cells[1]?.textContent).toBe("RHRelease helper보관됨");
-    expect(cells[2]?.textContent).toBe("작업 상태: 쉬는 중 복구 필요");
+    expect(cells[2]?.textContent).toBe("작업 상태: 실패 복구 필요");
     const withheld = screen
       .getByRole("link", { name: opener("Slack에서 삭제됨") })
       .closest("tr") as HTMLElement;
@@ -2360,12 +2360,12 @@ describe("session detail", () => {
     [
       "workspace_too_large",
       "active",
-      "작업 공간이 저장 지점의 크기 상한을 넘어 저장하지 못했습니다. 저장할 때까지 이 세션이 작업 자리를 계속 씁니다. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀립니다. 커밋은 256 MiB까지만 저장되므로, 큰 파일을 커밋했다면 그 커밋도 되돌려야 합니다.",
+      "작업 공간이 저장 지점의 크기 상한을 넘어 저장하지 못했습니다. 계속 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경은 사라집니다. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀립니다. 커밋은 256 MiB까지만 저장되므로, 큰 파일을 커밋했다면 그 커밋도 되돌려야 합니다.",
     ],
     [
       "publish_failed",
       "active",
-      "작업 공간의 저장 지점을 남기지 못했습니다. 저장할 때까지 이 세션이 작업 자리를 계속 씁니다.",
+      "작업 공간의 저장 지점을 남기지 못했습니다. 계속 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경은 사라집니다.",
     ],
     // Paused, the worker is gone: nothing is held.
     ["workspace_too_large", "paused", null],
@@ -4117,6 +4117,37 @@ describe("a turn its worker's lost lease cut off", () => {
     );
   });
 
+  test("a turn that may have done something outside says beside its button that this is checked first, and no more once there is no button", async () => {
+    const outside =
+      "이어서 하면, push나 댓글처럼 바깥에 이미 한 일이 있는지 먼저 확인하라고 에이전트에게 알립니다.";
+    const cut = {
+      ...lost,
+      terminal_reason: "worker_gone",
+      may_have_reached_outside: true,
+    };
+    render(() => [cut]);
+    // The chat's notice and the step's line each say it by their own button.
+    const said = () => screen.queryAllByText(`${GONE_NOTE} ${outside}`);
+    await waitFor(() => expect(said()).toHaveLength(2));
+    for (const note of said()) {
+      expect(
+        within(note.parentElement as HTMLElement).getByRole("button", {
+          name: /이어서 하기$/,
+          // The steps are in a tab that is not open.
+          hidden: true,
+        }),
+      ).toBeTruthy();
+    }
+    cleanup();
+
+    render(() => [
+      cut,
+      { ...lost, turn_id: "2", status: "completed", terminal_reason: null },
+    ]);
+    expect((await screen.findAllByText(GONE_NOTE)).length).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toContain(outside);
+  });
+
   test("a press queues one turn, and the button goes with the turn it went on from", async () => {
     const user = await setupUser();
     let turns: unknown[] = [lost];
@@ -5667,6 +5698,55 @@ describe("session runtime", () => {
     }
     const stop = await screen.findByRole("button", STOP);
     expect(stop.getAttribute("aria-disabled")).toBeNull();
+  });
+
+  test.each([
+    [true, [] as string[]],
+    [false, ["일시 정지", "세션 끝내기"]],
+  ])(
+    "a viewer who may only view the session is told why and to start a new one; stopping it is there: %p",
+    async (controllable, alsoHeld) => {
+      renderAt(`/sessions/${SESSION_ID}?tab=info`, {
+        ...detailRoutes,
+        [`GET /v1/sessions/${SESSION_ID}`]: () =>
+          json(200, { ...detail, controllable, view_only: true }),
+      });
+      const why =
+        "지금 볼 수 없는 기억 폴더를 읽은 세션이라 보기만 할 수 있습니다. 새 세션을 시작하세요.";
+      const held = ["새로 시작", ...alsoHeld];
+      for (const name of ["새로 시작", "일시 정지", "세션 끝내기"]) {
+        const button = await screen.findByRole("button", { name });
+        expect([name, button.getAttribute("aria-disabled")]).toEqual([
+          name,
+          held.includes(name) ? "true" : null,
+        ]);
+        if (held.includes(name)) {
+          expect(
+            document.getElementById(
+              button.getAttribute("aria-describedby") ?? "",
+            )?.textContent,
+          ).toBe(why);
+        }
+      }
+      expect(screen.queryAllByRole("button", STOP)).toHaveLength(
+        controllable ? 1 : 0,
+      );
+    },
+  );
+
+  test("a message to a session only viewed is refused with why, and to start a new one", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, { ...detail, controllable: true, view_only: true }),
+    });
+    await waitFor(() =>
+      expect(
+        document.body.textContent?.includes(
+          "보기만 할 수 있습니다. 새 세션을 시작하세요.",
+        ),
+      ).toBe(true),
+    );
   });
 
   test("a running command keeps its button focused and takes no second press", async () => {
@@ -8801,6 +8881,36 @@ describe("session steps", () => {
         "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
       ),
     ).toBeNull();
+  });
+
+  test("a step that may have done something outside says beside the way on that this is checked first", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailWith({
+        status: "idle",
+        current_turn_id: null,
+        pending_request_count: 0,
+        attention: null,
+      }),
+      [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
+        json(200, { answerable: true, items: [] }),
+      [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
+        json(200, {
+          items: [
+            turn("1", "failed", {
+              terminal_reason: "storage_unavailable",
+              may_have_reached_outside: true,
+              created_by: { user_id: OTHER_ID, display_name: "김하나" },
+            }),
+          ],
+          next_cursor: null,
+        }),
+    });
+    const list = await openSteps();
+    expect(
+      await within(list).findByText(
+        "이어서 하면, push나 댓글처럼 바깥에 이미 한 일이 있는지 먼저 확인하라고 에이전트에게 알립니다.",
+      ),
+    ).toBeTruthy();
   });
 
   test("a step whose worker went away says so with no cause, and what may remain beside the way on", async () => {

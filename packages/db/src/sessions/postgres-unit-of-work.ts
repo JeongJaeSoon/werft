@@ -24,8 +24,6 @@ import {
   type SseEvent,
   sseEventSchema,
   type TurnDetail,
-  taskClosingSchema,
-  taskInterpretationSchema,
   UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -78,7 +76,7 @@ import {
   lockCallerLimit,
   lockPreviewManager,
   lockRequester,
-  lockSessionReach,
+  lockSessionWriting,
   lockStartPermission,
   lockWritePermission,
   pinnedLimitOf,
@@ -135,6 +133,7 @@ import { contextGapAttention } from "./context-gap.ts";
 import { continuationCancelled, continuedTurn } from "./continued-turn.ts";
 import { answeredCreate } from "./create-session-replay.ts";
 import { cutOffInputEdited } from "./cut-off-input.ts";
+import { continuesFromSave, messageTakesOn } from "./cut-turn-wait.ts";
 import { drainAttention } from "./drain.ts";
 import { unconfirmedWorkOf } from "./ending-rows.ts";
 import {
@@ -175,7 +174,6 @@ import { personTurn } from "./queue-keys.ts";
 import { insertQueuedTurn, withAuthors } from "./queued-turn.ts";
 import { receiptReadFromRow } from "./receipt-reads.ts";
 import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
-import { messageStartsOver, openNewContext } from "./recovery-control.ts";
 import { releaseStanding } from "./release-follow.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
 import { resultParts } from "./result-parts.ts";
@@ -217,7 +215,7 @@ import {
   type SessionSourceParticipation,
 } from "./source-participation.ts";
 import { readSessionTask } from "./task-close.ts";
-import { writeTaskRequest } from "./task-open.ts";
+import { taskRecord, writeTaskRequest } from "./task-open.ts";
 import { wakeForInput } from "./token-pause.ts";
 import { turnRequesterRecord } from "./turn-requester-record.ts";
 import { slackPlaceOf, summarizeTurn, turnBeside } from "./turn-summary.ts";
@@ -410,12 +408,7 @@ export function createPostgresSessionUnitOfWork(
         if (
           forkSource !== undefined &&
           // A fork runs its source's agent, whose use is held above.
-          (await lockSessionReach(
-            tx,
-            requester,
-            forkSource,
-            usage?.allowed === true,
-          )) !== "ok"
+          (await lockSessionWriting(tx, requester, forkSource, usage)) !== "ok"
         ) {
           return { outcome: "fork_not_copied", status: null };
         }
@@ -552,14 +545,7 @@ export function createPostgresSessionUnitOfWork(
           callerLimit,
           callerLimitDigest:
             callerLimit === null ? null : callerLimitDigest(callerLimit),
-          ...(input.task === undefined
-            ? {}
-            : {
-                taskInterpretation: taskInterpretationSchema.parse(
-                  input.task.interpretation,
-                ),
-                taskClosing: taskClosingSchema.parse(input.task.closing),
-              }),
+          ...taskRecord(input.task),
         });
         await writeStartShare(tx, {
           sessionId,
@@ -621,6 +607,13 @@ export function createPostgresSessionUnitOfWork(
           if (linkId !== undefined) {
             await participation.attachLink(tx, { linkId, sessionId });
           }
+        }
+        if (input.accountAskId !== undefined) {
+          await participation.attachAsked(tx, {
+            askId: input.accountAskId,
+            sessionId,
+            userId: actor?.userId ?? null,
+          });
         }
         const receiptId = randomUUID();
         const response: CreateSessionResponse = {
@@ -816,16 +809,8 @@ export function createPostgresSessionUnitOfWork(
               session.workspaceId,
               limitedAgentId,
             )));
-        if (
-          (await lockSessionReach(
-            tx,
-            requester,
-            session,
-            usage?.allowed === true,
-          )) !== "ok"
-        ) {
-          return { outcome: "not_found" };
-        }
+        const sends = await lockSessionWriting(tx, requester, session, usage);
+        if (sends !== "ok") return { outcome: sends };
         // Said only to someone who sees the session.
         if (
           (session.handedByAgentId === null) !==
@@ -899,15 +884,15 @@ export function createPostgresSessionUnitOfWork(
         // Only a person's own words go on from a session that stopped before
         // it answered; a bot's, a key's or a wait's turn, or one another agent's
         // words woke, waits for a person's.
-        const startsOver =
+        const takesOn =
           input.continueTurn === undefined &&
           input.wokenBy === undefined &&
           input.handoffMessageId === undefined &&
           input.handoffReturns === undefined &&
           personTurn(askedBy)
-            ? await messageStartsOver(tx, sessionId)
+            ? await messageTakesOn(tx, sessionId)
             : null;
-        if (startsOver === null && refusesInput(session)) {
+        if (takesOn === null && refusesInput(session)) {
           return {
             outcome: "rejected",
             admissionState: session.admissionState,
@@ -921,7 +906,7 @@ export function createPostgresSessionUnitOfWork(
         // advisory reason (the run was not quiescent) holds nothing back.
         const pendingReason = session.checkpointPendingReason;
         if (
-          startsOver === null &&
+          takesOn === null &&
           pendingReason !== null &&
           storedPendingReasonHoldsWork(pendingReason)
         ) {
@@ -970,16 +955,8 @@ export function createPostgresSessionUnitOfWork(
         const refused = await admitInput(tx, { message, limits: input.limits });
         if (refused) return refused;
         // Past every refusal above: they commit, and none may leave the
-        // session started over with no message to run.
-        if (startsOver !== null) {
-          await openNewContext(
-            tx,
-            startsOver.session,
-            startsOver.plan,
-            "The next message started a new context",
-            await dbNow(tx),
-          );
-        }
+        // session started over, or gone on, with no message to run.
+        await takesOn?.(await dbNow(tx));
         const sequence = await inputSequence(tx, session);
         const passedOn =
           answer ?? (await wokeTheTurn(tx, handedWork, input.wokenBy));
@@ -1015,7 +992,7 @@ export function createPostgresSessionUnitOfWork(
         // Queueing it settled a session that takes input (enqueueWithin). Any
         // other that failed waits on this input now, so it reads as queued.
         const revived =
-          startsOver === null &&
+          takesOn === null &&
           session.status === "failed" &&
           session.admissionState !== "active";
         await tx
@@ -1547,6 +1524,7 @@ export function createPostgresSessionReader(
             viewer,
           );
           if (!summary) return null;
+          const fromSave = await continuesFromSave(tx, row);
           // A pool launch carries whatever generation its backend picked, so
           // the highest generation need not be the execution that claimed
           // last. The session names its current one; once
@@ -1651,7 +1629,7 @@ export function createPostgresSessionReader(
                 ? null
                 : { code: "SOURCE_DELETED" as const }) ??
               (await drainAttention(tx, row)) ??
-              (await contextGapAttention(tx, row)) ??
+              (fromSave ? null : await contextGapAttention(tx, row)) ??
               startupFailedAttention(row) ??
               transcriptLimitAttention(
                 row.checkpointPendingReason,
@@ -1663,7 +1641,7 @@ export function createPostgresSessionReader(
                   ? null
                   : (checkpoint?.transcriptBytes ?? null),
               ),
-            ...(await availableActions(tx, row, read.pendingCount)),
+            ...(await availableActions(tx, row, read.pendingCount, fromSave)),
             // A removal begun before the close (taken while it was paused)
             // may still be running or have run: no keep to promise then.
             workspace_retained_until:
@@ -1733,12 +1711,11 @@ export function createPostgresSessionReader(
         session.retiredCheckpointRevision,
       );
       return {
-        items: page.map((read) =>
-          summarizeTurn(
-            read,
-            revisions.get(read.turn.id) ?? null,
-            session.agentId,
-          ),
+        items: await Promise.all(
+          page.map((read) => {
+            const revision = revisions.get(read.turn.id) ?? null;
+            return summarizeTurn(db, read, revision, session.agentId);
+          }),
         ),
         next_cursor:
           rows.length > query.limit && last
@@ -1768,6 +1745,7 @@ export function createPostgresSessionReader(
         [row.id],
         session.retiredCheckpointRevision,
       );
+      const revision = revisions.get(row.id) ?? null;
       const parts =
         read.sourceDeletedAt === null
           ? resultParts(row.resultJson)
@@ -1780,7 +1758,7 @@ export function createPostgresSessionReader(
             .limit(1)
         : [];
       return {
-        ...summarizeTurn(read, revisions.get(row.id) ?? null, session.agentId),
+        ...(await summarizeTurn(db, read, revision, session.agentId)),
         result: parts.result,
         usage: parts.usage,
         attempts: attemptRows.map((attempt) => ({

@@ -161,6 +161,14 @@ export const workerCapabilitiesSchema = z
      */
     agent_memory: z.literal(true).optional(),
     /**
+     * With `agent_memory`: `/memory-files` answers the folders of the agent's
+     * memory a turn may read (`folders`, `index`, and each file's `folder`),
+     * the worker lays each out as a directory, and opens only the one a turn's
+     * `memory_folder` names. A worker without the key is handed no memory: it
+     * would open every folder to a turn that may write one.
+     */
+    agent_memory_folders: z.literal(true).optional(),
+    /**
      * A pending-control answer may carry a `boundary_stop`: the worker stops
      * the turn before its next tool, or says on a later poll that it will
      * not (`boundary_stop_declined`). A worker without the key is sent none.
@@ -219,6 +227,24 @@ export const workerCapabilitiesSchema = z
      * instructions.
      */
     agents_md: z.literal(true).optional(),
+    /**
+     * The worker checks the files a turn's agent picked to send (`/sent-files`)
+     * before any goes out. The agent of a worker without the key has no tool
+     * to pick one with.
+     */
+    file_check: z.literal(true).optional(),
+    /**
+     * A claim's grant may carry `folder`, and the worker spends it only on the
+     * call made there. A worker without the key is not handed such a grant,
+     * and asks again.
+     */
+    grant_folder: z.literal(true).optional(),
+    /**
+     * `runtime_config` may carry `classifier_blocked`: the server then takes
+     * the key of that name on the report of a call auto mode blocked with no
+     * person asked. An older server would drop the whole report for it.
+     */
+    classifier_blocked: z.literal(true).optional(),
   })
   .strict();
 

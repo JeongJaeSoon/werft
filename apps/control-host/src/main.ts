@@ -18,7 +18,11 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { Database } from "@werft-ai/db";
-import { type StructuredLogger, setLogIdentity } from "@werft-ai/observability";
+import {
+  printError,
+  type StructuredLogger,
+  startProcess,
+} from "@werft-ai/observability";
 import { queueDatabaseUrl } from "./database-url.ts";
 import type {
   PassAnswer,
@@ -64,19 +68,22 @@ function parse(
 
 // `admin <command>`: an operator's one-shot command (cli/admin.ts), not a role.
 if (process.argv[2] === "admin") {
-  setLogIdentity({ service: LOG_SERVICES.cli });
+  startProcess({ service: LOG_SERVICES.cli });
   const { runAdmin } = await import("./cli/admin.ts");
   process.exit(await runAdmin(process.argv.slice(3)));
 }
 
 const parsed = parse(process.argv.slice(2));
 if (typeof parsed === "string") {
-  console.error(parsed);
+  printError(parsed);
   process.exit(2);
 }
 const { role, mode, dryRun } = parsed;
 // Before any role module loads: a logger made at its top names the role too.
-setLogIdentity({ service: LOG_SERVICES[role] });
+startProcess({ service: LOG_SERVICES[role] });
+const telemetry = await roleTelemetry();
+/** How long an exit waits for the last lines to reach the api. */
+const TELEMETRY_CLOSE_MS = 1_000;
 
 if (role === "api") {
   const { removedTimerSettingsWarning } = await import(
@@ -101,7 +108,7 @@ if (role === "api") {
     new Date(),
     mode === "--alive" ? "alive" : "healthy",
   );
-  (healthy ? console.log : console.error)(reason);
+  (healthy ? console.log : printError)(reason);
   process.exitCode = healthy ? 0 : 1;
 } else if (mode === "--once") {
   let stop: AbortSignal | undefined;
@@ -117,25 +124,39 @@ if (role === "api") {
     );
     stop = controller.signal;
   }
-  const { runReported } = await import("./job-database.ts");
-  await runReported(async () => {
-    const { code } = await passOrWait(() => runOnce(role, stop, dryRun));
-    process.exitCode = code;
-    const { PASS_WAITING_EXIT, WAITING_REASON } = await import(
-      "./pass-loop/loop.ts"
-    );
-    // The loop says it for its own passes; here nothing else would.
-    if (code === PASS_WAITING_EXIT) {
-      console.error(`nothing was done: ${WAITING_REASON}`);
-    }
-  });
+  const { code } = await passOrWait(() => runOnce(role, stop, dryRun));
+  process.exitCode = code;
+  const { PASS_WAITING_EXIT, WAITING_REASON } = await import(
+    "./pass-loop/loop.ts"
+  );
+  // The loop says it for its own passes; here nothing else would.
+  if (code === PASS_WAITING_EXIT) {
+    printError(`nothing was done: ${WAITING_REASON}`);
+  }
+  await telemetry?.close(TELEMETRY_CLOSE_MS);
 } else if (mode === "--serve") {
   const { servePasses } = await import("./pass-loop/loop.ts");
   servePasses((stop) => passOrWait(() => runOnce(role, stop)), {
     stopsAtSafePoint: role === "scheduler",
+    beforeExit: async () => telemetry?.close(TELEMETRY_CLOSE_MS),
   });
 } else {
   process.exitCode = await supervise(role);
+  await telemetry?.close(TELEMETRY_CLOSE_MS);
+}
+
+/** Null for the api, which sends its own, and for a run that writes nothing. */
+async function roleTelemetry() {
+  if (
+    role === "api" ||
+    role === "metrics" ||
+    mode === "--health" ||
+    mode === "--alive" ||
+    dryRun
+  )
+    return null;
+  const { startRoleTelemetry } = await import("./wiring/role-telemetry.ts");
+  return startRoleTelemetry(LOG_SERVICES[role], process.env);
 }
 
 /** A pass that did nothing for want of the API's deletions is no failure. */
@@ -174,7 +195,7 @@ async function runOnce(
     );
     // Every pass, the loop's or one run by hand, passes the startup gate.
     await slackRoleStartup(process.env);
-    await (mode === "--serve" ? servedPass() : main());
+    await (mode === "--serve" ? servedPass : main)(process.env, telemetry);
     return { code: 0 };
   }
   const { answerFor, main } = await import("./scheduler/main.ts");
@@ -188,12 +209,13 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
     passLoopConfigFromEnv,
     runPassLoop,
   } = await import("./pass-loop/loop.ts");
-  const { createLogger, logLevelFromEnv } = await import(
+  const { createLogger, logFormatFromEnv, logLevelFromEnv } = await import(
     "@werft-ai/observability"
   );
   const config = passLoopConfigFromEnv(process.env, PASS_LOOP_ROLES[role]);
   // Every pass child logs at this level; a typo stops the loop here, once.
   const level = logLevelFromEnv(process.env.LOG_LEVEL);
+  logFormatFromEnv(process.env.LOG_FORMAT);
   let passEnv: Record<string, string> | undefined;
   let everyImageRetracted = false;
   let checkNodes: ((logger: PassLoopLogger) => Promise<void>) | undefined;

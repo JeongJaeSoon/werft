@@ -880,10 +880,13 @@ esac
         files: {
           "changelog.d/README.md": "how to write one",
           "changelog.d/94S-1.md": "### 운영자가 할 일\n\n- x\n",
+          "apps/docs/content/upgrade.d/94S-2/upgrade-compose.mdx": "#### x\n",
         },
       });
       expect(run.code).toBe(1);
-      expect(run.err).toContain("changelog.d/: 94S-1.md");
+      expect(run.err).toContain(
+        "(apps/docs/content/upgrade.d/94S-2, changelog.d/94S-1.md)",
+      );
       expect(run.err).toContain("changelog-release.ts v0.1.2");
       expect(run.output).toBe("");
       expect(run.calls).toEqual([]);
@@ -994,7 +997,7 @@ esac
         ] as const) {
           const run = retryAfter([...trees]);
           expect(run.code).toBe(1);
-          expect(run.err).toContain(`changelog.d/: ${left}`);
+          expect(run.err).toContain(`(changelog.d/${left})`);
           expect(run.output).toBe("");
         }
         const run = retryAfter([first, released, moved]);

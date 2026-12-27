@@ -25,12 +25,12 @@ export type SlackPlaceChannel = {
 /**
  * Asks Slack about the channels a session's answers land in, with the
  * agent's own app: for every turn the session takes, whatever surface it came
- * from, and for the MCP egress once a word that a channel is not shared has
- * grown old. A share is kept as long as the audience keeps one; a channel
- * Slack does not answer about is unconfirmed, so its MCP calls are refused
- * until it does. A turn taken also has the channels' guests looked up behind
- * it; `settle` waits for them, before the turn is handed what only the
- * company may read.
+ * from, and before a connected tool serves it once a channel's word has grown
+ * old or was never heard. A turn asks about a shared channel only as often as
+ * the audience does. A channel Slack does not answer about is unconfirmed, so
+ * connected tools are refused until it does. A turn taken also has the
+ * channels' guests looked up behind it; `settle` waits for them, before the
+ * turn is handed what only the company may read.
  */
 export function createSlackSessionPlaceObserver(deps: {
   channels(of: SessionPlaceOf): Promise<SlackPlaceChannel[]>;
@@ -82,15 +82,12 @@ export function createSlackSessionPlaceObserver(deps: {
           channel.externalSharedAt === null
             ? null
             : now() - channel.externalSharedAt.getTime();
-        if (age !== null && channel.externalShared) {
-          if (input.staleOnly || age < SLACK_AUDIENCE_CACHE_TTL_MS) continue;
-        }
-        if (
-          input.staleOnly &&
-          (age === null || age <= SLACK_CHANNEL_INTERNAL_FRESH_MS)
-        ) {
-          continue;
-        }
+        const holdsMs = input.staleOnly
+          ? SLACK_CHANNEL_INTERNAL_FRESH_MS
+          : channel.externalShared
+            ? SLACK_AUDIENCE_CACHE_TTL_MS
+            : 0;
+        if (age !== null && holdsMs > 0 && age <= holdsMs) continue;
         const askedAt = new Date(now());
         const sharing = await deps.sharing
           .sharingOf(channel.workspaceId, agentId, channelId)

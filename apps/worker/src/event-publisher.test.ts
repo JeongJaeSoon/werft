@@ -351,6 +351,22 @@ describe("EventPublisher", () => {
     });
   });
 
+  test("says what was masked once, on the first of the events it was masked out of", async () => {
+    const { batches, publisher: events } = publisher(async (request) =>
+      accepted(request),
+    );
+    events.publish([systemEvent("a"), systemEvent("b")], "1", 3);
+    events.publish([systemEvent("c")], "1");
+    await events.idle();
+    const sent = batches.flatMap((batch) => batch.events);
+    expect(sent.map((event) => event.masked_secrets)).toEqual([
+      3,
+      undefined,
+      undefined,
+    ]);
+    expect(sent[2]).not.toHaveProperty("masked_secrets");
+  });
+
   test("strips the frame cursor that is not this stream's", async () => {
     const { batches, publisher: events } = publisher(async (request) =>
       accepted(request),

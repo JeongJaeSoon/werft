@@ -1,5 +1,6 @@
 /** What the forward proxy says of a status and of a destination, in answers and log lines. */
 import { isIP } from "node:net";
+import { packageRouteAdvice } from "./package-security/registry-hosts.ts";
 
 /** A DNS name, as normalizeHost leaves it; an IP literal is told by isIP. */
 const DNS_NAME =
@@ -43,7 +44,7 @@ export function refusalWords(
   unlisted: boolean,
 ): string {
   return unlisted
-    ? `egress denied: ${reason} (${describe(destination)})`
+    ? `egress denied: ${reason} (${describe(destination)})${packageRouteAdvice(destination.host)}`
     : `egress denied: ${reason}`;
 }
 

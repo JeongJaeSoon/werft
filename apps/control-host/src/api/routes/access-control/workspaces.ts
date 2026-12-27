@@ -13,6 +13,8 @@ import {
   publicWebReadResponseSchema,
   renameWorkspaceRequestSchema,
   renameWorkspaceResponseSchema,
+  sharedChannelsRequestSchema,
+  sharedChannelsResponseSchema,
   slackGuestRequestSchema,
   slackGuestResponseSchema,
   webFetchPreflightRequestSchema,
@@ -32,6 +34,7 @@ import {
   type PersonalMcpReviewSettingStore,
   type PublicWebReadSettingStore,
   SessionServiceError,
+  type SharedChannelsSettingStore,
   type SlackGuestSettingStore,
   type WebFetchPreflightSettingStore,
   type WebSearchSettingStore,
@@ -56,6 +59,7 @@ export interface WorkspaceRouteDeps {
   publicWebRead: PublicWebReadSettingStore;
   newAgentPackages: NewAgentPackagesSettingStore;
   channelReading: ChannelReadingSettingStore;
+  sharedChannels: SharedChannelsSettingStore;
   personalMcpReview: PersonalMcpReviewSettingStore;
 }
 
@@ -446,6 +450,48 @@ export function registerWorkspaceRoutes(
       throw NOT_FOUND();
     }
     return jsonWithSchema(context, channelReadingResponseSchema, {
+      ...setting,
+      receipt_id: receiptId,
+    });
+  });
+  apiRoute(router, "setSharedChannels", async (context) => {
+    const caller = context.get("caller");
+    const principal = context.get("principal");
+    const params = requireParams(context, workspaceParamsSchema);
+    const workspaceId = params.id.toLowerCase();
+    // Asked before the body is read, as for audit retention.
+    const decision = await deps.authorization.authorize({
+      subject: caller.subject,
+      action: "workspace.manage",
+      resource: {
+        kind: "workspace",
+        id: workspaceId,
+        owner_scope: workspaceId,
+      },
+      request_id: caller.requestId,
+    });
+    if (decision.reason_code === "not_found") {
+      throw NOT_FOUND();
+    }
+    if (decision.outcome !== "allow" || principal.kind !== "user") {
+      throw new SessionServiceError(
+        "FORBIDDEN",
+        "Only an admin can change what agents do in shared Slack channels",
+        undefined,
+        { reason_code: decision.reason_code },
+      );
+    }
+    const setting = await parseJsonBody(context, sharedChannelsRequestSchema);
+    const receiptId = await deps.sharedChannels.setSharedChannels({
+      workspaceId,
+      actorUserId: principal.id,
+      principal: caller,
+      setting,
+    });
+    if (receiptId === null) {
+      throw NOT_FOUND();
+    }
+    return jsonWithSchema(context, sharedChannelsResponseSchema, {
       ...setting,
       receipt_id: receiptId,
     });

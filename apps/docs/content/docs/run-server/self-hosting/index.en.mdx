@@ -7,26 +7,17 @@ audience: "First-time installation operators"
 outcome: "Choose an installation path for your operating environment"
 ---
 
-Choose whether to deploy a shared Werft server on a single server or Kubernetes, and verify prerequisites and post-install console settings.
+Choose whether to install your team's Werft server on a single server or on Kubernetes, then check the console settings after installation.
 
 ## Choose an installation method [#설치-방식-고르기]
 
-Every Werft server consists of the API (including the web console), scheduler, reconciler, egress proxy, PostgreSQL, and an S3-compatible object store. Werft does not host Git repositories; connect GitHub repositories in the console or settings document. Both paths must pull published packages from `ghcr.io` without signing in.
+A Werft server consists of the API (including the web console), scheduler, reconciler, egress proxy, PostgreSQL, and an S3-compatible object store. It does not include a Git server; connect the GitHub repositories your sessions use in the console or settings document. Both methods must be able to pull published packages from `ghcr.io` without signing in.
 
-| Method | Execution backend | Key prerequisites | Guide |
-| --- | --- | --- | --- |
-| Single server | 1 Linux host, Docker Compose (one worker container per session) | Docker 28+, Compose 2.24.6+, XFS `prjquota`, persistent AWS S3 | [Single-server installation](/run-server/self-hosting/single-server) |
-| Kubernetes | Published Helm chart (one worker Pod per session) | `helm` 3, NetworkPolicy-enforcing CNI, PostgreSQL 16, S3-compatible store | [Kubernetes installation](/run-server/self-hosting/kubernetes) |
+**Single server** runs on one Linux host with Docker Compose and is operated with `scripts/test-ops.sh`. Each session gets its own worker container. It needs Docker 28+, Compose 2.24.6+, an XFS disk mounted with `prjquota`, and persistent AWS S3. Other S3-compatible endpoints and high availability (HA) are not supported. Follow [Single-server installation](/run-server/self-hosting/single-server).
 
-Choose a single server if you want to operate one machine with `scripts/test-ops.sh`. Choose Kubernetes if you already run a cluster, PostgreSQL, and object storage and need HA or a custom S3 endpoint. The single-server path supports persistent AWS S3 only and treats HA as out of scope. Installing on Kubernetes needs no repository checkout; only the operator command `bun run grants:k8s` requires a checkout of the installed version plus host Bun and `kubectl` ([Revocation contacts and execution grants](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)).
+**Kubernetes** installs from the published Helm chart, and each session gets its own worker Pod. Choose it if you already run a cluster, PostgreSQL, and an object store, or if you need HA or a custom S3 endpoint. It needs `helm` 3, a CNI that enforces NetworkPolicy, PostgreSQL 16, and an S3-compatible store. Follow [Kubernetes installation](/run-server/self-hosting/kubernetes). Installing needs no repository checkout; only the operator command `bun run grants:k8s` uses a checkout of the installed version plus host Bun and `kubectl` ([Revocation contacts and execution grants](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)).
 
-| Goal | Start here |
-| --- | --- |
-| Production install on 1 Linux server | [Single-server installation](/run-server/self-hosting/single-server) |
-| Production install in an existing cluster | [Kubernetes installation](/run-server/self-hosting/kubernetes) |
-| Local trial with kind or LocalStack | [Local trial installation](/run-server/self-hosting/try-locally) |
-| Prepare XFS disk and checkpoint bucket | [Prepare storage](/run-server/self-hosting/prepare-storage) |
-| Follow one path from install to a Slack reply | [From first install to a Slack reply](/run-server/self-hosting/first-install) |
+To try Werft on kind or LocalStack before a production install, see [Local trial installation](/run-server/self-hosting/try-locally). Prepare the XFS disk and checkpoint bucket in [Prepare storage](/run-server/self-hosting/prepare-storage), and follow the whole path from install to the first Slack reply in [From first install to a Slack reply](/run-server/self-hosting/first-install).
 
 To upgrade an existing installation, follow [Upgrade Compose](/run-server/self-hosting/upgrade-compose) or [Upgrade Kubernetes](/run-server/self-hosting/upgrade-kubernetes).
 
@@ -84,7 +75,7 @@ The `openai_decisions` connection of the achievement judge Luna is not shown on 
 
 A Claude session on a `litellm` connection with a Claude model ID runs in `auto`. The classifier that judges is also a Claude model called over the same connection, so LiteLLM has to pass the engine's review request (beta) and its result. When a gateway returns `403` with no cause code, the engine reads it as a refusal of the review beta, and that process stops asking for server verdicts.
 
-LiteLLM has to pass the `anthropic-beta` header and `safeguards` body of the request and the `safeguard_results` of the response. The egress proxy does not remove or change these three (checked in the code). For reference, the owner has measured auto mode working in Claude model sessions through the in-house LiteLLM. Check each install, and check again after changing or upgrading LiteLLM, as follows. This procedure connects Claude Code to LiteLLM directly, so it does not check the path through a Werft session and the egress proxy.
+LiteLLM has to pass the `anthropic-beta` header and `safeguards` body of the request and the `safeguard_results` of the response. The egress proxy does not remove or change these three (checked in the code). For reference, the makers of Werft have seen auto mode working in Claude model sessions through their own LiteLLM. Check each install, and check again after changing or upgrading LiteLLM, as follows. This procedure connects Claude Code to LiteLLM directly, so it does not check the path through a Werft session and the egress proxy.
 
 1. A person who holds a LiteLLM key connects Claude Code `2.1.345` or later to the in-house LiteLLM and starts `claude --permission-mode auto`.
 2. Ask for one shell command, and after the response check that `Auto mode server` in `/status` is `Enabled`.

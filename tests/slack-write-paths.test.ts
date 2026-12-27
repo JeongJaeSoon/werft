@@ -57,6 +57,9 @@ test("each outbox row that names no session is one of these", () => {
     [`${db}/handoff-lines.ts`]: 1,
     // That a stop word ended work handed on, and nothing of the work.
     [`${slack}/slack-stop-request.ts`]: 1,
+    // To each admin of the agent: counts, and the session only to one sure to
+    // be able to open it.
+    [`${db}/session-signals-notices.ts`]: 1,
     // Of the agent and its channels.
     [`${db}/isolation-lowered-notices.ts`]: 1,
     [`${db}/repository-docker-notices.ts`]: 1,
@@ -72,7 +75,8 @@ test("each writer of outbox rows past the store is one of these", () => {
     [`${db}/action-notices.ts`]: 2,
     [`${db}/address-requests-cancelled-notices.ts`]: 1,
     [`${db}/approval-wait-notices.ts`]: 2,
-    [`${db}/channel-stop.ts`]: 2,
+    [`${db}/channel-stop.ts`]: 4,
+    [`${db}/code-channel-stops.ts`]: 1,
     // The last edit of a progress post its work left, and a code channel's
     // last answer again for the thread it came from.
     [`${db}/code-channels.ts`]: 2,
@@ -80,11 +84,15 @@ test("each writer of outbox rows past the store is one of these", () => {
     [`${db}/ending-notices.ts`]: 1,
     [`${db}/handoff-lines.ts`]: 1,
     [`${db}/isolation-lowered-notices.ts`]: 1,
+    // To the person who asked for the turn, alone in the thread or in their
+    // direct message.
+    [`${db}/mcp-refusal-notices.ts`]: 1,
     [`${db}/model-cut-notices.ts`]: 1,
     [`${db}/muted-lines.ts`]: 2,
     [`${db}/outside-stop-notices.ts`]: 1,
     [`${db}/repository-docker-notices.ts`]: 1,
     [`${db}/session-cleanup-notice.ts`]: 2,
+    [`${db}/session-signals-notices.ts`]: 1,
     [`${db}/shared-channel-notices.ts`]: 1,
     [`${db}/slack-channel-notices.ts`]: 1,
     // An input's mirror again, as it was.
@@ -93,6 +101,11 @@ test("each writer of outbox rows past the store is one of these", () => {
     [`${db}/slack-thread-conversation.ts`]: 1,
     [`${db}/surface-binding-listen.ts`]: 1,
     [`${db}/surface-guest-pause.ts`]: 2,
+    // Told already, for a stop met it first: never sent.
+    [`${db}/silent-attached-turns.ts`]: 1,
+    // What a personal session posts to the thread it is attached to, and why
+    // one was held back, to its requester alone.
+    [`${db}/thread-posts.ts`]: 2,
     // Names its session and link.
     [`${db}/wait-notices.ts`]: 1,
   });
@@ -102,22 +115,27 @@ test("each call that writes in Slack is one of these", () => {
   expect(uses(DIRECT_SLACK_WRITE)).toEqual({
     // Alone to the person who wrote or pressed.
     [`${host}/slack/main.ts`]: 1,
-    [`${slack}/slack-account-ask.ts`]: 1,
+    [`${host}/wiring/slack-account-asks.ts`]: 1,
     [`${slack}/slack-app-home.ts`]: 1,
     // Windows over the Home tab, to a presser confirmed at the press.
     [`${slack}/slack-home-press.ts`]: 4,
     [`${slack}/slack-emoji-ask.ts`]: 1,
     // The window of an exchange: only the work its presser may see.
     [`${slack}/slack-handoff-line.ts`]: 3,
+    [`${slack}/slack-owner-card.ts`]: 3,
     // `postAgentEphemeral` and the post in it, for the callers listed here.
     [`${slack}/slack-sender-name.ts`]: 2,
     // The workspace's own app, to one member of their own account.
     [`${slack}/slack-member-notice.ts`]: 1,
-    // Proposals and routines, before any session of theirs.
+    // Proposals and routines, before any session of theirs; and the line that
+    // said a routine was paused, once it is back on.
     [`${host}/wiring/slack-proposal-start.ts`]: 2,
-    [`${host}/wiring/slack-routine-pause.ts`]: 1,
+    [`${host}/wiring/slack-routine-pause.ts`]: 2,
     // The outbox's own sender, past `beginSend`.
-    [`${slack}/outbox-delivery.ts`]: 6,
+    [`${slack}/outbox-delivery.ts`]: 7,
+    // A file's bytes, judged as its answer is and seen by nobody until its
+    // row goes.
+    [`${slack}/slack-sent-files.ts`]: 1,
     // Posts already up: a card once its request ended, a pressed button's.
     [`${slack}/slack-card-settle.ts`]: 1,
     [`${slack}/slack-interactions.ts`]: 7,

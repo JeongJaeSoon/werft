@@ -46,7 +46,7 @@ worker が ready 報告前または入力要求前に終了すると、scheduler
 | `incompatible_checkpoint` | 現在の runtime・設定が checkpoint と非互換（1 回で停止） | 互換 runtime に戻して `retry_restore`、または `start_fresh`・`close` |
 | `runtime_retired` | 復元可能なイメージが撤回済み（[設定リファレンス](/run-server/self-hosting/reference/configuration)） | 修正イメージを登録して `retry_restore`、または `start_fresh`・`close` |
 | `STARTUP_FAILED` | リポジトリ URL・branch・資格情報または proxy 設定ミス | 原因を直してから `start_fresh` または `close` |
-| `worker_ownership_lost` / `worker_gone` | lease 喪失（exit 75）、OOM・ノード消失などで worker 終了 | 外に届いた痕跡のないターンは 30 秒・60 秒後に最初を含め 3 回まで自動でやり直す（セッション `queued`）。痕跡があるか 3 回目も途切れるとセッションは `idle` に戻る。外部効果を確認し続行または新規メッセージ |
+| `worker_ownership_lost` / `worker_gone` | lease 喪失（exit 75）、OOM・ノード消失などで worker 終了 | 外に届いた痕跡のないターンは 30 秒・60 秒後に最初を含め 3 回まで自動でやり直す（セッション `queued`）。痕跡があるか 3 回目も途切れるとセッションは `idle` に戻り、最後の checkpoint から続ける。push のように外で行ったことを確認できなければ、人の次のメッセージを待つ（`continues_from_save.waits`）。外部効果を確認し続行または新規メッセージ |
 
 一時障害ではない 404/`NoSuchKey`、401・403、checksum 不一致は `CHECKPOINT_UNAVAILABLE` となり `worker.checkpoint.restore_refused` ログを残します。原因解消後に `retry_restore` を送ると失敗回数が 0 に戻り待機入力が再開されます（上限未達セッションは `409 REQUEST_STALE`）。
 
@@ -68,7 +68,7 @@ Kubernetes が worker Pod を配置できるノードを見つけられない場
 
 #### interrupt 後に結果を確定できない turn [#interrupt-뒤-결과를-알-수-없는-turn]
 
-interrupt が `interrupted` として完了するには、engine 終了応答（5 秒 grace）と checkpoint コミット（キャプチャ予算 30000ms）の両方が必要です。いずれかが欠けると turn は `outcome_unknown`（`interrupt_checkpoint_unavailable` または `interrupt_unanswered`）となり、セッションは `recovery_required` で止まります。
+interrupt が `interrupted` として完了するには、engine 終了応答（5 秒 grace）と checkpoint コミット（キャプチャ予算 30000ms）の両方が必要です。いずれかが欠けると turn は `outcome_unknown`（`interrupt_checkpoint_unavailable` または `interrupt_unanswered`）となります。信頼できる checkpoint があれば、セッションは[そこから続けるか、外で行ったことを確認できず人の次のメッセージを待ちます](/sessions/lifecycle#turn-states)（セッション詳細の `continues_from_save`）。このときは下の判断は要りません。それ以外は `recovery_required` で止まります。
 
 1. scheduler が前 worker の不在を確認するまで待ちます（確認前の `abandon`・`confirm_completed` は `409 RECOVERY_REQUIRED`、`close` は即時受理）。
 2. その turn が行ったファイル書き込み・push・外部呼び出しを確認します（巻き戻されません）。

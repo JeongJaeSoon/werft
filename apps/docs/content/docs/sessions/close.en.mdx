@@ -85,6 +85,8 @@ Reference: [`POST /v1/sessions/{id}/terminate`](/reference/http-api/session-cont
 
 ## Recovery decision
 
+A session whose detail has `continues_from_save` set needs no recovery decision: it [goes on from its last checkpoint](/sessions/lifecycle#turn-states) once a person sends the next message. Use the decisions below for a session only an agent key uses, and for one with no checkpoint to go on from.
+
 `outcome_unknown` is neither success nor failure. After checking external effects, submit one of five decisions with `sessions:recover`.
 
 | Decision | Effect |

@@ -6,19 +6,15 @@ import {
   savedRedirectHosts,
 } from "@werft-ai/db";
 import {
-  parseTracingSettings,
-  type TracingSettings,
-} from "@werft-ai/observability";
-import {
   type AuthorizationPolicy,
   createApiConnectionService,
   createEgressAllowRequestService,
   createEgressCaService,
   createEgressDestinationService,
   type EgressDestinationNetworkCheck,
-  egressHostOf,
   type SecretBox,
 } from "@werft-ai/platform";
+import { monitoringHost } from "../../monitoring/destinations.ts";
 import type { ApiRouter } from "../app.ts";
 import { freshLookup } from "../installation/installation-hosts.ts";
 import { registerApiConnectionRoutes } from "../routes/extensions/api-connections/routes.ts";
@@ -38,17 +34,10 @@ type EgressDestinationDeps = {
    * Left out, the saved list, which the store reads again under its lock.
    */
   redirectHosts?: (() => Promise<readonly string[]>) | undefined;
-  /**
-   * Its collector's host is never an allowed address; none with tracing off.
-   * Left out, this process's own `OTEL_*` settings, which server startup has
-   * already parsed.
-   */
-  tracing?: TracingSettings | undefined;
 };
 
 /** A workspace's allowed addresses, as the console and an import judge one. */
 export function egressDestinationServiceOf(deps: EgressDestinationDeps) {
-  const tracing = deps.tracing ?? parseTracingSettings(process.env);
   const credential = egressCredentialRoutesOf(deps.db, deps.objectStoreUrl);
   return createEgressDestinationService({
     authorization: deps.authorization,
@@ -59,10 +48,7 @@ export function egressDestinationServiceOf(deps: EgressDestinationDeps) {
     redirectHosts: deps.redirectHosts ?? (() => savedRedirectHosts(deps.db)),
     resolve: async (host) =>
       (await freshLookup(host)).map((answer) => answer.address),
-    collectorHost:
-      tracing === undefined
-        ? null
-        : egressHostOf(new URL(tracing.endpoint).hostname),
+    collectorHost: () => monitoringHost(deps.db),
   });
 }
 

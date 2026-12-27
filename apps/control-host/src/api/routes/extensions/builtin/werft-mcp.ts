@@ -1,20 +1,29 @@
 import {
+  type AccountNeedStore,
   type AuthorizationPolicy,
   type CodeChannelAsker,
   codeChannelPart,
   docsPart,
+  type FileSender,
   guidePart,
   type LookAroundChangeReader,
   type LookAroundProposalStore,
   type LookAroundTargetReader,
   lookAroundPart,
+  ownAccountPart,
   type ProgressNoteStore,
   progressPart,
   type RepositoryCommandStore,
   repositoryCommandsPart,
+  sendFilesPart,
   statusPart,
+  type ThreadFileLister,
   type ThreadPeopleReader,
+  type ThreadPostChannels,
+  type ThreadPostStore,
+  threadFilesPart,
   threadPeoplePart,
+  threadPostPart,
   WAITS,
   type WaitArmStore,
   type WaitEndText,
@@ -33,6 +42,9 @@ export type WerftMcpPartDeps = {
   threadPeople: ThreadPeopleReader;
   codeChannels: CodeChannelAsker;
   repositoryCommands: RepositoryCommandStore;
+  /** Absent where the install keeps no copies of a session's files. */
+  fileSender?: FileSender;
+  threadFiles?: ThreadFileLister;
   /** The response language the session's agent fixes, if it fixes one. */
   responseLanguageOf: NonNullable<Parameters<typeof docsPart>[2]>;
   authorization: AuthorizationPolicy;
@@ -43,6 +55,10 @@ export type WerftMcpPartDeps = {
   waitReader: Pick<WaitGitHubReader, "readToArm">;
   waitEndTextOf: WaitEndText;
   waits?: typeof WAITS;
+  accountNeeds: AccountNeedStore;
+  threadPosts: ThreadPostStore;
+  /** What Slack says of a channel before a post goes there. */
+  channels: ThreadPostChannels;
   logger: { warn(message: string, fields?: Record<string, unknown>): void };
 };
 
@@ -76,6 +92,11 @@ export function werftMcpParts(
     threadPeoplePart(deps.threadPeople),
     // Where a person had the work moved to.
     codeChannelPart(deps.codeChannels),
+    // The files of the session's Slack thread, in and out.
+    ...(deps.threadFiles === undefined
+      ? []
+      : [threadFilesPart(deps.threadFiles)]),
+    ...(deps.fileSender === undefined ? [] : [sendFilesPart(deps.fileSender)]),
 
     // A look-around run's proposals: seen and called in such a run alone.
     lookAroundPart({
@@ -95,5 +116,11 @@ export function werftMcpParts(
             endTextOf: deps.waitEndTextOf,
           }),
         ]),
+
+    // What a turn in a channel needs of its requester's own accounts.
+    ownAccountPart({ needs: deps.accountNeeds }),
+
+    // Posts of a personal session to the thread it is attached to.
+    threadPostPart({ posts: deps.threadPosts, channels: deps.channels }),
   ];
 }

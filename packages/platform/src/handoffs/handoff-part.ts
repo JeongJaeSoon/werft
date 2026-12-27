@@ -2,6 +2,7 @@ import {
   CONFIRMED_ANSWER_TOOL,
   CONFIRMED_HAND_OFF_TOOL,
   type HandoffState,
+  type SessionId,
 } from "@werft-ai/contracts";
 import { z } from "zod";
 import {
@@ -21,6 +22,7 @@ import {
   noTurn,
   refused,
   said,
+  showsOthersWork,
   writingOf,
 } from "./giving-tools.ts";
 import { type AskedCall, handoffConfirmation } from "./handoff-confirmation.ts";
@@ -30,6 +32,21 @@ import type { HandoffConfirmationStore } from "./ports/handoff-confirmations.ts"
 import type { HandoffStore } from "./ports/handoff-store.ts";
 
 /**
+ * Whether a session may hand work on at all, asked before anything of a call
+ * is judged. Work handed on goes one step, and what a session attached to a
+ * thread works with stays between it and its person.
+ */
+export const mayHandWorkOn = async (
+  store: Pick<HandoffCallStore, "isHanded" | "isThreadAttached">,
+  sessionId: string,
+): Promise<boolean> =>
+  !(await store.isHanded(sessionId)) &&
+  !(await store.isThreadAttached(sessionId));
+
+const NOT_FROM_HERE =
+  "Work cannot be handed to another agent from this session. When the work needs another agent, say so here, and that the person can ask for it in the thread the request came from.";
+
+/**
  * The tools of a session: those its agent hands work to another agent with,
  * and those the other one writes back with.
  */
@@ -37,7 +54,7 @@ export function handoffPart(deps: {
   store: HandoffCallStore &
     HandoffConfirmationStore &
     GivingDeps["store"] &
-    Pick<HandoffStore, "ask" | "decline">;
+    Pick<HandoffStore, "ask" | "decline" | "readersOf">;
   agents: GivingDeps["agents"];
   place: SessionPlaceObserver;
 }): WerftMcpPart {
@@ -53,7 +70,14 @@ export function handoffPart(deps: {
       }
       return store.callingTurn(call);
     },
-    givenBy: ({ sessionId }, id) => store.givenBy({ sessionId }, id),
+    async givenBy({ sessionId }, id) {
+      const given = await store.givenBy({ sessionId }, id);
+      if (!showsOthersWork(given, id)) return given;
+      await deps.place.observe({ sessionId }, { asked: [], staleOnly: false });
+      return (await store.readersOf(sessionId as SessionId)) === "company"
+        ? given
+        : given.map((one) => ({ ...one, wordWithheld: true }));
+    },
     requestIdOf: ({ requestId }) => requestId,
     holds: holds.unasked,
   };
@@ -113,7 +137,8 @@ export function handoffPart(deps: {
   });
 
   const handed = ({ sessionId }: WerftMcpCall) => store.isHanded(sessionId);
-  const notHanded = async (call: WerftMcpCall) => !(await handed(call));
+  const gives = ({ sessionId }: WerftMcpCall) =>
+    mayHandWorkOn(store, sessionId);
 
   /** One of the tools as its person is asked about each call of it. */
   const askedFirst = (
@@ -125,16 +150,18 @@ export function handoffPart(deps: {
     inputSchema: askedInputs[does],
     writes: true,
     availableTo: async (call) =>
-      (await notHanded(call)) && (await store.mayAsk(call.sessionId)),
+      (await gives(call)) && (await store.mayAsk(call.sessionId)),
     asksPerson: async () => true,
     call: (sent, call) => asked[does].call(sent, { call, sent }),
   });
   return {
+    instructions: async ({ sessionId }) =>
+      (await store.isThreadAttached(sessionId)) ? NOT_FROM_HERE : null,
     tools: [
-      { ...giving.listAgents, availableTo: notHanded },
-      { ...giving.handOff, writes: true, availableTo: notHanded },
-      { ...giving.readHandoffs, availableTo: notHanded },
-      { ...giving.answer, writes: true, availableTo: notHanded },
+      { ...giving.listAgents, availableTo: gives },
+      { ...giving.handOff, writes: true, availableTo: gives },
+      { ...giving.readHandoffs, availableTo: gives },
+      { ...giving.answer, writes: true, availableTo: gives },
       askedFirst("handOff", CONFIRMED_HAND_OFF_TOOL),
       askedFirst("answer", CONFIRMED_ANSWER_TOOL),
       { ...askGiver, writes: true, availableTo: handed },

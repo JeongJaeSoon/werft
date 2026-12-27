@@ -575,6 +575,7 @@ export function createPostgresMentionTurnRetries(
               lift?.liftsOn,
             ),
             locale,
+            ...(line === "agent_inactive" && { under_stop: "only" as const }),
             ...(refusalNamed &&
               !channel_id.startsWith("D") && {
                 for_members: slackNoticeText(locale, {

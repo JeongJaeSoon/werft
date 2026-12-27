@@ -13,6 +13,7 @@ import {
 } from "@werft-ai/platform";
 import { z } from "zod";
 import { asFinishing } from "../line-ranks.ts";
+import { problemResponse } from "../listener-problem.ts";
 import { answerWithinDeadline } from "./answer.ts";
 import {
   BILLING_REF,
@@ -314,7 +315,13 @@ export function createEgressAuthorizer(
         expected,
       )
     ) {
-      return problem(401, "UNAUTHORIZED", "Egress authorizer token required");
+      // Named, so the proxy tells it from a refusal of the worker's token.
+      return problemResponse(
+        401,
+        "UNAUTHORIZED",
+        "Egress authorizer token required",
+        { details: { reason_code: "proxy_token_refused" } },
+      );
     }
     const declared = Number(request.headers.get("content-length") ?? "0");
     if (!Number.isFinite(declared) || declared > MAX_BODY_BYTES) {

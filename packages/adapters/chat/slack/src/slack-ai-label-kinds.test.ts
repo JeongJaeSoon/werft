@@ -46,6 +46,7 @@ const LINE: Partial<Record<SurfaceOutboxKind, boolean>> = {
   finish_dm: false,
   look_around_post: true,
   look_around_proposal: true,
+  thread_post: true,
   // Werft's own lines, shown grey with no AI line.
   notice: false,
   failure_notice: false,
@@ -63,8 +64,9 @@ const LINE: Partial<Record<SurfaceOutboxKind, boolean>> = {
   // A person's own words under their name.
   instruction: false,
   input_mirror: false,
-  // No post.
+  // No words of its own.
   reaction: false,
+  file_post: false,
 };
 
 const CARD_BLOCKS = [
@@ -122,7 +124,7 @@ const row = (
 });
 
 type Sent = {
-  method: "post" | "ephemeral" | "edit" | "reaction";
+  method: "post" | "ephemeral" | "edit" | "reaction" | "files";
   text?: string;
   blocks?: unknown[];
 };
@@ -158,6 +160,7 @@ async function deliver(
       addReaction: send("reaction") as NonNullable<
         SlackBotSender["addReaction"]
       >,
+      postFiles: send("files") as NonNullable<SlackBotSender["postFiles"]>,
       userImage: async () => null,
     },
     botToken: async () => "bot",
@@ -259,7 +262,11 @@ describe("the AI line on outbox rows", () => {
   const post = answerOf(false, 12_000);
   // Only an answer is long enough for sections; every other kind goes
   // through the same cut, so short text covers its line.
-  const LONG = new Set<SurfaceOutboxKind>(["reply", "conversation_reply"]);
+  const LONG = new Set<SurfaceOutboxKind>([
+    "reply",
+    "conversation_reply",
+    "thread_post",
+  ]);
   const brief = fc
     .array(
       fc.oneof(

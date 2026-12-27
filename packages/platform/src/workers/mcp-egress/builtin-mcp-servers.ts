@@ -25,6 +25,8 @@ export type McpClaimSession = {
   extensions?: readonly AttachedSkill[] | null;
   workspaceMcp?: readonly SessionWorkspaceMcp[];
   githubMcp?: SessionGitHubMcp | null;
+  /** `WorkerBinding.threadAttached`. */
+  threadAttached?: boolean;
 };
 
 /** What the claiming worker announced. */
@@ -74,7 +76,14 @@ export function builtinMcpServers(deps: {
       fingerprinted: true,
       claim: (session, worker) =>
         session.githubMcp
-          ? claimedGitHubMcp(session.githubMcp, worker.trust)
+          ? claimedGitHubMcp(
+              session.githubMcp,
+              // An attached session's writes to GitHub are the engine's auto
+              // mode to judge. None of its tools is trusted, not only the
+              // ones that write: a run with a trusted tool gets auto mode's
+              // smaller rules, which allow no pull request.
+              worker.trust && session.threadAttached !== true,
+            )
           : null,
       egress: github === undefined ? null : githubMcpEgress(github),
     },

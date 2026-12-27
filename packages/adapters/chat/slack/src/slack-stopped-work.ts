@@ -7,6 +7,8 @@ import {
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
+  type BoundReplyStore,
+  type Caller,
   isStopRequest,
   type StoppedWork,
   unaskedTurnText,
@@ -262,6 +264,42 @@ export function startFreshPressNotice(
         pauseReason: now.pause_reason ?? null,
       });
   }
+}
+
+/**
+ * The lines that say how the reader carries the work on. Not the ones of a
+ * request that waits for an answer: whoever may only view the work still gives
+ * it, and the work goes on.
+ */
+const CARRIES_ON: ReadonlySet<SlackNoticeMessage> = new Set([
+  "workStopped",
+  "workPaused",
+  "workPausedEmergencyStop",
+  "workPausedHeavyTokenUse",
+  "startFresh",
+  "startFreshPressed",
+  "needsPersonRecovery",
+  "statusHeld",
+  "statusCutOff",
+]);
+
+/**
+ * A line on where the work stands, as `caller` alone is told it: one that says
+ * how to carry it on is no way for a person who may only view it, who is told
+ * to ask in a new thread instead.
+ */
+export async function noticeToReader(
+  deps: { boundReplies: Pick<BoundReplyStore, "viewsOnly"> },
+  caller: Caller,
+  sessionId: string,
+  notice: SlackNotice,
+): Promise<SlackNotice> {
+  const userId = caller.actor?.userId;
+  return CARRIES_ON.has(notice.message) &&
+    userId &&
+    (await deps.boundReplies.viewsOnly(sessionId, userId))
+    ? { message: "workViewOnly" }
+    : notice;
 }
 
 /** A stop that left the session open; `othersWait`: it goes on by itself. */

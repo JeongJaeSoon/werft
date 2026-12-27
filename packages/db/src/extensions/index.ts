@@ -13,7 +13,19 @@ export {
   repositorySkills,
 } from "./bundles/extension-bundles.ts";
 export {
+  type AccountNeedOf,
+  accountAskCarriedOut,
+  chooseAsBefore,
+  dropAccountNeed,
+  dropAccountNeedsOf,
+  dropOldAccountNeeds,
+  insertAccountNeed,
+  openAccountAsk,
+  takesOwnAccount,
+} from "./mcp/account-asks.ts";
+export {
   captureWorkspaceMcpStart,
+  ownAccountOnlyServers,
   type SessionMcpTurn,
   workspaceMcpTurnedOff,
 } from "./mcp/agent-workspace-mcp.ts";

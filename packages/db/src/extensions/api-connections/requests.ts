@@ -25,7 +25,6 @@ import {
   egressBundleEntries,
   egressBundlePlaces,
   egressRequests,
-  sessions,
   turns,
   workspaces,
 } from "../../schema.ts";
@@ -34,7 +33,6 @@ import {
   createPostgresEgressForwardRead,
   gateOpens,
   placedFor,
-  type SessionPlaceParticipation,
 } from "../../sessions/index.ts";
 import {
   agentApiConnectionFields,
@@ -56,10 +54,7 @@ function pathKept(path: string): { path: string; pathTruncated: boolean } {
 
 export function createPostgresApiConnectionRequestStore(
   db: Database,
-  deps: {
-    secretKey: () => SecretBox;
-    participation: Pick<SessionPlaceParticipation, "place">;
-  },
+  deps: { secretKey: () => SecretBox },
 ): Omit<ApiConnectionRequestStore, "refused"> {
   const read = createPostgresEgressForwardRead(db);
   return {
@@ -68,10 +63,6 @@ export function createPostgresApiConnectionRequestStore(
       if (identity === null || identity.stopped) return null;
       const { workspaceId, agentId, sessionId, attemptId } = identity;
       if (workspaceId === null || agentId === null) return null;
-      const [session] = await db
-        .select({ parentConversationId: sessions.parentConversationId })
-        .from(sessions)
-        .where(eq(sessions.id, sessionId));
       const [turn] = await db
         .select({
           id: turns.id,
@@ -99,11 +90,6 @@ export function createPostgresApiConnectionRequestStore(
         requesterId: turn?.requesterId ?? null,
         requesterSlackKind,
         attemptRequesters,
-        place: await deps.participation.place(db, {
-          sessionId,
-          agentId,
-          parentConversationId: session?.parentConversationId ?? null,
-        }),
         readOnly: await attemptReadsOnly(db, { sessionId, attemptId, agentId }),
       };
     },

@@ -2,6 +2,7 @@ import {
   AFTER_TURN_FIELD,
   BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
   BUDGET_OWNER_KIND_VALUES,
+  type McpRefusal,
   type RuntimeKind,
   SESSION_REFUSED_LIMIT_VALUES,
   type SessionRefusedLimit,
@@ -9,6 +10,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   REQUESTER_REFUSALS_TOLD,
+  SHARED_TOOLS_HINTS,
   type SurfaceUnansweredTurn,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
@@ -36,6 +38,7 @@ import {
   privateSession,
   type SessionRowName,
 } from "./session-projections.ts";
+import { leftUnknown } from "./status-sets.ts";
 
 // What a session's turns, events, requests and launches say about its work,
 // as SQL another domain puts in its own statement: one statement, one
@@ -219,8 +222,8 @@ export const turnAskedByOutsider = sql`${slackRequesterKind} IN ('guest', 'exter
  * it took the turn, names no turn: its attempt's, up to the turn's end, counts.
  * `mcp_place_external`: `requester` when a Slack guest or a person of another
  * organization asked for it, or the refusal says it was for who asked, else
- * `shared_channel`. Only
- * `mcp_place_unconfirmed`: `unconfirmed`. Only for who asked for another turn
+ * `shared_channel`, as for a channel that keeps connected tools off. Only for
+ * what Slack did not say: `unconfirmed`. Only for who asked for another turn
  * of the attempt: `earlier_requester`; of the session, for a turn no person
  * started: `agent_turn`. Null when none was refused so.
  */
@@ -233,7 +236,9 @@ export const workspaceToolsSkippedOfTurn = sql<NonNullable<
       WHEN ${turnAskedByOutsider}
         OR bool_or(mr.result->>'reason' = 'mcp_place_external' AND mr.result->>'for_requester' = 'true')
       THEN 'requester' ELSE 'shared_channel' END
-    WHEN bool_or(mr.result->>'reason' = 'mcp_place_unconfirmed')
+    WHEN bool_or(mr.result->>'reason' IN ('shared_tools_workspace_off', 'shared_tools_channel_off'))
+    THEN 'shared_channel'
+    WHEN bool_or(mr.result->>'reason' IN ('mcp_place_unconfirmed', 'shared_tools_unconfirmed'))
     THEN 'unconfirmed'
     WHEN bool_or(mr.result->>'reason' = 'attempt_outside_requester')
     THEN 'earlier_requester'
@@ -246,7 +251,7 @@ export const workspaceToolsSkippedOfTurn = sql<NonNullable<
     AND mr.created_at <= coalesce(${turns.endedAt}, now()) + interval '1 minute'
     AND mr.operation = 'call_mcp'
     AND mr.target_ref->>'session_id' = ${turns.sessionId}::text
-    AND mr.result->>'reason' IN (${sqlLiterals(REQUESTER_REFUSALS_TOLD)})
+    AND mr.result->>'reason' IN (${sqlLiterals([...REQUESTER_REFUSALS_TOLD, ...Object.keys(SHARED_TOOLS_HINTS)])})
     AND mr.result->>'server_id' IS DISTINCT FROM 'github'
     AND (
       mr.target_ref->>'turn_id' = ${turns.sequence}::text
@@ -330,6 +335,25 @@ export const ownAccountsUnusedOfTurn = sql<NonNullable<
     FROM jsonb_array_elements(${turns.signInAgain}) AS si(told)
     WHERE ${privateSession(sessionAlias("sessions"))}
   ) u
+)`;
+
+/**
+ * What the person who asked for the turn was told of the MCP servers that did
+ * not take a call of it (`tellMcpRefusal`), each once. Null when nothing was.
+ */
+export const mcpRefusalsOfTurn = sql<McpRefusal[] | null>`(
+  SELECT jsonb_agg(m.told ORDER BY m.told->>'server' COLLATE "C", m.told->>'reason')
+  FROM (
+    SELECT DISTINCT mr.result->'told' AS told
+    FROM receipts mr
+    WHERE mr.owner_id = ${sessions.ownerId}
+      AND mr.created_at >= ${turns.createdAt}
+      AND mr.created_at <= coalesce(${turns.endedAt}, now()) + interval '1 minute'
+      AND mr.operation = 'call_mcp'
+      AND mr.target_ref->>'session_id' = ${turns.sessionId}::text
+      AND mr.target_ref->>'turn_id' = ${turns.sequence}::text
+      AND mr.result ? 'told'
+  ) m
 )`;
 
 /** What the lines under a turn's answer are read from. */
@@ -465,6 +489,16 @@ export const turnsJoined = () => ({
 /** The outer statement's turns rows under `as`, as its FROM names them. */
 export const fromTurns = (as: "ot" | "t") => sql`FROM ${turns} ${sql.raw(as)}`;
 
+/** The newest checkpoint the outer statement's turn `t` committed, if any. */
+export const checkpointRevisionOfTurn = sql<number | null>`(
+  SELECT max(cp.revision) FROM checkpoints cp
+  WHERE cp.session_id = t.session_id AND cp.turn_id = t.id)`;
+
+/** Whether the attempt's worker checks the files its agent picks to send. */
+export const attemptChecksFiles = (attemptId: SQL) =>
+  sql<boolean>`EXISTS (SELECT 1 FROM attempts ca
+    WHERE ca.id = ${attemptId} AND ca.checks_files)`;
+
 /**
  * Whether the platform runs the outer statement's cut-off turn `as` again by
  * itself: a `retry` turn goes on from it (cut-turn-retry.ts).
@@ -505,12 +539,10 @@ export const joinTurn = (
   return sql`${sql.raw(kind)} turns ${at} ON ${at}.id = ${sql.raw(turnId)}`;
 };
 
-/** Whether the outer statement's `session` has a turn in one of `statuses`. */
-export const sessionTurnIn = (
-  session: '"sessions"."id"',
-  statuses: readonly string[],
-) =>
-  sql<boolean>`EXISTS (SELECT 1 FROM turns t WHERE t.session_id = ${sql.raw(session)} AND t.status IN (${sqlLiterals(statuses)}))`;
+/** Whether the outer statement's `session` has a turn whose unknown outcome
+ * still holds it. */
+export const sessionTurnUnknown = (session: '"sessions"."id"') =>
+  sql<boolean>`EXISTS (SELECT 1 FROM turns t WHERE t.session_id = ${sql.raw(session)} AND t.status = 'outcome_unknown' AND NOT ${leftUnknown("t")})`;
 
 /**
  * The turns of `place`'s workspace that name message `ts` of its channel as

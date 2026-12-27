@@ -1,10 +1,16 @@
+import type { SlackChannelSharing } from "@werft-ai/contracts";
 import {
   createPostgresChannelMemberStore,
   createPostgresChannelReadStore,
   createPostgresCodeChannelStore,
   createPostgresConversationReadToolStore,
+  createPostgresSecretStore,
+  createPostgresSharedChannelReader,
+  createPostgresSlackAppStore,
   createPostgresSurfaceBindingStore,
+  type Database,
   readByMembersOnly,
+  slackThreadPlace,
 } from "@werft-ai/db";
 import {
   channelSharingNow,
@@ -74,6 +80,7 @@ export function wireChannelReads(
     recheck: gate.recheck,
     standing: gate.standing,
     outsidersIn,
+    codeChannels: wireCodeChannelGate(deps),
   };
 }
 
@@ -138,6 +145,96 @@ export function wireOutboxReadChecks(
   };
 }
 
+/**
+ * Whether sharing with another organization keeps files out of a session's
+ * thread, by its link.
+ */
+export function slackThreadFiles(
+  deps: Pick<
+    Parameters<typeof wireAuthorization>[0],
+    "db" | "appStore" | "secrets"
+  > &
+    Parameters<typeof slackApiOptions>[0],
+): (linkId: string) => Promise<SlackChannelSharing | null> {
+  const { db, appStore, secrets } = deps;
+  const sharingNow = channelSharingNow({
+    sharing: createSlackChannelSharingReader({
+      apps: appStore,
+      secrets: secrets(),
+      slack: createSlackBotApi(slackApiOptions(deps)),
+      bindings: createPostgresSurfaceBindingStore(db),
+    }),
+    switchesOf: createPostgresSharedChannelReader(db).switchesOf,
+  });
+  return async (linkId) => {
+    const { place, channel } = await slackThreadPlace(db, linkId);
+    if (place === "internal") return place;
+    if (!channel?.channelId) return null;
+    const { workspaceId, agentId, channelId, externalShared } = channel;
+    return sharingNow(
+      {
+        workspaceId,
+        agentId,
+        channelId,
+        externalShared,
+        sharingObservedAt: channel.externalSharedAt,
+      },
+      "files",
+    );
+  };
+}
+
+type SlackSharingDeps = {
+  db: Database;
+  secretKey: SecretBox;
+  slack: Parameters<typeof createSlackChannelSharingReader>[0]["slack"];
+};
+
+const slackSharing = ({ db, secretKey, slack }: SlackSharingDeps) => ({
+  sharing: createSlackChannelSharingReader({
+    apps: createPostgresSlackAppStore(db, secretKey),
+    secrets: createPostgresSecretStore(db, secretKey),
+    slack,
+    bindings: createPostgresSurfaceBindingStore(db),
+  }),
+  switchesOf: createPostgresSharedChannelReader(db).switchesOf,
+});
+
+/** `ChannelSharingNow` of an agent's channel, asked of Slack. */
+export const slackSharingNow = (deps: SlackSharingDeps) =>
+  channelSharingNow(slackSharing(deps));
+
+/** The same of what an outbox row posts, its turn's age among it. */
+export function slackOutboxSharing(
+  deps: SlackSharingDeps,
+): Parameters<typeof drainSlackOutbox>[0]["sharingOf"] {
+  const kept = createPostgresSharedChannelReader(deps.db);
+  const asks = slackSharing(deps);
+  const sharingNow = channelSharingNow(asks);
+  return async (row, use) => {
+    const { workspaceId, agentId, channelId } = row;
+    // Files are not taken back once posted: Slack is asked for each answer's.
+    if (
+      row.kind === "file_post" &&
+      (await asks.sharing
+        .sharingOf(workspaceId, agentId, channelId)
+        .catch(() => null)) === null
+    ) {
+      return null;
+    }
+    const channel = { workspaceId, agentId, channelId };
+    const heard = await kept.lastHeard(channel);
+    const sharing = await sharingNow({ ...heard, ...channel }, use);
+    // Asked after Slack: its answer is what dates the share.
+    const turnId = row.conversationTurnId;
+    return sharing === "internal" &&
+      turnId != null &&
+      (await kept.sharedSinceTurn(channel, turnId))
+      ? "external"
+      : sharing;
+  };
+}
+
 /** Whether words may pass between a code channel and where its work came from. */
 export function wireCodeChannelGate(
   deps: Parameters<typeof wireChannelReadAudience>[0],
@@ -182,14 +279,16 @@ export function wireChannelReadGate(
     slack: createSlackBotApi(slackApiOptions(deps)),
     bindings: createPostgresSurfaceBindingStore(db),
   });
+  const { switchesOf } = createPostgresSharedChannelReader(db);
   return createChannelReadGate({
     store: createPostgresChannelReadStore(db),
     authorization: deps.access.authorization,
     audience: wireChannelReadAudience(deps),
-    sharingNow: channelSharingNow({ sharing }),
+    sharingNow: channelSharingNow({ sharing, switchesOf }),
     sharingOf: turnChannelSharingNow({
       store: createPostgresConversationReadToolStore(db),
       sharing,
+      switchesOf,
     }),
   });
 }

@@ -651,6 +651,23 @@ export const surfaceBindings = pgTable(
      */
     externalShared: boolean("external_shared").notNull().default(false),
     externalSharedAt: timestamp("external_shared_at", { withTimezone: true }),
+    /**
+     * The organizations Slack named on the channel then
+     * (`SlackChannelShares`); null until it named them.
+     */
+    sharedOrganizations: text("shared_organizations").array(),
+    /**
+     * When the channel was last heard newly shared, or shared with one
+     * organization more: work begun before it does not post there. Null on one
+     * shared since before this was kept.
+     */
+    sharedSince: timestamp("shared_since", { withTimezone: true }),
+    /**
+     * Whether an admin of the agent turned on connected tools, and posting
+     * files, here while another organization shares the channel.
+     */
+    sharedTools: boolean("shared_tools").notNull().default(false),
+    sharedFiles: boolean("shared_files").notNull().default(false),
     /** A stop over the channel, `mode` off: when, by whom, why; until on. */
     emergencyStoppedAt: timestamp("emergency_stopped_at", {
       withTimezone: true,
@@ -1413,6 +1430,13 @@ export const slackOutbox = pgTable(
     index("slack_outbox_row_error_idx")
       .on(table.status)
       .where(sql`${table.errorCode} = 'row_error'`),
+    // A post of a session attached to a thread, or a line to its requester,
+    // that did not go: told of, or sent after all (attached-outbox-rows.ts).
+    index("slack_outbox_attached_end_idx")
+      .on(table.createdAt)
+      .where(
+        sql`${table.sessionLinkId} IS NULL AND ${table.kind} IN ('thread_post', 'notice') AND ${table.status} IN ('failed', 'uncertain')`,
+      ),
   ],
 );
 

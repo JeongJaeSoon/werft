@@ -1,5 +1,6 @@
 export * from "./channel-read-audience.ts";
 export * from "./outbox-delivery.ts";
+export { createSlackAccountAskPass } from "./slack-account-ask-pass.ts";
 export * from "./slack-ai-label.ts";
 export * from "./slack-app-approval-service.ts";
 export { createSlackAppCleanups } from "./slack-app-cleanup.ts";
@@ -87,6 +88,7 @@ export * from "./slack-routine-run-over.ts";
 export * from "./slack-secret-service.ts";
 export * from "./slack-send-result.ts";
 export * from "./slack-sender-name.ts";
+export * from "./slack-sent-files.ts";
 export * from "./slack-session-handler.ts";
 export * from "./slack-session-place.ts";
 export * from "./slack-session-status.ts";
@@ -103,6 +105,7 @@ export {
 } from "./slack-stopped-work.ts";
 export * from "./slack-system-app-api.ts";
 export * from "./slack-system-app-service.ts";
+export * from "./slack-thread-files.ts";
 export * from "./slack-thread-reader.ts";
 export * from "./slack-thread-shadow.ts";
 export * from "./slack-token-gone.ts";

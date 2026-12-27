@@ -18,7 +18,11 @@ import {
   SKILL_UPLOAD_BODY_MAX_BYTES,
   type WebSessionId,
 } from "@werft-ai/contracts";
-import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
+import {
+  API_ERROR_DEFINITIONS,
+  type RetryCase,
+  retryableOf,
+} from "@werft-ai/contracts/errors";
 import {
   type ConnectionFailureKind,
   connectionFailureKind,
@@ -34,9 +38,9 @@ import {
   type Tracer,
 } from "@werft-ai/observability";
 import {
-  AppError,
   type AuthorizationPolicy,
   type Caller,
+  CodedError,
   type ConversationRuntimeBearer,
   callerFor,
   type IdentityStore,
@@ -45,6 +49,7 @@ import {
   isKeyServiceAway,
   KeyServiceError,
   type ResolvedWebSession,
+  reasonCodeOf,
   roleHolds,
   SessionServiceError,
 } from "@werft-ai/platform";
@@ -253,17 +258,17 @@ export type StoragePressure = () => {
   heartbeat_waiting: number;
 };
 
-export class ApiHttpError extends AppError {
+export class ApiHttpError extends CodedError<ApiErrorCode> {
   constructor(
     readonly status: ContentfulStatusCode,
-    readonly code: ApiErrorCode,
+    code: ApiErrorCode,
     message: string,
-    readonly retryable = false,
     // Sent as Retry-After: when a retry is worth making, not a promise.
     readonly retryAfterSeconds?: number,
     readonly details: unknown = null,
+    retryCase?: RetryCase,
   ) {
-    super(API_ERROR_DEFINITIONS[code].category, message);
+    super(code, message, { reason: retryCase ?? reasonCodeOf(details) });
   }
 }
 
@@ -332,7 +337,6 @@ export function storageUnavailableError(): ApiHttpError {
     503,
     "BACKEND_UNAVAILABLE",
     "Storage is unavailable, retry later",
-    true,
     1,
   );
 }
@@ -346,15 +350,13 @@ export function serviceErrorAnswer(error: unknown): ApiHttpError | undefined {
   if (error instanceof SessionServiceError) {
     return new ApiHttpError(
       error.code === "GITHUB_REFUSED"
-        ? githubRefusalStatus(
-            (error.details as { reason_code?: unknown } | null)?.reason_code,
-          )
+        ? githubRefusalStatus(reasonCodeOf(error.details))
         : (API_ERROR_DEFINITIONS[error.code].status ?? 500),
       error.code,
       error.message,
-      error.retry !== undefined,
       error.retry?.afterSeconds,
       error.details,
+      error.retryCase,
     );
   }
   if (error instanceof InvalidCursorError) {
@@ -387,8 +389,8 @@ function errorResponse(
   status: ContentfulStatusCode,
   code: ApiErrorCode,
   message: string,
-  retryable = false,
   details: unknown = null,
+  retryable = retryableOf(code, reasonCodeOf(details)),
 ): Response {
   context.set("apiError", { code, retryable });
   return context.json(
@@ -477,7 +479,6 @@ export async function parseJsonBody<T extends z.ZodType>(
       400,
       "BAD_REQUEST",
       "Request body is invalid",
-      false,
       undefined,
       details,
     );
@@ -531,7 +532,6 @@ async function ingestBody(
       408,
       "REQUEST_TIMEOUT",
       "Request body was not received in time",
-      true,
     );
   }
   if (read.size > maxBytes) {
@@ -706,20 +706,14 @@ function useErrorHandlers(
         answer.status,
         answer.code,
         answer.message,
-        answer.retryable,
         answer.details,
+        answer.retryable,
       );
     }
     // A limit with no value this release accepts, or settings not read for
     // too long: what it sets is refused, never run on a default.
     if (error instanceof InstallationConfigUnavailableError) {
-      return errorResponse(
-        context,
-        503,
-        "BACKEND_UNAVAILABLE",
-        error.message,
-        true,
-      );
+      return errorResponse(context, 503, "BACKEND_UNAVAILABLE", error.message);
     }
     if (error instanceof KeyServiceError) {
       logger.warn("The key service was not usable during an API request", {
@@ -734,8 +728,8 @@ function useErrorHandlers(
         503,
         "BACKEND_UNAVAILABLE",
         "A stored credential could not be opened or kept: the key service cannot be used",
-        !error.refused,
         { reason_code: "key_service" },
+        !error.refused,
       );
     }
     // The key lookup in the auth middleware runs before any route, so a
@@ -750,7 +744,6 @@ function useErrorHandlers(
         unavailable.status,
         unavailable.code,
         unavailable.message,
-        unavailable.retryable,
       );
     }
     logger.error("Unhandled API request error", {
@@ -853,7 +846,6 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
         503,
         "NOT_READY",
         `Not ready: ${result.check} check failed`,
-        true,
         { check: result.check },
       );
     }
@@ -909,7 +901,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
     // database work, which requestDeadline already set the clock for.
     const authenticated = await authenticator.authenticate(context);
     if (!authenticated) {
-      logger.warn("API authentication failed", {
+      logger.info("API authentication failed", {
         method: context.req.method,
         path: context.req.path,
       });
@@ -939,7 +931,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
         context.req.path,
       )
     ) {
-      logger.warn("API request refused: route not open to API keys", {
+      logger.info("API request refused: route not open to API keys", {
         method: context.req.method,
         path: context.req.path,
         key_kind: authenticated.storedKey.kind,
@@ -962,13 +954,12 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
         403,
         "FORBIDDEN",
         "This route takes a signed-in person, not an API key",
-        false,
         { reason_code: "web_session_required" },
       );
     }
     const violation = csrfViolation(context, authenticated.principal);
     if (violation) {
-      logger.warn("API request refused by CSRF check", {
+      logger.info("API request refused by CSRF check", {
         method: context.req.method,
         path: context.req.path,
         reason: violation,
@@ -981,7 +972,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
       authenticated.principal,
     );
     if (missing) {
-      logger.warn("API request refused for a missing scope", {
+      logger.info("API request refused for a missing scope", {
         method: context.req.method,
         path: context.req.path,
         scope: missing,

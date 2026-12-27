@@ -161,6 +161,9 @@ export async function stopThreadWork(
     case "not_permitted":
       await tell("stop_not_permitted", { message: "stopNotPermitted" });
       return true;
+    case "view_only":
+      await tell("stop_not_permitted", { message: "workViewOnly" });
+      return true;
     case "restricted":
       await tell("stop_not_permitted", { message: "restrictedByAdmin" });
       return true;

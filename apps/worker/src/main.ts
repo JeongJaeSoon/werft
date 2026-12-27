@@ -1,12 +1,14 @@
 import { lstat, mkdir } from "node:fs/promises";
 import { WORKER_EXIT_LEASE_LOST } from "@werft-ai/contracts";
 import { removedTimerSettingsWarning } from "@werft-ai/contracts/settings";
-import { imageVersion } from "@werft-ai/observability";
+import { imageVersion, startProcess } from "@werft-ai/observability";
 
 import { createWorkerHost } from "./composition.ts";
 import { type WorkerEnvironment, workerConfigFromEnv } from "./config.ts";
 import { createConsoleLogger, WORKER_SERVICE } from "./console-logger.ts";
 import { denySameUserInspection } from "./process-hardening.ts";
+import { SecretScrubber, scrubbingLogger } from "./secret-scrubber.ts";
+import { createWorkerLogLines } from "./telemetry/log-lines.ts";
 import type { WorkerHost, WorkerRunSummary } from "./worker-host.ts";
 import type { WorkspaceLimitEvidence } from "./workspace-limit-mode.ts";
 import { WorkspaceObserver } from "./workspace-observer.ts";
@@ -33,13 +35,16 @@ export function measuredOnlyLimits(evidence: WorkspaceLimitEvidence): {
  */
 export async function main(
   environment: NodeJS.ProcessEnv & WorkerEnvironment = process.env,
+  onHost?: (host: WorkerHost) => void,
 ): Promise<WorkerRunSummary> {
   const config = workerConfigFromEnv(environment);
   await verifyWorkspace(config.runtime.cwd);
+  const logLines = createWorkerLogLines();
   const logger = createConsoleLogger({
     level: environment.LOG_LEVEL,
     service: WORKER_SERVICE,
     version: imageVersion(environment),
+    forward: logLines.forward,
   });
   const ignored = removedTimerSettingsWarning(environment);
   if (ignored !== undefined) logger.warn(ignored);
@@ -55,12 +60,14 @@ export async function main(
   observer.start();
   const host = createWorkerHost(config, {
     logger,
+    logLines: logLines.lines,
     workspaceQuota: {
       observer,
       limits: config.workspace.quota,
       ...measured.host,
     },
   });
+  onHost?.(host);
   const release = drainOnSignals(host);
   try {
     return await host.runLoop();
@@ -112,12 +119,44 @@ export function exitCodeFor(summary: WorkerRunSummary): number {
   return summary.outcome === "failed" ? 1 : 0;
 }
 
+/**
+ * Writes the worker's last line, with nothing in it of what the process was
+ * started with or, once it has a session, of what that session holds.
+ */
+export function uncaughtLog(
+  environment: NodeJS.ProcessEnv,
+  host: () => Pick<WorkerHost, "secrets"> | undefined,
+): NonNullable<Parameters<typeof startProcess>[1]> {
+  const nonce = new SecretScrubber([environment.WORKER_BOOTSTRAP_NONCE]);
+  const logger = scrubbingLogger(
+    createConsoleLogger({
+      level: environment.LOG_LEVEL,
+      service: WORKER_SERVICE,
+      version: imageVersion(environment),
+      write: (line) => console.error(line),
+    }),
+    () => host()?.secrets ?? nonce,
+  );
+  return (message, { event, error }) => logger.error(event, { message, error });
+}
+
 if (import.meta.main) {
   // First: before the launch environment is read and long before anything
   // that could read this process back is started.
   denySameUserInspection();
+  let host: WorkerHost | undefined;
+  startProcess(
+    { service: WORKER_SERVICE },
+    uncaughtLog(process.env, () => host),
+  );
   // Exits rather than waiting for the event loop to drain: a request the
   // shutdown stopped waiting for inside the stop grace would otherwise keep
   // the process alive for its full timeout, into the launcher's SIGKILL.
-  process.exit(exitCodeFor(await main()));
+  process.exit(
+    exitCodeFor(
+      await main(process.env, (made) => {
+        host = made;
+      }),
+    ),
+  );
 }

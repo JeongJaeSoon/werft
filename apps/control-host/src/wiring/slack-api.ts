@@ -7,14 +7,17 @@
 import {
   agentNameOf,
   createPostgresAgentStore,
+  createPostgresBoundReplyStore,
   createPostgresChannelIntroductionStore,
   createPostgresChannelMemberStore,
   createPostgresCodeChannelStore,
   createPostgresHideAsks,
   createPostgresLinkedAccountStore,
+  createPostgresMcpAccountAskStore,
   createPostgresMemberNoticeStore,
   createPostgresSessionPlaceChannels,
   createPostgresSessionStops,
+  createPostgresSessionToolsStore,
   createPostgresSlackAppStore,
   createPostgresSlackEmojiStore,
   createPostgresSlackFinishTells,
@@ -25,6 +28,7 @@ import {
   createPostgresSlackSourceMarkStore,
   createPostgresTaskCloses,
   createPostgresTaskProposalStore,
+  createPostgresThreadPersonalSessionStore,
   createPostgresUnjoinedBindings,
   type Database,
 } from "@werft-ai/db";
@@ -43,11 +47,11 @@ import {
   type ConversationThreadReader,
   channelNameGate,
   createSessionStop,
+  createSessionToolsGate,
   createSurfaceBindingService,
   createTaskClose,
   createTaskProposalListService,
   type DeletionRecords,
-  messageOf,
   type RoutineThreadFinder,
   resolveAgentRelease,
   type SecretBox,
@@ -58,11 +62,13 @@ import {
   type SessionService,
   SessionServiceError,
   type SessionStartChannels,
+  type SessionToolsGate,
   type SurfaceAppApprovalStore,
   type SurfaceAppStore,
   type SurfaceBindingStore,
   type SurfaceGuestPauseStore,
   type SurfaceInstallStore,
+  type ThreadFileReader,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "../api/app.ts";
 import {
@@ -101,6 +107,7 @@ import {
   createSlackSessionPlaceObserver,
   createSlackSigningSecrets,
   type createSlackStartChannels,
+  createSlackThreadFiles,
   createSlackThreadReader,
   createSlackTokenRevoked,
   createSlackWelcome,
@@ -111,6 +118,7 @@ import {
   slackPublicUrlsOf,
 } from "./chat-slack.ts";
 import { releaseStartableIn } from "./release-startable.ts";
+import { wireOwnAccountWork } from "./slack-account-asks.ts";
 import { slackDockerBlocker } from "./slack-docker-block.ts";
 import { slackHandoffViewer } from "./slack-handoff-view.ts";
 import { slackHome } from "./slack-home.ts";
@@ -119,7 +127,10 @@ import {
   consoleTaskProposalStart,
   slackTaskProposalStarter,
 } from "./slack-proposal-start.ts";
-import { slackRoutinePauser } from "./slack-routine-pause.ts";
+import {
+  slackRoutinePauser,
+  slackRoutineResumedLines,
+} from "./slack-routine-pause.ts";
 import { slackRoutineProposalStarter } from "./slack-routine-proposal-start.ts";
 import { type Param, slackConnectUrl } from "./slack-shared.ts";
 import { slackStartChannels } from "./slack-start-channels.ts";
@@ -143,6 +154,7 @@ export function slackApiOptions(deps: {
 }
 
 export interface SlackBotStageDeps {
+  db: Database;
   apiUrl: string;
   fetch?: typeof fetch;
   appStore: SurfaceAppStore;
@@ -160,6 +172,8 @@ export interface SlackBotStage {
   welcome: ReturnType<typeof createSlackWelcome>;
   /** The channel a session or turn started in, named for who is looking. */
   startChannels: SessionStartChannels;
+  /** Says on a paused routine's lines that it is back on. */
+  routineResumed: ReturnType<typeof slackRoutineResumedLines>;
   /**
    * One per process: a turn's read tools and the console's DM reads share it;
    * a routine made in a thread asks it whether the thread is there.
@@ -200,6 +214,7 @@ export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
     join,
     welcome,
     startChannels: slackStartChannels({ ...deps, api }),
+    routineResumed: slackRoutineResumedLines({ ...deps, botApi: api }),
     threads,
     postTexts: consolePostTexts({
       threads,
@@ -297,8 +312,8 @@ export function wireSettledChannelGuests(
 /**
  * Asks Slack, with the agent's own app, whether another organization shares
  * the channels a session's answers land in: for every turn the session takes
- * and for its MCP calls once that word has grown old; and whether a guest is
- * in them, which `settle` waits for.
+ * and for connected tools (`tools`) once that word has grown old; and whether
+ * a guest is in them, which `settle` waits for.
  */
 export function wireSlackSessionPlace(
   deps: ChannelGuestsDeps & {
@@ -307,8 +322,8 @@ export function wireSlackSessionPlace(
       "recordExternalShared" | "unconfirmExternalShared"
     >;
   },
-): SessionPlaceObserver & SessionPlaceReaders {
-  return createSlackSessionPlaceObserver({
+): SessionPlaceObserver & SessionPlaceReaders & { tools: SessionToolsGate } {
+  const place = createSlackSessionPlaceObserver({
     channels: createPostgresSessionPlaceChannels(deps.db),
     sharing: createSlackChannelSharingReader({
       apps: deps.appStore,
@@ -319,7 +334,30 @@ export function wireSlackSessionPlace(
     bindings: deps.bindings,
     guests: wireSlackChannelGuests(deps),
   });
+  return {
+    ...place,
+    tools: createSessionToolsGate({
+      placeOf: createPostgresSessionToolsStore(deps.db).placeOf,
+      observePlace: place,
+    }),
+  };
 }
+
+/**
+ * Why an attempt may not clone, fetch or read GitHub's packages. One bringing
+ * a session's folder back may clone and fetch, of the repositories the session
+ * holds and may still reach: its channel's switches alone do not count then.
+ */
+export const attemptToolsRefusal =
+  (db: Database, tools: SessionToolsGate) =>
+  async (
+    attempt: { sessionId: string; attemptId: string },
+    asks: "repository" | "packages",
+  ) =>
+    asks === "repository" &&
+    (await createPostgresSessionToolsStore(db).attemptRestores(attempt))
+      ? null
+      : (await tools({ sessionId: attempt.sessionId })).refused;
 
 type ThreadReaderDeps = {
   apiUrl: string;
@@ -338,6 +376,11 @@ type ThreadReaderDeps = {
 export const wireSlackThreadReader = (
   deps: ThreadReaderDeps,
 ): ConversationThreadReader => createSlackThreadReader(threadReads(deps));
+
+/** The files of a session's thread, heard of whom its posts are. */
+export const wireSlackThreadFiles = (
+  deps: ThreadReaderDeps,
+): ThreadFileReader => createSlackThreadFiles(threadReads(deps));
 
 /** An audit read's thread reads, which share nothing with a turn's. */
 export const wireSlackAuditThreadReader = (
@@ -427,7 +470,7 @@ export function wireSlackChannels(
     secrets: deps.secrets(),
     onError: (error) =>
       deps.logger.warn("Slack token_revoked could not revoke the install", {
-        error: messageOf(error),
+        error,
       }),
   });
   return {
@@ -759,6 +802,7 @@ export interface SlackInteractionsStageDeps {
 export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
   const { secrets } = deps;
   const links = createPostgresLinkedAccountStore(deps.db);
+  const resumed = slackRoutineResumedLines(deps);
   return createSlackInteractionService({
     signingSecrets: deps.signingSecrets,
     gate: deps.gate,
@@ -768,18 +812,19 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     bindings: deps.bindings,
     pending: deps.pending,
     sessions: deps.sessions,
+    boundReplies: createPostgresBoundReplyStore(deps.db),
     stops: deps.stops,
     tasks: deps.tasks,
     codeChannels: createPostgresCodeChannelStore(deps.db),
     proposals: slackTaskProposalStarter({ ...deps, links }),
-    routines: slackRoutinePauser({ ...deps, links }),
+    routines: slackRoutinePauser({ ...deps, links, resumed }),
     docker: slackDockerBlocker({ ...deps, links }),
     routineProposals: slackRoutineProposalStarter({ ...deps, links }),
     listen: slackListenChanger({ ...deps, links }),
     waits: slackWaitTurner({ ...deps, links }),
     hides: createPostgresHideAsks(deps.db),
     rearm: slackWaitRearmer({ ...deps, links }),
-    home: slackHome(deps),
+    home: slackHome({ ...deps, resumed }),
     handoffs: slackHandoffViewer({ ...deps, links }),
     emoji: {
       asks: createPostgresSlackEmojiStore(deps.db),
@@ -788,6 +833,12 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
       ),
       answer: deps.answerPress,
       slack: deps.botApi,
+    },
+    answerPress: deps.answerPress,
+    threadSessions: createPostgresThreadPersonalSessionStore(deps.db),
+    mcpAsks: {
+      store: createPostgresMcpAccountAskStore(deps.db),
+      carryOut: wireOwnAccountWork({ ...deps, links }),
     },
     slack: deps.botApi,
     botToken: async (workspaceId, slackAppId) =>

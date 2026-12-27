@@ -93,6 +93,14 @@ const PLACES: Readonly<Record<string, Place>> = {
     4,
     "the GitHub Packages token",
   ),
+  "packages/db/src/monitoring/store.ts": at(
+    6,
+    "what the server's monitoring data is sent with",
+  ),
+  "apps/control-host/src/wiring/monitoring.ts": at(
+    0,
+    "hands the box to the monitoring connection's store",
+  ),
   "packages/db/src/sessions/installation-settings.ts": at(
     4,
     "installation settings' credentials, such as model connections' keys",
@@ -188,7 +196,11 @@ const PLACES: Readonly<Record<string, Place>> = {
   ),
 
   // Slack's work, which opens an app's token or a queued turn.
-  "apps/control-host/src/slack/main.ts": at(10, "the Slack role's own passes"),
+  "apps/control-host/src/slack/main.ts": at(9, "the Slack role's own passes"),
+  "apps/control-host/src/slack/account-asks.ts": at(
+    1,
+    "asks a requester about their own account",
+  ),
   "apps/control-host/src/slack/app-cleanups.ts": at(
     0,
     "removes Slack apps whose agent is gone",
@@ -219,8 +231,12 @@ const PLACES: Readonly<Record<string, Place>> = {
   ),
   "apps/control-host/src/slack/welcome-sweep.ts": at(1, "welcomes members"),
   "apps/control-host/src/wiring/channel-reading.ts": at(
+    1,
+    "opens a channel search's pass, and asks Slack who shares a channel",
+  ),
+  "apps/control-host/src/wiring/sent-files.ts": at(
     0,
-    "opens a channel search's pass",
+    "posts the files an agent sends",
   ),
   "apps/control-host/src/wiring/slack-api.ts": at(
     0,

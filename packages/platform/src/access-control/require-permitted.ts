@@ -24,14 +24,15 @@ export function agentPrivateError(): SessionServiceError {
   );
 }
 
-export function isAgentPrivate(error: unknown): error is SessionServiceError {
-  return (
-    error instanceof SessionServiceError &&
-    error.code === "FORBIDDEN" &&
-    (error.details as { reason_code?: unknown } | undefined)?.reason_code ===
-      "agent_private"
-  );
-}
+export const isAgentPrivate = (error: unknown): error is SessionServiceError =>
+  refusalReasonOf(error) === "agent_private";
+
+/** Why the policy refused, by the FORBIDDEN it threw; null for anything else. */
+export const refusalReasonOf = (error: unknown): unknown =>
+  error instanceof SessionServiceError && error.code === "FORBIDDEN"
+    ? ((error.details as { reason_code?: unknown } | undefined)?.reason_code ??
+      "error")
+    : null;
 
 // Service entries authorize before store calls, except receipt reads that
 // must resolve their target before authorizing disclosure. Over HTTP the edge has
@@ -50,20 +51,29 @@ export async function requirePermitted(
 }
 
 /**
- * Whether the policy would allow the action, recording nothing: for a
- * service choosing which of two actions to require. A store it could not
- * read is passed on as for requirePermitted.
+ * What the policy would decide on the action, recording nothing; null where
+ * it could not. A store it could not read is passed on as for
+ * requirePermitted.
  */
-export async function wouldAllow(
+export async function wouldDecide(
   authorization: AuthorizationPolicy,
   caller: Caller,
   action: AuthorizationAction,
   resource: Omit<AuthorizationResource, "owner_scope">,
-): Promise<boolean> {
-  const decision = await authorization
+): Promise<AuthorizationDecision | null> {
+  return authorization
     .authorize(requestOf(caller, action, resource), { record: false })
     .catch(refusedUnlessUndecided);
-  return decision?.outcome === "allow";
+}
+
+/**
+ * Whether the policy would allow the action, as wouldDecide has it: for a
+ * service choosing which of two actions to require.
+ */
+export async function wouldAllow(
+  ...asked: Parameters<typeof wouldDecide>
+): Promise<boolean> {
+  return (await wouldDecide(...asked))?.outcome === "allow";
 }
 
 /**

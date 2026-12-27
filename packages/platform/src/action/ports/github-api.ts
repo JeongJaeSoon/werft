@@ -8,6 +8,7 @@ import type {
   ForgePullRequestDetail,
   ForgeRepository,
 } from "./forge.ts";
+import type { GitHubHistoryReads } from "./github-history.ts";
 
 export type GitHubWorkflowRun = {
   id: number;
@@ -136,6 +137,7 @@ export interface GitHubApi {
   /** Longest pull request or comment body GitHub takes. */
   readonly maxBodyLength: number;
   getRepository(): Promise<ForgeRepository>;
+  history: GitHubHistoryReads;
   getBranchHead(
     branch: string,
   ): Promise<{ commitSha: string; treeSha: string }>;
@@ -149,6 +151,11 @@ export interface GitHubApi {
   readBlob(blobSha: string): Promise<Uint8Array>;
   /** The open pull request whose head is the branch. */
   findPullRequestForBranch(branch: string): Promise<ForgePullRequest | null>;
+  /**
+   * When each pull request whose head is the branch was opened, closed ones
+   * too, newest first. One request; failures are GitHubCallError.
+   */
+  pullRequestsOpenedFrom(branch: string): Promise<Date[]>;
   /**
    * True when `descendant` is `ancestor` itself or a commit built on it.
    * One compare request; a failure throws and the caller reads it as "no".

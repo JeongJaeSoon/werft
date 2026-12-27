@@ -21,25 +21,16 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { resolve, sep } from "node:path";
-import {
-  type CheckpointObjectCollector,
-  parseSettingsDocument,
-} from "@werft-ai/platform";
+import type { CheckpointObjectCollector } from "@werft-ai/platform";
 import type {
   CheckpointObjectStore,
   RestorableRuntime,
 } from "@werft-ai/runtime-core";
 import { messageOf, parseImageRuntime } from "@werft-ai/runtime-core";
-import {
-  createCheckpointObjectCollector,
-  createCheckpointObjectStore,
-  createStorageS3Client,
-} from "@werft-ai/storage";
-import {
-  assertCheckpointBucketEncryption,
-  assertCheckpointBucketProtection,
-  checkpointStorageConfigFromEnv,
-} from "../../apps/control-host/src/api/checkpoints.ts";
+
+// test-ops.sh starts this file once per check. @werft-ai/platform, the S3
+// client and the API's checkpoint code take most of a second to load, so the
+// two checks that use them import them.
 
 const REPO_ROOT = resolve(import.meta.dir, "../..");
 const EXIT_REFUSED = 3;
@@ -153,6 +144,7 @@ async function settingsDocumentProblems(file: string): Promise<string[]> {
   } catch {
     return [];
   }
+  const { parseSettingsDocument } = await import("@werft-ai/platform");
   try {
     parseSettingsDocument(document);
   } catch (error) {
@@ -445,6 +437,16 @@ export async function probeRoundTrip(input: {
 
 /** The API's startup bucket checks, then the round trip, with its settings. */
 export async function probeStore(model: RenderedModel): Promise<string> {
+  const {
+    assertCheckpointBucketEncryption,
+    assertCheckpointBucketProtection,
+    checkpointStorageConfigFromEnv,
+  } = await import("../../apps/control-host/src/api/checkpoints.ts");
+  const {
+    createCheckpointObjectCollector,
+    createCheckpointObjectStore,
+    createStorageS3Client,
+  } = await import("@werft-ai/storage");
   const environment = model.services?.api?.environment ?? {};
   const config = checkpointStorageConfigFromEnv(
     Object.fromEntries(

@@ -3,7 +3,6 @@ import type {
   ConversationRuntimeId,
   ConversationTurnId,
   ConversationTurnLeaseId,
-  SlackChannelSharing,
 } from "@werft-ai/contracts";
 import {
   type GivingDeps,
@@ -11,6 +10,7 @@ import {
   givingTools,
   type HandingTurn,
   type ShownHandoff,
+  showsOthersWork,
   toldCovers,
 } from "../handoffs/index.ts";
 import type {
@@ -21,6 +21,7 @@ import type { ConversationRuntimeTokenCaller } from "../ports/conversation-turn-
 import type { ToldChannels } from "../sessions/ports/session-unit-of-work.ts";
 import { maskSecrets } from "../text-checks.ts";
 import type { ChannelReadGate } from "./channel-read-gate.ts";
+import type { TurnChannelSharingNow } from "./conversation-repository-reads.ts";
 import type { ConversationHandingStore } from "./ports/conversation-handing-store.ts";
 import type {
   ConversationReadToolStore,
@@ -46,9 +47,7 @@ export function createConversationHandoffTools(deps: {
   handoffs: GivingDeps["store"] & Pick<HandoffCallStore, "givenBy">;
   agents: GivingDeps["agents"];
   /** Whether another organization shares a channel turn's channel now. */
-  sharingOf(
-    turn: ConversationToolTurn,
-  ): Promise<SlackChannelSharing | null | "unbound">;
+  sharingOf: TurnChannelSharingNow;
   /** What the turn read of other channels, judged as it stands now. */
   channelReads: Pick<ChannelReadGate, "standing">;
   /** What Slack says now of who wrote the posts the turn read. */
@@ -68,7 +67,7 @@ export function createConversationHandoffTools(deps: {
     turn: ConversationToolTurn,
   ): Promise<HandingTurn["readers"]> {
     if (turn.place.kind === "dm") return "company";
-    const sharing = await deps.sharingOf(turn);
+    const sharing = await deps.sharingOf(turn, "hand_off");
     if (sharing === "internal") return "company";
     return sharing === "external" ? "shared" : "unknown";
   }
@@ -129,20 +128,25 @@ export function createConversationHandoffTools(deps: {
           id,
         );
         const { open, told } = await toldOf(turn.turnId);
+        const wordWithheld =
+          showsOthersWork(given, id) && (await readersOf(turn)) !== "company";
         // This turn keeps no read of a channel an earlier one read there.
         const shown = given.map(
-          (one): ShownHandoff =>
-            one.toldChannels === null ||
-            (open && toldCovers(told, one.toldChannels))
-              ? one
-              : { ...one, withheld: true },
+          (one): ShownHandoff => ({
+            ...one,
+            ...(wordWithheld && { wordWithheld }),
+            ...(one.toldChannels !== null &&
+              !(open && toldCovers(told, one.toldChannels)) && {
+                withheld: true,
+              }),
+          }),
         );
         const read = shown.flatMap((one) =>
           one.withheld
             ? []
             : [
                 ...(one.title === null ? [] : [one.titleSources]),
-                ...(id !== undefined && one.word?.told
+                ...(id !== undefined && !one.wordWithheld && one.word?.told
                   ? [one.word.sources]
                   : []),
               ],

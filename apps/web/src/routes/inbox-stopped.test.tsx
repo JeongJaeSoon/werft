@@ -62,10 +62,7 @@ test.each<[string, string, (number | null)?, string?]>([
     "session_limit",
     "세션 한도에 닿아 hanbit/payments PR #491 일을 멈췄습니다.",
   ],
-  [
-    "asker_gone",
-    "이 에이전트에 일을 맡길 권한이 없어져 hanbit/payments PR #491",
-  ],
+  ["asker_gone", "이 에이전트나 세션을 더 쓸 수 없어 hanbit/payments PR #491"],
   ["one_a_later_server_adds", "hanbit/payments PR #491 일이 멈췄습니다."],
 ])(
   "work that stopped for %s is a line of its own kind, and says why",
@@ -245,6 +242,31 @@ test("work cut off by a request that expired says so first, and never that the s
   expect(text).toContain("끝났는지는 확인하지 못했어요.");
   expect(text).not.toContain("닫혔어요");
 });
+
+test("a session that cannot be saved says what comes of it, and not that anything was cut off", async () => {
+  endingAt({ cause: "saves_failing" });
+  const text = (await detail()).textContent ?? "";
+  expect(text).toContain(
+    "맡기신 세션에서 바꾼 것을 저장하지 못하고 있어요: 배포 스크립트 정리",
+  );
+  expect(text).toContain("지금 그 세션에서 GitHub에 올려 달라고 말해 주세요.");
+  expect(text).not.toContain("확인하지 못했어요");
+});
+
+test.each(["requester", "agent_admin", "workspace_admin"])(
+  "told as %s, one who cannot see a session that cannot be saved is asked nothing of it",
+  async (asked_as) => {
+    endingAt({
+      cause: "saves_failing",
+      session: null,
+      asked_as,
+      ...(asked_as === "requester" ? {} : { session_id: null }),
+    });
+    const text = (await detail()).textContent ?? "";
+    expect(text).toContain("저장하지 못한 변경과 대화는 사라져요.");
+    expect(text).not.toContain("말해 주세요");
+  },
+);
 
 test("an admin who cannot see a session cut off so reads the same of it, under a name that says so", async () => {
   endingAt({

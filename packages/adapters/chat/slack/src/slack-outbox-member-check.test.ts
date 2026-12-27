@@ -141,6 +141,7 @@ async function drain(
 ) {
   const settlements: SurfaceOutboxSettle[] = [];
   const begun: string[] = [];
+  const asked: string[] = [];
   const batches = [[row], []];
   const outbox: SurfaceOutboxStore = {
     enqueue: async () => "enqueued",
@@ -157,6 +158,7 @@ async function drain(
     progressLink: async () => null,
     postedCard: async () => null,
     unpromptedRequests: async () => [],
+    unpromptedOwnerRequests: async () => [],
     expireSending: async () => [],
     closeUnaddressed: async () => [],
     closeOverdueHeld: async () => 0,
@@ -184,7 +186,10 @@ async function drain(
       consoleOrigin: "https://console.example",
     }),
     ...(withMembers ? { members: t.members } : {}),
-    sharingOf: async () => sharing,
+    sharingOf: async (_row, use) => {
+      asked.push(use);
+      return sharing;
+    },
     logger: { info: () => {}, warn: () => {} },
     consoleOrigin: "https://console.example",
     batchSize: 10,
@@ -194,6 +199,7 @@ async function drain(
   });
   return {
     settlements,
+    asked,
     begun,
     posted: t.slack.messages.slice(before).map((message) => message.channelId),
     memberReads: t.slack.calls.filter(
@@ -287,7 +293,7 @@ describe("an approval wait's DM that carries its private channel", () => {
   });
 });
 
-test("only a budget alert waits to learn who shares its channel", async () => {
+test("a post waits to learn who shares its channel, and a private notice does not", async () => {
   const t = setup();
   const channelId = t.inside.id;
   const body = { text: "A line." };
@@ -301,16 +307,47 @@ test("only a budget alert waits to learn who shares its channel", async () => {
     ["external", 1, { status: "failed", errorCode: "channel_shared" }],
     ["internal", 1, { status: "sent" }],
   ] as const) {
-    const alert = await drain(
+    const post = await drain(
       t,
-      dm({ kind: "budget_notice", channelId, body, attempts }),
+      dm({ kind: "routine_notice", channelId, body, attempts }),
       true,
       sharing,
     );
-    expect(alert.posted).toEqual(sharing === "internal" ? [channelId] : []);
-    expect(alert.settlements).toMatchObject([settled]);
+    expect(post.posted).toEqual(sharing === "internal" ? [channelId] : []);
+    expect(post.settlements).toMatchObject([settled]);
   }
-  const other = await drain(t, dm({ kind: "routine_notice", channelId, body }));
-  expect(other.posted).toEqual([channelId]);
-  expect(other.settlements).toMatchObject([{ status: "sent" }]);
+  const notice = await drain(
+    t,
+    dm({ kind: "notice", channelId, surfaceUserId: ADMIN, body }),
+    true,
+    "external",
+  );
+  expect(notice.asked).toEqual([]);
+  expect(notice.settlements).toMatchObject([{ status: "sent" }]);
 });
+
+test.each([
+  ["reply", "call", "channel_shared"],
+  // One that names no person goes to the whole thread.
+  ["notice", "call", "channel_shared"],
+  ["routine_notice", "call", "channel_shared"],
+  ["budget_notice", "recall", "channel_shared"],
+  ["thread_post", "own_account", "channel_shared"],
+  ["file_post", "files", "channel_shared"],
+  ["look_around_post", "listen", "look_around_shared_channel"],
+  ["look_around_proposal", "listen", "look_around_shared_channel"],
+] as const)(
+  "a %s in a shared channel is judged as %s",
+  async (kind, use, errorCode) => {
+    const t = setup();
+    const sent = await drain(
+      t,
+      dm({ kind, channelId: t.inside.id }),
+      true,
+      "external",
+    );
+    expect(sent.asked).toEqual([use]);
+    expect(sent.posted).toEqual([]);
+    expect(sent.settlements).toEqual([{ status: "failed", errorCode }]);
+  },
+);

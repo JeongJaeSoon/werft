@@ -87,14 +87,14 @@ WebFetch 사전 확인을 켠 채 `api.anthropic.com`을 허용하지 않으면 
 | 항목 | 공개 패키지 레지스트리 | GitHub Packages | 컨테이너 이미지 |
 | --- | --- | --- | --- |
 | 누가 시작하나 | 세션의 설치 명령 | 세션의 설치 명령 | 노드의 container runtime 또는 Docker daemon(pre-pull 포함) |
-| 어디로 | `registry.npmjs.org`, `rubygems.org`, `proxy.golang.org`, `sum.golang.org`, `pypi.org`, `files.pythonhosted.org`, 설정한 패키지 다운로드 주소 | `npm.pkg.github.com`, `rubygems.pkg.github.com` | chart의 이미지 저장소(기본 `ghcr.io`), Compose의 PostgreSQL 이미지는 Docker Hub |
+| 어디로 | `registry.npmjs.org`, `rubygems.org`, `proxy.golang.org`, `sum.golang.org`, `pypi.org`, `files.pythonhosted.org`, `index.crates.io`, `static.crates.io`, `repo.maven.apache.org`, 설정한 패키지 다운로드 주소 | `npm.pkg.github.com`, `rubygems.pkg.github.com` | chart의 이미지 저장소(기본 `ghcr.io`), Compose의 PostgreSQL 이미지는 Docker Hub |
 | 어떤 길 | egress proxy `3129`의 packages 경로(`GET`, `HEAD`) | egress proxy `3129`의 packages 경로 | 노드에서 직접. egress proxy를 지나지 않습니다. |
 | 키는 누가 붙이나 | 키가 없습니다. | egress proxy가 등록한 bot classic PAT를 붙입니다. | `images.pullSecrets` |
 | 무엇이 기록되나(어디서 보나) | 접속 기록(`route: packages`), 실패한 `fetch_package` receipt, egress proxy 로그 | `fetch_github_package` receipt(성공과 거절) | Werft에는 남지 않습니다. 클러스터나 daemon의 기록은 확인 못 함 |
 | 기본 켜짐·꺼짐 | 에이전트마다 다릅니다. 새로 만드는 에이전트의 값은 [워크스페이스의 스위치](/agents/network-access#package-registries)가 정하며, 새 설치에서는 켜짐이고 앞선 판에서 올린 설치에서는 꺼짐입니다. | 꺼짐. token과 허용 목록을 등록해야 합니다. | 켜짐. 설치에 필요합니다. pre-pull은 꺼짐 |
 | 에이전트 관리자나 어드민이 끄는 법 | 에이전트 **설정**의 "패키지 레지스트리"를 끕니다. | token 또는 허용 목록을 지웁니다. | 끄지 않고 사내 미러로 바꿉니다. |
 
-공개 레지스트리의 새 버전은 기본 `7`일이 지나야 받습니다. 이 기간은 공개 레지스트리의 주소를 허용 주소에 넣어도 그대로 적용되고, crates.io, Maven Central, GitHub 등 다른 곳에서 받는 것에는 적용되지 않습니다. 레지스트리의 redirect는 [패키지 파일을 받아 올 다른 주소](/run-server/self-hosting/reference/configuration)에 적은 곳만 따라가며 기본 목록은 비어 있습니다.
+공개 레지스트리의 새 버전은 기본 `7`일이 지나야 받습니다. [기다리지 않는 버전과 언제나 거절하는 버전](/run-server/self-hosting/explanation/isolation#새-버전-대기-기간과-lockfile-보호)이 따로 있습니다. 공개 레지스트리의 주소는 허용 주소에 넣어도 직접 열리지 않습니다. GitHub 등 다른 곳에서 받는 것에는 이 기간이 적용되지 않습니다. 레지스트리의 redirect는 [패키지 파일을 받아 올 다른 주소](/run-server/self-hosting/reference/configuration)에 적은 곳만 따라가며 기본 목록은 비어 있습니다.
 
 **사내 미러를 쓰는 설치**
 
@@ -112,8 +112,8 @@ WebFetch 사전 확인을 켠 채 `api.anthropic.com`을 허용하지 않으면 
 | 어떤 길 | 서버 직접. 모델 판정과 제목 생성은 egress proxy를 지납니다. |
 | 키는 누가 붙이나 | 서버가 DB에 저장한 자격 증명이나 설치의 Secret을 붙입니다. |
 | 무엇이 기록되나(어디서 보나) | 서버 프로세스 로그, 관리 동작은 감사 기록. 바깥 요청 하나마다의 기록은 확인 못 함 |
-| 기본 켜짐·꺼짐 | DB와 object store는 설치에 필요합니다. 나머지는 해당 연동을 설정해야 나갑니다. |
-| 어드민이 끄는 법 | 해당 연동을 설정하지 않거나 지웁니다. |
+| 기본 켜짐·꺼짐 | DB와 object store는 설치에 필요합니다. 악성 패키지 목록은 처음부터 받습니다. 나머지는 해당 연동을 설정해야 나갑니다. |
+| 어드민이 끄는 법 | 해당 연동을 설정하지 않거나 지웁니다. 악성 패키지 목록을 받는 것은 끄는 설정이 없고, 방화벽에서 막아도 설치에 든 목록으로 계속 막습니다. |
 
 방화벽이나 보안 그룹을 좁힐 때는 아래 목록에 설치가 실제로 쓰는 주소를 채웁니다.
 
@@ -124,12 +124,13 @@ WebFetch 사전 확인을 켠 채 `api.anthropic.com`을 허용하지 않으면 
 | 나감 | scheduler | Kubernetes API 또는 Docker socket | 클러스터 설정 | 항상 |
 | 나감 | api | SSO의 OIDC issuer(discovery, key, token) | 보통 `443` | SSO를 설정했을 때 |
 | 나감 | 서버 | `github.com`, `api.github.com`(App token 발급, 계정 연결, 패키지 token 확인, GitHub 도구와 push) | `443` | GitHub App이나 GitHub token을 등록했을 때 |
+| 나감 | api | `raw.githubusercontent.com`(악성으로 알려진 패키지의 목록. 받기만 하고 설치의 정보는 보내지 않습니다. 주소는 [`PACKAGE_ADVISORIES_URL`](/run-server/self-hosting/reference/configuration)로 바꿉니다) | `443` | 6시간마다. 실패하면 30분 뒤 |
 | 나감 | api, slack | `slack.com` | `443` | Slack 앱을 설치했을 때 |
-| 나감 | api | `files.slack.com` | `443` | 작업이 Slack에 붙인 파일을 읽을 때 |
+| 나감 | api | `files.slack.com` | `443` | 작업이 Slack에 붙인 파일을 읽거나 만든 파일을 올릴 때 |
 | 나감 | api | `hooks.slack.com` | `443` | 이모지로 부탁할 에이전트를 고른 뒤 그 물음을 지울 때 |
 | 나감 | api | 모델 연결의 모델 목록(`GET /v1/models`) | 연결 주소의 포트 | 콘솔에서 목록을 조회할 때 |
 | 나감 | api | 워크스페이스 MCP 서버(연결 확인과 로그인) | 서버 URL의 포트 | MCP 서버를 등록했을 때 |
-| 나감 | 서버 | `OTEL_EXPORTER_OTLP_ENDPOINT` | 주소의 포트 | trace 내보내기를 설정했을 때 |
+| 나감 | api | [모니터링 연동](/run-server/self-hosting/observability#모니터링-연동)에서 연결한 전송 대상(로그, 메트릭, 트레이스) | 주소의 포트 | 모니터링 도구를 연결했을 때 |
 | 나감 | egress proxy | 위 네 갈래의 대상과 DNS | 대상의 포트 | 에이전트가 쓰는 만큼 |
 | 들어옴 | GitHub | api의 webhook 주소 | 입구의 포트 | GitHub App을 등록했을 때 |
 | 들어옴 | Slack | api의 events·interactions 주소(Socket Mode를 쓰지 않습니다) | 입구의 포트 | Slack 앱을 설치했을 때 |

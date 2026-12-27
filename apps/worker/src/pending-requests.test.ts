@@ -519,6 +519,7 @@ describe("PendingRequestRegistry", () => {
           session_allow_rules: true,
           repository_instructions: true,
           agent_memory: true,
+          agent_memory_folders: true,
           boundary_stop: true,
           egress_start_bind: true,
           egress_trust: true,
@@ -530,6 +531,9 @@ describe("PendingRequestRegistry", () => {
           workspace_stale: true,
           remote_base_restore: true,
           workspace_reuse: true,
+          file_check: true,
+          grant_folder: true,
+          classifier_blocked: true,
         });
       }
     });
@@ -1076,6 +1080,92 @@ describe("PendingRequestRegistry", () => {
       undefined,
     ]);
     expect(harness.registry.takesTimedPark).toBe(false);
+  });
+
+  test("sends the folder the run named, a place outside the workspace too, and nothing when it named none", async () => {
+    const harness = registry();
+    for (const [id, folder] of [
+      ["req-in", { folder: "payments" }],
+      ["req-out", { folder: null }],
+      ["req-unknown", {}],
+    ] as const) {
+      void harness.ask({ ...permission(id), ...folder } as ApprovalRequested);
+      await harness.idFor(id);
+    }
+    const input = { command: "ls" };
+    expect(harness.gateway.registered().map((r) => r.request)).toEqual([
+      { kind: "permission", tool: "Bash", input, folder: "payments" },
+      { kind: "permission", tool: "Bash", input, folder: null },
+      { kind: "permission", tool: "Bash", input },
+    ]);
+  });
+
+  test("a server older than folder refuses it: asked again without, never sent again, and timed_park is kept", async () => {
+    const gateway = new FakeWorkerGateway();
+    const register = gateway.registerPending.bind(gateway);
+    const bodies: RegisterPendingRequest[] = [];
+    gateway.registerPending = async (request) => {
+      bodies.push(request);
+      if ("folder" in request.request) {
+        throw new WorkerGatewayRequestError(
+          400,
+          "BAD_REQUEST",
+          "Unrecognized key: folder",
+          false,
+        );
+      }
+      return register(request);
+    };
+    const harness = registry({ gateway });
+    for (const id of ["req-old-1", "req-old-2"]) {
+      void harness.ask({
+        ...permission(id),
+        folder: "payments",
+      } as ApprovalRequested);
+      await harness.idFor(id);
+    }
+    expect(
+      bodies.map((body) => ["folder" in body.request, body.timed_park]),
+    ).toEqual([
+      [true, true],
+      [false, true],
+      [false, true],
+    ]);
+    expect(harness.registry.takesTimedPark).toBe(true);
+  });
+
+  test("a server older than both, told so by a request with no folder, is asked again without the folder of the next one", async () => {
+    const gateway = new FakeWorkerGateway();
+    const register = gateway.registerPending.bind(gateway);
+    const bodies: RegisterPendingRequest[] = [];
+    gateway.registerPending = async (request) => {
+      bodies.push(request);
+      if (request.timed_park !== undefined || "folder" in request.request) {
+        throw new WorkerGatewayRequestError(
+          400,
+          "BAD_REQUEST",
+          "Unrecognized key",
+          false,
+        );
+      }
+      return register(request);
+    };
+    const harness = registry({ gateway });
+    void harness.ask(question("req-old-1"));
+    await harness.idFor("req-old-1");
+    void harness.ask({
+      ...permission("req-old-2"),
+      folder: "payments",
+    } as ApprovalRequested);
+    await harness.idFor("req-old-2");
+    expect(
+      bodies.map((body) => ["folder" in body.request, body.timed_park]),
+    ).toEqual([
+      [false, true],
+      [false, undefined],
+      [true, undefined],
+      [false, undefined],
+    ]);
   });
 
   test("gives up on a request the gateway never registered after its own timeout", async () => {

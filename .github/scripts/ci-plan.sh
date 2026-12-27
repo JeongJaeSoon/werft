@@ -31,15 +31,16 @@ files=
 observed=
 count=0
 
-# A changelog fragment, which a release pull request moves into CHANGELOG.md.
-# The release lookup reads CHANGELOG.md, which stays outside the prose list.
+# A changelog fragment or an upgrade note, which a release pull request moves
+# into CHANGELOG.md and the upgrade pages. The release lookup reads
+# CHANGELOG.md, which stays outside the prose list.
 # A deleted fragment is not one: deleting the last fragment left behind can
 # make main's head releasable, and a retry needs that push's image chain,
 # which images.yml skips for prose.
 is_fragment_path() {
   case "$1" in
     changelog.d/*/*) return 1 ;;
-    changelog.d/?*.md) [ -e "$1" ] ;;
+    changelog.d/?*.md | apps/docs/content/upgrade.d/*.mdx) [ -e "$1" ] ;;
     *) return 1 ;;
   esac
 }
@@ -51,7 +52,7 @@ is_fragment_path() {
 is_doc_path() {
   is_fragment_path "$1" && return 0
   case "$1" in
-    THIRD_PARTY_NOTICES.md | CHANGELOG.md) return 1 ;;
+    THIRD_PARTY_NOTICES.md | CHANGELOG.md | apps/docs/content/upgrade.d/*) return 1 ;;
     README.md) return 0 ;;
     docs/*.md | apps/docs/content/*.mdx) return 0 ;;
     .claude/* | .github/ISSUE_TEMPLATE/*) return 0 ;;
@@ -152,22 +153,27 @@ is_compose_scenes_path() {
     *) return 1 ;;
   esac
 }
-# web-e2e: the console, the components it draws with, and its scenes.
+# web-e2e and web-snapshots: the screens' own files and the scenes. Not all
+# they are built from: neither the core paths nor packages/client, contracts
+# and core are here. A break from there is found by daily-suites.yml or the
+# release's own push, not by the pull request.
 is_web_path() {
-  is_ci_core_path "$1" && return 0
   case "$1" in
-    apps/web/* | packages/ui/* | packages/react/* | packages/client/* | \
-      packages/contracts/* | packages/core/* | tests/web-e2e/* | \
+    apps/web/* | packages/ui/* | packages/react/* | tests/web-e2e/* | \
       tests/web-snapshots/* | scripts/verify/browser-path.mjs | assets/branding/favicon/*) return 0 ;;
     *) return 1 ;;
   esac
 }
-# otel-ingest: the trace ingest listener and what feeds or reads it, and the
-# job's own scenes.
+# otel-ingest: the telemetry ingest listener and what feeds or reads it, what
+# the api sends a monitoring tool, and the job's own scenes.
 is_otel_path() {
   is_ci_core_path "$1" && return 0
   case "$1" in
     apps/control-host/src/ingest/* | packages/observability/* | \
+      apps/control-host/src/monitoring/* | packages/db/src/monitoring/* | \
+      apps/control-host/src/wiring/monitoring.ts | \
+      apps/control-host/src/wiring/role-telemetry.ts | \
+      packages/system/src/log-forward.ts | \
       apps/worker/src/telemetry/* | packages/platform/src/workers/worker-gateway.ts | \
       apps/worker/src/conversation/* | \
       apps/control-host/src/api/conversation-runtime* | \
@@ -225,19 +231,30 @@ elif [ "$event" = push ] && [ "${GITHUB_REF:-}" = refs/heads/main ]; then
   base=${BEFORE_SHA:-}
   # A new branch or a missing event range must keep full validation.
   [ "$base" != 0000000000000000000000000000000000000000 ] || base=
+elif [ "$event" = workflow_dispatch ] && [ "${PLAN_BRANCH:-}" = true ]; then
+  # A manual run of a branch, planned as its pull request would be: from the
+  # commit where the branch left main.
+  base=$(gh api "repos/${GH_REPO:?}/compare/main...$(git rev-parse HEAD)" \
+    --jq .merge_base_commit.sha) || base=unknown
 fi
 
-# A base that cannot be read fails a pull request; a main push keeps the full
-# plan instead, so the kind jobs run when nothing says they need not.
+# A base that cannot be read fails a pull request; a main push and a manual run
+# keep the full plan instead, so nothing is left out without a reason.
 unreadable() {
   echo "::error::$1" >&2
-  [ "$event" = push ] || exit 1
+  [ "$event" != pull_request ] || exit 1
   base=
+}
+# A depth would make a full clone shallow, and with it every worktree of it.
+fetch_commit() {
+  local depth=()
+  [ "$(git rev-parse --is-shallow-repository)" = false ] || depth=(--depth=1)
+  git fetch --no-tags ${depth[@]+"${depth[@]}"} origin "$1"
 }
 if [ -n "$base" ] && [[ ! "$base" =~ ^[0-9a-f]{40}$ ]]; then
   unreadable "invalid event base SHA"
 fi
-if [ -n "$base" ] && ! git fetch --no-tags --depth=1 origin "$base"; then
+if [ -n "$base" ] && ! fetch_commit "$base"; then
   unreadable "cannot fetch the event base"
 fi
 
@@ -261,8 +278,9 @@ fi
 diff_base=
 if [ -n "$base" ]; then
   checkout_base=$(git rev-parse --verify 'HEAD^1' 2>/dev/null || true)
-  if [ "$event" = push ] || [ "$base" = "$checkout_base" ]; then
+  if [ "$event" != pull_request ] || [ "$base" = "$checkout_base" ]; then
     diff_base=$base
+    [ "$event" != workflow_dispatch ] || event=pull_request
     paths="${RUNNER_TEMP:?}/ci-paths"
     git diff --name-only --no-renames -z "$base" HEAD >"$paths"
     # The same list without prose: what selects the integration domains.
@@ -490,7 +508,7 @@ if [ "$event" = push ] && [ "${PLAN_DROPPED:-}" = true ] && [ -n "$diff_base" ];
   if ! from=$(dropped_from "$diff_base"); then
     dropped=unknown
   elif [ "$from" != "$diff_base" ]; then
-    if git fetch --no-tags --depth=1 origin "$from" &&
+    if fetch_commit "$from" &&
       git diff --name-only --no-renames -z "$from" "$diff_base" >"$dropped_paths"; then
       dropped=$from
     else
@@ -522,16 +540,19 @@ if [ "$event" = push ] && [ "${PLAN_DROPPED:-}" = true ] && [ -n "$diff_base" ];
   fi
 fi
 
-if [ "$event" = push ] && [ "$k8s" = false ] && release_pending; then
-  echo "A release needs this commit; running the kind jobs"
-  k8s=true
-fi
-# A main push runs the kind, compose, trace and browser jobs on every commit,
-# whatever its paths, and a release holds its commit to their pass. images.yml
-# reads only k8s, to plan the chart publish, so that one stays by path there.
+# A main push runs the kind, compose and trace jobs on every commit, whatever
+# its paths, and the browser jobs on one a release needs (daily-suites.yml runs
+# them on the others' newest once a day). A release holds its commit to the
+# pass of all. images.yml reads only k8s, to plan the chart publish, so that
+# one stays by path there.
 if [ "$event" = push ]; then
+  web_e2e=false
+  if release_pending; then
+    echo "A release needs this commit; running the kind and browser jobs"
+    k8s=true
+    web_e2e=true
+  fi
   compose_scenes=true
-  web_e2e=true
   otel=true
   [ "${PLAN_DROPPED:-}" != true ] || k8s=true
 fi
@@ -558,6 +579,7 @@ printf '%s\n' \
   "base=$diff_base" \
   "dropped=$dropped" \
   "selected=$selected" \
-  "observed=$observed" >>"${GITHUB_OUTPUT:?}"
+  "observed=$observed" \
+  "planned_as=$event" >>"${GITHUB_OUTPUT:?}"
 [ -z "$files" ] || echo "files=$files" >>"$GITHUB_OUTPUT"
-echo "CI plan: files=$count docs_only=$docs_only docs_pages=$docs_pages tests=$tests product=$product ui_pack=$ui_pack compose_scenes=$compose_scenes web_e2e=$web_e2e otel=$otel site=$site quickstart=$quickstart helm=$helm k8s=$k8s domains=$domains selected=${selected:--} observed=${observed:--}"
+echo "CI plan: planned_as=$event files=$count docs_only=$docs_only docs_pages=$docs_pages tests=$tests product=$product ui_pack=$ui_pack compose_scenes=$compose_scenes web_e2e=$web_e2e otel=$otel site=$site quickstart=$quickstart helm=$helm k8s=$k8s domains=$domains selected=${selected:--} observed=${observed:--}"

@@ -18,6 +18,7 @@ import {
   createPostgresNewAgentPackagesSetting,
   createPostgresPersonalMcpReviewSetting,
   createPostgresPublicWebReadSetting,
+  createPostgresSharedChannelsSetting,
   createPostgresWebFetchPreflightSetting,
   createPostgresWebSearchSetting,
 } from "./workspace-settings.ts";
@@ -130,6 +131,26 @@ export const workspaceSettingsSection: SettingValueSection<Database> = {
               channel_history_days: after.channel_history_days,
               channel_history_posts: after.channel_history_posts,
               channel_search: after.channel_search,
+            },
+          }),
+        ),
+      );
+    }
+    if (
+      any(
+        "shared_channel_calls",
+        "shared_channel_tools",
+        "shared_channel_files",
+      )
+    ) {
+      receipts.push(
+        written(
+          await createPostgresSharedChannelsSetting(tx).setSharedChannels({
+            ...by,
+            setting: {
+              shared_channel_calls: after.shared_channel_calls,
+              shared_channel_tools: after.shared_channel_tools,
+              shared_channel_files: after.shared_channel_files,
             },
           }),
         ),

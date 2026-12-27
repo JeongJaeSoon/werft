@@ -104,6 +104,7 @@ describe("a bot's mention in a thread with a session", () => {
         sessionLinkId: "link-1",
         notice: { message: "botTalkWaitsForPerson" },
         onceKey: "T0TEAM:C0CHAN:100.000100:bot_talk_wait:7",
+        unasked: true,
         held: { fromTs: "100.000204", turns: 7, bots: true },
       },
     ]);

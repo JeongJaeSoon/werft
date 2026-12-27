@@ -371,6 +371,8 @@ export const attempts = pgTable(
     reportsRepositoryCommands: boolean("reports_repository_commands")
       .notNull()
       .default(false),
+    /** Its worker checks the files the agent picks to send (`file_check`). */
+    checksFiles: boolean("checks_files").notNull().default(false),
     executionGeneration: integer("execution_generation").notNull(),
     authRevision: integer("auth_revision").notNull(),
     state: text().notNull(),
@@ -396,6 +398,9 @@ export const attempts = pgTable(
     // empty one too. Null for an attempt handed none: its turns hand nothing
     // in.
     memoryMountedAt: timestamp("memory_mounted_at", { withTimezone: true }),
+    // The memory folders (`memory_folders`) it was handed then, as a record.
+    // A turn that reads others is never handed to its worker.
+    memoryFolderIds: uuid("memory_folder_ids").array(),
     // The package list digest this attempt's claim announced: the only list
     // its worker may hand in. Null when the image announced none.
     imagePackagesDigest: text("image_packages_digest"),
@@ -412,6 +417,13 @@ export const attempts = pgTable(
     // one (worker-change.ts): asked again about it, the worker stayed, and is
     // handed it. Null when none was, and on attempts from before it.
     stopAskedTurnId: bigint("stop_asked_turn_id", { mode: "number" }),
+    // When this attempt's engine was first found to hold what it read at its
+    // start past its use (attempt-relaunch.ts): the attempt ends the turn it
+    // holds and is handed no next one, which the next claim's engine runs.
+    // Null when none asked, and on attempts from before it.
+    relaunchRequestedAt: timestamp("relaunch_requested_at", {
+      withTimezone: true,
+    }),
   },
   (table) => [
     index("attempts_session_started_idx").on(table.sessionId, table.startedAt),
@@ -1266,6 +1278,23 @@ export const installationComponentAddresses = pgTable(
   ],
 );
 
+// What the installation's own host names answered the API processes with, and
+// when each address last came. Held off every upstream registered as on the
+// internal network for five minutes after, by every API process: one that just
+// started has not asked before, and what a name answered another a moment ago
+// may still be the installation's (installation-hosts.ts).
+export const installationHostAddresses = pgTable(
+  "installation_host_addresses",
+  {
+    host: text().notNull(),
+    address: text().notNull(),
+    answeredAt: timestamp("answered_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.host, table.address] })],
+);
+
 // Nothing reads or writes it any more. It stays one release so an API from the
 // release before, still beating during a rolling upgrade, finds the table its
 // heartbeat writes; a later migration drops it.
@@ -1399,6 +1428,25 @@ export const noApproverNotices = pgTable(
 );
 
 /**
+ * What the agent's admins are told of when it comes often in one session, as
+ * counted since the session's window opened (signal-windows.ts). One row a
+ * session, started over by the first signal after the window ends. Counts
+ * alone: what was refused or masked is never here.
+ */
+export const sessionSignalWindows = pgTable("session_signal_windows", {
+  sessionId: uuid("session_id")
+    .primaryKey()
+    .references(() => sessions.id),
+  openedAt: timestamp("opened_at", { withTimezone: true }).notNull(),
+  /** Requests the egress proxy or an API connection refused. */
+  egress: integer().notNull(),
+  /** Tool calls refused by the auto mode or for not being permitted. */
+  refused: integer().notNull(),
+  /** Values shaped like a credential masked out of what the engine wrote. */
+  masked: integer().notNull(),
+});
+
+/**
  * The sessions whose event stream says their retired catalog server was left
  * out: one row, so a claim again records the line no second time.
  */
@@ -1427,38 +1475,4 @@ export const settingsGeneration = pgTable(
     seedDecidedAt: timestamp("seed_decided_at", { withTimezone: true }),
   },
   (table) => [check("settings_generation_single_check", sql`${table.id} = 1`)],
-);
-
-// The commit attribution each claim of a session asked for (author, the
-// starter's co-author, the Agent-Session value), one row per distinct bundle.
-// A push passes a commit that matches any bundle of its session, so a GitHub
-// link or authoring App that changed mid-session does not fail the commits
-// made before. Only added to; no code before this table reads it.
-export const sessionCommitAttributions = pgTable(
-  "session_commit_attributions",
-  {
-    sessionId: uuid("session_id")
-      .notNull()
-      .references(() => sessions.id, { onDelete: "cascade" }),
-    // sha256 of the bundle's canonical JSON; the dedupe key.
-    digest: text().notNull(),
-    authorName: text("author_name").notNull(),
-    authorEmail: text("author_email").notNull(),
-    coAuthorName: text("co_author_name"),
-    coAuthorEmail: text("co_author_email"),
-    agentSession: text("agent_session"),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [
-    primaryKey({
-      name: "session_commit_attributions_pk",
-      columns: [table.sessionId, table.digest],
-    }),
-    check(
-      "session_commit_attributions_co_author_check",
-      sql`(${table.coAuthorName} IS NULL) = (${table.coAuthorEmail} IS NULL)`,
-    ),
-  ],
 );

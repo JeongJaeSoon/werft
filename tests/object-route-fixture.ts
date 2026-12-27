@@ -16,6 +16,7 @@ import { TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
 import { createLogger } from "@werft-ai/observability";
 import { createWorkerGateway, SecretKey } from "@werft-ai/platform";
 import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
+import { openTools } from "@werft-ai/platform/testing/session-tools";
 import { createObjectRouteSigner } from "@werft-ai/storage";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -128,7 +129,7 @@ export async function startObjectRouteFixture(options: {
         token: authorizerToken,
         installationHosts: async () => OWN_HOSTS,
         objectStoreUrl: null,
-        observePlace: { observe: async () => undefined },
+        tools: openTools,
         github: { sessionGrant: async () => null },
         secretKey: SecretKey.fromHex(randomBytes(32).toString("hex"), "test"),
       },

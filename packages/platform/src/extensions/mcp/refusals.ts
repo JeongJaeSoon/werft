@@ -3,7 +3,6 @@ import {
   NOT_FOUND,
   SessionServiceError,
 } from "../../access-control/index.ts";
-import { installationHostsRetry } from "../ports/installation-hosts.ts";
 import type { WorkspaceMcpSubject } from "../ports/workspace-mcp-store.ts";
 import { WorkspaceMcpRemoteError } from "./remote.ts";
 
@@ -22,7 +21,7 @@ function remoteRefusal(error: WorkspaceMcpRemoteError): SessionServiceError {
     return new SessionServiceError(
       "BACKEND_UNAVAILABLE",
       error.message,
-      installationHostsRetry(undefined),
+      { afterSeconds: 1 },
       { reason_code: error.reason },
     );
   }

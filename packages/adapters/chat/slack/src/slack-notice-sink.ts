@@ -28,6 +28,11 @@ export type SlackNoticeRecord = {
   onceKey: string;
   /** The language it is written in whoever reads it; absent, the reader's. */
   locale?: UserLocale;
+  /**
+   * What an agent's turn or a bot's post led to, not the answer to what a
+   * person just did in Slack: an emergency stop of the agent ends it.
+   */
+  unasked?: true;
   /** Said in the thread instead when Slack will not show it to them alone. */
   threadIfRefused?: true;
   /**

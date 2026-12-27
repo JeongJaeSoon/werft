@@ -47,6 +47,34 @@ describe("slackWorkStatus", () => {
     },
   );
 
+  test("work that waits at its last save says when that was, not that a decision is needed", () => {
+    const savedAt = new Date(1_000);
+    expect(
+      slackWorkStatus(
+        {
+          admission_state: "recovery_required",
+          pause_reason: null,
+          continues_from_save: {
+            saved_at: savedAt.toISOString(),
+            waits: true,
+            unconfirmed_work: [],
+          },
+          pending_request_count: 0,
+          last_turn_cut_off: false,
+          current_turn_id: null,
+          queued_turn_count: 1,
+        },
+        {
+          on: null,
+          lastEndedAt: new Date(0),
+          lastInterrupted: false,
+          muted: false,
+        },
+        new Date(2_000),
+      ),
+    ).toEqual([{ message: "statusWaitsAtSave", time: savedAt }]);
+  });
+
   test.each([
     [false, "statusCutOff"],
     [true, "statusHeld"],
@@ -419,6 +447,7 @@ describe("`!restart`", () => {
 
   test.each([
     ["not_permitted", "restartNotPermitted"],
+    ["view_only", "workViewOnly"],
     ["restricted", "restrictedByAdmin"],
     ["closed", "restartClosed"],
     ["recovery_required", "needsPersonRecovery"],
@@ -666,6 +695,12 @@ describe("continueOnMention", () => {
         "continueEdited",
       ],
       [new SessionServiceError("SOURCE_DELETED", "deleted"), "continueDeleted"],
+      [
+        new SessionServiceError("FORBIDDEN", "view", undefined, {
+          reason_code: "share_view_only",
+        }),
+        "workViewOnly",
+      ],
     ] as const) {
       const { seen, done } = await bareMention({ refusal });
       await done;

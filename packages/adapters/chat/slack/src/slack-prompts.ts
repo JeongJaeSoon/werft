@@ -4,12 +4,14 @@ import {
   type PermissionClassifier,
   type QuestionAnswer,
   questionAnswerMismatch,
+  SLACK_CUT_TURN_OUTSIDE,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
   SLACK_QUESTION_VIEW_CALLBACK,
   type SlackInteractionValue,
   type SlackQuestionViewMetadata,
   slackCutOffWords,
+  THREAD_POST_REQUEST_TOOL,
   type UserLocale,
   writesToAgent,
 } from "@werft-ai/contracts";
@@ -425,6 +427,8 @@ export const consoleLink = (label: string, linkUrl: string | undefined) =>
  * its own (`slackCutOffWords`) rides on the button; `continued`: no button.
  * `gaveUp`: the turn was the platform's last run of the input again, which
  * the first line says; what may remain is added whatever the reason.
+ * `reachedOutside`: the turn may have done something outside, which whoever
+ * goes on from it is told is looked for first.
  */
 export function slackOwnershipLostNotice(input: {
   locale: UserLocale;
@@ -434,6 +438,7 @@ export function slackOwnershipLostNotice(input: {
   linkUrl?: string;
   continued?: boolean;
   gaveUp?: boolean;
+  reachedOutside?: boolean;
 }): { text: string; blocks: unknown[] } {
   const copy = SLACK_NOTICE_MESSAGES[input.locale];
   const own = slackCutOffWords(input.locale, input.reason);
@@ -458,7 +463,14 @@ export function slackOwnershipLostNotice(input: {
   const said = input.gaveUp
     ? copy.cutTurnGaveUp
     : (own?.said ?? copy.ownershipLost);
-  const note = input.gaveUp ? copy.workerGoneNote : (own?.note ?? "");
+  const left = input.gaveUp ? copy.workerGoneNote : (own?.note ?? "");
+  const note = !input.reachedOutside
+    ? left
+    : left === ""
+      ? SLACK_CUT_TURN_OUTSIDE[input.locale].alone
+      : [left, SLACK_CUT_TURN_OUTSIDE[input.locale].afterNote].join(
+          input.locale === "ja" ? "" : " ",
+        );
   const aside = input.continued ? copy.ownershipLostContinued : note;
   return {
     text: note === "" ? said : `${said} ${note}`,
@@ -860,11 +872,14 @@ export function slackPromptMessage(
     const toAgent = writesToAgent(asked.tool);
     // An allow is for a text the person can read whole here.
     const whole = toAgent ? wholeInput(asked.input, options.guard) : null;
-    const allowable = !toAgent || whole !== null;
+    // A post to the thread is allowed on the card that draws it as the thread
+    // will (`slackThreadPostCard`), or on the web; never here.
+    const post = asked.tool === THREAD_POST_REQUEST_TOOL;
+    const allowable = !post && (!toAgent || whole !== null);
     // A call auto mode refused is allowed once, never for the session. What
     // is written to an agent says itself how long its allow lasts.
     const offer =
-      prompt.classifier === undefined && !toAgent
+      prompt.classifier === undefined && !toAgent && !post
         ? prompt.rememberOffer
         : undefined;
     const summary = summarizeToolRequest(
@@ -911,7 +926,7 @@ export function slackPromptMessage(
           : [folded(copy.rawInput, texts)]),
       );
     }
-    if (toAgent) {
+    if (toAgent || !allowable) {
       blocks.push({
         type: "context",
         elements: [

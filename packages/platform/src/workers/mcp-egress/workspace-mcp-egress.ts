@@ -1,4 +1,8 @@
 import { randomUUID } from "node:crypto";
+import {
+  type SessionToolsGate,
+  SHARED_TOOLS_HINTS,
+} from "../../access-control/index.ts";
 import type { EgressUpstream } from "../../catalog/index.ts";
 import {
   decideMcpCall,
@@ -6,7 +10,6 @@ import {
   WorkspaceMcpRemoteError,
   type WorkspaceMcpSubject,
 } from "../../extensions/index.ts";
-import type { SessionPlaceObserver } from "../../sessions/ports/session-place-observer.ts";
 import {
   attemptRequesterRefusal,
   refusedCallActor,
@@ -66,10 +69,11 @@ const REFUSAL_MESSAGES: Record<WorkspaceMcpRefusalReason, string> = {
     "The workspace MCP server has no credential to call it with",
   egress_proxy_outdated:
     "The egress proxy is older than the API and cannot reach this server; upgrade the proxy",
+  ...SHARED_TOOLS_HINTS,
   mcp_place_external:
-    "Workspace MCP servers are not called where another organization or a guest takes part: a channel shared with another organization, or a turn a Slack guest asked for",
+    "Workspace MCP servers are not called for a turn a Slack guest or a person of another organization asked for",
   mcp_place_unconfirmed:
-    "Workspace MCP servers are not called until Slack says whether the session's channel is shared with another organization, or who asked for the turn",
+    "Workspace MCP servers are not called until Slack says who asked for the turn",
   attempt_outside_requester:
     "Workspace MCP servers are not called for now: a guest, or someone who could not be confirmed, took part in this work",
   session_outside_requester:
@@ -103,11 +107,7 @@ export type WorkspaceMcpEgressDeps = WorkspaceMcpConnectionDeps & {
    * left to the proxy's public rules.
    */
   publicUpstream?: PublicUpstreamGate;
-  /**
-   * Asks Slack again about a session's channels whose word that they are
-   * not shared has grown old. Absent, such a place is unconfirmed.
-   */
-  observePlace?: SessionPlaceObserver;
+  tools: SessionToolsGate;
   onReceiptError?: (error: unknown) => void;
 };
 
@@ -118,25 +118,25 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
     fenced: { sessionId: string; attemptId: string },
     request: McpEgressRequest,
   ): Promise<McpEgressDecision | null> {
-    const of = {
+    // First: it may wait for Slack, and who takes part is read as of after.
+    const tools = await deps.tools({ sessionId: fenced.sessionId });
+    const read = await store.sessionState({
       sessionId: fenced.sessionId,
       attemptId: fenced.attemptId,
       server: request.server,
-    };
-    let read = await store.sessionState(of);
-    if (read?.place === "stale" && deps.observePlace !== undefined) {
-      // Whatever surface the turn came from, or none between turns: a channel
-      // may have been shared since with no event to say so.
-      await deps.observePlace
-        .observe(
-          { sessionId: fenced.sessionId },
-          { asked: [], staleOnly: true },
-        )
-        .catch(() => undefined);
-      read = await store.sessionState(of);
-    }
-    const state = read;
-    if (state === null) return null;
+    });
+    if (read === null) return null;
+    // Another organization reads what comes back: the workspace's connection
+    // or none, whatever own ones the agent or its person has.
+    const state =
+      tools.refused === null && tools.shared
+        ? {
+            ...read,
+            agentConnection: null,
+            personConnection: null,
+            ownAccountUnused: null,
+          }
+        : read;
 
     let used: WorkspaceMcpUsedConnection | null = null;
     const refuse = async (
@@ -144,6 +144,8 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
       forRequester = false,
     ): Promise<McpEgressDecision> => {
       const status = request.regrant ? "unknown" : "failed";
+      const called =
+        request.rpc.method === "tools/call" ? request.rpc.tool : null;
       const connection =
         used === null
           ? { connection_generation: state.connection?.generation ?? null }
@@ -157,6 +159,9 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
           why,
           state.turnId,
           status,
+          // One of its own beside the turn's refused connecting: only a
+          // call is told to who asked.
+          ...(called === null ? [] : ["tools/call"]),
         ]),
       );
       const refused = await recordAndRefuse<
@@ -178,6 +183,7 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
             server_id: request.server,
             workspace_server_id: state.serverId,
             ...connection,
+            ...(called === null ? {} : { tool: called }),
             reason: why,
             ...(forRequester ? { for_requester: true } : {}),
             ...state.routine,
@@ -197,15 +203,15 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
         : refused;
     };
 
-    // Before anything of the server is read: no exchange at all where another
-    // organization or a guest takes part, or where that is not known. Before
-    // the first turn the engine only connects and lists what it may call.
-    if (state.place === "external") return refuse("mcp_place_external");
+    // Before anything of the server is read: no exchange at all where a guest
+    // takes part or the channel keeps connected tools off, or where that is
+    // not known. Before the first turn the engine only connects and lists what
+    // it may call.
     const forRequesters = attemptRequesterRefusal(state, {
       connecting: request.rpc.method !== "tools/call",
     });
     if (forRequesters !== null) return refuse(forRequesters, true);
-    if (state.place !== "internal") return refuse("mcp_place_unconfirmed");
+    if (tools.refused !== null) return refuse(tools.refused);
     if (!state.available || state.url === null || state.connection === null) {
       return refuse("workspace_server_unavailable");
     }

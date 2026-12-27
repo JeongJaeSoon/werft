@@ -7,17 +7,15 @@ audience: "Linux installation operators"
 outcome: "Check readiness on a server using persistent S3"
 ---
 
-The current Linux worker image verifies Claude engine memory protection before sending model credentials. This protection does not require host Yama settings.
-
 ## What you will do [#무엇을-하게-되나]
 
-Linux installation operators install Werft with Docker Compose on one Linux server using published images pinned by digest, and verify `/readyz` and `/docs`. The default path installs without a checkout using the bundle attached to the `v*` release marked Latest on [GitHub Releases](https://github.com/JeongJaeSoon/werft/releases/latest) ([Get the release bundle](#릴리스-번들로-받기)).
+Install Werft with Docker Compose on one Linux server, using published images pinned by digest, and check that `/readyz` and `/docs` respond. By default you download the bundle of the `v*` release marked Latest on [GitHub Releases](https://github.com/JeongJaeSoon/werft/releases/latest) and install without a checkout ([Get the release bundle](#릴리스-번들로-받기)).
 
-This Compose path uses persistent AWS S3 only and does not accept custom S3 endpoints. For another S3-compatible endpoint or high availability, follow [Kubernetes installation](/run-server/self-hosting/kubernetes).
+Only persistent AWS S3 is supported. For another S3-compatible endpoint or high availability, follow [Kubernetes installation](/run-server/self-hosting/kubernetes).
 
 ## Before you begin [#준비물]
 
-Install Docker Engine and Compose at or above the versions below from the [Docker documentation](https://docs.docker.com/engine/install/) first.
+Install Docker Engine and Compose first, following the [Docker documentation](https://docs.docker.com/engine/install/).
 
 | Item | Requirement |
 | --- | --- |
@@ -31,11 +29,11 @@ Install Docker Engine and Compose at or above the versions below from the [Docke
 | Object store | Persistent AWS S3 bucket (custom endpoints unsupported) |
 | External network | `ghcr.io` and Docker Hub (anonymous pull), `api.anthropic.com`, `github.com` |
 
-`preflight` probes the Docker data-root quota directly and stops if it is missing. On ext4 servers finish [Prepare an XFS disk](/run-server/self-hosting/prepare-storage#1-xfs-디스크-준비-단일-서버) first, and finish [Prepare a checkpoint bucket](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비) for S3. Plan your [access path](/run-server/self-hosting/access) before remote bootstrap, and use a separate project, installation id, secret file, and state directory for each installation on the same host.
+`preflight` probes the Docker data-root quota directly and stops if it does not fit. On an ext4 server finish [Prepare an XFS disk](/run-server/self-hosting/prepare-storage#1-xfs-디스크-준비-단일-서버) first, and for S3 finish [Prepare a checkpoint bucket](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비). Decide the [access path](/run-server/self-hosting/access) for opening the console remotely as well. If one host holds several installations, give each its own project, installation id, secret file, and state directory.
 
-There are two install sources. The default is the bundle attached to a `v*` GitHub Release (`werft-test-ops-<tag>.tar.gz`), which needs no checkout and no host Bun. Use a repository checkout for `main-<12>` tags or when you need a checkout; either way, Compose files and `scripts/test-ops.sh` are read from the downloaded directory and no image is built.
+There are two install sources. The default is the bundle attached to a `v*` GitHub Release (`werft-test-ops-<tag>.tar.gz`), which needs no checkout and no host Bun. Use a repository checkout to install a `main-<12>` tag or for the tasks below. Either way, the Compose files and `scripts/test-ops.sh` come from the downloaded directory and no image is built.
 
-The bundle refuses `upgrade`, `backup`, `reseed`, and `restore-drill`, and omits `compose.fake-model.yml` and `compose.mock-slack.yml` (which live only in the repository's `infra/`). To run upgrades, backups, or restore drills, or to test with a fake model or mock Slack, use a repository checked out at the release's `source_commit` with host Bun and the same env file and state directory ([Upgrade a single server](/run-server/self-hosting/upgrade-compose#1-대상-입력과-백업)).
+The bundle refuses `upgrade`, `backup`, `reseed`, and `restore-drill`, and lacks `compose.fake-model.yml` and `compose.mock-slack.yml`, which exist only in the repository's `infra/`. Run upgrades, backups, restore drills, and tests with a fake model or mock Slack from a repository checked out at that release's `source_commit`, with host Bun. Keep using the same env file and state directory ([Upgrade a single server](/run-server/self-hosting/upgrade-compose#1-대상-입력과-백업)).
 
 ## Steps [#단계]
 
@@ -48,11 +46,11 @@ TAG="$(curl -fsSL https://api.github.com/repos/JeongJaeSoon/werft/releases/lates
 echo "$TAG"
 ```
 
-It must print a tag starting with `v`. If it prints an empty line, inspect the `curl` error and retry or set `TAG` manually.
+It must print a tag starting with `v`. If the line is empty, check the `curl` error printed with it and retry, or set `TAG` yourself.
 
 #### Get the release bundle [#릴리스-번들로-받기]
 
-In the shell where `TAG` is set, download the bundle and verify its checksum. No checkout or host Bun is needed.
+In the shell where `TAG` is set, download the bundle and verify its checksum.
 
 ```bash
 BASE="https://github.com/JeongJaeSoon/werft/releases/download/$TAG"
@@ -65,11 +63,11 @@ tar -xzf "werft-test-ops-$TAG.tar.gz"
 cd "werft-test-ops-$TAG"
 ```
 
-`sha256sum` must print `OK`. Because sha256 catches download corruption only and does not prove provenance, use only files downloaded from the GitHub Release URL above. Later steps run `infra/` and `scripts/` from this directory, and because the bundle includes `release-manifest.json`, step 3 does not look up image digests separately.
+`sha256sum` must print `OK`. sha256 catches download corruption only and does not prove provenance, so use only files downloaded from the GitHub Release URL above. Later steps run `infra/` and `scripts/` from this directory.
 
 #### Get a repository checkout [#저장소-checkout으로-받기]
 
-To install a published tag without a bundle (such as `main-<12>`) or to install from a checkout, run the next two blocks instead of the bundle block. Replace both placeholders with a published tag and its matching source commit from [Deployment package contract](/run-server/self-hosting/reference/packages) (image main tags are not Git tags).
+To install a published tag without a bundle (such as `main-<12>`) or from a repository checkout, run the next two blocks instead of the bundle block. Replace both placeholders with a real tag and its source commit from [Deployment package contract](/run-server/self-hosting/reference/packages) (image main tags are not Git tags).
 
 ```bash
 TAG='<published-image-tag>'
@@ -90,7 +88,7 @@ bun install --frozen-lockfile
 
 ### 2. Secrets and settings document [#2-비밀과-설정-문서]
 
-Keep secret values only in `/etc/werft/test-ops.env` outside the repository. `scripts/test-ops.sh init-config` creates this file with mode `0600` from the example file and fills in random secrets and your arguments. It refuses to overwrite an existing file, and later commands refuse any env file readable by group or others.
+Keep secret values only in `/etc/werft/test-ops.env` outside the repository. `scripts/test-ops.sh init-config` creates it from the example file with mode `0600` and fills in random secrets and your arguments. It never overwrites an existing file. Later commands refuse an env file open to group or others.
 
 1. Create the configuration and state directories owned by the operator.
 
@@ -110,7 +108,7 @@ TEST_OPS_OBJECT_STORE=s3 scripts/test-ops.sh init-config \
 unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
 ```
 
-Output must start with `init-config: wrote /etc/werft/test-ops.env`. If refused, fix the reason printed on the `error:` line and run again.
+A line starting with `init-config: wrote /etc/werft/test-ops.env` must appear. If it is refused, fix the reason on the `error:` line and run it again.
 
 | Flag | Variable and rule |
 | --- | --- |
@@ -120,13 +118,13 @@ Output must start with `init-config: wrote /etc/werft/test-ops.env`. If refused,
 | `--settings-document` | Optional (default `/etc/werft/settings.json`) |
 | `--api-port`, `--postgres-port` | Optional (`TEST_OPS_API_PORT`, `TEST_OPS_POSTGRES_PORT`) |
 
-`--console-origin` is the origin browsers use to open the console. When opening the console through an SSH tunnel, use `http://127.0.0.1:<tunnel-port>`; `http` is accepted only on `127.0.0.1`, `localhost`, and `[::1]`. Without it, the "Create on GitHub" button is disabled, Slack account linking and event URLs cannot be computed, and [SSO sign-in](/run-server/self-hosting/sso) providers cannot be created.
+`--console-origin` is the origin browsers use to open the console. Over an SSH tunnel, use `http://127.0.0.1:<tunnel-port>`; `http` works only on `127.0.0.1`, `localhost`, and `[::1]`. Without this value the console cannot create a GitHub App or [SSO sign-in](/run-server/self-hosting/sso) providers, and Slack account linking and event URLs do not work.
 
-`init-config` generates random values for `POSTGRES_PASSWORD` and `POSTGRES_APP_PASSWORD` (32 hex chars each), `EGRESS_AUTHORIZER_TOKEN` (48 hex chars), and `PLATFORM_SECRET_KEY` (64 hex chars), and leaves `EXECUTION_WORKSPACE_QUOTA=on` as it is. With `--aws-region` and `--s3-bucket` it writes `AWS_REGION`, `S3_BUCKET`, and the AWS key from the environment. The API opens the way to S3 from these values, so you do not add the S3 address to the allowed addresses.
+`init-config` generates random values for `POSTGRES_PASSWORD` and `POSTGRES_APP_PASSWORD` (32 hex chars each), `EGRESS_AUTHORIZER_TOKEN` (48 hex chars), and `PLATFORM_SECRET_KEY` (64 hex chars), and leaves `EXECUTION_WORKSPACE_QUOTA=on` as it is. With `--aws-region` and `--s3-bucket` it writes `AWS_REGION`, `S3_BUCKET`, and the AWS key from the environment. The API opens the way to S3 from these values, so do not add it to the allowed addresses.
 
-Set `CONSOLE_ORIGIN` and ports before the first `deploy`. To change them later, edit the env file and run `scripts/test-ops.sh start` to reapply the same release (works for both bundle and checkout; no `upgrade` needed). `start` recreates only the containers for api, scheduler, reconciler, slack, maintenance, and their dependencies that consume changed values, leaving volumes and the recorded release intact; `start: done` confirms it succeeded.
+Set `CONSOLE_ORIGIN` and ports before the first `deploy`. To change them later, edit the env file and run `scripts/test-ops.sh start` to reapply the same release. This works for both bundle and checkout and needs no `upgrade`. `start` recreates only the containers that take the changed values (api, scheduler, reconciler, slack, maintenance) and their dependencies, and leaves volumes and the recorded release alone. `start: done` means it finished.
 
-To write the env file manually instead, copy `infra/test-ops.env.example` to `/etc/werft/test-ops.env` owned by the operator with mode `0600` and fill in the values below. Never print secrets on the command line or in logs.
+To write the env file yourself, copy `infra/test-ops.env.example` to `/etc/werft/test-ops.env`, keep it owned by the operator with mode `0600`, and fill in the values below. Never print secrets on the command line or in logs.
 
 | Variable | Value |
 | --- | --- |
@@ -141,11 +139,11 @@ To write the env file manually instead, copy `infra/test-ops.env.example` to `/e
 | `AWS_REGION`, `S3_BUCKET` | Region and name of the prepared AWS bucket |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Least-privilege API credentials for the bucket |
 
-If `EGRESS_AUTHORIZER_TOKEN` or `POSTGRES_APP_PASSWORD` is the local-stack default written in `infra/compose.core.yml`, the api refuses to start and logs which variable to change and the command that makes a value (never the value). If the database owner's password, `POSTGRES_PASSWORD`, is blank or that file's default, migrate stops without changing anything. Only a test stack with `INSTALLATION_PROFILE=test` is exempt. On an installation that already runs, follow [the order that changes the password in the database first](/run-server/self-hosting/upgrade-compose#db-소유자-암호의-기본값을-거절하는-릴리스).
+The api refuses to start if `EGRESS_AUTHORIZER_TOKEN` or `POSTGRES_APP_PASSWORD` is the local-stack default written in `infra/compose.core.yml`. The log names only the variable to change and the command that makes a new value, never the value. If the database owner's password, `POSTGRES_PASSWORD`, is blank or that file's default, migrate stops without changing anything. Only a test stack with `INSTALLATION_PROFILE=test` is exempt. On an installation that already runs, follow [the order that changes the password in the database first](/run-server/self-hosting/upgrade-compose#db-소유자-암호의-기본값을-거절하는-릴리스).
 
-Back up `PLATFORM_SECRET_KEY` safely: losing it makes stored credentials unreadable. Because this installation reads the key from `PLATFORM_SECRET_KEY`, do not also set `PLATFORM_SECRET_KEY_FILE` (having both with different values prevents api and slack from starting). Leave `ANTHROPIC_API_KEY` empty because model keys are added in the console's model connections after installation.
+Back up `PLATFORM_SECRET_KEY` safely: losing it makes stored credentials unreadable. Do not also set the file path variable `PLATFORM_SECRET_KEY_FILE` (with both set to different values, api and slack do not start). Leave `ANTHROPIC_API_KEY` empty, because you add model keys in the console's model connections after installation.
 
-If default host ports are in use, override them with `init-config` flags or the env variables below. Every port binds only to `127.0.0.1`.
+If a host port is already in use, change it with the port flags of `init-config` or the env variables below. Every port binds only to `127.0.0.1`.
 
 | Variable | Default | Description |
 | --- | --- | --- |
@@ -154,9 +152,9 @@ If default host ports are in use, override them with `init-config` flags or the 
 | `TEST_OPS_LOCALSTACK_PORT` | `4566` | Host port for [LocalStack trial](/run-server/self-hosting/try-locally#4-linux에서-localstack으로-compose-시험) (1–65535, ignored for S3) |
 | `TEST_OPS_API_URL` | `http://127.0.0.1:<TEST_OPS_API_PORT>` | URL that `deploy`, `upgrade`, and `status` check for `/readyz` (`scheme://host[:port]`, only behind a proxy) |
 
-`preflight` rejects out-of-range ports, duplicate ports across services, and malformed URLs. After changing ports, reapply with `scripts/test-ops.sh start` and update your tunnel and `curl` commands to match. Changing `TEST_OPS_LOCALSTACK_PORT` recreates the LocalStack container and wipes its objects, so `preflight` blocks changing a running port; back up with `scripts/test-ops.sh backup --stop`, update the env file, and run `reseed` from that backup.
+`preflight` rejects out-of-range ports, ports two services share, and malformed URLs. After changing ports, reapply with `scripts/test-ops.sh start` and update the ports in your tunnel and `curl` commands. `TEST_OPS_LOCALSTACK_PORT` is the exception: changing it recreates the LocalStack container and loses its objects, so `preflight` blocks it. If you must change it, back up with `scripts/test-ops.sh backup --stop`, edit the env file, and run `reseed` from that backup.
 
-If the env file lives outside `/etc/werft/test-ops.env`, pass its path in `TEST_OPS_ENV_FILE` on every script invocation. The script runs Compose under `env -i`, passing only `PATH`, `HOME`, any set `DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_CONFIG`, `DOCKER_CERT_PATH`, `DOCKER_TLS_VERIFY`, and release image values (`API_IMAGE`, `WORKER_IMAGE`, `EGRESS_PROXY_IMAGE`, and worker runtime values). Exporting variables like `S3_BUCKET` in the shell has no effect—write them to the env file and run `scripts/test-ops.sh start`.
+To keep the env file at another path, pass that path in `TEST_OPS_ENV_FILE` on every script run. Exporting values like `S3_BUCKET` in the shell has no effect; write them to the env file and apply them with `scripts/test-ops.sh start`. The script runs Compose under `env -i` and passes only `PATH`, `HOME`, any set `DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_CONFIG`, `DOCKER_CERT_PATH`, `DOCKER_TLS_VERIFY`, and the release image variables (`API_IMAGE`, `WORKER_IMAGE`, `EGRESS_PROXY_IMAGE`, and worker runtime values).
 
 3. Create `/etc/werft/settings.json` with mode `0644` so the migrate container can read it.
 
@@ -164,7 +162,7 @@ If the env file lives outside `/etc/werft/test-ops.env`, pass its path in `TEST_
 sudo install -m 644 -o "$USER" /dev/null /etc/werft/settings.json
 ```
 
-Fill in the JSON below and replace the repository URL with your public repository. The first `deploy` imports it once into an empty installation; later edits to this file are ignored, so make future changes in the console.
+Replace the repository URL in the JSON below with your public repository. The first `deploy` imports this document once, into an empty installation. Later edits are not read, so make changes in the console.
 
 ```json
 {
@@ -180,13 +178,13 @@ Fill in the JSON below and replace the repository URL with your public repositor
 }
 ```
 
-The file holds no secrets, and every repository entry must include `"auth": { "kind": "github_app" }` or `preflight` rejects the entire document. For private repositories, configure [CONSOLE_ORIGIN in step 2](#2-비밀과-설정-문서) and connect a GitHub App from the console after installation ([GitHub](/integrations/github)).
+Put no secrets in the settings document. If any repository entry lacks `"auth": { "kind": "github_app" }`, `preflight` rejects the entire document. For private repositories, set [CONSOLE_ORIGIN in step 2](#2-비밀과-설정-문서), then install and connect a GitHub App from the console ([GitHub](/integrations/github)).
 
 ### 3. Generate the release input [#3-release-입력-생성]
 
 In the shell with `TAG` set, write `release.json` into `DEPLOYMENT_DIR` outside the downloaded directory.
 
-If you installed from the release bundle, run the command below from the bundle directory. `manifest` combines `release-manifest.json` with the settings document digest.
+If you installed from the release bundle, run the command below from the bundle directory. It adds the settings document digest to the bundle's `release-manifest.json` to make the release file, so you do not look up image digests yourself.
 
 ```bash
 DEPLOYMENT_DIR=/var/lib/werft/test-ops
@@ -214,30 +212,30 @@ jq -n \
 
 ### 4. Preflight and deploy with S3 [#4-s3를-명시해-검사설치]
 
-1. Run `preflight` to verify bucket protection, scratch-version write/hold/read/release/delete, and workspace quota, then run `deploy`.
+1. Run `preflight` to verify the bucket protection settings, write/hold/read/release/delete on a scratch version, and the workspace quota, then install with `deploy`.
 
 ```bash
 TEST_OPS_OBJECT_STORE=s3 scripts/test-ops.sh preflight "$DEPLOYMENT_DIR/release.json"
 TEST_OPS_OBJECT_STORE=s3 scripts/test-ops.sh deploy "$DEPLOYMENT_DIR/release.json"
 ```
 
-During `deploy`, the scheduler checks quota again and every service must reach healthy. The object store type cannot be changed after the first `deploy`.
+During `deploy` the scheduler checks the quota once more, and it finishes when every service is healthy. The object store type cannot be changed after the first `deploy`.
 
-2. Generate a one-time setup link file for the first admin. Pick a new file name inside `DEPLOYMENT_DIR` (files inside the bundle directory are rejected by `SHA256SUMS` verification); the file is created with mode `0600` and the terminal prints only the path and expiry time.
+2. Write a one-time setup link for the first admin to a file. Pick a file name in `DEPLOYMENT_DIR` that does not exist yet; the bundle directory is refused because of `SHA256SUMS` verification. The file is created with mode `0600`, and the terminal prints only its path and expiry time.
 
 ```bash
 scripts/test-ops.sh setup-link --email <admin-email> --out "$DEPLOYMENT_DIR/admin-link.json"
 ```
 
-Open `accept_url` from the file (or console origin plus `accept_path`) to create the admin with the given email. See [Create the first admin and issue user keys](/run-server/self-hosting/users-and-keys) for headless hosts and file fields. Each link is single-use and expires after 24 hours; if lost or expired, run the command again with a new file name to invalidate the old link. Once an admin exists, the command writes no file and exits with code 1.
+Open `accept_url` from the file (if absent, the console address followed by `accept_path`) and create the admin with the given email. For hosts without a browser and the file format, see [Create the first admin and issue user keys](/run-server/self-hosting/users-and-keys). A link works once and expires after 24 hours. If it is lost or expired, issue a new one under a new file name, which invalidates the old link. Once an admin exists, the command makes no link and exits with code 1.
 
-3. The response server (called the conversation runtime in settings and commands; the process that answers Slack mentions and direct messages right away) starts without being asked for. To leave it out, add `--no-conversation-runtime` to `deploy`, `upgrade` or `start`. To turn it back on, add `--conversation-runtime` to `upgrade` or `start`. The installation remembers the choice for later `start` and `upgrade` runs. When an `upgrade` stopped because of the runtime, run the `upgrade` with the same manifest again with `--no-conversation-runtime` to finish it.
+3. The response server starts along with the rest. It is the process that answers Slack mentions and direct messages right away, and settings and commands call it the conversation runtime. To leave it out, add `--no-conversation-runtime` to `deploy`, `upgrade` or `start`; to turn it back on, add `--conversation-runtime` to `upgrade` or `start`. The choice also applies to later `start` and `upgrade` runs. If an `upgrade` stopped because of the runtime, run the `upgrade` with the same manifest again with `--no-conversation-runtime` to finish it.
 
 ```bash
 scripts/test-ops.sh start --no-conversation-runtime
 ```
 
-The runtime uses `2560m` of memory per container. `preflight` prints the server's memory and the runtime's share on one line, and warns when the memory is smaller. It does not refuse the installation. You do not set anything in the env file: the runtime enrolls with the API and receives its own secret. Check that `conversation-runtime` is healthy in `scripts/test-ops.sh status`. When the release's worker image is not a Claude one, only the runtime is left out and one line says why.
+The runtime uses `2560m` of memory per container. `preflight` prints the server's memory and the runtime's share on one line, and warns when memory is short without refusing the installation. There is nothing to set in the env file, because the runtime enrolls with the api to receive its secret. Check that `conversation-runtime` is healthy in `scripts/test-ops.sh status`. If the release's worker image is not a Claude one, only the runtime is left out and one line says why.
 
 After you leave the runtime out, lower the agents to `off` as described under [An install that removed its response server](/integrations/slack-use#no-response-server), so they open a session to answer. An agent lowered while the runtime is there is raised again by itself. Find the ones to lower in the database with `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;`.
 
@@ -249,11 +247,11 @@ curl --max-time 10 -fsS -w '\n%{http_code}\n' http://127.0.0.1:3000/readyz
 curl --max-time 10 -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/docs
 ```
 
-Verify every service is healthy in `status`, `/readyz` returns a ready body with `200`, and `/docs` returns `200`. PostgreSQL must listen only on loopback and the Docker TCP socket must not be reachable externally.
+Every service must be healthy in `status`, `/readyz` must return its body with `200`, and `/docs` must return `200`. PostgreSQL must listen only on loopback, and the Docker TCP socket must not be reachable from outside.
 
 ## Troubleshooting [#자주-막히는-곳]
 
-- **First `deploy` failed and left containers running**: Without `current.json`, `stop` cannot run. Check the failure logs for quota, network, or Secret issues, then tear down the project without `-v`. After fixing the cause, run `deploy` again with the same release file; use `start` only for an already successful installation.
+- **First `deploy` failed and left containers behind**: Without `current.json`, `stop` cannot run. Find the cause in the failure log (quota, network, Secret, and so on), then take the containers down by this installation's project name as below, without `-v`. After fixing the cause, run `deploy` again with the same release file. To restart an installation that already succeeded, use `start`.
 
 ```bash
 PROJECT='<this-installation-project>'
@@ -261,9 +259,9 @@ printf '%s\n' '{"services":{"x":{"image":"alpine:3"}},"networks":{"default":{}}}
   | docker compose --project-name "$PROJECT" -f - down --remove-orphans
 ```
 
-- **`path(s) the containers mount cannot be read by the user their container runs as`**: postgres (uid 999) and migrate (uid 1000) do not run as your host user, so restrictive umasks (`077`, `027`) or non-world-readable settings documents trigger this error. Run `chmod -R o+rX` on the checkout or bundle directory and `chmod o+r` on the settings document, or download again under umask `022`. Even installations with an already initialized postgres volume can stop at this check on `upgrade` or `start`.
-- **Quota, bucket, env, or digest errors**: Check [Prepare an XFS disk](/run-server/self-hosting/prepare-storage#1-xfs-디스크-준비-단일-서버) for quota errors, [Prepare a checkpoint bucket](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비) for bucket protection or permission errors, [step 2](#2-비밀과-설정-문서) for env file permissions, and [step 3](#3-release-입력-생성) for settings digest mismatches. Do not assume healthy deployment state files exist after a failed first `deploy`.
-- **Missing repository `auth` or `conflicts` error**: If a repository entry lacks `"auth": {"kind": "github_app"}`, `preflight`, `deploy`, and `upgrade` refuse before pulling images and create neither containers nor `pending.json`. Recompute `settings_digest` in the release file after editing the document. If the database already has a row with the same id and refuses with `conflicts`, remove that entry or give it a new id; if that conflict left `pending.json` behind during `upgrade`, overwrite `pending.json` with the updated release file and rerun `upgrade`.
+- **`path(s) the containers mount cannot be read by the user their container runs as`**: postgres (uid 999) and migrate (uid 1000) cannot read a file. The cause is a directory downloaded under a restrictive umask (`077`, `027`) or a settings document without read permission. Run `chmod -R o+rX` on the checkout or bundle directory and `chmod o+r` on the settings document, or download again under umask `022`. An installation that already ran can also stop at this check on `upgrade` or `start`.
+- **Quota, bucket, env, or digest errors**: See [Prepare an XFS disk](/run-server/self-hosting/prepare-storage#1-xfs-디스크-준비-단일-서버) for quota errors, [Prepare a checkpoint bucket](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비) for bucket protection or permission errors, [step 2](#2-비밀과-설정-문서) for env file permissions, and [step 3](#3-release-입력-생성) for settings digest mismatches. After a failed first `deploy`, do not assume the state files of a healthy deployment exist.
+- **Missing repository `auth` or `conflicts` error**: If a repository entry lacks `"auth": {"kind": "github_app"}`, `preflight`, `deploy`, and `upgrade` refuse before pulling images and create neither containers nor `pending.json`. After editing the document, recompute `settings_digest` in the release file. If the database already has a row with the same id and refuses with `conflicts`, remove that entry from the document or give it a new id. If the conflict stopped an `upgrade` and left `pending.json`, overwrite `pending.json` with the corrected release file and run it again.
 
 ```bash
 cp "$DEPLOYMENT_DIR/release.json" "$DEPLOYMENT_DIR/pending.json"
@@ -272,7 +270,7 @@ TEST_OPS_OBJECT_STORE=s3 scripts/test-ops.sh upgrade "$DEPLOYMENT_DIR/release.js
 
 ## Roll back [#되돌리기]
 
-Manage a healthy installation with [Stop, restart, and remove Compose](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거) to preserve data. After a failed first `deploy`, inspect the cause and created resources first instead of using reset or volume deletion as default cleanup. Follow a separate removal procedure only after confirming no needed data remains.
+Manage a healthy installation with [Stop, restart, and remove Compose](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거), which keeps the data. If the first `deploy` failed, look at the cause and the resources that project created first. Do not use reset or volume deletion as the default cleanup; follow the removal procedure only after confirming no needed data remains.
 
 ## Next steps [#다음에-읽을-곳]
 

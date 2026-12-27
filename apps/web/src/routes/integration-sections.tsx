@@ -14,6 +14,7 @@ const SECTION_LABEL = {
   "slack-apps": "workspace.slackApps",
   "slack-reading": "workspace.channelReading",
   "slack-search": "workspace.channelSearch",
+  "slack-shared": "sharedChannels.title",
   "slack-danger": "workspace.danger",
   github: "integrations.tab.github",
   "github-apps": "github.apps.title",

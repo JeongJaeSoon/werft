@@ -35,6 +35,7 @@ import {
   hashToken,
   SecretKey,
 } from "@werft-ai/platform";
+import { openTools } from "@werft-ai/platform/testing/session-tools";
 import {
   ENTRY_METHODS,
   type EntryRule,
@@ -167,7 +168,7 @@ async function send(
     {
       db,
       logger: recordingLogger().logger,
-      observePlace: { observe: async () => undefined },
+      tools: openTools,
       github: {},
       secretKey,
       token: listenerToken,

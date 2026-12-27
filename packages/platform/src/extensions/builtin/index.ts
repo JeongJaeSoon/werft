@@ -27,6 +27,7 @@ export {
   lookAroundPart,
   WERFT_PROPOSE_TASK_TOOL,
 } from "./parts/look-around.ts";
+export { OWN_ACCOUNT_TOOL, ownAccountPart } from "./parts/own-account.ts";
 export {
   type ProgressCall,
   type ProgressNoteStore,
@@ -38,16 +39,31 @@ export {
   repositoryCommandsPart,
 } from "./parts/repository-commands.ts";
 export {
+  type FileSender,
+  sendFilesPart,
+  WERFT_SEND_FILES_TOOL,
+} from "./parts/send-files.ts";
+export {
   statusPart,
   type WerftStatusFacts,
   type WerftStatusStore,
 } from "./parts/status.ts";
+export {
+  type ThreadFileLister,
+  threadFilesPart,
+} from "./parts/thread-files.ts";
 export {
   type ThreadPeopleReader,
   type ThreadPerson,
   threadPeoplePart,
   WERFT_THREAD_PEOPLE_TOOL,
 } from "./parts/thread-people.ts";
+export {
+  THREAD_POST_REQUEST_TOOL,
+  THREAD_POST_TEXT_MAX,
+  THREAD_POST_TOOL,
+  threadPostPart,
+} from "./parts/thread-post.ts";
 export { WERFT_WAIT_TOOL, waitPart } from "./parts/wait.ts";
 export {
   createWerftMcpServer,

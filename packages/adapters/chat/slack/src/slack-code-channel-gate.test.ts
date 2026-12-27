@@ -244,6 +244,18 @@ describe("[보안] words of work moved to a code channel, as they are about to g
     expect(sent.enqueued).toHaveLength(1);
   });
 
+  test("what a person's own session posts is said nothing of there: they are told alone", async () => {
+    const sent = await drain("no", {
+      kind: "thread_post",
+      sessionLinkId: null,
+      dedupeKey: "thread_post:x",
+    });
+    expect([sent.posted, sent.enqueued]).toEqual([[], []]);
+    expect(sent.settlements).toEqual([
+      { status: "failed", errorCode: CODE_CHANNEL_AUDIENCE_CODE },
+    ]);
+  });
+
   test("a progress message not shown is said nothing of", async () => {
     const sent = await drain("no", {
       kind: "progress",

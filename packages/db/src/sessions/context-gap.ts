@@ -1,20 +1,6 @@
-import {
-  BEFORE_INPUT_TURN_REASONS,
-  CUT_OFF_TURN_REASONS,
-  type SessionAttention,
-} from "@werft-ai/contracts";
+import type { SessionAttention } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
-import {
-  and,
-  eq,
-  gt,
-  inArray,
-  isNotNull,
-  max,
-  type SQL,
-  type SQLWrapper,
-  sql,
-} from "drizzle-orm";
+import { and, eq, gt, max, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   checkpoints,
@@ -26,33 +12,9 @@ import {
 import { hasRestorePoint } from "./pause-policy.ts";
 import { openResumeReceipt } from "./resume-control.ts";
 import { recordEvent, recordStatus } from "./session-events.ts";
-import { RAN_TURN_STATUSES } from "./status-sets.ts";
+import { turnRan } from "./status-sets.ts";
 
 type SessionRow = typeof sessions.$inferSelect;
-
-// Coverage counts the turns that ran (`RAN_TURN_STATUSES`): each changed the
-// engine's conversation and possibly the workspace. `outcome_unknown` keeps
-// the session in recovery on its own account. `cancelled` is input that never
-// ran, or a turn an operator abandoned: resuming from the checkpoint before
-// it is what abandon decides, recorded in its audit, not a silent loss —
-// counting it would leave start_fresh as the only way past an abandon, since
-// no checkpoint ever covers a turn whose outcome was unknown. A turn counts
-// only once it was delivered: one the scheduler failed for want of a launch
-// never reached an engine. Nor does a cut-off turn (`CUT_OFF_TURN_REASONS`:
-// its worker's lost lease, its worker gone, or an emergency stop): the session
-// goes on from the checkpoint before it by design, and its notice tells the
-// people there so.
-// Nor does one that ended before its input reached the engine.
-export const turnRan = [
-  inArray(turns.status, RAN_TURN_STATUSES),
-  isNotNull(turns.deliveryStartedAt),
-  sql`coalesce(${turns.terminalReason}, '') NOT IN (${sql.join(
-    [...CUT_OFF_TURN_REASONS, ...BEFORE_INPUT_TURN_REASONS].map(
-      (reason) => sql`${reason}`,
-    ),
-    sql`, `,
-  )})`,
-];
 
 /**
  * The facts a restore rests on: the last turn that ran, and the turn the

@@ -58,6 +58,7 @@ function rig(
     tool: string,
     input: Record<string, unknown>,
     id: string,
+    reason = "Looks risky",
   ) => {
     const callback = options.hooks?.[event]?.[0]?.hooks[0];
     if (callback === undefined) throw new Error(`${event} hook is required`);
@@ -67,6 +68,8 @@ function rig(
         tool_name: tool,
         tool_input: input,
         tool_use_id: id,
+        cwd: "/workspace",
+        ...(event === "PermissionDenied" ? { reason } : {}),
       } as never,
       id,
       { signal: new AbortController().signal },
@@ -144,6 +147,120 @@ describe("tool decisions the adapter reports", () => {
     await hook("PostToolUse", "Bash", { command: "ls" }, "toolu_1");
     expect(summary(observed)).toEqual([
       ["toolu_1", "Bash", "allow", "permission_mode"],
+    ]);
+  });
+
+  test("a call auto mode blocks is recorded as refused with nobody asked, and the same call made again as allowed once it ran", async () => {
+    const { observed, hook } = rig(
+      { ...configOf({ permissionMode: "auto" }), classifierApproval: true },
+      {
+        onPermission: async () => {
+          throw new Error("nobody is to be asked");
+        },
+      },
+    );
+    const call = ["Bash", { command: "npm publish" }] as const;
+    await hook("PreToolUse", ...call, "toolu_1");
+    expect(await hook("PermissionDenied", ...call, "toolu_1")).toEqual({});
+    expect(await hook("PreToolUse", ...call, "toolu_2")).toEqual({});
+    await hook("PostToolUse", ...call, "toolu_2");
+    expect(summary(observed)).toEqual([
+      ["toolu_1", "Bash", "deny", "hook_deny"],
+      ["toolu_2", "Bash", "allow", "permission_mode"],
+    ]);
+  });
+
+  test("a call auto mode blocks while a person's denial of the same call stands is recorded once, with nobody asked again", async () => {
+    const asked: string[] = [];
+    const { observed, hook } = rig(
+      { ...configOf({ permissionMode: "auto" }), classifierApproval: true },
+      {
+        onPermission: async (request) => {
+          asked.push(request.toolUseId);
+          return { behavior: "deny", message: "Denied.", byPeople: true };
+        },
+      },
+    );
+    const call = ["Bash", { command: "npm publish" }] as const;
+    await hook("PreToolUse", ...call, "toolu_1");
+    await hook("PreToolUse", ...call, "toolu_2");
+    await hook(
+      "PermissionDenied",
+      ...call,
+      "toolu_1",
+      "Classifier unavailable",
+    );
+    await hook("PermissionDenied", ...call, "toolu_2");
+    expect(asked).toEqual(["toolu_1"]);
+    expect(summary(observed)).toEqual([
+      ["toolu_2", "Bash", "deny", "hook_deny"],
+    ]);
+  });
+
+  test("only a call auto mode's check blocked is marked so: not the platform's own refusal, one with no verdict, or one a person answers", async () => {
+    const { observed, hook, ask } = rig(
+      { ...configOf({ permissionMode: "auto" }), classifierApproval: true },
+      {
+        onPermission: async () => ({
+          behavior: "deny",
+          message: "Denied.",
+          byPeople: true,
+        }),
+        precheckTool: async (tool) => (tool === "Read" ? "not here" : null),
+      },
+    );
+    const publish = ["Bash", { command: "npm publish" }] as const;
+    const install = ["Bash", { command: "npm install" }] as const;
+    await hook("PreToolUse", ...publish, "toolu_1");
+    await hook("PermissionDenied", ...publish, "toolu_1");
+    await hook("PreToolUse", "Read", {}, "toolu_2");
+    await hook("PreToolUse", "WebFetch", {}, "toolu_3");
+    await hook("PreToolUse", ...install, "toolu_4");
+    const unjudged = "Classifier unavailable";
+    await hook("PermissionDenied", ...install, "toolu_4", unjudged);
+    // A person denied that call: made again, it is refused before the check.
+    await hook("PreToolUse", ...install, "toolu_5");
+    await hook("PreToolUse", ...publish, "toolu_6");
+    await ask(...publish, "toolu_6");
+    expect(observed.map((d) => [d.toolUseId, d.classifierBlocked])).toEqual([
+      ["toolu_1", true],
+      ["toolu_2", undefined],
+      ["toolu_3", undefined],
+      ["toolu_5", undefined],
+    ]);
+  });
+
+  test("a call a person's allow went to that auto mode's check blocks anyway is marked once, with nobody asked again", async () => {
+    const asked: string[] = [];
+    const { observed, hook } = rig(
+      { ...configOf({ permissionMode: "auto" }), classifierApproval: true },
+      {
+        onPermission: async (request) => {
+          asked.push(request.toolUseId);
+          return {
+            behavior: "allow",
+            approval: { localId: "local-1", inputHash: "a".repeat(64) },
+          };
+        },
+      },
+    );
+    const call = ["Bash", { command: "npm publish" }] as const;
+    const unjudged = "Classifier unavailable";
+    await hook("PreToolUse", ...call, "toolu_1");
+    await hook("PermissionDenied", ...call, "toolu_1", unjudged);
+    // The allow is handed to this call.
+    expect(await hook("PreToolUse", ...call, "toolu_2")).toMatchObject({
+      hookSpecificOutput: { permissionDecision: "ask" },
+    });
+    await hook("PermissionDenied", ...call, "toolu_2");
+    expect(asked).toEqual(["toolu_1"]);
+    // Nor is anybody when the check gives no verdict on such a call.
+    await hook("PermissionDenied", ...call, "toolu_3", unjudged);
+    await hook("PreToolUse", ...call, "toolu_4");
+    await hook("PermissionDenied", ...call, "toolu_4", unjudged);
+    expect(asked).toEqual(["toolu_1", "toolu_3"]);
+    expect(observed.map((d) => [d.toolUseId, d.classifierBlocked])).toEqual([
+      ["toolu_2", true],
     ]);
   });
 

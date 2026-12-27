@@ -28,7 +28,8 @@ COPY packages ./packages
 COPY assets/branding/favicon ./assets/branding/favicon
 RUN bun run --cwd apps/web build \
   && test -f apps/web/dist/index.html \
-  && test -f apps/web/dist/werft-face-32.png
+  && test -f apps/web/dist/werft-face-32.png \
+  && ls apps/web/dist/assets/*.js.gz apps/web/dist/assets/*.css.gz
 
 FROM ${BUN_IMAGE} AS deps
 WORKDIR /app
@@ -156,7 +157,9 @@ RUN install -d -o 1000 -g 1000 -m 0700 /run/werft/audit-export
 # test lists every path that user can write.
 COPY --from=pruned /app /app
 COPY --from=web /app/apps/web/dist /app/apps/web/dist
-COPY LICENSE LICENSE-FREEE.md ./
+# The package advisory list too, when the build was given one: see
+# apps/egress-proxy/Dockerfile.
+COPY LICENSE LICENSE-FREEE.md package-advisories-v1.g[z] ./
 # The corresponding source of every Debian package in this image;
 # see apps/worker/Dockerfile.
 RUN --mount=type=bind,source=scripts/third-party-notices.ts,target=/tmp/third-party-notices.ts \

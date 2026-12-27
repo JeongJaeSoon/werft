@@ -1,8 +1,10 @@
 import {
   BUDGET_EXCEEDED,
   CREDENTIAL_REFUSAL_REASONS,
+  NOT_DECIDED,
   PACKAGES_OFF,
   PACKAGES_OFF_REASONS,
+  PROXY_TOKEN_REFUSED,
   TURN_STOPPED,
 } from "./credential-constants.ts";
 import type { ProxyLogger } from "./logger.ts";
@@ -66,6 +68,10 @@ export type Refused = {
   unanswerable?: string;
 };
 
+/** The words of an answer nothing else names: a 503 refuses no one's token. */
+export const refusedWords = ({ status, said }: Refused): string =>
+  status === 503 ? NOT_DECIDED : (said ?? credentialRefused(null));
+
 /** What a 403 of the authorizer's says by its reason_code, else its words. */
 function refusedFor(
   status: number,
@@ -87,6 +93,16 @@ export function refusedOf(
 ): Refused {
   const unanswerable = unanswerableOf(response.status, body);
   if (unanswerable) return { kind: "refused", status: 503, unanswerable };
+  if (response.status === 401 && hasReasonCode(body, PROXY_TOKEN_REFUSED)) {
+    logger.error("Egress authorizer refused this proxy's bearer", {
+      status: 401,
+    });
+    return {
+      kind: "refused",
+      status: 503,
+      unreachable: { reasonCode: PROXY_TOKEN_REFUSED },
+    };
+  }
   const status = [401, 403, 409].includes(response.status)
     ? response.status
     : 503;
