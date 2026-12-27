@@ -225,13 +225,8 @@
     ]
   ],
   "routes.bindStandalone (bound)": [
-    [
-      "SELECT pg_advisory_xact_lock(hashtextextended($1,",
-      "0))"
-    ],
-    [
-      "SELECT pg_advisory_xact_lock(hashtext($1))"
-    ],
+    ["SELECT pg_advisory_xact_lock(hashtextextended($1,", "0))"],
+    ["SELECT pg_advisory_xact_lock(hashtext($1))"],
     [
       "SELECT EXISTS (SELECT 1",
       "FROM conversation_turns",
@@ -411,13 +406,8 @@
     ]
   ],
   "routes.bindStandalone (thread taken)": [
-    [
-      "SELECT pg_advisory_xact_lock(hashtextextended($1,",
-      "0))"
-    ],
-    [
-      "SELECT pg_advisory_xact_lock(hashtext($1))"
-    ],
+    ["SELECT pg_advisory_xact_lock(hashtextextended($1,", "0))"],
+    ["SELECT pg_advisory_xact_lock(hashtext($1))"],
     [
       "SELECT EXISTS (SELECT 1",
       "FROM conversation_turns",
@@ -562,12 +552,8 @@
     ]
   ],
   "routes.settle (unhanded, bind taken back)": [
-    [
-      "SELECT pg_advisory_xact_lock(hashtext($1))"
-    ],
-    [
-      "savepoint sp1"
-    ],
+    ["SELECT pg_advisory_xact_lock(hashtext($1))"],
+    ["savepoint sp1"],
     [
       "SELECT sl.id",
       "FROM session_links sl",
@@ -577,11 +563,7 @@
       "AND sl.opened_by_ts = $4",
       "AND sl.closed_at IS NULL FOR NO KEY UPDATE OF sl NOWAIT"
     ],
-    [
-      "SELECT 1",
-      "FROM sessions",
-      "WHERE id = $1::uuid FOR UPDATE NOWAIT"
-    ],
+    ["SELECT 1", "FROM sessions", "WHERE id = $1::uuid FOR UPDATE NOWAIT"],
     [
       "DELETE",
       "FROM session_links sl",
@@ -614,9 +596,7 @@
       "FROM session_links",
       "WHERE session_id = $3::uuid)"
     ],
-    [
-      "release savepoint sp1"
-    ],
+    ["release savepoint sp1"],
     [
       "UPDATE conversation_turns",
       "SET task_effect = $1",
@@ -643,12 +623,8 @@
     ]
   ],
   "routes.settle (unhanded, bind kept)": [
-    [
-      "SELECT pg_advisory_xact_lock(hashtext($1))"
-    ],
-    [
-      "savepoint sp1"
-    ],
+    ["SELECT pg_advisory_xact_lock(hashtext($1))"],
+    ["savepoint sp1"],
     [
       "SELECT sl.id",
       "FROM session_links sl",
@@ -658,11 +634,7 @@
       "AND sl.opened_by_ts = $4",
       "AND sl.closed_at IS NULL FOR NO KEY UPDATE OF sl NOWAIT"
     ],
-    [
-      "SELECT 1",
-      "FROM sessions",
-      "WHERE id = $1::uuid FOR UPDATE NOWAIT"
-    ],
+    ["SELECT 1", "FROM sessions", "WHERE id = $1::uuid FOR UPDATE NOWAIT"],
     [
       "DELETE",
       "FROM session_links sl",
@@ -682,9 +654,7 @@
       "WHERE o.session_link_id = sl.id)",
       "RETURNING sl.id"
     ],
-    [
-      "release savepoint sp1"
-    ],
+    ["release savepoint sp1"],
     [
       "UPDATE conversation_turns",
       "SET task_effect = $1",
@@ -1128,11 +1098,7 @@
     ]
   ],
   "turn sources: lock and record": [
-    [
-      "SELECT 1",
-      "FROM sessions",
-      "WHERE id = $1::uuid FOR UPDATE"
-    ],
+    ["SELECT 1", "FROM sessions", "WHERE id = $1::uuid FOR UPDATE"],
     [
       "SELECT id::text,",
       "sources",
@@ -1154,11 +1120,7 @@
       "'ts',",
       "$7::text)))) FOR UPDATE"
     ],
-    [
-      "UPDATE turns",
-      "SET sources = $1::jsonb",
-      "WHERE id = $2::bigint"
-    ],
+    ["UPDATE turns", "SET sources = $1::jsonb", "WHERE id = $2::bigint"],
     [
       "SELECT id::text,",
       "sources",
@@ -1182,9 +1144,7 @@
     ]
   ],
   "outbox.advanceAnswered": [
-    [
-      "SET LOCAL jit = off"
-    ],
+    ["SET LOCAL jit = off"],
     [
       "UPDATE session_links l",
       "SET answered_through = m.mark",
@@ -2049,9 +2009,7 @@
     ]
   ],
   "outbox.unpostedInstructions": [
-    [
-      "SET LOCAL jit = off"
-    ],
+    ["SET LOCAL jit = off"],
     [
       "select \"session_links\".\"id\",",
       "\"turns\".\"session_id\",",
@@ -2159,9 +2117,7 @@
     ]
   ],
   "outbox.unansweredTurns": [
-    [
-      "SET LOCAL jit = off"
-    ],
+    ["SET LOCAL jit = off"],
     [
       "select \"session_links\".\"id\",",
       "\"sessions\".\"id\",",
@@ -3153,9 +3109,7 @@
     ]
   ],
   "outbox.afterTurnReplies": [
-    [
-      "SET LOCAL jit = off"
-    ],
+    ["SET LOCAL jit = off"],
     [
       "SELECT l.id AS session_link_id,",
       "s.id AS session_id,",
@@ -3637,9 +3591,7 @@
       "'restricted_action',",
       "'token_revoked')"
     ],
-    [
-      "SET LOCAL jit = off"
-    ],
+    ["SET LOCAL jit = off"],
     [
       "SELECT *",
       "FROM (",
@@ -5080,9 +5032,7 @@
       "OR n.error_code = 'missing_ts')",
       "AND n.progress_ts IS NULL)) ) FOR UPDATE OF p SKIP LOCKED )"
     ],
-    [
-      "SET LOCAL jit = off"
-    ],
+    ["SET LOCAL jit = off"],
     [
       "update \"slack_outbox\"",
       "set \"claim_token\" = gen_random_uuid(),",
@@ -5399,9 +5349,9 @@
       "AND mm.user_id = m.user_id))))",
       "AND (c.body->'member_of' IS NOT NULL",
       "OR NOT EXISTS (SELECT 1",
-      "FROM \"sessions\"",
-      "WHERE \"sessions\".\"id\" = c.session_id",
-      "AND \"sessions\".\"handed_by_agent_id\" IS NULL",
+      "FROM sessions",
+      "WHERE sessions.id = c.session_id",
+      "AND sessions.handed_by_agent_id IS NULL",
       "AND coalesce(\"sessions\".handed_share_scope,",
       "(SELECT osh.scope",
       "FROM session_shares osh",
@@ -5506,9 +5456,9 @@
       "AND mm.user_id = m.user_id))))",
       "AND (c.body->'member_of' IS NOT NULL",
       "OR NOT EXISTS (SELECT 1",
-      "FROM \"sessions\"",
-      "WHERE \"sessions\".\"id\" = c.session_id",
-      "AND \"sessions\".\"handed_by_agent_id\" IS NULL",
+      "FROM sessions",
+      "WHERE sessions.id = c.session_id",
+      "AND sessions.handed_by_agent_id IS NULL",
       "AND coalesce(\"sessions\".handed_share_scope,",
       "(SELECT osh.scope",
       "FROM session_shares osh",
@@ -6137,9 +6087,9 @@
       "AND mm.user_id = m.user_id))))",
       "AND (c.body->'member_of' IS NOT NULL",
       "OR NOT EXISTS (SELECT 1",
-      "FROM \"sessions\"",
-      "WHERE \"sessions\".\"id\" = c.session_id",
-      "AND \"sessions\".\"handed_by_agent_id\" IS NULL",
+      "FROM sessions",
+      "WHERE sessions.id = c.session_id",
+      "AND sessions.handed_by_agent_id IS NULL",
       "AND coalesce(\"sessions\".handed_share_scope,",
       "(SELECT osh.scope",
       "FROM session_shares osh",
@@ -7295,10 +7245,7 @@
       "WHERE b.installation_id = i.id",
       "AND b.agent_id = $3::uuid))"
     ],
-    [
-      "SELECT pg_advisory_xact_lock(hashtextextended( $1,",
-      "0))"
-    ],
+    ["SELECT pg_advisory_xact_lock(hashtextextended( $1,", "0))"],
     [
       "SELECT b.id::text AS id,",
       "b.installation_id::text AS \"installationId\",",
@@ -7702,9 +7649,7 @@
       "WHERE i.id = $7::uuid))))",
       "ORDER BY w.id FOR UPDATE"
     ],
-    [
-      "SELECT pg_advisory_xact_lock(hashtext('conversation_turn_queue'))"
-    ],
+    ["SELECT pg_advisory_xact_lock(hashtext('conversation_turn_queue'))"],
     [
       "SELECT ct.id::text AS id",
       "FROM conversation_turns ct",
@@ -10654,9 +10599,7 @@
     ]
   ],
   "outbox.unansweredTurns (what the turn said)": [
-    [
-      "SET LOCAL jit = off"
-    ],
+    ["SET LOCAL jit = off"],
     [
       "select \"session_links\".\"id\",",
       "\"sessions\".\"id\",",
@@ -11666,9 +11609,7 @@
     ]
   ],
   "outbox.afterTurnReplies (what was said after)": [
-    [
-      "SET LOCAL jit = off"
-    ],
+    ["SET LOCAL jit = off"],
     [
       "SELECT l.id AS session_link_id,",
       "s.id AS session_id,",
@@ -12082,9 +12023,9 @@
       "AND mm.user_id = m.user_id))))",
       "AND (st.body->'member_of' IS NOT NULL",
       "OR NOT EXISTS (SELECT 1",
-      "FROM \"sessions\"",
-      "WHERE \"sessions\".\"id\" = st.session_id",
-      "AND \"sessions\".\"handed_by_agent_id\" IS NULL",
+      "FROM sessions",
+      "WHERE sessions.id = st.session_id",
+      "AND sessions.handed_by_agent_id IS NULL",
       "AND coalesce(\"sessions\".handed_share_scope,",
       "(SELECT osh.scope",
       "FROM session_shares osh",
@@ -12583,9 +12524,9 @@
       "AND mm.user_id = m.user_id))))",
       "AND (o.body->'member_of' IS NOT NULL",
       "OR NOT EXISTS (SELECT 1",
-      "FROM \"sessions\"",
-      "WHERE \"sessions\".\"id\" = o.session_id",
-      "AND \"sessions\".\"handed_by_agent_id\" IS NULL",
+      "FROM sessions",
+      "WHERE sessions.id = o.session_id",
+      "AND sessions.handed_by_agent_id IS NULL",
       "AND coalesce(\"sessions\".handed_share_scope,",
       "(SELECT osh.scope",
       "FROM session_shares osh",
@@ -12690,9 +12631,9 @@
       "AND mm.user_id = m.user_id))))",
       "AND (o.body->'member_of' IS NOT NULL",
       "OR NOT EXISTS (SELECT 1",
-      "FROM \"sessions\"",
-      "WHERE \"sessions\".\"id\" = o.session_id",
-      "AND \"sessions\".\"handed_by_agent_id\" IS NULL",
+      "FROM sessions",
+      "WHERE sessions.id = o.session_id",
+      "AND sessions.handed_by_agent_id IS NULL",
       "AND coalesce(\"sessions\".handed_share_scope,",
       "(SELECT osh.scope",
       "FROM session_shares osh",
@@ -13779,9 +13720,9 @@
       "AND mm.user_id = m.user_id))))",
       "AND (\"slack_outbox\".body->'member_of' IS NOT NULL",
       "OR NOT EXISTS (SELECT 1",
-      "FROM \"sessions\"",
-      "WHERE \"sessions\".\"id\" = \"slack_outbox\".session_id",
-      "AND \"sessions\".\"handed_by_agent_id\" IS NULL",
+      "FROM sessions",
+      "WHERE sessions.id = \"slack_outbox\".session_id",
+      "AND sessions.handed_by_agent_id IS NULL",
       "AND coalesce(\"sessions\".handed_share_scope,",
       "(SELECT osh.scope",
       "FROM session_shares osh",
@@ -14319,9 +14260,9 @@
       "AND mm.user_id = m.user_id))))",
       "AND (st.body->'member_of' IS NOT NULL",
       "OR NOT EXISTS (SELECT 1",
-      "FROM \"sessions\"",
-      "WHERE \"sessions\".\"id\" = st.session_id",
-      "AND \"sessions\".\"handed_by_agent_id\" IS NULL",
+      "FROM sessions",
+      "WHERE sessions.id = st.session_id",
+      "AND sessions.handed_by_agent_id IS NULL",
       "AND coalesce(\"sessions\".handed_share_scope,",
       "(SELECT osh.scope",
       "FROM session_shares osh",
@@ -14546,9 +14487,7 @@
     ]
   ],
   "cards.markDue": [
-    [
-      "SET LOCAL jit = off"
-    ],
+    ["SET LOCAL jit = off"],
     [
       "UPDATE slack_outbox o",
       "SET settle_state = 'due'",
@@ -14736,9 +14675,9 @@
       "AND mm.user_id = m.user_id))))",
       "AND (o.body->'member_of' IS NOT NULL",
       "OR NOT EXISTS (SELECT 1",
-      "FROM \"sessions\"",
-      "WHERE \"sessions\".\"id\" = o.session_id",
-      "AND \"sessions\".\"handed_by_agent_id\" IS NULL",
+      "FROM sessions",
+      "WHERE sessions.id = o.session_id",
+      "AND sessions.handed_by_agent_id IS NULL",
       "AND coalesce(\"sessions\".handed_share_scope,",
       "(SELECT osh.scope",
       "FROM session_shares osh",
@@ -14843,9 +14782,9 @@
       "AND mm.user_id = m.user_id))))",
       "AND (o.body->'member_of' IS NOT NULL",
       "OR NOT EXISTS (SELECT 1",
-      "FROM \"sessions\"",
-      "WHERE \"sessions\".\"id\" = o.session_id",
-      "AND \"sessions\".\"handed_by_agent_id\" IS NULL",
+      "FROM sessions",
+      "WHERE sessions.id = o.session_id",
+      "AND sessions.handed_by_agent_id IS NULL",
       "AND coalesce(\"sessions\".handed_share_scope,",
       "(SELECT osh.scope",
       "FROM session_shares osh",
@@ -15122,9 +15061,7 @@
       "OR l.closed_at > now() - interval '1 day')",
       "ORDER BY l.id FOR NO KEY UPDATE OF l SKIP LOCKED"
     ],
-    [
-      "SET LOCAL jit = off"
-    ],
+    ["SET LOCAL jit = off"],
     [
       "update \"slack_outbox\"",
       "set \"status\" = $1,",
@@ -15565,9 +15502,9 @@
       "AND mm.user_id = m.user_id))))",
       "AND (\"slack_outbox\".body->'member_of' IS NOT NULL",
       "OR NOT EXISTS (SELECT 1",
-      "FROM \"sessions\"",
-      "WHERE \"sessions\".\"id\" = \"slack_outbox\".session_id",
-      "AND \"sessions\".\"handed_by_agent_id\" IS NULL",
+      "FROM sessions",
+      "WHERE sessions.id = \"slack_outbox\".session_id",
+      "AND sessions.handed_by_agent_id IS NULL",
       "AND coalesce(\"sessions\".handed_share_scope,",
       "(SELECT osh.scope",
       "FROM session_shares osh",
@@ -15672,9 +15609,9 @@
       "AND mm.user_id = m.user_id))))",
       "AND (\"slack_outbox\".body->'member_of' IS NOT NULL",
       "OR NOT EXISTS (SELECT 1",
-      "FROM \"sessions\"",
-      "WHERE \"sessions\".\"id\" = \"slack_outbox\".session_id",
-      "AND \"sessions\".\"handed_by_agent_id\" IS NULL",
+      "FROM sessions",
+      "WHERE sessions.id = \"slack_outbox\".session_id",
+      "AND sessions.handed_by_agent_id IS NULL",
       "AND coalesce(\"sessions\".handed_share_scope,",
       "(SELECT osh.scope",
       "FROM session_shares osh",
@@ -16303,9 +16240,9 @@
       "AND mm.user_id = m.user_id))))",
       "AND (\"slack_outbox\".body->'member_of' IS NOT NULL",
       "OR NOT EXISTS (SELECT 1",
-      "FROM \"sessions\"",
-      "WHERE \"sessions\".\"id\" = \"slack_outbox\".session_id",
-      "AND \"sessions\".\"handed_by_agent_id\" IS NULL",
+      "FROM sessions",
+      "WHERE sessions.id = \"slack_outbox\".session_id",
+      "AND sessions.handed_by_agent_id IS NULL",
       "AND coalesce(\"sessions\".handed_share_scope,",
       "(SELECT osh.scope",
       "FROM session_shares osh",
@@ -16896,11 +16833,7 @@
     ]
   ],
   "requestReplyJudgment (in a session)": [
-    [
-      "SELECT admission_state",
-      "FROM sessions",
-      "WHERE id = $1::uuid"
-    ],
+    ["SELECT admission_state", "FROM sessions", "WHERE id = $1::uuid"],
     [
       "INSERT INTO conversation_judgments ( id,",
       "workspace_id,",
@@ -17195,11 +17128,7 @@
     ]
   ],
   "takeSlackTurnInput (no such turn)": [
-    [
-      "SELECT 1",
-      "FROM sessions",
-      "WHERE id = $1::uuid FOR UPDATE"
-    ],
+    ["SELECT 1", "FROM sessions", "WHERE id = $1::uuid FOR UPDATE"],
     [
       "SELECT id",
       "FROM conversation_topics",
@@ -17217,16 +17146,10 @@
       "AND t.sequence = $2",
       "AND s.workspace_id = $3::uuid"
     ],
-    [
-      "! Error"
-    ]
+    ["! Error"]
   ],
   "boundReplies.work": [
-    [
-      "SELECT admission_state",
-      "FROM sessions",
-      "WHERE id = $1::uuid"
-    ]
+    ["SELECT admission_state", "FROM sessions", "WHERE id = $1::uuid"]
   ],
   "boundReplies.closedWork": [
     [
@@ -17531,9 +17454,7 @@
       "$2::text,",
       "$3::text)))"
     ],
-    [
-      "SELECT clock_timestamp()::text AS at"
-    ],
+    ["SELECT clock_timestamp()::text AS at"],
     [
       "SELECT i.topic_id,",
       "i.received_at,",
@@ -17630,9 +17551,7 @@
       "$2::text,",
       "$3::text)))"
     ],
-    [
-      "SELECT clock_timestamp()::text AS at"
-    ],
+    ["SELECT clock_timestamp()::text AS at"],
     [
       "SELECT i.topic_id,",
       "i.received_at,",
@@ -17729,9 +17648,7 @@
       "$2::text,",
       "$3::text)))"
     ],
-    [
-      "SELECT clock_timestamp()::text AS at"
-    ]
+    ["SELECT clock_timestamp()::text AS at"]
   ],
   "m1.heldWorkClosed": [
     [
@@ -18578,9 +18495,7 @@
     ]
   ],
   "endUnstartedAgentTurns (a queued Slack turn)": [
-    [
-      "SELECT pg_advisory_xact_lock(hashtext('conversation_turn_queue'))"
-    ],
+    ["SELECT pg_advisory_xact_lock(hashtext('conversation_turn_queue'))"],
     [
       "SELECT ct.id::text AS id",
       "FROM conversation_turns ct",
@@ -19084,9 +18999,7 @@
       "WHERE i.id = $7::uuid))))",
       "ORDER BY w.id FOR UPDATE"
     ],
-    [
-      "SELECT pg_advisory_xact_lock(hashtext('conversation_turn_queue'))"
-    ],
+    ["SELECT pg_advisory_xact_lock(hashtext('conversation_turn_queue'))"],
     [
       "SELECT ct.id::text AS id",
       "FROM conversation_turns ct",
@@ -20884,10 +20797,7 @@
       "from \"session_links\"",
       "where \"session_links\".\"id\" = $1"
     ],
-    [
-      "SELECT pg_advisory_xact_lock(hashtextextended( $1,",
-      "0))"
-    ],
+    ["SELECT pg_advisory_xact_lock(hashtextextended( $1,", "0))"],
     [
       "SELECT 1",
       "FROM \"session_links\" l",
@@ -20914,10 +20824,7 @@
       "ORDER BY cc.created_at DESC",
       "LIMIT 1"
     ],
-    [
-      "SELECT pg_advisory_xact_lock_shared(hashtextextended($1,",
-      "0))"
-    ],
+    ["SELECT pg_advisory_xact_lock_shared(hashtextextended($1,", "0))"],
     [
       "SELECT hc.id::text AS id",
       "FROM slack_installations i",
@@ -21038,10 +20945,7 @@
       "from \"session_links\"",
       "where \"session_links\".\"id\" = $1"
     ],
-    [
-      "SELECT pg_advisory_xact_lock(hashtextextended( $1,",
-      "0))"
-    ],
+    ["SELECT pg_advisory_xact_lock(hashtextextended( $1,", "0))"],
     [
       "SELECT 1",
       "FROM \"session_links\" l",
@@ -21068,10 +20972,7 @@
       "ORDER BY cc.created_at DESC",
       "LIMIT 1"
     ],
-    [
-      "SELECT pg_advisory_xact_lock_shared(hashtextextended($1,",
-      "0))"
-    ],
+    ["SELECT pg_advisory_xact_lock_shared(hashtextextended($1,", "0))"],
     [
       "SELECT hc.id::text AS id",
       "FROM slack_installations i",
@@ -21185,9 +21086,7 @@
     ]
   ],
   "controls.resumeAtomic (a stopped channel's thread)": [
-    [
-      "SELECT pg_advisory_xact_lock(hashtext($1))"
-    ],
+    ["SELECT pg_advisory_xact_lock(hashtext($1))"],
     [
       "select \"idempotency_keys\".\"payload_hash\",",
       "\"receipts\".\"id\",",
@@ -21429,9 +21328,7 @@
     ]
   ],
   "controls.decideRecoveryAtomic (a stopped channel's thread)": [
-    [
-      "SELECT pg_advisory_xact_lock(hashtext($1))"
-    ],
+    ["SELECT pg_advisory_xact_lock(hashtext($1))"],
     [
       "select \"idempotency_keys\".\"payload_hash\",",
       "\"receipts\".\"id\",",
@@ -21809,9 +21706,7 @@
       "where \"sessions\".\"id\" = $1",
       "limit $2"
     ],
-    [
-      "SELECT pg_advisory_xact_lock(hashtext($1))"
-    ],
+    ["SELECT pg_advisory_xact_lock(hashtext($1))"],
     [
       "select \"idempotency_keys\".\"payload_hash\",",
       "\"receipts\".\"id\",",
@@ -22395,9 +22290,7 @@
       "order by \"turns\".\"sequence\" desc",
       "limit $4"
     ],
-    [
-      "SELECT slack_thread_status_touch($1::uuid)"
-    ],
+    ["SELECT slack_thread_status_touch($1::uuid)"],
     [
       "select \"id\",",
       "\"workspace_id\",",
@@ -23063,12 +22956,8 @@
     ]
   ],
   "reader.listSessions (a title search)": [
-    [
-      "set transaction isolation level repeatable read read only"
-    ],
-    [
-      "SET LOCAL jit = off"
-    ],
+    ["set transaction isolation level repeatable read read only"],
+    ["SET LOCAL jit = off"],
     [
       "select \"id\",",
       "\"claude_session_id\",",
@@ -24204,9 +24093,7 @@
     ]
   ],
   "reader.getSession": [
-    [
-      "set transaction isolation level repeatable read read only"
-    ],
+    ["set transaction isolation level repeatable read read only"],
     [
       "select \"id\",",
       "\"claude_session_id\",",
@@ -26759,9 +26646,7 @@
       "OR running_bytes <=",
       "ORDER BY id"
     ],
-    [
-      "! DrizzleQueryError"
-    ]
+    ["! DrizzleQueryError"]
   ],
   "usage.usageToolCalls": [
     [

@@ -5,7 +5,7 @@ import {
 } from "@werft-ai/contracts";
 import { eq, inArray, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { sessions, users } from "../schema.ts";
+import { users } from "../schema.ts";
 import { administers, hasOwner } from "./administers.ts";
 import { behindPrivateChannel, shareScope } from "./session-shares.ts";
 
@@ -95,9 +95,9 @@ const narrowedShareReaches = (sessionId: SQL, userId: SQL) => sql`EXISTS (
 // asks Slack: read as it goes, so a channel made private since holds it too.
 // Work of one person's own is that person's wherever it was asked.
 const keptToChannel = (row: SQL) => sql`(${row}.body->'member_of' IS NOT NULL
-  OR NOT EXISTS (SELECT 1 FROM ${sessions}
-    WHERE ${sessions.id} = ${row}.session_id
-      AND ${sessions.handedByAgentId} IS NULL
+  OR NOT EXISTS (SELECT 1 FROM sessions
+    WHERE sessions.id = ${row}.session_id
+      AND sessions.handed_by_agent_id IS NULL
       AND ${shareScope} <> 'private'
       AND ${behindPrivateChannel}))`;
 
