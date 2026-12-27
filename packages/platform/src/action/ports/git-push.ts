@@ -23,8 +23,9 @@ export type GitPushInput = PushRemote & {
   /** The repository's default branch, by its short name. */
   defaultBranch: string;
   /**
-   * The commits the push may not bring to `ref`, itself or under others.
-   * Asked once the rest is checked; null, there are none.
+   * Commits of the remote that the push may not bring to `ref`, nor any
+   * commit under them that neither `ref` nor the default branch has. Asked
+   * once the rest is checked; null, there are none.
    */
   heldBack: (() => Promise<readonly string[]>) | null;
   /**

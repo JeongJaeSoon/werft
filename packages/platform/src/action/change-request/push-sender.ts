@@ -1,4 +1,5 @@
 import type { PushReasonCode, PushRefusal } from "@werft-ai/contracts";
+import { OutsideError } from "@werft-ai/runtime-core";
 import {
   type CatalogRepository,
   repositoryUpstreamOf,
@@ -21,6 +22,9 @@ import type {
 import type { GitPushInput, Pushable } from "../ports/git-push.ts";
 import { GITHUB_PAGE_ITEMS } from "../ports/github-api.ts";
 import type { PushOutcome } from "../ports/push-outcome.ts";
+
+/** Of the pull requests open into one branch. Past them the push is refused. */
+const PULL_REQUEST_PAGES_READ = 30;
 
 export type PushLogger = {
   info(message: string, fields?: Readonly<Record<string, unknown>>): void;
@@ -97,7 +101,7 @@ export function createPushSender(deps: {
       given.grant.api;
     return async () => {
       const heads: string[] = [];
-      for (let page = 1; ; page += 1) {
+      for (let page = 1; page <= PULL_REQUEST_PAGES_READ; page += 1) {
         const read = await api.listOpenPullRequestHeads(GITHUB_PAGE_ITEMS, {
           base,
           page,
@@ -105,6 +109,10 @@ export function createPushSender(deps: {
         heads.push(...read);
         if (read.length < GITHUB_PAGE_ITEMS) return heads;
       }
+      throw new OutsideError(
+        "github",
+        "more pull requests are open into the branch than a push reads",
+      );
     };
   }
 
@@ -140,18 +148,17 @@ export function createPushSender(deps: {
     const { grant, headers } = allowed;
     const { id, defaultBranch } = await grant.api.getRepository();
     const named = pushedName(ref, defaultBranch);
-    // No open pull request merges into a ref that is not there yet.
+    // A pull request can be open into a branch that is not there now.
+    const bringsCommits = object !== null && named.kind !== "tag";
     const heldBack =
-      grant.mergeOff === true &&
-      object !== null &&
-      expected !== null &&
-      named.kind !== "tag"
+      grant.mergeOff === true && bringsCommits
         ? await headsInto(target, named.name)
         : null;
     if (heldBack !== null && "refusal" in heldBack) {
       return refuse(heldBack.refusal, heldBack.reasonCode);
     }
     let runStarting = false;
+    let settingsChanged = false;
     const since: { refused?: PushRefused } = {};
     const pushed = await deps.pusher.push({
       directory: push.directory,
@@ -170,6 +177,9 @@ export function createPushSender(deps: {
           since.refused = again;
           return false;
         }
+        settingsChanged =
+          again.grant.mergeOff === true && bringsCommits && heldBack === null;
+        if (settingsChanged) return false;
         // A ref that goes away leaves nothing to run.
         if (object !== null) {
           runStarting = !(await deps.branches.markPushed(id, named));
@@ -227,6 +237,7 @@ export function createPushSender(deps: {
       ...(files === undefined ? {} : { files }),
       ...(said === undefined ? {} : { said }),
       ...(runStarting ? { runStarting } : {}),
+      ...(settingsChanged ? { settingsChanged } : {}),
     };
   }
 
