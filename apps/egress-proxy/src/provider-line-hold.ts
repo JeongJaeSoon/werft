@@ -132,7 +132,8 @@ export function refusalOf(body: unknown): unknown {
  */
 export async function refusalBody(response: Response): Promise<unknown> {
   if (![401, 403, 503].includes(response.status)) {
-    await response.body?.cancel();
+    // An answer cut off after its head cannot be let go; its status holds.
+    await response.body?.cancel().catch(() => {});
     return undefined;
   }
   return refusalOf(await response.json().catch(() => null));

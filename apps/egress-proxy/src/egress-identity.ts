@@ -7,6 +7,7 @@ import type { ForwardAllow, ForwardMarkedBy } from "./forward-allow.ts";
 import type { ProxyLogger } from "./logger.ts";
 import type { EgressDecision } from "./policy.ts";
 import type { ProxyAuthorization } from "./request.ts";
+import { unawaited } from "./unawaited.ts";
 
 /**
  * Whose attempt an allowed connection is, for its "Egress allowed" line. The
@@ -234,14 +235,17 @@ export function createAllowedLine(
       unnamed("not_named");
       return;
     }
-    void withDeadline(who(token, client), deadlineMs, "no identity in time")
-      .catch(() => "unanswered" as const)
-      .then((answer) => {
-        if (typeof answer === "string") return unnamed(answer);
-        // Bound to this address, as the authorizer just said.
-        workers.vouch(client);
-        logger.info("Egress allowed", { ...answer, ...fields });
-      });
+    unawaited(logger, "allowed line", async () => {
+      const answer = await withDeadline(
+        who(token, client),
+        deadlineMs,
+        "no identity in time",
+      ).catch(() => "unanswered" as const);
+      if (typeof answer === "string") return unnamed(answer);
+      // Bound to this address, as the authorizer just said.
+      workers.vouch(client);
+      logger.info("Egress allowed", { ...answer, ...fields });
+    });
   };
 }
 

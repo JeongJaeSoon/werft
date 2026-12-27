@@ -427,7 +427,8 @@ if (import.meta.main) {
     // Once each: the same signal again ends the process without the drain,
     // while the other of the two only drains along with the first.
     process.once(signal, () => {
-      void Promise.resolve(server.stop()).finally(() => process.exit(0));
+      const exit = () => process.exit(0);
+      Promise.resolve(server.stop()).then(exit, exit);
     });
   }
 }

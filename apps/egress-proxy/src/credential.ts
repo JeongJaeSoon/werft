@@ -178,6 +178,7 @@ import {
   readWhole,
   throwIfStalled,
 } from "./request-bodies.ts";
+import { awaited, later, unawaited } from "./unawaited.ts";
 import { requestEstimate, unbilledUsage, usageMeter } from "./usage.ts";
 import { usageSender } from "./usage-report.ts";
 import { grantedCall } from "./web-search.ts";
@@ -438,15 +439,10 @@ export function startCredentialProxy(
   // ends while the proxy drains is still counted.
   const sending = new Set<Promise<void>>();
   let draining = false;
-  function awaited<A extends unknown[]>(send: (...args: A) => Promise<void>) {
-    return (...args: A): Promise<void> => {
-      const sent = send(...args);
-      sending.add(sent);
-      void sent.finally(() => sending.delete(sent));
-      return sent;
-    };
-  }
   const reportUsage = awaited(
+    logger,
+    "usage report",
+    sending,
     usageSender({
       url: usageUrl,
       token: options.authorizer.token,
@@ -456,7 +452,7 @@ export function startCredentialProxy(
       logger,
     }),
   );
-  const toLedger = awaited(sendLedger);
+  const toLedger = awaited(logger, "exchange ledger", sending, sendLedger);
   const releaseTimes = new ReleaseTimes();
   const bodyRooms = {
     stored: DEFAULT_MAX_BODY_BYTES_IN_FLIGHT,
@@ -1478,8 +1474,9 @@ export function startCredentialProxy(
       let going = request;
       let session =
         route.purpose === "mcp" ? sessionAccountHeaders(request.headers) : {};
+      const cut = () => revocation.abort(new Error("egress grant ended"));
       const watchGrant = (grant: EgressGrant) => {
-        regrant = setTimeout(async () => {
+        regrant = later(logger, "regrant", regrantIntervalMs, cut, async () => {
           // From its start: a call that would connect while it is under way
           // has no answer either.
           unsure = true;
@@ -1506,11 +1503,11 @@ export function startCredentialProxy(
           const stale = performance.now() - grantedAt >= regrantGraceMs;
           if (refused || stale) {
             logCut(again, { ...grant.logFields, ...logged(), stale });
-            revocation.abort(new Error("egress grant ended"));
+            cut();
             return;
           }
           watchGrant(grant);
-        }, regrantIntervalMs);
+        });
       };
       try {
         if (route.purpose === "mcp") {
@@ -1915,7 +1912,7 @@ export function startCredentialProxy(
     open: () => server.pendingRequests,
     stop(): void {
       stopped.abort();
-      server.stop(true);
+      unawaited(logger, "stop", () => server.stop(true));
     },
   };
 }
