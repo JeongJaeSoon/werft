@@ -160,6 +160,7 @@ export {
 } from "./session-shares.ts";
 export {
   agentSpans,
+  openedToLiveTeam,
   openedToTeam,
   openToWorkspace,
   partOf,

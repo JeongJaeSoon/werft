@@ -24,6 +24,7 @@ import { createDatabaseAgentAuthority } from "./agent-authority.ts";
 import {
   createPostgresSessionShareStore,
   sessionAudienceCount,
+  sessionShownTo,
   sessionVisibilityBranches,
   sessionVisibleTo,
   submittedSessionsInShare,
@@ -941,9 +942,25 @@ describe("a session passes the door of where it was asked for, then its share", 
   });
 });
 
-describe("[보안] the words of a session or a conversation may leave Werft", () => {
+describe("[보안] the words of a session may leave Werft", () => {
   const undo = new Error("undo");
-  /** What is open once `change` is made, which is undone after. */
+  /** An admin who began nothing, and is in no team, channel or share. */
+  const admin = randomUUID();
+  beforeAll(async () => {
+    await db.insert(schema.users).values({
+      id: admin,
+      email: `${admin}@example.invalid`,
+      displayName: "admin",
+    });
+    await db
+      .insert(schema.memberships)
+      .values({ workspaceId: ws, userId: admin, role: "admin" });
+  });
+
+  /**
+   * What is open once `change` is made, which is undone after: always what
+   * that admin is shown in Werft.
+   */
   const openAfter = async (
     change: (tx: Database) => Promise<unknown> = async () => {},
   ) => {
@@ -952,20 +969,23 @@ describe("[보안] the words of a session or a conversation may leave Werft", ()
       .transaction(async (given) => {
         const tx = given as unknown as Database;
         await change(tx);
-        const ids = await wordsOpenIn(tx, [
-          ...[...sessionOf.values()].map(
-            (id) => ({ kind: "session", id }) as const,
-          ),
-          ...Object.values(conversation).map(
-            (id) => ({ kind: "conversation", id }) as const,
-          ),
-        ]);
-        open = [
-          ...named(ids),
-          ...Object.entries(conversation).flatMap(([name, id]) =>
-            ids.has(id) ? [name] : [],
-          ),
-        ];
+        const ids = await wordsOpenIn(
+          tx,
+          [...sessionOf.values()].map((id) => ({ kind: "session", id })),
+        );
+        open = named(ids);
+        const shown = await tx
+          .select({ id: schema.sessions.id })
+          .from(schema.sessions)
+          .where(
+            sessionShownTo(tx, {
+              userId: admin,
+              apiKeyId: null,
+              agentIds: [agentId],
+              privateChannels: [],
+            }),
+          );
+        expect(named(shown.map(({ id }) => id))).toEqual(open);
         throw undo;
       })
       .catch((error) => {
@@ -973,28 +993,46 @@ describe("[보안] the words of a session or a conversation may leave Werft", ()
       });
     return open;
   };
-  const OF_CONSOLE = ["console/workspace", "console/people", "console/team"];
-  const OF_PUBLIC = ["public/workspace", "public/people", "public/team"];
+  const OF_CONSOLE = ["console/workspace"];
+  const OF_PUBLIC = ["public/workspace"];
   const mine = sessionOf.get.bind(sessionOf, "console/workspace");
   const without = (name: string) =>
-    [...OF_CONSOLE, ...OF_PUBLIC, "public"].filter((one) => one !== name);
+    [...OF_CONSOLE, ...OF_PUBLIC].filter((one) => one !== name);
 
-  test("but for a DM's, a private channel's and those shown to their starter alone", async () => {
-    expect(await openAfter()).toEqual([...OF_CONSOLE, ...OF_PUBLIC, "public"]);
+  test("only of one every admin of the workspace may open", async () => {
+    expect(await openAfter()).toEqual([...OF_CONSOLE, ...OF_PUBLIC]);
   });
 
-  test("no longer once a session is narrowed to its starter or hidden", async () => {
+  test.each([
+    ["its starter", "private"],
+    ["people named", "people"],
+    ["teams named", "team"],
+  ] as const)("no longer once it is narrowed to %s", async (_, scope) => {
     expect(
       await openAfter((tx) =>
         tx.insert(schema.sessionShares).values({
           sessionId: mine() as string,
           ownerId: ws,
           workspaceId: ws,
-          scope: "private",
+          scope,
           revision: 1,
         }),
       ),
     ).toEqual(without("console/workspace"));
+  });
+
+  test("no longer once the team it was left to is deleted, but for a public channel's", async () => {
+    expect(
+      await openAfter((tx) =>
+        tx
+          .update(schema.memberTeams)
+          .set({ archivedAt: new Date() })
+          .where(eq(schema.memberTeams.id, teams.managing)),
+      ),
+    ).toEqual(OF_PUBLIC);
+  });
+
+  test("no longer once it is hidden", async () => {
     expect(
       await openAfter((tx) =>
         seedSessionCleanup(tx, {

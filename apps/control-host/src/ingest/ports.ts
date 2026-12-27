@@ -107,9 +107,9 @@ export interface SpanIdentity {
   readonly resource: Readonly<Record<string, string | number>>;
 }
 
-/** Where words were said: a session, or a conversation outside any. */
+/** Where words were said: a session, or a turn of a conversation outside any. */
 export interface WordsPlace {
-  readonly kind: "session" | "conversation";
+  readonly kind: "session" | "turn";
   readonly id: string;
 }
 
