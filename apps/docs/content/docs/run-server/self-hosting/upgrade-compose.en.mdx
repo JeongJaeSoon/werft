@@ -140,6 +140,16 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 
 **From `v0.6.19` or earlier, upgrade to `v0.6.20` first, and roll back from this release only to `v0.6.20`.** Before you roll back, read these sections in this order: [handed work](#에이전트가-다른-에이전트에게-일을-맡기는-릴리스), [deleted agents](#삭제한-에이전트의-bot-token을-잠시-남기는-릴리스) and [sessions that were cut off](#저장하지-못한-채-끊긴-세션이-이어-가는-릴리스).
 
+<a id="v0620-다음-판의-migration" />
+#### The migrations of this release
+
+There are 16, named by the time they were made, `20261226090833`–`20261226193414`. When you roll back to `v0.6.20`, leave the tables and columns as they are.
+
+- **They can take long on large tables.** Indexes are built on `slack_outbox`, `routine_runs` and `mcp_account_asks`. Writes are not blocked while an index is built. To check widened constraints, `slack_outbox`, `egress_denials`, `mcp_account_asks` and `session_unread_files` are read to the end. The time they take has not been measured. Look at the row counts before you upgrade, and if they are large, upgrade when you have room.
+- migrate fails when one statement runs longer than `300` seconds. Some migrations wait no longer than `30` seconds for a lock and fail past that. In either case, run it again.
+- **What is deleted** is [the unused tables and rows](#쓰지-않는-표와-행을-지우는-릴리스). No existing row is changed or filled. The rest add tables, columns and indexes, or change constraints and functions.
+- migrate stops if [Codex records](#남은-codex-기록을-먼저-지우는-릴리스) are left.
+
 <a id="남은-codex-기록을-먼저-지우는-릴리스" />
 #### Release to delete leftover Codex records before
 
@@ -261,10 +271,18 @@ From this release, a session that was cut off before all of its work was saved a
 
 From this release, the server computes the value that identifies a tool approval. A GitHub workflow run that asks a person for approval is refused, without posting a card, when the approval card would mask any of its input values ([tool calls a person approved](/integrations/github#approved-tool-calls)).
 
-- **A value that is no secret can be blocked too, because of its input's name.** A value is masked, whatever it is, when the name contains `token`, `secret`, `password`, `credential`, `cookie`, `authorization`, `api_key`, `access_key` or `private_key`, or is `home` or ends with `_home`. Names such as `max_tokens` and `token_count` count. A value shaped like a key or a token is masked as well.
+- **A value that is no secret can be blocked too, because of its input's name.** A value is masked, whatever it is, when the name contains `token`, `secret`, `password`, `credential`, `cookie`, `authorization`, `api_key`, `access_key` or `private_key`, or is `home` or ends with `_home`. Case does not matter, and names written like `api-key`, `apiKey` or `access-key` count too. Names such as `max_tokens` and `token_count` count. A value shaped like a key or a token is masked as well.
 - **If your agents run workflows, check the input names of `workflow_dispatch` before you upgrade.** Rename such an input in the repository's workflow file, or have a person run that workflow on GitHub. Use the new name everywhere else that calls the workflow.
 - A blocked call is refused again with the same input. The agent is told which field was masked and that a person can run it on GitHub.
 - This change has no database migration, and you can roll back to `v0.6.20`.
+
+<a id="slack-기능과-api가-바뀌는-릴리스" />
+#### The release that changes Slack features and the API
+
+- **Upgrade the api before the web.** Reload consoles that were open.
+- **After the upgrade, approve each agent's Slack app again.** The new permissions are `files:read`, `files:write`, `reactions:read`, `commands`, `code_channels:manage`, and `search:read.public` for apps with Slack channel search on. A workspace admin or that agent's admin presses the Slack app approval action in the agent list of the web console. Until then only the new features are off.
+- **If you restrict outbound addresses, open port `443` of `files.slack.com` and `hooks.slack.com` for the api.**
+- **There is a breaking API change.** In `GET /v1/workspace/egress-accesses` and `GET /v1/agents/{id}/egress-accesses`, `first_allowed_at` becomes `first_on` and `last_at` becomes `last_on`, and the values are UTC dates (`YYYY-MM-DD`). Update programs that read them.
 
 <a id="v0619-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.19`
