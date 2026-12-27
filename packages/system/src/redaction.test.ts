@@ -6,12 +6,14 @@ import {
   fakeWerftToken,
   slowToSearch,
   unsaid,
+  whileChecksFail,
 } from "@werft-ai/testkit/secret-shapes";
 
 import {
   countSecretShapes,
   maskSecretShapes,
   REDACTED,
+  redactRecord,
   redactValue,
   sanitizeFields,
   sanitizeText,
@@ -266,6 +268,20 @@ describe("masking", () => {
       code: "kept",
     });
     expect(() => maskSecretShapes(long)).toThrow(SecretFilterError);
+  });
+
+  test("a record is thrown while a check in it is not finished, and says so of a text that is never checked", async () => {
+    const record = { note: "fine", token: "x" };
+    await expect(
+      whileChecksFail(() => redactRecord(record)),
+    ).rejects.toMatchObject({ code: "TIME_LIMIT" });
+    expect(redactRecord(record)).toEqual(redactValue(record));
+    expect(
+      redactRecord({ note: "a ".repeat(17 * 1024 * 1024), code: "kept" }),
+    ).toEqual({
+      note: "[text withheld: secret check failed, INPUT_TOO_LARGE]",
+      code: "kept",
+    });
   });
 
   test("a key that counts tokens keeps a value written as a string, the key of a token does not", () => {

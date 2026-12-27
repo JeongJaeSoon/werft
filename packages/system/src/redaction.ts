@@ -106,12 +106,27 @@ export function countSecretShapes(value: unknown): number {
  * that could not be checked is left out, and the reason stands in its place.
  */
 export function sanitizeText(value: string): string {
+  return shownInLog(value, withheld);
+}
+
+const withheld = (error: SecretFilterError): string =>
+  `[text withheld: secret check failed, ${error.code}]`;
+
+/** Says nothing of the text: the same check may be done another time. */
+export const isUnfinishedCheck = (error: unknown): boolean =>
+  error instanceof SecretFilterError &&
+  (error.code === "TIME_LIMIT" || error.code === "CRASH");
+
+function shownInLog(
+  value: string,
+  unchecked: (error: SecretFilterError) => string,
+): string {
   let text: string;
   try {
     text = replaceSecrets(value, findSecrets(value, "log"), () => REDACTED);
   } catch (error) {
     if (!(error instanceof SecretFilterError)) throw error;
-    return `[text withheld: secret check failed, ${error.code}]`;
+    return unchecked(error);
   }
   let shown = "";
   let from = 0;
@@ -226,4 +241,20 @@ export function maskedQuery(query: string): string {
 /** Any value as an exported record shows it: `sanitizeFields`, every body kept. */
 export function redactValue<T>(value: T): T {
   return maskTree(value, { text: sanitizeText, hidden: () => REDACTED });
+}
+
+/**
+ * `redactValue` for a record that is kept as it goes out. Throws where a check
+ * was not finished (`isUnfinishedCheck`): the caller sends nothing of the
+ * record and asks again. A text the filter never takes is left out as above.
+ */
+export function redactRecord<T>(value: T): T {
+  return maskTree(value, {
+    text: (text) =>
+      shownInLog(text, (error) => {
+        if (isUnfinishedCheck(error)) throw error;
+        return withheld(error);
+      }),
+    hidden: () => REDACTED,
+  });
 }
