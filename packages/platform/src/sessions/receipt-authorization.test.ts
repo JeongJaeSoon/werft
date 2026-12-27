@@ -81,12 +81,28 @@ test("an agent key cannot read another agent's session receipt", async () => {
       request_id: null,
     },
   };
-  await expect(
-    service(other).getReceipt(testCaller(WORKSPACE), receipt.id),
-  ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  expect(await refusal(service(other), testCaller(WORKSPACE))).toEqual(
+    await refusal(service(null), testCaller(WORKSPACE)),
+  );
 });
 
-test("non-session receipts and absent receipts do not grant an agent broader access", async () => {
+/** All a refused read answers with. */
+async function refusal(
+  reading: ReturnType<typeof service>,
+  caller: ReturnType<typeof testCaller>,
+) {
+  const error = (await reading
+    .getReceipt(caller, receipt.id)
+    .catch((thrown: unknown) => thrown)) as {
+    code: string;
+    message: string;
+    details?: unknown;
+  };
+  const { code, message, details } = error;
+  return { code, message, details };
+}
+
+test("an agent key is told of a receipt outside its agent what it is told of one that is not there", async () => {
   const other: Receipt = {
     ...receipt,
     target_ref: {
@@ -94,14 +110,19 @@ test("non-session receipts and absent receipts do not grant an agent broader acc
       workspace_id: WORKSPACE,
     },
   };
-  for (const stored of [other, null]) {
-    await expect(
-      service(stored).getReceipt(testCaller(WORKSPACE), receipt.id),
-    ).rejects.toMatchObject({ code: "FORBIDDEN" });
-  }
-  await expect(
-    service().getReceipt(testCaller(crypto.randomUUID()), receipt.id),
-  ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  const missing = await refusal(service(null), testCaller(WORKSPACE));
+  expect(missing).toMatchObject({ code: "NOT_FOUND", details: null });
+  expect(await refusal(service(other), testCaller(WORKSPACE))).toEqual(missing);
+  expect(await refusal(service(), testCaller(crypto.randomUUID()))).toEqual(
+    missing,
+  );
+});
+
+test("a key without the scope is refused alike whether the receipt is there or not", async () => {
+  const caller = testCaller(WORKSPACE, ["sessions:write"]);
+  const refused = await refusal(service(), caller);
+  expect(refused.code).toBe("FORBIDDEN");
+  expect(await refusal(service(null), caller)).toEqual(refused);
 });
 
 test("receipt disclosure still requires a live identity and read scope", async () => {
