@@ -137,7 +137,7 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
     "MCP 설정이 세션 하나가 실어 갈 수 있는 크기를 넘습니다 — 쓰지 않는 서버를 지운 뒤 다시 시도하세요.",
   ENDPOINT_RETIRED: "더는 쓰지 않는 기능입니다 — 화면을 새로 고치세요.",
   DECISION_MODEL_REQUIRED:
-    "판정 모델이 없어 성과 규칙을 바꿀 수 없습니다 — 워크스페이스 어드민이 성과 규칙 화면에서 판정 모델을 설정하세요.",
+    "검토 모델이 없어 성과 규칙을 바꿀 수 없습니다 — 워크스페이스 어드민이 성과 규칙 화면에서 검토 모델을 설정하세요.",
   VARIABLE_UNRESOLVED:
     "이 에이전트가 쓰는 변수를 지금 받을 수 없습니다 — 워크스페이스 어드민에게 문의하세요.",
   VERSION_MISMATCH:

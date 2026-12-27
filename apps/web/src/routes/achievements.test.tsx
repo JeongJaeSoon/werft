@@ -392,7 +392,7 @@ describe("성과", () => {
     await screen.findByText("확인 대기 3 · 거절 2");
     const select = (name: string) => screen.getByRole("combobox", { name });
     expect(screen.getAllByRole("combobox")).toHaveLength(3);
-    expect(screen.queryByRole("combobox", { name: "성과 type" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "성과 종류" })).toBeNull();
     expect(
       api.calls.some((call) => call.path === "/v1/achievement-types"),
     ).toBe(false);

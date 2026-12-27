@@ -952,7 +952,7 @@ describe("모델 연결", () => {
       );
       const warning = await within(confirm).findByRole("alert");
       expect(warning.textContent).toContain(
-        "성과 판정 설정이 이 연결을 가리키고 있습니다.",
+        "성과의 AI 검토 설정이 이 연결을 가리키고 있습니다.",
       );
       expect(warning.textContent).not.toContain("에이전트:");
       expect(warning.textContent).not.toContain("모델 호출이 거절되거나");
@@ -966,7 +966,7 @@ describe("모델 연결", () => {
       expect(warning.textContent).toContain("모델 호출이 거절되거나");
       expect(warning.textContent).toContain("에이전트: 2개");
       expect(warning.textContent).toContain(
-        "성과 판정 설정이 이 연결을 가리키고 있습니다.",
+        "성과의 AI 검토 설정이 이 연결을 가리키고 있습니다.",
       );
     });
 

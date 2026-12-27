@@ -54,7 +54,7 @@ export const modelsKo = {
   "agentCard.judgmentModelCard": "카드 모델 사용 ({model})",
   "agentCard.judgmentModelCardUnset": "카드 모델 사용",
   "agentCard.judgmentModelHint":
-    "채널 글에 끼어들지 판단하고 채널 요약을 접을 때 쓰는 모델입니다. 고른 연결이 제공하는 모델 중에서 고르고, 비워 두면 카드 모델을 씁니다. 성과 판정의 판정 모델과는 따로입니다.",
+    "채널 글에 끼어들지 판단하고 채널 요약을 접을 때 쓰는 모델입니다. 고른 연결이 제공하는 모델 중에서 고르고, 비워 두면 카드 모델을 씁니다. 성과의 검토 모델과는 따로입니다.",
   "agentCard.judgmentModelUncatalogedWarning":
     "이 판단 모델은 연결의 모델 목록에 없어 판단을 돌리지 않습니다. 이 카드로는 설정을 쓸 수 없으니 연결이 제공하는 모델이나 카드 모델 사용으로 바꾸세요.",
   "agent.settingsHistory.judgmentModelRefused":

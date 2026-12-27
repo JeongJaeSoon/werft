@@ -75,7 +75,7 @@ LLM 서비스 주소를 허용 주소에 넣어도 앱은 막지 않는다. 그 
 
 ### 성과 판정 연결 [#decisions-connection]
 
-성과 판정기 Luna의 `openai_decisions` 연결은 **AI 모델** 화면에 나오지 않고 기본 주소가 `https://api.openai.com`이다. [성과 규칙](/achievements)의 **판정 모델 설정**에서 다룬다.
+성과 판정기 Luna의 `openai_decisions` 연결은 **AI 모델** 화면에 나오지 않고 기본 주소가 `https://api.openai.com`이다. [성과 규칙](/achievements)의 **검토 모델 설정**에서 다룬다.
 
 - **사내 LiteLLM을 가리키기**: 연결의 `connections.<id>.endpoint`를 사내 LiteLLM 주소로 둔다. 판정 호출은 그 주소의 `/v1/decisions`로 간다. 사내 LiteLLM이 그 경로를 처리하는지는 확인 못 함. 내부 네트워크 주소는 화면이 아니라 [설정 문서 가져오기](/run-server/self-hosting/model-connections)로 넣는다.
 - **끄기**: 연결을 만들지 않거나 **사용 중지**한다. 켜진 연결이 없으면 판정이 대기열에 들어가지 않고 성과 규칙은 읽기 전용이 된다. 워크스페이스 설정 `achievement_judge.connection_id`가 `null`(기본값)이면 Luna 규칙은 판정하지 않는다.

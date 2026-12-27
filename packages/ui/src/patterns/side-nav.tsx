@@ -273,6 +273,8 @@ export type SideNavSectionGroup = {
     /** The id of the element the page gives this section. */
     readonly id: string;
     readonly label: string;
+    /** How many the section lists, after its label. */
+    readonly count?: number | undefined;
   }[];
 };
 
@@ -320,6 +322,11 @@ export function SideNavSections({
       }}
     >
       {item.label}
+      {item.count === undefined ? null : (
+        <span className="font-normal text-caption text-muted-foreground tabular-nums">
+          {item.count}
+        </span>
+      )}
     </SideNavLink>
   );
   return (
