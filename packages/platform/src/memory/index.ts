@@ -70,6 +70,7 @@ export type {
   MemoryUnreadFile,
   StoredMemoryHarvestAnswer,
 } from "./ports/memory-store.ts";
+export { memoryLineTexts, withoutRemovedLines } from "./removed-lines.ts";
 export {
   createMemoryService,
   type MemoryHandedFile,

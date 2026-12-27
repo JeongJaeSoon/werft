@@ -6,7 +6,10 @@ import {
   uuidIn,
   uuidOrNull,
 } from "./conversation-visibility.ts";
-import { memoryFolderToldTo } from "./memory-folder-readers.ts";
+import {
+  memoryFolderReadBy,
+  memoryFolderToldTo,
+} from "./memory-folder-readers.ts";
 import {
   behindPrivateChannel,
   readScope,
@@ -77,8 +80,7 @@ const writtenIn = (test: SQL): SQL =>
  * conversation of an input that names no channel). A set of a shape this does
  * not read is one message of nowhere.
  */
-const readFrom = (test: SQL): SQL =>
-  sql`EXISTS (SELECT 1 FROM jsonb_array_elements(
+const sourcesOf = sql`jsonb_array_elements(
       CASE WHEN v.sources IS NULL THEN '[]'::jsonb
         WHEN jsonb_typeof(v.sources->'direct') = 'array'
           AND jsonb_typeof(v.sources->'inherited') = 'array'
@@ -94,25 +96,19 @@ const readFrom = (test: SQL): SQL =>
     ) said ON source.key->>'channel_id' IS NULL
     CROSS JOIN LATERAL (SELECT v.workspace_id AS workspace_id,
       coalesce(source.key->>'team_id', said.team_id) AS team_id,
-      coalesce(source.key->>'channel_id', said.channel_id) AS channel_id) at
-    WHERE ${test})`;
+      coalesce(source.key->>'channel_id', said.channel_id) AS channel_id) at`;
+const readFrom = (test: SQL): SQL =>
+  sql`EXISTS (SELECT 1 FROM ${sourcesOf} WHERE ${test})`;
 
 type Viewer = Parameters<typeof sessionVisibleTo>[1];
 
 /**
- * Whether `viewer` may now see every session and message that `origins` are
- * recorded to be from. One whose readers cannot be told is seen by nobody.
+ * Whether `at` is the direct message of the person `userId` with the agent.
+ * Slack's id of one says not whose it is: an input it brought in does, or the
+ * session of `origins` that was asked in it.
  */
-function originsSeenBy(db: Database, viewer: Viewer, origins: SQL): SQL {
-  const userId = uuidOrNull(viewer.userId);
-  if (userId === null || viewer.apiKeyId !== null) return sql`false`;
-  const inChannel = sql`EXISTS (SELECT 1 FROM conversations pc
-    WHERE ${uuidIn(sql`pc.id`, viewer.privateChannels ?? [])}
-      AND pc.workspace_id = at.workspace_id AND pc.team_id = at.team_id
-      AND pc.channel_id = at.channel_id)`;
-  // Slack's id of a direct message says not whose it is: an input it brought
-  // in does, or the session of these that was asked in it.
-  const theirDm = sql`(EXISTS (SELECT 1 FROM conversation_inputs di
+const theirDm = (origins: SQL, userId: string): SQL =>
+  sql`(EXISTS (SELECT 1 FROM conversation_inputs di
       JOIN conversation_topics dt ON dt.id = di.topic_id
       JOIN conversations dc ON dc.id = dt.conversation_id
       WHERE di.workspace_id = at.workspace_id AND di.slack_team_id = at.team_id
@@ -125,6 +121,35 @@ function originsSeenBy(db: Database, viewer: Viewer, origins: SQL): SQL {
       WHERE dc.kind = 'dm' AND dc.person_user_id = ${userId}::uuid
         AND dm.slack_message->>'channel_id' = at.channel_id
         AND dm.slack_message->>'team_id' = at.team_id))`;
+
+/**
+ * Whether all that `origins` are recorded to be from is the person's own
+ * one-to-one conversations with the agent, and something of it is.
+ */
+const originsOwnDm = (origins: SQL, userId: string): SQL =>
+  sql`(EXISTS (SELECT 1 FROM ${origins} v WHERE v.author_session_id IS NOT NULL)
+    AND NOT EXISTS (SELECT 1 FROM ${origins} v
+      WHERE coalesce(v.sources->>'overflow', 'false') <> 'false'
+        OR ${writtenIn(sql`NOT EXISTS (SELECT 1 FROM conversations oc
+          WHERE oc.id = sessions.parent_conversation_id
+            AND oc.kind = 'dm' AND oc.person_user_id = ${userId}::uuid)`)}
+        OR ${readFrom(
+          sql`(CASE WHEN said.kind = 'dm' THEN said.person_user_id = ${userId}::uuid
+            WHEN at.channel_id LIKE 'D%' THEN ${theirDm(origins, userId)}
+            ELSE false END) IS NOT TRUE`,
+        )}))`;
+
+/**
+ * Whether `viewer` may now see every session and message that `origins` are
+ * recorded to be from. One whose readers cannot be told is seen by nobody.
+ */
+function originsSeenBy(db: Database, viewer: Viewer, origins: SQL): SQL {
+  const userId = uuidOrNull(viewer.userId);
+  if (userId === null || viewer.apiKeyId !== null) return sql`false`;
+  const inChannel = sql`EXISTS (SELECT 1 FROM conversations pc
+    WHERE ${uuidIn(sql`pc.id`, viewer.privateChannels ?? [])}
+      AND pc.workspace_id = at.workspace_id AND pc.team_id = at.team_id
+      AND pc.channel_id = at.channel_id)`;
   return sql`NOT EXISTS (SELECT 1 FROM ${origins} v
     WHERE coalesce(v.sources->>'overflow', 'false') <> 'false'
       OR ${writtenIn(sql`sessions.workspace_id IS DISTINCT FROM v.workspace_id
@@ -132,7 +157,7 @@ function originsSeenBy(db: Database, viewer: Viewer, origins: SQL): SQL {
       OR ${readFrom(
         sql`(CASE
           WHEN said.kind = 'dm' THEN said.person_user_id = ${userId}::uuid
-          WHEN at.channel_id LIKE 'D%' THEN ${theirDm}
+          WHEN at.channel_id LIKE 'D%' THEN ${theirDm(origins, userId)}
           WHEN at.channel_id IS NOT NULL THEN ${inChannel} OR ${openChannel(sql`at`)}
           ELSE false END) IS NOT TRUE`,
       )})`;
@@ -170,6 +195,33 @@ export const memoryFileToldTo = (
     ELSE ${memoryFolderToldTo(db, viewer, sql`${file}.folder_id`)} END`;
 
 /**
+ * Whether a person reads, and so may change, `file`: one who manages the agent
+ * by `memoryFileToldTo`; anyone else what is in their own folder, or in none
+ * and from their own one-to-one conversations alone.
+ */
+export const memoryFileReadBy = (
+  db: Database,
+  { viewer, manages }: { viewer: Viewer; manages: boolean },
+  file: SQL,
+): SQL => {
+  if (manages) return memoryFileToldTo(db, viewer, file);
+  const userId = uuidOrNull(viewer.userId);
+  if (userId === null || viewer.apiKeyId !== null) return sql`false`;
+  return sql`CASE WHEN ${folderOfFile(file)} IS NULL
+    THEN ${originsOwnDm(revisionsOf(file), userId)} AND ${oldMemoryToldTo(db, viewer, file)}
+    ELSE ${memoryFolderReadBy(db, { viewer, manages }, sql`${file}.folder_id`)} END`;
+};
+
+/**
+ * Whether all of `file`, in no folder, is from the person's own one-to-one
+ * conversations: it may then go to their own folder.
+ */
+export const oldMemoryOfOwnDm = (viewer: Viewer, file: SQL): SQL => {
+  const userId = uuidOrNull(viewer.userId);
+  return userId === null ? sql`false` : originsOwnDm(revisionsOf(file), userId);
+};
+
+/**
  * The same of `refusal`, a row of memory_harvest_refusals: by the folder it was
  * for, or with none by the session and turn that left it, whatever became of a
  * file at its path. One that names no session is told to nobody.
@@ -182,6 +234,25 @@ export const memoryRefusalToldTo = (
     THEN ${memoryFolderToldTo(db, viewer, sql`${refusal}.folder_id`)}
     WHEN ${refusal}.session_id IS NULL THEN false
     ELSE ${originsSeenBy(db, viewer, refusedIn(refusal))} END`;
+
+/** The private channels `file` is from, as rows of (team_id, channel_id). */
+export const oldMemoryChannels = (file: SQL): SQL =>
+  sql`(WITH RECURSIVE began(id) AS (
+      SELECT v.author_session_id FROM ${revisionsOf(file)} v
+      WHERE v.author_session_id IS NOT NULL
+      UNION
+      SELECT fs.forked_from_session_id FROM began
+      JOIN sessions fs ON fs.id = began.id
+      WHERE fs.forked_from_session_id IS NOT NULL)
+    SELECT pc.team_id, pc.channel_id FROM began
+    JOIN sessions ON sessions.id = began.id
+    JOIN conversations pc ON pc.id = sessions.parent_conversation_id
+      AND pc.kind = 'channel'
+    WHERE ${behindPrivateChannel}
+    UNION
+    SELECT at.team_id, at.channel_id FROM ${revisionsOf(file)} v
+    CROSS JOIN ${sourcesOf}
+    WHERE at.channel_id NOT LIKE 'D%' AND ${openChannel(sql`at`)} IS NOT TRUE)`;
 
 /**
  * Whether `file` holds something of a private channel's: moving it would tell

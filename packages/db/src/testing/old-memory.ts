@@ -14,6 +14,7 @@ import {
   memoryFolders,
   memoryRevisions,
   sessionShares,
+  slackApps,
 } from "../schema.ts";
 import { fixtureTeam } from "./fixture-team.ts";
 import { teamPerson } from "./people.ts";
@@ -57,6 +58,17 @@ export async function oldMemoryScene(client: PGlite, db: Database) {
   const agentId = rows[0]?.agent_id as string;
   const maker = await teamPerson(db, workspaceId);
   const installationId = randomUUID();
+  await db.insert(slackApps).values({
+    id: randomUUID(),
+    workspaceId,
+    kind: "agent",
+    agentId,
+    state: "created",
+    appId: "A0APP",
+    clientId: "1.a0app",
+    redirectUrl: "https://example.invalid/slack/callback",
+    eventsState: "verified",
+  });
   await client.query(
     "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, 'A0APP', 'T1')",
     [installationId, workspaceId],
@@ -243,6 +255,7 @@ export async function oldMemoryScene(client: PGlite, db: Database) {
     workspaceId,
     agentId,
     maker,
+    installationId,
     team: await fixtureTeam(db, workspaceId),
     readers,
     conversation,

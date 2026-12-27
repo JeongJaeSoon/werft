@@ -61,7 +61,6 @@ import {
 import { fakeWebSessions } from "../../../testing/web-session.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import { registerSessionShareRoutes } from "../access-control/session-shares.ts";
-import { registerSessionCarryRoutes } from "./session-carry.ts";
 import { registerSessionRoutes } from "./sessions.ts";
 
 const createApiApp = recordRouteErrors("routes/sessions/session-carry.test.ts");
@@ -96,7 +95,6 @@ const appOver = (service: ReturnType<typeof handoffSessions>) =>
     identity: web.identity,
     registerRoutes: (router) => {
       registerSessionRoutes(router, service);
-      registerSessionCarryRoutes(router, service);
       registerSessionShareRoutes(router, shares(), service);
     },
   });

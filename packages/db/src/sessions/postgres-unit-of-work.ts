@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import {
-  type AuthorizationSubject,
   attemptStateSchema,
   type CheckpointBlockReason,
   type ConversationId,
@@ -45,7 +44,6 @@ import type {
 import {
   type CallerLimit,
   callerLimitDigest,
-  callerLimitRefusal,
   InvalidCursorError,
   projectDurability,
   receiptActorOf,
@@ -84,7 +82,6 @@ import {
   recordCallerLimited,
   sessionCostsSeen,
   sessionReach,
-  startReach,
   writeStartShare,
 } from "../access-control/index.ts";
 import { earlierInSecond, releaseLabel } from "../agents/index.ts";
@@ -222,6 +219,11 @@ import {
   refuseWithoutSources,
   type SessionSourceParticipation,
 } from "./source-participation.ts";
+import {
+  agentOfRelease,
+  callerRecord,
+  startLimitRefusal,
+} from "./start-caller-limit.ts";
 import { readSessionTask } from "./task-close.ts";
 import { taskRecord, writeTaskRequest } from "./task-open.ts";
 import { wakeForInput } from "./token-pause.ts";
@@ -279,30 +281,6 @@ async function recordAcceptance(
     }),
     { principal, operation, resource, key, payloadHash },
   );
-}
-
-function callerRecord(
-  limit: CallerLimit | null,
-  subject: AuthorizationSubject | undefined,
-) {
-  return {
-    // Kept with or without a limit, so one set on the channel later still
-    // finds this turn's channel.
-    callerChannel: subject?.surface.channel_id ?? null,
-    callerLimitDigest: limit === null ? null : callerLimitDigest(limit),
-  };
-}
-
-async function agentOfRelease(
-  tx: Database,
-  releaseId: string,
-): Promise<string | null> {
-  const [row] = await tx
-    .select({ agentId: agentReleases.agentId })
-    .from(agentReleases)
-    .where(eq(agentReleases.id, releaseId))
-    .limit(1);
-  return row?.agentId ?? null;
 }
 
 /**
@@ -462,41 +440,12 @@ export function createPostgresSessionUnitOfWork(
                 input.agentReleaseId,
                 callerLimit?.mcp_servers ?? null,
               );
-        // The same merge and the same coverage check as the service made,
-        // over the rows locked above: when a rule moved since, this answer
-        // wins.
-        if (
-          callerLimit !== null &&
-          input.agentReleaseId !== undefined &&
-          limitedAgentId !== null
-        ) {
-          const reach = await startReach(tx, {
-            releaseId: input.agentReleaseId,
-            workspaceMcpStart,
-            githubPolicySource: input.githubPolicySource ?? "release",
-            repositoryIds: [
-              ...(typeof input.repository === "object"
-                ? [input.repository.id]
-                : []),
-              ...(input.attachedRepositoryIds ?? []),
-            ],
-          });
-          const dimension =
-            reach === null ? null : callerLimitRefusal(callerLimit, reach);
-          if (dimension !== null) {
-            if (input.callerSubject !== undefined) {
-              await recordCallerLimited(tx, {
-                subject: input.callerSubject,
-                ownerId: scope.principal,
-                requestId: input.principal.requestId ?? "",
-                agentId: limitedAgentId,
-                releaseId: input.agentReleaseId,
-                sessionId: null,
-              });
-            }
-            return { outcome: "caller_limited", dimension };
-          }
-        }
+        const dimension = await startLimitRefusal(tx, input, {
+          limit: callerLimit,
+          agentId: limitedAgentId,
+          workspaceMcpStart,
+        });
+        if (dimension !== null) return { outcome: "caller_limited", dimension };
         const handed =
           input.handoffId === undefined || !workspaceId
             ? null

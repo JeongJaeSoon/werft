@@ -144,15 +144,16 @@
 | `memory_candidate_releases` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `memory_candidates` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `memory_derivations` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
-| `memory_documents` | `memory` | Logbuch. 에이전트 기억 폴더의 파일. `memory/memory-store.ts`가 쓰고, 폴더가 생기기 전의 파일을 폴더에 놓는 것은 `memory/put-in-folder.ts`, 사람이 옮기고 삭제하는 것은 `memory/unplaced-files.ts`다 |
+| `memory_documents` | `memory` | Logbuch. 에이전트 기억 폴더의 파일. `memory/memory-store.ts`가 쓰고, 폴더가 생기기 전의 파일을 폴더에 놓는 것은 `memory/put-in-folder.ts`, 사람이 고치고 일부를 삭제하는 것은 `memory/memory-files.ts`, 옮기고 통째로 삭제하는 것은 `memory/memory-moves.ts`다 |
 | `memory_dropped_paths` | `memory` | Logbuch. 세션의 read-write turn이 바꾸고 넘기지 못해 아직 어느 turn에도 알리지 못한 파일의 경로. 세션마다 1,000개까지 두고, 넘친 수는 경로 `''` 행 하나에 센다. release가 더하고, 다음 attempt의 mount가 가져가며, 그 attempt의 turn이 finalize되면 지운다. 세션이 닫히면 지운다(`memory/dropped-paths.ts`) |
 | `memory_folders` | `memory` | Logbuch. 에이전트 기억의 폴더. 누가 읽는지(모두, 담당 팀, 사람, 채널)를 key로 에이전트마다 하나씩 두고, 턴에 처음 줄 때 만든다(`memory/folder-rows.ts`) |
 | `memory_harvest_answers` | `memory` | Logbuch. 거두기 요청 하나에 준 답을 (세션, turn, 요청 hash)마다 한 줄로 남긴다. 같은 요청이 다시 오면 그 답을 돌려주고 아무것도 쓰지 않는다. 경로·본문·줄은 남기지 않는다. 세션의 뒤 turn이 답을 쓰면 앞 turn의 줄을 지운다 |
 | `memory_harvest_refusals` | `memory` | Logbuch. 거둘 때 거절한 파일을 (에이전트, 경로, 본문 hash)마다 한 줄로 남긴다. 본문은 남기지 않는다. 통째로 거절한 turn도 경로 `(turn)`으로 한 줄 남긴다 |
 | `memory_index_lines` | `memory` | Logbuch. 색인 파일의 줄과 그 줄을 쓴 turn의 출처. `memory/memory-store.ts`가 쓴다 |
 | `memory_mounts` | `memory` | Logbuch. attempt가 받은 파일별 revision. `memory/memory-store.ts`가 쓴다 |
+| `memory_moves` | `memory` | Logbuch. 사람이 파일을 폴더로 옮기거나 되돌린 일마다 한 줄. id는 그 일의 receipt와 같다. 파일을 삭제하면 함께 지워진다(`memory/memory-moves.ts`) |
 | `memory_promotions` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
-| `memory_revisions` | `memory` | Logbuch. 파일의 revision. `memory/memory-store.ts`가 쓴다 |
+| `memory_revisions` | `memory` | Logbuch. 파일의 revision. `memory/memory-store.ts`가 쓰고, 사람이 고치거나 일부를 삭제한 것은 `memory/memory-files.ts`가 쓴다. 삭제한 글은 줄마다의 해시만 `removed`에 남는다 |
 | `memory_tombstones` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `memory_workspace_settings` | `memory` | Logbuch. 워크스페이스의 기억 상한. 턴을 내줄 때와 거둘 때 읽는다(`memory/ceiling.ts`, `memory/memory-store.ts`) |
 | `look_around_channels` | `routines` | Wache. 둘러보기 회차가 볼 채널마다 한 줄: 읽었는지, 못 읽은 까닭, 글의 개수. 읽은 글은 없다. 에이전트가 자기 말로 정리한 몇 줄은 회차의 세션에 넘기거나 회차가 끝날 때 비운다. 회차가 지워지면 같이 지워진다 |

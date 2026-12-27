@@ -6,14 +6,17 @@ import type {
   Caller,
   DeletionRecords,
   MemoryDeletionRecord,
+  MemoryFileReader,
   MemoryFolderKey,
-  MemoryMover,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { oldMemoryOfChannel } from "../access-control/index.ts";
-import { createPostgresManagingTeamStore } from "../index.ts";
+import {
+  createPostgresManagingTeamStore,
+  createPostgresMemoryFileStore,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { memoryDocuments, sessions } from "../schema.ts";
@@ -30,7 +33,6 @@ import { deleteMemoryAgain, memoryFoldersOf } from "./index.ts";
 import { createMemoryStoreWith } from "./memory-store.ts";
 import { createPostgresMemoryRefusalListStore } from "./refusal-list.ts";
 import { forgetUntakenOf } from "./session-purge.ts";
-import { createPostgresMemoryUnplacedStore } from "./unplaced-files.ts";
 
 const at = (channelId: string) => ({ slackTeamId: "T1", channelId });
 
@@ -60,11 +62,15 @@ describe("the memory files that no folder could be chosen for", () => {
 
   async function scene() {
     const s = await oldMemoryScene(client, db);
-    const store = createPostgresMemoryUnplacedStore(db, deletions);
+    const store = createPostgresMemoryFileStore(db, deletions);
     const admin = await person(db, s.workspaceId, "admin");
     /** `who` managing the agent, in those of its private channels now. */
-    const as = (who: Caller, ...privateChannels: string[]): MemoryMover => ({
+    const as = (
+      who: Caller,
+      ...privateChannels: string[]
+    ): MemoryFileReader => ({
       principal: who,
+      manages: true,
       userId: idOf(who) as UserId,
       workspaceId: s.workspaceId as WorkspaceId,
       agentId: s.agentId as AgentId,
@@ -75,15 +81,17 @@ describe("the memory files that no folder could be chosen for", () => {
         privateChannels,
       },
     });
-    const paths = async (reader: MemoryMover) =>
-      (await store.list(reader)).map(({ path }) => path).sort();
-    const shown = async (reader: MemoryMover) =>
-      (await store.list(reader)).map(({ document_id, revision }) => ({
+    const paths = async (reader: MemoryFileReader) =>
+      (await store.unplaced(reader)).map(({ path }) => path).sort();
+    const shown = async (reader: MemoryFileReader) =>
+      (await store.unplaced(reader)).map(({ document_id, revision }) => ({
         document_id,
         revision,
       }));
     const team = { kind: "team" as const, team_id: s.team };
-    return { ...s, store, admin, as, paths, shown, team };
+    const preview = (reader: MemoryFileReader, ids: string[], alone = false) =>
+      store.preview(reader, ids as never, async () => alone);
+    return { ...s, store, admin, as, paths, shown, team, preview };
   }
   type Scene = Awaited<ReturnType<typeof scene>>;
 
@@ -117,7 +125,7 @@ describe("the memory files that no folder could be chosen for", () => {
     );
   const listsOf = () => {
     const lists = createPostgresMemoryRefusalListStore(db, "disabled");
-    const named = async (reader: MemoryMover) => {
+    const named = async (reader: MemoryFileReader) => {
       const page = { ...reader, cursor: undefined, limit: 50 };
       return {
         held: (await lists.heldPage(page)).items.map(({ path }) => path).sort(),
@@ -228,7 +236,7 @@ describe("the memory files that no folder could be chosen for", () => {
       await s.file(path, ...revisions);
     }
     const toAll = ["MEMORY.md", "no-record.md", "open.md", "werft-alone.md"];
-    const seen = async (reader: MemoryMover) =>
+    const seen = async (reader: MemoryFileReader) =>
       (await s.paths(reader)).filter((path) => !toAll.includes(path));
     expect(await s.paths(s.as(other))).toEqual([...toAll, "alone.md"].sort());
     expect(await seen(s.as(s.admin))).toEqual(["a-dm.md"]);
@@ -259,17 +267,17 @@ describe("the memory files that no folder could be chosen for", () => {
       }),
     ).toEqual([]);
 
-    // What is of a private channel, and the old index, is not to be moved.
-    const all = await s.store.list(s.as(s.admin, first));
-    expect(
-      all.flatMap(({ path, movable }) => (movable ? [path] : [])).sort(),
-    ).toEqual(["a-dm.md", "no-record.md", "open.md", "werft-alone.md"]);
+    // The old index alone is not to be moved.
+    const all = await s.store.unplaced(s.as(s.admin, first));
+    expect(all.flatMap(({ path, movable }) => (movable ? [] : [path]))).toEqual(
+      ["MEMORY.md"],
+    );
 
     // One not told of is not there by its id either.
     const hidden = all.find(({ path }) => path === "one-channel.md");
     const stranger = s.as(other);
     const id = hidden?.document_id as never;
-    expect(await s.store.read(stranger, id)).toBeNull();
+    expect(await s.store.readUnplaced(stranger, id)).toBeNull();
     const one = [{ document_id: id, revision: 1 }];
     expect(await s.store.delete(stranger, one)).toEqual([
       { document_id: id, refused: "not_found" },
@@ -277,8 +285,14 @@ describe("the memory files that no folder could be chosen for", () => {
     expect(await s.store.move(stranger, s.team, one)).toEqual([
       { document_id: id, receipt_id: null, refused: "not_found" },
     ]);
-    expect(await s.store.move(s.as(other, first), s.team, one)).toEqual([
-      { document_id: id, receipt_id: null, refused: "not_movable" },
+    const index = all.find(({ path }) => path === "MEMORY.md");
+    const indexId = index?.document_id as never;
+    expect(
+      await s.store.move(stranger, s.team, [
+        { document_id: indexId, revision: 1 },
+      ]),
+    ).toEqual([
+      { document_id: indexId, receipt_id: null, refused: "not_movable" },
     ]);
     expect(await receipts()).toEqual([]);
   });
@@ -469,9 +483,21 @@ describe("the memory files that no folder could be chosen for", () => {
     await s.purge(then);
     expect(await names()).toEqual([]);
     expect(await names(was)).toEqual(["was.md", "was-line.md"]);
-    // Nor is it one to move where others would be told of it.
-    const [file] = await s.store.list(s.as(s.admin, was));
-    expect(file?.movable).toBe(false);
+    // Nor does it go where others are told of it without a word to the channel.
+    const [file] = await s.shown(s.as(s.admin, was));
+    const { destinations } = await s.preview(s.as(s.admin, was), [
+      file?.document_id as string,
+    ]);
+    expect(
+      destinations.map(({ kind, notices }) => [
+        kind,
+        notices.map(({ channel }) => channel.channel_id),
+      ]),
+    ).toEqual([
+      ["everyone", ["C0WAS"]],
+      ["team", ["C0WAS"]],
+      ["channel", []],
+    ]);
   });
 
   test("a file from a session whose readers are not known counts as a private channel's", async () => {
@@ -607,7 +633,7 @@ describe("the memory files that no folder could be chosen for", () => {
     await s.file("tone.md", { body });
     await s.file("plain.md", { body: "- no front matter\n" });
     const reader = s.as(s.admin);
-    const files = await s.store.list(reader);
+    const files = await s.store.unplaced(reader);
     expect(
       files
         .map(({ document_id: _, ...file }) => file)
@@ -630,7 +656,7 @@ describe("the memory files that no folder could be chosen for", () => {
     ]);
     const tone = files.find(({ path }) => path === "tone.md");
     expect(
-      await s.store.read(reader, tone?.document_id as never),
+      await s.store.readUnplaced(reader, tone?.document_id as never),
     ).toMatchObject({ path: "tone.md", body });
   });
 
@@ -648,12 +674,14 @@ describe("the memory files that no folder could be chosen for", () => {
       "b.md": `team:${s.team.team_id}`,
     });
     expect(await s.paths(mover)).toEqual([]);
-    // Each is there once: what is in a folder is not here to be moved.
-    expect(
-      (await s.store.move(mover, { kind: "everyone" }, files))?.map(
-        ({ refused }) => refused,
-      ),
-    ).toEqual(["not_found", "not_found"]);
+    // To where it is already is no move.
+    expect(await s.store.move(mover, s.team, files)).toEqual(
+      files.map(({ document_id }) => ({
+        document_id,
+        receipt_id: null,
+        refused: null,
+      })),
+    );
     const receiptIds = moved?.map(({ receipt_id }) => receipt_id as string);
     expect(await s.store.moveBack(mover, receiptIds ?? [])).toEqual(
       (receiptIds ?? []).map((receipt_id) => ({ receipt_id, refused: null })),
@@ -670,10 +698,20 @@ describe("the memory files that no folder could be chosen for", () => {
     );
     expect(JSON.stringify(await receipts()).includes("a.md")).toBe(false);
 
-    await s.store.move(mover, { kind: "everyone" }, files);
+    // From one folder to another, and back to the one it was in.
+    await s.store.move(mover, s.team, files);
+    const on = await s.store.move(mover, { kind: "everyone" }, files);
     expect(await s.folders()).toEqual({
       "a.md": "everyone",
       "b.md": "everyone",
+    });
+    await s.store.moveBack(
+      mover,
+      (on ?? []).map(({ receipt_id }) => receipt_id as string),
+    );
+    expect(await s.folders()).toEqual({
+      "a.md": `team:${s.team.team_id}`,
+      "b.md": `team:${s.team.team_id}`,
     });
   });
 
@@ -750,7 +788,7 @@ describe("the memory files that no folder could be chosen for", () => {
     await s.attempt(await s.session(), "exited", [a]);
     await person(db, s.workspaceId, "member");
     const mover = s.as(s.admin);
-    const both = await s.store.preview(mover, [a, b] as never);
+    const both = await s.preview(mover, [a, b]);
     expect(both.running_sessions).toBe(2);
     expect(
       both.destinations.map(({ kind, people_count }) => [kind, people_count]),
@@ -765,9 +803,7 @@ describe("the memory files that no folder could be chosen for", () => {
         ?.people.map(({ id }) => id as string)
         .sort(),
     ).toEqual([s.maker, mover.userId as string].sort());
-    expect((await s.store.preview(mover, [a] as never)).running_sessions).toBe(
-      1,
-    );
+    expect((await s.preview(mover, [a])).running_sessions).toBe(1);
     expect(
       await s.store.move(mover, { kind: "team", team_id: randomUUID() }, [
         { document_id: a as never, revision: 2 },
@@ -775,9 +811,7 @@ describe("the memory files that no folder could be chosen for", () => {
     ).toBeNull();
     await holdFixtureTeam(db, s.workspaceId);
     expect(
-      (await s.store.preview(mover, [a] as never)).destinations.map(
-        ({ kind }) => kind,
-      ),
+      (await s.preview(mover, [a])).destinations.map(({ kind }) => kind),
     ).toEqual(["everyone"]);
     expect(
       await s.store.move(mover, s.team, [

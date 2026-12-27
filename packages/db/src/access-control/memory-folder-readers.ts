@@ -1,4 +1,7 @@
-import type { SessionShareAccess } from "@werft-ai/contracts";
+import {
+  type SessionShareAccess,
+  SLACK_MEMBER_CACHE_TTL_MS,
+} from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
@@ -72,6 +75,61 @@ export const memoryFolderToldTo = (
         WHERE ${uuidIn(sql`mc.id`, present)} AND mc.workspace_id = mf.workspace_id
           AND mc.team_id = mf.slack_team_id AND mc.channel_id = mf.channel_id)))))`;
 };
+
+/**
+ * Whether a person reads the folder of id `folderId`, and so may change what is
+ * in it: one who manages the agent as `memoryFolderToldTo` has it, anyone else
+ * their own alone. False for no folder.
+ */
+export const memoryFolderReadBy = (
+  db: Database,
+  reader: {
+    viewer: Viewer & { privateChannels?: readonly string[] };
+    manages: boolean;
+  },
+  folderId: SQL,
+): SQL => {
+  const { viewer, manages } = reader;
+  if (manages) {
+    return sql`(${folderId} IS NOT NULL AND ${memoryFolderToldTo(db, viewer, folderId)})`;
+  }
+  return viewer.userId === null || viewer.apiKeyId !== null
+    ? sql`false`
+    : sql`EXISTS (SELECT 1 FROM ${memoryFolders} mf WHERE mf.id = ${folderId}
+        AND mf.kind = 'person' AND ${heldFor(db, viewer, sql`mf`)})`;
+};
+
+/** The list of who is in the channel of `folder`, as Slack gave it lately. */
+const channelList = (folder: SQL): SQL => sql`FROM agent_identities ci
+    JOIN slack_installations cs ON cs.id = ci.installation_id
+      AND cs.status = 'verified' AND cs.team_id = ${folder}.slack_team_id
+    JOIN slack_channel_member_cache cm ON cm.installation_id = cs.id
+      AND cm.channel_id = ${folder}.channel_id
+      AND cm.fetched_at > statement_timestamp() - make_interval(secs => ${SLACK_MEMBER_CACHE_TTL_MS / 1000})
+      AND (cm.invalidated_at IS NULL OR cm.invalidated_at < cm.fetched_at)
+    WHERE ci.agent_id = ${folder}.agent_id AND ci.status = 'active'`;
+
+/** Whether who is answered with `folder` can be told now: a channel's may not. */
+export const memoryHearersKnown = (folder: SQL): SQL =>
+  sql`(${folder}.kind NOT IN ('channel', 'shared_channel') OR EXISTS (SELECT 1 ${channelList(folder)}))`;
+
+/**
+ * Whether the member `person` (a users id) is answered with what is in
+ * `folder`, a row of memory_folders, as it stands now.
+ */
+export const hearsMemoryFolder = (
+  db: Database,
+  person: SQL,
+  folder: SQL,
+): SQL => sql`(${liveMember(db, sql`${folder}.workspace_id`, person)} AND CASE
+    WHEN ${folder}.kind = 'everyone' THEN true
+    WHEN ${folder}.kind IN ('channel', 'shared_channel') THEN EXISTS (
+      SELECT 1 ${channelList(folder)} AND EXISTS (SELECT 1 FROM linked_accounts cl
+        WHERE cl.workspace_id = ${folder}.workspace_id AND cl.user_id = ${person}
+          AND cl.provider = 'slack' AND cl.status = 'active'
+          AND cl.external_tenant = ${folder}.slack_team_id
+          AND cl.external_user_id = ANY(cm.member_ids)))
+    ELSE ${heldFor(db, { userId: person, apiKeyId: null }, folder)} END)`;
 
 /**
  * With `SELECT … FROM source` after it, the team's and persons' folders `mf`

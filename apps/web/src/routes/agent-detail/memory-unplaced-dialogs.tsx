@@ -1,9 +1,9 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import type {
-  DeleteMemoryUnplacedFilesResponse,
-  MemoryDestination,
-  MoveMemoryUnplacedFilesResponse,
+  MemoryDestination as AnyDestination,
+  DeleteMemoryFilesResponse,
+  MoveMemoryFilesResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
@@ -44,8 +44,9 @@ import {
 } from "./memory-unplaced-data.ts";
 import { FileText } from "./memory-unplaced-file.tsx";
 
-type Moved = MoveMemoryUnplacedFilesResponse["files"];
-type Deleted = DeleteMemoryUnplacedFilesResponse["files"];
+type Moved = MoveMemoryFilesResponse["files"];
+type Deleted = DeleteMemoryFilesResponse["files"];
+type MemoryDestination = Extract<AnyDestination, { kind: "everyone" | "team" }>;
 
 const folderName = (t: Translate, to: MemoryDestination) =>
   to.kind === "team" ? to.team_name : t("agent.memory.unplaced.everyone");
@@ -154,13 +155,16 @@ function MoveForm({
   const readAgain = useReadAgain(agentId);
   const preview = useQuery(unplacedPreviewQuery(client, agentId, files));
   const [picked, setPicked] = useState<MemoryDestination["kind"]>("team");
-  const destinations = preview.data?.destinations ?? [];
+  const destinations = (preview.data?.destinations ?? []).filter(
+    (to): to is MemoryDestination =>
+      to.kind === "everyone" || to.kind === "team",
+  );
   // None until a person picks, when no team manages the agent.
   const goal = destinations.find(({ kind }) => kind === picked);
   const move = useMutation<Moved, ApiError, MemoryDestination>({
     mutationFn: async (to) => {
       const answer = await unwrap(
-        client.POST("/v1/agents/{id}/memory/unplaced/move", {
+        client.POST("/v1/agents/{id}/memory/files/move", {
           params: { path: { id: agentId } },
           body: {
             to:
@@ -171,7 +175,7 @@ function MoveForm({
           },
         }),
       );
-      return (answer as MoveMemoryUnplacedFilesResponse).files;
+      return (answer as MoveMemoryFilesResponse).files;
     },
     onMutate: () => onBusy(true),
     onSettled: () => onBusy(false),
@@ -451,12 +455,12 @@ export function DeleteFiles({
   const remove = useMutation<Deleted, ApiError>({
     mutationFn: async () => {
       const answer = await unwrap(
-        client.POST("/v1/agents/{id}/memory/unplaced/delete", {
+        client.POST("/v1/agents/{id}/memory/files/delete", {
           params: { path: { id: agentId } },
           body: { files: files.map(asShown) },
         }),
       );
-      return (answer as DeleteMemoryUnplacedFilesResponse).files;
+      return (answer as DeleteMemoryFilesResponse).files;
     },
     onSuccess: async (deleted) => {
       // The list first, as after a move.

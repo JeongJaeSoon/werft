@@ -15,6 +15,10 @@ export const sha256 = (text: string) =>
 export const refusalKey = (folderId: string, bodySha256: string) =>
   sha256(`${folderId}:${bodySha256}`);
 
+/** What is kept of a line a person deleted from a file (`memoryLineTexts`). */
+export const removedLineKey = (documentId: string, text: string) =>
+  sha256(`${documentId}:${text}`);
+
 /** `refusalKey` of the columns of a query. */
 export const refusalKeySql = (folderId: SQL, bodySha256: SQL) =>
   sql`encode(sha256(convert_to(${folderId}::text || ':' || ${bodySha256}, 'UTF8')), 'hex')`;

@@ -27,6 +27,7 @@ import {
   memoryHarvestDeletion,
   memoryHarvestRefusal,
   memoryHarvestWrite,
+  memoryLineTexts,
   type mergeMemoryLines,
   newIndexLines,
   type SourceSet,
@@ -36,8 +37,9 @@ import {
   storedMemoryHarvestAnswer,
   storedSourceSet,
   unionSourceSets,
+  withoutRemovedLines,
 } from "@werft-ai/platform";
-import { and, eq, lt, sql } from "drizzle-orm";
+import { and, eq, gt, isNotNull, lt, sql } from "drizzle-orm";
 import { memoryLevelsOf } from "../agents/index.ts";
 import { lockedDeletedSource } from "../conversations/index.ts";
 import { recordDeletion } from "../deletion-records.ts";
@@ -56,6 +58,7 @@ import {
   folderForWriting,
   lockFolder,
   refusalKey,
+  removedLineKey,
   revisionBody,
   revisionText,
   sha256,
@@ -452,6 +455,50 @@ async function harvestDeletion(
   };
 }
 
+/**
+ * Whether what the session has at a path is a copy of this file: it was handed
+ * the file, or wrote it. One of the same path made since its own was deleted
+ * or moved away is another.
+ */
+async function wasHanded(
+  db: Database,
+  sessionId: string,
+  documentId: string,
+): Promise<boolean> {
+  const [row] = rowsOf<{ handed: boolean }>(
+    await db.execute(sql`
+      SELECT EXISTS (SELECT 1 FROM memory_mounts h
+          JOIN attempts a ON a.id = h.attempt_id
+          WHERE h.document_id = ${documentId}::uuid
+            AND a.session_id = ${sessionId}::uuid)
+        OR EXISTS (SELECT 1 FROM memory_revisions r
+          WHERE r.document_id = ${documentId}::uuid
+            AND r.author_session_id = ${sessionId}::uuid) AS handed`),
+  );
+  return row?.handed === true;
+}
+
+/** The keys of the lines people deleted after `revision`; null when none did. */
+async function removedSince(
+  db: Database,
+  documentId: string,
+  revision: number,
+): Promise<ReadonlySet<string> | null> {
+  const rows = await db
+    .select({ removed: memoryRevisions.removed })
+    .from(memoryRevisions)
+    .where(
+      and(
+        eq(memoryRevisions.documentId, documentId),
+        gt(memoryRevisions.revision, revision),
+        isNotNull(memoryRevisions.removed),
+      ),
+    );
+  return rows.length === 0
+    ? null
+    : new Set(rows.flatMap(({ removed }) => removed?.lines ?? []));
+}
+
 async function harvestBody(
   db: Database,
   turn: HarvestTurn,
@@ -465,11 +512,38 @@ async function harvestBody(
   const doc = folder.get(path);
   // Handed to the session and gone since: a person deleted it for good or
   // took it out of the folder, and what the session made of it stays out too.
-  if (doc === undefined && file.baseRevision !== null)
+  if (
+    file.baseRevision !== null &&
+    (doc === undefined || !(await wasHanded(db, turn.ref.sessionId, doc.id)))
+  )
     return refuseFile(db, turn, path, file.body, "source_deleted");
   const state = doc?.state ?? "absent";
   let body = file.body;
   let verdict = file.verdict ?? checkMemoryFile({ path, body });
+  let base =
+    doc === undefined || file.baseRevision === null
+      ? null
+      : await revisionText(db, doc.id, file.baseRevision);
+  // Lines a person deleted since the session was handed the file stay out,
+  // and what the session wrote itself is kept.
+  const removed =
+    doc === undefined || file.baseRevision === null
+      ? null
+      : await removedSince(db, doc.id, file.baseRevision);
+  if (doc !== undefined && removed !== null) {
+    body = withoutRemovedLines({
+      mine: body,
+      current:
+        state === "active" && doc.currentRevision !== null
+          ? ((await revisionBody(db, doc.id, doc.currentRevision)) ?? "")
+          : "",
+      isRemoved: (text) => removed.has(removedLineKey(doc.id, text)),
+    });
+    if (memoryLineTexts(body).size === 0)
+      return refuseFile(db, turn, path, file.body, "source_deleted");
+    verdict = checkMemoryFile({ path, body });
+    base = { body: "", erased: false };
+  }
   let unmerged: string[] = [];
   let merged = false;
   // Set when both sessions changed the file too much to be lined up: the
@@ -493,10 +567,7 @@ async function harvestBody(
       mine: body,
       verdict,
       current,
-      base:
-        file.baseRevision === null
-          ? null
-          : await revisionText(db, doc.id, file.baseRevision),
+      base,
       active: state === "active",
       merge,
     });
@@ -520,7 +591,20 @@ async function harvestBody(
     apart: apart !== undefined,
     sameBody: doc?.bodySha256 === bodySha256,
   });
-  if (write === null) return { result: { path, outcome: "unchanged" } };
+  if (write === null) {
+    // Its copy still has the deleted lines: it is handed the file as it is.
+    return doc !== undefined && currentRevision !== null && removed !== null
+      ? {
+          documentId: doc.id,
+          result: {
+            path,
+            outcome: "accepted",
+            revision: currentRevision,
+            body,
+          },
+        }
+      : { result: { path, outcome: "unchanged" } };
+  }
   if (write.written) {
     const full = memoryFolderFull([...folder.values()], doc, bodyBytes(body));
     if (full !== null) return refuseFile(db, turn, path, body, full);

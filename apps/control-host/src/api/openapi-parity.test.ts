@@ -61,8 +61,8 @@ import type {
   ManagingTeamService,
   MemberService,
   MemoryAccessService,
+  MemoryFileService,
   MemoryRefusalListService,
-  MemoryUnplacedService,
   ModelCallService,
   PendingRequestService,
   PullRequestService,
@@ -167,8 +167,8 @@ import { registerInstallationStatusRoutes } from "./routes/limits/installation-s
 import { registerLostCheckpointNoticeRoutes } from "./routes/limits/lost-checkpoint-notices.ts";
 import { registerMonitoringRoutes } from "./routes/limits/monitoring.ts";
 import { registerMemoryAccessRoutes } from "./routes/memory/memory-access.ts";
+import { registerMemoryFileRoutes } from "./routes/memory/memory-files.ts";
 import { registerMemoryRefusalRoutes } from "./routes/memory/memory-refusals.ts";
-import { registerMemoryUnplacedRoutes } from "./routes/memory/memory-unplaced.ts";
 import {
   registerAchievementRoutes,
   registerSessionAchievementRoutes,
@@ -190,7 +190,6 @@ import { registerPauseRoutes } from "./routes/sessions/pause.ts";
 import { registerPendingRoutes } from "./routes/sessions/pending.ts";
 import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
 import { registerRestartRoutes } from "./routes/sessions/restart.ts";
-import { registerSessionCarryRoutes } from "./routes/sessions/session-carry.ts";
 import { registerSessionCleanupRoutes } from "./routes/sessions/session-cleanups.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
@@ -272,7 +271,6 @@ function apiApp() {
       registerAuthRoutes(router, auth);
       registerInviteRoutes(router, {} as InviteService, null);
       registerSessionRoutes(router, {} as SessionService);
-      registerSessionCarryRoutes(router, {} as SessionService);
       registerSessionShareRoutes(
         router,
         {} as SessionShareService,
@@ -333,7 +331,7 @@ function apiApp() {
       registerDirectMessageRoutes(router, {} as DirectMessageReadService);
       registerDirectMessageWriteRoutes(router, {} as DirectMessageWriteService);
       registerMemoryRefusalRoutes(router, {} as MemoryRefusalListService);
-      registerMemoryUnplacedRoutes(router, {} as MemoryUnplacedService);
+      registerMemoryFileRoutes(router, {} as MemoryFileService);
       registerMemoryAccessRoutes(router, {} as MemoryAccessService);
       registerDmSettingsRoutes(router, {} as DmSettingsService);
       registerAgentWebSearchRoutes(router, {} as AgentWebSearchService);

@@ -81,15 +81,21 @@ export {
   teamKeepsAdmin,
 } from "./managing-team-keep-one.ts";
 export {
+  hearsMemoryFolder,
+  memoryFolderReadBy,
   memoryFolderToldTo,
+  memoryHearersKnown,
   sessionsOnlyViewedBy,
 } from "./memory-folder-readers.ts";
 export {
   folderOfFile,
   maybeOncePrivate,
+  memoryFileReadBy,
   memoryFileToldTo,
   memoryRefusalToldTo,
+  oldMemoryChannels,
   oldMemoryOfChannel,
+  oldMemoryOfOwnDm,
   oldMemoryToldTo,
 } from "./memory-source-readers.ts";
 export {

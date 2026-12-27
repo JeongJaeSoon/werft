@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { generateKeyPairSync } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type MemoryDocumentId,
@@ -10,9 +11,11 @@ import * as schema from "@werft-ai/db";
 import {
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
+  createPostgresConversationAccess,
   createPostgresDecisionLog,
+  createPostgresDirectMessageReadStore,
+  createPostgresMemoryFileStore,
   createPostgresMemoryRefusalListStore,
-  createPostgresMemoryUnplacedStore,
   memberships,
   users,
   workspaces,
@@ -29,10 +32,10 @@ import {
   type Caller,
   callerFor,
   createAuthorizationPolicy,
+  createMemoryFileService,
   createMemoryRefusalListService,
-  createMemoryUnplacedService,
   InvalidCursorError,
-  type MemoryUnplacedService,
+  type MemoryFileService,
   SessionServiceError,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -41,7 +44,7 @@ import { drizzle } from "drizzle-orm/pglite";
 describe("an agent's memory refusals over the real policy and store", () => {
   let pool: PGlite;
   let refusals: ReturnType<typeof createMemoryRefusalListService>;
-  let unplaced: MemoryUnplacedService;
+  let memory: MemoryFileService;
   const workspaceId = crypto.randomUUID();
   const agents = { a: crypto.randomUUID(), b: crypto.randomUUID() };
   const ids = {
@@ -150,6 +153,10 @@ describe("an agent's memory refusals over the real policy and store", () => {
         identity: createDatabaseIdentityReader(db),
         agents: createDatabaseAgentAuthority(db),
         decisions: createPostgresDecisionLog(db),
+        conversations: createPostgresConversationAccess(db, {
+          members: { subject: async () => null },
+          channelMembers: { isMember: async () => false },
+        }),
       }),
       agents: {
         get: async (_workspaceId: string, agentId: string) =>
@@ -162,9 +169,12 @@ describe("an agent's memory refusals over the real policy and store", () => {
       ...deps,
       store: createPostgresMemoryRefusalListStore(db, "disabled"),
     });
-    unplaced = createMemoryUnplacedService({
+    memory = createMemoryFileService({
       ...deps,
-      store: createPostgresMemoryUnplacedStore(db, "disabled"),
+      dms: createPostgresDirectMessageReadStore(db),
+      store: createPostgresMemoryFileStore(db, "disabled"),
+      channels: { named: async () => null },
+      membersAlone: async () => false,
     });
     await db
       .insert(workspaces)
@@ -482,11 +492,7 @@ describe("an agent's memory refusals over the real policy and store", () => {
     }
   });
 
-  test("another agent's admin, a member and the admin's own key are refused, before a body is read", async () => {
-    const document = ids2.plan as MemoryDocumentId;
-    const unread = async (): Promise<never> => {
-      throw new Error("the body was read");
-    };
+  test("another agent's admin, a member and the admin's own key are refused", async () => {
     for (const caller of [
       user("adminOfB", "member"),
       user("member", "member"),
@@ -498,12 +504,6 @@ describe("an agent's memory refusals over the real policy and store", () => {
         () => refusals.listMemoryHeldRevisions(caller, agents.a, { limit: 50 }),
         () => refusals.getMemoryHeldRevision(caller, agents.a, ids2.plan, 2),
         () => refusals.getMemoryIndex(caller, agents.a),
-        () => unplaced.listMemoryUnplacedFiles(caller, agents.a),
-        () => unplaced.getMemoryUnplacedFile(caller, agents.a, document),
-        () => unplaced.previewMemoryUnplacedFiles(caller, agents.a, unread),
-        () => unplaced.moveMemoryUnplacedFiles(caller, agents.a, unread),
-        () => unplaced.moveMemoryFilesBack(caller, agents.a, unread),
-        () => unplaced.deleteMemoryUnplacedFiles(caller, agents.a, unread),
       ]) {
         const refused = await read().catch((error: unknown) => error);
         expect(refused).toBeInstanceOf(SessionServiceError);
@@ -512,12 +512,147 @@ describe("an agent's memory refusals over the real policy and store", () => {
     }
   });
 
+  test("a key reads and changes no memory file, its body unread", async () => {
+    const document = ids2.plan as MemoryDocumentId;
+    const unread = async (): Promise<never> => {
+      throw new Error("the body was read");
+    };
+    const key = adminKey();
+    for (const call of [
+      () => memory.listMemoryFiles(key, agents.a, {}),
+      () => memory.getMemoryFile(key, agents.a, document),
+      () => memory.editMemoryFile(key, agents.a, document, unread),
+      () => memory.deleteMemoryFileLines(key, agents.a, document, unread),
+      () => memory.listMemoryUnplacedFiles(key, agents.a),
+      () => memory.getMemoryUnplacedFile(key, agents.a, document),
+      () => memory.previewMemoryFiles(key, agents.a, unread),
+      () => memory.moveMemoryFiles(key, agents.a, unread),
+      () => memory.moveMemoryFilesBack(key, agents.a, unread),
+      () => memory.deleteMemoryFiles(key, agents.a, unread),
+    ]) {
+      expect(await call().catch((error: unknown) => error)).toMatchObject({
+        code: "FORBIDDEN",
+      });
+    }
+  });
+
+  test("someone who does not manage the agent is told of no file but their own", async () => {
+    const member = user("member", "member");
+    const missing = { code: "NOT_FOUND" };
+    const said = (answer: Promise<unknown>) =>
+      answer.catch((error: unknown) => error);
+    // With no conversation of theirs with it, the agent is not there at all.
+    for (const caller of [user("adminOfB", "member"), member]) {
+      for (const read of [
+        memory.listMemoryFiles(caller, agents.a, {}),
+        memory.listMemoryUnplacedFiles(caller, agents.a),
+      ]) {
+        expect(await said(read)).toMatchObject(missing);
+      }
+    }
+    const [folderId, own] = [crypto.randomUUID(), crypto.randomUUID()];
+    await pool.query(
+      "INSERT INTO conversations (id, workspace_id, agent_id, kind, person_user_id) VALUES ($1, $2, $3, 'dm', $4)",
+      [crypto.randomUUID(), workspaceId, agents.a, ids.member],
+    );
+    await pool.query(
+      "INSERT INTO memory_folders (id, workspace_id, agent_id, kind, key, user_id) VALUES ($1, $2, $3, 'person', $4, $5)",
+      [folderId, workspaceId, agents.a, `person:${ids.member}`, ids.member],
+    );
+    await pool.exec("SET session_replication_role = replica");
+    await file(own, "mine.md", "active", 1, [
+      [1, MINE, "clean", "2026-12-04 00:00:00+00"],
+    ]);
+    await pool.exec("SET session_replication_role = origin");
+    await pool.query(
+      "UPDATE memory_documents SET scope = 'folder', folder_id = $2 WHERE id = $1",
+      [own, folderId],
+    );
+    const { folders, places } = await memory.listMemoryFiles(
+      member,
+      agents.a,
+      {},
+    );
+    expect([
+      folders.map(({ kind, files }) => [kind, files.map(({ path }) => path)]),
+      places,
+    ]).toEqual([[["person", ["mine.md"]]], []]);
+    expect(await memory.listMemoryUnplacedFiles(member, agents.a)).toEqual({
+      files: [],
+    });
+    const mine = own as MemoryDocumentId;
+    const others = ids2.plan as MemoryDocumentId;
+    // Neither they the agent's, nor who manages it theirs.
+    for (const [caller, document] of [
+      [member, others],
+      [user("admin", "admin"), mine],
+      [user("adminOfA", "member"), mine],
+    ] as const) {
+      const files = [{ document_id: document, revision: 1 }];
+      const edit = async () => ({ revision: 1, body: "- other\n" });
+      for (const refused of [
+        memory.getMemoryFile(caller, agents.a, document),
+        memory.getMemoryUnplacedFile(caller, agents.a, document),
+        memory.editMemoryFile(caller, agents.a, document, edit),
+        memory.deleteMemoryFileLines(caller, agents.a, document, async () => ({
+          revision: 1,
+          lines: [1],
+        })),
+      ]) {
+        expect(await said(refused)).toMatchObject(missing);
+      }
+      expect(
+        await memory.previewMemoryFiles(caller, agents.a, async () => ({
+          document_ids: [document],
+        })),
+      ).toEqual({ destinations: [], running_sessions: 0 });
+      expect(
+        await memory.moveMemoryFiles(caller, agents.a, async () => ({
+          to: { kind: "everyone" },
+          files,
+        })),
+      ).toEqual({
+        files: [
+          { document_id: document, receipt_id: null, refused: "not_found" },
+        ],
+      });
+      expect(
+        await memory.deleteMemoryFiles(caller, agents.a, async () => ({
+          files,
+        })),
+      ).toEqual({ files: [{ document_id: document, refused: "not_found" }] });
+    }
+    const theirs = await memory.listMemoryFiles(
+      user("admin", "admin"),
+      agents.a,
+      {},
+    );
+    expect(theirs.folders.map(({ id }) => id)).not.toContain(folderId);
+    expect(
+      await memory.editMemoryFile(member, agents.a, mine, async () => ({
+        revision: 1,
+        body: "- mine still\n",
+      })),
+    ).toEqual({ document_id: mine, revision: 2 });
+    const key = generateKeyPairSync("ed25519").privateKey;
+    for (const [body, reason_code] of [
+      [key.export({ type: "pkcs8", format: "pem" }).toString(), "secret"],
+      ["", "size"],
+    ] as const) {
+      expect(
+        await said(
+          memory.editMemoryFile(member, agents.a, mine, async () => ({
+            revision: 2,
+            body,
+          })),
+        ),
+      ).toMatchObject({ code: "BAD_REQUEST", details: { reason_code } });
+    }
+  });
+
   test("an admin and the agent's admin are told of its files in no folder", async () => {
     for (const caller of [user("admin", "admin"), user("adminOfA", "member")]) {
-      const { files } = await unplaced.listMemoryUnplacedFiles(
-        caller,
-        agents.a,
-      );
+      const { files } = await memory.listMemoryUnplacedFiles(caller, agents.a);
       expect(files.map(({ path }) => path).sort()).toEqual([
         "MEMORY.md",
         "plan.md",

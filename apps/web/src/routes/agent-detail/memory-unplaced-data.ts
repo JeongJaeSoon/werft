@@ -7,7 +7,7 @@ import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
 import type {
   ListMemoryUnplacedFilesResponse,
   MemoryUnplacedFileResponse,
-  PreviewMemoryUnplacedFilesResponse,
+  PreviewMemoryFilesResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import { scopedKey } from "../../api/queries.ts";
@@ -73,7 +73,7 @@ export const unplacedPreviewQuery = (
   files: readonly UnplacedFile[],
 ) => {
   const documentIds = files.map((file) => file.document_id);
-  return queryOptions<PreviewMemoryUnplacedFilesResponse, ApiError>({
+  return queryOptions<PreviewMemoryFilesResponse, ApiError>({
     queryKey: scopedKey(
       client,
       "agent-memory-unplaced-preview",
@@ -82,11 +82,11 @@ export const unplacedPreviewQuery = (
     ),
     queryFn: () =>
       unwrap(
-        client.POST("/v1/agents/{id}/memory/unplaced/preview", {
+        client.POST("/v1/agents/{id}/memory/files/preview", {
           params: { path: { id: agentId } },
           body: { document_ids: documentIds },
         }),
-      ) as Promise<PreviewMemoryUnplacedFilesResponse>,
+      ) as Promise<PreviewMemoryFilesResponse>,
     retry: false,
     staleTime: 0,
     gcTime: 0,

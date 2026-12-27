@@ -261,6 +261,8 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   release_memory_file: "에이전트 기억 파일 격리 풀기",
   move_memory_file: "에이전트 기억 파일 폴더로 옮기기",
   move_memory_file_back: "에이전트 기억 파일 옮기기 되돌리기",
+  edit_memory_file: "에이전트 기억 파일 고치기",
+  delete_memory_file_lines: "에이전트 기억 파일 일부 삭제",
   erase_memory_revision: "에이전트 기억 파일 옛 판 내용 지우기",
   delete_memory_again: "서버 시작 때 에이전트 기억 다시 지우기",
   delete_inactive_session: "안 쓰는 세션 지우기",

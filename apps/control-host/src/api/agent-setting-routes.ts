@@ -8,10 +8,11 @@ import {
   createPostgresAgentPublicWebReadStore,
   createPostgresAgentWebSearchStore,
   createPostgresAgentWorkspaceMcpStore,
+  createPostgresDirectMessageReadStore,
   createPostgresDmSettingsStore,
   createPostgresMemoryAccessStore,
+  createPostgresMemoryFileStore,
   createPostgresMemoryRefusalListStore,
-  createPostgresMemoryUnplacedStore,
   createPostgresRoutineStore,
   createPostgresShadowDayResultStore,
   createPostgresSurfaceBindingStore,
@@ -23,6 +24,7 @@ import {
   type AgentStore,
   type AuthorizationPolicy,
   type ChannelMemberCheckable,
+  type ChannelReadAudience,
   type ChannelSharingReadable,
   channelNameGate,
   channelSharingNow,
@@ -35,8 +37,8 @@ import {
   createAgentWebSearchService,
   createDmSettingsService,
   createMemoryAccessService,
+  createMemoryFileService,
   createMemoryRefusalListService,
-  createMemoryUnplacedService,
   createRoutineService,
   createShadowDayResultService,
   createWorkspaceEmergencyStopService,
@@ -59,8 +61,8 @@ import { registerRepositoryDockerNoticeRoutes } from "./routes/agents/repository
 import { registerRoutineRoutes } from "./routes/agents/routines.ts";
 import { registerAgentWebSearchRoutes } from "./routes/agents/web-search.ts";
 import { registerMemoryAccessRoutes } from "./routes/memory/memory-access.ts";
+import { registerMemoryFileRoutes } from "./routes/memory/memory-files.ts";
 import { registerMemoryRefusalRoutes } from "./routes/memory/memory-refusals.ts";
-import { registerMemoryUnplacedRoutes } from "./routes/memory/memory-unplaced.ts";
 import { registerAgentProactiveRoutes } from "./routes/surface/agent-proactive.ts";
 import { registerShadowDayResultRoutes } from "./routes/surface/shadow-day-results.ts";
 
@@ -80,11 +82,12 @@ export function agentSettingRoutes(deps: {
   threads: RoutineThreadFinder;
   channelMembers: ChannelMemberCheckable;
   channelSharing: ChannelSharingReadable;
+  channelReads: Pick<ChannelReadAudience, "outsidersIn">;
   startChannels: SessionStartChannels;
   /** Says in Slack that a paused routine is back on. */
   routineResumed: (routineId: string) => Promise<void>;
   slackBindings: Pick<SurfaceBindingService, "watchSlackChannel">;
-  slackApps: Parameters<typeof wireRoutineRunPlaces>[0]["apps"];
+  appStore: Parameters<typeof wireRoutineRunPlaces>[0]["apps"];
   catalog: Parameters<typeof wireLookAroundWatch>[0]["catalog"];
   deletionRecords: DeletionRecords;
   logger: StructuredLogger;
@@ -95,10 +98,20 @@ export function agentSettingRoutes(deps: {
     agents,
     store: createPostgresMemoryRefusalListStore(db, deps.deletionRecords),
   });
-  const unplaced = createMemoryUnplacedService({
+  const sharingOf = channelSharingNow({ sharing: deps.channelSharing });
+  const memoryFiles = createMemoryFileService({
     authorization,
     agents,
-    store: createPostgresMemoryUnplacedStore(db, deps.deletionRecords),
+    dms: createPostgresDirectMessageReadStore(db),
+    store: createPostgresMemoryFileStore(db, deps.deletionRecords),
+    channels: deps.startChannels,
+    async membersAlone(channel) {
+      const [sharing, outsiders] = await Promise.all([
+        sharingOf(channel),
+        deps.channelReads.outsidersIn(channel),
+      ]);
+      return sharing === "internal" && outsiders === "absent";
+    },
   });
   const access = createMemoryAccessService({
     authorization,
@@ -120,7 +133,6 @@ export function agentSettingRoutes(deps: {
     authorization,
     store: createPostgresAgentPublicWebReadStore(db),
   });
-  const sharingOf = channelSharingNow({ sharing: deps.channelSharing });
   const routines = createRoutineService({
     authorization,
     store: createPostgresRoutineStore(db),
@@ -137,7 +149,7 @@ export function agentSettingRoutes(deps: {
       placeOf: wireRoutineRunPlaces({
         db,
         authorization,
-        apps: deps.slackApps,
+        apps: deps.appStore,
         sharingOf,
       }),
       watched: wireLookAroundWatch({ db, catalog: deps.catalog }),
@@ -175,7 +187,7 @@ export function agentSettingRoutes(deps: {
       logger,
     });
     registerMemoryRefusalRoutes(router, refusals);
-    registerMemoryUnplacedRoutes(router, unplaced);
+    registerMemoryFileRoutes(router, memoryFiles);
     registerMemoryAccessRoutes(router, access);
     registerDmSettingsRoutes(router, dm);
     registerAgentWebSearchRoutes(router, webSearch);

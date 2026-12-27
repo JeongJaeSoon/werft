@@ -13,6 +13,7 @@ const { renderAt, screen, waitFor, within } = await appHarness();
 
 const TAB = `/agents/${AGENT_ID}?tab=memory`;
 const BASE = `/v1/agents/${AGENT_ID}/memory/unplaced`;
+const WRITES = `/v1/agents/${AGENT_ID}/memory/files`;
 const PLACE = "폴더를 정할 기억";
 
 const file = (path: string, over: object = {}) => ({
@@ -34,10 +35,18 @@ const LOGS = file("where-logs-are.md");
 const HELD = file("vendor.md", { name: "할인", movable: false });
 const BODY = "---\nname: 공지에 쓰는 말투\n---\n- 한 문장에 한 가지만\n";
 
-const people = (count: number, ...names: string[]) => ({
-  people_count: count,
-  people: names.map((name) => ({ id: crypto.randomUUID(), name })),
-});
+const people = (count: number, ...names: string[]) => {
+  const first = names.map((name) => ({ id: crypto.randomUUID(), name }));
+  return {
+    people_count: count,
+    people: first,
+    gained_count: count,
+    gained: first,
+    lost_count: 0,
+    lost: [],
+    notices: [],
+  };
+};
 const EVERYONE = { kind: "everyone", ...people(7, "정서윤", "김도현") };
 const OURS = {
   kind: "team",
@@ -79,9 +88,9 @@ function world(
         () => json(200, { ...one, body: BODY }),
       ]),
     ),
-    [`POST ${BASE}/preview`]: () =>
+    [`POST ${WRITES}/preview`]: () =>
       json(200, { destinations: [EVERYONE, OURS], running_sessions: 0 }),
-    [`POST ${BASE}/move`]: async (request: Request) =>
+    [`POST ${WRITES}/move`]: async (request: Request) =>
       json(200, {
         files: (await take(request)).map((one) => {
           const receipt_id = crypto.randomUUID();
@@ -89,7 +98,7 @@ function world(
           return { document_id: one.document_id, receipt_id, refused: null };
         }),
       }),
-    [`POST ${BASE}/move-back`]: async (request: Request) => {
+    [`POST ${WRITES}/move-back`]: async (request: Request) => {
       const { receipt_ids } = (await request.json()) as {
         receipt_ids: string[];
       };
@@ -98,7 +107,7 @@ function world(
         files: receipt_ids.map((receipt_id) => ({ receipt_id, refused: null })),
       });
     },
-    [`POST ${BASE}/delete`]: async (request: Request) =>
+    [`POST ${WRITES}/delete`]: async (request: Request) =>
       json(200, {
         files: (await take(request)).map(({ document_id }) => ({
           document_id,
@@ -123,7 +132,7 @@ const sent = (
   what: "move" | "move-back" | "delete",
 ) =>
   api.calls
-    .filter((call) => call.path === `${BASE}/${what}`)
+    .filter((call) => call.path === `${WRITES}/${what}`)
     .map((call) => call.body);
 
 describe("에이전트 상세의 폴더를 정할 기억", () => {
@@ -261,7 +270,7 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
     renderAt(
       TAB,
       world([TONE, LOGS], {
-        [`POST ${BASE}/move`]: () =>
+        [`POST ${WRITES}/move`]: () =>
           json(200, {
             files: [
               {
@@ -333,7 +342,7 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
     renderAt(
       TAB,
       world([TONE], {
-        [`POST ${BASE}/preview`]: () =>
+        [`POST ${WRITES}/preview`]: () =>
           json(200, { destinations: [EVERYONE], running_sessions: 0 }),
       }),
     );
@@ -356,14 +365,14 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
     renderAt(
       TAB,
       world([TONE], {
-        [`POST ${BASE}/preview`]: () => {
+        [`POST ${WRITES}/preview`]: () => {
           previews += 1;
           return json(200, {
             destinations: [EVERYONE, OURS],
             running_sessions: 0,
           });
         },
-        [`POST ${BASE}/move`]: () =>
+        [`POST ${WRITES}/move`]: () =>
           apiError(409, "REVISION_CONFLICT", "no", false, {
             reason_code: "team_changed",
           }),
@@ -386,7 +395,7 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
     const { api } = renderAt(
       TAB,
       world([TONE], {
-        [`POST ${BASE}/preview`]: () =>
+        [`POST ${WRITES}/preview`]: () =>
           json(200, { destinations: [EVERYONE], running_sessions: running }),
       }),
     );
@@ -441,7 +450,7 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
     renderAt(
       TAB,
       world([TONE], {
-        [`POST ${BASE}/delete`]: () =>
+        [`POST ${WRITES}/delete`]: () =>
           apiError(503, "BACKEND_UNAVAILABLE", "no", true, {
             reason_code: "deletion_record_not_written",
           }),

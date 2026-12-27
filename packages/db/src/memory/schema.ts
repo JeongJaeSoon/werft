@@ -239,6 +239,10 @@ export const memoryRevisions = pgTable(
     // worker that lost the answer asks again and is answered the same, from
     // `memory_harvest_answers` and this. Null for none.
     unmerged: jsonb().$type<string[]>(),
+    // Of a revision a person made by deleting lines: how many places, and the
+    // hash (`removedLineKey`) of every line an earlier revision had and this
+    // one has not, so that a session handed one of those cannot write it back.
+    removed: jsonb().$type<{ parts: number; lines: string[] }>(),
     erasedAt: timestamp("erased_at", { withTimezone: true }),
     // Null too for an erasure carried out again from its deletion record.
     erasedBy: uuid("erased_by").references(() => users.id),
@@ -290,6 +294,33 @@ export const memoryRevisions = pgTable(
     index("memory_revisions_sources_idx")
       .using("gin", table.sources.op("jsonb_path_ops"))
       .where(sql`${table.sources} IS NOT NULL`),
+  ],
+);
+
+// A person's move of a file from one folder to another, or back; a null folder
+// is none. Its id is that of the move's receipt. It goes with the file.
+export const memoryMoves = pgTable(
+  "memory_moves",
+  {
+    id: uuid().primaryKey(),
+    documentId: uuid("document_id")
+      .notNull()
+      .references(() => memoryDocuments.id, { onDelete: "cascade" }),
+    fromFolderId: uuid("from_folder_id").references(() => memoryFolders.id),
+    toFolderId: uuid("to_folder_id").references(() => memoryFolders.id),
+    // The file's last revision then: a move is undone while it has no later.
+    revision: integer().notNull(),
+    movedBy: uuid("moved_by")
+      .notNull()
+      .references(() => users.id),
+    /** Set on a move back: the move it undid. */
+    undoes: uuid(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("memory_moves_document_idx").on(table.documentId, table.createdAt),
   ],
 );
 

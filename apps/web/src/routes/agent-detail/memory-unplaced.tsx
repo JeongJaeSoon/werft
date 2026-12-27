@@ -31,6 +31,8 @@ const REFUSED = {
 const NOT_BACK = {
   changed: "agent.memory.unplaced.back.changed",
   not_found: "agent.memory.unplaced.back.not_found",
+  name_taken: REFUSED.name_taken,
+  no_room: REFUSED.no_room,
 } as const;
 
 /** A file that was moved, by the receipt that moving it back names. */
@@ -269,7 +271,7 @@ function WhatWasDone({
   >({
     mutationFn: async (moved) => {
       const answer = await unwrap(
-        client.POST("/v1/agents/{id}/memory/unplaced/move-back", {
+        client.POST("/v1/agents/{id}/memory/files/move-back", {
           params: { path: { id: agentId } },
           body: { receipt_ids: moved.map(({ receiptId }) => receiptId) },
         }),
