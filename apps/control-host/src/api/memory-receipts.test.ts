@@ -7,6 +7,7 @@ import {
   type Database,
   receipts,
 } from "@werft-ai/db";
+import { holdFixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { idOf, person } from "@werft-ai/db/testing/people";
 import type { Caller, MemoryFileReader } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -70,7 +71,7 @@ test("a receipt of a memory file tells of it to those who read its folder alone,
     expect(done.outcome).toBe("written");
     return id;
   };
-  const read = async () => {
+  const read = async (who = admin) => {
     const rows = await db
       .select({ id: receipts.id })
       .from(receipts)
@@ -78,7 +79,7 @@ test("a receipt of a memory file tells of it to those who read its folder alone,
     const results = [];
     for (const { id } of rows) {
       const { operation, result } = await handoffSessions(db).getReceipt(
-        admin,
+        who,
         id,
       );
       if (operation.endsWith("_memory_file")) results.push(result);
@@ -87,8 +88,14 @@ test("a receipt of a memory file tells of it to those who read its folder alone,
   };
 
   const shared = await edited(reader(admin, true), null);
-  await edited(reader(world.asker, false), idOf(world.asker));
+  const own = await edited(reader(world.asker, false), idOf(world.asker));
   expect(await read()).toEqual([{ document_id: shared, revision: 2 }, {}]);
+  // Inside the agent, and none of its admins.
+  await holdFixtureTeam(db, workspaceId);
+  expect(await read(world.asker)).toEqual([
+    {},
+    { document_id: own, revision: 2 },
+  ]);
   await store.delete(reader(admin, true), [
     { document_id: shared as never, revision: 2 },
   ]);
