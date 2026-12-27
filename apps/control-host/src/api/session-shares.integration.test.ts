@@ -816,7 +816,8 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
           eq(authzDecisions.action, action),
           eq(authzDecisions.actorUserId, ids[who]),
         ),
-      );
+      )
+      .orderBy(authzDecisions.at);
   const shareOver = (who: Who, body: unknown, id = sessionId) =>
     send("POST", `/v1/sessions/${id}/share`, asCookie(cookies[who]), body);
 
