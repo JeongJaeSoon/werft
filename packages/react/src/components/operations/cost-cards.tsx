@@ -254,6 +254,63 @@ export function CostliestSessionsCard({
   );
 }
 
+/** Of the card's sessions, how many the cost's details repeat. */
+const COSTLIEST_IN_DETAILS = 4;
+
+/** The first of the same sessions, in the lines a side panel has room for. */
+export function CostliestSessionsList({
+  sessions,
+  error,
+}: CostliestSessionsCardProps): JSX.Element {
+  const { locale, renderLink } = useWerft();
+  const messages = COST_CARDS_MESSAGES[locale].topSessions;
+  const words = RUNNING_NOW_MESSAGES[locale].seats;
+  const { format } = OPERATIONS_MESSAGES[locale];
+  if (error) return <>{error}</>;
+  if (sessions?.length === 0)
+    return <p className="m-0 text-muted-foreground">{messages.empty}</p>;
+  return (
+    <ul
+      aria-busy={sessions === undefined || undefined}
+      className="m-0 flex list-none flex-col p-0"
+    >
+      {sessions?.slice(0, COSTLIEST_IN_DETAILS).map((session) => {
+        const usd = format.usd(session.cost_usd);
+        return (
+          <li
+            key={session.session_id}
+            className="grid grid-cols-[minmax(0,1fr)_max-content] gap-x-3 gap-y-0.5 border-border border-t py-3 first:border-t-0 first:pt-0"
+          >
+            {renderLink({
+              to: "session",
+              id: session.session_id,
+              className:
+                "truncate font-medium text-control text-link no-underline hover:underline",
+              children: session.title ?? shortSessionId(session.session_id),
+            })}
+            <span className="text-right text-control tabular-nums">
+              {session.cost_complete ? usd : messages.atLeast(usd)}
+            </span>
+            <Text as="span" variant="meta" className="min-w-0 truncate">
+              {session.agent?.name ??
+                (session.agent_hidden ? messages.hiddenAgent : words.noAgent)}
+              {" · "}
+              {session.created_by ? (
+                <PersonName person={session.created_by} />
+              ) : (
+                words.byAgent
+              )}
+            </Text>
+            <Text as="span" variant="meta" className="text-right tabular-nums">
+              {format.elapsed(session.run_seconds * 1000)}
+            </Text>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export interface SessionLimitsCardProps {
   /** `GET /v1/limits?scope=me` `limits`; undefined while it is read. */
   readonly limits: MemberLimitsResponse["limits"] | undefined;

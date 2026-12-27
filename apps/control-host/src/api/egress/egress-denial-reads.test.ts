@@ -474,6 +474,85 @@ describe("one agent's allowed addresses, read only", () => {
     ).toEqual({ code: "FORBIDDEN", reason: "web_session_required" });
   });
 
+  /** What an attempt reached, as the way out records it. */
+  const reached = (
+    host: string,
+    day: string,
+    row: {
+      workspaceId?: string;
+      agentId?: string;
+      port?: number;
+      registry?: string;
+      allowedBy?: string;
+    } = {},
+  ) =>
+    pool.query(
+      "INSERT INTO egress_accesses (id, workspace_id, agent_id, session_id, attempt_id, route, route_ref, host, port, network, allowed_by, last_at) SELECT gen_random_uuid(), $1, $2, a.session_id, a.id, $3, $4, $5, $6, 'public', $7, $8 FROM attempts a ORDER BY a.id OFFSET (SELECT count(*) % 5 FROM egress_accesses) LIMIT 1",
+      [
+        row.workspaceId ?? ws.a,
+        row.agentId ?? agentsOf.a1,
+        row.registry === undefined ? "forward" : "packages",
+        row.registry ?? null,
+        host,
+        row.port ?? 443,
+        row.allowedBy ?? null,
+        `${day}T23:59:59.000Z`,
+      ],
+    );
+  const lastUses = async (reader: Caller) =>
+    (await destinations.listOfAgent(reader, agentsOf.a1)).items.map((item) => [
+      item.host,
+      item.last_used_on,
+    ]);
+
+  test("[보안] each row says the date alone of this agent's last use through it, null for none", async () => {
+    await fixtureEgressEntry(db, {
+      workspaceId: ws.a,
+      agentId: agentsOf.a1,
+      host: "*.example.com",
+    });
+    await fixtureEgressEntry(db, {
+      workspaceId: ws.a,
+      agentId: agentsOf.a1,
+      host: "shut.example.com",
+      kind: "block",
+    });
+    await reached("api.example.com", "2026-12-08");
+    await reached("shut.example.com", "2026-12-08");
+    await reached("cdn.example.com", "2026-12-10", {
+      allowedBy: "*.example.com",
+    });
+    // None of these is a use of docs.example.com:443 by this agent.
+    await reached("docs.example.com", "2026-12-20", { port: 8443 });
+    await reached("docs.example.com", "2026-12-21", { registry: "npm" });
+    await reached("docs.example.com", "2026-12-22", { agentId: agentsOf.a2 });
+    await reached("docs.example.com", "2026-12-23", { workspaceId: ws.b });
+    expect(await lastUses(agentAdmin())).toEqual([
+      ["api.example.com", "2026-12-08"],
+      ["*.example.com", "2026-12-10"],
+      ["docs.example.com", null],
+      ["shut.example.com", undefined],
+    ]);
+    expect(
+      (await destinations.list(admin())).items.some(
+        (item) => "last_used_on" in item,
+      ),
+    ).toBe(false);
+  });
+
+  test("[보안] an agent's admin reads no use of before its present managing team came to it, a workspace admin does", async () => {
+    await reached("api.example.com", "2026-12-08");
+    await cameToItsTeam(db, agentsOf.a1, new Date("2026-12-09T00:00:00.000Z"));
+    expect((await lastUses(agentAdmin()))[0]).toEqual([
+      "api.example.com",
+      null,
+    ]);
+    expect((await lastUses(admin()))[0]).toEqual([
+      "api.example.com",
+      "2026-12-08",
+    ]);
+  });
+
   test("another workspace's agent is 404, even to an admin", async () => {
     expect(
       (await refusal(destinations.listOfAgent(admin(), agentsOf.b1))).code,

@@ -12,11 +12,16 @@ import {
   redirectHostOverlaps,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { lockManager, userDisplayName } from "../access-control/index.ts";
+import {
+  lockManager,
+  presentTeamSince,
+  userDisplayName,
+} from "../access-control/index.ts";
 import { unarchivedAgents } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import {
   catalogRepositories,
+  egressAccesses,
   egressBundleEntries,
   egressBundlePlaces,
   egressBundles,
@@ -456,6 +461,39 @@ export async function cutAgentAddresses(
   return cut.map(ownAddressOf);
 }
 
+/**
+ * The UTC date the agent last reached each address, by the host of the row
+ * that opened it (a wildcard's own) and the port. Read from the access log,
+ * so nothing is written for it on the way out.
+ */
+async function lastUses(
+  db: Database,
+  workspaceId: string,
+  agentId: string,
+  presentTeamOnly: boolean,
+): Promise<Map<string, string>> {
+  const host = sql<string>`coalesce(${egressAccesses.allowedBy}, ${egressAccesses.host})`;
+  const rows = await db
+    .select({
+      host,
+      port: egressAccesses.port,
+      on: sql<string>`to_char(max(${egressAccesses.lastAt}) AT TIME ZONE 'UTC', 'YYYY-MM-DD')`,
+    })
+    .from(egressAccesses)
+    .where(
+      and(
+        eq(egressAccesses.workspaceId, workspaceId),
+        eq(egressAccesses.agentId, agentId),
+        eq(egressAccesses.route, "forward"),
+        presentTeamOnly
+          ? sql`${egressAccesses.lastAt} >= ${presentTeamSince(sql`${agentId}::uuid`)}`
+          : undefined,
+      ),
+    )
+    .groupBy(host, egressAccesses.port);
+  return new Map(rows.map((row) => [`${row.host}:${row.port}`, row.on]));
+}
+
 export function createPostgresEgressDestinationStore(db: Database) {
   const store: EgressDestinationStore = {
     async list(workspaceId) {
@@ -466,14 +504,20 @@ export function createPostgresEgressDestinationStore(db: Database) {
       return rows.map(recordOf);
     },
 
-    async listOfAgent(workspaceId, agentId) {
+    async listOfAgent({ workspaceId, agentId, presentTeamOnly = false }) {
       const ws = workspaceId.toLowerCase();
       const agent = agentId.toLowerCase();
       if (!(await unarchivedAgents(db, ws, [agent])).has(agent)) return null;
       const rows = await placedRows(db)
         .where(and(eq(egressBundleEntries.workspaceId, ws), placedFor(agent)))
         .orderBy(...rowOrder);
-      return rows.map(recordOf);
+      const used = await lastUses(db, ws, agent, presentTeamOnly);
+      return rows.map((row) => ({
+        ...recordOf(row),
+        ...(row.kind === "block"
+          ? {}
+          : { lastUsedOn: used.get(`${row.host}:${row.port}`) ?? null }),
+      }));
     },
 
     add: (input) => addEgressDestination(db, input),

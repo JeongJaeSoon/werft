@@ -2,6 +2,7 @@ import {
   type CSSProperties,
   type JSX,
   type KeyboardEvent,
+  type MouseEvent,
   type PointerEvent,
   useEffect,
   useLayoutEffect,
@@ -119,6 +120,13 @@ export interface BarChartProps {
    * the period, the total and the busiest day.
    */
   readonly compact?: boolean | undefined;
+  /** Presses a bar, by its `x`: a pointer anywhere over it, or Enter and Space. */
+  readonly onPick?: ((x: string) => void) | undefined;
+  /**
+   * The pressed bar's `x`, null while none is. Left out, a press opens a
+   * dialog about the bar rather than holding it down.
+   */
+  readonly pickedBar?: string | null | undefined;
   readonly className?: string | undefined;
 }
 
@@ -323,6 +331,8 @@ export function BarChart({
   picked,
   formatValue,
   compact = false,
+  onPick,
+  pickedBar,
   className,
 }: BarChartProps): JSX.Element {
   const peak = Math.max(0, ...data.map((datum) => datum.y));
@@ -414,6 +424,8 @@ export function BarChart({
       picked={picked}
       formatValue={formatValue}
       formatTip={formatTip}
+      onPick={onPick}
+      pickedBar={pickedBar}
       className={className}
     />
   );
@@ -430,6 +442,8 @@ function FullChart({
   picked,
   formatValue,
   formatTip,
+  onPick,
+  pickedBar,
   className,
 }: {
   readonly data: readonly BarChartDatum[];
@@ -442,6 +456,8 @@ function FullChart({
   readonly picked: BarChartSeries | undefined;
   readonly formatValue: ((y: number) => string) | undefined;
   readonly formatTip: (datum: BarChartDatum) => string;
+  readonly onPick: ((x: string) => void) | undefined;
+  readonly pickedBar: string | null | undefined;
   readonly className?: string | undefined;
 }): JSX.Element {
   const small = size === "small";
@@ -480,13 +496,28 @@ function FullChart({
     return () => window.removeEventListener("keydown", hide);
   }, [tipIndex]);
 
-  const point = (event: PointerEvent<HTMLDivElement>) => {
+  const under = (event: MouseEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
-    if (box.width <= 0) return;
+    if (box.width <= 0) return null;
     const at = Math.floor(
       ((event.clientX - box.left) / box.width) * data.length,
     );
-    setTipIndex(Math.min(Math.max(0, at), data.length - 1));
+    return Math.min(Math.max(0, at), data.length - 1);
+  };
+  const point = (event: PointerEvent<HTMLDivElement>) => {
+    const at = under(event);
+    if (at !== null) setTipIndex(at);
+  };
+  const press = (event: MouseEvent<HTMLDivElement>) => {
+    // A press on a bar's own button, by key or assistive tech, is that bar's.
+    if (event.target !== event.currentTarget) return;
+    const at = under(event);
+    const datum = at === null ? undefined : data[at];
+    if (at === null || !datum) return;
+    // Where the keyboard goes on from, and what a dialog gives focus back to.
+    setFocusIndex(at);
+    bars.current[at]?.focus();
+    onPick?.(datum.x);
   };
 
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -557,6 +588,7 @@ function FullChart({
         // assistive tech. A horizontal drag scrubs, a vertical one scrolls.
         onPointerMove={point}
         onPointerDown={point}
+        onClick={onPick ? press : undefined}
         className={cn(
           "relative flex cursor-pointer touch-pan-y items-end",
           PLOT_HEIGHT[size],
@@ -592,6 +624,15 @@ function FullChart({
               tabIndex={index === current ? 0 : -1}
               data-active={index === tipIndex || undefined}
               data-partial={datum.partial || undefined}
+              aria-haspopup={
+                onPick && pickedBar === undefined ? "dialog" : undefined
+              }
+              aria-pressed={
+                onPick && pickedBar !== undefined
+                  ? datum.x === pickedBar
+                  : undefined
+              }
+              onClick={onPick ? () => onPick(datum.x) : undefined}
               onFocus={() => {
                 setFocusIndex(index);
                 setTipIndex(index);
@@ -616,6 +657,7 @@ function FullChart({
                   "relative mx-auto flex flex-col-reverse overflow-hidden",
                   labelled ? "w-full rounded-t-[6px]" : BAR_WIDTH,
                   datum.y > 0 && "min-h-0.5",
+                  pickedBar && datum.x !== pickedBar && "opacity-35",
                   datum.segments
                     ? // The hues name the parts, so the bar pointed at only fades.
                       "group-data-active:opacity-80"

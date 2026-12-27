@@ -92,6 +92,38 @@ describe("an agent's allowed and refused addresses", () => {
     ).toEqual(["", "?cursor=next"]);
   });
 
+  test("each allowed address says the date it was last used and no time, a dash when no use is recorded", async () => {
+    renderAt(ACCESS, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${ALLOWED}`]: () =>
+        json(200, {
+          items: [
+            {
+              ...destination("api.example.com", null),
+              last_used_on: "2026-12-08",
+            },
+            { ...destination("docs.example.com", null), last_used_on: null },
+          ],
+        }),
+      [`GET ${REFUSED}`]: () => json(200, { items: [], next_cursor: null }),
+    });
+    const table = await within(await section("허용 주소")).findByRole("table");
+    const [head, used, never] = within(table).getAllByRole("row");
+    const last = (
+      row: HTMLElement | undefined,
+      role: "cell" | "columnheader",
+    ) =>
+      within(row as HTMLElement)
+        .getAllByRole(role)
+        .at(-1)?.textContent;
+    expect(last(head, "columnheader")).toBe("마지막 사용");
+    expect(last(used, "cell")).toBe("12월 8일");
+    expect(used?.textContent).toContain("마지막 사용 12월 8일");
+    expect(last(never, "cell")).toBe("—");
+    expect(never?.textContent).not.toContain("마지막 사용");
+  });
+
   test("[보안] a model host refused only because web search is off says why and offers no request to allow it", async () => {
     renderAt(ACCESS, {
       ...agentServer().routes,

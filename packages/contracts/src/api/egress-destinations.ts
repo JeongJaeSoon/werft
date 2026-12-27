@@ -103,6 +103,12 @@ export const egressDestinationSchema = z
     direct_calls: z.literal(true).optional(),
     created_by: personSchema.nullable(),
     created_at: timestampSchema,
+    /**
+     * The UTC date the agent last reached an address by this row, null when
+     * no use is recorded. On an agent's list only; absent on a block, on the
+     * workspace's list and from an api from before this field.
+     */
+    last_used_on: z.iso.date().nullable().optional(),
   })
   .strict();
 export type EgressDestination = z.infer<typeof egressDestinationSchema>;

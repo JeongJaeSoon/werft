@@ -25,6 +25,11 @@ export type EgressDestinationRecord = {
   pathPatterns: string[];
   createdBy: { userId: string; displayName: string } | null;
   createdAt: Date;
+  /**
+   * The UTC date the agent last reached an address by this row, null when it
+   * never did. On the rows of one agent's list only, a block's aside.
+   */
+  lastUsedOn?: string | null;
 };
 
 /** The person changing the list, whose role the store reads again under lock. */
@@ -38,12 +43,14 @@ export type EgressDestinationStore = {
   list(workspaceId: string): Promise<EgressDestinationRecord[]>;
   /**
    * The rows that apply to one agent: the whole workspace's and its own.
-   * Null when it is no live agent of the workspace.
+   * Null when it is no live agent of the workspace. `presentTeamOnly` tells
+   * no use of before its managing team came to it.
    */
-  listOfAgent(
-    workspaceId: string,
-    agentId: string,
-  ): Promise<EgressDestinationRecord[] | null>;
+  listOfAgent(input: {
+    workspaceId: string;
+    agentId: string;
+    presentTeamOnly?: boolean;
+  }): Promise<EgressDestinationRecord[] | null>;
   /**
    * Adds the row with its receipt, or answers the row the workspace already
    * has for that scope, host:port, methods and path patterns, writing

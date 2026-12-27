@@ -4669,7 +4669,7 @@ export interface paths {
         };
         /**
          * Network access: the allowed addresses that apply to the agent
-         * @description The allowed addresses the agent may reach without a credential: the whole workspace's (`agent_id` null) and the agent's own, in the order the workspace's list uses. Read only; owners and admins change them on the workspace's list. Owners, admins and the agent's admins (`egress_destination.read`) signed in to the console as a person; anyone else, and any API key, is 403. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.
+         * @description The allowed addresses the agent may reach without a credential: the whole workspace's (`agent_id` null) and the agent's own, in the order the workspace's list uses. `last_used_on` is the UTC date the agent last reached an address by the row (a wildcard row's own, whichever name under it was reached), null when no use is recorded and absent on a block; for an agent's admin it leaves out uses from before the managing team came to the agent. Read only; owners and admins change them on the workspace's list. Owners, admins and the agent's admins (`egress_destination.read`) signed in to the console as a person; anyone else, and any API key, is 403. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -23251,6 +23251,7 @@ export interface components {
             } | null;
             /** Format: date-time */
             created_at: string;
+            last_used_on?: string | null;
         };
         EgressDestinationList: {
             items: components["schemas"]["EgressDestination"][];
@@ -60642,7 +60643,8 @@ export interface operations {
                      *             "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *             "display_name": "Mina Park"
                      *           },
-                     *           "created_at": "2026-12-08T01:00:00.000Z"
+                     *           "created_at": "2026-12-08T01:00:00.000Z",
+                     *           "last_used_on": "2026-12-01"
                      *         }
                      *       ]
                      *     }

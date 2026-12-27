@@ -24,6 +24,8 @@ export const agentAccessKo = {
   "agentEgress.column.address": "주소",
   "agentEgress.column.scope": "허용한 곳",
   "agentEgress.column.secret": "붙는 비밀 값",
+  "agentEgress.column.lastUsed": "마지막 사용",
+  "agentEgress.lastUsed": "마지막 사용 {last}",
   "agentEgress.column.turns": "막힌 턴",
   "agentEgress.column.last": "마지막 시도",
   "agentEgress.column.request": "요청",
@@ -70,17 +72,18 @@ export const agentAccessKo = {
   "agentWebSearch.savedOn":
     "이 에이전트가 다시 워크스페이스의 웹 검색 설정을 따릅니다.",
   "agentWebSearch.savedOff": "이 에이전트는 이제 웹 검색을 쓰지 않습니다.",
-  "agentChannelSearch.title": "Slack 채널 검색",
-  "agentChannelSearch.label": "이 에이전트의 Slack 채널 검색",
+  "agentChannelSearch.title": "공개 채널 검색",
+  "agentChannelSearch.label": "들어가지 않은 공개 채널에서도 찾기",
   "agentChannelSearch.hint":
-    "켜면 Slack에서 부를 때 들어가지 않은 공개 채널의 글도 찾아 답합니다. 끄면 들어가 있는 채널만 읽습니다.",
+    "워크스페이스가 켜 두었을 때만 이 에이전트에서 끌 수 있습니다. 끄면 들어간 채널만 읽습니다. 워크스페이스 어드민만 바꿉니다.",
+  "agentChannelSearch.settings": "워크스페이스 설정",
   "agentChannelSearch.workspaceOff":
-    "워크스페이스 설정에서 꺼져 있어 이 에이전트에서 켤 수 없습니다.",
+    "워크스페이스 설정에서 꺼져 있어 이 에이전트도 들어간 채널만 읽습니다.",
   "agentChannelSearch.unapproved":
-    "Slack 앱을 다시 승인하기 전에는 검색하지 않습니다. 아래 Slack 앱에서 다시 승인할 수 있습니다.",
+    "Slack 앱에 검색 권한이 아직 없습니다. 승인하기 전에는 들어간 채널만 읽습니다.",
   "agentChannelSearch.approvalAfter":
     "Slack 앱에 검색 권한이 없으면, 켠 뒤에 앱을 한 번 더 승인해야 검색합니다.",
-  "agentChannelSearch.savedOn": "이 에이전트의 Slack 채널 검색을 켰습니다.",
+  "agentChannelSearch.savedOn": "이 에이전트의 공개 채널 검색을 켰습니다.",
   "agentChannelSearch.savedOff":
     "이 에이전트는 이제 들어가 있는 채널만 읽습니다.",
 } as const;
@@ -111,6 +114,8 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.column.address": "Address",
   "agentEgress.column.scope": "Allowed for",
   "agentEgress.column.secret": "Secrets sent",
+  "agentEgress.column.lastUsed": "Last used",
+  "agentEgress.lastUsed": "Last used {last}",
   "agentEgress.column.turns": "Turns refused",
   "agentEgress.column.last": "Last attempt",
   "agentEgress.column.request": "Request",
@@ -157,18 +162,19 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agentWebSearch.savedOn":
     "This agent follows the workspace's web search setting again.",
   "agentWebSearch.savedOff": "This agent no longer uses web search.",
-  "agentChannelSearch.title": "Slack channel search",
-  "agentChannelSearch.label": "Slack channel search for this agent",
+  "agentChannelSearch.title": "Public channel search",
+  "agentChannelSearch.label": "Search public channels it hasn't joined",
   "agentChannelSearch.hint":
-    "While on, called in Slack it also finds posts in public channels it is not in. While off, it reads only the channels it is in.",
+    "It can be turned off for this agent only while the workspace has it on. When off, the agent reads only the channels it has joined. Only workspace admins change it.",
+  "agentChannelSearch.settings": "Workspace settings",
   "agentChannelSearch.workspaceOff":
-    "It is off in the workspace settings, so it can't be turned on for this agent.",
+    "It is off in the workspace settings, so this agent reads only the channels it has joined.",
   "agentChannelSearch.unapproved":
-    "It doesn't search until its Slack app is approved again, under Slack app below.",
+    "The Slack app doesn't have the search permission yet. Until it is approved, the agent reads only the channels it has joined.",
   "agentChannelSearch.approvalAfter":
     "If its Slack app lacks the search permission, the app must be approved one more time after you turn this on.",
   "agentChannelSearch.savedOn":
-    "Turned on Slack channel search for this agent.",
+    "Turned on public channel search for this agent.",
   "agentChannelSearch.savedOff":
     "This agent now reads only the channels it is in.",
 };
@@ -200,6 +206,8 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.column.address": "アドレス",
   "agentEgress.column.scope": "許可した範囲",
   "agentEgress.column.secret": "付くシークレット",
+  "agentEgress.column.lastUsed": "最終使用",
+  "agentEgress.lastUsed": "最終使用 {last}",
   "agentEgress.column.turns": "拒否されたターン",
   "agentEgress.column.last": "最後の試行",
   "agentEgress.column.request": "申請",
@@ -247,18 +255,19 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
     "このエージェントは再びワークスペースの Web 検索の設定に従います。",
   "agentWebSearch.savedOff":
     "このエージェントは Web 検索を使わなくなりました。",
-  "agentChannelSearch.title": "Slack チャンネルの検索",
-  "agentChannelSearch.label": "このエージェントの Slack チャンネル検索",
+  "agentChannelSearch.title": "公開チャンネルの検索",
+  "agentChannelSearch.label": "参加していない公開チャンネルも検索",
   "agentChannelSearch.hint":
-    "オンのとき、Slack で呼ばれると参加していない公開チャンネルの投稿も探して答えます。オフのときは、参加しているチャンネルだけを読みます。",
+    "ワークスペースがオンにしているときだけ、このエージェントでオフにできます。オフにすると、参加しているチャンネルだけを読みます。変更できるのはワークスペースの管理者だけです。",
+  "agentChannelSearch.settings": "ワークスペースの設定",
   "agentChannelSearch.workspaceOff":
-    "ワークスペースの設定でオフのため、このエージェントではオンにできません。",
+    "ワークスペースの設定でオフのため、このエージェントも参加しているチャンネルだけを読みます。",
   "agentChannelSearch.unapproved":
-    "Slack アプリを再承認するまで検索しません。下の Slack アプリから再承認できます。",
+    "Slack アプリに検索の権限がまだありません。承認するまでは、参加しているチャンネルだけを読みます。",
   "agentChannelSearch.approvalAfter":
     "Slack アプリに検索の権限がない場合は、オンにしたあとにアプリをもう一度承認すると検索できます。",
   "agentChannelSearch.savedOn":
-    "このエージェントの Slack チャンネル検索をオンにしました。",
+    "このエージェントの公開チャンネルの検索をオンにしました。",
   "agentChannelSearch.savedOff":
     "このエージェントは参加しているチャンネルだけを読むようになりました。",
 };

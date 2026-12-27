@@ -13,6 +13,7 @@ import {
   type AuthorizationPolicy,
   type Caller,
   NOT_FOUND,
+  readsPresentTeamOnly,
   requirePermitted,
   SessionServiceError,
 } from "../access-control/index.ts";
@@ -268,6 +269,9 @@ const viewOf = (
           display_name: record.createdBy.displayName,
         },
   created_at: record.createdAt.toISOString(),
+  ...(record.lastUsedOn === undefined
+    ? {}
+    : { last_used_on: record.lastUsedOn }),
   ...(routed?.(record.host, record.port) === true
     ? {
         notice: PUBLIC_PACKAGE_HOSTS.includes(record.host)
@@ -441,7 +445,15 @@ export function createEgressDestinationService(
       });
       consoleUser(caller);
       // A manager is allowed whatever the id names.
-      const records = await store.listOfAgent(caller.ownerId, agentId);
+      const records = await store.listOfAgent({
+        workspaceId: caller.ownerId,
+        agentId,
+        presentTeamOnly: await readsPresentTeamOnly(
+          authorization,
+          caller,
+          "egress_access.read",
+        ),
+      });
       if (records === null) throw NOT_FOUND();
       return { items: records.map(await viewer(caller.ownerId)) };
     },
