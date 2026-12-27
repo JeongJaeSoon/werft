@@ -196,7 +196,7 @@ Right before a `git push` goes to GitHub, the server checks every commit the rem
 
 The title and body of a pull request, comments and review texts go through the same check before they are sent to GitHub. When one is stopped, it is not sent, and the agent is told which text and which line. A branch that was already pushed stays as it is, so the agent only corrects the text and calls again. Skills are checked by the same scanner as pushes when they are uploaded.
 
-- A file whose name agents may not read is stopped whatever it holds: `.env`, `.env.local`, `.env.prod`, `.npmrc`, `.yarnrc.yml`, `.pypirc`, `.netrc`, `service-account*.json`, `id_rsa*`, `*.pem`, `*.key`, `*.p12` and the like. Samples such as `.env.example` are not stopped. A file already in the repository is stopped too when a commit moves it (with its folder as well) or only changes its permissions. When a file of a stopped name has to go in, a person pushes it. The session's conversation and the notice in its Slack thread name the files that were stopped.
+- A file that is refused by its name is stopped whatever it holds: `.env`, `.env.local`, `.env.prod`, `.npmrc`, `.yarnrc.yml`, `.pypirc`, `.netrc`, `service-account*.json`, `id_rsa*`, `*.pem`, `*.key`, `*.p12` and the like. Samples such as `.env.example` are not stopped. A file already in the repository is stopped too when a commit moves it (with its folder as well) or only changes its permissions. When a file of a stopped name has to go in, a person pushes it. The session's conversation and the notice in its Slack thread name the files that were stopped.
 - The agent is told only the file, the line, the name of the rule and the steps to fix it. It is not told the value, and a file name a value is found in is withheld too. The agent takes the value out of the commits and pushes again, or tells the requester when it cannot.
 - The check goes by gitleaks' default rules. It never uses the repository's `.gitleaks.toml`, not even the default branch's, nor a `gitleaks:allow` comment or `.gitleaksignore` in the push.
 - When something that is not a secret is found, a person adds one line, `<path>:<rule>:<line>`, to `.gitleaksignore` on the default branch on GitHub. That line is not found from the next push on. File names, commit messages and authors take no exception: correct them and make the commit again.
@@ -217,7 +217,7 @@ The output of `git push` shows the reason, and the `push` receipt records it in 
 | `non_fast_forward` | `REVISION_CONFLICT` | Someone else moved the branch during the push. Fetch it, build on it and push again |
 | `unrelated_history` | `FORBIDDEN` | The commit shares no history with the repository. It may be another repository's content |
 | `internal_registry_address` | `FORBIDDEN` | A lockfile or another file holds a package registry address that means something only inside this installation |
-| `secret_found` | `FORBIDDEN` | A new commit holds what looks like a secret, or a file whose name agents may not read ([secret check](#secret-check)) |
+| `secret_found` | `FORBIDDEN` | A new commit holds what looks like a secret, or a file that is refused by its name ([secret check](#secret-check)) |
 | `secret_check_unfinished` | `BACKEND_UNAVAILABLE` | The secret check did not finish. Push again |
 | `no_push_credential` | `FORBIDDEN` | No push credential is configured for the repository |
 | `github_refused` | `GITHUB_REFUSED` | The agent's or the workspace's GitHub settings refused it (see `reason_code`) |

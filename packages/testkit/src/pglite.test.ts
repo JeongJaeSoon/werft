@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import { createHash, randomBytes } from "node:crypto";
 import {
   copyFileSync,
@@ -18,6 +25,7 @@ import {
   type KeySources,
   keySources,
   migratedDataDir,
+  migratedPGlite,
 } from "./pglite.ts";
 
 const KEY = randomBytes(8).toString("hex");
@@ -215,4 +223,302 @@ describe("migrated data directory cache", () => {
     },
     MIGRATE_MS,
   );
+});
+
+describe("a migrated database used again", () => {
+  /** Changes when PostgreSQL is started again, so it names one database. */
+  const STARTED = "SELECT pg_postmaster_start_time()::text AS answer";
+
+  const answer = async (client: PGlite, sql: string) =>
+    (await client.query<{ answer: unknown }>(sql)).rows[0]?.answer;
+
+  // What one test leaves behind, and the question that would show it to the
+  // next one.
+  const LEFT: [what: string, leave: string, look: string][] = [
+    [
+      "a row",
+      `INSERT INTO workspaces (id, slug, name)
+       VALUES (gen_random_uuid(), 'left', 'left')`,
+      "SELECT count(*)::int AS answer FROM workspaces",
+    ],
+    [
+      "a changed row of the migrations",
+      "UPDATE settings_generation SET generation = generation + 1",
+      "SELECT generation::int AS answer FROM settings_generation",
+    ],
+    [
+      "a deleted row of the migrations",
+      "DELETE FROM login_settings",
+      "SELECT count(*)::int AS answer FROM login_settings",
+    ],
+    [
+      "an emptied table",
+      "TRUNCATE storage_usage, login_settings",
+      `SELECT (SELECT count(*) FROM storage_usage) * 10
+              + (SELECT count(*) FROM login_settings) || '' AS answer`,
+    ],
+    [
+      "a sequence moved on",
+      "SELECT nextval('slack_outbox_seq_seq')",
+      `SELECT last_value || ' ' || is_called AS answer
+       FROM slack_outbox_seq_seq`,
+    ],
+    [
+      "a role and what it was granted",
+      `CREATE ROLE left_role;
+       GRANT SELECT ON sessions TO left_role;
+       GRANT left_role TO CURRENT_USER`,
+      `SELECT (SELECT count(*) FROM pg_roles WHERE rolname = 'left_role')
+              || ' ' || (SELECT relacl::text IS NULL FROM pg_class
+                         WHERE oid = 'sessions'::regclass) AS answer`,
+    ],
+    [
+      "a privilege taken away from everyone",
+      "REVOKE EXECUTE ON FUNCTION now() FROM PUBLIC",
+      `SELECT proacl::text IS NULL AS answer FROM pg_proc
+       WHERE oid = 'now()'::regprocedure`,
+    ],
+    [
+      "a setting of the session",
+      "SET statement_timeout = '7s'; SET testkit.mark = 'yes'",
+      `SELECT current_setting('statement_timeout') || ' '
+              || coalesce(current_setting('testkit.mark', true), 'none')
+              AS answer`,
+    ],
+    [
+      "a setting of the role",
+      "ALTER ROLE CURRENT_USER SET lock_timeout = '7s'",
+      "SELECT count(*)::int AS answer FROM pg_db_role_setting",
+    ],
+    [
+      "a search path",
+      "SET search_path = pg_catalog",
+      "SELECT current_schemas(false)::text AS answer",
+    ],
+    [
+      "another role in use",
+      "CREATE ROLE left_role; SET ROLE left_role",
+      "SELECT current_user::text AS answer",
+    ],
+    [
+      "foreign keys and triggers turned off",
+      "SET session_replication_role = 'replica'",
+      "SELECT current_setting('session_replication_role') AS answer",
+    ],
+    [
+      "a temporary table over a real one",
+      "CREATE TEMP TABLE sessions (id int)",
+      "SELECT 'sessions'::regclass::oid = 'public.sessions'::regclass AS answer",
+    ],
+    [
+      "an advisory lock",
+      "SELECT pg_advisory_lock(4095)",
+      "SELECT count(*)::int AS answer FROM pg_locks WHERE locktype = 'advisory'",
+    ],
+    [
+      "a prepared statement",
+      "PREPARE left_statement AS SELECT 1",
+      `SELECT count(*)::int AS answer FROM pg_prepared_statements
+       WHERE name = 'left_statement'`,
+    ],
+    [
+      "a channel listened to",
+      "LISTEN left_channel",
+      "SELECT count(*)::int AS answer FROM pg_listening_channels()",
+    ],
+    [
+      "a table, and a file for it",
+      "CREATE TABLE left_table AS SELECT generate_series(1, 5000) AS id",
+      "SELECT to_regclass('left_table')::text AS answer",
+    ],
+    [
+      "a value that made the memory grow",
+      "SELECT set_config('testkit.mark', repeat('x', 100000000), false)",
+      `SELECT length(coalesce(current_setting('testkit.mark', true), ''))
+              AS answer`,
+    ],
+    [
+      "a table dropped",
+      "DROP TABLE login_settings",
+      "SELECT to_regclass('login_settings')::text AS answer",
+    ],
+    [
+      "a function changed",
+      `CREATE OR REPLACE FUNCTION testkit_agent_budget() RETURNS trigger
+       LANGUAGE plpgsql AS 'BEGIN RETURN NULL; END'`,
+      `SELECT md5(prosrc) AS answer FROM pg_proc
+       WHERE oid = 'testkit_agent_budget()'::regprocedure`,
+    ],
+    [
+      "a trigger turned off",
+      "ALTER TABLE agents DISABLE TRIGGER ALL",
+      `SELECT string_agg(tgenabled::text, '' ORDER BY tgname) AS answer
+       FROM pg_trigger WHERE tgrelid = 'agents'::regclass`,
+    ],
+    [
+      "an index dropped and a policy added",
+      `ALTER TABLE users DROP CONSTRAINT users_email_unique;
+       CREATE POLICY left_policy ON users USING (false);
+       ALTER TABLE users ENABLE ROW LEVEL SECURITY`,
+      `SELECT (SELECT count(*) FROM pg_index
+               WHERE indrelid = 'users'::regclass) || ' '
+              || (SELECT count(*) FROM pg_policy) || ' '
+              || (SELECT relrowsecurity FROM pg_class
+                  WHERE oid = 'users'::regclass) AS answer`,
+    ],
+    [
+      "files rewritten",
+      "ALTER TABLE users ALTER COLUMN email TYPE varchar(300); CHECKPOINT",
+      "SELECT pg_relation_filepath('users') AS answer",
+    ],
+  ];
+
+  test.each(LEFT)(
+    "shows the next test nothing of %s",
+    async (_, leave, look) => {
+      const first = await migratedPGlite();
+      const started = await answer(first, STARTED);
+      const before = await answer(first, look);
+      await first.exec(leave);
+      const left = await answer(first, look);
+      expect(left).not.toEqual(before);
+      await first.close();
+
+      const next = await migratedPGlite();
+      try {
+        expect(await answer(next, STARTED)).toEqual(started);
+        expect(await answer(next, look)).toEqual(before);
+        // The same transaction and file numbers are given out again here.
+        await next.exec(leave);
+        expect(await answer(next, look)).toEqual(left);
+      } finally {
+        await next.close();
+      }
+    },
+  );
+
+  // What a statement reads comes from memory, so none above sees a file.
+  test("has the files it was opened with, byte for byte", async () => {
+    const files = async (client: PGlite) => {
+      // A dump carries the second it was made in.
+      setSystemTime(new Date("2026-01-01T00:00:00Z"));
+      try {
+        return Bun.hash(await (await client.dumpDataDir("none")).arrayBuffer());
+      } finally {
+        setSystemTime();
+      }
+    };
+    const first = await migratedPGlite();
+    const before = await files(first);
+    await first.exec(
+      "UPDATE settings_generation SET generation = generation + 1",
+    );
+    await first.exec("CHECKPOINT");
+    expect(await files(first)).not.toBe(before);
+    await first.close();
+    const next = await migratedPGlite();
+    try {
+      expect(await files(next)).toBe(before);
+    } finally {
+      await next.close();
+    }
+  });
+
+  // What keeps a database from being handed on at all.
+  const SPENT: [
+    what: string,
+    use: (client: PGlite) => unknown | Promise<unknown>,
+  ][] = [
+    ["a transaction left open", (client) => client.exec("BEGIN")],
+    [
+      "a transaction still running",
+      async (client) => {
+        const { promise, resolve } = Promise.withResolvers<void>();
+        client
+          .transaction(async () => {
+            resolve();
+            await new Promise(() => {});
+          })
+          .catch(() => {});
+        await promise;
+      },
+    ],
+    [
+      "a statement still running",
+      (client) => {
+        client.query("SELECT 1").catch(() => {});
+      },
+    ],
+    ["a listener", (client) => client.listen("left_channel", () => {})],
+    [
+      "a listener added in a transaction",
+      (client) =>
+        client.transaction((tx) => tx.listen("left_channel", () => {})),
+    ],
+    ["the module itself", (client) => client.Module.HEAPU8.length],
+    [
+      "a library loaded since",
+      (client) => client.query("SELECT to_tsvector('english', 'left')"),
+    ],
+  ];
+
+  test.each(SPENT)("is not one closed with %s", async (_, use) => {
+    const first = await migratedPGlite();
+    const started = await answer(first, STARTED);
+    await use(first);
+    await first.close();
+    const next = await migratedPGlite();
+    try {
+      expect(await answer(next, STARTED)).not.toEqual(started);
+    } finally {
+      await next.close();
+    }
+  });
+
+  test("is never one that is still open", async () => {
+    const [one, other] = await Promise.all([
+      migratedPGlite(),
+      migratedPGlite(),
+    ]);
+    try {
+      expect(await answer(one, STARTED)).not.toEqual(
+        await answer(other, STARTED),
+      );
+    } finally {
+      await Promise.all([one.close(), other.close()]);
+    }
+  });
+
+  test("cannot be reached by the test that closed it", async () => {
+    const first = await migratedPGlite();
+    const started = await answer(first, STARTED);
+    first.query = () => Promise.reject(new Error("a spy left behind"));
+    await first.close();
+    const next = await migratedPGlite();
+    try {
+      expect(await answer(next, STARTED)).toEqual(started);
+      expect(first.closed).toBe(true);
+      expect(first.exec("DELETE FROM login_settings")).rejects.toThrow(
+        "PGlite is closed",
+      );
+      expect(first.close()).rejects.toThrow("PGlite is closed");
+      expect(next.closed).toBe(false);
+    } finally {
+      await next.close();
+    }
+  });
+
+  test("keeps the two kinds of agent budget apart", async () => {
+    const budget = "SELECT to_regproc('testkit_agent_budget')::text AS answer";
+    for (const [agentBudgets, expected] of [
+      [true, "testkit_agent_budget"],
+      [false, null],
+      [true, "testkit_agent_budget"],
+      [false, null],
+    ] as const) {
+      const client = await migratedPGlite({ agentBudgets });
+      expect(await answer(client, budget)).toBe(expected);
+      await client.close();
+    }
+  });
 });

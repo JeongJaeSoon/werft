@@ -126,6 +126,24 @@ export function createModelCallRecordsDropped() {
   };
 }
 
+export const PACKAGES_BLOCKED_METRIC = `${METRIC_PREFIX}_malicious_packages_blocked_total`;
+
+/** How many downloads of versions known to be malicious were refused. */
+export function createPackagesBlocked() {
+  let blocked = 0;
+  return {
+    add() {
+      blocked += 1;
+    },
+    ...counterOf(() => ({
+      name: "malicious_packages_blocked_total",
+      type: "counter",
+      help: "Package versions known to be malicious that were refused to a session, as recorded by this api process since it started. One version counts once for each attempt of a session.",
+      samples: [{ labels: {}, value: blocked }],
+    })),
+  };
+}
+
 export const MODEL_CALL_DAYS_UNLIKE_METRIC = `${METRIC_PREFIX}_model_call_days_unlike_total`;
 
 /** How often a read of a month found its days added up unlike its calls. */
@@ -209,6 +227,7 @@ export function apiCounters(logger: Pick<StructuredLogger, "info">) {
   const modelCallRecordsDropped = createModelCallRecordsDropped();
   const modelCallDaysUnlike = createModelCallDaysUnlike();
   const dbConnectionWaits = createDbConnectionWaits();
+  const packagesBlocked = createPackagesBlocked();
   const families = () =>
     [
       slackEventResponses,
@@ -216,9 +235,11 @@ export function apiCounters(logger: Pick<StructuredLogger, "info">) {
       modelCallRecordsDropped,
       modelCallDaysUnlike,
       dbConnectionWaits,
+      packagesBlocked,
     ].map((counter) => counter.family());
   return {
     dbConnectionWaits,
+    packagesBlocked,
     slackEventResponses,
     authorizerRefusals,
     modelCallRecordsDropped,

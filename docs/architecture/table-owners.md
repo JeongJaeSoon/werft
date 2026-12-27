@@ -155,6 +155,9 @@
 | `memory_revisions` | `memory` | Logbuch. 파일의 revision. `memory/memory-store.ts`가 쓴다 |
 | `memory_tombstones` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `memory_workspace_settings` | `memory` | Logbuch. 워크스페이스의 기억 상한. 턴을 내줄 때와 거둘 때 읽는다(`memory/ceiling.ts`, `memory/memory-store.ts`) |
+| `package_advisory_list` | `package-security` | Kiel. 한 행. 지금 쓰는 악성 패키지·고친 버전 목록 파일과, 새 목록을 마지막으로 받아 본 때와 그 결과 |
+| `package_versions` | `package-security` | Kiel. 세션들이 설치한 공개 패키지의 버전마다 한 행. 세션을 적지 않고, 세션을 정리해도 남는다 |
+| `session_package_versions` | `package-security` | Kiel. 어느 세션이 어느 버전을 설치했나. 기다리는 기간 전에 받은 것은 그 까닭(고친 버전, 잠금 파일)도 둔다 |
 | `look_around_channels` | `routines` | Wache. 둘러보기 회차가 볼 채널마다 한 줄: 읽었는지, 못 읽은 까닭, 글의 개수. 읽은 글은 없다. 에이전트가 자기 말로 정리한 몇 줄은 회차의 세션에 넘기거나 회차가 끝날 때 비운다. 회차가 지워지면 같이 지워진다 |
 | `look_around_marks` | `routines` | Wache. 둘러보기가 보는 저장소의 바뀜 표지(기본 브랜치의 최신 커밋, 이슈와 PR의 마지막 바뀜, 끝난 CI 실행)를 저장소와 종류마다 한 줄. api가 GitHub에서 읽어 쓰고, slack이 회차를 열지 정할 때 읽는다. 읽지 못하면 비운다 |
 | `routine_proposals` | `routines` | Wache. 사람이 Slack 채널에서 청한 routine의 초안 카드. 모델이 읽은 초안만 두고 스레드 글은 없다. 누가 [시작]을 누르면 routine을 만들고 `started`, 기한이 지나면 `expired`. 제안한 turn이 지워지면 같이 지워진다 |

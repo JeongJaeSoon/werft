@@ -16,6 +16,7 @@ import {
   EGRESS_AUTHORIZER_REFUSED_EVENT,
   MODEL_CALL_DAYS_UNLIKE_METRIC,
   MODEL_CALL_RECORDS_DROPPED_METRIC,
+  PACKAGES_BLOCKED_METRIC,
   SLACK_EVENT_RESPONSES_METRIC,
   serveApiMetrics,
 } from "./api-metrics.ts";
@@ -197,6 +198,7 @@ describe("the egress authorizer listener's refusals", () => {
     counters.modelCallRecordsDropped.add(3);
     counters.modelCallDaysUnlike.add();
     for (const ms of [0, 0, 30, 7_000]) counters.dbConnectionWaits.observe(ms);
+    counters.packagesBlocked.add();
     const server = serveApiMetrics(
       { METRICS_PORT: "0" },
       counters,
@@ -230,6 +232,7 @@ describe("the egress authorizer listener's refusals", () => {
       "_sum 7.03",
       "_count 4",
     ]);
+    expect(text).toContain(`\n${PACKAGES_BLOCKED_METRIC} 1\n`);
   });
 });
 

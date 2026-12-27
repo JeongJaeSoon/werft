@@ -81,6 +81,10 @@ export const OTEL_METRICS = {
     name: "werft.launch_queue.oldest_wait",
     unit: "s",
   },
+  package_advisory_list_age_seconds: {
+    name: "werft.package_advisory_list.age",
+    unit: "s",
+  },
   seat_handover_requested_total: {
     name: "werft.seat_handover.requested",
     unit: "{worker}",
@@ -198,6 +202,10 @@ export const OTEL_METRICS = {
   api_db_connection_wait_seconds: {
     name: "werft.api.db_connection.wait",
     unit: "s",
+  },
+  malicious_packages_blocked_total: {
+    name: "werft.malicious_packages.blocked",
+    unit: "{package}",
   },
 } as const satisfies Record<string, { name: string; unit: string }>;
 

@@ -125,7 +125,8 @@ jobs:
                   scripts/test-ops.sh | scripts/prepare-xfs.sh | infra/test-ops.env.example | tests/fixtures/test-ops-release-manifest.json | \
                   .github/workflows/images.yml | .github/scripts/ci-plan.sh | .github/scripts/image-* | \
                   .github/scripts/test-ops-bundle.sh | .github/scripts/supply-chain-verdict.sh | \
-                  .github/scripts/npm-audit.ts | .github/vulnerability-exceptions.json) ;;
+                  .github/scripts/npm-audit.ts | .github/vulnerability-exceptions.json | \
+                  package-advisories-v1.gz | .github/scripts/package-advisories*) ;;
                 *) continue ;;
               esac
               images=build
@@ -540,6 +541,13 @@ jobs:
           ARCH: ${{ matrix.arch }}
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/image-cache-to.sh >>"$GITHUB_OUTPUT"
+      # What the proxy and the server judge package installs by until they
+      # fetch a newer one, and where nothing can be fetched. No list, no image.
+      - if: matrix.app != 'worker'
+        uses: ./.github/actions/bun-setup
+      - name: Package advisory list
+        if: matrix.app != 'worker'
+        run: .github/scripts/package-advisories-fetch.sh
       - id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:

@@ -238,7 +238,7 @@ integration("an ask racing a decision on PostgreSQL", () => {
     for (let i = 0; i < 100 && waiting === 0; i += 1) {
       await Bun.sleep(20);
       const { rows } = await pool.query<{ n: string }>(
-        "SELECT count(*)::text AS n FROM pg_locks WHERE NOT granted",
+        "SELECT count(*)::text AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
       );
       waiting = Number(rows[0]?.n ?? 0);
     }

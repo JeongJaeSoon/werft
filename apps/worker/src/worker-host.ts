@@ -500,7 +500,7 @@ export class WorkerHost {
         ? { policyDigest: permissionPolicyDigest(claim.runtime_config) }
         : {}),
     });
-    const toolAudit = new ToolAuditCollector({
+    const toolAudit = new ToolAuditCollector(claim.runtime_config, {
       scrubber: () => this.scrubber,
       turnId: () => this.scope.turn_id,
       requestOf: (localId) => this.pending?.requestOf(localId),

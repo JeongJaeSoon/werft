@@ -55,7 +55,10 @@ import { createApiApp } from "./app.ts";
 import { ConsoleNotifier } from "./console-notifier.ts";
 import { DatabaseApiKeyStore } from "./keys.ts";
 import { registerConsoleRoutes } from "./routes/sessions/console-stream.ts";
-import { registerEventRoutes } from "./routes/sessions/events.ts";
+import {
+  registerEventRoutes,
+  SSE_KEEPALIVE_MS,
+} from "./routes/sessions/events.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { PostgresSessionNotifier } from "./session-notifier.ts";
 import {
@@ -174,6 +177,7 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
   let db: NodePgDatabase<typeof schema>;
   let notifier: PostgresSessionNotifier;
   let app: ReturnType<typeof createApiApp>;
+  let productApp: ReturnType<typeof createApiApp>;
   let apiKeyApp: ReturnType<typeof createApiApp>;
   let consoleApp: ReturnType<typeof createApiApp>;
   let consoleNotifier: ConsoleNotifier;
@@ -245,18 +249,21 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
     for (let i = 0; i < 200 && !notifier.listening; i += 1) await Bun.sleep(10);
     expect(notifier.listening).toBe(true);
     const logger = createLogger({ sinks: [sink] });
-    app = createApiApp({
-      keyStore: storedKeys(db),
-      logger,
-      registerRoutes: (router) => {
-        registerSessionRoutes(router, service);
-        registerEventRoutes(router, service, {
-          wakeup: notifier,
-          keepaliveMs: KEEPALIVE_MS,
-          logger,
-        });
-      },
-    });
+    const sessionsApp = (keepaliveMs: number) =>
+      createApiApp({
+        keyStore: storedKeys(db),
+        logger,
+        registerRoutes: (router) => {
+          registerSessionRoutes(router, service);
+          registerEventRoutes(router, service, {
+            wakeup: notifier,
+            keepaliveMs,
+            logger,
+          });
+        },
+      });
+    app = sessionsApp(KEEPALIVE_MS);
+    productApp = sessionsApp(SSE_KEEPALIVE_MS);
     apiKeyApp = createApiApp({
       logger,
       keyStore: new DatabaseApiKeyStore(db),
@@ -381,7 +388,9 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
     const sessionId = await createdSession();
     for (let i = 0; i < 10; i += 1) await appendLikeWorker(sessionId, 100);
 
-    const full = await stream(sessionId);
+    // The key is read again within half a keepalive and the stream ends if that
+    // is late, which 150 ms on a loaded machine is.
+    const full = await stream(sessionId, {}, productApp);
     expect(full.status).toBe(200);
     expect(full.headers.get("Content-Type")).toBe("text/event-stream");
     const all = await collect(
@@ -403,7 +412,11 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
     }
 
     const half = ids[499];
-    const resumed = await stream(sessionId, { "Last-Event-ID": half ?? "" });
+    const resumed = await stream(
+      sessionId,
+      { "Last-Event-ID": half ?? "" },
+      productApp,
+    );
     const rest = await collect(resumed, (frames) =>
       frames.some((f) => f.id === ids[999]),
     );

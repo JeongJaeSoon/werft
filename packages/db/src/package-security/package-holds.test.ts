@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { receiptIdParamsSchema } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -123,6 +123,34 @@ describe("recordPackageHold", () => {
     expect(
       (await recordPackageHold(db, report("wek_live", "2.0.1"))).outcome,
     ).toBe("recorded");
+  });
+
+  test("a release known to be malicious is a receipt of its own, naming the advisory and no date", async () => {
+    const token = randomBytes(24).toString("hex");
+    await seed({ token });
+    const of = { tokenHash: hashOf(token), registry: "npm" };
+    await recordPackageHold(db, report(token));
+    const refused = { ...of, package: "left-pad", advisoryId: "MAL-2026-1" };
+    for (const version of ["2.0.0", "*"]) {
+      expect(
+        (await recordPackageHold(db, { ...refused, version })).outcome,
+      ).toBe("recorded");
+    }
+    expect(
+      (await recordPackageHold(db, { ...refused, version: "2.0.0" })).outcome,
+    ).toBe("duplicate");
+    const rows = (await db.select().from(receipts)).filter(
+      ({ result }) =>
+        (result as { reason_code?: string }).reason_code === "known_malware",
+    );
+    expect(
+      rows.map(({ error }) => (error as { message: string }).message).sort(),
+    ).toEqual([
+      "left-pad is known to be malicious (MAL-2026-1)",
+      "left-pad@2.0.0 is known to be malicious (MAL-2026-1)",
+    ]);
+    expect(rows[0]?.result).toMatchObject({ advisory_id: "MAL-2026-1" });
+    expect(rows[0]?.result).not.toHaveProperty("available_at");
   });
 
   test("a token of another purpose, a revoked one or an expired one records nothing", async () => {
