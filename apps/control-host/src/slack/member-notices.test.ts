@@ -24,6 +24,28 @@ afterAll(async () => {
   await close();
 });
 
+// First: the permissions a version asks for are new to a database once.
+test("apps a new version needs approved are told to who may approve them, and a lost answer is not sent again", async () => {
+  const w = await world(db);
+  await w.staleAgentApp();
+  await w.staleAgentApp();
+  let lost = false;
+  await step(db, async (...sent) => {
+    const response = await fetch(...sent);
+    if (lost) return response;
+    lost = true;
+    throw new Error("the connection closed before the answer");
+  });
+  await step(db);
+  expect((await w.statuses()).sort()).toEqual(["sent", "uncertain"]);
+  for (const admin of [w.from, w.to]) {
+    expect(w.told(admin).map((message) => message.text)).toEqual([
+      expect.stringContaining("회원님이 승인할 앱은 2개입니다"),
+    ]);
+    expect(JSON.stringify(w.told(admin))).not.toContain("문서");
+  }
+});
+
 test("a transfer reaches both people, and a revoke the key's owner, once each", async () => {
   const w = await world(db);
   await w.revokeKey();

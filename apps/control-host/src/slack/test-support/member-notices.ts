@@ -2,6 +2,7 @@
 // Slack, with two linked admins to tell things to.
 import { randomBytes, randomUUID } from "node:crypto";
 import {
+  agentIdentities,
   createPostgresLoginMethodStore,
   createPostgresSecretStore,
   type Database,
@@ -19,6 +20,8 @@ import {
   webSessions,
   workspaces,
 } from "@werft-ai/db";
+import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
+import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { SecretKey } from "@werft-ai/platform";
 import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import { eq } from "drizzle-orm";
@@ -185,6 +188,47 @@ export function memberNoticeWorld() {
           },
           actor: { actor_user_id: from.id, agent_id: null },
         }),
+      /** An agent whose installed Slack app lacks what this build asks for. */
+      staleAgentApp: async () => {
+        const agentId = randomUUID();
+        await fixtureAgent(db, {
+          id: agentId,
+          workspaceId,
+          managingTeamId: await fixtureTeam(db, workspaceId),
+          slug: `a-${agentId.slice(0, 8)}`,
+          name: "문서",
+        });
+        const id = randomUUID();
+        const agentAppId = `A${randomBytes(4).toString("hex").toUpperCase()}`;
+        await db.insert(slackApps).values({
+          id,
+          workspaceId,
+          kind: "agent",
+          agentId,
+          state: "created",
+          appId: agentAppId,
+          clientId: `1.${agentAppId}`,
+          redirectUrl: "https://example.invalid/slack/callback",
+          botScopes: ["chat:write"],
+        });
+        const installationId = randomUUID();
+        await db.insert(slackInstallations).values({
+          id: installationId,
+          workspaceId,
+          appId: agentAppId,
+          teamId: TEAM,
+        });
+        await db.insert(agentIdentities).values({
+          id: randomUUID(),
+          workspaceId,
+          agentId,
+          provider: "slack_bot",
+          installationId,
+          externalPrincipalId: "U1",
+          credentialRef: `slack_app:${id}/slack_bot_token`,
+          status: "active",
+        });
+      },
       statuses: async () =>
         (
           await db

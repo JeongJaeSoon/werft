@@ -52,6 +52,18 @@ describe.skipIf(testDatabaseUrl() === undefined)("member notices", () => {
     });
   }, 60_000);
 
+  test("several `slack` roles of a new version at once tell each admin of the apps to approve once", async () => {
+    await withPools(4, async (dbs) => {
+      const w = await world(dbs[0]);
+      for (let i = 0; i < 3; i += 1) await w.staleAgentApp();
+      await Promise.all(dbs.map((db) => step(db)));
+      await step(dbs[0]);
+      expect(w.told(w.from)).toHaveLength(1);
+      expect(w.told(w.to)).toHaveLength(1);
+      expect(await w.statuses()).toEqual(["sent", "sent"]);
+    });
+  }, 60_000);
+
   test("the role's pass sends them, once", async () => {
     await withPools(1, async ([db], url) => {
       const w = await world(db);
