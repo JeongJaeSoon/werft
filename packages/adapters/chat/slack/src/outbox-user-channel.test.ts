@@ -150,6 +150,14 @@ describe("a row for a person", () => {
     });
   }
 
+  test("the message to an approver is not named after the work it waits on", async () => {
+    const sent = await deliver(person("approval_dm"), null, {
+      ...agent,
+      taskTitle: "Fix the login",
+    });
+    expect(sent.names).toEqual(["Werft · Notes Agent"]);
+  });
+
   test("a post Slack did not take waits for its next try, posted nowhere else", async () => {
     fakeSlack.failures.set("chat.postMessage", "internal_error");
     try {

@@ -1119,7 +1119,7 @@ describe("once one person has answered, the calls to the others", () => {
       await remindParkedGroups(db, ON);
       await db
         .update(slackOutbox)
-        .set({ status: "sent", slackTs: THREAD, sentAt: new Date() })
+        .set({ status: "sent", slackTs: THREAD })
         .where(eq(slackOutbox.sessionId, w.sessionId));
       const { cards } = createPostgresSlackOutboxStore(db);
       if (!cards) throw new Error("no cards");
