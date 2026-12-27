@@ -11836,7 +11836,7 @@ export interface components {
             /** @description True when the routine that opened the session was deleted and the caller may read its agent; `routine_source` is then `{ withheld: true }`. Absent otherwise. */
             routine_deleted?: boolean;
             /**
-             * @description The session's name: the `title` it was created or renamed with, or else one derived from its first message (whitespace collapsed, cut to 80 characters with a trailing ellipsis). Null for sessions created before titles existed and for a first message with no text.
+             * @description The session's name: the `title` it was created or renamed with, or else one derived from its first message (whitespace collapsed, cut to 80 characters with a trailing ellipsis). Null for sessions created before titles existed and for a first message with no text. A session a routine opened is named after the routine: until a person renames it, a caller who may not read that routine gets null and does not find the session by it.
              * @default null
              */
             title: string | null;
@@ -12100,7 +12100,7 @@ export interface components {
             /** @description True when the routine that opened the session was deleted and the caller may read its agent; `routine_source` is then `{ withheld: true }`. Absent otherwise. */
             routine_deleted?: boolean;
             /**
-             * @description The session's name: the `title` it was created or renamed with, or else one derived from its first message (whitespace collapsed, cut to 80 characters with a trailing ellipsis). Null for sessions created before titles existed and for a first message with no text.
+             * @description The session's name: the `title` it was created or renamed with, or else one derived from its first message (whitespace collapsed, cut to 80 characters with a trailing ellipsis). Null for sessions created before titles existed and for a first message with no text. A session a routine opened is named after the routine: until a person renames it, a caller who may not read that routine gets null and does not find the session by it.
              * @default null
              */
             title: string | null;

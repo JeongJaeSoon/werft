@@ -177,6 +177,7 @@ import { messageStartsOver, openNewContext } from "./recovery-control.ts";
 import { releaseStanding } from "./release-follow.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
 import { resultParts } from "./result-parts.ts";
+import { routineTitlesWithheld } from "./routine-titles.ts";
 import {
   agentBudgetRefusesSession,
   agentIsDeleted,
@@ -1354,6 +1355,8 @@ export function createPostgresSessionReader(
       ));
     const costSeen = viewer && (await sessionCostsSeen(executor, viewer, ids));
     const wakeups = await sessionWakeups(executor, ids);
+    const titlesWithheld =
+      viewer && (await routineTitlesWithheld(executor, viewer, ids));
     return rows.map(({ session: row, awaiting, lastEventAt }) => {
       const mine = openTurns.filter((turn) => turn.sessionId === row.id);
       const current = mine
@@ -1366,6 +1369,7 @@ export function createPostgresSessionReader(
         id: row.id,
         ...startingRoutineOf(row),
         ...withheldTitle(row, firstTurnOf(row)?.sourceDeletedAt ?? null),
+        ...(titlesWithheld?.has(row.id) ? { title: null } : {}),
         preview: row.preview,
         agent_hidden: saved !== undefined && usable?.has(saved.id) === false,
         agent:

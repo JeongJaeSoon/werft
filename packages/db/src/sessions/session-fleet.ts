@@ -34,6 +34,7 @@ import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { answerableRefs, openPlaces } from "./pending-requests.ts";
 import { publicStatusOfSessionIs } from "./pending-status.ts";
 import { requesterDeparted } from "./requester-departed.ts";
+import { routineTitleWithheld } from "./routine-titles.ts";
 import { sessionPart, sessionParts } from "./session-parts.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
@@ -106,8 +107,9 @@ function filterSessions(
     q === undefined
       ? undefined
       : or(
-          // A title withheld for its deleted message finds nothing.
-          sql`(${sessions.title} ILIKE ${containsPattern(q)} AND ${sources.titleDeletedAt("sessions")} IS NULL)`,
+          // A title withheld, for its deleted message or as a routine's name,
+          // finds nothing.
+          sql`(${sessions.title} ILIKE ${containsPattern(q)} AND ${sources.titleDeletedAt("sessions")} IS NULL AND NOT ${routineTitleWithheld(db, viewer)})`,
           ID_PREFIX.test(q)
             ? sql`${sessions.id}::text LIKE ${`${q}%`}`
             : undefined,

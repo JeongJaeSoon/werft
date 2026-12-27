@@ -18,6 +18,7 @@ import { eq, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresConsoleChanges,
+  createPostgresSessionControl,
   createPostgresSessionFleet,
   createPostgresSessionReader,
   createPostgresUsageReader,
@@ -872,5 +873,101 @@ describe("the fleet reads the sessions the list shows", () => {
       own: "not seen",
       agentless: "not told",
     });
+  });
+
+  // Last, for its sessions are in no count above.
+  test("[보안] a routine's name on its session is told and searched only inside its agent, until a person renames the session", async () => {
+    const [release] = await db
+      .select({ id: agentReleases.id })
+      .from(agentReleases)
+      .where(eq(agentReleases.agentId, agentB));
+    const opened = randomUUID();
+    const fork = randomUUID();
+    await db.insert(sessions).values(
+      [
+        {
+          id: opened,
+          title: "Nightly ledger sweep",
+          requesterKind: "routine" as const,
+          requesterId: randomUUID(),
+        },
+        {
+          id: fork,
+          title: "A fork of it",
+          forkedFromSessionId: opened,
+          forkedFromRevision: 1,
+        },
+      ].map((row) => ({
+        ownerId: ws,
+        workspaceId: ws,
+        repoUrl: "https://example.invalid/repo.git",
+        branch: "main",
+        createdByUserId: requester,
+        agentReleaseId: release?.id,
+        ...sessionPinColumns(),
+        status: "idle" as const,
+        ...row,
+      })),
+    );
+    const reader = createPostgresSessionReader(db);
+    const told = async (viewer: SessionViewer, q: string) => {
+      const listed = await reader.listSessions(ws, { limit: 100 }, viewer);
+      const found = await reader.listSessions(ws, { limit: 100, q }, viewer);
+      return {
+        list: listed.items.find(({ id }) => id === opened)?.title,
+        detail: (await reader.getSession(ws, opened, viewer))?.title,
+        source: (await reader.getSession(ws, fork, viewer))?.forked_from?.title,
+        found: found.items.map(({ id }) => id),
+      };
+    };
+    const everywhere = (title: string) => ({
+      list: title,
+      detail: title,
+      source: title,
+      found: [opened],
+    });
+    const withheld = { list: null, detail: null, source: null, found: [] };
+    const key: SessionViewer = {
+      userId: null,
+      apiKeyId: randomUUID(),
+      agentIds: [],
+      keyAgentId: agentB,
+    };
+    expect(await told(viewerOf(requester), "ledger")).toEqual(
+      everywhere("Nightly ledger sweep"),
+    );
+    expect(await told(key, "ledger")).toEqual(withheld);
+    for (const sessionId of [opened, fork]) {
+      await db
+        .insert(sessionShares)
+        .values({ sessionId, ownerId: ws, workspaceId: ws, scope: "people" });
+      await db.insert(sessionShareTargets).values({
+        id: randomUUID(),
+        workspaceId: ws,
+        sessionId,
+        userId: stranger,
+      });
+    }
+    expect(await told(viewerOf(stranger), "ledger")).toEqual(withheld);
+
+    expect(
+      await createPostgresSessionControl(db).renameAtomic({
+        principal: {
+          ownerId: ws,
+          actor: {
+            principal: { kind: "user", id: requester },
+            userId: requester,
+            workspaceId: ws,
+            apiKeyId: null,
+          },
+        },
+        sessionId: opened,
+        title: "October books",
+        now: new Date(),
+      }),
+    ).toEqual({ outcome: "renamed", changed: true });
+    expect(await told(viewerOf(stranger), "books")).toEqual(
+      everywhere("October books"),
+    );
   });
 });
