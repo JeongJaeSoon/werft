@@ -338,7 +338,7 @@ describe("claudeContractRun", () => {
         { toolName: "Bash", ruleContent: `echo ${fakeSecret("github-pat")}:*` },
       ];
       const { script, request } = await asked(secretive);
-      expect(request).not.toHaveProperty("rememberOffer");
+      expect("rememberOffer" in request).toBe(false);
       script.end();
     });
 
@@ -1656,7 +1656,7 @@ describe("the judgment a person's answer comes to", () => {
       }),
       { command: `curl -H "x-api-key: ${secret}" https://example.invalid` },
     );
-    expect(JSON.stringify(observed)).not.toContain(secret);
+    expect(JSON.stringify(observed).includes(secret)).toBe(false);
   });
 
   test("an observer that throws changes nothing about the answer", async () => {

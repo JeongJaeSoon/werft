@@ -1891,8 +1891,8 @@ describe("a call the engine asks a person for", () => {
         inputs: { target: value },
       });
       expect(h.control.approvalsAsked[0]?.shownHash).toBeNull();
+      expect(hint?.includes(value)).toBe(false);
       expect(hint).toMatch(/: inputs holds .*do not repeat it.*on GitHub/);
-      expect(hint).not.toContain(value);
       expect(h.dispatches).toEqual([]);
     });
   });

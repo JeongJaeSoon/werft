@@ -4,7 +4,7 @@ import {
   REDACTED,
   setLogIdentity,
 } from "@werft-ai/observability";
-import { fakeSecrets } from "@werft-ai/testkit/secret-shapes";
+import { fakeSecrets, unsaid } from "@werft-ai/testkit/secret-shapes";
 import type { withJobDatabase } from "../job-database.ts";
 import { runIoCommand, runParsedDatabaseCommand } from "./database-command.ts";
 import { exitWithJob } from "./one-shot-job.ts";
@@ -100,6 +100,8 @@ describe("a failed query no command caught", () => {
       io.err(`note: ${value}`);
       return 1;
     });
-    expect(printed()).toBe(`unknown option ${REDACTED}\nnote: ${REDACTED}`);
+    expect(unsaid(printed(), value)).toBe(
+      `unknown option ${REDACTED}\nnote: ${REDACTED}`,
+    );
   });
 });

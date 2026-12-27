@@ -235,8 +235,8 @@ describe("tracedSlackInbound", () => {
       attributes: span.attributes,
       events: span.events,
     });
-    expect(shown).not.toContain(token);
-    expect(shown).not.toContain(password);
+    expect(shown.includes(token)).toBe(false);
+    expect(shown.includes(password)).toBe(false);
     expect(span.status.message).toBe(
       "Slack refused [REDACTED] with password=[REDACTED]",
     );

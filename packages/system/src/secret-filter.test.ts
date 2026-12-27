@@ -259,7 +259,8 @@ describe("a reference to a value kept elsewhere", () => {
         const at = text.indexOf(value);
         for (const use of ["answer", "file"] as const) {
           const hidden = covers(findSecrets(text, use), at, at + value.length);
-          expect([text, use, hidden]).toEqual([text, use, true]);
+          const form = text.replace(value, "…");
+          expect([form, use, hidden]).toEqual([form, use, true]);
         }
       }
     }
@@ -287,8 +288,9 @@ describe("a reference to a value kept elsewhere", () => {
         const certain = (item: Found) => item.class !== "guess";
         if (!covers(strict.find(text).filter(certain), at, end)) continue;
         seen += 1;
-        expect([text, covers(findSecrets(text, "answer"), at, end)]).toEqual([
-          text,
+        const form = text.replace(value, "…");
+        expect([form, covers(findSecrets(text, "answer"), at, end)]).toEqual([
+          form,
           true,
         ]);
       }

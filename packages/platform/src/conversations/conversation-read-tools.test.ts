@@ -1337,7 +1337,7 @@ describe("read_task_progress", () => {
     ];
     const answered = await s.call("read_task_progress");
     if (answered.outcome !== "read") throw new Error("not read");
-    expect(answered.text).not.toContain(token);
+    expect(answered.text.includes(token)).toBe(false);
     expect(JSON.parse(answered.text)).toMatchObject({
       task: { name: "use [REDACTED]" },
       events: [
@@ -1379,9 +1379,9 @@ describe("read_task_progress", () => {
     ];
     const answered = await s.call("read_task_progress");
     if (answered.outcome !== "read") throw new Error("not read");
-    expect(answered.text).not.toContain("ghp_");
-    expect(answered.text).not.toContain(token.slice(4, 10));
-    expect(answered.text).not.toContain(token.slice(-6));
+    for (const piece of ["ghp_", token.slice(4, 10), token.slice(-6)]) {
+      expect(answered.text.includes(piece)).toBe(false);
+    }
     expect(JSON.parse(answered.text).events).toMatchObject([
       { kind: "said", text: `${"a".repeat(489)} [REDACTED]` },
       { kind: "error", message: `${"a".repeat(489)} [REDACTED]` },

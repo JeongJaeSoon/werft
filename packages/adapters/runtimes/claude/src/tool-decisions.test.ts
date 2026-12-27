@@ -178,7 +178,7 @@ describe("tool decisions the adapter reports", () => {
     await hook("PreToolUse", "Bash", { command }, "toolu_2");
     await hook("PostToolUse", "Bash", { command }, "toolu_2");
     expect(observed).toHaveLength(2);
-    expect(JSON.stringify(observed)).not.toContain(secret);
+    expect(JSON.stringify(observed).includes(secret)).toBe(false);
   });
 
   test("an observer that throws changes no answer", async () => {

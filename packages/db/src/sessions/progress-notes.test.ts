@@ -3,7 +3,11 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { ProgressNoteText } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { fakeSecret, whileChecksFail } from "@werft-ai/testkit/secret-shapes";
+import {
+  fakeSecret,
+  unsaid,
+  whileChecksFail,
+} from "@werft-ai/testkit/secret-shapes";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -74,7 +78,7 @@ test("a secret in a note is not kept, and a note that could not be checked leave
   const pat = fakeSecret("github-pat");
   expect(await write(call, { ...NOTE, now: `trying ${pat}` })).toBe(true);
   const kept = await progressNoteOf(db, call.sessionId);
-  expect(kept?.now).toBe("trying [Hidden key: GitHub]");
+  expect(unsaid(kept?.now ?? "", pat)).toBe("trying [Hidden key: GitHub]");
   await expect(
     whileChecksFail(() => write(call, { ...NOTE, now: "on to the next" })),
   ).rejects.toThrow();

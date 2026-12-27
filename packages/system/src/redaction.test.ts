@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { fakeSecret, fakeSecrets } from "@werft-ai/testkit/secret-shapes";
+import {
+  fakeSecret,
+  fakeSecrets,
+  unsaid,
+} from "@werft-ai/testkit/secret-shapes";
 
 import {
   maskSecretShapes,
@@ -41,8 +45,8 @@ describe("masking", () => {
     ];
     expect(REDACTED).toBe("[REDACTED]");
     for (const output of outputs) {
+      expect(output.includes(value)).toBe(false);
       expect(output).toContain(REDACTED);
-      expect(output).not.toContain(value);
       expect(output.replaceAll(REDACTED, "")).not.toMatch(/redacted/i);
     }
   });
@@ -232,7 +236,7 @@ describe("masking", () => {
     const word = crypto.randomUUID();
     for (const lead of ["ab", "9", "Q"]) {
       for (const name of ["token", "secret", "password", "api_key"]) {
-        expect(sanitizeText(`${lead}${name}=${word} next`)).toBe(
+        expect(unsaid(sanitizeText(`${lead}${name}=${word} next`), word)).toBe(
           `${lead}${name}=${REDACTED} next`,
         );
       }
@@ -285,7 +289,8 @@ describe("masking", () => {
     }
     // The name keeps no key from being seen by its shape.
     const key = fakeSecret("github-pat");
-    expect(redactValue({ max_tokens: key })).toEqual({ max_tokens: REDACTED });
+    const masked = JSON.stringify(redactValue({ max_tokens: key }));
+    expect(unsaid(masked, key)).toBe(`{"max_tokens":"${REDACTED}"}`);
   });
 
   test("a JSON string under a sensitive key is masked, the quotes and the other keys stay", () => {
@@ -318,7 +323,9 @@ describe("masking", () => {
       JSON.stringify({ alg: "HS256", kid: crypto.randomUUID() }),
     ).toString("base64url");
     const token = `${header}.${segment()}.${segment()}`;
-    expect(sanitizeText(`sent ${token} now`)).toBe(`sent ${REDACTED} now`);
+    expect(unsaid(sanitizeText(`sent ${token} now`), token)).toBe(
+      `sent ${REDACTED} now`,
+    );
   });
 
   test("an eyJ word that is not three dotted parts stays", () => {

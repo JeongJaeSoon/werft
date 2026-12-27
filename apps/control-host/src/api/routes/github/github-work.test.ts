@@ -441,7 +441,7 @@ describe("GitHub work routes", () => {
     });
     for (const text of target.seen()) {
       for (const value of Object.values(SECRET_INPUTS)) {
-        expect(text).not.toContain(value);
+        expect(text.includes(value)).toBe(false);
       }
     }
   });
@@ -508,7 +508,7 @@ describe("GitHub work routes", () => {
         details: { receipt_id: expect.any(String) },
       });
       for (const value of Object.values(SECRET_INPUTS)) {
-        expect(response.text).not.toContain(value);
+        expect(response.text.includes(value)).toBe(false);
       }
     } finally {
       github.failDispatches(false);
@@ -532,7 +532,7 @@ describe("GitHub work routes", () => {
     expect(seen.join("\n")).toContain("workflow dispatch");
     for (const text of seen) {
       for (const value of Object.values(SECRET_INPUTS)) {
-        expect(text).not.toContain(value);
+        expect(text.includes(value)).toBe(false);
       }
     }
   });
@@ -1211,6 +1211,7 @@ describe("reviewing a pull request", () => {
     });
     expect(sent.status).toBe(201);
     const posted = github.reviews("acme", "app", OPENED).at(-1)?.body;
+    expect(posted?.includes(pat)).toBe(false);
     expect(posted).toBe("ping @​octocat please\ntoken [REDACTED]\nfine line");
   });
 

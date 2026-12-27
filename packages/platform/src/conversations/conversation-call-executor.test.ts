@@ -161,7 +161,9 @@ describe("createConversationCallExecutor", () => {
           messagesAnswer(`<decision>쓸 키는 ${pat}입니다</decision>`),
         ),
     });
-    expect(await executor.run(request)).toEqual({
+    const answer = await executor.run(request);
+    expect(JSON.stringify(answer).includes(pat)).toBe(false);
+    expect(answer).toEqual({
       outcome: "answered",
       callId: CALL_ID,
       value: "쓸 키는 [가린 키: GitHub]입니다",

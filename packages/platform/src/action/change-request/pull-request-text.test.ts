@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { sanitizeText, WIRE_VALUES } from "@werft-ai/system";
-import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
+import { fakeSecret, unsaid } from "@werft-ai/testkit/secret-shapes";
 import {
   cleanBody,
   cleanTitle,
@@ -75,7 +75,11 @@ describe("pull request text", () => {
       key.at(-1),
       "after",
     ].join("\n");
-    expect(cleanBody(body, 1000, keep)).toBe(
+    const cleaned = cleanBody(body, 1000, keep);
+    for (const value of [pat, slack, key[1] ?? ""]) {
+      expect(cleaned.includes(value)).toBe(false);
+    }
+    expect(cleaned).toBe(
       [
         "before",
         "token [REDACTED]",
@@ -86,7 +90,7 @@ describe("pull request text", () => {
         "after",
       ].join("\n"),
     );
-    expect(cleanTitle(`Fix ${pat}`, keep)).toBe("Fix [REDACTED]");
+    expect(unsaid(cleanTitle(`Fix ${pat}`, keep), pat)).toBe("Fix [REDACTED]");
     expect(cleanTitle(`Fix ${begin}`, keep)).toBe("[REDACTED]");
   });
 

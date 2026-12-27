@@ -125,7 +125,7 @@ describe("a worker's POST /egress-bind", () => {
     expect(authority.asked).toEqual([
       { token, client: "127.0.0.1", start: true },
     ]);
-    expect(answer.text).not.toContain(token);
+    expect(answer.text.includes(token)).toBe(false);
     expect(dialled).toEqual([]);
   });
 

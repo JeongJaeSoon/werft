@@ -666,7 +666,7 @@ describe("credential routes end to end", () => {
     // The catalog's credentials are not there to print at all.
     expect(printed).not.toContain(providerValue);
     expect(printed).not.toContain(repositoryPassword);
-    expect(printed).not.toContain(token);
+    expect(printed.includes(token)).toBe(false);
     // Nor is the engine's own token: it goes down a descriptor the engine
     // closes. Whatever else of the attempt's a tool finds, the
     // scrubber the worker puts in front of its events removes.
@@ -674,7 +674,7 @@ describe("credential routes end to end", () => {
     expect(printed).not.toContain(claim.runtime_config.provider.auth.token);
     const scrubbed = new SecretScrubber(held).scrub(printed);
     for (const value of held) {
-      if (value !== undefined) expect(scrubbed).not.toContain(value);
+      if (value !== undefined) expect(scrubbed.includes(value)).toBe(false);
     }
   }, 60_000);
 

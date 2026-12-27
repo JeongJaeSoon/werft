@@ -636,11 +636,11 @@ describe("the agent's own turn reads a repository it may read", () => {
       tool: "read_pull_request",
       args: { repository: "web", number: 7 },
     });
+    expect(JSON.stringify(shown).includes(secret)).toBe(false);
     expect(shown).toMatchObject({
       title: "Rotate [REDACTED]",
       body_lines: readablePullRequestText(body).split("\n"),
     });
-    expect(JSON.stringify(shown)).not.toContain(secret);
   });
 
   test("a pull request's CI status reads its head as a pull request read, then the runs as a CI read", async () => {
@@ -809,7 +809,7 @@ describe("the agent's own turn reads a repository it may read", () => {
       args: { repository: "web", commit_sha: sha() },
     });
     if (answered.outcome !== "read") throw new Error(answered.outcome);
-    expect(answered.text).not.toContain(secret);
+    expect(answered.text.includes(secret)).toBe(false);
     expect(
       (JSON.parse(answered.text) as { runs: { name: string }[] }).runs.map(
         (run) => run.name,

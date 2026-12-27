@@ -20,6 +20,13 @@ export const fakeSecret = (name: string, another = 0): string =>
 export const fakeOfEveryRule = (another = 0): Fake[] =>
   rules.map((name) => fake(name, (seed() + another) % 2 ** 32));
 
+/**
+ * `text` with `value` told and not shown. A failed comparison prints what it
+ * was given, so a text that should have lost a secret goes through this first.
+ */
+export const unsaid = (text: string, value: string): string =>
+  text.replaceAll(value, "<the value, still there>");
+
 /** Runs `run` while every check for secrets runs out of its time. */
 export async function whileChecksFail<T>(
   run: () => T | Promise<T>,

@@ -147,9 +147,9 @@ describe("native SDK message mapping", () => {
       "init",
     );
     const serialized = JSON.stringify(frame);
+    expect(serialized.includes(credentialMarker)).toBe(false);
     expect(serialized).toContain("/private/tenant");
     expect(serialized).not.toContain("private-token");
-    expect(serialized).not.toContain(credentialMarker);
     expect(serialized).toContain("request-1");
     expect(serialized).toContain("tool-1");
   });
@@ -270,7 +270,7 @@ describe("native SDK message mapping", () => {
       ],
     };
     const view = approvalView("AskUserQuestion", input);
-    expect(JSON.stringify(view)).not.toContain(secret);
+    expect(JSON.stringify(view).includes(secret)).toBe(false);
 
     expect(
       sdkAnswers(input, [
@@ -333,13 +333,14 @@ describe("native SDK message mapping", () => {
   });
 
   test("hides only the value of a sensitive name when its end is clear", () => {
+    const value = fakeSecret("token");
     const shown = (command: string) => {
       const event = approvalView("Bash", { command });
+      expect(JSON.stringify(event).includes(value)).toBe(false);
       return event.kind === "permission"
         ? (event.display as { command: string }).command
         : "";
     };
-    const value = fakeSecret("token");
 
     expect(shown(`curl "https://x.test/v1?api_key=${value}&q=1"`)).toBe(
       'curl "https://x.test/v1?api_key=[Hidden value]&q=1"',
@@ -372,7 +373,6 @@ describe("native SDK message mapping", () => {
     ]) {
       const kept = shown(command);
       expect(kept).toContain("[Hidden");
-      expect(kept).not.toContain(value);
       // The words before the name, and what is no part of the value, stay.
       expect(kept.slice(0, 3)).toBe(command.slice(0, 3));
     }
@@ -428,6 +428,7 @@ describe("native SDK message mapping", () => {
         ["mcp__docs__unlisted", "not in init"],
       ]),
     );
+    expect(JSON.stringify(frame).includes(credentialMarker)).toBe(false);
     expect(frame.events).toHaveLength(1);
     const data = frame.events[0]?.data as {
       tools: { name: string; description?: string }[];
@@ -451,7 +452,6 @@ describe("native SDK message mapping", () => {
       "Uses [Hidden key: Anthropic] upstream",
     );
     expect(data.tools[4]).toEqual({ name: "mcp__docs__blank" });
-    expect(JSON.stringify(frame)).not.toContain(credentialMarker);
 
     // No relay described anything: names alone.
     const bare = frameFromNativeMessage(

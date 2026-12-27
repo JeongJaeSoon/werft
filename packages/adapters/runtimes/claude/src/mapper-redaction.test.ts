@@ -36,6 +36,10 @@ describe("session events and approvals hide secrets", () => {
       const command = `echo ${fake.value} done`;
       const view = approvalView("Bash", { command, note: near });
       const after = fake.shape === "private_key" ? "" : " done";
+      expect([
+        fake.shape,
+        JSON.stringify(view).includes(JSON.stringify(fake.value).slice(1, -1)),
+      ]).toEqual([fake.shape, false]);
       expect([fake.shape, view]).toEqual([
         fake.shape,
         {

@@ -98,11 +98,11 @@ describe("ToolAuditCollector", () => {
     const token = fakeSecret("github-pat");
     const { collector, sent } = rig();
     collector.observe(decision({ toolUseId: token, tool: token }));
+    expect(JSON.stringify(sent).includes(token)).toBe(false);
     const [entry] = sent;
     expect(entry?.report.call_key).toBe("n:1");
     expect(entry?.report.tool_use_id).toBeUndefined();
     expect(entry?.report.tool_name).toBe(INVALID_TOOL_NAME);
-    expect(JSON.stringify(sent)).not.toContain(token);
   });
 
   test("the ordinal restarts with the turn", () => {

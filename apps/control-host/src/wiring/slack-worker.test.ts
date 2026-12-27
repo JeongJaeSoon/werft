@@ -70,7 +70,7 @@ function carriesNothingSecret(spans: readonly Exported[], values: string[]) {
       status: span.status,
     })),
   );
-  for (const value of values) expect(shown).not.toContain(value);
+  for (const value of values) expect(shown.includes(value)).toBe(false);
 }
 
 describe("wireSlackOutbound", () => {

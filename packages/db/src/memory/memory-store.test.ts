@@ -571,7 +571,7 @@ describe("an agent's memory folder in the database", () => {
       { path: "../escape.md", reason: "path", turn_id: "2" },
       { path: "keys.md", reason: "secret", turn_id: "2" },
     ]);
-    expect(JSON.stringify(rows)).not.toContain(token);
+    expect(JSON.stringify(rows).includes(token)).toBe(false);
     const stored = await client.query(
       "SELECT 1 FROM memory_revisions r JOIN memory_documents d ON d.id = r.document_id WHERE d.agent_id = $1",
       [agentId],
@@ -1801,7 +1801,9 @@ describe("an agent's memory folder in the database", () => {
           [agentId, `The key is ${token}\n`],
         );
       });
-      expect(await memory.harvest(mine, request)).toEqual({
+      const again = await memory.harvest(mine, request);
+      expect(JSON.stringify(again).includes(token)).toBe(false);
+      expect(again).toEqual({
         files: [
           {
             path: "deploys.md",

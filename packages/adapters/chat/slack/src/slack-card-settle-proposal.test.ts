@@ -151,8 +151,8 @@ describe("a task proposal's post in the card settle pass", () => {
       },
     });
     const sent = JSON.stringify(calls);
+    expect(sent.includes(pat)).toBe(false);
     expect(sent).toContain("Trying [가린 키: GitHub]");
-    expect(sent).not.toContain(pat);
   });
 
   test("a started proposal whose session opened is edited to its words and one line of who started it and the session, with no [Start]", async () => {

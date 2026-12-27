@@ -7,7 +7,7 @@ import type {
   SurfacePromptCard,
 } from "@werft-ai/platform";
 import { SecretFilterError } from "@werft-ai/system";
-import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
+import { fakeSecret, unsaid } from "@werft-ai/testkit/secret-shapes";
 import { createRowDelivery } from "./outbox-delivery.ts";
 import { createSlackBotApi } from "./slack-config-api.ts";
 import { slackQuestionView, slackSettledCard } from "./slack-prompts.ts";
@@ -105,10 +105,10 @@ describe("what the outbox posts", () => {
         }),
       );
       const said = JSON.stringify(calls);
+      expect(said.includes(pat)).toBe(false);
+      expect(said.includes(password)).toBe(false);
       expect(said).toContain(key);
       expect(said).toContain(value);
-      expect(said).not.toContain(pat);
-      expect(said).not.toContain(password);
     },
   );
 
@@ -131,8 +131,8 @@ describe("what the outbox posts", () => {
         },
       );
       expect(calls.map((call) => call.method)).toEqual([method]);
+      expect(JSON.stringify(calls).includes(pat)).toBe(false);
       expect(JSON.stringify(calls)).toContain("[Hidden key: GitHub]");
-      expect(JSON.stringify(calls)).not.toContain(pat);
     }
   });
 
@@ -145,7 +145,7 @@ describe("what the outbox posts", () => {
           text: `${"word ".repeat(before / 5)}${pat} ${"tail ".repeat(200)}`,
         }),
       );
-      expect(JSON.stringify(calls)).not.toContain(pat.slice(0, 12));
+      expect(JSON.stringify(calls).includes(pat.slice(0, 12))).toBe(false);
     }
   });
 
@@ -157,16 +157,15 @@ describe("what the outbox posts", () => {
       sender: { username: "Ada" },
     };
     const own = await deliver(rowOf("instruction", body));
-    expect(JSON.stringify(own.calls)).toContain(pat);
+    expect(JSON.stringify(own.calls).includes(pat)).toBe(true);
     for (const kind of [
       "reply",
       "notice",
       "failure_notice",
       "conversation_reply",
     ] as const) {
-      expect(JSON.stringify(slackMaskedRow(rowOf(kind, body)))).not.toContain(
-        pat,
-      );
+      const row = JSON.stringify(slackMaskedRow(rowOf(kind, body)));
+      expect(row.includes(pat)).toBe(false);
     }
     for (const kind of ["instruction", "input_mirror"] as const) {
       expect(slackMaskedRow(rowOf(kind, body)).body).toBe(body);
@@ -196,10 +195,18 @@ describe("what the outbox posts", () => {
       link_url,
       blocks: [{ ...button, text: { type: "plain_text", text: pat } }],
     });
-    expect(masked.link_url).toBe(link_url);
-    expect(masked.blocks).toEqual([
-      { ...button, text: { type: "plain_text", text: "[Hidden key: GitHub]" } },
-    ]);
+    const kept = JSON.stringify({
+      text: "Done.",
+      link_url,
+      blocks: [
+        {
+          ...button,
+          text: { type: "plain_text", text: "[Hidden key: GitHub]" },
+        },
+      ],
+    });
+    // Compared as told, not shown: these keep the value on purpose.
+    expect(unsaid(JSON.stringify(masked), pat)).toBe(unsaid(kept, pat));
   });
 });
 
@@ -307,17 +314,16 @@ describe("a card drawn from the stored request", () => {
     const drawn = JSON.stringify(
       slackSettledCard(card(locale, { command: `gh auth login ${pat}` })),
     );
+    expect(drawn.includes(pat)).toBe(false);
     expect(drawn).toContain(key);
-    expect(drawn).not.toContain(pat);
   });
 
   test("leaves no piece of one the summary would cut", () => {
     const pat = fakeSecret("github-pat");
     for (let before = 0; before < 400; before += 10) {
       const command = `${"x ".repeat(before / 2)}${pat} end`;
-      expect(
-        JSON.stringify(slackSettledCard(card("en", { command }))),
-      ).not.toContain(pat.slice(0, 12));
+      const drawn = JSON.stringify(slackSettledCard(card("en", { command })));
+      expect(drawn.includes(pat.slice(0, 12))).toBe(false);
     }
   });
 
@@ -337,7 +343,7 @@ describe("a card drawn from the stored request", () => {
         {} as never,
         "en",
       );
-      expect(JSON.stringify(view)).not.toContain(pat.slice(0, 12));
+      expect(JSON.stringify(view).includes(pat.slice(0, 12))).toBe(false);
     }
   });
 });

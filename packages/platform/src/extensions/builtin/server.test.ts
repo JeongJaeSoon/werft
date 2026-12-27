@@ -52,7 +52,7 @@ test("a delivery exposes one write tool and only fixed outcomes cross its bounda
   ]) {
     const invalid = await send({ ...args, ...extra });
     expect(invalid.result?.isError).toBe(true);
-    expect(JSON.stringify(invalid)).not.toContain(TOKEN);
+    expect(JSON.stringify(invalid).includes(TOKEN)).toBe(false);
   }
   expect(recorded).toEqual([]);
   for (const outcome of ["succeeded", "failed", "refused"]) {
@@ -81,8 +81,8 @@ function serverOf(
     version: "v9.9.9",
     ...(onInternalError === undefined ? {} : { onInternalError }),
   });
-  return async (method: string, params?: unknown): Promise<Answer> =>
-    (await handle(
+  return async (method: string, params?: unknown): Promise<Answer> => {
+    const answer = await handle(
       GRANT,
       {
         jsonrpc: "2.0",
@@ -91,7 +91,11 @@ function serverOf(
         ...(params === undefined ? {} : { params }),
       },
       "req-1",
-    )) as Answer;
+    );
+    // Here for every test, before one compares, and so prints, the answer.
+    expect(JSON.stringify(answer).includes(TOKEN)).toBe(false);
+    return answer as Answer;
+  };
 }
 
 // One part of each kind an area can add.
@@ -448,7 +452,6 @@ describe("no secret value leaves the server", () => {
       name: "find",
       arguments: { query: TOKEN },
     });
-    expect(JSON.stringify(called)).not.toContain(TOKEN);
     expect(called.result).toEqual({
       content: [{ type: "text", text: `found ${MASKED}` }],
       structuredContent: { query: MASKED, leaked: MASKED },

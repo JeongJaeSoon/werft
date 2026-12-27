@@ -28,8 +28,7 @@ async function failureOf(
   );
   if (!(error instanceof SlackApiError)) throw new Error("no SlackApiError");
   for (const value of [INPUT.clientSecret, INPUT.code]) {
-    expect(error.message).not.toContain(value);
-    expect(error.code).not.toContain(value);
+    expect(`${error.message} ${error.code}`.includes(value)).toBe(false);
   }
   return {
     method: error.method,

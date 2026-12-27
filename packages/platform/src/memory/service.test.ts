@@ -103,7 +103,7 @@ const action = (revision: number) => ({
 describe("the memory service", () => {
   test("a body read out of the folder has its secret shapes masked", async () => {
     const [file] = await fakeStore().service.folder(workspaceId, agentId);
-    expect(file?.body).not.toContain(token);
+    expect(file?.body.includes(token)).toBe(false);
     expect(file?.body).toContain(MASKED);
   });
 
@@ -150,6 +150,7 @@ describe("the memory service", () => {
     const on = fakeStore("read_only");
     expect(await on.service.sessionMounts(sessionId)).toBe(true);
     const [file] = await on.service.mountFolder(sessionId, attempt);
+    expect(file?.body.includes(token)).toBe(false);
     expect(file?.body).toContain(MASKED);
     expect(on.asked).toEqual(["mount att_1 2"]);
 
@@ -203,6 +204,7 @@ describe("the memory service", () => {
       topic_id: sessionId,
     });
     const files = await fakeStore().service.conversationFolder(turnId, scope);
+    expect(files?.[0]?.body.includes(token)).toBe(false);
     expect(files?.[0]?.body).toContain(MASKED);
     expect(
       await fakeStore("off").service.conversationFolder(turnId, scope),

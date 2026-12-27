@@ -16,6 +16,7 @@ import {
 import { THREAD_POST_REQUEST_TOOL } from "@werft-ai/platform";
 import { approvalInputHash } from "@werft-ai/runtime-core";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -522,7 +523,8 @@ describe("a post of a session attached to a thread", () => {
   });
 
   test("a text part of which is hidden from people is not posted, whichever way the session posts, and nothing of it is kept", async () => {
-    const text = "Wi-Fi password: ask the desk\nTwo people join in April";
+    const password = fakeSecret("strong-password");
+    const text = `Wi-Fi password: ${password}\nTwo people join in April`;
     const of = await session();
     expect(await post(of, text)).toBe("masked");
     await reviewAll(true);
@@ -536,7 +538,9 @@ describe("a post of a session attached to a thread", () => {
         (result as { reason: string }).reason,
       ]),
     ).toEqual([["failed", "post_masked"]]);
-    expect(JSON.stringify(receipts)).not.toMatch(/desk|password|April/);
+    const kept = JSON.stringify(receipts);
+    expect(kept.includes(password)).toBe(false);
+    expect(kept).not.toMatch(/password|April/);
     await reviewAll(false);
     expect(await post(of, "Two people join in April")).toBe("posted");
   });

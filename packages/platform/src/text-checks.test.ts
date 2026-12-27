@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { fakeSecret, fakeWerftToken } from "@werft-ai/testkit/secret-shapes";
+import {
+  fakeSecret,
+  fakeWerftToken,
+  unsaid,
+} from "@werft-ai/testkit/secret-shapes";
 import { MASKED, maskSecrets, maskSecretsIn } from "./text-checks.ts";
 
 const shaped = [
@@ -18,7 +22,7 @@ const shaped = [
 describe("maskSecrets", () => {
   test("replaces a value shaped like a credential and keeps the words around it", () => {
     for (const value of shaped) {
-      expect(maskSecrets(`before ${value} after`)).toBe(
+      expect(unsaid(maskSecrets(`before ${value} after`), value)).toBe(
         `before ${MASKED} after`,
       );
     }
@@ -26,19 +30,20 @@ describe("maskSecrets", () => {
 
   test("keeps the word Bearer and the rest of a URL, and takes the value and the password", () => {
     const value = fakeSecret("token");
-    expect(maskSecrets(`Authorization: Bearer ${value}`)).toBe(
+    const masked = (text: string) => unsaid(maskSecrets(text), value);
+    expect(masked(`Authorization: Bearer ${value}`)).toBe(
       `Authorization: Bearer ${MASKED}`,
     );
-    expect(maskSecrets(`https://user:${value}@example.test/path?q=1`)).toBe(
+    expect(masked(`https://user:${value}@example.test/path?q=1`)).toBe(
       `https://user:${MASKED}@example.test/path?q=1`,
     );
   });
 
   test("takes a private key block whole, even one cut short", () => {
     const key = fakeSecret("private-key").trimEnd();
-    expect(maskSecrets(`a\n${key}\nb`)).toBe(`a\n${MASKED}\nb`);
     const cut = key.slice(0, key.lastIndexOf("\n"));
-    expect(maskSecrets(`a\n${cut}`)).toBe(`a\n${MASKED}`);
+    expect(unsaid(maskSecrets(`a\n${key}\nb`), cut)).toBe(`a\n${MASKED}\nb`);
+    expect(unsaid(maskSecrets(`a\n${cut}`), cut)).toBe(`a\n${MASKED}`);
   });
 
   test("takes every token the platform mints, by its shape and whatever its prefix", () => {
@@ -57,7 +62,9 @@ describe("maskSecrets", () => {
       "next",
     ]) {
       const minted = fakeWerftToken(`${prefix}_`);
-      expect(maskSecrets(`a ${minted} b`)).toBe(`a ${MASKED} b`);
+      expect(unsaid(maskSecrets(`a ${minted} b`), minted)).toBe(
+        `a ${MASKED} b`,
+      );
     }
   });
 
@@ -94,14 +101,14 @@ describe("maskSecrets", () => {
 describe("maskSecretsIn", () => {
   test("masks every string in a value, however deep, and keeps the rest", () => {
     const [token = ""] = shaped;
-    expect(
-      maskSecretsIn({
-        ok: true,
-        count: 2,
-        none: null,
-        list: [token, { nested: `x ${token}` }],
-      }),
-    ).toEqual({
+    const masked = maskSecretsIn({
+      ok: true,
+      count: 2,
+      none: null,
+      list: [token, { nested: `x ${token}` }],
+    });
+    expect(JSON.stringify(masked).includes(token)).toBe(false);
+    expect(masked).toEqual({
       ok: true,
       count: 2,
       none: null,
