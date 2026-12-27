@@ -142,10 +142,12 @@ CONNECT 터널은 TLS만 허용한다. proxy는 `200 Connection Established` 뒤
 
 공개 레지스트리(npm·RubyGems·Go·PyPI·crates.io·Maven Central; GitHub Packages·Go checksum DB 제외)의 새 버전은 [세션 규칙](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)의 "새로 나온 패키지 버전을 기다리는 기간"(`packages_min_release_age_days`, 기본 `7`일, `0`이면 비활성화)이 지나야 세션에 제공된다. 대기 중인 버전 다운로드는 `403`으로 거절되며, proxy 로그 `Credential route release held`·`Credential route releases withheld`와 실패한 `fetch_package` receipt에 남는다. GitHub 등 다른 곳에서 받는 것에는 적용되지 않는다.
 
+pip, Bundler, npm이 맞는 버전이 없다고 하면 아직 기다리는 새 버전일 수 있다. 그 버전은 나온 날부터 위의 세션 규칙에 정한 날수가 지나면 받을 수 있다.
+
 아래 두 버전은 기다리지 않고 받는다. [악성으로 알려진 버전](#malicious-packages)이면 이 두 길로도 받지 못한다.
 
 - GitHub가 검토한 심각도 critical·high 권고가 "고친 버전"으로 적은 바로 그 버전. 그보다 뒤에 나온 버전은 기다린다.
-- 세션에 연결한 저장소의 기본 브랜치 lockfile에 든 버전. 거기 적힌 해시가 레지스트리의 파일과 맞을 때만이고, 해시가 없거나, 다르거나, 견줄 수 없으면 기다리며 받기를 거절하는 글에 그 까닭이 나온다. 해시로 견주는 파일은 `package-lock.json`, `pnpm-lock.yaml`, `bun.lock`, yarn 1의 `yarn.lock`, `CHECKSUMS`가 있는 `Gemfile.lock`, `go.sum`, `Cargo.lock`, `uv.lock`, `--hash`를 적은 `requirements*.txt`다. yarn 2 이상의 `yarn.lock`에는 레지스트리의 해시가 없어서 거기 적힌 버전도 기다린다. lockfile은 서버가 GitHub App으로 GitHub에서 직접 읽고, 세션 안의 파일은 보지 않는다. 기다리는 기간 안에 에이전트의 commit이 그 lockfile을 바꿨으면, 사람이 직접 병합한 것만 친다. 자동 병합이나 workflow가 한 병합은 치지 않고, 누가 바꿨는지 GitHub에서 확인하지 못하면 기다린다.
+- 세션에 연결한 저장소의 기본 브랜치 lockfile에 든 버전. 거기 적힌 해시가 레지스트리의 파일과 맞을 때만이고, 해시가 없거나, 다르거나, 견줄 수 없으면 기다리며 받기를 거절하는 글에 그 까닭이 나온다. 해시로 견주는 파일은 `package-lock.json`, `pnpm-lock.yaml`, `bun.lock`, yarn 1의 `yarn.lock`, `CHECKSUMS`가 있는 `Gemfile.lock`, `go.sum`, `Cargo.lock`, `uv.lock`, `--hash`를 적은 `requirements*.txt`다. yarn 2 이상의 `yarn.lock`에는 레지스트리의 해시가 없어서 거기 적힌 새 버전은 늘 기다린다. lockfile은 서버가 GitHub App으로 GitHub에서 직접 읽고, 세션 안의 파일은 보지 않는다. 기다리는 기간 안에 에이전트의 commit이 그 lockfile을 바꿨으면, 사람이 직접 병합한 것만 친다. 자동 병합이나 workflow가 한 병합은 치지 않고, 누가 바꿨는지 GitHub에서 확인하지 못하면 기다린다.
 
 - **npm**: 전체 패키지 문서(최대 `64` MiB 초과 시 `502`)에서 대기 중인 버전과 `time`을 제외하고 `dist-tags`를 남은 최신 버전(`latest`는 prerelease 제외)으로 조정하며 새 `ETag`를 생성한다. tarball은 `Last-Modified` 또는 게시 시각을 확인해 대기 중이면 `403`을 반환한다(게시 시각 미상 시 `502`). Bun(`User-Agent: Bun/`) 응답에서는 `https://registry.npmjs.org/`를 가리키는 `dist.tarball`을 제거해 route로 유도한다. 세션에서는 `bun install --frozen-lockfile`을 쓰고, `bun add` 후 `bun.lock`에 route 주소(`http://127.0.0.1:<port>/packages/npm/…`)가 남지 않았는지 확인한다.
 - **RubyGems**: compact index(`/info/<gem>`)에서 `created_at` 기준 대기 줄과 시각 없는 줄을 빼고 `ETag`·`Repr-Digest`·`Digest`를 다시 만든다. `.gem`은 `Last-Modified` 또는 `/info` 시각으로 검사해 `403`을 반환한다(lockfile에 대기 버전이 고정되면 Bundler가 `the author of <gem> (<버전>) has removed it`으로 멈춤).
@@ -156,7 +158,7 @@ CONNECT 터널은 TLS만 허용한다. proxy는 `200 Connection Established` 뒤
 
 #### 악성으로 알려진 버전과 설치 기록 [#malicious-packages]
 
-proxy는 위의 여섯 레지스트리에서 받는 버전을 악성 패키지 목록과 맞춰 본다. 기다리는 기간이 `0`이어도 한다. 악성으로 알려진 버전은 버전 목록에서 빠지고(Maven Central의 `maven-metadata.xml` 제외), 파일은 `403`으로 거절한다. 이름 전체가 악성이면 모든 버전을 거절한다. 거절의 글에는 패키지와 버전, 권고 번호(`MAL-…`), 다음에 할 일이 있다. 버전 목록에서 빠지기만 한 버전을 콕 집어 설치하면 패키지 도구는 맞는 버전이 없다고만 말한다. 그 설치만 실패하고 세션은 이어진다.
+proxy는 위의 여섯 레지스트리에서 받는 버전을 악성 패키지 목록과 이름과 버전으로 맞춰 본다. 기다리는 기간이 `0`이어도 한다. 악성으로 알려진 버전은 버전 목록에서 빠지고(Maven Central의 `maven-metadata.xml` 제외), 파일은 `403`으로 거절한다. 이름 전체가 악성이면 모든 버전을 거절한다. 거절의 글에는 패키지와 버전, 권고 번호(`MAL-…`), 다음에 할 일이 있다. 버전 목록에서 빠지기만 한 버전을 콕 집어 설치하면 패키지 도구는 맞는 버전이 없다고만 말한다. 그 설치만 실패하고 세션은 이어진다.
 
 - 목록은 OpenSSF Malicious Packages와 GitHub Advisory Database에서 만든다. 릴리스 이미지에 그때의 목록이 들어 있어 바깥으로 나가지 못하는 설치도 그 목록으로 막는다.
 - api가 6시간마다 새 목록을 받는다([바깥 통신](/run-server/self-hosting/explanation/outbound-traffic#server)). 받지 못했거나, 읽지 못했거나, 쓰는 것보다 오래되었거나, 악성 항목이 절반 아래로 줄어든 목록은 쓰지 않고 앞의 목록을 그대로 쓴다. 목록 때문에 설치가 멈추지는 않는다. 목록의 나이는 [지표](/run-server/self-hosting/reference/metrics)로 본다.
