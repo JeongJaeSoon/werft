@@ -32,6 +32,19 @@ export interface SessionStartChannels {
   }): Promise<string | null>;
 }
 
+export interface SearchedStartChannels {
+  /**
+   * The channels of a search by name, however many, each answered as `named`
+   * answers it. `unconfirmed` too are those Slack is not asked of, to leave it
+   * room for the rest of the app, and a private one the viewer is not known to
+   * be in or not.
+   */
+  namedInSearch(
+    viewer: Pick<StartChannelQuestion, "workspaceId" | "viewerUserId">,
+    places: readonly StartPlace[],
+  ): Promise<StartChannelAnswer[]>;
+}
+
 /** The Slack bot an instruction came from, and the agent it wrote to. */
 export type AskingBot = { agentId: string; userId: string };
 

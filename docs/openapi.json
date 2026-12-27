@@ -48012,6 +48012,10 @@
               "kinds"
             ],
             "additionalProperties": false
+          },
+          "channels_unconfirmed": {
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [
@@ -48039,6 +48043,10 @@
                 "type": "null"
               }
             ]
+          },
+          "channels_unconfirmed": {
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [
@@ -48226,6 +48234,10 @@
               ],
               "additionalProperties": false
             }
+          },
+          "channels_unconfirmed": {
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [
@@ -48471,6 +48483,10 @@
                 "type": "null"
               }
             ]
+          },
+          "channels_unconfirmed": {
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [

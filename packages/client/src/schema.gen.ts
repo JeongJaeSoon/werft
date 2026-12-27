@@ -19681,9 +19681,13 @@ export interface components {
                     };
                 }[];
             };
+            /** @constant */
+            channels_unconfirmed?: true;
         };
         ModelCallDurationResponse: {
             p50_ms: number | null;
+            /** @constant */
+            channels_unconfirmed?: true;
         };
         ModelCallConnectionsResponse: {
             period: {
@@ -19721,6 +19725,8 @@ export interface components {
                 last_failed_at: string;
                 succeeded_since: number;
             }[];
+            /** @constant */
+            channels_unconfirmed?: true;
         };
         ModelCallListResponse: {
             items: {
@@ -19755,6 +19761,8 @@ export interface components {
                 duration_ms: number | null;
             }[];
             next_cursor: string | null;
+            /** @constant */
+            channels_unconfirmed?: true;
         };
         ModelCallFindResponse: {
             found: ("call" | "session" | "conversation_turn" | "attempt" | "execution" | "agent" | "provider_request") | null;

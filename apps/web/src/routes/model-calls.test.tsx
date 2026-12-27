@@ -750,6 +750,36 @@ describe("모델 호출 탭", () => {
       expect(asked(shown, "").at(-1)?.has("slow")).toBe(false),
     );
   });
+
+  test("이름을 확인하지 못한 채널이 있으면 찾은 것이 전부가 아닐 수 있다고 합계와 목록에 알린다", async () => {
+    const LEFT_OUT =
+      "이름을 확인하지 못한 채널이 있어, 그곳의 호출이 빠졌을 수 있습니다.";
+    const gap = { channels_unconfirmed: true as const };
+    const search = "?q=릴리스";
+    at(search, {
+      [`${BASE}/summary`]: () => json(200, summary(gap)),
+      [BASE]: () => json(200, { ...page(CALLS), ...gap }),
+    });
+    await list();
+    await waitFor(() =>
+      expect(screen.queryAllByText(LEFT_OUT, { exact: false })).toHaveLength(2),
+    );
+    cleanup();
+
+    at(search, {
+      [`${BASE}/summary`]: () => json(200, { ...EMPTY, ...gap }),
+      [BASE]: () => json(200, { ...page([]), ...gap }),
+    });
+    await screen.findByText("조건에 맞는 호출이 없습니다");
+    await waitFor(() =>
+      expect(screen.queryAllByText(LEFT_OUT)).toHaveLength(2),
+    );
+    cleanup();
+
+    at(search);
+    await list();
+    expect(screen.queryAllByText(LEFT_OUT, { exact: false })).toHaveLength(0);
+  });
 });
 
 describe("모델 호출 탭의 주소", () => {

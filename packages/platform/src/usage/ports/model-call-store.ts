@@ -249,12 +249,12 @@ export type ModelCallStore = {
     viewer: SessionViewer,
   ): Promise<readonly string[]>;
   /**
-   * The channel conversations the viewer may see whose kept name has `text`:
+   * The channel conversations the viewer may see with a call in the period:
    * what each is named to them is not the store's to say.
    */
-  channelsKeptAs(
+  channelsCalling(
     reader: ModelCallReader,
-    text: string,
+    period: ModelCallPeriod,
   ): Promise<{ id: string; agentId: string; channelId: string }[]>;
   /** `UsageReader.agentSpans`. */
   agentSpans(workspaceId: string, userId: string): Promise<AgentUsageSpan[]>;

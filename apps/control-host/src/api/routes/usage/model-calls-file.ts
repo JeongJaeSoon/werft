@@ -1,19 +1,23 @@
 import type {
-  ModelCall,
   ModelCallKind,
   ModelCallResult,
   UserLocale,
 } from "@werft-ai/contracts";
+import type { ModelCallFileChunk } from "@werft-ai/platform";
 import { csvHeading, csvLine } from "../csv-file.ts";
 
 type Words = {
   results: Record<ModelCallResult, string>;
   kinds: Record<ModelCallKind, string>;
   headings: readonly string[];
+  /** The last line, when a channel could not be named to be searched. */
+  channelsUnconfirmed: string;
 };
 
 const WORDS: Record<UserLocale, Words> = {
   ko: {
+    channelsUnconfirmed:
+      "이름을 확인하지 못한 채널이 있어, 그곳의 호출이 빠졌을 수 있습니다.",
     results: {
       succeeded: "성공",
       busy: "모델이 붐빔",
@@ -53,6 +57,8 @@ const WORDS: Record<UserLocale, Words> = {
     ],
   },
   en: {
+    channelsUnconfirmed:
+      "Some channels' names could not be checked, so calls made there may be missing.",
     results: {
       succeeded: "Succeeded",
       busy: "Model busy",
@@ -92,6 +98,8 @@ const WORDS: Record<UserLocale, Words> = {
     ],
   },
   ja: {
+    channelsUnconfirmed:
+      "名前を確認できなかったチャンネルがあるため、そこでの呼び出しが含まれていない可能性があります。",
     results: {
       succeeded: "成功",
       busy: "モデルが混雑",
@@ -137,11 +145,20 @@ const seconds = (ms: number | null) => ms && ms / 1_000;
 export const modelCallsHeading = (locale: UserLocale): string =>
   csvHeading(WORDS[locale].headings);
 
-/** A line for each call, as modelCallsHeading names its columns. */
+/**
+ * A line for each call, as modelCallsHeading names its columns, and one that
+ * says so when calls may be left out.
+ */
 export const modelCallsLines = (
   locale: UserLocale,
-  calls: readonly { call: ModelCall; costUsd: string | null }[],
+  { calls, gap }: ModelCallFileChunk,
 ): string =>
+  callLines(locale, calls) +
+  (gap.channels_unconfirmed
+    ? csvLine([WORDS[locale].channelsUnconfirmed])
+    : "");
+
+const callLines = (locale: UserLocale, calls: ModelCallFileChunk["calls"]) =>
   calls
     .map(({ call, costUsd }) =>
       csvLine([

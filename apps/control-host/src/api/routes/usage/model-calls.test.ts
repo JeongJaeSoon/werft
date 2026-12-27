@@ -7,6 +7,7 @@ import {
   modelCallBusyResponseSchema,
   modelCallConnectionsResponseSchema,
   modelCallDetailResponseSchema,
+  modelCallDurationResponseSchema,
   modelCallFindResponseSchema,
   modelCallListResponseSchema,
   modelCallSummaryResponseSchema,
@@ -52,6 +53,9 @@ import {
   createModelCallService,
   createUsageService,
   type IdentityStore,
+  type StartChannelAnswer,
+  type StartChannelQuestion,
+  searchedChannels,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
@@ -87,6 +91,20 @@ const signedOut = new Set<Person>();
 const hex = (hash: Uint8Array) => Buffer.from(hash).toString("hex");
 const roleOf = (who: Person): WorkspaceRole =>
   who === "admin" ? "admin" : "member";
+
+/** What Slack says of a channel: C0GONE is one it says nothing of. */
+const channelNamed = ({
+  channelId,
+  viewerUserId,
+}: StartChannelQuestion): StartChannelAnswer =>
+  channelId === "C0OPEN"
+    ? { name: "deploys", is_private: false }
+    : channelId === "C0GONE"
+      ? { name: null, is_private: true, unconfirmed: true }
+      : {
+          name: viewerUserId === PEOPLE.lead ? "secret-ops" : null,
+          is_private: true,
+        };
 
 let client: PGlite;
 let db: schema.Database;
@@ -170,16 +188,12 @@ beforeAll(async () => {
           authorization,
           store: createPostgresModelCallStore(db),
           channels: conversationChannels({
-            named: async ({ channelId, viewerUserId }) =>
-              channelId === "C0OPEN"
-                ? { name: "deploys", is_private: false }
-                : channelId === "C0GONE"
-                  ? { name: null, is_private: true, unconfirmed: true }
-                  : {
-                      name: viewerUserId === PEOPLE.lead ? "secret-ops" : null,
-                      is_private: true,
-                    },
+            named: async (question) => channelNamed(question),
             botName: async () => null,
+          }),
+          channelsSearched: searchedChannels({
+            namedInSearch: async (viewer, places) =>
+              places.map((place) => channelNamed({ ...viewer, ...place })),
           }),
           connectionIds: () => ["conn-a", "conn-b", "conn-idle"],
           traceIds: {
@@ -476,32 +490,62 @@ test("a channel's call is named by its channel as a session is, one never rename
   expect(admin.whole).not.toContain("G0HELD");
 
   // A text is looked for in the names each is told, by every read alike.
-  const found = async (who: Person, period: string) => {
-    const query = `?scope=all&period=${period}&q=Secret-OPS`;
+  const LEFT_OUT = "Some channels' names could not be checked";
+  const found = async (who: Person, period: string, text = "&q=Secret-OPS") => {
+    const query = `?scope=all&period=${period}${text}`;
     const list = await read(who, query, modelCallListResponseSchema);
     const summary = await read(
       who,
       `/summary${query}`,
       modelCallSummaryResponseSchema,
     );
-    const file = await (await get(who, `/file${query}`)).text();
+    const duration = await read(
+      who,
+      `/duration${query}`,
+      modelCallDurationResponseSchema,
+    );
+    const busy = await read(who, `/busy${query}`, modelCallBusyResponseSchema);
+    const file = await (await get(who, `/file${query}&language=en`)).text();
+    const [, ...lines] = file.trim().split("\n");
     return {
       listed: list.items.map(({ id }) => id),
       counted: summary.period_call_count,
-      filed: file.trim().split("\n").length - 1,
+      filed: lines.filter((line) => !line.includes(LEFT_OUT)).length,
+      // Whether each says that calls may be left out.
+      gaps: [
+        ...[list, summary, duration, busy].map(
+          (answer) => answer.channels_unconfirmed ?? false,
+        ),
+        lines.at(-1)?.includes(LEFT_OUT) ?? false,
+      ],
     };
   };
+  const all = (gap: boolean) => [gap, gap, gap, gap, gap];
   for (const period of ["24h", "30d"]) {
     expect(await found("lead", period)).toEqual({
       listed: [held],
       counted: 1,
       filed: 1,
+      gaps: all(true),
     });
-    expect(await found("admin", period)).toEqual({
-      listed: [],
-      counted: 0,
-      filed: 0,
-    });
+    // A name kept from them reads as one there is none of.
+    const none = { listed: [], counted: 0, filed: 0, gaps: all(true) };
+    expect(await found("admin", period)).toEqual(none);
+    expect(await found("admin", period, "&q=nowhere")).toEqual(none);
+    expect((await found("admin", period, "")).gaps).toEqual(all(false));
+  }
+
+  // Only the channels with a call in the period are looked in.
+  await db
+    .update(modelCalls)
+    .set({ endedAt: ago(3 * DAY) })
+    .where(eq(modelCalls.exchangeId, gone));
+  for (const [period, gap] of [
+    ["24h", false],
+    ["30d", true],
+  ] as const) {
+    expect((await found("lead", period)).gaps).toEqual(all(gap));
+    expect((await found("admin", period)).gaps).toEqual(all(gap));
   }
 });
 

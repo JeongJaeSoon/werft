@@ -199,6 +199,7 @@ export * from "./access-control/conversation-turn-list.ts";
 export type {
   ChannelNameGate,
   ConversationChannels,
+  SearchedChannels,
 } from "./access-control/channel-names.ts";
 export * from "./access-control/task-proposal-list.ts";
 export * from "./access-control/watches.ts";
@@ -345,6 +346,7 @@ export * from "./sessions/ports/session-start-channels.ts";
 export {
   channelNameGate,
   conversationChannels,
+  searchedChannels,
 } from "./sessions/session-start-channel-reads.ts";
 export * from "./titles/ports/session-title-store.ts";
 export * from "./sessions/ports/session-unit-of-work.ts";

@@ -48,6 +48,10 @@ const periodSchema = z
 // caller. Absent with one there is none of any more.
 const agentHiddenSchema = z.literal(true).optional();
 
+// On an answer to a search by text: some channel's name was not known, so
+// calls made there may be left out. It says nothing of what was looked for.
+const channelsUnconfirmedSchema = z.literal(true).optional();
+
 /** `results` is empty for a value the other filters leave no call of. */
 const choiceSchema = z
   .object({
@@ -99,12 +103,16 @@ export const modelCallSummaryResponseSchema = z
         kinds: z.array(choiceSchema),
       })
       .strict(),
+    channels_unconfirmed: channelsUnconfirmedSchema,
   })
   .strict();
 
 /** GET /v1/usage/model-calls/duration, on the summary's query. */
 export const modelCallDurationResponseSchema = z
-  .object({ p50_ms: msSchema.nullable() })
+  .object({
+    p50_ms: msSchema.nullable(),
+    channels_unconfirmed: channelsUnconfirmedSchema,
+  })
   .strict();
 
 /**
@@ -182,6 +190,7 @@ export const modelCallBusyResponseSchema = z
         })
         .strict(),
     ),
+    channels_unconfirmed: channelsUnconfirmedSchema,
   })
   .strict();
 
@@ -219,6 +228,7 @@ export const modelCallListResponseSchema = z
   .object({
     items: z.array(modelCallSchema),
     next_cursor: opaqueCursorSchema.nullable(),
+    channels_unconfirmed: channelsUnconfirmedSchema,
   })
   .strict();
 

@@ -339,6 +339,9 @@ export function OperationsModelCallsScreen() {
         ? m.since(whenWords(recordedSince, now, locale))
         : undefined
       : undefined;
+  const listGap = reads.list.data?.pages.some(
+    (page) => page.channels_unconfirmed,
+  );
   const instead = (): ReactNode => {
     if (pasted === "trace") return empty(m.notByTrace, clearNumber);
     if (pages.error) return failure(pages.error, pages.refetch);
@@ -348,10 +351,11 @@ export function OperationsModelCallsScreen() {
     }
     // The period's count is of the text and the place alone where there is one.
     if (answer?.period_call_count !== 0 || picks.text || picks.place) {
-      return empty(m.unmatched, {
-        words: m.clear,
-        go: () => setPicks(NO_PICKS),
-      });
+      return empty(
+        m.unmatched,
+        { words: m.clear, go: () => setPicks(NO_PICKS) },
+        listGap ? m.channelsUnconfirmed : undefined,
+      );
     }
     const wider = WIDER[period];
     return empty(
@@ -372,6 +376,7 @@ export function OperationsModelCallsScreen() {
           ? [m.ofAll(wholeNumber(answer.period_call_count))]
           : []),
         ...(sinceNote ? [sinceNote] : []),
+        ...(listGap ? [m.channelsUnconfirmed] : []),
       ];
 
   const facets = (
@@ -425,6 +430,12 @@ export function OperationsModelCallsScreen() {
           </span>
         ) : null}
       </div>
+      {/* Of every figure below; the list says it again, by its search. */}
+      {answer?.channels_unconfirmed ? (
+        <p className="m-0 text-caption text-muted-foreground">
+          {m.channelsUnconfirmed}
+        </p>
+      ) : null}
       <div
         aria-busy={whole.isFetching || undefined}
         className={cn(whole.isPlaceholderData && stale)}

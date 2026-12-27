@@ -9,7 +9,9 @@ import {
   conversationChannels,
   createModelCallService,
   createUsageService,
+  type SearchedStartChannels,
   type SessionStartChannels,
+  searchedChannels,
   type UsageService,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "./app.ts";
@@ -36,7 +38,7 @@ export function wireUsageRoutes(
     catalog: { readonly connections: Readonly<Record<string, unknown>> };
     /** Days added up were not to be trusted, and the calls were read instead. */
     counters: { modelCallDaysUnlike: { add: () => void } };
-    startChannels: SessionStartChannels;
+    startChannels: SessionStartChannels & SearchedStartChannels;
   },
 ) {
   registerUsageRoutes(router, usage);
@@ -49,6 +51,7 @@ export function wireUsageRoutes(
         deps.counters.modelCallDaysUnlike.add,
       ),
       channels: conversationChannels(deps.startChannels),
+      channelsSearched: searchedChannels(deps.startChannels),
       connectionIds: () => Object.keys(deps.catalog.connections),
       traceIds: {
         turn: turnTraceId,
