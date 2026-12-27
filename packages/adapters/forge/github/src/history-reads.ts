@@ -105,11 +105,7 @@ export function historyReadsOf(
           pull_number: pullRequest,
         }),
       );
-      return (
-        data.merged &&
-        data.merged_by?.type === "User" &&
-        data.auto_merge === null
-      );
+      return data.merged_by?.type === "User" && data.auto_merge === null;
     },
   };
 }
