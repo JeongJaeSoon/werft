@@ -7,6 +7,7 @@ import {
   turns,
   workerCredentials,
 } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
 
 /**
  * Which trace turn `turnSequence` of the session left of having reached
@@ -85,6 +86,40 @@ export async function cutTurnTrace(
     )
     .limit(1);
   return call === undefined ? null : "call_mcp";
+}
+
+/**
+ * Whether a run of the request cut-off turn `sequence` ran left such a trace:
+ * its own, or that of a cut-off turn it went on from, whose request it is.
+ */
+export async function cutRequestLeftTrace(
+  tx: Database,
+  { sessionId, sequence }: { sessionId: string; sequence: number },
+): Promise<boolean> {
+  const runs = rowsOf<{ sequence: number; owner_id: string }>(
+    await tx.execute(sql`
+      WITH RECURSIVE ran AS (
+        SELECT sequence, prepended_turn, prepend_skip_reason FROM turns
+        WHERE session_id = ${sessionId}::uuid AND sequence = ${sequence}
+        UNION ALL
+        SELECT t.sequence, t.prepended_turn, t.prepend_skip_reason
+        FROM ran JOIN turns t ON t.session_id = ${sessionId}::uuid
+          AND t.sequence = ran.prepended_turn AND t.sequence < ran.sequence
+        WHERE ran.prepend_skip_reason IN ('continuation', 'retry')
+      )
+      SELECT ran.sequence, s.owner_id FROM ran
+      JOIN sessions s ON s.id = ${sessionId}::uuid
+      ORDER BY ran.sequence DESC`),
+  );
+  for (const run of runs) {
+    const trace = await cutTurnTrace(tx, {
+      ownerId: run.owner_id,
+      sessionId,
+      turnSequence: run.sequence,
+    });
+    if (trace !== null) return true;
+  }
+  return false;
 }
 
 /**

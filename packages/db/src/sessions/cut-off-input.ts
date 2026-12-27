@@ -32,8 +32,8 @@ import { rowsOf } from "../statement-rows.ts";
 import { routineTurnClosed } from "./attempt-requesters.ts";
 import { contextCoverage } from "./context-gap.ts";
 import { cutTurnAfterRetrySince } from "./cut-turn-retry-since.ts";
-import { cutTurnTrace } from "./cut-turn-trace.ts";
-import { namedWork, unconfirmedOf } from "./ending-rows.ts";
+import { cutRequestLeftTrace, cutTurnTrace } from "./cut-turn-trace.ts";
+import { confirmedOf, namedWork, unconfirmedOf } from "./ending-rows.ts";
 import type { SessionRow } from "./fence.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
 import type { PrependSkipReason } from "./prepend-skip-reasons.ts";
@@ -130,6 +130,15 @@ export const NEXT_REQUEST_LINE = "---";
 export const LEFT_TRACE_LINE =
   "The request before this one was cut off midway and is not run again by itself. It may already have done something outside, such as a push or a tool call that changes something: before you do any of it again, look whether it is already done, and where you have no way to look, ask the person once. That request was:";
 
+/** Before the input of a cut-off turn a person asked to go on with, as it may
+ * have done something outside. */
+export const CONTINUED_TRACE_LINE =
+  "This request was cut off midway before, and the person asked you to go on with it. It may already have done something outside, such as a push or a tool call that changes something: before you do any of it again, look whether it is already done, and where you have no way to look, ask the person once. The request:";
+
+/** Before the list of what that cut-off work is known to have done outside. */
+export const CONFIRMED_LINE =
+  "This was confirmed as done before the cut-off, so do not do it again:";
+
 /** Stands for a cut-off request whose message was edited since: neither text. */
 export const EDITED_INPUT_LINE =
   "The request before this one was cut off, and its message was edited after that, so it is left out here. If you need it, ask the person who wrote it again.";
@@ -194,9 +203,6 @@ export async function deliveredTurnInput(
     workspaceId: string | null;
     redelivery: boolean;
     unsaved?: UnsavedWork | null;
-    /** Whether the session goes on from a save, which the cut-off request
-     * that is not run again came after. */
-    fromSave?: boolean;
   },
   sources: InputSources,
 ): Promise<DeliveredInput> {
@@ -228,19 +234,23 @@ export async function deliveredTurnInput(
         )
       : null;
   const traced =
-    input.fromSave === true &&
-    first.prependSkipReason === "left_trace" &&
-    first.prependedTurn !== null
-      ? first.prependedTurn
-      : null;
+    first.prependSkipReason === "left_trace" ? first.prependedTurn : null;
   // One that work's own lines quote is not quoted twice.
   const leftTrace =
     traced === null || (unsaved !== null && traced <= unsaved.through)
       ? null
       : await requestOf(tx, input.turn, traced, input.workspaceId, sources);
   const quoted = unsaved?.quotes === true || leftTrace !== null;
-  const message =
-    text === null
+  const continuesTrace =
+    first.prependSkipReason === "continuation" &&
+    first.prependedTurn !== null &&
+    (await cutRequestLeftTrace(tx, {
+      sessionId: input.turn.sessionId,
+      sequence: first.prependedTurn,
+    }));
+  const message = continuesTrace
+    ? `${CONTINUED_TRACE_LINE}\n\n${own}`
+    : text === null
       ? edited
         ? `${EDITED_INPUT_LINE}\n\n${NEW_REQUEST_LINE}\n\n${own}`
         : quoted
@@ -340,11 +350,14 @@ async function unsavedWork(
   const cut = await cutOffWork(tx, turn.sessionId, unsaved);
   const line = [
     cut === null ? unsavedWorkLine(unsaved.everSaved) : WENT_ON_LINE,
-    ...(cut === null || cut.length === 0
+    ...(cut === null || cut.done.length === 0
+      ? []
+      : [CONFIRMED_LINE, ...cut.done.map((item) => `- ${item}`)]),
+    ...(cut === null || cut.unconfirmed.length === 0
       ? []
       : [
           UNCONFIRMED_LINE,
-          ...cut.map((item) => `- ${unconfirmedItem(item)}`),
+          ...cut.unconfirmed.map((item) => `- ${item}`),
           CHECK_UNCONFIRMED_LINE,
         ]),
   ].join("\n");
@@ -359,7 +372,7 @@ async function unsavedWork(
 }
 
 /** Names of a request or a branch are data: one line each, quoted. */
-const unconfirmedItem = (item: UnconfirmedWork): string =>
+const workItem = (item: UnconfirmedWork): string =>
   item.kind === "push"
     ? `a push of ${JSON.stringify(item.branch)} to the repository ${JSON.stringify(item.repository)}`
     : item.kind === "tool"
@@ -367,14 +380,15 @@ const unconfirmedItem = (item: UnconfirmedWork): string =>
       : "a request sent to an outside address";
 
 /**
- * What the cuts in that work left unconfirmed outside, each once; null when
- * no cut was in it (its worker went by itself).
+ * What the cuts in that work did outside and what they left unconfirmed, each
+ * once and never the same words in both; null when no cut was in it (its
+ * worker went by itself).
  */
 async function cutOffWork(
   tx: Database,
   sessionId: string,
   { after, turn }: UnsavedWork,
-): Promise<UnconfirmedWork[] | null> {
+): Promise<{ done: string[]; unconfirmed: string[] } | null> {
   const cuts = await tx
     .select({ work: sessionEndings.work })
     .from(sessionEndings)
@@ -390,13 +404,16 @@ async function cutOffWork(
     )
     .orderBy(asc(sessionEndings.createdAt));
   if (cuts.length === 0) return null;
-  const named = await namedWork(
-    tx,
-    cuts.flatMap(({ work }) => unconfirmedOf(work)),
-  );
-  return [
-    ...new Map(named.map((item) => [unconfirmedItem(item), item])).values(),
-  ];
+  const said = async (of: typeof unconfirmedOf) => {
+    const work = cuts.flatMap(({ work }) => of(work));
+    return new Set((await namedWork(tx, work)).map(workItem));
+  };
+  const unconfirmed = await said(unconfirmedOf);
+  const done = await said(confirmedOf);
+  return {
+    done: [...done].filter((item) => !unconfirmed.has(item)),
+    unconfirmed: [...unconfirmed],
+  };
 }
 
 /** The input of the session's turn `sequence`, or null where it is not to be

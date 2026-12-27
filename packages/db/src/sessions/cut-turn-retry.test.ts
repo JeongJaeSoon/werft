@@ -49,7 +49,7 @@ import { routineInput } from "../testing/routines.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { claimedSession, sendInput } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
-import { CUT_OFF_INPUT_LINE, NEW_WORKER_LINE } from "./cut-off-input.ts";
+import { LEFT_TRACE_LINE, NEW_WORKER_LINE } from "./cut-off-input.ts";
 import { CUT_TURN_RUNS } from "./cut-turn-retry.ts";
 import {
   CUT_TURN_RETRY_SINCE_KEY,
@@ -676,7 +676,7 @@ describe("input that waited behind the cut-off turn", () => {
     expect(await turnsOf(run.sessionId)).toHaveLength(2);
   });
 
-  test("with a trace, its input is not put first: the skip says why, and only [Continue] runs it", async () => {
+  test("with a trace, its input is only told of: the skip says why, and only [Continue] runs it", async () => {
     const run = await firstRun();
     await callMcpAccepted(run.sessionId, run.turnId);
     await createPostgresSessionUnitOfWork(db).appendInputAtomic({
@@ -704,8 +704,9 @@ describe("input that waited behind the cut-off turn", () => {
     const worker = workerOf(claimed, launch.executionId);
     const next = await gateway.nextInput(worker.principal, worker.scope);
     expect(next.input?.turn_id).toBe("2");
-    expect(next.input?.message).toBe(`${NEW_WORKER_LINE}\n\nsecond input`);
-    expect(next.input?.message).not.toContain(CUT_OFF_INPUT_LINE);
+    expect(next.input?.message).toBe(
+      `${LEFT_TRACE_LINE}\n\nfirst input\n\n${NEW_WORKER_LINE}\n\nThe new request:\n\nsecond input`,
+    );
     const [delivered] = await db
       .select({
         prependedTurn: turns.prependedTurn,
@@ -1401,6 +1402,20 @@ describe("whoever the cut-off turn ran for", () => {
         })
         .where(eq(routines.id, routineId));
       expect((await noticeOf(sessionId))?.outsideRoutine).toEqual(guest);
+    });
+
+    test("says that the turn may have done something outside only where it left a trace of it", async () => {
+      const run = await firstRun();
+      const { sessionId } = run;
+      await fixtureSessionThread(db, sessionId);
+      await callMcpAccepted(sessionId, run.turnId);
+      await cutOff(run);
+      expect(await noticeOf(sessionId)).toMatchObject({ reachedOutside: true });
+      await db
+        .update(receipts)
+        .set({ status: "failed" })
+        .where(eq(receipts.operation, "call_mcp"));
+      expect(await noticeOf(sessionId)).not.toHaveProperty("reachedOutside");
     });
 
     test("says nothing of it where the turn runs again by itself", async () => {

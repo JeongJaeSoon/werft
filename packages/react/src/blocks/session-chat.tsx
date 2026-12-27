@@ -76,7 +76,7 @@ import {
   withHandoffs,
 } from "./session-handoff-lines.ts";
 import { HandedOn, HandoffMessage } from "./session-handoffs.tsx";
-import { cutOffReasonWords } from "./session-steps.ts";
+import { cutOffReasonWords, cutTurnNotes } from "./session-steps.ts";
 import { UnconfirmedWorkLine } from "./session-stopped.tsx";
 import type { SessionReminder, SessionWatching } from "./session-watching.ts";
 import { SlackSource } from "./slack-message-link.tsx";
@@ -177,6 +177,8 @@ export type ChatItem =
       readonly emergencyStopped?: boolean;
       /** Its worker went away with no word: the notice gives no cause. */
       readonly workerGone?: boolean;
+      /** It may have done something outside before it was cut off. */
+      readonly reachedOutside?: true;
       /** The notice's words when the reason has its own (`cutOffReasonWords`). */
       readonly cutOffWords?: ReturnType<typeof cutOffReasonWords>;
       /**
@@ -699,6 +701,7 @@ export function chatItems(
         emergencyStopped:
           turn.terminal_reason === TURN_EMERGENCY_STOPPED_REASON,
         workerGone: turn.terminal_reason === TURN_WORKER_GONE_REASON,
+        ...(turn.may_have_reached_outside ? { reachedOutside: true } : {}),
         cutOffWords: cutOffReasonWords(turn.terminal_reason),
       });
     }
@@ -969,6 +972,27 @@ export function askerOf(
   // A server from before a turn's own routine: the session's opened it.
   if (opensForRoutine) return "routine";
   return kind === "api_key" || kind === "slack_bot" ? kind : "unrecorded";
+}
+
+/** The button that goes on from a cut-off turn, and what to know of it. */
+function CutTurnGoOn({
+  workerGone,
+  outside,
+  action,
+}: {
+  readonly workerGone: boolean | undefined;
+  readonly outside: boolean | undefined;
+  readonly action: ReactNode;
+}) {
+  const { t, locale } = useBlockText();
+  const goesOn = Boolean(action);
+  const notes = cutTurnNotes({ workerGone, outside, goesOn }, t, locale);
+  return (
+    <>
+      {action}
+      {notes ? <span className="text-muted-foreground">{notes}</span> : null}
+    </>
+  );
 }
 
 const ROUTINE_STARTED = {
@@ -1411,12 +1435,11 @@ export function SessionChat({
                                 "session.event.workerOwnershipLost"),
                         )}
                       </span>
-                      {lostTurnAction?.(item.ownershipLost)}
-                      {item.workerGone ? (
-                        <span className="text-muted-foreground">
-                          {t("session.event.workerGoneNote")}
-                        </span>
-                      ) : null}
+                      <CutTurnGoOn
+                        workerGone={item.workerGone}
+                        outside={item.reachedOutside}
+                        action={lostTurnAction?.(item.ownershipLost)}
+                      />
                     </div>
                   ) : (
                     <Markdown

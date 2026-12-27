@@ -1,4 +1,5 @@
 import {
+  isCutOffTurnReason,
   knownSurface,
   type McpRefusal,
   type OwnAccountUnused,
@@ -10,7 +11,9 @@ import {
   type StartPlace,
   type TurnRecord,
 } from "@werft-ai/platform";
+import type { Database } from "../queries.ts";
 import { type turns, users, workerLaunches } from "../schema.ts";
+import { cutRequestLeftTrace } from "./cut-turn-trace.ts";
 import {
   mcpRefusalsOfTurn,
   ownAccountsUnusedOfTurn,
@@ -77,7 +80,8 @@ export function slackPlaceOf(
   return agentId && message ? { agentId, channelId: message.channel_id } : null;
 }
 
-export function summarizeTurn(
+export async function summarizeTurn(
+  db: Database,
   {
     turn: row,
     awaitingInput,
@@ -90,7 +94,11 @@ export function summarizeTurn(
   }: TurnRead,
   checkpointRevision: number | null,
   agentId: string | null,
-): TurnRecord {
+): Promise<TurnRecord> {
+  const reachedOutside =
+    row.status === "failed" &&
+    isCutOffTurnReason(row.terminalReason) &&
+    (await cutRequestLeftTrace(db, row));
   return {
     slackPlace: slackPlaceOf(agentId, row.slackMessage),
     slackBot:
@@ -120,6 +128,7 @@ export function summarizeTurn(
       row.prependedTurn !== null && row.prependSkipReason === null
         ? String(row.prependedTurn)
         : null,
+    ...(reachedOutside ? { may_have_reached_outside: true } : {}),
     checkpoint_revision: checkpointRevision,
     created_at: row.createdAt.toISOString(),
     started_at: row.startedAt?.toISOString() ?? null,
