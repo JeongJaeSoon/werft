@@ -67,6 +67,16 @@
   --color-picked: var(--werft-color-picked);
   --color-person: var(--werft-color-person);
   --color-person-foreground: var(--werft-color-person-foreground);
+  --color-bubble: var(--werft-color-bubble);
+  --color-bubble-foreground: var(--werft-color-bubble-foreground);
+  --color-code-box: var(--werft-color-code-box);
+  --color-code-line: var(--werft-color-code-line);
+  --color-code-name: var(--werft-color-code-name);
+  --color-code-option: var(--werft-color-code-option);
+  --color-code-string: var(--werft-color-code-string);
+  --color-code-quiet: var(--werft-color-code-quiet);
+  --color-code-added: var(--werft-color-code-added);
+  --color-code-removed: var(--werft-color-code-removed);
   --color-segment-track: var(--werft-color-segment-track);
   --color-segment-thumb: var(--werft-color-segment-thumb);
   --color-skeleton: var(--werft-color-skeleton);

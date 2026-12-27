@@ -65,6 +65,17 @@ export {
   type ChatToolItemProps,
 } from "./chat.tsx";
 export {
+  CallBox,
+  CodeBox,
+  type CodeBoxProps,
+  type CodeLabels,
+  CodeLabelsProvider,
+  CommandPart,
+  type CommandPartProps,
+  OutputPart,
+  type OutputPartProps,
+} from "./code-parts.tsx";
+export {
   Combobox,
   type ComboboxOption,
   type ComboboxProps,

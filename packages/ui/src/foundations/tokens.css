@@ -119,6 +119,23 @@
     --werft-character-tint: 18%;
     --werft-character-ground: #ffffff;
 
+    /* What a person wrote in a conversation; an agent's words have no ground. */
+    --werft-color-bubble: #efeff1;
+    --werft-color-bubble-foreground: #18181b;
+    /*
+     * Under a command, an output or code: a shade of whatever it lies on, so
+     * it reads on the page, in a card and in a window alike. Four inks: what
+     * is run or named, its options and values, quoted words, and what joins.
+     */
+    --werft-color-code-box: rgb(24 24 27 / 0.045);
+    --werft-color-code-line: rgb(24 24 27 / 0.09);
+    --werft-color-code-name: #1f5fd0;
+    --werft-color-code-option: #7a4fc4;
+    --werft-color-code-string: #0b7a55;
+    --werft-color-code-quiet: #667085;
+    --werft-color-code-added: rgb(26 138 66 / 0.12);
+    --werft-color-code-removed: rgb(209 52 56 / 0.1);
+
     /*
      * Status tones. A tone is a meaning, not a colour name: components pick a
      * tone from the state vocabulary, never a hex value. neutral is grey;
@@ -470,6 +487,17 @@
       --werft-character-tint: 13%;
       --werft-character-ground: #1c1c20;
 
+      --werft-color-bubble: #2b2b2f;
+      --werft-color-bubble-foreground: #f4f4f5;
+      --werft-color-code-box: rgb(228 228 235 / 0.075);
+      --werft-color-code-line: rgb(228 228 235 / 0.12);
+      --werft-color-code-name: #79b0ff;
+      --werft-color-code-option: #c0a5f5;
+      --werft-color-code-string: #62cfa4;
+      --werft-color-code-quiet: #8f95a3;
+      --werft-color-code-added: rgb(92 184 121 / 0.16);
+      --werft-color-code-removed: rgb(236 114 118 / 0.16);
+
       --werft-tone-neutral-fg: #c3c3ca;
       --werft-tone-neutral-bg: #26262a;
       --werft-tone-neutral-border: #3d3d44;
@@ -585,6 +613,17 @@
     --werft-color-person-foreground: #c3c3ca;
     --werft-character-tint: 13%;
     --werft-character-ground: #1c1c20;
+
+    --werft-color-bubble: #2b2b2f;
+    --werft-color-bubble-foreground: #f4f4f5;
+    --werft-color-code-box: rgb(228 228 235 / 0.075);
+    --werft-color-code-line: rgb(228 228 235 / 0.12);
+    --werft-color-code-name: #79b0ff;
+    --werft-color-code-option: #c0a5f5;
+    --werft-color-code-string: #62cfa4;
+    --werft-color-code-quiet: #8f95a3;
+    --werft-color-code-added: rgb(92 184 121 / 0.16);
+    --werft-color-code-removed: rgb(236 114 118 / 0.16);
 
     --werft-tone-neutral-fg: #c3c3ca;
     --werft-tone-neutral-bg: #26262a;

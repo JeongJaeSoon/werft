@@ -469,6 +469,41 @@ describe("tokens.css", () => {
     expect(failures).toEqual([]);
   });
 
+  test("명령과 코드의 네 색, 말풍선의 글자가 제 바탕에서 AA를 넘는다", () => {
+    const channels = (hex: string) =>
+      [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+    /** `rgb(r g b / a)` over an opaque hex. */
+    const over = (tint: string, ground: string) => {
+      const [r = 0, g = 0, b = 0, alpha = 0] = (
+        tint.match(/[\d.]+/g) ?? []
+      ).map(Number);
+      return `#${channels(ground)
+        .map((under, index) =>
+          Math.round(([r, g, b][index] ?? 0) * alpha + under * (1 - alpha))
+            .toString(16)
+            .padStart(2, "0"),
+        )
+        .join("")}`;
+    };
+    const themes = [
+      paletteOf((d) => d.selector === ":root" && d.atRules.length === 0),
+      paletteOf((d) => d.selector === ':root[data-theme="dark"]'),
+      paletteOf((d) =>
+        d.atRules.includes("@media (prefers-color-scheme: dark)"),
+      ),
+    ];
+    for (const palette of themes) {
+      const colour = (name: string) =>
+        palette.get(`--werft-color-${name}`) ?? "";
+      const box = over(colour("code-box"), colour("surface"));
+      for (const ink of ["name", "option", "string", "quiet"])
+        expect(contrast(colour(`code-${ink}`), box)).toBeGreaterThan(4.5);
+      expect(
+        contrast(colour("bubble-foreground"), colour("bubble")),
+      ).toBeGreaterThan(4.5);
+    }
+  });
+
   test("테마마다 color-scheme을 선언해 native 컨트롤도 따라간다", () => {
     const schemes = tokenDeclarations
       .filter((d) => d.property === "color-scheme")
