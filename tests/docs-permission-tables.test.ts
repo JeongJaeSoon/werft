@@ -175,7 +175,6 @@ test("the primary owner's own acts, and the denial that does not reach them", as
       version: 1 as const,
       workspace_id: WORKSPACE,
       roles: [],
-      groups: [],
       assignments: [
         {
           target: { kind: "user" as const, id: PEOPLE[person] },
@@ -183,7 +182,6 @@ test("the primary owner's own acts, and the denial that does not reach them", as
             { action: "audit_log.read" as const, effect: "deny" as const },
           ],
           roles: [],
-          groups: [],
         },
       ],
     };

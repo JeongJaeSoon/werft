@@ -29,7 +29,6 @@ const policy: PermissionPolicy = {
         { action: "audit_log.read", effect: "allow" },
         { action: "session.submit", effect: "deny" },
       ],
-      groups: [],
       roles: [],
     },
   ],

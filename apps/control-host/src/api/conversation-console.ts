@@ -89,15 +89,19 @@ export function conversationConsoleRoutes(deps: {
   channels: SessionStartChannels;
 }): {
   register: (router: ApiRouter) => void;
-  /** For a sign-in that comes back with the proof a deletion asks for. */
-  scheduleDeletion: ConversationHidingService["scheduleDeletion"];
-  /** For the notice to a new primary owner. */
-  bookedDeletions: (workspaceId: string) => ReturnType<typeof bookedDeletions>;
-  /** For the notice to the primary owner of those let go. */
-  releasedDeletions: (
-    workspaceId: string,
-    since: Date,
-  ) => ReturnType<typeof releasedDeletions>;
+  deletions: {
+    /** For a sign-in that comes back with the proof a deletion asks for. */
+    scheduleDeletion: ConversationHidingService["scheduleDeletion"];
+    /** For the notice to a new primary owner. */
+    bookedDeletions: (
+      workspaceId: string,
+    ) => ReturnType<typeof bookedDeletions>;
+    /** For the notice to the primary owner of those let go. */
+    releasedDeletions: (
+      workspaceId: string,
+      since: Date,
+    ) => ReturnType<typeof releasedDeletions>;
+  };
 } {
   const { db, authorization, agents, catalog, stoppedWaits } = deps;
   const { postTexts, auditPostTexts } = deps.postTexts;
@@ -165,10 +169,12 @@ export function conversationConsoleRoutes(deps: {
     turns: webTurns,
   });
   return {
-    scheduleDeletion: hiding.scheduleDeletion,
-    bookedDeletions: (workspaceId) => bookedDeletions(db, workspaceId),
-    releasedDeletions: (workspaceId, since) =>
-      releasedDeletions(db, workspaceId, since),
+    deletions: {
+      scheduleDeletion: hiding.scheduleDeletion,
+      bookedDeletions: (workspaceId) => bookedDeletions(db, workspaceId),
+      releasedDeletions: (workspaceId, since) =>
+        releasedDeletions(db, workspaceId, since),
+    },
     register(router) {
       registerConversationTurnRoutes(router, turnList);
       registerConversationFollowUpRoutes(router, followUps);

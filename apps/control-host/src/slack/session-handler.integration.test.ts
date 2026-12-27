@@ -14212,7 +14212,6 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
           {
             target: { kind: "user", id: userId },
             roles: [],
-            groups: [],
             permissions: [{ action: "session.control", effect: "deny" }],
           },
         ],

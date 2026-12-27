@@ -9,6 +9,7 @@ import {
   createAuthorizationPolicy,
   createPermissionService,
   emptyPermissionPolicy,
+  permissionEffect,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, inArray } from "drizzle-orm";
@@ -62,13 +63,11 @@ const draft: PermissionPolicySnapshot = {
       {
         target: { kind: "user", id: userId },
         roles: [],
-        groups: [],
         permissions: [{ action: "session.submit", effect: "deny" }],
       },
       {
         target: { kind: "team", id: teamId },
         roles: [],
-        groups: [],
         permissions: [{ action: "audit_log.read", effect: "allow" }],
       },
     ],
@@ -254,7 +253,6 @@ test("a denial naming whoever is the primary owner now does not apply, though no
     assignments: [managerId, next].map((who) => ({
       target: { kind: "user" as const, id: who },
       roles: [],
-      groups: [],
       permissions: [{ action: "session.submit", effect: "deny" } as const],
     })),
   };
@@ -300,7 +298,7 @@ test("a denial naming whoever is the primary owner now does not apply, though no
   // Both denials are still stored, and are no bar to the next save.
   const other = {
     ...denied,
-    groups: [{ id: id(), name: "Later", permissions: [] }],
+    roles: [{ id: id(), name: "Later", permissions: [] }],
   };
   expect(
     (await service.replace(manager, { revision: 1, policy: other })).policy,
@@ -331,7 +329,6 @@ test("a manager denied agent creation between authorization and insert cannot ta
         {
           target: { kind: "user", id: managerId },
           roles: [],
-          groups: [],
           permissions: [{ action: "agent.create", effect: "deny" }],
         },
       ],
@@ -386,6 +383,56 @@ test("removing a team member notifies only their workspace and revokes inherited
   expect((await service.get(manager)).users.map((u) => u.id)).toEqual([
     managerId,
   ]);
+});
+
+test("a role given to a team is anyone's who joins it from the next decision, and no longer theirs once they leave", async () => {
+  const role = {
+    id: id(),
+    name: "On call",
+    permissions: [
+      { action: "audit_log.read" as const, effect: "allow" as const },
+      { action: "agent.create" as const, effect: "deny" as const },
+      { action: "session.submit" as const, effect: "deny" as const },
+      { action: "session.control" as const, effect: "deny" as const },
+    ],
+  };
+  const newcomer = id();
+  await db.insert(users).values({
+    id: newcomer,
+    email: "newcomer@example.invalid",
+    displayName: "Newcomer",
+  });
+  await db
+    .insert(memberships)
+    .values({ userId: newcomer, workspaceId, role: "member" });
+  await service.replace(manager, {
+    revision: 0,
+    policy: {
+      ...emptyPermissionPolicy(workspaceId),
+      roles: [role],
+      assignments: [
+        {
+          target: { kind: "team", id: teamId },
+          roles: [role.id],
+          permissions: [],
+        },
+      ],
+    },
+  });
+  const effects = async () => {
+    const sources = await store.sources(workspaceId, newcomer);
+    return role.permissions.map(({ action }) =>
+      permissionEffect(action, sources),
+    );
+  };
+  const none = [null, null, null, null];
+  expect(await effects()).toEqual(none);
+  const teams = createPostgresTeamStore(db);
+  const of = { actor: acting(manager), teamId, userId: newcomer };
+  await teams.addMember({ ...of, receiptId: id() });
+  expect(await effects()).toEqual(["allow", "deny", "deny", "deny"]);
+  await teams.removeMember({ ...of, receiptId: id() });
+  expect(await effects()).toEqual(none);
 });
 
 test("a continuation with only carried_from rechecks its requester without masking invalid credentials", async () => {

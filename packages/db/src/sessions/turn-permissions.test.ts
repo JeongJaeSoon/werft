@@ -64,13 +64,11 @@ test("a team denial interrupts only its requester's running turn once, even afte
           {
             target: { kind: "team", id: team },
             roles: [],
-            groups: [],
             permissions: [{ action: "session.submit", effect: "deny" }],
           },
           {
             target: { kind: "user", id: idOf(admin) },
             roles: [],
-            groups: [],
             permissions: [{ action: "session.control", effect: "deny" }],
           },
         ],
@@ -358,7 +356,6 @@ test.each(["submission permission", "session share"])(
               {
                 target: { kind: "user", id: idOf(first) },
                 roles: [],
-                groups: [],
                 permissions: [{ action: "session.submit", effect: "deny" }],
               },
             ],

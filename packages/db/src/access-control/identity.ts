@@ -524,8 +524,7 @@ export async function issueOperatorPasswordReset(
       .where(and(eq(users.email, input.email), isNull(users.disabledAt)))
       .for("update");
     if (!user) return { outcome: "not_found" };
-    // An admin where their sign-in lands: the link is to let them back in
-    // as one.
+    // An admin where their sign-in lands: it is to let them back in as one.
     const owned = await adminBySignIn(tx, user.id);
     if (!owned) return { outcome: "not_found" };
     const person = { userId: user.id, workspaceId: owned.workspaceId };
@@ -623,9 +622,8 @@ export async function consumePasswordReset(
     if (!candidate) {
       return null;
     }
-    // The operator CLI's link may move the sign-in that closed passwords leave
-    // open, so it takes the settings for update; an admin's only depends on
-    // them.
+    // The operator's link may move the sign-in closed passwords leave open, so
+    // it takes the settings for update; an admin's only depends on them.
     const byOperator = candidate.issuedBy === null;
     const settings = await lockLoginSettings(
       tx,
@@ -749,8 +747,7 @@ export async function consumePasswordReset(
             ON CONFLICT DO NOTHING`,
       );
     }
-    // In the transaction that gives them a password. An unused link moves
-    // nothing.
+    // With the password, in one transaction: an unused link moves nothing.
     const moved = await moveEmergencyLogin(tx, settings, reset.userId);
     await receiptWrites.insertRequestReceipt(tx, {
       id: input.receiptId,

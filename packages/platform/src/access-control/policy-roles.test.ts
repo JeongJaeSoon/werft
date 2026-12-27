@@ -345,7 +345,6 @@ describe("role table", () => {
     const team = {
       target: { kind: "team", id: AGENT_A },
       role_id: null,
-      group_id: null,
     } as const;
     const grant = {
       ...team,
@@ -399,7 +398,6 @@ describe("role table", () => {
                 effect: "deny",
                 target: { kind: "user", id: userId },
                 role_id: null,
-                group_id: null,
               },
             ],
           },

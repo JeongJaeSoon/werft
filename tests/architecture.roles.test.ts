@@ -14,6 +14,7 @@ import { typescriptFiles } from "./typescript-files.ts";
 
 const root = join(import.meta.dir, "..");
 const ACCESS = "packages/db/src/access-control";
+const POLICY = "packages/platform/src/access-control/permission-policy.ts";
 
 const ROLE_WORDS = new Set([
   "admin",
@@ -218,6 +219,42 @@ describe("who may do what is judged in one place", () => {
       )
       .map(({ path }) => path);
     expect(found.sort()).toEqual(Object.keys(PEOPLE).sort());
+  });
+
+  test("whom an assignment reaches and what reaches a person are each read in one place", async () => {
+    const found = (await sources()).map(({ path, text }) => ({
+      path,
+      code: withoutComments(text),
+    }));
+    const where = (pattern: RegExp) =>
+      found.flatMap(({ path, code }) =>
+        (code.match(pattern) ?? []).map(() => path),
+      );
+    // A new kind of target, or a role that holds for some agents only, is
+    // added in these and nowhere else.
+    expect(where(/\bfunction permissionSources\b/g)).toEqual([POLICY]);
+    expect(where(/\bof policy\.assignments\b(?=[^;]*continue)/g)).toEqual([
+      POLICY,
+    ]);
+    const store = `${ACCESS}/permission-store.ts`;
+    expect(
+      where(/\binnerJoin\(memberTeamMembers\b/g).filter((at) => at === store),
+    ).toEqual([store]);
+    // The rows are read and written by the one store.
+    expect(
+      [
+        ...new Set(
+          where(
+            /\bworkspacePermissionPolicies\b|\bworkspace_permission_policies\b/g,
+          ),
+        ),
+      ].sort(),
+    ).toEqual([
+      "packages/contracts/src/access-control/settings.ts",
+      `${ACCESS}/permission-store.ts`,
+      `${ACCESS}/schema-permissions.ts`,
+      "packages/db/src/migration-safety.ts",
+    ]);
   });
 
   test("every action is asked for somewhere", async () => {

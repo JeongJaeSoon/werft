@@ -1952,7 +1952,6 @@ describe("login, logout, me", () => {
               effect: "deny",
               target: { kind: "user", id: userId },
               role_id: null,
-              group_id: null,
             }),
           );
         },
@@ -1987,7 +1986,6 @@ describe("login, logout, me", () => {
               effect: "deny",
               target: { kind: "user", id: userId },
               role_id: null,
-              group_id: null,
             },
           ];
         },

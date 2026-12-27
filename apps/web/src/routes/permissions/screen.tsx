@@ -32,10 +32,11 @@ import { ToastProvider, useNotify } from "../../components/toast.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { MemberAccess, PermissionMatrix } from "./access.tsx";
 import { Assignments } from "./assignments.tsx";
-import { type DefinitionPick, Definitions } from "./definitions.tsx";
 import { ExportDialog, ImportDialog } from "./documents.tsx";
+import type { Pick } from "./entry.tsx";
 import { failureText } from "./names.tsx";
 import { Review } from "./review.tsx";
+import { Roles } from "./roles.tsx";
 
 export function WorkspacePermissionsScreen() {
   const { client } = useWerft();
@@ -95,10 +96,7 @@ function Editor({
   const notify = useNotify();
   const importOff = useId();
   const [tab, setTab] = useState("matrix");
-  const [definition, setDefinition] = useState<DefinitionPick>({
-    section: "roles",
-    open: false,
-  });
+  const [definition, setDefinition] = useState<Pick>({ open: false });
   const [attempt, setAttempt] = useState(0);
   const [draft, setDraft] = useState<PermissionPolicySnapshot | null>(null);
   const [preview, setPreview] = useState<PermissionPreview | null>(null);
@@ -190,11 +188,10 @@ function Editor({
     review.reset();
   }
   function startReview() {
-    for (const section of ["roles", "groups"] as const) {
-      const nameless = policy[section].find(({ name }) => !name.trim());
-      if (!nameless) continue;
+    const nameless = policy.roles.find(({ name }) => !name.trim());
+    if (nameless) {
       setAttempt(attempt + 1);
-      setDefinition({ section, id: nameless.id, open: true });
+      setDefinition({ id: nameless.id, open: true });
       setTab("edit");
       return;
     }
@@ -358,7 +355,7 @@ function Editor({
               <PermissionMatrix matrix={data.matrix} />
             </TabsContent>
             <TabsContent value="edit">
-              <Definitions
+              <Roles
                 {...props}
                 picked={definition}
                 onPick={setDefinition}

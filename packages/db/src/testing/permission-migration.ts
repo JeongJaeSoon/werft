@@ -91,7 +91,6 @@ export async function checkPermissionMigration(db: Database) {
         assignments: [
           {
             target: { kind: "team", id: team },
-            groups: [],
             roles: [],
             permissions: [{ action: "session.submit", effect: "deny" }],
           },

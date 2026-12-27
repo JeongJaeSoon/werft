@@ -13,6 +13,7 @@ import {
   requirePermissionRevision,
   roleHolds,
   SessionServiceError,
+  storedPermissionPolicy,
   validatePermissionPolicy,
 } from "@werft-ai/platform";
 import {
@@ -103,11 +104,15 @@ async function latest(
     .orderBy(desc(policies.revision))
     .limit(2);
   return {
-    current: current ?? {
-      revision: 0,
-      policy: emptyPermissionPolicy(workspaceId),
+    current: {
+      revision: current?.revision ?? 0,
+      policy: current
+        ? validatePermissionPolicy(current.policy, workspaceId)
+        : emptyPermissionPolicy(workspaceId),
     },
-    previous: previous?.policy ?? null,
+    previous: previous
+      ? validatePermissionPolicy(previous.policy, workspaceId)
+      : null,
   };
 }
 
@@ -248,17 +253,16 @@ export function createPostgresPermissionStore(db: Database): PermissionStore {
     replace(actor, next) {
       const { workspaceId, userId } = actor;
       return db.transaction(async (tx) => {
-        const people = [userId];
-        const teams: string[] = [];
+        const named = { user: [userId], team: [] as string[] };
         for (const { target } of next.policy.assignments)
-          (target.kind === "user" ? people : teams).push(target.id);
+          named[target.kind].push(target.id);
         const local = await tx
           .select({ id: memberships.userId })
           .from(memberships)
           .where(
             and(
               eq(memberships.workspaceId, workspaceId),
-              inArray(memberships.userId, people),
+              inArray(memberships.userId, named.user),
             ),
           );
         const members = await lockPeople(
@@ -281,7 +285,9 @@ export function createPostgresPermissionStore(db: Database): PermissionStore {
         const live = await tx
           .select({ id: memberTeams.id })
           .from(memberTeams)
-          .where(and(liveTeams(workspaceId), inArray(memberTeams.id, teams)))
+          .where(
+            and(liveTeams(workspaceId), inArray(memberTeams.id, named.team)),
+          )
           .orderBy(asc(memberTeams.id))
           .for("share");
         const { current, previous } = await latest(tx, workspaceId);
@@ -298,9 +304,12 @@ export function createPostgresPermissionStore(db: Database): PermissionStore {
         );
         if (!changes.length) return current;
         const revision = current.revision + 1;
-        await tx
-          .insert(policies)
-          .values({ workspaceId, revision, policy, changedBy: userId });
+        await tx.insert(policies).values({
+          workspaceId,
+          revision,
+          policy: storedPermissionPolicy(policy),
+          changedBy: userId,
+        });
         await writeSucceededReceipt(tx, actor.principal, {
           workspaceId,
           operation: "set_workspace_permissions",

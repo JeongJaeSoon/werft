@@ -212,7 +212,6 @@ function deny(who: Caller, action: AuthorizationAction) {
         {
           target: { kind: "user", id: idOf(who) },
           roles: [],
-          groups: [],
           permissions: [{ action, effect: "deny" }],
         },
       ],

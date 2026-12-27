@@ -1018,7 +1018,6 @@ const ASKERS: Asker[] = [
               {
                 target: { kind: "user", id: userId },
                 roles: [],
-                groups: [],
                 permissions: [{ action: "session.submit", effect: "deny" }],
               },
             ],

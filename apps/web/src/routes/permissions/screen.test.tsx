@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { focusManager } from "@tanstack/react-query";
 import type {
+  CustomRole,
   EffectivePermissions,
   PermissionPolicy,
   PermissionPolicySnapshot,
@@ -43,7 +44,6 @@ const row = (over: Partial<Row>): Row => ({
 const empty: PermissionPolicy = {
   version: 1,
   workspace_id: WORKSPACE_ID,
-  groups: [],
   roles: [],
   assignments: [],
 };
@@ -68,18 +68,17 @@ const current: WorkspacePermissions = {
   teams: [{ id: TEAM_ID, name: "Reviewers" }],
 };
 
-type Group = PermissionPolicy["groups"][number];
 type Assignment = PermissionPolicy["assignments"][number];
 const assigned = (
   target: Assignment["target"],
   over: Partial<Assignment> = {},
-): Assignment => ({ target, roles: [], groups: [], permissions: [], ...over });
+): Assignment => ({ target, roles: [], permissions: [], ...over });
 const ada = { kind: "user", id: USER_ID } as const;
 const deny = [{ action: "session.submit", effect: "deny" }] as const;
 
 /** What the server answers a review with: the entries that differ. */
 function changes(from: PermissionPolicy, to: PermissionPolicy) {
-  return (["groups", "roles", "assignments"] as const).flatMap((section) => {
+  return (["roles", "assignments"] as const).flatMap((section) => {
     const byId = (policy: PermissionPolicy) =>
       new Map(
         policy[section].map((entry) => [
@@ -344,40 +343,28 @@ test(
 );
 
 test(
-  "a team keeps several roles and groups, and deleting a group takes it out of everything that names it",
+  "a team keeps several roles, and deleting one takes it from everyone who has it",
   wide(async () => {
     const user = await setupUser();
-    const groups = ["Readers", "Writers"].map((name) => ({
-      id: uuid(),
-      name,
-      permissions: [],
-    }));
     const roles = ["Operations", "Support"].map((name) => ({
       id: uuid(),
       name,
-      groups: groups.map(({ id }) => id),
       permissions: [],
     }));
     const team = { kind: "team", id: TEAM_ID } as const;
     const { api } = renderAt(
       page,
-      serve({
-        policy: { ...empty, roles, groups, assignments: [assigned(team)] },
-      }),
+      serve({ policy: { ...empty, roles, assignments: [assigned(team)] } }),
     );
     await tab("역할 지정");
-    // Each set of checkboxes is a named group.
-    const set = (name: string) => screen.findByRole("group", { name });
     for (const { name } of roles)
       await user.click(
-        within(await set("역할")).getByRole("checkbox", { name }),
+        within(await screen.findByRole("group", { name: "역할" })).getByRole(
+          "checkbox",
+          { name },
+        ),
       );
-    for (const { name } of groups)
-      await user.click(
-        within(await set("권한 그룹")).getByRole("checkbox", { name }),
-      );
-    await tab("역할과 그룹");
-    await press(/^권한 그룹/);
+    await tab("역할");
     const remove = await screen.findByRole("button", { name: "삭제" });
     expect(remove.className).toContain("text-destructive");
     await user.click(remove);
@@ -387,15 +374,8 @@ test(
       api.calls.find((c) => c.path.endsWith("/preview"))?.body,
     ).toMatchObject({
       document: {
-        groups: groups.slice(1),
-        roles: roles.map((role) => ({ ...role, groups: [groups[1]?.id] })),
-        assignments: [
-          {
-            target: team,
-            roles: roles.map(({ id }) => id),
-            groups: [groups[1]?.id],
-          },
-        ],
+        roles: roles.slice(1),
+        assignments: [{ target: team, roles: [roles[1]?.id] }],
       },
     });
   }),
@@ -405,11 +385,8 @@ test(
   "a new role without a name is not sent to review; the keyboard goes to its name",
   wide(async () => {
     const { api } = renderAt(page, serve());
-    await tab("역할과 그룹");
+    await tab("역할");
     await screen.findByText("역할이 없습니다.");
-    await press(/^권한 그룹/);
-    await screen.findByText("권한 그룹이 없습니다.");
-    await press(/^역할 0/);
     await press("새 역할");
     // In the list it is called what it is; its missing name is not an error yet.
     within(within(screen.getByRole("table")).getByRole("button")).getByText(
@@ -458,7 +435,6 @@ test(
     const role = {
       id: uuid(),
       name: "Quiet",
-      groups: [],
       permissions: [...deny],
     };
     const owner = { kind: "user", id: OWNER_ID } as const;
@@ -560,38 +536,25 @@ const lines = () =>
     });
 
 test(
-  "the list of roles and groups says what each one holds and where it is used, and marks what the draft did",
+  "the list of roles says what each one holds and how many have it, and marks what the draft did",
   wide(async () => {
-    const user = await setupUser();
     const allow = { action: "agent.create", effect: "allow" } as const;
-    const [readers, writers, others] = ["Readers", "Writers", "Writers"].map(
-      (name, index) => ({
-        id: uuid(),
-        name,
-        permissions: index === 1 ? [allow] : [],
-      }),
-    ) as [Group, Group, Group];
-    const quiet = {
+    const role = (name: string, permissions: CustomRole["permissions"]) => ({
       id: uuid(),
-      name: "Quiet",
-      groups: [readers.id, writers.id],
-      permissions: [allow, ...deny],
-    };
-    const support = {
-      id: uuid(),
-      name: "Support",
-      groups: [],
-      permissions: [],
-    };
+      name,
+      permissions,
+    });
+    const quiet = role("Quiet", [allow, ...deny]);
+    const writers = role("Writers", [allow]);
+    const others = role("Writers", []);
     renderAt(
       page,
       serve({
         policy: {
           ...empty,
-          groups: [readers, writers, others],
-          roles: [quiet, support],
+          roles: [quiet, writers, others],
           assignments: [
-            assigned(ada, { roles: [quiet.id], groups: [readers.id] }),
+            assigned(ada, { roles: [quiet.id, writers.id] }),
             assigned({ kind: "team", id: TEAM_ID }, { roles: [quiet.id] }),
           ],
         },
@@ -601,21 +564,29 @@ test(
     const one = `Writers · ${writers.id.slice(-8)}`;
     const two = `Writers · ${others.id.slice(-8)}`;
     const rules = "거부: 세션에 글 보내기 · 허용: 에이전트 만들기";
-    await tab("역할과 그룹");
+    await tab("역할");
     await screen.findByRole("table");
     expect(lines()).toEqual([
       {
         name: "Quiet",
-        phone: `Readers, ${one} · ${rules} · 2`,
-        cells: [`Readers, ${one}`, rules, "2"],
+        phone: `${rules} · 2`,
+        cells: [rules, "2"],
         picked: "true",
         selected: true,
         mark: undefined,
       },
       {
-        name: "Support",
+        name: one,
+        phone: "허용: 에이전트 만들기 · 1",
+        cells: ["허용: 에이전트 만들기", "1"],
+        picked: null,
+        selected: false,
+        mark: undefined,
+      },
+      {
+        name: two,
         phone: "0",
-        cells: ["—", "—", "0"],
+        cells: ["—", "0"],
         picked: null,
         selected: false,
         mark: undefined,
@@ -623,42 +594,28 @@ test(
     ]);
 
     // The editor follows the picked one.
-    const readersBox = () => screen.getByRole("checkbox", { name: "Readers" });
-    await press("Support");
-    screen.getByRole("heading", { name: "Support" });
-    expect(lines().map(({ picked }) => picked)).toEqual([null, "true"]);
-    expect(readersBox().getAttribute("aria-checked")).toBe("false");
-    await press("Quiet");
-    expect(readersBox().getAttribute("aria-checked")).toBe("true");
-    await user.click(readersBox());
+    await press(one);
+    screen.getByRole("heading", { name: one });
+    expect(lines().map(({ picked }) => picked)).toEqual([null, "true", null]);
+    await press("거부", await effect("에이전트 만들기"));
     expect(lines().map(({ cells, mark }) => [cells[0], mark])).toEqual([
-      [one, "수정"],
+      [rules, undefined],
+      ["거부: 에이전트 만들기", "수정"],
       ["—", undefined],
-    ]);
-    await press("Support");
-    await press("삭제");
-    expect(lines().map(({ name }) => name)).toEqual(["Quiet"]);
-
-    await press(/^권한 그룹/);
-    expect(lines().map(({ name, cells }) => [name, ...cells])).toEqual([
-      ["Readers", "—", "1"],
-      [one, "허용: 에이전트 만들기", "1"],
-      [two, "—", "0"],
     ]);
     await press(two);
     await press("삭제");
+    expect(lines().map(({ name }) => name)).toEqual(["Quiet", "Writers"]);
     await press("변경 검토");
-    within(await screen.findByRole("table", { name: "Quiet, 수정" })).getByRole(
-      "row",
-      { name: /^권한 그룹/ },
-    );
+    within(
+      await screen.findByRole("table", { name: "Writers, 수정" }),
+    ).getByRole("row", { name: /^에이전트 만들기/ });
     const red = (name: string) =>
       screen
         .getAllByRole("region", { name })[0]
         ?.querySelector("[data-slot=badge]")
         ?.className.includes("tone-danger");
-    expect(red("Quiet, 수정")).toBe(false);
-    expect(red("Support, 삭제")).toBe(true);
+    expect(red("Writers, 수정")).toBe(false);
     expect(red(`${two}, 삭제`)).toBe(true);
   }),
 );
@@ -668,19 +625,17 @@ test(
   wide(async () => {
     const user = await setupUser();
     const left = { kind: "user", id: LEFT_ID } as const;
-    const role = { id: uuid(), name: "Quiet", groups: [], permissions: [] };
-    const group = { id: uuid(), name: "Readers", permissions: [] };
+    const role = { id: uuid(), name: "Quiet", permissions: [] };
+    const other = { id: uuid(), name: "Readers", permissions: [] };
     renderAt(
       page,
       serve({
         policy: {
           ...empty,
-          groups: [group],
-          roles: [role],
+          roles: [role, other],
           assignments: [
             assigned(ada, {
-              roles: [role.id],
-              groups: [group.id],
+              roles: [role.id, other.id],
               permissions: [
                 { action: "session.submit", effect: "deny" },
                 { action: "agent.create", effect: "deny" },
@@ -759,7 +714,7 @@ const effective = (
 
 test("a member's access says each result with a dot and a word, and where it was set", async () => {
   const user = await setupUser();
-  const source = { target: ada, role_id: null, group_id: null } as const;
+  const source = { target: ada, role_id: null } as const;
   const results = [
     ["session.submit", "deny", "거부", "failed"],
     ["agent.create", "allow", "허용", "done"],
@@ -822,21 +777,18 @@ test("the primary owner's access names the denials that do not apply and why", a
   const role = {
     id: uuid(),
     name: "Quiet",
-    groups: [],
     permissions: [...deny],
   };
-  const group = { id: uuid(), name: "Readers", permissions: [] };
   const kept = {
     action: "session.submit",
     effect: "deny",
     target: { kind: "user", id: OWNER_ID },
     role_id: role.id,
-    group_id: group.id,
   } as const;
   renderAt(
     page,
     serve(
-      { policy: { ...empty, roles: [role], groups: [group] } },
+      { policy: { ...empty, roles: [role] } },
       {
         [`GET /v1/members/${USER_ID}/permissions`]: () =>
           json(200, effective({})),
@@ -876,11 +828,11 @@ test("the primary owner's access names the denials that do not apply and why", a
     "프라이머리 오너에게는 권한 정책의 거부가 적용되지 않습니다.",
   );
   screen.getByText(
-    "지금 적용되지 않는 거부: 세션에 글 보내기 (직접 지정 › Quiet › Readers)",
+    "지금 적용되지 않는 거부: 세션에 글 보내기 (직접 지정 › Quiet)",
   );
   const line = screen.getByRole("row", { name: /session\.submit/ });
   expect(within(line).getAllByRole("cell")[2]?.textContent).toBe(
-    "직접 지정 › Quiet › Readers › 거부 (적용 안 됨) · 기본 역할 › 어드민",
+    "직접 지정 › Quiet › 거부 (적용 안 됨) · 기본 역할 › 어드민",
   );
 });
 

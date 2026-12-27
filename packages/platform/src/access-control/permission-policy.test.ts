@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   AUTHORIZATION_ACTION_VALUES,
+  type CustomRole,
   type PermissionPolicy,
   type WorkspacePermissionRule,
 } from "@werft-ai/contracts";
@@ -31,36 +32,29 @@ const allow: WorkspacePermissionRule = {
   effect: "allow",
 };
 const deny: WorkspacePermissionRule = { ...allow, effect: "deny" };
-const group = { id: crypto.randomUUID(), name: "Audit", permissions: [allow] };
 const role = {
   id: crypto.randomUUID(),
   name: "Reviewer",
-  groups: [group.id],
-  permissions: [],
+  permissions: [allow],
 };
 const backup = { ...role, id: crypto.randomUUID(), name: "Backup" };
+const pause: CustomRole = {
+  id: crypto.randomUUID(),
+  name: "Pause",
+  permissions: [{ action: "session.submit", effect: "deny" }],
+};
 const policy: PermissionPolicy = {
   ...emptyPermissionPolicy(workspace),
-  groups: [
-    group,
-    {
-      id: crypto.randomUUID(),
-      name: "Pause",
-      permissions: [{ action: "session.submit", effect: "deny" }],
-    },
-  ],
-  roles: [role, backup],
+  roles: [role, backup, pause],
   assignments: [
     {
       target: { kind: "team", id: team },
       roles: [role.id],
-      groups: [],
       permissions: [],
     },
     {
       target: { kind: "user", id: user },
       roles: [],
-      groups: [],
       permissions: [deny],
     },
   ],
@@ -86,9 +80,7 @@ test("the catalog covers every action and only explicitly delegated actions are 
       validatePermissionPolicy(
         {
           ...policy,
-          groups: [
-            { ...group, permissions: [{ ...allow, action: row.action }] },
-          ],
+          roles: [{ ...role, permissions: [{ ...allow, action: row.action }] }],
         },
         workspace,
       ),
@@ -96,7 +88,7 @@ test("the catalog covers every action and only explicitly delegated actions are 
   }
 });
 
-test("absence keeps the base role, a team grants via a role and group, and a personal denial wins in either order", () => {
+test("absence keeps the base role, a team grants via a role, and a personal denial wins in either order", () => {
   const other = crypto.randomUUID();
   const absent = permissionSources(policy, other, new Set(), false);
   expect(permissionEffect(allow.action, absent)).toBeNull();
@@ -107,7 +99,6 @@ test("absence keeps the base role, a team grants via a role and group, and a per
     {
       ...allow,
       target: { kind: "team", id: team },
-      group_id: group.id,
       role_id: role.id,
     },
   ]);
@@ -126,7 +117,6 @@ test("absence keeps the base role, a team grants via a role and group, and a per
     {
       ...submit,
       target: { kind: "user" as const, id: user },
-      group_id: null,
       role_id: null,
     },
   ];
@@ -136,13 +126,12 @@ test("absence keeps the base role, a team grants via a role and group, and a per
   );
 });
 
-test("multiple direct roles and groups keep all paths and a group denial beats personal allow", () => {
+test("several roles keep all paths and a role's denial beats a personal allow", () => {
   const edited = structuredClone(policy);
   edited.assignments = [
     {
       target: { kind: "user", id: user },
       roles: edited.roles.map((r) => r.id),
-      groups: edited.groups.map((g) => g.id),
       permissions: [{ action: "session.submit", effect: "allow" }],
     },
   ];
@@ -154,19 +143,17 @@ test("multiple direct roles and groups keep all paths and a group denial beats p
   );
   expect(
     sources.filter((s) => s.action === allow.action).map((s) => s.role_id),
-  ).toEqual([null, ...edited.roles.map((r) => r.id)]);
+  ).toEqual([role.id, backup.id]);
   expect(permissionEffect("session.submit", sources)).toBe("deny");
   expect(permissionEffect("session.control", sources)).toBeNull();
 });
 
 test("JSON and YAML round trip through the same preview as edits, including removals", () => {
   const edited = structuredClone(policy);
-  edited.roles.pop();
-  edited.groups[0] = { ...group, name: "New name" };
+  edited.roles = [{ ...role, name: "New name" }, pause];
   edited.assignments.push({
     target: { kind: "user", id: team },
-    roles: [],
-    groups: [group.id],
+    roles: [role.id],
     permissions: [],
   });
   for (const input of [
@@ -182,7 +169,7 @@ test("JSON and YAML round trip through the same preview as edits, including remo
     ).toEqual({
       policy: edited,
       changes: [
-        { section: "groups", id: group.id, change: "edit" },
+        { section: "roles", id: role.id, change: "edit" },
         { section: "roles", id: backup.id, change: "remove" },
         { section: "assignments", id: `user:${team}`, change: "add" },
       ],
@@ -201,10 +188,28 @@ test("imports cannot change workspace, invent targets, shadow names, smuggle lin
       ...policy,
       roles: [role, { ...role, id: crypto.randomUUID(), name: "REVIEWER " }],
     },
-    { ...policy, groups: [] },
     { ...policy, roles: [] },
+    // What a later release may add is refused until it is known: read without
+    // the field, a role for one agent would hold everywhere.
+    { ...policy, roles: [{ ...role, scope: "agent" }] },
+    {
+      ...policy,
+      assignments: [{ ...policy.assignments[0], where: { agent: team } }],
+    },
+    {
+      ...policy,
+      assignments: [
+        { ...policy.assignments[0], target: { kind: "group", id: team } },
+      ],
+    },
+    // A built-in role is a relation: no document gives, changes or removes it.
+    { ...policy, roles: [{ ...role, id: "owner" }] },
+    {
+      ...policy,
+      assignments: [{ ...policy.assignments[0], roles: ["owner"] }],
+    },
     { ...policy, assignments: [...policy.assignments, ...policy.assignments] },
-    { ...policy, groups: [{ ...group, permissions: [allow, deny] }] },
+    { ...policy, roles: [{ ...role, permissions: [allow, deny] }] },
     {
       ...policy,
       roles: [
@@ -230,7 +235,7 @@ test("imports cannot change workspace, invent targets, shadow names, smuggle lin
   for (const text of [
     json.replace("{", '{"version":1,'),
     `${json}\n---\n{}`,
-    `version: 1\nworkspace_id: ${workspace}\nroles: &r []\ngroups: *r\nassignments: []`,
+    `version: 1\nworkspace_id: ${workspace}\nroles: &r []\nassignments: *r`,
     "!!unknown {}",
   ]) {
     expect(() => validatePermissionPolicy(text, workspace)).toThrow(
@@ -241,7 +246,10 @@ test("imports cannot change workspace, invent targets, shadow names, smuggle lin
 
 test("a target no longer live is kept and brought back by an undo, and never added anew", () => {
   const empty = emptyPermissionPolicy(workspace);
-  const renamed = { ...policy, roles: [{ ...role, name: "Second" }, backup] };
+  const renamed = {
+    ...policy,
+    roles: [{ ...role, name: "Second" }, backup, pause],
+  };
   for (const document of [renamed, exportPermissionPolicy(renamed, "yaml")]) {
     expect(previewPermissionPolicy(policy, document, none).changes).toEqual([
       { section: "roles", id: role.id, change: "edit" },
@@ -262,14 +270,13 @@ test("a target no longer live is kept and brought back by an undo, and never add
   }
 });
 
-test("no denial reaches the primary owner, from themselves, a team, a role or a group, while a grant does", () => {
+test("no denial reaches the primary owner, from themselves, a team or a role, while a grant does", () => {
   const denied = {
     ...policy,
-    roles: [{ ...role, permissions: [deny] }, backup],
+    roles: [{ ...role, permissions: [deny] }, backup, pause],
     assignments: policy.assignments.map((entry) => ({
       ...entry,
-      roles: [role.id],
-      groups: policy.groups.map((g) => g.id),
+      roles: [role.id, backup.id, pause.id],
     })),
   };
   const of = (primaryOwner: boolean) =>
@@ -309,13 +316,16 @@ test("a denial naming the primary owner is neither added nor changed, while one 
   }
   const pauses = { ...backup, permissions: [deny] };
   const saved: [PermissionPolicy, PermissionPolicy][] = [
-    [policy, { ...policy, roles: [{ ...role, name: "Second" }, backup] }],
+    [
+      policy,
+      { ...policy, roles: [{ ...role, name: "Second" }, backup, pause] },
+    ],
     [policy, clear],
     [
       clear,
       {
         ...having({ permissions: [allow], roles: [backup.id] }),
-        roles: [role, pauses],
+        roles: [role, pauses, pause],
       },
     ],
   ];

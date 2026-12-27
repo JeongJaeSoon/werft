@@ -19,11 +19,11 @@ import { useRef, useState } from "react";
 import { type Translate, useI18n } from "../../i18n/i18n.tsx";
 import { FormDialog } from "../settings-entries.tsx";
 import {
-  Checks,
   type EditProps,
   EntrySplit,
   EntryTitle,
   type Pick,
+  RoleChecks,
   Rules,
 } from "./entry.tsx";
 import {
@@ -183,12 +183,7 @@ export function Assignments({ data, policy, update }: EditProps) {
           ),
           cells: [
             facts.email ?? "—",
-            [
-              entryNames(t, "roles", entry.roles, policy),
-              entryNames(t, "groups", entry.groups, policy),
-            ]
-              .filter((names) => names !== "—")
-              .join(", ") || "—",
+            entryNames(t, entry.roles, policy),
             exceptionsText(t, entry.permissions),
           ],
         }))}
@@ -244,17 +239,10 @@ export function Assignments({ data, policy, update }: EditProps) {
                 </AlertDescription>
               </Alert>
             )}
-            <Checks
-              section="roles"
+            <RoleChecks
               policy={policy}
               ids={current.entry.roles}
               onChange={(roles) => change({ roles })}
-            />
-            <Checks
-              section="groups"
-              policy={policy}
-              ids={current.entry.groups}
-              onChange={(groups) => change({ groups })}
             />
             <Rules
               title={t("permissions.exceptions")}
@@ -289,7 +277,7 @@ export function Assignments({ data, policy, update }: EditProps) {
           onOpenChange={setConfirming}
           title={t("permissions.unassignTitle", { name: current.facts.name })}
           consequence={t("permissions.unassignBody", {
-            roles: current.entry.roles.length + current.entry.groups.length,
+            roles: current.entry.roles.length,
             exceptions: current.entry.permissions.length,
           })}
           confirmLabel={t("permissions.unassign")}
@@ -316,7 +304,7 @@ export function Assignments({ data, policy, update }: EditProps) {
             ...policy,
             assignments: [
               ...policy.assignments,
-              { target, roles: [], groups: [], permissions: [] },
+              { target, roles: [], permissions: [] },
             ],
           });
           setQuery("");

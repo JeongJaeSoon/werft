@@ -181,26 +181,22 @@ function EntryTable({
   );
 }
 
-/** The roles or groups an entry is given. */
-export function Checks({
-  section,
+/** The roles a member or a team is given. */
+export function RoleChecks({
   policy,
   ids,
   onChange,
 }: {
-  readonly section: "roles" | "groups";
   readonly policy: PermissionPolicy;
   readonly ids: readonly string[];
   readonly onChange: (ids: string[]) => void;
 }) {
   const { t } = useI18n();
-  const rows = policy[section];
+  const rows = policy.roles;
   if (rows.length === 0) return null;
   return (
     <FieldSet>
-      <FieldLegend variant="label">
-        {t(section === "roles" ? "permissions.roles" : "permissions.groups")}
-      </FieldLegend>
+      <FieldLegend variant="label">{t("permissions.roles")}</FieldLegend>
       <FieldGroup data-slot="checkbox-group">
         {rows.map((row) => (
           <Field key={row.id} orientation="horizontal">
@@ -215,7 +211,7 @@ export function Checks({
               }
             />
             <FieldLabel className="min-w-0 font-normal [overflow-wrap:anywhere]">
-              <bdi>{entryName(t, section, row, rows)}</bdi>
+              <bdi>{entryName(t, row, rows)}</bdi>
             </FieldLabel>
           </Field>
         ))}

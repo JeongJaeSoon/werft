@@ -6,11 +6,9 @@ import {
   type PermissionPolicy,
   type PermissionPreview,
   type PermissionSource,
-  permissionPolicySchema,
   relationHolds,
   scopesForRole,
   WORKSPACE_ROLE_VALUES,
-  type WorkspacePermissionRule,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import { parseDocument, stringify } from "yaml";
@@ -20,6 +18,7 @@ import {
   scopeOf,
   workspaceRelation,
 } from "./action-rules.ts";
+import { nameKey, readPolicyShape } from "./former-permission-policy.ts";
 import { SessionServiceError } from "./service-errors.ts";
 
 // A grant may replace only a workspace role check. Scope, visibility,
@@ -87,7 +86,6 @@ export function emptyPermissionPolicy(workspaceId: string): PermissionPolicy {
     version: 1,
     workspace_id: workspaceId,
     roles: [],
-    groups: [],
     assignments: [],
   };
 }
@@ -131,34 +129,26 @@ function unique<T extends string>(values: T[]): Set<T> {
 const targetKey = ({ target }: PermissionAssignment) =>
   `${target.kind}:${target.id}`;
 
-/** Validate imports and edits alike. The store checks live targets again under lock. */
+/**
+ * Validate imports, edits and what is saved alike, of today's shape or the one
+ * with groups. The store checks live targets again under lock.
+ */
 export function validatePermissionPolicy(
   input: unknown,
   workspaceId: string,
 ): PermissionPolicy {
-  const parsed = permissionPolicySchema.safeParse(
+  const read = readPolicyShape(
     typeof input === "string" ? readDocument(input) : input,
   );
-  if (!parsed.success) invalid("invalid_schema");
-  const policy = parsed.data;
+  if ("fault" in read) invalid(read.fault);
+  const { policy } = read;
   if (policy.workspace_id !== workspaceId) invalid("wrong_workspace");
-  const groups = unique(policy.groups.map((group) => group.id));
   const roles = unique(policy.roles.map((role) => role.id));
   unique(policy.assignments.map(targetKey));
-  for (const list of [policy.roles, policy.groups]) {
-    unique(list.map((entry) => entry.name.normalize("NFKC").toLowerCase()));
-  }
-  for (const entry of [
-    ...policy.groups,
-    ...policy.roles,
-    ...policy.assignments,
-  ]) {
+  unique(policy.roles.map((role) => nameKey(role.name)));
+  for (const entry of [...policy.roles, ...policy.assignments]) {
     for (const action of unique(entry.permissions.map((p) => p.action))) {
       if (!ASSIGNABLE_ACTIONS.has(action)) invalid("not_assignable");
-    }
-    if ("groups" in entry) {
-      for (const id of unique(entry.groups))
-        if (!groups.has(id)) invalid("unknown_group");
     }
     if ("roles" in entry) {
       for (const id of unique(entry.roles))
@@ -213,7 +203,7 @@ export function previewPermissionPolicy(
       );
   }
   const changes: PermissionPreview["changes"] = [];
-  for (const section of ["groups", "roles", "assignments"] as const) {
+  for (const section of ["roles", "assignments"] as const) {
     const index = (doc: PermissionPolicy) =>
       new Map(
         doc[section].map(
@@ -245,36 +235,22 @@ export function permissionSources(
   teamIds: ReadonlySet<string>,
   primaryOwner: boolean,
 ): PermissionSource[] {
+  // By kind, so that another kind of target does not compile without its own.
+  const reached: Record<
+    PermissionAssignment["target"]["kind"],
+    ReadonlySet<string>
+  > = { user: new Set([userId]), team: teamIds };
   const roles = new Map(policy.roles.map((role) => [role.id, role]));
-  const groups = new Map(policy.groups.map((group) => [group.id, group]));
   const sources: PermissionSource[] = [];
-  for (const {
-    target,
-    permissions,
-    roles: assignedRoles,
-    groups: assignedGroups,
-  } of policy.assignments) {
-    if (target.kind === "user" ? target.id !== userId : !teamIds.has(target.id))
-      continue;
-    function add(
-      rules: WorkspacePermissionRule[],
-      groupIds: string[],
-      role_id: string | null,
-    ) {
-      for (const rule of rules)
-        sources.push({ ...rule, target, role_id, group_id: null });
-      for (const group_id of groupIds) {
-        const group = groups.get(group_id);
-        if (!group) invalid("unknown_group");
-        for (const rule of group.permissions)
-          sources.push({ ...rule, target, role_id, group_id });
-      }
-    }
-    add(permissions, assignedGroups, null);
-    for (const roleId of assignedRoles) {
-      const role = roles.get(roleId);
+  for (const { target, permissions, roles: given } of policy.assignments) {
+    if (!reached[target.kind].has(target.id)) continue;
+    for (const rule of permissions)
+      sources.push({ ...rule, target, role_id: null });
+    for (const role_id of given) {
+      const role = roles.get(role_id);
       if (!role) invalid("unknown_role");
-      add(role.permissions, role.groups, roleId);
+      for (const rule of role.permissions)
+        sources.push({ ...rule, target, role_id });
     }
   }
   return primaryOwner

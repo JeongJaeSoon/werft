@@ -130,7 +130,6 @@ test("so do they under every grant and denial that can be assigned", async () =>
         persons.map((person) => ({
           target: { kind: "user" as const, id: PEOPLE[person] },
           permissions: [{ action, effect }],
-          groups: [],
           roles: [],
         })),
       );

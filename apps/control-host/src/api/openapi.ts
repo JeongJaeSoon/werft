@@ -2178,13 +2178,11 @@ const ALL_SCOPES = [
 const EXAMPLE_POLICY = {
   version: 1,
   workspace_id: EXAMPLE_WORKSPACE.id,
-  groups: [],
   roles: [],
   assignments: [
     {
       target: { kind: "user", id: EXAMPLE_USER_ID },
       roles: [],
-      groups: [],
       permissions: [{ action: "agent.create", effect: "deny" }],
     },
   ],
@@ -13517,7 +13515,7 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspace/permissions",
     operationId: "getWorkspacePermissions",
     tag: "Members",
-    summary: "Read roles, groups, assignments and the permission matrix",
+    summary: "Read custom roles, assignments and the permission matrix",
     description:
       "Signed-in workspace admins (`member.manage`). Returns the current revision, base role rules, active members and teams. `inactive_targets` names the deactivated members and archived teams that still have an assignment. Only actions marked `assignable` accept overrides. On a matrix row, `primary_owner` requires the workspace's primary owner. On a member, it identifies that person. Private resources also require a visibility check.",
     auth: "session",
@@ -13563,7 +13561,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Review a proposed policy",
     description:
-      "Signed-in workspace admins (`member.manage`). Send a policy object or the original JSON or YAML text in document. The server checks the revision, workspace, targets, references and permitted actions before returning normalized data and a diff. Nothing is saved.",
+      "Signed-in workspace admins (`member.manage`). Send a policy object or the original JSON or YAML text in document. A document exported from v0.7.0 or earlier is read as roles, and the normalized data shows them. The server checks the revision, workspace, targets, references and permitted actions before returning normalized data and a diff. Nothing is saved.",
     auth: "session",
     body: "PermissionPreviewRequest",
     requestExample: { revision: 0, document: EXAMPLE_POLICY },
@@ -13635,7 +13633,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Explain a member’s saved permissions",
     description:
-      "Signed-in workspace admins (`member.manage`). Returns effects and their direct, team, role and group sources. Denials take priority, except for the primary owner: their denials are listed in `not_applied` and change nothing. A conditional result still needs the actual resource or scope check. An inactive or unknown member returns 404.",
+      "Signed-in workspace admins (`member.manage`). Returns effects and their direct, team and custom role sources. Denials take priority, except for the primary owner: their denials are listed in `not_applied` and change nothing. A conditional result still needs the actual resource or scope check. An inactive or unknown member returns 404.",
     auth: "session",
     success: {
       status: 200,
@@ -13656,7 +13654,6 @@ export const API_ROUTE_DECLARATIONS = [
                 action: "agent.create",
                 effect: "deny",
                 role_id: null,
-                group_id: null,
               },
             ],
           },

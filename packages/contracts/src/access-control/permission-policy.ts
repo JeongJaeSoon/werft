@@ -21,36 +21,35 @@ const rule = z.strictObject({
   action: authorizationActionSchema,
   effect: z.enum(["allow", "deny"]),
 });
-const group = z.strictObject({
+const customRole = z.strictObject({
   id: z.uuid().toLowerCase(),
   name,
   permissions: z.array(rule),
-});
-const role = group.extend({
-  groups: z.array(group.shape.id),
 });
 const assignment = z.strictObject({
   target: z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("user"), id: userIdSchema.toLowerCase() }),
     z.strictObject({ kind: z.literal("team"), id: teamIdSchema.toLowerCase() }),
   ]),
-  roles: z.array(role.shape.id),
-  groups: z.array(group.shape.id),
+  roles: z.array(customRole.shape.id),
   permissions: z.array(rule),
 });
 
 /**
- * A complete workspace policy. Membership roles and resource relationships
- * stay outside this document. IDs survive renames and are local to the workspace.
+ * A complete workspace policy: the roles its owners made, and who has each.
+ * A role says only what it allows or denies; whom it is for is the
+ * assignment's. The built-in roles are relations and stay outside this
+ * document. IDs survive renames and are local to the workspace.
  */
 export const permissionPolicySchema = z.strictObject({
   version: z.literal(1),
   workspace_id: workspaceIdSchema.toLowerCase(),
-  groups: z.array(group),
-  roles: z.array(role),
+  roles: z.array(customRole),
   assignments: z.array(assignment),
 });
 export type PermissionPolicy = z.infer<typeof permissionPolicySchema>;
+/** A role a workspace's owners made, beside the built-in ones. */
+export type CustomRole = z.infer<typeof customRole>;
 export type WorkspacePermissionRule = z.infer<typeof rule>;
 export type PermissionAssignment = z.infer<typeof assignment>;
 
@@ -122,7 +121,7 @@ export type PermissionPreviewRequest = z.infer<
 export const permissionPreviewSchema = permissionPolicySnapshotSchema.extend({
   changes: z.array(
     z.strictObject({
-      section: z.enum(["groups", "roles", "assignments"]),
+      section: z.enum(["roles", "assignments"]),
       id: z.string(),
       change: z.enum(["add", "edit", "remove"]),
     }),
@@ -137,8 +136,8 @@ export const permissionExportSchema = z.strictObject({ document: z.string() });
 
 export const permissionSourceSchema = rule.extend({
   target: assignment.shape.target,
+  /** The custom role it came through; null for a rule set on the target itself. */
   role_id: z.uuid().nullable(),
-  group_id: z.uuid().nullable(),
 });
 export type PermissionSource = z.infer<typeof permissionSourceSchema>;
 

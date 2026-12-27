@@ -334,7 +334,6 @@ const granting = createAuthorizationPolicy({
         effect: "allow",
         target: { kind: "user", id: userId },
         role_id: null,
-        group_id: null,
       },
     ],
   },

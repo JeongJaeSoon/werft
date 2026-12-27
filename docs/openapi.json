@@ -223,122 +223,6 @@
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                   },
-                  "groups": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "id": {
-                          "type": "string",
-                          "format": "uuid",
-                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                        },
-                        "name": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 100,
-                          "pattern": "^[^\\p{Cc}\\p{Cf}]+$"
-                        },
-                        "permissions": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "action": {
-                                "type": "string",
-                                "enum": [
-                                  "workspace.read",
-                                  "workspace.manage",
-                                  "workspace.emergency_stop",
-                                  "audit_retention.manage",
-                                  "audit_log.read",
-                                  "member.manage",
-                                  "team.manage",
-                                  "team.members.manage",
-                                  "team.channel.manage",
-                                  "api_key.manage",
-                                  "api_key.manage_own",
-                                  "account.link",
-                                  "agent.create",
-                                  "agent.read",
-                                  "agent.settings_read",
-                                  "agent.manage",
-                                  "agent.emergency_stop",
-                                  "agent.emergency_resume",
-                                  "agent.managers.manage",
-                                  "agent.without_manager.assign",
-                                  "agent.usage.manage",
-                                  "agent.budget_read",
-                                  "agent.budget.manage",
-                                  "api_connection.manage",
-                                  "binding.manage",
-                                  "binding.approve",
-                                  "binding.reenable",
-                                  "routine.manage",
-                                  "routine.pause",
-                                  "routine.resume",
-                                  "session.read",
-                                  "session.submit",
-                                  "session.approve",
-                                  "session.control",
-                                  "session.recover",
-                                  "session.share",
-                                  "session.rename",
-                                  "session.audit_read",
-                                  "session.workspace_list",
-                                  "audit_target.list",
-                                  "audit_slack_text.manage",
-                                  "session.cleanup_restore",
-                                  "conversation.hide",
-                                  "conversation.hide_request",
-                                  "conversation.delete",
-                                  "session.execution_revoke",
-                                  "session.close_pull_requests",
-                                  "conversation.view",
-                                  "conversation.post",
-                                  "task.spawn",
-                                  "usage.installation_read",
-                                  "usage.agent_read",
-                                  "usage.people_read",
-                                  "judgment.read",
-                                  "conversation_turn.read",
-                                  "egress_denial.read",
-                                  "egress_access.read",
-                                  "launch_record.read",
-                                  "egress_destination.read",
-                                  "egress_request.create",
-                                  "installation.settings.manage",
-                                  "login_method.manage",
-                                  "session_cleanup.manage",
-                                  "primary_owner.transfer",
-                                  "achievement_rule.manage",
-                                  "achievement.review"
-                                ]
-                              },
-                              "effect": {
-                                "type": "string",
-                                "enum": [
-                                  "allow",
-                                  "deny"
-                                ]
-                              }
-                            },
-                            "required": [
-                              "action",
-                              "effect"
-                            ],
-                            "additionalProperties": false
-                          }
-                        }
-                      },
-                      "required": [
-                        "id",
-                        "name",
-                        "permissions"
-                      ],
-                      "additionalProperties": false
-                    }
-                  },
                   "roles": {
                     "type": "array",
                     "items": {
@@ -445,21 +329,12 @@
                             ],
                             "additionalProperties": false
                           }
-                        },
-                        "groups": {
-                          "type": "array",
-                          "items": {
-                            "type": "string",
-                            "format": "uuid",
-                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                          }
                         }
                       },
                       "required": [
                         "id",
                         "name",
-                        "permissions",
-                        "groups"
+                        "permissions"
                       ],
                       "additionalProperties": false
                     }
@@ -512,14 +387,6 @@
                           ]
                         },
                         "roles": {
-                          "type": "array",
-                          "items": {
-                            "type": "string",
-                            "format": "uuid",
-                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                          }
-                        },
-                        "groups": {
                           "type": "array",
                           "items": {
                             "type": "string",
@@ -622,7 +489,6 @@
                       "required": [
                         "target",
                         "roles",
-                        "groups",
                         "permissions"
                       ],
                       "additionalProperties": false
@@ -632,7 +498,6 @@
                 "required": [
                   "version",
                   "workspace_id",
-                  "groups",
                   "roles",
                   "assignments"
                 ],
@@ -670,122 +535,6 @@
                 "type": "string",
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-              },
-              "groups": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                    },
-                    "name": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 100,
-                      "pattern": "^[^\\p{Cc}\\p{Cf}]+$"
-                    },
-                    "permissions": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "action": {
-                            "type": "string",
-                            "enum": [
-                              "workspace.read",
-                              "workspace.manage",
-                              "workspace.emergency_stop",
-                              "audit_retention.manage",
-                              "audit_log.read",
-                              "member.manage",
-                              "team.manage",
-                              "team.members.manage",
-                              "team.channel.manage",
-                              "api_key.manage",
-                              "api_key.manage_own",
-                              "account.link",
-                              "agent.create",
-                              "agent.read",
-                              "agent.settings_read",
-                              "agent.manage",
-                              "agent.emergency_stop",
-                              "agent.emergency_resume",
-                              "agent.managers.manage",
-                              "agent.without_manager.assign",
-                              "agent.usage.manage",
-                              "agent.budget_read",
-                              "agent.budget.manage",
-                              "api_connection.manage",
-                              "binding.manage",
-                              "binding.approve",
-                              "binding.reenable",
-                              "routine.manage",
-                              "routine.pause",
-                              "routine.resume",
-                              "session.read",
-                              "session.submit",
-                              "session.approve",
-                              "session.control",
-                              "session.recover",
-                              "session.share",
-                              "session.rename",
-                              "session.audit_read",
-                              "session.workspace_list",
-                              "audit_target.list",
-                              "audit_slack_text.manage",
-                              "session.cleanup_restore",
-                              "conversation.hide",
-                              "conversation.hide_request",
-                              "conversation.delete",
-                              "session.execution_revoke",
-                              "session.close_pull_requests",
-                              "conversation.view",
-                              "conversation.post",
-                              "task.spawn",
-                              "usage.installation_read",
-                              "usage.agent_read",
-                              "usage.people_read",
-                              "judgment.read",
-                              "conversation_turn.read",
-                              "egress_denial.read",
-                              "egress_access.read",
-                              "launch_record.read",
-                              "egress_destination.read",
-                              "egress_request.create",
-                              "installation.settings.manage",
-                              "login_method.manage",
-                              "session_cleanup.manage",
-                              "primary_owner.transfer",
-                              "achievement_rule.manage",
-                              "achievement.review"
-                            ]
-                          },
-                          "effect": {
-                            "type": "string",
-                            "enum": [
-                              "allow",
-                              "deny"
-                            ]
-                          }
-                        },
-                        "required": [
-                          "action",
-                          "effect"
-                        ],
-                        "additionalProperties": false
-                      }
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "name",
-                    "permissions"
-                  ],
-                  "additionalProperties": false
-                }
               },
               "roles": {
                 "type": "array",
@@ -893,21 +642,12 @@
                         ],
                         "additionalProperties": false
                       }
-                    },
-                    "groups": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "format": "uuid",
-                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                      }
                     }
                   },
                   "required": [
                     "id",
                     "name",
-                    "permissions",
-                    "groups"
+                    "permissions"
                   ],
                   "additionalProperties": false
                 }
@@ -960,14 +700,6 @@
                       ]
                     },
                     "roles": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "format": "uuid",
-                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                      }
-                    },
-                    "groups": {
                       "type": "array",
                       "items": {
                         "type": "string",
@@ -1070,7 +802,6 @@
                   "required": [
                     "target",
                     "roles",
-                    "groups",
                     "permissions"
                   ],
                   "additionalProperties": false
@@ -1080,7 +811,6 @@
             "required": [
               "version",
               "workspace_id",
-              "groups",
               "roles",
               "assignments"
             ],
@@ -8162,122 +7892,6 @@
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
               },
-              "groups": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                    },
-                    "name": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 100,
-                      "pattern": "^[^\\p{Cc}\\p{Cf}]+$"
-                    },
-                    "permissions": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "action": {
-                            "type": "string",
-                            "enum": [
-                              "workspace.read",
-                              "workspace.manage",
-                              "workspace.emergency_stop",
-                              "audit_retention.manage",
-                              "audit_log.read",
-                              "member.manage",
-                              "team.manage",
-                              "team.members.manage",
-                              "team.channel.manage",
-                              "api_key.manage",
-                              "api_key.manage_own",
-                              "account.link",
-                              "agent.create",
-                              "agent.read",
-                              "agent.settings_read",
-                              "agent.manage",
-                              "agent.emergency_stop",
-                              "agent.emergency_resume",
-                              "agent.managers.manage",
-                              "agent.without_manager.assign",
-                              "agent.usage.manage",
-                              "agent.budget_read",
-                              "agent.budget.manage",
-                              "api_connection.manage",
-                              "binding.manage",
-                              "binding.approve",
-                              "binding.reenable",
-                              "routine.manage",
-                              "routine.pause",
-                              "routine.resume",
-                              "session.read",
-                              "session.submit",
-                              "session.approve",
-                              "session.control",
-                              "session.recover",
-                              "session.share",
-                              "session.rename",
-                              "session.audit_read",
-                              "session.workspace_list",
-                              "audit_target.list",
-                              "audit_slack_text.manage",
-                              "session.cleanup_restore",
-                              "conversation.hide",
-                              "conversation.hide_request",
-                              "conversation.delete",
-                              "session.execution_revoke",
-                              "session.close_pull_requests",
-                              "conversation.view",
-                              "conversation.post",
-                              "task.spawn",
-                              "usage.installation_read",
-                              "usage.agent_read",
-                              "usage.people_read",
-                              "judgment.read",
-                              "conversation_turn.read",
-                              "egress_denial.read",
-                              "egress_access.read",
-                              "launch_record.read",
-                              "egress_destination.read",
-                              "egress_request.create",
-                              "installation.settings.manage",
-                              "login_method.manage",
-                              "session_cleanup.manage",
-                              "primary_owner.transfer",
-                              "achievement_rule.manage",
-                              "achievement.review"
-                            ]
-                          },
-                          "effect": {
-                            "type": "string",
-                            "enum": [
-                              "allow",
-                              "deny"
-                            ]
-                          }
-                        },
-                        "required": [
-                          "action",
-                          "effect"
-                        ],
-                        "additionalProperties": false
-                      }
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "name",
-                    "permissions"
-                  ],
-                  "additionalProperties": false
-                }
-              },
               "roles": {
                 "type": "array",
                 "items": {
@@ -8384,21 +7998,12 @@
                         ],
                         "additionalProperties": false
                       }
-                    },
-                    "groups": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "format": "uuid",
-                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                      }
                     }
                   },
                   "required": [
                     "id",
                     "name",
-                    "permissions",
-                    "groups"
+                    "permissions"
                   ],
                   "additionalProperties": false
                 }
@@ -8451,14 +8056,6 @@
                       ]
                     },
                     "roles": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "format": "uuid",
-                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                      }
-                    },
-                    "groups": {
                       "type": "array",
                       "items": {
                         "type": "string",
@@ -8561,7 +8158,6 @@
                   "required": [
                     "target",
                     "roles",
-                    "groups",
                     "permissions"
                   ],
                   "additionalProperties": false
@@ -8571,7 +8167,6 @@
             "required": [
               "version",
               "workspace_id",
-              "groups",
               "roles",
               "assignments"
             ],
@@ -8880,122 +8475,6 @@
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
               },
-              "groups": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                    },
-                    "name": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 100,
-                      "pattern": "^[^\\p{Cc}\\p{Cf}]+$"
-                    },
-                    "permissions": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "action": {
-                            "type": "string",
-                            "enum": [
-                              "workspace.read",
-                              "workspace.manage",
-                              "workspace.emergency_stop",
-                              "audit_retention.manage",
-                              "audit_log.read",
-                              "member.manage",
-                              "team.manage",
-                              "team.members.manage",
-                              "team.channel.manage",
-                              "api_key.manage",
-                              "api_key.manage_own",
-                              "account.link",
-                              "agent.create",
-                              "agent.read",
-                              "agent.settings_read",
-                              "agent.manage",
-                              "agent.emergency_stop",
-                              "agent.emergency_resume",
-                              "agent.managers.manage",
-                              "agent.without_manager.assign",
-                              "agent.usage.manage",
-                              "agent.budget_read",
-                              "agent.budget.manage",
-                              "api_connection.manage",
-                              "binding.manage",
-                              "binding.approve",
-                              "binding.reenable",
-                              "routine.manage",
-                              "routine.pause",
-                              "routine.resume",
-                              "session.read",
-                              "session.submit",
-                              "session.approve",
-                              "session.control",
-                              "session.recover",
-                              "session.share",
-                              "session.rename",
-                              "session.audit_read",
-                              "session.workspace_list",
-                              "audit_target.list",
-                              "audit_slack_text.manage",
-                              "session.cleanup_restore",
-                              "conversation.hide",
-                              "conversation.hide_request",
-                              "conversation.delete",
-                              "session.execution_revoke",
-                              "session.close_pull_requests",
-                              "conversation.view",
-                              "conversation.post",
-                              "task.spawn",
-                              "usage.installation_read",
-                              "usage.agent_read",
-                              "usage.people_read",
-                              "judgment.read",
-                              "conversation_turn.read",
-                              "egress_denial.read",
-                              "egress_access.read",
-                              "launch_record.read",
-                              "egress_destination.read",
-                              "egress_request.create",
-                              "installation.settings.manage",
-                              "login_method.manage",
-                              "session_cleanup.manage",
-                              "primary_owner.transfer",
-                              "achievement_rule.manage",
-                              "achievement.review"
-                            ]
-                          },
-                          "effect": {
-                            "type": "string",
-                            "enum": [
-                              "allow",
-                              "deny"
-                            ]
-                          }
-                        },
-                        "required": [
-                          "action",
-                          "effect"
-                        ],
-                        "additionalProperties": false
-                      }
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "name",
-                    "permissions"
-                  ],
-                  "additionalProperties": false
-                }
-              },
               "roles": {
                 "type": "array",
                 "items": {
@@ -9102,21 +8581,12 @@
                         ],
                         "additionalProperties": false
                       }
-                    },
-                    "groups": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "format": "uuid",
-                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                      }
                     }
                   },
                   "required": [
                     "id",
                     "name",
-                    "permissions",
-                    "groups"
+                    "permissions"
                   ],
                   "additionalProperties": false
                 }
@@ -9169,14 +8639,6 @@
                       ]
                     },
                     "roles": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "format": "uuid",
-                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                      }
-                    },
-                    "groups": {
                       "type": "array",
                       "items": {
                         "type": "string",
@@ -9279,7 +8741,6 @@
                   "required": [
                     "target",
                     "roles",
-                    "groups",
                     "permissions"
                   ],
                   "additionalProperties": false
@@ -9289,7 +8750,6 @@
             "required": [
               "version",
               "workspace_id",
-              "groups",
               "roles",
               "assignments"
             ],
@@ -9322,122 +8782,6 @@
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
               },
-              "groups": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                    },
-                    "name": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 100,
-                      "pattern": "^[^\\p{Cc}\\p{Cf}]+$"
-                    },
-                    "permissions": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "action": {
-                            "type": "string",
-                            "enum": [
-                              "workspace.read",
-                              "workspace.manage",
-                              "workspace.emergency_stop",
-                              "audit_retention.manage",
-                              "audit_log.read",
-                              "member.manage",
-                              "team.manage",
-                              "team.members.manage",
-                              "team.channel.manage",
-                              "api_key.manage",
-                              "api_key.manage_own",
-                              "account.link",
-                              "agent.create",
-                              "agent.read",
-                              "agent.settings_read",
-                              "agent.manage",
-                              "agent.emergency_stop",
-                              "agent.emergency_resume",
-                              "agent.managers.manage",
-                              "agent.without_manager.assign",
-                              "agent.usage.manage",
-                              "agent.budget_read",
-                              "agent.budget.manage",
-                              "api_connection.manage",
-                              "binding.manage",
-                              "binding.approve",
-                              "binding.reenable",
-                              "routine.manage",
-                              "routine.pause",
-                              "routine.resume",
-                              "session.read",
-                              "session.submit",
-                              "session.approve",
-                              "session.control",
-                              "session.recover",
-                              "session.share",
-                              "session.rename",
-                              "session.audit_read",
-                              "session.workspace_list",
-                              "audit_target.list",
-                              "audit_slack_text.manage",
-                              "session.cleanup_restore",
-                              "conversation.hide",
-                              "conversation.hide_request",
-                              "conversation.delete",
-                              "session.execution_revoke",
-                              "session.close_pull_requests",
-                              "conversation.view",
-                              "conversation.post",
-                              "task.spawn",
-                              "usage.installation_read",
-                              "usage.agent_read",
-                              "usage.people_read",
-                              "judgment.read",
-                              "conversation_turn.read",
-                              "egress_denial.read",
-                              "egress_access.read",
-                              "launch_record.read",
-                              "egress_destination.read",
-                              "egress_request.create",
-                              "installation.settings.manage",
-                              "login_method.manage",
-                              "session_cleanup.manage",
-                              "primary_owner.transfer",
-                              "achievement_rule.manage",
-                              "achievement.review"
-                            ]
-                          },
-                          "effect": {
-                            "type": "string",
-                            "enum": [
-                              "allow",
-                              "deny"
-                            ]
-                          }
-                        },
-                        "required": [
-                          "action",
-                          "effect"
-                        ],
-                        "additionalProperties": false
-                      }
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "name",
-                    "permissions"
-                  ],
-                  "additionalProperties": false
-                }
-              },
               "roles": {
                 "type": "array",
                 "items": {
@@ -9544,21 +8888,12 @@
                         ],
                         "additionalProperties": false
                       }
-                    },
-                    "groups": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "format": "uuid",
-                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                      }
                     }
                   },
                   "required": [
                     "id",
                     "name",
-                    "permissions",
-                    "groups"
+                    "permissions"
                   ],
                   "additionalProperties": false
                 }
@@ -9611,14 +8946,6 @@
                       ]
                     },
                     "roles": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "format": "uuid",
-                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                      }
-                    },
-                    "groups": {
                       "type": "array",
                       "items": {
                         "type": "string",
@@ -9721,7 +9048,6 @@
                   "required": [
                     "target",
                     "roles",
-                    "groups",
                     "permissions"
                   ],
                   "additionalProperties": false
@@ -9731,7 +9057,6 @@
             "required": [
               "version",
               "workspace_id",
-              "groups",
               "roles",
               "assignments"
             ],
@@ -9745,7 +9070,6 @@
                 "section": {
                   "type": "string",
                   "enum": [
-                    "groups",
                     "roles",
                     "assignments"
                   ]
@@ -10019,26 +9343,13 @@
                             "type": "null"
                           }
                         ]
-                      },
-                      "group_id": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "format": "uuid",
-                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
                       }
                     },
                     "required": [
                       "action",
                       "effect",
                       "target",
-                      "role_id",
-                      "group_id"
+                      "role_id"
                     ],
                     "additionalProperties": false
                   }
@@ -10179,26 +9490,13 @@
                             "type": "null"
                           }
                         ]
-                      },
-                      "group_id": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "format": "uuid",
-                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
                       }
                     },
                     "required": [
                       "action",
                       "effect",
                       "target",
-                      "role_id",
-                      "group_id"
+                      "role_id"
                     ],
                     "additionalProperties": false
                   }
@@ -202926,7 +202224,7 @@
         "tags": [
           "Members"
         ],
-        "summary": "Read roles, groups, assignments and the permission matrix",
+        "summary": "Read custom roles, assignments and the permission matrix",
         "description": "Signed-in workspace admins (`member.manage`). Returns the current revision, base role rules, active members and teams. `inactive_targets` names the deactivated members and archived teams that still have an assignment. Only actions marked `assignable` accept overrides. On a matrix row, `primary_owner` requires the workspace's primary owner. On a member, it identifies that person. Private resources also require a visibility check.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
         "security": [
           {
@@ -202949,7 +202247,6 @@
                   "policy": {
                     "version": 1,
                     "workspace_id": "9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98",
-                    "groups": [],
                     "roles": [],
                     "assignments": [
                       {
@@ -202958,7 +202255,6 @@
                           "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
                         },
                         "roles": [],
-                        "groups": [],
                         "permissions": [
                           {
                             "action": "agent.create",
@@ -203149,7 +202445,6 @@
                 "policy": {
                   "version": 1,
                   "workspace_id": "9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98",
-                  "groups": [],
                   "roles": [],
                   "assignments": [
                     {
@@ -203158,7 +202453,6 @@
                         "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
                       },
                       "roles": [],
-                      "groups": [],
                       "permissions": [
                         {
                           "action": "agent.create",
@@ -203190,7 +202484,6 @@
                   "policy": {
                     "version": 1,
                     "workspace_id": "9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98",
-                    "groups": [],
                     "roles": [],
                     "assignments": [
                       {
@@ -203199,7 +202492,6 @@
                           "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
                         },
                         "roles": [],
-                        "groups": [],
                         "permissions": [
                           {
                             "action": "agent.create",
@@ -203477,7 +202769,7 @@
           "Members"
         ],
         "summary": "Review a proposed policy",
-        "description": "Signed-in workspace admins (`member.manage`). Send a policy object or the original JSON or YAML text in document. The server checks the revision, workspace, targets, references and permitted actions before returning normalized data and a diff. Nothing is saved.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Signed-in workspace admins (`member.manage`). Send a policy object or the original JSON or YAML text in document. A document exported from v0.7.0 or earlier is read as roles, and the normalized data shows them. The server checks the revision, workspace, targets, references and permitted actions before returning normalized data and a diff. Nothing is saved.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -203506,7 +202798,6 @@
                 "document": {
                   "version": 1,
                   "workspace_id": "9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98",
-                  "groups": [],
                   "roles": [],
                   "assignments": [
                     {
@@ -203515,7 +202806,6 @@
                         "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
                       },
                       "roles": [],
-                      "groups": [],
                       "permissions": [
                         {
                           "action": "agent.create",
@@ -203547,7 +202837,6 @@
                   "policy": {
                     "version": 1,
                     "workspace_id": "9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98",
-                    "groups": [],
                     "roles": [],
                     "assignments": [
                       {
@@ -203556,7 +202845,6 @@
                           "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
                         },
                         "roles": [],
-                        "groups": [],
                         "permissions": [
                           {
                             "action": "agent.create",
@@ -203872,7 +203160,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "document": "{\n  \"version\": 1,\n  \"workspace_id\": \"9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98\",\n  \"groups\": [],\n  \"roles\": [],\n  \"assignments\": [\n    {\n      \"target\": {\n        \"kind\": \"user\",\n        \"id\": \"3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35\"\n      },\n      \"roles\": [],\n      \"groups\": [],\n      \"permissions\": [\n        {\n          \"action\": \"agent.create\",\n          \"effect\": \"deny\"\n        }\n      ]\n    }\n  ]\n}"
+                  "document": "{\n  \"version\": 1,\n  \"workspace_id\": \"9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98\",\n  \"roles\": [],\n  \"assignments\": [\n    {\n      \"target\": {\n        \"kind\": \"user\",\n        \"id\": \"3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35\"\n      },\n      \"roles\": [],\n      \"permissions\": [\n        {\n          \"action\": \"agent.create\",\n          \"effect\": \"deny\"\n        }\n      ]\n    }\n  ]\n}"
                 },
                 "schema": {
                   "$ref": "#/components/schemas/PermissionExport"
@@ -204036,7 +203324,7 @@
           "Members"
         ],
         "summary": "Explain a member’s saved permissions",
-        "description": "Signed-in workspace admins (`member.manage`). Returns effects and their direct, team, role and group sources. Denials take priority, except for the primary owner: their denials are listed in `not_applied` and change nothing. A conditional result still needs the actual resource or scope check. An inactive or unknown member returns 404.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "description": "Signed-in workspace admins (`member.manage`). Returns effects and their direct, team and custom role sources. Denials take priority, except for the primary owner: their denials are listed in `not_applied` and change nothing. A conditional result still needs the actual resource or scope check. An inactive or unknown member returns 404.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -204081,8 +203369,7 @@
                           },
                           "action": "agent.create",
                           "effect": "deny",
-                          "role_id": null,
-                          "group_id": null
+                          "role_id": null
                         }
                       ]
                     }

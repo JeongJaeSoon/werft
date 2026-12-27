@@ -7680,7 +7680,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read roles, groups, assignments and the permission matrix
+         * Read custom roles, assignments and the permission matrix
          * @description Signed-in workspace admins (`member.manage`). Returns the current revision, base role rules, active members and teams. `inactive_targets` names the deactivated members and archived teams that still have an assignment. Only actions marked `assignable` accept overrides. On a matrix row, `primary_owner` requires the workspace's primary owner. On a member, it identifies that person. Private resources also require a visibility check.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
@@ -7711,7 +7711,7 @@ export interface paths {
         put?: never;
         /**
          * Review a proposed policy
-         * @description Signed-in workspace admins (`member.manage`). Send a policy object or the original JSON or YAML text in document. The server checks the revision, workspace, targets, references and permitted actions before returning normalized data and a diff. Nothing is saved.
+         * @description Signed-in workspace admins (`member.manage`). Send a policy object or the original JSON or YAML text in document. A document exported from v0.7.0 or earlier is read as roles, and the normalized data shows them. The server checks the revision, workspace, targets, references and permitted actions before returning normalized data and a diff. Nothing is saved.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -7753,7 +7753,7 @@ export interface paths {
         };
         /**
          * Explain a member’s saved permissions
-         * @description Signed-in workspace admins (`member.manage`). Returns effects and their direct, team, role and group sources. Denials take priority, except for the primary owner: their denials are listed in `not_applied` and change nothing. A conditional result still needs the actual resource or scope check. An inactive or unknown member returns 404.
+         * @description Signed-in workspace admins (`member.manage`). Returns effects and their direct, team and custom role sources. Denials take priority, except for the primary owner: their denials are listed in `not_applied` and change nothing. A conditional result still needs the actual resource or scope check. An inactive or unknown member returns 404.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -9508,17 +9508,6 @@ export interface components {
                 version: 1;
                 /** Format: uuid */
                 workspace_id: string;
-                groups: {
-                    /** Format: uuid */
-                    id: string;
-                    name: string;
-                    permissions: {
-                        /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.managers.manage" | "agent.without_manager.assign" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.workspace_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review";
-                        /** @enum {string} */
-                        effect: "allow" | "deny";
-                    }[];
-                }[];
                 roles: {
                     /** Format: uuid */
                     id: string;
@@ -9529,7 +9518,6 @@ export interface components {
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
-                    groups: string[];
                 }[];
                 assignments: {
                     target: {
@@ -9544,7 +9532,6 @@ export interface components {
                         id: string;
                     };
                     roles: string[];
-                    groups: string[];
                     permissions: {
                         /** @enum {string} */
                         action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.managers.manage" | "agent.without_manager.assign" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.workspace_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review";
@@ -9561,17 +9548,6 @@ export interface components {
                 version: 1;
                 /** Format: uuid */
                 workspace_id: string;
-                groups: {
-                    /** Format: uuid */
-                    id: string;
-                    name: string;
-                    permissions: {
-                        /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.managers.manage" | "agent.without_manager.assign" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.workspace_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review";
-                        /** @enum {string} */
-                        effect: "allow" | "deny";
-                    }[];
-                }[];
                 roles: {
                     /** Format: uuid */
                     id: string;
@@ -9582,7 +9558,6 @@ export interface components {
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
-                    groups: string[];
                 }[];
                 assignments: {
                     target: {
@@ -9597,7 +9572,6 @@ export interface components {
                         id: string;
                     };
                     roles: string[];
-                    groups: string[];
                     permissions: {
                         /** @enum {string} */
                         action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.managers.manage" | "agent.without_manager.assign" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.workspace_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review";
@@ -11484,17 +11458,6 @@ export interface components {
                 version: 1;
                 /** Format: uuid */
                 workspace_id: string;
-                groups: {
-                    /** Format: uuid */
-                    id: string;
-                    name: string;
-                    permissions: {
-                        /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.managers.manage" | "agent.without_manager.assign" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.workspace_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review";
-                        /** @enum {string} */
-                        effect: "allow" | "deny";
-                    }[];
-                }[];
                 roles: {
                     /** Format: uuid */
                     id: string;
@@ -11505,7 +11468,6 @@ export interface components {
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
-                    groups: string[];
                 }[];
                 assignments: {
                     target: {
@@ -11520,7 +11482,6 @@ export interface components {
                         id: string;
                     };
                     roles: string[];
-                    groups: string[];
                     permissions: {
                         /** @enum {string} */
                         action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.managers.manage" | "agent.without_manager.assign" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.workspace_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review";
@@ -11585,17 +11546,6 @@ export interface components {
                 version: 1;
                 /** Format: uuid */
                 workspace_id: string;
-                groups: {
-                    /** Format: uuid */
-                    id: string;
-                    name: string;
-                    permissions: {
-                        /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.managers.manage" | "agent.without_manager.assign" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.workspace_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review";
-                        /** @enum {string} */
-                        effect: "allow" | "deny";
-                    }[];
-                }[];
                 roles: {
                     /** Format: uuid */
                     id: string;
@@ -11606,7 +11556,6 @@ export interface components {
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
-                    groups: string[];
                 }[];
                 assignments: {
                     target: {
@@ -11621,7 +11570,6 @@ export interface components {
                         id: string;
                     };
                     roles: string[];
-                    groups: string[];
                     permissions: {
                         /** @enum {string} */
                         action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.managers.manage" | "agent.without_manager.assign" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.workspace_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review";
@@ -11638,17 +11586,6 @@ export interface components {
                 version: 1;
                 /** Format: uuid */
                 workspace_id: string;
-                groups: {
-                    /** Format: uuid */
-                    id: string;
-                    name: string;
-                    permissions: {
-                        /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.managers.manage" | "agent.without_manager.assign" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.workspace_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review";
-                        /** @enum {string} */
-                        effect: "allow" | "deny";
-                    }[];
-                }[];
                 roles: {
                     /** Format: uuid */
                     id: string;
@@ -11659,7 +11596,6 @@ export interface components {
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
-                    groups: string[];
                 }[];
                 assignments: {
                     target: {
@@ -11674,7 +11610,6 @@ export interface components {
                         id: string;
                     };
                     roles: string[];
-                    groups: string[];
                     permissions: {
                         /** @enum {string} */
                         action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.managers.manage" | "agent.without_manager.assign" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.workspace_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review";
@@ -11685,7 +11620,7 @@ export interface components {
             };
             changes: {
                 /** @enum {string} */
-                section: "groups" | "roles" | "assignments";
+                section: "roles" | "assignments";
                 id: string;
                 /** @enum {string} */
                 change: "add" | "edit" | "remove";
@@ -11719,7 +11654,6 @@ export interface components {
                         id: string;
                     };
                     role_id: string | null;
-                    group_id: string | null;
                 }[];
                 not_applied?: {
                     /** @enum {string} */
@@ -11738,7 +11672,6 @@ export interface components {
                         id: string;
                     };
                     role_id: string | null;
-                    group_id: string | null;
                 }[];
             }[];
         };
@@ -82259,7 +82192,6 @@ export interface operations {
                      *       "policy": {
                      *         "version": 1,
                      *         "workspace_id": "9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98",
-                     *         "groups": [],
                      *         "roles": [],
                      *         "assignments": [
                      *           {
@@ -82268,7 +82200,6 @@ export interface operations {
                      *               "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
                      *             },
                      *             "roles": [],
-                     *             "groups": [],
                      *             "permissions": [
                      *               {
                      *                 "action": "agent.create",
@@ -82376,7 +82307,6 @@ export interface operations {
                  *       "policy": {
                  *         "version": 1,
                  *         "workspace_id": "9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98",
-                 *         "groups": [],
                  *         "roles": [],
                  *         "assignments": [
                  *           {
@@ -82385,7 +82315,6 @@ export interface operations {
                  *               "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
                  *             },
                  *             "roles": [],
-                 *             "groups": [],
                  *             "permissions": [
                  *               {
                  *                 "action": "agent.create",
@@ -82414,7 +82343,6 @@ export interface operations {
                      *       "policy": {
                      *         "version": 1,
                      *         "workspace_id": "9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98",
-                     *         "groups": [],
                      *         "roles": [],
                      *         "assignments": [
                      *           {
@@ -82423,7 +82351,6 @@ export interface operations {
                      *               "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
                      *             },
                      *             "roles": [],
-                     *             "groups": [],
                      *             "permissions": [
                      *               {
                      *                 "action": "agent.create",
@@ -82565,7 +82492,6 @@ export interface operations {
                  *       "document": {
                  *         "version": 1,
                  *         "workspace_id": "9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98",
-                 *         "groups": [],
                  *         "roles": [],
                  *         "assignments": [
                  *           {
@@ -82574,7 +82500,6 @@ export interface operations {
                  *               "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
                  *             },
                  *             "roles": [],
-                 *             "groups": [],
                  *             "permissions": [
                  *               {
                  *                 "action": "agent.create",
@@ -82603,7 +82528,6 @@ export interface operations {
                      *       "policy": {
                      *         "version": 1,
                      *         "workspace_id": "9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98",
-                     *         "groups": [],
                      *         "roles": [],
                      *         "assignments": [
                      *           {
@@ -82612,7 +82536,6 @@ export interface operations {
                      *               "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
                      *             },
                      *             "roles": [],
-                     *             "groups": [],
                      *             "permissions": [
                      *               {
                      *                 "action": "agent.create",
@@ -82763,7 +82686,7 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "document": "{\n  \"version\": 1,\n  \"workspace_id\": \"9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98\",\n  \"groups\": [],\n  \"roles\": [],\n  \"assignments\": [\n    {\n      \"target\": {\n        \"kind\": \"user\",\n        \"id\": \"3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35\"\n      },\n      \"roles\": [],\n      \"groups\": [],\n      \"permissions\": [\n        {\n          \"action\": \"agent.create\",\n          \"effect\": \"deny\"\n        }\n      ]\n    }\n  ]\n}"
+                     *       "document": "{\n  \"version\": 1,\n  \"workspace_id\": \"9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98\",\n  \"roles\": [],\n  \"assignments\": [\n    {\n      \"target\": {\n        \"kind\": \"user\",\n        \"id\": \"3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35\"\n      },\n      \"roles\": [],\n      \"permissions\": [\n        {\n          \"action\": \"agent.create\",\n          \"effect\": \"deny\"\n        }\n      ]\n    }\n  ]\n}"
                      *     }
                      */
                     "application/json": components["schemas"]["PermissionExport"];
@@ -82869,8 +82792,7 @@ export interface operations {
                      *               },
                      *               "action": "agent.create",
                      *               "effect": "deny",
-                     *               "role_id": null,
-                     *               "group_id": null
+                     *               "role_id": null
                      *             }
                      *           ]
                      *         }

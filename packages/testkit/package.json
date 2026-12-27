@@ -23,6 +23,7 @@
     "./fakes/package-registry": "./src/fakes/package-registry.ts",
     "./fakes/reading-upstream": "./src/fakes/reading-upstream.ts",
     "./fakes/slack": "./src/fakes/slack.ts",
+    "./former-permission-policy": "./src/former-permission-policy.ts",
     "./git": "./src/git.ts",
     "./git-bundle": "./src/git-bundle.ts",
     "./git-http": "./src/git-http.ts",
@@ -51,6 +52,7 @@
     "@types/pg": "8.15.5",
     "drizzle-orm": "0.45.2",
     "fast-check": "4.11.0",
-    "pg": "8.16.3"
+    "pg": "8.16.3",
+    "zod": "4.6.7"
   }
 }

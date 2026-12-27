@@ -133,7 +133,6 @@ const rule = (
   effect,
   target: { kind: "team", id: id() },
   role_id: null,
-  group_id: null,
 });
 
 describe("the permission matrix", () => {

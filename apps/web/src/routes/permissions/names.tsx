@@ -40,7 +40,7 @@ export function failureText(t: Translate, error: unknown) {
 
 export type Matrix = WorkspacePermissions["matrix"];
 export type Target = PermissionAssignment["target"];
-export type Section = "groups" | "roles" | "assignments";
+export type Section = "roles" | "assignments";
 export type Entry = PermissionPolicy[Section][number];
 
 export const targetKey = ({ kind, id }: Target) => `${kind}:${id}`;
@@ -52,38 +52,27 @@ interface Named {
   readonly name: string;
 }
 
-/** A role's or a group's name, with its id's end where two share one. */
-export function entryName(
-  t: Translate,
-  section: "roles" | "groups",
-  entry: Named,
-  peers: readonly Named[],
-) {
+/** A role's name, with its id's end where two share one. */
+export function entryName(t: Translate, entry: Named, peers: readonly Named[]) {
   const name = entry.name.trim();
-  if (!name)
-    return t(
-      section === "roles"
-        ? "permissions.createRole"
-        : "permissions.createGroup",
-    );
+  if (!name) return t("permissions.createRole");
   return peers.filter((peer) => peer.name.trim() === name).length > 1
     ? `${name} · ${entry.id.slice(-8)}`
     : name;
 }
 
-/** The names of the listed roles or groups, or a dash. */
+/** The names of the listed roles, or a dash. */
 export function entryNames(
   t: Translate,
-  section: "roles" | "groups",
   ids: readonly string[],
   policy: PermissionPolicy,
 ) {
-  const peers = policy[section];
+  const peers = policy.roles;
   return (
     ids
       .map((id) => {
         const entry = peers.find((peer) => peer.id === id);
-        return entry ? entryName(t, section, entry, peers) : id;
+        return entry ? entryName(t, entry, peers) : id;
       })
       .join(", ") || "—"
   );

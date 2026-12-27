@@ -2,13 +2,29 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
+import type { PermissionPolicy } from "@werft-ai/contracts";
+import {
+  callerFor,
+  emptyPermissionPolicy,
+  permissionEffect,
+  validatePermissionPolicy,
+} from "@werft-ai/platform";
+import {
+  type FormerAction,
+  judgeFormerPolicy,
+} from "@werft-ai/testkit/former-permission-policy";
 import { drizzle } from "drizzle-orm/pglite";
+import {
+  createPostgresPermissionStore,
+  readPermissionSources,
+} from "./access-control/permission-store.ts";
 import { teamManagersMadeAt } from "./access-control/primary-owner.ts";
 import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import type { Database } from "./queries.ts";
 import { readCatalog } from "./schema-drift.ts";
 import { migrationsWhere } from "./testing/migrations-through.ts";
+import { acting } from "./testing/people.ts";
 import {
   ROLE_MIGRATIONS,
   UPGRADE_GUIDES,
@@ -341,6 +357,176 @@ describe("the emergency login", () => {
     );
     await w.up();
     expect(await chosen(w)).toBe(w.people.admin);
+  }, 60_000);
+});
+
+describe("the roles an owner made, saved with groups", () => {
+  const ACTIONS: FormerAction[] = [
+    "audit_log.read",
+    "agent.create",
+    "session.submit",
+    "session.control",
+  ];
+  type World = Awaited<ReturnType<typeof before>>;
+  type Answers = Record<string, Record<string, boolean>>;
+  const LIVE = PEOPLE.filter((who) => !["gone", "heldGone"].includes(who));
+
+  async function save(w: World, revision: number, policy: unknown) {
+    await w.client.query(
+      "INSERT INTO workspace_permission_policies (workspace_id, revision, policy, changed_by) VALUES ($1, $2, $3, $4)",
+      [w.ws, revision, JSON.stringify(policy), w.people.primary],
+    );
+  }
+  /** What the release before answers of each person, from its own rows. */
+  async function former(w: World): Promise<Answers> {
+    const [policy] = (
+      await w.client.query<{ policy: unknown }>(
+        "SELECT policy FROM workspace_permission_policies ORDER BY revision DESC LIMIT 1",
+      )
+    ).rows;
+    const { rows } = await w.client.query<{ user_id: string; team_id: string }>(
+      "SELECT user_id, team_id FROM member_team_members WHERE removed_at IS NULL",
+    );
+    return Object.fromEntries(
+      LIVE.map((who) => [
+        who,
+        judgeFormerPolicy(policy?.policy, {
+          id: w.people[who],
+          teams: rows
+            .filter((row) => row.user_id === w.people[who])
+            .map((row) => row.team_id),
+          role: ["primary", "admin"].includes(who) ? "owner" : "member",
+          primaryOwner: who === "primary",
+        }),
+      ]),
+    );
+  }
+  /** What this release answers of each person. */
+  async function now(w: World): Promise<Answers> {
+    const db = drizzle(w.client) as unknown as Database;
+    const answers = await Promise.all(
+      LIVE.map(async (who) => {
+        const sources = await readPermissionSources(db, w.ws, w.people[who]);
+        return [
+          who,
+          Object.fromEntries(
+            ACTIONS.map((action) => {
+              const effect = permissionEffect(action, sources);
+              const base =
+                ["primary", "admin"].includes(who) ||
+                action !== "audit_log.read";
+              return [action, effect === null ? base : effect === "allow"];
+            }),
+          ),
+        ] as const;
+      }),
+    );
+    return Object.fromEntries(answers);
+  }
+
+  test("everyone may do what they could after the upgrade, beside a former server, and gone back", async () => {
+    const w = await before();
+    const [audits, stops, unused, reviewer] = [1, 2, 3, 4].map(() =>
+      randomUUID(),
+    );
+    const allow = (action: FormerAction) => ({ action, effect: "allow" });
+    const deny = (action: FormerAction) => ({ action, effect: "deny" });
+    const policy = {
+      version: 1,
+      workspace_id: w.ws,
+      groups: [
+        {
+          id: audits,
+          name: "Audit",
+          permissions: [allow("audit_log.read"), deny("session.submit")],
+        },
+        // The name a role has, given to a team and a person.
+        { id: stops, name: "Reviewer", permissions: [deny("session.control")] },
+        { id: unused, name: "Later", permissions: [deny("agent.create")] },
+      ],
+      roles: [
+        {
+          id: reviewer,
+          name: "Reviewer",
+          groups: [audits],
+          permissions: [allow("session.submit"), deny("agent.create")],
+        },
+      ],
+      assignments: [
+        {
+          target: { kind: "team", id: w.teams.managing },
+          roles: [reviewer],
+          groups: [],
+          permissions: [],
+        },
+        {
+          target: { kind: "team", id: w.teams.extra },
+          roles: [],
+          groups: [stops, audits],
+          permissions: [],
+        },
+        {
+          target: { kind: "user", id: w.people.primary },
+          roles: [reviewer],
+          groups: [stops],
+          permissions: [],
+        },
+        {
+          target: { kind: "user", id: w.people.admin },
+          roles: [],
+          groups: [stops],
+          permissions: [deny("audit_log.read")],
+        },
+      ],
+    };
+    await save(w, 1, policy);
+    const could = await former(w);
+    expect(could.lead).toEqual({
+      "audit_log.read": true,
+      "agent.create": false,
+      "session.submit": false,
+      "session.control": true,
+    });
+    expect(Object.values(could.primary ?? {})).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ]);
+    expect(could.admin?.["audit_log.read"]).toBe(false);
+
+    await w.up();
+    expect(await now(w)).toEqual(could);
+
+    // A save of this release's, then the one before it restored from a file.
+    const db = drizzle(w.client) as unknown as Database;
+    const store = createPostgresPermissionStore(db);
+    const actor = acting(
+      callerFor(
+        {
+          kind: "user",
+          id: w.people.primary,
+          workspace_id: w.ws,
+          role: "owner",
+          scopes: [],
+        },
+        { kind: "web" },
+        randomUUID(),
+      ),
+    );
+    const replace = (revision: number, next: PermissionPolicy) =>
+      store.replace(actor, { revision, policy: next });
+    const read = validatePermissionPolicy(policy, w.ws);
+    const cleared = await replace(1, emptyPermissionPolicy(w.ws));
+    expect(cleared.revision).toBe(2);
+    expect(await former(w)).toEqual(await now(w));
+    expect(await now(w)).not.toEqual(could);
+    expect((await replace(2, read)).revision).toBe(3);
+    expect(await now(w)).toEqual(could);
+    // The row a former server beside this one reads, and one gone back to.
+    expect(await former(w)).toEqual(could);
+    await w.client.exec(wayBackFromRoles());
+    expect(await former(w)).toEqual(could);
   }, 60_000);
 });
 

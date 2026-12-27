@@ -402,7 +402,7 @@ const RESULT: Record<
 };
 const RESULTS = Object.keys(RESULT) as Result[];
 
-/** Where one rule came from: the person or their team, a role, a group. */
+/** Where one rule came from: the person or their team, and a role. */
 function trail(
   t: Translate,
   data: WorkspacePermissions,
@@ -413,7 +413,6 @@ function trail(
       ? t("permissions.direct")
       : targetFacts(t, data, source.target).name,
     data.policy.roles.find(({ id }) => id === source.role_id)?.name,
-    data.policy.groups.find(({ id }) => id === source.group_id)?.name,
   ]
     .filter(Boolean)
     .join(" › ");

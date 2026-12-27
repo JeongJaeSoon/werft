@@ -33,7 +33,7 @@ test.skipIf(!testDatabaseUrl())(
             revision: 0,
             policy: {
               ...emptyPermissionPolicy(workspaceId),
-              groups: [
+              roles: [
                 {
                   id: crypto.randomUUID(),
                   name: `Group ${i}`,

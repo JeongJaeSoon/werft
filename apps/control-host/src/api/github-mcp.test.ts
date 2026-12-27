@@ -973,7 +973,6 @@ describe("the built-in github MCP server on stored rows", () => {
             {
               target: { kind: "user", id: userId },
               roles: [],
-              groups: [],
               permissions: [{ action: "session.submit", effect: "deny" }],
             },
           ],
