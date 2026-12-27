@@ -77,6 +77,7 @@ export async function main(
   );
   const relay = new PermitRelay(
     `${config.egressCredentialUrl.replace(/\/$/, "")}/provider`,
+    { warn: logger.warn },
   );
   const sessions = new TopicSessions(
     new TopicDirectories(config.topicsDir),

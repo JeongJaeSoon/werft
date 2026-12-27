@@ -135,7 +135,7 @@ export function createWorkerHost(
     });
   const runtime = imageRuntime();
   const instructionFiles = runtime.descriptor.instructionFiles;
-  const credentialRelay = new CredentialRelay(config.egressCredentialUrl);
+  const credentialRelay = new CredentialRelay(config.egressCredentialUrl, warn);
   const checkout = new GitWorkspace(
     config.runtime.cwd,
     instructionFiles,
