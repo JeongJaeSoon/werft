@@ -496,28 +496,24 @@ function FullChart({
     return () => window.removeEventListener("keydown", hide);
   }, [tipIndex]);
 
-  const under = (event: MouseEvent<HTMLDivElement>) => {
+  const point = (event: PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
-    if (box.width <= 0) return null;
+    if (box.width <= 0) return;
     const at = Math.floor(
       ((event.clientX - box.left) / box.width) * data.length,
     );
-    return Math.min(Math.max(0, at), data.length - 1);
+    setTipIndex(Math.min(Math.max(0, at), data.length - 1));
   };
-  const point = (event: PointerEvent<HTMLDivElement>) => {
-    const at = under(event);
-    if (at !== null) setTipIndex(at);
-  };
-  const press = (event: MouseEvent<HTMLDivElement>) => {
-    // A press on a bar's own button, by key or assistive tech, is that bar's.
-    if (event.target !== event.currentTarget) return;
-    const at = under(event);
-    const datum = at === null ? undefined : data[at];
-    if (at === null || !datum) return;
+  // A pointer presses the bar whose tip it brought up. The tip may lie over
+  // the bars by the time the pointer is let go, so the whole figure listens.
+  const press = (event: MouseEvent<HTMLElement>) => {
+    // A bar's own button, by key or assistive tech, has its own press.
+    if ((event.target as Element).closest("button, [data-axis]")) return;
+    if (tipIndex === null || !tipDatum) return;
     // Where the keyboard goes on from, and what a dialog gives focus back to.
-    setFocusIndex(at);
-    bars.current[at]?.focus();
-    onPick?.(datum.x);
+    setFocusIndex(tipIndex);
+    bars.current[tipIndex]?.focus();
+    onPick?.(tipDatum.x);
   };
 
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -541,6 +537,8 @@ function FullChart({
       // Leaving the chart, not the plot, hides the tip, so the pointer can
       // move onto the tip without losing it (WCAG 1.4.13).
       onPointerLeave={() => setTipIndex(null)}
+      onClick={onPick ? press : undefined}
+      onKeyDown={move}
       className={cn(
         "relative m-0 grid gap-x-2",
         labelled
@@ -578,17 +576,14 @@ function FullChart({
           ))}
         </div>
       )}
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: arrow keys move focus between the bars inside; the bars are the controls. */}
       <div
         data-slot="bar-chart-plot"
-        onKeyDown={move}
         // Bars on a phone are narrower than a 24px target (WCAG 2.5.8), so the
         // whole plot is the one pointer target and the pointer's x picks the
         // bar, as on a slider track; the bar buttons are for the keyboard and
         // assistive tech. A horizontal drag scrubs, a vertical one scrolls.
         onPointerMove={point}
         onPointerDown={point}
-        onClick={onPick ? press : undefined}
         className={cn(
           "relative flex cursor-pointer touch-pan-y items-end",
           PLOT_HEIGHT[size],

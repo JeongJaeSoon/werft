@@ -117,8 +117,14 @@ describe("BarChart", () => {
     ) as HTMLElement;
     plot.getBoundingClientRect = () =>
       ({ left: 100, width: 300, top: 0, height: 160 }) as DOMRect;
-    fireEvent.click(plot, { clientX: 100 + 10 * 15 + 3 });
+    // On a phone the tip the finger brought up covers the bars it is let go on.
+    fireEvent.pointerDown(plot, { clientX: 100 + 10 * 15 + 3 });
+    fireEvent.click(
+      container.querySelector("[data-slot=bar-chart-tip]") as HTMLElement,
+    );
     expect(pressed).toEqual(["2026-10-16"]);
+    fireEvent.click(container.querySelector("[data-axis=x]") as HTMLElement);
+    expect(pressed).toHaveLength(1);
     // The keyboard goes on from the bar the pointer pressed.
     await user.keyboard("{ArrowRight}{Enter}");
     await user.keyboard("[Space]");

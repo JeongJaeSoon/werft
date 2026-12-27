@@ -295,11 +295,7 @@ export function CostliestSessionsList({
               {session.agent?.name ??
                 (session.agent_hidden ? messages.hiddenAgent : words.noAgent)}
               {" · "}
-              {session.created_by ? (
-                <PersonName person={session.created_by} />
-              ) : (
-                words.byAgent
-              )}
+              {session.created_by?.display_name ?? words.byAgent}
             </Text>
             <Text as="span" variant="meta" className="text-right tabular-nums">
               {format.elapsed(session.run_seconds * 1000)}
