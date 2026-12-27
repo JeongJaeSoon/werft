@@ -219,7 +219,6 @@ export const sessionsKo = {
     "워크스페이스가 긴급 정지되어 취소됨",
   "session.pending.closedAgentDeleted": "에이전트가 삭제되어 취소됨",
   "session.pending.closedTeamChanged": "에이전트의 담당 팀이 바뀌어 취소됨",
-  "session.pending.closedBesideDenied": "취소됨 · 함께 기다리던 요청이 거절됨",
   "session.pending.parked":
     "답을 기다리며 일시 정지했습니다. 답이 없으면 {at}에 거절로 보고, 작업은 열려 있어 {continue}",
   "session.pending.parkExpired":
@@ -283,8 +282,6 @@ export const sessionsKo = {
   "session.composer.placeholder": "이 세션에 메시지",
   "session.answer.notAnswerer":
     "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 어드민만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
-  "session.answer.denyReason": "거절하는 이유 (선택)",
-  "session.answer.denyReasonOpen": "이유 적고 거절",
   "session.answer.freeText": "직접 적기",
   "session.answer.direct": "직접 답하기",
   "session.answer.unanswered": "하나를 고르거나 답을 적어 주세요.",
@@ -686,8 +683,6 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Cancelled because the agent was deleted",
   "session.pending.closedTeamChanged":
     "Cancelled because the agent's responsible team changed",
-  "session.pending.closedBesideDenied":
-    "Cancelled · A request waiting beside it was declined",
   "session.pending.parked":
     "Paused while waiting for an answer. With no answer by {at}, it counts as declined; the task stays open, and {continue}",
   "session.pending.parkExpired":
@@ -755,8 +750,6 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.composer.placeholder": "Message this session",
   "session.answer.notAnswerer":
     "Only the person who asked for this, the agent's admins and the workspace's admins can answer. In a private channel only those in it answer; in a DM, only the person who asked.",
-  "session.answer.denyReason": "Why deny? (optional)",
-  "session.answer.denyReasonOpen": "Deny with a reason",
   "session.answer.freeText": "Write your own",
   "session.answer.direct": "Write an answer",
   "session.answer.unanswered": "Pick an option or write an answer.",
@@ -1156,8 +1149,6 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.pending.closedAgentDeleted": "エージェントが削除されたため取り消し",
   "session.pending.closedTeamChanged":
     "エージェントの担当チームが変わったため取り消し",
-  "session.pending.closedBesideDenied":
-    "取り消し · 一緒に待っていたリクエストが拒否されました",
   "session.pending.parked":
     "回答を待って一時停止しました。{at}までに回答がなければ拒否として扱い、作業は開いたままなので{continue}",
   "session.pending.parkExpired":
@@ -1224,8 +1215,6 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.composer.placeholder": "このセッションにメッセージ",
   "session.answer.notAnswerer":
     "このリクエストを依頼した人、エージェント管理者、ワークスペースの管理者のみ回答できます。プライベートチャンネルではそのチャンネルにいる人だけ、DM では依頼した人だけが回答します。",
-  "session.answer.denyReason": "拒否する理由(任意)",
-  "session.answer.denyReasonOpen": "理由を書いて拒否",
   "session.answer.freeText": "自由に入力",
   "session.answer.direct": "自分で答える",
   "session.answer.unanswered": "選択肢を選ぶか、回答を入力してください。",

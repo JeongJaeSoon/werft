@@ -5,22 +5,20 @@ import {
   FieldError,
   formatTimestamp,
   LINK_TOUCH_CLASS,
+  RequestAnswer,
+  RequestAnswers,
   Text,
 } from "@werft-ai/ui";
 import { ChevronRight, MessageSquare } from "lucide-react";
-import { type JSX, type ReactNode, useId, useRef, useState } from "react";
-import {
-  DenyReason,
-  ReasonToggle,
-} from "../components/session/answer-form.tsx";
+import { type JSX, type ReactNode, useRef, useState } from "react";
 import { Busy } from "../components/session/busy.tsx";
 import { useExpired } from "../components/session/expiry.ts";
 import { markdownPlainText } from "../components/session/markdown-text.ts";
 import { QuestionCard } from "../components/session/question-card.tsx";
 import { useWerft } from "../provider.tsx";
 import { useAnswer, useSessionEvents, useSessionTurns } from "../sessions.ts";
-import { RequestCall } from "./request-row.tsx";
-import { isReadFirst, requestTitle } from "./request-words.tsx";
+import { AllowAnswer, RequestCall } from "./request-row.tsx";
+import { openedTitle, requestTitle } from "./request-words.tsx";
 import { type SessionActionProps, useRefusal } from "./session-actions.tsx";
 import { chatItems } from "./session-chat.tsx";
 import { useBlockText } from "./text.ts";
@@ -123,7 +121,7 @@ export function InboxRequest({
     >
       {titled && request.kind === "permission" ? (
         <h3 className="m-0 font-medium text-control leading-5 break-keep wrap-anywhere">
-          <RequestTitle request={request} />
+          {openedTitle(t, request).node}
         </h3>
       ) : null}
       {request.kind === "permission" ? (
@@ -190,21 +188,17 @@ export function RequestTitle({
 }
 
 /**
- * The answer at the end of a request's row. What has to be read before it is
- * allowed offers to open it instead, and a question, one that lapsed or one
- * this reader may not answer has nothing here.
+ * The answers at the end of a request's row: always the same two. A question,
+ * a request that lapsed and one this reader may not answer have nothing here.
  */
 export function InboxRowAnswer({
   sessionId,
   request,
   unavailable,
   refusal,
-  onOpen,
   onSend,
   onSettled,
-}: Omit<InboxRequestProps, "titled" | "beside"> & {
-  readonly onOpen: () => void;
-}): JSX.Element | null {
+}: Omit<InboxRequestProps, "titled" | "beside">): JSX.Element | null {
   const { t } = useBlockText();
   const { send, pending } = useRequestAnswer(sessionId, {
     refusal,
@@ -220,19 +214,6 @@ export function InboxRowAnswer({
   )
     return null;
   const { text } = requestTitle(t, request);
-  if (isReadFirst(request))
-    return (
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className={PLAIN_ACTION}
-        aria-label={t("request.reviewOf", { request: text })}
-        onClick={onOpen}
-      >
-        {t("request.review")}
-      </Button>
-    );
   const answer = (action: "allow" | "deny") => () => {
     if (!pending)
       send({ request_id: request.request_id, kind: "permission", action });
@@ -279,10 +260,13 @@ function PermissionBody({
     readonly request: Extract<PendingRequest, { kind: "permission" }>;
   }) {
   const { t } = useBlockText();
-  const [reason, setReason] = useState("");
   const [denying, setDenying] = useState(false);
-  const [writing, setWriting] = useState(false);
-  const reasonId = useId();
+  // Not `disabled` while sending: that takes focus off the button.
+  const sending = {
+    disabled: blocked && !pending,
+    "aria-disabled": pending || undefined,
+    once: true,
+  };
   return (
     <>
       <RequestCall request={request} />
@@ -297,68 +281,44 @@ function PermissionBody({
             data-window-buttons
             className="flex flex-wrap items-center gap-2"
           >
-            {/* Not `disabled` while sending: that takes focus off the button. */}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className={PLAIN_ACTION}
-              disabled={blocked && !pending}
-              aria-disabled={pending || undefined}
-              once={true}
-              onClick={() => {
-                if (blocked) return;
-                setDenying(true);
-                const text = writing ? reason.trim() : "";
-                send({
-                  request_id: request.request_id,
-                  kind: "permission",
-                  action: "deny",
-                  ...(text ? { reason: text } : {}),
-                });
-              }}
-            >
-              <Busy shown={pending && denying} />
-              {t("session.answer.deny")}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              className={MAIN_ACTION}
-              disabled={blocked && !pending}
-              aria-disabled={pending || undefined}
-              once={true}
-              onClick={() => {
-                if (blocked) return;
-                setDenying(false);
-                send({
-                  request_id: request.request_id,
-                  kind: "permission",
-                  action: "allow",
-                });
-              }}
-            >
-              <Busy shown={pending && !denying} />
-              {t("session.answer.allow")}
-            </Button>
-            <ReasonToggle
-              open={writing}
-              controls={reasonId}
-              onToggle={() => setWriting((open) => !open)}
-            >
-              {t("session.answer.denyReasonOpen")}
-            </ReasonToggle>
+            <RequestAnswers>
+              <RequestAnswer
+                variant="outline"
+                {...sending}
+                onClick={() => {
+                  if (blocked) return;
+                  setDenying(true);
+                  send({
+                    request_id: request.request_id,
+                    kind: "permission",
+                    action: "deny",
+                  });
+                }}
+              >
+                <Busy shown={pending && denying} />
+                {t("session.answer.deny")}
+              </RequestAnswer>
+              <AllowAnswer
+                {...sending}
+                rules={request.session_allow}
+                busy={blocked}
+                onAllow={(forSession) => {
+                  if (blocked) return;
+                  setDenying(false);
+                  send({
+                    request_id: request.request_id,
+                    kind: "permission",
+                    action: "allow",
+                    ...(forSession ? { remember: "session" as const } : {}),
+                  });
+                }}
+              >
+                <Busy shown={pending && !denying} />
+                {t("session.answer.allow")}
+              </AllowAnswer>
+            </RequestAnswers>
             {beside}
           </div>
-          {writing ? (
-            <DenyReason
-              id={reasonId}
-              value={reason}
-              onChange={setReason}
-              label={t("session.answer.denyReason")}
-              readOnly={pending}
-            />
-          ) : null}
           <FieldError>{error}</FieldError>
         </div>
       )}

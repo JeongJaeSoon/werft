@@ -109,15 +109,17 @@ const shape = (items: ReturnType<typeof chatItems>) =>
             ? ["reminder", item.state, item.due, item.live ?? false]
             : item.kind === "reminded"
               ? ["reminded", item.text]
-              : item.kind === "lateForSlack" || item.kind === "unsentFiles"
-                ? [item.kind]
-                : [
-                    "tool",
-                    item.name,
-                    item.input,
-                    item.result,
-                    item.withheld ?? false,
-                  ],
+              : item.kind === "settled"
+                ? ["settled", item.settled.outcome]
+                : item.kind === "lateForSlack" || item.kind === "unsentFiles"
+                  ? [item.kind]
+                  : [
+                      "tool",
+                      item.name,
+                      item.input,
+                      item.result,
+                      item.withheld ?? false,
+                    ],
   );
 
 describe("a refused destination's address", () => {
@@ -174,6 +176,43 @@ describe("chatItems with lines no event carries", () => {
       ["reply", "Second answer", false],
     ]);
   });
+});
+
+test("a decided request stands where it was decided", () => {
+  const view = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <WerftProvider client={CLIENT} locale="en" renderLink={() => null}>
+        <SessionChat
+          state="open"
+          events={EVENTS}
+          turns={[turn("1", "Ask", null), turn("2", "Follow-up", null)]}
+          settled={[
+            {
+              request: {
+                request_id: "req_1",
+                turn_id: "1",
+                attempt_id: "att_1",
+                kind: "permission",
+                tool: "Bash",
+                input: { command: "ls" },
+                created_at: "2026-11-23T01:01:10.000Z",
+                expires_at: "2026-11-23T02:01:10.000Z",
+              },
+              outcome: "denied",
+              decided_at: "2026-11-23T01:01:30.000Z",
+              decided_by: null,
+            },
+          ]}
+        />
+      </WerftProvider>
+    </QueryClientProvider>,
+  );
+  const text = view.container.textContent ?? "";
+  const at = ["Secret answer", "Denied", "Follow-up"].map((words) =>
+    text.indexOf(words),
+  );
+  expect(at).not.toContain(-1);
+  expect(at).toEqual([...at].sort((a, b) => a - b));
 });
 
 test("a session started over is one line between the request left behind and the next", () => {
@@ -1383,7 +1422,7 @@ describe("a call that a stop cut", async () => {
       [...(line?.querySelectorAll("[data-slot=unseen-character]") ?? [])].map(
         (drawn) => drawn.getAttribute("data-code"),
       ),
-    ).toEqual(["U+202E"]);
+    ).toEqual(["\\u{202e}"]);
     view.unmount();
   });
 

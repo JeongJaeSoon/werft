@@ -13,3 +13,31 @@ export const rememberRuleSchema = z
   })
   .strict();
 export type PendingRememberRule = z.infer<typeof rememberRuleSchema>;
+
+// The engine's two ways to write "this and anything after it".
+const PREFIX = /^(.*?)(?::\*| \*)$/s;
+
+/**
+ * What a rule covers, for each surface to word: commands that start so, one
+ * command, a tool within its bounds, or the tool whatever it is given.
+ */
+export function ruleCovers(
+  rule: PendingRememberRule,
+  runsCommands: boolean,
+):
+  | { readonly kind: "commands_starting"; readonly start: string }
+  | { readonly kind: "command"; readonly command: string }
+  | { readonly kind: "tool_within"; readonly within: string }
+  | { readonly kind: "tool" } {
+  const content = rule.rule_content;
+  if (content === undefined) return { kind: "tool" };
+  if (!runsCommands) {
+    return { kind: "tool_within", within: content.replace(/^domain:/, "") };
+  }
+  const start = PREFIX.exec(content)?.[1];
+  // A `*` left in what comes before is the engine's too, so the rule is shown
+  // whole.
+  return start !== undefined && start !== "" && !start.includes("*")
+    ? { kind: "commands_starting", start }
+    : { kind: "command", command: content };
+}

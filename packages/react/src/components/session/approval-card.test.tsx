@@ -42,8 +42,6 @@ const MESSAGES: ApprovalCardMessages = {
   expired: "expired",
   allow: "Allow",
   deny: "Deny",
-  denyReason: "Reason",
-  denyReasonOpen: "Write a reason",
 };
 
 const CLASSIFIER = {

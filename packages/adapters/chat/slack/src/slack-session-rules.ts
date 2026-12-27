@@ -1,4 +1,8 @@
-import { koreanParticle, type UserLocale } from "@werft-ai/contracts";
+import {
+  koreanParticle,
+  ruleCovers,
+  type UserLocale,
+} from "@werft-ai/contracts";
 import {
   SLACK_SUMMARY_MESSAGES,
   summarizeToolRequest,
@@ -39,9 +43,6 @@ const RULE_COPY: Readonly<
   },
 };
 
-// The engine's two ways to write "this and anything after it".
-const PREFIX = /^(.*?)(?::\*| \*)$/s;
-
 /**
  * The offered rules as a person reads them, for the card and its confirm
  * dialog: which commands, or which tool, are not asked about again.
@@ -55,16 +56,24 @@ export function sessionRulesText(
     .map(({ toolName, ruleContent }) => {
       const { verb } = summarizeToolRequest(toolName, {}, {}, locale);
       const named = copy.named(verb);
-      if (ruleContent === undefined) return named;
-      if (verb !== SLACK_SUMMARY_MESSAGES[locale].runCommand) {
-        return copy.only(named, ruleContent.replace(/^domain:/, ""));
+      const covers = ruleCovers(
+        {
+          tool_name: toolName,
+          ...(ruleContent === undefined ? {} : { rule_content: ruleContent }),
+        },
+        verb === SLACK_SUMMARY_MESSAGES[locale].runCommand,
+      );
+      switch (covers.kind) {
+        case "tool":
+          return named;
+        case "tool_within":
+          return copy.only(named, covers.within);
+        case "commands_starting":
+          return copy.startingWith(covers.start);
+        case "command":
+          return copy.command(covers.command);
       }
-      const start = PREFIX.exec(ruleContent)?.[1];
-      // A `*` left in what comes before is the engine's too, so the rule is
-      // shown whole.
-      return start !== undefined && start !== "" && !start.includes("*")
-        ? copy.startingWith(start)
-        : copy.command(ruleContent);
+      return named;
     })
     .join(", ");
 }

@@ -11,6 +11,7 @@ import {
   presentTurnEvent,
   replacedBaseOf,
   type SessionDetail,
+  type SettledRequest,
   stashLeftOutOf,
   stoppedBackgroundCommands,
   TURN_EMERGENCY_STOPPED_REASON,
@@ -86,6 +87,7 @@ import { cutOffReasonWords } from "./session-steps.ts";
 import { UnconfirmedWorkLine } from "./session-stopped.tsx";
 import { ToolCalls } from "./session-tool-calls.tsx";
 import type { SessionReminder, SessionWatching } from "./session-watching.ts";
+import { SettledRequestLine } from "./settled-request.tsx";
 import { useBlockText } from "./text.ts";
 import { UnsentFiles } from "./turn-words.tsx";
 
@@ -236,7 +238,14 @@ export type ChatItem =
   | ({
       /** A reminder that went to the thread (`SessionWatching.reminders`). */
       readonly kind: "reminded";
-    } & SessionReminder);
+    } & SessionReminder)
+  | {
+      /** A request where it was decided (`ListPendingRequestsResponse.settled`). */
+      readonly kind: "settled";
+      readonly id: string;
+      readonly at: string;
+      readonly settled: SettledRequest;
+    };
 
 /**
  * The session as a chat: each turn's instruction as the person's message,
@@ -253,7 +262,10 @@ export function chatItems(
   turns: readonly TurnSummary[] | undefined,
   formatMessage: Parameters<typeof turnSummaryText>[1],
   /** Lines no event carries, such as refused destinations, put in by time. */
-  notices: readonly Extract<ChatItem, { kind: "notice" | "reminded" }>[] = [],
+  notices: readonly Extract<
+    ChatItem,
+    { kind: "notice" | "reminded" | "settled" }
+  >[] = [],
   /** The session has ended: no wakeup still set will fire. */
   ended = false,
 ): ChatItem[] {
@@ -779,6 +791,8 @@ export interface SessionChatProps {
   readonly finishedNote?: ReactNode;
   /** What the session watches: its reminders, and what its turns went on from. */
   readonly watching?: SessionWatching | undefined;
+  /** The requests decided in it, each told where it was. */
+  readonly settled?: readonly SettledRequest[] | undefined;
   /**
    * The routine that opened the session, its name null when withheld: the
    * opening instruction is then a centred line naming it, opening to its words.
@@ -957,7 +971,7 @@ function RemindedLine({
 /** What the agent did, drawn from where its words start. */
 const BESIDE_WORDS: ReadonlySet<string> = new Set<
   ReturnType<typeof withRestarts>[number]["kind"]
->(["tools", "unsentFiles", "reminded"]);
+>(["tools", "unsentFiles", "reminded", "settled"]);
 
 /** One line drawn, as `chatLooks` has to know it. */
 function spokenLine(
@@ -1035,6 +1049,7 @@ export function SessionChat({
   unconfirmed = [],
   finishedNote,
   watching,
+  settled,
   routine,
   ended = false,
   onTurnOff,
@@ -1073,10 +1088,21 @@ export function SessionChat({
         events,
         turns,
         formatMessage,
-        (reminders ?? []).map((sent) => ({ kind: "reminded", ...sent })),
+        [
+          ...(reminders ?? []).map((sent) => ({
+            kind: "reminded" as const,
+            ...sent,
+          })),
+          ...(settled ?? []).map((one) => ({
+            kind: "settled" as const,
+            id: `settled:${one.request.request_id}`,
+            at: one.decided_at,
+            settled: one,
+          })),
+        ],
         ended,
       ),
-    [events, turns, formatMessage, reminders, ended],
+    [events, turns, formatMessage, reminders, settled, ended],
   );
   // A thread is looked at again after its session ended too: those lines
   // follow the one that says it did.
@@ -1239,6 +1265,8 @@ export function SessionChat({
               <UnsentFiles files={item.files} />
             ) : item.kind === "reminded" ? (
               <RemindedLine item={item} when={when(item.at)} />
+            ) : item.kind === "settled" ? (
+              <SettledRequestLine settled={item.settled} when={when(item.at)} />
             ) : item.kind === "reminder" ? (
               <ReminderLine item={item} onTurnOff={onTurnOff} />
             ) : item.kind === "user" ? (

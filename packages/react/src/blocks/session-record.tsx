@@ -269,7 +269,11 @@ export function SessionRecord({
           what: t("session.chat.tools", { count: item.calls.length }),
           under: `${agent} · ${clock(first.at)}`,
         });
-      } else if (item.kind !== "reminder" && item.kind !== "reminded") {
+      } else if (
+        item.kind !== "reminder" &&
+        item.kind !== "reminded" &&
+        item.kind !== "settled"
+      ) {
         out.push({
           id: item.id,
           at: item.at,

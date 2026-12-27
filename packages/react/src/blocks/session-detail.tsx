@@ -816,6 +816,7 @@ export function SessionDetail({
             unconfirmed={detail.unconfirmed_work}
             finishedNote={finishedNote?.(detail)}
             watching={watched}
+            settled={pending.data?.settled}
             handoffs={handoffs}
             ended={ENDED_ADMISSION_STATES.includes(detail.admission_state)}
             after={
@@ -1201,7 +1202,6 @@ const CLOSED_BY = {
   agent_deleted: "session.pending.closedAgentDeleted",
   conversation_hidden: "session.pending.closedConversationHidden",
   managing_team_changed: "session.pending.closedTeamChanged",
-  beside_denied: "session.pending.closedBesideDenied",
 } as const satisfies Record<
   NonNullable<PendingRequest["closed_reason"]>,
   string
