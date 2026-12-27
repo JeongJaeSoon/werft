@@ -279,7 +279,7 @@ describe("app Dockerfiles", () => {
     ]);
     expect(source.match(/^COPY .*$/gm)).toEqual([
       "COPY apps/egress-proxy/package.json ./",
-      "COPY LICENSE LICENSE-FREEE.md THIRD_PARTY_NOTICES.md ./",
+      "COPY LICENSE LICENSE-FREEE.md package-advisories-v1.g[z] THIRD_PARTY_NOTICES.md ./",
       "COPY apps/egress-proxy/src ./src",
       "COPY packages/system/package.json ./node_modules/@werft-ai/system/",
       `COPY ${system.join(" ")} ./node_modules/@werft-ai/system/src/`,

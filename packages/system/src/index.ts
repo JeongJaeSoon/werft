@@ -4,6 +4,7 @@ export * from "./fresh-lookup.ts";
 export * from "./git-process.ts";
 export * from "./git-runner.ts";
 export * from "./ip-address.ts";
+export * from "./package-advisories.ts";
 export * from "./redaction.ts";
 export * from "./secret-lines.ts";
 export * from "./secret-scrubber.ts";

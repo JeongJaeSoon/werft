@@ -24,10 +24,12 @@ WORKDIR /app
 # proxy cannot rewrite the code the next start runs.
 COPY apps/egress-proxy/package.json ./
 # Werft's license, and the licenses of what this image ships: the Bun base.
-COPY LICENSE LICENSE-FREEE.md THIRD_PARTY_NOTICES.md ./
+# The package advisory list too, when the build was given one (images.yml's
+# publish jobs always are): without it the proxy starts on an empty list.
+COPY LICENSE LICENSE-FREEE.md package-advisories-v1.g[z] THIRD_PARTY_NOTICES.md ./
 COPY apps/egress-proxy/src ./src
 COPY packages/system/package.json ./node_modules/@werft-ai/system/
-COPY packages/system/src/entry-rules.ts packages/system/src/ip-address.ts packages/system/src/redaction.ts packages/system/src/upstream-http.ts packages/system/src/wire-values.ts ./node_modules/@werft-ai/system/src/
+COPY packages/system/src/entry-rules.ts packages/system/src/ip-address.ts packages/system/src/package-advisories.ts packages/system/src/redaction.ts packages/system/src/upstream-http.ts packages/system/src/wire-values.ts ./node_modules/@werft-ai/system/src/
 # The corresponding source of every Debian package in this image;
 # see apps/worker/Dockerfile.
 RUN --mount=type=bind,source=scripts/third-party-notices.ts,target=/tmp/third-party-notices.ts \
