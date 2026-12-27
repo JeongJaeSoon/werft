@@ -68,21 +68,22 @@ export const waitAskerTimeZoneOf =
       fields: { agent_id: asker.agentId },
     });
 
-/** How long a turn being handed out waits for Slack to say a person's zone. */
+/** How long a turn waits for Slack to say a person's zone. */
 const TURN_ZONE_WAIT_MS = 2_000;
 
 /**
  * What a turn is told of the time as it is handed out, on the clock of its
  * routine or its person; in UTC when that is no one's, or not known in time.
+ * Beside it, the zone of that clock, for the days a turn is told later.
  */
 export function turnClockNotes(
   deps: SlackTimeZoneDeps & { now?: () => Date; zoneWaitMs?: number },
 ) {
   const personZone = waitAskerTimeZoneOf(deps);
-  const noteOn = async (
+  const zoneOn = async (
     reading: Promise<TurnClockRead>,
     turn: { session_id?: string; turn_id: string },
-  ): Promise<string> => {
+  ): Promise<string | null> => {
     const zone = reading
       .then((clock) => {
         if (clock === "turn_not_found") {
@@ -108,15 +109,22 @@ export function turnClockNotes(
     });
     const known = await Promise.race([zone, late]);
     clearTimeout(timer);
-    return clockNote(deps.now?.() ?? new Date(), known);
+    return known;
   };
+  const noteIn = (zone: string | null) =>
+    clockNote(deps.now?.() ?? new Date(), zone);
+  const zoneOfConversation = (turnId: string) =>
+    zoneOn(clockOfConversationTurn(deps.db, turnId), { turn_id: turnId });
   return {
-    ofSession: (sessionId: string, turnId: string) =>
-      noteOn(clockOfSessionTurn(deps.db, { sessionId, turnId }), {
-        session_id: sessionId,
-        turn_id: turnId,
-      }),
-    ofConversation: (turnId: string) =>
-      noteOn(clockOfConversationTurn(deps.db, turnId), { turn_id: turnId }),
+    zoneOfConversation,
+    ofSession: async (sessionId: string, turnId: string) =>
+      noteIn(
+        await zoneOn(clockOfSessionTurn(deps.db, { sessionId, turnId }), {
+          session_id: sessionId,
+          turn_id: turnId,
+        }),
+      ),
+    ofConversation: async (turnId: string) =>
+      noteIn(await zoneOfConversation(turnId)),
   };
 }

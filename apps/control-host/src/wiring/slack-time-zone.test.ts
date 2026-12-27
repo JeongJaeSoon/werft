@@ -69,6 +69,8 @@ describe("turnClockNotes", () => {
     const notes = notesOf(deps);
     const { turnId } = await w.askedTurn(thread.topicId);
     expect(await notes.ofConversation(turnId)).toStartWith(TOKYO);
+    // What the turn's search tells its days in.
+    expect(await notes.zoneOfConversation(turnId)).toBe("Asia/Tokyo");
     await w.answered(turnId);
 
     const followUp = await followUpSet(w, thread);
@@ -81,7 +83,7 @@ describe("turnClockNotes", () => {
     const woken = rows[0]?.woken_turn_id;
     if (woken == null) throw new Error("the reminder woke nothing");
     expect(await notes.ofConversation(woken)).toStartWith(TOKYO);
-    expect(asked).toEqual([w.person.slackUserId, w.person.slackUserId]);
+    expect(asked).toEqual(Array(3).fill(w.person.slackUserId));
   });
 
   test("a turn whose person's zone Slack does not say, refuses to say or is slow to say is told UTC, with the name of it", async () => {
