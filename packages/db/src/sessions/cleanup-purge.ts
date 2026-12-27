@@ -91,6 +91,8 @@ export const PURGED_BY = {
   session_stops: "session_id",
   session_progress_notes: "session_id",
   session_unread_files: "session_id",
+  session_opened_files: "session_id",
+  session_sent_files: "session_id",
   unassigned_sessions: "session_id",
   no_approver_notices: "session_id",
   mcp_account_asks: "session_id",
@@ -111,6 +113,7 @@ export const PURGED_BY = {
   push_follow_ups: "action",
   push_intents: "action",
   push_requests: "action",
+  session_pushes: "action",
   slack_outbox: "surface",
   task_thread_mirrors: "surface",
 } as const satisfies Record<

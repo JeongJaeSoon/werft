@@ -1,19 +1,14 @@
-import {
-  OPEN_PULL_REQUEST_STAGES,
-  OPEN_PUSH_REQUEST_STATES,
-  type PushRefusal,
-  WAITING_PUSH_INTENT_STATUSES,
-} from "@werft-ai/contracts";
-import type { SessionPush } from "@werft-ai/platform";
-import { and, asc, eq, gte, inArray, or, type SQL, sql } from "drizzle-orm";
+import type { PushRequestState } from "@werft-ai/contracts";
+import type { AskedPush, SurfacePushDisplay } from "@werft-ai/platform";
+import { type SQL, sql } from "drizzle-orm";
+import { UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
-import { pushRequests } from "../schema.ts";
 import { joinTurn } from "../sessions/index.ts";
-import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 
-// What a push request and a push intent say, as another domain's statement
-// reads them: the JSON they store stays read here.
+// What the push requests and push intents of an earlier version say, as
+// another domain's statement reads them: the JSON they store stays read here.
+// Nothing makes either any more; retired-pushes.ts ends what is left.
 
 /**
  * Who asked for push request `requestId` of session `sessionId`, as a scalar
@@ -50,59 +45,15 @@ export const pushRequestUndecided = (sessionId: SQL) => sql`EXISTS (
     SELECT 1 FROM push_requests p
     WHERE p.session_id = ${sessionId} AND p.state = 'requested')`;
 
-/** A session's pushes to one branch. */
-export type BranchPushes = {
-  branch: string;
-  onItsWay: boolean;
-  /** The commits it pushed there and pushed another one after. */
-  replaced: string[];
-};
-
 /**
- * What session `sessionId` pushed, or is about to, to each branch of a
- * repository. A push that ended in the last minute still counts as on its
- * way, as the new commit's checks may not all be listed yet; one that failed
- * or was refused does not.
+ * The push intent `intentId` as it stands, or null when the session has none.
+ * One the update ended is told by the session's push record, which has it
+ * under the id of its request, or its own without one.
  */
-export async function branchPushesOf(
-  db: Database,
-  { sessionId, repositoryId }: { sessionId: string; repositoryId: string },
-): Promise<BranchPushes[]> {
-  const rows = rowsOf<{
-    branch: string;
-    on_its_way: boolean;
-    commits: string[];
-  }>(
-    await db.execute(sql`
-      SELECT branch, bool_or(going) AS on_its_way,
-        coalesce(array_agg(pushed ORDER BY at) FILTER (WHERE pushed IS NOT NULL), '{}') AS commits
-      FROM (
-        SELECT target_branch AS branch, true AS going, NULL AS pushed,
-          created_at AS at
-        FROM push_intents
-        WHERE session_id = ${sessionId} AND repository_id = ${repositoryId}
-          AND status IN (${sqlLiterals(WAITING_PUSH_INTENT_STATUSES)})
-        UNION ALL
-        SELECT target_branch,
-          state <> 'pushed' OR finished_at > now() - interval '1 minute',
-          CASE state WHEN 'pushed' THEN git_commit END, finished_at
-        FROM push_requests
-        WHERE session_id = ${sessionId} AND repository_id = ${repositoryId}
-          AND state IN ('pushed', ${sqlLiterals(OPEN_PUSH_REQUEST_STATES)})) AS p
-      GROUP BY branch`),
-  );
-  return rows.map(({ branch, on_its_way: onItsWay, commits }) => ({
-    branch,
-    onItsWay,
-    replaced: commits.filter((commit) => commit !== commits.at(-1)),
-  }));
-}
-
-/** The push intent `intentId` as it stands, or null when the session has none. */
 export async function sessionPushOf(
   db: Database,
   { sessionId, intentId }: { sessionId: string; intentId: string },
-): Promise<SessionPush | null> {
+): Promise<AskedPush | null> {
   const [row] = rowsOf<{
     repository_id: string;
     target_branch: string;
@@ -123,18 +74,19 @@ export async function sessionPushOf(
             AND r.repository_id = i.repository_id AND r.head = i.target_branch
             AND o.state = 'open'
           ORDER BY r.created_at DESC LIMIT 1)) AS pull_request_number,
-        CASE
+        coalesce(CASE s.state WHEN 'refused' THEN s.reason END, CASE
           WHEN i.status IN ('failed', 'cancelled') THEN i.refusal_code
           WHEN p.state = 'failed' THEN coalesce(p.push_error ->> 'refusal', 'failed')
           WHEN p.state = 'rejected' THEN 'rejected'
-        END AS failure,
+        END) AS failure,
         CASE WHEN p.pr_state IN ('closed_unrecorded', 'uncertain', 'failed', 'cancelled')
           THEN coalesce(p.pr_error, p.pr_state) END AS pull_request_failure,
-        i.status = 'cancelled' AND t.status <> 'completed' AS turn_cut,
+        s.id IS NULL AND i.status = 'cancelled' AND t.status <> 'completed' AS turn_cut,
         coalesce(p.state = 'pushed', false) AS pushed
       FROM push_intents i
       ${joinTurn("JOIN", "t", "i.turn_id")}
       LEFT JOIN push_requests p ON p.id = i.push_request_id
+      LEFT JOIN session_pushes s ON s.id = coalesce(p.id, i.id)
       WHERE i.id = ${intentId}::uuid AND i.session_id = ${sessionId}::uuid`),
   );
   if (row === undefined) return null;
@@ -150,121 +102,48 @@ export async function sessionPushOf(
   };
 }
 
-/** The session's newest push on its way to a branch, or null. */
-export async function pushOnItsWayTo(
-  db: Database,
-  at: { sessionId: string; repositoryId: string; branch: string },
-): Promise<string | null> {
-  const [row] = rowsOf<{ id: string }>(
-    await db.execute(sql`
-      SELECT i.id FROM push_intents i
-      LEFT JOIN push_requests p ON p.id = i.push_request_id
-      WHERE i.session_id = ${at.sessionId}::uuid
-        AND i.repository_id = ${at.repositoryId}
-        AND i.target_branch = ${at.branch}
-        AND (i.status IN (${sqlLiterals(WAITING_PUSH_INTENT_STATUSES)})
-          OR p.state IN (${sqlLiterals(OPEN_PUSH_REQUEST_STATES)}))
-      ORDER BY i.created_at DESC LIMIT 1`),
-  );
-  return row?.id ?? null;
-}
-
 /**
- * The kind of principal that decided push request `requestId`; null for an
- * undecided request or no such request.
+ * Push request `requestId` as its card shows it, with the kind of principal
+ * that decided it; null outside the owner's session.
  */
-export async function pushDeciderKind(
+export async function pushCardOf(
   db: Database,
+  { ownerId, sessionId }: { ownerId: string; sessionId: string },
   requestId: string,
-): Promise<string | null> {
-  const [facts] = await db
-    .select({
-      principal: sql<
-        string | null
-      >`${pushRequests.decidedBy} -> 'principal' ->> 'kind'`,
-    })
-    .from(pushRequests)
-    .where(eq(pushRequests.id, requestId.toLowerCase()))
-    .limit(1);
-  return facts?.principal ?? null;
-}
-
-/**
- * How far a push request got, for one whose session has ended: which of its
- * two steps it is at, and what is known of that step. `lost`: the platform
- * stopped without knowing whether GitHub took it.
- */
-export type EndedPush = {
-  id: string;
-  step: "push" | "pull_request";
-  state: "open" | "done" | "not_done" | "lost";
-  repositoryId: string;
-  branch: string;
-  commit: string;
-  /** The turn that asked for it; null for a request no intent made. */
-  turnId: number | null;
-};
-
-const LOST_PUSH_REFUSALS = [
-  "lease_expired",
-  "push_failed",
-] as const satisfies readonly PushRefusal[];
-
-/** The session's push requests `ids` names, and those made since `since`. */
-export async function endedPushesOf(
-  db: Database,
-  at: { sessionId: string; ids: readonly string[]; since: Date },
-): Promise<EndedPush[]> {
-  return db
-    .select({
-      id: pushRequests.id,
-      step: sql<
-        EndedPush["step"]
-      >`CASE WHEN ${pushRequests.state} = 'pushed' AND ${pushRequests.prState} IS NOT NULL THEN 'pull_request' ELSE 'push' END`,
-      state: sql<EndedPush["state"]>`CASE
-        WHEN ${pushRequests.state} IN (${sqlLiterals(OPEN_PUSH_REQUEST_STATES)}) THEN 'open'
-        WHEN ${pushRequests.state} = 'failed' AND ${pushRequests.pushError} ->> 'refusal' IN (${sqlLiterals(LOST_PUSH_REFUSALS)}) THEN 'lost'
-        WHEN ${pushRequests.state} <> 'pushed' THEN 'not_done'
-        WHEN ${pushRequests.prState} IN (${sqlLiterals(OPEN_PULL_REQUEST_STAGES)}) THEN 'open'
-        WHEN ${pushRequests.prState} = 'uncertain' THEN 'lost'
-        WHEN ${pushRequests.prState} IN ('failed', 'cancelled') THEN 'not_done'
-        ELSE 'done' END`,
-      repositoryId: pushRequests.repositoryId,
-      branch: pushRequests.targetBranch,
-      commit: pushRequests.gitCommit,
-      turnId: sql<number | null>`(SELECT i.turn_id FROM push_intents i
-        WHERE i.push_request_id = ${pushRequests.id}
-        ORDER BY i.turn_id LIMIT 1)`.mapWith((id) => Number(id)),
-    })
-    .from(pushRequests)
-    .where(
-      and(
-        eq(pushRequests.sessionId, at.sessionId),
-        or(
-          inArray(pushRequests.id, [...at.ids]),
-          gte(pushRequests.createdAt, at.since),
-        ),
-      ),
-    )
-    .orderBy(asc(pushRequests.createdAt), asc(pushRequests.id));
-}
-
-/** Of the session's push requests, those the platform is still at. */
-export async function openPushIdsOf(
-  db: Database,
-  sessionId: string,
-): Promise<string[]> {
-  const rows = await db
-    .select({ id: pushRequests.id })
-    .from(pushRequests)
-    .where(
-      and(
-        eq(pushRequests.sessionId, sessionId),
-        or(
-          inArray(pushRequests.state, [...OPEN_PUSH_REQUEST_STATES]),
-          inArray(pushRequests.prState, [...OPEN_PULL_REQUEST_STAGES]),
-        ),
-      ),
-    );
-  return rows.map((row) => row.id);
+): Promise<(SurfacePushDisplay & { decidedBy: string | null }) | null> {
+  if (!UUID.test(sessionId) || !UUID.test(requestId)) return null;
+  const [row] = rowsOf<{
+    repository_id: string;
+    repository_name: string | null;
+    target_branch: string;
+    git_commit: string;
+    state: PushRequestState;
+    ended_unsent: boolean;
+    decider: string | null;
+    decider_kind: string | null;
+  }>(
+    await db.execute(sql`
+      SELECT p.repository_id, c.owner || '/' || c.name AS repository_name,
+        p.target_branch, p.git_commit, p.state,
+        coalesce(p.decision_reason = 'push_approval_removed', false) AS ended_unsent,
+        p.decided_by ->> 'actor_user_id' AS decider,
+        p.decided_by -> 'principal' ->> 'kind' AS decider_kind
+      FROM push_requests p
+      LEFT JOIN catalog_repositories c ON c.id = p.repository_id
+      WHERE p.id = ${requestId}::uuid AND p.session_id = ${sessionId}::uuid
+        AND p.owner_id = ${ownerId}`),
+  );
+  if (row === undefined) return null;
+  // The columns of a decision hold whoever asked when no one decided.
+  const decided = !row.ended_unsent;
+  return {
+    repositoryId: row.repository_id,
+    repositoryName: row.repository_name,
+    targetBranch: row.target_branch,
+    gitCommit: row.git_commit,
+    state: row.state,
+    endedUnsent: row.ended_unsent,
+    decidedByUserId: decided ? row.decider : null,
+    decidedBy: decided ? row.decider_kind : null,
+  };
 }

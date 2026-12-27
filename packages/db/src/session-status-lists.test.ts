@@ -130,7 +130,7 @@ async function sessionAt(
       id: `exec-${sessionId}`,
       sessionId,
       backend: "local_docker",
-      generation: 0,
+      generation: 1,
       desiredState: "stopped",
       observedState: "terminated",
     });

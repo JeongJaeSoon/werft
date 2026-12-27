@@ -98,6 +98,7 @@ const sessions: SessionAccess = {
       : null;
   },
   cleanedUp: async () => null,
+  hiddenByAdmin: async () => false,
   // Every session's cards were asked for in the console by whoever started it.
   async requestPlace(ownerId, sessionId): Promise<RequestPlace | null> {
     const origin = ORIGIN[sessionId];

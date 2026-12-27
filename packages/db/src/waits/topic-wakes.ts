@@ -345,7 +345,11 @@ export function createPostgresThreadWaitWakes(
     const issued = await writeWokenTurn(
       tx,
       { ...seen, workspaceId: wait.workspaceId },
-      { sources: place.sources, live: place.live },
+      {
+        armedTurnId: wait.place.armedTurnId,
+        sources: place.sources,
+        live: place.live,
+      },
       input.turn,
     );
     await events.settle(wait.workspaceId, event.id, {

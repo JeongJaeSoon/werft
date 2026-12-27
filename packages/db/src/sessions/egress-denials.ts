@@ -53,7 +53,7 @@ export function storedEgressHost(host: string): {
 
 export type EgressDenialReport = {
   /**
-   * sha256 of the `egress_report` token the proxy read off the request; of
+   * sha256 of the egress trace ID the proxy read off the request; of
    * the attempt's `provider` token for a `web_search_off` refusal.
    */
   tokenHash: Uint8Array;
@@ -364,6 +364,7 @@ type SummaryRow = {
   cursor_at: string;
   denied_turns: number | string;
   reasons: string[];
+  last_reason: string;
   methods: string[];
   hints: string[];
 };
@@ -409,6 +410,7 @@ async function summaries(
           max(r.last_at)::text AS cursor_at,
           count(DISTINCT (r.attempt_id, r.turn_id))::int AS denied_turns,
           array_agg(DISTINCT coalesce(r.connection_reason, r.reason, 'not_listed')) AS reasons,
+          (array_agg(coalesce(r.connection_reason, r.reason, 'not_listed') ORDER BY r.last_at DESC))[1] AS last_reason,
           array_remove(array_agg(DISTINCT r.method), NULL) AS methods,
           array_remove(array_agg(DISTINCT r.hint), NULL) AS hints
         FROM (
@@ -449,6 +451,7 @@ async function summaries(
       denied_turns: Number(row.denied_turns),
       // Ordered here: the database's collation is not this order.
       reasons: EGRESS_DENIAL_REASONS.filter((one) => row.reasons.includes(one)),
+      last_reason: EGRESS_DENIAL_REASONS.find((one) => one === row.last_reason),
       methods: [...row.methods].sort(),
       hints: EGRESS_DENIAL_HINTS.filter((one) => row.hints.includes(one)),
     })),

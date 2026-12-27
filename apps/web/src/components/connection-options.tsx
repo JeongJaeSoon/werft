@@ -2,7 +2,7 @@ import type { ConnectionOption } from "@werft-ai/contracts";
 import { NativeSelectOption } from "@werft-ai/ui";
 import { useI18n } from "../i18n/i18n.tsx";
 
-/** Whether a release of a card naming `model` may run on it, as the server checks. */
+/** Whether settings with a card naming `model` may run on it, as the server checks. */
 export const runsModel = (
   connection: ConnectionOption,
   model: string | undefined,

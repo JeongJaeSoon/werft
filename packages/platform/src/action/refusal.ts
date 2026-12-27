@@ -25,31 +25,12 @@ export function refusalOf(
   };
 }
 
-/** What a person wrote when they rejected the push request a call names. */
-export type PersonRejection = { pushRequestId: string; reason: string | null };
-
 export function refusalFromServiceError(
   tool: GitHubMcpTool,
   error: SessionServiceError,
-  rejection: PersonRejection | null = null,
 ): ActionRefusal {
   const raw = isRecord(error.details) ? error.details : {};
   const { refusal: serviceRefusal, ...rest } = raw;
-  const state = raw.push_request_state;
-  if (serviceRefusal === "not_pushed" && state === "rejected") {
-    return refusalOf(tool, "push_rejected", {
-      ...rest,
-      ...(rejection === null
-        ? {}
-        : {
-            push_request_id: rejection.pushRequestId,
-            ...(rejection.reason === null ? {} : { reason: rejection.reason }),
-          }),
-    });
-  }
-  if (serviceRefusal === "not_pushed" && state === "failed") {
-    return refusalOf(tool, "push_failed", rest);
-  }
   const listed = [serviceRefusal, raw.reason_code, error.code.toLowerCase()];
   for (const code of listed) {
     if (githubMcpRefusalSpec(tool, code) !== null) {

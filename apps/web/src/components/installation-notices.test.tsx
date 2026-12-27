@@ -63,6 +63,48 @@ describe("the banner for the new primary owner", () => {
     expect(await screen.findByText(TOLD)).toBeDefined();
   });
 
+  test("the deletions booked by then are told with when they begin and where to call them off", async () => {
+    const self = named("2026-12-24T00:00:00.000Z");
+    open({
+      ...self,
+      user: self.user && {
+        ...self.user,
+        booked_deletions: { count: 1, first_at: "2026-12-27T03:00:00.000Z" },
+      },
+    });
+    await screen.findByText(
+      /삭제를 예약한 대화가 1개 있습니다\. 12월 27일 .*에 삭제를 시작하고, 그 전까지 취소할 수 있습니다\./,
+    );
+    expect(
+      screen.getByRole("link", { name: "숨긴 대화 열기" }).getAttribute("href"),
+    ).toBe("/sessions/hidden");
+  });
+
+  test("the deletions let go are told until closed, and again for a later one", async () => {
+    const self = me();
+    const released = (count: number, at: string) =>
+      open({
+        ...self,
+        user: self.user && { ...self.user, deletions_released: { count, at } },
+      });
+    const user = await setupUser();
+    const first = released(2, "2026-12-24T03:00:00.000Z");
+    await screen.findByText(
+      /^예약한 대화 삭제 2개가 12월 24일.*에 풀렸습니다\. 대화는 삭제되지 않았고 숨긴 채로 있습니다\./,
+    );
+    expect(
+      screen.getByRole("link", { name: "숨긴 대화 열기" }).getAttribute("href"),
+    ).toBe("/sessions/hidden");
+    await user.click(screen.getByRole("button", { name: "닫기" }));
+    expect(banner() === null).toBe(true);
+    first.container.remove();
+
+    released(1, "2026-12-25T03:00:00.000Z");
+    await screen.findByText(
+      /^예약한 대화 삭제 1개가 12월 25일.*에 풀렸습니다\./,
+    );
+  });
+
   test("nobody the server gives no date is told", async () => {
     open(me());
     await shell();

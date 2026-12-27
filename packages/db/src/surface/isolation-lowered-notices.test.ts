@@ -73,6 +73,7 @@ describe("the line to an agent's admins that a session ran at a lower level", ()
     agentId: world.agentId,
     runtime: "standard",
     deviation: "highest_unavailable",
+    docker: false,
     ...over,
   });
   const announce = (over: Partial<OpenPlan> = {}, logger?: StructuredLogger) =>

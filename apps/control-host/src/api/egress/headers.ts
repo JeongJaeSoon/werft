@@ -39,6 +39,11 @@ export const EGRESS_ASK_AGAIN_HEADER = "x-werft-ask-again-ms";
 // would hold the call past what its caller waits.
 export const EGRESS_LINE_CALLER_WAITS_HEADER = "x-werft-line-caller-waits";
 export const EGRESS_LINE_CALLER_WAITS = "line-caller-waits";
+// On a session call's open and on a turn call's grant question, from a proxy
+// that holds the call while other calls hold what it needs of the budget:
+// told so, it asks again. Without it the call is refused at once, which is
+// how the wait ends too.
+export const EGRESS_BUDGET_WAIT_HEADER = "x-werft-budget-wait";
 // On a report of a busy answer (throttleSecondsOf): the proxy kept it from
 // the engine and asks the call again in its place, and how many such answers
 // in a row the call has had, this one included. A proxy from before sends 1.
@@ -54,13 +59,6 @@ export const EGRESS_PROVIDER_MINUTE_INPUT_TOKENS_HEADER =
 // the provider's cache: the bytes of its text.
 export const EGRESS_UNCACHED_REQUEST_BYTES_HEADER =
   "x-werft-uncached-request-bytes";
-// On a session call's usage report: how long its answer's head took from the
-// request's going, in ms. Digits that fit the column, or it is not kept.
-export const EGRESS_FIRST_HEADER_MS_HEADER = "x-werft-first-header-ms";
-export const firstHeaderMsOf = (headers: Headers) => {
-  const ms = headers.get(EGRESS_FIRST_HEADER_MS_HEADER);
-  return ms !== null && /^\d{1,9}$/.test(ms) ? Number(ms) : undefined;
-};
 export const countOf = (header: string | null) =>
   header !== null && /^\d{1,12}$/.test(header) ? Number(header) : undefined;
 

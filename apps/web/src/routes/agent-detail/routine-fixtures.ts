@@ -28,8 +28,18 @@ const PEOPLE: NamedPerson[] = [
   { user_id: OTHER_ID, display_name: "Kim", active: true },
 ];
 
-export const EVERYTHING = { pause: true, resume: true, delete: true };
-export const NOTHING = { pause: false, resume: false, delete: false };
+export const EVERYTHING = {
+  pause: true,
+  resume: true,
+  delete: true,
+  edit: true,
+};
+export const NOTHING = {
+  pause: false,
+  resume: false,
+  delete: false,
+  edit: false,
+};
 
 export function routine(over: Partial<Routine> = {}): Routine {
   return {
@@ -50,6 +60,7 @@ export function routine(over: Partial<Routine> = {}): Routine {
     consecutive_misses: 0,
     created_by_user_id: OTHER_ID,
     created_at: "2026-12-16T00:00:00.000Z",
+    revision: 3,
     allowed: EVERYTHING,
     ...over,
   };

@@ -30,6 +30,11 @@ describe("native SDK message mapping", () => {
     expect(JSON.stringify(frame)).toContain("tool-id");
     for (const item of frame.events) {
       expect(sessionEventSchema.parse(item)).toEqual(item);
+      expect(Object.keys(item.data as object)).toEqual([
+        "type",
+        "message",
+        "parent_tool_use_id",
+      ]);
     }
   });
 

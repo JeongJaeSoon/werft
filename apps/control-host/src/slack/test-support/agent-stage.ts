@@ -163,12 +163,12 @@ export function slackAgentStage(settings: SettingsHelpers) {
       }),
     });
     const agentId = created.agent.id;
-    const { release } = await service.createRelease(admin, agentId, {
+    const saved = await service.createRelease(admin, agentId, {
       version_id: created.versions[0]?.id ?? "",
       connection_id: "main",
     });
     await service.activateAgent(admin, agentId, {
-      release_id: release.id,
+      settings_id: saved.settings.id,
       expected_revision: -1,
     });
     await client.query(

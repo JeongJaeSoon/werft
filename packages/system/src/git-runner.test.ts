@@ -122,6 +122,20 @@ describe("defaultGitRunner", () => {
     expect(await running(helper)).toBe(false);
   });
 
+  test("cuts one that has printed nothing for the silence allowed, and lets one that prints go on", async () => {
+    const talking = await fakeGit(
+      "for n in 1 2 3 4 5 6 7 8; do echo $n >&2; /bin/sleep 0.2; done; echo done",
+    );
+    expect(
+      await defaultGitRunner(["x"], { env: talking, silentMs: 1_000 }),
+    ).toMatchObject({ exitCode: 0, stdout: "done\n" });
+
+    const quiet = await fakeGit("echo 1 >&2; /bin/sleep 20");
+    const cut = await defaultGitRunner(["x"], { env: quiet, silentMs: 300 });
+    expect(cut.exitCode).not.toBe(0);
+    expect(cut.stderr).toBe("git printed nothing for 300ms");
+  }, 15_000);
+
   test("refuses limits that are not positive integers before starting git", async () => {
     const env = await fakeGit("echo ran");
     for (const limits of [

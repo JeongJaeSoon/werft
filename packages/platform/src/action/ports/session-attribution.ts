@@ -46,12 +46,9 @@ export interface SessionAttributionStore {
     sessionId: string,
     userId: string,
   ): Promise<{ id: string; login: string } | null>;
-  /**
-   * The requester of the turn whose push intent made this push request; null
-   * when no intent did (a request a person made directly).
-   */
-  requesterOfPushRequest(
+  /** Who asked for the session's turn of that number; null when it has none. */
+  requesterOfTurn(
     sessionId: string,
-    pushRequestId: string,
+    sequence: number,
   ): Promise<TurnRequester | null>;
 }

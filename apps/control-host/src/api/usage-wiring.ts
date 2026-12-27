@@ -1,13 +1,29 @@
-import { createPostgresModelCallStore, type Database } from "@werft-ai/db";
+import {
+  createPostgresModelCallStore,
+  createPostgresUsageReader,
+  type Database,
+} from "@werft-ai/db";
 import { conversationTurnTraceId, turnTraceId } from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,
   createModelCallService,
+  createUsageService,
   type UsageService,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "./app.ts";
 import { registerModelCallRoutes } from "./routes/usage/model-calls.ts";
 import { registerUsageRoutes } from "./routes/usage/usage.ts";
+
+export function wireUsage(
+  db: Database,
+  deps: Omit<Parameters<typeof createUsageService>[0], "reader" | "modelCalls">,
+): UsageService {
+  return createUsageService({
+    ...deps,
+    reader: createPostgresUsageReader(db),
+    modelCalls: createPostgresModelCallStore(db),
+  });
+}
 
 export function wireUsageRoutes(
   router: ApiRouter,

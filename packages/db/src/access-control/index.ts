@@ -53,6 +53,12 @@ export {
   recordDecisionIn,
 } from "./authz-decisions.ts";
 export {
+  codeChannelAsked,
+  codeChannelPlaces,
+  codeChannelPrivateNow,
+  originPrivateNow,
+} from "./code-channel-door.ts";
+export {
   channelKindOf,
   conversationSeenBy,
   conversationsSeenBy,
@@ -60,7 +66,7 @@ export {
 } from "./conversation-visibility.ts";
 export { dmTopicLinkedSince } from "./dm-topic-links.ts";
 export { guestsAlone } from "./guest-work.ts";
-export { agentOfRoutine } from "./identity-reader.ts";
+export { agentOfRoutine, routineRunsNow } from "./identity-reader.ts";
 export {
   guestTurnClosed,
   heldRequesterKind,
@@ -90,6 +96,7 @@ export {
   lockActorAccount,
   lockedRole,
   lockPeople,
+  lockPrimaryOwner,
   readRole,
 } from "./people-locks.ts";
 export {
@@ -100,6 +107,7 @@ export {
 } from "./permission-store.ts";
 export { callerKindOf, userKindNow } from "./person-kind.ts";
 export { namedLoginMethod } from "./primary-owner.ts";
+export { onceProven } from "./reauth.ts";
 export { requestAuditOf } from "./request-audit.ts";
 export {
   keyReaches,
@@ -121,16 +129,21 @@ export { workspaces } from "./schema.ts";
 export {
   approverCandidatePages,
   behindPrivateChannel,
+  channelsToAnswer,
   conversationVisibleTo,
   createPostgresSessionShareStore,
+  handedScope,
   inPublicChannel,
   ownerPrivateChannels,
   placeMostlySeen,
+  readScope,
   requestPlace,
+  seenGivers,
   sessionAudienceCount,
   sessionCostSeenBy,
   sessionCostsSeen,
   sessionRelationIs,
+  sessionShownTo,
   sessionSpentForTeam,
   sessionStarter,
   sessionVisibilityBranches,
@@ -159,8 +172,10 @@ export { requesterAuthOf, turnSubmitter } from "./turn-submission.ts";
 export { namedPeople, userDisplayName } from "./user-names.ts";
 export { budgetZeroReader, namedWorkspaceAdmins } from "./workspace-admins.ts";
 export {
+  createPostgresPersonalMcpReviewSetting,
   createPostgresSlackGuestSetting,
   lockManager,
+  newAgentPackages,
   setJudgeIfUnset,
 } from "./workspace-settings.ts";
 export {

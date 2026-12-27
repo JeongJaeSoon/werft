@@ -20,6 +20,7 @@ type Stops = "session" | "woken" | "own" | "none";
  */
 export const TAKEN_BACK_TURN_STOPS = {
   stop_requested: "session",
+  code_channel_archived: "session",
   operator_abandoned: "woken",
   // One person's right or wait went, not the session's work.
   permission_revoked: "own",
@@ -32,6 +33,8 @@ export const TAKEN_BACK_TURN_STOPS = {
   terminated: "none",
   closed: "none",
   agent_deleted: "none",
+  // Its waits are taken back with it.
+  conversation_hidden: "none",
   source_deleted: "none",
 } as const satisfies Record<PlatformInterruptReason, Stops> &
   Record<string, Stops>;

@@ -37,23 +37,27 @@ export const answerTooLateAt = (ts: SQL) =>
 
 /**
  * The held post a record's unasked turn answers, when the agent's rollout is
- * `on`: its buffered row stays till that answer has started. Read under the
- * gate's lock on the agent.
+ * `on`: its buffered row stays till that answer has started. An agent on its
+ * first day answers no post it only overheard. Read under the gate's lock on
+ * the agent.
  */
 export async function owedAnswer(
   tx: Database,
   agentId: string,
   target: string | null,
   posts: readonly { inputId: string; ts: string }[],
+  heard: "overheard" | "in_thread",
 ): Promise<string | undefined> {
   const post = posts.find((each) => each.ts === target);
   if (post === undefined) return undefined;
-  const [agent] = rowsOf<{ on: boolean }>(
+  const [agent] = rowsOf<{ on: boolean; first_day: boolean }>(
     await tx.execute(sql`
-      SELECT conversation_rollout = 'on' AS on FROM agents
-      WHERE id = ${agentId}::uuid`),
+      SELECT conversation_rollout = 'on' AS on,
+        conversation_shadow_since IS NOT NULL AS first_day
+      FROM agents WHERE id = ${agentId}::uuid`),
   );
-  return agent?.on === true ? post.inputId : undefined;
+  if (agent?.on !== true) return undefined;
+  return agent.first_day && heard === "overheard" ? undefined : post.inputId;
 }
 
 /**

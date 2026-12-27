@@ -1,7 +1,6 @@
 import { statSync } from "node:fs";
 import { dirname } from "node:path";
 import {
-  BOT_SCOPES,
   CHANNEL_READ_TOOL_VALUES,
   CONVERSATION_RUNTIME_ENROLL_SOCKET,
   CONVERSATION_TOPIC_SESSION_MAX_BYTES,
@@ -15,6 +14,10 @@ import {
   conversationInputIdSchema,
   conversationRepositoryReadTools,
   conversationTurnIdSchema,
+  SCHEDULED_WORK_TOOL,
+  SLACK_FEATURES,
+  type SlackAppGrant,
+  slackAppCan,
 } from "@werft-ai/contracts";
 import { CONVERSATION_WAIT_TOOL } from "@werft-ai/contracts/conversation-waits";
 import { FOLLOW_UP_TOOL } from "@werft-ai/contracts/follow-ups";
@@ -22,6 +25,7 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AgentStore,
   type ConversationCalls,
+  type ConversationHandoffTools,
   type ConversationReadTools,
   type ConversationRuntimeBearer,
   type ConversationRuntimeTokenStore,
@@ -29,7 +33,9 @@ import {
   type ConversationTurnQueue,
   type ConversationWaitTool,
   connectionOf,
+  FOLLOW_UP_WAKING,
   type FollowUpTool,
+  givingToolDefinitions,
   hashToken,
   type MentionRequesterRefusal,
   type MentionTurnRequest,
@@ -41,6 +47,7 @@ import {
   OVERHEARD_FRESH_MS,
   PERSON_TURN_TAKE_MS,
   type RequesterRefusal,
+  type ScheduledWorkTool,
   type SessionCatalog,
   storedRuntimeRuns,
   UNTOLD_TURN_TAKE_MS,
@@ -77,12 +84,23 @@ export const TURN_MAX_REQUEST_BYTES = CONVERSATION_TOPIC_SESSION_MAX_BYTES;
 // waits for its place however long that is.
 export const TURN_TAKE_MS = 30_000;
 
-// A turn is told of the search only while the apps Werft makes ask for its
-// scope, as the console's switches for it show.
-const GIVEN_CHANNEL_READ_TOOLS = CHANNEL_READ_TOOL_VALUES.filter(
-  (tool) =>
-    tool !== "search_channels" || BOT_SCOPES.includes("search:read.public"),
-);
+/** What Slack granted the app of an agent; null when it has none. */
+export type AgentSlackGrant = (
+  workspaceId: string,
+  agentId: string,
+) => Promise<SlackAppGrant | null>;
+
+// A turn is told only of what its agent's Slack app was approved for.
+const givenChannelReadTools = (app: SlackAppGrant | null) =>
+  CHANNEL_READ_TOOL_VALUES.filter(
+    (tool) =>
+      tool !== "search_channels" ||
+      slackAppCan(app ?? {}, SLACK_FEATURES.channel_search),
+  );
+const tasksReadFiles = (app: SlackAppGrant | null) =>
+  slackAppCan(app ?? {}, SLACK_FEATURES.files)
+    ? { tasks_read_files: true as const }
+    : {};
 
 /** Whether the folder Compose mounts for the enrolment socket is there. */
 export function enrollmentSocketMounted(
@@ -133,6 +151,8 @@ export async function conversationRuntimeRoutes<
     readTools: Pick<ConversationReadTools, "call" | "decide">;
     followUpTool: Pick<FollowUpTool, "call">;
     waitTool: Pick<ConversationWaitTool, "call">;
+    scheduledWorkTool: Pick<ScheduledWorkTool, "call">;
+    handoffTools: Pick<ConversationHandoffTools, "call">;
   },
 >(
   tokens: Pick<ConversationRuntimeTokenStore, "revokeEnv" | "byHash">,
@@ -179,6 +199,7 @@ type RequesterCheck<Request, Refusal> = {
  * Its decision is recorded only.
  */
 export function createMentionConversationTurns(deps: {
+  slackGrant: AgentSlackGrant;
   calls: Pick<ConversationCalls, "issueMentionTurn" | "endTurn">;
   queue: Pick<ConversationTurnQueue, "enqueue">;
   /** Lets the claim the turn is written with go once it is queued. */
@@ -194,9 +215,12 @@ export function createMentionConversationTurns(deps: {
       MentionTurnRetryRequest,
       MentionRequesterRefusal | { outcome: "channel_stopped" }
     >;
+  /** `FOLLOW_UP_WAKING`; a test sets its own. */
+  waking?: typeof FOLLOW_UP_WAKING;
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());
+  const waking = deps.waking ?? FOLLOW_UP_WAKING;
   // A try of the mention's input: the first, with an input id of its own,
   // or the next after `retryOf`, with its input id and the next attempt.
   async function begin(
@@ -214,7 +238,7 @@ export function createMentionConversationTurns(deps: {
     }
     const agent = await deps.agents.get(request.workspaceId, request.agentId);
     if (agent === null) return { outcome: "unknown_agent" };
-    const release = agent.active_release;
+    const release = agent.active_settings;
     if (release === null) return { outcome: "no_active_release" };
     const connection = connectionOf(deps.catalog, release.connection_id);
     const model = release.runtime_config_snapshot.model;
@@ -225,6 +249,7 @@ export function createMentionConversationTurns(deps: {
     ) {
       return { outcome: "connection_unavailable" };
     }
+    const app = await deps.slackGrant(request.workspaceId, request.agentId);
     const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
     const issued = await deps.calls.issueMentionTurn({
       workspaceId: request.workspaceId,
@@ -296,14 +321,18 @@ export function createMentionConversationTurns(deps: {
               CONVERSATION_TURN_DECISION_VALUES,
             ),
           ],
-          // A person's call in a channel's thread may set its follow-up; a
-          // runtime that did not say it takes the tool is handed none.
-          ...(issued.place === "channel"
+          // A person's call in a channel's thread may set its follow-up, once
+          // one set is woken; a runtime that did not say it takes the tool is
+          // handed none.
+          ...(waking === "on" && issued.place === "channel"
             ? { follow_up_tools: [FOLLOW_UP_TOOL] }
             : {}),
           // In a DM too, where it is refused with what works instead.
           ...(WAITS === "on" ? { wait_tools: [CONVERSATION_WAIT_TOOL] } : {}),
-          channel_read_tools: [...GIVEN_CHANNEL_READ_TOOLS],
+          scheduled_work_tools: [SCHEDULED_WORK_TOOL],
+          handoff_tools: givingToolDefinitions(),
+          channel_read_tools: givenChannelReadTools(app),
+          ...tasksReadFiles(app),
         },
         {
           inputId,
@@ -429,7 +458,7 @@ export function createWebInputConversationTurns(deps: {
     const agent = await deps.agents.get(request.workspaceId, request.agentId);
     const rollout =
       agent === null ? null : await deps.rollouts.rolloutOf(request);
-    const release = agent?.active_release ?? null;
+    const release = agent?.active_settings ?? null;
     const connection =
       release === null
         ? undefined
@@ -589,6 +618,7 @@ export function createWebInputConversationTurns(deps: {
  * mention's turn; it may only answer or stay quiet.
  */
 export function createUnsolicitedConversationTurns(deps: {
+  slackGrant: AgentSlackGrant;
   calls: Pick<ConversationCalls, "issueUnsolicitedTurn" | "endTurn">;
   queue: Pick<ConversationTurnQueue, "enqueue">;
   /** Lets the claim the turn is written with go once it is queued. */
@@ -613,7 +643,7 @@ export function createUnsolicitedConversationTurns(deps: {
     }
     const agent = await deps.agents.get(request.workspaceId, request.agentId);
     if (agent === null) return { outcome: "unknown_agent" };
-    const release = agent.active_release;
+    const release = agent.active_settings;
     if (release === null) return { outcome: "no_active_release" };
     const connection = connectionOf(deps.catalog, release.connection_id);
     const model = release.runtime_config_snapshot.model;
@@ -624,6 +654,7 @@ export function createUnsolicitedConversationTurns(deps: {
     ) {
       return { outcome: "connection_unavailable" };
     }
+    const app = await deps.slackGrant(request.workspaceId, request.agentId);
     const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
     const issued = await deps.calls.issueUnsolicitedTurn({
       judgmentId: request.judgmentId,
@@ -704,8 +735,9 @@ export function createUnsolicitedConversationTurns(deps: {
           // Someone wrote in a thread the agent is in; a post it only
           // overheard gives it no reason to look elsewhere.
           ...(request.priorityClass === "engaged"
-            ? { channel_read_tools: [...GIVEN_CHANNEL_READ_TOOLS] }
+            ? { channel_read_tools: givenChannelReadTools(app) }
             : {}),
+          ...tasksReadFiles(app),
         },
         {
           inputId: request.target.inputId,

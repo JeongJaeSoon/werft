@@ -71,7 +71,7 @@ export type EgressProxyOptions = {
   selfAddresses?: () => readonly string[];
   /**
    * Told of each destination refused as not allowlisted, when the request
-   * carried an `egress_report` token. Called with the refusal's answer; it
+   * carried an egress trace ID. Called with the refusal's answer; it
    * must not throw or wait.
    */
   reportDenial?: (denial: EgressDenial) => void;

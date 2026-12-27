@@ -174,6 +174,7 @@ async function secret(w: World, agentId: string | null, name: string) {
       opensHosts: true,
       methods: null,
       pathPatterns: [],
+      followsAllowed: false,
       createdByUserId: null,
       hosts: [{ host: `${name}.example.com`, port: 443 }],
       fields: [
@@ -589,7 +590,7 @@ describe("what a change of managing team takes along", () => {
         db,
         w.workspaceId,
         owner,
-        limit ?? { costUsd: null, tokens: null },
+        limit ?? { costUsd: 0 },
         () => sql`false`,
       );
       return {
@@ -692,7 +693,7 @@ describe("what a change of managing team takes along", () => {
     expect((await reviewed(w)).removed_admins).toEqual([]);
   });
 
-  test("[보안] a routine judged before the change is neither made nor turned on after it; one judged after is", async () => {
+  test("[보안] a routine judged before the change is not made, turned on, edited or run after it; one judged after is", async () => {
     const w = await world();
     const routineStore = createPostgresRoutineStore(db);
     const old = await routine(w);
@@ -728,6 +729,25 @@ describe("what a change of managing team takes along", () => {
     expect(await routinesOf(w.agentId)).toEqual([
       "paused managing_team_changed",
     ]);
+    const edit = (teamChangedAt: string | null) =>
+      routineStore.saveAudited(
+        w.workspaceId,
+        old.id,
+        { instructions: "edited" },
+        { ...audit(), operation: "edit_routine", teamChangedAt },
+      );
+    const runNow = (teamChangedAt: string | null) =>
+      routineStore.runNowAudited(
+        w.workspaceId,
+        old.id,
+        { block: null },
+        { ...audit(), teamChangedAt },
+      );
+    expect(await edit(before)).toBe("team_changed");
+    expect(await runNow(before)).toBe("team_changed");
+    const since = await routineStore.teamChangedAt(w.agentId);
+    expect(await edit(since)).toMatchObject({ receiptId: expect.any(String) });
+    expect(await runNow(since)).toMatchObject({ runId: expect.any(String) });
     const after = await routineStore.teamChangedAt(w.agentId);
     expect((await make(after)).outcome).toBe("created");
     expect(await turnOn(after)).toBe("on");

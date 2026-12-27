@@ -25,7 +25,7 @@ export const rosterKo = {
   "roster.openDetail": "상세 보기",
   "roster.model": "모델",
   "roster.team": "담당 팀",
-  "roster.release": "마지막 변경",
+  "roster.settings": "마지막 변경",
   "roster.connections": "연결",
   "roster.connectionsValue": "Slack 채널 {channels} · 저장소 {repositories}",
   "roster.routines": "루틴",
@@ -61,7 +61,7 @@ export const rosterEn: Record<keyof typeof rosterKo, string> = {
   "roster.openDetail": "View details",
   "roster.model": "Model",
   "roster.team": "Managing team",
-  "roster.release": "Last changed",
+  "roster.settings": "Last changed",
   "roster.connections": "Connections",
   "roster.connectionsValue":
     "{channels} Slack channels · {repositories} repositories",
@@ -99,7 +99,7 @@ export const rosterJa: Record<keyof typeof rosterKo, string> = {
   "roster.openDetail": "詳細を見る",
   "roster.model": "モデル",
   "roster.team": "担当チーム",
-  "roster.release": "最終変更",
+  "roster.settings": "最終変更",
   "roster.connections": "接続",
   "roster.connectionsValue":
     "Slack チャンネル {channels}・リポジトリ {repositories}",

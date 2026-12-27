@@ -11,10 +11,7 @@ import type {
   SurfacePromptCard,
 } from "@werft-ai/platform";
 import { and, eq, type SQL, sql } from "drizzle-orm";
-import {
-  createPostgresPushRequests,
-  pushDeciderKind,
-} from "../action/index.ts";
+import { pushCardOf } from "../action/index.ts";
 import { conversationSessionSourceParticipation } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { linkedAccounts, users } from "../schema.ts";
@@ -56,18 +53,15 @@ export async function promptCardOf(
   let display: SurfacePromptCard["display"] | null = null;
   let decidedVia: SurfacePromptCard["decidedVia"] = null;
   if (prefix === "push") {
-    const push = await createPostgresPushRequests(
-      db,
-      slackSessionThreadNotices,
-    ).displayOf(row.ownerId, row.sessionId, requestId);
+    const push = await pushCardOf(db, row, requestId);
     if (push === null) return null;
-    display = { kind: "push", ...push };
-    const principal = await pushDeciderKind(db, requestId);
+    const { decidedBy, ...drawn } = push;
+    display = { kind: "push", ...drawn };
     // A Slack press decides as the installation; anyone else is the web's.
     decidedVia =
-      principal === null
+      decidedBy === null
         ? null
-        : principal === "installation"
+        : decidedBy === "installation"
           ? "slack"
           : "web";
   } else if (prefix === "prompt") {
@@ -165,6 +159,7 @@ export async function proposalCardOf(
         sessionId: item.sessionId,
         starterSlackUserId: item.starterSlackUserId,
         startPostTs: item.startPostTs,
+        ...(item.agentDeleted ? { agentDeleted: true } : {}),
       };
 }
 
@@ -231,6 +226,7 @@ async function proposalsOfCard(
     session_id: string | null;
     starter_slack_user_id: string | null;
     start_post_ts: string | null;
+    agent_deleted: boolean;
   }>(
     await db.execute(sql`
       SELECT p.id, p.state, p.started_session_id::text AS session_id,
@@ -241,7 +237,11 @@ async function proposalsOfCard(
             AND la.user_id = p.started_by_user_id
             AND la.provider = 'slack' AND la.status = 'active'
             AND la.external_tenant = si.team_id
-          LIMIT 1) AS starter_slack_user_id
+          LIMIT 1) AS starter_slack_user_id,
+        EXISTS (SELECT 1 FROM routine_proposals rp
+          JOIN routines r ON r.id = rp.routine_id AND r.state = 'ended'
+          JOIN agents a ON a.id = r.agent_id AND a.deleted_at IS NOT NULL
+          WHERE rp.id = p.id) AS agent_deleted
       FROM slack_outbox o
       JOIN LATERAL (
         SELECT tp.id, tp.state, tp.started_session_id, tp.started_by_user_id,
@@ -269,5 +269,6 @@ async function proposalsOfCard(
     sessionId: row.session_id ?? null,
     starterSlackUserId: row.starter_slack_user_id ?? null,
     startPostTs: row.start_post_ts ?? undefined,
+    ...(row.agent_deleted ? { agentDeleted: true } : {}),
   }));
 }

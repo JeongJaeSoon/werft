@@ -443,6 +443,15 @@ export async function memoryNow(
       saving: null,
     };
   }
+  // Work another agent handed on is read by those of the agent that handed it,
+  // whom this one's folders were never judged against.
+  if (session.handedByAgentId !== null) {
+    return {
+      ...NO_MEMORY,
+      withdrawn: await handedOther(tx, session.id, []),
+      saving: "nowhere",
+    };
+  }
   const agent = { workspaceId: of.workspaceId, agentId: of.agentId };
   const { audiences, personUserId } = await sessionAudiences(
     tx,

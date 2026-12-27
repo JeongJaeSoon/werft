@@ -573,18 +573,12 @@ export function SessionOutputsPanel({
   const refusals = useSessionGitHubRefusals(session);
   const changed = useChangedFiles(session);
   const work = useSessionGitHubWork(session);
-  const listedPullRequests = new Set(
-    (outcomes.data?.items ?? []).map((outcome) => outcome.url),
-  );
   // Every list the tab shows, refusals too: a refused push often leaves
   // nothing else, and a red 0 is no badge at all.
   const lengths = [
     listed({ ...changed, data: changed.data && { items: changed.data.files } }),
     listed(outcomes),
-    // The pull requests decide which pushes are their own rows.
-    outcomes.data || !hasRepository(session)
-      ? gitHubWorkCount(work, listedPullRequests)
-      : undefined,
+    gitHubWorkCount(work),
     listed(achievements),
     listed(outputs),
     listed(refusals),
@@ -600,11 +594,7 @@ export function SessionOutputsPanel({
       <div className="flex min-w-0 flex-col [&>:last-child_li:last-child]:border-b-0">
         <SessionChangedFiles session={session} changed={changed} />
         <SessionPullRequests session={session} outcomes={outcomes} />
-        <SessionGitHubWork
-          session={session}
-          work={work}
-          listedPullRequests={listedPullRequests}
-        />
+        <SessionGitHubWork session={session} work={work} />
         <SessionOutputs session={session} />
       </div>
       <SessionAchievements session={session} />

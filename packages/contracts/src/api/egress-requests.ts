@@ -1,5 +1,9 @@
 import { z } from "zod";
 import {
+  DEFAULT_USER_LOCALE,
+  userLocaleSchema,
+} from "../access-control/auth.ts";
+import {
   pageSchema,
   paginationQuerySchema,
   timestampSchema,
@@ -30,11 +34,15 @@ export const EGRESS_REQUEST_KEY_LEVELS = [
 export const egressRequestSchema = z.object({
   id: z.uuid(),
   agent_id: z.uuid(),
+  /** Null once the agent is deleted. */
+  agent_name: z.string().nullable(),
   session_id: z.uuid(),
   /** Null for a request made between turns. */
   turn_id: turnIdSchema.nullable(),
   requester_kind: z.string().nullable(),
   requester_id: z.string().nullable(),
+  /** Null when the requester is no person of this installation. */
+  requester_name: z.string().nullable(),
   /** Null for a request that names no connection. */
   connection_id: z.uuid().nullable(),
   /** Null once the connection is deleted. */
@@ -65,6 +73,22 @@ export const listEgressRequestsQuerySchema = paginationQuerySchema.extend({
   connection_id: z.uuid().optional(),
   key_level: z.enum(EGRESS_REQUEST_KEY_LEVELS).optional(),
   requester_id: z.string().min(1).max(256).optional(),
+});
+
+/** GET …/egress-requests/file: every line the list would show, as CSV. */
+export const egressRequestFileQuerySchema = listEgressRequestsQuerySchema
+  .omit({ cursor: true, limit: true })
+  .extend({
+    language: userLocaleSchema
+      .default(DEFAULT_USER_LOCALE)
+      .describe("The language of its headings, levels and results."),
+  })
+  .strict();
+
+/** A person whose requests the reader may view, to narrow the list by. */
+export const egressRequesterSchema = z.object({
+  requester_id: z.string(),
+  requester_name: z.string(),
 });
 
 /**
@@ -98,10 +122,16 @@ export const listEgressRequestsResponseSchema = pageSchema(
    * `requester_id`, which would tell whose they are.
    */
   unseen: z.array(egressRequestUnseenSchema).optional(),
+  /** On the first page only: the people behind every line the reader may view. */
+  requesters: z.array(egressRequesterSchema).optional(),
 });
 
 export type EgressRequestLine = z.infer<typeof egressRequestSchema>;
 export type EgressRequestUnseen = z.infer<typeof egressRequestUnseenSchema>;
+export type EgressRequester = z.infer<typeof egressRequesterSchema>;
+export type EgressRequestFileQuery = z.infer<
+  typeof egressRequestFileQuerySchema
+>;
 export type ListEgressRequestsQuery = z.infer<
   typeof listEgressRequestsQuerySchema
 >;

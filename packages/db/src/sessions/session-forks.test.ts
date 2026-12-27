@@ -19,7 +19,7 @@ import {
 } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresCheckpointStore } from "../checkpoints/checkpoint-store.ts";
 import {
@@ -334,6 +334,23 @@ describe("asking for a fork", () => {
       }),
     ).toEqual({ outcome: "not_found" });
     expect(await db.select().from(sessionForks)).toHaveLength(0);
+  });
+
+  test("[보안] a session an admin hid is forked no more, and another's hiding changes nothing", async () => {
+    await commitSource(0);
+    const hide = (sessionId: string) =>
+      db.transaction(async (tx) => {
+        // The hiding it belongs to is not what the request reads.
+        await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+        await tx.execute(sql`
+          INSERT INTO hidden_sessions (hidden_id, session_id, relation)
+          VALUES (gen_random_uuid(), ${sessionId}::uuid, 'own')`);
+      });
+    await hide(randomUUID());
+    expect((await requested("shown")).outcome).toBe("requested");
+    await hide(source);
+    expect(await requested("hidden")).toEqual({ outcome: "not_found" });
+    expect(await db.select().from(sessionForks)).toHaveLength(1);
   });
 });
 

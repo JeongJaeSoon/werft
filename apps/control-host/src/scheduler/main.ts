@@ -118,6 +118,7 @@ export async function main(
         workerLimits: installationConfig.workerLimits,
         workerIdleSec: () => installationConfig.get("worker_idle_sec"),
         slotLimit: config.slotLimit,
+        warmSeats: () => installationConfig.get("warm_seats"),
         ownerSharePercent: () =>
           installationConfig.get("queue_owner_share_percent"),
         longWork: installationConfig.longWork,

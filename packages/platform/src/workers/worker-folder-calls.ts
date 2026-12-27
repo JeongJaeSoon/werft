@@ -4,12 +4,15 @@ import type {
   MemoryFilesResponse,
   MemoryHarvestRequest,
   MemoryHarvestResponse,
+  SentFilesRequest,
+  SentFilesResponse,
   SessionFileAnswer,
   SessionFileRequest,
   SessionId,
   WorkerScope,
 } from "@werft-ai/contracts";
 import type { WorkerMemory } from "../memory/index.ts";
+import type { WorkerSentFiles } from "./ports/sent-files.ts";
 import type { WorkerSessionFiles } from "./ports/session-files.ts";
 import type { WorkerFence } from "./ports/worker-unit-of-work.ts";
 
@@ -22,8 +25,18 @@ import type { WorkerFence } from "./ports/worker-unit-of-work.ts";
 export function workerFolderCalls<Principal>(
   requireScope: (principal: Principal, scope: WorkerScope) => WorkerFence,
   owned: (fence: WorkerFence) => Promise<void>,
-  deps: { memory?: WorkerMemory; sessionFiles?: WorkerSessionFiles },
+  deps: {
+    // Absent, no claim names a memory folder and `/memory-files` hands none:
+    // every engine's own memory stays off.
+    memory?: WorkerMemory;
+    // Absent, a turn names no file attached to its message.
+    sessionFiles?: WorkerSessionFiles;
+    // Absent, no turn has a file to check.
+    sentFiles?: WorkerSentFiles;
+  },
 ) {
+  const turnOf = (id: string | null) =>
+    id !== null && /^[1-9][0-9]{0,8}$/.test(id) ? Number(id) : null;
   return {
     // The folders of the agent's memory for the attempt to lay out.
     async memoryFiles(
@@ -67,10 +80,35 @@ export function workerFolderCalls<Principal>(
         return { outcome: "unread", reason: "failed" };
       }
       await owned(fence);
-      return deps.sessionFiles.store(
-        fence.sessionId as SessionId,
-        request.file_id,
-      );
+      const sessionId = fence.sessionId as SessionId;
+      return request.open === true
+        ? deps.sessionFiles.open(
+            { sessionId, attemptId: fence.attemptId },
+            request.file_id,
+          )
+        : deps.sessionFiles.store(sessionId, request.file_id);
+    },
+
+    // The files a completed turn picked to send, and what its worker made of
+    // each. Which are whose is read from their own rows.
+    async sentFiles(
+      principal: Principal,
+      request: SentFilesRequest,
+    ): Promise<SentFilesResponse> {
+      const fence = requireScope(principal, request);
+      const turn = turnOf(request.turn_id);
+      if (deps.sentFiles === undefined || turn === null) return { files: [] };
+      await owned(fence);
+      const of = {
+        sessionId: fence.sessionId as SessionId,
+        attemptId: fence.attemptId as AttemptId,
+        turn,
+      };
+      if (request.found === undefined) {
+        return { files: await deps.sentFiles.toCheck(of) };
+      }
+      await deps.sentFiles.checked(of, request.found);
+      return { files: [] };
     },
 
     // What a turn changed in the agent's memory folder. The worker names the
@@ -83,9 +121,7 @@ export function workerFolderCalls<Principal>(
       const fence = requireScope(principal, request);
       if (deps.memory === undefined) return { refused: "memory_off" };
       await owned(fence);
-      const turn = /^[1-9][0-9]{0,8}$/.test(request.turn_id)
-        ? Number(request.turn_id)
-        : null;
+      const turn = turnOf(request.turn_id);
       if (turn === null) return { refused: "no_turn" };
       return deps.memory.harvestTurn(
         {

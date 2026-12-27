@@ -12,8 +12,11 @@ import { holdForLostCheckpoints } from "./lost-checkpoints.ts";
 import { messageStartsOver } from "./recovery-control.ts";
 import { expression, sessionAlias } from "./session-fragments.ts";
 import { stoppedWork } from "./stopped-work.ts";
-import { closedReasonMark } from "./turn-projections.ts";
-import { personStopMark, sessionHoldMark } from "./work-standing.ts";
+import {
+  closedReasonMark,
+  personStopMark,
+  sessionHoldMark,
+} from "./work-standing.ts";
 
 /** What a session that gave no answer yet reads as where its work is told. */
 
@@ -54,7 +57,7 @@ async function standing(tx: Database, sessionId: string) {
       SELECT s.admission_state AS admission,
         ${sessionHoldMark(session, id)} AS hold,
         ${personStopMark(id)} AS stop,
-        ${closedReasonMark(session)} AS closed
+        ${closedReasonMark(session, id)} AS closed
       FROM sessions s WHERE s.id = ${sessionId}::uuid`),
   );
   return { ...marks, work: await stoppedWork(tx, sessionId) };
@@ -80,11 +83,15 @@ describe("a session that waits on a person before its first answer", () => {
   });
 });
 
+const ANSWERS = [...RUNS, "turn_ended", "input", "input_taken"] as const;
+// Cut off with a push nobody could confirm: it waits at its save.
+const WAITS = [...ANSWERS, "push_sent", "worker_gone"] as const;
+const AFRESH = [...WAITS, "start_fresh", "input", ...RUNS] as const;
+
 test("a session with a saved answer that waits on a decision reads recovery, a person's stop or not", async () => {
-  const answered = [...RUNS, "turn_ended", "input", "input_taken"] as const;
   for (const steps of [
-    [...answered, ...FAILS],
-    [...answered, "stop", ...FAILS],
+    WAITS,
+    [...ANSWERS, "push_sent", "stop", "worker_gone"],
   ] as const) {
     expect(await readAfter(steps)).toMatchObject({
       admission: "recovery_required",
@@ -94,17 +101,27 @@ test("a session with a saved answer that waits on a decision reads recovery, a p
   }
 });
 
-const ANSWERS = [...RUNS, "turn_ended", "input", "input_taken"] as const;
-const AFRESH = [...ANSWERS, ...FAILS, "start_fresh", "input", ...RUNS] as const;
+test("a session that goes on from its saved answer is held by nothing", async () => {
+  for (const steps of [
+    [...ANSWERS, ...FAILS],
+    [...ANSWERS, "turn_unknown", "worker_gone"],
+  ] as const) {
+    expect(await readAfter(steps)).toMatchObject({
+      admission: "active",
+      hold: null,
+      work: null,
+    });
+  }
+});
 
 // [steps, whether the store then loses the checkpoints, whether it waits]
 test.each<[string, readonly LifecycleStep[], boolean, boolean]>([
   ["failed", [...RUNS, ...FAILS], false, false],
   ["unknown", [...RUNS, "turn_unknown", "worker_gone"], false, false],
-  ["answered, failed", [...ANSWERS, ...FAILS], false, true],
+  ["answered, cut off with a push", WAITS, false, true],
   [
-    "answered, unknown",
-    [...ANSWERS, "turn_unknown", "worker_gone"],
+    "answered, unknown with a push",
+    [...ANSWERS, "push_sent", "turn_unknown", "worker_gone"],
     false,
     true,
   ],
@@ -223,3 +240,25 @@ test.each([
     });
   },
 );
+
+test.each([
+  ["before its first answer", [...RUNS], ":cancelled"],
+  [
+    "with a message still queued",
+    [...RUNS, "turn_ended", "input"],
+    ":cancelled",
+  ],
+  ["once its work was done", [...RUNS, "turn_ended"], ""],
+  ["at work again after it was done", [...ANSWERS], ":cancelled"],
+  ["once the work asked for again was done", [...ANSWERS, "turn_ended"], ""],
+] as const)("a task cancelled %s is closed%s", async (_, steps, closed) => {
+  const read = await lifecycle.undone(lifecycle.db, async (tx) => {
+    const { sessionId } = await lifecycle.reach(tx, steps);
+    await tx
+      .update(sessions)
+      .set({ admissionState: "closed", taskClosedReason: "cancelled" })
+      .where(eq(sessions.id, sessionId));
+    return (await standing(tx, sessionId)).closed;
+  });
+  expect(read).toBe(closed);
+});

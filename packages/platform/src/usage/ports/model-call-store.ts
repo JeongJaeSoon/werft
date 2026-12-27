@@ -197,6 +197,14 @@ export type ModelCallUsual = {
   cacheRead: number | null;
 };
 
+/** A tool a call asked for. */
+export type ModelCallTool = {
+  name: string;
+  occurredAt: Date;
+  durationMs: number | null;
+  outcome: "ok" | "failed" | "unknown";
+};
+
 /** What a call's own row does not hold, as its names are now. */
 export type ModelCallNames = {
   agentName: string | null;
@@ -309,6 +317,13 @@ export type ModelCallStore = {
     row: ModelCallRow,
     limit: number,
   ): Promise<{ calls: number; position: number; rows: ModelCallRow[] }>;
+  /** The tools the call asked for, in order; `row` is one of a read above. */
+  tools(row: ModelCallRow): Promise<ModelCallTool[]>;
+  /** The calls that asked for these uses of a tool, by the event of each. */
+  ofTools(
+    reader: ModelCallReader,
+    useEventIds: readonly number[],
+  ): Promise<ReadonlyMap<number, string>>;
   /** By the call's own number. */
   names(rows: readonly ModelCallRow[]): Promise<Map<string, ModelCallNames>>;
 };

@@ -29,9 +29,13 @@ import type { RuntimeResumePlan, WorkerCheckpointPort } from "./checkpoint.ts";
 import { localGit } from "./checkpoint-restore.ts";
 import type { WorkerLogger } from "./console-logger.ts";
 import type { EngineExitWatch } from "./engine-processes.ts";
-import { repositoryAccess } from "./light-checkpoint.ts";
+import {
+  leftToTheRemote,
+  repositoryAccess,
+  storedChain,
+} from "./light-checkpoint.ts";
 import { messageOf } from "./message-of.ts";
-import { fetchCommitAlone } from "./remote-base.ts";
+import { fetchCommitApart } from "./remote-base.ts";
 import { RESTORE_SPOOL_PREFIX } from "./restore-plan-parts.ts";
 import { restoreUpstreams, unsoundObjects } from "./reused-git-checks.ts";
 import { settleReusedGitDirectory } from "./reused-git-directory.ts";
@@ -143,8 +147,9 @@ export async function removePlacedInstructions(input: {
 /**
  * The volume as it is, where it is still what the sealed checkpoint was
  * captured from; undefined to restore over it. Nothing the disk says is
- * believed beyond that: the instructions commit is the seal's, fetched
- * again, and the next bundle builds on no earlier one.
+ * believed beyond that: the instructions commit is the one the seal names,
+ * read from the remote alone and never from this disk's objects, and what the
+ * next bundle may build on is read from the store.
  */
 export async function resumeSealedVolume(
   options: SessionCheckpointsOptions,
@@ -183,7 +188,8 @@ export async function resumeSealedVolume(
       return declined("instructions_unavailable");
     }
     const into = await mkdtemp(join(root, ".git", "werft-instructions-"));
-    const fetched = await fetchCommitAlone(access, into, commit, signal).catch(
+    // With its history: a bundle that carries the commit carries all of it.
+    const fetched = await fetchCommitApart(access, into, commit, signal).catch(
       (error: unknown) => {
         if (signal.aborted) throw error;
         return false;
@@ -198,23 +204,32 @@ export async function resumeSealedVolume(
     );
   }
   const { captureWorkspace: capture, limits } = options;
-  const now = await workspaceFingerprint(
-    {
-      root,
-      signal,
-      ...(limits === undefined ? {} : { limits }),
-      ...(current?.pins.pin === undefined
-        ? {}
-        : { instructions: current.pins.pin }),
-      ...(repository === null ? { markNewFiles: true } : {}),
-      keepBranches: true,
-      instructionFiles,
-    },
-    capture,
-  );
-  if (now.status !== "captured" || now.fingerprint !== seal.fingerprint) {
-    return declined("workspace_changed");
-  }
+  const sealedHead = async (light: boolean) => {
+    const now = await workspaceFingerprint(
+      {
+        root,
+        signal,
+        ...(limits === undefined ? {} : { limits }),
+        ...(current?.pins.pin === undefined
+          ? {}
+          : { instructions: current.pins.pin }),
+        ...(repository === null ? { markNewFiles: true } : {}),
+        keepBranches: true,
+        instructionFiles,
+        writeIndex: light,
+        writeStash: light,
+      },
+      capture,
+    );
+    return now.status === "captured" && now.fingerprint === seal.fingerprint
+      ? now.headCommit
+      : undefined;
+  };
+  // A light checkpoint's seal covers the index and the stash too. Which kind
+  // it was is not said where the bundle came out whole, so the other is tried.
+  const light = manifest.workspace.remoteBase !== undefined;
+  const head = (await sealedHead(light)) ?? (await sealedHead(!light));
+  if (head === undefined) return declined("workspace_changed");
   await removePlacedInstructions({
     root,
     files: instructionFiles,
@@ -243,13 +258,20 @@ export async function resumeSealedVolume(
     plan,
     bound: {
       instructions: current?.pins ?? InstructionsPins.of(undefined),
-      remote: commit === undefined ? from.remote : [commit, ...from.remote],
+      remote: leftToTheRemote(from.remote, commit, repository?.branch ?? ""),
+      history: {
+        merged: manifest.workspace.remoteBase?.merged,
+        restored: head,
+      },
       committed: {
         revision: restoring.revision,
         links: [],
         tips: [],
         untracked: from.untracked,
         outputs: storedOutputs(manifest.outputs),
+        ...(manifest.workspace.remoteBase === undefined && {
+          stored: () => storedChain(options.objects, manifest.workspace),
+        }),
       },
     },
   };

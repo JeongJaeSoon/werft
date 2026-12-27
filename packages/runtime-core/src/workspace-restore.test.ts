@@ -243,6 +243,7 @@ describe("writeWorkspaceFile", () => {
         code: "CHECKPOINT_UNAVAILABLE",
         reason:
           "cannot restore out/file: out is not a directory inside the workspace (a symlink or a file)",
+        damaged: true,
       });
       expect(restorePlanResponseSchema.parse(refusal)).toEqual(
         refusal as NonNullable<typeof refusal>,
@@ -254,11 +255,12 @@ describe("writeWorkspaceFile", () => {
       await mkdir(join(root, "a"));
       await symlink(outside, join(root, "a/b"));
 
-      expect(await write("a/b/c/file")).toEqual(
-        restoreRefusal(
+      expect(await write("a/b/c/file")).toEqual({
+        ...restoreRefusal(
           "cannot restore a/b/c/file: a/b is not a directory inside the workspace (a symlink or a file)",
         ),
-      );
+        damaged: true,
+      });
       expect(existsSync(join(outside, "c"))).toBe(false);
     });
 
@@ -286,11 +288,12 @@ describe("writeWorkspaceFile", () => {
     test("refuses a symlink at the destination itself", async () => {
       await symlink(join(outside, "target"), join(root, "leaf"));
 
-      expect(await write("leaf")).toEqual(
-        restoreRefusal(
+      expect(await write("leaf")).toEqual({
+        ...restoreRefusal(
           "cannot restore leaf: something is already there (EEXIST)",
         ),
-      );
+        damaged: true,
+      });
       expect(existsSync(join(outside, "target"))).toBe(false);
       expect((await lstat(join(root, "leaf"))).isSymbolicLink()).toBe(true);
     });
@@ -305,6 +308,7 @@ describe("writeWorkspaceFile", () => {
       });
       expect(await write("tracked")).toMatchObject({
         code: "CHECKPOINT_UNAVAILABLE",
+        damaged: true,
       });
       expect(await readFile(join(outside, "shared"), "utf8")).toBe("outside\n");
       expect(await readFile(join(root, "tracked"), "utf8")).toBe("tracked\n");
@@ -313,11 +317,12 @@ describe("writeWorkspaceFile", () => {
     test("refuses a file where a directory is needed", async () => {
       await writeFile(join(root, "a"), "tracked\n");
 
-      expect(await write("a/file")).toEqual(
-        restoreRefusal(
+      expect(await write("a/file")).toEqual({
+        ...restoreRefusal(
           "cannot restore a/file: a is not a directory inside the workspace (a symlink or a file)",
         ),
-      );
+        damaged: true,
+      });
     });
 
     test("refuses a directory at the destination", async () => {

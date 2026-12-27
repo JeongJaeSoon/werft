@@ -17,6 +17,7 @@ import {
   postgresTurnTraceDirectory,
   valueMasker,
 } from "../ingest/adapters.ts";
+import { withCallNumbers } from "../ingest/call-numbers.ts";
 import { type IngestListener, startIngestListener } from "../ingest/start.ts";
 import type { AmbiguousPathGuard } from "./ambiguous-path.ts";
 import { conversationRuntimeTokenOf } from "./conversation-runtime.ts";
@@ -61,7 +62,7 @@ export async function startTelemetryIngest(
     content: installation.traceContent,
     authenticator: postgresAttemptAuthenticator(store),
     turns: postgresTurnTraceDirectory(store),
-    sink,
+    sink: withCallNumbers(sink, store),
     masker: valueMasker,
     drops: new LoggedDropCounter(logger),
     guard: deps.guard,

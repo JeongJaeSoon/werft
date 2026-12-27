@@ -49,7 +49,8 @@ const CHANNELS: Record<
 
 /**
  * What goes out to Slack, by whose readers it was judged. `session`: a channel
- * the session answers in, its routine's too. `conversation`: the conversation
+ * the session answers in, its routine's and that of the thread a personal
+ * session is attached to included. `conversation`: the conversation
  * of the turn. `none`: Werft's own line, with no word of a turn's answer.
  */
 const OUTBOX: Record<SurfaceOutboxKind, "session" | "conversation" | "none"> = {
@@ -57,6 +58,8 @@ const OUTBOX: Record<SurfaceOutboxKind, "session" | "conversation" | "none"> = {
   reply: "session",
   input_notice: "session",
   progress: "session",
+  thread_post: "session",
+  file_post: "session",
   conversation_reply: "conversation",
   task_proposal: "conversation",
   routine_proposal: "conversation",
@@ -81,6 +84,7 @@ const OUTBOX: Record<SurfaceOutboxKind, "session" | "conversation" | "none"> = {
   publish_dm: "none",
   budget_notice: "none",
   finish_dm: "none",
+  handoff_line: "none",
 };
 
 describe("the places an answer is read in", () => {

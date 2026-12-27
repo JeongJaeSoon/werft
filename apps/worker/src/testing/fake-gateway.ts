@@ -105,6 +105,7 @@ type Queued = {
   memoryAccess?: MemoryAccess;
   preface?: { agents_md: string | null };
   refusedCalls?: RefusedCall[];
+  clockNote?: string;
 };
 /** ISO times the input says it was queued at and first handed out at. */
 type Queue = { at: string; deliveredAt: string };
@@ -189,6 +190,7 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
   refuseDraining = true;
   /** Set by `requestDrain`: every poll comes back at once, empty and `draining`. */
   private drainRequested = false;
+  private leaveUnsaved = false;
   /** Set by `askBackgroundStop`: the next poll carries `stop_background`. */
   private backgroundStopAsked:
     | Pick<NextInputResponse, "stop_background_for">
@@ -220,6 +222,8 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
   refusesStopKind = false;
   /** Set to refuse a release that carries `memory_dropped` as a 400. */
   refusesMemoryDropped = false;
+  /** Set to refuse a release that carries `unsaved` as a 400. */
+  refusesUnsaved = false;
   /** Thrown by every release while set. */
   releaseFailure: WorkerGatewayRequestError | undefined;
   /** Every checkpoint request the worker made, rejected ones included. */
@@ -330,6 +334,7 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
       memoryAccess?: MemoryAccess;
       preface?: { agents_md: string | null };
       refusedCalls?: RefusedCall[];
+      clockNote?: string;
     } = {},
   ): string {
     const turnId = String(this.nextTurn);
@@ -353,6 +358,9 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
       ...(options.refusedCalls === undefined
         ? {}
         : { refusedCalls: options.refusedCalls }),
+      ...(options.clockNote === undefined
+        ? {}
+        : { clockNote: options.clockNote }),
     });
     for (const wake of this.waiting.splice(0)) wake();
     return turnId;
@@ -532,6 +540,7 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
     const stopBackground = this.backgroundStopAsked;
     this.backgroundStopAsked = undefined;
     return {
+      ...(this.leaveUnsaved ? { leave_unsaved: true as const } : {}),
       ...(stopBackground === undefined
         ? {}
         : { stop_background: true as const, ...stopBackground }),
@@ -565,6 +574,9 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
               ...(next.refusedCalls === undefined
                 ? {}
                 : { refused_calls: next.refusedCalls }),
+              ...(next.clockNote === undefined
+                ? {}
+                : { clock_note: next.clockNote }),
               ...(this.stallAfterSec === undefined
                 ? {}
                 : { stall_after_sec: this.stallAfterSec }),
@@ -592,6 +604,12 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
     what: Pick<NextInputResponse, "stop_background_for"> = {},
   ): void {
     this.backgroundStopAsked = what;
+    for (const wake of this.waiting.splice(0)) wake();
+  }
+
+  /** Every poll from now on tells the worker to go without its last save. */
+  askLeaveUnsaved(): void {
+    this.leaveUnsaved = true;
     for (const wake of this.waiting.splice(0)) wake();
   }
 
@@ -892,7 +910,8 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
     }
     if (
       (request.stop_kind !== undefined && this.refusesStopKind) ||
-      (request.memory_dropped !== undefined && this.refusesMemoryDropped)
+      (request.memory_dropped !== undefined && this.refusesMemoryDropped) ||
+      (request.unsaved !== undefined && this.refusesUnsaved)
     ) {
       throw new WorkerGatewayRequestError(
         400,

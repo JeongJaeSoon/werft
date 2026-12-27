@@ -584,6 +584,40 @@ describe("a parked turn of a session kept private", () => {
     );
   });
 
+  test("work another agent handed the session is asked of the person it is for, by DM alone: not of an admin, though it was handed on in a channel", async () => {
+    for (const conversation of ["public", "private"] as const) {
+      const w = await world({ channel: "slack", thread: false, conversation });
+      await db
+        .update(sessions)
+        .set({ handedByAgentId: crypto.randomUUID() })
+        .where(eq(sessions.id, w.sessionId));
+      for (const since of [MINUTE, 5 * HOUR]) {
+        await w.parkedAgo(since);
+        await remindParkedGroups(db, ON);
+      }
+      expect(
+        (await w.rows()).map(({ kind, channelId }) => [kind, channelId]),
+      ).toEqual([
+        ["approval_dm", "U0REQ"],
+        ["approval_dm", "U0REQ"],
+      ]);
+    }
+  });
+
+  test("and nowhere in Slack where they linked no account: it waits on the web", async () => {
+    const w = await world({ channel: "slack", thread: false });
+    await db
+      .update(sessions)
+      .set({ handedByAgentId: crypto.randomUUID() })
+      .where(eq(sessions.id, w.sessionId));
+    await db
+      .delete(linkedAccounts)
+      .where(eq(linkedAccounts.userId, w.requester));
+    await w.parkedAgo(5 * HOUR);
+    await remindParkedGroups(db, ON);
+    expect(await w.rows()).toEqual([]);
+  });
+
   test("a DM's session, shared as it opens, goes on in its thread; one from the console, on the web", async () => {
     for (const [channel, thread, goesOn] of [
       ["slack", true, TEXT.approvalWaitContinueThread],

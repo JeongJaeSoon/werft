@@ -164,6 +164,44 @@ const said = (reports: Report[]) =>
     path === "/usage" ? "usage" : String(body.op),
   );
 
+describe("the log lines of a model call", () => {
+  test.each([
+    [200, answered],
+    [429, () => Response.json({ type: "error" }, { status: 429 })],
+    [500, () => Response.json({ type: "error" }, { status: 500 })],
+  ] as const)(
+    "one the provider answered %i has its number in each, the ledger's",
+    async (status, answer) => {
+      const lines: string[] = [];
+      const session = crypto.randomUUID();
+      const auth = authorizer((port) => ({
+        billing_ref: REF,
+        log_fields: { session_id: session },
+        ledger: true,
+        upstream: upstreamOf(port),
+      }));
+      const server = proxy(auth, upstream(answer), lines);
+
+      const response = await post(server.port ?? 0, "/provider/v1/messages");
+      await response.text();
+      expect(response.status).toBe(status);
+      await until(() => auth.reports.length >= 2);
+
+      const opened = auth.reports.find(({ body }) => body.op === "open");
+      const written = lines
+        .map((line) => JSON.parse(line))
+        .filter(({ session_id }) => session_id === session);
+      expect(written.map(({ message }) => message)).toContain(
+        "Credential route",
+      );
+      for (const { fields } of written) {
+        expect(fields.exchange_id).toBe(opened?.body.exchange_id);
+        expect(fields.exchange_id).toEqual(expect.any(String));
+      }
+    },
+  );
+});
+
 describe("parseGrant, of a grant with a billing ref", () => {
   const upstreamTo = { url: "https://api.test", headers: [] };
 

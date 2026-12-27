@@ -1,0 +1,12 @@
+# Where the api and slack of the installation find Slack: the mock run.sh puts
+# on its network. No service is added, since test-ops.sh refuses one that is
+# not the installation's.
+services:
+  api:
+    environment:
+      MOCK_SLACK_OIDC_ISSUER: http://mock-slack:4020
+      MOCK_SLACK_API_URL: http://mock-slack:4020/api
+  slack:
+    environment:
+      MOCK_SLACK_API_URL: http://mock-slack:4020/api
+      INSTALLATION_PROFILE: test

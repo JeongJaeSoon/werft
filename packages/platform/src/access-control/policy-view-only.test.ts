@@ -103,6 +103,7 @@ function policy(
     originOf: async () => options.origin ?? PERSONS,
     cleanedUp: async () => null,
     privateChannels: async () => options.places ?? [],
+    hiddenByAdmin: async () => false,
     ...(access !== null && {
       async shareAccess(_ownerId, _sessionId, viewer) {
         asked.push(viewer);

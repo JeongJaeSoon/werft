@@ -11,7 +11,10 @@ import type {
 } from "./channel-read-gate.ts";
 import { truncatePost } from "./context-assembler.ts";
 import { fittedReadResult, writtenPost } from "./conversation-read-tools.ts";
-import type { ChannelPostReader } from "./ports/channel-post-reader.ts";
+import type {
+  ChannelPostReader,
+  FoundChannelPost,
+} from "./ports/channel-post-reader.ts";
 import type {
   ChannelReadStore,
   TurnChannelRead,
@@ -20,6 +23,7 @@ import type {
   ConversationReadToolStore,
   ConversationThreadMessage,
   ConversationToolTurn,
+  PostPlace,
 } from "./ports/conversation-read-tool-store.ts";
 import { placeSource, type SourcePlace } from "./source-sets.ts";
 
@@ -63,7 +67,7 @@ export function createChannelReads(deps: {
   >;
   /** Opens the sealed pass a turn may search with; null when it cannot. */
   openPass(agentId: string, sealed: string): string | null;
-  turns: Pick<ConversationReadToolStore, "addDirectSources" | "deletedAmong">;
+  turns: Pick<ConversationReadToolStore, "addDirectSources" | "withheldAmong">;
   posts: ChannelPostReader;
   now?: () => Date;
 }) {
@@ -99,19 +103,18 @@ export function createChannelReads(deps: {
     CHANNEL_ID.exec(channel)?.[1] ??
     deps.posts.channelIdOf({ workspaceId, agentId, name: channel });
 
-  /** The posts no one deleted, each by the place it is at. */
+  /** The posts no one deleted or hid, each by the place it is at. */
   async function standing<T extends { ts: string }>(
     turn: ConversationToolTurn,
     posts: readonly T[],
-    placeOf: (post: T) => SourcePlace,
+    placeOf: (post: T) => PostPlace,
   ): Promise<T[]> {
     const keyOf = ({ channelId, ts }: SourcePlace) => `${channelId}/${ts}`;
-    const deleted = new Set(
-      (await deps.turns.deletedAmong(turn.workspaceId, posts.map(placeOf))).map(
-        keyOf,
-      ),
+    const places = posts.map(placeOf);
+    const withheld = new Set(
+      (await deps.turns.withheldAmong(turn.workspaceId, places)).map(keyOf),
     );
-    return posts.filter((post) => !deleted.has(keyOf(placeOf(post))));
+    return posts.filter((post) => !withheld.has(keyOf(placeOf(post))));
   }
 
   const shownPost = ({ ts, author, text }: ConversationThreadMessage) => ({
@@ -177,10 +180,11 @@ export function createChannelReads(deps: {
         if ((await deps.gate.foundRefusal(turn, id)) === null) open.add(id);
       }),
     );
-    const placeOf = (post: { ts: string; channel: { id: string } }) => ({
+    const placeOf = (post: FoundChannelPost) => ({
       teamId,
       channelId: post.channel.id,
       ts: post.ts,
+      threadTs: post.threadTs,
     });
     const posts = await standing(
       turn,
@@ -270,9 +274,10 @@ export function createChannelReads(deps: {
         return refuse(turn, "unavailable", { ...place, name: null });
       }
       const sourceOf = (ts: string) => ({ teamId, channelId: place.id, ts });
-      const found = await standing(turn, page.posts, (post) =>
-        sourceOf(post.ts),
-      );
+      const found = await standing(turn, page.posts, (post) => ({
+        ...sourceOf(post.ts),
+        threadTs: post.threadTs,
+      }));
       let posts = found.map(shownPost);
       let { earlierBefore } = page;
       let text: string;

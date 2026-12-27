@@ -11,9 +11,8 @@ import { connect as tlsConnect } from "node:tls";
  * `servername` during the handshake and provides that ordering.
  *
  * Deliberately minimal: one request per connection (`connection: close`),
- * the request body sent with a length — whole, or streamed at a length
- * known up front (the object store route's uploads) — no
- * `Expect: 100-continue`, no pooling.
+ * the request body sent whole or streamed, no `Expect: 100-continue`, no
+ * pooling.
  *
  * No imports but Node's, so the egress proxy, whose image installs nothing,
  * copies this one file in and runs the same client.
@@ -98,11 +97,12 @@ export type UpstreamTarget = {
 /**
  * Whole bytes, or a stream that must deliver exactly `length` bytes: more
  * or fewer fails the exchange rather than sending a body that disagrees
- * with the length it was announced (and, for S3, signed) with.
+ * with the length it was announced (and, for S3, signed) with. A stream of
+ * no known length (null) goes chunked.
  */
 export type UpstreamBody =
   | Uint8Array
-  | { stream: ReadableStream<Uint8Array>; length: number }
+  | { stream: ReadableStream<Uint8Array>; length: number | null }
   | null;
 
 export type UpstreamCall = {
@@ -274,12 +274,13 @@ export function upstreamExchange(
           : body instanceof Uint8Array
             ? body.byteLength
             : body.length;
-      if (length > 0 || call.method === "POST" || call.method === "PUT") {
+      if (length === null) lines.push("transfer-encoding: chunked");
+      else if (length > 0 || call.method === "POST" || call.method === "PUT") {
         lines.push(`content-length: ${length}`);
       }
       socket.write(`${lines.join("\r\n")}\r\n\r\n`, "latin1");
       if (body instanceof Uint8Array) {
-        if (length > 0) void writeBody(body);
+        if (body.byteLength > 0) void writeBody(body);
       } else if (body !== null) {
         // Once the upstream has answered, a body that fails only stops
         // being sent: the answer on its way to the client stays whole.
@@ -326,10 +327,10 @@ export function upstreamExchange(
     };
 
     // Chunk by chunk as the client sends it, each after the last drained,
-    // and never a byte past `length`.
+    // and never a byte past a `length` that is known.
     const streamBody = async (
       stream: ReadableStream<Uint8Array>,
-      length: number,
+      length: number | null,
     ) => {
       const reader = stream.getReader();
       const stop = () => {
@@ -341,14 +342,21 @@ export function upstreamExchange(
         for (;;) {
           const next = await reader.read();
           if (next.done) break;
-          sent += next.value.byteLength;
-          if (sent > length) {
+          const { byteLength } = next.value;
+          // An empty chunk would say that the body ends here.
+          if (byteLength === 0) continue;
+          sent += byteLength;
+          if (length !== null && sent > length) {
             throw new Error("request body is longer than its length");
           }
           if (socket.destroyed) return;
-          if (!socket.write(next.value)) await drained();
+          if (length === null) socket.write(`${byteLength.toString(16)}\r\n`);
+          let flowing = socket.write(next.value);
+          if (length === null) flowing = socket.write("\r\n");
+          if (!flowing) await drained();
         }
-        if (sent !== length) {
+        if (length === null) socket.write("0\r\n\r\n");
+        else if (sent !== length) {
           throw new Error("request body is shorter than its length");
         }
       } finally {

@@ -127,6 +127,8 @@ export type SessionForkRequested =
   | { outcome: "view_only" }
   /** The session's agent was deleted: the session is only read. */
   | { outcome: "agent_deleted" }
+  /** The session does another agent's work, which goes on nowhere else. */
+  | { outcome: "handed_work" }
   /**
    * The session has no checkpoint a restore would resume, or one whose
    * versions nothing holds: there is nothing to copy from.

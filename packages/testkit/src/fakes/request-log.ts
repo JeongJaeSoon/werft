@@ -21,12 +21,14 @@ export function createRequestLog(limit: number) {
     carried: ReturnType<typeof carriedIn>;
     tools: string[];
     found: string[];
+    probed: boolean | null;
   }[] = [];
   return {
     reply(request: RecordedRequest, fallback?: string) {
       const seen: GateRequest[] = [];
       const reply = replyFor(request, seen, fallback);
-      for (const { at, found, messages, specId, step, tools } of seen) {
+      for (const one of seen) {
+        const { at, found, messages, probed, specId, step, tools } = one;
         entries.push({
           at,
           spec_id: specId,
@@ -35,6 +37,7 @@ export function createRequestLog(limit: number) {
           carried: carriedIn(messages),
           tools,
           found,
+          probed,
         });
       }
       if (entries.length > limit) entries.splice(0, entries.length - limit);

@@ -19,9 +19,8 @@ import {
 } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import {
-  closeSessionRow,
+  closeToPurge,
   emptyJoinedSlackTurns,
-  leaveToPurge,
   lockSessionForControl,
   recordSessionPurge,
 } from "../sessions/index.ts";
@@ -94,9 +93,9 @@ const dueBookings = (now: Date, only: SQL) => sql`
 /**
  * The records an app's conversations keep from the install's team: held
  * messages, engagements, judgments, channel summaries and the sealed input of
- * unanswered turns. An agent that already has another verified install in the
- * team keeps them, as after a reinstall. With `upTo`, those made by then, and
- * a summary whole.
+ * unanswered turns, and the names of the files its sessions kept. An agent
+ * that already has another verified install in the team keeps its own, as after
+ * a reinstall. With `upTo`, those made by then, and a summary whole.
  */
 async function purgeConversationRecords(
   tx: Database,
@@ -195,14 +194,29 @@ async function purgeConversationRecords(
       RETURNING id`),
   ).length;
 
-  // Whatever a row's state: nothing of a revoked install is sent.
+  // The names of files a session begun elsewhere opened in the install's
+  // threads, or picked to go there. That it opened one stays, unnamed.
+  const inTheirThreads = sql`session_id IN (
+    SELECT session_id FROM session_links
+    WHERE installation_id = ${b.installation_id}::uuid)`;
+  await tx.execute(sql`
+    UPDATE session_opened_files SET name = NULL
+    WHERE ${inTheirThreads} AND team_id = ${b.team_id} AND name IS NOT NULL`);
+  await tx.execute(sql`
+    DELETE FROM session_sent_files
+    WHERE link_id IN (SELECT id FROM session_links
+        WHERE installation_id = ${b.installation_id}::uuid)
+      AND ${inTheirThreads} ${madeBy("created_at", upTo)}`);
+
+  // Whatever a row's state: nothing of a revoked install is sent. After its
+  // files, as an emergency stop takes them.
   const outbox = rowsOf(
     await tx.execute(sql`
       UPDATE slack_outbox
-      SET body = (body - 'blocks') || '{"text": ""}'::jsonb
+      SET body = (body - 'blocks' - 'files') || '{"text": ""}'::jsonb
       WHERE installation_id = ${b.installation_id}::uuid
         ${madeBy("created_at", upTo)}
-        AND body IS DISTINCT FROM (body - 'blocks') || '{"text": ""}'::jsonb
+        AND body IS DISTINCT FROM (body - 'blocks' - 'files') || '{"text": ""}'::jsonb
       RETURNING id`),
   ).length;
 
@@ -238,11 +252,7 @@ const startedSessions = (b: Install) => sql`
     AND NOT EXISTS (SELECT 1 FROM session_cleanups c
       WHERE c.session_id = s.id AND c.state IN ('purging', 'purged'))`;
 
-/**
- * Closes the session as an operator's close does and, once nothing runs for
- * it and its workspace is given up, leaves it to the session purge job, which
- * also removes its stored objects.
- */
+/** `closeToPurge` of the session, while its booking still stands. */
 function handOver(
   db: Database,
   now: Date,
@@ -261,30 +271,19 @@ function handOver(
       await tx.execute(dueBookings(now, sql`p.id = ${bookingId}::uuid`)),
     );
     if (!booking) return undefined;
-    if (session.admissionState !== "closed") {
-      await closeSessionRow(
-        tx,
-        session,
-        now,
-        "superseded by a removed Slack install",
-      );
-    }
-    const busy = rowsOf(
-      await tx.execute(sql`
-        SELECT 1 FROM sessions s WHERE s.id = ${sessionId}::uuid AND (
-          s.workspace_retained_until > now()
-          OR s.workspace_reclaim_id IS NOT NULL
-          OR EXISTS (SELECT 1 FROM worker_launches wl
-            WHERE (wl.session_id = s.id OR wl.execution_id = s.execution_id)
-              AND wl.slot_released_at IS NULL))`),
+    const left = await closeToPurge(
+      tx,
+      session,
+      now,
+      "superseded by a removed Slack install",
     );
-    if (busy.length > 0) return "waiting" as const;
-    await leaveToPurge(tx, sessionId);
-    await tx.execute(sql`
-      UPDATE slack_uninstall_purges
-      SET session_ids = array_append(session_ids, ${sessionId}::uuid)
-      WHERE id = ${bookingId}::uuid`);
-    return "handed" as const;
+    if (left === "handed") {
+      await tx.execute(sql`
+        UPDATE slack_uninstall_purges
+        SET session_ids = array_append(session_ids, ${sessionId}::uuid)
+        WHERE id = ${bookingId}::uuid`);
+    }
+    return left;
   });
 }
 

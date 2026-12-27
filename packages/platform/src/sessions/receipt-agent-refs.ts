@@ -154,6 +154,10 @@ export const RECEIPT_AGENT_REFS: Partial<Record<ReceiptOperation, AgentRefs>> =
     // The target is the workspace; the agent is named in the result.
     set_agent_api_connection: { agents: ["agent_id"] },
     create_api_connection: { agents: ["agent_id"], names: ["name", "hosts"] },
+    // Of the workspace's connections alone.
+    update_api_connection: {
+      names: ["name", "hosts", "path_patterns", "path_patterns_before"],
+    },
     // Receipts of earlier releases name the agent under `subject`.
     set_api_connection_key: {
       agents: ["agent_id", "subject.agent_id"],
@@ -163,9 +167,12 @@ export const RECEIPT_AGENT_REFS: Partial<Record<ReceiptOperation, AgentRefs>> =
     set_slack_allowed_bots: { target: "agent", agents: ["agent_id"] },
     // The conversation call's agent, null for a session's call.
     resolve_unknown_budget: { agents: ["agent_id"] },
+    adjust_unknown_budget: { agents: ["agent_id"] },
     approve_slack_notice: { target: "agent", agents: ["agent_id"] },
     // An agent app's delete targets the agent; the link app's, the workspace.
     delete_slack_app: { agents: ["agent_id"] },
+    recheck_slack_app_delete: { agents: ["agent_id"] },
+    recreate_slack_app: { agents: ["agent_id"] },
     start_slack_app_approval: { target: "agent", agents: ["agent_id"] },
     approve_slack_app: { target: "agent", agents: ["agent_id"] },
     revoke_slack_notice: { target: "agent", agents: ["agent_id"] },

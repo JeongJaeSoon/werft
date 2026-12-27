@@ -1,4 +1,12 @@
+import { isChannelThread } from "@werft-ai/contracts";
 import type { SlackPostFile } from "./slack-post-files.ts";
+
+/**
+ * The `thread_ts` a call names for a kept thread: none for a DM's main channel
+ * and for a code channel, whose work is answered in the channel itself.
+ */
+export const slackThreadField = (threadTs: string): { thread_ts?: string } =>
+  threadTs === "" || isChannelThread(threadTs) ? {} : { thread_ts: threadTs };
 
 /** One message of a thread as `conversations.replies` gives it. */
 export type SlackThreadMessage = {
@@ -18,7 +26,8 @@ export type SlackThreadMessage = {
 /**
  * `conversations.replies` (`channels:history`, `groups:history`,
  * `im:history`, which an agent's app already holds): one thread from its
- * first message, one page. Slack's Tier 3.
+ * first message, one page. Slack's Tier 3. Of a code channel, the channel's
+ * last messages (`conversations.history`), oldest first too.
  */
 export interface SlackThreadApi {
   threadReplies(

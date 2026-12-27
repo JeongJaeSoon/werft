@@ -250,7 +250,7 @@ export const MODEL_CALL_ROUTE_DECLARATIONS = [
     operationId: "getModelCall",
     summary: "Get one model call",
     description:
-      "One call, what it cost, and how it compares. `usual` is the medians of the calls that succeeded on the same connection and model in the last seven days, of those the caller may see: `answer_ms` is the time from the first response to the end. `near` is the calls just before and after it in its session or conversation. `cost_usd` is null while the call is not settled or when nothing prices its model, and `cost_estimated` says that no report of its use came. `execution_id` and `trace_id`, the trace a monitoring tool would show, are for the workspace's admins and null for anyone else. A call the caller may not see answers 404, as one that does not exist does. It changes nothing.",
+      "One call, what it cost, and how it compares. `usual` is the medians of the calls that succeeded on the same connection and model in the last seven days, of those the caller may see: `answer_ms` is the time from the first response to the end. `near` is the calls just before and after it in its session or conversation. `cost_usd` is null while the call is not settled or when nothing prices its model, and `cost_estimated` says that no report of its use came. `execution_id` and `trace_id`, the trace a monitoring tool would show, are for the workspace's admins and null for anyone else. `tools` is what the call asked for, in order, as `GET /v1/usage/tools/{name}/calls` lists them: found by the number the provider gave the answer, never by the time, so it is empty when the provider gave none or the session's events are archived. A call the caller may not see answers 404, as one that does not exist does. It changes nothing.",
     success: {
       status: 200,
       schema: "ModelCallDetailResponse",
@@ -272,6 +272,14 @@ export const MODEL_CALL_ROUTE_DECLARATIONS = [
           cache_read_share: 0.94,
         },
         near: { call_count: 31, position: 12, items: [CALL] },
+        tools: [
+          {
+            name: "Bash",
+            occurred_at: "2026-12-24T03:14:07.200Z",
+            duration_ms: 3120,
+            outcome: "ok",
+          },
+        ],
       },
     },
     errors: [401, 403, 404, 503],

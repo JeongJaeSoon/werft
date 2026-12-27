@@ -26,6 +26,7 @@ function run(
 const forged: [string, string][] = [
   ["werft.workspace_id", FORGED],
   ["werft.session_id", FORGED],
+  ["werft.exchange_id", FORGED],
   ["langfuse.trace.public", "true"],
   ["langfuse.user.id", "mallory"],
   ["session.id", FORGED],

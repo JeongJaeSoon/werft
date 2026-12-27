@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type {
   RearmBlock,
@@ -43,6 +43,7 @@ import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { sendInput } from "../testing/sessions.ts";
 import {
   armedWait,
+  askedPush,
   checksSeen,
   turnsOf,
   WAIT_SESSION_BUDGET,
@@ -418,6 +419,50 @@ describe("armed again", () => {
     });
   });
 
+  test("a wait on a commit with no pull request is listed by it, and waits for that commit again", async () => {
+    const commitSha = randomBytes(20).toString("hex");
+    const id = await armedWait(db, world, {
+      target: {
+        kind: "pr_checks",
+        repositoryId: "acme/api",
+        pullRequestNumber: null,
+        commitSha,
+      },
+    });
+    await restart();
+    expect(await restarts()).toMatchObject([
+      { items: [{ id, target: { pullRequestNumber: null, commitSha } }] },
+    ]);
+    const again = armedId(await rearm(id));
+    expect(await waitRow(again)).toMatchObject({
+      commitSha,
+      pullRequestNumber: 0,
+    });
+    expect((await claim(again))?.look).toMatchObject({
+      at: "github",
+      target: { commitSha },
+    });
+  });
+
+  test("a wait an earlier version left on a push goes on with that push", async () => {
+    const push = await askedPush(db, world.sessionId);
+    const id = await armedWait(db, world, {
+      target: {
+        kind: "pr_checks",
+        repositoryId: "acme/api",
+        pullRequestNumber: null,
+        push,
+      },
+    });
+    await restart();
+    const again = armedId(await rearm(id));
+    expect(await waitRow(again)).toMatchObject({
+      pullRequestNumber: null,
+      pushIntentId: push.intentId,
+      pushBranch: push.branch,
+    });
+  });
+
   test("a wait whose presser lost their access ends", async () => {
     const id = await armedWait(db, world);
     await restart();
@@ -516,6 +561,15 @@ describe("armed again", () => {
   test("one of another session is not found", async () => {
     const other = await waitWorld(db);
     const id = await armedWait(db, other);
+    expect(await rearm(id)).toEqual({ outcome: "not_found" });
+  });
+
+  test("one of a hidden session is not found", async () => {
+    const id = await armedWait(db, world);
+    await restart();
+    await db.execute(sql`
+      INSERT INTO hidden_sessions (session_id, hidden_id, relation)
+      VALUES (${world.sessionId}::uuid, ${randomUUID()}::uuid, 'own')`);
     expect(await rearm(id)).toEqual({ outcome: "not_found" });
   });
 

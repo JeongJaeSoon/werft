@@ -86,6 +86,6 @@ test("a call that runs on an allow is judged as lasting only when the allow was 
   expect(await run({ kind: "spent", ownerScope: "owner-a", allow })).toBeNull();
   expect(
     await run({ kind: "kept", ownerScope: "owner-a", allows: [allow] }),
-  ).toBe("approval_missing");
+  ).toEqual({ reason_code: "approval_missing" });
   expect(asked).toHaveLength(2);
 });

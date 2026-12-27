@@ -8,10 +8,19 @@ import { deleteMemoryAgain } from "./memory/index.ts";
 import type { Database } from "./queries.ts";
 import { appliedDeletionRecords } from "./schema.ts";
 import { purgeSessionAgain } from "./sessions/index.ts";
+import { deleteConversationAgain } from "./surface/conversation-deletion.ts";
+import {
+  hideConversationAgain,
+  restoreConversationAgain,
+  type WithdrawalUnkept,
+} from "./surface/conversation-hiding.ts";
 import { deleteConversationRecordsAgain } from "./surface/conversation-records.ts";
 import { removeSlackInstallAgain } from "./surface/slack-install-states.ts";
 import { deleteSlackMessageAgain } from "./surface/slack-source-marks.ts";
 import { purgeSlackInstallAgain } from "./surface/slack-uninstall-purge.ts";
+
+/** Why a record stays unapplied. */
+type Unapplied = "unreadable" | WithdrawalUnkept;
 
 /** Reads of records at once: a restore from an old backup may have many. */
 const READS_AT_ONCE = 16;
@@ -20,15 +29,14 @@ const READS_AT_ONCE = 16;
  * Carries out the deletions the bucket has a record of and this database does
  * not, as after a restore from an older backup. For the API's start, before
  * it takes a request. Answers how many it applied; `skipped` is told each key
- * that stays unapplied: one this release cannot read, or one that names
- * another workspace than its row here, whose deletion would be of data the
- * record is not about.
+ * that stays unapplied: one this release cannot read, or one whose deletion
+ * would be of data the record is not about.
  */
 export async function applyDeletionRecords(
   db: Database,
   records: Pick<DeletionRecordStore, "read">,
   keys: readonly string[],
-  skipped: (key: string, why: "unreadable" | "other_workspace") => void,
+  skipped: (key: string, why: Unapplied) => void,
 ): Promise<number> {
   const applied = new Set(
     (await db.select().from(appliedDeletionRecords)).map((row) => row.recordId),
@@ -52,7 +60,7 @@ export async function applyDeletionRecords(
   let done = 0;
   for (const { key, record } of found) {
     const again = await deleteAgain(db, record);
-    if (again === "other_workspace") skipped(key, again);
+    if (typeof again === "string") skipped(key, again);
     else if (again) done += 1;
   }
   return done;
@@ -62,7 +70,7 @@ export async function applyDeletionRecords(
 function deleteAgain(
   db: Database,
   record: DeletionRecord,
-): Promise<boolean | "other_workspace"> {
+): Promise<boolean | WithdrawalUnkept> {
   switch (record.kind) {
     case "file_deleted":
     case "file_purged":
@@ -78,5 +86,12 @@ function deleteAgain(
       return removeSlackInstallAgain(db, record);
     case "slack_install_purged":
       return purgeSlackInstallAgain(db, record);
+    case "conversation_hidden":
+      return hideConversationAgain(db, record);
+    case "conversation_deleted":
+      return deleteConversationAgain(db, record);
+    case "conversation_restored":
+    case "conversation_deletion_cancelled":
+      return restoreConversationAgain(db, record);
   }
 }

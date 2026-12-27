@@ -120,7 +120,7 @@ test("a draft tells the model its newest card names, and an older card without o
   });
   const summary = await summaryOf();
   expect(summary?.draft_model).toBe("model-newest");
-  expect(summary?.release_model).toBeNull();
+  expect(summary?.settings_model).toBeNull();
 });
 
 test("an agent with nothing connected counts zero for each", async () => {

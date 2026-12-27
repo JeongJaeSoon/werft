@@ -1,5 +1,6 @@
 export { memoryCeilingOf } from "./ceiling.ts";
 export { deleteMemoryAgain } from "./delete-again.ts";
+export { databaseSinceReplay, deletionsReplayed } from "./deletion-replay.ts";
 export {
   clearToldDroppedPaths,
   type DroppedPaths,
@@ -11,4 +12,4 @@ export { folderOfDocument } from "./folder.ts";
 export { memoryFolderKeys, memoryFoldersOf } from "./folder-rows.ts";
 export { putInFolder } from "./put-in-folder.ts";
 export type { MemoryReaders, SlackAudience } from "./readers.ts";
-export { forgetMountsOf } from "./session-purge.ts";
+export { forgetMountsOf, forgetUntakenOf } from "./session-purge.ts";

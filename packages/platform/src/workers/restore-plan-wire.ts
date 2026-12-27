@@ -21,6 +21,7 @@ export function restorePlanOnWire(
         status: "unavailable",
         code: result.code,
         reason: result.reason,
+        ...(result.damaged === undefined ? {} : { damaged: true }),
       };
     case "incompatible":
       return {

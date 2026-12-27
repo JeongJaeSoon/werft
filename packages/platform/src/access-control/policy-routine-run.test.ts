@@ -245,6 +245,7 @@ describe("a routine's run at a private channel's door", () => {
         return [door];
       },
       cleanedUp: async () => null,
+      hiddenByAdmin: async () => false,
     };
     const policy = createAuthorizationPolicy({
       identity: { reread: async () => reading },

@@ -18,7 +18,7 @@ import {
   sessionPinSqlValues,
 } from "./testing/spec-pins.ts";
 
-const FOLDERS = "20261225181112_agent_memory_folders";
+const FOLDERS = "20261227105752_agent_memory_folders";
 const workspaceId = randomUUID();
 
 // An agent's memory as the release before the folders kept it, on a database

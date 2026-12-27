@@ -35,6 +35,7 @@ import {
   type ControlResultEvent,
   logControlResult,
 } from "./control-observability.ts";
+import type { HandingSessionParticipation } from "./handed-participation.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
 import { type ContinuationSources, closeParkedGroup } from "./parked-group.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
@@ -176,12 +177,17 @@ export async function interruptTurn(
  */
 export function createPostgresTurnInterrupts(
   db: Database,
-  sources: ContinuationSources & OutsideStopParticipation,
+  sources: ContinuationSources &
+    OutsideStopParticipation &
+    HandingSessionParticipation,
   options: { logger?: StructuredLogger } = {},
 ): TurnInterrupts {
   refuseWithoutSources(sources, ["continuedSources"]);
   if (typeof sources.stoppedOutside !== "function") {
     throw new Error("the interrupts need the part of the surface that tells");
+  }
+  if (typeof sources.handingSessionStopped !== "function") {
+    throw new Error("the interrupts need the part of the work handed on");
   }
   return {
     async interruptAtomic(
@@ -285,7 +291,12 @@ export function createPostgresTurnInterrupts(
                 ),
               )
               .limit(1);
-        const keepParked = writer.turnOnly() !== null;
+        const turnOnly = writer.turnOnly();
+        const keepParked = turnOnly !== null;
+        await sources.handingSessionStopped(tx, {
+          sessionId,
+          askedBy: turnOnly,
+        });
         if (!input.fromThread && (open || (parked && !keepParked))) {
           await sources.stoppedOutside(tx, {
             sessionId,

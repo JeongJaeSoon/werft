@@ -19,6 +19,7 @@ import {
 import { and, desc, eq, inArray, not, or, type SQL, sql } from "drizzle-orm";
 import {
   agentNamedInSession,
+  seenGivers,
   sessionCostSeenBy,
   sessionRelationIs,
   sessionSpentForTeam,
@@ -33,6 +34,8 @@ import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { answerableRefs, openPlaces } from "./pending-requests.ts";
 import { publicStatusOfSessionIs } from "./pending-status.ts";
 import { requesterDeparted } from "./requester-departed.ts";
+import { waitsAtSave } from "./saved-point.ts";
+import { sessionAlias } from "./session-fragments.ts";
 import { sessionPart, sessionParts } from "./session-parts.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
@@ -40,6 +43,8 @@ type FleetSources = Pick<
   SessionSourceParticipation,
   "directSourceDeletedAt" | "titleDeletedAt" | "servedTitle"
 >;
+
+type OfThousands = Parameters<typeof sessionVisibleTo>[3];
 
 const ID_PREFIX = /^[0-9a-f-]+$/;
 
@@ -50,8 +55,12 @@ function filterSessions(
   query: CountSessionsQuery,
   viewer: SessionViewer,
   hideCleanedUp: boolean,
-  { unseen = false, ofThousands = false } = {},
+  {
+    unseen = false,
+    ofThousands = false,
+  }: { unseen?: boolean; ofThousands?: OfThousands } = {},
 ) {
+  const visible = sessionVisibleTo(db, viewer, "view_session", ofThousands);
   const q = query.q?.toLowerCase();
   const statuses = query.status?.split(",");
   const admissionStates = query.admission_state?.split(",");
@@ -59,9 +68,7 @@ function filterSessions(
     eq(sessions.ownerId, ownerId),
     // IS NOT TRUE: a visibility test on a session no person started compares
     // NULL, and that session is out of view too.
-    unseen
-      ? sql`(${sessionVisibleTo(db, viewer)}) IS NOT TRUE`
-      : sessionVisibleTo(db, viewer, "view_session", ofThousands),
+    unseen ? sql`(${visible}) IS NOT TRUE` : visible,
     statuses === undefined
       ? undefined
       : or(
@@ -121,7 +128,7 @@ export function sessionFilter(
   ownerId: string,
   query: CountSessionsQuery,
   viewer: SessionViewer,
-  ofThousands = false,
+  ofThousands: OfThousands = false,
 ) {
   return filterSessions(db, sources, ownerId, query, viewer, true, {
     ofThousands,
@@ -131,17 +138,21 @@ export function sessionFilter(
 // The session's last turn was cut off: by its worker's lost lease, by an
 // emergency stop of its channel, or by a server shutdown after which nothing
 // carries it on (held for a person). One cancelled before it ran (an
-// emergency stop's) is not the last.
+// emergency stop's) is not the last. Nor is it said of a session that goes on
+// from its last save: nothing of that turn is left to carry on.
 export const LAST_TURN_CUT_OFF = sql<boolean>`coalesce((
-  SELECT (t.status = 'failed' AND t.terminal_reason IN (${sql.join(
-    CUT_OFF_TURN_REASONS.map((reason) => sql`${reason}`),
-    sql`, `,
-  )})) OR (t.status = 'interrupted'
+  SELECT t.sequence > coalesce(${sessions}.unsaved_turn_sequence, 0)
+    AND NOT (${sessions}.admission_state = 'recovery_required'
+      AND ${waitsAtSave(sessionAlias("sessions"))})
+    AND ((t.status = 'failed' AND t.terminal_reason IN (${sql.join(
+      CUT_OFF_TURN_REASONS.map((reason) => sql`${reason}`),
+      sql`, `,
+    )})) OR (t.status = 'interrupted'
     AND t.terminal_reason = ${TURN_WORKER_DRAINED_REASON}
     AND EXISTS (
       SELECT 1 FROM ${events} e
       WHERE e.session_id = t.session_id AND e.turn_id = t.id
-        AND e.type = 'system' AND e.payload ->> 'subtype' = ${TURN_DRAIN_HELD}))
+        AND e.type = 'system' AND e.payload ->> 'subtype' = ${TURN_DRAIN_HELD})))
   FROM ${turns} t
   WHERE t.session_id = ${sessions}.id AND t.status <> 'cancelled'
   ORDER BY t.sequence DESC LIMIT 1
@@ -152,12 +163,14 @@ export const LAST_TURN_CUT_OFF = sql<boolean>`coalesce((
  * statuses are counted to the end, the ones that pile up (idle, cut off,
  * failed, stopped) to one past SESSION_COUNT_EXACT_UP_TO, each read from the
  * `branches` that together hold them, so a count costs the same over a
- * million sessions.
+ * million sessions. `first` is what the statement begins with, where `listed`
+ * reads it.
  */
 export async function statusCounts(
   db: Database,
   listed: SQL | undefined,
   branches: (SQL | undefined)[],
+  first: SQL = sql``,
 ): Promise<CountSessionsResponse["counts"]> {
   const all = (where: SQL | undefined) =>
     sql`(SELECT count(*)::int FROM ${sessions} WHERE ${and(listed, where)})`;
@@ -182,7 +195,7 @@ export async function statusCounts(
   const [row] = await db.transaction(async (tx) => {
     await tx.execute(sql`SET LOCAL jit = off`);
     return rowsOf<CountSessionsResponse["counts"]>(
-      await tx.execute(sql`SELECT
+      await tx.execute(sql`${first} SELECT
         ${all(is("queued"))} AS queued,
         ${all(is("running"))} AS running,
         ${all(is("needs_input"))} AS needs_input,
@@ -283,8 +296,10 @@ export function createPostgresSessionFleet(
         db,
         filterSessions(db, sources, ownerId, query, viewer, true, {
           unseen: true,
+          ofThousands: "givers_first",
         }),
         [undefined],
+        seenGivers(db, ownerId, viewer),
       );
     },
 

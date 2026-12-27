@@ -14,6 +14,7 @@ import {
 import type { Database } from "../queries.ts";
 import { conversations, conversationTurns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { topicIdHidden } from "./hidden-conversations.ts";
 
 /** True where the conversation is a person's DM with an agent. */
 export const conversationIsDm = (conversationId: SQL): SQL =>
@@ -43,6 +44,7 @@ export async function timelineReplies(
       JOIN ${conversations} c ON c.id = ct.conversation_id
       WHERE ct.workspace_id = ${window.workspaceId}::uuid
         AND ct.decision = 'reply'
+        AND NOT ${topicIdHidden(sql`ct.topic_id`)}
         AND ${timelineBound({ ...window, cursor }, "conversation_replied", at, sql`ct.id::text`)}
         AND ${conversationSeenBy({ ...window.viewer, userId: null, presentIn: [] }, sql`c`)}
         ${window.agentId === null ? sql`` : sql`AND ct.agent_id = ${window.agentId}::uuid`}

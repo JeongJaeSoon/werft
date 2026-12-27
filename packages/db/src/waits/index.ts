@@ -15,15 +15,18 @@ export { createPostgresWaitArmStore } from "./wait-arm.ts";
 export { createPostgresWaitAuthorStore } from "./wait-authors.ts";
 export {
   endThreadWaitsOfAgent,
+  endWaitsOfAgent,
+  endWaitsOfHandedWork,
   endWaitsOfRestart,
   endWaitsOfSource,
 } from "./wait-ends.ts";
 export { createPostgresWaitListStore } from "./wait-list.ts";
-export { forgetWaitNotes } from "./wait-restart.ts";
+export { forgetNotesOf, forgetWaitNotes } from "./wait-restart.ts";
 export {
   armWait,
   cancelSessionWaits,
   cancelWait,
+  cancelWaitsOf,
   getWait,
   isSessionWait,
   listOpenWaitsOfPlace,

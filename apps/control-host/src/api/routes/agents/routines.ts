@@ -2,6 +2,7 @@ import {
   agentIdParamsSchema,
   createRoutineRequestSchema,
   deleteRoutineResponseSchema,
+  editRoutineRequestSchema,
   getRoutineQuerySchema,
   listRoutinesResponseSchema,
   pauseRoutineResponseSchema,
@@ -10,6 +11,7 @@ import {
   routineDetailSchema,
   routineIdParamsSchema,
   routineReceiptResponseSchema,
+  runRoutineResponseSchema,
   saveRoutineInstructionsRequestSchema,
   setRoutineChannelsRequestSchema,
   setRoutineChannelsResponseSchema,
@@ -106,6 +108,19 @@ export function registerRoutineRoutes(
       body,
     );
     return jsonWithSchema(context, routineReceiptResponseSchema, saved);
+  });
+
+  apiRoute(router, "editRoutine", async (context) => {
+    const params = requireParams(context, routineIdParamsSchema);
+    const body = await parseJsonBody(context, editRoutineRequestSchema);
+    const edited = await service.edit(context.get("caller"), params.id, body);
+    return jsonWithSchema(context, routineReceiptResponseSchema, edited);
+  });
+
+  apiRoute(router, "runRoutine", async (context) => {
+    const params = requireParams(context, routineIdParamsSchema);
+    const opened = await service.runNow(context.get("caller"), params.id);
+    return jsonWithSchema(context, runRoutineResponseSchema, opened, 201);
   });
 
   apiRoute(router, "deleteRoutine", async (context) => {

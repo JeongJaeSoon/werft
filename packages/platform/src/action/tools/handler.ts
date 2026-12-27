@@ -9,28 +9,17 @@ import type { z } from "zod";
 import type { RepositoryAttachmentService } from "../../sessions/index.ts";
 import type { PullRequestService } from "../change-request/pull-request-service.ts";
 import type { PushActor } from "../change-request/push-decision.ts";
-import type { PushRequestService } from "../change-request/push-request-service.ts";
 import type { GitHubWorkService } from "../github/github-work-service.ts";
 
 /** The session services a built-in tool calls, made with the call's authorization. */
 export type GitHubMcpServices = {
-  pushRequests: Pick<
-    PushRequestService,
-    "create" | "get" | "snapshot" | "requestIntent"
-  >;
   pullRequests: Pick<
     PullRequestService,
-    "open" | "schedule" | "read" | "update" | "comment" | "setState" | "merge"
+    "open" | "update" | "comment" | "merge"
   >;
   githubWork: Pick<
     GitHubWorkService,
-    | "dispatch"
-    | "getRun"
-    | "ciStatus"
-    | "hasBranch"
-    | "readPullRequest"
-    | "rerun"
-    | "review"
+    "dispatch" | "hasBranch" | "rerun" | "review"
   >;
   attachments: Pick<RepositoryAttachmentService, "list" | "attach">;
 };
@@ -44,8 +33,6 @@ export type ToolContext = {
   attemptId: string;
   /** What is left of `seconds` counted from the start of the whole call. */
   waitLeft: (seconds: number | undefined) => { waitMs?: number };
-  /** The turn running now, read when the handler asks. */
-  runningTurn: () => Promise<number | null>;
 };
 
 export type ToolArguments<Tool extends GitHubMcpTool> = z.infer<

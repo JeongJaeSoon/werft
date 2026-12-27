@@ -28,7 +28,9 @@
 #                        Web DM turns are sent all through the upgrade and a
 #                        restart of the egress proxies after it; each sent
 #                        while the runtimes or those proxies are replaced must
-#                        be answered once.
+#                        be answered once. No agent's public package downloads
+#                        change, and a new agent starts with them off until an
+#                        admin turns the default on.
 #   UPGRADE_EVIDENCE_DIR
 #                        where FROM_RELEASE leaves the DM turns and the logs of
 #                        the api, slack, runtime and egress proxy Pods, if
@@ -204,10 +206,20 @@ post() {
   curl -sS --fail-with-body "http://127.0.0.1:${API_PORT}$1" -H @"$header" -H 'Content-Type: application/json' \
     -H "Idempotency-Key: $(openssl rand -hex 16)" -d "$2"
 }
+console() { kind_console "${console_port:-$API_PORT}" "$@"; }
+# Each agent and whether its sessions download public packages.
+agent_packages() { console GET /v1/agents | jq -cS '[.items[] | {(.slug): .packages_enabled}] | add'; }
 open_api
 # Every session runs an agent release: the first owner releases the checks'
 # agent and its key, in a 0600 header file, starts the sessions.
 kind_release_key "http://127.0.0.1:${API_PORT}" "$auth" || fail "the checks' agent was not released"
+if [ -z "$FROM_RELEASE" ]; then
+  step "a new installation's agents download public packages"
+  packages="$(agent_packages)"
+  echo "agents: ${packages}"
+  jq -e 'length > 0 and all(.[]; . == true)' <<<"$packages" >/dev/null || fail "an agent of a new installation starts with downloads off"
+  pass
+fi
 # Product timers the scenes outlast, each with its default and the longest a
 # scene spends under it, hooks included (S1 and S3 wait on a permission
 # across upgrades, S4 idles across one; the isolation-check hook adds about
@@ -295,7 +307,7 @@ settle_receipt() {
 step sessions
 new_session() {
   local spec="$1"
-  post /v1/sessions "$(jq -nc --arg m "GATE-SPEC ${spec}" --arg r "$KIND_RELEASE_ID" '{agent_release_id: $r, repository_id: "sample-app", message: $m}')" |
+  post /v1/sessions "$(jq -nc --arg m "GATE-SPEC ${spec}" --arg r "$KIND_AGENT_ID" '{agent_id: $r, repository_id: "sample-app", message: $m}')" |
     jq -r .session_id
 }
 s1="$(new_session '{"id":"upgrade-wait","final":"approved turn done","steps":[{"tool":"Write","input":{"file_path":".kube/up.txt","content":"upgrade\n"}}]}')"
@@ -405,23 +417,16 @@ if [ -n "$FROM_RELEASE" ]; then
     echo "$verdict" | jq -e '.verdict == "proceed" and .affected == []' >/dev/null ||
       fail "upgrade-check did not say proceed with nothing to approve"
   }
-  # console <method> <path> [body]: as the signed-in first owner.
-  console() {
-    local answered
-    answered="$(curl -sS --fail-with-body --max-time 10 -X "$1" "http://127.0.0.1:${console_port:-$API_PORT}$2" -H @"${auth}.approve" \
-      -H "Idempotency-Key: $(openssl rand -hex 16)" ${3:+-H 'Content-Type: application/json' -d "$3"})" ||
-      { echo "$1 $2: ${answered}" >&2; return 1; }
-    printf '%s\n' "$answered"
-  }
   # A forward to a Pod replaced since it was opened answers nothing.
   open_api
-  agent="$(console GET /v1/agents | jq -r --arg r "$KIND_RELEASE_ID" '.. | objects | select(.active_release_id? == $r) | .id')"
-  [[ "$agent" =~ ^[0-9a-f-]{36}$ ]] || fail "the checks' agent was not found: '${agent}'"
-  console PUT "/v1/agents/${agent}/dm/settings" '{"dm_enabled":true}' >/dev/null
-  # On is reached from shadow only.
-  for mode in shadow on; do
-    console POST "/v1/agents/${agent}/slack/notice/rollout" "{\"rollout\":\"${mode}\"}" >/dev/null
-  done
+  kind_dm_agent "$API_PORT"
+  # Public package downloads stay off for the checks' agent and are turned on
+  # for the one with no repository: the upgrade is to keep both.
+  downloads="$(console GET /v1/agents | jq -c '[.items[] | select(.slug | endswith("-norepo"))][0]')"
+  console PATCH "/v1/agents/$(jq -r .id <<<"$downloads")" '{"packages_enabled":true}' >/dev/null
+  packages_before="$(agent_packages)"
+  echo "public package downloads on ${FROM_RELEASE}: ${packages_before}"
+  jq -e '[.[]] | sort == [false, true]' <<<"$packages_before" >/dev/null || fail "not one agent with downloads off and one with them on"
   runtime_pods() {
     k get pods -l app.kubernetes.io/component=conversation-runtime -o json |
       jq -r '.items[] | select(.metadata.deletionTimestamp == null) | "\(.metadata.name) \(.spec.containers[0].image)"' | sort
@@ -585,7 +590,7 @@ if [ -n "$FROM_RELEASE" ]; then
     local message
     while read -r message; do
       console GET "/v1/agents/${agent}/dm/topics/$(jq -r .topic_id <<<"$message")" |
-        jq -c --argjson m "$message" '$m + {turns: [.messages[] | select(.id == $m.id) | .turns[] | {attempt, state, decision, end_reason, started_at, ended_at}]}'
+        jq -c --argjson m "$message" '$m + {turns: [.messages[] | select(.id == $m.id) | .turns[] | {id, attempt, state, decision, end_reason, started_at, ended_at, answered: (.answer != null)}]}'
     done <"$work/dm-sent.jsonl"
   }
   for _ in $(seq 1 30); do
@@ -606,23 +611,52 @@ if [ -n "$FROM_RELEASE" ]; then
     echo "DM turns sent in the ${phase} phase: $(tally_of "$phase")"
   done
   echo "DM turns in all: $(tally_of "")"
-  # Every message that took anything but one turn, and each turn a runtime failed.
+  # Every message that took anything but one turn.
   jq -c 'select((.turns | length) != 1 or .turns[0].decision != "reply")' "$work/dm-turns.jsonl"
-  grep -h 'conversation_turn\.ended.*"failed"\|conversation_turn\.report_failed\|serve_failed\|runner_failed\|Proxy stopping cut' "$work"/pod-*.log || true
+  grep -h 'conversation_turn\.report_failed\|serve_failed\|runner_failed\|Proxy stopping cut' "$work"/pod-*.log || true
+  turn_sql() { k exec deploy/postgres -- psql -U postgres -d sessions -Atc "$1" </dev/null; }
+  # calls_of <condition>: the model calls of those turns.
+  calls_of() {
+    turn_sql "SELECT 'its model call: ' || c.state || ', started ' || coalesce(c.started_at::text, '-') || ', ended ' || coalesce(c.ended_at::text, '-') || ', call ' || c.id
+      FROM conversation_calls c JOIN conversation_turns t ON t.id = c.conversation_turn_id
+      WHERE $1 ORDER BY c.created_at"
+  }
+  # Each turn a runtime failed, beside what the server kept of it. The server
+  # keeps a decision as the reply tool is called, so a turn whose last model
+  # call failed after that was answered, and the tallies count it as decided.
+  # Runtimes before v0.6.20 log the turn's id as turn_id.
+  grep -h 'conversation_turn\.ended.*"failed"' "$work"/pod-*.log |
+    jq -r '"\(.conversation_turn_id // .turn_id) \(.timestamp) \(.version) \(.fields.reason) \(.fields.detail // "-") \(.fields.duration_ms)"' >"$work/dm-failed-turns" || true
+  : >"$work/dm-answered-first"
+  tried_again=0
+  while read -r turn at version reason detail took; do
+    decision="$(turn_sql "SELECT coalesce(decision, 'none') FROM conversation_turns WHERE id = '${turn}'")" || decision=unknown
+    if [ "$decision" = none ]; then tried_again=$((tried_again + 1)); else echo "$turn" >>"$work/dm-answered-first"; fi
+    echo "failed turn ${turn}: ${at}, runtime ${version}, ${reason}/${detail} after ${took} ms, decision ${decision}"
+    calls_of "t.id = '${turn}'" | tee "$work/dm-calls" || true
+    while read -r call; do
+      grep -F "$call" "$work"/pod-*.log | sed -n 's|.*/pod-||; 1,20p' || true
+    done < <(sed -n 's/.*, call //p' "$work/dm-calls")
+  done <"$work/dm-failed-turns"
+  # answers: how many the person was given to the message of each such turn.
+  answers="$(jq -sc --rawfile failed "$work/dm-answered-first" '($failed | split("\n")) as $failed
+    | [.[] | select(any(.turns[]; .id | IN($failed[]))) | [.turns[] | select(.answered)] | length]' "$work/dm-turns.jsonl")"
+  echo "turns a runtime failed: $(jq length <<<"$answers") after their answer was recorded, ${tried_again} before it"
+  echo "answers the person got to each message whose turn failed after its answer: ${answers}"
+  jq -e --argjson turns "$(grep -c . "$work/dm-answered-first" || true)" 'length == $turns and all(. == 1)' <<<"$answers" >/dev/null ||
+    fail "a turn that failed after its answer was recorded lost the answer or gave it twice"
   # A message no turn answered: whether a model call of it was left open, which
-  # is not tried again, and what the api and the proxies warned of. The run may
-  # still pass, so the workflow is told to keep the logs all the same.
+  # is not tried again.
   jq -r 'select(all(.turns[]; .decision != "reply")) | "\(.id) \(.topic_id) \(.phase)"' "$work/dm-turns.jsonl" >"$work/dm-unanswered"
-  if [ -s "$work/dm-unanswered" ]; then
-    while read -r message topic phase; do
-      echo "::warning::DM ${message}, sent in the ${phase} phase, was not answered"
-      k exec deploy/postgres -- psql -U postgres -d sessions -Atc \
-        "SELECT 'its model call: ' || c.state || ', started ' || coalesce(c.started_at::text, '-') || ', ended ' || coalesce(c.ended_at::text, '-')
-         FROM conversation_calls c JOIN conversation_turns t ON t.id = c.conversation_turn_id
-         WHERE t.topic_id = '${topic}' ORDER BY c.started_at" </dev/null || true
-    done <"$work/dm-unanswered"
+  while read -r message topic phase; do
+    echo "::warning::DM ${message}, sent in the ${phase} phase, was not answered"
+    calls_of "t.topic_id = '${topic}'" || true
+  done <"$work/dm-unanswered"
+  # What the api and the proxies warned of. The run may still pass, so the
+  # workflow is told to keep the logs all the same.
+  if [ -s "$work/dm-unanswered" ] || [ -s "$work/dm-failed-turns" ]; then
     grep -H '"level":"\(warn\|error\)"' "$work"/pod-*-api-*.log "$work"/pod-*-egress-proxy-*.log | sed 's|.*/pod-||' | tail -n 150 || true
-    [ -z "${GITHUB_OUTPUT:-}" ] || echo "unanswered=true" >>"$GITHUB_OUTPUT"
+    [ -z "${GITHUB_OUTPUT:-}" ] || echo "failed_turns=true" >>"$GITHUB_OUTPUT"
   fi
   # The worker phase replaces the runtimes and nothing else. The release's egress
   # proxy may cut the model calls under way, so the counts of the first two
@@ -652,6 +686,58 @@ if [ -n "$FROM_RELEASE" ]; then
   lost="$(jq -s '[.[] | select(.phase | startswith("proxy") | not) | .turns[] | select(.end_reason == "lease_expired")] | length' "$work/dm-turns.jsonl")"
   jq -e --argjson lost "$lost" '.answered_twice == 0 and $lost == 0 and (.ends.not_taken // 0) == 0' <<<"$tally" >/dev/null ||
     fail "the upgrade lost a turn with its runtime, or answered one twice: ${tally}"
+  pass
+
+  # Only a new installation starts with public package downloads on.
+  step "the upgrade turns no public package downloads on"
+  packages_after="$(agent_packages)"
+  echo "public package downloads after the upgrade: ${packages_after}"
+  [ "$packages_after" = "$packages_before" ] || fail "the upgrade changed an agent's downloads: ${packages_before}"
+  # said <sid> <text>: a tool's answer in the session's events holds it.
+  said() {
+    local _
+    for _ in $(seq 1 10); do
+      curl -sSN --max-time 6 "http://127.0.0.1:${API_PORT}/v1/sessions/$1/events" -H @"$auth" 2>/dev/null >"$work/said" || true
+      grep -oE -m 1 "$2" "$work/said" | sed -n 1p && return 0
+    done
+    fail "session $1 never said '$2'"
+  }
+  # download <id>: a prompt that asks the npm registry; npm keeps a refusal's
+  # reason to itself, and curl shows it.
+  download() {
+    # shellcheck disable=SC2016
+    jq -nc --arg id "$1" '"GATE-SPEC " + ({id: $id, steps: [{tool: "Bash", input: {description: "ask the npm registry",
+      command: "npm view is-odd@3.0.1 dist.tarball 2>&1; curl -sS \"$(npm config get registry)is-odd\" | cut -c 1-600"}}], final: "asked"} | tojson)'
+  }
+  post "/v1/sessions/${s2}/messages" "$(jq -nc --argjson m "$(download upgrade-off)" '{message: $m}')" >/dev/null
+  wait_turn "$s2" 3
+  said "$s2" 'packages_off'
+  echo "S2, whose agent has downloads off, was refused by the registry route"
+  # S1's worker goes, so that the next one fits the node.
+  paused="$(post "/v1/sessions/${s1}/pause" "$(jq -nc --argjson r "$(get "/v1/sessions/${s1}" | jq .revision)" '{expected_revision: $r, reason: "upgrade test"}')")"
+  settle_receipt "$(jq -r .receipt_id <<<"$paused")" pause
+  s5="$(post /v1/sessions "$(jq -nc --argjson m "$(download upgrade-on)" --arg a "$(jq -r .id <<<"$downloads")" '{agent_id: $a, message: $m}')" | jq -r .session_id)"
+  wait_turn "$s5" 1
+  said "$s5" 'is-odd-3\.0\.1\.tgz'
+  echo "a session of the agent with downloads on got its answer"
+
+  model="$(console GET /v1/connections | jq -r '.items[0].models[0]')"
+  # new_agent <slug>: whether an agent made now starts with downloads on.
+  new_agent() {
+    console POST /v1/agents "$(jq -nc --arg s "$1" --arg model "$model" --argjson a "$downloads" '{slug: $s, name: $s, managing_team_id: $a.managing_team_id,
+      card: {role: "upgrade check", instructions: "Answer briefly.", language: "en", model: $model, capabilities: {mcp: null}, rules: []}}')" |
+      jq .agent.packages_enabled
+  }
+  made="$(new_agent upgrade-made)"
+  echo "an agent made after the upgrade: ${made}"
+  [ "$made" = false ] || fail "an agent made after the upgrade starts with downloads ${made}"
+  workspace="$(jq -r .workspace_id <<<"$downloads")"
+  console POST "/v1/workspaces/${workspace}/new-agent-packages" '{"new_agent_packages":true}'
+  made="$(new_agent upgrade-made-on)"
+  echo "an agent made after an admin turned the default on: ${made}"
+  [ "$made" = true ] || fail "an agent made after an admin turned the default on starts with downloads ${made}"
+  [ "$(agent_packages | jq -c --argjson b "$packages_before" 'with_entries(select(.key | in($b)))')" = "$packages_before" ] ||
+    fail "the default changed an agent that existed: $(agent_packages)"
   pass
   exit 0
 fi

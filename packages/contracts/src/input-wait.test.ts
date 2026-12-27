@@ -145,7 +145,7 @@ describe("the public wait contract", () => {
 
   test("a session may ask for its own waits, within the installation's bound", () => {
     const create = {
-      agent_release_id: `sha256:${"a".repeat(64)}`,
+      agent_id: crypto.randomUUID(),
       message: "hello",
     };
     expect(

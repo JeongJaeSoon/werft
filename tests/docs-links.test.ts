@@ -367,6 +367,8 @@ const SHELL_DEFAULTS = new RegExp(String.raw`\$\{(${NAME}):[-?]`, "g");
 
 /** Names the scan finds that no operator sets, each with why. */
 const NOT_SETTINGS: Record<string, string> = {
+  API_MAX_REPLICAS:
+    "filled in by the chart and Compose from how many apis they run, not an operator setting",
   DOCKER_BACKEND_TEST_HELPER_IMAGE: "tests only",
   EXECUTION_TEST_SHARED_NETWORK:
     "test stacks only (tests/e2e/compose.yml): one worker network for a measuring run, no network isolation between sessions",

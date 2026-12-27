@@ -405,6 +405,8 @@ export function RecoveryDecisions({
     session.revision !== decidedOn &&
     // Stopped before its first answer, it goes on from its own notice.
     session.stopped_before_answer == null &&
+    // Cut off after its last save, it goes on with the next message.
+    session.continues_from_save == null &&
     (taken !== undefined || session.admission_state === "recovery_required");
   const restoreGivenUp =
     taken?.includes("retry_restore") ??
@@ -967,6 +969,7 @@ export function PendingAnswers({
                     title: (tool) => t("session.pending.permission", { tool }),
                     heading: t("session.pending.approval"),
                     summary: (verb) => t(verb.key, verb.params),
+                    toAgent: t("session.pending.toAgent"),
                     classifier: {
                       blocked: t("session.pending.classifierBlocked"),
                       unavailable: t("session.pending.classifierUnavailable"),
@@ -981,7 +984,6 @@ export function PendingAnswers({
                     inputNames: {
                       tool: t("session.input.tool"),
                       change: t("session.input.change"),
-                      branch: t("session.input.branch"),
                       reason: t("session.input.reason"),
                     },
                     expires: expiresFor(request),
@@ -1122,6 +1124,8 @@ export interface SessionControlsProps extends SessionActionProps {
   readonly session: SessionDetailData;
   /** The session was started over: the chat has a line of it now. */
   readonly onRestarted?: () => void;
+  /** What else its end stops, said after what an end does. */
+  readonly endsToo?: string | undefined;
   /** Drawn before the commands, on their line. */
   readonly lead?: ReactNode;
 }
@@ -1133,6 +1137,7 @@ export function SessionControls({
   unavailable,
   refusal,
   onRestarted,
+  endsToo,
 }: SessionControlsProps) {
   const { t } = useBlockText();
   const control = useSessionControl(session.id);
@@ -1306,7 +1311,7 @@ export function SessionControls({
           if (!control.isPending && !open) setConfirmingFor(null);
         }}
         title={t("session.control.terminate.title")}
-        consequence={t("session.control.terminate.consequence")}
+        consequence={[t("session.control.terminate.consequence"), endsToo]}
         confirmLabel={t("session.control.terminate.confirm")}
         cancelLabel={t("session.control.cancel")}
         tone="danger"

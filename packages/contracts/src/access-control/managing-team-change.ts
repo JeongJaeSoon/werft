@@ -38,6 +38,8 @@ export const agentOwnSecretSchema = z
     ),
     methods: methodsSchema,
     path_patterns: z.array(z.string()),
+    /** Absent from a change an earlier release kept. */
+    follows_allowed: z.boolean().optional(),
     updated_at: timestampSchema,
     updated_by: z.uuid().nullable(),
   })

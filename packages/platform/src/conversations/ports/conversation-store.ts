@@ -20,8 +20,10 @@ export type JudgmentBufferPlace = {
   channelState: ConversationChannelState;
   /** The agent's whole workspace is emergency-stopped. */
   workspaceStopped?: boolean;
-  /** The switch is the `shadow` of the day the agent got by itself. */
+  /** The switch is the `shadow` an older version kept a first day in. */
   shadowListening?: boolean;
+  /** Its first day has not begun: it hears mentions alone until then. */
+  awaitsInvite?: boolean;
 };
 
 /**

@@ -152,12 +152,6 @@ export async function databaseCatalog(options: {
   );
 }
 
-/**
- * What an operator command prints when a stored secret does not open: the
- * key it was given is not the one the API sealed with. Names no value.
- */
-export const MASTER_KEY_MISMATCH = `master_key_mismatch: a stored secret does not open with this ${SECRET_KEY_SETTING}; give the command the key the API runs with, in ${SECRET_KEY_SETTING} or a file named by ${SECRET_KEY_FILE_SETTING}`;
-
 export type MasterKeyErrorCode =
   | "master_key_missing"
   | "master_key_invalid"
@@ -172,13 +166,6 @@ export class MasterKeyError extends Error {
   ) {
     super(message);
   }
-}
-
-/** Whether either setting names a key; Compose passes an unset variable through as empty. */
-export function masterKeyConfigured(
-  env: Record<string, string | undefined>,
-): boolean {
-  return Boolean(env[SECRET_KEY_SETTING] || env[SECRET_KEY_FILE_SETTING]);
 }
 
 /**

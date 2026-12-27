@@ -20,27 +20,39 @@ export type EndingWorkOutcome =
 
 /** Names only: never what a call sent. */
 export type EndingWork =
+  | { kind: "push"; pushId: string; outcome: EndingWorkOutcome }
   | {
-      kind: "push" | "pull_request";
-      pushRequestId: string;
+      kind: "tool";
+      server: string;
+      tool: string;
       outcome: EndingWorkOutcome;
+      /** When it was called, for the one call GitHub can say the end of. */
+      calledAt?: string;
     }
-  | { kind: "tool"; server: string; tool: string; outcome: "unknown" }
   | { kind: "other"; outcome: "unknown" };
 
-/** A push or pull request GitHub is asked about, for one ended session. */
-export type EndingLook = {
-  kind: "push" | "pull_request";
-  pushRequestId: string;
-  repositoryId: string;
-  branch: string;
-  commit: string;
-};
+/** What GitHub is asked of one session's work. */
+export type EndingLook =
+  | {
+      of: "push";
+      pushId: string;
+      repositoryId: string;
+      branch: string;
+      /** Null when the push deleted the branch. */
+      commit: string | null;
+    }
+  | {
+      /** Whether the call that opens a pull request opened one. */
+      of: "pull_request";
+      calledAt: Date;
+      /** Every branch the session pushed: one of them is its head. */
+      branches: readonly { repositoryId: string; branch: string }[];
+    };
 
-export type EndingAnswer = {
-  pushRequestId: string;
-  outcome: "done" | "not_done" | "unknown";
-};
+export type EndingAnswer = (
+  | { of: "push"; pushId: string }
+  | { of: "pull_request" }
+) & { outcome: "done" | "not_done" | "unknown" };
 
 /** An ended session's notice as the inbox of the person it is for lists it. */
 export type UnseenEndingNotice = {

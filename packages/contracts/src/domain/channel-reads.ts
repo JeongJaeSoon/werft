@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { channelNameWithheldSchema } from "../agents/surfaces.ts";
 import { timestampSchema } from "../shared/index.ts";
 
 // What a conversation turn read of its chat's other channels: which channel,
@@ -77,7 +78,11 @@ export const CHANNEL_READ_TOOL_VALUES = [
 export type ChannelReadTool = (typeof CHANNEL_READ_TOOL_VALUES)[number];
 
 const channelReadFromSchema = z
-  .object({ id: z.string(), name: z.string().nullable() })
+  .object({
+    id: z.string(),
+    name: z.string().nullable(),
+    is_private: channelNameWithheldSchema,
+  })
   .strict();
 /**
  * The other channels an answer was made from, for the line under it: those
@@ -93,6 +98,11 @@ export const answerChannelsReadSchema = z
     search: z.array(channelReadFromSchema),
     /** Absent when `search` is empty. */
     found_at: timestampSchema.optional(),
+    /**
+     * The search was an earlier turn's of the same conversation, not of the
+     * turn what this is of was made in.
+     */
+    in_conversation: z.literal(true).optional(),
   })
   .strict();
 export type AnswerChannelsRead = z.infer<typeof answerChannelsReadSchema>;

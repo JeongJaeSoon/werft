@@ -6,6 +6,8 @@ const UNDECIDED = [
   "closed",
   "stopped",
   "workspaceStopped",
+  // A push request an update ended unsent.
+  "notPushed",
 ] as const;
 
 /** How a request ended, as its card says once it is settled. */
@@ -36,6 +38,7 @@ export function slackSettledResult(
 ): SlackPromptResult | null {
   if (display.kind === "push") {
     if (display.state === "requested") return null;
+    if (display.endedUnsent) return "notPushed";
     return display.state === "rejected" ? "rejected" : "approved";
   }
   if (display.state === "open") return null;

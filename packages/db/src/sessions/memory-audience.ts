@@ -10,6 +10,7 @@ import {
   insideAgent,
   openedToTeam,
   openToWorkspace,
+  readScope,
 } from "../access-control/index.ts";
 import type { MemoryReaders, SlackAudience } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
@@ -20,11 +21,8 @@ type Agent = { workspaceId: string; agentId: string };
 
 const UNKNOWN: MemoryAudience = { kind: "unknown" };
 
-const scopeOf = (stored: string | null): SessionShareScope | "unknown" =>
-  stored === null
-    ? "workspace"
-    : (SESSION_SHARE_SCOPE_VALUES.find((scope) => scope === stored) ??
-      "unknown");
+const scopeOf = (stored: string): SessionShareScope | "unknown" =>
+  SESSION_SHARE_SCOPE_VALUES.find((scope) => scope === stored) ?? "unknown";
 
 /**
  * The live team that manages the agent now, with whether `userId` is inside
@@ -86,7 +84,7 @@ export async function sessionAudiences(
   readers: MemoryReaders,
 ): Promise<{ audiences: MemoryAudience[]; personUserId: string | null }> {
   const [row] = rowsOf<{
-    scope: string | null;
+    scope: string;
     behind: boolean;
     parent_kind: ConversationKind | null;
     parent_team: string | null;
@@ -95,8 +93,7 @@ export async function sessionAudiences(
     open: boolean;
   }>(
     await db.execute(sql`
-      SELECT (SELECT sh.scope FROM session_shares sh
-          WHERE sh.session_id = sessions.id) AS scope,
+      SELECT ${readScope(sql`${sessions}`)} AS scope,
         ${behindPrivateChannel} AS behind,
         parent.kind AS parent_kind, parent.team_id AS parent_team,
         parent.channel_id AS parent_channel, parent.person_user_id,
@@ -122,12 +119,13 @@ export async function sessionAudiences(
   if (row.parent_kind === "dm") {
     return { audiences: [await person(), ...slack], personUserId };
   }
-  const web = await sharedAudience();
+  const web = await sharedAudience(scopeOf(row.scope));
   return { audiences: web === null ? slack : [web, ...slack], personUserId };
 
   /** Who its share lets in past a channel's door; null for no one but those in the channel. */
-  async function sharedAudience(): Promise<MemoryAudience | null> {
-    const scope = scopeOf(row?.scope ?? null);
+  async function sharedAudience(
+    scope: SessionShareScope | "unknown",
+  ): Promise<MemoryAudience | null> {
     const inChannel = row?.parent_kind === "channel";
     switch (scope) {
       case "private":

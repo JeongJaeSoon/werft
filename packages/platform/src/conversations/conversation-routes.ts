@@ -10,8 +10,13 @@ import {
   type AuthorizationPolicy,
   SessionServiceError,
 } from "../access-control/index.ts";
+import { dataBlock } from "../data-block.ts";
 import type { SessionService } from "../sessions/index.ts";
 import type { WokenBy } from "../sessions/ports/session-unit-of-work.ts";
+import {
+  type CodeChannelJudge,
+  keptFromCodeChannel,
+} from "./code-channel-work.ts";
 import {
   CONNECT_REASONS,
   type ConversationTurnSurfaceSubject,
@@ -19,7 +24,6 @@ import {
   RETRYABLE_SESSION_CODES,
   reasonCodeOf,
 } from "./conversation-tasks.ts";
-import { dataBlock } from "./data-block.ts";
 import { messageOrigin } from "./message-origin.ts";
 import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
 import type { CarriedAuthors } from "./text-authors.ts";
@@ -69,12 +73,16 @@ export type ConversationRouteTaskThread = {
 };
 
 /**
- * The named task as the effect finds it: open in a thread, with the message
- * that opened that thread's link, or a standalone session of the DM's person,
- * which the hand-off binds to the turn's DM thread.
+ * The named task as the effect finds it: open in a thread, with that thread's
+ * link and the message that opened it, or a standalone session of the DM's
+ * person, which the hand-off binds to the turn's DM thread.
  */
 export type ConversationRouteTask =
-  | (ConversationRouteTaskThread & { kind: "linked"; openedByTs: string })
+  | (ConversationRouteTaskThread & {
+      kind: "linked";
+      linkId: string;
+      openedByTs: string;
+    })
   | { kind: "standalone" };
 
 /** Why a standalone session could not be bound to the turn's DM thread. */
@@ -94,7 +102,7 @@ export interface ConversationRouteStore {
    * running beside this one, whatever has changed since.
    */
   handed(route: PendingConversationRoute): Promise<boolean>;
-  /** A message the turn read is marked deleted. */
+  /** A message the turn read is marked deleted, or an admin hid its thread. */
   sourceDeleted(route: PendingConversationRoute): Promise<boolean>;
   /**
    * The request the turn's runtime was given, in the person's words alone:
@@ -181,6 +189,7 @@ export async function routeConversationTurn(
     authorization: Pick<AuthorizationPolicy, "authorize">;
     sessions: Pick<SessionService, "appendMessage">;
     carriedAuthors: CarriedAuthors;
+    codeChannels: CodeChannelJudge;
     /** An ephemeral line to the requester; false when Slack did not take it. */
     tellRequester(
       route: PendingConversationRoute,
@@ -199,7 +208,7 @@ export async function routeConversationTurn(
   const route = await deps.store.pending(turnId);
   if (route === null) return "none";
   const ids = {
-    turn_id: turnId,
+    conversation_turn_id: turnId,
     agent_id: route.agentId,
     session_id: route.sessionId,
   };
@@ -276,30 +285,37 @@ export async function routeConversationTurn(
   }
   // Closed since, or never this conversation's.
   if (task === null) return told("failed", "routeFailed", "task_not_open");
-
-  const requestId = deps.newRequestId?.() ?? crypto.randomUUID();
-  const refused = async (reason: string | undefined) => {
+  const refused = async (
+    reason: string | undefined,
+    notice = routeRefusalNotice(reason, deps.connectUrl),
+  ) => {
     deps.logger.info("Conversation turn refused by its task", {
       ...ids,
       reason,
     });
     if (await deps.store.handed(route)) return routed(task);
-    const heard = await deps.tellRequester(
-      route,
-      routeRefusalNotice(reason, deps.connectUrl),
-    );
-    if (
-      await deps.store.settle(
-        route,
-        "refused",
-        heard ? null : "routeFailed",
-        null,
-      )
-    ) {
+    const heard = await deps.tellRequester(route, notice);
+    const line =
+      notice.message === "codeChannelInputHeld"
+        ? notice.message
+        : "routeFailed";
+    if (await deps.store.settle(route, "refused", heard ? null : line, null)) {
       return "refused" as const;
     }
     return settledElsewhere();
   };
+  if (
+    task.kind === "linked" &&
+    (await keptFromCodeChannel(deps.codeChannels, task, thread))
+  ) {
+    const reason = "code_channel_audience";
+    // Whoever asked may not be there as a turn wakes: the thread is told.
+    return route.wokenBy === null
+      ? refused(reason, { message: "codeChannelInputHeld" })
+      : told("refused", "codeChannelWokenHeld", reason);
+  }
+
+  const requestId = deps.newRequestId?.() ?? crypto.randomUUID();
   const decision = await deps.authorization.authorize({
     action: "session.submit",
     subject: subject.subject,

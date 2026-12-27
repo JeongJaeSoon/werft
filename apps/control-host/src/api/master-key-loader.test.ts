@@ -17,7 +17,7 @@ const SETTING_CONSTANTS = new Set([
   "SECRET_KEY_FILE_SETTING",
 ]);
 /** Every entry point that opens stored secrets. */
-const KEY_READERS = ["api/server.ts", "slack/main.ts", "cli/slack-app.ts"];
+const KEY_READERS = ["api/server.ts", "slack/main.ts"];
 
 function nameOf(node: ts.Node | undefined): string | null {
   if (node === undefined) return null;

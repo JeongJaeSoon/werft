@@ -40,6 +40,7 @@ import {
 } from "./fence.ts";
 import { awaitingLaunch, readLineFacts, workRanLong } from "./line-facts.ts";
 import { turnQueueRead } from "./queue-keys.ts";
+import { holdsExecutionSlot } from "./warm-launches.ts";
 
 /**
  * Whether a session takes no new turn, whatever waits for it; the turn its
@@ -241,7 +242,7 @@ export async function handsSlotBack(
           ${DB_NOW_EPOCH_MS} AS now_ms,
           ${workRanLong(session.id, longWork)} AS mine_long
         FROM ${workerLaunches}
-        WHERE ${workerLaunches.slotReleasedAt} IS NULL
+        WHERE ${holdsExecutionSlot()}
       `),
     );
     if (seat === undefined) return false;

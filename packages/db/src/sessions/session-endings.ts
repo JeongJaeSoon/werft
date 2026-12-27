@@ -7,8 +7,10 @@ import {
   receiptActorSchema,
   slackDateTime,
   TURN_WORKER_GONE_REASON,
+  type UnconfirmedWork,
   type UserId,
   type UserLocale,
+  WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
 import {
   type AnswerMembershipCheck,
@@ -23,12 +25,17 @@ import {
   turnRowPlace,
   turnSubmitter,
 } from "../access-control/index.ts";
-import { type EndedPush, endedPushesOf } from "../action/index.ts";
+import {
+  type EndedPush,
+  endedPushesOf,
+  pushIdsOfTurn,
+} from "../action/index.ts";
 import { agentNameOfRelease } from "../agents/index.ts";
 import { DB_NOW, dbNow } from "../db-clock.ts";
 import { listedTo, toolRulesOf } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import {
+  controlIntents,
   pendingRequests,
   receipts,
   sessionEndingNotices,
@@ -44,6 +51,7 @@ import {
   type ApprovalWaitSubjects,
   tellParkExpired,
 } from "./approval-reminders.ts";
+import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import {
   finishClose,
   recordDrainedTaskClose,
@@ -55,13 +63,15 @@ import {
   causeOf,
   type EndingMessages,
   kindsOf,
+  namedWork,
   unconfirmedOf,
   unconfirmedWorkOf,
 } from "./ending-rows.ts";
 import { eventWithNeutralFields } from "./event-payload.ts";
-import { sessionHidden } from "./hidden-session.ts";
+import { tellsGitHubCallEnd } from "./github-call-ends.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
 import { ranOutLive } from "./pending-status.ts";
+import { askedNoMore, goOnFromSave, savedPointOf } from "./saved-point.ts";
 import { recordStatus } from "./session-events.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 import { usedSubjectOf } from "./workspace-mcp-egress.ts";
@@ -69,8 +79,8 @@ import { usedSubjectOf } from "./workspace-mcp-egress.ts";
 /**
  * How long an ending waits, from its execution's end, for the platform to
  * finish a push it had begun and for GitHub to answer, before the person is
- * told that nobody could confirm it: a push runner's lease, after which the
- * platform itself stops counting on it.
+ * told that nobody could confirm it. Longer than a push is taken to be under
+ * way (openPushIdsOf), so GitHub is asked first.
  */
 export const ENDING_CONFIRM_MS = 15 * 60_000;
 const LOOK_AGAIN_MS = 30_000;
@@ -107,7 +117,22 @@ export type SessionEndingParts = OutsideStopParticipation &
       tx: Database,
       notice: EndingNotice,
     ): Promise<"enqueued" | "duplicate" | "no_app">;
+    /**
+     * Tells the session's own thread, once, that it waits at its last save.
+     * False when it has none its answers go to: whoever asked is told
+     * instead.
+     */
+    tellAtSave(tx: Database, notice: AtSaveNotice): Promise<boolean>;
   };
+
+/** What the thread of a session that waits at its last save is told. */
+export type AtSaveNotice = {
+  endingId: string;
+  sessionId: string;
+  turnId: number | null;
+  savedAt: Date;
+  work: readonly UnconfirmedWork[];
+};
 
 type EndingRow = typeof sessionEndings.$inferSelect;
 type SessionRow = typeof sessions.$inferSelect;
@@ -181,6 +206,19 @@ async function settle(
       .set(values)
       .where(eq(sessionEndings.receiptId, ending.receiptId));
   };
+  if (ending.savedAt !== null) {
+    if (
+      ending.continuedAt !== null ||
+      session.admissionState !== "closed" ||
+      ending.toldAt !== null
+    ) {
+      return settleAtSave(tx, parts, session, ending, now);
+    }
+    // Closed before anyone was told of the work it waited on: told as of any
+    // closed session.
+    await save({ savedAt: null });
+    ending = { ...ending, savedAt: null };
+  }
   if (
     session.admissionState === "closing" ||
     (session.admissionState === "closed" && session.executionId !== null)
@@ -201,39 +239,13 @@ async function settle(
   const calls =
     ending.work === null
       ? await cutTurnCalls(tx, session, ending.turnId, late)
-      : ending.work.filter(
-          (item) => item.kind === "tool" || item.kind === "other",
-        );
+      : ending.work.filter((item) => item.kind !== "push");
   // The stream's last calls are not all read yet.
   if (calls === null) {
     await save({ goneAt, nextLookAt: inMs(LOOK_AGAIN_MS) });
     return false;
   }
-  const pushes = await endedPushesOf(tx, {
-    sessionId: session.id,
-    ids: ending.openPushIds,
-    since: ending.createdAt,
-  });
-  const before = new Map(
-    (ending.work ?? []).flatMap((item) =>
-      "pushRequestId" in item ? [[item.pushRequestId, item] as const] : [],
-    ),
-  );
-  const read = pushes.map((push): EndingWork => {
-    const known = before.get(push.id);
-    return {
-      kind: push.step,
-      pushRequestId: push.id,
-      outcome:
-        push.state !== "lost"
-          ? push.state
-          : known === undefined ||
-              known.kind !== push.step ||
-              known.outcome === "open"
-            ? "unread"
-            : known.outcome,
-    };
-  });
+  const { pushes, read } = await pushesOf(tx, ending);
   const work = [...calls, ...read];
   const unread = work.some((item) => item.outcome === "unread");
   const open = work.some((item) => item.outcome === "open");
@@ -267,13 +279,108 @@ async function settle(
   return tell(tx, parts, session, { ...ending, goneAt }, left, pushes);
 }
 
-async function hidden(tx: Database, sessionId: string): Promise<boolean> {
-  const [row] = rowsOf(
-    await tx.execute(
-      sql`SELECT 1 FROM sessions s WHERE s.id = ${sessionId}::uuid AND ${sessionHidden("s")}`,
+/** The ending's pushes, and how each stands by the platform's own record. */
+async function pushesOf(tx: Database, ending: EndingRow) {
+  const pushes = await endedPushesOf(tx, {
+    sessionId: ending.sessionId,
+    ids: ending.openPushIds,
+    since: ending.createdAt,
+  });
+  const before = new Map(
+    (ending.work ?? []).flatMap((item) =>
+      item.kind === "push" ? [[item.pushId, item] as const] : [],
     ),
   );
-  return row !== undefined;
+  const read = pushes.map(
+    (push): EndingWork => ({
+      kind: "push",
+      pushId: push.id,
+      outcome: pushOutcome(push, before.get(push.id)),
+    }),
+  );
+  return { pushes, read };
+}
+
+/**
+ * One look at a session that waits at its last save (cut-turn-wait.ts). Once
+ * all its work is confirmed it goes on from there. When something nobody can
+ * look up is left, or GitHub has not said in time, its people are told once,
+ * and from then on only a person's message takes it on. A session that went
+ * on meanwhile, whoever took it, is left as it is.
+ */
+async function settleAtSave(
+  tx: Database,
+  parts: SessionEndingParts,
+  session: SessionRow,
+  ending: EndingRow,
+  now: Date,
+): Promise<boolean> {
+  const save = async (values: Partial<EndingRow>) => {
+    await tx
+      .update(sessionEndings)
+      .set(values)
+      .where(eq(sessionEndings.receiptId, ending.receiptId));
+  };
+  if (
+    ending.continuedAt !== null ||
+    ending.toldAt !== null ||
+    session.admissionState !== "recovery_required"
+  ) {
+    await save({ nextLookAt: null, readDueAt: null });
+    return false;
+  }
+  const { pushes, read } = await pushesOf(tx, ending);
+  const work = [
+    ...read,
+    ...(ending.work ?? []).filter((item) => item.kind !== "push"),
+  ];
+  const has = (outcome: EndingWork["outcome"]) =>
+    work.some((item) => item.outcome === outcome);
+  if (!has("unread") && !has("open") && !has("unknown")) {
+    const point = await savedPointOf(tx, session);
+    if (point === null) await save({ work, nextLookAt: null });
+    else {
+      const waited = { receiptId: ending.receiptId, work };
+      await goOnFromSave(tx, session, point, { waited, work, now });
+    }
+    return false;
+  }
+  const since = (ending.goneAt ?? ending.createdAt).getTime();
+  if (!has("unknown") && now.getTime() < since + ENDING_CONFIRM_MS) {
+    await save({
+      work,
+      nextLookAt: new Date(now.getTime() + LOOK_AGAIN_MS),
+      // One a read is under way for keeps its lease.
+      readDueAt: has("unread") ? (ending.readDueAt ?? now) : null,
+    });
+    return false;
+  }
+  const settled = askedNoMore(work);
+  await save({
+    work: settled,
+    toldAt: now,
+    nextLookAt: null,
+    readDueAt: null,
+  });
+  if (await hidden(tx, session.id)) return false;
+  const left = unconfirmedOf(settled);
+  const told = await parts.tellAtSave(tx, {
+    endingId: ending.receiptId,
+    sessionId: session.id,
+    turnId: ending.turnId,
+    savedAt: ending.savedAt ?? ending.createdAt,
+    work: await namedWork(tx, left),
+  });
+  return told || tell(tx, parts, session, ending, left, pushes);
+}
+
+async function hidden(tx: Database, sessionId: string): Promise<boolean> {
+  const [row] = rowsOf<{ hidden: boolean }>(
+    await tx.execute(
+      sql`SELECT ${sessionCleanedUp(sql`${sessionId}::uuid`)} AS hidden`,
+    ),
+  );
+  return row?.hidden === true;
 }
 
 /**
@@ -365,7 +472,11 @@ type Call = {
     | { connection_owner: null }
     | Parameters<typeof usedSubjectOf>[0]
   )[];
+  /** When it went out, of the only call no receipt says the end of. */
+  only_at: Date | string | null;
 };
+
+const OPEN_PULL_REQUEST = "open_pull_request";
 
 /**
  * The calls the turn the ending cut had sent out and no result came back
@@ -437,21 +548,34 @@ async function expiredTurnCalls(
         ranOutLive(pendingRequests, await dbNow(tx)),
       ),
     );
-  const cutAt = (ranOut?.at ?? (await dbNow(tx))).toISOString();
-  const ofTurn = sql`e.session_id = ${session.id}::uuid AND e.turn_id = ${turn.id}`;
-  const fields = eventWithNeutralFields(sql`e`);
   return unfinishedCalls(
     tx,
     session,
     turn,
-    sql`
+    callsInEvents(session, turn, ranOut?.at ?? (await dbNow(tx))),
+  );
+}
+
+/**
+ * SQL: the turn's calls and when each came back, read from its frames, which
+ * the caller knows are all in. A failed result from after `cutAt` is not one:
+ * the engine writes it for the call it dropped.
+ */
+function callsInEvents(
+  session: SessionRow,
+  turn: TurnRow,
+  cutAt: Date | null,
+): SQL {
+  const ofTurn = sql`e.session_id = ${session.id}::uuid AND e.turn_id = ${turn.id}`;
+  const fields = eventWithNeutralFields(sql`e`);
+  return sql`
       SELECT used.name, true AS in_turn, (
         SELECT min(back.created_at) FROM (
           SELECT e.created_at, ${fields}->'tool_result' AS result
           FROM events e WHERE ${ofTurn} AND e.type = 'tool_result'
         ) back
         WHERE back.result->>'tool_call_id' = used.id
-          AND (back.created_at < ${cutAt}::timestamptz
+          AND (${cutAt === null ? sql`true` : sql`back.created_at < ${cutAt.toISOString()}::timestamptz`}
             OR back.result->'is_error' = 'false'::jsonb)
       ) AS result_at
       FROM (
@@ -462,11 +586,70 @@ async function expiredTurnCalls(
       WHERE NOT EXISTS (SELECT 1 FROM ${pendingRequests} p
         WHERE p.turn_id = ${turn.id} AND p.tool_use_id = used.id
           AND (p.answer->>'decision' IS DISTINCT FROM 'allow'
-            OR p.settled_outcome = 'cancelled'))`,
-  );
+            OR p.settled_outcome = 'cancelled'))`;
 }
 
-/** SQL: the receipts of the turn's MCP calls, each from before it went out. */
+/** The outcome of a push as the platform's own record of it has it. */
+const pushOutcome = (push: EndedPush, known?: EndingWork) =>
+  push.state !== "lost"
+    ? push.state
+    : known === undefined || known.outcome === "open"
+      ? ("unread" as const)
+      : known.outcome;
+
+/**
+ * What a turn its worker left was doing outside, as that worker is seen gone:
+ * its pushes with the end the platform knows, and its calls with no result.
+ * The one call to open a pull request is GitHub's to say the end of; of two
+ * nobody could tell which one it answers for.
+ */
+export async function goneTurnWork(
+  tx: Database,
+  session: SessionRow,
+  turn: TurnRow,
+): Promise<{ work: EndingWork[]; pushIds: string[] }> {
+  const [interrupt] = await tx
+    .select({ at: min(controlIntents.issuedAt) })
+    .from(controlIntents)
+    .where(
+      and(
+        eq(controlIntents.targetTurnId, turn.id),
+        eq(controlIntents.kind, "interrupt"),
+      ),
+    );
+  const calls = await unfinishedCalls(
+    tx,
+    session,
+    turn,
+    callsInEvents(session, turn, interrupt?.at ?? null),
+    { asksGitHub: true },
+  );
+  const pushIds = await pushIdsOfTurn(tx, session.id, turn.sequence);
+  const pushes = await endedPushesOf(tx, {
+    sessionId: session.id,
+    ids: pushIds,
+    since: await dbNow(tx),
+  });
+  return {
+    work: [
+      ...pushes.map(
+        (push): EndingWork => ({
+          kind: "push",
+          pushId: push.id,
+          outcome: pushOutcome(push),
+        }),
+      ),
+      ...calls,
+    ],
+    pushIds,
+  };
+}
+
+/**
+ * SQL: the receipts of the turn's MCP calls, each from before it went out. Not
+ * Werft's own server's: it writes one in the transaction that does the work,
+ * so nothing is left to confirm.
+ */
 const callsOf = (session: SessionRow, turn: TurnRow) => sql`
     SELECT r.request_id, r.created_at,
       r.result->>'server_id' AS server_id,
@@ -480,6 +663,7 @@ const callsOf = (session: SessionRow, turn: TurnRow) => sql`
     WHERE r.owner_id = ${session.ownerId}
       AND r.created_at >= ${turn.createdAt.toISOString()}::timestamptz
       AND r.operation = 'call_mcp' AND r.status = 'accepted'
+      AND r.result->>'server_id' IS DISTINCT FROM ${WERFT_MCP_SERVER}
       AND r.target_ref->>'session_id' = ${session.id}
       AND r.target_ref->>'turn_id' = ${String(turn.sequence)}`;
 
@@ -552,6 +736,7 @@ async function unfinishedCalls(
   session: SessionRow,
   turn: TurnRow,
   streamed: SQL,
+  { asksGitHub = false }: { asksGitHub?: boolean } = {},
 ): Promise<EndingWork[]> {
   const other: EndingWork[] =
     turn.forwardAllowedAt === null || (await onlyReadTheWeb(tx, turn))
@@ -559,23 +744,31 @@ async function unfinishedCalls(
       : [{ kind: "other", outcome: "unknown" }];
   if (!(await calledOut(tx, session, turn))) return other;
   // A call came back when its tool has a result from after the last receipt
-  // and no use without one; a GitHub call also when the service wrote its
-  // own receipt of it.
+  // and no use without one; a GitHub call also when the service wrote the
+  // receipt of its end. A git push's end is told by its own row.
   const unfinished = rowsOf<Call>(
     await tx.execute(sql`
-      WITH called AS (${callsOf(session, turn)}),
+      WITH called AS (
+        SELECT c.*, (c.request_id IS NOT NULL AND (EXISTS (
+            SELECT 1 FROM receipts s
+            WHERE s.request_id = c.request_id
+              AND ${tellsGitHubCallEnd}
+              AND s.target_ref->>'session_id' = ${session.id})
+          OR EXISTS (SELECT 1 FROM session_pushes p
+            WHERE p.request_id = c.request_id
+              AND p.session_id = ${session.id}::uuid))) AS recorded
+        FROM (${callsOf(session, turn)}) c
+      ),
       streamed AS (${streamed}),
       tools AS (
         SELECT server_id, workspace_server_id, tool, max(created_at) AS last_at,
           jsonb_agg(DISTINCT account) AS accounts,
-          bool_and(request_id IS NOT NULL AND EXISTS (
-            SELECT 1 FROM receipts s
-            WHERE s.request_id = called.request_id
-              AND s.operation <> 'call_mcp'
-              AND s.target_ref->>'session_id' = ${session.id})) AS recorded
+          bool_and(recorded) AS recorded,
+          CASE WHEN count(*) FILTER (WHERE NOT recorded) = 1
+            THEN max(created_at) FILTER (WHERE NOT recorded) END AS only_at
         FROM called GROUP BY server_id, workspace_server_id, tool
       )
-      SELECT server_id, workspace_server_id, tool, accounts FROM tools
+      SELECT server_id, workspace_server_id, tool, accounts, only_at FROM tools
       WHERE NOT recorded AND (
         EXISTS (SELECT 1 FROM streamed c
           WHERE c.in_turn AND c.result_at IS NULL
@@ -588,15 +781,24 @@ async function unfinishedCalls(
   const onlyRead = await readOnlyCalls(tx, unfinished);
   const tools = unfinished.flatMap((call): EndingWork[] => {
     if (onlyRead.has(call)) return [];
-    return [
-      {
-        kind: "tool",
-        server:
-          call.server_id === GITHUB_MCP_SERVER ? "GitHub" : call.server_id,
-        tool: call.tool,
-        outcome: "unknown",
-      },
-    ];
+    const github = call.server_id === GITHUB_MCP_SERVER;
+    const named = {
+      kind: "tool" as const,
+      server: github ? "GitHub" : call.server_id,
+      tool: call.tool,
+    };
+    return asksGitHub &&
+      github &&
+      call.tool === OPEN_PULL_REQUEST &&
+      call.only_at !== null
+      ? [
+          {
+            ...named,
+            outcome: "unread",
+            calledAt: new Date(call.only_at).toISOString(),
+          },
+        ]
+      : [{ ...named, outcome: "unknown" }];
   });
   return [...tools, ...other];
 }
@@ -664,8 +866,8 @@ async function tell(
   const turnIds = new Set(
     left.flatMap((item) => {
       const turnId =
-        "pushRequestId" in item
-          ? (turnOfPush.get(item.pushRequestId) ?? ending.turnId)
+        item.kind === "push"
+          ? (turnOfPush.get(item.pushId) ?? ending.turnId)
           : ending.turnId;
       return turnId === null ? [] : [turnId];
     }),
@@ -689,7 +891,11 @@ async function tell(
     .from(sessions)
     .where(eq(sessions.id, session.id));
   const agentId = facts?.agentId ?? null;
-  const urls = (await unconfirmedWorkOf(tx, session.id)).flatMap((item) =>
+  const named =
+    ending.savedAt !== null
+      ? await namedWork(tx, left)
+      : await unconfirmedWorkOf(tx, session.id);
+  const urls = named.flatMap((item) =>
     "url" in item && item.url !== null ? [item.url] : [],
   );
   const { subjects, members } = parts.people(tx);
@@ -744,7 +950,7 @@ async function tell(
             ...(memberOf === undefined ? {} : { memberOf }),
             text: (locale) =>
               endingNoticeText(locale, {
-                cause: causeOf(ending),
+                cause: causeOf({ ...session, ...ending }),
                 as,
                 agentName: facts?.agentName ?? "",
                 session: sees ? { title: facts?.title ?? null } : null,
@@ -766,7 +972,7 @@ type Told = { as: EndingAskedAs; userId: UserId };
  * admins: it was the agent's own, or nobody who asked is left to tell; else,
  * for an agent with none, the workspace's.
  */
-async function askersOf(tx: Database, turnId: number): Promise<Told[]> {
+export async function askersOf(tx: Database, turnId: number): Promise<Told[]> {
   const place = await turnRowPlace(tx, async () => [], turnId);
   if (place === null || place.workspaceId === null) return [];
   const requester =

@@ -49,7 +49,7 @@ export function createInstructionsHeadService(deps: {
       });
       const agent = await deps.agents.get(caller.ownerId, agentId);
       if (agent === null) throw NOT_FOUND();
-      const release = agent.active_release;
+      const release = agent.active_settings;
       if (release === null) return { state: "unread", reason: "no_release" };
       const snapshot = release.instructions_snapshot;
       if (snapshot == null || !("commit" in snapshot)) {

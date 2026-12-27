@@ -37,7 +37,7 @@ const api = createApiClient({
         created_at: AT,
         updated_at: AT,
         attention: { ...REFUSED, reason: "refused", budget_zero: true },
-        agent: { id: "a", name: "배포 지기", release_is_active: true },
+        agent: { id: "a", name: "배포 지기", settings_is_active: true },
         durability: { checkpoint_revision: 1 },
       });
     if (pathname === `/v1/sessions/${ID}/events`)

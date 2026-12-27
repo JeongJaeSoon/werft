@@ -7,6 +7,7 @@ import {
 } from "@werft-ai/platform";
 import { and, desc, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
+import { lockedThreadHiding } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { sessionLinks, slackOutbox } from "../schema.ts";
 import {
@@ -26,6 +27,7 @@ import {
   markCutTurnsTold,
   slackSessionStopParticipation,
 } from "./channel-stop.ts";
+import { hideJoiningSession } from "./hidden-threads.ts";
 import { closingReportMode } from "./link-posting.ts";
 import { closeProgressLines } from "./muted-lines.ts";
 import { reservationHold } from "./session-link-openers.ts";
@@ -55,6 +57,18 @@ const openByKey = (installationId: string, surfaceRef: string) =>
     eq(t.installationId, installationId.toLowerCase()),
     eq(t.surfaceRef, surfaceRef),
     isNull(t.closedAt),
+  );
+
+// The open link of the code channel the thread's work moved to: a message in
+// the thread is still to that work.
+const movedFrom = (installationId: string, surfaceRef: string) =>
+  and(
+    isNull(t.closedAt),
+    sql`${t.id} IN (
+      SELECT cc.link_id FROM session_links ol
+      JOIN code_channels cc ON cc.origin_link_id = ol.id AND cc.state = 'open'
+      WHERE ol.installation_id = ${installationId.toLowerCase()}::uuid
+        AND ol.surface_ref = ${surfaceRef})`,
   );
 
 /**
@@ -117,7 +131,13 @@ export function createPostgresSessionLinkStore(db: Database): SessionLinkStore {
         .from(t)
         .where(openByKey(installationId, surfaceRef))
         .limit(1);
-      return row ?? null;
+      if (row !== undefined) return row;
+      const [moved] = await db
+        .select(columns)
+        .from(t)
+        .where(movedFrom(installationId, surfaceRef))
+        .limit(1);
+      return moved ?? null;
     },
 
     async closedSessions(installationId, surfaceRef) {
@@ -147,13 +167,18 @@ export function createPostgresSessionLinkStore(db: Database): SessionLinkStore {
         await tx.execute(
           sql`SELECT pg_advisory_xact_lock(hashtextextended(${sessionLinkReservationKey(installationId, input.surfaceRef)}, 0))`,
         );
-        const open = () =>
-          tx
-            .select(columns)
-            .from(t)
-            .where(openByKey(installationId, input.surfaceRef))
-            .limit(1)
-            .for("update");
+        const open = async () => {
+          for (const by of [openByKey, movedFrom]) {
+            const [link] = await tx
+              .select(columns)
+              .from(t)
+              .where(by(installationId, input.surfaceRef))
+              .limit(1)
+              .for("update");
+            if (link !== undefined) return [link];
+          }
+          return [];
+        };
         const [held] = await open();
         if (held) return { link: held, reserved: false };
         const [inserted] = await tx
@@ -189,7 +214,11 @@ export function createPostgresSessionLinkStore(db: Database): SessionLinkStore {
     async attachSession(linkId, sessionId) {
       await db.transaction(async (tx) => {
         const [link] = await tx
-          .select({ installationId: t.installationId, channelId: t.channelId })
+          .select({
+            installationId: t.installationId,
+            channelId: t.channelId,
+            threadTs: t.threadId,
+          })
           .from(t)
           .where(eq(t.id, linkId));
         // A conversion of the channel, running or done, is not missed: one
@@ -213,10 +242,11 @@ export function createPostgresSessionLinkStore(db: Database): SessionLinkStore {
                 = coalesce(li.team_id, li.id::text)
               AND b.emergency_stopped_at IS NOT NULL`),
         );
+        const hiddenId = link ? await lockedThreadHiding(tx, link) : null;
         // The session as a control takes it (its launch, then the row),
         // before the link's key to it, which a claim of its worker would
         // otherwise wait on in the other order.
-        if (stopped) {
+        if (stopped || hiddenId !== null) {
           await lockSessionForControl(tx, {
             sessionId: sessionId.toLowerCase(),
             attempt: 0,
@@ -234,6 +264,10 @@ export function createPostgresSessionLinkStore(db: Database): SessionLinkStore {
             stopJoiningSession(tx, joining, slackSessionStopParticipation),
           );
         }
+        // An admin hid the thread as this session was being made: it is
+        // hidden with it, and stopped as the rest were.
+        if (hiddenId !== null)
+          await hideJoiningSession(tx, sessionId.toLowerCase(), hiddenId);
         // A turn a stop cut before this thread held the session, the
         // channel on again or not, is never told here as a failure.
         await markCutTurnsTold(tx, sessionId.toLowerCase());

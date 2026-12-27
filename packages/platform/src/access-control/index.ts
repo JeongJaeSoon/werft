@@ -7,6 +7,7 @@ export {
   type CallerLimitDimension,
   callerLimitedMessage,
 } from "./caller-limit.ts";
+export { type ChannelNameGate, channelNamesFor } from "./channel-names.ts";
 export {
   consoleSessionRequired,
   consoleUserOf,

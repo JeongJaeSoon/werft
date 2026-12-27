@@ -83,6 +83,7 @@ const callTool = (held: HeldTurn, args: ConversationWaitToolArgs = ARGS) =>
     store: schema.createPostgresConversationReadToolStore(w.db),
     waits: schema.createPostgresConversationWaitStore(w.db),
     sharingOf: async () => sharing,
+    timeZoneOf: async () => null,
     budgets: schema.createPostgresAgentBudgetStore(w.db),
     repositories: {
       conversationRepositories: async () => ({
@@ -93,13 +94,11 @@ const callTool = (held: HeldTurn, args: ConversationWaitToolArgs = ARGS) =>
       }),
     } as never,
     reader: {
-      readToArm: async () => ({
-        answer: {
-          kind: "not_yet",
-          againInMs: MINUTE,
-          baseline: {},
-          ignored: [],
-        },
+      readToArmAsAgent: async () => ({
+        kind: "not_yet",
+        againInMs: MINUTE,
+        baseline: {},
+        ignored: [],
       }),
     } as never,
   }).call({
@@ -249,6 +248,31 @@ describe("a wait armed in a thread", () => {
     expect(await turnCount()).toBe(1);
     // Its own end says nothing: the reply did.
     expect(await said(thread)).toHaveLength(1);
+  });
+
+  test("the turn it wakes says what a search found for the one that armed it", async () => {
+    const { asked } = await waitingThread();
+    const foundAt = "2026-12-03T04:12:00.000Z";
+    await w.client.query(
+      `INSERT INTO conversation_turn_channel_reads (turn_id, team_id,
+         channel_id, channel_name, method, posts, read_at)
+       VALUES ($1, $2, 'C0PRODUCT', 'product', 'search', 3, $3)`,
+      [asked.turnId, FOLLOW_UP_TEAM, foundAt],
+    );
+    await reads();
+    expect(await pass()).toEqual({ ...QUIET, queued: 1 });
+    const { rows } = await w.client.query<{ found: unknown }>(
+      "SELECT found_by_search AS found FROM conversation_turns WHERE requester_kind = 'agent'",
+    );
+    expect(rows).toEqual([
+      {
+        found: {
+          history: [],
+          search: [{ id: "C0PRODUCT", name: "product" }],
+          found_at: foundAt,
+        },
+      },
+    ]);
   });
 
   test("goes on when the turn it woke waits again, for the person who asked first and to the same end date", async () => {

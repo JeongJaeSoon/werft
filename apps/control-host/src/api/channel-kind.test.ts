@@ -146,6 +146,7 @@ const PATHS: Record<string, (who: Who) => Promise<boolean>> = {
       await createTaskProposalListService({
         authorization: policy(),
         proposals: schema.createPostgresTaskProposalStore(db),
+        channelNames: async () => new Set(),
       }).list(caller(who), { limit: 10 }),
     ),
 };

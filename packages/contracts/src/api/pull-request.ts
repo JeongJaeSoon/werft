@@ -1,15 +1,16 @@
 import { z } from "zod";
 
+import { pullRequestNumberSchema } from "../github/github-repository.ts";
 import {
   receiptIdSchema,
+  sessionIdParamsSchema,
   sessionIdSchema,
   timestampSchema,
 } from "../shared/index.ts";
 import { pushReasonCodeSchema, pushRequestIdSchema } from "./push-request.ts";
 
-/** The pull request the platform opened from a pushed push request. */
+/** A pull request a session opened, or took over, for a branch it pushed. */
 export const pullRequestSchema = z.object({
-  push_request_id: pushRequestIdSchema,
   session_id: sessionIdSchema,
   repository_id: z.string().min(1),
   number: z.number().int().positive(),
@@ -120,30 +121,93 @@ function checkContent(value: PullRequestContentInput, ctx: z.RefinementCtx) {
   }
 }
 
+/** `/v1/sessions/{id}/pull-requests/{number}` and what is under it. */
+export const pullRequestParamsSchema = sessionIdParamsSchema.extend({
+  number: z
+    .string()
+    .regex(/^[1-9][0-9]{0,9}$/)
+    .transform(Number)
+    .pipe(pullRequestNumberSchema),
+});
+
+const inRepository = {
+  repository_id: z.string().min(1).max(128).optional().meta({
+    description:
+      "The repository the call is about. Left out, the session's own.",
+  }),
+};
+
 export const openPullRequestRequestSchema = z
   .object({
+    ...inRepository,
+    head: z.string().min(1).max(255).meta({
+      description: "The branch the session pushed, by short name.",
+    }),
     ...pullRequestContentShape,
-    // The branch the person said to merge into, by short name. Left out: the
-    // branch registered for the repository, or the open pull request's own.
-    base: z.string().min(1).max(255).optional(),
+    base: z.string().min(1).max(255).optional().meta({
+      description:
+        "The branch to merge into, by short name. Left out, the branch registered for the repository, or the open pull request's own.",
+    }),
   })
   .strict()
   .superRefine(checkContent);
+
+export const PULL_REQUEST_STATE_VALUES = ["open", "closed"] as const;
+export const pullRequestStateSchema = z.enum(PULL_REQUEST_STATE_VALUES);
 
 // What the session's agent may change on a pull request it opened: the
 // platform's tail stays in the body either way. Structured fields replace the
 // whole body (a field left out is empty); a title alone leaves the body.
 export const updatePullRequestRequestSchema = z
-  .object(pullRequestContentShape)
+  .object({
+    ...inRepository,
+    ...pullRequestContentShape,
+    state: pullRequestStateSchema.optional().meta({
+      description: "`closed` closes it without merging, `open` opens it again.",
+    }),
+  })
   .strict()
   .superRefine(checkContent)
   .refine(
     (value) =>
       value.title !== undefined ||
       value.body !== undefined ||
+      value.state !== undefined ||
       hasStructuredFields(value),
-    { message: "Give a title, a body, structured fields or a mix" },
+    { message: "Give a title, a body, structured fields, a state or a mix" },
   );
+
+/** GitHub's merge methods, in the order one is picked when none is named. */
+export const PULL_REQUEST_MERGE_METHOD_VALUES = [
+  "squash",
+  "merge",
+  "rebase",
+] as const;
+export const pullRequestMergeMethodSchema = z.enum(
+  PULL_REQUEST_MERGE_METHOD_VALUES,
+);
+export type PullRequestMergeMethod = z.infer<
+  typeof pullRequestMergeMethodSchema
+>;
+
+export const mergePullRequestRequestSchema = z
+  .object({
+    ...inRepository,
+    commit_sha: z
+      .string()
+      .regex(/^[0-9a-f]{40}$/)
+      .meta({
+        description: "The head commit whose checks and changes were looked at.",
+      }),
+    method: pullRequestMergeMethodSchema.optional().meta({
+      description:
+        "Left out, squash, or what the repository allows when squash is off.",
+    }),
+  })
+  .strict();
+export type MergePullRequestRequest = z.infer<
+  typeof mergePullRequestRequestSchema
+>;
 
 /**
  * Where the body the platform wrote came from: `agent` is the legacy `body`
@@ -196,90 +260,68 @@ export const pullRequestBodySourceSchema = z.object({
 export type PullRequestBodySource = z.infer<typeof pullRequestBodySourceSchema>;
 
 export const PULL_REQUEST_COMMENT_MARKER_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
-export const DEFAULT_PULL_REQUEST_COMMENT_MARKER = "status";
 
 export const commentPullRequestRequestSchema = z
   .object({
+    ...inRepository,
     body: z.string().trim().min(1).max(PULL_REQUEST_TEXT_REQUEST_MAX),
-    // One comment per marker: posting the same marker again edits it.
-    marker: z.string().regex(PULL_REQUEST_COMMENT_MARKER_PATTERN).optional(),
+    marker: z
+      .string()
+      .regex(PULL_REQUEST_COMMENT_MARKER_PATTERN)
+      .optional()
+      .meta({
+        description:
+          "The comment the session posted with the same marker is edited, and no second one posted. Left out, every call posts a comment of its own.",
+      }),
   })
   .strict();
-
-export const PULL_REQUEST_STATE_VALUES = ["open", "closed"] as const;
-export const pullRequestStateSchema = z.enum(PULL_REQUEST_STATE_VALUES);
-
-export const setPullRequestStateResponseSchema = z.object({
-  pull_request: pullRequestSchema,
-  state: pullRequestStateSchema,
-  // False when the pull request was already in that state.
-  changed: z.boolean(),
-  receipt_id: receiptIdSchema,
-});
 
 /** What `merge_pull_request` answers. */
 export const mergePullRequestResponseSchema = z.object({
   pull_request: pullRequestSchema,
   merged: z.literal(true),
-  // False when the pull request was already merged on the pushed commit.
+  // False when the pull request was already merged on that commit.
   changed: z.boolean(),
   head_sha: z.string(),
   merge_commit_sha: z.string().nullable(),
   // Null when this call did not merge it itself.
-  method: z.literal("squash").nullable(),
+  method: pullRequestMergeMethodSchema.nullable(),
   receipt_id: receiptIdSchema,
 });
 
 export const openPullRequestResponseSchema = z.object({
   pull_request: pullRequestSchema,
-  // False when the pull request was already open (or recorded) and this
-  // call only answered it.
+  // False when the pull request was already open and this call only
+  // answered it.
   created: z.boolean(),
   // Null when this call wrote no body (the pull request was already open).
   body_source: pullRequestBodySourceSchema.nullable(),
   receipt_id: receiptIdSchema,
 });
 
-/**
- * The answer to `?schedule=true` (and to the MCP call with a push intent id)
- * while the pull request is not open yet: the platform holds the content and
- * opens the pull request once the push finishes. At least one id is set.
- */
-export const scheduledPullRequestResponseSchema = z
-  .object({
-    status: z.literal("scheduled"),
-    // Set once the intent became a push request, or when called with one.
-    push_request_id: pushRequestIdSchema.nullable(),
-    // Set while the intent has no push request, or when called with one.
-    push_intent_id: z.uuid().nullable(),
-    receipt_id: receiptIdSchema,
-  })
-  .refine((r) => r.push_request_id !== null || r.push_intent_id !== null, {
-    message: "a scheduled answer names a push request or a push intent",
-  });
-
-/** What `openPullRequest` answers: the opened pull request, or a schedule. */
-export const openPullRequestResultSchema = z.union([
-  openPullRequestResponseSchema,
-  scheduledPullRequestResponseSchema,
-]);
-
-/** `?schedule=true`: strictly the string `true`, or absent. */
-export const openPullRequestQuerySchema = z
-  .object({ schedule: z.literal("true").optional() })
-  .strict();
+/** The session's pull requests, newest first. */
+export const listPullRequestsResponseSchema = z.object({
+  items: z.array(pullRequestSchema),
+});
+export type ListPullRequestsResponse = z.infer<
+  typeof listPullRequestsResponseSchema
+>;
 
 export const pullRequestCommentSchema = z.object({
   id: z.number().int().positive(),
   url: z.url(),
-  marker: z.string(),
+  // Null for a comment posted without one.
+  marker: z.string().nullable(),
   created: z.boolean(),
 });
 
 export const updatePullRequestResponseSchema = z.object({
   pull_request: pullRequestSchema,
-  // Null when the call left the body as it was (a title only).
+  // Null when the call left the body as it was (a title or a state only).
   body_source: pullRequestBodySourceSchema.nullable(),
+  // As GitHub left it, and whether this call closed or reopened it.
+  state: pullRequestStateSchema,
+  changed: z.boolean(),
   receipt_id: receiptIdSchema,
 });
 
@@ -295,9 +337,13 @@ export const PULL_REQUEST_REFUSAL_VALUES = [
   "missing_scope",
   "unverified_principal",
   "not_found",
+  // The session has no repository of its own and the call names none.
+  "no_repository",
+  // This session has not pushed the branch, or not what it holds now.
   "not_pushed",
   "catalog_changed",
   "no_forge",
+  // The session has no pull request of that number.
   "no_pull_request",
   "forge_failed",
   "github_settings_unsupported",
@@ -305,11 +351,8 @@ export const PULL_REQUEST_REFUSAL_VALUES = [
   "github_refused",
   // Closing or reopening a pull request that was merged.
   "pull_request_merged",
-  // A later push request to the same target exists; attach the content there.
-  "superseded",
-  // The push intent ended (failed or cancelled) before it became a request.
-  "intent_ended",
-  // The branch's open pull request is on another commit than the pushed one.
+  // The branch, or its pull request, is on another commit than the one this
+  // session pushed or the call names.
   "head_moved",
   // Opening into a branch the caller named: the repository has no such branch.
   "base_not_found",
@@ -318,25 +361,37 @@ export const PULL_REQUEST_REFUSAL_VALUES = [
   // Merging: GitHub will not merge it now (checks, reviews, conflicts, draft).
   "merge_blocked",
   "pull_request_closed",
-  // Updating: the body is no longer the one `expected_body_sha256` names.
-  "body_changed",
-  // Updating: a body `get_pull_request` cannot answer whole, so no hash the
-  // agent holds covers it, is not rewritten.
-  "body_unverified",
-  // Updating against a read body: the new body would be cut to fit.
-  "body_too_long",
+  // The text holds what looks like a secret; `places` says where.
+  "secret_found",
+  "secret_check_unfinished",
 ] as const;
 export const pullRequestRefusalSchema = z.enum(PULL_REQUEST_REFUSAL_VALUES);
 
+/** Refusals only receipts from an earlier version name. */
+export const RETIRED_PULL_REQUEST_REFUSAL_VALUES = [
+  "superseded",
+  "intent_ended",
+  "body_changed",
+  "body_unverified",
+  "body_too_long",
+] as const;
+
 /**
  * `result` of an `open_pull_request`, `update_pull_request`,
- * `comment_pull_request`, `close_pull_request` or `reopen_pull_request`
- * receipt. Fields the attempt never learned are null.
+ * `comment_pull_request` or `merge_pull_request` receipt, and of the
+ * `close_pull_request` an admin's close leaves. Fields the attempt never
+ * learned are null.
  */
 export const pullRequestReceiptResultSchema = z.object({
-  push_request_id: pushRequestIdSchema.nullable(),
+  // Only on receipts from when a pull request came from a push request.
+  push_request_id: pushRequestIdSchema.nullable().optional(),
   verdict: z.enum(["allow", "refuse"]),
-  refusal: pullRequestRefusalSchema.nullable(),
+  refusal: z
+    .enum([
+      ...PULL_REQUEST_REFUSAL_VALUES,
+      ...RETIRED_PULL_REQUEST_REFUSAL_VALUES,
+    ])
+    .nullable(),
   repository_id: z.string().nullable(),
   number: z.number().int().nullable(),
   url: z.string().nullable(),
@@ -350,20 +405,19 @@ export const pullRequestReceiptResultSchema = z.object({
   reason_code: pushReasonCodeSchema.nullable().optional(),
   // A merge refused with `merge_off` only: which side has merging off.
   off_in: z.enum(["agent", "ceiling", "both"]).nullable().optional(),
-  // A close or reopen receipt only: the state after the call, and whether
-  // this call changed it.
+  // An update, close or reopen receipt only: the state after the call, and
+  // whether this call changed it.
   state: pullRequestStateSchema.nullable().optional(),
   changed: z.boolean().nullable().optional(),
   // A merge receipt only.
   merged: z.boolean().nullable().optional(),
   head_sha: z.string().nullable().optional(),
   merge_commit_sha: z.string().nullable().optional(),
-  method: z.literal("squash").nullable().optional(),
+  method: pullRequestMergeMethodSchema.nullable().optional(),
   // An open or update receipt whose body came from structured fields.
   template: pullRequestTemplateRecordSchema.optional(),
 });
 
-export type OpenPullRequestResult = z.infer<typeof openPullRequestResultSchema>;
 export type PullRequest = z.infer<typeof pullRequestSchema>;
 export type OpenPullRequestRequest = z.infer<
   typeof openPullRequestRequestSchema
@@ -386,9 +440,6 @@ export type CommentPullRequestResponse = z.infer<
 export type PullRequestState = z.infer<typeof pullRequestStateSchema>;
 export type MergePullRequestResponse = z.infer<
   typeof mergePullRequestResponseSchema
->;
-export type SetPullRequestStateResponse = z.infer<
-  typeof setPullRequestStateResponseSchema
 >;
 export type PullRequestRefusal = z.infer<typeof pullRequestRefusalSchema>;
 export type PullRequestReceiptResult = z.infer<

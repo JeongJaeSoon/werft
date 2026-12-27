@@ -79,6 +79,7 @@ function appRow(
     agent: { id: crypto.randomUUID(), name },
     teamName: null,
     botScopes: BOT_SCOPES.filter((scope) => !lacks.includes(scope)),
+    featureSettings: ["channel_search"],
     lastUsedAt: null,
     lastStarted: null,
     lastApproved: null,

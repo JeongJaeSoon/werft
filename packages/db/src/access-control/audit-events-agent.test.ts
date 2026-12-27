@@ -7,6 +7,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
+import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
 import {
   agentReleases,
@@ -17,6 +18,7 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
+import { routineInput, routineWorld } from "../testing/routines.ts";
 import { makeFixtureRelease, sessionPinColumns } from "../testing/spec-pins.ts";
 import { createPostgresAuditLogReader } from "./audit-events.ts";
 import { createPostgresDecisionLog } from "./authz-decisions.ts";
@@ -598,6 +600,56 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
       decision: 2,
       receipt: 0,
     });
+  });
+
+  test("an edit of a routine and a run started now, opened or not, say who and when, and never what the routine says", async () => {
+    const world = await routineWorld(db);
+    const store = createPostgresRoutineStore(db);
+    const routine = await store.create(routineInput(world));
+    const userId = randomUUID();
+    await db
+      .insert(users)
+      .values({ id: userId, email: `${userId}@x`, displayName: "Kim" });
+    const audit = () => ({
+      principal: {
+        ownerId: world.workspaceId,
+        actor: {
+          principal: { kind: "user" as const, id: userId },
+          userId,
+          workspaceId: world.workspaceId,
+          apiKeyId: null,
+        },
+      },
+      receiptId: randomUUID(),
+    });
+    const words = "look at the quiet project";
+    await store.saveAudited(
+      world.workspaceId,
+      routine.id,
+      { instructions: words, name: words },
+      { ...audit(), operation: "edit_routine", teamChangedAt: null },
+    );
+    for (const block of [null, null]) {
+      await store.runNowAudited(
+        world.workspaceId,
+        routine.id,
+        { block },
+        { ...audit(), teamChangedAt: null },
+      );
+    }
+    const page = await reader().page(world.workspaceId, {}, undefined, 50);
+    const own = page.items.filter((item) => item.actor.user_id === userId);
+    expect(own.map((item) => [item.action, item.outcome]).sort()).toEqual([
+      ["edit_routine", "succeeded"],
+      ["run_routine", "failed"],
+      ["run_routine", "succeeded"],
+    ]);
+    expect(own.every(({ at }) => at !== "")).toBe(true);
+    const { rows } = await client.query(
+      "SELECT r::text AS row FROM receipts r WHERE r.owner_id = $1",
+      [world.workspaceId],
+    );
+    expect(JSON.stringify([page, rows])).not.toContain(words);
   });
 
   test("an audit read of one turn's tool calls lists the turn it opened", async () => {

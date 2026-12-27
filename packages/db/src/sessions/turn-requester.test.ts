@@ -1,12 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { queuePushFollowUps } from "../action/push-follow-ups.ts";
 import * as schema from "../schema.ts";
-import { sessions, turns } from "../schema.ts";
-import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { createPostgresCommitAttributionLedger } from "./commit-attributions.ts";
 import { createPostgresSessionAttributionStore } from "./session-attribution.ts";
 
@@ -53,71 +49,6 @@ async function session(workspaceId: string): Promise<string> {
   return id;
 }
 
-async function turn(
-  sessionId: string,
-  sequence: number,
-  actorId: string | null,
-  channel: "web" | "slack" | "api" | null,
-): Promise<number> {
-  const result = await client.query<{ id: number }>(
-    `INSERT INTO turns (session_id, sequence, message, status, actor_id, channel)
-     VALUES ($1, $2, 'go', 'completed', $3, $4) RETURNING id`,
-    [sessionId, sequence, actorId, channel],
-  );
-  return Number(result.rows[0]?.id);
-}
-
-async function pushRequestOf(
-  workspaceId: string,
-  sessionId: string,
-  turnRowId: number | null,
-): Promise<string> {
-  const id = uuid();
-  await client.query(
-    `INSERT INTO push_requests (id, owner_id, session_id, repository_id, checkpoint_revision, git_commit, target_branch, state, requested_by, request_receipt_id)
-     VALUES ($1::uuid, $2, $3::uuid, 'repo', 1, repeat('a', 40), 'agent/' || $3::text || '-b' || left(replace($1::text, '-', ''), 12), 'requested', '{}', $1::uuid)`,
-    [id, workspaceId, sessionId],
-  );
-  if (turnRowId !== null) {
-    await client.query(
-      `INSERT INTO push_intents (id, owner_id, session_id, turn_id, attempt_id, repository_id, target_branch, status, pinned_revision, push_request_id, actor)
-       VALUES ($1, $2, $3::uuid, $4, 'att', 'repo', 'agent/x', 'requested', 1, $5, '{}')`,
-      [uuid(), workspaceId, sessionId, turnRowId, id],
-    );
-  }
-  return id;
-}
-
-describe("the requester of a push request", () => {
-  test("is the actor and channel of the turn whose intent made it", async () => {
-    const ws = await workspace();
-    const alice = await person();
-    const sessionId = await session(ws);
-    await turn(sessionId, 1, null, "web");
-    const asked = await turn(sessionId, 2, alice, "slack");
-    const request = await pushRequestOf(ws, sessionId, asked);
-    const store = createPostgresSessionAttributionStore(db);
-    expect(
-      await store.requesterOfPushRequest(sessionId.toUpperCase(), request),
-    ).toEqual({ userId: alice, channel: "slack" });
-  });
-
-  test("is no one for a turn nobody asked, and unknown for a request no intent made", async () => {
-    const ws = await workspace();
-    const sessionId = await session(ws);
-    const platformTurn = await turn(sessionId, 1, null, null);
-    const store = createPostgresSessionAttributionStore(db);
-    const byAgent = await pushRequestOf(ws, sessionId, platformTurn);
-    expect(await store.requesterOfPushRequest(sessionId, byAgent)).toEqual({
-      userId: null,
-      channel: null,
-    });
-    const direct = await pushRequestOf(ws, sessionId, null);
-    expect(await store.requesterOfPushRequest(sessionId, direct)).toBeNull();
-    expect(await store.requesterOfPushRequest(sessionId, uuid())).toBeNull();
-  });
-});
-
 describe("a person's GitHub link in the session's workspace", () => {
   async function link(workspaceId: string, userId: string, githubId: string) {
     await client.query(
@@ -150,62 +81,6 @@ describe("a person's GitHub link in the session's workspace", () => {
     );
     expect(await store.githubLinkOf(sessionId, alice)).toBeNull();
     expect(await store.githubLinkOf(uuid(), alice)).toBeNull();
-  });
-});
-
-describe("the follow-up turn the platform queues", () => {
-  test("names no person even when a person's turn asked for the push", async () => {
-    const ws = await workspace();
-    const alice = await person();
-    const sessionId = await session(ws);
-    const asked = await turn(sessionId, 1, alice, "slack");
-    const request = await pushRequestOf(ws, sessionId, asked);
-    await client.query(
-      "INSERT INTO push_follow_ups (push_request_id, session_id, message) VALUES ($1, $2, 'note')",
-      [request, sessionId],
-    );
-    const [row] = await db
-      .select()
-      .from(sessions)
-      .where(eq(sessions.id, sessionId));
-    if (row === undefined) throw new Error("no session");
-
-    expect(
-      await queuePushFollowUps(db, slackSessionThreadNotices, { session: row }),
-    ).toBe(1);
-
-    const queued = await db
-      .select({ actorId: turns.actorId, channel: turns.channel })
-      .from(turns)
-      .where(eq(turns.sessionId, sessionId))
-      .orderBy(turns.sequence);
-    expect(queued).toEqual([
-      { actorId: alice, channel: "slack" },
-      { actorId: null, channel: null },
-    ]);
-  });
-
-  test("names no one when no intent made the push", async () => {
-    const ws = await workspace();
-    const sessionId = await session(ws);
-    await turn(sessionId, 1, await person(), "web");
-    const request = await pushRequestOf(ws, sessionId, null);
-    await client.query(
-      "INSERT INTO push_follow_ups (push_request_id, session_id, message) VALUES ($1, $2, 'note')",
-      [request, sessionId],
-    );
-    const [row] = await db
-      .select()
-      .from(sessions)
-      .where(eq(sessions.id, sessionId));
-    if (row === undefined) throw new Error("no session");
-    await queuePushFollowUps(db, slackSessionThreadNotices, { session: row });
-    const queued = await db
-      .select({ actorId: turns.actorId })
-      .from(turns)
-      .where(eq(turns.sessionId, sessionId))
-      .orderBy(turns.sequence);
-    expect(queued.at(-1)).toEqual({ actorId: null });
   });
 });
 

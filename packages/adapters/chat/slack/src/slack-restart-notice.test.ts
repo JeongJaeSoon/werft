@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import {
   REARM_BLOCK_VALUES,
   type RearmBlock,
@@ -69,12 +70,16 @@ describe("a restart's line", () => {
       block: null,
       target: null,
     };
+    const commitSha = randomBytes(20).toString("hex");
+    const commit = `commit ${commitSha.slice(0, 7)}`;
+    const onCommit = wait("pr_checks", null, null);
     const items = [
       wait("pr_checks"),
       wait("pr_review", null, null),
       wait("pr_merged"),
+      { ...onCommit, target: { ...onCommit.target, commitSha } },
       look,
-    ];
+    ] as SlackRestartedItem[];
     const day = `<!date^${STAMP}^{date_short}|2027-01-02 UTC>`;
     const time = `<!date^${STAMP}^{date_short} {time}|2027-01-02 03:04 UTC>`;
     const said = {
@@ -82,18 +87,21 @@ describe("a restart's line", () => {
         `PR #7 · CI가 끝나면 · ${day}까지`,
         `새 PR · 리뷰가 달리면 · ${day}까지`,
         `PR #7 · 머지되면 · ${day}까지`,
+        `${commit} · CI가 끝나면 · ${day}까지`,
         `스레드 다시 확인 · ${time}`,
       ],
       ja: [
         `PR #7 · CIが終わったら · ${day}まで`,
         `新しい PR · レビューが付いたら · ${day}まで`,
         `PR #7 · マージされたら · ${day}まで`,
+        `${commit} · CIが終わったら · ${day}まで`,
         `スレッドをもう一度確認 · ${time}`,
       ],
       en: [
         `PR #7 · when CI finishes · until ${day}`,
         `the new PR · when a review comes in · until ${day}`,
         `PR #7 · when it merges · until ${day}`,
+        `${commit} · when CI finishes · until ${day}`,
         `Check the thread again · ${time}`,
       ],
     };

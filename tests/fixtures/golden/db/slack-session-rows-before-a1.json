@@ -16,7 +16,6 @@
         "owner_id": "<workspace>",
         "repo_url": null,
         "revision": 0,
-        "env_start": null,
         "mcp_start": null,
         "partition": "default",
         "paused_at": null,

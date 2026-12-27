@@ -1,4 +1,5 @@
 import {
+  CUT_OFF_TURN_REASONS,
   type EndingCause,
   parseSessionId,
   type UnconfirmedWork,
@@ -27,19 +28,26 @@ import {
   noticeRecipientHolds,
   sessionVisibleTo,
 } from "../access-control/index.ts";
-import { endedPushesOf, openPushIdsOf } from "../action/index.ts";
+import {
+  endedPushesOf,
+  openPushIdsOf,
+  pushedBranchesOf,
+} from "../action/index.ts";
 import { agentIdOfRelease, agentNameOfRelease } from "../agents/index.ts";
 import { OPEN_TURN_STATUSES } from "../control-shared.ts";
 import { DB_NOW, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   catalogRepositories,
-  pushRequests,
   sessionEndingNotices,
   sessionEndings,
+  sessionPushes,
   sessions,
   turns,
 } from "../schema.ts";
+import { sqlLiterals } from "../sql-literals.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
 /**
@@ -75,6 +83,7 @@ export async function recordEnding(
       and(
         eq(sessionEndings.sessionId, session.id),
         isNull(sessionEndings.toldAt),
+        isNull(sessionEndings.savedAt),
         isNotNull(sessionEndings.nextLookAt),
       ),
     )
@@ -121,22 +130,31 @@ export function createPostgresSessionEndingReadStore(
             ids: ending.openPushIds,
             since: ending.createdAt,
           });
+          const looks = pushes.flatMap((push): EndingLook[] =>
+            push.state === "lost"
+              ? [
+                  {
+                    of: "push",
+                    pushId: push.id,
+                    repositoryId: push.repositoryId,
+                    branch: branchOf(push.ref),
+                    commit: push.commit,
+                  },
+                ]
+              : [],
+          );
+          for (const item of ending.work ?? []) {
+            if (item.kind !== "tool" || item.outcome !== "unread") continue;
+            looks.push({
+              of: "pull_request",
+              calledAt: new Date(item.calledAt ?? ending.createdAt),
+              branches: await pushedBranchesOf(db, ending.sessionId),
+            });
+          }
           return {
             endingId: ending.receiptId,
             sessionId: ending.sessionId,
-            looks: pushes.flatMap((push): EndingLook[] =>
-              push.state === "lost"
-                ? [
-                    {
-                      kind: push.step,
-                      pushRequestId: push.id,
-                      repositoryId: push.repositoryId,
-                      branch: push.branch,
-                      commit: push.commit,
-                    },
-                  ]
-                : [],
-            ),
+            looks,
           };
         }),
       );
@@ -150,25 +168,29 @@ export function createPostgresSessionEndingReadStore(
           .where(eq(sessionEndings.receiptId, endingId))
           .for("update");
         if (!ending) return;
-        const said = new Map(
-          answers.map((answer) => [answer.pushRequestId, answer.outcome]),
-        );
         const work = (ending.work ?? []).map((item): EndingWork => {
-          if (item.kind === "tool" || item.kind === "other") return item;
-          const outcome = said.get(item.pushRequestId);
+          if (item.kind === "other") return item;
+          const outcome = answers.find((answer) =>
+            answer.of === "push"
+              ? item.kind === "push" && answer.pushId === item.pushId
+              : item.kind === "tool" && item.calledAt !== undefined,
+          )?.outcome;
           return outcome !== undefined &&
             (item.outcome === "unread" || item.outcome === "unknown")
             ? { ...item, outcome }
             : item;
         });
         const unread = work.some((item) => item.outcome === "unread");
+        // Its people were told, or a person's message took the session on:
+        // the answer changes the record alone.
+        const over = ending.toldAt !== null || ending.continuedAt !== null;
         await tx
           .update(sessionEndings)
           .set({
             work,
             readDueAt: unread ? fromDbNow(againInMs) : null,
             // Every answer is in: the reconciler need not wait to see it.
-            ...(unread || ending.toldAt !== null ? {} : { nextLookAt: DB_NOW }),
+            ...(unread || over ? {} : { nextLookAt: DB_NOW }),
           })
           .where(eq(sessionEndings.receiptId, endingId));
       });
@@ -183,9 +205,43 @@ const isUnconfirmed = (item: EndingWork) =>
 export const unconfirmedOf = (work: readonly EndingWork[] | null) =>
   (work ?? []).filter(isUnconfirmed);
 
-/** What cut the work off, of an ending whose person was told. */
-export const causeOf = (ending: { goneAt: Date | null }): EndingCause =>
-  ending.goneAt === null ? "wait_expired" : "closed";
+/** And what was confirmed as done. */
+export const confirmedOf = (work: readonly EndingWork[] | null) =>
+  (work ?? []).filter((item) => item.outcome === "done");
+
+/** What an ending whose person was told tells of. */
+export const causeOf = (ending: {
+  goneAt: Date | null;
+  savedAt: Date | null;
+  work: readonly EndingWork[] | null;
+  /** The agent that handed the session its work. */
+  handedByAgentId: string | null;
+}): EndingCause =>
+  ending.savedAt !== null
+    ? ending.handedByAgentId === null
+      ? "cut_off"
+      : "handed_cut_off"
+    : ending.goneAt !== null
+      ? "closed"
+      : ending.work?.length === 0
+        ? "saves_failing"
+        : "wait_expired";
+
+/** `causeOf` a `session_endings` row is `saves_failing`, in SQL. */
+const tellsSavesFail = () => sql`COALESCE(${sessionEndings.goneAt} IS NULL
+  AND ${sessionEndings.savedAt} IS NULL
+  AND jsonb_array_length(${sessionEndings.work}) = 0, false)`;
+
+/**
+ * Over a `session_endings` row joined to its session: it tells that saves
+ * fail, and they have since: nothing was saved, given up or started over.
+ */
+export const savesStillFail = () => sql`(${tellsSavesFail()}
+  AND ${sessions.admissionState} = 'active'
+  AND ${sessionEndings.createdAt} > COALESCE(${sessions.checkpointCommittedAt}, '-infinity')
+  AND EXISTS (SELECT 1 FROM ${turns}
+    WHERE ${turns.id} = ${sessionEndings.turnId}
+      AND ${turns.sequence} > GREATEST(${sessions.unsavedTurnSequence}, ${sessions.contextResetTurnSequence}, 0)))`;
 
 /** Each kind of the work once. */
 export const kindsOf = (work: readonly EndingWork[]) => [
@@ -193,6 +249,9 @@ export const kindsOf = (work: readonly EndingWork[]) => [
 ];
 
 const GITHUB_WEB = "https://github.com";
+
+/** A branch by its name; a tag by its whole ref, so it is not taken for one. */
+const branchOf = (ref: string) => ref.replace(/^refs\/heads\//, "");
 
 /**
  * What a closed session was doing outside that nobody could confirm, for
@@ -209,14 +268,60 @@ export async function unconfirmedWorkOf(
       and(
         eq(sessionEndings.sessionId, sessionId),
         isNotNull(sessionEndings.toldAt),
-        // Not what an expired request cut off while it was open (`causeOf`).
+        // Not what was cut off while it was open (`causeOf`).
         isNotNull(sessionEndings.goneAt),
+        isNull(sessionEndings.savedAt),
       ),
     )
     .orderBy(asc(sessionEndings.createdAt));
-  const left = endings.flatMap(({ work }) => unconfirmedOf(work));
+  return namedWork(
+    db,
+    endings.flatMap(({ work }) => unconfirmedOf(work)),
+  );
+}
+
+/**
+ * Of sessions as they stood at `at`, those whose last turn to run was cut off
+ * midway, each with the work outside that nobody could confirm; none of
+ * it for one that nothing was noted of.
+ */
+export async function cutOffWork(
+  db: Database,
+  of: readonly { sessionId: string; at: Date }[],
+): Promise<Map<string, EndingWork[]>> {
+  if (of.length === 0) return new Map();
+  const rows = rowsOf<{ session_id: string; work: EndingWork[] | null }>(
+    await db.execute(sql`
+      SELECT s.id AS session_id, cut.work
+      FROM jsonb_to_recordset(${JSON.stringify(
+        of.map(({ sessionId, at }) => ({ id: sessionId, at })),
+      )}::jsonb) AS s(id uuid, at timestamptz)
+      JOIN LATERAL (
+        SELECT gone.sequence, se.work FROM session_endings se
+          JOIN turns gone ON gone.id = se.turn_id
+        WHERE se.session_id = s.id AND se.saved_at IS NOT NULL
+          AND se.created_at <= s.at
+        UNION ALL
+        SELECT t.sequence, NULL FROM turns t
+        WHERE t.session_id = s.id AND (t.status = 'outcome_unknown'
+          OR t.terminal_reason IN (${sqlLiterals(CUT_OFF_TURN_REASONS)}))
+        ORDER BY 1 DESC, 2 NULLS LAST LIMIT 1) cut ON NOT EXISTS (
+          SELECT 1 FROM turns later WHERE later.session_id = s.id
+            AND later.sequence > cut.sequence
+            AND later.delivery_started_at <= s.at)`),
+  );
+  return new Map(
+    rows.map(({ session_id, work }) => [session_id, unconfirmedOf(work)]),
+  );
+}
+
+/** That work by the names people know it by. */
+export async function namedWork(
+  db: Database,
+  left: readonly EndingWork[],
+): Promise<UnconfirmedWork[]> {
   const pushIds = left.flatMap((item) =>
-    "pushRequestId" in item ? [item.pushRequestId] : [],
+    item.kind === "push" ? [item.pushId] : [],
   );
   const pushes = new Map(
     pushIds.length === 0
@@ -224,19 +329,19 @@ export async function unconfirmedWorkOf(
       : (
           await db
             .select({
-              id: pushRequests.id,
-              branch: pushRequests.targetBranch,
-              repositoryId: pushRequests.repositoryId,
+              id: sessionPushes.id,
+              ref: sessionPushes.ref,
+              repositoryId: sessionPushes.repositoryId,
               owner: catalogRepositories.owner,
               name: catalogRepositories.name,
               url: catalogRepositories.url,
             })
-            .from(pushRequests)
+            .from(sessionPushes)
             .leftJoin(
               catalogRepositories,
-              eq(catalogRepositories.id, pushRequests.repositoryId),
+              eq(catalogRepositories.id, sessionPushes.repositoryId),
             )
-            .where(inArray(pushRequests.id, pushIds))
+            .where(inArray(sessionPushes.id, pushIds))
         ).map((push) => [push.id, push]),
   );
   return left.flatMap((item): UnconfirmedWork[] => {
@@ -244,26 +349,26 @@ export async function unconfirmedWorkOf(
       return [{ kind: "tool", server: item.server, tool: item.tool }];
     }
     if (item.kind === "other") return [{ kind: "other" }];
-    const push = pushes.get(item.pushRequestId);
+    const push = pushes.get(item.pushId);
     if (push === undefined) return [];
     const ref =
       push.url?.startsWith(`${GITHUB_WEB}/`) === true
         ? repoRefOf(push.url)
         : null;
-    const branch = push.branch.split("/").map(encodeURIComponent).join("/");
+    // GitHub shows a branch and a tag at one address.
+    const name = push.ref.replace(/^refs\/(heads|tags)\//, "");
+    const at = name.split("/").map(encodeURIComponent).join("/");
     return [
       {
         kind: item.kind,
         repository: push.owner
           ? `${push.owner}/${push.name}`
           : push.repositoryId,
-        branch: push.branch,
+        branch: branchOf(push.ref),
         url:
           ref === null
             ? null
-            : item.kind === "push"
-              ? `${GITHUB_WEB}/${ref.owner}/${ref.name}/tree/${branch}`
-              : `${GITHUB_WEB}/${ref.owner}/${ref.name}/pulls?q=${encodeURIComponent(`is:pr head:${push.branch}`)}`,
+            : `${GITHUB_WEB}/${ref.owner}/${ref.name}/tree/${at}`,
       },
     ];
   });
@@ -323,7 +428,9 @@ export function createPostgresEndingNoticeStore(
           >`CASE WHEN ${visible} THEN ${parts.servedTitle("sessions")} END`,
           endedAt: sessionEndings.createdAt,
           goneAt: sessionEndings.goneAt,
+          savedAt: sessionEndings.savedAt,
           work: sessionEndings.work,
+          handedByAgentId: sessions.handedByAgentId,
           toldAt,
         })
         .from(sessionEndingNotices)
@@ -334,6 +441,8 @@ export function createPostgresEndingNoticeStore(
             eq(userId, input.userId),
             isNull(seenAt),
             eq(sessions.workspaceId, input.workspaceId),
+            sql`NOT ${sessionCleanedUp(sessions.id)}`,
+            sql`(NOT ${tellsSavesFail()} OR ${savesStillFail()})`,
             sql`((${way} = 'inbox' AND ${parts.readsExpiredLine(notice, visible)} IS NOT TRUE)
               OR ${parts.messageFailed(notice)})`,
             noticeRecipientHolds(db, {
@@ -352,12 +461,21 @@ export function createPostgresEndingNoticeStore(
         rows.map((row) => row.agentId),
       );
       return rows.map(
-        ({ visible: sees, title, work, goneAt, agentId: ofAgent, ...row }) => {
+        ({
+          visible: sees,
+          title,
+          work,
+          goneAt,
+          savedAt,
+          handedByAgentId,
+          agentId: ofAgent,
+          ...row
+        }) => {
           // Told in the place of whoever asked, who has its id to go by.
           const unseen = !sees && row.as !== "requester";
           return {
             ...row,
-            cause: causeOf({ goneAt }),
+            cause: causeOf({ goneAt, savedAt, work, handedByAgentId }),
             sessionId: unseen ? null : parseSessionId(row.sessionId),
             agentName:
               ofAgent !== null && named.has(ofAgent) ? row.agentName : null,

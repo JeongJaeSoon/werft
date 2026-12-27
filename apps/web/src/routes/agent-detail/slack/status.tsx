@@ -103,7 +103,12 @@ export function SlackHeader({
                 : homeName
                   ? `#${homeName}`
                   : home?.external_surface_id
-                    ? t("slack.channelId", { id: home.external_surface_id })
+                    ? t(
+                        home.surface_kind === "private_channel"
+                          ? "slack.privateChannel"
+                          : "slack.channelId",
+                        { id: home.external_surface_id },
+                      )
                     : t("slack.homeUnset"),
           )
         : null}

@@ -18,6 +18,8 @@ export function onceFailure(
   logger: Pick<StructuredLogger, "warn"> | undefined,
   what: string,
   error: unknown,
+  /** GitHub's words, for a request that carries no caller value. */
+  said: string | null = null,
 ): GitHubCallError {
   const status = statusOf(error) ?? null;
   const requestId = requestIdOf(error);
@@ -36,5 +38,7 @@ export function onceFailure(
         ?.headers,
     ),
     githubRetryAt(error, new Date()),
+    false,
+    said,
   );
 }

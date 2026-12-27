@@ -514,7 +514,6 @@ describe("confirmExecutionGoneAtomic: lock order", () => {
       "worker_credentials",
       "turns",
       "control_intents",
-      "push_intents",
       "queue_messages",
       "receipts",
       "events",

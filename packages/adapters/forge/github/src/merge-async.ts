@@ -1,3 +1,5 @@
+import type { PullRequestMergeMethod } from "@werft-ai/contracts";
+
 type MergeAsync =
   | { status: "merged"; sha: string | null }
   | { status: "enqueued" | "failed" }
@@ -5,7 +7,7 @@ type MergeAsync =
       status: "pending";
       uuid: string;
       /** Whether the pending request is the one this call would have made. */
-      ours: (sha: string) => boolean;
+      ours: (sha: string, method: PullRequestMergeMethod) => boolean;
     };
 
 /** A merge-async answer, or null when it is not one of the four shapes. */
@@ -29,8 +31,8 @@ export function mergeAsyncOf(data: unknown): MergeAsync | null {
         ? {
             status: "pending",
             uuid: details.uuid,
-            ours: (sha) =>
-              details.merge_method === "squash" &&
+            ours: (sha, method) =>
+              details.merge_method === method &&
               details.merge_action === "direct_merge" &&
               details.expected_head_sha === sha &&
               details.bypass_rules !== true,

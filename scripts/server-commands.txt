@@ -6,12 +6,10 @@
 
 # Run by an operator
 admin.ts
-budget-unknown.ts
 grants.ts
 login-recovery.ts
 master-key-rewrap.ts
 settings.ts
-slack-app.ts
 
 # Run by the install: migrate, maintenance and chart jobs, scripts/local.sh
 checkpoint-gc.ts
@@ -33,10 +31,12 @@ one-shot-job.ts
 # Removed: each fails and says what to do instead
 removed-command.ts
 agents-without-budget.ts
+budget-unknown.ts
 conversation-records.ts
 conversation-runtime-tokens.ts
 conversation-turn.ts
 private-channel-sessions.ts
+slack-app.ts
 slack-inbound-payloads.ts
 slack-install.ts
 slack-interaction-sign.ts

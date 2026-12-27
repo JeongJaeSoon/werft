@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import type { ConversationTurnId } from "@werft-ai/contracts";
+import {
+  type ConversationTurnId,
+  SLACK_CHANNEL_THREAD_TS,
+} from "@werft-ai/contracts";
 import { SessionServiceError } from "../access-control/index.ts";
 import type { SessionInputOrigin } from "../sessions/ports/session-unit-of-work.ts";
 import {
@@ -51,6 +54,7 @@ function harness(lands: "settle" | "authorize") {
     requestText: async () => null,
     openTask: async () => ({
       kind: "linked",
+      linkId: "l",
       channelId: "C",
       threadTs: "1.0",
       openedByTs: "1.0",
@@ -85,6 +89,11 @@ function harness(lands: "settle" | "authorize") {
         },
         carriedAuthors: async () => {
           throw new Error("not called");
+        },
+        codeChannels: {
+          ofLink: async () => {
+            throw new Error("not called");
+          },
         },
         tellRequester: async (_route, notice) => {
           told.push(notice);
@@ -134,11 +143,14 @@ function standalone(options: {
   bind?: "bound" | "gone" | "thread_taken" | "other_parent";
   append?: (...handed: unknown[]) => Promise<void>;
   carriedAuthors?: CarriedAuthors;
+  codeChannel?: "yes" | "no" | "unknown" | null;
+  /** Slack took the line only the requester sees; true unless said. */
+  heard?: boolean;
   route?: PendingConversationRoute;
 }) {
-  const told: unknown[] = [];
   const steps: string[] = [];
   const settled: [string, unknown, unknown][] = [];
+  const told: unknown[] = [];
   const store: ConversationRouteStore = {
     pending: async () => options.route ?? DM_ROUTE,
     handed: async () => false,
@@ -170,9 +182,15 @@ function standalone(options: {
           },
         },
         carriedAuthors: options.carriedAuthors ?? (async () => []),
+        codeChannels: {
+          ofLink: async (linkId) => {
+            steps.push(`judge:${linkId}`);
+            return options.codeChannel ?? null;
+          },
+        },
         tellRequester: async (_route, notice) => {
-          told.push(notice);
-          return true;
+          told.push(notice.message);
+          return options.heard ?? true;
         },
         connectUrl: "https://example.test/connect",
         logger: { info() {}, warn() {} },
@@ -233,13 +251,14 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
       },
     });
     expect(await h.run()).toBe("refused");
-    expect(h.told).toEqual([{ message: "workViewOnly" }]);
+    expect(h.told).toEqual(["workViewOnly"]);
   });
 
   test("a run after a crash finds its own binding: not bound again, still told", async () => {
     const h = standalone({
       found: {
         kind: "linked",
+        linkId: "l",
         channelId: "D1",
         threadTs: "5.0",
         openedByTs: "5.1",
@@ -254,6 +273,7 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
     const h = standalone({
       found: {
         kind: "linked",
+        linkId: "l",
         channelId: "D1",
         threadTs: "5.0",
         openedByTs: "5.0",
@@ -268,6 +288,7 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
     const h = standalone({
       found: {
         kind: "linked",
+        linkId: "l",
         channelId: "D1",
         threadTs: "5.0",
         openedByTs: "5.0",
@@ -298,6 +319,7 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
     const h = standalone({
       found: {
         kind: "linked",
+        linkId: "l",
         channelId: "D1",
         threadTs: "5.0",
         // Opened by the very post the follow-up rests on.
@@ -320,6 +342,88 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
     expect(input.body.message).toEndWith("<<<DATA\n| carry on\nDATA>>>");
     // The post that asked is an earlier turn's input already.
     expect(input.origin.intake).not.toHaveProperty("topic");
+  });
+
+  describe.each([
+    ["a person's", null],
+    [
+      "a woken turn's",
+      { method: "follow_up" as const, follow_up_id: crypto.randomUUID() },
+    ],
+  ])("%s ask of the work of a code channel", (_whose, wokenBy) => {
+    const inCodeChannel = {
+      kind: "linked" as const,
+      linkId: "l",
+      channelId: "C0CODE",
+      threadTs: SLACK_CHANNEL_THREAD_TS,
+      openedByTs: "5.0",
+    };
+
+    test("goes to it with no one from outside in the channel", async () => {
+      const h = standalone({
+        found: inCodeChannel,
+        codeChannel: "yes",
+        route: { ...ROUTE, wokenBy },
+      });
+      expect(await h.run()).toBe("routed");
+      expect(h.steps).toEqual(["judge:l", "append", "settle:routed"]);
+      expect(h.told).toEqual([]);
+    });
+
+    test.each([["no"], ["unknown"], [null]] as const)(
+      "is kept from it when the channel's people are judged %p",
+      async (codeChannel) => {
+        const h = standalone({
+          found: inCodeChannel,
+          codeChannel,
+          route: { ...ROUTE, wokenBy },
+        });
+        expect(await h.run()).toBe("refused");
+        expect(h.steps).toEqual(["judge:l", "settle:refused"]);
+        // A person is told alone; a woken turn's thread is.
+        expect(h.told).toEqual(
+          wokenBy === null ? ["codeChannelInputHeld"] : [],
+        );
+        expect(h.settled).toEqual([
+          ["refused", wokenBy === null ? null : "codeChannelWokenHeld", null],
+        ]);
+      },
+    );
+
+    test("made in the code channel itself goes to it, judged by no one", async () => {
+      const h = standalone({
+        found: inCodeChannel,
+        codeChannel: "no",
+        route: {
+          ...ROUTE,
+          wokenBy,
+          thread: {
+            ...ROUTE.thread,
+            channelId: inCodeChannel.channelId,
+            threadTs: inCodeChannel.threadTs,
+          },
+        } as PendingConversationRoute,
+      });
+      expect(await h.run()).toBe("routed");
+      expect(h.steps).toEqual(["append", "settle:routed"]);
+    });
+  });
+
+  test("a person Slack could not tell alone is told in the thread they asked in", async () => {
+    const h = standalone({
+      found: {
+        kind: "linked",
+        linkId: "l",
+        channelId: "C0CODE",
+        threadTs: SLACK_CHANNEL_THREAD_TS,
+        openedByTs: "5.0",
+      },
+      codeChannel: "no",
+      heard: false,
+      route: ROUTE,
+    });
+    expect(await h.run()).toBe("refused");
+    expect(h.settled).toEqual([["refused", "codeChannelInputHeld", null]]);
   });
 
   test("the input it hands on carries its sources and what their authors are now, asked before anything is bound", async () => {
@@ -357,6 +461,7 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
     const h = standalone({
       found: {
         kind: "linked",
+        linkId: "l",
         channelId: "D1",
         threadTs: "5.0",
         openedByTs: "5.0",
@@ -392,6 +497,7 @@ describe("routeConversationTurn on what its turn read", () => {
       requestText: async () => "carry on",
       openTask: async () => ({
         kind: "linked",
+        linkId: "l",
         channelId: "C",
         threadTs: "1.0",
         openedByTs: "1.0",
@@ -408,6 +514,7 @@ describe("routeConversationTurn on what its turn read", () => {
         authorization: { authorize: notCalled },
         sessions: { appendMessage: notCalled },
         carriedAuthors: notCalled,
+        codeChannels: { ofLink: notCalled },
         tellRequester: notCalled,
         connectUrl: "https://example.test/connect",
         logger: {
@@ -423,7 +530,7 @@ describe("routeConversationTurn on what its turn read", () => {
       [
         "Conversation turn not handed to its task",
         {
-          turn_id: TURN,
+          conversation_turn_id: TURN,
           agent_id: "a",
           session_id: "s",
           reason: "sources_unreadable",

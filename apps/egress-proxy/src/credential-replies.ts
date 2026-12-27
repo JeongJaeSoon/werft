@@ -12,7 +12,7 @@ import {
   UNDECIDED_RETRY_AFTER_SECONDS,
   UPSTREAM_UNREACHED_HEADER,
 } from "./credential-constants.ts";
-import { type CredentialRoute, pushTooLarge } from "./credential-route.ts";
+import type { CredentialRoute } from "./credential-route.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
 import { packageRefusal } from "./package-age.ts";
@@ -111,10 +111,9 @@ export function createCredentialReplies({ logger }: { logger: ProxyLogger }) {
     error: unknown,
     route: CredentialRoute,
   ): Response | null {
-    if (!(error instanceof BodyTooLargeError)) return null;
-    return route.push
-      ? pushTooLarge()
-      : reply(413, "request body too large", route.purpose);
+    return error instanceof BodyTooLargeError
+      ? reply(413, "request body too large", route.purpose)
+      : null;
   }
 
   function builtinUnavailable(): Response {

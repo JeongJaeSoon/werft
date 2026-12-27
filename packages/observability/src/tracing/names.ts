@@ -24,6 +24,11 @@ export const SPAN_ATTRIBUTES = {
   // On a request span whose statements are summed rather than drawn.
   dbQueryCount: "werft.db.query_count",
   dbDurationMs: "werft.db.duration_ms",
+  // On a model call's span: the number the provider gave its answer, by the
+  // OpenTelemetry convention's name, and the call's own (`exchange_id` in the
+  // logs), which the ingest listener adds as the worker is never told it.
+  messageId: "gen_ai.response.id",
+  exchangeId: "werft.exchange_id",
 } as const;
 
 // A database span is named by the database convention: the statement's

@@ -35,9 +35,9 @@ import {
 } from "../apps/control-host/src/api/test-support/bearer.ts";
 import { testCatalog } from "../apps/control-host/src/testing/catalog.ts";
 import {
+  agentIn,
   allowingPolicy,
   allowRepositories,
-  releaseIn,
   sessionReleases,
   startingInWorkspace,
 } from "../apps/control-host/src/testing/releases.ts";
@@ -77,13 +77,13 @@ integration("turn trace context end to end", () => {
   const spanIds: string[] = [];
   const logs = new MemoryLogSink();
   const owner = crypto.randomUUID();
-  let releaseId = "";
+  let agentId = "";
 
   beforeAll(async () => {
     database = await createTempDatabase({ prefix: "turn_trace_context_e2e" });
     pool = new Pool({ connectionString: database.url, max: 8 });
     db = drizzle(pool, { schema });
-    releaseId = await releaseIn(db, owner);
+    agentId = await agentIn(db, owner);
     await allowRepositories(db, owner, ["sample-app"]);
     tracer = createOtelTracer({
       serviceName: "werft-api-test",
@@ -163,7 +163,7 @@ integration("turn trace context end to end", () => {
         Authorization: bearerFor(owner),
       },
       body: JSON.stringify({
-        agent_release_id: releaseId,
+        agent_id: agentId,
         repository_id: "sample-app",
         message: "first turn",
       }),

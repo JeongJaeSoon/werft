@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import type { ChannelReadingSetting } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
@@ -13,9 +14,10 @@ import {
   SettingsSection,
   Switch,
   Text,
+  Link as TextLink,
 } from "@werft-ai/ui";
 import { type FormEvent, useId, useState } from "react";
-import { queryKeys } from "../api/queries.ts";
+import { queryKeys, queryKeysOf } from "../api/queries.ts";
 import {
   permissionReason,
   refusalText,
@@ -24,6 +26,7 @@ import {
   useRole,
 } from "../auth/guard.tsx";
 import { ReasonButton } from "../auth/reason-button.tsx";
+import { SLACK_APPROVALS_PATH } from "../components/slack-approvals.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { sectionTarget } from "./integration-sections.tsx";
 import type { OnOutcome } from "./workspace-settings.tsx";
@@ -68,6 +71,10 @@ function useChannelReading(onOutcome: OnOutcome, saved: MessageKey) {
     onMutate: () => onOutcome(null),
     onSuccess: async () => {
       onOutcome({ kind: "notice", text: t(saved) });
+      // What Slack apps are asked to hold follows the search switch.
+      void queryClient.invalidateQueries({
+        queryKey: queryKeysOf(client).agents,
+      });
       await queryClient.invalidateQueries({ queryKey: queryKeys.me });
     },
     onError: (error) =>
@@ -201,7 +208,16 @@ export function ChannelSearch({
           description={t("workspace.channelSearchHint")}
           meta={
             <Text as="div" variant="meta" id={reasonId}>
-              {reason ?? t("workspace.channelSearchApproval")}
+              {reason ?? (
+                <>
+                  {t("workspace.channelSearchApproval")}{" "}
+                  <TextLink asChild underline="always">
+                    <Link to={SLACK_APPROVALS_PATH}>
+                      {t("slackApprovals.nav")}
+                    </Link>
+                  </TextLink>
+                </>
+              )}
             </Text>
           }
           status={

@@ -3,15 +3,12 @@ import {
   type PendingQuestion,
   pushRequestIdSchema,
   type QuestionAnswer,
-  type RoutinePauseResult,
-  type RoutineResumeResult,
   requestIdSchema,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTE_VIEW_CALLBACK,
   SLACK_NOTICE_MESSAGES,
   SLACK_QUESTION_VIEW_CALLBACK,
   type SlackBlockActionsPayload,
-  type SlackEphemeralBlockActionsPayload,
   type SlackInteractionResponse,
   type SlackInteractionValue,
   type SlackNoticeMessage,
@@ -21,6 +18,7 @@ import {
   sessionLinkIdSchema,
   slackBlockActionsPayloadSchema,
   slackEphemeralBlockActionsPayloadSchema,
+  slackHomeActionsPayloadSchema,
   slackInteractionPayloadSchema,
   slackInteractionValueSchema,
   slackMessageActionPayloadSchema,
@@ -34,15 +32,14 @@ import type {
   AgentIdentityStore,
   BoundReplyStore,
   LinkedAccountStore,
-  McpAccountAskStore,
   PendingRequestService,
   RoutineProposalStartResult,
   SurfaceBindingLookup,
-  SurfaceConversationScope,
   SurfaceOutboxCards,
   SurfaceOutboxWriter,
   SurfacePostedCardKey,
   SurfaceProgressLink,
+  ThreadPersonalSessionStore,
 } from "@werft-ai/platform";
 import {
   type AuthorizationPolicy,
@@ -51,19 +48,16 @@ import {
   type SessionService,
   SessionServiceError,
 } from "@werft-ai/platform";
-import {
-  judgeMcpAskPress,
-  MCP_ASK_CHOICE_ACTIONS,
-  MCP_ASK_PRESS_NOTICES,
-  type McpAskPressResult,
-  mcpAskRemembered,
-} from "./slack-account-ask.ts";
+import { createMcpAskPress, type McpAsks } from "./slack-account-ask-press.ts";
 import { slackAiLabelSuffix, withSlackAiLabel } from "./slack-ai-label.ts";
+import { createAlonePress } from "./slack-alone-press.ts";
 import { createAskMenuPress } from "./slack-ask-menu.ts";
 import {
   SLACK_CARD_SETTLE_TIMING,
   settleSlackCards,
 } from "./slack-card-settle.ts";
+import { createCloseCard } from "./slack-close-card.ts";
+import { pressInCodeChannel } from "./slack-code-channel-events.ts";
 import type { SlackBotApi, SlackBotSender } from "./slack-config-api.ts";
 import {
   agentForSlackEvent,
@@ -75,11 +69,7 @@ import {
   slackCallerOf,
 } from "./slack-decision.ts";
 import { createDockerPress, type DockerBlocker } from "./slack-docker-block.ts";
-import {
-  createEmojiPickPress,
-  isEmojiPick,
-  type SlackEmojiPicker,
-} from "./slack-emoji-pick.ts";
+import type { SlackEmojiPicker } from "./slack-emoji-pick.ts";
 import {
   admitSecretLookup,
   type SlackEventsGate,
@@ -87,16 +77,23 @@ import {
   type SlackSigningSecrets,
   verifySlackRequest,
 } from "./slack-events-service.ts";
-import { tryPlanWindow } from "./slack-fold-trial.ts";
+import {
+  createHandoffPress,
+  type HandoffViewer,
+} from "./slack-handoff-line.ts";
+import type { HideAskDeps } from "./slack-hide-ask.ts";
+import { homeAtOf, type SlackHome } from "./slack-home.ts";
+import { createHomePress, type PressedCard } from "./slack-home-press.ts";
+import { SLACK_HOME_UNLINK_CALLBACK } from "./slack-home-view.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { createListenPress, type ListenChanger } from "./slack-listen-press.ts";
 import {
   routineUrl,
   sessionUrl,
-  slackOutboxGuard,
   slackWerftNoticeEphemeral,
 } from "./slack-outbox-render.ts";
-import type { Pressed, PressHost } from "./slack-press-host.ts";
+import { type Allowed, createOwnerCardPresses } from "./slack-owner-card.ts";
+import { cardGuard, type Pressed, type PressHost } from "./slack-press-host.ts";
 import {
   SLACK_PROMPT_MESSAGES,
   slackNoticeView,
@@ -113,8 +110,8 @@ import {
 import { slackOptionAnswer } from "./slack-question-card.ts";
 import { createRearmPress, type WaitRearmer } from "./slack-restart-notice.ts";
 import {
-  ROUTINE_PAUSE_NOTICES,
-  ROUTINE_RESUME_NOTICES,
+  ROUTINE_PRESS_NOTICES,
+  ROUTINE_PRESSES,
   type RoutinePauser,
   type RoutinePress,
 } from "./slack-routine-notice.ts";
@@ -162,14 +159,32 @@ export type SlackInteractionDeps = WorkPressDeps & {
   waits?: WaitTurner;
   /** Arms again what a restart ended for whoever pressed [Wait again]. */
   rearm?: WaitRearmer;
+  /** What agents wrote each other, to whoever pressed and may read it. */
+  handoffs?: HandoffViewer;
   /** Changes what a channel hears for whoever pressed the buttons that ask. */
   listen?: ListenChanger;
   /** Hands an emoji's ask, or a menu's, to the agent its person chose. */
   emoji?: SlackEmojiPicker;
-  /** The MCP account questions a turn's requester alone is asked. */
-  mcpAsks?: Pick<McpAccountAskStore, "forPress" | "choose">;
+  /** The Home tab's reads and moves; its buttons do nothing without. */
+  home?: SlackHome;
+  /** The account questions a turn's requester alone is asked. */
+  mcpAsks?: McpAsks;
+  /**
+   * Sessions attached to a thread for their requester alone, whose cards
+   * only that requester sees; without it, a press on one is refused.
+   */
+  threadSessions?: Pick<ThreadPersonalSessionStore, "forSession">;
+  /** Changes a card one person alone sees, at the address of its press. */
+  answerPress?: SlackEmojiPicker["answer"];
+  /** Takes the request of whoever pressed [Ask to hide]. */
+  hides?: HideAskDeps["hides"];
   slack: Pick<SlackBotApi, "userInfo"> &
-    Required<Pick<SlackBotApi, "updateMessage" | "openView" | "updateView">> &
+    Required<
+      Pick<
+        SlackBotApi,
+        "updateMessage" | "openView" | "pushView" | "updateView"
+      >
+    > &
     Pick<SlackBotSender, "postEphemeral">;
   botToken(workspaceId: string, slackAppId: string): Promise<string | null>;
   outbox: SurfaceOutboxCards & Pick<SurfaceOutboxWriter, "readerLocale">;
@@ -209,20 +224,6 @@ const REQUEST_GONE_CODES = new Set([
   "PUSH_REQUEST_RESOLVED",
 ]);
 
-type Allowed = { caller: Caller; pressed: Pressed };
-
-// A card's text shown again on a press, in its session's conversation as the
-// server reads it; with none, every Slack channel is outside.
-const cardGuard = (
-  pressed: Pressed,
-  scope: SurfaceConversationScope | null | undefined,
-) =>
-  slackOutboxGuard({
-    kind: "input_notice",
-    channelId: pressed.channelId,
-    conversationScope: scope ?? null,
-  }).guard;
-
 export type SlackInteractionService = ReturnType<
   typeof createSlackInteractionService
 >;
@@ -253,7 +254,13 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     result,
   });
 
-  async function tell(pressed: Pressed, text: string, linkUrl?: string) {
+  async function tell(
+    pressed: Pressed,
+    text: string,
+    linkUrl?: string,
+    blocks?: unknown[],
+  ) {
+    if (pressed.say !== undefined) return pressed.say(text, linkUrl);
     try {
       // Every answer to a press goes through here: none reaches a channel the
       // bot was removed from, whichever step failed first.
@@ -270,6 +277,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
           },
           pressed.channelId,
         ),
+        ...(blocks === undefined ? {} : { blocks }),
       });
     } catch (error) {
       deps.logger.warn("Slack ephemeral for a press failed", {
@@ -305,12 +313,27 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     [SLACK_INTERACTION_ACTIONS.waitTurnOff, createWaitPress(pressHost, deps)],
     [SLACK_INTERACTION_ACTIONS.waitRearm, createRearmPress(pressHost, deps)],
     [
+      SLACK_INTERACTION_ACTIONS.handoffView,
+      createHandoffPress(pressHost, { ...deps, channelLeftFor }),
+    ],
+    [
       SLACK_INTERACTION_ACTIONS.dockerBlock,
       createDockerPress({ ...pressHost, blocker: deps.docker }),
     ],
   ]);
-  const pressEmojiPick = createEmojiPickPress(pressHost, deps);
   const pressAskMenu = createAskMenuPress(pressHost, { ...deps, now });
+  const { pressHome, submitUnlink } = createHomePress(
+    {
+      ...pressHost,
+      fillView,
+      actOn,
+      admitOnCard: (pressed, ts, value) =>
+        admitOnCard(pressed, ts, value, promptKey(value.r), "session.approve", {
+          pendingRequestId: value.r,
+        }),
+    },
+    deps,
+  );
 
   /**
    * Redraws a card from its request as stored, in the language it was
@@ -334,6 +357,13 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
           slack: deps.slack,
           botToken: async () => pressed.botToken,
           logger: deps.logger,
+          // Who is there takes Slack to say: the next pass asks, and draws it.
+          codeChannels: {
+            ofRow: async (id) =>
+              (await deps.codeChannels?.audienceOfRow(id))
+                ? { may: undefined }
+                : null,
+          },
           batchSize: 1,
           deadline: Date.now() + SLACK_CARD_SETTLE_TIMING.leaseMs,
           only,
@@ -635,9 +665,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   }
 
   /**
-   * A press on a push card posted before push approval was retired: nothing
-   * is decided. The card is redrawn from its request, which the push executor
-   * closes unpushed, and the person is told why.
+   * A press on the card of a push request, which nothing makes any more:
+   * nothing is decided. The card is redrawn from its request, which the
+   * update ends unsent, and the person is told so.
    */
   async function retiredPush(
     { pressed }: Allowed,
@@ -646,9 +676,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     await card();
     await tell(
       pressed,
-      SLACK_PROMPT_MESSAGES[pressed.locale].pushApprovalRemoved,
+      SLACK_PROMPT_MESSAGES[pressed.locale].settled.notPushed,
     );
-    return "push_approval_removed";
+    return "push_not_sent";
   }
 
   function handled(agentId: string, outcome: SlackInteractionOutcome) {
@@ -692,6 +722,31 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     }
   }
 
+  const closeCard = createCloseCard(pressHost, {
+    answerPress: deps.answerPress,
+    channelLeft: (pressed) => channelLeftFor(pressed.agentId, pressed, pressed),
+  });
+  const owner = createOwnerCardPresses({
+    ...pressHost,
+    ...deps,
+    defer,
+    closeCard,
+    webUrl: (sessionId) =>
+      sessionUrl(new URL(deps.connectUrl).origin, sessionId),
+    admit,
+    pendingQuestions,
+    standing,
+    answer,
+    buttonValue,
+    // The session has no conversation in Slack: its text is outside it.
+    cardGuard: (pressed) => cardGuard(pressed, null),
+  });
+  const pressAlone = createAlonePress(pressHost, {
+    ...deps,
+    ownerCard: owner.press,
+    accountAsk: createMcpAskPress(pressHost, { ...deps, closeCard }),
+  });
+
   /**
    * Slack takes the answer to a press within three seconds, and a trigger
    * opens a modal only inside them: a press is answered at once and its
@@ -704,8 +759,6 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     payload: SlackBlockActionsPayload,
   ): Promise<SlackInteractionOutcome> {
     const [action] = payload.actions;
-    const tried = await tryPlanWindow(deps, agentId, app, payload);
-    if (tried) return ok("view_opened");
     if (action?.action_id === SLACK_INTERACTION_ACTIONS.proposalStart) {
       return pressProposalStart(
         agentId,
@@ -726,11 +779,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         ROUTINE_PROPOSAL_NOTICES,
       );
     }
-    if (action?.action_id === SLACK_INTERACTION_ACTIONS.routinePause) {
-      return pressRoutine(agentId, app, payload, action.value, "pause");
-    }
-    if (action?.action_id === SLACK_INTERACTION_ACTIONS.routineResume) {
-      return pressRoutine(agentId, app, payload, action.value, "resume");
+    const routineMove = ROUTINE_PRESSES.get(action?.action_id ?? "");
+    if (routineMove !== undefined) {
+      return pressRoutine(agentId, app, payload, action?.value, routineMove);
     }
     const press = action && presses.get(action.action_id);
     if (press) return press(agentId, app, payload, action.value);
@@ -799,7 +850,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   }
 
   const cardOf =
-    (pressed: Pressed, payload: SlackBlockActionsPayload) =>
+    (pressed: Pressed, payload: PressedCard) =>
     (value: SlackInteractionValue): SettleCard =>
     () =>
       settle(pressed, payload.message.ts, value);
@@ -807,7 +858,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   async function fillView(
     pressed: Pressed,
     viewId: string,
-    payload: SlackBlockActionsPayload,
+    payload: PressedCard,
     value: SlackInteractionValue,
   ): Promise<SlackInteractionOutcome> {
     const copy = SLACK_PROMPT_MESSAGES[pressed.locale];
@@ -817,6 +868,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       c: pressed.channelId,
       m: payload.message.ts,
       t: pressed.threadTs,
+      ...(pressed.say === undefined ? {} : { h: true as const }),
     };
     const show = (text: string) =>
       deps.slack
@@ -951,7 +1003,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     app: { workspaceId: string; slackAppId: string; appId: string },
     payload: SlackBlockActionsPayload,
     raw: string | undefined,
-    move: "pause" | "resume",
+    move: keyof RoutinePauser,
   ): Promise<SlackInteractionOutcome> {
     let routineId: string;
     try {
@@ -978,10 +1030,11 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         teamId: input.teamId,
         slackUserId: input.userId,
         channelId: input.channelId,
+        threadTs: input.threadTs,
         messageTs: payload.message.ts,
         routineId,
       };
-      let result: RoutinePauseResult | RoutineResumeResult;
+      let result: string;
       try {
         result =
           deps.routines === undefined
@@ -991,16 +1044,16 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         failedQuietly(pressed, error);
         result = "unavailable";
       }
-      const notice =
-        move === "pause"
-          ? ROUTINE_PAUSE_NOTICES[result as RoutinePauseResult]
-          : ROUTINE_RESUME_NOTICES[result as RoutineResumeResult];
+      const notices: Partial<Record<string, SlackNoticeMessage>> =
+        ROUTINE_PRESS_NOTICES[move];
       // Only a routine that is still there has a page; one not linked yet
       // is shown where to link.
       const origin = new URL(deps.connectUrl).origin;
       await tell(
         pressed,
-        SLACK_NOTICE_MESSAGES[pressed.locale][notice],
+        SLACK_NOTICE_MESSAGES[pressed.locale][
+          notices[result] ?? "routineResumeUnavailable"
+        ],
         ["paused", "already_paused", "resumed", "already_on"].includes(result)
           ? routineUrl(origin, agentId, routineId)
           : result === "unlinked"
@@ -1012,59 +1065,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     return ok("accepted");
   }
 
-  /**
-   * A button of the MCP account question its requester alone sees:
-   * answered at once, then judged against the stored question; the presser
-   * is told only why a press was not taken.
-   */
-  async function pressMcpAsk(
-    agentId: string,
-    app: { workspaceId: string; slackAppId: string; appId: string },
-    payload: SlackEphemeralBlockActionsPayload,
-  ): Promise<SlackInteractionOutcome> {
-    const [action] = payload.actions;
-    if (action === undefined || !MCP_ASK_CHOICE_ACTIONS.has(action.action_id)) {
-      return ok("ignored");
-    }
-    const input = {
-      teamId: payload.team.id,
-      userId: payload.user.id,
-      channelId: payload.channel.id,
-      threadTs: payload.container.thread_ts ?? payload.container.message_ts,
-    };
-    const botToken = await deps.botToken(app.workspaceId, app.slackAppId);
-    if (botToken === null) return ok("refused:no_bot_token");
-    defer(async () => {
-      const locale = await localeOf(agentId, app, input);
-      const pressed = { agentId, ...app, ...input, botToken, locale };
-      let result: McpAskPressResult;
-      try {
-        result = await judgeMcpAskPress(
-          { asks: deps.mcpAsks, links: deps.links },
-          {
-            agentId,
-            workspaceId: app.workspaceId,
-            teamId: input.teamId,
-            slackUserId: input.userId,
-            channelId: input.channelId,
-            value: action.value,
-            remember: mcpAskRemembered(payload.state),
-          },
-        );
-      } catch (error) {
-        failedQuietly(pressed, error);
-        result = "unavailable";
-      }
-      const told = MCP_ASK_PRESS_NOTICES[result];
-      if (told !== null) await notice(pressed, told);
-      handled(agentId, ok(`mcp_ask:${result}`));
-    });
-    return ok("accepted");
-  }
-
   async function actOn(
     pressed: Pressed,
-    payload: SlackBlockActionsPayload,
+    payload: PressedCard,
     actionId: string,
     value: SlackInteractionValue,
   ): Promise<SlackInteractionOutcome> {
@@ -1273,6 +1276,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     if (payload.view.callback_id === SLACK_NOTE_VIEW_CALLBACK) {
       return ok("note_retired", CLEAR);
     }
+    if (payload.view.callback_id === SLACK_HOME_UNLINK_CALLBACK) {
+      return ok(await submitUnlink(agentId, app, payload), CLEAR);
+    }
     if (payload.view.callback_id !== SLACK_QUESTION_VIEW_CALLBACK) {
       return ok("ignored", CLEAR);
     }
@@ -1310,14 +1316,19 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       locale = pressed.locale;
       // The card the form was opened from, as the form names it: checked
       // again now, whatever was checked when it opened.
-      const admitted = await admitOnCard(
-        pressed,
-        metadata.m,
-        value,
-        promptKey(metadata.r),
-        "session.approve",
-        { pendingRequestId: metadata.r },
-      );
+      // One its requester alone saw has no posted row: its session's
+      // attachment to the thread is checked again instead.
+      const owned = await owner.owns(metadata.s);
+      const admitted = owned
+        ? await owner.admit(pressed, value, undefined)
+        : await admitOnCard(
+            pressed,
+            metadata.m,
+            value,
+            promptKey(metadata.r),
+            "session.approve",
+            { pendingRequestId: metadata.r },
+          );
       if ("refused" in admitted) {
         return ok(`refused:${admitted.refused}`, CLEAR);
       }
@@ -1364,10 +1375,17 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       const body = { kind: "question" as const, answers: parsed.answers };
       return async () => {
         try {
-          const result = await answer(admitted, value, body, () =>
-            settle(pressed, metadata.m, value),
-          );
+          const result = owned
+            ? await owner.answered(
+                admitted,
+                value,
+                await answer(admitted, value, body, async () => {}),
+              )
+            : await answer(admitted, value, body, () =>
+                settle(pressed, metadata.m, value),
+              );
           handled(agentId, ok(result));
+          if (metadata.h) await deps.home?.redraw(homeAtOf(pressed));
         } catch (error) {
           failedQuietly(pressed, error, value);
           await notice(pressed, "failed");
@@ -1432,15 +1450,19 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       );
       if (alone.success) {
         if (alone.data.api_app_id !== app.appId) return ok("app_mismatch");
-        const press = isEmojiPick(alone.data.actions[0]?.action_id ?? "")
-          ? pressEmojiPick
-          : pressMcpAsk;
-        return press(agentId, target, alone.data);
+        return pressAlone(agentId, target, alone.data);
+      }
+      const home = slackHomeActionsPayloadSchema.safeParse(parsed.data);
+      if (home.success) {
+        return home.data.api_app_id === app.appId
+          ? pressHome(agentId, target, home.data)
+          : ok("app_mismatch");
       }
       const actions = slackBlockActionsPayloadSchema.safeParse(parsed.data);
       if (actions.success) {
         if (actions.data.api_app_id !== app.appId) return ok("app_mismatch");
-        return onAction(agentId, target, actions.data);
+        const pressed = await pressInCodeChannel(deps, target, actions.data);
+        return onAction(agentId, target, pressed);
       }
       const submit = slackViewSubmissionPayloadSchema.safeParse(parsed.data);
       if (submit.success) {

@@ -1,4 +1,4 @@
-import type { StashLeftOut } from "@werft-ai/contracts";
+import type { LostBranches, StashLeftOut } from "@werft-ai/contracts";
 import type { ReplacedWorkspace } from "./replaced-workspace.ts";
 
 /**
@@ -18,13 +18,32 @@ export function unrestoredInputLine(unrestored: {
   return `This session's workspace was restored from its last checkpoint, which does not keep the paths .gitignore leaves out. These are not on disk now and may need to be made again (for example by installing dependencies or building again): ${named}.`;
 }
 
+/** The line of a session that starts on a new workspace, its last one gone. */
+export const STARTED_OVER_INPUT_LINE =
+  "This session's last workspace is gone and there is no checkpoint to bring it back from, so it starts on a new one. Files that were only in the old workspace are not on disk now.";
+
+/** The same, where a checkpoint is kept and its workspace is damaged. */
+export const STARTED_OVER_DAMAGED_INPUT_LINE =
+  "This session's last workspace is gone and its last checkpoint is damaged and could not be brought back, so it starts on a new one. Files that were only in the old workspace are not on disk now.";
+
 /**
  * The line that tells the engine its workspace is a fresh clone with its
  * changes merged in, and what of them it has to look at.
  */
 export function replacedBaseInputLine(replaced: ReplacedWorkspace): string {
-  const listed = (label: string, values: readonly string[]) =>
-    values.length === 0 ? [] : [`${label}: ${values.join(", ")}.`];
+  // A first input has no size limit of its own, and these names come from the
+  // session's repository.
+  const listed = (label: string, values: readonly string[]) => {
+    const named = values
+      .slice(0, 20)
+      .map((value) => (value.length > 200 ? `${value.slice(0, 200)}…` : value));
+    const more = values.length - named.length;
+    return values.length === 0
+      ? []
+      : [
+          `${label}: ${named.join(", ")}${more > 0 ? ` and ${more} more` : ""}.`,
+        ];
+  };
   return [
     "The commit this session started from is gone from the repository, so this workspace is a fresh clone of the branch as it is now, with your changes merged in and left uncommitted.",
     ...(replaced.conflicts === 0
@@ -40,6 +59,11 @@ export function replacedBaseInputLine(replaced: ReplacedWorkspace): string {
       "Staged content that differed from the file, which is beside each as .staged",
       replaced.staged,
     ),
+    ...(replaced.head === undefined
+      ? []
+      : [
+          `You were on the local branch ${replaced.head}, which this clone does not have.`,
+        ]),
     ...listed("Commits of yours that are now uncommitted", replaced.commits),
     ...listed(
       "Local branches whose commits were not carried",
@@ -48,7 +72,24 @@ export function replacedBaseInputLine(replaced: ReplacedWorkspace): string {
     ...(replaced.stashes === 0
       ? []
       : [`${replaced.stashes} stash entries were not carried.`]),
+    ...(replaced.lost === undefined
+      ? []
+      : [
+          `Remote branches you had merged, pushed to or built on whose commits are gone from the repository, so what they held is not here: ${namesOf(replaced.lost)}.`,
+        ]),
+    ...(replaced.elsewhere === undefined
+      ? []
+      : [
+          `Remote branches you had merged or built on that the repository still has but this branch does not, so what they brought is not all here; merge them again if you need it: ${namesOf(replaced.elsewhere)}.`,
+        ]),
   ].join("\n");
+}
+
+function namesOf({ branches, count }: LostBranches): string {
+  const more = count - branches.length;
+  return branches.length === 0
+    ? `${count} with a name that cannot be shown`
+    : `${branches.join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
 }
 
 /**

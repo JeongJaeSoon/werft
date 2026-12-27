@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ApiError, unwrap } from "@werft-ai/client";
+import { queryKeysOf } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   FieldError,
@@ -65,13 +66,17 @@ export function SlackSearchSection({
       notify(
         t(off ? "agentChannelSearch.savedOff" : "agentChannelSearch.savedOn"),
       ),
-    onSettled: () => cache.invalidateQueries({ queryKey: key }),
+    // What its app is asked to hold follows the switch, on the lists of apps
+    // to approve too.
+    onSettled: () =>
+      cache.invalidateQueries({ queryKey: queryKeysOf(client).agents }),
   });
   const workspaceOn = read.data?.workspace_channel_search === true;
   const on = workspaceOn && !read.data?.channel_search_off;
   const why = [
     workspaceOn ? null : t("agentChannelSearch.workspaceOff"),
     on && unapproved ? t("agentChannelSearch.unapproved") : null,
+    workspaceOn && !on ? t("agentChannelSearch.approvalAfter") : null,
     admin ? null : t("agentWebSearch.adminOnly"),
   ].filter((line) => line !== null);
   return (

@@ -11,7 +11,7 @@ import { type SQL, sql } from "drizzle-orm";
 import {
   memoryFileToldTo,
   memoryRefusalToldTo,
-  sessionVisibleTo,
+  sessionShownTo,
   userDisplayName,
 } from "../access-control/index.ts";
 import {
@@ -81,7 +81,7 @@ const heldRows = (
   FROM memory_revisions v
   JOIN memory_documents d ON d.id = v.document_id
   LEFT JOIN ${sessions} ON ${sessions.id} = v.author_session_id
-    AND ${sessionVisibleTo(db, viewer)}
+    AND ${sessionShownTo(db, viewer)}
   WHERE d.workspace_id = ${workspaceId}::uuid
     AND d.scope IN ('agent', 'folder')
     AND d.agent_id = ${agentId}::uuid

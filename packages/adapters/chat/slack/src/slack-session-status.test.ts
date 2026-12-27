@@ -10,7 +10,6 @@ import {
 const idle: SlackSessionStatusMaterial = {
   lifecycle: "open",
   status: "idle",
-  actionStages: [],
 };
 
 describe("slackSessionStatus", () => {
@@ -52,11 +51,6 @@ describe("slackSessionStatus", () => {
     ],
     ["a failed last turn is active", { status: "failed" }, "active"],
     ["nothing is active", {}, "active"],
-    [
-      "action stages alone do not change the status",
-      { actionStages: [{ kind: "push_intent", id: "i", state: "pinned" }] },
-      "active",
-    ],
   ];
   for (const [name, change, expected] of rows) {
     test(name, () => {
@@ -71,15 +65,23 @@ describe("slackStatusMaterial", () => {
     status: "idle",
     executionRevoked: false,
     unknownTurn: false,
-    actionStages: [
-      { kind: "push_intent", id: "i", state: "pinned" },
-      { kind: "pull_request", id: "p", state: "opening" },
-    ],
   };
 
-  test("carries the open intents and pull request stages, and they leave the thread active", () => {
-    const material = slackStatusMaterial(facts);
-    expect(material.actionStages).toEqual(facts.actionStages);
-    expect(slackSessionStatus(material)).toBe("active");
+  test("reads where the session stands from its facts", () => {
+    const rows: Array<[Partial<SurfaceThreadStatusFacts>, string]> = [
+      [{}, "open"],
+      [{ admissionState: "closed" }, "closed"],
+      [{ admissionState: "paused" }, "paused"],
+      [{ admissionState: "stopped" }, "paused"],
+      [{ admissionState: "recovery_required" }, "recovery"],
+      [{ unknownTurn: true }, "recovery"],
+      [{ executionRevoked: true }, "recovery"],
+    ];
+    for (const [change, lifecycle] of rows) {
+      expect(slackStatusMaterial({ ...facts, ...change })).toEqual({
+        lifecycle,
+        status: "idle",
+      } as SlackSessionStatusMaterial);
+    }
   });
 });

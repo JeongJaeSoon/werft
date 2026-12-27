@@ -27,7 +27,7 @@ function gitBlobSha(bytes: Uint8Array): string {
 }
 
 /** GitHub's GraphQL root beside a REST base: `/api/v3` on GHES is `/api`. */
-function graphqlBaseOf(apiBase: string): string {
+export function graphqlBaseOf(apiBase: string): string {
   return apiBase.replace(/\/+$/, "").replace(/\/api\/v3$/, "/api");
 }
 

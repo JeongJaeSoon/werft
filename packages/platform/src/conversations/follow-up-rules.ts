@@ -10,7 +10,8 @@ import type {
   FollowUpHoldReason,
   FollowUpSetRefusal,
 } from "@werft-ai/contracts/follow-ups";
-import { BOT_TALK_SAME_SHAPE_TIMES, plain } from "../surface/ports/bot-talk.ts";
+import { plain } from "../repeat-run.ts";
+import { BOT_TALK_SAME_SHAPE_TIMES } from "../surface/ports/bot-talk.ts";
 
 // The pure rules of follow-ups: which turn may set one where it is, when a
 // chain of woken turns waits for a person, and what a due follow-up does

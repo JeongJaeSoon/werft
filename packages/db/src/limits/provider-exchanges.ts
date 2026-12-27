@@ -236,6 +236,8 @@ export async function settleProviderExchange(
     attemptId: string;
     /** What the report charged, settled on the account the open held. */
     actual: BudgetActual;
+    /** The report replaces an estimate the call was settled at. */
+    corrects?: boolean;
   },
 ): Promise<{ foreignRow: boolean }> {
   const deleted = await tx
@@ -262,7 +264,11 @@ export async function settleProviderExchange(
   // replaced by a later release's mark that names no account. A call that
   // never named one has no reservation, and nothing changes. After the
   // session and attempt rows the report holds: the account row comes last.
-  await settleBudgetIn(tx, { callId: input.exchangeId, actual: input.actual });
+  await settleBudgetIn(tx, {
+    callId: input.exchangeId,
+    actual: input.actual,
+    corrects: input.corrects,
+  });
   return { foreignRow: false };
 }
 
@@ -390,6 +396,15 @@ export function createProviderExchangeLedger(
      */
     admits: () => Promise<(held: HeldSpend) => boolean | SessionRefusedLimit>;
     /**
+     * Whether the attempt may make a call now: the sessions domain's
+     * attemptMayCallProvider, handed in as settleEstimated is. Asked for a
+     * new row alone, so an open already judged replays.
+     */
+    mayCall: (
+      tx: Database,
+      attempt: { sessionId: string; attemptId: string },
+    ) => Promise<boolean>;
+    /**
      * Settles a cut call in `tx` as estimated: the sessions domain's
      * settleEstimatedIn, handed in by @werft-ai/db because sessions imports
      * this folder.
@@ -471,6 +486,9 @@ export function createProviderExchangeLedger(
           return { outcome: "open" };
         }
         if (standing.kind !== "none") return { outcome: standing.kind };
+        if (!(await options.mayCall(tx, input))) {
+          return { outcome: "unknown_attempt" };
+        }
         // One statement, so one snapshot: a report commits its cost and the
         // removal of its row together, and this sees either both or neither.
         const [held] = await tx
@@ -540,7 +558,8 @@ export function createProviderExchangeLedger(
                 by: "account",
                 accountId: reserved.accountId,
                 owner: input.budget.owner?.kind ?? null,
-                ...(reserved.limitBy?.reason === "reserve" &&
+                ...((reserved.limitBy?.reason === "reserve" ||
+                  reserved.limitBy?.reason === "held") &&
                 reserved.limitBy.reserveCostUsd !== null
                   ? {
                       reserveCostUsd: reserved.limitBy.reserveCostUsd,
@@ -552,13 +571,20 @@ export function createProviderExchangeLedger(
                 ...(reserved.limitBy?.reason === "zero"
                   ? { budgetZero: true as const }
                   : {}),
+                ...(reserved.limitBy?.reason === "held"
+                  ? { budgetHeld: true as const }
+                  : {}),
+                ...(reserved.amounts === undefined
+                  ? {}
+                  : { amounts: reserved.amounts }),
               };
             case "conflict":
               return { outcome: "conflict" };
             case "replayed":
               // A reservation that outlived its exchange row, whose release
-              // mark the reconciler deleted: what became of it stands. An
-              // operator's resolve released the row, as the proxy's would.
+              // mark the reconciler deleted: what became of it stands. A
+              // resolve of an earlier release released the row, as the
+              // proxy's would.
               return reserved.state === "reserved"
                 ? { outcome: "conflict" }
                 : {

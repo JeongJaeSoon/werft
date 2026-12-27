@@ -38,6 +38,12 @@ describe("routineDraftSources", () => {
     ],
   };
 
+  test("past tasks are left out, and alone make no draft", () => {
+    expect(routineDraftSources([{ kind: "past_tasks" }], usable)).toBe(
+      "unknown_server",
+    );
+  });
+
   test("finds each place by its name, and watches one named twice once", () => {
     expect(
       routineDraftSources(
@@ -56,7 +62,6 @@ describe("routineDraftSources", () => {
     ).toEqual([
       { kind: "code", repositoryId: "r1", name: "acme/app" },
       { kind: "ci", repositoryId: "r1", name: "acme/app" },
-      { kind: "past_tasks" },
       { kind: "connector", serverId: "s1", name: "sentry" },
       { kind: "connector", serverId: "s3", name: "linear" },
     ]);

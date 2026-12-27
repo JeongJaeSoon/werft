@@ -126,7 +126,7 @@ function placesOf(change: Partial<World> = {}) {
           ? null
           : ({
               agent: { ...world.agent, managing_team_id: ids.teamId },
-              active_release: world.release,
+              active_settings: world.release,
             } as never);
       },
     },

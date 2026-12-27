@@ -110,6 +110,8 @@ export type GateRequest = {
    * tool results carry. A deferred tool is in front of the model only so.
    */
   found: string[];
+  /** Whether the request held the text its spec's `probe` names; null with no probe. */
+  probed: boolean | null;
 };
 
 function blocksOf(message: Message): Block[] {
@@ -299,14 +301,20 @@ export function callPlanOf(
   return null;
 }
 
-/** A spec's final answer; with a `probe`, also whether `carried` holds the probed text. */
-export function finalOf(spec: GateSpec, carried: unknown): string {
-  if (spec.probe === undefined) return spec.final;
+/** Whether `carried` holds the text a spec's `probe` names; null with no probe. */
+function probeIn(spec: GateSpec, carried: unknown): boolean | null {
+  if (spec.probe === undefined) return null;
   // As JSON writes it, since `carried` is searched as JSON.
   const probed = JSON.stringify(
     Buffer.from(spec.probe, "base64").toString("utf8"),
   ).slice(1, -1);
-  const found = JSON.stringify(carried ?? null).includes(probed);
+  return JSON.stringify(carried ?? null).includes(probed);
+}
+
+/** A spec's final answer; with a `probe`, also whether `carried` holds the probed text. */
+export function finalOf(spec: GateSpec, carried: unknown): string {
+  const found = probeIn(spec, carried);
+  if (found === null) return spec.final;
   return `${spec.final} [probe:${found ? "found" : "missing"}]`;
 }
 
@@ -423,6 +431,7 @@ export function replyFor(
       return typeof name === "string" && defer_loading !== true ? [name] : [];
     }),
     found: toolReferencesIn(messages),
+    probed: plan && probeIn(plan.spec, [request.body.system, messages]),
   });
   const entry = recorded[recorded.length - 1];
   request.signal.addEventListener(

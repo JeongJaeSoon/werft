@@ -133,6 +133,7 @@ describe("a routine's pause line", () => {
     id: randomUUID(),
     routineId: routine.id,
     scheduledAt: Date.now(),
+    manual: false,
     state: "skipped",
     reason,
     missedCount: 0,

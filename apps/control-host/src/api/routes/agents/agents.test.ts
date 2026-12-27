@@ -74,7 +74,7 @@ const detail: AgentRecord = {
     managing_team_id: "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
     managing_team_name: "Finance",
     status: "active",
-    active_release_id: null,
+    active_settings_id: null,
     activation_revision: -1,
     auto_model_migration: false,
     packages_enabled: false,
@@ -99,9 +99,9 @@ const detail: AgentRecord = {
       created_at: AT,
     },
   ],
-  releases: [],
-  active_release: null,
-  unreadable_releases: [],
+  settings_history: [],
+  active_settings: null,
+  unreadable_settings: [],
 };
 
 /** What the API answers for it on an installation that prepared no levels. */
@@ -383,10 +383,12 @@ describe("GET /v1/agents", () => {
   test("lists the workspace's agents", async () => {
     const response = await send(app(), "GET", "/v1/agents");
     expect(response.status).toBe(200);
-    expect(listAgentsResponseSchema.parse(await response.json())).toEqual({
-      items: [{ ...detail.agent, activation: "draft" }],
-      next_cursor: null,
-    });
+    expect(listAgentsResponseSchema.parse(await response.json())).toMatchObject(
+      {
+        items: [{ ...detail.agent, activation: "draft" }],
+        next_cursor: null,
+      },
+    );
   });
 
   test("lists an agent whose active release runs a runtime this build no longer runs, its engine as stored", async () => {
@@ -398,8 +400,8 @@ describe("GET /v1/agents", () => {
         mcp_servers: [],
       },
       connection_id: "codex-main",
-      release_label: null,
-      release_model: "gpt-5",
+      settings_label: null,
+      settings_model: "gpt-5",
       admins: [],
       needs_input_count: 0,
       running_count: 0,
@@ -415,9 +417,9 @@ describe("GET /v1/agents", () => {
       "/v1/agents?include=summary",
     );
     expect(response.status).toBe(200);
-    expect(listAgentsResponseSchema.parse(await response.json()).items).toEqual(
-      [{ ...detail.agent, activation: "draft", summary }],
-    );
+    expect(
+      listAgentsResponseSchema.parse(await response.json()).items,
+    ).toMatchObject([{ ...detail.agent, activation: "draft", summary }]);
   });
 
   test("hands the store the cursor and limit, 50 by default, and returns its next_cursor", async () => {
@@ -561,7 +563,7 @@ describe("GET /v1/agents/counts", () => {
 describe("GET /v1/usable-agents", () => {
   const usable = {
     ...detail.agent,
-    active_release_id: storedRelease().id,
+    active_settings_id: storedRelease().id,
   };
 
   test("lists what the store finds usable, as the new-session screen reads it", async () => {
@@ -588,20 +590,20 @@ describe("GET /v1/usable-agents", () => {
       "/v1/usable-agents",
     );
     expect(response.status).toBe(200);
-    expect(listUsableAgentsResponseSchema.parse(await response.json())).toEqual(
-      {
-        items: [
-          {
-            id: usable.id,
-            slug: usable.slug,
-            name: usable.name,
-            description: usable.description,
-            managing_team_name: usable.managing_team_name,
-            active_release_id: usable.active_release_id,
-          },
-        ],
-      },
-    );
+    // A client written against the last release still reads the former name.
+    expect(await response.json()).toEqual({
+      items: [
+        {
+          id: usable.id,
+          slug: usable.slug,
+          name: usable.name,
+          description: usable.description,
+          managing_team_name: usable.managing_team_name,
+          active_settings_id: usable.active_settings_id,
+          active_release_id: usable.active_settings_id,
+        },
+      ],
+    });
     expect(asked).toEqual([
       {
         workspaceId: "owner-a",
@@ -635,7 +637,7 @@ describe("GET /v1/usable-agents", () => {
       ...usable,
       id: crypto.randomUUID(),
       slug: `agent-${index}`,
-      active_release_id: kind === "usable" ? release.id : "rel_gone",
+      active_settings_id: kind === "usable" ? release.id : "rel_gone",
     }));
   }
   function keyset(agents: ReturnType<typeof rows>) {
@@ -691,7 +693,7 @@ describe("GET /v1/usable-agents", () => {
     expect(pages.map((page) => page.items.length)).toEqual([200, 1]);
     expect(pages.flatMap((page) => page.items.map((item) => item.id))).toEqual(
       agents
-        .filter((agent) => agent.active_release_id === release.id)
+        .filter((agent) => agent.active_settings_id === release.id)
         .map((agent) => agent.id),
     );
 
@@ -778,12 +780,12 @@ describe("POST /v1/agents", () => {
       body,
     );
     expect(response.status).toBe(201);
-    expect(saveAgentResponseSchema.parse(await response.json())).toEqual({
+    expect(saveAgentResponseSchema.parse(await response.json())).toMatchObject({
       ...answered,
-      release: {
+      settings_save: {
         status: "unchanged",
         reason: null,
-        release_id: null,
+        settings_id: null,
         version_id: detail.versions.at(-1)?.id as string,
       },
     });
@@ -1083,10 +1085,12 @@ describe("GET /v1/connections", () => {
 });
 
 describe("GET /v1/agents/{id}", () => {
-  test("returns versions, releases and the active release", async () => {
+  test("returns versions, the settings history and the active settings", async () => {
     const response = await send(app(), "GET", `/v1/agents/${AGENT}`);
     expect(response.status).toBe(200);
-    expect(agentDetailSchema.parse(await response.json())).toEqual(answered);
+    expect(agentDetailSchema.parse(await response.json())).toMatchObject(
+      answered,
+    );
   });
 
   test("a missing agent and a malformed id are both not found", async () => {
@@ -1143,10 +1147,10 @@ describe("PATCH /v1/agents/{id}", () => {
     const body = saveAgentResponseSchema.parse(await released.json());
     // The installation has no such connection: the card is kept and the
     // refusal is the answer, not an error status.
-    expect(body.release).toEqual({
+    expect(body.settings_save).toMatchObject({
       status: "failed",
       reason: "connection_unknown",
-      release_id: null,
+      settings_id: null,
       version_id: body.versions.at(-1)?.id as string,
     });
   });
@@ -1341,8 +1345,8 @@ describe("DELETE /v1/agents/{id}", () => {
   });
 });
 
-describe("POST /v1/agents/{id}/releases", () => {
-  const path = `/v1/agents/${AGENT}/releases`;
+describe("POST /v1/agents/{id}/settings", () => {
+  const path = `/v1/agents/${AGENT}/settings`;
   const body = {
     version_id: VERSION,
     connection_id: TEST_CONNECTION_ID,
@@ -1356,9 +1360,9 @@ describe("POST /v1/agents/{id}/releases", () => {
       await response.json(),
     );
     expect(released.created).toBe(true);
-    expect(released.release.id).toMatch(/^sha256:[0-9a-f]{64}$/);
-    expect(released.release.repository_id).toBe("sample-app");
-    expect(released.release.approved_by).toBeNull();
+    expect(released.settings.id).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(released.settings.repository_id).toBe("sample-app");
+    expect(released.settings.approved_by).toBeNull();
     expect(JSON.stringify(released)).not.toContain("catalog-provider-key");
   });
 
@@ -1369,7 +1373,7 @@ describe("POST /v1/agents/{id}/releases", () => {
       expect(await codeOf(response)).toBe("BAD_REQUEST");
     }
     const released = await (await send(app(), "POST", path, body)).json();
-    expect(released.release).not.toHaveProperty("note");
+    expect(released.settings).not.toHaveProperty("note");
   });
 
   test("a release without a repository is made on none", async () => {
@@ -1379,8 +1383,8 @@ describe("POST /v1/agents/{id}/releases", () => {
     const released = createAgentReleaseResponseSchema.parse(
       await response.json(),
     );
-    expect(released.release.repository_id).toBeNull();
-    expect(released.release.connection_id).toBe(TEST_CONNECTION_ID);
+    expect(released.settings.repository_id).toBeNull();
+    expect(released.settings.connection_id).toBe(TEST_CONNECTION_ID);
   });
 
   test("a release for an agent whose GitHub settings have a row of their own is 409", async () => {
@@ -1444,18 +1448,62 @@ describe("POST /v1/agents/{id}/releases", () => {
     expect((await send(app(), "POST", path, oversized)).status).toBe(413);
     expect((await send(keyOnly(), "POST", path, body)).status).toBe(403);
   });
+
+  test("a console tab opened on the last release still saves at /releases and reads the former names, held to the same checks", async () => {
+    const former = `/v1/agents/${AGENT}/releases`;
+    const response = await send(app(), "POST", former, body);
+    expect(response.status).toBe(200);
+    const saved = await response.json();
+    expect(saved.settings.id).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(saved.release).toEqual(saved.settings);
+    expect((await send(keyOnly(), "POST", former, body)).status).toBe(403);
+    expect((await send(app(), "POST", former, oversized)).status).toBe(413);
+    expect(
+      (
+        await send(
+          app(store({ findVersion: async () => null })),
+          "POST",
+          former,
+          body,
+        )
+      ).status,
+    ).toBe(404);
+  });
 });
 
 describe("POST /v1/agents/{id}/activate", () => {
   const path = `/v1/agents/${AGENT}/activate`;
-  const body = { release_id: storedRelease().id, expected_revision: -1 };
+  const body = { settings_id: storedRelease().id, expected_revision: -1 };
+
+  test.each([["text"], [null]])("a body of %p is 400", async (junk) => {
+    expect((await send(app(), "POST", path, junk)).status).toBe(400);
+  });
+
+  test("takes the former release_id a console tab opened on the last release sends", async () => {
+    const response = await send(app(), "POST", path, {
+      release_id: body.settings_id,
+      expected_revision: -1,
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      active_settings_id: body.settings_id,
+      active_release_id: body.settings_id,
+    });
+    const both = (release_id: string) =>
+      send(app(), "POST", path, { ...body, release_id });
+    expect((await both(body.settings_id)).status).toBe(200);
+    // Two names for two settings: it does not pick one.
+    expect((await both(`sha256:${"0".repeat(64)}`)).status).toBe(400);
+  });
 
   test("moves the pointer and names the receipt", async () => {
     const response = await send(app(), "POST", path, body);
     expect(response.status).toBe(200);
-    expect(activateAgentResponseSchema.parse(await response.json())).toEqual({
-      active_release_id: body.release_id,
-      previous_release_id: null,
+    expect(
+      activateAgentResponseSchema.parse(await response.json()),
+    ).toMatchObject({
+      active_settings_id: body.settings_id,
+      previous_settings_id: null,
       activation_revision: 0,
       receipt_id: RECEIPT,
     });
@@ -1501,7 +1549,7 @@ describe("POST /v1/agents/{id}/activate", () => {
     expect(
       (
         await send(app(), "POST", path, {
-          release_id: "x",
+          settings_id: "x",
           expected_revision: -2,
         })
       ).status,
@@ -1604,7 +1652,7 @@ describe("an agent save's body carries agents_md up to 256 KiB", () => {
       ).status,
     ).toBe(413);
     const admin = app(store(), { console: "admin" });
-    for (const other of [`${path}/releases`, `${path}/activate`]) {
+    for (const other of [`${path}/settings`, `${path}/activate`]) {
       expect(
         (await send(admin, "POST", other, oversized, consoleHeaders)).status,
       ).toBe(413);

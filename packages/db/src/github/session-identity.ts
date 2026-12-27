@@ -1,26 +1,108 @@
-import { and, eq, ne, sql } from "drizzle-orm";
+import {
+  githubApiAddress,
+  isGitHubApi,
+  type SessionGitHubApi,
+} from "@werft-ai/platform";
+import { and, eq, isNull, ne, type SQL, sql } from "drizzle-orm";
 import { agentBudgetSpent } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentGitHubSettings,
   agentReleases,
   agents,
+  catalogRepositories,
   sessions,
 } from "../schema.ts";
-import {
-  attemptAskerStands,
-  privateSession,
-  sessionAlias,
-} from "../sessions/index.ts";
+import { attemptAskerStands } from "../sessions/index.ts";
 import { githubPolicyColumns, githubPolicyOfRow } from "./github-settings.ts";
 
 // What a session's own `gh`, scripts and `git push` need before they go to
 // GitHub in the App's name, beside the gate's judgement of the repository.
 
 /**
- * Whether the App's name is there to lend: the session is shared, not one
- * person's alone, and its agent works with GitHub. Without it the session's
- * requests to GitHub follow the allowed addresses alone.
+ * The GitHub API at `at` that an agent with GitHub on goes to in the App's
+ * name; null when there is none. An Enterprise Server is known by the
+ * repositories with an App of their own there, whichever agent they are for:
+ * which of them a session may read is the gate's to say at each request.
+ */
+export async function githubApiAt(
+  db: Database,
+  at: Address,
+): Promise<SessionGitHubApi | null> {
+  if (isGitHubApi(at)) return GITHUB_API;
+  return serverAt(
+    await servers(
+      db,
+      sql`starts_with(lower(${apiBase}), ${`https://${at.host}`})`,
+    ),
+    at,
+  );
+}
+
+/** `githubApiAt` for any number of addresses, with one read. */
+export async function githubApis(
+  db: Database,
+): Promise<(at: Address) => SessionGitHubApi | null> {
+  const rows = await servers(db);
+  return (at) => (isGitHubApi(at) ? GITHUB_API : serverAt(rows, at));
+}
+
+type Address = { host: string; port: number };
+
+const GITHUB_API: SessionGitHubApi = {
+  network: "public",
+  enterpriseRoot: null,
+};
+
+const apiBase = sql<string>`${catalogRepositories.auth} ->> 'api_base'`;
+
+/** The Enterprise Servers' APIs the repositories name. */
+const servers = (db: Database, which?: SQL) =>
+  db
+    .selectDistinct({ base: apiBase, network: catalogRepositories.network })
+    .from(catalogRepositories)
+    .where(
+      and(
+        isNull(catalogRepositories.removedAt),
+        eq(catalogRepositories.authKind, "github_app_explicit"),
+        which,
+      ),
+    );
+
+function serverAt(
+  rows: Awaited<ReturnType<typeof servers>>,
+  at: Address,
+): SessionGitHubApi | null {
+  const there = rows.flatMap(({ base, network }) => {
+    const address = githubApiAddress(base);
+    return address?.host === at.host && address.port === at.port
+      ? { network, root: address.root }
+      : [];
+  });
+  const [first] = there;
+  if (first === undefined) return null;
+  return {
+    network: there.some(({ network }) => network === "private")
+      ? "private"
+      : "public",
+    enterpriseRoot: first.root,
+  };
+}
+
+/** `githubApiAt` for a session: null as well when its agent has GitHub off. */
+export async function sessionGitHubApi(
+  db: Database,
+  sessionId: string,
+  at: { host: string; port: number },
+): Promise<SessionGitHubApi | null> {
+  const api = await githubApiAt(db, at);
+  return api !== null && (await sessionLendsGitHub(db, sessionId)) ? api : null;
+}
+
+/**
+ * Whether the App's name is there to lend: the session's agent works with
+ * GitHub. Without it the session's requests to GitHub follow the allowed
+ * addresses alone.
  */
 export async function sessionLendsGitHub(
   db: Database,
@@ -37,7 +119,6 @@ export async function sessionLendsGitHub(
         eq(sessions.id, sessionId),
         eq(agents.githubEnabled, true),
         ne(agents.status, "archived"),
-        sql`NOT ${privateSession(sessionAlias("sessions"))}`,
       ),
     );
   return row !== undefined && githubPolicyOfRow(row).enabledAtStart;

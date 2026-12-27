@@ -48,8 +48,8 @@ export type GateEnv = {
   ownerSecret: string;
   out: string;
   project: string;
-  /** The gate agent's release every session runs (`D2_GATE_RELEASE_ID`). */
-  releaseId: string;
+  /** The gate's agent, which every session runs (`D2_GATE_AGENT_ID`). */
+  agentId: string;
   s3Url: string;
   /** Mock Slack (infra/compose.mock-slack.yml), its fake's own routes. */
   slackUrl: string;
@@ -83,7 +83,7 @@ export function gateEnv(): GateEnv | null {
     databaseUrl: need("D2_GATE_DATABASE_URL"),
     installation: need("EXECUTION_INSTALLATION_ID"),
     messagesUrl: need("D2_GATE_MESSAGES_URL"),
-    releaseId: need("D2_GATE_RELEASE_ID"),
+    agentId: need("D2_GATE_AGENT_ID"),
     network: need("D2_GATE_NETWORK"),
     out: need("D2_GATE_OUT"),
     ownerSecret: need("D2_GATE_OWNER_SECRET"),
@@ -209,7 +209,7 @@ export class PublicApi {
   constructor(
     private readonly base: string,
     private readonly key: string,
-    private readonly releaseId: string,
+    private readonly agentId: string,
     // Answers and admin calls go as a signed-in person: no key makes them.
     private readonly approveCookie?: string,
   ) {}
@@ -239,7 +239,7 @@ export class PublicApi {
 
   async createSession(message: string): Promise<CreateSessionResponse> {
     const created = await this.call("POST", "/v1/sessions", {
-      agent_release_id: this.releaseId,
+      agent_id: this.agentId,
       repository_id: "gate-app",
       message,
     });

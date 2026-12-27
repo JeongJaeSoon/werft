@@ -316,16 +316,10 @@ describe("데모 픽스처", () => {
     ).toContain("/v1/credential-lifetimes/existing-keys");
   });
 
-  test("에이전트 Slack 탭의 먼저 제안하기 줄이 시안의 섞인 모습과 듣기만 하는 모습을 그린다", async () => {
-    for (const [agent, sentence] of [
-      [
-        "00000000-0000-4000-8000-000200000001",
-        "먼저 제안하는 채널이 2개, 부를 때만 답하는 채널이 1개입니다.",
-      ],
-      [
-        "00000000-0000-4000-8000-000200000002",
-        /^지금은 듣기만 합니다\. .+부터 저절로 먼저 제안합니다\.$/,
-      ],
+  test("에이전트 Slack 탭이 먼저 제안하기의 켜진 모습과, 첫 하루면 언제부터인지를 그린다", async () => {
+    for (const [agent, listening] of [
+      ["00000000-0000-4000-8000-000200000001", false],
+      ["00000000-0000-4000-8000-000200000002", true],
     ] as const) {
       cleanup();
       const { api } = renderAt(`/agents/${agent}?tab=slack`, demoRoutes());
@@ -333,12 +327,18 @@ describe("데모 픽스처", () => {
       await screen.findByText("먼저 제안하기", inRow, { timeout: 10000 });
       await untilQuiet(api.calls);
       // The row that loads and the row that has loaded are two elements.
-      const text = screen
+      const row = screen
         .getByText("먼저 제안하기", inRow)
-        .closest("[data-slot=setting-row]")
-        ?.querySelector("p")?.textContent;
-      if (typeof sentence === "string") expect(text).toBe(sentence);
-      else expect(text).toMatch(sentence);
+        .closest<HTMLElement>("[data-slot=setting-row]");
+      if (row === null) throw new Error("no row");
+      expect(within(row).getByRole("switch").getAttribute("aria-checked")).toBe(
+        "true",
+      );
+      expect(
+        screen.queryAllByText(
+          /^부르면 지금부터 답합니다\. 먼저 제안하는 것은 .+부터입니다\.$/,
+        ),
+      ).toHaveLength(listening ? 1 : 0);
       const recorded = new Set(responses.map(([key]) => key.split("?")[0]));
       expect(
         api.calls.filter(

@@ -48,10 +48,20 @@ describe("where an agent's speaking first stands", () => {
       { state: "waiting" },
     ],
     [
+      "one that already answers when called waits for its first channel too",
+      {
+        proactiveEnabled: true,
+        rollout: "on",
+        shadowDay: "awaits_invite",
+        since: null,
+      },
+      { state: "waiting" },
+    ],
+    [
       "through its first day it listens until the day is over",
       {
         proactiveEnabled: true,
-        rollout: "shadow",
+        rollout: "on",
         shadowDay: "listening",
         since: SINCE,
       },

@@ -18,8 +18,10 @@ import {
   type ClassifierNoteMessages,
 } from "./classifier-note.tsx";
 import { useExpired, useExpiryFocus } from "./expiry.ts";
+import { readWhole } from "./input-text.ts";
 import { InputView, type InputViewNames } from "./input-view.tsx";
 import { RequestNotice } from "./request-notice.tsx";
+import { ToAgentNote } from "./to-agent-note.tsx";
 
 export type PermissionRequest = Extract<PendingRequest, { kind: "permission" }>;
 
@@ -32,6 +34,8 @@ export interface ApprovalCardMessages {
   readonly summary?: ((verb: ToolVerbMessage) => string) | undefined;
   /** Words a call auto mode refused; without it no such note shows. */
   readonly classifier?: ClassifierNoteMessages | undefined;
+  /** Under what a request sends another agent; without it no such line shows. */
+  readonly toAgent?: string | undefined;
   /** Names the folded view of the tool input. */
   readonly input: string;
   /** Names the values that view lists. */
@@ -86,7 +90,7 @@ export function ApprovalCard({
   const [reason, setReason] = useState("");
   const [denying, setDenying] = useState(false);
   const [writing, setWriting] = useState(false);
-  const [inputOpen, setInputOpen] = useState(false);
+  const [inputOpen, setInputOpen] = useState(readWhole(request.tool));
   const inputId = `${titleId}-input`;
   const reasonId = `${titleId}-reason`;
   const expired = useExpired(request, now);
@@ -142,6 +146,7 @@ export function ApprovalCard({
           )}
         </div>
       ) : null}
+      <ToAgentNote tool={request.tool} note={messages.toAgent} />
       <ClassifierNote
         classifier={request.classifier}
         messages={messages.classifier}

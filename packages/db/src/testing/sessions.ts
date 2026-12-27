@@ -31,7 +31,7 @@ export async function startFreshAvailable(
     .from(sessions)
     .where(eq(sessions.id, sessionId));
   if (!session) return false;
-  const read = await availableActions(tx, session, 0);
+  const read = await availableActions(tx, session, 0, null);
   return read.start_fresh_available === true;
 }
 
@@ -158,7 +158,7 @@ const firstInput = async (
 
 /**
  * A launch of the session claimed through `gateway`, and its worker, which
- * announces that it binds its `egress_report` token unless told otherwise.
+ * announces that it binds its egress trace ID unless told otherwise.
  */
 export async function claimLaunch(
   db: Database,

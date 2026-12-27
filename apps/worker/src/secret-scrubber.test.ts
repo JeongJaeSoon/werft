@@ -17,7 +17,7 @@ describe("claimSecrets", () => {
     expect(claimSecrets(claim, "nonce")).toContain("wem_1");
   });
 
-  test("holds the egress report token the proxy variables carry", () => {
+  test("holds the egress trace ID the proxy variables carry", () => {
     const claim = {
       session_credential: "wsc_1",
       runtime_config: { provider: { auth: { token: "wep_1" } } },

@@ -39,8 +39,8 @@ export type ProxyRequest =
     }
   | { kind: "health" }
   /**
-   * A worker binding its `egress_report` token to the address this proxy
-   * sees it at, before its engine holds the token.
+   * A worker binding its egress trace ID to the address this proxy sees it
+   * at, before its engine holds the ID.
    */
   | { kind: "bind"; proxyAuthorization: ProxyAuthorization }
   | { kind: "invalid"; reason: string; status: number };

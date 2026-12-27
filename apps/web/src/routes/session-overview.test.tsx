@@ -38,10 +38,10 @@ function summary(overrides: Partial<SessionSummary> = {}): SessionSummary {
 const agent = (archived = false) => ({
   id: crypto.randomUUID(),
   name: AGENT,
-  release_version_no: 1,
-  release_label: null,
-  release_is_active: true,
-  release_unapplied_reason: null,
+  settings_version_no: 1,
+  settings_label: null,
+  settings_is_active: true,
+  settings_unapplied_reason: null,
   archived,
 });
 
@@ -375,6 +375,21 @@ describe("the admin sessions table's columns", () => {
       "lucide-circle-stop",
     );
   });
+
+  test("whoever may hide conversations goes on to hiding one from its row", async () => {
+    const session = summary({ title: "배포 점검" });
+    const who = adminMe();
+    show([session], undefined, {
+      ...who,
+      permissions: [...who.permissions, "conversation.hide"],
+    });
+    const hide = await screen.findByRole("link", {
+      name: "대화 숨기기: 배포 점검",
+    });
+    expect(hide.getAttribute("href")).toBe(
+      `/sessions/hidden/new?conversation=${session.id}`,
+    );
+  });
 });
 
 describe("the admin sessions table's status", () => {
@@ -466,7 +481,7 @@ describe("the admin sessions table's status", () => {
   test("the phone's line: its parts 6px apart, the dots their own parts and hidden from screen readers", async () => {
     const session = summary({
       title: "요청자 있음",
-      status: "idle",
+      status: "failed",
       admission_state: "recovery_required",
       agent: agent(),
       created_by: { user_id: crypto.randomUUID(), display_name: "김하나" },
@@ -481,7 +496,7 @@ describe("the admin sessions table's status", () => {
       "*:mr-1.5",
       "*:last:mr-0",
     ]);
-    expect(parts.textContent).toBe("쉬는 중 복구 필요·Release helper·김하나");
+    expect(parts.textContent).toBe("실패 복구 필요·Release helper·김하나");
     // The phone has no columns: the start and the cost take a line of their own.
     const second = line?.children[1];
     expect(second?.querySelector("time")?.getAttribute("datetime")).toBe(
@@ -494,7 +509,7 @@ describe("the admin sessions table's status", () => {
         part.getAttribute("aria-hidden"),
       ]),
     ).toEqual([
-      ["쉬는 중", null],
+      ["실패", null],
       ["복구 필요", null],
       ["·", "true"],
       [AGENT, null],

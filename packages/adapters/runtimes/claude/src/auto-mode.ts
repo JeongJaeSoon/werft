@@ -14,7 +14,7 @@ import autoSettings from "./settings/auto.json" with { type: "json" };
  * classifier because the platform decides each of those on the server, so no
  * rule describes them. What is left there is the engine's own work
  * (committing) and the tools the classifier still judges (merging, reviews
- * and workflows).
+ * and workflows). Their `soft_deny` is the same.
  */
 const rules = z
   .object({
@@ -33,9 +33,11 @@ export const PLATFORM_AUTO_MODE = file.full;
 export const TRUSTED_PLATFORM_AUTO_MODE = file.trusted;
 
 /**
- * The full rules unless the platform vouched for its tools: a control host
- * from before `trusted` sends none, and then the classifier still judges
- * the push, pull request and repository-read tools by the first set.
+ * The full rules unless the platform vouched for its tools. It vouches for
+ * none in a session whose every tool the classifier is to judge (one attached
+ * to a thread) or that has no GitHub tool, and a control host from before
+ * `trusted` sends none: the classifier then judges the push, pull request and
+ * repository-read tools too.
  */
 export function platformAutoMode(trusted: boolean) {
   return trusted ? TRUSTED_PLATFORM_AUTO_MODE : PLATFORM_AUTO_MODE;

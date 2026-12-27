@@ -174,7 +174,7 @@ const DIGEST_REF = /^[^@\s]+@sha256:[0-9a-f]{64}$/;
 const CUT_TURN_RETRY_SINCE = "cut-turn-retry-since";
 const ISOLATION_CHECK_VM = "isolation-check-vm";
 const SCHEDULER_RULES = {
-  pods: ["create", "delete", "get", "list"],
+  pods: ["create", "delete", "get", "list", "patch"],
   "pods/log": ["get"],
   secrets: ["create", "delete", "get", "list"],
   persistentvolumeclaims: ["create", "delete", "get", "list"],
@@ -3150,8 +3150,8 @@ for (const [label, args, want] of [
   }
 }
 // The workspace TTLs reach migrate, to be named as ignored, as the scheduler
-// read them: its extraEnv over config.limits, never the api's. An explicit ""
-// goes as a blank migrate names nothing for. scheduler.extraEnv still reaches
+// read them: its extraEnv over config.limits, never the api's. Migrate
+// names nothing for an explicit "". scheduler.extraEnv still reaches
 // the scheduler verbatim, where nothing reads it; config.limits no longer
 // does.
 for (const [label, args, want, passedThrough] of [
@@ -3178,7 +3178,7 @@ for (const [label, args, want, passedThrough] of [
       "--set-json",
       'scheduler.extraEnv={"EXECUTION_WORKSPACE_PAUSED_TTL_SEC":""}',
     ],
-    { EXECUTION_WORKSPACE_PAUSED_TTL_SEC: " " },
+    { EXECUTION_WORKSPACE_PAUSED_TTL_SEC: "" },
     ["EXECUTION_WORKSPACE_PAUSED_TTL_SEC"],
   ],
 ] as const) {
@@ -3285,7 +3285,7 @@ for (const [label, args, want, passedThrough] of [
         "--set-json",
         'scheduler.extraEnv={"EXECUTION_WORKSPACE_GC_MIN_AGE_SEC":""}',
       ],
-      { EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: " " },
+      { EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "" },
       { scheduler: "", checkpoint: undefined },
     ],
   ] as const) {
@@ -3327,11 +3327,9 @@ for (const [label, args, want, passedThrough] of [
     }
   }
 }
-// The event replay size and the trace content and ingest sizes are carried
-// as the API read them: api.extraEnv, then config.limits. An empty replay
-// size stopped the API, so it goes as a blank migrate refuses; an empty
-// trace key was unset and stays "". The API keeps its extraEnv lines for the
-// release before.
+// The event replay size and the trace content and ingest sizes go to migrate
+// from where the API read them: api.extraEnv, then config.limits. The API
+// keeps its own extraEnv lines.
 {
   const TRACE_NAMES = [
     "SSE_REPLAY_MAX_BYTES",
@@ -3367,7 +3365,7 @@ for (const [label, args, want, passedThrough] of [
         "--set-json",
         'api.extraEnv={"SSE_REPLAY_MAX_BYTES":"","TRACE_CONTENT_MODE":""}',
       ],
-      { SSE_REPLAY_MAX_BYTES: " ", TRACE_CONTENT_MODE: "" },
+      { SSE_REPLAY_MAX_BYTES: "", TRACE_CONTENT_MODE: "" },
       "",
     ],
   ] as const) {
@@ -3404,12 +3402,10 @@ for (const [label, args, want, passedThrough] of [
     }
   }
 }
-// The Slack waits are carried as the slack role read them: slack.extraEnv,
-// then config.limits, and for the input hold then slack.inputHoldSec; the
-// package age as the API read it. An empty Slack wait stopped the slack
-// role, so it goes as a blank migrate refuses; an empty package age was
-// unset and stays "". The slack role keeps slack.inputHoldSec for the
-// release before.
+// The Slack waits go to migrate from where the slack role read them:
+// slack.extraEnv, then config.limits, and for the input hold then
+// slack.inputHoldSec; the package age from where the API did. The slack role
+// is handed its own extraEnv alone.
 {
   const NAMES = [
     "SLACK_ROLE_INPUT_HOLD_SEC",
@@ -3422,7 +3418,7 @@ for (const [label, args, want, passedThrough] of [
       "slack.inputHoldSec alone",
       ["--set", "slack.inputHoldSec=7200"],
       { SLACK_ROLE_INPUT_HOLD_SEC: "7200" },
-      "7200",
+      undefined,
     ],
     [
       "config.limits over slack.inputHoldSec",
@@ -3436,7 +3432,7 @@ for (const [label, args, want, passedThrough] of [
         SLACK_ROLE_INPUT_HOLD_SEC: "900",
         PACKAGES_MIN_RELEASE_AGE_DAYS: "3",
       },
-      "7200",
+      undefined,
     ],
     [
       "extraEnv over config.limits",
@@ -3466,8 +3462,8 @@ for (const [label, args, want, passedThrough] of [
         'api.extraEnv={"PACKAGES_MIN_RELEASE_AGE_DAYS":""}',
       ],
       {
-        SLACK_ROLE_INPUT_HOLD_SEC: " ",
-        SLACK_ROLE_TASK_REPLY_WAIT_SEC: " ",
+        SLACK_ROLE_INPUT_HOLD_SEC: "",
+        SLACK_ROLE_TASK_REPLY_WAIT_SEC: "",
         PACKAGES_MIN_RELEASE_AGE_DAYS: "",
       },
       "",
@@ -4442,8 +4438,8 @@ for (const place of ISOLATION_ENV_PLACES) {
 
 // The worker idle time reaches migrate, to be named as ignored, as the
 // scheduler read it: its extraEnv, then config.limits, then
-// worker.idleTimeoutSeconds. The chart does not judge the value, and an
-// empty one goes as a blank migrate names nothing for. The scheduler gets
+// worker.idleTimeoutSeconds. The chart does not judge the value, and
+// migrate names nothing for an empty one. The scheduler gets
 // worker.idleTimeoutSeconds no more; its own extraEnv line is the operator's.
 for (const [label, args, carriedWant, schedulerWant] of [
   ["unset", [], undefined, undefined],
@@ -4475,7 +4471,7 @@ for (const [label, args, carriedWant, schedulerWant] of [
   [
     "an explicit empty value",
     ["--set-json", 'scheduler.extraEnv={"WORKER_IDLE_TIMEOUT_SEC":""}'],
-    " ",
+    "",
     "",
   ],
 ] as const) {
@@ -6763,10 +6759,21 @@ function checkApiRollout(): string[] {
   const fail = (message: string) => found.push(`api rollout: ${message}`);
   const autoscaled = ["--set", "api.autoscaling.enabled=true"];
   const single = ["--set", "api.replicas=1"];
-  for (const args of [[], autoscaled, single]) {
+  // Each with the most api Pods it may run, which its pool is sized by.
+  for (const [args, most] of [
+    [[], "2"],
+    [[...autoscaled, "--set", "api.autoscaling.maxReplicas=7"], "7"],
+    [single, "1"],
+  ] as const) {
     const api = render(["-f", ciDigests, ...args]).find(
       (m) => m.kind === "Deployment" && m.metadata.name === "ap-werft-api",
     );
+    const told = api?.spec.template.spec.containers[0].env.find(
+      (entry: { name: string }) => entry.name === "API_MAX_REPLICAS",
+    )?.value;
+    if (told !== most) {
+      fail(`${args.join(" ")} tells the api of ${told} replicas, not ${most}`);
+    }
     const strategy = api?.spec.strategy;
     if (
       strategy?.type !== "RollingUpdate" ||
@@ -7140,7 +7147,12 @@ function checkAvailability(): string[] {
       if (m.kind !== "Deployment") return m;
       const copy = structuredClone(m);
       delete podSpecOf(copy).topologySpreadConstraints;
-      if (copy.metadata.name === API) copy.spec.replicas = 2;
+      if (copy.metadata.name === API) {
+        copy.spec.replicas = 2;
+        for (const entry of podSpecOf(copy).containers[0].env) {
+          if (entry.name === "API_MAX_REPLICAS") entry.value = "2";
+        }
+      }
       return copy;
     });
   if (

@@ -90,8 +90,6 @@ const BUILT = [
   "session.event.approvalCheckpointFailed.*",
   "session.event.phase.*",
   "session.event.githubFailed.*",
-  "session.github.intent.*",
-  "session.github.prState.*",
   "session.github.state.*",
   "session.githubFailure.*",
   "session.outcomes.checkError.*",

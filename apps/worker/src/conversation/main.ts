@@ -16,6 +16,8 @@ import {
 } from "../console-logger.ts";
 import { messageOf } from "../message-of.ts";
 import { denySameUserInspection } from "../process-hardening.ts";
+import { createConversationTelemetry } from "../telemetry/conversation-turn.ts";
+import { TELEMETRY_SHUTDOWN_MS } from "../worker-host-types.ts";
 import {
   type ConversationRuntimeEnvironment,
   conversationRuntimeConfigFromEnv,
@@ -96,13 +98,21 @@ export async function main(
     requestTimeoutMs: config.requestTimeoutMs,
     turnsAtOnce: room.turns,
   });
+  const runtime = imageRuntime();
+  const telemetry = createConversationTelemetry({
+    bearer: bearer,
+    runtimeId,
+    requestTimeoutMs: config.requestTimeoutMs,
+    ...(runtime.eventCodec === undefined ? {} : { codec: runtime.eventCodec }),
+  });
   const host = new ConversationHost({
     source,
     runner: createConversationTurnRunner({
-      runtime: imageRuntime(),
+      runtime,
       sessions,
       relay,
       tools: new ConversationTools(source),
+      telemetry,
     }),
     sessions,
     logger,
@@ -115,6 +125,8 @@ export async function main(
   });
   try {
     await host.run();
+    // Before the bearer goes: the last turns' spans are sent under it.
+    await telemetry.settle(TELEMETRY_SHUTDOWN_MS);
     // Only a run that ended on a stop reaches here, every turn reported; one
     // refused for good threw, its bearer already taken back.
     await leaveRuntimeBearer(source, logger);

@@ -10,10 +10,15 @@ import {
   requirePermitted,
   SessionServiceError,
   type SurfaceAppActor,
+  type SurfaceAppCleanupStore,
   type SurfaceAppLifecycle,
   type SurfaceAppLookup,
   type SurfaceAppRecord,
 } from "@werft-ai/platform";
+import {
+  createSlackAppCleanups,
+  recordCreatedSlackApp,
+} from "./slack-app-cleanup.ts";
 import {
   SLACK_APP_CREATE_STALE_MS,
   slackAppView,
@@ -26,7 +31,6 @@ import {
 } from "./slack-manifest.ts";
 
 const WORKSPACE_ACTION = "workspace.manage" as const;
-const FINISH_ATTEMPTS = 3;
 /** How long a start waits for a link app another request is creating. */
 export const SLACK_LINK_APP_WAIT_MS = 15_000;
 const WAIT_POLL_MS = 250;
@@ -101,9 +105,10 @@ export function createSlackLinkAppService(deps: {
   apps:
     | (Pick<
         SurfaceAppLifecycle,
-        "beginLinkApp" | "finishCreate" | "failCreate"
+        "beginLinkApp" | "finishCreate" | "failCreate" | "bookUnkeptApp"
       > &
-        Pick<SurfaceAppLookup, "lastTokenUser" | "linkAppClient">)
+        Pick<SurfaceAppLookup, "find" | "lastTokenUser" | "linkAppClient"> &
+        SurfaceAppCleanupStore)
     | null;
   tokens: SlackConfigTokens | null;
   api: SlackConfigApi;
@@ -130,19 +135,6 @@ export function createSlackLinkAppService(deps: {
       };
     }
     return null;
-  }
-
-  async function finish(
-    apps: Pick<SurfaceAppLifecycle, "finishCreate">,
-    input: Parameters<SurfaceAppLifecycle["finishCreate"]>[0],
-  ): Promise<SurfaceAppRecord> {
-    for (let attempt = 1; ; attempt += 1) {
-      try {
-        return await apps.finishCreate(input);
-      } catch {
-        if (attempt >= FINISH_ATTEMPTS) throw answerLost();
-      }
-    }
   }
 
   /** Begins, creates in Slack and seals; the shape of the agent app's. */
@@ -220,12 +212,17 @@ export function createSlackLinkAppService(deps: {
         if (error instanceof SlackApiError) throw slackRefused(error);
         throw error;
       }
-      const record = await finish(apps, {
-        workspaceId,
-        slackAppId: begun.app.id,
-        created: made.app,
-        tokenUserId: made.tokenUserId,
-      });
+      const record = await recordCreatedSlackApp(
+        apps,
+        createSlackAppCleanups({ store: apps, tokens, api }),
+        {
+          workspaceId,
+          slackAppId: begun.app.id,
+          created: made.app,
+          tokenUserId: made.tokenUserId,
+        },
+      );
+      if (record === null) throw answerLost();
       return {
         slack_app: slackAppView(record),
         created: true,
@@ -308,14 +305,6 @@ export function createSlackLinkAppService(deps: {
         request.replace_uncertain,
         null,
       );
-    },
-
-    /** The operator's CLI: whoever holds the database holds this right. */
-    createLinkAppAsOperator(
-      workspaceId: string,
-      request: { replace_uncertain: boolean },
-    ): Promise<SlackLinkAppResult> {
-      return create(workspaceId, null, request.replace_uncertain, null);
     },
   };
 }

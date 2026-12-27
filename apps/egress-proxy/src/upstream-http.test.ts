@@ -101,6 +101,40 @@ describe("upstreamExchange", () => {
     expect(request?.endsWith(`\r\n\r\n${large}`)).toBe(true);
   });
 
+  test("a stream of no known length goes chunked, and an empty piece of it does not end it", async () => {
+    const up = await raw((socket, request) => {
+      if (!request.endsWith("\r\n0\r\n\r\n")) return;
+      socket.end("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok");
+    });
+    const pieces = ["abc", "", "0123456789abcdef"];
+    const response = await upstreamExchange(
+      { address: "127.0.0.1", port: up.port, tls: null },
+      {
+        method: "POST",
+        target: "/git-receive-pack",
+        headers: [["host", "upstream.test"]],
+        body: {
+          stream: new ReadableStream({
+            pull(controller) {
+              const piece = pieces.shift();
+              if (piece === undefined) controller.close();
+              else controller.enqueue(Buffer.from(piece));
+            },
+          }),
+          length: null,
+        },
+        signal: AbortSignal.timeout(5_000),
+      },
+    );
+    expect(await response.text()).toBe("ok");
+    const request = up.requests.at(-1);
+    expect(request).toContain("transfer-encoding: chunked\r\n");
+    expect(request).not.toContain("content-length");
+    expect(request).toEndWith(
+      "\r\n\r\n3\r\nabc\r\n10\r\n0123456789abcdef\r\n0\r\n\r\n",
+    );
+  });
+
   test("decodes a chunked body across writes and skips an interim head", async () => {
     const up = await raw((socket) => {
       socket.write("HTTP/1.1 100 Continue\r\n\r\n");

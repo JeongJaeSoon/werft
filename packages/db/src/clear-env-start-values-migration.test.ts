@@ -14,6 +14,8 @@ const TAG =
 
 let client: PGlite;
 let before: string;
+// No later one: the column is dropped since.
+let through: string;
 
 const value = `FAKE-SECRET-${randomUUID()}`;
 const entry = { name: "REGION", scope: "agent", kind: "plain", version: 3 };
@@ -61,12 +63,14 @@ beforeAll(async () => {
     );
   }
   expect(JSON.stringify(await envStarts())).toContain(value);
-  await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
+  through = migrationsThrough(TAG);
+  await migrate(drizzle(client), { migrationsFolder: through });
 });
 
 afterAll(async () => {
   await client.close();
   rmSync(before, { recursive: true, force: true });
+  rmSync(through, { recursive: true, force: true });
 });
 
 test("no session keeps a copied value, open or closed, and the names and versions stay", async () => {

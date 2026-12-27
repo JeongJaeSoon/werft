@@ -1,7 +1,10 @@
 import {
+  type ConversationDeleteReason,
+  conversationDeletionParamsSchema,
   type ProvenAction,
   REAUTH_REASONS,
   type ReauthAction,
+  scheduleConversationDeletionRequestSchema,
   startProviderLoginResponseSchema,
   startReauthRequestSchema,
 } from "@werft-ai/contracts";
@@ -11,6 +14,7 @@ import {
   type Caller,
   type IdentityStore,
   type LoginMethodStore,
+  NOT_FOUND,
   type ReauthProof,
   type ReauthRefusal,
   type ResolvedWebSession,
@@ -25,7 +29,8 @@ import {
   parseJsonBody,
 } from "../../app.ts";
 import type { ProviderLogin } from "../../provider-login.ts";
-import { storageMapped } from "../errors.ts";
+import { requireParams, storageMapped } from "../errors.ts";
+import { reauthenticate } from "./current-password.ts";
 import {
   PROVIDER_REJECTED,
   providerOff,
@@ -33,8 +38,23 @@ import {
   setLoginFlowCookie,
 } from "./provider-flow.ts";
 
+/**
+ * Books a hidden conversation's deletion in the transaction that reads the
+ * proof again; answers why it no longer holds.
+ */
+export type ScheduleDeletion = (
+  caller: Caller,
+  input: {
+    hiddenId: string;
+    reason: ConversationDeleteReason;
+    sessionCount: number;
+    proof: ReauthProof;
+  },
+) => Promise<ReauthRefusal | null>;
+
 interface ReauthDeps {
   identity: Pick<IdentityStore, "transferPrimaryOwner">;
+  scheduleDeletion?: ScheduleDeletion;
   authorization?: AuthorizationPolicy;
   loginMethods?: Pick<LoginMethodStore, "reauthMethod" | "sessionIsFresh">;
   providers?: Pick<ProviderLogin, "startReauth">;
@@ -62,6 +82,18 @@ export async function requireReauthActionPermitted(
         id: workspaceId,
       });
       return;
+    case "delete_conversation":
+      if (!authorization) {
+        throw new SessionServiceError(
+          "FORBIDDEN",
+          "A conversation is deleted from the primary owner's session",
+        );
+      }
+      await requirePermitted(authorization, caller, "conversation.delete", {
+        kind: "workspace",
+        id: workspaceId,
+      });
+      return;
     // Their own account, from their own session.
     case "link_login_method":
       return;
@@ -77,9 +109,10 @@ function unhandled(left: never): never {
 
 /** Does what the person proved themselves for; throws when it is not done. */
 export async function runReauthAction(
-  deps: Pick<ReauthDeps, "identity" | "logger">,
+  deps: Pick<ReauthDeps, "identity" | "scheduleDeletion" | "logger">,
   input: {
     who: { userId: string; workspaceId: string };
+    caller: Caller;
     action: ProvenAction;
     proof: ReauthProof;
     requestId: string;
@@ -129,6 +162,20 @@ export async function runReauthAction(
       });
       return;
     }
+    case "delete_conversation": {
+      const { scheduleDeletion } = deps;
+      if (!scheduleDeletion) throw NOT_FOUND();
+      const refusal = await storageMapped(() =>
+        scheduleDeletion(input.caller, {
+          hiddenId: action.hidden_id,
+          reason: action.reason,
+          sessionCount: action.session_count,
+          proof,
+        }),
+      );
+      if (refusal !== null) throw reauthRefused(deps.logger, who, refusal);
+      return;
+    }
     default:
       return unhandled(kind);
   }
@@ -173,12 +220,13 @@ export function reauthRefused(
 }
 
 /**
- * Starts proving oneself with the provider. The callback ends it and does the
- * action. Mounted inside the auth middleware.
+ * Starts proving oneself with the provider, whose callback ends it and does
+ * the action, and does with a password what no other route does. Mounted
+ * inside the auth middleware.
  */
-export function registerReauthRoute(
+export function registerReauthRoutes(
   router: ApiRouter,
-  deps: ReauthDeps,
+  deps: ReauthDeps & Parameters<typeof reauthenticate>[0],
   ownSession: (context: Context) => ResolvedWebSession,
   requireFreshSession: (
     methods: Pick<LoginMethodStore, "sessionIsFresh">,
@@ -232,5 +280,42 @@ export function registerReauthRoute(
     return jsonWithSchema(context, startProviderLoginResponseSchema, {
       authorization_url: flow.authorizationUrl,
     });
+  });
+
+  apiRoute(router, "scheduleConversationDeletion", async (context) => {
+    const session = ownSession(context);
+    const caller = context.get("caller");
+    const { id } = requireParams(context, conversationDeletionParamsSchema);
+    const { current_password, ...deletion } = await parseJsonBody(
+      context,
+      scheduleConversationDeletionRequestSchema,
+    );
+    const action = {
+      kind: "delete_conversation",
+      hidden_id: id,
+      ...deletion,
+    } as const;
+    await storageMapped(() =>
+      requireReauthActionPermitted(
+        deps.authorization,
+        caller,
+        session.workspaceId,
+        action,
+      ),
+    );
+    const passwordHash = await reauthenticate(
+      deps,
+      session,
+      current_password,
+      deps.passwords.clientOf(context),
+    );
+    await runReauthAction(deps, {
+      who: session,
+      caller,
+      action,
+      proof: { kind: "password", passwordHash },
+      requestId: context.get("requestId"),
+    });
+    return context.body(null, 204);
   });
 }

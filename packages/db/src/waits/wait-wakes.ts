@@ -34,6 +34,7 @@ import {
   WAIT_PUSH_LOOK_EVERY_MS,
   type WaitReadStore,
   type WaitRefusal,
+  type WaitSubject,
   waitExpired,
   waitLength,
   waitTurnInput,
@@ -67,6 +68,7 @@ import {
   type CutTurnRequesterParticipation,
   carryingOnNeedsPerson,
   enqueueWithin,
+  leftUnknown,
   newTurnQueue,
   personWaitsOnTurn,
   requesterRootOf,
@@ -320,7 +322,9 @@ async function expiredNotice(
   }
   const { target } = wait;
   const opened =
-    target.kind === "slack_reply" || target.pullRequestNumber !== null;
+    target.kind === "slack_reply" ||
+    target.pullRequestNumber !== null ||
+    target.commitSha != null;
   return { is: "expired", while: opened ? "waiting" : "not_opened" };
 }
 
@@ -492,12 +496,19 @@ export function createPostgresWaitReadStore(
     { target, baseline }: SessionWait,
   ): Promise<DueWait["look"] | null> {
     const { kind, repositoryId } = target;
-    const readOf = (pullRequestNumber: number) => ({
+    const readAt = (subject: WaitSubject) => ({
       at: "github" as const,
-      target: { kind, repositoryId, pullRequestNumber },
+      target: { kind, repositoryId, ...subject },
       baseline,
     });
-    if (!target.push) return readOf(target.pullRequestNumber);
+    const readOf = (pullRequestNumber: number) => readAt({ pullRequestNumber });
+    if (target.commitSha) return readAt({ commitSha: target.commitSha });
+    if (!target.push) {
+      if (target.pullRequestNumber === null) {
+        throw new Error(`wait ${due.id} names nothing to read`);
+      }
+      return readOf(target.pullRequestNumber);
+    }
     const { intentId, branch } = target.push;
     const { sessionId } = due;
     const pushed = await sessionPushOf(db, { sessionId, intentId });
@@ -586,7 +597,12 @@ export function createPostgresWaitReadStore(
         place && userId
           ? {
               userId,
-              channelIds: place.channels.map(({ channelId }) => channelId),
+              // Not its code channel: the thread it left is still heard.
+              channelIds: place.channels.flatMap((channel) =>
+                channel.openedFromChannelId === undefined
+                  ? [channel.channelId]
+                  : [],
+              ),
             }
           : null,
     };
@@ -723,14 +739,16 @@ const wokenTurnUnfinished = sql`EXISTS (
  * active, a person has to act on it first, or its last turn was cut off or
  * taken back in a way that stops the wait (`turnStopsWait`). One that does
  * not says nothing: the turn before it does. What a restart stopped is no
- * stop: a person asked for the session to go on without it. Read when asked,
+ * stop: a person asked for the session to go on without it. Nor is a turn
+ * of unknown outcome it went on from its last save without. Read when asked,
  * as what follows.
  */
 const workStopped = (waitId: SQL) => sql<boolean>`(s.admission_state <> 'active'
   OR s.takeover_required_at IS NOT NULL OR s.source_deleted_at IS NOT NULL
   OR ${turnAwaitsInput(sql`s.id`)}
   OR coalesce((
-    SELECT t.status IN ('interrupted', 'outcome_unknown', 'cancelled')
+    SELECT t.status IN ('interrupted', 'cancelled')
+      OR (t.status = 'outcome_unknown' AND NOT ${leftUnknown("t")})
     FROM turns t WHERE t.session_id = s.id
       AND (s.context_restart_requested_at IS NULL
         OR t.created_at > s.context_restart_requested_at)

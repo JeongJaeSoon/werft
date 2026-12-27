@@ -28,10 +28,10 @@ import {
   recordJudgmentExchange,
 } from "./exchanges.ts";
 import {
+  EGRESS_BUDGET_WAIT_HEADER,
   EGRESS_EXCHANGE_CALL_HEADER,
   EGRESS_MCP_SESSION_ACCOUNT_HEADER,
   EGRESS_PROVIDER_STATUS_HEADER,
-  firstHeaderMsOf,
   proxyKeepsTo,
   REGISTERED_REDIRECTS,
   REGISTERED_UPSTREAM_ROUTES,
@@ -51,10 +51,10 @@ import { endedCallOf, recordUsage, usageReportSchema } from "./usage.ts";
 export type { EgressAuthorizerDeps } from "./deps.ts";
 export {
   EGRESS_ASK_AGAIN_HEADER,
+  EGRESS_BUDGET_WAIT_HEADER,
   EGRESS_EXCHANGE_CALL_HEADER,
   EGRESS_EXCHANGE_ID_HEADER,
   EGRESS_FEATURES_HEADER,
-  EGRESS_FIRST_HEADER_MS_HEADER,
   EGRESS_LINE_CALLER_WAITS,
   EGRESS_LINE_CALLER_WAITS_HEADER,
   EGRESS_PROVIDER_ASKED_AGAIN_HEADER,
@@ -386,8 +386,7 @@ export function createEgressAuthorizer(
       if (status === null || status === "413") {
         deps.providerCallAnswered?.(report.exchange_id).catch(lineFailed);
       }
-      const firstHeaderMs = firstHeaderMsOf(request.headers);
-      return answerWithin(() => recordUsage(deps, report, firstHeaderMs), {
+      return answerWithin(() => recordUsage(deps, report), {
         purpose: "usage",
       });
     }
@@ -434,10 +433,12 @@ export function createEgressAuthorizer(
           sessionId: body.session_id,
         });
       }
-      const title =
-        request.headers.get(EGRESS_EXCHANGE_CALL_HEADER) === "title";
+      const asked = {
+        title: request.headers.get(EGRESS_EXCHANGE_CALL_HEADER) === "title",
+        waitsForBudget: request.headers.get(EGRESS_BUDGET_WAIT_HEADER) !== null,
+      };
       const session = body;
-      return answerWithin(() => recordExchange(exchanges, session, title), {
+      return answerWithin(() => recordExchange(exchanges, session, asked), {
         purpose: "exchange",
       });
     }

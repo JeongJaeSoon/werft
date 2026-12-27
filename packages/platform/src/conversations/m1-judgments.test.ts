@@ -39,7 +39,7 @@ import {
   type M1Waiting,
   runReplyJudgments,
 } from "./m1-judgments.ts";
-import type { OpenQuestion } from "./open-question.ts";
+import type { NoOpenQuestion, OpenQuestion } from "./open-question.ts";
 import type { ChannelSummaryWriteResult } from "./ports/channel-summary-store.ts";
 
 const quietLogger = { warn: () => {}, info: () => {} };
@@ -1428,15 +1428,16 @@ describe("runReplyJudgments", () => {
     const run = async (
       isAnswer: boolean,
       options: {
-        openTo?: () => Promise<OpenQuestion | null>;
+        openTo?: () => Promise<OpenQuestion | NoOpenQuestion>;
         answered?: () => Promise<void>;
         writes?: M1ReplyWrite[];
+        held?: false;
       } = {},
     ) => {
       const plain = claimOf();
       const claim = {
         ...plain,
-        held: true,
+        held: options.held ?? true,
         replier: "U1",
         subject: {
           ...plain.subject,
@@ -1445,6 +1446,7 @@ describe("runReplyJudgments", () => {
       };
       const did: string[] = [];
       const warned: unknown[] = [];
+      const told: unknown[] = [];
       const asked: ClaimedReplyJudgment[] = [];
       const { store } = replyStore([claim], options.writes);
       await runReplyJudgments({
@@ -1466,6 +1468,7 @@ describe("runReplyJudgments", () => {
             },
             left: [],
             modelCalled: true,
+            saidKind: isAnswer ? "answer" : "other",
           };
         }),
         speaker: { speak: async () => void did.push("own turn") },
@@ -1482,11 +1485,38 @@ describe("runReplyJudgments", () => {
               : options.openTo();
           },
         },
-        logger: { warn: (message, fields) => warned.push({ message, fields }) },
+        logger: {
+          warn: (message, fields) => warned.push({ message, fields }),
+          info: (_message, fields) => told.push(fields),
+        },
         deadline: Number.POSITIVE_INFINITY,
       });
-      return { claim, did, warned, asked };
+      return { claim, did, warned, asked, told };
     };
+
+    test("why no question was open, and what the model said it is, are logged in set words", async () => {
+      const word = async (...asked: Parameters<typeof run>) => {
+        const { claim, told } = await run(...asked);
+        return told.map((fields) => {
+          expect(fields).toMatchObject({ judgment_id: claim.id });
+          const { judgment_id: _, ...rest } = fields as Record<string, unknown>;
+          return rest;
+        });
+      };
+      expect(await word(true)).toEqual([{ question: "open", kind: "answer" }]);
+      expect(await word(false)).toEqual([{ question: "open", kind: "other" }]);
+      expect(await word(false, { openTo: async () => "no_bot_token" })).toEqual(
+        [{ question: "no_bot_token", kind: "other" }],
+      );
+      const failing = async () => {
+        throw new Error("boom");
+      };
+      expect(await word(false, { openTo: failing })).toEqual([
+        { question: "not_read", kind: "other" },
+      ]);
+      // Not looked for, so nothing is said of it.
+      expect(await word(false, { held: false })).toEqual([]);
+    });
 
     test("one that answers is its writer's call of the agent, and no turn of the agent's own", async () => {
       const { claim, did, asked } = await run(true);
@@ -1499,7 +1529,9 @@ describe("runReplyJudgments", () => {
     });
 
     test("with nothing asked, or what was asked not read, it is answered as any other", async () => {
-      const none = await run(true, { openTo: async () => null });
+      const none = await run(true, {
+        openTo: async () => "last_post_asks_nothing",
+      });
       expect(none.did).toEqual(["own turn", "started"]);
       const unread = await run(true, {
         openTo: async () => {

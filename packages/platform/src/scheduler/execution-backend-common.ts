@@ -177,8 +177,10 @@ export type WorkerEnvironmentSettings = {
 
 type WorkerEnvironmentIntent = Pick<
   LaunchIntent,
-  "executionId" | "generation" | "sessionId" | "idleTimeoutSeconds"
+  "executionId" | "generation" | "idleTimeoutSeconds"
 > & {
+  /** Null for a worker started ahead of any session. */
+  sessionId: string | null;
   resources?: Pick<LaunchIntent["resources"], "workerLimits">;
 };
 
@@ -216,7 +218,12 @@ export function workerEnvironmentTail(
     // No object store credential or endpoint: the worker reaches its
     // objects through the proxy's object store route.
     [ENV.objectBucket, settings.objectStore.bucket],
-    [ENV.objectPrefix, sessionObjectPrefix(intent.sessionId)],
+    // With no session yet there is no prefix to name: the claim answers it.
+    ...(intent.sessionId === null
+      ? []
+      : ([
+          [ENV.objectPrefix, sessionObjectPrefix(intent.sessionId)],
+        ] satisfies Array<[string, string]>)),
     [ENV.objectRegion, settings.objectStore.region],
     [ENV.stopGrace, String(settings.stopTimeoutSeconds)],
   ];

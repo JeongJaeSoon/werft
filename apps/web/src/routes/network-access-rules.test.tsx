@@ -23,7 +23,7 @@ const AT = "2026-12-01T09:00:00.000Z";
 const INSPECTED =
   "이 주소는 Werft가 내용을 풀어 봅니다. Java와 JVM 도구(Maven, Gradle), 인증서를 고정한 도구는 이 주소에서 실패합니다. 그런 도구가 쓰는 주소는 메서드와 경로를 걸지 않은 항목으로 두세요.";
 const GIT_FETCH =
-  "git 받기가 막혔습니다. 전체 메서드로 바꾸거나 문서의 받기만 예를 쓰세요.";
+  'git 받기가 막혔습니다. "모든 요청"으로 바꾸거나 문서의 받기만 예를 쓰세요.';
 
 /** A translate that answers the key and the values it was given. */
 const ko = (key: string, vars: Record<string, string | number> = {}) =>
@@ -68,7 +68,7 @@ async function openAdvanced() {
   await user.click(await screen.findByRole("button", { name: "주소 추가" }));
   const dialog = await screen.findByRole("dialog", { name: "주소 추가" });
   await user.type(within(dialog).getByLabelText("주소"), "git.example.com");
-  await user.click(within(dialog).getByText("고급: 읽기 전용"));
+  await user.click(within(dialog).getByText("고급: 읽기만"));
   return { user, dialog };
 }
 
@@ -205,34 +205,34 @@ describe("isIpHost", () => {
 });
 
 const IP_WARNING = {
-  ko: "IP 주소는 메서드나 경로를 가려 볼 수 없어 이 주소의 HTTPS가 거절됩니다. Werft가 HTTPS를 읽으려면 주소 이름으로 인증서를 만들어야 하는데, IP 주소에는 만들 수 없습니다. 전체 메서드에 경로 없이 열어야 통과합니다.",
-  en: "An IP address cannot be narrowed by method or path, so its HTTPS is refused. To read HTTPS, Werft must make a certificate for the address's name, and none can be made for an IP address. Open it to All methods with no paths and it passes.",
-  ja: "IP アドレスはメソッドやパスで絞って見られないため、このアドレスの HTTPS が拒否されます。Werft が HTTPS を読むにはアドレスの名前で証明書を作る必要がありますが、IP アドレスには作れません。すべてのメソッドでパスなしにすると通ります。",
+  ko: 'IP 주소는 메서드나 경로를 가려 볼 수 없어 이 주소의 HTTPS가 거절됩니다. Werft가 HTTPS를 읽으려면 주소 이름으로 인증서를 만들어야 하는데, IP 주소에는 만들 수 없습니다. "모든 요청"에 경로 없이 열어야 통과합니다.',
+  en: 'An IP address cannot be narrowed by method or path, so its HTTPS is refused. To read HTTPS, Werft must make a certificate for the address\'s name, and none can be made for an IP address. Open it to "All requests" with no paths and it passes.',
+  ja: "IP アドレスはメソッドやパスで絞って見られないため、このアドレスの HTTPS が拒否されます。Werft が HTTPS を読むにはアドレスの名前で証明書を作る必要がありますが、IP アドレスには作れません。「すべてのリクエスト」でパスなしにすると通ります。",
 } as const;
 
 const ADD_WORDS = {
   ko: {
     add: "주소 추가",
     host: "주소",
-    advanced: "고급: 읽기 전용",
-    readOnly: "읽기 전용",
-    all: "전체 메서드",
+    advanced: "고급: 읽기만",
+    readOnly: "읽기만",
+    all: "모든 요청",
     custom: "사용자 지정",
   },
   en: {
     add: "Add address",
     host: "Address",
-    advanced: "Advanced: Read-only",
-    readOnly: "Read-only",
-    all: "All methods",
+    advanced: "Advanced: Read only",
+    readOnly: "Read only",
+    all: "All requests",
     custom: "Custom",
   },
   ja: {
     add: "アドレスを追加",
     host: "アドレス",
-    advanced: "詳細: 読み取り専用",
-    readOnly: "読み取り専用",
-    all: "すべてのメソッド",
+    advanced: "詳細: 読み取りのみ",
+    readOnly: "読み取りのみ",
+    all: "すべてのリクエスト",
     custom: "カスタム",
   },
 } as const;
@@ -279,9 +279,9 @@ describe("주소 추가 창의 IP 주소 읽기 전용 경고", () => {
     const host = within(dialog).getByLabelText("주소");
     const shown = () => within(dialog).queryByText(IP_WARNING.ko) !== null;
     await user.type(host, "10.0.0.5");
-    await user.click(within(dialog).getByText("고급: 읽기 전용"));
+    await user.click(within(dialog).getByText("고급: 읽기만"));
 
-    await user.click(within(dialog).getByLabelText("전체 메서드"));
+    await user.click(within(dialog).getByLabelText("모든 요청"));
     expect(shown()).toBe(false);
 
     await user.click(within(dialog).getByLabelText("사용자 지정"));
@@ -289,7 +289,7 @@ describe("주소 추가 창의 IP 주소 읽기 전용 경고", () => {
     await user.click(within(dialog).getByLabelText("POST"));
     expect(shown()).toBe(true);
 
-    await user.click(within(dialog).getByLabelText("전체 메서드"));
+    await user.click(within(dialog).getByLabelText("모든 요청"));
     expect(shown()).toBe(false);
     await user.click(within(dialog).getByLabelText("경로 패턴(선택)"));
     await user.paste("^/api/");
@@ -368,7 +368,7 @@ describe("주소 추가 창의 고급", () => {
     });
     const { user, dialog } = await openAdvanced();
     expect(within(dialog).getByText(INSPECTED)).toBeDefined();
-    await user.click(within(dialog).getByLabelText("전체 메서드"));
+    await user.click(within(dialog).getByLabelText("모든 요청"));
     expect(within(dialog).queryByText(INSPECTED)).toBe(null);
     await user.click(within(dialog).getByRole("button", { name: "추가" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBe(null));
@@ -458,10 +458,10 @@ describe("허용 주소 줄의 메서드와 경로", () => {
       ),
     ).toEqual([
       "읽기만",
-      "모두 · ^/v1/",
+      "모든 요청 · ^/v1/",
       "GET, POST",
-      "모두",
-      "모두",
+      "모든 요청",
+      "모든 요청",
       "GET, PUT, POST",
     ]);
     expect(screen.getByText(NOTE)).toBeDefined();
@@ -501,7 +501,7 @@ describe("허용 주소 줄의 메서드와 경로", () => {
     renderAt(PAGE, routes(items));
     const rows = await rowsOf("허용 주소");
     const UNNARROWED =
-      "같은 주소에 전체 메서드·전체 경로를 허용하는 줄이 있어 이 줄의 좁히기가 적용되지 않습니다. 요청은 한 줄이라도 허용하면 지나갑니다.";
+      "같은 주소에 모든 요청을 경로 없이 허용하는 줄이 있어 이 줄의 좁히기가 적용되지 않습니다. 요청은 한 줄이라도 허용하면 지나갑니다.";
     expect(rows).toHaveLength(items.length);
     expect(
       rows.flatMap((row, n) =>

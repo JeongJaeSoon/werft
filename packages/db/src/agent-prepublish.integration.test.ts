@@ -559,20 +559,6 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
     const started = await startPreview(w.directAdmin, w.releaseId);
     if (started.outcome !== "accepted") throw new Error(started.outcome);
     const sessionId = started.response.session_id;
-    const schedule = () =>
-      createPostgresPullRequests(db).schedule({
-        ownerId: w.ws,
-        sessionId,
-        ref: { pushRequestId: randomUUID() },
-        content: {},
-        actor: null,
-        principal: w.directAdmin,
-      });
-    // Past the preview judgement, the push request itself is not there.
-    expect(await schedule()).toMatchObject({
-      kind: "refused",
-      refusal: "not_found",
-    });
     expect(
       await createPostgresPullRequests(db).previewAgent(w.ws, sessionId),
     ).toBe(w.agentId);
@@ -596,7 +582,6 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
       limits: LIMITS,
     });
     expect(sent.outcome).toBe("preview_refused");
-    expect(await schedule()).toEqual({ kind: "preview_refused" });
   });
 
   test("a preview's admin rows stay held until the write commits: the lead's demotion waits", async () => {

@@ -11,9 +11,11 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { encodeNameCursor } from "../cursors.ts";
-import { createPostgresAgentBudgetStore } from "../index.ts";
+import {
+  createPostgresAgentBudgetStore,
+  settleDeadUnknownBudget,
+} from "../index.ts";
 import { markBudgetUnknownIn } from "../limits/budget-accounts.ts";
-import { resolveUnknownBudget } from "../limits/budget-unknown.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -147,7 +149,7 @@ async function settled(
 }
 
 describe("every agent's budget this month, with what its account was charged each day", () => {
-  test("the days add up to the agent's spent: settled calls, a converted one, an operator's resolve and late reports both ways, a charge dated before the month on its first day; a held call, other accounts, other workspaces and last month are not in them", async () => {
+  test("the days add up to the agent's spent: settled calls, a converted one, ones closed with no end and late reports both ways, a charge dated before the month on its first day; a held call, other accounts, other workspaces and last month are not in them", async () => {
     const { workspaceId, admin } = await workspace();
     const liveTeamId = await team(workspaceId, "research");
     const archivedTeamId = await team(workspaceId, "gone");
@@ -156,23 +158,21 @@ describe("every agent's budget this month, with what its account was charged eac
     const deletedAgentId = await agent(workspaceId, "deleted", liveTeamId);
     await budget(workspaceId, agentId, 100);
     await budget(workspaceId, otherAgentId, 100);
-    // Held with no end, closed by the operator at what it held, then
-    // reported late at `reported`.
+    // Held with no end for a day, closed at what it held, then reported late
+    // at `reported`.
     const resolvedThenReported = async (
       held: BudgetAmount,
       reported: BudgetAmount,
     ) => {
       const callId = await reserve(workspaceId, agentId, held);
       await db.transaction((tx) => markBudgetUnknownIn(tx, callId, true));
+      await client.query(
+        "UPDATE budget_reservations SET unknown_at = now() - interval '25 hours' WHERE call_id = $1",
+        [callId],
+      );
       expect(
-        await resolveUnknownBudget(db, {
-          callIds: [callId],
-          resolution: "spent",
-          reason: null,
-          dryRun: false,
-          runId: randomUUID(),
-        }),
-      ).toMatchObject([{ outcome: "resolved" }]);
+        await settleDeadUnknownBudget(db, { limit: 10, dryRun: false }),
+      ).toMatchObject([{ callId, callKind: "unlinked", charged: held }]);
       expect(
         await createBudgetLedger(db).settle({ callId, actual: reported }),
       ).toBe("adjusted");

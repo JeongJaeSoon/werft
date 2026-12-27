@@ -10,7 +10,6 @@ import {
   agentNameOf,
   CommitNoticeSender,
   createDatabaseAgentAuthority,
-  createPostgresAgentBudgetStore,
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
   createPostgresBotTalkFacts,
@@ -26,6 +25,8 @@ import {
   createPostgresConversationStore,
   createPostgresConversationTasks,
   createPostgresConversationTurnQueue,
+  createPostgresHandoffLineStore,
+  createPostgresHideAsks,
   createPostgresInstallationSettingsStore,
   createPostgresJudgmentAnswers,
   createPostgresJudgmentBufferStore,
@@ -35,7 +36,7 @@ import {
   createPostgresMentionTurnRetries,
   createPostgresMentionTurnStatuses,
   createPostgresRoutinePausedLines,
-  createPostgresRoutineRunDownLines,
+  createPostgresRoutineRunLines,
   createPostgresRoutineRunNotices,
   createPostgresRoutineRunTurns,
   createPostgresRoutineStore,
@@ -44,7 +45,6 @@ import {
   createPostgresSessionRestartStore,
   createPostgresSessionStops,
   createPostgresSlackAppStore,
-  createPostgresSlackConfigTokenStore,
   createPostgresSlackEmojiStore,
   createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
@@ -60,10 +60,11 @@ import {
   findLiveRole,
   getSlackAppSettings,
   lookAroundRead,
-  providerRefused,
+  raiseToAnswering,
   readSettingsGeneration,
   rolloutOf,
   sendNoticesAfterCommit,
+  slackCardToken,
   takeMentionCarried,
 } from "@werft-ai/db";
 import {
@@ -78,7 +79,6 @@ import {
   CATALOG_REFRESH_MS,
   type ConversationRouteOutcome,
   type ConversationTaskOutcome,
-  channelSharingNow,
   createCatalogRegistry,
   createConversationCalls,
   createDmRequesterCheck,
@@ -93,8 +93,6 @@ import {
   registryCatalog,
   repositoryView,
   routeConversationTurn,
-  routineRunPlaces,
-  routineRunThreads,
   runRoutinePass,
   type SecretKey,
   type SurfaceInboundEventStore,
@@ -131,6 +129,8 @@ import {
   slackCarriedAuthors,
 } from "../wiring/carried-authors.ts";
 import {
+  slackOutboxSharing,
+  slackSharingNow,
   wireChannelReadGate,
   wireOutboxReadChecks,
 } from "../wiring/channel-reading.ts";
@@ -140,7 +140,6 @@ import {
   createOutboxSlackNoticeSink,
   createSlackAudienceCache,
   createSlackBotApi,
-  createSlackChannelSharingReader,
   createSlackEnqueueErrors,
   drainSlackInbox,
   drainSlackOutbox,
@@ -158,14 +157,15 @@ import {
   type InstallationConfigSource,
   installationConfigOf,
 } from "../wiring/installation-config.ts";
-import { wireLookAroundWatch } from "../wiring/look-around-watch.ts";
+import { wireLookAroundRuns } from "../wiring/look-around-watch.ts";
 import { releaseStartRefusalIn } from "../wiring/release-startable.ts";
+import { wireRoutineRunPlaces } from "../wiring/routine-run-places.ts";
 import {
   slackApiOptions,
   wireSlackChannelMembers,
-  wireSlackConfig,
   wireSlackRoutineThreadFinder,
 } from "../wiring/slack-api.ts";
+import { slackRoleHome } from "../wiring/slack-home.ts";
 import { createMentionRequesterCheck } from "../wiring/slack-requester-check.ts";
 import { slackRoutineRunCloser } from "../wiring/slack-routine-pause.ts";
 import { slackConnectUrl } from "../wiring/slack-shared.ts";
@@ -183,6 +183,9 @@ import {
   wireSlackOutbound,
 } from "../wiring/slack-worker.ts";
 import { wireInbox } from "../wiring/waits.ts";
+import { slackAccountAskStep } from "./account-asks.ts";
+import { slackAppCleanupStep } from "./app-cleanups.ts";
+import { cardTokenPurgeStep } from "./card-token-purge.ts";
 import {
   slackChannelIntroductionStep,
   slackChannelIntroductions,
@@ -191,7 +194,9 @@ import {
   slackChannelKindCheck,
   slackChannelKindCheckStep,
 } from "./channel-kind-check.ts";
+import { slackCodeChannelStep } from "./code-channels.ts";
 import { slackFollowUpStep, slackFollowUpWakes } from "./follow-up-wakes.ts";
+import { slackHandoffWakes } from "./handoff-wakes.ts";
 import { slackLinkedKindFill } from "./linked-kinds.ts";
 import { slackLookAroundChannels } from "./look-around-channels.ts";
 import { slackMemberNoticeStep } from "./member-notices.ts";
@@ -206,7 +211,7 @@ import {
   slackRequestMarksStep,
 } from "./request-marks.ts";
 import { slackSessionServices } from "./session-services.ts";
-import { slackShadowDayStep } from "./shadow-days.ts";
+import { slackAnsweringStep, slackShadowDayStep } from "./shadow-days.ts";
 import { slackThreadWaitWakes } from "./thread-wait-wakes.ts";
 import { slackWelcomeSweep, slackWelcomeSweepStep } from "./welcome-sweep.ts";
 
@@ -471,7 +476,7 @@ export function slackSessionHandler(deps: {
   taskReplyWaitMs?: number | null;
   closeLinks?: boolean;
 }): SlackInboundHandler {
-  const { db, environment, logger } = deps;
+  const { db, environment, logger, secretKey } = deps;
   const catalog = deps.catalog ?? slackCatalog(db, environment);
   const {
     authorization,
@@ -479,20 +484,23 @@ export function slackSessionHandler(deps: {
     channelMembers,
     guestPauses,
     channelGuests,
+    codeChannels,
   } = slackSessionServices({ ...deps, catalog });
 
   const agentStore = createPostgresAgentStore(db);
-  const { secretKey } = deps;
   const secrets = createPostgresSecretStore(db, secretKey);
   const consoleOrigin = consoleOriginFrom(environment);
   const identities = createPostgresAgentIdentityStore(db);
   const bindings = createPostgresSurfaceBindingStore(db);
+  const slackCalls = slackApiOptions({
+    ...deps,
+    apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(environment),
+  });
   return wireSlackInbound({
     ...(deps.audienceCache === undefined
       ? {}
       : { audienceCache: deps.audienceCache }),
-    apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(environment),
-    ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
+    ...slackCalls,
     secrets,
     consoleOrigin,
     inbox: deps.inbox ?? createPostgresSlackInboundEventStore(db),
@@ -512,15 +520,18 @@ export function slackSessionHandler(deps: {
     sessionLinks: createPostgresSessionLinkStore(db),
     outbox: createPostgresSlackOutboxStore(db),
     threadConversations: createPostgresThreadConversationReads(db),
+    hides: createPostgresHideAsks(db),
     conversations: createPostgresConversationStore(db),
     buffer: createPostgresJudgmentBufferStore(db),
     boundReplies: createPostgresBoundReplyStore(db),
+    codeChannels,
     botTalk: createPostgresBotTalkFacts(db),
     ...(deps.taskReplyWaitMs === undefined
       ? {}
       : { taskReplyWaitMs: deps.taskReplyWaitMs }),
     ...(deps.closeLinks === undefined ? {} : { closeLinks: deps.closeLinks }),
     mentionTurns: createMentionConversationTurns({
+      slackGrant: createPostgresSlackAppStore(db, secretKey).findForAgent,
       calls: createConversationCalls({
         store: createPostgresConversationCalls(db, {
           mentionCarried: takeMentionCarried,
@@ -560,14 +571,19 @@ export function slackSessionHandler(deps: {
     welcomeOutbox: createPostgresSlackOutboxStore(db),
     homeAgents: createPostgresSlackAppStore(db, secretKey),
     homeReaders: createPostgresSlackOutboxStore(db),
+    home: slackRoleHome({
+      db,
+      authorization,
+      sessions,
+      channelMembers,
+      slackCalls,
+      secretKey,
+      consoleOrigin,
+      logger,
+    }),
     emojiAsks: createPostgresSlackEmojiStore(db),
     introductions: createPostgresChannelIntroductionStore(db),
     cards: createPostgresSlackOutboxStore(db).cards,
-    trialConfig: wireSlackConfig({
-      apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(environment),
-      ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
-      tokenStore: createPostgresSlackConfigTokenStore(db, secretKey),
-    }),
     logger,
   });
 }
@@ -637,7 +653,7 @@ export async function tellSlackRequester(
     return sent.httpStatus === 200 && body?.ok === true;
   } catch (error) {
     deps.logger.warn("Task refusal not sent to its requester", {
-      turn_id: task.turnId,
+      conversation_turn_id: task.turnId,
       error: error instanceof Error ? error.name : "error",
     });
     return false;
@@ -661,8 +677,9 @@ export function slackConversationTasks(deps: {
   route(turnId: ConversationTurnId): Promise<ConversationRouteOutcome>;
 } {
   const { db, logger } = deps;
-  const { authorization, sessions, channelMembers } =
+  const { authorization, sessions, channelMembers, codeChannels } =
     slackSessionServices(deps);
+  const apps = createPostgresSlackAppStore(db, deps.secretKey);
   const shared = {
     links: createPostgresSessionLinkStore(db),
     authorization,
@@ -672,10 +689,7 @@ export function slackConversationTasks(deps: {
       slack: deps.slack,
       botToken: (workspaceId, agentId) =>
         agentSlackBotToken(
-          {
-            apps: createPostgresSlackAppStore(db, deps.secretKey),
-            secrets: createPostgresSecretStore(db, deps.secretKey),
-          },
+          { apps, secrets: createPostgresSecretStore(db, deps.secretKey) },
           workspaceId,
           agentId,
         ),
@@ -704,7 +718,7 @@ export function slackConversationTasks(deps: {
       db,
       apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(deps.environment),
       ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
-      appStore: createPostgresSlackAppStore(db, deps.secretKey),
+      appStore: apps,
       secrets: () => createPostgresSecretStore(db, deps.secretKey),
       logger,
       access: { authorization, channelMembers },
@@ -735,44 +749,13 @@ export function slackConversationTasks(deps: {
   };
   const routes = {
     ...shared,
+    codeChannels: codeChannels.gate,
     store: createPostgresConversationRoutes(db, deps.secretKey),
   };
   return {
     spawn: (turnId) => spawnConversationTask(tasks, turnId),
     route: (turnId) => routeConversationTurn(routes, turnId),
   };
-}
-
-/** Whether another organization shares an agent's channel now. */
-function slackSharingNow(deps: {
-  db: Database;
-  secretKey: SecretKey;
-  slack: Parameters<typeof createSlackChannelSharingReader>[0]["slack"];
-}) {
-  const { db, secretKey, slack } = deps;
-  return channelSharingNow({
-    sharing: createSlackChannelSharingReader({
-      apps: createPostgresSlackAppStore(db, secretKey),
-      secrets: createPostgresSecretStore(db, secretKey),
-      slack,
-      bindings: createPostgresSurfaceBindingStore(db),
-    }),
-  });
-}
-
-/** The same of an outbox row's channel, from its live binding's last word. */
-export function slackOutboxSharing(
-  deps: Parameters<typeof slackSharingNow>[0],
-): Parameters<typeof drainSlackOutbox>[0]["sharingOf"] {
-  const sharingNow = slackSharingNow(deps);
-  const bindings = createPostgresSurfaceBindingStore(deps.db);
-  return async ({ workspaceId, agentId, installationId, channelId }) =>
-    sharingNow({
-      ...(await bindings.findLiveSlackChannel(installationId, channelId)),
-      workspaceId,
-      agentId,
-      channelId,
-    });
 }
 
 /**
@@ -796,7 +779,7 @@ export function slackRoutineRuns(deps: {
   fetch?: typeof fetch;
 }) {
   const { db, logger } = deps;
-  const { authorization, controls, sessions, channelMembers } =
+  const { authorization, controls, sessions, channelMembers, codeChannels } =
     slackSessionServices(deps);
   const store = createPostgresRoutineStore(db);
   const links = createPostgresSessionLinkStore(db);
@@ -812,7 +795,6 @@ export function slackRoutineRuns(deps: {
     }),
   );
   const apps = createPostgresSlackAppStore(db, deps.secretKey);
-  const bindings = createPostgresSurfaceBindingStore(db);
   const pass: Parameters<typeof runRoutinePass>[0] = {
     store,
     threadFinder: wireSlackRoutineThreadFinder({
@@ -821,21 +803,10 @@ export function slackRoutineRuns(deps: {
       appStore: createPostgresSlackAppStore(db, deps.secretKey),
       secrets: () => createPostgresSecretStore(db, deps.secretKey),
     }),
-    placeOf: routineRunPlaces({
-      holdOf: store.holdOf,
-      agents: createPostgresAgentStore(db),
-      identities: createPostgresAgentIdentityStore(db),
-      bindings,
-      places: createPostgresJudgmentBufferStore(db),
+    placeOf: wireRoutineRunPlaces({
+      db,
+      authorization,
       apps,
-      thread: routineRunThreads({
-        threads,
-        work: createPostgresBoundReplyStore(db),
-        sessions: store,
-        authorization,
-      }),
-      budgets: createPostgresAgentBudgetStore(db),
-      providerRefused: (call) => providerRefused(db, call),
       sharingOf: slackSharingNow({
         db,
         secretKey: deps.secretKey,
@@ -843,7 +814,8 @@ export function slackRoutineRuns(deps: {
       }),
     }),
     notice: createPostgresRoutineRunNotices(db, deps.outbox),
-    serverDown: createPostgresRoutineRunDownLines(db, deps.outbox),
+    ...createPostgresRoutineRunLines(db, deps.outbox),
+    codeChannels: codeChannels.gate,
     members: channelMembers,
     pausedMissed: createPostgresRoutinePausedLines(db, deps.outbox),
     postLookAroundProposals: createPostgresLookAroundPosts(db),
@@ -855,7 +827,7 @@ export function slackRoutineRuns(deps: {
     turns: createPostgresRoutineRunTurns(db, deps.secretKey),
     threads,
     dropUnopenedLink: (link) => dropUnopenedSessionLink(db, link),
-    watched: wireLookAroundWatch({ db, catalog: deps.catalog }),
+    ...wireLookAroundRuns({ db, catalog: deps.catalog, logger }),
     channels: slackLookAroundChannels({
       db,
       secretKey: deps.secretKey,
@@ -942,7 +914,9 @@ export function slackMentionTurnEndings(deps: {
     deps.consoleOrigin,
   );
   const agents = createPostgresAgentStore(db);
+  const apps = createPostgresSlackAppStore(db, deps.secretKey);
   const mentionTurns = createMentionConversationTurns({
+    slackGrant: apps.findForAgent,
     calls,
     queue,
     statuses,
@@ -957,7 +931,7 @@ export function slackMentionTurnEndings(deps: {
         links: createPostgresLinkedAccountStore(db),
         bindings: createPostgresSurfaceBindingStore(db),
         agentDetails: agents,
-        apps: createPostgresSlackAppStore(db, deps.secretKey),
+        apps,
         slack: deps.slack,
         botToken: deps.botToken,
         connectUrl: slackConnectUrl(deps.consoleOrigin ?? null),
@@ -988,6 +962,7 @@ export function slackMentionTurnEndings(deps: {
   });
   // An unasked turn its topic's place was refused to queues its next try here.
   const unaskedTurns = createUnsolicitedConversationTurns({
+    slackGrant: apps.findForAgent,
     calls,
     queue,
     statuses,
@@ -1138,19 +1113,14 @@ export async function servedPass(
   }
 }
 
-async function slackPass({
-  environment,
-  logger,
-  pool,
-  db,
-  registry,
-  catalog,
-}: SlackRole): Promise<SlackInboxDrain> {
+async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
+  const { environment, logger, pool, db, registry, catalog } = role;
   const settings = slackRoleSettings();
   tracerOnce ??= slackTracer(environment);
   const otel = await tracerOnce;
   const tracer = otel ?? noopTracer;
   const send = slackSend(otel);
+  const calling = { apiUrl: slackApiUrlFrom(environment), ...send };
   const passOver = new AbortController();
   try {
     await requireDeletionsReplayed(db);
@@ -1220,8 +1190,7 @@ async function slackPass({
       botToken,
       authorization: wireAuthorization({
         db,
-        apiUrl: slackApiUrlFrom(environment),
-        ...send,
+        ...calling,
         appStore: createPostgresSlackAppStore(db, secretKey),
         secrets: () => secrets,
         logger,
@@ -1263,13 +1232,16 @@ async function slackPass({
     // An approval wait's direct message the reconciler could not place in a
     // private channel, and a follow-up set there, ask Slack here, where Slack
     // may be asked.
-    const members = wireSlackChannelMembers({
-      apiUrl: slackApiUrlFrom(environment),
-      ...send,
+    const reads = {
+      db,
+      ...calling,
       appStore: createPostgresSlackAppStore(db, secretKey),
       secrets: () => createPostgresSecretStore(db, secretKey),
-      store: createPostgresChannelMemberStore(db),
       logger,
+    };
+    const members = wireSlackChannelMembers({
+      ...reads,
+      store: createPostgresChannelMemberStore(db),
     });
     const drainOutbox = (
       by: Pick<
@@ -1287,22 +1259,15 @@ async function slackPass({
         outbox,
         slack: slackApi,
         botToken,
+        cardToken: (workspaceId, slackAppId) =>
+          slackCardToken(db, secretKey, { workspaceId, slackAppId }),
         delivery: tracedSlackDelivery(tracer, delivery),
         foot,
         bindings: createPostgresSurfaceBindingStore(db),
         members,
+        handoffLines: createPostgresHandoffLineStore(db),
         sharingOf: slackOutboxSharing({ db, secretKey, slack: slackApi }),
-        ...wireOutboxReadChecks(
-          {
-            db,
-            apiUrl: slackApiUrlFrom(environment),
-            ...send,
-            appStore: createPostgresSlackAppStore(db, secretKey),
-            secrets: () => createPostgresSecretStore(db, secretKey),
-            logger,
-          },
-          passOver.signal,
-        ),
+        ...wireOutboxReadChecks(reads, passOver.signal),
         readersUntold,
         storeDown: outboxStoreDown,
         logger,
@@ -1339,14 +1304,7 @@ async function slackPass({
         slackFollowUpWakes(wakeDeps)({ limit: settings.batchSize, deadline }),
       logger,
     );
-    const linkedKinds = wireLinkedSlackKinds({
-      db,
-      apiUrl: slackApiUrlFrom(environment),
-      ...send,
-      appStore: createPostgresSlackAppStore(db, secretKey),
-      secrets: () => createPostgresSecretStore(db, secretKey),
-      logger,
-    });
+    const linkedKinds = wireLinkedSlackKinds(reads);
     await slackFollowUpStep(
       () =>
         slackThreadWaitWakes({
@@ -1357,6 +1315,11 @@ async function slackPass({
       logger,
       "thread waits",
     );
+    await slackFollowUpStep(
+      () => slackHandoffWakes(wakeDeps)({ deadline }),
+      logger,
+      "handoffs",
+    );
     await slackChannelIntroductionStep(
       () =>
         slackChannelIntroductions({
@@ -1364,12 +1327,15 @@ async function slackPass({
           secretKey,
           catalog,
           members,
-          apiUrl: slackApiUrlFrom(environment),
-          ...send,
+          ...calling,
           logger,
           claimMs: 2 * settings.passBudgetMs,
           openForMs: taskProposalOpenForMs(db, logger),
         })({ limit: settings.batchSize, deadline }),
+      logger,
+    );
+    await slackAnsweringStep(
+      () => raiseToAnswering(db, new Date(), settings.batchSize),
       logger,
     );
     await slackShadowDayStep(
@@ -1382,8 +1348,7 @@ async function slackPass({
           db,
           secretKey,
           members,
-          apiUrl: slackApiUrlFrom(environment),
-          ...send,
+          ...calling,
           logger,
         })({ limit: settings.batchSize }),
       logger,
@@ -1409,8 +1374,7 @@ async function slackPass({
           secretKey,
           outbox,
           members,
-          apiUrl: slackApiUrlFrom(environment),
-          ...send,
+          ...calling,
           logger,
         })({ limit: settings.batchSize }),
       logger,
@@ -1426,8 +1390,7 @@ async function slackPass({
         db,
         secretKey,
         config,
-        apiUrl: slackApiUrlFrom(environment),
-        ...send,
+        ...calling,
         logger,
       }),
       logger,
@@ -1450,6 +1413,10 @@ async function slackPass({
       logger,
       limit: settings.batchSize,
     });
+    await slackAccountAskStep(
+      { ...role, ...send, secretKey, slack: slackApi, outbox },
+      { limit: settings.batchSize, deadline },
+    );
     // Before the outbox: an answer Slack does not hold goes again now.
     await settleUnsureAnswers({
       store: createPostgresUnsureAnswerStore(db),
@@ -1458,6 +1425,17 @@ async function slackPass({
       logger,
       limit: settings.batchSize,
     });
+    await slackCodeChannelStep(
+      {
+        ...reads,
+        secretKey,
+        outbox,
+        botToken,
+        consoleOrigin,
+        leaseMs: settings.leaseMs,
+      },
+      { limit: settings.batchSize, deadline },
+    );
     // A routines' step that fails is logged and leaves the answers their pass.
     await slackRoutinesThenOutbox(
       config,
@@ -1481,6 +1459,12 @@ async function slackPass({
           deadline,
           statusesFirst: nextStatusesFirst(),
         }),
+    );
+    await cardTokenPurgeStep(db, logger);
+    // Last: no answer waits for an app being taken out of Slack.
+    await slackAppCleanupStep(
+      { db, secretKey, ...calling, logger },
+      { limit: settings.batchSize, deadline },
     );
     return drain;
   } finally {

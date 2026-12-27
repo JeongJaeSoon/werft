@@ -756,6 +756,60 @@ describe("what is never an allowed address", () => {
     ).toMatchObject({ code: "FORBIDDEN" });
   });
 
+  test("[보안] a connection to an address the installation carries a credential to is refused, one it carries none to is saved", async () => {
+    const web = fakeWebSessions(ws.a);
+    const app = createApiApp({
+      identity: web.identity,
+      keyStore: web.keyStore,
+      registerRoutes: egressDestinationRoutes({
+        db,
+        authorization: deps.authorization,
+        network: deps.network,
+        objectStoreUrl: "https://objects.example.com",
+        redirectHosts: deps.redirectHosts,
+      }),
+    });
+    const register = async (host: string) => {
+      const response = await app.request("/v1/workspace/api-connections", {
+        method: "POST",
+        headers: {
+          Cookie: web.cookieFor("admin", { userId: people.admin }),
+          [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          name: host,
+          hosts: [{ host }],
+          fields: [
+            {
+              field_no: 1,
+              env_name: `KEY_${host.replaceAll(/[^a-z]/g, "_").toUpperCase()}`,
+              placement: "bearer",
+            },
+          ],
+        }),
+      });
+      return response.status === 201
+        ? "saved"
+        : (await errorOf(response)).details;
+    };
+    for (const host of [
+      "llm.example.com",
+      "github.com",
+      "objects.example.com",
+      "registry.npmjs.org",
+    ])
+      expect([host, await register(host)]).toEqual([
+        host,
+        { reason_code: "credential_route_host" },
+      ]);
+    for (const host of ["git.gone.example", "api.example.com"])
+      expect([host, await register(host)]).toEqual([host, "saved"]);
+    // A model connection's address takes a key of one's own once it is allowed.
+    await service.add(admin(), { host: "llm.example.com" });
+    expect(await register("llm.example.com")).toBe("saved");
+  });
+
   test("an IPv6 spelling isIP takes and the URL parser refuses is a 400 host_invalid, not a 500", async () => {
     const web = fakeWebSessions(ws.a);
     const app = createApiApp({

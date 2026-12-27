@@ -4,13 +4,18 @@ export const agentOverviewKo = {
   "agent.tabs.settings": "설정",
   "agent.tabs.permissions": "권한",
   "agent.tabs.connect": "연결",
-  "agent.tabs.toRelease": "변경 이력으로",
+  "agent.tabs.toHistory": "변경 이력으로",
   "agent.delete": "에이전트 삭제",
   "agent.deleteHint":
     "새 세션을 더 받지 않고, Slack 연결과 에이전트 API 키도 함께 끊깁니다. 지난 세션은 그대로 볼 수 있습니다.",
   "agent.deleteTitle": "다음 에이전트를 삭제할까요? {name}",
   "agent.deleteConsequence":
     "도는 작업이 멈추고 기존 세션에는 새로 일을 시킬 수 없습니다. 제목과 공유는 바꿀 수 있습니다. 되돌릴 수 없습니다. 같은 식별자는 새 에이전트에 다시 쓸 수 있습니다.",
+  "agent.deleteSlackApp": "Slack 앱도 삭제",
+  "agent.deleteSlackAppHint":
+    "Slack에서 이 에이전트의 앱이 삭제되고, Slack에서 온 세션의 기록도 14영업일 안에 삭제됩니다. 되돌릴 수 없습니다. 콘솔에서 시작한 지난 세션은 남습니다.",
+  "agent.deleteOnlyAppDeleted":
+    "Slack 앱은 삭제했지만 에이전트는 삭제하지 못했습니다. {reason}",
   "session.agentDeleted": "삭제된 에이전트라 이어 갈 수 없습니다.",
   "agent.panel.none": "없음",
   "agent.overview.notActive":
@@ -43,7 +48,7 @@ export const agentOverviewKo = {
     "보관된 에이전트라 세션을 시작할 수 없습니다.",
   "agent.newSession.blocked.paused":
     "일시 정지된 에이전트라 세션을 시작할 수 없습니다.",
-  "agent.newSession.blocked.noRelease":
+  "agent.newSession.blocked.noSettings":
     "게시하기 전에는 세션을 시작할 수 없습니다. 시험해 본 뒤 게시하면 시작할 수 있습니다.",
   "agent.glance.label": "에이전트 현황",
   "agent.lastChanged": "마지막 변경 {at}",
@@ -69,9 +74,9 @@ export const agentOverviewKo = {
   "agent.ready.todo": "할 일 있음",
   "agent.ready.stepDone": "(완료)",
   "agent.ready.stepTodo": "(할 일)",
-  "agent.ready.release": "저장한 설정",
-  "agent.ready.releaseDone": "저장한 설정이 {count}개 있습니다.",
-  "agent.ready.releaseTodo":
+  "agent.ready.settings": "저장한 설정",
+  "agent.ready.settingsDone": "저장한 설정이 {count}개 있습니다.",
+  "agent.ready.settingsTodo":
     "설정 탭에서 모델 연결과 모델을 골라 저장하면 첫 설정이 만들어집니다.",
   "agent.ready.activate": "설정 쓰기",
   "agent.ready.notRunnable":
@@ -91,13 +96,18 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.tabs.settings": "Settings",
   "agent.tabs.permissions": "Access",
   "agent.tabs.connect": "Connections",
-  "agent.tabs.toRelease": "Go to Change history",
+  "agent.tabs.toHistory": "Go to Change history",
   "agent.delete": "Delete agent",
   "agent.deleteHint":
     "It takes no new sessions, and its Slack connection and agent API keys are cut too. Past sessions stay readable.",
   "agent.deleteTitle": "Delete agent {name}?",
   "agent.deleteConsequence":
     "Running work stops and existing sessions take no new work. Their title and sharing can still be changed. This cannot be undone. A new agent can use the same identifier.",
+  "agent.deleteSlackApp": "Delete its Slack app too",
+  "agent.deleteSlackAppHint":
+    "The agent's app is deleted in Slack, and the records of sessions that came from Slack are deleted within 14 business days. This cannot be undone. Past sessions started in the console stay.",
+  "agent.deleteOnlyAppDeleted":
+    "The Slack app was deleted, but the agent was not. {reason}",
   "session.agentDeleted":
     "The agent was deleted, so this session cannot go on.",
   "agent.panel.none": "None",
@@ -131,7 +141,7 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
     "This agent is archived, so no session can start.",
   "agent.newSession.blocked.paused":
     "This agent is paused, so no session can start.",
-  "agent.newSession.blocked.noRelease":
+  "agent.newSession.blocked.noSettings":
     "No session can start before the agent is published. Test it, then publish it to start one.",
   "agent.glance.label": "Agent at a glance",
   "agent.lastChanged": "Last changed {at}",
@@ -157,9 +167,9 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.ready.todo": "Steps left",
   "agent.ready.stepDone": "(done)",
   "agent.ready.stepTodo": "(to do)",
-  "agent.ready.release": "Saved settings",
-  "agent.ready.releaseDone": "Saved settings: {count}.",
-  "agent.ready.releaseTodo":
+  "agent.ready.settings": "Saved settings",
+  "agent.ready.settingsDone": "Saved settings: {count}.",
+  "agent.ready.settingsTodo":
     "On the Settings tab, pick a model connection and model and save to make the first settings.",
   "agent.ready.activate": "Use the settings",
   "agent.ready.notRunnable":
@@ -178,7 +188,7 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.tabs.settings": "設定",
   "agent.tabs.permissions": "権限",
   "agent.tabs.connect": "接続",
-  "agent.tabs.toRelease": "「変更履歴」へ移動",
+  "agent.tabs.toHistory": "「変更履歴」へ移動",
   "agent.overview.notActive":
     "まだ公開していません。保存した設定をテストしてから公開すると、担当チームの新しいセッションでこのエージェントが使われます。",
   "agent.newSession": "このエージェントで新しいセッション",
@@ -209,7 +219,7 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
     "アーカイブ済みのエージェントのため、セッションを開始できません。",
   "agent.newSession.blocked.paused":
     "一時停止中のエージェントのため、セッションを開始できません。",
-  "agent.newSession.blocked.noRelease":
+  "agent.newSession.blocked.noSettings":
     "公開する前はセッションを開始できません。テストしてから公開すると開始できます。",
   "agent.glance.label": "エージェントの状況",
   "agent.lastChanged": "最終変更 {at}",
@@ -235,9 +245,9 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.ready.todo": "残りの手順あり",
   "agent.ready.stepDone": "(完了)",
   "agent.ready.stepTodo": "(未完了)",
-  "agent.ready.release": "保存した設定",
-  "agent.ready.releaseDone": "保存した設定が{count}件あります。",
-  "agent.ready.releaseTodo":
+  "agent.ready.settings": "保存した設定",
+  "agent.ready.settingsDone": "保存した設定が{count}件あります。",
+  "agent.ready.settingsTodo":
     "「設定」タブでモデル接続とモデルを選んで保存すると、最初の設定が作成されます。",
   "agent.ready.activate": "設定を使う",
   "agent.ready.notRunnable":
@@ -253,6 +263,11 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.deleteTitle": "エージェント「{name}」を削除しますか？",
   "agent.deleteConsequence":
     "実行中の作業は停止し、既存のセッションには新しい作業を依頼できません。タイトルと共有は変更できます。元に戻せません。同じ識別子は新しいエージェントで使えます。",
+  "agent.deleteSlackApp": "Slack アプリも削除",
+  "agent.deleteSlackAppHint":
+    "このエージェントのアプリが Slack から削除され、Slack から来たセッションの記録も 14 営業日以内に削除されます。元に戻せません。コンソールで始めた過去のセッションは残ります。",
+  "agent.deleteOnlyAppDeleted":
+    "Slack アプリは削除しましたが、エージェントは削除できませんでした。{reason}",
   "session.agentDeleted":
     "エージェントが削除されたため、このセッションは続けられません。",
   "agent.panel.none": "なし",

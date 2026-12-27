@@ -129,93 +129,6 @@ export const deleteTeamResponseSchema = z
   .object({ receipt_id: receiptIdSchema })
   .strict();
 
-// A team's monthly budget limit (the team's budget account). It gates no
-// agent's work, which is held to the agent's own budget. Each part may be
-// unset; with neither the team has no limit. The cost fits the ledger's
-// numeric(14, 6).
-export const TEAM_BUDGET_COST_USD_MAX = 99_999_999;
-export const teamBudgetLimitSchema = z
-  .object({
-    cost_usd: z
-      .number()
-      .nonnegative()
-      .max(TEAM_BUDGET_COST_USD_MAX)
-      .nullable()
-      .meta({
-        description:
-          "USD a month, to six decimals; null leaves cost unlimited.",
-      }),
-    tokens: z
-      .number()
-      .int()
-      .nonnegative()
-      .max(Number.MAX_SAFE_INTEGER)
-      .nullable()
-      .meta({ description: "Tokens a month; null leaves tokens unlimited." }),
-  })
-  .strict();
-// The limit row's last write. Clients compare it and send it back; it is
-// not a number or a time to read. The OpenAPI operations describe it: the
-// forms bundle carries this file.
-const teamBudgetRevisionSchema = z.string().min(1).max(32);
-export const putTeamBudgetLimitRequestSchema = teamBudgetLimitSchema
-  .extend({
-    expected_revision: teamBudgetRevisionSchema.nullable().optional(),
-  })
-  .strict();
-const teamBudgetPartUsageSchema = <T extends z.ZodNumber>(amount: T) =>
-  z
-    .object({
-      spent: amount.meta({
-        description: "Charged this month, estimates included.",
-      }),
-      reserved: amount.meta({
-        description: "Held by running calls.",
-      }),
-      agent_stopped: z.boolean().nullable().meta({
-        description:
-          "A value of an earlier judgment: spent and reserved together reached `agent_stop_percent` of this part's limit. It gates nothing now. Null: no limit.",
-      }),
-    })
-    .strict();
-export const teamBudgetUsageSchema = z
-  .object({
-    period_start: z.iso.date().meta({
-      description:
-        "This month's first day in `time_zone`, UTC when that is absent.",
-    }),
-    time_zone: z.string().min(1).optional().meta({
-      description:
-        "The installation's budget time zone that cut this month: it starts at 00:00 on the 1st there. Absent from an API older than this field.",
-    }),
-    agent_stop_percent: z.number().int().min(1).max(100).meta({
-      description:
-        "The percent of a limit `agent_stopped` is judged against. It gates nothing now.",
-    }),
-    estimated_call_count: z.number().int().nonnegative().meta({
-      description: "Calls in `spent` charged from an estimate.",
-    }),
-    cost_usd: teamBudgetPartUsageSchema(z.number().nonnegative()),
-    tokens: teamBudgetPartUsageSchema(z.number().int().nonnegative()),
-  })
-  .strict();
-const teamBudgetLimitBaseSchema = z
-  .object({
-    team_id: teamIdSchema,
-    limit: teamBudgetLimitSchema,
-    revision: teamBudgetRevisionSchema.nullable(),
-  })
-  .strict();
-export const teamBudgetLimitResponseSchema = teamBudgetLimitBaseSchema
-  .extend({ usage: teamBudgetUsageSchema })
-  .strict();
-export const putTeamBudgetLimitResponseSchema = teamBudgetLimitBaseSchema
-  .extend({
-    /** Null when the limit already was what was asked: nothing was written. */
-    receipt_id: receiptIdSchema.nullable(),
-  })
-  .strict();
-
 export const TEAM_SEARCH_MAX_CHARS = 200;
 export const listTeamsQuerySchema = paginationQuerySchema.extend({
   q: z.string().trim().min(1).max(TEAM_SEARCH_MAX_CHARS).optional().meta({
@@ -430,17 +343,6 @@ export type SetTeamManagingChannelRequest = z.infer<
 >;
 export type TeamChangeResponse = z.infer<typeof teamChangeResponseSchema>;
 export type DeleteTeamResponse = z.infer<typeof deleteTeamResponseSchema>;
-export type TeamBudgetLimit = z.infer<typeof teamBudgetLimitSchema>;
-export type PutTeamBudgetLimitRequest = z.infer<
-  typeof putTeamBudgetLimitRequestSchema
->;
-export type TeamBudgetLimitResponse = z.infer<
-  typeof teamBudgetLimitResponseSchema
->;
-export type TeamBudgetUsage = z.infer<typeof teamBudgetUsageSchema>;
-export type PutTeamBudgetLimitResponse = z.infer<
-  typeof putTeamBudgetLimitResponseSchema
->;
 export type ListTeamsQuery = z.infer<typeof listTeamsQuerySchema>;
 export type ListTeamsResponse = z.infer<typeof listTeamsResponseSchema>;
 export type AgentAdminKind = z.infer<typeof agentAdminKindSchema>;

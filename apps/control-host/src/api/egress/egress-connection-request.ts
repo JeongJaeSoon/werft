@@ -33,6 +33,8 @@ const questionSchema = z
     raw_path: z.string(),
     recorded_path: z.string(),
     headers: z.record(z.string(), z.string()),
+    /** No allow among the address's rules takes it, as the proxy judged. */
+    beyond_rules: z.literal(true).optional(),
   })
   .strict();
 
@@ -96,6 +98,7 @@ export function createEgressConnectionRequestHandler(deps: {
           rawPath: parsed.data.raw_path,
           recordedPath: parsed.data.recorded_path,
           headers,
+          beyondRules: parsed.data.beyond_rules === true,
         }),
         late,
       ]);

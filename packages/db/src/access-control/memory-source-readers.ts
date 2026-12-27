@@ -7,7 +7,11 @@ import {
   uuidOrNull,
 } from "./conversation-visibility.ts";
 import { memoryFolderToldTo } from "./memory-folder-readers.ts";
-import { behindPrivateChannel, sessionVisibleTo } from "./session-shares.ts";
+import {
+  behindPrivateChannel,
+  readScope,
+  sessionVisibleTo,
+} from "./session-shares.ts";
 
 // The tables below are named by hand: the enclosing query may read them too.
 
@@ -19,9 +23,9 @@ const openChannel = (at: SQL): SQL =>
   sql`(${channelKindOf(at)} = 'public_channel' AND NOT EXISTS (
     SELECT 1 FROM conversations oc
     JOIN sessions os ON os.parent_conversation_id = oc.id
-    JOIN session_shares sh ON sh.session_id = os.id AND sh.scope = 'private_channel'
     WHERE oc.workspace_id = ${at}.workspace_id AND oc.team_id = ${at}.team_id
-      AND oc.channel_id = ${at}.channel_id))`;
+      AND oc.channel_id = ${at}.channel_id
+      AND ${readScope(sql`os`)} = 'private_channel'))`;
 
 /**
  * What a thing's text is from, a row for each time it was written: read as `v`,

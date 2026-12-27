@@ -93,6 +93,8 @@ const CHECKSUM_ALGORITHMS = new Set([
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const DIGITS = /^(0|[1-9][0-9]{0,15})$/;
 const PRINTABLE = /^[\x20-\x7e]+$/;
+/** A worker's bundle key ends with the hash of its bytes. */
+const BUNDLE_SHA256 = /-([0-9a-f]{64})\.bundle$/;
 
 type Operation = "get" | "head" | "put" | "list";
 
@@ -269,6 +271,18 @@ function parse(
   // no committed checkpoint names.
   if (operation === "put" && headers.get("if-none-match") !== "*") {
     return "a PUT must be create-only (If-None-Match: *)";
+  }
+  // S3 checks the body against this header, so a stored bundle is known to be
+  // what its key names without being read back.
+  if (operation === "put" && key?.endsWith(".bundle")) {
+    const sha256 = BUNDLE_SHA256.exec(key)?.[1];
+    if (
+      sha256 === undefined ||
+      headers.get("x-amz-checksum-sha256") !==
+        Buffer.from(sha256, "hex").toString("base64")
+    ) {
+      return "a bundle PUT must carry the SHA-256 its key names (x-amz-checksum-sha256)";
+    }
   }
   return { operation, key, query, headers };
 }

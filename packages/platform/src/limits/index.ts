@@ -54,11 +54,15 @@ export {
   storedModelRates,
 } from "./model-prices.ts";
 export { WEB_SEARCH_MICRO_USD } from "./model-prices-claude.ts";
-export type { BudgetAmount } from "./ports/budget-ledger.ts";
+export type {
+  BudgetAmount,
+  BudgetRefusedAmounts,
+} from "./ports/budget-ledger.ts";
 export type { LimitsReader } from "./ports/limits-reader.ts";
 export type {
   MeteredCallAuthorization,
   MeteredCallGate,
+  MeteredCallHeld,
   MeteredCallPricedBy,
   MeteredCallRefused,
   MeteredCallSettle,

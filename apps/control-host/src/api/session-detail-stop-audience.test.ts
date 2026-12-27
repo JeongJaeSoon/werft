@@ -8,7 +8,6 @@ import {
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
 import {
-  agentReleases,
   agents,
   createPostgresSessionControl,
   createPostgresSessionReader,
@@ -26,11 +25,11 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { testCatalog } from "../testing/catalog.ts";
 import {
+  agentIn,
   allowingPolicy,
   allowRepositories,
   sessionReleases,
   startingInWorkspace,
-  workspaceRelease,
 } from "../testing/releases.ts";
 import { createApiApp } from "./app.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
@@ -54,21 +53,14 @@ let client: PGlite;
 let db: Database;
 let app: ReturnType<typeof createApiApp>;
 const workspaceId = randomUUID();
-let releaseId = "";
 let agentId = "";
 const admin = randomUUID();
 
 beforeAll(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
-  ({ releaseId } = await workspaceRelease(db, { workspaceId }));
+  agentId = await agentIn(db, workspaceId);
   await allowRepositories(db, workspaceId, ["sample-app"]);
-  const [release] = await db
-    .select({ agentId: agentReleases.agentId })
-    .from(agentReleases)
-    .where(eq(agentReleases.id, releaseId));
-  if (!release) throw new Error("no release");
-  agentId = release.agentId;
   for (const id of [admin, randomUUID()]) {
     await db.insert(users).values({
       id,
@@ -115,7 +107,7 @@ test("a session's read says how many members read it and the agent stop that pau
     body: JSON.stringify({
       repository_id: "sample-app",
       message: "Count who reads this.",
-      agent_release_id: releaseId,
+      agent_id: agentId,
     }),
   });
   expect(started.status).toBe(201);

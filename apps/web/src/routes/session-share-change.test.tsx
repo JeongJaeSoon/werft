@@ -44,9 +44,9 @@ const detail = {
   agent: {
     id: AGENT_ID,
     name: "결제 담당",
-    release_version_no: 1,
-    release_label: null,
-    release_is_active: true,
+    settings_version_no: 1,
+    settings_label: null,
+    settings_is_active: true,
   },
   durability: {
     last_transcript_persisted_at: AT,
@@ -77,9 +77,9 @@ type Routes = Record<
   (request: Request) => Response | Promise<Response>
 >;
 
-/** An agent with an active release on a live connection, so a session starts. */
-async function released() {
-  const server = agentServer({ releaseRepository: "sample-app" });
+/** An agent with active settings on a live connection, so a session starts. */
+async function published() {
+  const server = agentServer({ settingsRepository: "sample-app" });
   const routes = server.routes as Routes;
   await routes[`PATCH /v1/agents/${AGENT_ID}`]?.(
     new Request(`http://test/v1/agents/${AGENT_ID}`, {
@@ -106,7 +106,7 @@ async function routes({
   answer?: () => Response;
 } = {}) {
   let current = share;
-  const server = await released();
+  const server = await published();
   return {
     ...server.routes,
     "GET /v1/auth/me": () => json(200, who),
@@ -560,7 +560,7 @@ describe("세션 공유 바꾸기: 나만 보는 세션", () => {
         .map((call) => call.body),
     ).toEqual([
       {
-        agent_release_id: expect.any(String),
+        agent_id: AGENT_ID,
         message: "이어서 해 줘",
         share_scope: "workspace",
         remember_share_scope: false,

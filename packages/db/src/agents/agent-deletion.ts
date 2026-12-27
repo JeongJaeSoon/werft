@@ -11,6 +11,20 @@ import { agents } from "../schema.ts";
 import { cancelWaitingRequests } from "../sessions/index.ts";
 import { stopAgentSessions } from "../surface/index.ts";
 
+/** What an agent would do later on its own, which other domains hold. */
+export type AgentLaterWork = {
+  /** Before the agent's sessions and its row. */
+  lock(
+    tx: Database,
+    agent: { workspaceId: string; agentId: string },
+  ): Promise<void>;
+  /** Under the agent's row; answers the routines it ended. */
+  end(
+    tx: Database,
+    agent: { workspaceId: string; agentId: string },
+  ): Promise<string[]>;
+};
+
 /** A deleted agent's row with this id; any other id answers false. */
 export async function agentDeleted(
   db: Database,

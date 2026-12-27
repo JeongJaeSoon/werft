@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import { type LogFields, sanitizeFields, sanitizeText } from "@werft-ai/system";
+import { LOG_IDS, type LogIdName } from "@werft-ai/system/wire-values";
 
 import { currentSpanContext } from "./tracing/tracer.ts";
 
@@ -28,7 +29,10 @@ export type {
 } from "./tracing/ingest-span.ts";
 export { SPAN_ATTRIBUTES, SPAN_NAMES } from "./tracing/names.ts";
 export { tracedFetch } from "./tracing/outbound-fetch.ts";
-export { createTelemetryPolicy } from "./tracing/telemetry-policy.ts";
+export {
+  createTelemetryPolicy,
+  type TelemetryPolicy,
+} from "./tracing/telemetry-policy.ts";
 export {
   conversationTurnTraceId,
   type TraceId,
@@ -65,27 +69,14 @@ export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
-export interface ObservabilityContext {
-  readonly request_id?: string;
-  readonly session_id?: string;
-  readonly turn_id?: string | number;
-  readonly attempt_id?: string;
-  readonly workspace_id?: string;
-  /** The conversation runtime token a request came with: its id, never the token. */
-  readonly runtime_token_id?: string;
+export type ObservabilityContext = {
+  readonly [Name in LogIdName]?: Name extends "turn_id"
+    ? string | number
+    : string;
+} & {
   readonly trace_id?: string;
   readonly span_id?: string;
-}
-
-/** The identity keys a record carries at its top, lifted out of `fields`. */
-const IDENTITY_KEYS = [
-  "request_id",
-  "session_id",
-  "turn_id",
-  "attempt_id",
-  "workspace_id",
-  "runtime_token_id",
-] as const;
+};
 
 export interface LogError {
   readonly kind: string;
@@ -129,19 +120,14 @@ export function setLogIdentity(
  * no value is left out; `service` and `version` are there once the process
  * named itself with setLogIdentity.
  */
-export interface LogRecord {
+export interface LogRecord
+  extends Readonly<Partial<Record<LogIdName, string>>> {
   readonly timestamp: string;
   readonly level: LogLevel;
   readonly service?: string;
   readonly version?: string;
   readonly event?: string;
   readonly message: string;
-  readonly request_id?: string;
-  readonly session_id?: string;
-  readonly turn_id?: string;
-  readonly attempt_id?: string;
-  readonly workspace_id?: string;
-  readonly runtime_token_id?: string;
   readonly trace_id?: string;
   readonly span_id?: string;
   readonly error?: LogError;
@@ -329,14 +315,14 @@ export class StructuredLogger {
       const identity: Record<string, unknown> = {
         ...contextWithoutSpanKeys(this.getContext()),
       };
-      for (const key of IDENTITY_KEYS) {
+      for (const key of LOG_IDS) {
         if (!(key in rest)) continue;
         const value = rest[key];
         delete rest[key];
         if (value !== undefined && value !== null) identity[key] = value;
       }
       const top: Record<string, unknown> = {};
-      for (const key of IDENTITY_KEYS) {
+      for (const key of LOG_IDS) {
         const value = identity[key];
         if (value === undefined || value === null) continue;
         top[key] = key === "turn_id" ? String(value) : value;

@@ -174,6 +174,32 @@ describe("에이전트 예산 탭", () => {
     ]);
   });
 
+  test("진행 중인 호출이 잡아 둔 금액이 있는 에이전트에만 쓴 돈 아래에 그 금액이 있고, 상태도 그것까지 센다", async () => {
+    setSystemTime(NOW);
+    renderAt("/operations/limits", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/agent-budgets": () =>
+        page([
+          row("잡아 둔 이", 10, 2, { reserved: 8 }),
+          row("문서 지기", 100, 40),
+        ]),
+    });
+    const budgets = await table();
+    const cells = cellsOf(budgets);
+    expect(cells[0]?.slice(2, 6)).toEqual([
+      "$10.00",
+      "$2.00진행 중인 호출이 잡아 둔 금액 $8.00",
+      "20%",
+      "멈춤",
+    ]);
+    expect(cells[1]?.[3]).toBe("$40.00");
+    const summaries = [
+      ...budgets.querySelectorAll('[data-slot="table-summary"]'),
+    ].map((summary) => summary.textContent);
+    expect(summaries[0]).toContain("진행 중인 호출이 잡아 둔 금액 $8.00");
+    expect(summaries[1]).not.toContain("잡아 둔 금액");
+  });
+
   test("환산한 비용이 있는 워크스페이스에만 청구와 환산 열이 있다", async () => {
     setSystemTime(NOW);
     const headers = (budgets: HTMLElement) =>

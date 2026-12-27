@@ -8,6 +8,7 @@ import {
   sourceSetOf,
 } from "@werft-ai/platform";
 import { and, eq, isNotNull, ne, type SQL, sql } from "drizzle-orm";
+import { readScope } from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
 import {
   folderOfDocument,
@@ -174,8 +175,8 @@ export async function sortMemory(
         // A channel with a session from when it was private: what was said in
         // it then was its members' alone, and a source does not say when.
         wasPrivate: sql<boolean>`EXISTS (SELECT 1 FROM sessions s
-          JOIN session_shares sh ON sh.session_id = s.id
-          WHERE s.parent_conversation_id = conversations.id AND sh.scope = 'private_channel')`,
+          WHERE s.parent_conversation_id = conversations.id
+            AND ${readScope(sql`s`)} = 'private_channel')`,
       })
       .from(conversations)
       .where(and(eq(conversations.agentId, agent.agentId), where));

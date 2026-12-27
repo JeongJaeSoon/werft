@@ -1,8 +1,8 @@
 import type { WaitId } from "@werft-ai/contracts";
-import type { SessionPush } from "../../action/ports/push-intents.ts";
 import type {
   PullRequestWaitTarget,
   WaitReading,
+  WaitSubject,
 } from "../wait-github-read.ts";
 
 /** The session and attempt a tool call's grant names. */
@@ -11,12 +11,10 @@ export type WaitCall = { sessionId: string; attemptId: string };
 /** What a session waits for, as `readToArm` found it. */
 export type WaitArmRequest = {
   id: WaitId;
-  /** By its number, or by the session's push that is to open it. */
-  target: Pick<PullRequestWaitTarget, "kind" | "repositoryId"> &
-    ({ pullRequestNumber: number } | { pushIntentId: string });
+  target: Pick<PullRequestWaitTarget, "kind" | "repositoryId"> & WaitSubject;
   reading: Pick<
     Extract<WaitReading, { kind: "not_yet" }>,
-    "againInMs" | "baseline" | "headBranch"
+    "againInMs" | "baseline" | "noneYet"
   >;
   note: string;
   /** The end date asked for; null for the one a wait gets by itself. */
@@ -39,8 +37,26 @@ export type WaitArmRefusal =
   /** Someone not known to be a member took part (`attemptRequesterRefusal`). */
   | "outsider";
 
+/** The person a wait is for, as the agent's Slack app may know them. */
+export type WaitAskerOfAgent = {
+  workspaceId: string;
+  agentId: string;
+  askedBy: { kind: "user" | "slack_user"; id: string };
+};
+
+/** The time zone a wait's person reads Slack in; null when it is not known. */
+export type WaitAskerTimeZone = (
+  asker: WaitAskerOfAgent,
+) => Promise<string | null>;
+
+/** A wait's end as its line on the screen dates it for its person. */
+export type WaitEndText = (
+  asker: WaitAskerOfAgent,
+  expiresAt: Date,
+) => Promise<string>;
+
 export type WaitArmOutcome =
-  | { outcome: "armed"; expiresAt: Date }
+  | { outcome: "armed"; expiresAt: Date; asker: WaitAskerOfAgent }
   | { outcome: "refused"; reason: WaitArmRefusal };
 
 /**
@@ -57,18 +73,16 @@ export interface WaitArmStore {
     call: WaitCall,
   ): Promise<Extract<WaitArmRefusal, "no_turn" | "outsider"> | null>;
   arm(call: WaitCall, request: WaitArmRequest): Promise<WaitArmOutcome>;
-  /** The session's own push of that id, or null, as for one there is not. */
-  pushOf(call: WaitCall, pushIntentId: string): Promise<SessionPush | null>;
   /**
-   * Ends the session's own open waits of the kind on the pull request, in the
-   * repository named (`owner/name` in lowercase) or in any when none is; or
-   * on the one a push of the session is to open. How many it ended.
+   * Ends the session's own open waits of the kind on the commit or the pull
+   * request, in the repository named (`owner/name` in lowercase) or in any
+   * when none is. How many it ended.
    */
   takeBack(
     call: WaitCall,
-    target: { kind: PullRequestWaitTarget["kind"] } & (
-      | { pullRequestNumber: number; repositoryName: string | null }
-      | { pushIntentId: string }
-    ),
+    target: {
+      kind: PullRequestWaitTarget["kind"];
+      repositoryName: string | null;
+    } & WaitSubject,
   ): Promise<number>;
 }

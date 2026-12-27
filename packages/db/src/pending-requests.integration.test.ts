@@ -9,15 +9,14 @@ import type {
 import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import {
   type Caller,
-  createAuthorizationPolicy,
   createPendingRequestService,
-  createPushRequestService,
   payloadHash,
   SessionServiceError,
   type WorkerGateway,
   WorkerGatewayError,
   type WorkerPrincipal,
 } from "@werft-ai/platform";
+import { approvalInputHash } from "@werft-ai/runtime-core";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -29,8 +28,6 @@ import { Pool } from "pg";
 import { createPostgresDecisionLog } from "./access-control/authz-decisions.ts";
 import {
   createPostgresPendingRequests,
-  createPostgresPushIntents,
-  createPostgresPushRequests,
   createPostgresSessionControl,
   createPostgresSessionReader,
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
@@ -60,15 +57,13 @@ import { confirmExecutionGone } from "./testing/launches.ts";
 import { idOf, newKeyOwner, person } from "./testing/people.ts";
 import { databasePolicy } from "./testing/policy.ts";
 import { claimLaunch, partitionedSession } from "./testing/sessions.ts";
-import {
-  makeFixtureRelease,
-  sampleAppSessionCatalog,
-} from "./testing/spec-pins.ts";
+import { sampleAppSessionCatalog } from "./testing/spec-pins.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
 const LEASE_TTL_MS = 60_000;
-const HASH_A = "a".repeat(64);
+const bashHash = (command: string) => approvalInputHash("Bash", { command });
+const HASH_A = bashHash("ls");
 const HASH_B = "b".repeat(64);
 
 const QUESTION: RegisterPendingRequest["request"] = {
@@ -146,12 +141,11 @@ integration("pending requests and answers on PostgreSQL", () => {
   }
 
   // A session whose first turn is running on a worker.
-  async function runningSession(agentReleaseId?: string) {
+  async function runningSession() {
     const partition = partitionFor("pending");
     const owner = await newKeyOwner(db);
     const sessionId = await partitionedSession(db, partition, {
       principal: owner,
-      ...(agentReleaseId === undefined ? {} : { agentReleaseId }),
     });
     const worker = await claimAndDeliver(sessionId);
     expect(worker.scope.session_id).toBe(sessionId);
@@ -960,110 +954,6 @@ integration("pending requests and answers on PostgreSQL", () => {
         await store.requestOutcome(owner.ownerId, sessionId, kept.requestId),
       ).toMatchObject({ decision: "allow", remember: "session" });
     });
-
-    // The engine's rule only lets the tool call start. Whether the push runs
-    // is the session's push policy; no person approves it.
-    test("allowing request_push for the session does not get a push past a policy that refuses it", async () => {
-      // The pin's retired approval switch refuses every push.
-      const releaseId = await makeFixtureRelease(db, {
-        policyPins: {
-          github: {
-            repositories: ["sample-app"],
-            push_approval: true,
-            features: {
-              review: false,
-              actions: false,
-              workflows: false,
-              issues: false,
-              checks: false,
-            },
-            actions_allow: [],
-          },
-        },
-      });
-      const { owner, sessionId, worker } = await runningSession(releaseId);
-      const { requestId } = await register(worker, {
-        kind: "permission",
-        tool: "mcp__github__request_push",
-        input: {},
-        remember_offer: [{ tool_name: "mcp__github__request_push" }],
-      } as RegisterPendingRequest["request"]);
-      await answer(owner, sessionId, remembering(requestId));
-      expect(
-        await createPostgresPendingRequests(db).displayOf(
-          owner.ownerId,
-          sessionId,
-          requestId,
-        ),
-      ).toMatchObject({ decision: "allow", remember: "session" });
-
-      await db
-        .update(sessions)
-        .set({ checkpointRevision: 2, repositoryId: "sample-app" })
-        .where(eq(sessions.id, sessionId));
-      // The push is requested through the platform's own service on the real
-      // store, as the request_push tool does.
-      const pushes = createPostgresPushRequests(db);
-      const service = createPushRequestService({
-        authorization: createAuthorizationPolicy(),
-        store: pushes,
-        intents: createPostgresPushIntents(db),
-        catalog: {
-          connections: {},
-          repositories: {
-            "sample-app": {
-              url: "https://example.invalid/app.git",
-              branch: "main",
-              auth: { kind: "github_app", registered: true },
-            },
-          },
-        },
-        source: {
-          readPushSource: async () => ({
-            status: "ready",
-            revision: 2,
-            gitCommit: "b".repeat(40),
-          }),
-          readPushSourceAt: async () => ({
-            status: "ready",
-            revision: 2,
-            gitCommit: "b".repeat(40),
-          }),
-        },
-      });
-      const refused = await service
-        .create(
-          {
-            caller: owner,
-            principal: {
-              kind: "api_key",
-              id: owner.ownerId,
-              owner_id: owner.ownerId,
-              workspace_id: owner.ownerId,
-              scopes: ["sessions:write"],
-            },
-            ownerId: owner.ownerId,
-          },
-          sessionId,
-          {
-            idempotencyKey: crypto.randomUUID(),
-            body: { checkpoint_revision: 2 },
-          },
-        )
-        .catch((error: unknown) => error);
-      expect(refused).toMatchObject({
-        code: "FORBIDDEN",
-        details: { refusal: "repository_not_allowed" },
-      });
-      // Nothing was made: no push request and no intent for the session.
-      for (const table of ["push_requests", "push_intents"]) {
-        const { rows } = await pool.query<{ n: number }>(
-          `SELECT count(*)::int AS n FROM ${table} WHERE session_id = $1`,
-          [sessionId],
-        );
-        expect(rows[0]?.n).toBe(0);
-      }
-    });
   });
 
   test("a request past its expiry, or one the worker gave up on, is REQUEST_EXPIRED", async () => {
@@ -1112,7 +1002,9 @@ integration("pending requests and answers on PostgreSQL", () => {
       first.response.expires_in_ms,
     );
     expect(
-      await failure(register(worker, permission(), HASH_B, first.requestId)),
+      await failure(
+        register(worker, permission("pwd"), HASH_B, first.requestId),
+      ),
     ).toBe("IDEMPOTENCY_CONFLICT");
     await poll(worker, 0, [
       { request_id: first.requestId, outcome: "cancelled" },
@@ -1247,7 +1139,7 @@ integration("pending requests and answers on PostgreSQL", () => {
 
     const delivered = await poll(worker);
     expect(delivered.answers).toEqual([
-      { sequence: 1, answer: deny, input_hash: HASH_B },
+      { sequence: 1, answer: deny, input_hash: bashHash("rm -rf /") },
       { sequence: 2, answer: allow, input_hash: HASH_A },
     ]);
   });
@@ -1415,7 +1307,7 @@ integration("pending requests and answers on PostgreSQL", () => {
     });
     expect(delivered.answers).toEqual([
       { sequence: 1, answer: body, input_hash: HASH_A },
-      { sequence: 2, answer: alone, input_hash: HASH_B },
+      { sequence: 2, answer: alone, input_hash: bashHash("pwd") },
     ]);
   }
 

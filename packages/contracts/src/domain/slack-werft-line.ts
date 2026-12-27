@@ -31,10 +31,12 @@ export type SlackWerftWord =
   | "halted"
   | "stopped"
   | "stoppedBy"
+  | "resumed"
   | "sourceDeleted"
   | "done"
   | "cancelled"
   | "closed"
+  | "moved"
   | "decided"
   | "decidedBy"
   | "answeredInWords"
@@ -72,10 +74,12 @@ const ko = {
   halted: "멈춤",
   stopped: "{at}에 멈췄어요",
   stoppedBy: "{name} 님이 {at}에 멈췄어요",
+  resumed: "{at}에 다시 켜졌어요",
   sourceDeleted: "원래 글이 지워져 멈춤",
   done: "마침",
   cancelled: "취소함",
   closed: "닫힘",
+  moved: "코드 채널로 옮김",
   // `{answer}`: the choices a person made of a question's; `{to}` its particle.
   decided: "‘{answer}’{to} 정함",
   decidedBy: "{name} 님이 ‘{answer}’{to} 정함",
@@ -118,10 +122,12 @@ export const SLACK_WERFT_LINE: Readonly<
     halted: "停止",
     stopped: "{at} に停止しました",
     stoppedBy: "{name} さんが {at} に停止しました",
+    resumed: "{at} に再開しました",
     sourceDeleted: "元のメッセージが削除されたため停止",
     done: "完了",
     cancelled: "キャンセル",
     closed: "クローズ済み",
+    moved: "コードチャンネルに移動",
     decided: "「{answer}」に決定",
     decidedBy: "{name} さんが「{answer}」に決定",
     answeredInWords: "文章で回答済み",
@@ -158,10 +164,12 @@ export const SLACK_WERFT_LINE: Readonly<
     halted: "Stopped",
     stopped: "Stopped at {at}",
     stoppedBy: "Stopped by {name} at {at}",
+    resumed: "Turned back on at {at}",
     sourceDeleted: "Stopped because the original message was deleted",
     done: "Done",
     cancelled: "Cancelled",
     closed: "Closed",
+    moved: "Moved to a code channel",
     decided: "“{answer}” chosen",
     decidedBy: "{name} chose “{answer}”",
     answeredInWords: "Answered in words",

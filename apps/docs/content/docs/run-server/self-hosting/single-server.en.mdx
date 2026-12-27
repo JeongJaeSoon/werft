@@ -239,7 +239,7 @@ scripts/test-ops.sh start --no-conversation-runtime
 
 The runtime uses `2560m` of memory per container. `preflight` prints the server's memory and the runtime's share on one line, and warns when the memory is smaller. It does not refuse the installation. You do not set anything in the env file: the runtime enrolls with the API and receives its own secret. Check that `conversation-runtime` is healthy in `scripts/test-ops.sh status`. When the release's worker image is not a Claude one, only the runtime is left out and one line says why.
 
-Before you leave the runtime out, set agents that are `on` or `shadow` to **Off** as described under [Conversation mode (operator)](/integrations/slack-use). Find them in the database with `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;`.
+After you leave the runtime out, lower the agents to `off` as described under [An install that removed its response server](/integrations/slack-use#no-response-server), so they open a session to answer. An agent lowered while the runtime is there is raised again by itself. Find the ones to lower in the database with `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;`.
 
 ## Verify [#확인]
 

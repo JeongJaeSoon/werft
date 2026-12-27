@@ -1,4 +1,3 @@
-import { MAX_REQUEST_BODY_BYTES } from "./credential-constants.ts";
 import { ENGINE_QUERY, PROVIDER_PATHS } from "./granted-request.ts";
 import { packagePathOf } from "./package-age.ts";
 import { AGED_REGISTRIES } from "./package-age-registries.ts";
@@ -195,19 +194,6 @@ export function repositoryQuestion({ repository, push }: CredentialRoute) {
     ...(repository === undefined ? {} : { repository_id: repository }),
     ...(push === undefined ? {} : { push }),
   };
-}
-
-const PUSH_TOO_LARGE = `unpack more than ${MAX_REQUEST_BODY_BYTES / 1024 / 1024} MiB of new objects, too large for git push here; push it with the platform's tool mcp__github__request_push\n`;
-
-/**
- * The end of a push past the largest body, in the shape git prints: it reads
- * the reason in a report it asked for, never the text of a 413.
- */
-export function pushTooLarge(): Response {
-  const length = (PUSH_TOO_LARGE.length + 4).toString(16).padStart(4, "0");
-  return new Response(`${length}${PUSH_TOO_LARGE}0000`, {
-    headers: { "content-type": "application/x-git-receive-pack-result" },
-  });
 }
 
 /**

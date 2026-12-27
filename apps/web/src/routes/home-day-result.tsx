@@ -17,11 +17,11 @@ import {
   StatValue,
   Text,
 } from "@werft-ai/ui";
+import { lookedUpText } from "../components/channel-text.ts";
 import { useToast } from "../components/toast.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
 import { subjectParticle } from "../i18n/korean-particle.ts";
 import { useSlackChannelNames } from "./agent-detail/slack/queries.ts";
-
 /**
  * What a new agent's first day heard, for the admins who may turn speaking
  * first off. Empty, failed and not-yours all draw nothing, so the rest of
@@ -78,10 +78,8 @@ function DayResult({
       ]);
     },
   });
-  const channelName = (id: string) => {
-    const found = names.data?.items.find((one) => one.id === id);
-    return found?.state === "known" ? `#${found.name}` : id;
-  };
+  const channelName = (id: string) =>
+    lookedUpText(t, names.data?.items, id) ?? id;
   const counts = [
     ["home.day.judged", result.judged],
     ["home.day.wouldSpeak", result.would_speak],

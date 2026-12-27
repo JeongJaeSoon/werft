@@ -18,6 +18,7 @@ import {
   sessionVisibleTo,
 } from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
+import { topicIdHidden } from "../conversations/index.ts";
 import {
   decodeCreatedAtCursor,
   encodeCreatedAtCursor,
@@ -27,7 +28,7 @@ import { dbNow } from "../db-clock.ts";
 import { createPostgresInboundEventStore } from "../inbound/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
-import { cancelTurnsOfWait } from "../sessions/index.ts";
+import { cancelTurnsOfWait, sessionCleanedUp } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { heldCauseOfWait } from "./held-cause.ts";
@@ -89,11 +90,11 @@ function inScope(db: Database, scope: WaitListScope): SQL {
   return sql.join(
     [
       sql`w.workspace_id = ${scope.workspaceId}::uuid`,
-      sql`(EXISTS (SELECT 1 FROM ${sessions} WHERE ${sessions.id} = w.session_id AND ${sessionVisibleTo(db, scope.viewer)})
-        OR w.topic_id IN (SELECT st.id FROM conversation_topics st
+      sql`(EXISTS (SELECT 1 FROM ${sessions} WHERE ${sessions.id} = w.session_id AND ${sessionVisibleTo(db, scope.viewer)} AND NOT ${sessionCleanedUp(sessions.id)})
+        OR (NOT ${topicIdHidden(sql`w.topic_id`)} AND w.topic_id IN (SELECT st.id FROM conversation_topics st
           WHERE st.conversation_id IN (SELECT place.id FROM conversations place
             WHERE place.workspace_id = ${scope.workspaceId}::uuid
-              AND ${conversationVisibleTo(scope.viewer, sql`place.id`)})))`,
+              AND ${conversationVisibleTo(scope.viewer, sql`place.id`)}))))`,
       ...(scope.agentId === null
         ? []
         : [sql`w.agent_id = ${scope.agentId}::uuid`]),
@@ -116,6 +117,15 @@ function inScope(db: Database, scope: WaitListScope): SQL {
     ],
     sql` AND `,
   );
+}
+
+function targetUrl(row: ListedRow): string | null {
+  const page = row.pull_request_number
+    ? `pull/${row.pull_request_number}`
+    : row.commit_sha && `commit/${row.commit_sha}`;
+  return row.repository_url && page
+    ? `${row.repository_url.replace(/\.git$/, "")}/${page}`
+    : null;
 }
 
 function listedPlace(row: ListedRow): WaitListed["place"] {
@@ -146,12 +156,11 @@ async function listedOf(
       target: {
         kind: row.target_kind,
         repository: row.repository ?? row.repository_id,
-        pullRequestNumber: row.pull_request_number,
+        // 0 is a commit with no pull request (schema.ts).
+        pullRequestNumber: row.pull_request_number || null,
+        commitSha: row.commit_sha,
         branch: row.push_branch,
-        url:
-          row.repository_url === null || row.pull_request_number === null
-            ? null
-            : `${row.repository_url.replace(/\.git$/, "")}/pull/${row.pull_request_number}`,
+        url: targetUrl(row),
       },
       // The three come of one joined row, all or none.
       thread:

@@ -291,7 +291,7 @@ test.skipIf(missing("go"))(
       {
         // No one can sign this module for sum.golang.org's key.
         GONOSUMDB: "example.test",
-        GOFLAGS: "-modcacherw",
+        GOENV: join(home, ".config/go/env"),
         GOMODCACHE: join(dir, "go-modules"),
         GOTOOLCHAIN: "local",
       },
@@ -303,6 +303,8 @@ test.skipIf(missing("go"))(
         "utf8",
       ),
     ).toBe("package relay\n");
+    // Read-only, as Go leaves it unasked, a plain `rm` could not clear it.
+    await rm(join(dir, "go-modules"), { recursive: true });
   },
   60_000,
 );

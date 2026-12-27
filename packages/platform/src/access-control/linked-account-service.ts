@@ -67,6 +67,8 @@ function linkedAccountView(record: LinkedAccountRecord): LinkedAccount {
 export function createLinkedAccountService(deps: {
   authorization: AuthorizationPolicy;
   store: LinkedAccountStore;
+  /** Told once a person's accounts changed; it does not throw. */
+  changed?: (workspaceId: string, userId: string) => Promise<void>;
 }) {
   const { authorization, store } = deps;
 
@@ -136,6 +138,7 @@ export function createLinkedAccountService(deps: {
       );
       // An outcome the store does not name is taken as a lost membership.
       if (result.outcome !== "linked") throw ACTOR_INACTIVE();
+      await deps.changed?.(caller.ownerId, userId);
       return {
         linked_account: linkedAccountView(result.account),
         receipt_id: result.receiptId,
@@ -175,6 +178,7 @@ export function createLinkedAccountService(deps: {
       );
       // An outcome the store does not name is taken as a lost membership.
       if (result.outcome !== "linked") throw ACTOR_INACTIVE();
+      await deps.changed?.(caller.ownerId, userId);
       return {
         linked_account: linkedAccountView(result.account),
         receipt_id: result.receiptId,
@@ -214,6 +218,7 @@ export function createLinkedAccountService(deps: {
       if (result.outcome === "not_found") {
         throw new SessionServiceError("NOT_FOUND", "Resource not found");
       }
+      await deps.changed?.(caller.ownerId, userId);
       return { receipt_id: result.receiptId, receipt_status: "succeeded" };
     },
   };

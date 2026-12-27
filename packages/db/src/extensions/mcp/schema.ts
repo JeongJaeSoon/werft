@@ -392,12 +392,21 @@ export const mcpAccountAsks = pgTable(
     slackChannelId: text("slack_channel_id").notNull(),
     slackThreadTs: text("slack_thread_ts").notNull(),
     offered: text().array().$type<McpAskChoice[]>().notNull(),
-    state: text().$type<"open" | "chosen">().notNull().default("open"),
+    /**
+     * `needed`: a turn asked for it and its card is not sent yet, so nothing
+     * is offered. `dropped`: found not to be asked after all.
+     */
+    state: text()
+      .$type<"needed" | "open" | "chosen" | "dropped">()
+      .notNull()
+      .default("open"),
     openedAt: timestamp("opened_at", { withTimezone: true }).notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     chosen: text().$type<McpAskChoice>(),
     remember: boolean(),
     chosenAt: timestamp("chosen_at", { withTimezone: true }),
+    /** When what was chosen was done; null while it is still to do. */
+    carriedOutAt: timestamp("carried_out_at", { withTimezone: true }),
   },
   (table) => [
     foreignKey({
@@ -405,15 +414,29 @@ export const mcpAccountAsks = pgTable(
       columns: [table.workspaceId, table.agentId],
       foreignColumns: [agents.workspaceId, agents.id],
     }).onDelete("cascade"),
-    index("mcp_account_asks_session_idx").on(table.sessionId),
+    // A turn asks once about a server, however often it was refused there.
+    uniqueIndex("mcp_account_asks_turn_server_idx").on(
+      table.sessionId,
+      table.turnSequence,
+      table.serverId,
+    ),
     index("mcp_account_asks_server_idx").on(table.serverId),
+    index("mcp_account_asks_todo_idx")
+      .on(table.openedAt)
+      .where(
+        sql`${table.state} = 'needed' OR (${table.state} = 'chosen' AND ${table.carriedOutAt} IS NULL)`,
+      ),
     check(
       "mcp_account_asks_offered_check",
-      sql`cardinality(${table.offered}) BETWEEN 1 AND 5 AND ${table.offered} <@ ARRAY['agent', 'personal', 'allow', 'review', 'decline']::text[]`,
+      sql`cardinality(${table.offered}) <= 5 AND (cardinality(${table.offered}) >= 1 OR ${table.state} IN ('needed', 'dropped')) AND ${table.offered} <@ ARRAY['agent', 'personal', 'allow', 'review', 'decline']::text[]`,
+    ),
+    check(
+      "mcp_account_asks_carried_out_check",
+      sql`${table.carriedOutAt} IS NULL OR ${table.state} = 'chosen'`,
     ),
     check(
       "mcp_account_asks_state_check",
-      sql`${table.state} IN ('open', 'chosen') AND (${table.state} = 'chosen') = (${table.chosen} IS NOT NULL) AND (${table.chosen} IS NULL) = (${table.remember} IS NULL) AND (${table.chosen} IS NULL) = (${table.chosenAt} IS NULL) AND (${table.chosen} IS NULL OR ${table.chosen} = ANY(${table.offered}))`,
+      sql`${table.state} IN ('needed', 'open', 'chosen', 'dropped') AND (${table.state} = 'chosen') = (${table.chosen} IS NOT NULL) AND (${table.chosen} IS NULL) = (${table.remember} IS NULL) AND (${table.chosen} IS NULL) = (${table.chosenAt} IS NULL) AND (${table.chosen} IS NULL OR ${table.chosen} = ANY(${table.offered}))`,
     ),
     check(
       "mcp_account_asks_slack_check",

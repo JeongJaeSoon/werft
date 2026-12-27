@@ -65,6 +65,10 @@ import {
   registerAuthRoutes,
   registerPublicAuthRoutes,
 } from "./routes/access-control/auth.ts";
+import type {
+  BookedDeletionsRead,
+  ReleasedDeletionsRead,
+} from "./routes/access-control/personal-notices.ts";
 
 const createApiApp = recordRouteErrors("auth.test.ts");
 
@@ -497,6 +501,8 @@ function harness(
     clientIpHeader?: string;
     loginSettings?: Pick<LoginSettingsStore, "read">;
     slackAccountOf?: () => Promise<"unconfirmed" | "unreadable" | null>;
+    bookedDeletions?: BookedDeletionsRead;
+    releasedDeletions?: ReleasedDeletionsRead;
   } = {},
 ) {
   const identity = new MemoryIdentityStore();
@@ -523,6 +529,12 @@ function harness(
       ? { permissionReader: options.permissionReader }
       : {}),
     ...(options.loginSettings ? { loginSettings: options.loginSettings } : {}),
+    ...(options.bookedDeletions
+      ? { bookedDeletions: options.bookedDeletions }
+      : {}),
+    ...(options.releasedDeletions
+      ? { releasedDeletions: options.releasedDeletions }
+      : {}),
     authorization: {
       ...createAuthorizationPolicy({
         identity: {
@@ -1363,6 +1375,59 @@ describe("primary owner transfer", () => {
     expect(await since()).toBeUndefined();
   });
 
+  test("me tells a new primary owner of the deletions that are booked, and nobody once their naming is old", async () => {
+    const firstAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    let read = async () => ({ count: 2, firstAt });
+    const h = harness({ bookedDeletions: () => read() });
+    await h.bootstrap();
+    const cookie = cookieOf(await h.login());
+    const booked = async () => {
+      const me = await h.app.request("/v1/auth/me", {
+        headers: { Cookie: cookie },
+      });
+      expect(me.status).toBe(200);
+      return authMeResponseSchema.parse(await me.json()).user?.booked_deletions;
+    };
+    expect(await booked()).toBeUndefined();
+    h.identity.namedAt = new Date();
+    expect(await booked()).toEqual({
+      count: 2,
+      first_at: firstAt.toISOString(),
+    });
+    read = () => Promise.reject(new Error("unreadable"));
+    expect(await booked()).toBeUndefined();
+  });
+
+  test("me tells the primary owner alone of the booked deletions let go in the last 14 days", async () => {
+    const at = new Date();
+    const since: Date[] = [];
+    const h = harness({
+      releasedDeletions: async (_, from) => {
+        since.push(from);
+        return { count: 3, at };
+      },
+    });
+    await h.bootstrap();
+    const cookie = cookieOf(await h.login());
+    const released = async () => {
+      const me = await h.app.request("/v1/auth/me", {
+        headers: { Cookie: cookie },
+      });
+      expect(me.status).toBe(200);
+      return authMeResponseSchema.parse(await me.json()).user
+        ?.deletions_released;
+    };
+    expect(await released()).toEqual({ count: 3, at: at.toISOString() });
+    expect(
+      Math.round((at.getTime() - Number(since[0])) / (24 * 60 * 60 * 1000)),
+    ).toBe(14);
+    for (const workspace of h.identity.workspaces) {
+      workspace.primaryOwnerUserId = crypto.randomUUID();
+    }
+    expect(await released()).toBeUndefined();
+    expect(since).toHaveLength(1);
+  });
+
   test("me names the keys an admin revoked for 14 days, and a failed read leaves them out", async () => {
     const h = harness();
     await h.bootstrap();
@@ -1865,6 +1930,7 @@ describe("login, logout, me", () => {
       "account.link",
       "agent.create",
       "api_key.manage_own",
+      "conversation.hide_request",
     ]);
     const admin = permissionsOf("admin", false);
     expect(admin).toContain("team.manage");

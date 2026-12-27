@@ -55,8 +55,9 @@ describe("budgetRefuserOf", () => {
 });
 
 describe("budgetRefusalLog", () => {
-  test("words the line by its refuser and carries the session and owner", () => {
+  test("words the line by its refuser and carries the session, the call and the owner", () => {
     const sessionId = crypto.randomUUID();
+    const exchangeId = crypto.randomUUID();
     expect(
       budgetRefusalLog(
         refusal({
@@ -64,16 +65,18 @@ describe("budgetRefusalLog", () => {
           budget_owner: "team",
         }),
         sessionId,
+        exchangeId,
       ),
     ).toEqual([
       "Provider call refused: account budget",
       {
         session_id: sessionId,
+        exchange_id: exchangeId,
         refused_by: "account",
         budget_owner: "team",
       },
     ]);
-    expect(budgetRefusalLog(refusal(null), null)[0]).toBe(
+    expect(budgetRefusalLog(refusal(null), null, exchangeId)[0]).toBe(
       "Provider call refused: unknown budget",
     );
   });

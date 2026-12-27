@@ -102,7 +102,7 @@ const detail: AgentRecord = {
     managing_team_id: "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
     managing_team_name: "Finance",
     status: "active",
-    active_release_id: null,
+    active_settings_id: null,
     activation_revision: -1,
     auto_model_migration: false,
     packages_enabled: false,
@@ -117,9 +117,9 @@ const detail: AgentRecord = {
     updated_at: AT,
   },
   versions: [],
-  releases: [],
-  active_release: null,
-  unreadable_releases: [],
+  settings_history: [],
+  active_settings: null,
+  unreadable_settings: [],
 };
 
 /** A store keeping inserted releases, as PostgreSQL returns them. */
@@ -443,8 +443,8 @@ describe("agent service", () => {
         mcp_servers: [],
       },
       connection_id: null,
-      release_label: null,
-      release_model: null,
+      settings_label: null,
+      settings_model: null,
       admins: [],
       needs_input_count: 0,
       running_count: 0,
@@ -478,7 +478,7 @@ describe("agent service", () => {
     const service = serviceOver(store);
     const first = await service.createRelease(owner, AGENT, release);
     expect(first.created).toBe(true);
-    expect(first.release.effective_tools).toEqual({
+    expect(first.settings.effective_tools).toEqual({
       tools: ["Read", "Grep", "Agent"],
       mcp: [],
     });
@@ -488,7 +488,7 @@ describe("agent service", () => {
       AGENT.toUpperCase(),
       release,
     );
-    expect(again).toEqual({ release: first.release, created: false });
+    expect(again).toEqual({ settings: first.settings, created: false });
   });
 
   test("a release keeps the instruction file its repository's branch has now, and a push makes the next one new", async () => {
@@ -503,7 +503,7 @@ describe("agent service", () => {
       branchAt(branch),
     );
     const first = await service.createRelease(owner, AGENT, release);
-    expect(first.release.instructions_snapshot).toEqual({
+    expect(first.settings.instructions_snapshot).toEqual({
       kind: "text",
       repository_id: "sample-app",
       commit: "a".repeat(40),
@@ -525,13 +525,13 @@ describe("agent service", () => {
     branch.text = "second";
     const pushed = await service.createRelease(owner, AGENT, release);
     expect(pushed.created).toBe(true);
-    expect(pushed.release.id).not.toBe(first.release.id);
+    expect(pushed.settings.id).not.toBe(first.settings.id);
 
     // GitHub failing does not stop the release; it says so instead.
     branch.text = null;
     const failed = await service.createRelease(owner, AGENT, release);
     expect(failed.created).toBe(true);
-    expect(failed.release.instructions_snapshot).toEqual({
+    expect(failed.settings.instructions_snapshot).toEqual({
       kind: "read_failed",
       repository_id: "sample-app",
       reason: "github_failed",
@@ -541,7 +541,7 @@ describe("agent service", () => {
       version_id: VERSION,
       connection_id: "conn-1",
     });
-    expect(none.release.instructions_snapshot).toEqual({
+    expect(none.settings.instructions_snapshot).toEqual({
       kind: "no_repository",
     });
   });
@@ -558,8 +558,8 @@ describe("agent service", () => {
       branchAt(branch),
     ).createRelease(owner, AGENT, release);
     expect(made.created).toBe(true);
-    expect(made.release.instructions_length).toBe(40_002);
-    expect(made.release.instructions_snapshot?.kind).toBe("text");
+    expect(made.settings.instructions_length).toBe(40_002);
+    expect(made.settings.instructions_snapshot?.kind).toBe("text");
   });
 
   test("a card save is never refused for a long instruction file either: its release keeps the file's length", async () => {
@@ -585,7 +585,7 @@ describe("agent service", () => {
     const record: AgentRecord = {
       ...detail,
       versions: [version],
-      active_release: active,
+      active_settings: active,
     };
     const branch = {
       commit: "c".repeat(40),
@@ -604,7 +604,7 @@ describe("agent service", () => {
       CONNECTION,
       branchAt(branch),
     ).updateAgent(owner, AGENT, { card, connection_id: "conn-1" });
-    expect(saved.release.status).toBe("applied");
+    expect(saved.settings_save.status).toBe("applied");
     const [made] = [...held.releases.values()];
     expect(made?.instructions_length).toBe(40_002);
     expect(made?.instructions_snapshot?.kind).toBe("text");
@@ -616,7 +616,7 @@ describe("agent service", () => {
       AGENT,
       release,
     );
-    expect(made.release.instructions_snapshot).toBeNull();
+    expect(made.settings.instructions_snapshot).toBeNull();
   });
 
   test("a release names the repository its sessions work on, one the catalog holds, or none", async () => {
@@ -637,25 +637,25 @@ describe("agent service", () => {
     ]);
 
     const made = await service.createRelease(owner, AGENT, release);
-    expect(made.release.repository_id).toBe("sample-app");
-    expect(made.release.connection_id).toBe("conn-1");
+    expect(made.settings.repository_id).toBe("sample-app");
+    expect(made.settings.connection_id).toBe("conn-1");
     const none = await service.createRelease(owner, AGENT, {
       version_id: VERSION,
       connection_id: "conn-1",
     });
-    expect(none.release.repository_id).toBeNull();
+    expect(none.settings.repository_id).toBeNull();
     // The repository is part of what the id names.
     const elsewhere = await service.createRelease(owner, AGENT, {
       ...release,
       repository_id: "other-app",
     });
-    expect(elsewhere.release.id).not.toBe(none.release.id);
-    expect(elsewhere.release.repository_id).toBe("other-app");
+    expect(elsewhere.settings.id).not.toBe(none.settings.id);
+    expect(elsewhere.settings.repository_id).toBe("other-app");
   });
 
   test("a release pins the spec its sessions run, made from its connection and snapshot", async () => {
     const memory = memoryStore();
-    const { release: made } = await serviceOver(memory.store).createRelease(
+    const { settings: made } = await serviceOver(memory.store).createRelease(
       owner,
       AGENT,
       release,
@@ -681,7 +681,7 @@ describe("agent service", () => {
     const { store } = memoryStore();
     const plain = (
       await serviceOver(store).createRelease(owner, AGENT, release)
-    ).release;
+    ).settings;
     expect(plain.policy_pins.github).toBeUndefined();
     const github: AgentGitHub = {
       repositories: ["sample-app"],
@@ -697,10 +697,10 @@ describe("agent service", () => {
     const active = { ...plain, policy_pins: { ...plain.policy_pins, github } };
     const service = serviceOver({
       ...store,
-      get: async () => ({ ...detail, active_release: active }),
+      get: async () => ({ ...detail, active_settings: active }),
     });
 
-    const kept = (await service.createRelease(owner, AGENT, release)).release;
+    const kept = (await service.createRelease(owner, AGENT, release)).settings;
     expect(kept.policy_pins.github).toEqual({
       ...github,
       push_approval: false,
@@ -716,7 +716,7 @@ describe("agent service", () => {
       version_id: VERSION,
       connection_id: "conn-1",
     });
-    expect(repositoryless.release.policy_pins.github).toEqual({
+    expect(repositoryless.settings.policy_pins.github).toEqual({
       ...github,
       push_approval: false,
     });
@@ -731,7 +731,7 @@ describe("agent service", () => {
       code: "UNSUPPORTED_CAPABILITY",
       details: { reason_code: "connection_unknown" },
     });
-    const { release: made } = await serviceOver(
+    const { settings: made } = await serviceOver(
       memoryStore(["Read", "WebFetch"]).store,
     ).createRelease(owner, AGENT, release);
     expect(made.effective_tools.tools).toEqual(["Read", "Grep", "Agent"]);
@@ -755,7 +755,7 @@ describe("agent service", () => {
 
   test("activation refuses a release of another agent, or on a connection gone, without reaching the store", async () => {
     const memory = memoryStore();
-    const { release: made } = await serviceOver(memory.store).createRelease(
+    const { settings: made } = await serviceOver(memory.store).createRelease(
       owner,
       AGENT,
       release,
@@ -764,7 +764,7 @@ describe("agent service", () => {
     expect(
       await codeOf(
         service.activateAgent(owner, OTHER_AGENT, {
-          release_id: made.id,
+          settings_id: made.id,
           expected_revision: -1,
         }),
       ),
@@ -778,7 +778,7 @@ describe("agent service", () => {
     expect(
       await gone
         .activateAgent(owner, AGENT, {
-          release_id: made.id,
+          settings_id: made.id,
           expected_revision: -1,
         })
         .catch((error: unknown) => error),
@@ -792,10 +792,14 @@ describe("agent service", () => {
   test("a release whose card model left the connection's list no longer activates", async () => {
     const memory = memoryStore();
     const offers = serviceOver(memory.store);
-    const { release: made } = await offers.createRelease(owner, AGENT, release);
+    const { settings: made } = await offers.createRelease(
+      owner,
+      AGENT,
+      release,
+    );
     expect(made.runtime_config_snapshot.model).toBe("claude-sonnet-5");
     await offers.activateAgent(owner, AGENT, {
-      release_id: made.id,
+      settings_id: made.id,
       expected_revision: -1,
     });
     expect(memory.activations()).toBe(1);
@@ -804,7 +808,7 @@ describe("agent service", () => {
       models: ["claude-opus-5-5"],
     })
       .activateAgent(owner, AGENT, {
-        release_id: made.id,
+        settings_id: made.id,
         expected_revision: 0,
       })
       .catch((error: unknown) => error);
@@ -820,7 +824,11 @@ describe("agent service", () => {
   test("a release a removed runtime ran does not activate on a connection of a current kind that took its id", async () => {
     const memory = memoryStore();
     const offers = serviceOver(memory.store);
-    const { release: made } = await offers.createRelease(owner, AGENT, release);
+    const { settings: made } = await offers.createRelease(
+      owner,
+      AGENT,
+      release,
+    );
     // As an older build stored a Codex release: conn-1 now holds a LiteLLM
     // connection offering its model.
     const snapshot = {
@@ -836,7 +844,7 @@ describe("agent service", () => {
     expect(
       await offers
         .activateAgent(owner, AGENT, {
-          release_id: legacy.id,
+          settings_id: legacy.id,
           expected_revision: -1,
         })
         .catch((error: unknown) => error),
@@ -847,7 +855,7 @@ describe("agent service", () => {
     expect(memory.activations()).toBe(0);
     // The release the current runtime made still activates.
     await offers.activateAgent(owner, AGENT, {
-      release_id: made.id,
+      settings_id: made.id,
       expected_revision: -1,
     });
     expect(memory.activations()).toBe(1);
@@ -856,7 +864,11 @@ describe("agent service", () => {
   test("a Codex release whose connection this host dropped says the Codex engine was removed, and no other missing connection does", async () => {
     const memory = memoryStore();
     const offers = serviceOver(memory.store);
-    const { release: made } = await offers.createRelease(owner, AGENT, release);
+    const { settings: made } = await offers.createRelease(
+      owner,
+      AGENT,
+      release,
+    );
     const snapshot = {
       ...made.runtime_config_snapshot,
       runtime: { kind: "codex_app_server", version: "0.9.0" },
@@ -876,7 +888,7 @@ describe("agent service", () => {
     const refused = (releaseId: string) =>
       gone
         .activateAgent(owner, AGENT, {
-          release_id: releaseId,
+          settings_id: releaseId,
           expected_revision: -1,
         })
         .catch((error: unknown) => error);
@@ -897,7 +909,11 @@ describe("agent service", () => {
   test("another agent's release a removed runtime ran answers as missing, naming no connection", async () => {
     const memory = memoryStore();
     const offers = serviceOver(memory.store);
-    const { release: made } = await offers.createRelease(owner, AGENT, release);
+    const { settings: made } = await offers.createRelease(
+      owner,
+      AGENT,
+      release,
+    );
     const snapshot = {
       ...made.runtime_config_snapshot,
       runtime: { kind: "codex_app_server", version: "0.9.0" },
@@ -910,7 +926,7 @@ describe("agent service", () => {
     memory.releases.set(legacy.id, legacy);
     const refused = await offers
       .activateAgent(owner, OTHER_AGENT, {
-        release_id: legacy.id,
+        settings_id: legacy.id,
         expected_revision: -1,
       })
       .catch((error: unknown) => error);
@@ -923,7 +939,11 @@ describe("agent service", () => {
   test("a store that finds the release's stored runtime not installed under the lock refuses the activation the same way", async () => {
     const memory = memoryStore();
     const offers = serviceOver(memory.store);
-    const { release: made } = await offers.createRelease(owner, AGENT, release);
+    const { settings: made } = await offers.createRelease(
+      owner,
+      AGENT,
+      release,
+    );
     const asked: unknown[] = [];
     const refusing = serviceOver({
       ...memory.store,
@@ -935,7 +955,7 @@ describe("agent service", () => {
     expect(
       await refusing
         .activateAgent(owner, AGENT, {
-          release_id: made.id,
+          settings_id: made.id,
           expected_revision: -1,
         })
         .catch((error: unknown) => error),
@@ -948,7 +968,7 @@ describe("agent service", () => {
 
   test("a release whose model left its connection's list does not activate, whatever else the connection lists", async () => {
     const memory = memoryStore();
-    const { release: made } = await serviceOver(memory.store).createRelease(
+    const { settings: made } = await serviceOver(memory.store).createRelease(
       owner,
       AGENT,
       release,
@@ -958,7 +978,7 @@ describe("agent service", () => {
       models: ["claude-opus-5-5"],
     })
       .activateAgent(owner, AGENT, {
-        release_id: made.id,
+        settings_id: made.id,
         expected_revision: -1,
       })
       .catch((error: unknown) => error);
@@ -972,20 +992,20 @@ describe("agent service", () => {
   test("a lost compare-and-swap is REVISION_CONFLICT", async () => {
     const memory = memoryStore();
     const service = serviceOver(memory.store);
-    const { release: made } = await service.createRelease(
+    const { settings: made } = await service.createRelease(
       owner,
       AGENT,
       release,
     );
     const activated = await service.activateAgent(owner, AGENT, {
-      release_id: made.id,
+      settings_id: made.id,
       expected_revision: -1,
     });
     expect(activated.activation_revision).toBe(0);
     expect(
       await codeOf(
         service.activateAgent(owner, AGENT, {
-          release_id: made.id,
+          settings_id: made.id,
           expected_revision: 5,
         }),
       ),
@@ -1007,18 +1027,18 @@ describe("agent service", () => {
         },
       },
     });
-    const { release: made } = await service.createRelease(
+    const { settings: made } = await service.createRelease(
       owner,
       AGENT,
       release,
     );
     await service.activateAgent(owner, AGENT, {
-      release_id: made.id,
+      settings_id: made.id,
       expected_revision: -1,
     });
     await codeOf(
       service.activateAgent(owner, AGENT, {
-        release_id: made.id,
+        settings_id: made.id,
         expected_revision: 5,
       }),
     );
@@ -1107,7 +1127,7 @@ describe("a release's GitHub settings", () => {
       AGENT,
       { ...release, github },
     );
-    expect(made.release.policy_pins.github).toEqual({
+    expect(made.settings.policy_pins.github).toEqual({
       ...github,
       push_approval: false,
     });
@@ -1139,7 +1159,7 @@ describe("a release's GitHub settings", () => {
       ...OFF,
       actions: true,
     }).createRelease(owner, AGENT, { ...release, github: withActions });
-    expect(made.release.policy_pins.github).toEqual({
+    expect(made.settings.policy_pins.github).toEqual({
       ...withActions,
       push_approval: false,
     });
@@ -1204,7 +1224,7 @@ describe("a release's GitHub settings", () => {
         ...held.store,
         get: async () => ({
           ...detail,
-          active_release: {
+          active_settings: {
             policy_pins: { github: old },
           } as unknown as AgentRelease,
         }),
@@ -1214,7 +1234,7 @@ describe("a release's GitHub settings", () => {
         AGENT,
         release,
       );
-      expect(made.release.policy_pins.github).toBeUndefined();
+      expect(made.settings.policy_pins.github).toBeUndefined();
     });
 
     test("without a row, a card-edit release carries the old pin without a switch this build does not know (94S-2491)", async () => {
@@ -1227,7 +1247,7 @@ describe("a release's GitHub settings", () => {
         ...held.store,
         get: async () => ({
           ...detail,
-          active_release: {
+          active_settings: {
             policy_pins: { github: old },
           } as unknown as AgentRelease,
         }),
@@ -1237,7 +1257,7 @@ describe("a release's GitHub settings", () => {
         AGENT,
         release,
       );
-      expect(made.release.policy_pins.github).toEqual({
+      expect(made.settings.policy_pins.github).toEqual({
         ...github,
         push_approval: false,
       });
@@ -1254,8 +1274,8 @@ describe("a release's GitHub settings", () => {
       repository_id: undefined,
       github: attaches,
     });
-    expect(made.release.repository_id).toBeNull();
-    expect(made.release.policy_pins.github).toEqual({
+    expect(made.settings.repository_id).toBeNull();
+    expect(made.settings.policy_pins.github).toEqual({
       ...attaches,
       push_approval: false,
     });
@@ -1319,12 +1339,13 @@ describe("a release's GitHub settings", () => {
     const { store } = memoryStore();
     const first = (
       await service(store).createRelease(owner, AGENT, { ...release, github })
-    ).release;
+    ).settings;
     const over = service({
       ...store,
-      get: async () => ({ ...detail, active_release: first }),
+      get: async () => ({ ...detail, active_settings: first }),
     });
-    const inherited = (await over.createRelease(owner, AGENT, release)).release;
+    const inherited = (await over.createRelease(owner, AGENT, release))
+      .settings;
     expect(inherited.policy_pins.github).toEqual({
       ...github,
       push_approval: false,
@@ -1334,7 +1355,7 @@ describe("a release's GitHub settings", () => {
         version_id: VERSION,
         connection_id: "conn-1",
       })
-    ).release;
+    ).settings;
     expect(repositoryless.repository_id).toBeNull();
     expect(repositoryless.policy_pins.github).toEqual({
       ...github,
@@ -1355,10 +1376,10 @@ describe("a release's GitHub settings", () => {
         AGENT,
         { ...release, github: old },
       )
-    ).release;
+    ).settings;
     const keeping = {
       ...store,
-      get: async () => ({ ...detail, active_release: first }),
+      get: async () => ({ ...detail, active_settings: first }),
     };
     const kept = (
       await service(keeping, {
@@ -1366,14 +1387,14 @@ describe("a release's GitHub settings", () => {
         workflows: true,
         checks: true,
       }).createRelease(owner, AGENT, release)
-    ).release;
+    ).settings;
     expect(kept.policy_pins.github).toEqual({ ...old, push_approval: false });
     // Kept under the ceiling it was made under, and under one with every
     // switch off: the gate cuts what the ceiling lacks at each token.
     for (const ceiling of [{ ...OFF, actions: true }, OFF]) {
       const again = (
         await service(keeping, ceiling).createRelease(owner, AGENT, release)
-      ).release;
+      ).settings;
       expect(again.policy_pins.github).toEqual({
         ...old,
         push_approval: false,
@@ -1391,9 +1412,12 @@ describe("a release's GitHub settings", () => {
         workflows: true,
         checks: true,
       }).createRelease(owner, AGENT, { ...release, github: edits })
-    ).release;
+    ).settings;
     const refusedKeep = await service(
-      { ...store, get: async () => ({ ...detail, active_release: withEdits }) },
+      {
+        ...store,
+        get: async () => ({ ...detail, active_settings: withEdits }),
+      },
       OFF,
     )
       .createRelease(owner, AGENT, release)
@@ -1411,10 +1435,10 @@ describe("a release's GitHub settings", () => {
     const { store } = memoryStore();
     const first = (
       await service(store).createRelease(owner, AGENT, { ...release, github })
-    ).release;
+    ).settings;
     const over = service({
       ...store,
-      get: async () => ({ ...detail, active_release: first }),
+      get: async () => ({ ...detail, active_settings: first }),
     });
     const error = await over
       .createRelease(owner, AGENT, { ...release, repository_id: "docs-app" })
@@ -1488,14 +1512,14 @@ describe("activation and the agent's extension bundles", () => {
   test("a release in auto is activated while the agent offers a scripted bundle: the bundle's review, not the mode, lets it run", async () => {
     const memory = memoryStore();
     const service = overWith(memory.store, WITH_SKILL);
-    const { release: made } = await service.createRelease(
+    const { settings: made } = await service.createRelease(
       owner,
       AGENT,
       release,
     );
     expect(made.runtime_config_snapshot.permission_mode).toBe("auto");
     await service.activateAgent(owner, AGENT, {
-      release_id: made.id,
+      settings_id: made.id,
       expected_revision: -1,
     });
     expect(memory.activations()).toBe(1);
@@ -1503,14 +1527,14 @@ describe("activation and the agent's extension bundles", () => {
 
   test("a release whose tools lack Skill is refused, and nothing is activated", async () => {
     const memory = memoryStore();
-    const { release: made } = await serviceOver(memory.store).createRelease(
+    const { settings: made } = await serviceOver(memory.store).createRelease(
       owner,
       AGENT,
       release,
     );
     const error = await overWith(memory.store, WITH_SKILL)
       .activateAgent(owner, AGENT, {
-        release_id: made.id,
+        settings_id: made.id,
         expected_revision: -1,
       })
       .then(
@@ -1526,7 +1550,7 @@ describe("activation and the agent's extension bundles", () => {
 
   test("a release is judged on the tools it pinned, not the runtime's now", async () => {
     const memory = memoryStore();
-    const { release: made } = await overWith(
+    const { settings: made } = await overWith(
       memory.store,
       WITH_SKILL,
     ).createRelease(owner, AGENT, release);
@@ -1538,7 +1562,7 @@ describe("activation and the agent's extension bundles", () => {
     memory.releases.set(narrowedId, { ...narrowed, id: narrowedId });
     const error = await overWith(memory.store, WITH_SKILL)
       .activateAgent(owner, AGENT, {
-        release_id: narrowedId,
+        settings_id: narrowedId,
         expected_revision: -1,
       })
       .then(
@@ -1555,13 +1579,13 @@ describe("activation and the agent's extension bundles", () => {
   test("the same release in default mode activates", async () => {
     const memory = memoryStore();
     const service = overWith(memory.store, WITH_SKILL);
-    const { release: made } = await service.createRelease(
+    const { settings: made } = await service.createRelease(
       owner,
       AGENT,
       release,
     );
     await service.activateAgent(owner, AGENT, {
-      release_id: made.id,
+      settings_id: made.id,
       expected_revision: -1,
     });
     expect(memory.activations()).toBe(1);
@@ -1685,7 +1709,7 @@ describe("a card's declared variable names", () => {
 
   test("a release whose card declares a reserved name activates", async () => {
     const memory = memoryStore();
-    const { release: made } = await serviceOver(memory.store).createRelease(
+    const { settings: made } = await serviceOver(memory.store).createRelease(
       owner,
       AGENT,
       release,
@@ -1698,7 +1722,7 @@ describe("a card's declared variable names", () => {
       },
     };
     await serviceOver(store).activateAgent(owner, AGENT, {
-      release_id: made.id,
+      settings_id: made.id,
       expected_revision: -1,
     });
     expect(memory.activations()).toBe(1);
@@ -1707,13 +1731,13 @@ describe("a card's declared variable names", () => {
   test("a card that declares only ordinary names, or none, saves and activates as before", async () => {
     const memory = memoryStore();
     const service = serviceOver(memory.store);
-    const { release: made } = await service.createRelease(
+    const { settings: made } = await service.createRelease(
       owner,
       AGENT,
       release,
     );
     await service.activateAgent(owner, AGENT, {
-      release_id: made.id,
+      settings_id: made.id,
       expected_revision: -1,
     });
     expect(memory.activations()).toBe(1);
@@ -1798,7 +1822,7 @@ describe("the active release of the agent a release names", () => {
           asked.push(agentId);
           return {
             ...detail,
-            agent: { ...detail.agent, active_release_id: activeReleaseId },
+            agent: { ...detail.agent, active_settings_id: activeReleaseId },
           };
         },
       },
@@ -1849,7 +1873,7 @@ describe("the active release of an agent named by its id", () => {
           return workspace === WORKSPACE && agentId === AGENT
             ? {
                 ...detail,
-                agent: { ...detail.agent, active_release_id: activeReleaseId },
+                agent: { ...detail.agent, active_settings_id: activeReleaseId },
               }
             : null;
         },
@@ -1951,7 +1975,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
   const UNCHANGED = ok({
     status: "unchanged",
     reason: null,
-    release_id: null,
+    settings_id: null,
     version_id: null,
   });
   const saveRelease = (
@@ -1960,7 +1984,12 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     made = false,
   ) =>
     ok(
-      { status, reason, release_id: made ? "made" : null, version_id: VERSION },
+      {
+        status,
+        reason,
+        settings_id: made ? "made" : null,
+        version_id: VERSION,
+      },
       made ? ["made"] : [],
     );
   const APPLIED = saveRelease("applied", null, true);
@@ -2018,25 +2047,27 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
         managing_team_id: TEAM_ID,
         card: saved,
       })
-      .then((answer) => answer.release);
+      .then((answer) => answer.settings_save);
   const remove: Act = (s) => s.deleteAgent(owner, AGENT);
   const make: Act = (s) =>
     s
       .createRelease(owner, AGENT, release)
-      .then((answer) => ({ created: answer.created, id: answer.release.id }));
+      .then((answer) => ({ created: answer.created, id: answer.settings.id }));
   const activate: Act = async (s) => {
-    const { release: made } = await s.createRelease(owner, AGENT, release);
+    const { settings: made } = await s.createRelease(owner, AGENT, release);
     return s.activateAgent(owner, AGENT, {
-      release_id: made.id,
+      settings_id: made.id,
       expected_revision: -1,
     });
   };
   const rename: Act = (s) =>
-    s.updateAgent(owner, AGENT, { name: "x" }).then((answer) => answer.release);
+    s
+      .updateAgent(owner, AGENT, { name: "x" })
+      .then((answer) => answer.settings_save);
   const resave: Act = (s) =>
     s
       .updateAgent(owner, AGENT, { card: saved, connection_id: "conn-1" })
-      .then((answer) => answer.release);
+      .then((answer) => answer.settings_save);
   const pending = answers("update", PENDING);
 
   const ROWS: Row[] = [
@@ -2142,8 +2173,8 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       }),
       ok(
         {
-          active_release_id: "made",
-          previous_release_id: PREVIOUS,
+          active_settings_id: "made",
+          previous_settings_id: PREVIOUS,
           activation_revision: 1,
           receipt_id: RECEIPT,
         },
@@ -2159,8 +2190,8 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
         previousReleaseId: null,
       }),
       ok({
-        active_release_id: "made",
-        previous_release_id: null,
+        active_settings_id: "made",
+        previous_settings_id: null,
         activation_revision: 1,
         receipt_id: null,
       }),
@@ -2197,7 +2228,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       "activateAgent",
       activate,
       "activate",
-      ok({ active_release_id: "made" }, ["made"]),
+      ok({ active_settings_id: "made" }, ["made"]),
     ),
 
     [
@@ -2292,7 +2323,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       ok({
         status: "applied",
         reason: null,
-        release_id: "made",
+        settings_id: "made",
         version_id: VERSION,
       }),
     ],
@@ -2457,7 +2488,7 @@ describe("updateAgent without a release, when the store answers stale", () => {
     const answer = await serviceOver(store).updateAgent(owner, AGENT, {
       name: "x",
     });
-    expect(answer.release.status).toBe("unchanged");
+    expect(answer.settings_save.status).toBe("unchanged");
     expect(calls.update).toBe(3);
   }, 2000);
 
@@ -2466,7 +2497,7 @@ describe("updateAgent without a release, when the store answers stale", () => {
     const answer = await serviceOver(store).updateAgent(owner, AGENT, {
       name: "x",
     });
-    expect(answer.release.status).toBe("unchanged");
+    expect(answer.settings_save.status).toBe("unchanged");
     expect(calls.update).toBe(3);
   }, 2000);
 });

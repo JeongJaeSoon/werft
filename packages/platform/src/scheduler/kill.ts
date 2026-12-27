@@ -3,7 +3,13 @@ import {
   type ExecutionIncarnation,
   WORKER_LEASE_LOST_END_REASON,
 } from "../workers/ports/worker-unit-of-work.ts";
-import { fieldsOf, messageOf, type PassWith, refOf } from "./pass-context.ts";
+import {
+  fieldsOf,
+  messageOf,
+  type PassWith,
+  refOf,
+  resourceRefOf,
+} from "./pass-context.ts";
 import type {
   ExecutionObservation,
   ExecutionRef,
@@ -97,7 +103,10 @@ export async function confirmGone(
 export async function kill(
   ctx: KillPass,
   execution: ExecutionRef & { sessionId: string } & Partial<
-      Pick<ActiveExecution, "observedAt" | "observedState" | "providerRef">
+      Pick<
+        ActiveExecution,
+        "observedAt" | "observedState" | "providerRef" | "warm"
+      >
     >,
 ): Promise<void> {
   const { backend, lock, logger, now, stopDeadlineMs, store, summary } = ctx;
@@ -107,14 +116,16 @@ export async function kill(
   // have given its lease up by itself first, and its turn is judged by that
   // word. A provider that cannot say leaves the kill to go on without it.
   const endReason = await backend
-    .inspect(ref)
+    .inspect(resourceRefOf(execution))
     .then(exitEndReason, () => undefined);
   lock.throwIfAborted();
   // Kept before the removal, so a pass that dies after it loses nothing.
   if (endReason !== undefined) await store.recordLeaseGivenUp(ref);
   let outcome: TerminateExecutionResult;
   try {
-    outcome = await backend.terminate(ref, { waitForExit: false });
+    outcome = await backend.terminate(resourceRefOf(execution), {
+      waitForExit: false,
+    });
   } catch (error) {
     summary.killFailed.push(ref);
     logger.error("Killing execution failed; intent kept for retry", {

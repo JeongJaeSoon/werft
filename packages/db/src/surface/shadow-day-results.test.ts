@@ -111,6 +111,7 @@ async function judgment(
     outcome?: "judged" | "not_called" | "failed" | "voided" | null;
     channel?: string;
     target?: string;
+    turnId?: string;
   },
 ) {
   const outcome = row.outcome === undefined ? "judged" : row.outcome;
@@ -128,12 +129,12 @@ async function judgment(
     `INSERT INTO conversation_judgments (id, workspace_id, agent_id,
       conversation_id, grade, slack_team_id, slack_channel_id, refs,
       prompt_version, outcome, decision, reason, judged_at, target_ts,
-      rule_decision, rule_reason)
+      rule_decision, rule_reason, turn_id)
      VALUES ($1, $2, $3, $4,
       CASE WHEN $7::text IS NULL THEN 'm1_engaged' ELSE 'buffer_m1' END,
       'T0DAY', $5, $6, 1, $7, $8, $9, $10, $11,
       CASE WHEN $7::text IS NULL THEN 'none' END,
-      CASE WHEN $7::text IS NULL THEN 'stray_reply' END)`,
+      CASE WHEN $7::text IS NULL THEN 'stray_reply' END, $12)`,
     [
       randomUUID(),
       WORKSPACE,
@@ -146,6 +147,7 @@ async function judgment(
       reason,
       outcome === null ? null : row.judgedAt,
       decision === "speak" ? (row.target ?? null) : null,
+      row.turnId ?? null,
     ],
   );
 }
@@ -226,9 +228,13 @@ describe("what an agent judged in its day", () => {
       decision: "speak",
       target: "2.000001",
     });
+    // One it did answer that day, in a thread it took part in.
     await judgment(id, {
       judgedAt: at(2_000),
       refs: ["4.000001", "5.000001"],
+      decision: "speak",
+      target: "5.000001",
+      turnId: randomUUID(),
     });
     await judgment(id, { judgedAt: at(3_000) });
     expect(await store.tally(dayOf(id))).toEqual({

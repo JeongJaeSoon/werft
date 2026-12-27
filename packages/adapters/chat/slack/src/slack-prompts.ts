@@ -4,13 +4,16 @@ import {
   type PermissionClassifier,
   type QuestionAnswer,
   questionAnswerMismatch,
+  SLACK_CUT_TURN_OUTSIDE,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
   SLACK_QUESTION_VIEW_CALLBACK,
   type SlackInteractionValue,
   type SlackQuestionViewMetadata,
   slackCutOffWords,
+  THREAD_POST_REQUEST_TOOL,
   type UserLocale,
+  writesToAgent,
 } from "@werft-ai/contracts";
 import type { SurfacePromptCard, ToolSummaryContext } from "@werft-ai/platform";
 import type { SlackTextGuard } from "./slack-outbox-render.ts";
@@ -78,6 +81,8 @@ type PromptCopy = {
   classifierUnavailableReason: string;
   /** What an allow does for such a call. */
   classifierOnce: string;
+  /** Under what an agent is sent: what may be in it, and how long an allow lasts. */
+  toAgent: string;
   deny: string;
   approve: string;
   reject: string;
@@ -103,9 +108,6 @@ type PromptCopy = {
   settled: Record<SlackPromptResult, string>;
   /** How a settled card ended, decided on the web. */
   settledOnWeb: Record<SlackDecidedResult, string>;
-  /** A press on a push card from before push approval was retired. */
-  pushApprovalRemoved: string;
-  /** A private channel push whose requester left the channel. */
   /** A turn's notice from before the cards, once its turn waits no more. */
   done: string;
   answerOnWeb: string;
@@ -139,6 +141,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       "자동 모드의 분류기를 쓸 수 없어 판정하지 못했어요",
     classifierOnce:
       "허용하면 에이전트가 같은 호출을 한 번 다시 실행할 수 있어요",
+    toAgent:
+      "내 계정으로 본 내용이 들어 있을 수 있어요. 허용하면 이 세션에서는 이 에이전트에게 보낼 때 다시 묻지 않아요.",
     deny: "거부",
     approve: "승인",
     reject: "거절",
@@ -170,6 +174,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       closed: "더 이상 답할 수 없어요",
       stopped: "에이전트가 긴급 정지되어 취소됨",
       workspaceStopped: "워크스페이스가 긴급 정지되어 취소됨",
+      notPushed:
+        "업데이트하면서 이 요청은 올라가지 않았어요. 이어서 말하면 다시 올려요",
     },
     settledOnWeb: {
       allowed: "웹에서 허용됨",
@@ -179,8 +185,6 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       approved: "웹에서 push 승인됨",
       rejected: "웹에서 push 거절됨",
     },
-    pushApprovalRemoved:
-      "push 승인은 없어졌어요. push는 에이전트의 push 정책이 정해요",
     done: "처리됐어요",
     answerOnWeb: "이 요청은 웹에서 답해 주세요",
     openConsole: "웹 콘솔에서 확인해 주세요",
@@ -196,6 +200,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       closed: "만료됐거나 더 이상 답할 수 없는 요청이에요",
       stopped: "에이전트가 긴급 정지되어 취소된 요청이에요",
       workspaceStopped: "워크스페이스가 긴급 정지되어 취소된 요청이에요",
+      notPushed: "업데이트하면서 올라가지 않은 요청이에요",
     },
   },
   ja: {
@@ -221,6 +226,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       "自動モードの分類器が使えず、判定できませんでした",
     classifierOnce:
       "許可すると、エージェントは同じ呼び出しをもう一度だけ実行できます",
+    toAgent:
+      "自分のアカウントで見た内容が含まれている可能性があります。許可すると、このセッションではこのエージェントについて再び確認しません。",
     deny: "拒否",
     approve: "承認",
     reject: "却下",
@@ -252,6 +259,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       closed: "もう回答できません",
       stopped: "エージェントが緊急停止されたため取り消し",
       workspaceStopped: "ワークスペースが緊急停止されたため取り消し",
+      notPushed:
+        "アップデートにより、このリクエストはpushされませんでした。続けて伝えると、もう一度pushします",
     },
     settledOnWeb: {
       allowed: "Webで許可済み",
@@ -261,8 +270,6 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       approved: "Webでpush承認済み",
       rejected: "Webでpush却下済み",
     },
-    pushApprovalRemoved:
-      "pushの承認はなくなりました。pushはエージェントのpushポリシーが決めます",
     done: "対応済みです",
     answerOnWeb: "このリクエストはWebで回答してください",
     openConsole: "Webコンソールで確認してください",
@@ -280,6 +287,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       stopped: "エージェントが緊急停止されたため取り消されたリクエストです",
       workspaceStopped:
         "ワークスペースが緊急停止されたため取り消されたリクエストです",
+      notPushed: "アップデートによりpushされなかったリクエストです",
     },
   },
   en: {
@@ -304,6 +312,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     classifierUnavailableReason:
       "Auto mode's classifier was unavailable, so it gave no verdict",
     classifierOnce: "If allowed, the agent may run the same call once more",
+    toAgent:
+      "This may include what the agent read with your account. If you allow it, you won't be asked again about this agent in this session.",
     deny: "Deny",
     approve: "Approve",
     reject: "Reject",
@@ -335,6 +345,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       closed: "Can no longer be answered",
       stopped: "Cancelled: the agent was emergency-stopped",
       workspaceStopped: "Cancelled: the workspace was emergency-stopped",
+      notPushed: "Not pushed because of an update. Ask again to push it",
     },
     settledOnWeb: {
       allowed: "Allowed on the web",
@@ -344,8 +355,6 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       approved: "Push approved on the web",
       rejected: "Push rejected on the web",
     },
-    pushApprovalRemoved:
-      "Push approval was removed. The agent's push policy decides pushes",
     done: "Handled",
     answerOnWeb: "Please answer this request on the web",
     openConsole: "Check it in the web console",
@@ -363,6 +372,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       stopped: "This request was cancelled by the agent's emergency stop",
       workspaceStopped:
         "This request was cancelled by the workspace's emergency stop",
+      notPushed: "This request was not pushed because of an update",
     },
   },
 };
@@ -377,6 +387,7 @@ const INPUT_PREVIEW_MAX = 2500;
 const OPTIONS_MAX = 100;
 const QUESTIONS_MAX = 10;
 const CONTAINER_TITLE_MAX = 150;
+const CONTAINER_BLOCKS_MAX = 10;
 const CONTEXT_TEXT_MAX = 3000;
 const BRANCH_MAX = 40;
 // The confirm dialog's 300 characters, less the longest sentence around the rule.
@@ -416,6 +427,8 @@ export const consoleLink = (label: string, linkUrl: string | undefined) =>
  * its own (`slackCutOffWords`) rides on the button; `continued`: no button.
  * `gaveUp`: the turn was the platform's last run of the input again, which
  * the first line says; what may remain is added whatever the reason.
+ * `reachedOutside`: the turn may have done something outside, which whoever
+ * goes on from it is told is looked for first.
  */
 export function slackOwnershipLostNotice(input: {
   locale: UserLocale;
@@ -425,6 +438,7 @@ export function slackOwnershipLostNotice(input: {
   linkUrl?: string;
   continued?: boolean;
   gaveUp?: boolean;
+  reachedOutside?: boolean;
 }): { text: string; blocks: unknown[] } {
   const copy = SLACK_NOTICE_MESSAGES[input.locale];
   const own = slackCutOffWords(input.locale, input.reason);
@@ -449,7 +463,14 @@ export function slackOwnershipLostNotice(input: {
   const said = input.gaveUp
     ? copy.cutTurnGaveUp
     : (own?.said ?? copy.ownershipLost);
-  const note = input.gaveUp ? copy.workerGoneNote : (own?.note ?? "");
+  const left = input.gaveUp ? copy.workerGoneNote : (own?.note ?? "");
+  const note = !input.reachedOutside
+    ? left
+    : left === ""
+      ? SLACK_CUT_TURN_OUTSIDE[input.locale].alone
+      : [left, SLACK_CUT_TURN_OUTSIDE[input.locale].afterNote].join(
+          input.locale === "ja" ? "" : " ",
+        );
   const aside = input.continued ? copy.ownershipLostContinued : note;
   return {
     text: note === "" ? said : `${said} ${note}`,
@@ -496,7 +517,7 @@ export function button(
  * with nothing to list (`{}`, `""`, `null`) shows as JSON, so the card says
  * the input was empty; null only when there is no JSON form at all.
  */
-function inputPreview(input: unknown): string | null {
+function inputPreview(input: unknown, max = INPUT_PREVIEW_MAX): string | null {
   if (input === undefined) return null;
   let text: string;
   try {
@@ -522,7 +543,27 @@ function inputPreview(input: unknown): string | null {
   } catch {
     return null;
   }
-  return text === "" ? null : clip(text, INPUT_PREVIEW_MAX);
+  return text === "" ? null : clip(text, max);
+}
+
+/**
+ * All of an input, in pieces as long as a card's preview. Null when the card
+ * would not show it as it is: the guard changes some of it, or it is longer
+ * than one folded block holds.
+ */
+function wholeInput(input: unknown, guard?: SlackTextGuard): string[] | null {
+  const text = [...(inputPreview(input, Number.POSITIVE_INFINITY) ?? "")];
+  const pieces: string[] = [];
+  for (let at = 0; at < text.length; at += INPUT_PREVIEW_MAX) {
+    pieces.push(text.slice(at, at + INPUT_PREVIEW_MAX).join(""));
+  }
+  const kept = guard === undefined ? undefined : keptBy(guard);
+  const asWritten = [...pieces, text.join("")].every(
+    (piece) => kept === undefined || kept(piece) === piece,
+  );
+  return asWritten && pieces.length > 0 && pieces.length <= CONTAINER_BLOCKS_MAX
+    ? pieces
+    : null;
 }
 
 /** The three characters Slack reads as controls in mrkdwn. */
@@ -744,13 +785,13 @@ function preformatted(text: string) {
 }
 
 /** Folded by default: what a person may open, never what they decide on. */
-function folded(title: string, child: unknown) {
+function folded(title: string, texts: readonly string[]) {
   return {
     type: "container",
     is_collapsible: true,
     default_collapsed: true,
     title: plain(title, CONTAINER_TITLE_MAX),
-    child_blocks: [child],
+    child_blocks: texts.map(preformatted),
   };
 }
 
@@ -786,6 +827,8 @@ export type SlackPromptMessageOptions = {
   linkUrl?: string;
   /** The outbox guard over the card's text, in its conversation's scope. */
   guard?: SlackTextGuard;
+  /** Drawn in a window, which takes no folded block: the raw input lies open. */
+  inWindow?: true;
 };
 
 export function slackPromptMessage(
@@ -826,9 +869,19 @@ export function slackPromptMessage(
   let line: string;
 
   {
-    // A call auto mode refused is allowed once, never for the session.
+    const toAgent = writesToAgent(asked.tool);
+    // An allow is for a text the person can read whole here.
+    const whole = toAgent ? wholeInput(asked.input, options.guard) : null;
+    // A post to the thread is allowed on the card that draws it as the thread
+    // will (`slackThreadPostCard`), or on the web; never here.
+    const post = asked.tool === THREAD_POST_REQUEST_TOOL;
+    const allowable = !post && (!toAgent || whole !== null);
+    // A call auto mode refused is allowed once, never for the session. What
+    // is written to an agent says itself how long its allow lasts.
     const offer =
-      prompt.classifier === undefined ? prompt.rememberOffer : undefined;
+      prompt.classifier === undefined && !toAgent && !post
+        ? prompt.rememberOffer
+        : undefined;
     const summary = summarizeToolRequest(
       prompt.tool,
       prompt.input,
@@ -837,7 +890,16 @@ export function slackPromptMessage(
     );
     line = summaryLine(summary);
     blocks.push(...summaryRows(summary, line, plain));
-    if (summary.excerpt !== null) blocks.push(preformatted(summary.excerpt));
+    const preview = inputPreview(
+      options.guard === undefined
+        ? prompt.input
+        : guardedStrings(prompt.input, keptBy(options.guard), true),
+    );
+    const open = options.inWindow === true && preview !== null;
+    // What lies open below needs no first lines of it here.
+    if (summary.excerpt !== null && !open) {
+      blocks.push(preformatted(summary.excerpt));
+    }
     const refused = prompt.classifier;
     if (refused !== undefined) {
       blocks.push({
@@ -853,23 +915,38 @@ export function slackPromptMessage(
         elements: [plain(copy.classifierOnce, CONTEXT_TEXT_MAX)],
       });
     }
-    const preview = inputPreview(
-      options.guard === undefined
-        ? prompt.input
-        : guardedStrings(prompt.input, keptBy(options.guard), true),
-    );
     if (preview !== null) {
-      blocks.push(folded(copy.rawInput, preformatted(preview)));
+      const texts = whole ?? [preview];
+      blocks.push(
+        ...(open
+          ? [
+              { type: "context", elements: [plain(copy.rawInput)] },
+              ...texts.map(preformatted),
+            ]
+          : [folded(copy.rawInput, texts)]),
+      );
+    }
+    if (toAgent || !allowable) {
+      blocks.push({
+        type: "context",
+        elements: [
+          plain(allowable ? copy.toAgent : copy.answerOnWeb, CONTEXT_TEXT_MAX),
+        ],
+      });
     }
     blocks.push({
       type: "actions",
       elements: [
-        button(
-          copy.allow.replace("{verb}", () => summary.verb),
-          SLACK_INTERACTION_ACTIONS.permissionAllow,
-          value,
-          "primary",
-        ),
+        ...(allowable
+          ? [
+              button(
+                copy.allow.replace("{verb}", () => summary.verb),
+                SLACK_INTERACTION_ACTIONS.permissionAllow,
+                value,
+                "primary",
+              ),
+            ]
+          : []),
         // Agreeing covers every offered rule, so the dialog must be able to
         // name all of them; a longer offer gets no button.
         ...(offer === undefined ||
@@ -985,6 +1062,7 @@ const SETTLED_MARK: Record<SlackPromptResult, string> = {
   closed: ":white_circle:",
   stopped: ":octagonal_sign:",
   workspaceStopped: ":octagonal_sign:",
+  notPushed: ":white_circle:",
 };
 
 type DecisionDisplay = Exclude<

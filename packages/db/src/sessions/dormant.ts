@@ -117,6 +117,7 @@ const RECLAIM_FACTS = {
   checkpointPendingReason: sessions.checkpointPendingReason,
   checkpointRevision: sessions.checkpointRevision,
   contextResetCheckpointRevision: sessions.contextResetCheckpointRevision,
+  unsavedTurnSequence: sessions.unsavedTurnSequence,
   dormantSince: sessions.dormantSince,
   executionId: sessions.executionId,
   pauseReason: sessions.pauseReason,

@@ -14,6 +14,8 @@ import {
   stashLeftOutOf,
   stoppedBackgroundCommands,
   TURN_AGENT_DELETED_REASON,
+  TURN_CODE_CHANNEL_ARCHIVED_REASON,
+  TURN_CONVERSATION_HIDDEN_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
   TURN_INPUT_WAIT_EXPIRED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
@@ -28,6 +30,7 @@ import {
   type TurnSummary,
   type UnconfirmedWork,
   unrestoredPathsOf,
+  unsavedWorkOf,
   type WakeupDropReason,
   wakeupNoticeOf,
 } from "@werft-ai/contracts";
@@ -65,6 +68,18 @@ import type {
   EventStreamState,
   SessionEventFrame,
 } from "../sessions.ts";
+import { groupTools, withRestarts } from "./session-chat-lines.ts";
+import {
+  CutTurnGoOn,
+  savesGoneOnFrom,
+  WentOnLine,
+} from "./session-from-save.tsx";
+import {
+  isByAgent,
+  type SessionHandoffs,
+  withHandoffs,
+} from "./session-handoff-lines.ts";
+import { HandedOn, HandoffMessage } from "./session-handoffs.tsx";
 import { cutOffReasonWords } from "./session-steps.ts";
 import { UnconfirmedWorkLine } from "./session-stopped.tsx";
 import type { SessionReminder, SessionWatching } from "./session-watching.ts";
@@ -76,13 +91,16 @@ import {
   instructionOf,
   isProposed,
   UnreadFiles,
+  UnsentFiles,
 } from "./turn-words.tsx";
 
 /** The words of a turn, started or not, that lost what it ran on. */
 const TAKEN_BACK: Partial<Record<string, TurnEventMessageKey>> = {
   [TURN_AGENT_DELETED_REASON]: "session.event.agentDeleted",
+  [TURN_CONVERSATION_HIDDEN_REASON]: "session.event.conversationHidden",
   [TURN_PERMISSION_REVOKED_REASON]: "session.event.permissionRevoked",
   [TURN_SOURCE_DELETED_REASON]: "session.event.sourceDeleted",
+  [TURN_CODE_CHANNEL_ARCHIVED_REASON]: "session.event.codeChannelArchived",
 };
 
 /** An interrupted turn that goes on by itself, or that an event line tells of. */
@@ -164,6 +182,8 @@ export type ChatItem =
       readonly emergencyStopped?: boolean;
       /** Its worker went away with no word: the notice gives no cause. */
       readonly workerGone?: boolean;
+      /** It may have done something outside before it was cut off. */
+      readonly reachedOutside?: true;
       /** The notice's words when the reason has its own (`cutOffReasonWords`). */
       readonly cutOffWords?: ReturnType<typeof cutOffReasonWords>;
       /**
@@ -235,6 +255,13 @@ export type ChatItem =
       readonly kind: "lateForSlack";
       readonly id: string;
       readonly at: string;
+    }
+  | {
+      /** Under an answer whose files are not all in Slack (`unsent_files`). */
+      readonly kind: "unsentFiles";
+      readonly id: string;
+      readonly at: string;
+      readonly files: NonNullable<TurnSummary["unsent_files"]>;
     }
   | ({
       /** A reminder that went to the thread (`SessionWatching.reminders`). */
@@ -310,6 +337,10 @@ export function chatItems(
   });
   const lateForSlack = new Set(
     (turns ?? []).flatMap((turn) => turn.slack_late_answers ?? []),
+  );
+  // Taken by the first result of its turn, the answer they go under.
+  const unsentFiles = new Map(
+    (turns ?? []).map((turn) => [turn.turn_id, turn.unsent_files]),
   );
   const heldReplies = new Set<string>();
   const personStopped = new Set(
@@ -469,10 +500,11 @@ export function chatItems(
       } else if (
         unrestoredPathsOf(payload.data) !== null ||
         stashLeftOutOf(payload.data) !== null ||
-        replacedBaseOf(payload.data) !== null
+        replacedBaseOf(payload.data) !== null ||
+        unsavedWorkOf(payload.data) !== null
       ) {
-        // What a restore left out is gone from disk; the person may be
-        // counting on it, so it is said in the conversation.
+        // What a restore left out or a save missed is gone from disk; the
+        // person may be counting on it, so it is said in the conversation.
         items.push({
           kind: "notice",
           id: frame.id,
@@ -517,10 +549,12 @@ export function chatItems(
           presented.some(
             (part) =>
               "key" in part &&
-              (part.key === "session.event.agentReleaseChanged" ||
-                part.key === "session.event.agentReleaseChangedModel" ||
+              (part.key === "session.event.agentSettingsChanged" ||
+                part.key === "session.event.agentSettingsChangedModel" ||
                 part.key === "session.event.mcpToolsChanged" ||
                 part.key === "session.event.drainHeld" ||
+                part.key === "session.event.workspaceStartedOver" ||
+                part.key === "session.event.workspaceStartedOver.damaged" ||
                 part.key === "session.event.commandsStopped" ||
                 part.key === "session.event.commandResult.command_failed" ||
                 part.key === "session.event.commandResult.refused" ||
@@ -595,6 +629,15 @@ export function chatItems(
         id: `late:${frame.id}`,
         at: frame.occurredAt,
       });
+      continue;
+    }
+    if (payload.event === "result" && frame.turnId !== null && !withheld) {
+      const files = unsentFiles.get(frame.turnId);
+      unsentFiles.delete(frame.turnId);
+      if (files !== undefined) {
+        const id = `unsent:${frame.id}`;
+        items.push({ kind: "unsentFiles", id, at: frame.occurredAt, files });
+      }
       continue;
     }
     if (payload.event !== "assistant" && payload.event !== "tool_use") continue;
@@ -683,6 +726,7 @@ export function chatItems(
         emergencyStopped:
           turn.terminal_reason === TURN_EMERGENCY_STOPPED_REASON,
         workerGone: turn.terminal_reason === TURN_WORKER_GONE_REASON,
+        ...(turn.may_have_reached_outside ? { reachedOutside: true } : {}),
         cutOffWords: cutOffReasonWords(turn.terminal_reason),
       });
     }
@@ -714,52 +758,6 @@ export function destinationOf(denial: {
     : `${denial.host}:${denial.port}`;
 }
 
-type ToolCallItem = Extract<ChatItem, { kind: "tool" }>;
-
-/** The chat's lines with each run of tool calls drawn as one fold. */
-export function groupTools(
-  items: readonly ChatItem[],
-): (
-  | Exclude<ChatItem, ToolCallItem>
-  | { kind: "tools"; id: string; calls: ToolCallItem[] }
-)[] {
-  const out: ReturnType<typeof groupTools> = [];
-  for (const item of items) {
-    const last = out.at(-1);
-    if (item.kind !== "tool") out.push(item);
-    else if (last?.kind === "tools") last.calls.push(item);
-    else out.push({ kind: "tools", id: `tools:${item.id}`, calls: [item] });
-  }
-  return out;
-}
-
-/**
- * The lines with each restart after the turns it left behind, whose last
- * words may come after it: a turn it stopped ends a moment later.
- */
-function withRestarts(
-  lines: ReturnType<typeof groupTools>,
-  restarts: readonly SessionRestartItem[],
-) {
-  const out: (
-    | (typeof lines)[number]
-    | { kind: "restart"; id: string; restart: SessionRestartItem }
-  )[] = [];
-  const left = [...restarts].sort((a, b) => a.at.localeCompare(b.at));
-  const place = (turnId: number) => {
-    while (left[0] && Number(left[0].through_turn_id ?? 0) < turnId) {
-      const restart = left.shift() as SessionRestartItem;
-      out.push({ kind: "restart", id: `restart:${restart.at}`, restart });
-    }
-  };
-  for (const line of lines) {
-    if (line.kind === "user") place(Number(line.turn.turn_id));
-    out.push(line);
-  }
-  place(Number.POSITIVE_INFINITY);
-  return out;
-}
-
 export interface SessionChatProps {
   readonly events: readonly SessionEventFrame[];
   readonly state: EventStreamState;
@@ -767,6 +765,8 @@ export interface SessionChatProps {
   /** Where the session was started over, each drawn by `restartLine`. */
   readonly restarts?: readonly SessionRestartItem[] | undefined;
   readonly restartLine?: (restart: SessionRestartItem) => ReactNode;
+  /** The work the session was handed and handed on; undefined until read. */
+  readonly handoffs?: SessionHandoffs | undefined;
   /** The agent's name over its messages; a generic word without one. */
   readonly agentName?: string | undefined;
   /** Whether a call with no result yet still runs (the session is working). */
@@ -785,6 +785,8 @@ export interface SessionChatProps {
   readonly lostTurnAction?: (turnId: string) => ReactNode;
   /** Drawn after the notice of a request no one may answer: where to fix it. */
   readonly noApproverAction?: () => ReactNode;
+  /** The cut-off turn the host says itself was cut off (`FromSaveNote`). */
+  readonly cutTold?: string | undefined;
   /** When a closed session ended: its last line says so. */
   readonly finishedAt?: string | undefined;
   /** Under that line: what it was doing outside, its result not known. */
@@ -988,7 +990,8 @@ export function askerOf(
   opensForRoutine = false,
 ): Asker {
   const kind = turn.requester?.kind;
-  if (turn.requester?.carried || kind === "agent") return "platform";
+  if (turn.requester?.carried || kind === "agent" || isByAgent(turn))
+    return "platform";
   if (turn.routine || kind === "routine") return "routine";
   if (turn.created_by || kind === "user") return "person";
   // A server from before a turn's own routine: the session's opened it.
@@ -1129,6 +1132,7 @@ export function SessionChat({
   turns,
   restarts = [],
   restartLine,
+  handoffs,
   agentName,
   working = false,
   after,
@@ -1146,6 +1150,7 @@ export function SessionChat({
   ended = false,
   onTurnOff,
   budgetZeroSaid = false,
+  cutTold,
 }: SessionChatProps): JSX.Element {
   const { t, formatMessage, locale } = useBlockText();
   const root = useRef<HTMLDivElement>(null);
@@ -1191,7 +1196,20 @@ export function SessionChat({
     item.kind === "reminded" &&
     Date.parse(item.at) > Date.parse(finishedAt);
   const later = items.filter(isLater);
-  const lines = later.length === 0 ? items : items.filter((i) => !isLater(i));
+  const saves = useMemo(() => savesGoneOnFrom(events), [events]);
+  // That a turn was cut off is said once: by the line where the session went
+  // on without it, or the note over the composer.
+  const leftBehind = (item: ChatItem) =>
+    item.kind === "reply" &&
+    item.ownershipLost !== undefined &&
+    (item.ownershipLost === cutTold ||
+      saves.some(({ after }) => String(after) === item.ownershipLost));
+  const lines = items.filter((item) => !isLater(item) && !leftBehind(item));
+  const drawn = withRestarts(
+    groupTools(withHandoffs(lines, handoffs)),
+    restarts,
+    saves,
+  );
   // The chat draws no status lines; a screen reader still hears the latest.
   const lastStatus = [...events]
     .reverse()
@@ -1263,9 +1281,26 @@ export function SessionChat({
         </Text>
       ) : null}
       <ChatList aria-label={t("session.events")}>
-        {withRestarts(groupTools(lines), restarts).map((item) =>
+        {drawn.map((item) =>
           item.kind === "restart" ? (
             <li key={item.id}>{restartLine?.(item.restart)}</li>
+          ) : item.kind === "wentOn" ? (
+            <li key={item.id}>
+              <WentOnLine savedAt={item.savedAt} />
+            </li>
+          ) : item.kind === "handed" ? (
+            <li key={item.id}>
+              <HandedOn handoffs={item.handoffs} />
+            </li>
+          ) : item.kind === "exchanged" ? (
+            <li key={item.id}>
+              {handoffs?.received ? (
+                <HandoffMessage
+                  handoff={handoffs.received}
+                  message={item.message}
+                />
+              ) : null}
+            </li>
           ) : item.kind === "tools" ? (
             <li key={item.id}>
               <ChatToolGroup
@@ -1341,6 +1376,8 @@ export function SessionChat({
                 <Text variant="meta" className="text-center">
                   {t("session.record.lateForSlack")}
                 </Text>
+              ) : item.kind === "unsentFiles" ? (
+                <UnsentFiles files={item.files} />
               ) : item.kind === "reminded" ? (
                 <RemindedLine item={item} when={when(item.at)} />
               ) : item.kind === "reminder" ? (
@@ -1404,12 +1441,11 @@ export function SessionChat({
                                 "session.event.workerOwnershipLost"),
                         )}
                       </span>
-                      {lostTurnAction?.(item.ownershipLost)}
-                      {item.workerGone ? (
-                        <span className="text-muted-foreground">
-                          {t("session.event.workerGoneNote")}
-                        </span>
-                      ) : null}
+                      <CutTurnGoOn
+                        workerGone={item.workerGone}
+                        outside={item.reachedOutside}
+                        action={lostTurnAction?.(item.ownershipLost)}
+                      />
                     </div>
                   ) : (
                     <Markdown

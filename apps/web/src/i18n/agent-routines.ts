@@ -59,8 +59,22 @@ export const agentRoutinesKo = {
   "agent.routines.deleteTitle": "{name} 삭제",
   "agent.routines.deleteConsequence":
     "더는 회차를 열지 않고 목록에서 빠집니다. 회차 기록은 남고, 이미 열린 회차는 이어 갑니다. 되돌릴 수 없습니다.",
+  "agent.routines.outsideChannel":
+    "비공개 채널의 루틴은 그 채널에 있는 사람만 고치거나, 볼 채널을 바꾸거나, 실행하거나, 다시 켤 수 있습니다. 채널에 있는지 확인되지 않아, 지금은 멈추거나 삭제만 할 수 있습니다.",
+  "agent.routines.menu": "{name} 메뉴",
+  "agent.routines.edit": "고치기",
+  "agent.routines.edited": "저장했습니다.",
+  "agent.routines.runNow": "지금 실행",
+  "agent.routines.runNow.opened": "회차를 하나 열었습니다.",
+  "agent.routines.runNow.running":
+    "이미 도는 회차가 있어 새로 열지 않았습니다.",
+  "agent.routines.runNow.blocked": "회차를 열지 않았습니다: {reason}",
+  "agent.routines.refused.routine_changed":
+    "그 사이 루틴이 바뀌어 저장하지 않았습니다. 적은 글은 그대로 있습니다. 그래도 바꾸려면 아래의 지금 내용을 보고 다시 저장하세요.",
+  "agent.routines.refused.agent_deleted":
+    "에이전트가 삭제되어 이 루틴은 끝났습니다. 더는 고치거나 실행할 수 없습니다.",
   "agent.routines.refused.not_channel_member":
-    "이 비공개 채널에 있는 사람만 여기에 루틴을 만들거나 다시 켤 수 있습니다.",
+    "이 비공개 채널에 있는 사람만 여기에 루틴을 만들거나 고치거나 실행하거나 다시 켤 수 있습니다.",
   "agent.routines.refused.no_run_left":
     "한 번 도는 일정의 시각이 이미 지났습니다.",
   "agent.routines.refused.binding_not_channel":
@@ -74,6 +88,8 @@ export const agentRoutinesKo = {
   "agent.routines.detail.instructions": "할 일",
   "agent.routines.detail.instructionsHidden":
     "이 에이전트를 읽을 수 있는 사람만 할 일을 봅니다.",
+  "agent.routines.detail.madeFromSearch":
+    "검색으로 찾은 글에서 만듦: {channels} ({day})",
   "agent.routines.detail.readOnly": "읽기만 합니다",
   "agent.routines.detail.nextRun": "다음 회차",
   "agent.routines.detail.pausedWhy": "멈춘 까닭",
@@ -100,6 +116,7 @@ export const agentRoutinesKo = {
   "agent.routines.run.state.failed": "실패",
   "agent.routines.run.state.unknown": "알 수 없음",
   "agent.routines.run.serverDown": "서버가 쉼, {count}번",
+  "agent.routines.run.manual": "직접 실행",
   "agent.routines.run.reason.previous_run_open":
     "앞 회차가 아직 열려 있었습니다",
   "agent.routines.run.reason.failed": "회차가 실패했습니다",
@@ -158,6 +175,8 @@ export const agentRoutinesKo = {
     "채널이 다른 조직과 공유됐는지 확인하지 못함 {count}",
   "agent.routines.run.unposted.refused":
     "Slack이 받지 않아 다음 회차에 다시 제안할 수 있음 {count}",
+  "agent.routines.run.unread":
+    "바뀌었는지 GitHub에서 읽지 못해 다음 회차에 다시 볼 대상 {count}",
   "agent.routines.month": "이번 달",
   "agent.routines.month.counts":
     "회차 {runs} · 제안 {proposals} · 시작됨 {started}",
@@ -171,12 +190,30 @@ export const agentRoutinesKo = {
   "agent.routines.proposals.lookedAt": "본 곳: {channels} (지난 하루)",
   "agent.routines.run.proposals.noneUp": "제안 {count}건 · 올리지 못함",
   "agent.routines.run.channelSkipped": "{channel} 건너뜀:",
+  "agent.routines.run.channel.private_channel":
+    "비공개 채널이거나 에이전트에게 보이지 않음",
+  "agent.routines.run.channel.external_shared": "다른 회사와 공유된 채널",
+  "agent.routines.run.channel.sharing_unconfirmed":
+    "다른 회사와 공유됐는지 확인하지 못함",
+  "agent.routines.run.channel.channel_off": "이 채널에서 에이전트가 꺼져 있음",
+  "agent.routines.run.channel.not_in_channel":
+    "에이전트가 채널에 들어가 있지 않음",
+  "agent.routines.run.channel.outsiders_here":
+    "제안을 올릴 채널에 회사 밖 사람이 있음",
+  "agent.routines.run.channel.unavailable": "제때 읽지 못함",
+  "agent.routines.run.unreadPlace": "보지 못함 · {place}:",
+  "agent.routines.run.unreadPlace.only": "보지 못함 · {place}",
+  "agent.routines.run.unreadPlace.refused": "GitHub이 읽기를 거절함",
+  "agent.routines.run.unreadPlace.failed": "읽다가 실패함",
+  "agent.routines.run.unreadPlace.not_read": "이 회차에는 읽지 않음",
+  "agent.routines.run.unreadPlace.turned_off":
+    "에이전트 설정에서 꺼졌거나 빠짐",
+  "agent.routines.run.unreadPlace.not_yet": "아직 볼 수 없음",
   "agent.routines.source.channels": "Slack 채널 {channels}",
   "agent.routines.place.home": "홈 채널 {channel}",
   "agent.routines.place.homeWhy":
     "다른 채널을 보는 둘러보기는 홈 채널에 제안합니다",
   "agent.routines.place.noHome": "홈 채널이 없음",
-  "agent.routines.pick.open": "편집",
   "agent.routines.pick.title": "볼 채널",
   "agent.routines.pick.hint":
     "공개 채널만 고를 수 있습니다. 들어가지 않은 채널을 고르면 에이전트가 그 채널에 들어가고, 채널 사람들에게 보입니다.",
@@ -213,6 +250,10 @@ export const agentRoutinesKo = {
   "agent.routines.form.title": "루틴 만들기",
   "agent.routines.form.hint":
     "회차마다 고른 채널 맨 위에 공지 한 줄을 올리고, 그 스레드에서 새 세션을 엽니다.",
+  "agent.routines.form.editTitle": "루틴 고치기",
+  "agent.routines.form.editHint":
+    "저장하면 이 할 일은 저장한 사람이 시킨 일이 되고, 다음 회차부터 고친 대로 돕니다. 이미 도는 회차는 앞의 할 일로 끝납니다.",
+  "agent.routines.form.now": "지금 저장된 내용",
   "agent.routines.form.name": "이름",
   "agent.routines.form.instructions": "할 일",
   "agent.routines.form.instructionsHint":
@@ -318,8 +359,22 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.deleteTitle": "Delete {name}",
   "agent.routines.deleteConsequence":
     "It opens no more runs and leaves the list. Its runs stay on record, and a run already open goes on. This cannot be undone.",
+  "agent.routines.outsideChannel":
+    "Only people in a private channel can edit its routines, change the channels they watch, run them or turn them on. You are not confirmed to be in this one's channel, so for now you can only pause or delete it.",
+  "agent.routines.menu": "{name} menu",
+  "agent.routines.edit": "Edit",
+  "agent.routines.edited": "Saved.",
+  "agent.routines.runNow": "Run now",
+  "agent.routines.runNow.opened": "Opened a run.",
+  "agent.routines.runNow.running":
+    "No new run was opened: one is running already.",
+  "agent.routines.runNow.blocked": "No run was opened: {reason}",
+  "agent.routines.refused.routine_changed":
+    "Not saved: the routine changed in the meantime. What you wrote is still here. To change it anyway, look at what it says now below and save again.",
+  "agent.routines.refused.agent_deleted":
+    "This routine ended because its agent was deleted. It can't be changed or run anymore.",
   "agent.routines.refused.not_channel_member":
-    "Only someone in this private channel can make a routine here or turn theirs on again.",
+    "Only someone in this private channel can make, edit, run or turn on a routine here.",
   "agent.routines.refused.no_run_left":
     "The time of this one-time schedule has passed.",
   "agent.routines.refused.binding_not_channel":
@@ -334,6 +389,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.detail.instructions": "Task",
   "agent.routines.detail.instructionsHidden":
     "Only people who can read this agent see the task.",
+  "agent.routines.detail.madeFromSearch":
+    "Made from posts found by search: {channels} ({day})",
   "agent.routines.detail.readOnly": "Read-only",
   "agent.routines.detail.nextRun": "Next run",
   "agent.routines.detail.pausedWhy": "Paused because",
@@ -360,6 +417,7 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.state.failed": "Failed",
   "agent.routines.run.state.unknown": "Unknown",
   "agent.routines.run.serverDown": "Server down, {count} times",
+  "agent.routines.run.manual": "Run by hand",
   "agent.routines.run.reason.previous_run_open":
     "The previous run was still open",
   "agent.routines.run.reason.failed": "The run failed",
@@ -419,6 +477,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
     "could not check whether another organization shares the channel {count}",
   "agent.routines.run.unposted.refused":
     "Slack did not take it, can be proposed again next run {count}",
+  "agent.routines.run.unread":
+    "could not read from GitHub whether it changed, looked at again next run {count}",
   "agent.routines.month": "This month",
   "agent.routines.month.counts":
     "Runs {runs} · Proposals {proposals} · Started {started}",
@@ -433,12 +493,29 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.proposals.lookedAt": "Looked at: {channels} (last day)",
   "agent.routines.run.proposals.noneUp": "Proposals: {count} · not posted",
   "agent.routines.run.channelSkipped": "Skipped {channel}:",
+  "agent.routines.run.channel.private_channel":
+    "it is private, or the agent cannot see it",
+  "agent.routines.run.channel.external_shared": "another company shares it",
+  "agent.routines.run.channel.sharing_unconfirmed":
+    "whether another company shares it could not be checked",
+  "agent.routines.run.channel.channel_off": "the agent is turned off there",
+  "agent.routines.run.channel.not_in_channel": "the agent is not in it",
+  "agent.routines.run.channel.outsiders_here":
+    "someone from outside the company is in the channel proposals go to",
+  "agent.routines.run.channel.unavailable": "it could not be read in time",
+  "agent.routines.run.unreadPlace": "Not looked at · {place}:",
+  "agent.routines.run.unreadPlace.only": "Not looked at · {place}",
+  "agent.routines.run.unreadPlace.refused": "GitHub refused the read",
+  "agent.routines.run.unreadPlace.failed": "reading it failed",
+  "agent.routines.run.unreadPlace.not_read": "not read in this run",
+  "agent.routines.run.unreadPlace.turned_off":
+    "turned off or removed in the agent's settings",
+  "agent.routines.run.unreadPlace.not_yet": "it cannot be read yet",
   "agent.routines.source.channels": "Slack channels {channels}",
   "agent.routines.place.home": "Home channel {channel}",
   "agent.routines.place.homeWhy":
     "A look-around that watches other channels proposes in the home channel",
   "agent.routines.place.noHome": "No home channel",
-  "agent.routines.pick.open": "Edit",
   "agent.routines.pick.title": "Channels to watch",
   "agent.routines.pick.hint":
     "Only public channels can be picked. If the agent hasn't joined one, it joins, and people in the channel see that.",
@@ -477,6 +554,10 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.form.title": "Create a routine",
   "agent.routines.form.hint":
     "Each run posts one notice at the top of the chosen channel and opens a new session in its thread.",
+  "agent.routines.form.editTitle": "Edit routine",
+  "agent.routines.form.editHint":
+    "Once saved, the task is asked for by whoever saved it, and runs follow the change from the next one on. A run already open finishes with the task it was given.",
+  "agent.routines.form.now": "What is saved now",
   "agent.routines.form.name": "Name",
   "agent.routines.form.instructions": "Task",
   "agent.routines.form.instructionsHint": "What the agent is sent at each run.",
@@ -583,8 +664,22 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.deleteTitle": "{name} を削除",
   "agent.routines.deleteConsequence":
     "これ以上実行を開かず、一覧から消えます。実行記録は残り、すでに開いている回は続きます。元に戻せません。",
+  "agent.routines.outsideChannel":
+    "非公開チャンネルのルーティンの編集、見るチャンネルの変更、実行、再開ができるのは、そのチャンネルに参加している人だけです。参加していることを確認できないため、今できるのは一時停止と削除だけです。",
+  "agent.routines.menu": "{name} のメニュー",
+  "agent.routines.edit": "編集",
+  "agent.routines.edited": "保存しました。",
+  "agent.routines.runNow": "今すぐ実行",
+  "agent.routines.runNow.opened": "実行を1回開きました。",
+  "agent.routines.runNow.running":
+    "すでに実行中の回があるため、新しく開きませんでした。",
+  "agent.routines.runNow.blocked": "実行を開きませんでした: {reason}",
+  "agent.routines.refused.routine_changed":
+    "その間にルーティンが変わったため、保存しませんでした。入力した内容は残っています。それでも変えるには、下の今の内容を見てからもう一度保存してください。",
+  "agent.routines.refused.agent_deleted":
+    "エージェントが削除されたため、このルーティンは終了しました。変更や実行はもうできません。",
   "agent.routines.refused.not_channel_member":
-    "この非公開チャンネルに参加している人だけが、ここでルーティンを作成したり再開したりできます。",
+    "この非公開チャンネルに参加している人だけが、ここでルーティンを作成、編集、実行、再開できます。",
   "agent.routines.refused.no_run_left":
     "1回だけのスケジュールの時刻はすでに過ぎています。",
   "agent.routines.refused.binding_not_channel":
@@ -599,6 +694,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.detail.instructions": "タスク",
   "agent.routines.detail.instructionsHidden":
     "このエージェントを読める人だけがタスクを見られます。",
+  "agent.routines.detail.madeFromSearch":
+    "検索で見つけた投稿から作成: {channels} ({day})",
   "agent.routines.detail.readOnly": "読み取りのみ",
   "agent.routines.detail.nextRun": "次回の実行",
   "agent.routines.detail.pausedWhy": "停止の理由",
@@ -625,6 +722,7 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.state.failed": "失敗",
   "agent.routines.run.state.unknown": "不明",
   "agent.routines.run.serverDown": "サーバー停止、{count}回",
+  "agent.routines.run.manual": "手動で実行",
   "agent.routines.run.reason.previous_run_open": "前の回がまだ開いていました",
   "agent.routines.run.reason.failed": "実行に失敗しました",
   "agent.routines.run.reason.agent_stopped": "エージェントが停止していました",
@@ -682,6 +780,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
     "チャンネルが他の組織と共有されているか確認できず {count}",
   "agent.routines.run.unposted.refused":
     "Slackに受け付けられず、次の回で再び提案可能 {count}",
+  "agent.routines.run.unread":
+    "変更の有無をGitHubから読み取れず、次の回で再確認する対象 {count}",
   "agent.routines.month": "今月",
   "agent.routines.month.counts":
     "実行 {runs} · 提案 {proposals} · 開始済み {started}",
@@ -695,12 +795,30 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.proposals.lookedAt": "確認した場所: {channels} (過去1日)",
   "agent.routines.run.proposals.noneUp": "提案{count}件・投稿できず",
   "agent.routines.run.channelSkipped": "{channel} をスキップ:",
+  "agent.routines.run.channel.private_channel":
+    "非公開か、エージェントから見えない",
+  "agent.routines.run.channel.external_shared": "ほかの会社と共有されている",
+  "agent.routines.run.channel.sharing_unconfirmed":
+    "ほかの会社と共有されているか確認できず",
+  "agent.routines.run.channel.channel_off":
+    "このチャンネルではエージェントがオフ",
+  "agent.routines.run.channel.not_in_channel": "エージェントが参加していない",
+  "agent.routines.run.channel.outsiders_here":
+    "提案を投稿するチャンネルに社外の人がいる",
+  "agent.routines.run.channel.unavailable": "時間内に読めず",
+  "agent.routines.run.unreadPlace": "確認できなかった場所 · {place}:",
+  "agent.routines.run.unreadPlace.only": "確認できなかった場所 · {place}",
+  "agent.routines.run.unreadPlace.refused": "GitHub が読み取りを拒否",
+  "agent.routines.run.unreadPlace.failed": "読み取りに失敗",
+  "agent.routines.run.unreadPlace.not_read": "この実行では読んでいない",
+  "agent.routines.run.unreadPlace.turned_off":
+    "エージェントの設定でオフか、外されている",
+  "agent.routines.run.unreadPlace.not_yet": "まだ確認できない",
   "agent.routines.source.channels": "Slack チャンネル {channels}",
   "agent.routines.place.home": "ホームチャンネル {channel}",
   "agent.routines.place.homeWhy":
     "ほかのチャンネルを見る見回りは、ホームチャンネルに提案します",
   "agent.routines.place.noHome": "ホームチャンネルなし",
-  "agent.routines.pick.open": "編集",
   "agent.routines.pick.title": "見るチャンネル",
   "agent.routines.pick.hint":
     "選べるのは公開チャンネルだけです。参加していないチャンネルを選ぶと、エージェントが参加し、チャンネルの人に表示されます。",
@@ -737,6 +855,10 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.form.title": "ルーティンを作成",
   "agent.routines.form.hint":
     "回ごとに選んだチャンネルの先頭にお知らせを1件投稿し、そのスレッドで新しいセッションを開きます。",
+  "agent.routines.form.editTitle": "ルーティンを編集",
+  "agent.routines.form.editHint":
+    "保存すると、このタスクは保存した人の依頼になり、次回の実行から変更した内容で動きます。すでに実行中の回は前のタスクのまま終わります。",
+  "agent.routines.form.now": "今保存されている内容",
   "agent.routines.form.name": "名前",
   "agent.routines.form.instructions": "タスク",
   "agent.routines.form.instructionsHint": "回ごとにエージェントへ送る文です。",

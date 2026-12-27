@@ -10,7 +10,6 @@ type PermissionRequest = Extract<PendingRequest, { kind: "permission" }>;
 export interface InputViewNames {
   readonly tool: string;
   readonly change: string;
-  readonly branch: string;
   readonly reason: string;
 }
 
@@ -31,7 +30,7 @@ export function InputView({
   const details = request.summary?.details ?? [];
   const raw = (
     <CodeBlock className="max-h-60 overflow-y-auto">
-      {inputText(request.input)}
+      {inputText(request.input, request.tool)}
     </CodeBlock>
   );
   return (

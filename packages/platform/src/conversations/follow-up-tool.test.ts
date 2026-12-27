@@ -9,6 +9,7 @@ import type {
   SlackUserKind,
 } from "@werft-ai/contracts";
 import type { FollowUpToolArgs } from "@werft-ai/contracts/follow-ups";
+import { FOLLOW_UP_WAKING } from "./follow-up-pass.ts";
 import { createFollowUpTool, type FollowUpChain } from "./follow-up-tool.ts";
 import type {
   ConversationReadToolStore,
@@ -69,9 +70,15 @@ function rig(
     sharing?: SlackChannelSharing | null | "unbound";
     budget?: typeof TAKES | null;
     arm?: (input: FollowUpArmInput) => FollowUpArm;
-    open?: boolean;
+    /** One is open in the thread: the asker's, or someone else's. */
+    open?: "theirs" | "another's";
     chain?: FollowUpChain;
     token?: ConversationRuntimeToken;
+    /** The asker's, as Slack says; not known when left out. */
+    timeZone?: string;
+    now?: number;
+    /** `built`: as the constant of this build has it. */
+    waking?: typeof FOLLOW_UP_WAKING | "built";
   } = {},
 ) {
   const seen = {
@@ -82,7 +89,9 @@ function rig(
     armingRead: 0,
     armed: [] as FollowUpArmInput[],
     cancelled: [] as FollowUpCancelInput[],
+    zonesOf: [] as unknown[],
   };
+  const at = options.now ?? NOW;
   const arming: FollowUpArming | null =
     options.arming === null
       ? null
@@ -112,7 +121,7 @@ function rig(
           options.arm?.(input) ?? {
             outcome: "armed",
             followUp: {
-              dueAt: NOW + input.afterMinutes * 60_000,
+              dueAt: at + input.afterMinutes * 60_000,
             } as FollowUpRecord,
             replacedNote: null,
           }
@@ -120,10 +129,11 @@ function rig(
       },
       cancelAtomic: async (input) => {
         seen.cancelled.push(input);
-        return options.open === true
+        return options.open === "theirs"
           ? { followUp: {} as FollowUpRecord, turn: "none" }
           : null;
       },
+      openIn: async () => options.open !== undefined,
     },
     sharingOf: async () =>
       options.sharing === undefined ? "internal" : options.sharing,
@@ -136,14 +146,20 @@ function rig(
     chains: {
       chainOf: async () => options.chain ?? { thread: [], lastPersonAt: NOW },
     },
-    now: () => new Date(NOW),
+    ...(options.waking === "built" ? {} : { waking: options.waking ?? "on" }),
+    timeZoneOf: async (asker) => {
+      seen.zonesOf.push(asker);
+      return options.timeZone ?? null;
+    },
+    now: () => new Date(at),
   });
-  const call = (args: FollowUpToolArgs) =>
+  const call = (args: FollowUpToolArgs, localUntil?: true) =>
     tool.call({
       runtimeId: id() as ConversationRuntimeId,
       turnId: turn.turnId,
       leaseId: id() as ConversationTurnLeaseId,
       args,
+      ...(localUntil && { localUntil }),
       ...(options.token === undefined ? {} : { token: options.token }),
     });
   return { call, seen };
@@ -191,6 +207,56 @@ describe("a person's call in a channel's thread", () => {
     });
   });
 
+  test("set again for another time with its own note, it hands back no note to fold in", async () => {
+    const { call } = rig(person(), {
+      arm: () => ({
+        outcome: "armed",
+        followUp: { dueAt: NOW + 60_000 } as FollowUpRecord,
+        replacedNote: SET.note,
+      }),
+    });
+    expect(await call(SET)).toMatchObject({ replaced_note: null });
+  });
+
+  test("a runtime that takes it is told now and the time set on the asker's clock, where the date is not UTC's; in UTC, and saying so, when theirs is not known", async () => {
+    // 08:00 on the 28th in Tokyo; nine there the next day is 25 hours on.
+    const now = Date.parse("2026-12-27T23:00:00.000Z");
+    const nine = { ...SET, after_minutes: 25 * 60 };
+    const turn = person();
+    const { call, seen } = rig(turn, { timeZone: "Asia/Tokyo", now });
+    const set = {
+      outcome: "set",
+      due_at: "2026-12-29T00:00:00.000Z",
+      replaced_note: null,
+    } as const;
+    // One of an older build, which refuses a field it does not know.
+    expect(await call(nine)).toEqual(set);
+    expect(seen.zonesOf).toEqual([]);
+    expect(await call(nine, true)).toEqual({
+      ...set,
+      now_local: "2026-12-28 08:00 (Asia/Tokyo)",
+      due_local: "2026-12-29 09:00 (Asia/Tokyo)",
+    });
+    expect(seen.zonesOf).toEqual([
+      {
+        workspaceId: turn.workspaceId,
+        agentId: turn.agentId,
+        askedBy: { kind: "user", id: turn.requester.id },
+      },
+    ]);
+    expect(await rig(person(), { now }).call(nine, true)).toEqual({
+      ...set,
+      now_local: "2026-12-27 23:00 (UTC)",
+      due_local: "2026-12-29 00:00 (UTC)",
+    });
+  });
+
+  test("a person's own may come within the hour", async () => {
+    const { call, seen } = rig(person());
+    expect((await call({ ...SET, after_minutes: 1 })).outcome).toBe("set");
+    expect(seen.armed).toHaveLength(1);
+  });
+
   test("the store is asked about the turn's own workspace and agent, under the runtime's token", async () => {
     const turn = person();
     const token = { id: id(), seat: "seat-a", origin: "env" as const };
@@ -221,14 +287,21 @@ describe("a person's call in a channel's thread", () => {
 
   test("cancels the thread's open follow-up as the agent, and says when none was set", async () => {
     const turn = person();
-    const open = rig(turn, { open: true });
+    const open = rig(turn, { open: "theirs" });
     expect(await open.call({ action: "cancel" })).toEqual({
       outcome: "cancelled",
     });
     expect(open.seen.cancelled).toEqual([
       {
         workspaceId: turn.workspaceId,
-        target: { agentId: turn.agentId, topicId: turn.topicId },
+        target: {
+          agentId: turn.agentId,
+          topicId: turn.topicId,
+          asker: {
+            askedBy: { kind: "user", id: turn.requester.id },
+            turnId: turn.turnId,
+          },
+        },
         by: { kind: "agent" },
       },
     ]);
@@ -237,6 +310,42 @@ describe("a person's call in a channel's thread", () => {
       outcome: "none_set",
     });
     expect(none.seen.armed).toEqual([]);
+  });
+
+  test("another person's open one is neither moved nor taken back, and they are told there is one", async () => {
+    const { call } = rig(person(), {
+      open: "another's",
+      arm: () => ({ outcome: "set_by_another" }),
+    });
+    for (const args of [SET, { action: "cancel" } as const]) {
+      expect(await call(args)).toEqual({
+        outcome: "refused",
+        reason: "set_by_another",
+      });
+    }
+  });
+});
+
+describe("while follow-ups are not woken", () => {
+  test("a set is refused and writes nothing; one set before is still cancelled", async () => {
+    const { call, seen } = rig(person(), {
+      waking: "record",
+      open: "theirs",
+    });
+    expect(await call(SET)).toEqual({
+      outcome: "refused",
+      reason: "tool_not_allowed",
+    });
+    expect(seen.armed).toEqual([]);
+    expect(await call({ action: "cancel" })).toEqual({ outcome: "cancelled" });
+    expect(seen.cancelled).toHaveLength(1);
+  });
+
+  test("the tool built with no word of its own goes by the constant, so turning it on lets a set through", async () => {
+    const { call } = rig(person(), { waking: "built" });
+    expect((await call(SET)).outcome).toBe(
+      FOLLOW_UP_WAKING === "on" ? "set" : "refused",
+    );
   });
 });
 
@@ -374,6 +483,27 @@ describe("a woken turn", () => {
     expect(seen.armed).toMatchObject([{ hold: "waits_for_person" }]);
   });
 
+  test("its own next one is an hour from now or later: a sooner one is refused with the earliest time on the asker's clock, and nothing is written", async () => {
+    const options = {
+      arming: { wokenFor: asker },
+      timeZone: "Asia/Tokyo",
+    };
+    const soon = rig(agentTurn(), options);
+    const sooner = { ...SET, after_minutes: 59.9 };
+    expect(await soon.call(sooner, true)).toEqual({
+      outcome: "refused",
+      reason: "too_soon",
+      earliest_local: "2026-12-16 19:00 (Asia/Tokyo)",
+    });
+    expect(soon.seen.zonesOf).toMatchObject([{ askedBy: asker }]);
+    expect(await soon.call(sooner)).toEqual({
+      outcome: "refused",
+      reason: "too_soon",
+    });
+    expect(soon.seen.armed).toEqual([]);
+    expect((await rig(agentTurn(), options).call(SET)).outcome).toBe("set");
+  });
+
   test("its author was judged when the chain began: set with none kept on the woken turn", async () => {
     const { call, seen } = rig(agentTurn(), {
       arming: { wokenFor: asker, authorKind: null },
@@ -383,11 +513,14 @@ describe("a woken turn", () => {
   });
 
   test("may cancel its thread's follow-up", async () => {
-    const { call } = rig(agentTurn(), {
+    const { call, seen } = rig(agentTurn(), {
       arming: { wokenFor: asker },
-      open: true,
+      open: "theirs",
     });
     expect(await call({ action: "cancel" })).toEqual({ outcome: "cancelled" });
+    expect(seen.cancelled).toMatchObject([
+      { target: { asker: { askedBy: asker } } },
+    ]);
   });
 });
 

@@ -10,6 +10,7 @@ import {
   type FollowUpWorld,
   followUpArm,
   followUpArmInput,
+  followUpAsker,
   followUpHeld,
   followUpPlace,
   followUpThread,
@@ -109,7 +110,7 @@ integration("follow-ups racing on PostgreSQL", () => {
           target:
             i % 2 === 0
               ? { id: armed.followUp.id }
-              : { agentId: world.agentId, topicId },
+              : { agentId: world.agentId, topicId, asker: followUpAsker() },
           by:
             i % 2 === 0 ? { kind: "person", userId: null } : { kind: "agent" },
         }),

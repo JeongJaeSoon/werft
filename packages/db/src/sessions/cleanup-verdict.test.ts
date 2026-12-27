@@ -17,6 +17,7 @@ const STATES: readonly CleanupState[] = [
 ];
 const KEEPS: readonly CleanupKeep[] = [
   "none",
+  "hidden",
   "person",
   "running",
   "recovery",
@@ -100,8 +101,8 @@ describe("cleanupVerdict, every combination of what it reads", () => {
   const facts = everyFact();
   const notKept = (f: CleanupFacts) => f.keep === "none";
 
-  test("answers as the transition table, row by row, for all 2304", () => {
-    expect(facts).toHaveLength(2 * 6 * 2 * 2 * 2 * 2 * 2 * 6);
+  test("answers as the transition table, row by row, for all 2688", () => {
+    expect(facts).toHaveLength(2 * 6 * 2 * 2 * 2 * 2 * 2 * 7);
     const differing = facts.flatMap((f) => {
       const row = TABLE.find(([, matches]) => matches(f));
       const verdict = cleanupVerdict(f);
@@ -110,7 +111,7 @@ describe("cleanupVerdict, every combination of what it reads", () => {
     expect(differing).toEqual([]);
   });
 
-  test("tells 32, waits on 200, lets 336 go, deletes 1, and leaves the rest", () => {
+  test("tells 32, waits on 240, lets 392 go, deletes 1, and leaves the rest", () => {
     const counts: Record<string, number> = {};
     for (const f of facts) {
       const verdict = cleanupVerdict(f);
@@ -118,10 +119,10 @@ describe("cleanupVerdict, every combination of what it reads", () => {
     }
     expect(counts).toEqual({
       notify: 32,
-      wait: 200,
-      release: 336,
+      wait: 240,
+      release: 392,
       delete: 1,
-      none: 1735,
+      none: 2023,
     });
   });
 

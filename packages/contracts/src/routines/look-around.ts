@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { LookAroundChannelSkip } from "../api/routines.ts";
 
 // A look-around routine reads the places it watches on each run and proposes
 // work it finds there; a person starts each proposal. Types only, like the
@@ -47,3 +48,16 @@ export type LookAroundItem =
 
 /** A proposal's target: its place and its item, as one comparable string. */
 export type LookAroundTargetKey = string & z.$brand<"LookAroundTargetKey">;
+
+/**
+ * Why a run did not read one of its places: GitHub refused the reads, they
+ * failed, none was asked for, the agent's settings no longer let it, no run
+ * can read such a place yet, or a channel's own reason.
+ */
+export type LookAroundUnread =
+  | "refused"
+  | "failed"
+  | "not_read"
+  | "turned_off"
+  | "not_yet"
+  | LookAroundChannelSkip;

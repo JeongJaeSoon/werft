@@ -4,7 +4,7 @@ import {
   createEgressForwardService,
   type EgressClientAddress,
   type EgressForwardFinding,
-  type EgressTokenElsewhere,
+  type EgressTraceElsewhere,
   egressClientAddressOf,
   forwardHostOf,
   type SessionCatalog,
@@ -16,6 +16,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { agentIdOfRelease } from "../agents/index.ts";
 import { createPostgresTurnInterrupts } from "../index.ts";
+import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
 import {
   agents,
@@ -30,6 +31,8 @@ import {
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
+import { routineInput } from "../testing/routines.ts";
+import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { cutTurnTrace } from "./cut-turn-trace.ts";
@@ -78,7 +81,7 @@ afterEach(async () => {
 
 /**
  * A claimed attempt whose session is its agent's workspace's, and what the
- * proxy's question finds with its `egress_report` token.
+ * proxy's question finds with its egress trace ID.
  */
 async function asking() {
   const worker = await claimedSession(db, gateway, OWNER);
@@ -204,6 +207,72 @@ async function anotherAgent(workspaceId: string): Promise<string> {
   });
   return id;
 }
+
+describe("an attempt a look-around run's turn runs on", () => {
+  test("[보안] is answered as one that only reads, and a person's turn on a worker of its own is not", async () => {
+    const { worker, attemptId, workspaceId, tokenOf } = await asking();
+    const { linkId } = await fixtureSessionThread(db, worker.sessionId);
+    const [link] = await db
+      .select()
+      .from(schema.sessionLinks)
+      .where(eq(schema.sessionLinks.id, linkId));
+    if (!link) throw new Error("no link");
+    const routine = (kind: "look_around" | "task") =>
+      createPostgresRoutineStore(db).create(
+        routineInput(
+          { ...link, sessionId: worker.sessionId },
+          {
+            kind,
+            sources:
+              kind === "task"
+                ? null
+                : [{ id: crypto.randomUUID(), kind: "past_tasks" }],
+          },
+        ),
+      );
+    /** The attempt's one turn, and whose it is. */
+    const runs = (requesterKind: string, requesterId: string) =>
+      db
+        .update(turns)
+        .set({
+          status: "running",
+          attemptId,
+          startedAt: new Date(),
+          requesterKind,
+          requesterId,
+        })
+        .where(eq(turns.sessionId, worker.sessionId));
+    const read = createPostgresEgressForwardRead(db);
+    const tokenHash = await tokenOf("egress_report");
+    const ask = (proxy: { entryRules: boolean; readsOnly?: boolean }) =>
+      read.find({ tokenHash, host: "api.example.com", port: 443, ...proxy });
+    const now = { entryRules: true, readsOnly: true };
+    const olderProxies = [{ entryRules: true }, { entryRules: false }];
+    const listed = { outcome: "listed", workspaceId, network: "public" };
+    await row({ workspaceId });
+
+    await runs("routine", (await routine("look_around")).id);
+    expect(await ask(now)).toEqual({ ...listed, readsOnly: true } as never);
+    // A proxy that would let a write through is not opened the address.
+    for (const older of olderProxies) {
+      expect(await ask(older)).toEqual({ outcome: "unlisted" });
+    }
+    expect(
+      await read.find({ tokenHash, host: "no.example.com", port: 443, ...now }),
+    ).toEqual({ outcome: "unlisted" });
+
+    // The person's turn goes to a worker that ran none of the run's turns.
+    for (const [kind, id] of [
+      ["user", crypto.randomUUID()],
+      ["routine", (await routine("task")).id],
+    ] as const) {
+      await runs(kind, id);
+      for (const proxy of [now, ...olderProxies]) {
+        expect(await ask(proxy)).toEqual(listed as never);
+      }
+    }
+  });
+});
 
 describe("the proxy's question about a destination", () => {
   test("a workspace row opens for the attempt's session with its network", async () => {
@@ -694,7 +763,7 @@ async function forwarding(bindAt?: string) {
   const asked = await asking();
   await row({ workspaceId: asked.workspaceId });
   const tokenHash = await asked.tokenOf("egress_report");
-  const elsewhere: EgressTokenElsewhere[] = [];
+  const elsewhere: EgressTraceElsewhere[] = [];
   const service = createEgressForwardService({
     read: createPostgresEgressForwardRead(db),
     binding: createPostgresEgressForwardBinding(db),

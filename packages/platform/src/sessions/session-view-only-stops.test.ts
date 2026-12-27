@@ -40,6 +40,7 @@ function stopsOf() {
       originOf: async () => ({ creatorUserId: STARTER, creatorApiKeyId: null }),
       cleanedUp: async () => null,
       privateChannels: async () => [],
+      hiddenByAdmin: async () => false,
       shareAccess: async () => "view",
     },
   });

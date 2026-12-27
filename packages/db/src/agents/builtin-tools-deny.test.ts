@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { builtinToolsDenyOf } from "../access-control/agent-caller-limits.ts";
+import {
+  builtinToolsDenyOf,
+  pinnedLimitOf,
+} from "../access-control/agent-caller-limits.ts";
 
 const pinned = (tools_deny: unknown) => ({
   v: 1,
@@ -8,6 +11,15 @@ const pinned = (tools_deny: unknown) => ({
   mcp_servers: null,
   credentials_deny: [],
   revision: 1,
+});
+
+test("a pinned limit is read whatever it says of the retired credentials_deny", () => {
+  const { credentials_deny: _, ...without } = pinned(["Bash"]);
+  const filled = { ...without, credentials_deny: ["notion"] };
+  for (const limit of [without, filled]) {
+    expect(pinnedLimitOf(limit)?.tools_deny).toEqual(["Bash"]);
+  }
+  expect(pinnedLimitOf({ ...without, tools_deny: "Bash" })).toBeNull();
 });
 
 describe("builtinToolsDenyOf", () => {

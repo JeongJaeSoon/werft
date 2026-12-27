@@ -4,6 +4,7 @@ import type {
   ListApiConnectionsResponse,
   PutApiConnectionKeyRequest,
   PutApiConnectionKeyResponse,
+  UpdateApiConnectionRequest,
 } from "@werft-ai/contracts";
 import {
   ACTOR_INACTIVE,
@@ -13,6 +14,7 @@ import {
   consoleUserOf,
   NOT_FOUND,
   OUTRANKED,
+  readsPresentTeamOnly,
   requirePermitted,
   SECRET_STORE_OFF,
   SessionServiceError,
@@ -31,6 +33,20 @@ type Result<T, Fault extends string = never> =
   | { saved: T }
   | { refused: Refusal | Fault };
 
+/** The requests a connection's key goes with, as they are stored. */
+export type ApiConnectionRules = EgressEntryRules & { followsAllowed: boolean };
+
+/** With no methods and no paths named, the key also goes as is allowed apart. */
+export function apiConnectionRulesOf(
+  named: Parameters<typeof egressEntryRulesOf>[0],
+): ApiConnectionRules {
+  const rules = egressEntryRulesOf(named);
+  return {
+    ...rules,
+    followsAllowed: named.methods == null && rules.pathPatterns.length === 0,
+  };
+}
+
 // A write names its level: the workspace's (null) or one agent's. It finds
 // only that level's connections.
 export interface ApiConnectionStore {
@@ -38,10 +54,23 @@ export interface ApiConnectionStore {
     caller: Caller,
     agentId: string | null,
     request: CreateApiConnectionRequest,
-    rules: EgressEntryRules,
+    rules: ApiConnectionRules,
   ): Promise<
-    Result<{ id: string }, "name_taken" | "env_name_taken" | "env_name_refused">
+    Result<
+      { id: string },
+      | "name_taken"
+      | "env_name_taken"
+      | "env_name_refused"
+      /** Werft's own credentials go there, so the key never would. */
+      | "credential_route_host"
+    >
   >;
+  /** Changes which requests a connection of the workspace's goes with. */
+  setRules(
+    caller: Caller,
+    connectionId: string,
+    rules: ApiConnectionRules,
+  ): Promise<Result<{ id: string }>>;
   putKey(
     caller: Caller,
     agentId: string | null,
@@ -56,10 +85,12 @@ export interface ApiConnectionStore {
     connectionId: string,
   ): Promise<Result<{ id: string }>>;
   list(workspaceId: string): Promise<ListApiConnectionsResponse>;
-  listForAgent(
-    workspaceId: string,
-    agentId: string,
-  ): Promise<ListAgentApiConnectionsResponse | null>;
+  /** `presentTeamOnly` tells no use of before its managing team came to it. */
+  listForAgent(agent: {
+    workspaceId: string;
+    agentId: string;
+    presentTeamOnly: boolean;
+  }): Promise<ListAgentApiConnectionsResponse | null>;
 }
 
 function invalid(reason: string, message: string) {
@@ -142,6 +173,12 @@ export function createApiConnectionService(deps: {
           );
         }
       }
+      const keyed = request.fields.filter(({ value }) => value !== undefined);
+      if (keyed.length > 0 && keyed.length < request.fields.length)
+        throw invalid(
+          "fields_mismatch",
+          "A key has a value for every field of the connection",
+        );
       const hosts = new Set(
         request.hosts.map(({ host, port }) => `${host}:${port ?? 443}`),
       );
@@ -155,7 +192,22 @@ export function createApiConnectionService(deps: {
           caller,
           agentId,
           request,
-          egressEntryRulesOf(request),
+          apiConnectionRulesOf(request),
+        ),
+      );
+    },
+
+    async update(
+      caller: Caller,
+      connectionId: string,
+      request: UpdateApiConnectionRequest,
+    ) {
+      await requireManager(caller, null);
+      return savedValue(
+        await store.setRules(
+          caller,
+          connectionId,
+          apiConnectionRulesOf(request),
         ),
       );
     },
@@ -190,7 +242,15 @@ export function createApiConnectionService(deps: {
 
     async listForAgent(caller: Caller, agentId: string) {
       await requireManager(caller, agentId);
-      const listed = await store.listForAgent(caller.ownerId, agentId);
+      const listed = await store.listForAgent({
+        workspaceId: caller.ownerId,
+        agentId,
+        presentTeamOnly: await readsPresentTeamOnly(
+          authorization,
+          caller,
+          "egress_access.read",
+        ),
+      });
       if (listed === null) throw NOT_FOUND();
       return listed;
     },

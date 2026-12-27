@@ -1,5 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type ApiError, unwrap } from "@werft-ai/client";
+import { unwrap } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
 import {
   Button,
@@ -17,16 +16,10 @@ import {
   Textarea,
 } from "@werft-ai/ui";
 import { useId, useState } from "react";
-import { useRole } from "../../auth/guard.tsx";
 import { MESSAGE_MAX_BYTES } from "../../auth/limits.ts";
 import { type MessageKey, useI18n } from "../../i18n/i18n.tsx";
-import {
-  labelOf,
-  type Routine,
-  routineRefusal,
-  routinesKey,
-  runsKey,
-} from "./routines.tsx";
+import { useRoutineSave } from "./routine-save.tsx";
+import { labelOf, type Routine } from "./routines.tsx";
 
 const HELD_REASON = {
   guest_instructions: "agent.routines.run.reason.guest_instructions",
@@ -79,30 +72,23 @@ function InstructionsDialog({
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
-  const queryClient = useQueryClient();
-  const role = useRole();
   const id = useId();
   const [text, setText] = useState(instructions);
-  const save = useMutation<unknown, ApiError, string>({
-    mutationFn: (saved) =>
+  const { save, refusal } = useRoutineSave(
+    routine,
+    (revision, saved: string) =>
       unwrap(
         client.PUT("/v1/routines/{id}/instructions", {
           params: { path: { id: routine.id } },
-          body: { instructions: saved },
+          // An older server gives no revision, and refuses a body with one.
+          body: {
+            instructions: saved,
+            ...(revision === undefined ? {} : { revision }),
+          },
         }),
       ),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: routinesKey(client, routine.agent_id),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: runsKey(client, routine.id),
-        }),
-      ]);
-      onClose();
-    },
-  });
+    onClose,
+  );
   const tooLong = utf8.encode(text).length > MESSAGE_MAX_BYTES;
   const problem = tooLong
     ? t("agent.routines.form.instructionsTooLong", {
@@ -142,9 +128,7 @@ function InstructionsDialog({
             {problem === null ? null : <FieldError>{problem}</FieldError>}
           </Field>
         </form>
-        {save.error ? (
-          <FieldError>{routineRefusal(t, save.error, role)}</FieldError>
-        ) : null}
+        {refusal}
         <DialogFooter>
           <DialogClose asChild>
             <Button type="button" variant="outline">

@@ -8,6 +8,8 @@ import {
   conversationIdSchema,
   conversationRuntimeIdSchema,
   conversationTurnLeaseIdSchema,
+  type RoutineTimeZone,
+  type SessionId,
 } from "@werft-ai/contracts";
 import {
   type AgentChannel,
@@ -30,9 +32,11 @@ import {
   conversations,
   conversationTurns,
   deletedSources,
+  hiddenConversations,
   lookAroundChannels,
   users,
 } from "../schema.ts";
+import { clockOfConversationTurn } from "../surface/turn-clock.ts";
 import {
   type RoutineWorld,
   RUN_READER,
@@ -80,7 +84,7 @@ describe("the channels of a look-around run on PostgreSQL", () => {
   const store = () => createPostgresLookAroundChannels(db);
 
   /** An open run of a routine that watches `C0SUPPORT`. */
-  async function opened() {
+  async function opened(input: Parameters<typeof routineInput>[1] = {}) {
     const source = {
       id: randomUUID(),
       kind: "channel" as const,
@@ -88,7 +92,11 @@ describe("the channels of a look-around run on PostgreSQL", () => {
     };
     const routines = createPostgresRoutineStore(db);
     const routine = await routines.create(
-      routineInput(world, { kind: "look_around", sources: [source] }),
+      routineInput(world, {
+        kind: "look_around",
+        sources: [source],
+        ...input,
+      }),
     );
     const claimed = await routines.claim(
       () => ({ start: Date.now(), skipped: null, nextRunAt: null }),
@@ -357,6 +365,55 @@ describe("the channels of a look-around run on PostgreSQL", () => {
     await db.delete(deletedSources);
   });
 
+  test("[보안] a line that rests on a post of a hidden thread is not handed on", async () => {
+    const { read } = await decided(report());
+    const hide = (
+      slackChannelId: string,
+      slackThreadTs: string,
+      workspaceId = world.workspaceId,
+    ) =>
+      db.insert(hiddenConversations).values({
+        id: randomUUID(),
+        workspaceId,
+        sessionId: randomUUID() as SessionId,
+        slackTeamId: TEAM,
+        slackChannelId,
+        slackThreadTs,
+        state: "hidden",
+        reason: "sensitive",
+        hiderSaw: true,
+        hiddenAt: new Date(),
+      });
+    await hide("C0OTHER", "100.000001");
+    await hide("C0SUPPORT", "100.000001", randomUUID());
+    expect((await read()).findings).toEqual([FINDING, OTHER]);
+    await hide("C0SUPPORT", "100.000003");
+    expect((await read()).findings).toEqual([FINDING]);
+
+    // A reply, by the thread it is in.
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      const topicId = randomUUID();
+      const own = sql`${world.workspaceId}::uuid, ${world.agentId}::uuid`;
+      await tx.execute(sql`
+        INSERT INTO conversation_topics (id, workspace_id, agent_id,
+          conversation_id, conversation_kind, slack_team_id, slack_channel_id,
+          slack_thread_ts)
+        VALUES (${topicId}::uuid, ${own}, ${home}::uuid, 'channel', ${TEAM},
+          'C0SUPPORT', '100.000000')`);
+      await tx.execute(sql`
+        INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,
+          seq, slack_team_id, slack_channel_id, slack_ts, requester_kind,
+          requester_id, turn_id)
+        VALUES (gen_random_uuid(), ${own}, ${topicId}::uuid, 1, ${TEAM},
+          'C0SUPPORT', '100.000001', 'slack_user', 'U1', 1)`);
+    });
+    expect((await read()).findings).toEqual([FINDING]);
+    await hide("C0SUPPORT", "100.000000");
+    expect((await read()).findings).toEqual([]);
+    await db.delete(hiddenConversations);
+  });
+
   test("[보안] a channel skipped after it was read keeps none of what was found", async () => {
     const { read } = await decided(report());
     await store().finish(await read(), {
@@ -422,6 +479,30 @@ describe("the channels of a look-around run on PostgreSQL", () => {
       ],
     ]);
     expect(JSON.stringify(page)).not.toContain(FINDING.text);
+  });
+
+  test("the turn that reads a channel is on the clock of the run's routine, asked again as well", async () => {
+    const { read } = await opened({
+      timeZone: "Asia/Tokyo" as RoutineTimeZone,
+    });
+    const clockNow = async () => {
+      const { turnId, attempt } = await read();
+      if (turnId === null) throw new Error("no turn");
+      return {
+        turnId,
+        attempt,
+        clock: await clockOfConversationTurn(db, turnId),
+      };
+    };
+    const clock = { timeZone: "Asia/Tokyo" };
+    await wake(await read());
+    const first = await clockNow();
+    expect(first).toMatchObject({ attempt: 1, clock });
+    await store().requeue(await read());
+    await wake(await read());
+    const second = await clockNow();
+    expect(second).toMatchObject({ attempt: 2, clock });
+    expect(second.turnId).not.toBe(first.turnId);
   });
 
   test("a try that read nothing goes back to be asked again, and a row moved since is left as it is", async () => {

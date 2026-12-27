@@ -12,7 +12,7 @@ import {
   githubLendRefusal,
   recordEgressAccess,
   recordEgressDenial,
-  sessionLendsGitHub,
+  sessionGitHubApi,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
@@ -21,7 +21,7 @@ import {
   type EgressForwardService,
   type EgressMarkedBy,
   type EgressMarkRefusal,
-  type EgressTokenElsewhere,
+  type EgressTraceElsewhere,
   egressClientAddressOf,
   type GitHubGate,
   hashToken,
@@ -55,12 +55,12 @@ import {
 
 /**
  * Where the egress proxy asks about a destination off its lists: does the
- * workspace of the attempt whose `egress_report` token it read allow it; and
- * where it sends on a worker's bind of that token to the address it saw;
+ * workspace of the attempt whose egress trace ID it read allow it; and
+ * where it sends on a worker's bind of that ID to the address it saw;
  * where it asks whose request a destination on its own lists is before it
- * dials it, marking no turn, found by the token or, for a request without
+ * dials it, marking no turn, found by the ID or, for a request without
  * one, by the peer's address;
- * and whose attempt a token it let a connection through on is. On
+ * and whose attempt an ID it let a connection through on is. On
  * the authorizer's listener, behind the proxy's bearer, beside the denial
  * reports.
  */
@@ -92,7 +92,8 @@ const questionSchema = z
     // The connection's peer, compared with the address the worker bound.
     client: clientSchema,
     // What the asking proxy keeps to. Without "entry-rules" it holds no
-    // method or path, so an address with an entry naming one stays shut.
+    // method or path, so an address with an entry naming one stays shut;
+    // without "reads-only", every address to an attempt that only reads.
     features: z.array(z.string().min(1).max(64)).max(16).optional(),
   })
   .strict();
@@ -122,14 +123,15 @@ const whoSchema = z
   .strict();
 
 /**
- * The operator's warning about a token held to another address: both addresses, which the
- * session's own list leaves out as the installation's own network.
+ * The operator's warning about a trace ID held to another address: both
+ * addresses, which the session's own list leaves out as the installation's
+ * own network.
  */
-export function egressTokenElsewhereLine(
-  shown: EgressTokenElsewhere,
+export function egressTraceElsewhereLine(
+  shown: EgressTraceElsewhere,
 ): [string, Record<string, unknown>] {
   return [
-    "Egress token refused: it is held to another address",
+    "Egress trace ID refused: it is held to another address",
     {
       attempt_id: shown.attemptId,
       bound_address: shown.boundAddress,
@@ -173,13 +175,13 @@ export function createEgressForwardHandler(deps: {
         }),
         late,
       ]);
-      deps.logger.info("Egress token bind answered", {
+      deps.logger.info("Egress trace ID bind answered", {
         ...answer,
         answer_ms: Math.round(performance.now() - started),
       });
       return Response.json(answer);
     } catch (error) {
-      deps.logger.warn("Egress token bind not answered", {
+      deps.logger.warn("Egress trace ID bind not answered", {
         error: error instanceof Error ? error.message : String(error),
       });
       return unavailable("The token could not be bound");
@@ -324,6 +326,7 @@ export function createEgressForwardHandler(deps: {
           client,
           entryRules: features?.includes("entry-rules") === true,
           apiConnections: features?.includes("api-connections") === true,
+          readsOnly: features?.includes("reads-only") === true,
         }),
         late,
       ]);
@@ -391,7 +394,7 @@ export function routeEgressReports(
     mark: createPostgresEgressForwardMark(db),
     recordAccess: (access) =>
       recordEgressAccess(db, { ...access, route: "forward", routeRef: null }),
-    shownElsewhere: (shown) => logger.warn(...egressTokenElsewhereLine(shown)),
+    shownElsewhere: (shown) => logger.warn(...egressTraceElsewhereLine(shown)),
     credentialRoute: credential.route,
     credentialHosts: credential.hosts,
     modelEndpoint: credential.modelEndpoint,
@@ -413,10 +416,10 @@ export function routeEgressReports(
       observePlace: deps.observePlace,
       holds: (question) => service.mark(question),
       github: {
-        lends: (sessionId) => sessionLendsGitHub(db, sessionId),
+        api: (sessionId, at) => sessionGitHubApi(db, sessionId, at),
         refusal: (caller) => githubLendRefusal(db, caller),
-        readToken: async (sessionId, wanted) => {
-          const grant = await deps.github.sessionGrant?.(sessionId, wanted);
+        readToken: async (sessionId, wanted, at) => {
+          const grant = await deps.github.sessionGrant?.(sessionId, wanted, at);
           return grant?.credential.password ?? null;
         },
       },

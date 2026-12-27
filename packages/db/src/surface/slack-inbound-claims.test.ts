@@ -316,6 +316,40 @@ describe("claiming the Slack inbox", () => {
     ]);
   });
 
+  test("a person's Home tab is drawn one at a time, and holds back neither their messages nor another's tab", async () => {
+    await settle();
+    const app = await agentApp();
+    // As Slack sends an opened tab, and as one is asked to be drawn again.
+    const open = (user: string, at: number, channel?: string) =>
+      channelEvent(app, {
+        type: "app_home_opened",
+        event: { user, tab: "home", ...(channel && { channel }) },
+        at,
+      });
+    const opened = await open("U0ONE", 100, "D0ONE");
+    const again = await open("U0ONE", 101);
+    const message = await mention(app, {
+      ts: "1792800002.000100",
+      channel: "D0ONE",
+      at: 102,
+    });
+    const theirs = await open("U0TWO", 103);
+    const first = await inbox.claim({ limit: 10, ...LEASE });
+    expect(first.map((claim) => claim.eventId)).toEqual([
+      opened,
+      message,
+      theirs,
+    ]);
+    expect(await inbox.claim({ limit: 10, ...LEASE })).toEqual([]);
+    for (const claim of first) await inbox.complete(claim);
+
+    // One that waits to be tried again does not hold back a later one.
+    await backOff(again);
+    await expectTurns([await open("U0ONE", 104, "D0ONE")]);
+    await backoffOver(again);
+    await expectTurns([again]);
+  });
+
   test("a late retry of an older event waits while its channel has one in flight", async () => {
     await settle();
     const app = await agentApp();

@@ -62,7 +62,7 @@ const CONSENT = [
   "내가 워크스페이스에서 나가면 내 연결은 지워집니다.",
 ];
 
-describe("연동 계정의 MCP 서버", () => {
+describe("내 계정 연결의 MCP 서버", () => {
   test("each connection says how it stands and offers only what can be done with it", async () => {
     const rows: [PersonalMcpConnection, string[], string[]][] = [
       [server({ name: "both" }), ["연결 안 됨"], ["로그인", "토큰 붙여 넣기"]],

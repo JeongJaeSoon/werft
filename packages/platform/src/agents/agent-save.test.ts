@@ -112,7 +112,7 @@ function record(): AgentRecord {
       managing_team_id: "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
       managing_team_name: "Finance",
       status: "active",
-      active_release_id: active.id,
+      active_settings_id: active.id,
       activation_revision: 3,
       auto_model_migration: false,
       packages_enabled: false,
@@ -127,9 +127,9 @@ function record(): AgentRecord {
       updated_at: AT,
     },
     versions: [version],
-    releases: [active],
-    active_release: active,
-    unreadable_releases: [],
+    settings_history: [active],
+    active_settings: active,
+    unreadable_settings: [],
     behavior_revision: 5,
     draft: null,
   };
@@ -283,9 +283,9 @@ function unpublished(): AgentRecord {
   const base = record();
   return {
     ...base,
-    agent: { ...base.agent, active_release_id: null },
-    releases: [],
-    active_release: null,
+    agent: { ...base.agent, active_settings_id: null },
+    settings_history: [],
+    active_settings: null,
   };
 }
 
@@ -305,8 +305,8 @@ describe("an unpublished agent's save with activate: false makes the release and
       { card, connection_id: TEST_CONNECTION_ID, activate: false },
     );
     const saved = await result;
-    expect(saved.release.status).toBe("saved");
-    expect(saved.release.release_id).toBe(
+    expect(saved.settings_save.status).toBe("saved");
+    expect(saved.settings_save.settings_id).toBe(
       (calls.insert as { release: AgentRelease }[])[0]?.release.id ?? null,
     );
     expect(calls.activate).toEqual([]);
@@ -326,10 +326,10 @@ describe("an unpublished agent's save with activate: false makes the release and
       { record: unpublished(), holds: [false] },
       { card, connection_id: TEST_CONNECTION_ID, activate: false },
     );
-    expect((await result).release).toEqual({
+    expect((await result).settings_save).toEqual({
       status: "superseded",
       reason: null,
-      release_id: null,
+      settings_id: null,
       version_id: VERSION,
     });
     expect(calls.insert).toHaveLength(1);
@@ -343,8 +343,8 @@ describe("an unpublished agent's save with activate: false makes the release and
       { card, connection_id: "no-such-connection", activate: false },
     );
     const saved = await result;
-    expect(saved.release.status).toBe("failed");
-    expect(saved.release.release_id).toBeNull();
+    expect(saved.settings_save.status).toBe("failed");
+    expect(saved.settings_save.settings_id).toBeNull();
     expect(calls.insert).toEqual([]);
     expect(calls.failure).toHaveLength(1);
   });
@@ -387,7 +387,7 @@ describe("a card save asks releaseAgent for what the request changes", () => {
   test("it carries the active release's GitHub pin and repository when the agent has no settings row", async () => {
     const { calls, result } = save({});
     const saved = await result;
-    expect(saved.release.status).toBe("applied");
+    expect(saved.settings_save.status).toBe("applied");
     const [insert] = calls.insert as {
       release: AgentRelease;
       refuseGitHubWhenSettings: boolean;
@@ -410,12 +410,12 @@ describe("a card save asks releaseAgent for what the request changes", () => {
     const { calls, result } = save({
       record: {
         ...base,
-        agent: { ...base.agent, active_release_id: active.id },
-        releases: [active],
-        active_release: active,
+        agent: { ...base.agent, active_settings_id: active.id },
+        settings_history: [active],
+        active_settings: active,
       },
     });
-    expect((await result).release.status).toBe("applied");
+    expect((await result).settings_save.status).toBe("applied");
     const [insert] = calls.insert as { release: AgentRelease }[];
     expect(insert?.release.policy_pins.github).toEqual({
       ...GITHUB,
@@ -479,7 +479,7 @@ describe("a card save asks releaseAgent for what the request changes", () => {
   test("a settings row that appears after the read makes the release judge again, not carry stale pins", async () => {
     const { calls, result } = save({ insert: ["github_settings_exist"] });
     const saved = await result;
-    expect(saved.release.status).toBe("applied");
+    expect(saved.settings_save.status).toBe("applied");
     // The save is written once; only the release is asked again.
     expect(calls.update).toHaveLength(1);
     expect(calls.insert).toHaveLength(2);
@@ -487,7 +487,7 @@ describe("a card save asks releaseAgent for what the request changes", () => {
 
   test("a published agent's save naming activate: true applies as one that leaves it out", async () => {
     const { calls, result } = save({}, { card, activate: true });
-    expect((await result).release.status).toBe("applied");
+    expect((await result).settings_save.status).toBe("applied");
     expect(calls.update).toHaveLength(1);
     expect(calls.activate).toHaveLength(1);
   });
@@ -496,7 +496,7 @@ describe("a card save asks releaseAgent for what the request changes", () => {
     const { calls, result } = save({
       activate: [{ outcome: "conflict", activeReleaseId: null, revision: 4 }],
     });
-    expect((await result).release.status).toBe("applied");
+    expect((await result).settings_save.status).toBe("applied");
     expect(calls.update).toHaveLength(1);
     const intents = (
       calls.activate as { intent: { behaviorRevision: number } }[]
@@ -515,10 +515,10 @@ describe("a card save asks releaseAgent for what the request changes", () => {
       activate: [conflict, conflict, conflict],
     });
     const saved = await result;
-    expect(saved.release).toEqual({
+    expect(saved.settings_save).toEqual({
       status: "failed",
       reason: "revision_conflict",
-      release_id: null,
+      settings_id: null,
       version_id: VERSION,
     });
     expect(calls.failure).toEqual([
@@ -534,7 +534,7 @@ describe("a card save asks releaseAgent for what the request changes", () => {
 
   test("an agent that moved since the omitted values were read is read again", async () => {
     const { calls, result } = save({ update: [{ outcome: "stale" }] });
-    expect((await result).release.status).toBe("applied");
+    expect((await result).settings_save.status).toBe("applied");
     expect(calls.update).toHaveLength(2);
     const [first] = calls.update as { behavior: { basedOn?: unknown } }[];
     expect(first?.behavior.basedOn).toEqual({
@@ -545,7 +545,7 @@ describe("a card save asks releaseAgent for what the request changes", () => {
 
   test("a save the store superseded answers superseded and writes no failure", async () => {
     const { calls, result } = save({ activate: [{ outcome: "superseded" }] });
-    expect((await result).release.status).toBe("superseded");
+    expect((await result).settings_save.status).toBe("superseded");
     expect(calls.failure).toEqual([]);
   });
 
@@ -563,10 +563,10 @@ describe("a card save asks releaseAgent for what the request changes", () => {
         },
       ],
     });
-    expect((await result).release).toEqual({
+    expect((await result).settings_save).toEqual({
       status: "unchanged",
       reason: null,
-      release_id: null,
+      settings_id: null,
       version_id: VERSION,
     });
     expect(calls.insert).toEqual([]);
@@ -575,10 +575,10 @@ describe("a card save asks releaseAgent for what the request changes", () => {
 
   test("every answer names the version this request resolved to, not the agent's latest draft", async () => {
     const applied = await save({}).result;
-    expect(applied.release.version_id).toBe(VERSION);
+    expect(applied.settings_save.version_id).toBe(VERSION);
     const superseded = await save({ activate: [{ outcome: "superseded" }] })
       .result;
-    expect(superseded.release.version_id).toBe(VERSION);
+    expect(superseded.settings_save.version_id).toBe(VERSION);
   });
 
   test("a model the connection does not offer is a failed draft naming model_not_in_connection", async () => {
@@ -606,7 +606,7 @@ describe("a card save asks releaseAgent for what the request changes", () => {
       { card: wrong },
     );
     const saved = await result;
-    expect(saved.release.reason).toBe("model_not_in_connection");
+    expect(saved.settings_save.reason).toBe("model_not_in_connection");
     expect(calls.insert).toEqual([]);
   });
 });

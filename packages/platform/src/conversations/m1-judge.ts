@@ -18,6 +18,7 @@ import {
 } from "@werft-ai/contracts";
 import { z } from "zod";
 import type { SmallCallAnswerSchema } from "../catalog/index.ts";
+import { DATA_CLOSE, DATA_LINE, DATA_OPEN, dataBlock } from "../data-block.ts";
 import {
   type CurrentPost,
   type FittedContext,
@@ -30,7 +31,6 @@ import {
   providerLimited,
   worthAskingAgain,
 } from "./conversation-call-executor.ts";
-import { DATA_CLOSE, DATA_LINE, DATA_OPEN, dataBlock } from "./data-block.ts";
 import {
   answerObject,
   NULLABLE_STRING,
@@ -183,13 +183,13 @@ export function m1System(
                   "An [open proposal] line, when there is one, is a task the agent proposed in this thread, waiting for a person to start it.",
                 ]
               : []),
-            `With "speak", also say what the [now] message is: "answer" only when the message itself holds something the agent asked its writer for, such as the name, the choice or the yes or no; never for thanks, for "later" or for where its writer is${engaged ? '; "start" only when there is an [open proposal] line and it clearly tells the agent to go ahead with that task' : ""}; "other" for anything else. When you are not sure, "other".`,
+            `With "speak", also say what the [now] message is: "answer" only when the message itself holds something the agent asked its writer for, such as the name, the choice or the yes or no; never for thanks, for "later" or for where its writer is${engaged ? '; "start" only when there is an [open proposal] line and it clearly tells the agent to go ahead with that task, never when it puts the task off or turns it down' : ""}; "other" for anything else. When you are not sure, "other".`,
             `Answer with one JSON object and nothing else: {"decision": "speak" or "quiet", "reason": one reason above, "reply_to": the ts of the message to answer with "speak", null with "quiet", "kind": ${engaged ? '"answer", "start" or "other"' : '"answer" or "other"'} with "speak", null with "quiet", "summary": the line or null}.`,
           ]
         : engaged
           ? [
               "An [open proposal] line, when there is one, is a task the agent proposed in this thread, waiting for a person to start it.",
-              'With "speak" and an [open proposal] line, also say whether the [now] message tells the agent to go ahead with that task: "start" only when it clearly does, "other" for anything else, a question, a doubt or a talk between people included. When you are not sure, "other".',
+              'With "speak" and an [open proposal] line, also say whether the [now] message tells the agent to go ahead with that task: "start" only when it clearly does, "other" for anything else, a question, a doubt, a word that puts the task off or turns it down ("later", "let\'s not") or a talk between people included. When you are not sure, "other".',
               'Answer with one JSON object and nothing else: {"decision": "speak" or "quiet", "reason": one reason above, "reply_to": the ts of the message to answer with "speak", null with "quiet", "kind": "start" or "other" with "speak" and an [open proposal] line, null otherwise, "summary": the line or null}.',
             ]
           : [
@@ -264,6 +264,11 @@ const KIND_WORDS: Partial<Record<JudgmentGrade, readonly string[]>> = {
   m1_to_task: ["btw", "tell"],
   m1_engaged: ["start", "other"],
 };
+const KNOWN_KINDS = ["answer", ...Object.values(KIND_WORDS).flat()];
+
+/** The `kind` the model gave, for the log: a word it made up is not repeated. */
+const saidKind = ({ kind }: M1Answer): string | null =>
+  kind == null || KNOWN_KINDS.includes(kind) ? (kind ?? null) : "unknown";
 
 /** The answer `m1System` asks for at `grade`, for a provider that holds to it. */
 export function m1AnswerSchema(
@@ -385,6 +390,8 @@ export type M1Judgment = {
    * it judged is neither spoken to nor left alone by anyone's choice.
    */
   unread?: true;
+  /** What the model said the message is (`kind`); null for no word of it. */
+  saidKind?: string | null;
   /** The line an answered judgment gave for the summary; null: none. */
   summary?: M1SummaryDraft | null;
   /**
@@ -630,6 +637,7 @@ export function createM1Judge(deps: Deps) {
       let verdict: JudgmentVerdict | null = null;
       let line: string | null = null;
       let kind: TaskReplyKind | undefined;
+      let said: string | null = null;
       let answers = false;
       // Back from its wait, a judgment takes back what it gave back, unless
       // what it judges is worth no judgment by then.
@@ -699,6 +707,7 @@ export function createM1Judge(deps: Deps) {
                   }
                 : { outcome: "judged", decision, reason };
             line = result.value.summary ?? null;
+            said = saidKind(result.value);
             answers =
               verdict.decision === "speak" &&
               (question?.taken === true || result.value.kind === "answer");
@@ -831,6 +840,7 @@ export function createM1Judge(deps: Deps) {
         ...(verdict === null && malformed && faults >= M1_ATTEMPTS
           ? { unread: true as const }
           : {}),
+        saidKind: said,
         summary: verdict === null ? null : summaryDraft(fitted, byInput, line),
       };
     },

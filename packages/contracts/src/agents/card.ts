@@ -10,9 +10,9 @@ import { forbiddenIssue } from "./card-forbidden.ts";
 import { cardEnvDeclarationSchema } from "./env-variables.ts";
 
 /**
- * The language an agent answers in. `follow-user`, also the default for a
- * card that names none, adds no instruction: the model answers in the
- * person's language. The others add one that holds whatever the person writes.
+ * The language an agent answers in: the one chosen here, else the one its
+ * instructions name, else the person's. `follow-user`, also the default for a
+ * card that names none, chooses none.
  */
 export const AGENT_CARD_LANGUAGE_VALUES = [
   "follow-user",
@@ -20,7 +20,7 @@ export const AGENT_CARD_LANGUAGE_VALUES = [
   "en",
   "ja",
 ] as const;
-/** The languages that add an instruction; a release records only these or `follow-user`. */
+/** The languages a card can fix; a release records only these or `follow-user`. */
 export const RESPONSE_LANGUAGE_VALUES = ["ko", "en", "ja"] as const;
 export const AGENT_RULE_SOURCE_VALUES = ["user", "correction"] as const;
 
@@ -37,10 +37,6 @@ export const credentialRefSchema = z
     new RegExp(CREDENTIAL_REF_PATTERN),
     "must be a lowercase credential name, not a value",
   );
-export const CREDENTIAL_BINDING_TARGET_VALUES = [
-  "agent",
-  "agent_identity",
-] as const;
 
 /** What happens when the agent calls a tool. The session runtime evaluates it per call. */
 export const TOOL_POLICY_VALUES = ["allow", "ask", "deny"] as const;

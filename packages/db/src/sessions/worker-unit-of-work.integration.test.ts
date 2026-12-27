@@ -972,7 +972,7 @@ integration("worker gateway on PostgreSQL", () => {
     );
     const token = claimed.egress_report?.token;
     if (token === undefined) throw new Error("the claim carried no token");
-    expect(token.startsWith("wed_")).toBe(true);
+    expect(token.startsWith("egress-trace-")).toBe(true);
     const tokenHash = hashWorkerToken(token);
     const report = async (host: string, port = 443, hash = tokenHash) =>
       (await recordEgressDenial(db, { tokenHash: hash, host, port })).outcome;

@@ -966,6 +966,13 @@ describe("createM1Judge", () => {
       );
     });
 
+    test("is told that putting the task off or turning it down is no start, asked the writer something or not", () => {
+      for (const askedBack of [false, true]) {
+        const system = m1System("", "m1_engaged", [], askedBack);
+        expect(system).toMatch(/puts the task off or turns it down/);
+      }
+    });
+
     test("any other word, or none, starts nothing", async () => {
       for (const kind of ["other", "START", "go", undefined, null]) {
         const { record } = await judgedWith({ ...go, kind });
@@ -1131,7 +1138,7 @@ describe("createM1Judge", () => {
         [{ outcome: "answered", callId: callId(), value }],
         options.release === undefined ? {} : { release: options.release },
       );
-      const { record } = await judge.judge(
+      const { record, saidKind } = await judge.judge(
         {
           ...subjectOf(post(options.body ?? "acme/web", "1.1")),
           grade: options.grade ?? "m1_engaged",
@@ -1143,7 +1150,7 @@ describe("createM1Judge", () => {
           },
         },
       );
-      return { record, run: runs[0], reads };
+      return { record, saidKind, run: runs[0], reads };
     };
     const answer = { decision: "speak", reason: "needs_agent", kind: "answer" };
 
@@ -1159,6 +1166,16 @@ describe("createM1Judge", () => {
         );
       },
     );
+
+    test.each([
+      ["answer", "answer"],
+      ["other", "other"],
+      [null, null],
+      [undefined, null],
+      ["acme/web", "unknown"],
+    ])("the kind the model gave (%s) is told as %s", async (kind, said) => {
+      expect((await judgedWith({ ...answer, kind })).saidKind).toBe(said);
+    });
 
     test("one that speaks but does not answer, or stays quiet, does not", async () => {
       for (const value of [

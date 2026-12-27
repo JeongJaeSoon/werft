@@ -21,6 +21,7 @@ import type {
   FollowUpRecord,
   FollowUpStore,
   FollowUpsSeen,
+  FollowUpTurnAsker,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { conversationSeenBy, uuidIn } from "../access-control/index.ts";
@@ -39,6 +40,7 @@ import {
   followUpWakes,
   stopUnstartedTry,
 } from "./follow-up-wake.ts";
+import { topicHidden, topicIdHidden } from "./hidden-conversations.ts";
 import { leftForLaterTurns } from "./input-texts.ts";
 import { leaseHeldUnder } from "./runtime-tokens.ts";
 import { threadWorkSession } from "./session-work.ts";
@@ -93,11 +95,20 @@ function recordOf(row: FollowUpRow): FollowUpRecord {
 export const lockFollowUpThread = (topicId: string) =>
   sql`SELECT pg_advisory_xact_lock(hashtextextended(${`conversation_follow_ups:${topicId}`}, 0))`;
 
-function cancelTarget(target: FollowUpCancelInput["target"]) {
-  return "id" in target
+/** Whether the follow-up is one the turn's asker asked for. */
+const askedForBy = ({ askedBy, turnId }: FollowUpTurnAsker) => sql`(
+  (asked_by_kind = ${askedBy.kind} AND asked_by_id = ${askedBy.id})
+  OR (asked_by_kind = 'slack_user' AND asked_by_id IN (
+    SELECT heard.slack_subject ->> 'slackUserId' FROM conversation_turns heard
+    WHERE heard.id = ${turnId}::uuid)))`;
+
+const ofThread = (target: { agentId: string; topicId: string }) =>
+  sql`agent_id = ${target.agentId}::uuid AND topic_id = ${target.topicId}::uuid`;
+
+const cancelTarget = (target: FollowUpCancelInput["target"]) =>
+  "id" in target
     ? sql`id = ${target.id}::uuid`
-    : sql`agent_id = ${target.agentId}::uuid AND topic_id = ${target.topicId}::uuid`;
-}
+    : sql`${ofThread(target)} AND ${askedForBy(target.asker)}`;
 
 // A follow-up still open: one per thread, pending or held for a person.
 const OPEN = sql`('pending', 'held')`;
@@ -239,6 +250,7 @@ function seenRows(input: FollowUpsSeen): SQL[] {
     sql`f.workspace_id = ${input.workspaceId}::uuid`,
     uuidIn(sql`f.agent_id`, input.agentIds),
     conversationSeenBy(input.viewer, sql`c`),
+    sql`NOT ${topicIdHidden(sql`f.topic_id`)}`,
   ];
   if (input.askedBy !== undefined) {
     where.push(
@@ -251,14 +263,17 @@ function seenRows(input: FollowUpsSeen): SQL[] {
   return where;
 }
 
+// The note as another turn may have it: a list tells it outside its thread.
 const listedRows = (where: SQL, tail: SQL = sql``) => sql`
-  SELECT f.*, ${sessionOfThread()} AS session_id, f.created_at::text AS cursor_at,
+  SELECT f.*, ${leftForLaterTurns(sql`f.note`)} AS note,
+    ${sessionOfThread()} AS session_id, f.created_at::text AS cursor_at,
     extract(epoch FROM f.created_at)::text AS at,
     tp.slack_team_id AS team_id, tp.slack_channel_id AS channel_id,
     tp.slack_thread_ts AS thread_ts
   FROM conversation_follow_ups f
   JOIN conversations c ON c.id = f.conversation_id
   JOIN conversation_topics tp ON tp.id = f.topic_id
+  JOIN conversation_turns ct ON ct.id = f.armed_turn_id
   WHERE ${where}
   ${tail}`;
 
@@ -277,7 +292,8 @@ async function findListed(tx: Database, workspaceId: string, id: string) {
   const [row] = rowsOf<ListedRow>(
     await tx.execute(
       listedRows(
-        sql`f.id = ${id}::uuid AND f.workspace_id = ${workspaceId}::uuid`,
+        sql`f.id = ${id}::uuid AND f.workspace_id = ${workspaceId}::uuid
+          AND NOT ${topicHidden("tp")}`,
       ),
     ),
   );
@@ -367,6 +383,18 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
             LIMIT 1`),
           );
           if (shut !== undefined) return { outcome: "cancelled_by_person" };
+          // Nobody moves another person's to another time.
+          const [another] = rowsOf(
+            await tx.execute(sql`
+            SELECT 1 FROM conversation_follow_ups
+            WHERE state IN ${OPEN}
+              AND ${ofThread({ agentId: turn.agent_id, topicId: turn.topic_id })}
+              AND ${askedForBy({
+                askedBy: input.askedBy,
+                turnId: input.armedTurnId,
+              })} IS NOT TRUE`),
+          );
+          if (another !== undefined) return { outcome: "set_by_another" };
           const [replaced] = rowsOf<{
             id: string;
             note: string | null;
@@ -461,6 +489,14 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
         });
         return { followUp, receiptId };
       }),
+    async openIn(thread) {
+      const [open] = rowsOf(
+        await db.execute(sql`
+          SELECT 1 FROM conversation_follow_ups
+          WHERE state IN ${OPEN} AND ${ofThread(thread)}`),
+      );
+      return open !== undefined;
+    },
     find: (workspaceId, id) => findListed(db, workspaceId, id),
     async agentIdsAskedBy(workspaceId, userId) {
       const rows = rowsOf<{ agent_id: string }>(

@@ -11,8 +11,9 @@ import { type SQL, sql } from "drizzle-orm";
 import { workspaceStoppedOf } from "../access-control/index.ts";
 import type { StoppedScope } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import { fromSessions } from "../sessions/index.ts";
+import { fromSessions, sessionHiddenByAdmin } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { lockFilesAtSend, ofHeldFiles } from "./sent-files-hold.ts";
 
 // Binding `b` (its install `bi`) is one an emergency stop of outbox row
 // `row`'s channel covers: its agent's in the channel in any install of the
@@ -30,13 +31,17 @@ export const stopCovers = (row: SQL) => sql`(
 // a line about it, of a since deleted agent (the delete leaves the install as
 // it was), or of a turn an emergency stop gave up. A row written beside the
 // stop, which its cancel could not see, is found here before it is sent.
-export const ofSilencedTurn = (row: SQL) => sql`(
+const ofSilencedTurn = (row: SQL) => sql`(
   ${row}.conversation_turn_id IS NOT NULL AND (EXISTS (
     SELECT 1 FROM agents da
     WHERE da.id = ${row}.agent_id AND da.deleted_at IS NOT NULL
   ) OR EXISTS (
     SELECT 1 FROM conversation_turns gt
     WHERE gt.id = ${row}.conversation_turn_id AND gt.given_up_at IS NOT NULL)))`;
+
+/** Outbox row `row` is no longer to go, whenever it was written. */
+export const silenced = (row: SQL) =>
+  sql`(${ofSilencedTurn(row)} OR ${ofHeldFiles(row)})`;
 
 const STOPPED_LINE = {
   agent: "taskAgentStopped",
@@ -145,6 +150,7 @@ export async function emergencyStopAtSend(
       ORDER BY b.id
       FOR SHARE OF b`),
   );
+  await lockFilesAtSend(tx, id);
   return { ends: bindings.some((binding) => binding.stopped) };
 }
 
@@ -205,6 +211,22 @@ export async function emergencyStopHolds(
       ) AS held`),
   );
   return row?.held === true;
+}
+
+/**
+ * Whether nothing goes into the session or out of it for now: an emergency
+ * stop holds it, or an admin hid it.
+ */
+export async function sessionHeld(
+  tx: Database,
+  sessionId: string,
+): Promise<boolean> {
+  const [row] = rowsOf<{ hidden: boolean }>(
+    await tx.execute(
+      sql`SELECT ${sessionHiddenByAdmin(sql`${sessionId}::uuid`)} AS hidden`,
+    ),
+  );
+  return row?.hidden === true || (await emergencyStopHolds(tx, sessionId));
 }
 
 /**

@@ -58,7 +58,7 @@ integration("a member's key on the API", () => {
     });
 
   const newSession = (message: string) => ({
-    agent_release_id: flow.releaseId,
+    agent_id: flow.agentId,
     repository_id: "sample-app",
     message,
   });

@@ -158,6 +158,12 @@ describe("forwardAnswerOf", () => {
       kind: "allow",
       grant: { connection },
     });
+    const beyond = { ...connection, asks_beyond_rules: true };
+    expect(
+      forwardAnswerOf({ ...ALLOW, connection: beyond }, denyOf),
+    ).toMatchObject({
+      grant: { connection: { ...connection, asksBeyondRules: true } },
+    });
     for (const bad of [null, {}, { headers: "x" }, { headers: [1] }]) {
       expect(forwardAnswerOf({ ...ALLOW, connection: bad }, denyOf)).toBeNull();
     }
@@ -178,6 +184,9 @@ describe("forwardAnswerOf", () => {
       { ...ALLOW, credential_hosts: undefined },
       { ...ALLOW, credential_hosts: ["a b"] },
       { ...ALLOW, recheck: "yes" },
+      // Not read as true, nor passed over: a write could go out on it.
+      { ...ALLOW, reads_only: "yes" },
+      { ...ALLOW, reads_only: false },
     ]) {
       expect(forwardAnswerOf(body, denyOf)).toBeNull();
     }
@@ -202,13 +211,15 @@ describe("asking the authorizer", () => {
     expect(seen).toBe("Bearer proxy-bearer");
   });
 
-  test("tells the authorizer it keeps to entry rules", async () => {
+  test("tells the authorizer what it keeps to", async () => {
     const authorizer = fakeAuthorizer(() => ({ status: 200, body: ALLOW }));
     servers.push(authorizer.server);
     const { allow } = forwardAllowAt(authorizer.url);
     const asked = question();
     await allow.ask(asked);
-    expect(authorizer.asked).toEqual([{ ...asked, features: ["entry-rules"] }]);
+    expect(authorizer.asked).toEqual([
+      { ...asked, features: ["entry-rules", "reads-only"] },
+    ]);
   });
 
   test("a refusal is remembered for its seconds and an allowed answer is not", async () => {

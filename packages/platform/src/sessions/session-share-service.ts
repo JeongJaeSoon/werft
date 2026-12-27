@@ -168,6 +168,13 @@ export function createSessionShareService(deps: {
             undefined,
             { reason_code: "preview_session" },
           );
+        case "handed_fixed":
+          throw new SessionServiceError(
+            "REVISION_CONFLICT",
+            "Handed work is seen by those who see where it was handed from; change that session's share instead",
+            undefined,
+            { reason_code: "handed_work" },
+          );
         case "channel_fixed":
           throw new SessionServiceError(
             "REVISION_CONFLICT",
@@ -234,7 +241,7 @@ export function createSessionShareService(deps: {
           session_id: row.sessionId,
           created_by_user_id: row.createdByUserId,
           created_by_api_key_id: row.createdByApiKeyId,
-          agent_release_id: row.agentReleaseId,
+          agent_settings_id: row.agentReleaseId,
           status: row.status,
           admission_state: row.admissionState,
           share_scope: row.shareScope,

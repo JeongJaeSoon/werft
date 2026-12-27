@@ -604,7 +604,21 @@ describe("웹 DM 화면", () => {
         message({
           turns: [ended("budget", { refusal_reserve_cost_usd: "2.871234" })],
         }),
-        "이 에이전트의 이번 달 예산이 모자라 모델을 부르지 않았습니다. 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요. 예산 보기",
+        "이 에이전트의 이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 모델을 부르지 않았습니다. 다음 달 1일에 풀리고, 그 전에는 워크스페이스 어드민이 월 예산을 올리면 풀립니다. 예산 보기",
+        true,
+      ],
+      [
+        message({
+          turns: [
+            ended("budget", {
+              budget_short: true,
+              budget_held: true,
+              refusal_reserve_cost_usd: "2.871234",
+              budget_left_usd: "0.990000",
+            }),
+          ],
+        }),
+        "이 에이전트가 하고 있는 다른 일이 이번 달 남은 예산을 잡아 두고 있어 모델을 부르지 못했습니다. 그 일이 끝난 뒤 다시 시도하세요.",
         true,
       ],
       [
@@ -617,7 +631,7 @@ describe("웹 DM 화면", () => {
             }),
           ],
         }),
-        "이 에이전트의 이번 달 예산이 모자라 모델을 부르지 않았습니다. 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요.",
+        "이 에이전트의 이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 모델을 부르지 않았습니다. 다음 달 1일에 풀리고, 그 전에는 워크스페이스 어드민이 월 예산을 올리면 풀립니다.",
         true,
       ],
       [
@@ -1353,6 +1367,7 @@ describe("웹 DM 화면", () => {
                         history: [
                           { ...channel("고객문의"), days: 7 },
                           { ...channel(null), days: 1 },
+                          { ...channel(null), is_private: true, days: 2 },
                         ],
                         search: ["제품", "공지", "배포", "장애"].map(channel),
                         found_at: "2026-12-03T04:12:00.000Z",
@@ -1372,7 +1387,7 @@ describe("웹 DM 화면", () => {
     const articleOf = async (text: string) =>
       (await within(messages).findByText(text)).closest("article");
     expect((await articleOf("읽고 한 답"))?.textContent).toEndWith(
-      "읽은 곳: #고객문의(지난 7일), #C0OPS(지난 1일) · 검색으로 찾음: #제품, #공지, #배포 외 1곳 (12월 3일)",
+      "읽은 곳: #고객문의(지난 7일), C0OPS(지난 1일), 비공개 채널 C0OPS(지난 2일) · 검색으로 찾음: #제품, #공지, #배포 외 1곳 (12월 3일)",
     );
     expect((await articleOf("그냥 한 답"))?.textContent).toEndWith(
       "그냥 한 답",

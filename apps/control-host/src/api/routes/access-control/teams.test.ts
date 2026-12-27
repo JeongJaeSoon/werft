@@ -5,10 +5,8 @@ import {
   listOwnerlessAgentsResponseSchema,
   type ManagingTeamChangePreview,
   type ManagingTeamReview,
-  putTeamBudgetLimitResponseSchema,
   REQUEST_BODY_MAX_BYTES,
   type TeamView,
-  teamBudgetLimitResponseSchema,
   teamChangeResponseSchema,
 } from "@werft-ai/contracts";
 import {
@@ -56,7 +54,7 @@ const OWNED_AGENT = {
   managing_team_id: TEAM,
   managing_team_name: "Finance",
   status: "active" as const,
-  active_release_id: null,
+  active_settings_id: null,
   activation_revision: -1,
   auto_model_migration: false,
   packages_enabled: false,
@@ -503,106 +501,12 @@ describe("GET /v1/teams/{team_id}/slack-channels", () => {
   });
 });
 
-describe("/v1/teams/{team_id}/budget-limit", () => {
+test("a team has no budget limit to read or set: both routes are gone", async () => {
   const path = `/v1/teams/${TEAM}/budget-limit`;
-  const LIMIT = { cost_usd: 50, tokens: null };
-  const USAGE = {
-    period_start: "2026-12-01",
-    agent_stop_percent: 80,
-    estimated_call_count: 1,
-    cost_usd: { spent: 41.6, reserved: 0.5, agent_stopped: true },
-    tokens: { spent: 1200, reserved: 0, agent_stopped: null },
-  };
-
-  test("reads the limit and this month's usage, refuses and fails closed", async () => {
-    const read = await call(
-      app({
-        getTeamBudgetLimit: async (_caller, teamId) => ({
-          team_id: teamId,
-          limit: LIMIT,
-          revision: "1764892800123456",
-          usage: USAGE,
-        }),
-      }),
-      "GET",
-      path,
-    );
-    expect(read.status).toBe(200);
-    expect(teamBudgetLimitResponseSchema.parse(await read.json())).toEqual({
-      team_id: TEAM,
-      limit: LIMIT,
-      revision: "1764892800123456",
-      usage: USAGE,
-    });
-    for (const [fail, status] of [
-      [forbidden, 403],
-      [notFound, 404],
-      [outage, 503],
-    ] as const) {
-      expect(
-        (await call(app({ getTeamBudgetLimit: fail }), "GET", path)).status,
-      ).toBe(status);
-    }
-  });
-
-  test("sets both parts, refuses a bad amount and fails closed", async () => {
-    const changed = async () => {
-      throw new SessionServiceError("REVISION_CONFLICT", "changed");
-    };
-    let asked: unknown;
-    const saved = await call(
-      app({
-        putTeamBudgetLimit: async (_caller, teamId, body) => {
-          asked = body;
-          return {
-            team_id: teamId,
-            limit: { cost_usd: body.cost_usd, tokens: body.tokens },
-            revision: "2",
-            receipt_id: RECEIPT,
-          };
-        },
-      }),
-      "PUT",
-      path,
-      { cost_usd: 12.5, tokens: 1000, expected_revision: "1" },
-    );
-    expect(saved.status).toBe(200);
-    expect(asked).toEqual({
-      cost_usd: 12.5,
-      tokens: 1000,
-      expected_revision: "1",
-    });
-    expect(
-      putTeamBudgetLimitResponseSchema.parse(await saved.json()).receipt_id,
-    ).toBe(RECEIPT);
-    for (const body of [
-      { cost_usd: -1, tokens: null },
-      { cost_usd: 100_000_000, tokens: null },
-      { cost_usd: null, tokens: 1.5 },
-      { cost_usd: null, tokens: Number.MAX_SAFE_INTEGER + 2 },
-      { cost_usd: "50", tokens: null },
-      { cost_usd: 50 },
-      { ...LIMIT, team_id: TEAM },
-      { ...LIMIT, expected_revision: 1 },
-      { ...LIMIT, expected_revision: "" },
-    ]) {
-      expect((await call(app({}), "PUT", path, body)).status).toBe(400);
-    }
-    expect(
-      (await call(app({}), "PUT", path, { ...LIMIT, pad: PAD })).status,
-    ).toBe(413);
-    for (const [fail, status] of [
-      [forbidden, 403],
-      [notFound, 404],
-      [changed, 409],
-      [outage, 503],
-    ] as const) {
-      expect(
-        (await call(app({ putTeamBudgetLimit: fail }), "PUT", path, LIMIT))
-          .status,
-      ).toBe(status);
-    }
-  });
+  expect((await call(app({}), "GET", path)).status).toBe(404);
+  expect(
+    (await call(app({}), "PUT", path, { cost_usd: 50, tokens: null })).status,
+  ).toBe(404);
 });
 
 describe("DELETE /v1/teams/{team_id}", () => {
@@ -721,7 +625,7 @@ describe("PUT /v1/agents/{id}/managing-team", () => {
       managing_team_id: TEAM,
       managing_team_name: "Finance",
       status: "active" as const,
-      active_release_id: null,
+      active_settings_id: null,
       activation_revision: -1,
       auto_model_migration: false as const,
       packages_enabled: false,
@@ -751,7 +655,7 @@ describe("PUT /v1/agents/{id}/managing-team", () => {
       AGENT,
       { team_id: TEAM, keep: { admin_team_ids: [TEAM] } },
     ]);
-    expect(await set.json()).toEqual({ agent, receipt_id: RECEIPT });
+    expect(await set.json()).toMatchObject({ agent, receipt_id: RECEIPT });
     expect((await call(app({}), "PUT", path, { team_id: null })).status).toBe(
       400,
     );

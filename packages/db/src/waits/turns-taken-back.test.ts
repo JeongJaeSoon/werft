@@ -304,6 +304,7 @@ const CANCELLED: Record<
   readonly [woken: "holds" | "wakes", sent: "holds" | "wakes"]
 > = {
   stop_requested: ["holds", "holds"],
+  code_channel_archived: ["holds", "holds"],
   operator_abandoned: ["holds", "wakes"],
   permission_revoked: ["wakes", "wakes"],
   requester_disabled: ["wakes", "wakes"],
@@ -314,6 +315,7 @@ const CANCELLED: Record<
   closed: ["wakes", "wakes"],
   agent_deleted: ["wakes", "wakes"],
   source_deleted: ["wakes", "wakes"],
+  conversation_hidden: ["wakes", "wakes"],
 };
 
 describe("a cancelled turn of one person, in an active session", () => {

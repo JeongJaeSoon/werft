@@ -168,6 +168,7 @@ const releaseJobs = [
   "release-publish",
   "latest-release",
   "pages-release",
+  "rehearsal-release",
 ];
 
 describe("the release jobs of a main run", () => {
@@ -412,6 +413,18 @@ describe("the release jobs of a main run", () => {
     expect(Object.keys(pages.on)).toContain("workflow_dispatch");
     expect(pages.jobs.deploy?.if).toContain(
       "startsWith(github.ref, 'refs/tags/v')",
+    );
+  });
+
+  test("the published release is installed as an outside operator does, at its tag", () => {
+    const job = jobs["rehearsal-release"];
+    expect(needsOf("rehearsal-release")).toContain("release-publish");
+    expect(job?.permissions).toEqual({ actions: "write" });
+    expect(job?.steps.map((step) => step.run)).toEqual([
+      'gh workflow run install-rehearsal.yml --ref "$TAG" -f "release_tag=$TAG"',
+    ]);
+    expect(job?.steps[0]?.env?.TAG).toBe(
+      "$" + "{{ needs.release-detect.outputs.tag }}",
     );
   });
 
@@ -867,10 +880,13 @@ esac
         files: {
           "changelog.d/README.md": "how to write one",
           "changelog.d/94S-1.md": "### 운영자가 할 일\n\n- x\n",
+          "apps/docs/content/upgrade.d/94S-2/upgrade-compose.mdx": "#### x\n",
         },
       });
       expect(run.code).toBe(1);
-      expect(run.err).toContain("changelog.d/: 94S-1.md");
+      expect(run.err).toContain(
+        "(apps/docs/content/upgrade.d/94S-2, changelog.d/94S-1.md)",
+      );
       expect(run.err).toContain("changelog-release.ts v0.1.2");
       expect(run.output).toBe("");
       expect(run.calls).toEqual([]);
@@ -981,7 +997,7 @@ esac
         ] as const) {
           const run = retryAfter([...trees]);
           expect(run.code).toBe(1);
-          expect(run.err).toContain(`changelog.d/: ${left}`);
+          expect(run.err).toContain(`(changelog.d/${left})`);
           expect(run.output).toBe("");
         }
         const run = retryAfter([first, released, moved]);

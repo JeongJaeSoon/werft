@@ -1,5 +1,6 @@
 import type { AcceptSessionInput } from "@werft-ai/platform";
 import { type Column, type GetColumnData, type SQL, sql } from "drizzle-orm";
+import { readScope } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions, type turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -40,13 +41,6 @@ export const sessionsJoined = () => ({
 export const sessionExecutionRevoked = () =>
   sql<boolean>`${sessions.executionRevokedAt} IS NOT NULL`;
 
-/**
- * The id of the outer statement's sessions row, qualified: a builder
- * statement over sessions alone leaves its columns unqualified, which a
- * subquery over another table with an `id` would take for its own.
- */
-export const sessionsRowId = () => sql.raw(`"sessions"."id"`);
-
 /** A sessions row as the outer statement names it: an alias, or the table's name. */
 export type SessionRowName = "s" | "ss" | "sessions";
 
@@ -80,27 +74,32 @@ export const joinSession = (
 export const leftJoinSession = (session: "e.session_id") =>
   sql`LEFT JOIN sessions s ON s.id = ${sql.raw(session)}`;
 
-/**
- * The share scope of the outer statement's `session` row; workspace when it
- * has no share row.
- */
+/** The share scope of the outer statement's `session` row. */
 export const shareScopeOf = (session: "sessions") =>
-  sql`coalesce((SELECT ss.scope FROM session_shares ss WHERE ss.session_id = ${sql.raw(session)}.id), 'workspace')`;
+  readScope(sql.raw(session));
 
 /**
  * Whether `session` is shown to its person alone, the one kind a direct
- * message goes to. No share row reads as `workspace`, so it is false.
+ * message goes to. A declaration, for turn-projections.ts: it asks while this
+ * file may still be loading.
  */
-export const privateSession = (session: SessionAlias) =>
-  condition(sql`EXISTS (SELECT 1 FROM session_shares psh
-    WHERE psh.session_id = ${session}.id AND psh.scope = 'private')`);
+export function privateSession(session: SessionAlias) {
+  return condition(sql`(${readScope(session)} = 'private')`);
+}
 
 // Shown to fewer people than a channel it was asked in: any scope but the
 // workspace's and the channel's own.
 const narrowed = (sessionId: SQL) =>
-  condition(sql`EXISTS (SELECT 1 FROM session_shares nsh
-    WHERE nsh.session_id = ${sessionId}
-      AND nsh.scope NOT IN ('workspace', 'private_channel'))`);
+  condition(sql`EXISTS (SELECT 1 FROM sessions nss
+    WHERE nss.id = ${sessionId}
+      AND ${readScope(sql.raw("nss"))} NOT IN ('workspace', 'private_channel'))`);
+
+/** The latest pull request of the session `session` names, as `pr`. */
+export const joinLatestPullRequest = (session: "cc.session_id") =>
+  sql`JOIN LATERAL (
+    SELECT o.url, o.state FROM session_outcomes o
+    WHERE o.session_id = ${sql.raw(session)} AND o.type = 'github_pull_request'
+    ORDER BY o.created_at DESC, o.id LIMIT 1) pr ON true`;
 
 /** Whether the session link `l` names is shown to fewer people than its channel. */
 export const linkedSessionNarrowed = narrowed(sql`l.session_id`);
@@ -151,8 +150,10 @@ export type OutboxRowName = "c" | "st" | '"slack_outbox"';
 /**
  * FROM and WHERE of row `row`'s session, `ts`, while it was told of a channel
  * other than the one the row goes to: who reads there read what was said there.
+ * `cc` is a row of `code_channels`, for what its channel is shown, and `l` a
+ * session link, for what is to go to its thread.
  */
-export const fromToldSession = (row: OutboxRowName) =>
+export const fromToldSession = (row: OutboxRowName | "cc" | "l") =>
   sql`FROM sessions ts WHERE ts.id = ${sql.raw(row)}.session_id AND ts.closed_to_guests
     AND (ts.told_channel_ids <@ ARRAY[${sql.raw(row)}.channel_id]) IS NOT TRUE`;
 
@@ -231,7 +232,9 @@ export const taskCloseReason = (session: SessionAlias) =>
  * as a recovery decision. Not a terminate it was resumed after, which only
  * stopped it on an older image.
  */
-export const endedByPerson = (session: SessionAlias) =>
+export const endedByPerson = (session: SessionAlias) => endedBy(session, sql``);
+
+const endedBy = (session: SessionAlias, who: SQL) =>
   sql`EXISTS (
         SELECT 1 FROM idempotency_keys k
         JOIN receipts r ON r.id = k.receipt_id
@@ -240,13 +243,25 @@ export const endedByPerson = (session: SessionAlias) =>
           AND (k.operation = ${TERMINATE} AND r.status <> 'failed'
             OR k.operation = ${RECOVERY_DECISION}
               AND r.result ->> 'resulting_admission_state' = 'closed')
-          AND NOT EXISTS (
+          ${who}AND NOT EXISTS (
             SELECT 1 FROM idempotency_keys k2
             JOIN receipts r2 ON r2.id = k2.receipt_id
             WHERE k2.principal = k.principal
               AND k2.operation = ${RESUME}
               AND k2.resource = k.resource
               AND r2.created_at > r.created_at))`;
+
+/**
+ * What `taskCloseReason` calls abandoned, told apart: `abandoned` for a task
+ * its time rules closed, `ended_on_web` for a session a signed-in person
+ * ended, and `completed` for any other, as nothing says why.
+ */
+export const leftReason = (session: SessionAlias) =>
+  sql`CASE WHEN ${session}.task_closed_reason = 'abandoned' THEN 'abandoned'
+          WHEN ${endedBy(
+            session,
+            sql`AND r.actor -> 'principal' ->> 'kind' = 'user' `,
+          )} THEN 'ended_on_web' ELSE 'completed' END`;
 
 /**
  * Why the task session `sessionId` names closed, as `taskCloseReason` reads

@@ -5,6 +5,7 @@ import type {
   LookAroundWithdrawnReason,
 } from "@werft-ai/contracts";
 import type { GitHubConversationReadGate } from "../github/ports/github-gate.ts";
+import type { LookAroundTargetChange } from "./look-around-targets.ts";
 
 /**
  * A look-around target as the server reads it now. "gone": its repository
@@ -31,6 +32,12 @@ export type LookAroundTargetReader = (
   scope: LookAroundTargetScope,
   target: LookAroundTargetKey,
 ) => Promise<LookAroundTargetReading>;
+
+/** What anyone but the workspace's own Apps changed of an issue or pull request. */
+export type LookAroundChangeReader = (
+  scope: LookAroundTargetScope,
+  target: LookAroundTargetKey,
+) => Promise<LookAroundTargetChange>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -95,20 +102,24 @@ export function lookAroundTargetReader(deps: {
     await issue.api.getRepository();
     return "gone";
   };
-  return async (scope, target) => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<"unknown">((resolve) => {
-      timer = setTimeout(() => resolve("unknown"), deps.timeoutMs);
-    });
-    try {
-      return await Promise.race([
-        read(scope, target).catch(() => "unknown" as const),
-        late,
-      ]);
-    } finally {
-      clearTimeout(timer);
-    }
-  };
+  return (scope, target) => readWithin(read(scope, target), "unknown", deps);
+}
+
+/** What `read` comes to, or `unread` when it fails or takes too long. */
+export async function readWithin<T>(
+  read: Promise<T>,
+  unread: T,
+  { timeoutMs }: { timeoutMs: number },
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(unread), timeoutMs);
+  });
+  try {
+    return await Promise.race([read.catch(() => unread), late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export type LookAroundTargetVerdict =

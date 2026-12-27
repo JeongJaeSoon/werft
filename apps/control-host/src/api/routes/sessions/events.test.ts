@@ -513,6 +513,7 @@ describe("GET /v1/sessions/{id}/events", () => {
             creatorApiKeyId: null,
           }),
           cleanedUp: async () => null,
+          hiddenByAdmin: async () => false,
         },
       }),
     });

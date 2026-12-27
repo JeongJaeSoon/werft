@@ -108,7 +108,7 @@ function doubles(
     agents: {
       get: async () => ({
         agent: { status: "active", dm_enabled: true },
-        active_release:
+        active_settings:
           "activeRelease" in options ? options.activeRelease : release,
       }),
     } as never,
@@ -435,7 +435,7 @@ describe("a web input's turn start over the store", () => {
                   agents: {
                     get: async () => ({
                       agent: { status, dm_enabled: dmEnabled },
-                      active_release: hasRelease
+                      active_settings: hasRelease
                         ? {
                             ...release,
                             connection_id: connected ? "anthropic" : "gone",

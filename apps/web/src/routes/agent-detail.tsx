@@ -40,9 +40,9 @@ import {
 import {
   PreviewDialog,
   PublishDialog,
-  previewRelease,
+  previewSettings,
 } from "../components/agent-preview.tsx";
-import { AgentStateText } from "../components/agent-state.tsx";
+import { AgentStateText, published } from "../components/agent-state.tsx";
 import { BudgetZeroBanner } from "../components/budget-zero.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
@@ -83,7 +83,7 @@ import { AgentReadiness } from "./agent-detail/readiness.tsx";
 import { RoutinesTab } from "./agent-detail/routines.tsx";
 import {
   SettingsTab,
-  useReleaseActivation,
+  useSettingsActivation,
 } from "./agent-detail/settings-tab.tsx";
 import { shownVersion } from "./agent-detail/versions.tsx";
 
@@ -172,11 +172,11 @@ function AgentView({
   const manages = access === "manage";
   const canStop = useCanEmergencyStop(administers);
   const agentName = useRef<HTMLSpanElement>(null);
-  const releaseSection = useRef<HTMLDivElement>(null);
-  const activation = useReleaseActivation({
+  const historySection = useRef<HTMLDivElement>(null);
+  const activation = useSettingsActivation({
     detail,
-    onOutcome: outcomeAt("releases"),
-    openRelease: () => open("settings"),
+    onOutcome: outcomeAt("history"),
+    openHistory: () => open("settings"),
   });
   const newSession = useNewSessionStart(detail);
   const managers = useAgentManagerNames(agent.id);
@@ -227,14 +227,14 @@ function AgentView({
           )
             return;
           event.preventDefault();
-          open("settings", releaseSection);
+          open("settings", historySection);
         }}
       >
         {label}
       </Link>
     </TextLink>
   );
-  const releaseLink = toHistory(t("agent.tabs.toRelease"));
+  const historyLink = toHistory(t("agent.tabs.toHistory"));
 
   const body = (
     <Tabs
@@ -269,7 +269,7 @@ function AgentView({
           placed={placed}
           activation={activation}
           onReload={onReload}
-          releaseSection={releaseSection}
+          historySection={historySection}
         />
       </TabsContent>
       <TabsContent {...tabPanel("permissions")}>
@@ -301,7 +301,7 @@ function AgentView({
       <TabsContent {...tabPanel("slack")}>
         <SlackPanel
           agent={agent}
-          activeRelease={detail.active_release}
+          activeSettings={detail.active_settings}
           mounted={hasShown("slack")}
         />
       </TabsContent>
@@ -321,7 +321,7 @@ function AgentView({
   const card = shownVersion(detail)?.card;
   // A card's earlier role stands in until the agent has a description.
   const description = agent.description ?? card?.role;
-  const running = detail.active_release;
+  const running = detail.active_settings;
   return (
     <Page
       // Below 1024 the button leaves the name too little room to keep its
@@ -376,7 +376,7 @@ function AgentView({
         <NewSessionAction
           start={newSession}
           audienceLimited={agent.audience_limited}
-          toRelease={releaseLink}
+          toHistory={historyLink}
         />
       }
     >
@@ -395,13 +395,11 @@ function AgentView({
       {manages && agent.status !== "archived" ? (
         <MissingConnections agentId={agent.id} onSlack={() => open("slack")} />
       ) : null}
-      {manages &&
-      agent.active_release_id === null &&
-      agent.status !== "archived" ? (
+      {manages && !published(agent) && agent.status !== "archived" ? (
         <UnpublishedAlert detail={detail} activation={activation} />
       ) : null}
-      <ModelRemovedAlert release={running} />
-      <AgentReadiness detail={detail} releaseLink={releaseLink} />
+      <ModelRemovedAlert settings={running} />
+      <AgentReadiness detail={detail} historyLink={historyLink} />
       {access === "read" ? (
         <Alert>
           <AlertDescription>
@@ -420,18 +418,18 @@ function AgentView({
 }
 
 /**
- * An agent with no active release is seen only by its admins: the way to
- * try the release it saved, and to publish it to its team.
+ * An agent with no active settings is seen only by its admins: the way to
+ * try the settings it saved, and to publish it to its team.
  */
 function UnpublishedAlert({
   detail,
   activation,
 }: {
   readonly detail: AgentDetail;
-  readonly activation: ReturnType<typeof useReleaseActivation>;
+  readonly activation: ReturnType<typeof useSettingsActivation>;
 }) {
   const { t } = useI18n();
-  const release = previewRelease(detail);
+  const settings = previewSettings(detail);
   const [previewing, setPreviewing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const busy = activation.activating !== undefined;
@@ -445,14 +443,14 @@ function UnpublishedAlert({
     <Alert variant="blue" data-status="unpublished">
       <AlertTitle>{t("agent.unpublished.title")}</AlertTitle>
       <AlertDescription>{t("agent.unpublished.body")}</AlertDescription>
-      {!release && detail.draft?.failure ? (
+      {!settings && detail.draft?.failure ? (
         <AlertDescription>
           {t("agent.unpublished.failed", {
             reason: saveFailureText(t, detail.draft.failure),
           })}
         </AlertDescription>
       ) : null}
-      {release ? (
+      {settings ? (
         <AlertActions>
           <Button
             type="button"
@@ -473,7 +471,7 @@ function UnpublishedAlert({
         </AlertActions>
       ) : null}
       <PreviewDialog
-        release={previewing ? (release ?? null) : null}
+        settings={previewing ? (settings ?? null) : null}
         agentName={detail.agent.name}
         onClose={() => setPreviewing(false)}
       />
@@ -487,7 +485,7 @@ function UnpublishedAlert({
         teamId={detail.agent.managing_team_id}
         busy={busy}
         onConfirm={() => {
-          if (release) activation.activate(release);
+          if (settings) activation.activate(settings);
         }}
       />
     </Alert>

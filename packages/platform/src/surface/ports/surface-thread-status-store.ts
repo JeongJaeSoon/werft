@@ -8,12 +8,6 @@ export type SurfaceThreadStatusFacts = {
   executionRevoked: boolean;
   /** A turn whose outcome is unknown: the session waits on recovery. */
   unknownTurn: boolean;
-  /** Push intents still waiting and pull request stages still open. */
-  actionStages: {
-    kind: "push_intent" | "pull_request";
-    id: string;
-    state: string;
-  }[];
 };
 
 export type SurfaceThreadStatusTarget = {

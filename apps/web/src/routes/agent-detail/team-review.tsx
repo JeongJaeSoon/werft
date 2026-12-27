@@ -34,6 +34,8 @@ import { reasonRefusal } from "../../components/refusal.ts";
 import { useScreenWrite } from "../../components/screen-write.ts";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { subjectParticle } from "../../i18n/korean-particle.ts";
+import { ENTRY_METHODS } from "../network-access-rules.tsx";
+import { secretKeys } from "../secrets-data.ts";
 import { FormDialog } from "../settings-entries.tsx";
 import type { AgentTab } from "./navigation.ts";
 
@@ -298,7 +300,12 @@ async function register(
                 ? [{ ...field, placement, param_name }]
                 : [],
         ),
-        methods: secret.methods as NonNullable<NewConnection["methods"]> | null,
+        // Every method is kept as null, which a new one reads as none named.
+        methods: secret.follows_allowed
+          ? null
+          : ((secret.methods as NewConnection["methods"]) ?? [
+              ...ENTRY_METHODS,
+            ]),
         path_patterns: secret.path_patterns,
       },
     }),
@@ -350,7 +357,10 @@ function Reconnect({
         isApiError(refused, "ALREADY_EXISTS")
           ? translate("teamCut.taken")
           : reasonRefusal(translate, refused, {}, "agent.manage", role),
-      reread: (client) => [queryKeysOf(client).agent(agentId)],
+      reread: (client) => [
+        queryKeysOf(client).agent(agentId),
+        ...secretKeys(client),
+      ],
       after: "done",
       // The value is not to outlive the request that sent it.
       gcTime: 0,

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   SLACK_NOTICE_MESSAGES,
@@ -12,6 +12,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresAgentBudgetStore,
+  createPostgresSessionStops,
   createPostgresWaitArmStore,
   createPostgresWaitReadStore,
   runWaitWakes,
@@ -31,6 +32,9 @@ import {
   surfaceBindings,
   turns,
 } from "../schema.ts";
+import { expression, sessionAlias } from "../sessions/session-fragments.ts";
+import { closedReasonMark } from "../sessions/work-standing.ts";
+import { rowsOf } from "../statement-rows.ts";
 import { allowGuests } from "../testing/linked-slack.ts";
 import { idOf, person } from "../testing/people.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
@@ -59,6 +63,7 @@ import {
 } from "../waits/index.ts";
 import { readByMembersOnly } from "./session-slack-place.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+import { slackIdOfWaitAsker } from "./wait-notices.ts";
 
 /**
  * What the thread of a waiting session hears: whom each line calls, which of
@@ -778,6 +783,23 @@ describe("a wait that goes no further", () => {
     ]);
   });
 
+  test("a commit with no pull request, waited on till the end date, is told by its checks, not as one never opened", async () => {
+    const commitSha = randomBytes(20).toString("hex");
+    const id = await armedWait(db, world, {
+      target: {
+        kind: "pr_checks",
+        repositoryId: "acme/api",
+        pullRequestNumber: null,
+        commitSha,
+      },
+    });
+    await waitPastEnd(db, id);
+    await wake();
+    expect((await lines()).map(({ text }) => text)).toEqual([
+      `<@${ASKER}> CI did not finish on commit ${commitSha.slice(0, 7)} by DAY, so I've stopped waiting. Tell me if I should wait longer.`,
+    ]);
+  });
+
   test("whoever asked is called, not who started the session; with no linked account, no one", async () => {
     const other = await person(db, world.workspaceId, "member");
     const askedBy = { kind: "user" as const, id: idOf(other) };
@@ -1060,4 +1082,67 @@ describe("the reply of a turn a wait woke", () => {
     expect(wait?.endReason).toBe("done");
     expect(await lines()).toEqual([]);
   });
+});
+
+/** How the closed work reads where it is told: empty for work that was done. */
+const closedAs = async () => {
+  const [row] = rowsOf<{ mark: string }>(
+    await db.execute(sql`
+      SELECT ${closedReasonMark(sessionAlias("s"), expression(sql`s.id`))} AS mark
+      FROM sessions s WHERE s.id = ${world.sessionId}::uuid`),
+  );
+  return row?.mark;
+};
+
+test("work a person stopped while it only waited, cancelled afterwards, is not done", async () => {
+  await armedWait(db, world);
+  await endTurn(db, world.sessionId, 1, "completed");
+  const stop = await createPostgresSessionStops(db).cancelQueued({
+    principal: world.asker,
+    sessionId: world.sessionId,
+    idempotencyKey: randomUUID(),
+  });
+  expect(stop).toMatchObject({ outcome: "cancelled", waits: 1 });
+  await db
+    .update(schema.sessions)
+    .set({ admissionState: "closed", taskClosedReason: "cancelled" })
+    .where(eq(schema.sessions.id, world.sessionId));
+  expect(await closedAs()).toBe(":cancelled");
+});
+
+test("work cancelled while it waits is not done, whether the wait has ended yet or not; it is once nothing is waited for", async () => {
+  const id = await armedWait(db, world);
+  await endTurn(db, world.sessionId, 1, "completed");
+  await db
+    .update(schema.sessions)
+    .set({ admissionState: "closed", taskClosedReason: "cancelled" })
+    .where(eq(schema.sessions.id, world.sessionId));
+  expect(await closedAs()).toBe(":cancelled");
+  const endedAs = async (reason: "place_gone" | "done") => {
+    await db
+      .update(schema.agentWaits)
+      .set({
+        state: "ended",
+        endReason: reason,
+        endedAt: new Date(),
+        note: null,
+        nextCheckAt: null,
+      })
+      .where(eq(schema.agentWaits.id, id));
+    return closedAs();
+  };
+  expect(await endedAs("place_gone")).toBe(":cancelled");
+  expect(await endedAs("done")).toBe("");
+});
+
+test("the person a wait is for is found in Slack by the agent's own app", async () => {
+  const of = (askedBy: { kind: "user" | "slack_user"; id: string }) =>
+    slackIdOfWaitAsker(db, {
+      workspaceId: world.workspaceId,
+      agentId: world.agentId,
+      askedBy,
+    });
+  expect(await of({ kind: "user", id: idOf(world.asker) })).toBe(ASKER);
+  expect(await of({ kind: "user", id: randomUUID() })).toBeNull();
+  expect(await of({ kind: "slack_user", id: "U0GUEST" })).toBe("U0GUEST");
 });

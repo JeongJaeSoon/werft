@@ -60,6 +60,7 @@ const worker = (
   idleForMs: idleS * 1_000,
   busy: false,
   stayed: false,
+  unsaved: false,
   ...over,
 });
 
@@ -199,6 +200,25 @@ describe("seatHandoversWanted", () => {
     expect(ask(IDLE_MS - 1)).toEqual([]);
     expect(ask(IDLE_MS)).toEqual(["w"]);
     expect(ask(IDLE_MS + 1)).toEqual(["w"]);
+  });
+
+  test("a worker that would lose work is asked after those that lose none, and one for each person", () => {
+    const lost = { unsaved: true };
+    const workers = [
+      worker("lost-long", 9_000, lost),
+      worker("lost", 700, lost),
+      worker("background", 300),
+      worker("lost-stayed", 9_900, { ...lost, stayed: true }),
+    ];
+    const ask = (...people: string[]) =>
+      seatHandoversWanted(
+        facts({ waiting: people.map((who) => person(who)), workers }),
+      );
+
+    expect(names(ask("ann").ask)).toEqual(["background"]);
+    expect(names(ask("ann").spare)).toEqual(["lost-long", "lost"]);
+    expect(names(ask("ann", "ben").ask)).toEqual(["background", "lost-long"]);
+    expect(ask().ask).toEqual([]);
   });
 
   test("a person asks only once they waited past the ask time", () => {
@@ -594,6 +614,7 @@ describe("seatHandoversWanted, for any line", () => {
       ),
       busy: fc.constantFrom(false, false, false, true),
       stayed: fc.constantFrom(false, false, false, true),
+      unsaved: fc.constantFrom(false, false, false, true),
     }),
     { maxLength: 8 },
   );
@@ -793,7 +814,7 @@ describe("seatHandoversWanted, for any line", () => {
     );
   });
 
-  test("P4: every worker asked was idle at least as long as every worker that may be asked and was not", () => {
+  test("P4: no worker is asked while one that loses less, or as much and idle for longer, may be asked and was not", () => {
     assertProperty(
       fc.property(factsArb, (f) => {
         const { ask, spare } = seatHandoversWanted(f);
@@ -802,9 +823,13 @@ describe("seatHandoversWanted, for any line", () => {
           (w) => !chosen.has(w.executionId),
         );
         if (ask.length > 0) expect(names(spare)).toEqual(names(passed));
-        const shortest = Math.min(...ask.map((w) => w.idleForMs));
         for (const other of passed) {
-          expect(other.idleForMs).toBeLessThanOrEqual(shortest);
+          for (const w of ask) {
+            if (w.unsaved) expect(other.unsaved).toBe(true);
+            if (w.unsaved === other.unsaved) {
+              expect(other.idleForMs).toBeLessThanOrEqual(w.idleForMs);
+            }
+          }
         }
       }),
       { runs: 500 },
@@ -818,7 +843,10 @@ describe("seatHandoversWanted, for any line", () => {
         for (const w of [...ask, ...spare]) {
           expect(w.busy).toBe(false);
           expect(w.stayed).toBe(false);
-          expect(w.idleForMs).toBeGreaterThanOrEqual(f.idleMs);
+          // How long one that loses work was idle is the store's to judge.
+          if (!w.unsaved) {
+            expect(w.idleForMs).toBeGreaterThanOrEqual(f.idleMs);
+          }
         }
       }),
       { runs: 500 },

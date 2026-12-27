@@ -14,6 +14,7 @@ export * from "./managing-team-requests.ts";
 export * from "./my-login-methods.ts";
 export * from "./permission-policy.ts";
 export * from "./session-cleanups.ts";
+export * from "./session-share-requests.ts";
 export * from "./session-shares.ts";
 export * from "./settings.ts";
 export * from "./slack-secrets.ts";

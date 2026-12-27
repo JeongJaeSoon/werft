@@ -130,8 +130,8 @@ export const API_ERROR_CODE_VALUES = [
   "CURSOR_EXPIRED",
   "LEASE_EXPIRED",
   "STALE_EPOCH",
-  // Push requests: the session has no repository or checkpoint to push,
-  // another request is still open, the request was already decided, or the
+  // Only in receipts of the push requests an earlier version took: nothing
+  // to push, another request still open, the request already decided, or the
   // session checkpointed again after the request pinned its commit.
   "PUSH_SOURCE_MISSING",
   "PUSH_REQUEST_OPEN",
@@ -139,8 +139,8 @@ export const API_ERROR_CODE_VALUES = [
   // PUSH_REQUEST_RESOLVED in receipts written before the rename.
   "PUSH_REQUEST_DECIDED",
   "CHECKPOINT_MOVED",
-  // Pull requests: the push request has not reached `pushed`, or no pull
-  // request was opened from it yet.
+  // Pull requests: the session did not push the branch, or it has no such
+  // pull request.
   "PUSH_NOT_PUSHED",
   "PULL_REQUEST_MISSING",
   // Closing or reopening a pull request that was merged.

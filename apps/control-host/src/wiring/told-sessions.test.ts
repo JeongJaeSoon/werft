@@ -6,6 +6,7 @@ import { randomBytes } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type ConversationTopicId,
+  type ConversationTurnId,
   conversationTurnIdSchema,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
@@ -235,7 +236,7 @@ async function request(at: Work) {
   await client.query(
     `INSERT INTO executions (id, session_id, backend, generation,
        desired_state, observed_state)
-     VALUES ($2, $1, 'local_docker', 0, 'running', 'running')`,
+     VALUES ($2, $1, 'local_docker', 1, 'running', 'running')`,
     names.slice(0, 2),
   );
   await client.query(
@@ -915,7 +916,14 @@ describe("what a turn that searched has posted, kept waiting by Slack", () => {
     );
     await createPostgresToldFollowUps(db).cancelAtomic({
       workspaceId: WORKSPACE,
-      target: { agentId: AGENT, topicId: at.topic as ConversationTopicId },
+      target: {
+        agentId: AGENT,
+        topicId: at.topic as ConversationTopicId,
+        asker: {
+          askedBy: { kind: "user", id: PERSON },
+          turnId: at.turn as ConversationTurnId,
+        },
+      },
       by: { kind: "agent" },
     });
     return at;

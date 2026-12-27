@@ -3,7 +3,7 @@ import {
   type ConversationTurnId,
   SCHEDULED_TURN_GRACE_MS,
 } from "@werft-ai/contracts";
-import { dataBlock } from "./data-block.ts";
+import { dataBlock } from "../data-block.ts";
 import {
   FOLLOW_UP_WAKING,
   type FollowUpPassDeps,
@@ -141,8 +141,22 @@ function passOver(
 }
 
 describe("the pass that wakes follow-ups", () => {
-  test("it is off until it is turned on: the constant says record", () => {
-    expect(FOLLOW_UP_WAKING).toBe("record");
+  test("this build wakes them", () => {
+    expect(FOLLOW_UP_WAKING).toBe("on");
+  });
+
+  test("back after hours down, those past their time are closed and only what is due now is queued", async () => {
+    const at = DUE_AT + 180 * MINUTE;
+    const missed = [180, 90, 30].map((minutes) =>
+      dueOf({ dueAt: at - minutes * MINUTE }),
+    );
+    const now = dueOf({ dueAt: at - MINUTE });
+    const pass = passOver([...missed, now], { at });
+    await pass.run();
+    expect(pass.calls.wakes.map(({ id, late }) => [id, late])).toEqual([
+      ...missed.map(({ followUp }) => [followUp.id, true]),
+      [now.followUp.id, false],
+    ]);
   });
 
   test("a due follow-up with no try yet is judged and queued once, as attempt 1, with its place and its input", async () => {
@@ -367,7 +381,7 @@ describe("the pass that wakes follow-ups", () => {
         {
           follow_up_id: due.followUp.id,
           agent_id: "agent",
-          turn_id: pass.turnId,
+          conversation_turn_id: pass.turnId,
         },
       ],
     ]);
@@ -407,7 +421,7 @@ describe("what is read of a due follow-up's place", () => {
             ? null
             : ({
                 agent: { ...agent, managing_team_id: "team" },
-                active_release: release,
+                active_settings: release,
               } as never),
       },
       budgets: {

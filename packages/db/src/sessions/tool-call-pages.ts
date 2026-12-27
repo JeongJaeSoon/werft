@@ -118,6 +118,7 @@ export async function toolCallPage(
       : null;
   return {
     calls: page.map((row) => ({
+      useEventId: Number(row.use_event_id),
       sessionId: row.session_id,
       title: row.title,
       agent: row.agent,

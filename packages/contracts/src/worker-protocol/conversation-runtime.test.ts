@@ -405,11 +405,16 @@ describe("what a runtime says it knows when it asks for a turn", () => {
       "repository_read_tools",
       "follow_up_tools",
       "wait_tools",
+      "scheduled_work_tools",
+      "handoff_tools",
       "channel_read_tools",
+      "tasks_read_files",
       "instructions_notice",
       "instructions_bytes",
+      "hide_ask",
       "beats_at_once",
       "memory_folders",
+      "telemetry",
       "later_field",
     ]);
     for (const takes of ["reads_first", [""], [7]]) {
@@ -493,6 +498,8 @@ describe("a runtime's beat for the leases it holds", () => {
       "/decision-tool",
       "/follow-up-tool",
       "/wait-tool",
+      "/scheduled-work-tool",
+      "/handoff-tool",
       "/leave",
     ]);
     expect(CONVERSATION_TURN_BEAT_LEASE_MS).toBe(30_000);
@@ -619,11 +626,16 @@ describe("the repository read tools a conversation turn carries", () => {
       "repository_read_tools",
       "follow_up_tools",
       "wait_tools",
+      "scheduled_work_tools",
+      "handoff_tools",
       "channel_read_tools",
+      "tasks_read_files",
       "instructions_notice",
       "instructions_bytes",
+      "hide_ask",
       "beats_at_once",
       "memory_folders",
+      "telemetry",
     ]);
   });
 });
@@ -692,6 +704,18 @@ describe("the follow-up tool", () => {
     for (const answer of [
       { outcome: "set", due_at: at, replaced_note: null },
       { outcome: "set", due_at: at, replaced_note: "look at the PR" },
+      {
+        outcome: "set",
+        due_at: at,
+        due_local: "2026-12-27 09:00 (Asia/Tokyo)",
+        now_local: "2026-12-26 08:00 (Asia/Tokyo)",
+        replaced_note: null,
+      },
+      {
+        outcome: "refused",
+        reason: "too_soon",
+        earliest_local: "2026-12-27 09:00 (Asia/Tokyo)",
+      },
       { outcome: "cancelled" },
       { outcome: "none_set" },
       { outcome: "refused", reason: "thread_quiet" },
