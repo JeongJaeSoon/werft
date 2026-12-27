@@ -192,6 +192,8 @@ export function ChatToolGroup({
       <summary
         className={cn(
           TOUCH_CLASS,
+          // The answer stands close under it: the thumb's room is above.
+          "max-md:after:top-[30%]",
           "flex min-h-5 w-fit max-w-full cursor-pointer list-none items-center gap-1.5 rounded-control text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden",
         )}
       >

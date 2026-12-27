@@ -331,7 +331,7 @@ function Requests({ names }: { readonly names: ConversationNames }) {
                       {reason}
                     </TableCell>
                     <TableCell variant="actions" keepOnPhone>
-                      <span className="inline-flex gap-1.5 max-md:flex-col">
+                      <span className="inline-flex gap-1.5 max-md:flex-col max-md:gap-2">
                         <Button
                           id={hideButtonId(request.id)}
                           type="button"

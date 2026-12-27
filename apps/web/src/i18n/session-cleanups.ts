@@ -5,7 +5,7 @@
 export const sessionCleanupsKo = {
   "sessionCleanups.nav": "삭제 예정·삭제됨",
   "sessionCleanups.description":
-    "오래 쓰지 않아 곧 삭제할 세션, 삭제한 세션, 정리를 미룬 세션입니다. 삭제한 세션은 완전히 삭제하기 전까지 되살릴 수 있습니다.",
+    "삭제한 세션은 완전히 삭제되기 전까지 되살릴 수 있습니다.",
   "sessionCleanups.tabs": "정리 목록",
   "sessionCleanups.tab.notified": "곧 삭제할 세션",
   "sessionCleanups.tab.deleted": "삭제한 세션",
@@ -64,7 +64,7 @@ export const sessionCleanupsEn: Record<keyof typeof sessionCleanupsKo, string> =
   {
     "sessionCleanups.nav": "Expiring & deleted",
     "sessionCleanups.description":
-      "Sessions unused for long that are about to be deleted, deleted sessions, and sessions whose cleanup was put off. A deleted session can be restored until it is purged.",
+      "A deleted session can be restored until it is purged.",
     "sessionCleanups.tabs": "Cleanup lists",
     "sessionCleanups.tab.notified": "To be deleted",
     "sessionCleanups.tab.deleted": "Deleted",
@@ -124,7 +124,7 @@ export const sessionCleanupsJa: Record<keyof typeof sessionCleanupsKo, string> =
   {
     "sessionCleanups.nav": "削除予定・削除済み",
     "sessionCleanups.description":
-      "長く使われず間もなく削除するセッション、削除したセッション、整理を延期したセッションです。削除したセッションは完全に削除されるまで復元できます。",
+      "削除したセッションは完全に削除されるまで復元できます。",
     "sessionCleanups.tabs": "整理の一覧",
     "sessionCleanups.tab.notified": "間もなく削除",
     "sessionCleanups.tab.deleted": "削除済み",

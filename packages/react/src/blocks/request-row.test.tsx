@@ -53,7 +53,7 @@ const show = (body: ReactNode) => {
   );
   return render(
     <QueryClientProvider client={new QueryClient()}>
-      <WerftProvider client={client} locale="en">
+      <WerftProvider client={client} locale="en" renderLink={() => null}>
         {body}
       </WerftProvider>
     </QueryClientProvider>,

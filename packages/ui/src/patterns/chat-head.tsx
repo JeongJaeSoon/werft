@@ -41,7 +41,8 @@ export function ChatHead({
     <header
       data-slot="page-header"
       data-under={under || undefined}
-      className="flex min-w-0 flex-none items-center justify-between gap-4 border-b border-transparent pb-4 transition-colors data-under:border-border motion-reduce:transition-none max-md:items-start"
+      // A phone's room above is what a thumb needs to press the first line.
+      className="flex min-w-0 flex-none items-center justify-between gap-4 border-b border-transparent pb-4 transition-colors data-under:border-border motion-reduce:transition-none max-md:items-start max-md:pt-2.5"
     >
       <div className="flex min-w-0 gap-3">
         <span className="mt-0.5 flex size-10 flex-none max-md:hidden">

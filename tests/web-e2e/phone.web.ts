@@ -471,7 +471,7 @@ describe("on a phone", () => {
   test("whatever waits in the inbox has its answers at the window's foot", async () => {
     const page = await phonePage("ko-KR");
     await go(page, "/inbox");
-    const rows = page.locator("main tbody tr button, main tbody tr a");
+    const rows = page.locator("main [data-inbox-link]");
     const answers = page.locator(
       `:is(${TOP_WINDOW}) [data-window-body] [data-window-answers]`,
     );

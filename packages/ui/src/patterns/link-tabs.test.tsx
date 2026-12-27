@@ -202,6 +202,25 @@ describe("LinkTabs", () => {
     expect(marked(render(tabs(true)).container)).toEqual(["에이전트 key"]);
   });
 
+  test("segment는 SegmentedControl의 회색 칸 안의 링크이고, 지금 것만 흰 조각이다", () => {
+    const { getByRole } = render(
+      <LinkTabs aria-label="정리 목록" variant="segment">
+        <LinkTab href="?" current>
+          곧 삭제할 세션
+        </LinkTab>
+      </LinkTabs>,
+    );
+    const list = getByRole("list");
+    expect(list.getAttribute("data-variant")).toBe("segment");
+    expect(list.classList.contains("bg-segment-track")).toBe(true);
+    expect(list.classList.contains("border-b")).toBe(false);
+    expect(
+      getByRole("link").classList.contains(
+        "group-data-[variant=segment]/tabs-list:aria-[current=page]:bg-segment-thumb",
+      ),
+    ).toBe(true);
+  });
+
   test("Tabs line과 같은 v4 치수 클래스와 focus-visible 윤곽을 쓴다", () => {
     const { getByRole } = render(statusTabs("running"));
     // The shared Tabs classes resolve against these ancestor attributes.
@@ -229,12 +248,12 @@ describe("LinkTabs", () => {
       "text-muted-foreground",
       "no-underline!",
       "hover:text-foreground",
-      "aria-[current=page]:text-sidebar-selected-text",
+      "group-data-[variant=line]/tabs-list:aria-[current=page]:text-sidebar-selected-text",
       "group-data-[orientation=horizontal]/tabs:after:inset-x-0",
       "group-data-[orientation=horizontal]/tabs:after:bottom-[-1px]",
       "group-data-[orientation=horizontal]/tabs:after:h-0.5",
       "group-data-[orientation=horizontal]/tabs:after:rounded-[1px]",
-      "aria-[current=page]:after:opacity-100",
+      "group-data-[variant=line]/tabs-list:aria-[current=page]:after:opacity-100",
       "focus-visible:outline-2",
       "focus-visible:outline-offset-2",
       "focus-visible:outline-focus-ring",

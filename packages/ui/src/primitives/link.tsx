@@ -1,6 +1,6 @@
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
-import { ArrowRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import {
   type ComponentProps,
   cloneElement,
@@ -23,7 +23,7 @@ const FOCUS_OUTLINE =
  * `always` the link inside a sentence, which keeps the text's weight.
  * `variant="table"` is a row's name link: no underline until hover, and it
  * underlines on keyboard focus too. `variant="more"` is a section's "view all":
- * 13px with a trailing 14px arrow.
+ * 13px with a trailing 14px chevron.
  */
 export const linkVariants = cva(
   `text-link underline-offset-2 ${FOCUS_OUTLINE}`,
@@ -37,7 +37,7 @@ export const linkVariants = cva(
         default: "",
         table:
           "font-medium no-underline hover:underline focus-visible:underline",
-        more: "inline-flex items-center gap-1 font-medium text-control",
+        more: "inline-flex items-center gap-1 font-normal text-description",
       },
     },
     defaultVariants: { underline: "hover", variant: "default" },
@@ -112,7 +112,7 @@ export function Link({
   const rel = safeRel(newTab, props.rel, child?.props.rel);
   const arrow =
     variant === "more" ? (
-      <ArrowRight
+      <ChevronRight
         aria-hidden="true"
         className="size-3.5 shrink-0"
         strokeWidth={1.5}

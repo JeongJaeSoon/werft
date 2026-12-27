@@ -9,6 +9,7 @@ import {
 import { cn } from "../foundations/cn.ts";
 import { ItemCount } from "../primitives/item-count.tsx";
 import { Link } from "../primitives/link.tsx";
+import { segmentTrackClassName } from "../primitives/segmented-control.tsx";
 import { underlineTabClassName } from "../primitives/tabs.tsx";
 
 /*
@@ -20,6 +21,8 @@ import { underlineTabClassName } from "../primitives/tabs.tsx";
 export type LinkTabsProps = Omit<ComponentProps<"nav">, "aria-label"> & {
   /** Names the tabs for screen readers, e.g. "API 키 종류". */
   readonly "aria-label": string;
+  /** `segment` is a choice under a row of tabs: a SegmentedControl's look. */
+  readonly variant?: "line" | "segment" | undefined;
 };
 
 /**
@@ -32,6 +35,7 @@ export type LinkTabsProps = Omit<ComponentProps<"nav">, "aria-label"> & {
 export function LinkTabs({
   className,
   children,
+  variant = "line",
   ...props
 }: LinkTabsProps): JSX.Element {
   return (
@@ -45,8 +49,13 @@ export function LinkTabs({
       {...props}
     >
       <ul
-        data-variant="line"
-        className="group/tabs-list m-0 flex w-max min-w-full list-none gap-5 border-border border-b py-0 pr-1 pl-0"
+        data-variant={variant}
+        className={cn(
+          "group/tabs-list m-0 list-none",
+          variant === "segment"
+            ? segmentTrackClassName
+            : "flex w-max min-w-full gap-5 border-border border-b py-0 pr-1 pl-0",
+        )}
       >
         {children}
       </ul>
@@ -117,8 +126,12 @@ export function LinkTab({
         asChild={child !== null}
         className={cn(
           "relative flex items-center gap-2 whitespace-nowrap font-normal text-control text-muted-foreground no-underline!",
-          "hover:text-foreground aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text aria-[current=page]:after:opacity-100",
+          "hover:text-foreground aria-[current=page]:font-medium group-data-[variant=line]/tabs-list:aria-[current=page]:text-sidebar-selected-text group-data-[variant=line]/tabs-list:aria-[current=page]:after:opacity-100",
           underlineTabClassName,
+          "group-data-[variant=segment]/tabs-list:h-7 group-data-[variant=segment]/tabs-list:gap-1.5 group-data-[variant=segment]/tabs-list:rounded-[var(--werft-radius-sm)] group-data-[variant=segment]/tabs-list:px-3 group-data-[variant=segment]/tabs-list:text-description",
+          "group-data-[variant=segment]/tabs-list:aria-[current=page]:bg-segment-thumb group-data-[variant=segment]/tabs-list:aria-[current=page]:text-foreground group-data-[variant=segment]/tabs-list:aria-[current=page]:shadow-segment-thumb",
+          // On a phone the thumb is 32px, and pressable over 44.
+          "max-md:group-data-[variant=segment]/tabs-list:h-8 max-md:group-data-[variant=segment]/tabs-list:min-h-0",
           className,
         )}
         {...props}
