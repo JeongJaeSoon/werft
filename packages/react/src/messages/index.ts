@@ -6,6 +6,7 @@ import {
   githubFailuresJa,
   githubFailuresKo,
 } from "./github-failures.ts";
+import { inputFolderEn, inputFolderJa, inputFolderKo } from "./input-folder.ts";
 import { receiptEn, receiptJa, receiptKo } from "./receipt.ts";
 import {
   sessionFilesEn,
@@ -67,6 +68,7 @@ export type Locale = (typeof LOCALES)[number];
 export type ModuleMessageKey =
   | keyof typeof sessionsKo
   | keyof typeof checkpointsKo
+  | keyof typeof inputFolderKo
   | keyof typeof sessionFilesKo
   | keyof typeof sessionForksKo
   | keyof typeof sessionHandoffsKo
@@ -84,6 +86,7 @@ export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
   ko: {
     ...sessionsKo,
     ...checkpointsKo,
+    ...inputFolderKo,
     ...sessionFilesKo,
     ...sessionForksKo,
     ...sessionHandoffsKo,
@@ -99,6 +102,7 @@ export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
   ja: {
     ...sessionsJa,
     ...checkpointsJa,
+    ...inputFolderJa,
     ...sessionFilesJa,
     ...sessionForksJa,
     ...sessionHandoffsJa,
@@ -114,6 +118,7 @@ export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
   en: {
     ...sessionsEn,
     ...checkpointsEn,
+    ...inputFolderEn,
     ...sessionFilesEn,
     ...sessionForksEn,
     ...sessionHandoffsEn,
