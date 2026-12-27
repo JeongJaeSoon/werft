@@ -312,12 +312,17 @@ export async function cancelWaitingRequests(
 /**
  * The turns of the outer statement's session `session` an emergency stop
  * cut off, as `t`: the join, the condition on it, and a cut turn's sequence.
+ * `ended` is the condition on any turn that ended with a word for its thread,
+ * an answer when `completed`, else a failure.
  */
 export const cutTurnsOf = (session: "l.session_id") => ({
   join: sql`JOIN turns t ON t.session_id = ${sql.raw(session)}`,
   cut: sql`t.status = 'failed'
       AND t.terminal_reason = ${EMERGENCY_STOPPED}`,
+  ended: sql`t.status IN ('completed', 'failed', 'outcome_unknown')`,
+  completed: sql`t.status = 'completed'`,
   sequence: sql`t.sequence`,
+  createdAt: sql`t.created_at`,
 });
 
 /**

@@ -816,7 +816,7 @@ function stage(
         return world.codeChannel;
       },
     },
-    codeChannelHeld: async ({ run }, _place, ts, again) => {
+    codeChannelHeld: async ({ run }, _place, ts, { again }) => {
       world.heldLines.push([`${run.id} under ${ts}`, again]);
     },
     closeNotice: async (runId, outcome) => {
