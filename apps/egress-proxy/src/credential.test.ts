@@ -14,7 +14,6 @@ import { join } from "node:path";
 import { UPSTREAM_UNREACHED_HEADER as STORAGE_UNREACHED_HEADER } from "@werft-ai/storage";
 import { egressProxyConfigFromEnv } from "./config.ts";
 import {
-  type Authorized,
   addressKeys,
   addressMemory,
   bodyReservation,
@@ -42,6 +41,7 @@ import {
   NOT_DECIDED,
   UPSTREAM_UNREACHED_HEADER,
 } from "./credential-constants.ts";
+import type { Authorized } from "./credential-grant.ts";
 import type { EgressDenial, McpServerRefusal } from "./denial-report.ts";
 import { createProxyLogger } from "./logger.ts";
 import { listenerOptions } from "./main.ts";

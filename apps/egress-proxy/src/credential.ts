@@ -8,7 +8,11 @@ import type { Server } from "bun";
 import { interfaceAddresses } from "./address-report.ts";
 import { createAdmission, type WaitRoom } from "./admission.ts";
 import { metered, tracked } from "./answer-body.ts";
-import { AUTHORIZER_HOLD_MS, createOutages } from "./authorizer-outage.ts";
+import {
+  AUTHORIZER_HOLD_MS,
+  createDecided,
+  createOutages,
+} from "./authorizer-outage.ts";
 import {
   type Refused,
   refusalKindOf,
@@ -60,6 +64,7 @@ import {
 } from "./credential-dial.ts";
 import {
   AUTHORIZER_ADDRESS_MEMORY_MS,
+  type Authorized,
   addressMemory,
   deniedNow,
   EGRESS_FEATURES,
@@ -385,11 +390,6 @@ export type CredentialProxyServer = {
   stop(): void;
 };
 
-export type Authorized =
-  | { kind: "granted"; grant: EgressGrant }
-  | Refused
-  | Undecided;
-
 export function startCredentialProxy(
   options: CredentialProxyOptions,
 ): CredentialProxyServer {
@@ -419,7 +419,7 @@ export function startCredentialProxy(
   const holdMs = options.undecidedHold?.ms ?? AUTHORIZER_HOLD_MS;
   const outages = createOutages(holdMs);
   const bodyStallMs = options.bodyStallMs ?? DEFAULT_BODY_STALL_MS;
-  const undecidedBackoffMs =
+  const backoffMs =
     options.undecidedHold?.backoffMs ?? DEFAULT_UNDECIDED_BACKOFF_MS;
   const authorizeUrl = new URL("/authorize", options.authorizer.url);
   const authorizerHost =
@@ -1551,33 +1551,11 @@ export function startCredentialProxy(
             status,
           });
         const clock = holdClock(ends, (ms) => untilEnded(Bun.sleep(ms), ends));
-        const outageWait = {
-          ...clock,
-          outages,
-          asker: `${purpose} ${token}`,
-          backoffMs: undecidedBackoffMs,
-        };
-        // Asks, and holds the request while no answer comes, a restarting
-        // API's place taken meanwhile: a word to wait is an answer.
-        const decided = async (
-          asking: (withinMs?: number) => Promise<Authorized>,
-        ): Promise<Authorized> => {
-          const { asker, backoffMs } = outageWait;
-          const from = clock.now();
-          const noAnswer = (answer: Authorized) =>
-            stillForBudget(answer) && !budgetHeld(answer);
-          let ms = 0;
-          const told = async (withinMs?: number) => {
-            const answer = await asking(withinMs);
-            if (noAnswer(answer)) ms = outages.unanswered(asker, from);
-            else outages.answered(asker);
-            return answer;
-          };
-          const first = await told();
-          if (!HELD_PURPOSES.has(purpose) || !noAnswer(first)) return first;
-          server.timeout(request, 0);
-          return decidedWithin(told, { ms, backoffMs }, clock, first);
-        };
+        const asker = `${purpose} ${token}`;
+        const outage = { ...clock, outages, asker, backoffMs };
+        const decided = createDecided(outage, HELD_PURPOSES.has(purpose), () =>
+          server.timeout(request, 0),
+        );
         // Held for its turn, the idle clock off (the exchange's deadline
         // bounds it); a waiting call's later asks say how large it is.
         let sized: Promise<Record<string, string>> | undefined;
@@ -1724,14 +1702,7 @@ export function startCredentialProxy(
         // first one may have ended meanwhile.
         const regranted = async (): Promise<Response | Regranted> => {
           const again = await decided((withinMs) =>
-            authorize(
-              token,
-              route.purpose,
-              question,
-              exchangeId,
-              withinMs,
-              session,
-            ),
+            authorize(token, purpose, question, exchangeId, withinMs, session),
           );
           if (again.kind !== "granted") {
             logCut(again, { ...grant.logFields, ...logged() });
@@ -1760,7 +1731,7 @@ export function startCredentialProxy(
               tell: toLedger,
               replies,
               hold: budgetHold,
-              outage: outageWait,
+              outage,
               waitEndsAt: () => turnLine.waitEndsAt(place),
               fields: () => ({ ...authorized.grant.logFields, ...logged() }),
               opened: () => {
@@ -1806,7 +1777,7 @@ export function startCredentialProxy(
                 if (!HELD_PURPOSES.has(purpose)) return false;
                 untoldAt ??= performance.now();
                 const ms = holdMs - (performance.now() - untoldAt);
-                const hold = { ms, backoffMs: undecidedBackoffMs };
+                const hold = { ms, backoffMs };
                 const held = await decidedWithin(renewed, hold, clock);
                 return held.kind === "granted";
               },

@@ -1,4 +1,5 @@
 import { isPrivateAddress } from "@werft-ai/system/ip-address";
+import type { Refused } from "./authorizer-refusals.ts";
 import { GIT_PUSH_PATH, MCP_PATH } from "./credential-route.ts";
 import { type RequestLimits, requestLimitsOf } from "./granted-request.ts";
 import { addressKey, hostKey, nat64Ipv4 } from "./host-key.ts";
@@ -14,6 +15,7 @@ import {
   LINE_CALLER_WAITS,
   type LineGrade,
   type LineWait,
+  type Undecided,
 } from "./provider-line-hold.ts";
 import { type WebSearchHold, webSearchHoldOf } from "./web-search.ts";
 
@@ -172,6 +174,12 @@ export type LedgerCall = {
   /** Says an opened call was sent and no answer came: the API settles it now. */
   cut(): Promise<unknown>;
 };
+
+/** What the authorizer said of one question. */
+export type Authorized =
+  | { kind: "granted"; grant: EgressGrant }
+  | Refused
+  | Undecided;
 
 export type EgressGrant = Billed & {
   upstream: URL;

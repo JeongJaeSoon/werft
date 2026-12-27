@@ -79,7 +79,7 @@ export type Undecided = {
   /** Told to wait, and its caller waits its turn itself: never held here. */
   callerWaits?: true;
 };
-type Answer =
+export type Answer =
   | { kind: "granted" }
   | { kind: "refused"; status: number }
   | Undecided;

@@ -1,4 +1,10 @@
-import { DEFAULT_UNDECIDED_BACKOFF_MS } from "./provider-line-hold.ts";
+import { budgetHeld, stillForBudget } from "./budget-hold.ts";
+import {
+  type Answer,
+  DEFAULT_UNDECIDED_BACKOFF_MS,
+  decidedWithin,
+  type HoldClock,
+} from "./provider-line-hold.ts";
 import type { EgressProxyOptions } from "./proxy-options.ts";
 
 /**
@@ -66,6 +72,38 @@ export type HeldWhile = <A>(
   ask: () => Promise<A>,
   unanswered?: (answer: A) => boolean,
 ) => Promise<A>;
+
+/**
+ * Asks about one credential request, and holds it while no answer comes, a
+ * restarting API's place taken meanwhile: a word to wait is an answer.
+ */
+export function createDecided(
+  outage: OutageWait & HoldClock,
+  /** Whether the request is held at all, or handed its first answer. */
+  holds: boolean,
+  holding: () => void,
+) {
+  const { outages, asker } = outage;
+  const noAnswer = (answer: Answer) =>
+    stillForBudget(answer) && !budgetHeld(answer);
+  return async <A extends Answer>(
+    asking: (withinMs?: number) => Promise<A>,
+  ): Promise<A> => {
+    const from = outage.now();
+    let ms = 0;
+    const told = async (withinMs?: number) => {
+      const answer = await asking(withinMs);
+      if (noAnswer(answer)) ms = outages.unanswered(asker, from);
+      else outages.answered(asker);
+      return answer;
+    };
+    const first = await told();
+    if (!holds || !noAnswer(first)) return first;
+    holding();
+    const { backoffMs } = outage;
+    return decidedWithin(told, { ms, backoffMs }, outage, first);
+  };
+}
 
 /** The forward proxy's holds, counted by the client that asks. */
 export function createClientHolds(hold: EgressProxyOptions["undecidedHold"]) {
