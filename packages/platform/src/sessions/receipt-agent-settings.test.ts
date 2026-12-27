@@ -132,6 +132,10 @@ function service(
         ),
         releaseIds: new Set<string>(),
       }),
+      memoryFileShown: async () => ({
+        file: false,
+        folderIds: new Set<string>(),
+      }),
     } as never,
   });
 }

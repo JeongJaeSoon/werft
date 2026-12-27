@@ -77,6 +77,7 @@ import {
   withoutNames,
 } from "./receipt-agent-refs.ts";
 import { countsAllMemory, withoutMemoryCount } from "./receipt-memory-count.ts";
+import { memoryFileIn, withMemoryFileShown } from "./receipt-memory-files.ts";
 import { controlAccess } from "./session-control-access.ts";
 import { renameAccess } from "./session-rename-access.ts";
 import { attachedRepositoriesOf } from "./session-repository.ts";
@@ -855,7 +856,26 @@ export function sessionReads(
         if (refusalReasonOf(error) === null) throw error;
         return notThere();
       }
-      const masked = hidden === null ? receipt : maskAgentRefs(receipt, hidden);
+      const named = hidden === null ? receipt : maskAgentRefs(receipt, hidden);
+      const file = memoryFileIn(receipt);
+      const masked =
+        file === null
+          ? named
+          : withMemoryFileShown(
+              named,
+              await reader.memoryFileShown(
+                {
+                  ...(await viewerFor(authorization, actor)),
+                  manages:
+                    agentId !== null &&
+                    (await wouldAllow(authorization, actor, "agent.manage", {
+                      kind: "agent",
+                      id: agentId,
+                    })),
+                },
+                file,
+              ),
+            );
       // As GET /v1/workspace/api-connections: who manages them lists them.
       const shown =
         namesWorkspaceConnection(receipt) &&

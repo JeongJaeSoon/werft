@@ -315,6 +315,7 @@ function setup(
         options.turns?.find((turn) => turn.turn_id === turnId) ?? null,
       getReceipt: unreached,
       hiddenAgentRefs: unreached,
+      memoryFileShown: unreached,
       auditHiddenTitles: unreached,
       auditStoredTexts: unreached,
       auditToolCalls: unreached,

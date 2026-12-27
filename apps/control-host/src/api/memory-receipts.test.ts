@@ -1,0 +1,96 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import * as schema from "@werft-ai/db";
+import {
+  createPostgresMemoryFileStore,
+  type Database,
+  receipts,
+} from "@werft-ai/db";
+import { idOf, person } from "@werft-ai/db/testing/people";
+import type { Caller, MemoryFileReader } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { handoffSessions, handoffWorld } from "../testing/handoffs.ts";
+
+let client: PGlite;
+let db: Database;
+beforeAll(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+}, 60_000);
+afterAll(() => client.close());
+
+test("a receipt of a memory file tells of it to those who read its folder alone, and of one that is gone to nobody", async () => {
+  const world = await handoffWorld(db);
+  const { workspaceId } = world;
+  const agentId = world.giver.agentId;
+  const admin = await person(db, workspaceId, "admin");
+  const reader = (who: Caller, manages: boolean) =>
+    ({
+      principal: who,
+      manages,
+      userId: idOf(who),
+      workspaceId,
+      agentId,
+      viewer: { userId: idOf(who), apiKeyId: null, agentIds: [agentId] },
+    }) as unknown as MemoryFileReader;
+  const store = createPostgresMemoryFileStore(db, "disabled");
+  /** A file of the folder, edited once by `by`. */
+  const edited = async (by: MemoryFileReader, userId: string | null) => {
+    const [folderId, id] = [randomUUID(), randomUUID()];
+    const kind = userId === null ? "everyone" : "person";
+    await client.query(
+      "INSERT INTO memory_folders (id, workspace_id, agent_id, kind, key, user_id) VALUES ($1, $2, $3, $4, $5, $6)",
+      [
+        folderId,
+        workspaceId,
+        agentId,
+        kind,
+        userId === null ? kind : `${kind}:${userId}`,
+        userId,
+      ],
+    );
+    await client.query(
+      "INSERT INTO memory_documents (id, workspace_id, scope, agent_id, folder_id, path, state) VALUES ($1, $2, 'folder', $3, $4, 'a.md', 'quarantined')",
+      [id, workspaceId, agentId, folderId],
+    );
+    await client.query(
+      "INSERT INTO memory_revisions (document_id, revision, title, body, body_sha256, scan_status, author_user_id) VALUES ($1, 1, 'a.md', '- x\n', repeat('0', 64), 'clean', $2)",
+      [id, idOf(admin)],
+    );
+    await client.query(
+      "UPDATE memory_documents SET state = 'active', current_revision = 1 WHERE id = $1",
+      [id],
+    );
+    const done = await store.edit(by, id as never, {
+      revision: 1,
+      body: "- y\n",
+    });
+    expect(done.outcome).toBe("written");
+    return id;
+  };
+  const read = async () => {
+    const rows = await db
+      .select({ id: receipts.id })
+      .from(receipts)
+      .orderBy(receipts.createdAt);
+    const results = [];
+    for (const { id } of rows) {
+      const { operation, result } = await handoffSessions(db).getReceipt(
+        admin,
+        id,
+      );
+      if (operation.endsWith("_memory_file")) results.push(result);
+    }
+    return results;
+  };
+
+  const shared = await edited(reader(admin, true), null);
+  await edited(reader(world.asker, false), idOf(world.asker));
+  expect(await read()).toEqual([{ document_id: shared, revision: 2 }, {}]);
+  await store.delete(reader(admin, true), [
+    { document_id: shared as never, revision: 2 },
+  ]);
+  expect(await read()).toEqual([{}, {}, {}]);
+}, 60_000);

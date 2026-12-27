@@ -170,6 +170,7 @@ import {
 } from "./pending-status.ts";
 import { personTurn } from "./queue-keys.ts";
 import { insertQueuedTurn, withAuthors } from "./queued-turn.ts";
+import { memoryFileShownOn } from "./receipt-memory.ts";
 import { receiptReadFromRow } from "./receipt-reads.ts";
 import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
 import { releaseStanding } from "./release-follow.ts";
@@ -1778,6 +1779,8 @@ export function createPostgresSessionReader(
     },
 
     hiddenAgentRefs: hiddenAgentRefsOn(db),
+
+    memoryFileShown: memoryFileShownOn(db),
 
     async readEvents(
       ownerId: string,

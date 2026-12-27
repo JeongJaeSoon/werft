@@ -52,6 +52,7 @@ function close(
       getTurn: notReached,
       getReceipt: notReached,
       hiddenAgentRefs: notReached,
+      memoryFileShown: notReached,
       auditHiddenTitles: notReached,
       auditStoredTexts: notReached,
       auditToolCalls: notReached,

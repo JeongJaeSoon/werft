@@ -4,6 +4,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import {
   callerFor,
   type DecisionEntry,
+  MEMORY_FILE_FIELDS,
   type SessionCatalog,
   type WorkerGateway,
 } from "@werft-ai/platform";
@@ -985,6 +986,33 @@ describe("a bundle", () => {
       }
     },
   );
+
+  test("of receipts names no file or folder of an agent's memory", async () => {
+    const of = async (operation: string) => {
+      const id = await row("receipts", null);
+      await client.query(
+        "UPDATE receipts SET operation = $2, result = $3 WHERE id = $1",
+        [
+          id,
+          operation,
+          Object.fromEntries(
+            [...MEMORY_FILE_FIELDS, "deletion"].map((name) => [name, "x"]),
+          ),
+        ],
+      );
+      return id;
+    };
+    const file = await of("delete_memory_again");
+    const other = await of("update_agent");
+    const lines = new Map(
+      (await pick("receipts"))?.rows.map(({ id, line }) => [
+        id,
+        JSON.parse(line).row.result,
+      ]),
+    );
+    expect(lines.get(file)).toEqual({ deletion: "x" });
+    expect(lines.get(other)).toMatchObject({ document_id: "x" });
+  });
 
   test("keeps a number past what a JavaScript number holds as the database's digits", async () => {
     await row("tool_call_audits", null);

@@ -85,6 +85,7 @@ function app(
       getTurn: async () => null,
       getReceipt,
       hiddenAgentRefs,
+      memoryFileShown: () => Promise.reject(new Error("not reached")),
       auditHiddenTitles: async () => null,
       auditStoredTexts: async () => new Map(),
       auditToolCalls: async () => new Map(),

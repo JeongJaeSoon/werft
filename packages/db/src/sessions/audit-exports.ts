@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { authzDecisionsAuditSource } from "../access-control/index.ts";
 import { findPgError } from "../control-shared.ts";
-import { receiptRowShown } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import {
   auditExportMarks,
@@ -14,6 +13,7 @@ import {
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { auditExportProof } from "./audit-export-key.ts";
+import { receiptRowExported } from "./receipt-memory.ts";
 
 /**
  * Audit rows on their way to the bucket. The database stays the record: once
@@ -58,7 +58,7 @@ type AuditSource = {
 function sourceOf(table: AuditExportTable): AuditSource {
   switch (table) {
     case "receipts":
-      return { table: receipts, at: "created_at", row: receiptRowShown() };
+      return { table: receipts, at: "created_at", row: receiptRowExported() };
     case "authz_decisions":
       return authzDecisionsAuditSource();
     case "tool_call_audits":

@@ -460,7 +460,9 @@ export const RECEIPT_OPERATION_VALUES = [
   "refuse_egress",
   // A person's action on one file of an agent's memory folder: a file put
   // back to an earlier revision, deleted for good, or a held revision let
-  // in. The file's id, revisions and body hashes, never its text or path.
+  // in. The file's id, revisions and body hashes, never its text or path. A
+  // read gives the hashes to nobody, and the rest of any of these to who reads
+  // the file.
   "revert_memory_file",
   "purge_memory_file",
   "release_memory_file",

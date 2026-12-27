@@ -62,7 +62,7 @@ Admins can move a file from the folder of everyone, the managing team or a chann
 
 When a file learned in a private channel is moved out of it, or moved back, the agent tells the channel. It says who moved how many files to which folder, and never a file's name. When someone from outside the company is in the channel, or that cannot be confirmed, it leaves out the names of the person and the folder too. Nothing is posted when the agent is not in the channel.
 
-Editing, deleting a part, deleting a file, moving and moving back are kept in the audit log as `edit_memory_file`, `delete_memory_file_lines`, `purge_memory_file`, `move_memory_file` and `move_memory_file_back`, without the file's name or text. **Changes** on a file shows who did what and when, and names the session it happened in only to those who can see that session.
+Editing, deleting a part, deleting a file, moving and moving back are kept in the audit log as `edit_memory_file`, `delete_memory_file_lines`, `purge_memory_file`, `move_memory_file` and `move_memory_file_back`, without the file's name or text. Each act is one line saying who did what and when. Which file and folder it was (`document_id`, `folder_id` and the like on the receipt) is told only to those who can read that file and folder now. For a file that is gone it is told to nobody, and the audit log export leaves it out. **Changes** on a file shows who did what and when, and names the session it happened in only to those who can see that session.
 
 ### Memory from before folders [#earlier-memory]
 

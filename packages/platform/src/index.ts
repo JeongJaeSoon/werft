@@ -436,6 +436,10 @@ export * from "./sessions/feature-gate.ts";
 export * from "./sessions/found-by-search.ts";
 export * from "./sessions/git-attribution.ts";
 export * from "./sessions/session-signals.ts";
+export {
+  MEMORY_FILE_FIELDS,
+  MEMORY_FILE_OPERATIONS,
+} from "./sessions/receipt-memory-files.ts";
 export * from "./action/change-request/pull-request-settings-retired.ts";
 export * from "./action/change-request/pull-request-tail.ts";
 export * from "./github/service/github-connection-resolver.ts";

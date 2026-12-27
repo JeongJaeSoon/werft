@@ -203,6 +203,7 @@ function setup(options: {
       getTurn: unreached,
       getReceipt: unreached,
       hiddenAgentRefs: unreached,
+      memoryFileShown: unreached,
       auditHiddenTitles: unreached,
       auditStoredTexts: unreached,
       auditToolCalls: unreached,
