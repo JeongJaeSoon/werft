@@ -1,10 +1,9 @@
-import { randomBytes } from "node:crypto";
 import {
   type ClaimEngineTelemetry,
   MONITORING_SIGNAL_VALUES,
 } from "@werft-ai/contracts";
 import type { TelemetryExport } from "@werft-ai/runtime-core";
-import type { SecretScrubber } from "@werft-ai/system";
+import { mint, type SecretScrubber } from "@werft-ai/system";
 import {
   type RelayFailed,
   type RelayWarn,
@@ -78,7 +77,7 @@ export class EngineTelemetryRelay {
       this.failed("before_answer", error);
       return undefined;
     }
-    const key = randomBytes(16).toString("hex");
+    const key = mint("telemetryRelayKey");
     this.exporters.set(key, {
       ingestUrl: claim.ingest_url.replace(/\/$/, ""),
       sender: null,

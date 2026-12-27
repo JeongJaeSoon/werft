@@ -16,6 +16,7 @@ import { createEnforcedPool, JOB_POOL_TIMEOUTS } from "@werft-ai/db/pool";
 import {
   consoleLogSink,
   createLogger,
+  createTelemetryPolicy,
   imageVersion,
   processResource,
   type StructuredLogger,
@@ -97,7 +98,7 @@ export const engineTelemetryClaim =
  */
 export function startMonitoring(
   env: Environment,
-  tracing: Pick<TracingSettings, "serviceName" | "sampler">,
+  tracing: Pick<TracingSettings, "ingest" | "sampler" | "serviceName">,
 ) {
   const service = tracing.serviceName;
   const version = imageVersion(env as NodeJS.ProcessEnv);
@@ -128,7 +129,12 @@ export function startMonitoring(
     wanted: () => pipeline.wants("traces"),
     resourceAttributes: { "service.instance.id": instanceId },
   });
-  return { pipeline, engine, local, environment, tracer };
+  /** What each claim tells its worker to send. */
+  const telemetry = {
+    ...createTelemetryPolicy(tracing, pipeline.wants),
+    engine: engineTelemetryClaim(engine, tracing.ingest.url),
+  };
+  return { pipeline, engine, local, environment, tracer, telemetry };
 }
 
 /**

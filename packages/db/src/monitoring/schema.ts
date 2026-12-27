@@ -51,10 +51,6 @@ export const monitoringConnections = pgTable(
   },
   (table) => [
     check(
-      "monitoring_connections_source_check",
-      sql`${table.source} IN ('werft', 'claude_agent_sdk')`,
-    ),
-    check(
       "monitoring_connections_content_check",
       sql`NOT (${table.source} = 'werft' AND ${table.includeContent})`,
     ),

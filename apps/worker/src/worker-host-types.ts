@@ -204,7 +204,7 @@ export type WorkerHostOptions = {
   approvalCheckpointMs?: number;
   telemetry?: TelemetryFactory;
   /** Where the engine's own data goes on from; absent, it sends none. */
-  engineTelemetry?: Pick<EngineTelemetryRelay, "open" | "hold" | "stop">;
+  engineTelemetry?: Pick<EngineTelemetryRelay, "open" | "hold">;
   /** Hands the claim's commit author and trailers to the image's git config and hook. */
   gitTrailers?: (claim: BootstrapClaimResponse) => Promise<void>;
   /**

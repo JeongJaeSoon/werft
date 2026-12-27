@@ -89,7 +89,6 @@ import {
 } from "@werft-ai/db/component-addresses";
 import {
   createLogger,
-  createTelemetryPolicy,
   parseTracingSettings,
   sanitizeText,
 } from "@werft-ai/observability";
@@ -179,11 +178,7 @@ import { wireHandoffs } from "../wiring/handoffs.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
 import { startLookAroundMarks } from "../wiring/look-around-watch.ts";
 import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
-import {
-  connectMonitoring,
-  engineTelemetryClaim,
-  startMonitoring,
-} from "../wiring/monitoring.ts";
+import { connectMonitoring, startMonitoring } from "../wiring/monitoring.ts";
 import { wireOutbound } from "../wiring/outbound.ts";
 import { wirePushes, wireWrittenTextCheck } from "../wiring/pushes.ts";
 import {
@@ -480,7 +475,7 @@ const logger = createLogger();
 // A bad OTEL_* value throws here and stops the process at startup.
 const tracingSettings = parseTracingSettings(process.env);
 const monitoringPipeline = startMonitoring(process.env, tracingSettings);
-const { tracer } = monitoringPipeline;
+const { tracer, telemetry } = monitoringPipeline;
 const outbound = wireOutbound(tracer, process.env);
 const settings = (() => {
   try {
@@ -1719,13 +1714,6 @@ const conversationTurns = createConversationRuntimeTurns({
 // a clock of their own, so a listener that is down only adds latency.
 const notifier = new PostgresSessionNotifier(databaseUrl, logger);
 void notifier.start();
-const telemetry = {
-  ...createTelemetryPolicy(tracingSettings, monitoringPipeline.pipeline.wants),
-  engine: engineTelemetryClaim(
-    monitoringPipeline.engine,
-    tracingSettings.ingest.url,
-  ),
-};
 const workers = createWorkerGateway({
   work: createPostgresWorkerUnitOfWork(db, { logger, beats, secretKey }),
   ...installedGatewayRuntimes,

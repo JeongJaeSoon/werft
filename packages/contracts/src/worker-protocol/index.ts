@@ -86,11 +86,7 @@ import {
   repositoryPinsRequestSchema,
   repositoryPinsResponseSchema,
 } from "./repository-pins.ts";
-import {
-  claimEngineTelemetrySchema,
-  claimTelemetrySchema,
-  traceContentModeSchema,
-} from "./telemetry.ts";
+import { claimTelemetryShape, traceContentModeSchema } from "./telemetry.ts";
 import { toolDecisionsFieldSchema } from "./tool-call-audit.ts";
 import {
   sentFilesRequestSchema,
@@ -555,12 +551,7 @@ export const claimGitStripSchema = z
 
 export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   ...claimSessionShape,
-  // Absent from an older API: the worker traces nothing. Top-level so an
-  // older worker drops it.
-  telemetry: claimTelemetrySchema.optional(),
-  // What the engine itself is to send. Absent from an older API and while it
-  // is to send nothing; an older worker drops it.
-  engine_telemetry: claimEngineTelemetrySchema.optional(),
+  ...claimTelemetryShape,
   // The session's workspace, for the worker's log lines alone. Absent from an
   // older API and for a session of no workspace; an older worker drops it.
   workspace_id: workspaceIdSchema.optional(),

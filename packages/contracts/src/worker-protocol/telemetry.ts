@@ -44,6 +44,14 @@ export const claimEngineTelemetrySchema = z.object({
   /** How counters are counted; null where no metric is taken. */
   metrics: z.enum(["cumulative", "delta"]).nullable(),
 });
+/** A session claim's words on both. Top-level so an older worker drops them. */
+export const claimTelemetryShape = {
+  // Absent from an older API: the worker traces nothing.
+  telemetry: claimTelemetrySchema.optional(),
+  // Absent from an older API and while the engine is to send nothing.
+  engine_telemetry: claimEngineTelemetrySchema.optional(),
+};
+
 export type ClaimEngineTelemetry = z.infer<typeof claimEngineTelemetrySchema>;
 
 export type ClaimTelemetry = z.infer<typeof claimTelemetrySchema>;

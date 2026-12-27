@@ -12,10 +12,8 @@ import type {
   CheckpointCommitResponse,
   CheckpointRequest,
   CheckpointRequestResponse,
-  ClaimEngineTelemetry,
   ClaimGit,
   ClaimGitAuthor,
-  ClaimTelemetry,
   FinalizeRequest,
   FinalizeResponse,
   GitHubPackagesRegistry,
@@ -45,7 +43,6 @@ import type {
   SessionAllowRequest,
   SessionAllowResponse,
   SessionId,
-  TraceContentMode,
   WorkerEvent,
   WorkerReadyRequest,
   WorkerReadyResponse,
@@ -186,6 +183,10 @@ import {
   type ClaimSessionDeps,
   claimSessionFields,
 } from "./claim-session-fields.ts";
+import {
+  type ClaimTelemetrySource,
+  telemetryOnWire,
+} from "./claim-telemetry.ts";
 import {
   workspaceOnlyPlan,
   workspaceRestoreOnWire,
@@ -340,27 +341,6 @@ export type CheckpointProtocol = {
   }): Promise<CheckpointRequestDecision>;
   getRestorePlan(input: RestorePlanInput): Promise<RestorePlanResult>;
 };
-
-/**
- * What the gateway needs to say about tracing, owned here so the gateway
- * depends on no tracing package. A workspace's content mode can only lower the
- * installation's ceiling, which is the source's job to enforce.
- */
-export interface ClaimTelemetrySource {
-  claim(workspaceContentMode?: TraceContentMode): Promise<ClaimTelemetry>;
-  /**
-   * What an engine of `kind`, or of the kind the response server runs, is to
-   * send of itself; undefined while that is nothing.
-   */
-  engine?(kind?: string): ClaimEngineTelemetry | undefined;
-  /** Undefined while tracing is off. */
-  contentMode(
-    workspaceContentMode?: TraceContentMode,
-  ): Promise<TraceContentMode | undefined>;
-}
-
-const engineTelemetryOnWire = (telemetry: ClaimEngineTelemetry | undefined) =>
-  telemetry === undefined ? {} : { engine_telemetry: telemetry };
 
 export type WorkerGatewayOptions = TurnSettingOptions &
   CheckpointSettingOptions &
@@ -1903,12 +1883,10 @@ export function createWorkerGateway(
             ...(issued.length === 0 ? {} : { git_issued: issued }),
             ...sessionFields,
             ...binding.repositoryOnWire,
-            ...(deps.telemetry === undefined
-              ? {}
-              : { telemetry: await deps.telemetry.claim() }),
-            ...engineTelemetryOnWire(
-              deps.telemetry?.engine?.(binding.spec.runtime.kind),
-            ),
+            ...(await telemetryOnWire(
+              deps.telemetry,
+              binding.spec.runtime.kind,
+            )),
           };
         }
       }

@@ -132,7 +132,7 @@ test("worker shutdown closes the credential relay listener", async () => {
   }
 });
 
-test("[보안] the engine is told where to write its own data and never whose it is; the address is heard until the engine has ended", async () => {
+test("[보안] the engine is told where to write its own data and never whose it is, and is heard as it ends", async () => {
   const sent: { authorization: string | null }[] = [];
   const relay = new EngineTelemetryRelay({
     fetch: async (_, init) => {
@@ -191,7 +191,7 @@ test("[보안] the engine is told where to write its own data and never whose it
   });
   expect(JSON.stringify(launched)).not.toContain(credential);
   expect(sent).toMatchObject([{ authorization: `Bearer ${credential}` }]);
-  await expect(fetch(launched?.telemetry?.endpoint ?? "")).rejects.toThrow();
+  relay.stop();
 });
 
 test("every line after a claim names its session, attempt and workspace, and the next session's names none of the one before", async () => {

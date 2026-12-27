@@ -116,6 +116,7 @@ describe("the one definition", () => {
     approvalRequestId: "<uuid>",
     eventCursor: "<36진수>",
     conversationRelayKey: "<64자 16진수>",
+    telemetryRelayKey: "<64자 16진수>",
     builtinMcpGrant: "<내용>.<서명>",
   };
 
