@@ -2,6 +2,7 @@ import type {
   InstallationHostsPendingCause,
   InstallationStatus,
 } from "@werft-ai/contracts";
+import type { StructuredLogger } from "@werft-ai/observability";
 
 /**
  * How long the list may stay untold before it is called stuck: past a
@@ -28,6 +29,36 @@ export const INSTALLATION_HOSTS_FIX: Record<
   address_unreported:
     "a component answers with an address no running process reported, or no running scheduler reports the addresses of the containers that report none: an image from before the reports, or a process that cannot reach the database or the container runtime; upgrade or restart it",
 };
+
+/**
+ * Since when the hosts cannot be told, and why, as the log says it: past a
+ * restart's window an error says what to fix, as every public model call
+ * waits on them too.
+ */
+export const hostsHealthLog = (
+  logger: Pick<StructuredLogger, "error" | "info">,
+): Pick<
+  Parameters<typeof createInstallationHostsHealth>[0],
+  "stuck" | "recovered"
+> => ({
+  stuck: (cause, forMs) =>
+    logger.error(
+      "The installation's own addresses have not been told for longer than a restart takes: every public model call, model list read and workspace MCP request waits on them, and a model call fails once the egress proxy stops holding it",
+      {
+        reason_code: "installation_hosts_pending",
+        cause: cause ?? "untold",
+        for_ms: forMs,
+        fix:
+          cause === null
+            ? "the warnings before this line name what did not answer"
+            : INSTALLATION_HOSTS_FIX[cause],
+      },
+    ),
+  recovered: (forMs) =>
+    logger.info("The installation's own addresses are told again", {
+      for_ms: forMs,
+    }),
+});
 
 type State = NonNullable<InstallationStatus["installation_hosts"]>;
 
