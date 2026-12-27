@@ -4,6 +4,7 @@ import {
   beforeEach,
   describe,
   expect,
+  setDefaultTimeout,
   test,
 } from "bun:test";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -75,6 +76,10 @@ import {
  * tests/test-ops.decisions.test.ts's. Deploying, upgrading, backing up and
  * reseeding a running installation need a host with Docker.
  */
+
+// A case runs up to four commands of the script, over a second each on a busy
+// machine. CI gives every test this long; here it covers a local run too.
+setDefaultTimeout(15_000);
 
 const repoRoot = join(import.meta.dir, "..");
 const script = join(repoRoot, "scripts/test-ops.sh");
@@ -2298,8 +2303,7 @@ exec "${bun}" "$@"
     expect(off.stderr).toContain("upgrade: done");
     expect(off.exitCode).toBe(0);
     expect((await run(["start"], env)).exitCode).toBe(0);
-    // Four commands, about a second each on a busy machine.
-  }, 15_000);
+  });
 
   test("reset takes the runtime's volume and network down too, turned off or not", async () => {
     await deployedSameWorker();
