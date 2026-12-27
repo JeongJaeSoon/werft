@@ -76,7 +76,8 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode, reasonRefusal } from "../components/refusal.ts";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
-import { AchievementTabs, achievementPeriod } from "./achievements.tsx";
+import { AchievementTabs } from "./achievements.tsx";
+import { achievementPeriod } from "./achievements-data.ts";
 import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
 import {
   DecisionModelLock,

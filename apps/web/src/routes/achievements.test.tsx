@@ -3,7 +3,7 @@ import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { agentServer } from "../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
-import { achievementPeriod } from "./achievements.tsx";
+import { achievementPeriod } from "./achievements-data.ts";
 
 const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 

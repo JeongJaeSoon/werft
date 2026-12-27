@@ -17,30 +17,28 @@ import {
   StatValue,
   Text,
 } from "@werft-ai/ui";
-import { lookedUpText } from "../components/channel-text.ts";
-import { useToast } from "../components/toast.tsx";
-import { errorKey, useI18n } from "../i18n/i18n.tsx";
-import { useSlackChannelNames } from "./agent-detail/slack/queries.ts";
+import { lookedUpText } from "../../../components/channel-text.ts";
+import type { useToast } from "../../../components/toast.tsx";
+import { errorKey, useI18n } from "../../../i18n/i18n.tsx";
+import { useSlackChannelNames } from "./queries.ts";
+
 /**
  * What a new agent's first day heard, for the admins who may turn speaking
- * first off. Empty, failed and not-yours all draw nothing, so the rest of
- * home reads as it did; the toast of a turn-off lives here because the card
- * itself is gone by then.
+ * first off. Empty, failed and not-yours all draw nothing.
  */
-export function HomeDayResult() {
+export function SlackDayResult({
+  agentId,
+  notify,
+}: {
+  readonly agentId: string;
+  readonly notify: ReturnType<typeof useToast>["notify"];
+}) {
   const { client } = useWerft();
-  const { t } = useI18n();
-  const { notify, toast } = useToast(t("common.dismiss"));
   const results = useQuery(shadowDayResultsQuery(client));
-  const items = results.isError ? [] : (results.data?.items ?? []);
-  return (
-    <>
-      {items.map((item) => (
-        <DayResult key={item.agent_id} result={item} notify={notify} />
-      ))}
-      {toast}
-    </>
-  );
+  const result = results.isError
+    ? undefined
+    : results.data?.items.find((item) => item.agent_id === agentId);
+  return result ? <DayResult result={result} notify={notify} /> : null;
 }
 
 function DayResult({
@@ -87,7 +85,8 @@ function DayResult({
   return (
     <Section
       className="min-w-0"
-      data-slot="home-day-result"
+      data-slot="slack-day-result"
+      titleAs="h3"
       title={t("home.day.title", { name: result.name })}
     >
       <Card className="flex flex-col gap-4 p-4">
