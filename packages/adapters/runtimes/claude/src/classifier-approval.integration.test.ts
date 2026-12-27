@@ -18,7 +18,12 @@ import {
   createIsolatedWorkspace,
   type IsolatedWorkspace,
 } from "@werft-ai/testkit/workspace";
-import { allowedNote, refusedNote } from "./classifier-grants.ts";
+import {
+  allowedNote,
+  blockedNote,
+  refusedNote,
+  TELL_PLAINLY,
+} from "./classifier-grants.ts";
 import type { PermissionDecision, PermissionRequest } from "./driver.ts";
 import { InputStream } from "./run.ts";
 import {
@@ -222,7 +227,7 @@ const ALLOWED: PermissionDecision = {
 };
 
 test("a call auto mode blocks goes back to the model with the reason and nobody asked, and does not run", async () => {
-  const { asked, results, errored, notes, effects } = await runAuto(
+  const { asked, results, errored, notes, told, effects } = await runAuto(
     [
       [{ id: "blocked", name: "Bash", input: EFFECT, verdict: "flagged" }],
       [{ id: "other", name: "Bash", input: { command: "hostname" } }],
@@ -234,6 +239,10 @@ test("a call auto mode blocks goes back to the model with the reason and nobody 
   expect(errored.has("toolu_blocked")).toBe(true);
   expect(results.get("toolu_blocked")).toMatch(/classifier/);
   expect(notes.get("toolu_blocked") ?? []).not.toContain(RETRY_NOTE);
+  expect(told.get("toolu_blocked")?.join("\n")).toContain(
+    blockedNote([{ tool_name: "Bash", tool_use_id: "toolu_blocked" }]),
+  );
+  expect(told.get("toolu_other")?.join("\n") ?? "").not.toContain(TELL_PLAINLY);
   // The turn goes on.
   expect(errored.has("toolu_other")).toBe(false);
   expect(effects).toBe(0);

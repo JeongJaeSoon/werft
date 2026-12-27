@@ -17,6 +17,7 @@ import type {
 } from "@werft-ai/runtime-core";
 import {
   allowedNote,
+  blockedNote,
   CARRIED,
   ClassifierGrants,
   classifierOf,
@@ -475,9 +476,11 @@ export function buildSdkOptions(
     };
   };
   const grants = new ClassifierGrants();
-  // Calls people answered whose batch has not reached the model yet: null
-  // for one allowed, else how they refused it.
-  const untold = new Map<string, string | null>();
+  // Calls auto mode refused whose batch has not reached the model yet: null
+  // for one a person allowed, how they refused it, or BLOCKED if nobody
+  // answered.
+  const BLOCKED = Symbol("blocked");
+  const untold = new Map<string, string | null | typeof BLOCKED>();
   ledger.onResult(() => {
     grants.turnEnded({ unprompted: ledger.endedUnprompted() });
     untold.clear();
@@ -494,6 +497,7 @@ export function buildSdkOptions(
     ) {
       return {};
     }
+    untold.set(input.tool_use_id, BLOCKED);
     // The call a person's allow went to was refused anyway: that allow is
     // spent, and the refusal stands without asking again.
     if (grants.dropReserved(input.tool_use_id)) return {};
@@ -572,11 +576,12 @@ export function buildSdkOptions(
   };
   // The engine's retry note leaves the retry to whether the user asked for
   // the call, and its refusal does not say people were asked: the model
-  // hears from this what they answered. Nor does a rule's refusal say which
-  // file it was about.
+  // hears from this what they answered, and how to speak of a refusal to the
+  // user. Nor does a rule's refusal say which file it was about.
   const tellAnswered: HookCallback = async (input) => {
     if (input.hook_event_name !== "PostToolBatch") return {};
     const allowed: typeof input.tool_calls = [];
+    const blocked: typeof input.tool_calls = [];
     const told: string[] = [];
     for (const call of input.tool_calls) {
       const said = untold.get(call.tool_use_id);
@@ -587,8 +592,10 @@ export function buildSdkOptions(
       }
       untold.delete(call.tool_use_id);
       if (said === null) allowed.push(call);
+      else if (said === BLOCKED) blocked.push(call);
       else told.push(refusedNote(call, said));
     }
+    if (blocked.length > 0) told.push(blockedNote(blocked));
     if (allowed.length > 0) told.unshift(allowedNote(allowed));
     if (told.length === 0) return {};
     return {

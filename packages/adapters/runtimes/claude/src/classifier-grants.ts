@@ -39,9 +39,13 @@ const ANSWERED = {
     "A person was asked about this same call before, and denied it or did not answer in time.",
 };
 
+/** The engine's refusal speaks of its own settings, which a user cannot see. */
+export const TELL_PLAINLY =
+  "If you tell the user about it, say in everyday words what you could not do and why, in the language you answer in. If it is clear what they can do next, say that too; if it is not, do not make something up. Do not suggest that asking a person would get it allowed. Do not mention auto mode, a classifier, permission rules or settings, and do not use a tool's internal name.";
+
 /** A refusal by people as the model reads it, after what they said. */
 export function refusedByPeople(said: string): string {
-  return `${said} ${UNTIL_NEW_MESSAGE}`;
+  return `${said} ${UNTIL_NEW_MESSAGE} ${TELL_PLAINLY}`;
 }
 
 /** A carried grant's call: the host answers it, with the allow it holds. */
@@ -233,6 +237,16 @@ export function allowedNote(
     .map((call) => `${call.tool_name} (${call.tool_use_id})`)
     .join(", ");
   return `A person was asked about ${named} after auto mode refused it, and allowed it. Make the same call again now, with the same input: this allow lets it run once.`;
+}
+
+/** What the model is told of the calls auto mode refused with nobody's answer. */
+export function blockedNote(
+  calls: readonly { tool_name: string; tool_use_id: string }[],
+): string {
+  const named = calls
+    .map((call) => `${call.tool_name} (${call.tool_use_id})`)
+    .join(", ");
+  return `Auto mode refused ${named}. None of that ran. Look for another safe way to do what the user asked, and do not work around the refusal. ${TELL_PLAINLY}`;
 }
 
 /** What the model is told of a call people refused, beside auto mode's words. */
