@@ -30,7 +30,7 @@ function installation() {
   const serve = (socketPath: string) =>
     serveConversationRuntimeEnrollment({
       app: conversationRuntimeEnrollmentSocketApp(service),
-      guard: ambiguousPathGuard({ warn: () => {} }),
+      guard: ambiguousPathGuard({ info: () => {} }),
       socketPath,
     });
   return { dir, tokens, serve };

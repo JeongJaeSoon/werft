@@ -28,9 +28,7 @@ export function startAgentMemory(
       }
     },
     (error: unknown) =>
-      logger.warn("Agents' memory could not be sorted into folders", {
-        error: error instanceof Error ? error.name : "error",
-      }),
+      logger.warn("Agents' memory could not be sorted into folders", { error }),
   );
   return createMemoryService(createPostgresMemoryStore(db, deletions), readers);
 }

@@ -18,6 +18,7 @@ export const turnRecordFields = (turn: TurnSummary): TurnSummary => ({
   slack_channel: turn.slack_channel,
   source_deleted_at: turn.source_deleted_at,
   terminal_reason: turn.terminal_reason,
+  error_code: turn.error_code,
   prepended_turn_id: turn.prepended_turn_id,
   checkpoint_revision: turn.checkpoint_revision,
   created_at: turn.created_at,

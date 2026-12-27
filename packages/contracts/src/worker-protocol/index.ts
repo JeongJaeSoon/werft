@@ -1529,8 +1529,7 @@ export const finalizeRequestSchema = workerScopeSchema
         .max(MAX_TURN_COST_USD)
         .nullable()
         .optional(),
-      // Absent from a worker that predates them; the turn then reads as
-      // having no record of them.
+      // Absent from a worker that predates them; the turn then has no record.
       context: turnContextReportSchema.nullable().optional(),
       phases_ms: turnPhasesReportSchema.optional(),
     }),
@@ -1551,6 +1550,7 @@ export const finalizeResponseSchema = z.object({
   turn_id: turnIdSchema,
   status: terminalTurnStatusSchema,
   checkpoint_revision: revisionSchema.nullable(),
+  error_code: z.string().min(1).optional(), // the failed turn's, as stored
 });
 
 // `pause_control_id` makes the release the drained attempt's answer to that

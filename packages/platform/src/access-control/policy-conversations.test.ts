@@ -363,6 +363,7 @@ describe("the viewer of a read across conversations", () => {
     createAuthorizationPolicy({
       identity: options.identity ?? plain,
       logger: {
+        info() {},
         warn: (message) => {
           throw new Error(message);
         },

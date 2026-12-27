@@ -51,6 +51,7 @@ export {
   NOT_FOUND,
   OUTRANKED,
   PRIMARY_OWNER,
+  reasonCodeOf,
   SECRET_STORE_OFF,
   SESSION_VIEW_ONLY,
   SessionServiceError,

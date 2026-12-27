@@ -73,6 +73,7 @@ import {
   withHandoffs,
 } from "./session-handoff-lines.ts";
 import { HandedOn, HandoffMessage } from "./session-handoffs.tsx";
+import { failedWords, modelFailures } from "./session-model-failures.ts";
 import { cutOffReasonWords } from "./session-steps.ts";
 import { UnconfirmedWorkLine } from "./session-stopped.tsx";
 import type { SessionReminder, SessionWatching } from "./session-watching.ts";
@@ -133,6 +134,8 @@ export type ChatItem =
       readonly error: boolean;
       /** The error is that the agent's monthly budget is 0. */
       readonly budgetZero?: true;
+      /** `text` says all of why the model gave the turn no answer. */
+      readonly modelFailed?: true;
       /** The turn's instruction was deleted in Slack: its replies are held back. */
       readonly withheld?: true;
       /** The run stopped the turn for outgrowing its workspace; no event says so. */
@@ -314,6 +317,7 @@ export function chatItems(
         : [],
     ),
   );
+  const modelFailed = modelFailures(turns ?? [], formatMessage);
   // The turns whose stop had reached the worker by the frame being read.
   const stopping = new Set<string | null>();
   const tools = new Map<string, number>();
@@ -397,6 +401,7 @@ export function chatItems(
       ) {
         continue;
       }
+      if (modelFailed.says(frame)) continue;
       const presentation = presentTurnEvent(payload);
       const text = turnSummaryText(presentation.summary, formatMessage);
       if (text) {
@@ -677,6 +682,7 @@ export function chatItems(
       continue;
     }
     if (turn.status !== "failed") continue;
+    items.push(...modelFailed.lineOf(turn));
     if (turn.terminal_reason === TURN_WORKSPACE_QUOTA_EXCEEDED_REASON) {
       items.push({
         kind: "reply",
@@ -1378,9 +1384,7 @@ export function SessionChat({
                     className="me-1.5 inline-block align-middle"
                   />
                   <span className="whitespace-pre-wrap">
-                    {t("session.chat.turnFailed")}
-                    {item.budgetZero && budgetZeroSaid ? "" : ` · ${item.text}`}{" "}
-                    ({when(item.at)})
+                    {failedWords(item, t, budgetZeroSaid)} ({when(item.at)})
                   </span>
                 </Text>
               ) : (

@@ -55,6 +55,7 @@ describe("the proxy's log", () => {
       "session_id",
       "turn_id",
       "attempt_id",
+      "trace_id",
       "fields",
     ]);
   });
@@ -78,7 +79,7 @@ describe("the proxy's log", () => {
     expect(record.error).toEqual({
       kind: "TypeError",
       message: "connect refused for Bearer [REDACTED]",
-      code: "ECONNREFUSED",
+      source_code: "ECONNREFUSED",
     });
     expect(record.fields).toEqual({ host: "fake-git" });
     expect(info.join("\n")).not.toContain("abc123");
@@ -99,7 +100,7 @@ describe("the proxy's log", () => {
 
     expect(JSON.parse(lines[0] ?? "{}").error).toMatchObject({
       kind: "UpstreamError Bearer [REDACTED]",
-      code: "E_UPSTREAM Bearer [REDACTED]",
+      source_code: "E_UPSTREAM Bearer [REDACTED]",
     });
     expect(lines.join("\n")).not.toContain("abc123");
   });

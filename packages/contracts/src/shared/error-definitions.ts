@@ -35,7 +35,7 @@ export type ErrorDefinition = {
     | 502
     | 503
     | null;
-  /** What a retry is worth when the place that makes the error says nothing. */
+  /** What a retry is worth, unless the reason is one `retryableOf` names. */
   readonly retryable: boolean;
 };
 
@@ -77,7 +77,7 @@ export const API_ERROR_DEFINITIONS: Readonly<
   GITHUB_LINK_NOT_CONFIGURED: row("conflict", 409),
   // 403 when details.reason_code is a policy refusal: githubRefusalStatus.
   GITHUB_REFUSED: row("conflict", 409),
-  GITHUB_UNAVAILABLE: row("outside", 502, true),
+  GITHUB_UNAVAILABLE: row("outside", 502),
   IDEMPOTENCY_CONFLICT: row("conflict", 409),
   INSTALLATION_SUSPENDED: row("conflict", 409),
   INTERNAL_ERROR: row("internal", 500),
@@ -150,3 +150,117 @@ export const API_ERROR_DEFINITIONS: Readonly<
   WORKER_OWNERSHIP_LOST: row("conflict", null),
   WORKSPACE_QUOTA_EXCEEDED: row("limited", null),
 };
+
+/**
+ * Why the platform's own work failed, for the log, a trace and a turn: never
+ * an API answer's code, which stays one of those above.
+ */
+const INTERNAL_ERROR_DEFINITIONS = {
+  // Kept files that do not read back as what was written.
+  CHECKPOINT_DAMAGED: row("internal", null),
+  EXECUTION_BACKEND_FAILED: row("outside", null, true),
+  EXECUTION_BACKEND_TIMEOUT: row("outside", null, true),
+  EXECUTION_CONFLICT: row("conflict", null),
+  EXECUTION_UNSUPPORTED: row("invalid_request", null),
+  EXTENSION_INVALID: row("invalid_request", null),
+  INCOMPATIBLE_CHECKPOINT: row("conflict", null),
+  ISOLATION_FAILED: row("internal", null),
+  RELEASE_UNIDENTIFIED: row("internal", null),
+  REMOTE_BASE_REFUSED: row("outside", null),
+  ROUTINE_TRANSITION_REFUSED: row("conflict", null),
+  RUNTIME_UNAVAILABLE: row("unavailable", null),
+  WORKSPACE_STORAGE_FAILED: row("internal", null),
+} satisfies Record<string, ErrorDefinition>;
+
+/** How a model provider failed a call: `providerErrorCodeOf` picks one. */
+const PROVIDER_ERROR_DEFINITIONS = {
+  PROVIDER_BUSY: row("outside", null, true),
+  PROVIDER_FAILED: row("outside", null),
+  PROVIDER_INTERRUPTED: row("outside", null, true),
+  PROVIDER_REFUSED: row("outside", null),
+  PROVIDER_UNREACHED: row("outside", null, true),
+} satisfies Record<string, ErrorDefinition>;
+
+export type InternalErrorCode = keyof typeof INTERNAL_ERROR_DEFINITIONS;
+export type ProviderErrorCode = keyof typeof PROVIDER_ERROR_DEFINITIONS;
+export type ErrorCode = ApiErrorCode | InternalErrorCode | ProviderErrorCode;
+
+/** Every error code there is. A log's, a trace's and a turn's is one of these. */
+export const ERROR_DEFINITIONS: Readonly<Record<ErrorCode, ErrorDefinition>> = {
+  ...API_ERROR_DEFINITIONS,
+  ...INTERNAL_ERROR_DEFINITIONS,
+  ...PROVIDER_ERROR_DEFINITIONS,
+};
+
+export const isErrorCode = (code: unknown): code is ErrorCode =>
+  typeof code === "string" && Object.hasOwn(ERROR_DEFINITIONS, code);
+
+/**
+ * Where a code's reason changes what a retry is worth. A key is the answer's
+ * `details.reason_code`, or the name a place gives its case (`RetryCase`)
+ * when the answer says no reason: a case is never sent, so naming one tells a
+ * caller nothing about the installation that the message does not.
+ */
+const RETRY_EXCEPTIONS = {
+  BACKEND_UNAVAILABLE: {
+    // Reasons an answer carries: a person or a setting has to change first.
+    console_origin_unset: false,
+    endpoint_unreachable: false,
+    events_url_unset: false,
+    github_api_base: false,
+    github_refused: false,
+    judge_unavailable: false,
+    mcp_failed: false,
+    mcp_route_unserved: false,
+    mcp_unreachable: false,
+    secret_store_off: false,
+    // An install's state is spent before Slack is asked.
+    slack_no_answer: false,
+    slack_refused: false,
+    store_failed: false,
+    // Cases.
+    address_unresolved: false,
+    // An egress listener's 503 that is its answer: the proxy asks again only
+    // on one that says it could not decide.
+    egress_decided: false,
+    // GitHub's one-time code is spent, so the same request cannot finish.
+    github_code_spent: false,
+    // A write GitHub did not take is on its receipt; sending it again makes
+    // another.
+    github_write_not_taken: false,
+    installation_hosts_need_person: false,
+    models_not_listed: false,
+    object_store_unset: false,
+    routine_instructions_moved: false,
+    slack_lookup_unset: false,
+    // Slack refused for now, with the reason of any refusal of its.
+    slack_rate_limited: true,
+    slack_sign_in_unset: false,
+    workspace_missing: false,
+  },
+  NOT_FOUND: {
+    // A worker asks for a session again until one waits.
+    no_session: true,
+    waits_for_session: true,
+  },
+  NOT_READY: {
+    signing_keys_unavailable: false,
+  },
+} as const satisfies Partial<Record<ErrorCode, Record<string, boolean>>>;
+
+export type RetryCase = {
+  [Code in keyof typeof RETRY_EXCEPTIONS]: keyof (typeof RETRY_EXCEPTIONS)[Code];
+}[keyof typeof RETRY_EXCEPTIONS];
+
+/** Whether the same request may succeed later, unchanged. Only this decides it. */
+export function retryableOf(code: ErrorCode, reason?: string): boolean {
+  const exceptions: Readonly<Record<string, boolean>> | undefined =
+    code in RETRY_EXCEPTIONS
+      ? RETRY_EXCEPTIONS[code as keyof typeof RETRY_EXCEPTIONS]
+      : undefined;
+  return reason !== undefined &&
+    exceptions !== undefined &&
+    Object.hasOwn(exceptions, reason)
+    ? (exceptions[reason] as boolean)
+    : ERROR_DEFINITIONS[code].retryable;
+}

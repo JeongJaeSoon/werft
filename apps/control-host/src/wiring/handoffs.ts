@@ -51,12 +51,12 @@ const handoffStore = (db: Database, logger: PassDeps["logger"]) =>
     (id, error) =>
       logger.warn("Handoff not settled", {
         handoff_id: id,
-        error: String(error),
+        error,
       }),
     (sessionId, error) =>
       logger.warn("Session's use of its person's accounts not read", {
         session_id: sessionId,
-        error: String(error),
+        error,
       }),
   );
 

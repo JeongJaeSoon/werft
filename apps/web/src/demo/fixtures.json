@@ -5,6 +5,40 @@
       "status": 200,
       "json": { "tokens": [] }
     },
+    "/v1/monitoring": {
+      "status": 200,
+      "json": {
+        "connection": {
+          "target": {
+            "destination": "grafana_cloud",
+            "endpoint": "https://otlp-gateway-prod-ap-northeast-0.grafana.net/otlp",
+            "instance_id": "1048213"
+          },
+          "has_credential": true,
+          "state": "connected",
+          "last_sent_at": "2026-12-16T05:05:30.000Z",
+          "signals": [
+            {
+              "signal": "logs",
+              "last_sent_at": "2026-12-16T05:05:30.000Z",
+              "failure": null
+            },
+            {
+              "signal": "metrics",
+              "last_sent_at": "2026-12-16T05:05:00.000Z",
+              "failure": null
+            },
+            {
+              "signal": "traces",
+              "last_sent_at": "2026-12-16T05:05:20.000Z",
+              "failure": null
+            }
+          ],
+          "from_environment": false,
+          "updated_at": "2026-12-10T02:10:00.000Z"
+        }
+      }
+    },
     "/v1/auth/me": {
       "status": 200,
       "json": {

@@ -351,7 +351,7 @@ export async function runChannelIntroductionPass(
         result.failed += 1;
         deps.logger.warn("Channel introduction not advanced", {
           ...ids(intro),
-          error: error instanceof Error ? error.message : "error",
+          error,
         });
       }
     }

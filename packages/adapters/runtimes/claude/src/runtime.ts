@@ -926,7 +926,7 @@ function spawnEngine(
   if (guard === undefined) sendKey();
   else {
     void waitForEngineGuard(child.pid).then(sendKey, (error: Error) => {
-      console.error("Claude engine protection failed:", error.message);
+      processObserver?.onUnprotected?.(error);
       child.kill();
     });
   }

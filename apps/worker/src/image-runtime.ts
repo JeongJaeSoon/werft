@@ -14,6 +14,7 @@
  */
 
 import { bootstrapClaimResponseSchema } from "@werft-ai/contracts";
+import { startProcess } from "@werft-ai/observability";
 import type { RuntimeFingerprint } from "@werft-ai/runtime-core";
 
 import {
@@ -22,6 +23,7 @@ import {
   imageRuntime,
 } from "./composition.ts";
 import type { WorkerConfig } from "./config.ts";
+import { WORKER_SERVICE } from "./console-logger.ts";
 
 // `workspace` only tells a session without a repository apart; absent, the
 // claim is a session with one.
@@ -88,6 +90,7 @@ export function imageRuntimeOf(
 }
 
 if (import.meta.main) {
+  startProcess({ service: WORKER_SERVICE });
   console.log(
     JSON.stringify(imageRuntimeOf(JSON.parse(await Bun.stdin.text()))),
   );

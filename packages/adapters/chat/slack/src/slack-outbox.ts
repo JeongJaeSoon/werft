@@ -22,7 +22,6 @@ import {
   CODE_CHANNEL_AUDIENCE_CODE,
   LOOK_AROUND_CHANNEL_SHARED_CODE,
   LOOK_AROUND_SHARING_UNCONFIRMED_CODE,
-  messageOf,
   OUTSIDERS_PRESENT_CODE,
   OUTSIDERS_UNCONFIRMED_CODE,
   SURFACE_OUTBOX_KIND_TABLE,
@@ -467,7 +466,7 @@ export async function drainSlackOutbox(
     } catch (error) {
       deps.logger.warn("Channel reads not judged before a Slack send", {
         id: row.id,
-        error: messageOf(error),
+        error,
       });
       return untold(input, "channel_read_unconfirmed");
     }
@@ -881,7 +880,7 @@ export async function drainSlackOutbox(
         drain.statuses = statuses.sent;
       } catch (error) {
         deps.logger.warn("Slack status step failed; going on", {
-          error: messageOf(error),
+          error,
         });
       }
     }
@@ -911,7 +910,7 @@ export async function drainSlackOutbox(
       drain.cards = settled.sent;
     } catch (error) {
       deps.logger.warn("Slack card step failed; going on", {
-        error: messageOf(error),
+        error,
       });
     }
   };
