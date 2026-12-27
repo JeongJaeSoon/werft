@@ -1,4 +1,5 @@
 import { isPrivateAddress } from "@werft-ai/system/ip-address";
+import type { Refused } from "./authorizer-refusals.ts";
 import { GIT_PUSH_PATH, MCP_PATH } from "./credential-route.ts";
 import { type RequestLimits, requestLimitsOf } from "./granted-request.ts";
 import { addressKey, hostKey, nat64Ipv4 } from "./host-key.ts";
@@ -14,6 +15,7 @@ import {
   LINE_CALLER_WAITS,
   type LineGrade,
   type LineWait,
+  type Undecided,
 } from "./provider-line-hold.ts";
 import { type WebSearchHold, webSearchHoldOf } from "./web-search.ts";
 
@@ -173,6 +175,12 @@ export type LedgerCall = {
   cut(): Promise<unknown>;
 };
 
+/** What the authorizer said of one question. */
+export type Authorized =
+  | { kind: "granted"; grant: EgressGrant }
+  | Refused
+  | Undecided;
+
 export type EgressGrant = Billed & {
   upstream: URL;
   headers: Array<[string, string]>;
@@ -237,18 +245,19 @@ export type EgressGrant = Billed & {
  * What an exchange is told of the call since its grant. `line`: the time the
  * call stood in its provider's line before this exchange, for its log lines
  * (lineWaited), nothing when it did not. `again`: asks for the
- * installation's hosts once, a connection standing; `told`: waits, with none
- * open, until they are told, false when they were not or the call may not wait.
+ * installation's hosts once, a connection standing. `unsent`: told of a call
+ * the API was away for before any of it was written, which then goes on a new
+ * grant; absent on a call that may not wait.
  */
 export type ExchangeSince = {
   denied: () => readonly string[];
   unsure: () => boolean;
   again?: () => Promise<boolean>;
-  told?: () => Promise<boolean>;
   caught?: (provider: Response) => number;
   line?: () => LineWait | Record<string, never>;
   // True as the request starts to go; false again if none of it was written.
   sending?: (may: boolean) => void;
+  unsent?: () => void;
 };
 
 /**

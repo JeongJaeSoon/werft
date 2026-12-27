@@ -39,9 +39,14 @@ export function restsSince(
   ) as SQL;
 }
 
-/** Whether the outer query's `sessions` row asked a person since `since`. */
-export const askedPersonSince = (since: string) =>
-  sql<boolean>`EXISTS (SELECT 1 FROM ${pendingRequests} ap WHERE ap.session_id = ${sessions.id} AND ap.created_at >= ${since}::timestamptz)`;
+/**
+ * Whether the outer query's `sessions` row asked a person since `since`; null
+ * when no time is given.
+ */
+export const askedPersonSince = (since: string | undefined) =>
+  since === undefined
+    ? sql<null>`NULL`
+    : sql<boolean>`EXISTS (SELECT 1 FROM ${pendingRequests} ap WHERE ap.session_id = ${sessions.id} AND ap.created_at >= ${since}::timestamptz)`;
 
 /** When the outer query's `sessions` row asked the oldest of what it waits on. */
 export const oldestOpenRequestAt = (db: Database) =>

@@ -149,7 +149,7 @@ config:
 
 worker Pod 一つが `worker.memoryMb`（既定 4608MiB）を予約するため、同時作業セッション数はおおよそノードの allocatable / `worker.memoryMb` です。allocatable 16GiB の単一ノードなら二つほどです。小型ノードは [小型ノードと試験設置](/run-server/self-hosting/capacity#작은-노드와-시험-설치)の values 例を参照します。設置後の `helm` NOTES にも同じ計算が出ます。
 
-コンソールの公開アドレスは同じ values ファイルの `api.extraEnv` に `CONSOLE_ORIGIN`（`scheme://host[:port]`）として指定します。AWS 内部 ALB ならその Ingress host、それ以外のクラスタなら [手順 5](#5-aws-밖-클러스터의-콘솔-접속) の reverse proxy アドレスです。
+コンソールの公開アドレスは同じ values ファイルの `api.extraEnv` に `CONSOLE_ORIGIN`（`scheme://host[:port]`）として指定します。Ingress で開く場合はその Ingress host、そうでない場合は [手順 5](#5-aws-밖-클러스터의-콘솔-접속) の reverse proxy アドレスです。
 
 ```yaml
 api:
@@ -239,9 +239,29 @@ sudo crictl pull '<worker-image>'
 
 ### 5. AWS 外クラスタでのコンソール接続 [#5-aws-밖-클러스터의-콘솔-접속]
 
-AWS では [アクセス経路の内部 ALB](/run-server/self-hosting/access#kubernetes-내부망-alb) でコンソールを開きます。chart のコンソール Ingress（`ingress.console.enabled`）は `ingress.className` が `alb` のときだけ作られます。それ以外のクラスタ（k3s、GKE など）で `ingress.enabled` を有効にすると、`/v1`・`/docs`・`/healthz`・`/readyz` だけを転送し、コンソール（`/`）は開きません。
+AWS では [アクセス経路の内部 ALB](/run-server/self-hosting/access#kubernetes-내부망-alb) でコンソールを開きます。それ以外のクラスタ（k3s、GKE など）では、クラスタの Ingress controller で開くか、Ingress を使わずに port-forward と reverse proxy で開きます。
 
-AWS 以外では、クラスタに到達するホストで loopback の port-forward を systemd で常駐させ、その前に `/internal` を拒否する TLS reverse proxy を置きます。コンソール用 Ingress を自作する方式は、controller（k3s 既定の Traefik など）ごとに `/internal` の遮断動作が異なるためサポートしません。
+**Ingress controller で開く。** 環境別 values ファイルで `ingress.className` に controller の IngressClass 名を入れ、コンソールを有効にします。名前は `kubectl get ingressclass` で確認します（k3s の既定は `traefik`）。名前が空の場合、chart は render を拒否します。ALB 以外の controller で確認したのは chart の render までで、実際の controller 経由の接続は試していません。
+
+```yaml
+ingress:
+  enabled: true
+  className: traefik
+  hosts:
+    - host: <console-host>
+  tls:
+    - hosts: [<console-host>]
+      secretName: <tls-secret>
+  console:
+    enabled: true
+```
+
+- 手順 3 の `CONSOLE_ORIGIN` には `https://<console-host>` を設定します。controller は `Host` ヘッダーをそのまま渡す必要があります。
+- イベントストリーム（SSE）が切れないよう、応答の buffering を無効にし、idle timeout を 300 秒以上にします。設定方法は controller ごとに異なり、必要な annotation は `ingress.annotations` に入れます。
+- この入口も内部ネットワークからのみ届くようにします。Slack が呼び出す公開入口は [公開入口: Slack の経路だけを開く](/run-server/self-hosting/access#공개-입구-slack-경로만-열기) に従って別に用意します。
+- worker 用の `/internal` は、この Ingress が指さない `werft-api-internal` の 3200 番だけにあります。適用後、`curl -si -X POST https://<console-host>/internal/worker/x` が `404` になることを確認します。ALB と異なり api が応答するため、`content-type` は `application/json` です。
+
+**port-forward と reverse proxy で開く。** クラスタに到達するホストで loopback の port-forward を systemd で常駐させ、その前に `/internal` を拒否する TLS reverse proxy を置きます。
 
 1. `/etc/systemd/system/werft-console.service` を作成します。`<kubectl>` は `command -v kubectl` の絶対パス、`<kubeconfig>` はクラスタの kubeconfig パス（k3s は `/etc/rancher/k3s/k3s.yaml`）です。
 
@@ -275,7 +295,7 @@ done
 curl --max-time 10 -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/readyz
 ```
 
-3. 前面の TLS reverse proxy には [公開入口: Slack の経路だけを開く](/run-server/self-hosting/access#공개-입구-slack-경로만-열기)のコンソール入口 `server` ブロックを upstream `127.0.0.1:3000` で使います。proxy は `/internal` を拒否し、`Host` ヘッダーを維持し、SSE buffering を無効にします。手順 3 の `CONSOLE_ORIGIN` にこの proxy の https origin を入れます。ALB でも他の controller でも独自の proxy でも、パスにバックスラッシュ（`\`）や `%5C` を含むリクエストは前面で `400` として遮断します。Bun がバックスラッシュを `/` に変えるため、`/x/..\internal/x` が `/internal/x` に届くことがあります。
+3. 前面の TLS reverse proxy には [公開入口: Slack の経路だけを開く](/run-server/self-hosting/access#공개-입구-slack-경로만-열기)のコンソール入口 `server` ブロックを upstream `127.0.0.1:3000` で使います。proxy は `/internal` を拒否し、`Host` ヘッダーを維持し、SSE buffering を無効にします。手順 3 の `CONSOLE_ORIGIN` にこの proxy の https origin を入れます。この proxy は、パスにバックスラッシュ（`\`）や `%5C` を含むリクエストも `400` で遮断します。Bun がバックスラッシュを `/` に変えるため、`/x/..\internal/x` が `/internal/x` に届くことがあります。
 
 ### 6. より強い隔離（gVisor・Kata、任意） [#6-더-강한-격리gvisor-선택]
 

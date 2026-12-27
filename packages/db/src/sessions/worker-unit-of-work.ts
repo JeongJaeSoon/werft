@@ -65,7 +65,7 @@ import {
   type RestoreBaseResult,
   runnableOfEngine,
   runtimeShipped,
-  type SecretKey,
+  type SecretBox,
   type SessionBudget,
   type SessionPlacement,
   sameCombination,
@@ -233,7 +233,6 @@ import { gapAtClaim, messageStartsOver } from "./recovery-control.ts";
 import { type FollowSources, followActiveRelease } from "./release-follow.ts";
 import { releaseRunOf } from "./release-run.ts";
 import * as repo from "./repository-commands.ts";
-import { finishTurnRepositoryCommands } from "./repository-commands.ts";
 import {
   boundedReason,
   noticeIfRefused,
@@ -1474,7 +1473,7 @@ export function createPostgresWorkerUnitOfWork(
     // A lane made outside, so its caller can read how many beats wait.
     beats?: BeatBatcher;
     /** Makes a claim's API connection stand-ins; none without it. */
-    secretKey?: SecretKey | null;
+    secretKey?: SecretBox | null;
     /** `LEAVES_UNSAVED` unless a test says otherwise. */
     leavesUnsaved?: boolean;
   } = {},
@@ -1485,8 +1484,9 @@ export function createPostgresWorkerUnitOfWork(
   const handoverAtPoll = seatHandoverPolls(options.logger);
   const { notices } = sources;
   return {
-    claimAtomic(input: ClaimInput): Promise<ClaimResult> {
+    async claimAtomic(input: ClaimInput): Promise<ClaimResult> {
       let releasedAt: Date | null = null;
+      const standInKey = await repo.claimStandInKey(options.secretKey, input);
       const claim = db.transaction(async (tx): Promise<ClaimResult> => {
         const [launch] = await tx
           .select()
@@ -1658,7 +1658,7 @@ export function createPostgresWorkerUnitOfWork(
                 tx,
                 input,
                 await bindingOf(tx, session, attempt, at, undefined),
-                options.secretKey ?? null,
+                standInKey,
               ),
               launch,
             ),
@@ -1867,7 +1867,7 @@ export function createPostgresWorkerUnitOfWork(
                 claimedAt,
                 ...(workspaceReuse === undefined ? {} : { workspaceReuse }),
               },
-              options.secretKey ?? null,
+              standInKey,
             ),
             launch,
           ),
@@ -2674,11 +2674,10 @@ export function createPostgresWorkerUnitOfWork(
         const succeeded = receiptStatus === "succeeded";
         // A turn that carries on later, or waits for a person after repeated
         // drains, says nothing about the commands.
+        const end = { reason: ended.reason, now };
+        const finish = repo.finishTurnRepositoryCommands;
         if (parked.length === 0 && boundary === null)
-          await finishTurnRepositoryCommands(tx, notices, fence, terminal, {
-            reason: ended.reason,
-            now,
-          });
+          await finish(tx, notices, fence, terminal, end);
         // `result` stays the acceptance response (receiptSchema.result); the
         // turn's own result is read through target_ref.turn_id.
         await tx

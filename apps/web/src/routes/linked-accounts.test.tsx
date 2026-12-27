@@ -9,6 +9,8 @@ import {
   apiError,
   EMPTY_ACCOUNT,
   json,
+  KEY_SERVICE_SAID,
+  keyServiceError,
   keys,
   me,
   RECEIPT_ID,
@@ -198,6 +200,28 @@ describe("내 계정 연결", () => {
       const user = await setupUser();
       await user.click(await screen.findByRole("button", { name: button }));
       expect((await screen.findByRole("alert")).textContent).toBe(text);
+    },
+  );
+
+  test.each([
+    ["slack", "Slack 계정 연결", true],
+    ["slack", "Slack 계정 연결", false],
+    ["github", "GitHub 계정 연결", true],
+    ["github", "GitHub 계정 연결", false],
+  ] as const)(
+    "키 서비스를 쓸 수 없어 %s 연결을 시작하지 못하면 그 까닭을 말한다 (%s, retryable: %p)",
+    async (provider, button, retryable) => {
+      renderAt("/account", {
+        ...meOk,
+        "GET /v1/linked-accounts": () => json(200, { items: [] }),
+        [`POST /v1/linked-accounts/${provider}/start`]: () =>
+          keyServiceError(retryable),
+      });
+      const user = await setupUser();
+      await user.click(await screen.findByRole("button", { name: button }));
+      expect((await screen.findByRole("alert")).textContent).toBe(
+        KEY_SERVICE_SAID,
+      );
     },
   );
 

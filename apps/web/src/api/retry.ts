@@ -104,16 +104,26 @@ function readRetryAfter(response: Response): number | undefined {
 }
 
 /**
+ * The code this app gives a call that needed the key service while it could
+ * not be used. The API answers BACKEND_UNAVAILABLE, which several screens
+ * read as a cause of their own.
+ */
+export const KEY_SERVICE_UNUSABLE = "KEY_SERVICE_UNUSABLE";
+
+/**
  * A gateway's own page has no API error code and would read as UNKNOWN; it
  * reads as BACKEND_UNAVAILABLE, so a screen says to try again shortly. An
- * answer the API wrote keeps its code.
+ * answer the API wrote keeps its code, but for the key service's.
  */
 async function withErrorCode(response: Response): Promise<Response> {
-  let code: unknown;
+  let said: Record<string, unknown> | undefined;
   try {
-    code = JSON.parse(await response.clone().text())?.error?.code;
+    said = JSON.parse(await response.clone().text())?.error;
   } catch {}
-  if (typeof code === "string") return response;
+  const byKeyService =
+    (said?.details as { reason_code?: unknown } | null | undefined)
+      ?.reason_code === "key_service";
+  if (typeof said?.code === "string" && !byKeyService) return response;
   await response.body?.cancel();
   // Only what still describes the new body: a copied Content-Length: 0 would
   // have it skipped unread.
@@ -123,11 +133,13 @@ async function withErrorCode(response: Response): Promise<Response> {
     if (value !== null) headers.set(name, value);
   }
   const body = {
-    error: {
-      code: "BACKEND_UNAVAILABLE",
-      message: response.statusText || `HTTP ${response.status}`,
-      retryable: true,
-    },
+    error: byKeyService
+      ? { ...said, code: KEY_SERVICE_UNUSABLE }
+      : {
+          code: "BACKEND_UNAVAILABLE",
+          message: response.statusText || `HTTP ${response.status}`,
+          retryable: true,
+        },
   };
   return new Response(JSON.stringify(body), {
     status: response.status,

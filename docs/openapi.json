@@ -10777,6 +10777,13 @@
               "no_disk_quota": {
                 "type": "boolean",
                 "const": true
+              },
+              "authorization_pending": {
+                "type": "string",
+                "enum": [
+                  "installation_hosts",
+                  "object_store"
+                ]
               }
             },
             "additionalProperties": false
@@ -38557,6 +38564,30 @@
                 "additionalProperties": false
               }
             ]
+          },
+          "key_service_trouble": {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "no_answer",
+                  "no_credentials",
+                  "key_disabled",
+                  "key_missing",
+                  "no_permission",
+                  "refused"
+                ]
+              },
+              "since": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason",
+              "since"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -90229,7 +90260,7 @@
           "Health"
         ],
         "summary": "DB, schema and config readiness",
-        "description": "Runs the readiness checks in order and stops at the first failure: `database` (the database answers), `schema` (the applied migrations include every migration of this build) and `config` (required settings and limits are valid). Use it as a readiness probe: a 503 means do not route traffic here. The execution backend is not checked. From the moment the process starts shutting down it answers 503 too. A ready answer may carry `detail`, facts an operator should know that do not make the instance unready; a key appears only while it applies. `checkpoints_forgotten_on_boot` is the number of sessions whose checkpoints a start gave up on an emptied object store (`CHECKPOINT_OBJECTS_LOST=forget`, test installations only), until an administrator closes the notice.\n\n**Auth:** public; no credential.",
+        "description": "Runs the readiness checks in order and stops at the first failure: `database` (the database answers), `schema` (the applied migrations include every migration of this build) and `config` (required settings and limits are valid). Use it as a readiness probe: a 503 means do not route traffic here. The execution backend is not checked. From the moment the process starts shutting down it answers 503 too. A ready answer may carry `detail`, facts an operator should know that do not make the instance unready; a key appears only while it applies. `checkpoints_forgotten_on_boot` is the number of sessions whose checkpoints a start gave up on an emptied object store (`CHECKPOINT_OBJECTS_LOST=forget`, test installations only), until an administrator closes the notice. As it starts, the API answers 503 (`config`) until it can judge outbound requests, 20 seconds at most; one that is ready without that says in `authorization_pending` what they wait on: `installation_hosts` (the installation's own addresses) or `object_store` (where the object store is).\n\n**Auth:** public; no credential.",
         "security": [],
         "parameters": [],
         "responses": {

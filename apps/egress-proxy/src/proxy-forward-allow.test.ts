@@ -1,5 +1,6 @@
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -20,7 +21,11 @@ import type { EgressDenial } from "./denial-report.ts";
 import { createForwardAllow } from "./forward-allow.ts";
 import type { ProxyLogger } from "./logger.ts";
 import type { EgressResolver } from "./policy.ts";
-import { type EgressProxyServer, startEgressProxy } from "./proxy.ts";
+import {
+  type EgressProxyOptions,
+  type EgressProxyServer,
+  startEgressProxy,
+} from "./proxy.ts";
 
 const silent: ProxyLogger = {
   debug() {},
@@ -96,6 +101,8 @@ const resolve: EgressResolver = async (host) => {
 let authorizer: ReturnType<typeof Bun.serve>;
 let upstream: TCPSocketListener<undefined>;
 let proxy: EgressProxyServer;
+/** One that holds a request the authorizer gives no answer about, as `proxy` does not. */
+let startHolding: () => Promise<EgressProxyServer>;
 let older: EgressProxyServer;
 const dialled: string[] = [];
 /** The request line of each request the upstream read. */
@@ -140,7 +147,11 @@ beforeAll(async () => {
       },
     },
   });
-  const start = (recheckIntervalMs: number, recheckGraceMs: number) =>
+  const start = (
+    recheckIntervalMs: number,
+    recheckGraceMs: number,
+    undecidedHold: EgressProxyOptions["undecidedHold"] = { ms: 0 },
+  ) =>
     startEgressProxy({
       selfAddresses: () => [],
       logger: recording,
@@ -156,6 +167,7 @@ beforeAll(async () => {
       port: 0,
       resolve,
       handshakeTimeoutMs: 60_000,
+      undecidedHold,
       connect: (options) => {
         dialled.push(options.hostname);
         return Bun.connect({
@@ -184,6 +196,7 @@ beforeAll(async () => {
       }),
     });
   proxy = await start(30, 150);
+  startHolding = () => start(60_000, 60_000, { ms: 500, backoffMs: [20] });
   older = await startEgressProxy({
     selfAddresses: () => [],
     logger: silent,
@@ -497,6 +510,158 @@ describe("an allowed row is held to its network", () => {
     );
     expect(answer).toStartWith("HTTP/1.1 403");
     expect(answer).not.toContain("200 Connection Established");
+  });
+});
+
+describe("while the authorizer gives no answer", () => {
+  let holding: EgressProxyServer;
+  beforeEach(async () => {
+    holding = await startHolding();
+  });
+  afterEach(() => holding.stop());
+  type Question = "forward" | "mark" | "privateDeny";
+  const ALLOWED = { status: 200, body: { decision: "allow" } };
+  /** Each question a request to a destination waits on, and its answers. */
+  const ASKED: Array<
+    [string, string, Question, granted: Served, refused: Served, dials: boolean]
+  > = [
+    [
+      "off the lists",
+      "api.example.com:443",
+      "forward",
+      { status: 200, body: PUBLIC },
+      { status: 200, body: NOT_LISTED },
+      false,
+    ],
+    [
+      "on the lists",
+      "registry.example.com:443",
+      "mark",
+      ALLOWED,
+      { status: 200, body: { decision: "deny", reason: "stale" } },
+      false,
+    ],
+    [
+      "in the internal network, connected to and not yet told so",
+      "nas.corp:443",
+      "privateDeny",
+      { status: 200, body: { deny: ["db.internal"] } },
+      { status: 200, body: { deny: ["db.internal", "10.0.0.7"] } },
+      true,
+    ],
+  ];
+
+  describe.each(ASKED)(
+    "about a destination %s",
+    (_, to, question, granted, refused, dials) => {
+      let answer: Served;
+      let asked: number;
+      beforeEach(() => {
+        authority.forward = () => ({ status: 200, body: PRIVATE });
+        answer = { status: 503 };
+        asked = 0;
+        authority[question] = () => {
+          asked += 1;
+          return answer;
+        };
+      });
+      const sent = async () => {
+        const tunnel = await client(holding.port);
+        const said = tunnel.send(connect(to));
+        return { tunnel, said };
+      };
+      // One asked about once connected is dialled at each try, and no more.
+      const dialledFor = (tries: number) =>
+        expect(dialled).toHaveLength(dials ? tries : 0);
+
+      test("the request waits with nothing opened, and opens once when it is allowed", async () => {
+        const { tunnel, said } = await sent();
+        await tunnel.until(() => asked >= 3);
+        dialledFor(asked);
+        answer = granted;
+        expect(await said).toBe("HTTP/1.1 200 Connection Established\r\n\r\n");
+        expect(dialled).toHaveLength(dials ? asked : 1);
+        tunnel.socket.end();
+      });
+
+      test("it is refused as soon as it is refused, and a refusal at first is not asked again", async () => {
+        const { tunnel, said } = await sent();
+        await tunnel.until(() => asked >= 3);
+        answer = refused;
+        expect(await said).toStartWith("HTTP/1.1 403");
+        dialledFor(asked);
+        asked = 0;
+        expect(await (await sent()).said).toStartWith("HTTP/1.1 403");
+        expect(asked).toBe(1);
+      });
+
+      test("its wait ends in a 503", async () => {
+        const from = performance.now();
+        const { said } = await sent();
+        expect(await said).toStartWith("HTTP/1.1 503");
+        expect(performance.now() - from).toBeGreaterThanOrEqual(480);
+        dialledFor(asked);
+      });
+
+      test("a client that hangs up is asked about no more", async () => {
+        const { tunnel, said } = await sent();
+        said.catch(() => {});
+        await tunnel.until(() => asked >= 2);
+        tunnel.socket.end();
+        await Bun.sleep(100);
+        const before = asked;
+        answer = granted;
+        await Bun.sleep(100);
+        expect(asked).toBe(before);
+        dialledFor(before);
+      });
+    },
+  );
+
+  test.each([
+    ["not allowed", { status: 200, body: NOT_LISTED }, 403, ["10.0.0.7"]],
+    [
+      "allowed, now at a public address,",
+      { status: 200, body: { ...PRIVATE, network: "public" } },
+      403,
+      ["10.0.0.7"],
+    ],
+    ["allowed", { status: 200, body: PRIVATE }, 200, ["10.0.0.7", "10.0.0.7"]],
+  ] as const)(
+    "a request to the internal network that waited is judged again from its start: %s after the wait",
+    async (_, then, status, dials) => {
+      let waited = false;
+      authority.forward = () =>
+        waited ? { ...then } : { status: 200, body: PRIVATE };
+      authority.privateDeny = () => {
+        if (waited) return { status: 200, body: { deny: ["db.internal"] } };
+        waited = true;
+        return { status: 503 };
+      };
+      received.length = 0;
+      const answer = await (await client(holding.port)).send(
+        `GET http://nas.corp/act HTTP/1.1\r\nhost: nas.corp\r\nproxy-authorization: ${basic(mint("egressTraceId"))}`,
+      );
+      expect(answer).toStartWith(`HTTP/1.1 ${status} `);
+      expect(dialled).toEqual([...dials]);
+      expect(received).toHaveLength(status === 200 ? 1 : 0);
+      expect(authority.asked).toHaveLength(2);
+    },
+  );
+
+  test("a call to the worker gateway goes through meanwhile", async () => {
+    authority.forward = () => ({ status: 503 });
+    authority.mark = () => ({ status: 503 });
+    const waiting = (await client(holding.port)).send(
+      connect("api.example.com:443"),
+    );
+    const from = performance.now();
+    const answer = await (await client(holding.port)).send(
+      "GET http://gateway.internal:8080/ HTTP/1.1\r\nhost: gateway.internal:8080",
+    );
+    expect(answer).toStartWith("HTTP/1.1 200");
+    expect(performance.now() - from).toBeLessThan(400);
+    expect(await waiting).toStartWith("HTTP/1.1 503");
   });
 });
 

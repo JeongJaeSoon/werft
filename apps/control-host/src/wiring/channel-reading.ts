@@ -16,7 +16,7 @@ import {
   channelSharingNow,
   createChannelReadGate,
   createChannelReads,
-  type SecretKey,
+  type SecretBox,
   searchPasses,
   turnChannelSharingNow,
 } from "@werft-ai/platform";
@@ -48,7 +48,7 @@ import { turnClockNotes } from "./slack-time-zone.ts";
  */
 export function wireChannelReads(
   deps: Parameters<typeof wireChannelReadGate>[0],
-  secretKey: SecretKey,
+  secretKey: SecretBox,
 ) {
   const { db, appStore, secrets, logger } = deps;
   const gate = wireChannelReadGate(deps);
@@ -188,7 +188,7 @@ export function slackThreadFiles(
 
 type SlackSharingDeps = {
   db: Database;
-  secretKey: SecretKey;
+  secretKey: SecretBox;
   slack: Parameters<typeof createSlackChannelSharingReader>[0]["slack"];
 };
 

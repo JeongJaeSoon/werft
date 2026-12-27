@@ -5,7 +5,7 @@ import {
   enqueueMemberNotice,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
-import type { SecretKey, SurfaceAppStore } from "@werft-ai/platform";
+import type { SecretBox, SurfaceAppStore } from "@werft-ai/platform";
 import {
   createSlackSystemAppApi,
   createSlackSystemAppService,
@@ -29,7 +29,7 @@ const ICON = new URL(
 /** Also starts what is checked of the workspaces' Slack apps once per start. */
 export function startSlackSystemApp(deps: {
   db: Database;
-  key: SecretKey;
+  key: SecretBox;
   authorization: Param<typeof createSlackSystemAppService>["authorization"];
   apiUrl: string;
   fetch?: typeof fetch;

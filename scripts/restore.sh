@@ -227,8 +227,9 @@ log "restore: $RESTARTED sessions the cleanup had told or hidden are shown again
 # --- migration state ---------------------------------------------------------
 # The schema check already proved the dump's journal equals this checkout, so
 # the migrator must find nothing to do; anything else means the dump and the
-# journal disagree.
-MIGRATE_LOG="$(compose_restore "$INTO" run --rm -T migrate 2>&1 | tail -n 20)"
+# journal disagree. This one run alone passes as a test stack's: the new
+# project may stand on the default POSTGRES_PASSWORD, which a start refuses.
+MIGRATE_LOG="$(compose_restore "$INTO" run --rm -T -e INSTALLATION_PROFILE=test migrate 2>&1 | tail -n 20)"
 grep -q 'db.migrate.noop' <<<"$MIGRATE_LOG" \
   || { printf '%s\n' "$MIGRATE_LOG" >&2; die "migrate did not report noop on the restored database"; }
 log "restore: migrate reports noop"

@@ -35,6 +35,7 @@ import {
   ownerlessAgentsQuery,
   useOwnerlessAttention,
 } from "../components/agent-ownerless.tsx";
+import { useInstallationStatusRead } from "../components/installation-notices.tsx";
 import { failedRead, LoadFailure } from "../components/load-failure.tsx";
 import {
   SLACK_APPROVALS_PATH,
@@ -144,6 +145,7 @@ export function useHomeTodos(now: number) {
   const skills = useQuery(skillsQuery(client, manages));
   const egressRead = useQuery(openEgressRequestsQuery(client, manages));
   const overdue = useSlackOverduePurges();
+  const installation = useInstallationStatusRead();
   const installs = useHasPermission("installation.settings.manage");
   const connections = useQuery(settingsConnectionsQuery(client, installs));
   const servers = useQuery({
@@ -212,6 +214,23 @@ export function useHomeTodos(now: number) {
       title: line.title,
       note: line.note,
       link: <Link to="/settings/workspace/integrations/slack" />,
+    });
+
+  const keyTrouble =
+    manages && !installation.isError
+      ? installation.data?.key_service_trouble
+      : undefined;
+  if (keyTrouble)
+    todos.push({
+      id: "key-service",
+      stopped: true,
+      title: t("home.todo.keyService"),
+      note: t("home.todo.keyServiceSince", {
+        since: formatRelativeTime(keyTrouble.since, locale, now, {
+          inSentence: true,
+        }),
+      }),
+      link: <Link to="/settings/workspace/model-connections" />,
     });
 
   for (const { id, state, refusals = [] } of connections.isError
@@ -572,6 +591,7 @@ export function useHomeTodos(now: number) {
     keys,
     linked,
     overdue.read,
+    installation,
     connections,
     servers,
     ownerlessAgents,

@@ -64,7 +64,6 @@ import {
   isNotNull,
   isNull,
   max,
-  not,
   sql,
 } from "drizzle-orm";
 import {
@@ -197,7 +196,7 @@ import {
   sameChunks,
 } from "./session-event-archives.ts";
 import { recordStatus } from "./session-events.ts";
-import { LAST_TURN_CUT_OFF, sessionFilter } from "./session-fleet.ts";
+import { lastTurnCutOff, sessionFilter } from "./session-fleet.ts";
 import {
   forkLinksOf,
   lockCopiedFork,
@@ -1270,7 +1269,7 @@ export function createPostgresSessionReader(
         await executor
           .select({ id: sessions.id })
           .from(sessions)
-          .where(and(inArray(sessions.id, ids), LAST_TURN_CUT_OFF))
+          .where(and(inArray(sessions.id, ids), lastTurnCutOff("true")))
       ).map((row) => row.id),
     );
     const firstTurnOf = (session: SessionRow) =>
@@ -1396,9 +1395,7 @@ export function createPostgresSessionReader(
         ...(costSeen?.has(row.id) === false
           ? {}
           : { cost_usd: row.costUsd.toFixed(6) }),
-        ...(typeof askedPerson === "boolean"
-          ? { asked_person: askedPerson }
-          : {}),
+        ...(typeof askedPerson === "boolean" && { asked_person: askedPerson }),
         last_event_at: lastEventAt?.toISOString() ?? null,
         created_at: row.createdAt.toISOString(),
         updated_at: row.updatedAt.toISOString(),
@@ -1445,10 +1442,7 @@ export function createPostgresSessionReader(
               session: sessions,
               cursorAt: CREATED_AT_TEXT,
               awaiting: awaitingOfSession(db),
-              askedPerson:
-                query.finished_since === undefined
-                  ? sql<null>`NULL`
-                  : askedPersonSince(query.finished_since),
+              askedPerson: askedPersonSince(query.finished_since),
               lastEventAt: LAST_EVENT_AT,
               readAt: READ_AT,
             })
@@ -1456,11 +1450,7 @@ export function createPostgresSessionReader(
             .where(
               and(
                 sessionFilter(db, sources, ownerId, query, viewer),
-                query.last_turn_cut_off === undefined
-                  ? undefined
-                  : query.last_turn_cut_off === "true"
-                    ? LAST_TURN_CUT_OFF
-                    : not(LAST_TURN_CUT_OFF),
+                lastTurnCutOff(query.last_turn_cut_off),
                 cursor
                   ? sql`(${sessions.createdAt}, ${sessions.id}) < (${cursor.created_at}::timestamptz, ${cursor.id}::uuid)`
                   : undefined,

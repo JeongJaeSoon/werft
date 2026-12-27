@@ -98,16 +98,23 @@ const endingDmOf = ({ receiptId, userId }: EndingNoticeOf) =>
   sql`SELECT 1 FROM slack_outbox o
     WHERE o.dedupe_key = ${SESSION_ENDING_KEY_PREFIX} || ${receiptId} || ':told:' || ${userId}`;
 
-/** The expired request's line to the person: a direct message, or a thread's. */
+/**
+ * The expired request's line to the person: a direct message, a thread's, or
+ * the thread's call that names them, unless a direct message took its place.
+ */
 const expiredLineOf = ({
   sessionId,
   turnId,
   userId,
 }: Omit<EndingNoticeOf, "receiptId">) => {
-  const key = sql`${APPROVAL_WAIT_DEDUPE_PREFIX} || ${turnId} || ':expired:' || ${userId}`;
+  const stage = sql`${APPROVAL_WAIT_DEDUPE_PREFIX} || ${turnId} || ':expired:'`;
+  const key = sql`${stage} || ${userId}`;
   return sql`SELECT 1 FROM slack_outbox o
     WHERE o.session_id = ${sessionId}
-      AND (o.dedupe_key = ${key} OR starts_with(o.dedupe_key, ${key} || ':'))`;
+      AND (o.dedupe_key = ${key} OR starts_with(o.dedupe_key, ${key} || ':')
+        OR (starts_with(o.dedupe_key, ${stage})
+          AND o.body #> '{calls,people}' @> jsonb_build_array(jsonb_build_object('user_id', ${userId}::text))
+          AND NOT EXISTS (SELECT 1 FROM slack_outbox d WHERE d.dedupe_key = ${key})))`;
 };
 
 /**

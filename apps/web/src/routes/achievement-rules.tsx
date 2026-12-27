@@ -214,13 +214,10 @@ function useCatalog() {
  * The workspace's figures for a period, or `readable: false` for a caller who
  * cannot read them: their own sessions would pass for the workspace's spend.
  */
-function useUsage(period: "1" | "30" | "month") {
+function useUsage(span: "1" | "30" | "month") {
   const { client } = useWerft();
   const allowed = useHasPermission("usage.installation_read");
-  const query = {
-    scope: "installation",
-    ...achievementPeriod(period),
-  } as const;
+  const query = { scope: "installation", ...achievementPeriod(span) } as const;
   const figures = useQuery({
     queryKey: scopedKey(client, "usage-achievements", query),
     queryFn: () =>
