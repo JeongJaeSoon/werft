@@ -4,8 +4,8 @@
  * `wire-values.ts`, and forms of known keys that the package takes only at
  * their full length or before certain characters.
  *
- * A rule of class `guess` here is for logs alone (`secret-filter.ts`): it
- * hides more than a person reading an answer should lose.
+ * A rule of class `guess` here is for logs alone (`secret-filter.ts`), but for
+ * the last one: it hides more than a person reading an answer should lose.
  *
  * The patterns are read as Go reads them, without lookaround. A value or a
  * name starts after anything but a letter or a digit. `\b` is not that: `_`
@@ -50,6 +50,10 @@ type Rule = {
   readonly keywords?: readonly string[];
   /** What the found value is not, when it matches one of these. */
   readonly except?: readonly string[];
+  /** The same for all the pattern matched, the name included. */
+  readonly exceptAround?: string;
+  /** The least entropy of the value. */
+  readonly entropy?: number;
 };
 
 const RULES: readonly Rule[] = [
@@ -211,6 +215,30 @@ const RULES: readonly Rule[] = [
     keywords: ["bearer"],
     regex: `(?i)${START}bearer\\s+([0-9A-Za-z._~+/=-]+)`,
   },
+  {
+    // The part of gitleaks' `generic-api-key` that the package leaves out: a
+    // UUID behind a name that ends in an id. `secret-filter.ts` gives it that
+    // name again, and the exceptions are gitleaks' own.
+    id: "generic-id-value",
+    description: "UUID behind a name with a secret word in it",
+    class: "guess",
+    keywords: [
+      "access",
+      "auth",
+      "api",
+      "credential",
+      "creds",
+      "key",
+      "passw",
+      "secret",
+      "token",
+    ],
+    regex:
+      "(?i)[\\w.-]{0,50}?(?:access|auth|api|credential|creds|key|passw(?:or)?d|secret|token)[ \\t\\w.-]{0,20}[\\s'\"]{0,3}(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:[\\x60'\"\\s;]|\\\\[nr]|$)",
+    entropy: 3.5,
+    exceptAround:
+      "(?i)(?:access(?:ibility|or)|(?:access|credentials?)[_.-]?id|random[_.-]?access|api[_.-]?(?:id|name|version)|rapid|capital|author|(?:bucket|foreign|hot|idx|natural|primary|pub(?:lic)?|schema|sequence)[_.-]?key|turkey|key[_.-]?(?:alias|board|code|frame|id|length|mesh|name|pair|press(?:ed)?|ring|selector|signature|size|stone|storetype|word|up|down|left|right)|key[_.-]?vault[_.-]?(?:id|name)|monkey|keying|secret[_.-]?(?:length|name|size)|UserSecretsId|(?:csrf|public)[_.-]?token|(?:api|credentials|token)[_.-]?(?:endpoint|ur[il])|(?:key|token)[_.-]?file)",
+  },
 ];
 
 // A marker and nothing else: whole, or its first word where a rule reads up to
@@ -245,9 +273,17 @@ export const WERFT_RULES = [
       ...(rule.keywords === undefined
         ? []
         : [`keywords = ${list(rule.keywords)}`]),
+      ...(rule.entropy === undefined ? [] : [`entropy = ${rule.entropy}`]),
       ...(rule.except === undefined
         ? []
         : ["[[rules.allowlists]]", `regexes = ${list(rule.except)}`]),
+      ...(rule.exceptAround === undefined
+        ? []
+        : [
+            "[[rules.allowlists]]",
+            "regexTarget = 'match'",
+            `regexes = ${list([rule.exceptAround])}`,
+          ]),
     ].join("\n"),
   ),
   // What stands where a secret was (`secret-mask.ts`), so that masking twice

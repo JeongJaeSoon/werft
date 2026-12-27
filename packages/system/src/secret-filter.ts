@@ -33,8 +33,6 @@ export { type Found, SecretFilterError };
 export type SecretUse = "shapes" | "answer" | "log" | "file" | "code";
 
 export type FindSecretsOptions = {
-  /** Values known to be secret, found wherever the text holds them. */
-  readonly literals?: readonly string[];
   /**
    * Only for a file, and never the name its author gave it: the package skips
    * some names as a whole, such as those of lock files.
@@ -57,6 +55,15 @@ const USES: Record<SecretUse, (item: Found) => boolean> = {
     (item.class === "key" && item.rule !== "bearer-value"),
 };
 
+/**
+ * `item` under the name gitleaks finds it by. Parts of its `generic-api-key`
+ * are rules of their own here, and an ignore file knows the one name alone.
+ */
+const asOfGitleaks = (item: Found): Found =>
+  /^generic-(?:joined-|id-value$)/.test(item.rule)
+    ? { ...item, rule: "generic-api-key", origin: "gitleaks" }
+    : item;
+
 let filter: Filter | undefined;
 let literalFilter: Filter | undefined;
 
@@ -68,16 +75,15 @@ let literalFilter: Filter | undefined;
 export function findSecrets(
   text: string,
   use: SecretUse,
-  { literals, path, timeLimitMs = TIME_LIMIT_MS }: FindSecretsOptions = {},
+  { path, timeLimitMs = TIME_LIMIT_MS }: FindSecretsOptions = {},
 ): Found[] {
   // A rule may go by the path alone, whatever the file holds.
   if (text === "" && path === undefined) return [];
   filter ??= new Filter(WERFT_RULES);
   const found = search(filter, text, {
     timeLimitMs,
-    ...(literals === undefined ? {} : { literals: [...literals] }),
     ...(path === undefined ? {} : { path }),
-  });
+  }).map(asOfGitleaks);
   return found.filter((item) => USES[use](item) && !echoes(item, found));
 }
 

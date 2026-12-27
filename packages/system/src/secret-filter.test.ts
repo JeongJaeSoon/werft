@@ -82,6 +82,13 @@ const jsonWord = Buffer.from(
 const privateKey = fakeSecret("private-key");
 const host = "git.example.com/a";
 
+/** A UUID of enough different digits for the rule, which asks for some. */
+const uuid = (label: string): string => {
+  const hex = fakeBytes(label, 16).toString("hex");
+  if (new Set(hex).size < 13) return uuid(`${label}+`);
+  return hex.replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
+};
+
 /** For each rule of ours, a text that only it reads. */
 const OURS: Record<string, string> = {
   "werft-token": `see ${fakeWerftToken("wec_")}`,
@@ -101,6 +108,7 @@ const OURS: Record<string, string> = {
   "next-line-value": `password:\n  ${long}\n`,
   "log-url-login": `https://ada@${host}`,
   "log-bearer": "Bearer abc",
+  "generic-id-value": `creds_id = "${uuid("id")}"`,
 };
 
 describe("the rules of Werft", () => {
@@ -123,13 +131,39 @@ describe("the rules of Werft", () => {
       const found = (rules: string) =>
         new Filter(rules)
           .find(text)
-          // A guess hides something in a log alone.
-          .filter((item) => item.class !== "guess" || id.startsWith("log-"));
+          // A guess counts for its own rule alone.
+          .filter((item) => item.class !== "guess" || item.rule === id);
       const own = found(WERFT_RULES).find(({ rule }) => rule === id);
       if (own === undefined) throw new Error(`${id} found nothing`);
       expect(covers(found(without), own.start, own.end)).toBe(false);
     },
   );
+});
+
+describe("the parts of the generic rule of gitleaks", () => {
+  const texts = [
+    ...PACKAGE_RULES.filter(({ name }) => name.startsWith("generic-joined-")),
+    { name: "generic-id-value", text: OURS["generic-id-value"] ?? "" },
+  ];
+
+  test("are refused under its one name, and hide nothing people read", () => {
+    expect(texts).toHaveLength(3);
+    for (const { name, text } of texts) {
+      const rules = (use: SecretUse) => [
+        ...new Set(findSecrets(text, use).map(({ rule }) => rule)),
+      ];
+      for (const use of ["code", "file"] as const) {
+        expect([name, use, rules(use)]).toEqual([
+          name,
+          use,
+          ["generic-api-key"],
+        ]);
+      }
+      for (const use of ["shapes", "answer", "log"] as const) {
+        expect([name, use, rules(use)]).toEqual([name, use, []]);
+      }
+    }
+  });
 });
 
 describe("a reference to a value kept elsewhere", () => {
