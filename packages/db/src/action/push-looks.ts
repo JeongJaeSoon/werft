@@ -1,23 +1,19 @@
 import type { ReceiptActor, SessionPushFoundReason } from "@werft-ai/contracts";
 import type { PushLook, PushLookStore } from "@werft-ai/platform";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { sessionPushes, sessions } from "../schema.ts";
+import { sessionPushes } from "../schema.ts";
 import { savePullRequest } from "./pull-requests.ts";
 import { insertPushReceipt } from "./push-receipt.ts";
+import { answerLost, heldPush, type PushRow } from "./push-state.ts";
 
 const BRANCH_REF = "refs/heads/";
-
-type Row = typeof sessionPushes.$inferSelect;
 
 /** Past this GitHub is not asked again: a person says it. */
 const ASKED_FOR = sql`interval '30 days'`;
 
 /** One an update ended has the id of the request it was; it tells of itself. */
 const ownPush = sql`${sessionPushes.requestId} <> ${sessionPushes.id}::text`;
-
-/** Nothing may still be sending it (openPushIdsOf). */
-const answerLost = sql`(${sessionPushes.state} = 'sent' AND ${sessionPushes.sentAt} <= now() - interval '5 minutes')`;
 
 const openingLost = sql`(${sessionPushes.pullRequestSentAt} IS NOT NULL AND ${sessionPushes.pullRequestSentAt} <= now() - interval '1 minute')`;
 
@@ -43,30 +39,19 @@ export function createPostgresPushLooks(
     found: { sessionId: string; number: number; url: string },
   ) => Promise<void>,
 ): PushLookStore {
-  /** The push, its session's row held first as every writer of both does. */
-  const held = async (tx: Database, pushId: string): Promise<Row | null> => {
-    const [at] = await tx
-      .select({ sessionId: sessionPushes.sessionId })
-      .from(sessionPushes)
-      .where(eq(sessionPushes.id, pushId));
-    if (at === undefined) return null;
-    await tx
-      .select({ id: sessions.id })
-      .from(sessions)
-      .where(eq(sessions.id, at.sessionId))
-      .for("update");
+  /** Whether a push that is held is, as it stands now, one `is` holds for. */
+  const holds = async (tx: Database, pushId: string, is: SQL<boolean>) => {
     const [row] = await tx
-      .select()
+      .select({ id: sessionPushes.id })
       .from(sessionPushes)
-      .where(eq(sessionPushes.id, pushId))
-      .for("update");
-    return row ?? null;
+      .where(and(eq(sessionPushes.id, pushId), is));
+    return row !== undefined;
   };
 
   /** Writes how a `sent` push ended, with a receipt by `actor`. */
   const end = async (
     tx: Database,
-    row: Row,
+    row: PushRow,
     by: { pushed: boolean; reason: SessionPushFoundReason | null },
     actor: ReceiptActor,
   ) => {
@@ -170,15 +155,16 @@ export function createPostgresPushLooks(
 
     endPush: (pushId, pushed) =>
       db.transaction(async (tx) => {
-        const row = await held(tx, pushId);
-        if (row?.state !== "sent") return;
+        const row = await heldPush(tx, pushId);
+        // Its sender may have been heard of again since it was claimed.
+        if (row === null || !(await holds(tx, pushId, answerLost))) return;
         const reason = pushed ? null : ("not_on_github" as const);
         await end(tx, row, { pushed, reason }, row.actor as ReceiptActor);
       }),
 
     endPullRequest: (pushId, found) =>
       db.transaction(async (tx) => {
-        const row = await held(tx, pushId);
+        const row = await heldPush(tx, pushId);
         if (row === null || row.pullRequestSentAt === null) return;
         if (found === null) {
           await tx
@@ -207,15 +193,11 @@ export function createPostgresPushLooks(
 
     endByPerson: ({ ownerId, sessionId, pushId, pushed, actor }) =>
       db.transaction(async (tx) => {
-        const row = await held(tx, pushId);
+        const row = await heldPush(tx, pushId);
         if (row?.ownerId !== ownerId || row.sessionId !== sessionId) {
           return null;
         }
-        const [open] = await tx
-          .select({ id: sessionPushes.id })
-          .from(sessionPushes)
-          .where(and(eq(sessionPushes.id, pushId), pushUnconfirmed));
-        if (open === undefined) return "settled";
+        if (!(await holds(tx, pushId, pushUnconfirmed))) return "settled";
         await end(tx, row, { pushed, reason: "said_by_person" }, actor);
         return "ended";
       }),

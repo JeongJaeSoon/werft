@@ -22351,6 +22351,14 @@
                   "format": "date-time",
                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
                 },
+                "later_answer": {
+                  "description": "What GitHub answered after `state` had been written, by GitHub asked meanwhile or by a person, where the answer says otherwise. `state`, `reason` and the push's receipt stay as they were written; whether a pull request can be opened of the push goes by this. Absent on any other push, and from a server before the field.",
+                  "type": "string",
+                  "enum": [
+                    "pushed",
+                    "refused"
+                  ]
+                },
                 "unconfirmed": {
                   "description": "True on a `sent` push whose answer never came and that GitHub, asked since, has not settled. `POST /v1/sessions/{id}/pushes/{push_id}/end` lets a person who looked say how it ended. Absent on any other push, and from a server before the field.",
                   "type": "boolean"

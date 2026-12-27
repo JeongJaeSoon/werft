@@ -88,6 +88,11 @@ export const sessionPushes = pgTable(
     }),
     // When GitHub was last asked what became of either.
     askedAt: timestamp("asked_at", { withTimezone: true }),
+    // Set again and again while it is being sent (push-state.ts).
+    sendingAt: timestamp("sending_at", { withTimezone: true }),
+    // `pushed` or `refused`: what GitHub answered after `state` had been
+    // written, where that says otherwise. The state and its receipt stay.
+    laterAnswer: text("later_answer"),
   },
   (table) => [
     index("session_pushes_session_idx").on(table.sessionId, table.sentAt),

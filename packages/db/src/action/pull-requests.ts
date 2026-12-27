@@ -24,6 +24,7 @@ import {
   queueAchievementJudgment,
   sessionFrozen,
 } from "../sessions/index.ts";
+import { knownState } from "./push-state.ts";
 
 type Row = typeof pullRequests.$inferSelect;
 
@@ -187,7 +188,8 @@ async function beginOpening(
           WHERE p.session_id = ${at.sessionId}::uuid
             AND p.repository_id = ${at.repositoryId}
             AND p.ref = ${BRANCH_REF + at.head}
-            AND p.commit = ${at.commit} AND p.state <> 'refused'
+            AND p.commit = ${at.commit}
+            AND coalesce(p.later_answer, p.state) <> 'refused'
           ORDER BY p.sent_at DESC LIMIT 1)`,
       ),
     );
@@ -340,7 +342,7 @@ export function createPostgresPullRequests(db: Database): PullRequestStore {
             eq(sessionPushes.repositoryId, repositoryId),
             eq(sessionPushes.ref, `refs/heads/${branch}`),
             isNotNull(sessionPushes.commit),
-            ne(sessionPushes.state, "refused"),
+            ne(knownState, "refused"),
           ),
         )
         .orderBy(desc(sessionPushes.sentAt));

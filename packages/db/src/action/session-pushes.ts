@@ -6,8 +6,10 @@ import type { Database } from "../queries.ts";
 import { sessionPushes } from "../schema.ts";
 import { pushUnconfirmed } from "./push-looks.ts";
 import { insertPushReceipt } from "./push-receipt.ts";
+import { heldPush } from "./push-state.ts";
 
 const LISTED_AT_MOST = 200;
+const laterAnswerSchema = sessionPushStateSchema.exclude(["sent"]);
 
 /** What a session's own `git push` leaves: a row a ref and its receipt. */
 export function createPostgresSessionPushes(db: Database): SessionPushRecords {
@@ -25,21 +27,34 @@ export function createPostgresSessionPushes(db: Database): SessionPushRecords {
         ref: command.ref,
         previousCommit: command.previous,
         commit: command.commit,
+        sendingAt: sql`now()`,
       });
       return id;
     },
+    async sending(id) {
+      await db
+        .update(sessionPushes)
+        .set({ sendingAt: sql`now()` })
+        .where(eq(sessionPushes.id, id));
+    },
     end: (push) =>
       db.transaction(async (tx) => {
+        const row = push.id === null ? null : await heldPush(tx, push.id);
+        if (row === null) return insertPushReceipt(tx, push);
+        // Whoever learns its end writes the receipt.
+        if (push.unknown) return;
+        const state = push.outcome.state === "pushed" ? "pushed" : "refused";
+        const its = eq(sessionPushes.id, row.id);
+        if (row.state !== "sent") {
+          if (row.state === state) return;
+          await tx.update(sessionPushes).set({ laterAnswer: state }).where(its);
+          return;
+        }
         await insertPushReceipt(tx, push);
-        if (push.id === null || push.unknown) return;
         await tx
           .update(sessionPushes)
-          .set({
-            state: push.outcome.state === "pushed" ? "pushed" : "refused",
-            reason: push.reason,
-            endedAt: sql`now()`,
-          })
-          .where(eq(sessionPushes.id, push.id));
+          .set({ state, reason: push.reason, endedAt: sql`now()` })
+          .where(its);
       }),
     async list(ownerId, sessionId) {
       const rows = await db
@@ -65,6 +80,9 @@ export function createPostgresSessionPushes(db: Database): SessionPushRecords {
         reason: row.reason,
         sent_at: row.sentAt.toISOString(),
         ...(unconfirmed ? { unconfirmed } : {}),
+        ...(row.laterAnswer === null
+          ? {}
+          : { later_answer: laterAnswerSchema.parse(row.laterAnswer) }),
       }));
     },
   };

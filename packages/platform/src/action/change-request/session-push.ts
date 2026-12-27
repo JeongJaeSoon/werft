@@ -36,6 +36,8 @@ const GIT_PUSH = "git_push";
 const PUSHES_AT_ONCE = 2;
 /** Asking a remote for its refs is one short git with no objects. */
 const LISTINGS_AT_ONCE = 4;
+/** Many times over in what push-state.ts gives a sender to be heard of again. */
+const SENDING_EVERY_MS = 30_000;
 
 export const PUSH_NOT_LENT =
   "git push does not reach GitHub from this session: its agent has GitHub off, or its settings do not push to this repository. An administrator changes that in the agent's GitHub tab; tell the requester.";
@@ -70,6 +72,8 @@ export function createSessionPush(deps: {
   tempRoot?: string;
   /** What a directory has room for; the disk's, unless told otherwise. */
   roomOf?: (directory: string) => Promise<number>;
+  /** Shorter only in tests. */
+  sendingEveryMs?: number;
 }) {
   const { store, sender, receiver, logger } = deps;
   const withDirectory = createPushDirectories(deps.tempRoot ?? tmpdir());
@@ -280,6 +284,20 @@ export function createSessionPush(deps: {
     for (const command of commands) {
       const { ref } = command;
       let id: string | null = null;
+      let beat: ReturnType<typeof setInterval> | undefined;
+      const begin = async () => {
+        const begun = await deps.records.begin({ ...record, command });
+        id = begun;
+        beat = setInterval(() => {
+          deps.records.sending(begun).catch((error: unknown) =>
+            logger.warn("A push still being sent was not recorded as such", {
+              session_id: record.sessionId,
+              push_id: begun,
+              error: messageOf(error),
+            }),
+          );
+        }, deps.sendingEveryMs ?? SENDING_EVERY_MS);
+      };
       const end = async (
         outcome: PushOutcome,
         reason?: string,
@@ -309,13 +327,13 @@ export function createSessionPush(deps: {
                   object: command.commit,
                   expected: command.previous,
                   stillAllowed,
-                  begin: async () => {
-                    id = await deps.records.begin({ ...record, command });
-                  },
+                  begin,
                 },
                 { session_id: attempt.sessionId, ref },
               ),
-            ).catch(unread(attempt, ref));
+            )
+              .catch(unread(attempt, ref))
+              .finally(() => clearInterval(beat));
       // GitHub's own refusal says the ref did not move; an answer that broke
       // off, or none, says nothing.
       const unknown =

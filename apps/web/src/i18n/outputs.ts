@@ -97,6 +97,10 @@ export const outputsKo = {
     "보내는 중에 연결이 끊겨 push되지 않았습니다. 이어서 말하면 다시 push합니다.",
   "session.github.reason.saidByPerson":
     "사람이 GitHub에서 확인하고 고른 결과입니다.",
+  "session.github.later.pushed":
+    "push 안 됨으로 적은 뒤에 GitHub가 push됐다고 답했습니다. 이 커밋으로 PR을 열 수 있습니다.",
+  "session.github.later.refused":
+    "push됨으로 적은 뒤에 GitHub가 받지 않았다고 답했습니다. 이어서 말하면 다시 push합니다.",
   "session.github.unconfirmed": "push됐는지 확인하지 못했습니다.",
   "session.github.unconfirmed.choose":
     "push됐는지 확인하지 못했습니다. GitHub에서 브랜치를 보고 골라 주세요.",
@@ -207,6 +211,10 @@ export const outputsJa: Record<keyof typeof outputsKo, string> = {
     "送信中に接続が切れ、push されませんでした。続けて伝えると、もう一度 push します。",
   "session.github.reason.saidByPerson":
     "人が GitHub で確認して選んだ結果です。",
+  "session.github.later.pushed":
+    "push されていないと記録した後に、GitHub から push 済みとの応答がありました。このコミットで PR を作成できます。",
+  "session.github.later.refused":
+    "push 済みと記録した後に、GitHub から受け付けなかったとの応答がありました。続けて伝えると、もう一度 push します。",
   "session.github.unconfirmed": "push されたか確認できませんでした。",
   "session.github.unconfirmed.choose":
     "push されたか確認できませんでした。GitHub でブランチを見て選んでください。",
@@ -318,6 +326,10 @@ export const outputsEn: Record<keyof typeof outputsKo, string> = {
     "The connection dropped while sending, so this was not pushed. Ask again to push it.",
   "session.github.reason.saidByPerson":
     "Someone checked GitHub and chose this result.",
+  "session.github.later.pushed":
+    "After this was recorded as not pushed, GitHub answered that it was. A PR can be opened from this commit.",
+  "session.github.later.refused":
+    "After this was recorded as pushed, GitHub answered that it did not take it. Ask again to push it.",
   "session.github.unconfirmed": "Could not confirm whether this was pushed.",
   "session.github.unconfirmed.choose":
     "Could not confirm whether this was pushed. Check the branch on GitHub, then choose.",

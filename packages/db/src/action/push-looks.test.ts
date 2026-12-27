@@ -10,6 +10,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
+  createPostgresCheckpointStore,
   createPostgresPullRequests,
   createPostgresPushLooks,
   createPostgresSessionPushes,
@@ -27,6 +28,7 @@ import {
 } from "../schema.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { waitWorld } from "../testing/waits.ts";
+import { endedPushesOf, pushedBranchesOf } from "./ended-pushes.ts";
 
 const OWNER = "owner-looks";
 const ASKER: ReceiptActor = {
@@ -83,6 +85,8 @@ async function newSession() {
 
 type Sent = {
   sentMinutesAgo?: number;
+  /** When its sender last said it was at it; unset, it never did. */
+  sendingMinutesAgo?: number;
   openingMinutesAgo?: number;
   askedMinutesAgo?: number;
   state?: "sent" | "pushed" | "refused";
@@ -107,6 +111,9 @@ async function pushed(sessionId: string, ownerId: string, at: Sent = {}) {
     state,
     sentAt: ago(at.sentMinutesAgo ?? 6),
     endedAt: state === "sent" ? null : sql`now()`,
+    ...(at.sendingMinutesAgo === undefined
+      ? {}
+      : { sendingAt: ago(at.sendingMinutesAgo) }),
     ...(at.openingMinutesAgo === undefined
       ? {}
       : { pullRequestSentAt: ago(at.openingMinutesAgo) }),
@@ -127,6 +134,9 @@ test("a push is asked about once nothing may still be sending it, and then ever 
   for (const [at, due] of [
     [{ sentMinutesAgo: 4 }, false],
     [{ sentMinutesAgo: 6 }, true],
+    // However long it takes, for as long as its sender is heard of.
+    [{ sentMinutesAgo: 90, sendingMinutesAgo: 4 }, false],
+    [{ sentMinutesAgo: 90, sendingMinutesAgo: 6 }, true],
     [{ sentMinutesAgo: 6, askedMinutesAgo: 0.5 }, false],
     [{ sentMinutesAgo: 6, askedMinutesAgo: 1.5 }, true],
     // A day on, every 2.4 hours.
@@ -345,6 +355,170 @@ test("a push found not to be on GitHub is sent again as any other, and is the ne
   ]);
 });
 
+/** A push the platform began to send, and its sender's answer to come. */
+async function sending(quietMinutes: number) {
+  const sessionId = await newSession();
+  const records = createPostgresSessionPushes(db);
+  const push = {
+    ownerId: OWNER,
+    sessionId,
+    turnId: "1",
+    requestId: randomUUID(),
+    actor: ASKER,
+    repositoryId: "app",
+    policyApproval: null,
+    policyFields: null,
+    command: { ref: `refs/heads/${HEAD}`, previous: BEFORE, commit: COMMIT },
+  };
+  const id = await records.begin(push);
+  await db
+    .update(sessionPushes)
+    .set({ sentAt: ago(90), sendingAt: ago(quietMinutes) })
+    .where(eq(sessionPushes.id, id));
+  const pushedThen = {
+    state: "pushed" as const,
+    previousCommit: BEFORE,
+    remoteRef: push.command.ref,
+    remoteUrl: "https://github.com/acme/app.git",
+  };
+  const refusedThen = {
+    state: "failed" as const,
+    refusal: "remote_rejected" as const,
+  };
+  return {
+    id,
+    records,
+    answer: (pushed: boolean, unknown = false) =>
+      records.end({
+        ...push,
+        id,
+        unknown,
+        outcome: pushed ? pushedThen : refusedThen,
+        reason: pushed ? null : "a rule of the branch",
+      }),
+    say: (pushed: boolean) =>
+      looks().endByPerson({
+        ownerId: OWNER,
+        sessionId,
+        pushId: id,
+        pushed,
+        actor: PERSON,
+      }),
+    /** Its end as people read it. */
+    end: async () => {
+      const [listed] = await records.list(OWNER, sessionId);
+      return [listed?.state, listed?.reason, listed?.later_answer];
+    },
+    /** Who takes it for one GitHub has, and how its ending reads. */
+    counts: async () => {
+      const store = createPostgresPullRequests(db);
+      const branch = { sessionId, repositoryId: "app", head: HEAD };
+      await store.beginOpening({ ...branch, commit: COMMIT });
+      const opening = (await rowOf(id))?.pullRequestSentAt !== null;
+      await store.endOpening(branch);
+      const took = {
+        found: (await store.findPush(sessionId, "app", HEAD, COMMIT)) !== null,
+        opening,
+        branch: (await pushedBranchesOf(db, sessionId)).length > 0,
+        pinned:
+          (
+            await createPostgresCheckpointStore(db).listPinnedCommits(
+              sessionId,
+              1,
+            )
+          ).length > 0,
+      };
+      const ended = await endedPushesOf(db, {
+        sessionId,
+        ids: [id],
+        since: new Date(),
+      });
+      return [
+        new Set(Object.values(took)).size === 1 ? took.found : took,
+        ended.map(({ state }) => state),
+      ];
+    },
+    receipts: async () =>
+      (await receiptsOf(push.requestId)).map(({ status, actor }) => [
+        status,
+        (actor as ReceiptActor).principal,
+      ]),
+  };
+}
+
+test("a push whose sender is still heard of is ended by its own answer alone", async () => {
+  const at = await sending(6);
+  expect((await looks().claim(10)).map(({ pushId }) => pushId)).toEqual([
+    at.id,
+  ]);
+  // Heard of again while GitHub was asked, which has no such commit yet.
+  await at.records.sending(at.id);
+  await looks().endPush(at.id, false);
+  expect(await at.say(false)).toBe("settled");
+  expect(await at.end()).toEqual(["sent", null, undefined]);
+  expect(await at.counts()).toEqual([true, ["open"]]);
+  await at.answer(true);
+  expect(await at.end()).toEqual(["pushed", null, undefined]);
+  expect(await at.receipts()).toEqual([["succeeded", ASKER.principal]]);
+  // Nor does a last word of the sender's open it again.
+  await at.records.sending(at.id);
+  expect((await rowOf(at.id))?.state).toBe("pushed");
+});
+
+test("a push has one end and one receipt, and an answer that comes after says beside them what it says", async () => {
+  for (const [endedAs, answered] of [
+    [false, true],
+    [true, false],
+    [true, true],
+    [false, false],
+  ] as const) {
+    for (const by of ["github", "person"] as const) {
+      const at = await sending(6);
+      await looks().claim(10);
+      if (by === "github") await looks().endPush(at.id, endedAs);
+      else expect(await at.say(endedAs)).toBe("ended");
+      const [state, reason] = await at.end();
+      const receipt = await at.receipts();
+      expect(receipt).toHaveLength(1);
+      expect(state).toBe(endedAs ? "pushed" : "refused");
+      expect(await at.counts()).toEqual([
+        endedAs,
+        [endedAs ? "done" : "not_done"],
+      ]);
+      await at.answer(answered);
+      expect([by, endedAs, answered, ...(await at.end())]).toEqual([
+        by,
+        endedAs,
+        answered,
+        state,
+        reason,
+        endedAs === answered ? undefined : answered ? "pushed" : "refused",
+      ]);
+      expect(await at.receipts()).toEqual(receipt);
+      // GitHub's own word is what counts for what comes next.
+      expect(await at.counts()).toEqual([
+        answered,
+        [answered ? "done" : "not_done"],
+      ]);
+      await db.delete(sessionPushes);
+    }
+  }
+});
+
+test("a push whose answer broke off has its receipt from whoever learns its end", async () => {
+  const at = await sending(6);
+  await at.answer(false, true);
+  expect(await at.end()).toEqual(["sent", null, undefined]);
+  expect(await at.receipts()).toEqual([]);
+  await looks().claim(10);
+  await looks().endPush(at.id, true);
+  expect(await at.receipts()).toEqual([["succeeded", ASKER.principal]]);
+  // Nor does one that breaks off late take the end back.
+  await at.answer(false, true);
+  expect(await at.end()).toEqual(["pushed", null, undefined]);
+  expect(await at.receipts()).toHaveLength(1);
+});
+
 test("a person ends only a push GitHub was asked about and did not settle", async () => {
   const sessionId = await newSession();
   const say = (pushId: string, over: object = {}) =>
@@ -365,6 +539,7 @@ test("a person ends only a push GitHub was asked about and did not settle", asyn
     [{ sentMinutesAgo: 6 }, false],
     [{ sentMinutesAgo: 6, state: "pushed" }, false],
     [{ sentMinutesAgo: 6, askedMinutesAgo: 1 }, true],
+    [{ sentMinutesAgo: 90, sendingMinutesAgo: 1, askedMinutesAgo: 1 }, false],
     [{ sentMinutesAgo: 6, earlier: true }, true],
     [{ sentMinutesAgo: 31 * DAY }, true],
   ] as [Sent, boolean][]) {

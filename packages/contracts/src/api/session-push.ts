@@ -60,6 +60,10 @@ export const sessionPushSchema = z.object({
       "Why GitHub did not take it, as `git push` printed it, or how an update ended it. `not_on_github` or `said_by_person` for one whose answer never came: how its end was learned later.",
   }),
   sent_at: timestampSchema,
+  later_answer: sessionPushStateSchema.exclude(["sent"]).optional().meta({
+    description:
+      "What GitHub answered after `state` had been written, by GitHub asked meanwhile or by a person, where the answer says otherwise. `state`, `reason` and the push's receipt stay as they were written; whether a pull request can be opened of the push goes by this. Absent on any other push, and from a server before the field.",
+  }),
   unconfirmed: z.boolean().optional().meta({
     description:
       "True on a `sent` push whose answer never came and that GitHub, asked since, has not settled. `POST /v1/sessions/{id}/pushes/{push_id}/end` lets a person who looked say how it ended. Absent on any other push, and from a server before the field.",

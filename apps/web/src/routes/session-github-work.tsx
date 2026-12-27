@@ -170,7 +170,7 @@ function PushRow({
   readonly names: Names;
 }) {
   const { t, locale } = useI18n();
-  const { commit, reason, state } = push;
+  const { commit, later_answer: later, reason, state } = push;
   const name = refName(push.ref);
   const refused = state === "refused";
   // A push with no commit removed the ref; one refused before it had one too
@@ -211,14 +211,24 @@ function PushRow({
               {t("session.github.unconfirmed")}
             </Text>
           )
-        ) : reason === null ? null : (
+        ) : reason === null && later === undefined ? null : (
           <Text
             as="span"
             variant="meta"
             data-slot="output-row-note"
-            role={refused ? "alert" : undefined}
+            role={refused && later === undefined ? "alert" : undefined}
           >
-            {isKnownReason(reason) ? t(REASON_KEY[reason]) : reason}
+            {[
+              // What GitHub did not have then, it answered since that it took.
+              reason === null || (later && reason === "not_on_github")
+                ? null
+                : isKnownReason(reason)
+                  ? t(REASON_KEY[reason])
+                  : reason,
+              later === undefined ? null : t(`session.github.later.${later}`),
+            ]
+              .filter((text) => text !== null)
+              .join(" ")}
           </Text>
         )
       }

@@ -14587,6 +14587,11 @@ export interface components {
                 reason: string | null;
                 /** Format: date-time */
                 sent_at: string;
+                /**
+                 * @description What GitHub answered after `state` had been written, by GitHub asked meanwhile or by a person, where the answer says otherwise. `state`, `reason` and the push's receipt stay as they were written; whether a pull request can be opened of the push goes by this. Absent on any other push, and from a server before the field.
+                 * @enum {string}
+                 */
+                later_answer?: "pushed" | "refused";
                 /** @description True on a `sent` push whose answer never came and that GitHub, asked since, has not settled. `POST /v1/sessions/{id}/pushes/{push_id}/end` lets a person who looked say how it ended. Absent on any other push, and from a server before the field. */
                 unconfirmed?: boolean;
                 /** @description On an `unconfirmed` push only: whether the caller may say how it ended, a signed-in person who may send the session a message. */

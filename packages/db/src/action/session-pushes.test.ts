@@ -109,6 +109,7 @@ test("a push is on record before it is sent, with its session, turn, asker, ref 
     state: "sent",
     reason: null,
     endedAt: null,
+    sendingAt: expect.any(Date),
   });
   expect(await written()).toEqual([]);
 });
