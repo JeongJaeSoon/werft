@@ -1467,7 +1467,10 @@ function turnEndReturn(open: () => Promise<Opened>) {
   }, 60_000);
 }
 
-describe("a turn's end on PGlite", () => {
+const integration = testDatabaseUrl() ? describe : describe.skip;
+const withoutPostgres = testDatabaseUrl() ? () => undefined : describe;
+
+withoutPostgres("a turn's end on PGlite", () => {
   turnEndReturn(async () => {
     const client = await migratedPGlite();
     return {
@@ -1485,8 +1488,6 @@ describe("a turn's end on PGlite", () => {
     };
   });
 });
-
-const integration = testDatabaseUrl() ? describe : describe.skip;
 
 integration("a turn's end on PostgreSQL", () => {
   const pools: Pool[] = [];
