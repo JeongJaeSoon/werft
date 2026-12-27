@@ -13,6 +13,7 @@ import {
   TableBody,
   TableCell,
   TableContainer,
+  TableFacts,
   TableHead,
   TableHeader,
   TableRow,
@@ -20,7 +21,7 @@ import {
   Text,
   useDetailPanelColumn,
 } from "@werft-ai/ui";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { MemberPhoto } from "../components/agent-avatar.tsx";
 import { useOpened } from "../components/window-steps.tsx";
 import {
@@ -291,12 +292,13 @@ function Rows({
               >
                 <TableCell
                   summary={
-                    <span className="flex min-w-0 items-center gap-1">
-                      {actor}
-                      <span className="min-w-0 truncate">
-                        · {action} · {target}
-                      </span>
-                    </span>
+                    <TableFacts
+                      facts={[
+                        <Fragment key="actor">{actor}</Fragment>,
+                        action,
+                        target,
+                      ]}
+                    />
                   }
                 >
                   <button

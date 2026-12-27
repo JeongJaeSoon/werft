@@ -198,7 +198,7 @@ function AgentView({
   const tabRow = useActiveTabInView(tab);
   const activeTab = {
     get current() {
-      return activeTabOf(tabRow.current);
+      return activeTabOf(tabRow);
     },
   };
   // The history it opens is where the keyboard goes next, not this link.

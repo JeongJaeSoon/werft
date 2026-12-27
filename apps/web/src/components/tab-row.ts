@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { type RefObject, useEffect, useRef } from "react";
 
 /**
  * A page's row of tabs: its rule runs the page's width, and on a phone it
@@ -9,8 +9,12 @@ import { useEffect, useRef } from "react";
 export const TAB_ROW =
   "w-auto justify-start overflow-x-auto overflow-y-hidden border-b [scrollbar-width:none] max-md:-mx-4 max-md:max-w-none max-md:scroll-px-4 max-md:px-4 md:w-full";
 
-export const activeTabOf = (row: HTMLElement | null): HTMLElement | null =>
-  row?.querySelector<HTMLElement>('[role="tab"][data-state="active"]') ?? null;
+export const activeTabOf = (
+  row: RefObject<HTMLElement | null>,
+): HTMLElement | null =>
+  row.current?.querySelector<HTMLElement>(
+    '[role="tab"][data-state="active"]',
+  ) ?? null;
 
 /**
  * Keeps the chosen tab in what a phone shows of the row, also once the counts
@@ -20,7 +24,7 @@ export function useActiveTabInView(tab: string, drawn = "") {
   const row = useRef<HTMLDivElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the tab or the row's width changes
   useEffect(() => {
-    activeTabOf(row.current)?.scrollIntoView?.({
+    activeTabOf(row)?.scrollIntoView?.({
       block: "nearest",
       inline: "nearest",
     });

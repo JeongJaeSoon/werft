@@ -163,7 +163,7 @@ describe("감사 기록의 표", () => {
     // A phone's one line stands for the hidden cells.
     expect(
       grid.querySelector("[data-slot=table-summary]")?.textContent,
-    ).toEndWith("Owner· 공유 밖 세션의 감사 보기 · 결제 웹훅 고치기");
+    ).toEndWith("Owner · 공유 밖 세션의 감사 보기 · 결제 웹훅 고치기");
   });
 
   test("사람에게만 얼굴이 있고, 루틴이 한 일에는 없다", async () => {

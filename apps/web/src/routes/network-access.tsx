@@ -64,6 +64,7 @@ import { PagedListFooter } from "../components/paged-list-footer.tsx";
 import { reasonCode, reasonRefusal } from "../components/refusal.ts";
 import { useScreenWrite } from "../components/screen-write.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
+import { TAB_ROW, useActiveTabInView } from "../components/tab-row.ts";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useOpenEgressRequestCount } from "./egress-allow-requests-data.ts";
 import { InspectedHttps } from "./network-access-ca.tsx";
@@ -199,6 +200,7 @@ function NetworkAccess() {
       search: networkAccessSearch({ tab: next }),
     });
   const openRequests = useOpenEgressRequestCount();
+  const tabRow = useActiveTabInView(tab, String(openRequests));
   const [adding, setAdding] = useState(false);
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   const [filter, setFilter] = useState("");
@@ -251,11 +253,11 @@ function NetworkAccess() {
         onValueChange={openTab}
         className="gap-[var(--werft-space-section)]"
       >
-        {/* The rule runs the page's width; the kit's bar, 1px past each tab, sits on it. */}
         <TabsList
+          ref={tabRow}
           variant="line"
           aria-label={t("networkAccess.title")}
-          className="w-auto justify-start overflow-x-auto overflow-y-hidden border-b max-md:-mx-4 max-md:max-w-none max-md:px-4 md:w-full"
+          className={TAB_ROW}
         >
           <TabsTrigger value="allowed">
             {t("networkAccess.tab.allowed")}
