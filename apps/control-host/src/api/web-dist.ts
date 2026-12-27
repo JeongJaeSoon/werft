@@ -1,5 +1,6 @@
 import { join, resolve, sep } from "node:path";
 import type { Context } from "hono";
+import { accepts } from "hono/accepts";
 
 // /metrics lives on the api's metrics listener; here it is the API's 404,
 // so a scrape sent to the public port fails instead of reading the console.
@@ -59,13 +60,28 @@ export function createWebDistHandler(directory: string) {
     if (target && target !== index) {
       const file = Bun.file(target);
       if (await file.exists()) {
-        return new Response(file, {
+        const headers = {
+          ...SECURITY_HEADERS,
+          // Vite names everything under assets/ by content hash.
+          "Cache-Control": path.startsWith("/assets/")
+            ? "public, max-age=31536000, immutable"
+            : "no-cache",
+        };
+        // The build leaves one beside each script and stylesheet.
+        const gzipped = Bun.file(`${target}.gz`);
+        if (!(await gzipped.exists())) return new Response(file, { headers });
+        const encoding = accepts(context, {
+          header: "Accept-Encoding",
+          supports: ["gzip"],
+          default: "identity",
+        });
+        return new Response(encoding === "gzip" ? gzipped : file, {
           headers: {
-            ...SECURITY_HEADERS,
-            // Vite names everything under assets/ by content hash.
-            "Cache-Control": path.startsWith("/assets/")
-              ? "public, max-age=31536000, immutable"
-              : "no-cache",
+            ...headers,
+            ...(encoding === "gzip" ? { "Content-Encoding": encoding } : {}),
+            "Content-Type": file.type,
+            // A cache in between keeps the two answers apart.
+            Vary: "Accept-Encoding",
           },
         });
       }
