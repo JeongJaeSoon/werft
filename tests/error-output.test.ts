@@ -275,12 +275,9 @@ describe("what nothing caught ends the process with code 1, after one masked lin
       return JSON.parse(lines[0] ?? "").error;
     };
     const [inRequest, long, unnamed, unreadable] = await Promise.all([
-      failed(`const server = Bun.serve({ port: 0, fetch() {
-          void Promise.reject(new Error("in a request"));
-          return new Response("ok");
-        } });
-        await fetch(server.url).catch(() => {});
-        await Bun.sleep(2_000);`),
+      failed(
+        `await import(${JSON.stringify(join(import.meta.dir, "support/failing-request.ts"))});`,
+      ),
       failed(`throw new Error("x ".repeat(200_000));`),
       failed(`throw Object.assign(new Error("said"), { name: undefined });`),
       failed(`throw Object.defineProperty(new Error(), "message", {
