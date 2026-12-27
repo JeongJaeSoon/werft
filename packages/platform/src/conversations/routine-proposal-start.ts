@@ -90,7 +90,7 @@ export async function startRoutineProposal(
     return not("refused", judged.status === "refused" ? "refused" : "unlinked");
   }
   if (proposal.draft.sources !== undefined) {
-    const sharing = await deps.sharingOf(proposal);
+    const sharing = await deps.sharingOf(proposal, "listen");
     if (sharing === null) return not("sharing_unconfirmed", "unconfirmed");
     // Shared since the draft was made: no look-around is set up there.
     if (sharing === "external") return not("unavailable", "shared_channel");

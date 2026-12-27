@@ -4,7 +4,6 @@ import type {
   ConversationTurnId,
   ConversationTurnLeaseId,
   ConversationTurnRequesterKind,
-  SlackChannelSharing,
   SlackUserKind,
 } from "@werft-ai/contracts";
 import {
@@ -16,6 +15,7 @@ import {
 import type { AgentBudgetStore } from "../agents/ports/agent-budget-store.ts";
 import { budgetTakesAgentWork } from "../limits/index.ts";
 import type { ConversationRuntimeTokenCaller } from "../ports/conversation-turn-queue.ts";
+import type { TurnChannelSharingNow } from "./conversation-repository-reads.ts";
 import { FOLLOW_UP_WAKING } from "./follow-up-pass.ts";
 import {
   type FollowUpThreadEvent,
@@ -74,9 +74,7 @@ export function createFollowUpTool(deps: {
   store: Pick<ConversationReadToolStore, "admit">;
   followUps: Pick<FollowUpStore, "armingOf" | "armAtomic" | "cancelAtomic">;
   /** Whether another organization shares a channel turn's channel now. */
-  sharingOf(
-    turn: ConversationToolTurn,
-  ): Promise<SlackChannelSharing | null | "unbound">;
+  sharingOf: TurnChannelSharingNow;
   budgets: Pick<AgentBudgetStore, "get">;
   chains: FollowUpChainReads;
   /** `FOLLOW_UP_WAKING`; a test sets its own. */
@@ -135,7 +133,9 @@ export function createFollowUpTool(deps: {
       }
       if (waking !== "on") return refused("tool_not_allowed");
       const sharing =
-        turn.place.kind === "channel" ? await deps.sharingOf(turn) : null;
+        turn.place.kind === "channel"
+          ? await deps.sharingOf(turn, "call")
+          : null;
       // A woken turn's author is the person who asked first, whose call was
       // judged where it was heard when the chain's first follow-up was set.
       const author: SlackUserKind | null =

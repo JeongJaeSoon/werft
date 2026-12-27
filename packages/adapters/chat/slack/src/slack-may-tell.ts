@@ -3,6 +3,7 @@ import {
   type ChannelReadAudience,
   type ChannelReadGate,
   messageOf,
+  type SharedChannelUse,
   type SurfaceOutboxClaim,
   type SurfaceToldPlace,
 } from "@werft-ai/platform";
@@ -13,20 +14,20 @@ import type { SlackInboxLogger } from "./slack-inbox.ts";
 type RowPlace = Pick<
   SurfaceOutboxClaim,
   "workspaceId" | "agentId" | "installationId" | "channelId"
->;
+> &
+  Partial<Pick<SurfaceOutboxClaim, "kind" | "conversationTurnId">>;
 
 export type SlackMayTellDeps = {
   /**
-   * Whether another organization shares a row's channel now, null when that
-   * cannot be told.
+   * Whether sharing with another organization keeps `use` out of a row's
+   * channel now (`ChannelSharingNow`), as it always does what a turn begun
+   * before that organization came says; null when that cannot be told. For a
+   * `file_post`, Slack itself is asked.
    */
-  sharingOf: (row: RowPlace) => Promise<SlackChannelSharing | null>;
-  /**
-   * The same of the channel of a session's thread, by its link, judged as the
-   * workspace's MCP servers judge a session's place: what files go by. Without
-   * it that is never known, and files wait.
-   */
-  threadSharingOf?: (linkId: string) => Promise<SlackChannelSharing | null>;
+  sharingOf: (
+    row: RowPlace,
+    use: SharedChannelUse,
+  ) => Promise<SlackChannelSharing | null>;
   /**
    * Whether a guest or someone of another organization is in a row's channel
    * now. Without it that is never known, and a row for members alone waits.
@@ -54,14 +55,13 @@ export type SlackMayTellDeps = {
   members?: Pick<SlackChannelMembers, "membership">;
 };
 
-/** `threadSharingOf` a row's own thread; null for a row of none. */
-export const fileSharingOf = async (
-  deps: Pick<SlackMayTellDeps, "threadSharingOf">,
-  row: { sessionLinkId?: string | null },
+/** `sharingOf` a row's place; a person's direct message is no one else's. */
+export const placeSharing = async (
+  deps: Pick<SlackMayTellDeps, "sharingOf">,
+  row: RowPlace,
+  use: SharedChannelUse,
 ): Promise<SlackChannelSharing | null> =>
-  row.sessionLinkId == null
-    ? null
-    : ((await deps.threadSharingOf?.(row.sessionLinkId)) ?? null);
+  /^[CG]/.test(row.channelId) ? deps.sharingOf(row, use) : "internal";
 
 /**
  * Whether a session told of other channels may speak in a place now: who
@@ -74,7 +74,7 @@ export const createSlackMayTell =
     try {
       if (!dm) {
         const [sharing, outsiders] = await Promise.all([
-          deps.sharingOf(to),
+          deps.sharingOf(to, "recall"),
           deps.outsidersIn?.(to),
         ]);
         if (sharing === "external" || outsiders === "present") return "no";

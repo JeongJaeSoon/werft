@@ -28,6 +28,7 @@ import { notifyAfterCommit } from "../commit-notices.ts";
 import { fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { conversationTurnPermits, conversationTurns } from "../schema.ts";
+import { sharedAfterTurn } from "../shared-channel-sql.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { heardListen } from "../surface/index.ts";
 import { foundBySearchOf } from "./answer-channels.ts";
@@ -346,7 +347,8 @@ type Binding = {
   mode: string;
   surface_kind: string | null;
   membership: string | null;
-  external_shared: boolean;
+  /** Another organization came into the channel after the arming turn began. */
+  shared_since: boolean;
   stopped: boolean;
   install: string;
 };
@@ -406,7 +408,8 @@ export async function lockWokenPlace(
       SELECT b.installation_id, ${heardListen("b")} AS listen,
         b.revoked_at IS NULL AS live,
         b.status,
-        b.mode, b.surface_kind, b.membership, b.external_shared,
+        b.mode, b.surface_kind, b.membership,
+        ${sharedAfterTurn("b", sql`${seen.armed_turn_id}::uuid`)} AS shared_since,
         b.emergency_stopped_at IS NOT NULL AS stopped, i.status AS install
       FROM surface_bindings b
       JOIN slack_installations i ON i.id = b.installation_id
@@ -570,8 +573,7 @@ function wake(db: Database, input: FollowUpWakeInput): Promise<FollowUpWake> {
     }
     if (input.block === "no_admin") return drop("no_admin");
     if (live === null) return drop("channel_unreachable");
-    // A share heard since the caller asked counts too.
-    if (live.external_shared || input.sharing === "external") {
+    if (live.shared_since || input.sharing === "external") {
       return drop("channel_shared");
     }
     if (input.sharing === null) return waitOr("sharing", "sharing_unconfirmed");

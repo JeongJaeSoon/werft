@@ -15,6 +15,7 @@ import {
   sessionsJoined,
   sessionTurnUnknown,
 } from "../sessions/index.ts";
+import { callsTurnedOff } from "../shared-channel-sql.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { linkDetached } from "./detached-threads.ts";
 import { channelLeft } from "./slack-channel-left.ts";
@@ -33,13 +34,18 @@ const REACHABLE_LINK = sql`
     WHERE i.id = l.installation_id AND i.status <> 'revoked'
   )`;
 
-// A link the status follows its session on: also not detached, nor muted.
-const liveLink = () =>
-  sql`${REACHABLE_LINK} AND NOT ${linkDetached()} AND NOT l.muted`;
+// A thread that shows no status of its session: detached, or in a channel its
+// agent may not be called in.
+const silenced = () =>
+  sql`(${linkDetached()} OR ${callsTurnedOff(sql`l.installation_id`, sql`l.channel_id`)})`;
 
-// A detached link whose thread still shows its session at work, or may: owed
+// A link the status follows its session on: also not silenced, nor muted.
+const liveLink = () =>
+  sql`${REACHABLE_LINK} AND NOT ${silenced()} AND NOT l.muted`;
+
+// A silenced link whose thread still shows its session at work, or may: owed
 // one idle status, unless the thread has a new session, whose status it shows.
-const leftAtWork = () => sql`${linkDetached()}
+const leftAtWork = () => sql`${silenced()}
   AND (c.sent_status IN ('processing', 'suspended')
     OR c.uncertain_latest_at IS NOT NULL)
   AND NOT EXISTS (
@@ -153,7 +159,7 @@ export function createPostgresSlackThreadStatusStore(
             AND l.id = st.session_link_id
           RETURNING ${TARGET}, st.claim_token, st.dirty_rev, st.uncertain_rev,
             st.uncertain_latest_at IS NOT NULL AS uncertain, pick.inherited,
-            st.sent_status, st.sent_at, ${linkDetached()} AS detached`),
+            st.sent_status, st.sent_at, ${silenced()} AS silenced`),
       );
       return rows.map(
         (row): SurfaceThreadStatusClaim => ({
@@ -165,7 +171,7 @@ export function createPostgresSlackThreadStatusStore(
           inherited: Boolean(row.inherited),
           sentStatus: (row.sent_status as string | null) ?? null,
           sentAt: dateOf(row.sent_at),
-          detached: Boolean(row.detached),
+          silenced: Boolean(row.silenced),
         }),
       );
     },

@@ -47,6 +47,7 @@ const PLACE = {
 const PUBLIC: SlackChannelPlace = {
   kind: "public_channel",
   sharing: "internal",
+  organizations: [],
 };
 const PRIVATE: SlackChannelPlace = { ...PUBLIC, kind: "private_channel" };
 
@@ -64,6 +65,7 @@ let result: boolean;
 /** What the last look at the channel's lines of handed-on work comes to. */
 let lastEdits: "waiting" | "done" | Error;
 let mayShow: "yes" | "no" | "unknown";
+let sharing: "internal" | "external" | null;
 let mayTell: "yes" | "no" | "unknown";
 let moves: "moved" | "gone" | "hidden";
 let toShut: CodeChannelToShut[];
@@ -85,6 +87,7 @@ beforeEach(() => {
   result = true;
   lastEdits = "done";
   mayShow = "yes";
+  sharing = "internal";
   mayTell = "yes";
   moves = "moved";
   toShut = [];
@@ -155,7 +158,7 @@ const run = () =>
       showPullRequest: async (_token, input) => step("tab", undefined)(input),
     },
     codeChannels: { ofLink: async () => mayShow },
-    sharingOf: async () => "internal",
+    sharingOf: async () => sharing,
     outsidersIn: async () => "absent",
     readByMembersOnly: async () => true,
     channelReads: {
@@ -624,6 +627,13 @@ describe("a pull request", () => {
       expect(steps()).toEqual(["retry"]);
     }
     mayShow = "yes";
+    for (const heard of ["external", null] as const) {
+      sharing = heard;
+      did = [];
+      await run();
+      expect(steps()).toEqual(["retry"]);
+    }
+    sharing = "internal";
     await run();
     expect(steps()).toContain("tab");
   });

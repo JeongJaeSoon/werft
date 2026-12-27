@@ -34,6 +34,8 @@ const REFUSED: Record<ScheduledWorkRefusal, string> = {
     "whether the person who asked is in this private channel could not be confirmed. Say so.",
   person_unconfirmed:
     "whether the person who asked is a member of this workspace could not be confirmed. Say so, and that they can ask again in a moment.",
+  shared_channel:
+    "this channel is shared with another organization. Say only that they can see it in a direct message with you: no name, time or person, nor whether there is any.",
   not_found:
     "nothing with that id may be told of here. List again; if it is not there, say that you cannot tell of everything here, not that there is none.",
   account_not_linked:

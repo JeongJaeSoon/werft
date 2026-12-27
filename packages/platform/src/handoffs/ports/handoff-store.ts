@@ -227,11 +227,13 @@ export interface HandoffStore {
   readersOf(sessionId: SessionId): Promise<HandingTurn["readers"]>;
   /**
    * The giver will not take these: an end counts as told, and work that
-   * waits for its word ends with `reason`.
+   * waits for its word ends with `reason`. The thread of `unconfirmed`, the
+   * giver's session, hears once that who reads there was never confirmed.
    */
   giveUpReturns(
     back: readonly HandoffReturnRef[],
     reason: HandoffEndReason,
+    unconfirmed?: SessionId,
   ): Promise<void>;
   /** The receiver asks the giver something, from the turn it runs. */
   ask(sessionId: SessionId, writing: HandoffWriting): Promise<HandoffWritten>;

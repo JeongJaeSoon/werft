@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import {
   type AuthorizationReason,
   authorizationDecisionSchema,
+  type SlackChannelSharing,
   type SlackEventAgent,
   type SlackNoticeMessage,
   type SlackSurfaceAction,
@@ -236,6 +237,8 @@ type Binding = Partial<
     | "agentId"
     | "status"
     | "sharingObservedAt"
+    | "externalShared"
+    | "sharedCalls"
   >
 >;
 
@@ -748,15 +751,47 @@ describe("guests and Slack Connect", () => {
 });
 
 describe("the channel's sharing, told before a session's MCP calls are judged on it", () => {
-  const observer = () => {
+  const observer = (sharing: SlackChannelSharing | null = "internal") => {
     const asked: string[] = [];
     return {
       asked,
       observeSharing: async (agentId: string) => {
         asked.push(agentId);
+        return sharing;
       },
     };
   };
+
+  test.each([["external" as const], [null]])(
+    "where agents may not be called in shared channels, one heard %p refuses new work and tells who asked alone",
+    async (sharing) => {
+      link("U0B", 1);
+      const { observeSharing } = observer(sharing);
+      const of = (sharedCalls: boolean) =>
+        input(slackUser("U0B"), { binding: { sharedCalls }, observeSharing });
+      expect(await judge(of(true))).toMatchObject({
+        decision: { outcome: "allow" },
+        notice: null,
+      });
+      expect(await judge(of(false))).toMatchObject({
+        decision: { outcome: "deny", reason_code: "shared_channel_off" },
+        actorUserId: null,
+        notice: { message: "sharedChannelOff" },
+      });
+    },
+  );
+
+  test("a press goes by what was last heard, and one no other organization shares is not held", async () => {
+    link("U0B", 1);
+    const press = (externalShared: boolean) =>
+      judge(
+        input(slackUser("U0B"), {
+          binding: { sharedCalls: false, externalShared },
+        }),
+      );
+    expect((await press(true)).notice).toEqual({ message: "sharedChannelOff" });
+    expect((await press(false)).notice).toBeNull();
+  });
 
   test("an allowed input in a channel Slack never told about asks, for the agent", async () => {
     link("U0B", 1);

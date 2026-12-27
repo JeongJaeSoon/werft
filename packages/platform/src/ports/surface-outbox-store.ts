@@ -1043,8 +1043,9 @@ export type SurfaceCardClaim = SurfaceCardFence & {
   /** The session's parent conversation, as the outbox claim reads it. */
   conversationScope?: SurfaceConversationScope | null;
   /**
-   * The thread is its session's no longer: once its request ends, the card
-   * says so and neither what was asked nor the answer.
+   * The thread is its session's no longer, or its channel's calls are turned
+   * off: once its request ends, the card says so and neither what was asked
+   * nor the answer.
    */
   detached?: boolean;
   /** As on `SurfaceOutboxClaim`: held, the card is drawn as a detached one's. */

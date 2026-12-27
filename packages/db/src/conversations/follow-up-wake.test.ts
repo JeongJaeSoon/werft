@@ -507,7 +507,7 @@ describe("waking a due follow-up", () => {
     expect(await ownTurns()).toEqual([]);
   });
 
-  test("a channel shared with another organization drops it with that reason, whether Slack says so now or its binding already does", async () => {
+  test("a channel another organization came into since it was set drops it with that reason, whether Slack says so now or its binding already does", async () => {
     const asked = await due();
     expect(await wake(asked, { sharing: "external" })).toEqual(
       dropped("channel_shared"),
@@ -516,12 +516,21 @@ describe("waking a due follow-up", () => {
     const heard = await due({
       topic: await followUpThread(db, world, "1700000000.000900"),
     });
-    await client.query(
-      "UPDATE surface_bindings SET external_shared = true WHERE id = $1",
-      [place.bindingId],
-    );
+    const shared = (since: string) =>
+      client.query(
+        `UPDATE surface_bindings
+         SET external_shared = true, shared_since = ${since} WHERE id = $1`,
+        [place.bindingId],
+      );
+    await shared("now()");
     expect(await wake(heard)).toEqual(dropped("channel_shared"));
     expect(await ownTurns()).toEqual([]);
+    // One set after the channel came to be shared goes on in it.
+    const since = await due({
+      topic: await followUpThread(db, world, "1700000000.000901"),
+    });
+    await shared("now() - interval '1 year'");
+    expect((await wake(since)).outcome).toBe("issued");
   });
 
   test("a channel nobody could say of whether it is shared: it waits while in time, then is dropped with that reason", async () => {

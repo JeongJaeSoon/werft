@@ -139,6 +139,7 @@ import {
   withoutNullNotes,
   workerLaunchesJoined,
 } from "../sessions/index.ts";
+import { callsTurnedOff } from "../shared-channel-sql.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { aiLabelOf } from "./ai-label.ts";
@@ -551,7 +552,9 @@ function createPostgresSlackCardSettleStore(
             json_build_object('agentId', st.agent_id, 'installationId', st.installation_id) AS install,
             st.dedupe_key, st.body, st.settle_rendered, st.settle_uncertain_rev,
             st.settle_uncertain_latest_at IS NOT NULL AS uncertain, pick.inherited, st.settle_attempts,
-            NOT ${stillShared(db, sql.raw("st"))} AS detached,
+            NOT ${stillShared(db, sql.raw("st"))}
+              OR ${callsTurnedOff(sql`st.installation_id`, sql`st.channel_id`)}
+              AS detached,
             ${toldPlaceOf("st")} AS told,
             ${aiLabelOf("st")} AS ai_label,
             ${conversationScopeOf(sql`st.session_id`, sql`st.installation_id`)} AS conversation_scope`),

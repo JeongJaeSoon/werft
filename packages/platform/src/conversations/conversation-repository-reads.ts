@@ -12,6 +12,7 @@ import {
   repositoryReadLocationSchema,
 } from "@werft-ai/contracts/repository-reads";
 import { OutsideError } from "@werft-ai/runtime-core";
+import type { SharedChannelUse } from "../access-control/index.ts";
 import { readablePullRequestText } from "../action/index.ts";
 import {
   GITHUB_PAGE_ITEMS,
@@ -27,8 +28,10 @@ import {
   GitHubGateError,
   GitHubUnavailableError,
 } from "../github/ports/github-gate.ts";
-import { channelSharingNow } from "../surface/index.ts";
-import type { ChannelSharingReadable } from "../surface/ports/channel-kind-readable.ts";
+import {
+  type ChannelSharingNowDeps,
+  channelSharingNow,
+} from "../surface/index.ts";
 import { maskSecrets } from "../text-checks.ts";
 import { truncatePost } from "./context-assembler.ts";
 import {
@@ -126,23 +129,25 @@ async function entryAt(
 }
 
 /**
- * Whether another organization shares a channel turn's channel, as of now:
- * the binding's word while it is fresh, else Slack's. Null when Slack would
- * not say; `unbound` when the agent is not bound there now.
+ * `ChannelSharingNow` of a channel turn's channel; `unbound` when the agent is
+ * not bound there now.
  */
-export function turnChannelSharingNow(deps: {
-  store: Pick<ConversationReadToolStore, "channelBinding">;
-  sharing: ChannelSharingReadable;
-  now?: () => number;
-}) {
+export type TurnChannelSharingNow = (
+  turn: ChannelReader,
+  use: SharedChannelUse,
+) => Promise<SlackChannelSharing | null | "unbound">;
+
+export function turnChannelSharingNow(
+  deps: ChannelSharingNowDeps & {
+    store: Pick<ConversationReadToolStore, "channelBinding">;
+  },
+): TurnChannelSharingNow {
   const sharingNow = channelSharingNow(deps);
-  return async (
-    turn: ChannelReader,
-  ): Promise<SlackChannelSharing | null | "unbound"> => {
+  return async (turn, use) => {
     const binding = await deps.store.channelBinding(turn);
     if (binding === null) return "unbound";
     const { workspaceId, agentId } = turn;
-    return sharingNow({ ...binding, workspaceId, agentId });
+    return sharingNow({ ...binding, workspaceId, agentId }, use);
   };
 }
 
@@ -151,8 +156,8 @@ export function turnChannelSharingNow(deps: {
  * answers it: the turn's place is judged, then the GitHub gate, then GitHub
  * is read with the gate's read-only token, secret shapes are masked, and the
  * place read is kept before the answer is handed on. Only the agent's own
- * turn in a channel it is bound to now, which no other organization shares,
- * reads at all. A refusal is logged with the turn, agent, tool, repository
+ * turn in a channel it is bound to now, where sharing does not keep it from
+ * connected tools, reads at all. A refusal is logged with the turn, agent, tool, repository
  * and reason; a path, or what was read, never is. Each read and refusal is
  * counted by its tool and outcome alone.
  */
@@ -168,7 +173,8 @@ export function createConversationRepositoryReads(deps: {
     | "tallyRepositoryRead"
   >;
   /** Asks Slack, and keeps its answer on the channel's binding. */
-  sharing: ChannelSharingReadable;
+  sharing: ChannelSharingNowDeps["sharing"];
+  switchesOf: ChannelSharingNowDeps["switchesOf"];
   /** The branch each repository is read at. */
   catalog: Pick<SessionCatalog, "repositories">;
   logger?: { info(message: string, fields?: Record<string, unknown>): void };
@@ -763,7 +769,7 @@ export function createConversationRepositoryReads(deps: {
       // person's turn, a routine's or a DM's reads no repository.
       const own = verdict(turn, "internal", "public");
       if (own.outcome === "refused") return refused({ refused: own.reason });
-      const sharing = await sharingNow(turn);
+      const sharing = await sharingNow(turn, "tools");
       if (sharing === "unbound") {
         return refused({ refused: "channel_not_bound" });
       }
@@ -799,7 +805,7 @@ export function createConversationRepositoryReads(deps: {
         return refused({ refused: "unavailable", detail: "late" });
       }
       if ("refused" in answered) return refused(answered);
-      // Only an internal channel's turn gets this far.
+      // What it answers goes up only where tools may still be used.
       if (!(await deps.store.markInternalRead(turn.turnId))) {
         return { outcome: "not_holder" };
       }

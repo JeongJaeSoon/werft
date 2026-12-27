@@ -1018,7 +1018,7 @@ describe("Slack payload fixtures: what the drain sends", () => {
         botToken,
         consoleOrigin: "https://console.example",
       }),
-      sharingOf: async () => null,
+      sharingOf: async () => "internal",
       logger: { info: () => {}, warn: () => {} },
       consoleOrigin: "https://console.example",
       batchSize: 10,

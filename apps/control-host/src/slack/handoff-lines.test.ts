@@ -143,8 +143,10 @@ async function pass(outcome?: "uncertain" | "failed"): Promise<Post[]> {
       notifiable: { notify: send },
       approvable: { requestDecision: send },
     } as unknown as RowDelivery,
-    sharingOf: async () =>
-      slack.shared === null ? null : slack.shared ? "external" : "internal",
+    sharingOf: async (_row, use) =>
+      use === "call" || slack.shared === false
+        ? "internal"
+        : slack.shared && "external",
     members: wireSlackChannelMembers({
       ...deps,
       store: schema.createPostgresChannelMemberStore(w.db),

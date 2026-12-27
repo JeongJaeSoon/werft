@@ -6,6 +6,7 @@ import {
   createPostgresAgentWorkspaceMcpStore,
   createPostgresConversationWaitStore,
   createPostgresLinkedAccountStore,
+  createPostgresSharedChannelReader,
   createPostgresToldFollowUps,
   createPostgresTopicTurnContexts,
   followUpChain,
@@ -69,7 +70,7 @@ export const agentServersOn =
  * agent's instructions it was given; and the tools it hands work on with.
  */
 export function wireConversationReads(
-  deps: Omit<RepositoryReadDeps, "store"> &
+  deps: Omit<RepositoryReadDeps, "store" | "switchesOf"> &
     Omit<
       ReadToolDeps,
       | "repositories"
@@ -103,6 +104,7 @@ export function wireConversationReads(
       consoleOrigin: string | null;
       db: Parameters<typeof agentRepositoriesOn>[0];
       gate: Parameters<typeof waitReaderOf>[1];
+      tools: Parameters<typeof waitReaderOf>[2];
       logger: NonNullable<
         Parameters<typeof createTopicSessionChecks>[0]["logger"]
       > &
@@ -113,13 +115,18 @@ export function wireConversationReads(
     },
 ) {
   const { store } = deps;
-  const repositories = wireConversationRepositoryReads(deps);
+  const asks = {
+    store,
+    sharing: deps.sharing,
+    switchesOf: createPostgresSharedChannelReader(deps.db).switchesOf,
+  };
+  const repositories = wireConversationRepositoryReads({ ...deps, ...asks });
   const contexts = createPostgresTopicTurnContexts(
     deps.db,
-    channelSharingNow({ sharing: deps.sharing }),
+    channelSharingNow(asks),
   );
   const workspaceMcp = createPostgresAgentWorkspaceMcpStore(deps.db);
-  const sharingOf = turnChannelSharingNow({ store, sharing: deps.sharing });
+  const sharingOf = turnChannelSharingNow(asks);
   const budgets = createPostgresAgentBudgetStore(deps.db);
   return {
     followUpTool: createFollowUpTool({
@@ -136,7 +143,7 @@ export function wireConversationReads(
       sharingOf,
       budgets,
       repositories: deps.gate,
-      reader: waitReaderOf(deps.db, deps.gate),
+      reader: waitReaderOf(deps.db, deps.gate, deps.tools),
       timeZoneOf: waitAskerTimeZoneOf(deps),
     }),
     scheduledWorkTool: wireScheduledWorkTool({
@@ -182,7 +189,7 @@ export function wireConversationReads(
       turns: store,
       agents: deps.agents,
       channelReads: deps.channels,
-      sharing: deps.sharing,
+      sharingOf,
       slack: deps,
     }),
   };
