@@ -155,7 +155,11 @@ describe("a scan that did not end is a failure, never `scanned`", () => {
   });
 
   test("a search that fails", async () => {
-    const failed = { kind: "failed", reason: "timeout", detail: "TIME_LIMIT" };
+    const failed = {
+      kind: "failed",
+      reason: "timeout",
+      detail: "TIME_LIMIT",
+    } as const;
     const files = [text("a", secret)];
     const skill = whileChecksFail(() => skillSecretScanner().scan(files));
     expect(await skill).toEqual(failed);
