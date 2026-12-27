@@ -2535,8 +2535,21 @@ describe("session detail", () => {
       [`GET /v1/sessions/${SESSION_ID}/checkpoints?limit=10`]: () =>
         json(200, {
           session_id: SESSION_ID,
-          current_revision: null,
-          items: [],
+          current_revision: 1,
+          items: [
+            {
+              revision: 1,
+              parent_revision: null,
+              turn_id: "1",
+              attempt_id: "a1",
+              committed_at: "2026-12-19T02:00:00.000Z",
+              model: null,
+              current: true,
+              retired: false,
+              collected: false,
+              changes: null,
+            },
+          ],
           next_cursor: null,
         }),
     });
@@ -4049,6 +4062,18 @@ describe("session detail", () => {
     });
     const progress = await sessionProgress();
     await waitFor(() => expect(progress.textContent).toContain("$1.50"));
+  });
+
+  test("with nothing spent the progress line has no figure, and the details still say $0.00", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}/usage`]: () =>
+        json(200, { ...usage, cost: { ...usage.cost, amount_usd: "0" } }),
+    });
+    const progress = await sessionProgress();
+    const info = await sessionInfo();
+    await waitFor(() => expect(info.textContent).toContain("$0.00"));
+    expect(progress.textContent).not.toContain("$");
   });
 
   // The amount is the priced calls' alone: calls of unknown price have none.
@@ -8327,7 +8352,7 @@ describe("session steps", () => {
     ).toEqual(["done", "approval"]);
   });
 
-  test("the activity tab lists the record by day: approvals, answers, tool calls, messages, start and end", async () => {
+  test("the activity tab lists the record by day: answers, tool calls, messages, start and end", async () => {
     renderAt(`/sessions/${SESSION_ID}`, waitingOnTwo);
     await waitFor(() => expect(stream.requests).toHaveLength(1));
     await act(async () => stream.open());
@@ -8347,7 +8372,7 @@ describe("session steps", () => {
     const rows = () => [
       ...record.querySelectorAll<HTMLElement>("[data-slot=session-record-row]"),
     ];
-    await waitFor(() => expect(rows().length).toBe(5));
+    await waitFor(() => expect(rows().length).toBe(4));
     // Newest first: what the stream just said, then the turns read.
     const whats = rows().map(
       (row) => row.querySelector("div > span:nth-child(2)")?.textContent,
@@ -8355,14 +8380,9 @@ describe("session steps", () => {
     expect(whats.slice(-2)).toEqual(["메시지", "세션 시작"]);
     expect(whats).toContain("답함");
     expect(whats).toContain("도구 호출 1");
-    // The request still waiting is a system row: its kind as a tag, its wait.
-    const approval = rows().find((row) =>
-      row.querySelector("[data-slot=badge]"),
-    ) as HTMLElement;
-    expect(approval.querySelector("[data-slot=badge]")?.textContent).toBe(
-      "승인",
-    );
-    expect(approval.textContent).toContain("기다리는 중");
+    // The request still waiting stands over the composer alone, not here too.
+    expect(record.querySelector("[data-slot=badge]")).toBeNull();
+    expect(screen.getByRole("region", { name: "답변 대기 요청" })).toBeTruthy();
     // Each day is said once, above its first row.
     const days = record.querySelectorAll("h3");
     expect(days.length).toBeGreaterThan(0);

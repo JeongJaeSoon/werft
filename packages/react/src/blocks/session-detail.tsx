@@ -1066,7 +1066,6 @@ export function SessionDetail({
             session={detail}
             events={events.events}
             turns={turns.data?.items}
-            requests={pending.data?.items}
             egressDenials={egressDenials}
             watching={watched}
             now={now}

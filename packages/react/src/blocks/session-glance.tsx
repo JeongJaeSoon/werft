@@ -63,7 +63,6 @@ export function SessionGlanceRecord({
       session={session}
       events={events}
       turns={turns.data?.items}
-      requests={undefined}
       alone
       now={now}
     />
