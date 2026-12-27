@@ -51,6 +51,7 @@ import { managingTeamChangeJa } from "./managing-team-change.ts";
 import { membersJa } from "./members.ts";
 import { memoryAccessJa } from "./memory-access.ts";
 import { modelsJa } from "./models.ts";
+import { monitoringJa } from "./monitoring.ts";
 import { networkAccessJa } from "./network-access.ts";
 import { outputsJa } from "./outputs.ts";
 import { permissionsJa } from "./permissions.ts";
@@ -503,6 +504,7 @@ export const ja: Record<MessageKey, string> = {
   ...permissionsJa,
   ...agentUsageJa,
   ...modelsJa,
+  ...monitoringJa,
   ...settingsJa,
   ...secretsJa,
   ...sessionsJa,

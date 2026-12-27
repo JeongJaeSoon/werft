@@ -19,6 +19,8 @@ import type {
 // that attempt ended last: engine output between turns continues that turn.
 // Read merged into the event's data, like every neutral field.
 export const AFTER_TURN_FIELD = "after_turn";
+/** The `message` of an `error` event that says only that the engine's request failed. */
+export const ENGINE_REQUEST_FAILED = "Agent SDK assistant request failed";
 export const BACKGROUND_TASKS_STOPPED_SUBTYPE = "background_tasks_stopped";
 // The `reason` of a background_tasks_stopped event whose work was stopped
 // early to give the slot to a person waiting for one. Absent: the idle grace

@@ -3,8 +3,9 @@ import {
   DEFAULT_USER_LOCALE,
   ENDED_ADMISSION_STATES,
   slackNoticeText,
+  TURN_EMERGENCY_STOPPED_REASON,
 } from "@werft-ai/contracts";
-import { and, eq, isNull, notInArray, or, sql } from "drizzle-orm";
+import { and, eq, isNull, notInArray, or, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   linkedAccounts,
@@ -17,7 +18,43 @@ import {
 } from "../schema.ts";
 import { expression, firstTurnActor } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
+import { rowsOf } from "../statement-rows.ts";
 import { sessionNoticeLocale } from "./notice-locale.ts";
+
+const sharedNoticeKey = (linkId: SQL) =>
+  sql`('notice:channel_shared:' || (${linkId})::text)`;
+
+/**
+ * The agent posts in the channel, no emergency stop over it: whoever a stop
+ * kept from being told that the channel is shared is told with that post, if
+ * it still is and their task is open. In the transaction the post's send
+ * begins in; nothing else brings a post a stop held back again.
+ */
+export async function tellHeldSharedChannelNotices(
+  tx: Database,
+  post: { workspaceId: string; agentId: string; channelId: string },
+): Promise<void> {
+  const told = rowsOf(
+    await tx.execute(sql`
+      UPDATE slack_outbox SET status = 'pending', error_code = NULL,
+        next_attempt_at = NULL
+      WHERE id IN (
+        SELECT o.id FROM session_links l
+        JOIN surface_bindings b
+          ON b.id = l.surface_binding_id AND b.external_shared
+        JOIN slack_outbox o ON o.dedupe_key = ${sharedNoticeKey(sql`l.id`)}
+        WHERE l.workspace_id = ${post.workspaceId}::uuid
+          AND l.agent_id = ${post.agentId}::uuid
+          AND l.channel_id = ${post.channelId}
+          AND l.session_id IS NOT NULL AND l.closed_at IS NULL
+          AND l.revoked_at IS NULL
+          AND o.status = 'failed'
+          AND o.error_code = ${TURN_EMERGENCY_STOPPED_REASON}
+        FOR UPDATE OF o SKIP LOCKED)
+      RETURNING id`),
+  );
+  if (told.length > 0) await wakeSlack(tx, "outbox");
+}
 
 /**
  * Tells whoever asked for each open task of a channel that the channel is
@@ -99,7 +136,7 @@ export async function enqueueSharedChannelNotices(
             text: slackNoticeText(locale, { message: "taskChannelShared" }),
             locale,
           },
-          dedupeKey: `notice:channel_shared:${linkId}`,
+          dedupeKey: sharedNoticeKey(sql`${linkId}::uuid`),
         };
       }),
     )

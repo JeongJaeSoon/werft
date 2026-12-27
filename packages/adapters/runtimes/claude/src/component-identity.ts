@@ -1,4 +1,5 @@
 import { isRecord } from "@werft-ai/contracts";
+import { CodedError } from "@werft-ai/runtime-core";
 import type { ClaudeRuntimeConfig } from "./config.ts";
 
 export type UnidentifiedComponent = "mcp_server" | "plugin";
@@ -9,15 +10,15 @@ export type UnidentifiedComponent = "mcp_server" | "plugin";
  * for people. Thrown from run validation so the refusal happens before any
  * turn runs, not at the first checkpoint.
  */
-export class UnidentifiedComponentError extends Error {
+export class UnidentifiedComponentError extends CodedError {
   readonly reason = "unidentified_component" as const;
 
   constructor(
     readonly component: UnidentifiedComponent,
-    readonly name: string,
+    readonly componentName: string,
     readonly detail: string,
   ) {
-    super(detail);
+    super("EXTENSION_INVALID", detail);
   }
 }
 

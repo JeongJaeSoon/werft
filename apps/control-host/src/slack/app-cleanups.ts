@@ -38,7 +38,7 @@ export async function slackAppCleanupStep(
     if (tried > 0) logger.info("Slack app cleanup pass", { tried });
   } catch (error) {
     logger.warn("Slack app cleanup pass failed", {
-      error: error instanceof Error ? error.message : "error",
+      error,
     });
   }
 }

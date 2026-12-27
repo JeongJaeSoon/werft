@@ -335,6 +335,7 @@ describe("a start a missing GitHub piece refused: the thread's connect card", ()
     expect(entry.body).toEqual({
       text: "Opening a pull request needs the GitHub App on this repository. A workspace admin can connect it. Mention me again once it is connected.",
       locale: "en",
+      under_stop: "goes",
     });
   });
 });

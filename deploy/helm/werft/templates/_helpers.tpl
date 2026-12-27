@@ -582,6 +582,13 @@ docker sessions' namespace while docker is on.
 {{- end }}
 {{- end -}}
 
+{{- /* The api's telemetry ingest, which every other role and the workers send to: on its ClusterIP Service, unless api.extraEnv names another address. */}}
+{{- define "ap.telemetryIngestEnv" -}}
+{{- $own := get (.Values.api.extraEnv | default dict) "TRACE_INGEST_URL" | toString -}}
+- name: TRACE_INGEST_URL
+  value: {{ $own | default (printf "http://%s:%d" (include "ap.apiInternalHost" .) (int .Values.config.tracing.ingestPort)) | quote }}
+{{- end -}}
+
 {{/*
 The settings the console keeps (INSTALLATION_CONFIG in packages/contracts),
 by the env names earlier releases read. No role reads them now. For one

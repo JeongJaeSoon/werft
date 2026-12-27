@@ -5,11 +5,7 @@ import {
   sendNoticesAfterCommit,
 } from "@werft-ai/db";
 import { createEnforcedPool, JOB_POOL_TIMEOUTS } from "@werft-ai/db/pool";
-import {
-  logError,
-  type StructuredLogger,
-  sanitizeText,
-} from "@werft-ai/observability";
+import type { StructuredLogger } from "@werft-ai/observability";
 import { AppError } from "@werft-ai/platform";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
@@ -114,43 +110,4 @@ export async function requireDeletionsReplayed(
   db: NodePgDatabase<typeof schema>,
 ): Promise<void> {
   if (!(await deletionsReplayed(db))) throw new DeletionsNotReplayedError();
-}
-
-/**
- * What a command or a role's pass did not catch, on stderr with exit 1 as an
- * uncaught throw would, but as a log record shows an error (logError), not as
- * the runtime prints one: its stack and its code, then the text and code of
- * each error under it, and no other property. A database's own error under
- * it gives its code alone: its text may quote a value of the statement.
- */
-export function reportUncaught(error: unknown): void {
-  process.exitCode = 1;
-  if (!(error instanceof Error)) {
-    console.error(sanitizeText(String(error)));
-    return;
-  }
-  // Each line once: a failed query's code is also its driver error's.
-  const lines = new Set<string>();
-  const seen = new Set<Error>();
-  const add = (e: unknown) => {
-    if (!(e instanceof Error) || seen.has(e)) return;
-    seen.add(e);
-    const { stack, kind, message, code } = logError(e, true);
-    if (e === error) lines.add(stack ?? message);
-    else if (!("severity" in e)) lines.add(`caused by ${kind}: ${message}`);
-    if (code !== undefined) lines.add(`code: ${code}`);
-    if (e instanceof AggregateError) e.errors.forEach(add);
-    add(e.cause);
-  };
-  add(error);
-  console.error([...lines].join("\n"));
-}
-
-/** Runs a command's entry point; what it throws is reportUncaught's. */
-export async function runReported(main: () => Promise<void>): Promise<void> {
-  try {
-    await main();
-  } catch (error) {
-    reportUncaught(error);
-  }
 }

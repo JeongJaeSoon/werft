@@ -28,7 +28,8 @@ COPY packages ./packages
 COPY assets/branding/favicon ./assets/branding/favicon
 RUN bun run --cwd apps/web build \
   && test -f apps/web/dist/index.html \
-  && test -f apps/web/dist/werft-face-32.png
+  && test -f apps/web/dist/werft-face-32.png \
+  && ls apps/web/dist/assets/*.js.gz apps/web/dist/assets/*.css.gz
 
 FROM ${BUN_IMAGE} AS deps
 WORKDIR /app

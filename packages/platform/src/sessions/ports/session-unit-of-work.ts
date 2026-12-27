@@ -391,6 +391,9 @@ export type SessionDetailRecord = Omit<
   spec: SpecSource | null;
   startingRoutine?: StartingRoutine | null;
   slackPlace?: StartPlace | null;
+  // The channel whose emergency stop holds the session, named as `slackPlace`
+  // is. Never exposed.
+  stoppedPlace?: StartPlace | null;
   // What the session has spent; the service turns it into `attention`
   // against the current limit, so a changed limit applies at once.
   spent_usd: number;
