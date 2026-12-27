@@ -4,12 +4,14 @@ import type { Page } from "playwright-core";
  * What a phone's reader meets on the screen drawn now, as a list of what is
  * wrong with it: words too small, wrapped lines too close, something to press
  * that is less than a thumb tall or taken by its neighbour, a page or a window
- * wider than the phone, a button's words cut. Measured from the laid-out page,
- * so it does not matter which class or token made it so.
+ * wider than the phone, a button's words cut, a table's row with more room on
+ * one side of its words, past the lines beside it or with a ground on part of
+ * it. Measured from the laid-out page, so it does not matter which class or
+ * token made it so.
  */
 
 export type PhoneFault = {
-  readonly rule: "size" | "leading" | "target" | "sideways" | "cut";
+  readonly rule: "size" | "leading" | "target" | "sideways" | "cut" | "row";
   readonly what: string;
 };
 
@@ -18,6 +20,8 @@ const MIN_FONT = 13;
 const MIN_LEADING = 1.5;
 /** 44px, less the pixel a fractional edge can lose. */
 const MIN_TARGET = 43;
+/** A row's room above and below its words: what two sizes of type differ by. */
+const UNEVEN = 3;
 
 /** The only words under 13px: a tab's count, and the letters of a face. */
 const SMALL_ON_PURPOSE =
@@ -29,16 +33,17 @@ export async function phoneFaults(
   within = "body",
 ): Promise<PhoneFault[]> {
   return page.evaluate(
-    ({ within, MIN_FONT, MIN_LEADING, MIN_TARGET, SMALL_ON_PURPOSE }) => {
-      const found = new Map<
-        string,
-        {
-          rule: "size" | "leading" | "target" | "sideways" | "cut";
-          what: string;
-        }
-      >();
+    ({
+      within,
+      MIN_FONT,
+      MIN_LEADING,
+      MIN_TARGET,
+      UNEVEN,
+      SMALL_ON_PURPOSE,
+    }) => {
+      const found = new Map<string, PhoneFault>();
       const add = (
-        rule: "size" | "leading" | "target" | "sideways" | "cut",
+        rule: PhoneFault["rule"],
         element: Element,
         detail: string,
       ) => {
@@ -98,6 +103,54 @@ export async function phoneFaults(
         const leading = Number.parseFloat(style.lineHeight) / size;
         if (lines > 1 && leading < MIN_LEADING - 0.01)
           add("leading", parent, `${style.lineHeight} for ${size}px`);
+      }
+
+      for (const row of root.querySelectorAll("[data-stack] > tbody > tr")) {
+        if (!seen(row)) continue;
+        const { top, bottom, left, right } = row.getBoundingClientRect();
+        const drawn: DOMRect[] = [];
+        const inRow = document.createTreeWalker(row, NodeFilter.SHOW_ALL);
+        for (let node = inRow.nextNode(); node; node = inRow.nextNode()) {
+          const element = node instanceof Element ? node : node.parentElement;
+          if (!element || !seen(element)) continue;
+          if (node instanceof Element) {
+            if (node.matches("svg, img, [data-slot=button], [role=switch]"))
+              drawn.push(node.getBoundingClientRect());
+            continue;
+          }
+          if (!node.textContent?.trim()) continue;
+          const words = document.createRange();
+          words.selectNodeContents(node);
+          drawn.push(...words.getClientRects());
+        }
+        const inside = drawn.filter((rect) => !unseen(rect));
+        if (inside.length === 0) continue;
+        const above = Math.min(...inside.map((rect) => rect.top)) - top;
+        const line = Number.parseFloat(getComputedStyle(row).borderBottomWidth);
+        const below =
+          bottom - line - Math.max(...inside.map((rect) => rect.bottom));
+        if (Math.abs(above - below) > UNEVEN)
+          add("row", row, `${above}px above and ${below}px below`);
+
+        const place = row.closest("[data-slot=table-container]")?.parentElement;
+        if (place) {
+          const box = place.getBoundingClientRect();
+          const { paddingLeft, paddingRight } = getComputedStyle(place);
+          const from = box.left + Number.parseFloat(paddingLeft);
+          const to = box.right - Number.parseFloat(paddingRight);
+          if (left < from - 0.5 || right > to + 0.5)
+            add("row", row, `${left}–${right} in ${from}–${to}`);
+        }
+
+        // A ground belongs to the row: on a cell it would stop at the padding.
+        const ground = [...row.children].find(
+          (cell) =>
+            seen(cell) &&
+            getComputedStyle(cell).backgroundColor !== "rgba(0, 0, 0, 0)" &&
+            (cell.getBoundingClientRect().height < bottom - top - 1.5 ||
+              cell.getBoundingClientRect().width < right - left - 0.5),
+        );
+        if (ground) add("row", row, "a ground on part of it");
       }
 
       const targets = root.querySelectorAll<HTMLElement>(
@@ -176,6 +229,6 @@ export async function phoneFaults(
       }
       return [...found.values()];
     },
-    { within, MIN_FONT, MIN_LEADING, MIN_TARGET, SMALL_ON_PURPOSE },
+    { within, MIN_FONT, MIN_LEADING, MIN_TARGET, UNEVEN, SMALL_ON_PURPOSE },
   );
 }

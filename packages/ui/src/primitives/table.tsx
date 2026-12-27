@@ -670,8 +670,9 @@ export function TableCell({
         CELL_VARIANT[variant],
         "max-md:group-data-[stack]/table:hidden max-md:group-data-[stack]/table:h-auto max-md:group-data-[stack]/table:border-0 max-md:group-data-[stack]/table:p-0",
         "max-md:group-data-[stack]/table:first:block max-md:group-data-[stack]/table:first:min-w-0 max-md:group-data-[stack]/table:first:max-w-none max-md:group-data-[stack]/table:first:flex-1",
+        // On the baseline a button would leave the room of a letter's tail under it.
         keepOnPhone &&
-          "max-md:group-data-[stack]/table:block max-md:group-data-[stack]/table:flex-none max-md:group-data-[stack]/table:overflow-visible",
+          "max-md:group-data-[stack]/table:block max-md:group-data-[stack]/table:flex-none max-md:group-data-[stack]/table:overflow-visible max-md:group-data-[stack]/table:*:align-middle",
         className,
       )}
       {...props}
