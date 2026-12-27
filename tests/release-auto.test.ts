@@ -1928,9 +1928,19 @@ jq -r "$q" "${directory}/$f"
       expect(reuse?.if).toBe(
         "steps.reuse.outputs.k8s == 'true' && steps.plan.outputs.k8s_levels == 'true'",
       );
-      expect(JSON.stringify(ci.jobs.changes)).toContain(
-        "steps.reuse.outputs.k8s == 'true' && 'false' || steps.plan.outputs.k8s",
-      );
+      // One plan for all three: what ci-reuse.sh judges the PR run by, what
+      // this step claims, and what the push then leaves out.
+      const changes = ci.jobs.changes as Job & {
+        outputs: Record<string, string>;
+      };
+      const judged = changes.steps.find((s) => s.id === "reuse")?.env;
+      for (const flag of ["k8s", "k8s_levels"]) {
+        const planned = `steps.plan.outputs.${flag}`;
+        expect(judged?.[flag.toUpperCase()]).toBe(`\${{ ${planned} }}`);
+        expect(changes.outputs[flag]).toBe(
+          `\${{ steps.reuse.outputs.k8s == 'true' && 'false' || ${planned} }}`,
+        );
+      }
       expect(text).toContain(`"${reusedStep}"`);
     });
 
