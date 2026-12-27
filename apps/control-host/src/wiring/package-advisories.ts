@@ -19,8 +19,12 @@ import {
 /** Where Werft's CI puts the newest list, over the one before it. */
 const PUBLISHED_URL = `https://raw.githubusercontent.com/JeongJaeSoon/werft/package-security-data/${PACKAGE_ADVISORIES_FILE}`;
 
-/** The list this image came with, beside its `src`. */
-const BUNDLED = join(import.meta.dir, "../..", PACKAGE_ADVISORIES_FILE);
+/** The list this image came with, at the root of the tree it runs. */
+export const BUNDLED_LIST = join(
+  import.meta.dir,
+  "../../../..",
+  PACKAGE_ADVISORIES_FILE,
+);
 
 const EVERY = { ms: 6 * 60 * 60_000, afterFailureMs: 30 * 60_000 };
 /** How often a replica looks whether a try is due. */
@@ -112,7 +116,7 @@ export function startPackageAdvisories(deps: {
 
   async function pass(): Promise<void> {
     if (!bundledSeen) {
-      const bundled = Bun.file(deps.bundled ?? BUNDLED);
+      const bundled = Bun.file(deps.bundled ?? BUNDLED_LIST);
       // A development build may come with none.
       if (await bundled.exists()) await take(await bundled.bytes(), "image");
       bundledSeen = true;

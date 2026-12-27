@@ -39,8 +39,10 @@ import {
   SHUTDOWN_FAREWELL_MS,
 } from "../apps/control-host/src/api/shutdown.ts";
 import { PASS_LOOP_ROLES } from "../apps/control-host/src/pass-loop/loop.ts";
+import { BUNDLED_LIST } from "../apps/control-host/src/wiring/package-advisories.ts";
 import { PUSH_SPACE_BYTES } from "../apps/control-host/src/wiring/push-space.ts";
 import { DEFAULT_MAX_BODY_BYTES_IN_FLIGHT } from "../apps/egress-proxy/src/credential.ts";
+import { BUNDLED_ADVISORIES } from "../apps/egress-proxy/src/package-security/advisory-source.ts";
 import {
   bodyRoomsFor,
   DEFAULT_OTHER_BODY_BYTES_IN_FLIGHT,
@@ -294,6 +296,22 @@ describe("app Dockerfiles", () => {
     );
     expect(basePins[app].source).toMatch(/^WORKDIR \/app$/m);
   });
+
+  // The api runs the repository's tree at /app, the proxy its own folder.
+  test.each([
+    ["control-host", ".", BUNDLED_LIST],
+    ["egress-proxy", "apps/egress-proxy", BUNDLED_ADVISORIES],
+  ] as const)(
+    "%s reads the package advisory list where its image has it",
+    (app, folder, list) => {
+      expect(basePins[app].source).toMatch(
+        /^COPY LICENSE LICENSE-FREEE\.md package-advisories-v1\.g\[z\] (?:[^\n]* )?\.\/$/m,
+      );
+      expect(list).toBe(
+        join(import.meta.dir, "..", folder, "package-advisories-v1.gz"),
+      );
+    },
+  );
 
   test.each(apps)("%s copies Werft's two license files into /app", (app) => {
     expect(basePins[app].source).toMatch(
