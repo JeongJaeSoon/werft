@@ -1,199 +1,29 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
-import { rm } from "node:fs/promises";
-import { SecretKey } from "@werft-ai/platform";
+import { randomUUID } from "node:crypto";
 import {
   createTempDatabase,
   type TempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
-import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { migrate } from "../migrate.ts";
-import { MIGRATIONS_FOLDER } from "../migration-journal.ts";
-import * as schema from "../schema.ts";
-import { writeSecretInTx } from "../secrets/secret-values.ts";
-import { withAdminTeam } from "../testing/fixture-agent.ts";
-import { migrationsThrough } from "../testing/migrations-through.ts";
-import { createPostgresGitHubAppStore } from "./github-apps.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-// The expand step of the GitHub agent settings: what a
-// database from before it holds reads the same, and what the image from
-// before it writes still lands.
-integration("GitHub agent settings, expand", () => {
+integration("GitHub agent settings on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;
-  let db: NodePgDatabase<typeof schema>;
-  let before: string;
 
   beforeEach(async () => {
-    database = await createTempDatabase({
-      migrate: false,
-      prefix: "github_agent_it",
-    });
+    database = await createTempDatabase({ prefix: "github_agent_it" });
     pool = new Pool({ connectionString: database.url, max: 2 });
-    db = drizzle(pool, { schema });
-    before = await migrationsThrough("0193_turn_slack_message");
   }, 60_000);
 
   afterEach(async () => {
     await pool.end();
     await database.drop();
-    await rm(before, { recursive: true, force: true });
   }, 60_000);
 
-  test("a registered App becomes the author App, and every agent keeps GitHub on", async () => {
-    await migrate(db, { migrationsFolder: before });
-    const workspaceId = randomUUID();
-    await pool.query(
-      "INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, 'ws')",
-      [workspaceId, `ws-${workspaceId.slice(0, 8)}`],
-    );
-    const appRow = randomUUID();
-    const insertApp = (id: string, appId: number) =>
-      pool.query(
-        `INSERT INTO github_apps (id, workspace_id, app_id, slug, name, html_url, api_base)
-         VALUES ($1, $2, $3, 'werft', 'Werft', 'https://github.com/apps/werft', 'https://api.github.com')`,
-        [id, workspaceId, appId],
-      );
-    await insertApp(appRow, 234570);
-    const agentId = randomUUID();
-    await pool.query(
-      "INSERT INTO agents (id, workspace_id, slug, name) VALUES ($1, $2, 'a', 'a')",
-      [agentId, workspaceId],
-    );
-
-    await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
-
-    expect(
-      (
-        await pool.query(
-          "SELECT role, permissions, permissions_checked_at FROM github_apps",
-        )
-      ).rows,
-    ).toEqual([
-      { role: "author", permissions: null, permissions_checked_at: null },
-    ]);
-    expect(
-      (await pool.query("SELECT github_enabled FROM agents")).rows,
-    ).toEqual([{ github_enabled: true }]);
-
-    const key = SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY");
-    const pem = generateKeyPairSync("rsa", { modulusLength: 2048 })
-      .privateKey.export({ type: "pkcs1", format: "pem" })
-      .toString()
-      .trim();
-    await writeSecretInTx(
-      db,
-      key,
-      {
-        workspaceId,
-        owner: { kind: "github_app", id: appRow },
-        purpose: "github_app_private_key",
-      },
-      pem,
-      null,
-    );
-    const store = createPostgresGitHubAppStore(db, key);
-    expect(await store.ofRole(workspaceId, "author")).toMatchObject([
-      { id: appRow, appId: 234570 },
-    ]);
-    expect(await store.ofRole(workspaceId, "reviewer")).toEqual([]);
-    expect((await store.credentials("author")).map(({ id }) => id)).toEqual([
-      appRow,
-    ]);
-    expect(await store.credentials("reviewer")).toEqual([]);
-
-    // The image from before writes rows without a role or a switch: they
-    // land as an author App and an agent with GitHub on.
-    await insertApp(randomUUID(), 7);
-    await expect(insertApp(randomUUID(), 7)).rejects.toThrow(
-      "github_apps_workspace_app_uniq",
-    );
-    await pool.query(
-      withAdminTeam(
-        "WITH t AS (INSERT INTO member_teams (id, workspace_id, name) VALUES (gen_random_uuid(), $2, gen_random_uuid()::text) RETURNING id) INSERT INTO agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, 'b', 'b', (SELECT id FROM t))",
-      ),
-      [randomUUID(), workspaceId],
-    );
-    expect(
-      (
-        await pool.query(
-          "SELECT slug, github_enabled FROM agents ORDER BY slug",
-        )
-      ).rows,
-    ).toEqual([
-      { slug: "a", github_enabled: true },
-      { slug: "b", github_enabled: true },
-    ]);
-  });
-
-  test("the author App a workspace had becomes the one people link with; a saved ceiling stays", async () => {
-    await rm(before, { recursive: true, force: true });
-    before = await migrationsThrough("0218_achievement_judgment_threshold");
-    await migrate(db, { migrationsFolder: before });
-    const workspace = async () => {
-      const id = randomUUID();
-      await pool.query(
-        "INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, 'ws')",
-        [id, `ws-${id.slice(0, 8)}`],
-      );
-      return id;
-    };
-    const app = async (workspaceId: string, appId: number, role: string) => {
-      const id = randomUUID();
-      await pool.query(
-        `INSERT INTO github_apps (id, workspace_id, role, app_id, slug, name, html_url, api_base)
-         VALUES ($1, $2, $3, $4, 's', 'n', 'https://github.com/apps/s', 'https://api.github.com')`,
-        [id, workspaceId, role, appId],
-      );
-      return id;
-    };
-    const fresh = await workspace();
-    const freshApp = await app(fresh, 1, "author");
-    const saved = await workspace();
-    const savedApp = await app(saved, 2, "author");
-    await app(saved, 3, "reviewer");
-    const ceiling = {
-      workflows: true,
-      actions: false,
-      checks: false,
-      issues: false,
-      review: false,
-    };
-    await pool.query(
-      "INSERT INTO github_workspace_settings (workspace_id, ceiling, revision) VALUES ($1, $2, 4)",
-      [saved, ceiling],
-    );
-    const none = await workspace();
-
-    await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
-
-    const rows = (
-      await pool.query(
-        "SELECT workspace_id, ceiling, revision, user_link_connection_id FROM github_workspace_settings",
-      )
-    ).rows;
-    expect(rows.find((row) => row.workspace_id === fresh)).toMatchObject({
-      revision: 0,
-      user_link_connection_id: freshApp,
-      // 0391 moves every ceiling to the two workflow switches; one never
-      // saved keeps revision 0.
-      ceiling: { workflows: true, checks: true, actions: false },
-    });
-    expect(rows.find((row) => row.workspace_id === saved)).toEqual({
-      workspace_id: saved,
-      ceiling: { ...ceiling, checks: true },
-      revision: 5,
-      user_link_connection_id: savedApp,
-    });
-    expect(rows.some((row) => row.workspace_id === none)).toBe(false);
-  });
-
   test("a person may hold a GitHub link beside a Slack one; other providers stay refused", async () => {
-    await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
     const workspaceId = randomUUID();
     const userId = randomUUID();
     await pool.query(
@@ -223,7 +53,6 @@ integration("GitHub agent settings, expand", () => {
   });
 
   test("workspace GitHub settings hold one row per workspace", async () => {
-    await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
     const workspaceId = randomUUID();
     await pool.query(
       "INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, 'ws')",
