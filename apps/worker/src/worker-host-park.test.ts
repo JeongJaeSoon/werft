@@ -521,22 +521,29 @@ describe("WorkerHost park", () => {
         turn_id: "1",
         tool: "Bash",
         input_hash: hash,
+        folder: ".",
       },
       {
         request_id: "req_parked_rm",
         turn_id: "1",
         tool: "Bash",
         input_hash: approvalInputHash("Bash", { command: "rm -rf out" }),
+        folder: ".",
       },
     ];
     const { host, runtime } = harness(
       [
         { type: "await-input" },
-        { type: "permissions", requests: [BASH_LS] },
+        { type: "permissions", requests: [{ ...BASH_LS, folder: "." }] },
         {
           type: "permissions",
           requests: [
-            { ...BASH_LS, requestId: "sdk-ls-2", toolUseId: "toolu_2" },
+            {
+              ...BASH_LS,
+              folder: ".",
+              requestId: "sdk-ls-2",
+              toolUseId: "toolu_2",
+            },
           ],
         },
         { type: "emit", message: resultMessage(SESSION_ID, 1) },
@@ -577,10 +584,12 @@ describe("WorkerHost park", () => {
         turn_id: "1",
         tool: "Bash",
         input_hash: approvalInputHash("Bash", BASH_LS.input),
+        folder: ".",
       },
     ];
     const changed = {
       ...BASH_LS,
+      folder: ".",
       input: { command: "ls -la" },
       requestId: "sdk-ls-changed",
       toolUseId: "toolu_changed",

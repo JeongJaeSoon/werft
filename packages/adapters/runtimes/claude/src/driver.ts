@@ -30,6 +30,8 @@ export type NativeEnvelope = {
 export type AgentFrame = {
   envelope: NativeEnvelope;
   events: SessionEvent[];
+  /** How many credential-shaped values `events` had masked; absent for none. */
+  maskedSecrets?: number;
   /**
    * The input uuids the driver says this frame is for, read only when its
    * native message names none, as a scripted engine's messages do.
@@ -60,6 +62,8 @@ export type PermissionRequest = {
   signal: AbortSignal;
   tool: string;
   toolUseId: string;
+  /** Where the call was made (`workingFolder`); absent when it is unknown. */
+  folder?: string | null;
   /**
    * The allow rules the engine proposed that the run may offer to keep for
    * the session, already filtered; empty when there are none.

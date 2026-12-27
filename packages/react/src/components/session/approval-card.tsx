@@ -19,7 +19,7 @@ import {
 } from "./classifier-note.tsx";
 import { useExpired, useExpiryFocus } from "./expiry.ts";
 import { readWhole } from "./input-text.ts";
-import { InputView, type InputViewNames } from "./input-view.tsx";
+import { FolderLine, InputView, type InputViewNames } from "./input-view.tsx";
 import { RequestNotice } from "./request-notice.tsx";
 import { ToAgentNote } from "./to-agent-note.tsx";
 
@@ -146,6 +146,7 @@ export function ApprovalCard({
           )}
         </div>
       ) : null}
+      <FolderLine request={request} names={messages.inputNames} />
       <ToAgentNote tool={request.tool} note={messages.toAgent} />
       <ClassifierNote
         classifier={request.classifier}
@@ -221,7 +222,10 @@ export function ApprovalCard({
           inputOpen || expired ? "flex" : "hidden",
         )}
       >
-        <InputView request={request} names={messages.inputNames} />
+        <InputView
+          request={request}
+          names={{ ...messages.inputNames, folder: undefined }}
+        />
       </div>
     </RequestCard>
   );

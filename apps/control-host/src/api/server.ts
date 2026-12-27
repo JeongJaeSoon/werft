@@ -1,7 +1,6 @@
 import { EGRESS_TURN_STOPPED_REASON } from "@werft-ai/contracts";
 import {
   agentDeleted,
-  COMPONENT_ADDRESS_TIMES,
   checkStorageCounter,
   closeLostCheckpointNotices,
   createDatabaseAgentAuthority,
@@ -75,19 +74,20 @@ import {
   DatabaseServerAddressesError,
   databaseServerAddresses,
   fillSessionParents,
-  forgetComponentAddresses,
   listGitHubWebhookApps,
   newSessionGitHubReaders,
   openLostCheckpointNotices,
   readSettingsGeneration,
   recordEgressAccess,
   recordPackageHold,
-  reportComponentAddresses,
-  reportedComponentAddresses,
   sessionPackagesSwitch,
   slackAppKind,
   workspaceRepositoryCeiling,
 } from "@werft-ai/db";
+import {
+  forgetComponentAddresses,
+  reportComponentAddresses,
+} from "@werft-ai/db/component-addresses";
 import {
   createLogger,
   createTelemetryPolicy,
@@ -329,6 +329,7 @@ import {
   routeComponentAddresses,
   sayingHeld,
   settingsSource,
+  writtenAddresses,
 } from "./installation/index.ts";
 import {
   createInstallationConfigAdmin,
@@ -1109,8 +1110,7 @@ const askInstallationHosts = createInstallationHosts({
             ),
           }),
         ],
-  reported: () =>
-    reportedComponentAddresses(addressDb, COMPONENT_ADDRESS_TIMES),
+  ...writtenAddresses(addressDb, logger),
   // A name answers only with its own component's processes: a row a killed
   // process of another component left covers nothing under this name.
   ...(reportingComponents === null ? {} : { componentOf: reportingComponents }),
@@ -1751,7 +1751,7 @@ const workers = createWorkerGateway({
   ...(checkpoints.protocol === undefined
     ? {}
     : { checkpointProtocol: checkpoints.protocol }),
-  pending: createPostgresWorkerPendingStore(db),
+  pending: createPostgresWorkerPendingStore(db, logger),
   noApprover: (turn) =>
     turnNoApprover(
       { sessions: sessionShares, channelMembers: slackChannelMembers },

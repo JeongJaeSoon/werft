@@ -6,6 +6,7 @@ import {
   expect,
   test,
 } from "bun:test";
+import { mint } from "@werft-ai/system/wire-values";
 import type { Socket, TCPSocketListener } from "bun";
 import {
   addressKeys,
@@ -250,12 +251,12 @@ async function client(port: number) {
   };
 }
 
-const connect = (host: string, token = `wed_${crypto.randomUUID()}`) =>
+const connect = (host: string, token: string = mint("egressTraceId")) =>
   `CONNECT ${host} HTTP/1.1\r\nproxy-authorization: ${basic(token)}`;
 
 describe("a destination off the lists, asked about", () => {
   test("a destination the workspace allows opens without a restart", async () => {
-    const token = `wed_${crypto.randomUUID()}`;
+    const token = mint("egressTraceId");
     const first = await client(proxy.port);
     expect(await first.send(connect("api.example.com:443", token))).toContain(
       "HTTP/1.1 403",
@@ -336,7 +337,7 @@ describe("a destination off the lists, asked about", () => {
 
   test("an older API is told of the refusal the old way", async () => {
     authority.forward = () => ({ status: 404 });
-    const token = `wed_${crypto.randomUUID()}`;
+    const token = mint("egressTraceId");
     const answer = await (await client(proxy.port)).send(
       connect("api.example.com:443", token),
     );
@@ -349,7 +350,7 @@ describe("a destination off the lists, asked about", () => {
   test("the worker gateway is never asked about", async () => {
     authority.forward = () => ({ status: 500 });
     const answer = await (await client(proxy.port)).send(
-      `GET http://gateway.internal:8080/v1/heartbeat HTTP/1.1\r\nhost: gateway.internal:8080\r\nproxy-authorization: ${basic(`wed_${crypto.randomUUID()}`)}`,
+      `GET http://gateway.internal:8080/v1/heartbeat HTTP/1.1\r\nhost: gateway.internal:8080\r\nproxy-authorization: ${basic(mint("egressTraceId"))}`,
     );
     expect(answer).toStartWith("HTTP/1.1 200");
     expect(authority.asked).toEqual([]);
@@ -358,7 +359,7 @@ describe("a destination off the lists, asked about", () => {
   test("a host the lists refuse by their own rule is not asked about", async () => {
     authority.forward = () => ({ status: 200, body: PRIVATE });
     const answer = await (await client(proxy.port)).send(
-      connect("floor.example.com:443", `wed_${crypto.randomUUID()}`),
+      connect("floor.example.com:443", mint("egressTraceId")),
     );
     expect(answer).toStartWith("HTTP/1.1 403");
     expect(answer).toContain("10.0.0.8 is private, not public");
@@ -531,7 +532,7 @@ describe("an open connection on an allowed row", () => {
 
   test("the next request is refused though its upstream connection is kept", async () => {
     authority.forward = () => ({ status: 200, body: PUBLIC });
-    const token = `wed_${crypto.randomUUID()}`;
+    const token = mint("egressTraceId");
     const kept = await client(proxy.port);
     const request = `GET http://api.example.com/ HTTP/1.1\r\nhost: api.example.com\r\nconnection: keep-alive\r\nproxy-authorization: ${basic(token)}`;
     const first = await kept.send(request);
@@ -545,7 +546,7 @@ describe("an open connection on an allowed row", () => {
 
   test("a kept connection's next exchange elsewhere is not cut with the row", async () => {
     authority.forward = () => ({ status: 200, body: PUBLIC });
-    const auth = `proxy-authorization: ${basic(`wed_${crypto.randomUUID()}`)}`;
+    const auth = `proxy-authorization: ${basic(mint("egressTraceId"))}`;
     const kept = await client(proxy.port);
     const first = await kept.send(
       `GET http://api.example.com/ HTTP/1.1\r\nhost: api.example.com\r\nconnection: keep-alive\r\n${auth}`,
@@ -575,8 +576,7 @@ describe("an address whose entries name methods or paths", () => {
     methods: ["GET", "HEAD", "OPTIONS"],
     path_patterns: [],
   };
-  const auth = () =>
-    `proxy-authorization: ${basic(`wed_${crypto.randomUUID().replaceAll("-", "")}`)}`;
+  const auth = () => `proxy-authorization: ${basic(mint("egressTraceId"))}`;
   const plain = (method: string, path: string, ...headers: string[]) =>
     [
       `${method} http://api.example.com${path} HTTP/1.1`,
@@ -783,7 +783,7 @@ describe("an address whose entries name methods or paths", () => {
 });
 
 describe("a destination on the proxy's own lists, its attempt asked about first", () => {
-  const token = `wed_${crypto.randomUUID()}`;
+  const token = mint("egressTraceId");
 
   test("a tunnel opens once its attempt is asked about, before any dial, by a question that marks no turn", async () => {
     // `mark: true` names the question on the wire; the API writes no mark.
@@ -1027,7 +1027,7 @@ describe("an address whose entries name methods or paths", () => {
     authority.forward = ruled([
       { kind: "allow", methods: ["GET"], path_patterns: ["^/acme/"] },
     ]);
-    const token = `wed_${crypto.randomUUID().replaceAll("-", "")}`;
+    const token = mint("egressTraceId");
     const ask = (method: string, path: string) =>
       [
         `${method} http://api.example.com${path} HTTP/1.1`,
