@@ -24,6 +24,7 @@ import {
   PutBucketEncryptionCommand,
   PutObjectCommand,
 } from "@aws-sdk/client-s3";
+import { COMPOSE_DEFAULT_OWNER_PASSWORD } from "@werft-ai/db/migrate";
 import {
   MIGRATIONS_FOLDER,
   type MigrationEntry,
@@ -986,7 +987,10 @@ exit 0
   // `set -u` and leaving pending.json behind).
   // Each `upgrade` run costs about a second under CI load, so the three cases
   // live in separate tests: one test running all three sat at the 5 s bun limit.
-  async function deployedSameWorker(box = { dir, calls }) {
+  async function deployedSameWorker(
+    box = { dir, calls },
+    migrateEnvironment: Record<string, string> = {},
+  ) {
     const { dir, calls } = box;
     const manifest = JSON.parse(await readFile(EXAMPLE_MANIFEST, "utf8"));
     await mkdir(join(dir, "state"));
@@ -1001,6 +1005,7 @@ exit 0
     );
     const render = JSON.stringify({
       services: {
+        migrate: { environment: migrateEnvironment },
         postgres: {
           environment: { POSTGRES_DB: "sessions", POSTGRES_USER: "postgres" },
         },
@@ -1107,6 +1112,82 @@ exit 0
         `copy its release file over ${join(dir, "state", "pending.json")}`,
       );
       expect(result.exitCode).toBe(3);
+    });
+  });
+
+  describe("an upgrade whose migrate would refuse the database owner's password", () => {
+    const upgradeWith = async (
+      ownerPassword: string,
+      more: Record<string, string> = {},
+    ) => {
+      await rm(join(dir, "state"), { force: true, recursive: true });
+      await rm(calls, { force: true });
+      const appPassword = randomBytes(16).toString("hex");
+      await deployedSameWorker(undefined, {
+        DATABASE_URL: `postgresql://postgres:${ownerPassword}@postgres:5432/sessions`,
+        POSTGRES_APP_PASSWORD: appPassword,
+        ...more,
+      });
+      const result = await run(["upgrade", join(dir, "release.json")], env);
+      const said = result.stdout + result.stderr;
+      expect(said).not.toContain("postgresql://");
+      expect(said).not.toContain(appPassword);
+      return {
+        ...result,
+        issued: await dockerCalls(),
+        pending: await Bun.file(join(dir, "state", "pending.json")).exists(),
+      };
+    };
+
+    test.each([
+      ["blank", ""],
+      ["the public default", COMPOSE_DEFAULT_OWNER_PASSWORD],
+    ])(
+      "%s: stops nothing, leaves nothing behind and says how to change it",
+      async (_, password) => {
+        const result = await upgradeWith(password);
+        expect(result.exitCode).toBe(3);
+        expect(result.issued).not.toMatch(/ (stop|up|down|rm) /);
+        expect(result.pending).toBe(false);
+        expect(result.stderr).toContain(
+          "the installation still runs the release it had",
+        );
+        const order = [
+          "upgrade refused: the database owner's password (POSTGRES_PASSWORD)",
+          "openssl rand -hex 16",
+          String.raw`-c "\password"`,
+          "set POSTGRES_PASSWORD to the same value",
+        ].map((step) => result.stderr.indexOf(step));
+        expect(order).not.toContain(-1);
+        expect(order).toEqual([...order].sort((a, b) => a - b));
+        expect(result.stderr).not.toMatch(
+          new RegExp(`\\b${COMPOSE_DEFAULT_OWNER_PASSWORD}\\b`),
+        );
+      },
+    );
+
+    test("the same upgrade goes through once the password is changed", async () => {
+      expect((await upgradeWith(COMPOSE_DEFAULT_OWNER_PASSWORD)).exitCode).toBe(
+        3,
+      );
+      const own = randomBytes(16).toString("hex");
+      const result = await upgradeWith(own);
+      expect(result.stderr).toContain("upgrade: done");
+      expect(result.stdout + result.stderr).not.toContain(own);
+      expect(result.exitCode).toBe(0);
+      expect(result.pending).toBe(false);
+    });
+
+    test.each([
+      ["a test stack", { INSTALLATION_PROFILE: "test" }],
+      [
+        "an outside database",
+        { APP_DATABASE_URL: "postgresql://werft_app@db.example.invalid/w" },
+      ],
+    ])("%s is not asked", async (_, more) => {
+      const result = await upgradeWith(COMPOSE_DEFAULT_OWNER_PASSWORD, more);
+      expect(result.stderr).toContain("upgrade: done");
+      expect(result.exitCode).toBe(0);
     });
   });
 

@@ -13,7 +13,8 @@
 #                                              conversation runtime turned on or off (also when an
 #                                              upgrade that stopped is run again). Refused, with
 #                                              nothing stopped, when the release cannot migrate the
-#                                              database from the one it is on. A worker image
+#                                              database from the one it is on, or its owner has a
+#                                              blank or default password. A worker image
 #                                              change is refused while a session has an uncollected
 #                                              checkpoint the new image cannot restore (every session with
 #                                              one when that cannot be checked), unless <file> lists
@@ -1113,9 +1114,10 @@ refill_bucket() {
   log "upgrade: $restored object(s) back in $bucket"
 }
 
-# Whether the target's migrate will take this database, asked while everything
-# still runs: migrate itself runs with the writers stopped and pending.json
-# written, and a refusal there would leave the installation down.
+# Whether the target's migrate will take this database and its owner's
+# password, asked while everything still runs: migrate itself runs with the
+# writers stopped and pending.json written, and a refusal there would leave
+# the installation down. The settings go by stdin: they hold the password.
 check_migration_record() {
   local applied status=0
   applied="$(mktemp)"
@@ -1125,10 +1127,10 @@ check_migration_record() {
     rm -f "$applied"
     die "upgrade: could not read which migrations the database has (above); nothing was upgraded"
   fi
-  bun_script "${REPO_ROOT}/scripts/lib/upgrade-migrations.ts" "$applied" || status=$?
+  printf '%s' "$RENDER" | bun run "${REPO_ROOT}/scripts/lib/upgrade-migrations.ts" "$applied" >/dev/null 2> >(cat >&2) || status=$?
   rm -f "$applied"
   [ "$status" != 0 ] || return 0
-  [ "$status" = "$EXIT_REFUSED" ] || die "upgrade: could not check the database's migrations (above); nothing was upgraded"
+  [ "$status" = "$EXIT_REFUSED" ] || die "upgrade: could not check whether migrate takes the database (above); nothing was upgraded"
   if [ -e "$PENDING" ]; then
     log "upgrade: an earlier run of this upgrade did not finish, and the installation may be stopped. To go to another release first, check out its source_commit, copy its release file over $PENDING, and run upgrade with that file"
   else
