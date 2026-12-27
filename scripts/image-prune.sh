@@ -10,8 +10,8 @@
 # stage); the `local` target of apps/control-host/Dockerfile copies back only
 # testkit and the demo tools it needs. images.yml's smoke runs --list inside
 # the built image and fails on any output. Only <root>/apps and <root>/packages
-# are searched, and node_modules is never entered: a dependency's own tests
-# are not ours to remove.
+# are searched for them: a dependency's own tests are not ours to remove. The
+# one thing taken out of node_modules is what makes fake secrets for tests.
 set -eu
 
 mode="${1:?usage: image-prune.sh --list|--delete <root>}"
@@ -45,6 +45,12 @@ matches() {
        \) -print \)
 }
 
+# The secret filter's maker of fakes, wherever the package is installed.
+fakes() {
+  [ -d node_modules ] || return 0
+  find node_modules -type f -path '*/@94soon/secret-filter/dist/fake.*'
+}
+
 # A workspace link whose target is gone (packages/testkit) after the delete.
 dangling() {
   [ -d node_modules ] || return 0
@@ -54,10 +60,12 @@ dangling() {
 case "$mode" in
   --list)
     matches
+    fakes
     dangling
     ;;
   --delete)
     matches | while IFS= read -r path; do rm -rf -- "$path"; done
+    fakes | while IFS= read -r path; do rm -f -- "$path"; done
     dangling | while IFS= read -r link; do rm -f -- "$link"; done
     ;;
   *)

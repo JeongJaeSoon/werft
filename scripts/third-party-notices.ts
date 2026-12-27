@@ -17,7 +17,7 @@
  * The package list is each image's production closure, read from bun.lock the
  * way its Dockerfile installs it: control-host with `--filter
  * ./apps/control-host`, worker with `--filter ./apps/worker`, egress-proxy
- * with none.
+ * with `--filter ./apps/egress-proxy`.
  * Optional dependencies count for linux on x64 and arm64, the two arches the
  * images are built for, so the list is the same on every machine that runs
  * this. License and NOTICE come from the installed package in node_modules;
@@ -51,7 +51,7 @@ export type Image = (typeof IMAGES)[number];
 const IMAGE_ROOTS: Record<Image, readonly string[]> = {
   "control-host": ["apps/control-host", "packages/ui", "packages/client"],
   worker: ["apps/worker"],
-  "egress-proxy": [],
+  "egress-proxy": ["apps/egress-proxy"],
 };
 
 /**
@@ -160,15 +160,6 @@ export const GIT_LFS_GO = "1.27.5";
 export const GH_VERSION = "2.107.0";
 /** The golang.org/x/net that build moves the GitHub CLI to. */
 export const GH_X_NET = "0.64.0";
-/** The upstream gitleaks release the control-host Dockerfile builds from source. */
-export const GITLEAKS_VERSION = "8.30.1";
-/** The modules that build moves gitleaks to. */
-export const GITLEAKS_BROTLI = "1.2.7";
-export const GITLEAKS_COMPRESS = "1.20.2";
-export const GITLEAKS_X_TEXT = "0.39.0";
-export const GITLEAKS_XZ = "0.5.15";
-/** The Go that builds gitleaks: the git-lfs one, same pins. */
-export const GITLEAKS_GO = "1.27.5";
 
 /** The Node.js release the worker image carries for sessions. */
 export const NODE_VERSION = "26.15.1";
@@ -532,10 +523,18 @@ function readInstalled(
     .filter((file) => /^notice(\.(md|txt))?$/i.test(file))
     .sort()
     .map((file) => readFileSync(join(dir, file), "utf8").trim());
+  // A package may put its license beside what it built.
+  const built = join(dir, "dist");
+  const licensed = [
+    ...files,
+    ...(files.includes("dist") && lstatSync(built).isDirectory()
+      ? readdirSync(built)
+      : []),
+  ].some(isLicenseFile);
   return {
     license: licenseOf(manifest),
     notices,
-    ...(files.some(isLicenseFile) ? {} : { holder: holderOf(manifest) }),
+    ...(licensed ? {} : { holder: holderOf(manifest) }),
   };
 }
 
@@ -666,11 +665,9 @@ function baseSection(rows: readonly Row[], base: BaseImage): string {
     `- **라이선스.** Go는 BSD-3-Clause다. 저작권 표시와 전문은 이미지 안 \`/usr/local/go/LICENSE\`에, 특허 허락은 \`/usr/local/go/PATENTS\`에 있다. Go 프로젝트가 https://go.dev/dl/ 에 배포한 것(sha256 고정)이고, \`api\`·\`doc\`·\`test\` 폴더만 뺐다.`,
     `- **대응 소스.** 표준 라이브러리와 도구의 소스가 이미지 안 \`/usr/local/go/src\`에 함께 있다. 전체 소스는 https://github.com/golang/go/tree/go${WORKER_GO} 이다.`,
     "",
-    `### Gitleaks ${GITLEAKS_VERSION} (control-host, \`/usr/local/bin/gitleaks\`)`,
+    "### secret-filter (control-host, worker, egress-proxy)",
     "",
-    `- **라이선스.** Gitleaks는 MIT다. 저작권 표시와 허가문 전문은 이미지 안 \`/usr/local/share/doc/gitleaks/LICENSE\`(https://github.com/gitleaks/gitleaks/blob/v${GITLEAKS_VERSION}/LICENSE)에 있다. 이미지의 실행 파일은 control-host Dockerfile이 gitleaks 프로젝트의 v${GITLEAKS_VERSION} 태그 소스(sha256 고정)에서 Go ${GITLEAKS_GO}로 직접 빌드한 것이다. gitleaks 소스는 고치지 않았다. 바꾼 것은 의존 모듈 버전뿐이다: \`github.com/andybalholm/brotli\`를 v${GITLEAKS_BROTLI}로, \`github.com/klauspost/compress\`를 v${GITLEAKS_COMPRESS}로, \`golang.org/x/text\`를 v${GITLEAKS_X_TEXT}로, \`github.com/ulikunitz/xz\`를 v${GITLEAKS_XZ}로 올렸고, 그에 따라 \`golang.org/x/sync\`와 go.mod의 \`go\` 지시문(1.25.0)도 올라갔다(빌드가 go.mod·go.sum을 sha256으로 확인한다).`,
-    `- **정적으로 링크된 Go 코드.** 이 실행 파일은 Go 표준 라이브러리를 링크한다. 그 BSD-3-Clause 문구는 빌드한 Go의 것을 이미지 안 \`/usr/local/share/doc/gitleaks/GO-LICENSE\`에 두었다. https://github.com/gitleaks/gitleaks/blob/v${GITLEAKS_VERSION}/go.mod 에 적힌 모듈(위에서 올린 버전 포함)도 링크한다. 빌드가 실행 파일에 기록된 모듈(\`go version -m\`)마다 그 모듈 소스 최상위의 LICENSE·COPYING·NOTICE 파일을 이미지 안 \`/usr/local/share/doc/gitleaks/modules/<모듈>@<버전>/\`에 두며, 그런 파일이 없는 모듈이 있으면 빌드가 실패한다.`,
-    `- **대응 소스.** https://github.com/gitleaks/gitleaks/tree/v${GITLEAKS_VERSION} (커밋 83d9cd684c87d95d656c1458ef04895a7f1cbd8e) 와 apps/control-host/Dockerfile의 \`gitleaks\` stage(모듈 버전 변경)`,
+    "- **라이선스.** `@94soon/secret-filter`는 MIT다. 전문은 이미지 안 `/app/node_modules/@94soon/secret-filter/dist/LICENSE`에 있다. 비밀 값을 찾는 규칙의 일부는 gitleaks(MIT)에서 왔고 Unicode 자료도 쓴다. 이들과 함께 묶인 구성요소의 고지는 같은 폴더의 `THIRD_PARTY_NOTICES`에 있다.",
   ];
   if (sdk !== undefined) {
     const embedded = CLAUDE_CODE_BUN[sdk.version] ?? UNREVIEWED;
