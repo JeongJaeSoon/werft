@@ -46,6 +46,8 @@ export type ScriptedStep =
   /** Hold until one more input has been sent, the way a real engine waits. */
   | { type: "await-input" }
   | { delayMs: number; type: "delay" }
+  /** Hold until something the test watches has happened. */
+  | { type: "wait"; until: Promise<unknown> }
   | { message: unknown; type: "emit" }
   | { error: Error; type: "error" }
   | { requests: ScriptedPermission[]; type: "permissions" }
@@ -359,6 +361,8 @@ class ScriptedRun<TFrame> implements ScriptedDriverRun<TFrame> {
       await raceAbort(this.awaitInput(), signal);
     } else if (step.type === "delay") {
       await raceAbort(Bun.sleep(step.delayMs), signal);
+    } else if (step.type === "wait") {
+      await raceAbort(step.until, signal);
     } else if (step.type === "error") {
       throw step.error;
     } else if (step.type === "permissions") {

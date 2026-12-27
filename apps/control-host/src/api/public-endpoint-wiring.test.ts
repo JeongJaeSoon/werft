@@ -116,7 +116,8 @@ function modelListJudged(source: string): boolean {
 
 /**
  * Whether the hosts, while untold, are asked again on the watch's timer: a
- * beat built on the health and the asking, and that beat on a timer.
+ * beat built on the health and the first judgment's ask, that judgment built
+ * on the same health and the asking, and that beat on a timer.
  */
 function hostsAskedOnBeat(source: string): boolean {
   const file = ts.createSourceFile(
@@ -125,18 +126,31 @@ function hostsAskedOnBeat(source: string): boolean {
     ts.ScriptTarget.Latest,
     true,
   );
-  const beats = new Set<string>();
+  const judgments = new Set<string>();
+  /** Each beat, by the judgment whose ask it runs. */
+  const beats = new Map<string, string>();
   const timed = new Set<string>();
   const named = (node: ts.Expression | undefined, name: string) =>
     node !== undefined && ts.isIdentifier(node) && node.text === name;
   const visit = (node: ts.Node) => {
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
+      const judgment = callOf(node.initializer, "createFirstJudgment");
+      if (
+        named(member(judgment?.arguments[0], "hosts"), "installationHosts") &&
+        named(member(judgment?.arguments[0], "health"), "hostsHealth")
+      ) {
+        judgments.add(node.name.text);
+      }
       const beat = callOf(node.initializer, "installationHostsBeat");
+      const ask = beat?.arguments[1];
       if (
         named(beat?.arguments[0], "hostsHealth") &&
-        named(beat?.arguments[1], "installationHosts")
+        ask !== undefined &&
+        ts.isPropertyAccessExpression(ask) &&
+        ask.name.text === "ask" &&
+        ts.isIdentifier(ask.expression)
       ) {
-        beats.add(node.name.text);
+        beats.set(node.name.text, ask.expression.text);
       }
     }
     if (
@@ -154,7 +168,9 @@ function hostsAskedOnBeat(source: string): boolean {
     ts.forEachChild(node, visit);
   };
   visit(file);
-  return [...beats].some((beat) => timed.has(beat));
+  return [...beats].some(
+    ([beat, judgment]) => timed.has(beat) && judgments.has(judgment),
+  );
 }
 
 function judgedByConnection(gate: ts.Expression | undefined): boolean {
@@ -170,12 +186,20 @@ function judgedByConnection(gate: ts.Expression | undefined): boolean {
 describe("the installation's hosts, as server.ts watches them", () => {
   test("while untold they are asked again on the watch's beat", () => {
     expect(hostsAskedOnBeat(server)).toBe(true);
-    const without = server.replace(
-      "setInterval(() => void hostsBeat(), 5_000)",
-      "setInterval(() => hostsHealth.tick(), 5_000)",
-    );
-    expect(without).not.toBe(server);
-    expect(hostsAskedOnBeat(without)).toBe(false);
+    for (const without of [
+      server.replace(
+        "setInterval(() => void hostsBeat(), 5_000)",
+        "setInterval(() => hostsHealth.tick(), 5_000)",
+      ),
+      server.replace(
+        "createFirstJudgment({\n  hosts: installationHosts,",
+        "createFirstJudgment({\n  hosts: async () => null,",
+      ),
+      server.replace("firstJudgment.ask)", "async () => null)"),
+    ]) {
+      expect(without).not.toBe(server);
+      expect(hostsAskedOnBeat(without)).toBe(false);
+    }
   });
 });
 
