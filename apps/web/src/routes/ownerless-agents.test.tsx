@@ -140,7 +140,7 @@ describe("설정 › 관리자 없는 에이전트", () => {
       await screen.findByRole("link", { name: "주인 없는 봇" })
     ).closest("li") as HTMLElement;
     expect(within(orphanRow).getByText("관리자 비활성")).toBeDefined();
-    expect(within(orphanRow).getByText(/부터 관리자 없음/)).toBeDefined();
+    expect(within(orphanRow).getByText(/11월 1일 09:00부터$/)).toBeDefined();
     const freshRow = screen
       .getByRole("link", { name: "갓 남은 봇" })
       .closest("li") as HTMLElement;

@@ -101,7 +101,11 @@ const lines = (grid: HTMLElement): string[][] =>
         .getAllByRole("cell")
         .map((cell) => {
           const copy = cell.cloneNode(true) as HTMLElement;
-          copy.querySelector("[data-slot=table-summary]")?.remove();
+          // Nor a person's letters, which stand for their photo.
+          for (const extra of copy.querySelectorAll(
+            "[data-slot=table-summary], [data-slot=avatar]",
+          ))
+            extra.remove();
           return copy.textContent ?? "";
         }),
     );
@@ -157,8 +161,33 @@ describe("감사 기록의 표", () => {
     ])
       expect(grid.textContent, hidden).not.toContain(hidden);
     // A phone's one line stands for the hidden cells.
-    expect(grid.querySelector("[data-slot=table-summary]")?.textContent).toBe(
-      "Owner · 공유 밖 세션의 감사 보기 · 결제 웹훅 고치기",
+    expect(
+      grid.querySelector("[data-slot=table-summary]")?.textContent,
+    ).toEndWith("Owner· 공유 밖 세션의 감사 보기 · 결제 웹훅 고치기");
+  });
+
+  test("사람에게만 얼굴이 있고, 루틴이 한 일에는 없다", async () => {
+    const person = { ...agentActor, user_id: MEMBER_ID };
+    const grid = await show([
+      receipt({ actor: person }),
+      receipt({
+        actor: person,
+        routine: { id: crypto.randomUUID(), name: "주간 보고" },
+      }),
+      receipt({ actor: agentActor }),
+    ]);
+    await waitFor(() =>
+      expect(
+        within(grid)
+          .getAllByRole("row")
+          .slice(1)
+          .map(
+            (line) =>
+              within(line)
+                .getAllByRole("cell")[1]
+                ?.querySelectorAll("[data-slot=avatar]").length,
+          ),
+      ).toEqual([1, 0, 0]),
     );
   });
 

@@ -320,8 +320,8 @@ function AuditLog({ search }: { search: AuditLogSearch }) {
   });
   // A person no longer in the workspace is shown by id.
   const people = useQuery(auditActorsQuery(client));
-  const nameOf = new Map(
-    (people.data ?? []).map((member) => [member.user_id, member.display_name]),
+  const personOf = new Map(
+    (people.data ?? []).map((member) => [member.user_id, member]),
   );
   // A deleted agent is shown by id, as a person who left is.
   const agents = useQuery(agentsQuery(client));
@@ -442,7 +442,7 @@ function AuditLog({ search }: { search: AuditLogSearch }) {
         >
           <AuditTable
             rows={listed.items}
-            people={nameOf}
+            people={personOf}
             agents={agentNameOf}
           />
           <CursorListFailure list={pages} />

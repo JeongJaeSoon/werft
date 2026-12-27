@@ -7,7 +7,7 @@ import {
 } from "react";
 
 import { cn } from "../foundations/cn.ts";
-import { ItemCount } from "../primitives/item-count.tsx";
+import { ItemCount, type ItemCountTone } from "../primitives/item-count.tsx";
 import { Link } from "../primitives/link.tsx";
 import { segmentTrackClassName } from "../primitives/segmented-control.tsx";
 import { underlineTabClassName } from "../primitives/tabs.tsx";
@@ -82,6 +82,8 @@ export type LinkTabProps = ComponentProps<"a"> & {
    * number itself is read after the label.
    */
   readonly countLabel?: ReactNode | undefined;
+  /** Draws a count above 0 as a toned badge: somebody has to answer it. */
+  readonly countTone?: ItemCountTone | undefined;
   /** Render the single child (a router link) as the tab. */
   readonly asChild?: boolean | undefined;
 };
@@ -108,13 +110,14 @@ export function LinkTab({
   current = false,
   count,
   countLabel,
+  countTone,
   asChild = false,
   children,
   ...props
 }: LinkTabProps): JSX.Element {
   const countNode =
     count === undefined ? null : (
-      <ItemCount count={count} countLabel={countLabel} />
+      <ItemCount count={count} countLabel={countLabel} tone={countTone} />
     );
   const child =
     asChild && isValidElement<ChildProps>(children) ? children : null;

@@ -652,7 +652,7 @@ describe("설정 › 감사 기록", () => {
           permissions: [...self.permissions, "audit_log.read"],
         }),
     });
-    await within(await table()).findByText("Mina");
+    await within(await table()).findAllByText("Mina");
     const user = await setupUser();
     await user.selectOptions(filter("사람"), "Mina");
     await waitFor(() =>

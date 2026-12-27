@@ -131,6 +131,7 @@ export function AgentTabs({
                 to: SLACK_APPROVALS_PATH,
                 label: "slackApprovals.nav",
                 count: approvals.left || undefined,
+                waits: true,
               } as const,
             ]
           : []),

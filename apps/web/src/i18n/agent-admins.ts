@@ -76,7 +76,7 @@ export const agentAdminsKo = {
   "ownerlessAgents.emptyHint": "모든 에이전트에 활성 관리자가 있습니다.",
   "ownerlessAgents.reason.no_admin": "관리자 없음",
   "ownerlessAgents.reason.admins_inactive": "관리자 비활성",
-  "ownerlessAgents.since": "{at}부터 관리자 없음",
+  "ownerlessAgents.since": "{at}부터",
   "ownerlessAgents.sinceUnknown": "시작 시각 확인 중",
   "ownerlessAgents.truncated":
     "가장 오래된 {shown}개만 보입니다. 모두 {count}개입니다.",
@@ -166,7 +166,7 @@ export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
   "ownerlessAgents.emptyHint": "Every agent has an active admin.",
   "ownerlessAgents.reason.no_admin": "No admin",
   "ownerlessAgents.reason.admins_inactive": "Admins inactive",
-  "ownerlessAgents.since": "Without an admin since {at}",
+  "ownerlessAgents.since": "Since {at}",
   "ownerlessAgents.sinceUnknown": "Start time being checked",
   "ownerlessAgents.truncated": "Only the {shown} oldest are shown, of {count}.",
   "ownerlessAgents.assign": "Name admin",
@@ -256,7 +256,7 @@ export const agentAdminsJa: Record<keyof typeof agentAdminsKo, string> = {
   "ownerlessAgents.emptyHint": "すべてのエージェントに有効な管理者がいます。",
   "ownerlessAgents.reason.no_admin": "管理者なし",
   "ownerlessAgents.reason.admins_inactive": "管理者が無効",
-  "ownerlessAgents.since": "{at}から管理者なし",
+  "ownerlessAgents.since": "{at}から",
   "ownerlessAgents.sinceUnknown": "開始時刻を確認中",
   "ownerlessAgents.truncated":
     "古い順に{shown}件だけ表示しています。全部で{count}件です。",

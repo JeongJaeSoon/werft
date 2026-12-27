@@ -591,7 +591,7 @@ function AppTable({
     </StatusText>
   );
   return (
-    <TableContainer label={t("slackApprovals.apps")}>
+    <TableContainer label={t("slackApprovals.apps")} framed>
       <Table stackOnPhone={true}>
         <TableHeader>
           <TableRow>
