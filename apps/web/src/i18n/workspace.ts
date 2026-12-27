@@ -58,7 +58,7 @@ export const workspaceKo = {
   "integrations.nav": "앱 연동",
   "integrations.title": "앱 연동",
   "integrations.tabs": "연동 종류",
-  "integrations.sectionNav": "이 쪽의 구역",
+  "integrations.sectionNav": "이 화면의 구역",
   "integrations.tab.slack": "Slack",
   "integrations.tab.github": "GitHub",
   "workspace.basics": "기본 정보",

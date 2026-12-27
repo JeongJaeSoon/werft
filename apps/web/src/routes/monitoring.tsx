@@ -188,6 +188,11 @@ function Connection({
         />
       ) : connection ? (
         <ConnectionCard
+          disconnectTitle={
+            source.engine
+              ? t("monitoring.disconnect.engineTitle", { name: title })
+              : t("monitoring.disconnect.title")
+          }
           source={source}
           connection={connection}
           changeId={opener}
@@ -293,12 +298,14 @@ const STATE_DOTS = {
 } as const;
 
 function ConnectionCard({
+  disconnectTitle,
   source,
   connection,
   changeId,
   onChange,
   onDisconnected,
 }: {
+  readonly disconnectTitle: string;
   readonly source: Source;
   readonly connection: MonitoringConnection;
   readonly changeId: string;
@@ -440,7 +447,7 @@ function ConnectionCard({
         onOpenChange={(open) => {
           if (!disconnect.isPending) setConfirming(open);
         }}
-        title={t("monitoring.disconnect.title")}
+        title={disconnectTitle}
         consequence={t(
           connection.has_credential
             ? "monitoring.disconnect.consequence"

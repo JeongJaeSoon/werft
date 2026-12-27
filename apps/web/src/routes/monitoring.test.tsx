@@ -261,7 +261,11 @@ describe("the card", () => {
     const deleted = () =>
       api.calls.filter(({ method }) => method === "DELETE").length;
     await press("연결 해제");
-    const dialog = within(await screen.findByRole("dialog"));
+    const dialog = within(
+      await screen.findByRole("dialog", {
+        name: "Werft 서버 연결을 해제할까요?",
+      }),
+    );
     expect(
       dialog.getByText(/저장한 .*삭제합니다.*Grafana Cloud에 남습니다/),
     ).toBeDefined();
@@ -638,9 +642,11 @@ describe("the engine's card", () => {
     expect(screen.getAllByText("연결됨")).toHaveLength(1);
     await press("연결 해제");
     await user.click(
-      within(await screen.findByRole("dialog")).getByRole("button", {
-        name: "연결 해제",
-      }),
+      within(
+        await screen.findByRole("dialog", {
+          name: "Claude Code 연결을 해제할까요?",
+        }),
+      ).getByRole("button", { name: "연결 해제" }),
     );
     await said("연결을 해제했습니다.");
     expect((await card()).getByText("연결 안 됨")).toBeDefined();

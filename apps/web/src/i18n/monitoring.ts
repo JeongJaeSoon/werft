@@ -133,7 +133,8 @@ export const monitoringKo = {
   "monitoring.testFailed": "테스트 전송에 실패했습니다.",
   "monitoring.testPartlyFailed": "{signals} 테스트 전송에 실패했습니다.",
   "monitoring.disconnected": "연결을 해제했습니다.",
-  "monitoring.disconnect.title": "모니터링 연결을 해제할까요?",
+  "monitoring.disconnect.title": "Werft 서버 연결을 해제할까요?",
+  "monitoring.disconnect.engineTitle": "{name} 연결을 해제할까요?",
   "monitoring.disconnect.consequence":
     "{name} 전송이 멈추고 저장한 {object} 삭제합니다. 이미 보낸 데이터는 {place}에 남습니다.",
   "monitoring.disconnect.noKey":
@@ -273,7 +274,8 @@ export const monitoringEn: Record<keyof typeof monitoringKo, string> = {
   "monitoring.testFailed": "The test failed.",
   "monitoring.testPartlyFailed": "The test failed for: {signals}.",
   "monitoring.disconnected": "Disconnected.",
-  "monitoring.disconnect.title": "Disconnect monitoring?",
+  "monitoring.disconnect.title": "Disconnect the Werft server?",
+  "monitoring.disconnect.engineTitle": "Disconnect {name}?",
   "monitoring.disconnect.consequence":
     "Sending to {name} stops and the stored {object} is deleted. Data already sent stays at {place}.",
   "monitoring.disconnect.noKey":
@@ -291,13 +293,13 @@ export const monitoringJa: Record<keyof typeof monitoringKo, string> = {
   "monitoring.beta": "{name}（ベータ）",
   "monitoring.content": "会話とコードを含める",
   "monitoring.content.grafana_cloud":
-    "会話とコードが Grafana Cloud に送信されます。秘密の値は隠されます。",
+    "会話とコードが Grafana Cloud に送信されます。シークレットは伏せられます。",
   "monitoring.content.datadog":
-    "会話とコードが Datadog に送信されます。秘密の値は隠されます。",
+    "会話とコードが Datadog に送信されます。シークレットは伏せられます。",
   "monitoring.content.langfuse":
-    "会話とコードが Langfuse に送信されます。秘密の値は隠されます。",
+    "会話とコードが Langfuse に送信されます。シークレットは伏せられます。",
   "monitoring.content.custom":
-    "会話とコードが入力したアドレスに送信されます。秘密の値は隠されます。",
+    "会話とコードが入力したアドレスに送信されます。シークレットは伏せられます。",
 
   "monitoring.destination": "送信先",
   "monitoring.destination.none": "送信先なし",
@@ -416,7 +418,8 @@ export const monitoringJa: Record<keyof typeof monitoringKo, string> = {
   "monitoring.testFailed": "テスト送信に失敗しました。",
   "monitoring.testPartlyFailed": "{signals}のテスト送信に失敗しました。",
   "monitoring.disconnected": "接続を解除しました。",
-  "monitoring.disconnect.title": "モニタリングの接続を解除しますか？",
+  "monitoring.disconnect.title": "Werft サーバーの接続を解除しますか？",
+  "monitoring.disconnect.engineTitle": "{name} の接続を解除しますか？",
   "monitoring.disconnect.consequence":
     "{name} への送信が止まり、保存済みの{object}は削除されます。送信済みのデータは{place}に残ります。",
   "monitoring.disconnect.noKey":

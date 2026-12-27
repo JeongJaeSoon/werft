@@ -164,7 +164,7 @@ describe("the page", () => {
   test("session rules group into the mockup's sections with a change button per row", async () => {
     open();
     const nav = await screen.findByRole("navigation", {
-      name: "이 쪽의 구역",
+      name: "이 화면의 구역",
     });
     expect(
       within(nav)
@@ -251,7 +251,7 @@ describe("the page", () => {
   test("the installation's lowest isolation level is read out with nothing to change it", async () => {
     open({ ...DEFAULTS, lowest_isolation_level: "standard" });
     const nav = await screen.findByRole("navigation", {
-      name: "이 쪽의 구역",
+      name: "이 화면의 구역",
     });
     within(nav).getByRole("link", { name: "실행 격리 수준" });
     const section = document.getElementById("isolation") as HTMLElement;
