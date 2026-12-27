@@ -188,7 +188,10 @@ import {
 
 export * from "./access-control/agent-admins.ts";
 export * from "./access-control/agent-authority.ts";
-export * from "./access-control/agent-caller-limits.ts";
+export {
+  createPostgresAgentCallerLimitsStore,
+  createPostgresCallerLimitGate,
+} from "./access-control/agent-caller-limits.ts";
 export * from "./access-control/agent-identities.ts";
 export * from "./access-control/agent-ownership.ts";
 export * from "./access-control/api-key-records.ts";
@@ -236,7 +239,7 @@ export * from "./conversations/channel-summaries.ts";
 export * from "./conversations/context-fragments.ts";
 export * from "./conversations/conversation-access.ts";
 export * from "./conversations/conversation-call-store.ts";
-export * from "./conversations/conversation-inputs.ts";
+export { createPostgresConversationInputStore } from "./conversations/conversation-inputs.ts";
 export { createPostgresConversationReadToolStore } from "./conversations/conversation-read-tools.ts";
 export * from "./conversations/conversation-store.ts";
 export * from "./conversations/conversation-turn-list.ts";
@@ -325,7 +328,10 @@ export * from "./inbound/index.ts";
 export * from "./limits/budget-accounts.ts";
 export * from "./limits/budget-alerts.ts";
 export * from "./limits/budget-unknown.ts";
-export * from "./limits/conversation-calls.ts";
+export {
+  topicCallInProgress,
+  unknownPriceCallsIn,
+} from "./limits/conversation-calls.ts";
 export {
   budgetChoiceOfCall,
   recordBudgetAccountRefusal,
@@ -449,13 +455,6 @@ export * from "./sessions/lease-reconcile.ts";
 export * from "./sessions/mcp-egress.ts";
 export * from "./sessions/neutral-fields.ts";
 export { openTurnsSince } from "./sessions/open-turns-since.ts";
-export {
-  type PackageHoldOutcome,
-  type PackageHoldReport,
-  recordPackageHold,
-  type SessionPackagesSwitch,
-  sessionPackagesSwitch,
-} from "./sessions/package-holds.ts";
 export * from "./sessions/pending-control.ts";
 export {
   markPostAuthorsSince,
@@ -1162,7 +1161,7 @@ export * from "./surface/follow-up-notices.ts";
 export * from "./surface/handoff-lines.ts";
 export * from "./surface/judgment-answers.ts";
 export * from "./surface/judgment-review.ts";
-export * from "./surface/link-posting.ts";
+export { moveSummaryLinks } from "./surface/link-posting.ts";
 export * from "./surface/look-around-posts.ts";
 export * from "./surface/m1-judgments.ts";
 export * from "./surface/member-notices.ts";

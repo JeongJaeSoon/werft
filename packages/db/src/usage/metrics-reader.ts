@@ -38,6 +38,7 @@ import {
   providerLineAsking,
   readProviderThrottles,
 } from "../limits/index.ts";
+import { readPackageAdvisoryListAt } from "../package-security/index.ts";
 import type { Database } from "../queries.ts";
 import { awaitingLaunch } from "../scheduler/index.ts";
 import {
@@ -268,6 +269,8 @@ export type PlatformMetricsSnapshot = {
   }[];
   /** Null while the scheduler's budget cannot be read. */
   launchQueue: { sessions: number; oldestWaitSeconds: number } | null;
+  /** Null while there is no list. */
+  packageAdvisoryListAt: Date | null;
   inputQueueOldestAgeSeconds: number;
   /** Every priority class, in its order, zeros for one with no turn. */
   conversationTurns: ConversationTurnClassRow[];
@@ -386,6 +389,7 @@ export async function readPlatformMetrics(
     workerStartups,
     recentEgressDenials,
     recentToolDenials,
+    packageAdvisoryListAt,
   ] = await Promise.all([
     readOpenSessions(db),
     readSessions(db),
@@ -415,6 +419,7 @@ export async function readPlatformMetrics(
     readWorkerStartupTotals(db),
     readRecentEgressDenials(db),
     readRecentToolDenials(db),
+    readPackageAdvisoryListAt(db),
   ]);
   return {
     openSessions,
@@ -433,6 +438,7 @@ export async function readPlatformMetrics(
     toolCalls: toolCallRows,
     providerUsage: providerUsageRows,
     launchQueue,
+    packageAdvisoryListAt,
     inputQueueOldestAgeSeconds,
     conversationTurns,
     overheardUnlistenedDropped: judgmentTallies.unlistened,

@@ -49,6 +49,7 @@ function snapshot(
     toolCalls: [],
     providerUsage: [],
     launchQueue: { sessions: 0, oldestWaitSeconds: 0 },
+    packageAdvisoryListAt: null,
     inputQueueOldestAgeSeconds: 0,
     conversationTurns: (["called", "engaged", "overheard"] as const).map(
       (value) => ({
@@ -210,6 +211,7 @@ const ALLOWED_LABELS: Record<string, string[]> = {
   ],
   provider_line_agent_sent_last_minute: ["connection", "model", "agent"],
   launch_queue_sessions: [],
+  package_advisory_list_age_seconds: [],
   launch_queue_oldest_wait_seconds: [],
   scheduler_pass_duration_seconds: ["le"],
   scheduler_passes_total: ["outcome"],
@@ -471,6 +473,20 @@ describe("exposition", () => {
       lines.filter((line) => line.startsWith("werft_launch_queue_")),
     ).toEqual([]);
     expect(lines).toContain("werft_input_queue_oldest_age_seconds 3");
+  });
+
+  test("the age of the advisory list is a sample once there is a list", () => {
+    const name = "werft_package_advisory_list_age_seconds";
+    const sampled = (packageAdvisoryListAt: Date | null) =>
+      renderMetrics(snapshot({ packageAdvisoryListAt }))
+        .split("\n")
+        .find((line) => line.startsWith(`${name} `));
+    expect(sampled(null)).toBeUndefined();
+    const age = Number(
+      sampled(new Date(Date.now() - 3_600_000))?.slice(name.length),
+    );
+    expect(age).toBeGreaterThanOrEqual(3600);
+    expect(age).toBeLessThan(3660);
   });
 
   test("the sessions waiting for room are always a sample, zero included: the alert on a wait that does not end reads it", () => {
