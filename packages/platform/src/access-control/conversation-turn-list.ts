@@ -39,8 +39,8 @@ export type StoredConversationTurn = {
   conversationId: string;
 };
 
-/** One turn with what it answered, still without any text. */
-export type StoredConversationTurnDetail = StoredConversationTurn & {
+/** One turn with where the message it answered is, still without any text. */
+export type StoredConversationTurnAsked = StoredConversationTurn & {
   /** The topic's chat thread; null for a web topic the chat has not placed. */
   thread: { teamId: string; channelId: string; ts: string } | null;
   message: {
@@ -55,6 +55,9 @@ export type StoredConversationTurnDetail = StoredConversationTurn & {
    * the message is, or null when they name no place. Null for any other turn.
    */
   slackOnly: { post: { channelId: string; ts: string } | null } | null;
+};
+
+export type StoredConversationTurnDetail = StoredConversationTurnAsked & {
   /** A `propose_task` turn's proposal, its result read; null for any other turn. */
   proposal: TaskProposalView | null;
 };
@@ -74,7 +77,7 @@ export interface ConversationTurnListStore {
     cursor: string | undefined;
     limit: number;
   }): Promise<{
-    items: StoredConversationTurn[];
+    items: StoredConversationTurnAsked[];
     nextCursor: string | null;
     /** Those the items' requesters name, of this workspace. */
     people: NamedPerson[];
@@ -193,10 +196,18 @@ export function createConversationTurnListService(deps: {
         limit: query.limit,
       });
       const channels = await channelsOf(caller, agentId, page.items);
+      const askedOf = await askedTexts(
+        caller.ownerId,
+        agentId,
+        page.items.filter((_row, index) => !unseen(channels[index] ?? null)),
+      );
       return {
-        items: page.items.map((row, index) =>
-          inChannel(shown(row), channels[index] ?? null),
-        ),
+        items: page.items.map((row, index) => ({
+          ...inChannel(shown(row), channels[index] ?? null),
+          // Why it decided so is told with the turn itself, by its id.
+          decision_reason: null,
+          asked: askedOf(row),
+        })),
         next_cursor: page.nextCursor,
         people: viewer.guest === undefined ? page.people : [],
       };
@@ -285,6 +296,7 @@ export function createConversationTurnListService(deps: {
         caller.ownerId,
         agentId,
         hidden ? [] : page.items,
+        auditPostTexts,
       );
       const hiddenBody = {
         body: null,
@@ -328,13 +340,70 @@ export function createConversationTurnListService(deps: {
     },
   };
 
-  // An audited page's texts. One chat read per thread of it, not one per turn.
+  /**
+   * The first part of what each listed turn was asked, as the turn's own read
+   * would give it. A row not among `rows` is `withheld`. Chat threads past
+   * what one request reads say `not_loaded`.
+   */
+  async function askedTexts(
+    workspaceId: string,
+    agentId: string,
+    rows: readonly StoredConversationTurnAsked[],
+  ) {
+    const [web, slack] = await Promise.all([
+      store.texts({
+        inputIds: rows.flatMap(({ message }) =>
+          message?.source === "web" ? [message.id] : [],
+        ),
+        turnId: null,
+      }),
+      slackTexts(
+        workspaceId,
+        agentId,
+        // One whose record is gone stays the chat's, as its own read leaves it.
+        rows.filter(({ slackOnly }) => slackOnly === null),
+        postTexts,
+        LISTED_THREADS,
+      ),
+    ]);
+    const asked = new Map<ConversationTurnId, ConversationTurnItem["asked"]>();
+    for (const row of rows) {
+      const { message } = row;
+      if (message === null) {
+        asked.set(row.item.id, null);
+        continue;
+      }
+      let said: ReturnType<typeof bodyOf>;
+      if (message.source === "web") {
+        const body = web.inputs.get(message.id) ?? null;
+        said = { body, body_state: body === null ? "unavailable" : null };
+      } else {
+        said = bodyOf(
+          message.post &&
+            row.thread &&
+            ((await slack(row)(message.post)) ?? { state: "not_loaded" }),
+        );
+      }
+      asked.set(row.item.id, {
+        ...said,
+        body: said.body === null ? null : firstPart(said.body),
+      });
+    }
+    return ({ item }: StoredConversationTurn): ConversationTurnItem["asked"] =>
+      asked.has(item.id)
+        ? asked.get(item.id)
+        : { body: null, body_state: "withheld" };
+  }
+
+  // A page's chat texts. One chat read per thread of it, not one per turn.
   async function slackTexts(
     workspaceId: string,
     agentId: string,
-    rows: readonly StoredConversationTurnDetail[],
+    rows: readonly StoredConversationTurnAsked[],
+    from: ThreadPostTexts,
+    within: { threads: number; ms: number } | null = null,
   ) {
-    type Thread = NonNullable<StoredConversationTurnDetail["thread"]>;
+    type Thread = NonNullable<StoredConversationTurnAsked["thread"]>;
     const keyOf = (thread: Thread) =>
       `${thread.teamId}:${thread.channelId}:${thread.ts}`;
     const wanted = new Map<
@@ -360,15 +429,17 @@ export function createConversationTurnListService(deps: {
     }
     const read = new Map<string, Map<string, ThreadPostText>>();
     // One after another, a page of slow threads outlasts the request.
-    const threads = [...wanted];
-    for (let from = 0; from < threads.length; from += THREADS_AT_ONCE) {
+    const threads = [...wanted].slice(0, within?.threads);
+    const began = performance.now();
+    for (let next = 0; next < threads.length; next += THREADS_AT_ONCE) {
+      if (within !== null && performance.now() - began >= within.ms) break;
       await Promise.all(
         threads
-          .slice(from, from + THREADS_AT_ONCE)
+          .slice(next, next + THREADS_AT_ONCE)
           .map(async ([key, { thread, dm, posts }]) => {
             read.set(
               key,
-              await auditPostTexts.texts({
+              await from.texts({
                 workspaceId,
                 agentId,
                 thread,
@@ -379,8 +450,8 @@ export function createConversationTurnListService(deps: {
           }),
       );
     }
-    return (row: StoredConversationTurnDetail) =>
-      async ({ ts }: { ts: string; sentAt: string }) =>
+    return (row: StoredConversationTurnAsked) =>
+      async ({ ts }: { ts: string; sentAt?: string }) =>
         row.thread === null ? undefined : read.get(keyOf(row.thread))?.get(ts);
   }
 
@@ -439,6 +510,23 @@ export function createConversationTurnListService(deps: {
 }
 
 const THREADS_AT_ONCE = 8;
+
+/**
+ * What a page of the list asks of the chat, which holds the app to some fifty
+ * thread reads a minute: its newest threads, and no more of them once this
+ * long has gone by.
+ */
+const LISTED_THREADS = { threads: 24, ms: 1_500 };
+
+const FIRST_PART_CHARACTERS = 120;
+
+/** One line of a text, cut where a table's cell would cut it anyway. */
+function firstPart(text: string): string {
+  const characters = [...text.replace(/\s+/g, " ").trim()];
+  return characters.length <= FIRST_PART_CHARACTERS
+    ? characters.join("")
+    : `${characters.slice(0, FIRST_PART_CHARACTERS).join("").trimEnd()}…`;
+}
 
 /** A private channel the reader is not in: neither its name nor its id goes. */
 const unseen = (channel: SlackStartChannel | null) =>

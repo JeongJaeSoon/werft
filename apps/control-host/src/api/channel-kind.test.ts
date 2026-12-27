@@ -119,7 +119,7 @@ const PATHS: Record<string, (who: Who) => Promise<boolean>> = {
     decides(who, "session.read", { kind: "session", id: sessionId }),
   "the turn list": async (who) =>
     says(
-      "said why",
+      replied,
       await turns().listConversationTurns(caller(who), agentId, { limit: 10 }),
     ),
   "a turn's answer": async (who) => {

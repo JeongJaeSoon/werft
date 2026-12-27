@@ -168,6 +168,15 @@
           )
           1px;
       }
+      > :only-child {
+        background-position: 50% 100%;
+        background-size: calc(
+            100% -
+            2 *
+            var(--werft-table-line-inset, var(--werft-table-padding-x))
+          )
+          1px;
+      }
       > td:first-child {
         border-start-start-radius: var(
           --werft-table-row-radius,

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import {
   type AuthorizationDecision,
@@ -19,7 +19,7 @@ import type { ConversationChannels } from "./channel-names.ts";
 import {
   type ConversationTurnListStore,
   createConversationTurnListService,
-  type StoredConversationTurn,
+  type StoredConversationTurnAsked,
   type StoredConversationTurnDetail,
 } from "./conversation-turn-list.ts";
 import { callerFor, createAuthorizationPolicy } from "./policy.ts";
@@ -285,7 +285,9 @@ function world(named = namedByKind) {
     rows.set(conversationId, row);
   }
   const textReads: unknown[] = [];
+  const webTexts = new Map<ConversationInputId, string>();
   const slackAsked: unknown[] = [];
+  const whenAsked: (() => void)[] = [];
   const placeReads: ConversationTurnId[] = [];
   const recorded: { action: string; outcome: string }[] = [];
   const store: ConversationTurnListStore = {
@@ -300,10 +302,7 @@ function world(named = namedByKind) {
             : viewer.agentIds.includes(AGENT);
         })
         .map(
-          ({ item, conversationId }): StoredConversationTurn => ({
-            item,
-            conversationId,
-          }),
+          ({ proposal: _proposal, ...row }): StoredConversationTurnAsked => row,
         ),
       nextCursor: null,
       people: [],
@@ -312,7 +311,7 @@ function world(named = namedByKind) {
       [...rows.values()].find((row) => row.item.id === turnId) ?? null,
     texts: async (input) => {
       textReads.push(input);
-      return { inputs: new Map(), answer: "SECRET ANSWER" };
+      return { inputs: webTexts, answer: "SECRET ANSWER" };
     },
     repositoryReads: async (turnId) => {
       placeReads.push(turnId);
@@ -327,6 +326,7 @@ function world(named = namedByKind) {
   const postTexts: ThreadPostTexts = {
     texts: async (input) => {
       slackAsked.push(input);
+      for (const then of whenAsked) then();
       return new Map(
         input.posts.map((post) => [
           post.ts,
@@ -389,7 +389,17 @@ function world(named = namedByKind) {
     if (!row) throw new Error("no row");
     return { id: row.item.id, conversationId };
   };
-  return { list, turn, rows, textReads, slackAsked, placeReads, recorded };
+  return {
+    list,
+    turn,
+    rows,
+    textReads,
+    webTexts,
+    slackAsked,
+    whenAsked,
+    placeReads,
+    recorded,
+  };
 }
 
 const NO_CHANNEL_READS = { items: [], hidden: 0 };
@@ -430,6 +440,8 @@ describe("which turns are there, by who reads them", () => {
         who,
         lines: page.items.map((item) => [
           item.id,
+          item.asked,
+          // Told by the turn's own read alone.
           item.decision_reason,
           item.withheld,
         ]),
@@ -437,10 +449,102 @@ describe("which turns are there, by who reads them", () => {
         who,
         lines: conversations.map((id) => [
           turn(id).id,
-          "배포 절차를 물어 답함",
+          { body: "SECRET MESSAGE", body_state: null },
+          null,
           false,
         ]),
       });
+    }
+  });
+
+  const askedOf = async (
+    { list }: ReturnType<typeof world>,
+    who: Who = "admin",
+  ) =>
+    (
+      await list.listConversationTurns(caller(who), AGENT, { limit: 50 })
+    ).items.map((item) => item.asked);
+
+  test("what was asked is one line of its first part; none for a turn no message asked for, nor one whose record is gone", async () => {
+    const held = world();
+    const row = held.rows.get(PUBLIC) as StoredConversationTurnDetail;
+    const { message } = row;
+    if (message === null) throw new Error("no message");
+    const web = { ...message, source: "web" as const, post: null };
+    held.rows.set(PUBLIC, { ...row, message: web });
+    const said = async (text: string) => {
+      held.webTexts.set(web.id, text);
+      return askedOf(held);
+    };
+    expect(await said("  배포를\n\n  다시 \t해 줘 ")).toEqual([
+      { body: "배포를 다시 해 줘", body_state: null },
+    ]);
+    expect(await said("가".repeat(120))).toEqual([
+      { body: "가".repeat(120), body_state: null },
+    ]);
+    expect(await said("👍".repeat(121))).toEqual([
+      { body: `${"👍".repeat(120)}…`, body_state: null },
+    ]);
+    held.webTexts.clear();
+    expect(await askedOf(held)).toEqual([
+      { body: null, body_state: "unavailable" },
+    ]);
+    held.rows.set(PUBLIC, { ...row, message: null });
+    expect(await askedOf(held)).toEqual([null]);
+    held.rows.set(PUBLIC, {
+      ...row,
+      message: null,
+      slackOnly: { post: message.post },
+    });
+    expect(await askedOf(held)).toEqual([null]);
+    expect(held.slackAsked).toEqual([]);
+  });
+
+  test("a page asks Slack once a thread, of its 24 newest threads, and says it read no further", async () => {
+    const held = world();
+    const row = held.rows.get(PUBLIC) as StoredConversationTurnDetail;
+    held.rows.clear();
+    for (let index = 0; index < 30; index += 1) {
+      for (const turn of ["a", "b"]) {
+        const next = turnRow(PUBLIC);
+        held.rows.set(`${index}${turn}`, {
+          ...next,
+          thread: row.thread && { ...row.thread, ts: `${index + 1}.000100` },
+        });
+      }
+    }
+    const asked = await askedOf(held);
+    expect(held.slackAsked).toHaveLength(24);
+    expect(asked.map((one) => one?.body_state ?? "read")).toEqual([
+      ...Array(48).fill("read"),
+      ...Array(12).fill("not_loaded"),
+    ]);
+  });
+
+  test("a page begins no more thread reads once Slack has been slow", async () => {
+    const held = world();
+    const row = held.rows.get(PUBLIC) as StoredConversationTurnDetail;
+    held.rows.clear();
+    for (let index = 0; index < 10; index += 1) {
+      held.rows.set(`${index}`, {
+        ...turnRow(PUBLIC),
+        thread: row.thread && { ...row.thread, ts: `${index + 1}.000100` },
+      });
+    }
+    const clock = spyOn(performance, "now");
+    let at = 0;
+    clock.mockImplementation(() => at);
+    held.whenAsked.push(() => {
+      at = 1_500;
+    });
+    try {
+      const asked = await askedOf(held);
+      expect(held.slackAsked).toHaveLength(8);
+      expect(asked.slice(8)).toEqual(
+        Array(2).fill({ body: null, body_state: "not_loaded" }),
+      );
+    } finally {
+      clock.mockRestore();
     }
   });
 
@@ -479,7 +583,10 @@ describe("which turns are there, by who reads them", () => {
         slack_channel: { name: null, is_private: true },
         slack_thread: null,
       };
-      expect(listed).toMatchObject(place);
+      expect(listed).toMatchObject({
+        ...place,
+        asked: { body: null, body_state: "withheld" },
+      });
       expect(opened).toMatchObject({
         turn: place,
         messages: [{ body: "SECRET MESSAGE", slack: null }],

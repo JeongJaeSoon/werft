@@ -158,7 +158,12 @@ export {
   TableSum,
   type TableSumProps,
 } from "./table.tsx";
-export { TableTime, type TableTimeProps } from "./table-time.tsx";
+export {
+  TableDay,
+  type TableDayProps,
+  TableTime,
+  type TableTimeProps,
+} from "./table-time.tsx";
 export {
   Tabs,
   TabsContent,

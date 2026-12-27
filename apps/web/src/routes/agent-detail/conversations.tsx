@@ -2,6 +2,7 @@ import { infiniteQueryOptions, useInfiniteQuery } from "@tanstack/react-query";
 import { Link as RouterLink } from "@tanstack/react-router";
 import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import type {
+  ConversationTurnBodyState,
   ConversationTurnItem,
   ConversationTurnRequesterKind,
   Initiator,
@@ -15,6 +16,7 @@ import {
   Button,
   EmptyState,
   FilterMenu,
+  formatDay,
   Link,
   RowLines,
   Section,
@@ -25,6 +27,8 @@ import {
   TableBody,
   TableCell,
   TableContainer,
+  TableDay,
+  TableFacts,
   TableHead,
   TableHeader,
   TableRow,
@@ -45,7 +49,12 @@ import {
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { usePeopleNames } from "../../components/people-names.ts";
 import { useOpened } from "../../components/window-steps.tsx";
-import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
+import {
+  type Locale,
+  type MessageKey,
+  type Translate,
+  useI18n,
+} from "../../i18n/i18n.tsx";
 import {
   TurnDetailDialog,
   WAITING_LABEL,
@@ -278,6 +287,7 @@ function TurnTable({
   const { usd } = OPERATIONS_MESSAGES[locale].format;
   const notesOf = (row: Turn) => outcomeNotes(t, row, usd);
   const column = {
+    asked: t("agent.conversations.column.asked"),
     started: t("agent.conversations.column.started"),
     requester: t("agent.conversations.column.requester"),
     outcome: t("agent.conversations.column.outcome"),
@@ -289,17 +299,20 @@ function TurnTable({
         <Table aria-label={t("agent.conversations.title")} stackOnPhone>
           <TableHeader>
             <TableRow>
-              <TableHead scope="col" ratio={1}>
-                {column.started}
+              <TableHead scope="col" ratio={3}>
+                {column.asked}
               </TableHead>
               <TableHead scope="col" ratio={1}>
                 {column.requester}
               </TableHead>
-              <TableHead scope="col" ratio={1.4}>
-                {column.outcome}
+              <TableHead scope="col" ratio={0}>
+                {column.started}
               </TableHead>
               <TableHead scope="col" ratio={1.2}>
                 {column.place}
+              </TableHead>
+              <TableHead scope="col" ratio={1.4}>
+                {column.outcome}
               </TableHead>
               <TableHead scope="col" ratio={0}>
                 <span className="sr-only">
@@ -308,118 +321,144 @@ function TurnTable({
               </TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody>
-            {rows.map((row) => (
-              <TableRow
-                key={row.id}
-                data-state={row.state}
-                className="cursor-pointer"
-                // A pointer's shortcut; the row's own button is the keyboard's way.
-                onClick={(event) => {
-                  if ((event.target as HTMLElement).closest("a, button"))
-                    return;
-                  open(
-                    row.id,
-                    event.currentTarget.querySelector<HTMLElement>(
-                      "[data-turn-details]",
-                    ),
-                  );
-                }}
-              >
-                {/* On a phone the opened record has the two links. */}
-                <TableCell
-                  summary={
-                    <>
-                      <span className="flex min-w-0 items-center gap-1.5">
-                        <Requester row={row} people={people} nameOf={nameOf} />
-                        <span className="min-w-0 truncate">
-                          · {outcomeText(t, row)} · {placeText(t, row)}
-                        </span>
-                      </span>
+          {byDay(rows, locale).map((day) => (
+            <TableBody key={day[0].id}>
+              <TableDay value={day[0].started_at} locale={locale} columns={6} />
+              {day.map((row) => (
+                <TableRow
+                  key={row.id}
+                  data-state={row.state}
+                  className="cursor-pointer"
+                  // A pointer's shortcut; the row's own button is the keyboard's way.
+                  onClick={(event) => {
+                    if ((event.target as HTMLElement).closest("a, button"))
+                      return;
+                    open(
+                      row.id,
+                      event.currentTarget.querySelector<HTMLElement>(
+                        "[data-turn-details]",
+                      ),
+                    );
+                  }}
+                >
+                  {/* On a phone the opened record has the two links. */}
+                  <TableCell
+                    summary={
+                      <>
+                        <TableFacts
+                          facts={[
+                            <span
+                              key="requester"
+                              className="flex min-w-0 items-center gap-1.5"
+                            >
+                              <Requester
+                                row={row}
+                                people={people}
+                                nameOf={nameOf}
+                              />
+                            </span>,
+                            <TableTime
+                              key="started"
+                              value={row.started_at}
+                              locale={locale}
+                              clockAlone
+                            />,
+                            placeText(t, row),
+                            outcomeText(t, row),
+                          ]}
+                        />
+                        {notesOf(row).map((note) => (
+                          <span
+                            key={note}
+                            className="mt-1 block whitespace-normal"
+                          >
+                            {note}
+                          </span>
+                        ))}
+                      </>
+                    }
+                  >
+                    <Asked asked={row.asked} />
+                  </TableCell>
+                  <TableCell>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <Requester row={row} people={people} nameOf={nameOf} />
+                    </span>
+                  </TableCell>
+                  <TableCell>
+                    <TableTime
+                      value={row.started_at}
+                      locale={locale}
+                      clockAlone
+                    />
+                  </TableCell>
+                  <TableCell className="whitespace-normal wrap-anywhere md:py-2">
+                    <RowLines>
+                      <span>{placeText(t, row)}</span>
+                      {row.slack_thread ? (
+                        <Link
+                          href={row.slack_thread.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          variant="table"
+                        >
+                          {t("agent.conversations.slackThread")}
+                        </Link>
+                      ) : null}
+                    </RowLines>
+                  </TableCell>
+                  <TableCell className="whitespace-normal wrap-anywhere md:py-2">
+                    <RowLines>
+                      {row.state === "decided" && row.decision ? (
+                        <span>{outcomeText(t, row)}</span>
+                      ) : (
+                        <StatusText
+                          status={STATE_DOT[row.state]}
+                          className="whitespace-normal"
+                        >
+                          {outcomeText(t, row)}
+                        </StatusText>
+                      )}
                       {notesOf(row).map((note) => (
-                        <span
+                        <Text
                           key={note}
-                          className="mt-1 block whitespace-normal"
+                          variant="meta"
+                          className="whitespace-normal"
                         >
                           {note}
-                        </span>
+                        </Text>
                       ))}
-                    </>
-                  }
-                >
-                  <TableTime value={row.started_at} locale={locale} />
-                </TableCell>
-                <TableCell>
-                  <span className="flex min-w-0 items-center gap-1.5">
-                    <Requester row={row} people={people} nameOf={nameOf} />
-                  </span>
-                </TableCell>
-                <TableCell className="whitespace-normal wrap-anywhere md:py-2">
-                  <RowLines>
-                    {row.state === "decided" && row.decision ? (
-                      <span>{outcomeText(t, row)}</span>
-                    ) : (
-                      <StatusText
-                        status={STATE_DOT[row.state]}
-                        className="whitespace-normal"
-                      >
-                        {outcomeText(t, row)}
-                      </StatusText>
-                    )}
-                    {notesOf(row).map((note) => (
-                      <Text
-                        key={note}
-                        variant="meta"
-                        className="whitespace-normal"
-                      >
-                        {note}
-                      </Text>
-                    ))}
-                    {row.thread_task_session_id ? (
-                      <Link asChild variant="table">
-                        <RouterLink
-                          to="/sessions/$id"
-                          params={{ id: row.thread_task_session_id }}
-                          title={row.thread_task_session_id}
-                        >
-                          {t("agent.conversations.taskSession")}
-                        </RouterLink>
-                      </Link>
-                    ) : null}
-                  </RowLines>
-                </TableCell>
-                <TableCell className="whitespace-normal wrap-anywhere md:py-2">
-                  <RowLines>
-                    <span>{placeText(t, row)}</span>
-                    {row.slack_thread ? (
-                      <Link
-                        href={row.slack_thread.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        variant="table"
-                      >
-                        {t("agent.conversations.slackThread")}
-                      </Link>
-                    ) : null}
-                  </RowLines>
-                </TableCell>
-                <TableCell keepOnPhone>
-                  <Button
-                    variant="link"
-                    size="sm"
-                    className="h-auto p-0"
-                    data-turn-details=""
-                    aria-label={t("agent.conversations.detailsOf", {
-                      time: new Date(row.started_at).toLocaleString(locale),
-                    })}
-                    onClick={(event) => open(row.id, event.currentTarget)}
-                  >
-                    {t("agent.conversations.details")}
-                  </Button>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
+                      {row.thread_task_session_id ? (
+                        <Link asChild variant="table">
+                          <RouterLink
+                            to="/sessions/$id"
+                            params={{ id: row.thread_task_session_id }}
+                            title={row.thread_task_session_id}
+                          >
+                            {t("agent.conversations.taskSession")}
+                          </RouterLink>
+                        </Link>
+                      ) : null}
+                    </RowLines>
+                  </TableCell>
+                  <TableCell keepOnPhone>
+                    <Button
+                      variant="link"
+                      size="sm"
+                      className="h-auto p-0"
+                      data-turn-details=""
+                      aria-label={t("agent.conversations.detailsOf", {
+                        time: new Date(row.started_at).toLocaleString(locale),
+                      })}
+                      onClick={(event) => open(row.id, event.currentTarget)}
+                    >
+                      {t("agent.conversations.details")}
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          ))}
         </Table>
       </TableContainer>
       {!opened.open || opened.id === undefined ? null : (
@@ -437,6 +476,50 @@ function TurnTable({
         />
       )}
     </>
+  );
+}
+
+type Day = [Turn, ...Turn[]];
+
+/** The rows, newest first, cut where the reader's day changes. */
+function byDay(rows: readonly Turn[], locale: Locale): Day[] {
+  const days: Day[] = [];
+  for (const row of rows) {
+    const day = days.at(-1);
+    if (
+      day &&
+      formatDay(day[0].started_at, locale) === formatDay(row.started_at, locale)
+    ) {
+      day.push(row);
+    } else {
+      days.push([row]);
+    }
+  }
+  return days;
+}
+
+const ASKED_MISSING = {
+  withheld: "agent.conversations.withheld",
+  loading: "agent.conversations.asked.loading",
+  not_loaded: "agent.conversations.asked.not_loaded",
+  unavailable: "agent.conversations.detail.body.unavailable",
+  deleted: "agent.conversations.detail.body.deleted",
+} as const satisfies Record<ConversationTurnBodyState, MessageKey>;
+
+/** The first part of what the turn was asked, or why there is none. */
+function Asked({ asked }: { readonly asked: Turn["asked"] }) {
+  const { t } = useI18n();
+  // An older server does not say.
+  if (asked === undefined) return <>—</>;
+  if (asked !== null && asked.body !== null) return <>{asked.body}</>;
+  return (
+    <span className="text-subtle-foreground">
+      {t(
+        asked === null
+          ? "agent.conversations.asked.none"
+          : ASKED_MISSING[asked.body_state ?? "unavailable"],
+      )}
+    </span>
   );
 }
 

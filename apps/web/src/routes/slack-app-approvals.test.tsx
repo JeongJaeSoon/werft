@@ -640,6 +640,26 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
     await waitFor(() => expect(count("dialog")).toBe(0));
   });
 
+  test.each([
+    ["off in one row", [REACTIONS], true],
+    ["off in none", [], false],
+  ] as const)(
+    "the column of features that are off is there with something %s",
+    async (_, missing, there) => {
+      renderAt(
+        PAGE,
+        server([
+          app("배포 봇", { missing_features: [...missing] }),
+          app("리뷰 봇", { missing_features: [] }),
+        ]),
+      );
+      await rowOf("리뷰 봇");
+      expect(
+        screen.queryAllByRole("columnheader", { name: "꺼진 기능" }),
+      ).toHaveLength(there ? 1 : 0);
+    },
+  );
+
   test("on a phone a row's lines say its state, then the first feature or who started it", async () => {
     renderAt(
       PAGE,
