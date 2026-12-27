@@ -180,6 +180,8 @@ function AgentRow({
       ? [{ pick, text: t(DONE_TODAY[pick], { count: row[pick] }) }]
       : [],
   );
+  // Only the failure itself is red, not the day it was.
+  const [before, after] = t("home.agents.todayFact").split("{fact}");
   const percent =
     month && budgetPercentOf(month.usage.cost_usd.spent, month.limit.cost_usd);
   return (
@@ -192,20 +194,19 @@ function AgentRow({
           ) : (
             <TableFacts
               facts={today.map(({ pick, text }, index) => (
-                <span
-                  key={pick}
-                  className={pick === "failed" ? BAD : undefined}
-                >
-                  {index === 0
-                    ? t("home.agents.todayFact", { fact: text })
-                    : text}
-                </span>
+                <Fragment key={pick}>
+                  {index === 0 ? before : null}
+                  <span className={pick === "failed" ? BAD : undefined}>
+                    {text}
+                  </span>
+                  {index === 0 ? after : null}
+                </Fragment>
               ))}
             />
           )
         }
       >
-        <TextLink asChild>
+        <TextLink asChild className="text-foreground">
           <Link to="/agents/$id" params={{ id: agent.id }}>
             {agent.name}
           </Link>

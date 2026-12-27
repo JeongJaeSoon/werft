@@ -112,7 +112,8 @@ function Figure({
         },
         <StatCard
           className="transition-shadow group-hover/figure:shadow-pop motion-reduce:transition-none"
-          label={label}
+          // Two lines on a phone where a language needs them.
+          label={<span className="min-w-0 whitespace-normal">{label}</span>}
           value={
             <span
               className={

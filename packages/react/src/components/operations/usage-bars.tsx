@@ -274,6 +274,8 @@ export interface UsageBarsProps {
   readonly picked?: BarChartSeries | undefined;
   readonly average?: number | undefined;
   readonly tall?: boolean | undefined;
+  /** Beside other parts of a page, not a page's own chart. */
+  readonly small?: boolean | undefined;
   /** Few bars with their amounts, as on a phone, whatever the width. */
   readonly few?: boolean | undefined;
   /** The last bar's date even while it is counted, where the page has no other. */
@@ -295,6 +297,7 @@ export function UsageBars({
   picked,
   average,
   tall,
+  small,
   few,
   dated = false,
   detail,
@@ -340,6 +343,7 @@ export function UsageBars({
     <BarChart
       label={label}
       tall={tall}
+      small={small}
       average={labelled ? undefined : average}
       picked={picked}
       data={shown.map((row) => ({
