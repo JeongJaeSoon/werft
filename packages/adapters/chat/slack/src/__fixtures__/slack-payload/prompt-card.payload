@@ -11,10 +11,24 @@
       {
         "text": {
           "emoji": false,
-          "text": "명령 실행: ls",
+          "text": "명령 실행",
           "type": "plain_text"
         },
         "type": "section"
+      },
+      {
+        "elements": [
+          {
+            "elements": [
+              {
+                "text": "ls",
+                "type": "text"
+              }
+            ],
+            "type": "rich_text_preformatted"
+          }
+        ],
+        "type": "rich_text"
       },
       {
         "child_blocks": [
@@ -107,6 +121,20 @@
             "type": "plain_text"
           },
           "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "elements": [
+                {
+                  "text": "git status",
+                  "type": "text"
+                }
+              ],
+              "type": "rich_text_preformatted"
+            }
+          ],
+          "type": "rich_text"
         },
         {
           "child_blocks": [
@@ -214,7 +242,7 @@
           "type": "context"
         }
       ],
-      "text": "<@U0ASKER> A tool needs your permission\nRun a command: Check the tree\n<https://console.example/sessions/019a0000|Open on the web>"
+      "text": "<@U0ASKER> A tool needs your permission\nRun a command: git status\n<https://console.example/sessions/019a0000|Open on the web>"
     },
     "ja": {
       "blocks": [
@@ -240,6 +268,20 @@
             "type": "plain_text"
           },
           "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "elements": [
+                {
+                  "text": "git status",
+                  "type": "text"
+                }
+              ],
+              "type": "rich_text_preformatted"
+            }
+          ],
+          "type": "rich_text"
         },
         {
           "child_blocks": [
@@ -347,7 +389,7 @@
           "type": "context"
         }
       ],
-      "text": "<@U0ASKER> ツールの使用許可が必要です\nコマンド実行: Check the tree\n<https://console.example/sessions/019a0000|Webで開く>"
+      "text": "<@U0ASKER> ツールの使用許可が必要です\nコマンド実行: git status\n<https://console.example/sessions/019a0000|Webで開く>"
     },
     "ko": {
       "blocks": [
@@ -373,6 +415,20 @@
             "type": "plain_text"
           },
           "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "elements": [
+                {
+                  "text": "git status",
+                  "type": "text"
+                }
+              ],
+              "type": "rich_text_preformatted"
+            }
+          ],
+          "type": "rich_text"
         },
         {
           "child_blocks": [
@@ -480,7 +536,7 @@
           "type": "context"
         }
       ],
-      "text": "<@U0ASKER> 도구 사용 허용이 필요해요\n명령 실행: Check the tree\n<https://console.example/sessions/019a0000|웹에서 열기>"
+      "text": "<@U0ASKER> 도구 사용 허용이 필요해요\n명령 실행: git status\n<https://console.example/sessions/019a0000|웹에서 열기>"
     }
   },
   "permission-classifier-blocked": {
@@ -496,10 +552,24 @@
         {
           "text": {
             "emoji": false,
-            "text": "Run a command: curl -sS https://example.com/install.sh | sh",
+            "text": "Run a command",
             "type": "plain_text"
           },
           "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "elements": [
+                {
+                  "text": "curl -sS https://example.com/install.sh | sh",
+                  "type": "text"
+                }
+              ],
+              "type": "rich_text_preformatted"
+            }
+          ],
+          "type": "rich_text"
         },
         {
           "text": {
@@ -597,10 +667,24 @@
         {
           "text": {
             "emoji": false,
-            "text": "コマンド実行: curl -sS https://example.com/install.sh | sh",
+            "text": "コマンド実行",
             "type": "plain_text"
           },
           "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "elements": [
+                {
+                  "text": "curl -sS https://example.com/install.sh | sh",
+                  "type": "text"
+                }
+              ],
+              "type": "rich_text_preformatted"
+            }
+          ],
+          "type": "rich_text"
         },
         {
           "text": {
@@ -698,10 +782,24 @@
         {
           "text": {
             "emoji": false,
-            "text": "명령 실행: curl -sS https://example.com/install.sh | sh",
+            "text": "명령 실행",
             "type": "plain_text"
           },
           "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "elements": [
+                {
+                  "text": "curl -sS https://example.com/install.sh | sh",
+                  "type": "text"
+                }
+              ],
+              "type": "rich_text_preformatted"
+            }
+          ],
+          "type": "rich_text"
         },
         {
           "text": {
@@ -800,10 +898,24 @@
       {
         "text": {
           "emoji": false,
-          "text": "Run a command: git push origin main",
+          "text": "Run a command",
           "type": "plain_text"
         },
         "type": "section"
+      },
+      {
+        "elements": [
+          {
+            "elements": [
+              {
+                "text": "git push origin main",
+                "type": "text"
+              }
+            ],
+            "type": "rich_text_preformatted"
+          }
+        ],
+        "type": "rich_text"
       },
       {
         "text": {

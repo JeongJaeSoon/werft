@@ -339,14 +339,48 @@ export function allowCoversFolder(
   );
 }
 
+const inCode = (char: string) => `\\u{${char.codePointAt(0)?.toString(16)}}`;
+
 /** A folder on one line, with what a person would not see spelled out. */
 function shownFolder(folder: string): string {
   if (folder === WORKSPACE_ROOT) return folder;
-  const seen = folder.replace(
-    /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,
-    (char) => `\\u{${char.codePointAt(0)?.toString(16)}}`,
-  );
+  const seen = folder.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, inCode);
   return clip(`${seen}/`, TARGET_MAX);
+}
+
+/**
+ * What draws nothing, reorders the rest or only looks like a space. A line
+ * break and a tab show as what they are, and emoji are built on the joiner
+ * and the two selectors.
+ */
+const UNSEEN =
+  /(?!\n|\t|\u200d|\ufe0e|\ufe0f)[\p{Cc}\p{Cf}\p{Co}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]|(?! )\p{Zs}/gu;
+
+/** A text with what a person would not see spelled out. */
+export const spelledOut = (text: string): string =>
+  text.replace(UNSEEN, inCode);
+
+/**
+ * The command a request asks to run, whole and as written, but for the
+ * characters nobody could see: what is read is what runs. Null when the
+ * request runs no command.
+ */
+export function shownCommand(tool: string, input: unknown): string | null {
+  if (tool !== "Bash" && tool !== "Monitor") return null;
+  const command = content(input, "command");
+  return command === null ? null : spelledOut(command);
+}
+
+/** A command on one line, with "…" where the line leaves some of it out. */
+function commandLine(command: string | null): string | null {
+  if (command === null) return null;
+  const whole = command.trim();
+  const end = whole.indexOf("\n");
+  return end === -1
+    ? clip(whole, TARGET_MAX)
+    : `${clip(whole.slice(0, end).trimEnd(), TARGET_MAX - 2)
+        .replace(/…$/, "")
+        .trimEnd()} …`;
 }
 
 /**
@@ -386,11 +420,9 @@ function lineOf(
     excerpt: excerptOf(excerpt),
   });
   switch (tool) {
+    // What runs, never what the agent says of it: that is a detail beside it.
     case "Bash":
-      return of(
-        "runCommand",
-        firstLine(field(input, "description") ?? field(input, "command")),
-      );
+      return of("runCommand", commandLine(shownCommand(tool, input)));
     case "Edit":
     case "MultiEdit":
       return of("editFile", field(input, "file_path"), editedText(input));

@@ -337,6 +337,9 @@ describe("Slack payload fixtures: cards", () => {
   test("settled cards: each way a request ends", () => {
     expectFixture("settled-card", {
       "permission-allowed": slackSettledCard(permissionCard({})),
+      "permission-denied-in-a-folder": slackSettledCard(
+        permissionCard({ decision: "deny", context: { folder: "payments" } }),
+      ),
       "permission-allowed-session-on-web": slackSettledCard({
         ...permissionCard({ remember: "session" }, "ko"),
         decidedVia: "web",

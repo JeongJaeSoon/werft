@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { scopesForRole } from "@werft-ai/contracts";
 import { callerFor } from "../access-control/policy.ts";
 import type { StartChannelQuestion } from "./ports/session-start-channels.ts";
-import { channelNameGate } from "./session-start-channel-reads.ts";
+import type { TurnRecord } from "./ports/session-unit-of-work.ts";
+import {
+  channelNameGate,
+  startChannelReads,
+} from "./session-start-channel-reads.ts";
 
 const WORKSPACE = crypto.randomUUID();
 const AGENT = crypto.randomUUID();
@@ -65,5 +69,62 @@ describe("whose channel names a caller is told", () => {
     );
     await names(key, AGENT, ["CTOLD"]);
     expect(asked.map(({ viewerUserId }) => viewerUserId)).toEqual([null]);
+  });
+});
+
+describe("what a person wrote in Slack, as the reader of a turn sees it", () => {
+  const { shownTurnsOf } = startChannelReads({
+    // As Slack's namer answers: a private channel's name for its member alone.
+    async named({ channelId, viewerUserId }) {
+      if (channelId === "C0OPEN") return { name: "general", is_private: false };
+      return viewerUserId === PERSON
+        ? { name: "hiring", is_private: true }
+        : { name: null, is_private: true };
+    },
+    botName: async () => null,
+    personName: async ({ userId }) => (userId === "U0KNOWN" ? "Mina" : null),
+  });
+  const RAW =
+    "<@U0KNOWN> and <@U0GONE>: <#C0OPEN|> then <#C0PRIVATE|hiring>, <https://example.com/a|the plan>";
+  const read = async (id: string, slackPlace: TurnRecord["slackPlace"]) => {
+    const [turn] = await shownTurnsOf(
+      callerFor(
+        { kind: "user", id, workspace_id: WORKSPACE, role: "admin", scopes },
+        { kind: "web" },
+        "r",
+      ),
+      [
+        {
+          message: RAW,
+          person_message: "<#C0PRIVATE|hiring>",
+          brief: { goal: "Read <#C0PRIVATE|hiring>", done_when: null },
+          slackPlace,
+        } as TurnRecord,
+      ],
+    );
+    return turn;
+  };
+  const place = { agentId: AGENT, channelId: "C0OPEN" };
+
+  test("names people, channels and links; its private channel's member reads its name", async () => {
+    expect(await read(PERSON, place)).toMatchObject({
+      message:
+        "@Mina and <@U0GONE>: #general then #hiring, the plan (https://example.com/a)",
+      person_message: "#hiring",
+      brief: { goal: "Read #hiring", done_when: null },
+    });
+  });
+
+  test("[보안] someone outside the private channel gets its id, not the name Slack wrote beside it", async () => {
+    const turn = await read(crypto.randomUUID(), place);
+    expect(turn).toMatchObject({
+      person_message: "<#C0PRIVATE>",
+      brief: { goal: "Read <#C0PRIVATE>" },
+    });
+    expect(JSON.stringify(turn)).not.toContain("hiring");
+  });
+
+  test("leaves what was not written in Slack as it is", async () => {
+    expect(await read(PERSON, null)).toMatchObject({ message: RAW });
   });
 });

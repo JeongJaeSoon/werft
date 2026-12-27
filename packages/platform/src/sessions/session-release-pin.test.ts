@@ -444,6 +444,33 @@ describe("a session pinned to an agent release", () => {
     ]);
   });
 
+  test("[보안] a title names what its message mentions, but no private channel, even for its member", async () => {
+    const asked: (string | null)[] = [];
+    const { service, caller, accepted } = setup({
+      slackChannels: {
+        named: async ({ channelId, viewerUserId }) => {
+          asked.push(viewerUserId);
+          return channelId === "C0OPEN"
+            ? { name: "general", is_private: false }
+            : viewerUserId === null
+              ? { name: null, is_private: true }
+              : { name: "hiring", is_private: true };
+        },
+        botName: async () => null,
+        personName: async () => "Mina",
+      },
+    });
+    await service.createSession(caller, {
+      idempotencyKey: "k",
+      body,
+      titleFrom: "<@U0MINA> moves <#C0OPEN|> to <#C0PRIVATE|hiring>",
+    });
+    expect(accepted.map(({ title }) => title)).toEqual([
+      "@Mina moves #general to #…",
+    ]);
+    expect(asked).toEqual([null, null]);
+  });
+
   test("a start by agent_id runs the agent's active release as it is at that start", async () => {
     const agentActive = { release: "rel-1" as string | null };
     const s = setup({ agentActive });
@@ -1818,6 +1845,7 @@ describe("the Slack channel a session and its turns started in", () => {
     ({
       turn_id: turnId,
       session_id: SESSION,
+      message: "",
       slack_channel: null,
       slackPlace: slackPlace,
     }) as unknown as TurnRecord<TurnDetail>;

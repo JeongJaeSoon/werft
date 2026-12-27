@@ -13,6 +13,7 @@ import type { OutboundHttp } from "../ports/outbound-http.ts";
 import { hashToken } from "../token-hash.ts";
 import type { SessionTitleStore } from "./ports/session-title-store.ts";
 import { deriveSessionTitle } from "./session-title.ts";
+import { slackTextWithoutNames } from "./slack-words.ts";
 
 export const TITLE_TOKEN_PREFIX = WIRE_VALUES.titleToken.prefix;
 // Long enough for one short Messages call through the proxy, short enough
@@ -101,7 +102,7 @@ export function createSessionTitler(deps: {
         title = await call(
           token,
           run.model,
-          promptOf(issued.message, issued.result),
+          promptOf(await slackTextWithoutNames(issued.message), issued.result),
         );
       } catch (error) {
         deps.onError?.(error, input);

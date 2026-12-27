@@ -11,7 +11,9 @@ import {
   type SlackInteractionValue,
   type SlackQuestionViewMetadata,
   type SlackSaid,
+  shownCommand,
   slackCutOffWords,
+  spelledOut,
   THREAD_POST_REQUEST_TOOL,
   TURN_STORAGE_UNAVAILABLE_REASON,
   type UserLocale,
@@ -21,7 +23,11 @@ import type { SurfacePromptCard, ToolSummaryContext } from "@werft-ai/platform";
 import type { SlackTextGuard } from "./slack-outbox-render.ts";
 import { isSafeLink } from "./slack-presentation.ts";
 import { PROMPT_META_BLOCK, slackDate } from "./slack-prompt-expiry.ts";
-import { summarizeToolRequest, summaryRows } from "./slack-prompt-summary.ts";
+import {
+  namedValue,
+  summarizeToolRequest,
+  summaryRows,
+} from "./slack-prompt-summary.ts";
 import {
   slackQuestionCard,
   slackSettledQuestion,
@@ -565,7 +571,7 @@ function inputPreview(input: unknown, max = INPUT_PREVIEW_MAX): string | null {
   } catch {
     return null;
   }
-  return text === "" ? null : clip(text, max);
+  return text === "" ? null : clip(spelledOut(text), max);
 }
 
 /**
@@ -921,13 +927,21 @@ export function slackPromptMessage(
       options.locale,
     );
     line = summaryLine(summary);
-    blocks.push(...summaryRows(summary, line, plain));
     const preview = inputPreview(
       options.guard === undefined
         ? prompt.input
         : guardedStrings(prompt.input, keptBy(options.guard), true),
     );
     const open = options.inWindow === true && preview !== null;
+    // What the allow runs, whole and open: the line it stands for may be cut.
+    // In a window the input lies open below, the command in it.
+    const command = open ? null : shownCommand(prompt.tool, prompt.input);
+    blocks.push(
+      ...summaryRows(summary, command === null ? line : summary.verb, plain),
+    );
+    if (command !== null) {
+      blocks.push(preformatted(clip(command.trim(), INPUT_PREVIEW_MAX)));
+    }
     // What lies open below needs no first lines of it here.
     if (summary.excerpt !== null && !open) {
       blocks.push(preformatted(summary.excerpt));
@@ -1063,9 +1077,16 @@ function settledSummary(display: DecisionDisplay, locale: UserLocale): string {
   if (display.kind === "push") {
     return `${display.repositoryName ?? display.repositoryId} ← ${shortCommit(display.gitCommit)} · ${shortBranch(display.targetBranch)}`;
   }
-  return summaryLine(
-    summarizeToolRequest(display.tool, display.input, display.context, locale),
+  const summary = summarizeToolRequest(
+    display.tool,
+    display.input,
+    display.context,
+    locale,
   );
+  const line = summaryLine(summary);
+  return summary.folder === undefined
+    ? line
+    : `${line}\n${namedValue(summary.folder)}`;
 }
 
 type SlackCard = { text: string; blocks: unknown[] };

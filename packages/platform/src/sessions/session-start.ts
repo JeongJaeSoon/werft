@@ -26,7 +26,13 @@ import {
 import { sessionExtensionsOf } from "../extensions/index.ts";
 import { operatorUnmetered } from "../limits/index.ts";
 import { payloadHash } from "../payload-hash.ts";
-import { deriveSessionTitle } from "../titles/index.ts";
+import {
+  deriveSessionTitle,
+  hasSlackNotation,
+  readableSlackText,
+  slackTextWithoutNames,
+  unnamedInTitle,
+} from "../titles/index.ts";
 import { namedRelease, type SessionStartRequest } from "./named-release.ts";
 import { notRunnable } from "./not-runnable.ts";
 import type {
@@ -45,7 +51,11 @@ import type {
   sessionServiceKit,
 } from "./session-service-deps.ts";
 import { startShareOf } from "./session-share-service.ts";
+import { startChannelReads } from "./session-start-channel-reads.ts";
 import { startRepositoryRefusal } from "./start-repositories.ts";
+
+/** The longest a start waits for the names in its title. */
+const TITLE_NAMES_WAIT_MS = 1_000;
 
 /** Starting a session: the release it pins, who may start it, and on what. */
 export function sessionStart(
@@ -146,6 +156,35 @@ export function sessionStart(
     // that does not reach this agent, a requester gone) is something a missing
     // release never reaches, so it says what a missing release says.
     throw NOT_FOUND();
+  }
+
+  /** The title cut from a text; its Slack names are the ones anybody may read. */
+  async function derivedTitle(
+    text: string,
+    workspaceId: string,
+    agentId: string,
+  ): Promise<string | null> {
+    if (!hasSlackNotation(text)) return deriveSessionTitle(text);
+    const { textNamer } = startChannelReads(deps.slackChannels);
+    const { promise: late, resolve } = Promise.withResolvers<string>();
+    const timer = setTimeout(
+      () => resolve(slackTextWithoutNames(text)),
+      TITLE_NAMES_WAIT_MS,
+    );
+    try {
+      return deriveSessionTitle(
+        await Promise.race([
+          readableSlackText(
+            text,
+            textNamer(workspaceId, agentId, null),
+            unnamedInTitle,
+          ),
+          late,
+        ]),
+      );
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   return {
@@ -398,7 +437,11 @@ export function sessionStart(
           : { handoffId: input.handoffId }),
         title:
           input.body.title === undefined
-            ? deriveSessionTitle(input.titleFrom ?? input.body.message)
+            ? await derivedTitle(
+                input.titleFrom ?? input.body.message,
+                actor.ownerId,
+                release.agent_id,
+              )
             : normalizeSessionTitle(input.body.title),
         titleSource: input.body.title === undefined ? "derived" : "user",
         repository: !runnable

@@ -169,10 +169,24 @@
           {
             "text": {
               "emoji": false,
-              "text": "Run a command: ls",
+              "text": "Run a command",
               "type": "plain_text"
             },
             "type": "section"
+          },
+          {
+            "elements": [
+              {
+                "elements": [
+                  {
+                    "text": "ls",
+                    "type": "text"
+                  }
+                ],
+                "type": "rich_text_preformatted"
+              }
+            ],
+            "type": "rich_text"
           },
           {
             "child_blocks": [

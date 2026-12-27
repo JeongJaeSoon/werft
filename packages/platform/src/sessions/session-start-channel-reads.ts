@@ -5,6 +5,7 @@ import type {
   ConversationChannels,
   SearchedChannels,
 } from "../access-control/index.ts";
+import { readableSlackText, type SlackNamer } from "../titles/index.ts";
 import type {
   SearchedStartChannels,
   SessionStartChannels,
@@ -129,23 +130,95 @@ export function startChannelReads(namer: SessionStartChannels | undefined) {
     );
   }
 
+  /** The names an agent's Slack texts are read with, each asked once. */
+  function textNamer(
+    workspaceId: string,
+    agentId: string,
+    viewerUserId: string | null,
+  ): SlackNamer {
+    const once = (ask: (id: string) => Promise<string | null>) => {
+      const asked = new Map<string, Promise<string | null>>();
+      return (id: string) => {
+        const answer = asked.get(id) ?? ask(id).catch(() => null);
+        asked.set(id, answer);
+        return answer;
+      };
+    };
+    return {
+      person: once(
+        async (userId) =>
+          (await namer?.personName?.({ workspaceId, agentId, userId })) ?? null,
+      ),
+      channel: once(
+        async (channelId) =>
+          (
+            await namer?.named({
+              workspaceId,
+              agentId,
+              channelId,
+              viewerUserId,
+            })
+          )?.name ?? null,
+      ),
+    };
+  }
+
+  /**
+   * What people wrote in Slack, as they read it there. A name the caller is
+   * not told stays its id, with no label, for the screen to put in words.
+   */
+  async function wordsOf(actor: Caller, turns: readonly TurnRecord[]) {
+    const namers = new Map<string, SlackNamer>();
+    return Promise.all(
+      turns.map(async ({ slackPlace, message, person_message, brief }) => {
+        if (!slackPlace) return {};
+        const { agentId } = slackPlace;
+        const names =
+          namers.get(agentId) ??
+          textNamer(actor.ownerId, agentId, nameViewerOf(actor));
+        namers.set(agentId, names);
+        const read = (text: string) =>
+          readableSlackText(text, names, (sign, id) => `<${sign}${id}>`);
+        return {
+          message: await read(message),
+          ...(person_message == null
+            ? {}
+            : { person_message: await read(person_message) }),
+          ...(brief === undefined
+            ? {}
+            : {
+                brief: {
+                  goal: await read(brief.goal),
+                  done_when:
+                    brief.done_when === null
+                      ? null
+                      : await read(brief.done_when),
+                },
+              }),
+        };
+      }),
+    );
+  }
+
   /** The turns as shown: the channel and the bot of each named. */
   async function shownTurnsOf<T extends TurnRecord>(
     actor: Caller,
     turns: readonly T[],
   ) {
-    const [channels, bots] = await Promise.all([
+    const [channels, bots, words] = await Promise.all([
       startChannelsOf(
         actor,
         turns.map((turn) => turn.slackPlace),
       ),
       botNamesOf(actor, turns),
+      wordsOf(actor, turns),
     ]);
     return turns.map(
       ({ slackPlace: _place, slackBot: _bot, ...turn }, index) => {
         const name = bots[index];
         return {
           ...turn,
+          ...words[index],
           slack_channel: channels[index] ?? null,
           ...(turn.requester && name
             ? { requester: { ...turn.requester, name } }
@@ -155,5 +228,11 @@ export function startChannelReads(namer: SessionStartChannels | undefined) {
     );
   }
 
-  return { answersOf, startChannelsOf, startChannelOf, shownTurnsOf };
+  return {
+    answersOf,
+    startChannelsOf,
+    startChannelOf,
+    shownTurnsOf,
+    textNamer,
+  };
 }

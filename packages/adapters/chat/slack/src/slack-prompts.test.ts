@@ -378,6 +378,7 @@ describe("Slack prompt cards", () => {
       "section",
       "section",
       "section",
+      "rich_text",
       "container",
       "actions",
       "context",
@@ -386,6 +387,8 @@ describe("Slack prompt cards", () => {
       type: "section",
       text: { type: "plain_text", text: "명령 실행", emoji: false },
     });
+    // The command itself is open, not only what the agent says of it.
+    expect(JSON.stringify(blocks[3])).toContain("npm test");
     expect(blocks[2]).toEqual({
       type: "section",
       text: {
@@ -394,7 +397,7 @@ describe("Slack prompt cards", () => {
         emoji: false,
       },
     });
-    const folded = blocks[3] as {
+    const folded = blocks[4] as {
       is_collapsible: boolean;
       default_collapsed: boolean;
       title: { type: string; text: string };
@@ -411,7 +414,7 @@ describe("Slack prompt cards", () => {
     );
     expect(JSON.stringify(folded)).toContain("npm test");
     expect(text).toBe(
-      `<@U0ASKER> 도구 사용 허용이 필요해요\n명령 실행: Run the tests\n<${LINK}|웹에서 열기>`,
+      `<@U0ASKER> 도구 사용 허용이 필요해요\n명령 실행: npm test\n<${LINK}|웹에서 열기>`,
     );
   });
 

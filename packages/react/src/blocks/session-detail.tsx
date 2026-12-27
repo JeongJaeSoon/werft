@@ -1089,7 +1089,7 @@ export function SessionDetail({
               ? undefined
               : first.source_deleted_at || first.message === ""
                 ? t("session.sourceDeleted")
-                : instructionOf(first)
+                : instructionOf(first, t)
           }
           share={share.data}
           shareFailure={shareFailure}

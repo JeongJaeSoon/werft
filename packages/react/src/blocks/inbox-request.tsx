@@ -425,7 +425,7 @@ export function InboxContext({
   speakers,
   clock,
 }: InboxContextProps): JSX.Element | null {
-  const { formatMessage } = useBlockText();
+  const { t, formatMessage } = useBlockText();
   const { renderLink } = useWerft();
   const { events } = useSessionEvents(sessionId, true);
   const turns = useSessionTurns(sessionId, true);
@@ -440,7 +440,7 @@ export function InboxContext({
                 id: item.id,
                 at: item.at,
                 who: item.turn.created_by?.display_name || speakers.you,
-                text: instructionOf(item.turn),
+                text: instructionOf(item.turn, t),
               },
             ];
       }

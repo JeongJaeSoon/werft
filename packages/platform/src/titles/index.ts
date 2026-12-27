@@ -8,3 +8,10 @@ export {
   titleRequestLimits,
   titleRun,
 } from "./session-titler.ts";
+export {
+  hasSlackNotation,
+  readableSlackText,
+  type SlackNamer,
+  slackTextWithoutNames,
+  unnamedInTitle,
+} from "./slack-words.ts";
