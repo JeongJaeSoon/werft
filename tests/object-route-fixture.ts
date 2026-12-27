@@ -51,7 +51,7 @@ type ObjectRouteSession = {
   sessionId: string;
   claim(): Promise<string>;
   /** The last claim's egress trace ID. */
-  reportToken(): string;
+  egressTraceId(): string;
   /**
    * An internal address TEST_OWNER's workspace allows, for every agent, with
    * this session put in that workspace: one accepted without an actor has
@@ -182,7 +182,7 @@ export async function startObjectRouteFixture(options: {
     let report = "";
     return {
       sessionId,
-      reportToken: () => report,
+      egressTraceId: () => report,
       async allowDestination(host, port) {
         await db
           .update(schema.sessions)

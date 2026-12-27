@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
 import type { ClaudeRuntimeConfig } from "./config.ts";
 import {
   engineApiKey,
@@ -38,7 +37,7 @@ const mirror = {
   },
 };
 
-const formerTraceId = () => `wed_${randomBytes(32).toString("base64url")}`;
+const traceId = () => `egress-trace-${crypto.randomUUID()}`;
 
 /**
  * The header fields of the first request real git sends its proxy when it
@@ -98,7 +97,7 @@ describe.skipIf(Bun.which("git") === null && process.env.CI === undefined)(
   "real git in the engine's environment",
   () => {
     test("sends the egress trace ID to the proxy with its first request", async () => {
-      const trace = `egress-trace-${crypto.randomUUID()}`;
+      const trace = traceId();
       const fields = await gitProxyRequest((proxy) =>
         runtimeEnvironment(
           { ...baseConfig, egressTraceId: trace },
@@ -110,20 +109,7 @@ describe.skipIf(Bun.which("git") === null && process.env.CI === undefined)(
       );
     }, 20_000);
 
-    test("sends one of the former shape as the password", async () => {
-      const token = formerTraceId();
-      const fields = await gitProxyRequest((proxy) =>
-        runtimeEnvironment(
-          { ...baseConfig, egressTraceId: token },
-          { HTTPS_PROXY: proxy, https_proxy: proxy },
-        ),
-      );
-      expect(fields.get("proxy-authorization")).toBe(
-        `Basic ${btoa(`werft:${token}`)}`,
-      );
-    }, 20_000);
-
-    test("sends the proxy no credentials when the attempt has no token", async () => {
+    test("sends the proxy no credentials when the attempt has no trace id", async () => {
       const fields = await gitProxyRequest((proxy) =>
         runtimeEnvironment(baseConfig, {
           HTTPS_PROXY: proxy,
@@ -370,8 +356,9 @@ describe("runtime profiles", () => {
   });
 
   test("puts the egress trace ID into the proxy variables and not the bypass list", () => {
+    const trace = traceId();
     const environment = runtimeEnvironment(
-      { ...baseConfig, egressTraceId: "wed_marker" },
+      { ...baseConfig, egressTraceId: trace },
       {
         PATH: "/bin",
         HTTPS_PROXY: "http://egress-proxy:3128",
@@ -380,22 +367,20 @@ describe("runtime profiles", () => {
       },
     );
     expect(environment.HTTPS_PROXY).toBe(
-      "http://werft:wed_marker@egress-proxy:3128/",
+      `http://${trace}:none@egress-proxy:3128/`,
     );
     expect(environment.http_proxy).toBe(
-      "http://werft:wed_marker@egress-proxy:3128/",
+      `http://${trace}:none@egress-proxy:3128/`,
     );
     expect(environment.NO_PROXY).toBe("localhost");
     expect("HTTP_PROXY" in environment).toBe(false);
   });
 
-  test("tells git to send that token as Basic at once, and nothing when there is no token", () => {
+  test("tells git to send the trace id as Basic at once, and nothing when there is none", () => {
     const host = { PATH: "/bin", HTTPS_PROXY: "http://egress-proxy:3128" };
     expect(
-      runtimeEnvironment(
-        { ...baseConfig, egressTraceId: formerTraceId() },
-        host,
-      ).GIT_HTTP_PROXY_AUTHMETHOD,
+      runtimeEnvironment({ ...baseConfig, egressTraceId: traceId() }, host)
+        .GIT_HTTP_PROXY_AUTHMETHOD,
     ).toBe("basic");
     expect(
       "GIT_HTTP_PROXY_AUTHMETHOD" in runtimeEnvironment(baseConfig, host),

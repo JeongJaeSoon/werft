@@ -254,7 +254,7 @@ describe("[보안] a web_search_off refusal", () => {
     expect(await db.select().from(egressDenials)).toEqual([]);
   });
 
-  test("a provider token keeps no other refusal, and a report token no web_search_off", async () => {
+  test("a provider token keeps no other refusal, and a trace id no web_search_off", async () => {
     const one = await claimedIn({ web_search: false });
     const provider = await hashOf(one.scope.attempt_id, "provider");
     const report = await hashOf(one.scope.attempt_id, "egress_report");

@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -63,15 +62,11 @@ describe("values already handed out", () => {
     expect(mint("conversationRelayKey")).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  test("the proxy reads back each shape of a trace id the worker writes", () => {
-    const { prefix, reads } = WIRE_VALUES.egressTraceId;
-    const lost = [prefix, ...reads].filter((start) => {
-      const trace = `${start}${randomBytes(32).toString("base64url")}`;
-      const { username, password } = egressTraceCredentialsOf(trace);
-      const field = `Basic ${btoa(`${username}:${password}`)}`;
-      return egressTraceIdOf(field) !== trace;
-    });
-    expect(lost).toEqual([]);
+  test("the proxy reads back a trace id the worker writes", () => {
+    const trace = mint("egressTraceId");
+    const { username, password } = egressTraceCredentialsOf(trace);
+    const field = `Basic ${btoa(`${username}:${password}`)}`;
+    expect(egressTraceIdOf(field)).toBe(trace);
   });
 });
 

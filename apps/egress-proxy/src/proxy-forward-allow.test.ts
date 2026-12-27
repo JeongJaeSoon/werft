@@ -43,7 +43,7 @@ const recording: ProxyLogger = {
   },
 };
 
-const basic = (password: string) => `Basic ${btoa(`werft:${password}`)}`;
+const basic = (user: string) => `Basic ${btoa(`${user}:none`)}`;
 
 const PUBLIC = {
   decision: "allow",

@@ -1275,35 +1275,11 @@ describe("the claim's bound egress trace ID on git's own calls", () => {
     return { proxyAuthorization, server };
   }
 
-  const formerTraceId = () => `wed_${randomBytes(24).toString("base64url")}`;
   const traceId = () => `egress-trace-${crypto.randomUUID()}`;
   const LISTED = "http://listed.example.test/repo.git";
 
-  test("a clone's every request names the trace id as the user beside none", async () => {
+  test("a clone's every request names the trace id as the user beside none, and sends no credentials once the bind failed", async () => {
     const trace = traceId();
-    const { proxyAuthorization, server } = serveAsProxy();
-    try {
-      await new GitWorkspace(
-        root,
-        ["CLAUDE.md"],
-        null,
-        DEFAULT_ATTACH_LIMITS,
-        () => trace,
-      ).prepare({
-        descriptor: descriptor(LISTED),
-        restore: null,
-        signal: new AbortController().signal,
-      });
-      expect(proxyAuthorization.length).toBeGreaterThan(0);
-      const expected = `Basic ${btoa(`${trace}:none`)}`;
-      expect(proxyAuthorization.every((sent) => sent === expected)).toBe(true);
-    } finally {
-      server.stop(true);
-    }
-  });
-
-  test("one of the former shape rides the proxy variables as the password from the first request; none once the bind failed", async () => {
-    const token = formerTraceId();
     const { proxyAuthorization, server } = serveAsProxy();
     const signal = new AbortController().signal;
     try {
@@ -1312,14 +1288,13 @@ describe("the claim's bound egress trace ID on git's own calls", () => {
         ["CLAUDE.md"],
         null,
         DEFAULT_ATTACH_LIMITS,
-        () => token,
+        () => trace,
       ).prepare({ descriptor: descriptor(LISTED), restore: null, signal });
       expect(proxyAuthorization.length).toBeGreaterThan(0);
-      // Compared, never shown: a failure prints no token.
-      const expected = `Basic ${btoa(`werft:${token}`)}`;
+      const expected = `Basic ${btoa(`${trace}:none`)}`;
       expect(proxyAuthorization.every((sent) => sent === expected)).toBe(true);
 
-      // A claim whose bind failed keeps no token: git goes as before.
+      // A claim whose bind failed keeps no trace id: git goes as before.
       proxyAuthorization.length = 0;
       await new GitWorkspace(root, ["CLAUDE.md"]).prepare({
         descriptor: descriptor(LISTED),

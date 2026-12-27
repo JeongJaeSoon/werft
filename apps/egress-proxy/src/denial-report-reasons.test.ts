@@ -13,7 +13,7 @@ const silent: ProxyLogger = {
   warn() {},
 };
 
-const token = `wed_${crypto.randomUUID().replaceAll("-", "")}`;
+const token = `egress-trace-${crypto.randomUUID().replaceAll("-", "")}`;
 
 /** A fake authorizer that answers each report by `answer`, and keeps them. */
 function reportsTo(answer: (body: Record<string, unknown>) => number) {

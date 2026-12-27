@@ -40,7 +40,7 @@ const silent: ProxyLogger = {
 };
 
 const TOKEN = mint("egressTraceId");
-const basic = (password: string) => `Basic ${btoa(`werft:${password}`)}`;
+const basic = (user: string) => `Basic ${btoa(`${user}:none`)}`;
 // Without `keep-alive` the proxy does not keep the upstream connection.
 const ANSWER =
   "HTTP/1.1 200 OK\r\nconnection: keep-alive\r\ncontent-length: 2\r\n\r\nok";
