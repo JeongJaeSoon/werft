@@ -653,6 +653,34 @@ describe("a change of some settings", () => {
     });
   });
 
+  test("tools and files turn on only in a shared channel, and only those the workspace allows", async () => {
+    const allow = (tools: boolean, files: boolean) =>
+      client.query("UPDATE workspaces SET settings = $2 WHERE id = $1", [
+        workspaceId,
+        { shared_channel_tools: tools, shared_channel_files: files },
+      ]);
+    const outcomes = async () => [
+      (await store().change({ ...at(), sharedTools: true })).outcome,
+      (await store().change({ ...at(), sharedFiles: true })).outcome,
+    ];
+    await allow(true, true);
+    expect(await outcomes()).toEqual(["not_shared", "not_shared"]);
+    await seat("mention", true);
+    expect(await outcomes()).toEqual(["set", "set"]);
+    await allow(true, false);
+    expect(await outcomes()).toEqual(["set", "workspace_off"]);
+    await allow(false, true);
+    expect(await outcomes()).toEqual(["workspace_off", "set"]);
+    // Turning one off is never refused.
+    expect(await store().change({ ...at(), sharedTools: false })).toMatchObject(
+      {
+        outcome: "set",
+        binding: { sharedTools: false, sharedFiles: true },
+      },
+    );
+    await allow(false, false);
+  });
+
   test("a moved home stays moved, and a change that names the home moves it", async () => {
     const other = "C0OTHER";
     await store().change({ ...at(), home: true });

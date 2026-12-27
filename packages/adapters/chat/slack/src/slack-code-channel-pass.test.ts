@@ -158,7 +158,8 @@ const run = () =>
       showPullRequest: async (_token, input) => step("tab", undefined)(input),
     },
     codeChannels: { ofLink: async () => mayShow },
-    sharingOf: async () => sharing,
+    // The agent may be called in a shared channel, and no more.
+    sharingOf: async (_row, use) => (use === "call" ? "internal" : sharing),
     outsidersIn: async () => "absent",
     readByMembersOnly: async () => true,
     channelReads: {

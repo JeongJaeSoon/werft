@@ -91,8 +91,11 @@ function rig(
       membership: async () =>
         (options.inChannel ?? true) ? "member" : "not_member",
     } as never,
-    sharingOf: async () =>
-      options.sharing === undefined ? "internal" : options.sharing,
+    // The agent may be called in a shared channel, and tells nothing there.
+    sharingOf: async (_turn, use) =>
+      options.sharing === undefined || use === "call"
+        ? "internal"
+        : options.sharing,
     outsidersIn: async () => (options.outsiders ?? "absent") as never,
     workOf: async () => work,
     askerOf: async () => ({

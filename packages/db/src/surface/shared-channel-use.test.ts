@@ -12,18 +12,21 @@ import * as schema from "../schema.ts";
 import {
   routines,
   sessionLinks,
+  sessions,
   slackOutbox,
   surfaceBindings,
   turns,
   workspaces,
 } from "../schema.ts";
 import { attemptRestores } from "../sessions/attempt-requesters.ts";
+import { conversationTurnOf } from "../testing/memory-scenes.ts";
 import {
   type RoutineWorld,
   routineInput,
   routineWorld,
 } from "../testing/routines.ts";
 import { externalSharingRecords } from "./external-sharing.ts";
+import { createPostgresSharedChannelReader } from "./shared-channel-use.ts";
 
 let client: PGlite;
 let db: Database;
@@ -139,6 +142,64 @@ describe("whether a session's channel lets it use connected tools", () => {
     });
     expect(await place()).toBe("channel_off");
   });
+
+  test("a thread is judged by the agent's live binding of its channel, and not known where there is none", async () => {
+    await setBinding({
+      externalShared: false,
+      externalSharedAt: new Date(),
+      status: "revoked",
+      revokedAt: new Date(),
+    });
+    expect(await place()).toBe("unconfirmed");
+    await db.insert(surfaceBindings).values({
+      id: randomUUID(),
+      workspaceId: world.workspaceId,
+      agentId: world.agentId,
+      surface: "slack",
+      installationId: world.installationId,
+      externalSurfaceId: "C1",
+      surfaceKind: "public_channel",
+      mode: "on",
+      ceilingActions: [],
+      ceilingDisclosure: "summary",
+      externalShared: false,
+      externalSharedAt: new Date(),
+    });
+    expect(await place()).toBe("open");
+  });
+
+  test("a session in no thread whose parent's channel has no live binding is not known", async () => {
+    const { workspaceId, agentId, sessionId } = world;
+    const { scope } = await conversationTurnOf(
+      db,
+      { workspaceId, agentId, userId: randomUUID() },
+      { teamId: "T1", channelId: "C1" },
+    );
+    await db
+      .update(sessions)
+      .set({ parentConversationId: scope.conversation_id })
+      .where(eq(sessions.id, sessionId));
+    await db.delete(sessionLinks).where(eq(sessionLinks.sessionId, sessionId));
+    await setBinding({ externalShared: false, externalSharedAt: new Date() });
+    expect(await place()).toBe("open");
+    await setBinding({ status: "revoked", revokedAt: new Date() });
+    expect(await place()).toBe("unconfirmed");
+  });
+});
+
+test("a channel's own switches are its live binding's, and off where it has none", async () => {
+  const own = async () =>
+    (
+      await createPostgresSharedChannelReader(db).switchesOf({
+        workspaceId: world.workspaceId,
+        agentId: world.agentId,
+        channelId: "C1",
+      })
+    ).channel;
+  await setBinding({ sharedTools: true, sharedFiles: true });
+  expect(await own()).toEqual({ tools: true, files: true });
+  await setBinding({ status: "revoked", revokedAt: new Date() });
+  expect(await own()).toEqual({ tools: false, files: false });
 });
 
 describe("another organization comes to share a channel", () => {
@@ -219,6 +280,16 @@ describe("another organization comes to share a channel", () => {
     expect((await readBinding()).since?.getTime()).toBeGreaterThan(
       first?.getTime() ?? 0,
     );
+  });
+
+  test("a thread whose work ended just before is left too, as late answers would still go there", async () => {
+    await db.update(sessionLinks).set({
+      revokedAt: null,
+      closedAt: new Date(),
+      closedReason: "completed",
+    });
+    await hear(true, at(-500), ["T2"]);
+    expect((await state()).detached).toBe(true);
   });
 
   test("one that leaves, or word of a share that names no organization, stops nothing", async () => {

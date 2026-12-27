@@ -528,22 +528,22 @@ test("a channel another organization shares sends the workspace's own key, and n
 
 test("who asked is judged after Slack is asked about the channel", async () => {
   const bearer = field();
-  const from: Partial<ApiConnectionCaller> = {};
-  const { ask, read } = setUp({
-    fields: [bearer],
-    keys: { workspace: new Map([[1, realValue()]]) },
-    caller: from,
-    tools: async () => {
-      // A guest's turn started while Slack was being asked.
-      from.attemptRequesters = "outside";
-      return { refused: null, shared: false };
-    },
-  });
-  expect(await ask({ authorization: `Bearer ${standInOf(bearer)}` })).toEqual({
-    decision: "deny",
-    reason: "place",
-  });
-  expect(read).toEqual([]);
+  // A guest's turn started, or the attempt ended, while Slack was asked.
+  for (const after of [{ attemptRequesters: "outside" }, null] as const) {
+    const options: Parameters<typeof setUp>[0] = {
+      fields: [bearer],
+      keys: { workspace: new Map([[1, realValue()]]) },
+      tools: async () => {
+        options.caller = after;
+        return { refused: null, shared: false };
+      },
+    };
+    const { ask, read } = setUp(options);
+    expect(await ask({ authorization: `Bearer ${standInOf(bearer)}` })).toEqual(
+      { decision: "deny", reason: "place" },
+    );
+    expect(read).toEqual([]);
+  }
 });
 
 test("no key is answered when its row cannot be written", async () => {
@@ -682,6 +682,15 @@ describe("[보안] a session's own requests to GitHub's API", () => {
     [{ caller: { requesterSlackKind: "unknown" } }, {}, "place"],
     [{ caller: { attemptRequesters: "outside" } }, {}, "place"],
     [{ caller: { attemptRequesters: "none" } }, {}, "place"],
+    [
+      {
+        tools: async (): ReturnType<SessionToolsGate> => ({
+          refused: "shared_tools_channel_off",
+        }),
+      },
+      {},
+      "place",
+    ],
     [
       {},
       { refusal: async (): Promise<"access_lost"> => "access_lost" },

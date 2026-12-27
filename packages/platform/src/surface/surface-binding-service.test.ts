@@ -309,6 +309,17 @@ describe("a change of some of a Slack channel's settings", () => {
     expect(sharingAsked).toEqual([]);
   });
 
+  test("turning tools or files on in a shared channel asks Slack first who shares it", async () => {
+    for (const change of [{ shared_tools: true }, { shared_files: true }]) {
+      const { bindings, changes, sharingAsked } = changing("external");
+      await bindings.patchSlackBinding(caller, AGENT, {
+        channel_id: "C0OPS",
+        ...change,
+      });
+      expect([sharingAsked, changes.length]).toEqual([["C0OPS"], 1]);
+    }
+  });
+
   test("it refuses what the whole save refuses, before the store", async () => {
     const shared = changing("external");
     const guest = changing("internal", "present");

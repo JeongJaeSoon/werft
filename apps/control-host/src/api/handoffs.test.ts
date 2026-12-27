@@ -316,6 +316,21 @@ describe("who the work is done for", () => {
     },
   );
 
+  test("the receiver's session starts told of the giver, whose channel's switches it is judged by", async () => {
+    await handIn(db, world);
+    const givers: unknown[] = [];
+    await passOf(db, {
+      ...world.sessions,
+      createSession: (
+        ...input: Parameters<typeof world.sessions.createSession>
+      ) => {
+        givers.push(input[1].giverAgentId);
+        return world.sessions.createSession(...input);
+      },
+    }).runOnce();
+    expect(givers).toEqual([world.giver.agentId]);
+  });
+
   test("only the giver's session's viewers see the receiver's", async () => {
     const id = await handIn(db, world);
     await pass();

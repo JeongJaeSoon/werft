@@ -837,17 +837,21 @@ describe("the channel's sharing, told before a session's MCP calls are judged on
     expect(asked).toEqual([]);
   });
 
-  test("Slack not answering leaves the input decided as it was", async () => {
+  test("Slack not answering leaves the input decided as it was, save where shared channels take no calls", async () => {
     link("U0B", 1);
-    const decided = await judge(
-      input(slackUser("U0B"), {
-        binding: { sharingObservedAt: null },
-        observeSharing: async () => {
-          throw new Error("slack down");
-        },
-      }),
-    );
-    expect(decided.decision.outcome).toBe("allow");
+    const unanswered = async (sharedCalls: boolean) => {
+      const { decision } = await judge(
+        input(slackUser("U0B"), {
+          binding: { sharingObservedAt: null, sharedCalls },
+          observeSharing: async () => {
+            throw new Error("slack down");
+          },
+        }),
+      );
+      return decision.outcome;
+    };
+    expect(await unanswered(true)).toBe("allow");
+    expect(await unanswered(false)).toBe("deny");
   });
 
   test("the caller keeps who the person is to the workspace, for the turn's requester", async () => {

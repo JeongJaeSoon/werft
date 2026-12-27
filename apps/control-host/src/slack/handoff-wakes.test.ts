@@ -631,6 +631,13 @@ describe("[보안] as it comes back, the server asks again", () => {
       },
     ],
     [
+      "another organization came into the channel since the work was handed on",
+      () =>
+        sql(
+          "UPDATE surface_bindings SET external_shared = true, shared_since = now()",
+        ),
+    ],
+    [
       "the person who asked was deactivated",
       () =>
         sql(

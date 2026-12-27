@@ -328,6 +328,8 @@ test("a post waits to learn who shares its channel, and a private notice does no
 
 test.each([
   ["reply", "call", "channel_shared"],
+  // One that names no person goes to the whole thread.
+  ["notice", "call", "channel_shared"],
   ["routine_notice", "call", "channel_shared"],
   ["budget_notice", "recall", "channel_shared"],
   ["thread_post", "own_account", "channel_shared"],

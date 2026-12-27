@@ -1033,7 +1033,7 @@ test("a member or an API key is refused the review switch before the body is rea
   expect(reviewWrites).toEqual([]);
 });
 
-test("an API key is refused the review switch even by a policy that allows it, so the actor stays a person", async () => {
+test("an API key is refused the review switch and the shared channels' even by a policy that allows it, so the actor stays a person", async () => {
   const allowing: AuthorizationPolicy = {
     authorize: async () => ({
       outcome: "allow",
@@ -1064,22 +1064,36 @@ test("an API key is refused the review switch even by a policy that allows it, s
   });
   reviewAll.set(WORKSPACE, false);
   reviewWrites.length = 0;
-  const response = await permissive.request(
-    `/v1/workspaces/${WORKSPACE}/personal-mcp-review`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${key.plaintext}`,
-        [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
-        "Content-Type": "application/json",
+  sharedChannelsWrites.length = 0;
+  for (const [path, body] of [
+    ["personal-mcp-review", { personal_mcp_review_all: true }],
+    [
+      "shared-channels",
+      {
+        shared_channel_calls: true,
+        shared_channel_tools: true,
+        shared_channel_files: true,
       },
-      body: JSON.stringify({ personal_mcp_review_all: true }),
-    },
-  );
-  expect(response.status).toBe(403);
-  expect(await errorCode(response)).toBe("FORBIDDEN");
+    ],
+  ] as const) {
+    const response = await permissive.request(
+      `/v1/workspaces/${WORKSPACE}/${path}`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${key.plaintext}`,
+          [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      },
+    );
+    expect(response.status).toBe(403);
+    expect(await errorCode(response)).toBe("FORBIDDEN");
+  }
   expect(reviewAll.get(WORKSPACE)).toBe(false);
   expect(reviewWrites).toEqual([]);
+  expect(sharedChannelsWrites).toEqual([]);
 });
 
 test("the review switch takes a boolean and nothing else", async () => {

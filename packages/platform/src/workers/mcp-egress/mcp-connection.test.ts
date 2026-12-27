@@ -193,7 +193,8 @@ describe("whose connection a workspace MCP call goes out on", () => {
       tools: ["mcp__docs__search"],
       toolBlocks: {},
     } as const;
-    for (const over of [{}, { personConnection }]) {
+    const audience = { kind: "personal", insideAgent: true } as const;
+    for (const over of [{}, { personConnection, audience }]) {
       const at = world(over as never, undefined, false, async () => ({
         refused: null,
         shared: true,
