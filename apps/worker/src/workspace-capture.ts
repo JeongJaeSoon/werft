@@ -35,6 +35,11 @@ import {
   originUpstream,
   type SessionHistory,
 } from "./capture-history.ts";
+import {
+  checkSubmodules,
+  gitlinksIn,
+  givenSubmodules,
+} from "./capture-submodules.ts";
 import { readStashes } from "./checkpoint-stash.ts";
 import { digestFile, hashParts } from "./file-digests.ts";
 import type { GitExtras } from "./git-environment.ts";
@@ -86,6 +91,8 @@ export type WorkspaceCapture = {
    * them, since every restore writes those again.
    */
   ignored: { count: number; paths: string[] };
+  /** Submodules checked out here, whose folders a restore leaves empty. */
+  submodules?: string[];
   /**
    * Set when the bundle leaves out the remote's history: what the manifest's
    * `remoteBase` names, where `commits` are no more than `needs` so that a
@@ -342,9 +349,9 @@ const SNAPSHOT_IDENTITY = {
  * A workspace whose state this cannot represent exactly is refused, never
  * approximated: an unborn HEAD, a shallow or partial clone, sparse checkout,
  * a split index, unmerged paths, entries marked assume-unchanged or
- * skip-worktree (their disk content is not what `add -u` stages), tracked
- * submodules, untracked symlinks, a tracked path that is now a special file,
- * and untracked nested repositories. An untracked special file (a FIFO,
+ * skip-worktree (their disk content is not what `add -u` stages), a tracked
+ * submodule the session added or changed something in, untracked symlinks, a
+ * tracked path that is now a special file, and untracked nested repositories. An untracked special file (a FIFO,
  * say) is neither refused nor captured: git does not list it as untracked,
  * so it is left out, and a resumed session starts without it. Ignored
  * files are not captured at all — build output and dependencies, but also an
@@ -588,14 +595,21 @@ async function captureWorkspaceOnce(
     neutralized.push(...(await filterOverrides(workspace)));
 
     const index = join(scratch, "index");
-    const early = await beforeStaging(runBytes, root, index, limits, signal);
-    if (typeof early !== "string") return early;
-    const headCommit = early;
+    const pin = input.instructions;
+    const early = await beforeStaging(
+      runBytes,
+      root,
+      index,
+      limits,
+      signal,
+      pin,
+    );
+    if ("status" in early) return early;
+    const { headCommit, submodules } = early;
     await check(
       run(["init", "--quiet", "--bare", repository], {}),
       "init scratch",
     );
-    const pin = input.instructions;
     await writeFile(
       join(repository, "objects", "info", "alternates"),
       [join(gitDirectory, "objects"), pin?.objects]
@@ -626,7 +640,13 @@ async function captureWorkspaceOnce(
       : undefined;
     // No `.` pathspec: on an empty index (a local git whose engine wrote
     // nothing) it matches nothing, and git calls that an error.
-    let added = await stage(["add", "--update"]);
+    // Nor one submodule that is checked out: git would run another git inside
+    // it, under its own config, to say what `checkSubmodules` just has.
+    let added = await stage([
+      ...["add", "--update"],
+      ...(submodules.length === 0 ? [] : ["--", ":/"]),
+      ...submodules.map((path) => `:(top,exclude,literal)${path}`),
+    ]);
     if (added.code === 0) {
       added = await stage(["add", "--renormalize", "--", ":/"]);
     }
@@ -1096,6 +1116,7 @@ async function captureWorkspaceOnce(
         headCommit,
         fingerprint,
         ignored,
+        ...(submodules.length === 0 ? {} : { submodules }),
         ...(light === undefined
           ? {}
           : {
@@ -1176,8 +1197,9 @@ function captureGit(
 /**
  * What a capture refuses before it writes an object: HEAD with no commit,
  * an index past its size, a state it cannot represent, tracked files past
- * their sizes. Answers HEAD's commit when none of them stands. The index
- * is copied to `index` first, and every check reads the copy.
+ * their sizes, a submodule it cannot go without (`checkSubmodules`). Answers
+ * HEAD's commit and the submodules checked out when none of them stands. The
+ * index is copied to `index` first, and every check reads the copy.
  */
 async function beforeStaging(
   runBytes: CaptureGit,
@@ -1185,7 +1207,8 @@ async function beforeStaging(
   index: string,
   limits: WorkspaceCaptureLimits,
   signal: AbortSignal,
-): Promise<string | CaptureRefused> {
+  pin: InstructionsPin | undefined,
+): Promise<{ headCommit: string; submodules: string[] } | CaptureRefused> {
   const gitDirectory = join(root, ".git");
   const refused = (reason: string, overLimit = false): CaptureRefused =>
     overLimit
@@ -1210,7 +1233,44 @@ async function beforeStaging(
   if (problem !== undefined) return refused(problem);
   const staged = await trackedSizes(indexed, root, limits, signal);
   if (staged !== undefined) return refused(staged.reason, staged.overLimit);
-  return new TextDecoder().decode(head.stdout).trim();
+  const headCommit = new TextDecoder().decode(head.stdout).trim();
+  const text =
+    (run: CaptureGit, env: Record<string, string>): Git =>
+    async (args) => {
+      const result = await run(args, env);
+      return { ...result, stdout: new TextDecoder().decode(result.stdout) };
+    };
+  const links = gitlinksIn(
+    await required(
+      text(indexed, {})(["ls-files", "-z", "--stage"]),
+      "ls-files",
+    ),
+  );
+  if (links.size === 0) return { headCommit, submodules: [] };
+  const checked = await checkSubmodules({
+    root,
+    links,
+    given: await givenSubmodules(
+      text(runBytes, {
+        ...env,
+        ...(pin?.objects && { GIT_ALTERNATE_OBJECT_DIRECTORIES: pin.objects }),
+      }),
+      [...links.keys()],
+      pin?.commit,
+    ),
+    gitIn: async (at, repository) => {
+      const filters: Array<[string, string]> = [];
+      const git = text(captureGit(at, limits, signal, filters), {
+        GIT_DIR: repository,
+        GIT_WORK_TREE: at,
+      });
+      filters.push(...(await filterOverrides(git)));
+      return git;
+    },
+  });
+  return checked.status === "refused"
+    ? refused(checked.reason)
+    : { headCommit, submodules: checked.filled };
 }
 
 /**
@@ -1285,6 +1345,7 @@ export async function workspaceRefusal(input: {
   root: string;
   signal: AbortSignal;
   limits?: WorkspaceCaptureLimits;
+  instructions?: InstructionsPin;
   /** False skips the untracked files, for a capture that marks them first. */
   untracked?: boolean;
 }): Promise<string | undefined> {
@@ -1305,8 +1366,15 @@ export async function workspaceRefusal(input: {
       })),
     );
     const index = join(scratch, "index");
-    const early = await beforeStaging(runBytes, root, index, limits, signal);
-    if (typeof early !== "string") return early.reason;
+    const early = await beforeStaging(
+      runBytes,
+      root,
+      index,
+      limits,
+      signal,
+      input.instructions,
+    );
+    if ("status" in early) return early.reason;
     if (input.untracked === false) return undefined;
     const paths = await untrackedPaths(runBytes, root, index, limits);
     return Array.isArray(paths) ? undefined : paths.reason;

@@ -36,6 +36,16 @@ test("stash entries left out are stored beside the ignored paths, and read back 
   });
 });
 
+test("submodules that were checked out are read back by name, in all but the names that may not be shown", async () => {
+  const bytes = leftOutRecord({
+    ignored: { count: 0, paths: [] },
+    submodules: ["vendor/lib", "vendor/a`b"],
+  });
+  expect(await readAfter(new TextDecoder().decode(bytes), 0)).toEqual({
+    emptySubmodules: { count: 2, paths: ["vendor/lib"] },
+  });
+});
+
 test("entries git would not put back are counted with the ones the capture left out", async () => {
   expect(await readAfter(undefined, 3)).toEqual({
     stashLeftOut: { ignored: 0, overLimit: 0, skipped: 3 },

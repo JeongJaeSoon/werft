@@ -336,6 +336,7 @@ export async function restoreCheckpointTree(input: {
     "reset",
   );
   if (staged.index !== null) await putHead();
+  else await stageSubmodules(git, staged);
   const stashesSkipped = await restoreStashes(staged.stashes, (env) =>
     localGit(root, signal, env),
   );
@@ -379,6 +380,32 @@ export async function restoreCheckpointTree(input: {
     }
   }
   return { ...(kept === undefined ? {} : { kept }), staged, stashesSkipped };
+}
+
+/**
+ * Stages the commit of each submodule the snapshot has moved on from HEAD's.
+ * Its folder is empty after a restore, so the index alone can still say so.
+ */
+export async function stageSubmodules(
+  git: Git,
+  { head, worktree }: Pick<StagedCheckpoint, "head" | "worktree">,
+): Promise<void> {
+  const changed = await required(
+    git(["diff-tree", "-r", "-z", "--no-renames", head, worktree]),
+    "diff-tree",
+  );
+  const fields = changed.split("\0");
+  for (let at = 0; at + 1 < fields.length; at += 2) {
+    const [, mode, , oid] = (fields[at] ?? "").split(" ");
+    if (mode !== "160000") continue;
+    await check(
+      git([
+        ...["update-index", "--add", "--cacheinfo"],
+        `160000,${oid},${fields[at + 1]}`,
+      ]),
+      "update-index",
+    );
+  }
 }
 
 /**

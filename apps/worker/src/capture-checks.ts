@@ -43,11 +43,8 @@ export async function unrepresentable(
   for (const entry of staged.split("\0")) {
     if (entry === "") continue;
     const [meta = "", path = ""] = entry.split("\t");
-    const [mode, , stageNumber] = meta.split(" ");
+    const [, , stageNumber] = meta.split(" ");
     if (stageNumber !== "0") return `${path} has unresolved merge conflicts`;
-    if (mode === "160000") {
-      return `${path} is a submodule (a git worktree or clone inside the workspace, once added, is one; a branch made with git switch -c in the workspace itself is not)`;
-    }
   }
   const tagged = await required(git(["ls-files", "-z", "-v"]), "ls-files");
   for (const entry of tagged.split("\0")) {

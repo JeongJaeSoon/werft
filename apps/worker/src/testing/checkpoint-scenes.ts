@@ -85,6 +85,9 @@ const noise = (length: number) =>
 const TOKEN = /\b(?:own|theirs)-\d+\b/g;
 const tokensOf = (text: string) => new Set(text.match(TOKEN) ?? []);
 
+/** A submodule's repository is a folder beside the scene's. */
+const LOCAL = ["-c", "protocol.file.allow=always"];
+
 const FILES = ["a.txt", "b.txt", "dir/c.txt"] as const;
 const file = fc.constantFrom(...FILES);
 const save = fc.record({ do: fc.constant("save" as const) });
@@ -147,6 +150,8 @@ const step = fc.oneof(
         "tag",
         "others drop",
         "save fails",
+        "submodule",
+        "bump",
       ),
     }),
   },
@@ -161,6 +166,8 @@ export type Start = {
   byId: boolean;
   /** Whether the remote starts over after the last save. */
   gone: boolean;
+  /** Whether the repository has a submodule. */
+  submodule: boolean;
 };
 
 export const scene = fc.record({
@@ -169,6 +176,7 @@ export const scene = fc.record({
     large: fc.boolean(),
     byId: fc.boolean(),
     gone: fc.boolean(),
+    submodule: fc.boolean(),
   }),
   steps: fc.array(step, { minLength: 4, maxLength: 12 }),
 });
@@ -222,6 +230,8 @@ type Told = {
   head: string;
   branch: string | null;
   branches: string;
+  /** The commit each submodule is at. */
+  submodules: string;
   status: string;
   diff: string;
   staged: string;
@@ -253,6 +263,8 @@ class Scene {
   readonly #published = new Set<string>();
   /** Where resets and drops stop: at or above it is `large.bin`. */
   #floor = "";
+  /** The commit the repository came with for its submodule. */
+  #lib = "";
   /** The commit that brought `large.bin`. */
   #large: string | undefined;
 
@@ -369,6 +381,16 @@ class Scene {
     await git(scratch, ...init, this.other);
     await writeFile(join(this.other, "CLAUDE.md"), "rules\n");
     for (const path of FILES) await this.#write(this.other, path, "theirs");
+    if (this.start.submodule) {
+      const lib = join(this.root, "lib");
+      await git(scratch, ...init, lib);
+      await writeFile(join(lib, "lib.txt"), "lib\n");
+      await git(lib, "add", "--all");
+      await git(lib, "commit", "--quiet", "-m", "lib");
+      this.#lib = (await git(lib, "rev-parse", "HEAD")).trim();
+      await git(this.other, ...LOCAL, "submodule", "--quiet", "add", lib);
+      await git(lib, "commit", "--quiet", "--allow-empty", "-m", "newer");
+    }
     await this.#commit(this.other, "theirs.txt", "theirs");
     await git(this.other, "push", "--quiet", this.origin, "main");
     this.#generation = 1;
@@ -533,6 +555,17 @@ class Scene {
       case "tag":
         await this.#at("tag", this.#name("mark"));
         return;
+      case "submodule":
+        await this.#at(...LOCAL, "submodule", "--quiet", "update", "--init");
+        return;
+      case "bump":
+        if (!existsSync(join(this.workspace, "lib", ".git"))) return;
+        await git(
+          join(this.workspace, "lib"),
+          ...["checkout", "--quiet", "origin/main"],
+        );
+        await this.#at("add", "lib");
+        return;
       case "prune":
         await this.#at("reflog", "expire", "--expire=now", "--all");
         await this.#at("gc", "--quiet", "--prune=now");
@@ -597,6 +630,8 @@ class Scene {
   }
 
   async #publish() {
+    // A step that moved the workspace leaves a submodule's folder behind.
+    await this.#at(...LOCAL, "submodule", "--quiet", "update");
     const claim = await this.#claim();
     const ref = await this.#port.capture(ready, {
       scope: {
@@ -687,6 +722,7 @@ class Scene {
       head: (await this.#at("rev-parse", "HEAD")).trim(),
       branch: branch ?? null,
       branches,
+      submodules: await this.#at("ls-files", "--stage", "--", "lib"),
       status: await this.#at("status", "--porcelain"),
       diff: await this.#at("diff", "HEAD"),
       staged: await this.#at("diff", "--cached"),
@@ -814,6 +850,15 @@ class Scene {
         if (lost !== undefined && this.#published.has(word)) continue;
         silent.push(`${word} of ${name}`);
       }
+    }
+    if (
+      before.submodules !== "" &&
+      !before.submodules.includes(this.#lib) &&
+      before.submodules !== after.submodules &&
+      lost === undefined &&
+      !plan.replacedBase.kept.includes("lib")
+    ) {
+      silent.push(before.submodules);
     }
     expect(silent).toEqual([]);
     expect(stashes).toBe(before.stashes.split("\n").filter(Boolean).length);

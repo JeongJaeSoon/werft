@@ -77,6 +77,8 @@ export type RuntimeResumePlan =
        * from the workspace now: `count` in all, `paths` those to name.
        */
       unrestored?: { count: number; paths: string[] };
+      /** Submodules that were checked out, and whose folders are empty now. */
+      emptySubmodules?: { count: number; paths: string[] };
       /** Stash entries the restored checkpoint did not carry, by reason. */
       stashLeftOut?: StashLeftOut;
     };

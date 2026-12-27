@@ -236,9 +236,8 @@ export async function captureOntoChain(
       ? []
       : commits.map((commit) => ({ commit, branch: unsure }));
   // Once left out it stays so: what a chain needs keeps its name.
-  const already = history?.merged?.some(
-    ({ commit }) => commit === pushed?.commit,
-  );
+  const already =
+    pushed !== undefined && previous?.needs?.includes(pushed.commit);
   let light = already ? undefined : await leaving(commits, named);
   if (pushed !== undefined && (light === undefined || tooLarge(light))) {
     light = await leaving([...commits, pushed.commit], [...named, pushed]);

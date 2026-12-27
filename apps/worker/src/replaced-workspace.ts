@@ -17,6 +17,7 @@ import {
   CheckpointBundleRefused,
   localGit,
   stagedRefs,
+  stageSubmodules,
 } from "./checkpoint-restore.ts";
 import { check, type Git } from "./workspace.ts";
 
@@ -277,7 +278,13 @@ export async function mergeOntoClone(input: {
     // Left to the remote with whatever the session had pushed below it, which
     // a branch other than HEAD's may be on.
     if (input.needs.includes(tip)) {
-      if (!(await onRemote(tip))) lost.add(branch);
+      if (await onRemote(tip)) continue;
+      lost.add(branch);
+      // Its folders are in the bundle and its files are not: what is as it
+      // had them cannot be put back.
+      for (const change of await diff(base, tip)) {
+        remoteChanges.add(same(change));
+      }
       continue;
     }
     // One that is not in this history is not taken at the manifest's word.
@@ -450,6 +457,11 @@ export async function mergeOntoClone(input: {
     for (const { path, after } of await diff(staged.head, staged.index)) {
       if (after === null || !edited.has(path)) continue;
       if (current.get(path)?.oid === after.oid) continue;
+      // There is no file to put beside a submodule.
+      if (after.mode === "160000") {
+        result.kept.push(path);
+        continue;
+      }
       written.set(beside(path, ".staged"), after);
       result.staged.push(path);
     }
@@ -509,6 +521,7 @@ export async function mergeOntoClone(input: {
     git(["reset", "--quiet", "--mixed", "--intent-to-add", "HEAD"]),
     "reset",
   );
+  await stageSubmodules(git, { head: "HEAD", worktree: tree });
 
   for (const file of plain) {
     signal.throwIfAborted();

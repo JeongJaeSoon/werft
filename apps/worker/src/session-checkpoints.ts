@@ -1219,6 +1219,9 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       root: this.#options.workspaceRoot,
       signal: new AbortController().signal,
       limits: this.#options.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS,
+      ...(this.#bound?.instructions.pin && {
+        instructions: this.#bound.instructions.pin,
+      }),
       // The capture marks a repository-less session's new files tracked
       // first, so no limit on untracked files applies to them.
       untracked: this.#bound?.claim.workspace.repository !== null,

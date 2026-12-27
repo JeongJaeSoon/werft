@@ -1678,6 +1678,35 @@ describe("a light checkpoint whose base commit is gone", () => {
     expect(existsSync(join(workspace, "theirs.txt"))).toBe(false);
   });
 
+  test("goes on without what it merged and left to the remote for its size, once that is gone", async () => {
+    const from = await session(() =>
+      commit(workspace, { "local.txt": "the session's own\n" }),
+    );
+    const next = await replacement(from);
+    await next.restore();
+    await mergeSomeoneElses({
+      "theirs.txt": crypto
+        .getRandomValues(Buffer.alloc(30_000))
+        .toString("hex"),
+    });
+    const held = await publish(next.port, next.gateway, from.objects, 2);
+    bundleLimit = 20_000;
+    const after = await replacement({ ...held, objects: from.objects });
+    await after.restore();
+    const second = await publish(after.port, after.gateway, from.objects, 3);
+    expect(held.manifest.workspace.bundle.bytes).toBeGreaterThan(bundleLimit);
+    expect(second.manifest.workspace.bundle.bytes).toBeLessThan(bundleLimit);
+    await rewriteRemote(rewritten, ["theirs.txt"]);
+
+    const plan = await (
+      await replacement({ ...second, objects: from.objects })
+    ).restore();
+
+    expect(plan.replacedBase?.lost).toEqual({ branches: ["main"], count: 1 });
+    expect(await read("local.txt")).toBe("the session's own\n");
+    expect(existsSync(join(workspace, "theirs.txt"))).toBe(false);
+  });
+
   // A whole checkpoint does not say which of the branch's commits the session
   // pushed, so nothing is left to the remote after one.
   describe("where the checkpoint before is whole", () => {

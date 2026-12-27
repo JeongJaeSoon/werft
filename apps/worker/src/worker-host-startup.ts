@@ -634,6 +634,7 @@ export class WorkerStartup {
       unrestored,
       stash,
       replaced,
+      resumed?.emptySubmodules,
     );
     let base = replaced && {
       revision: replaced.revision,
