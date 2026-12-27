@@ -21,7 +21,6 @@ import {
 } from "./cut-turn-retry.ts";
 import { type AttemptRow, leaseHeld, type SessionRow } from "./fence.ts";
 import { memoryAccessNow } from "./memory-turns.ts";
-import { hasRestorePoint } from "./pause-policy.ts";
 import { agentIsDeleted } from "./runnable-gates.ts";
 import { settleStatus } from "./session-events.ts";
 import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
@@ -144,7 +143,6 @@ export async function prepareTurnHandoff(
       workspaceId: session.workspaceId,
       redelivery,
       unsaved: await workLeftUnsaved(tx, session),
-      fromSave: hasRestorePoint(session),
     },
     sources,
   );

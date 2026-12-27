@@ -205,6 +205,10 @@ const isUnconfirmed = (item: EndingWork) =>
 export const unconfirmedOf = (work: readonly EndingWork[] | null) =>
   (work ?? []).filter(isUnconfirmed);
 
+/** And what was confirmed as done. */
+export const confirmedOf = (work: readonly EndingWork[] | null) =>
+  (work ?? []).filter((item) => item.outcome === "done");
+
 /** What an ending whose person was told tells of. */
 export const causeOf = (ending: {
   goneAt: Date | null;

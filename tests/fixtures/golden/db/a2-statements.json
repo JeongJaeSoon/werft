@@ -171,7 +171,8 @@
   ],
   "routes.openTask (standalone)": [
     [
-      "SELECT sl.channel_id,",
+      "SELECT sl.id AS link_id,",
+      "sl.channel_id,",
       "sl.thread_id,",
       "sl.opened_by_ts",
       "FROM sessions s",
@@ -377,7 +378,8 @@
   ],
   "routes.openTask (linked)": [
     [
-      "SELECT sl.channel_id,",
+      "SELECT sl.id AS link_id,",
+      "sl.channel_id,",
       "sl.thread_id,",
       "sl.opened_by_ts",
       "FROM sessions s",
@@ -22537,10 +22539,31 @@
       "limit $6"
     ],
     [
-      "select \"owner_id\"",
-      "from \"sessions\"",
-      "where \"sessions\".\"id\" = $1",
-      "limit $2"
+      "WITH RECURSIVE ran AS (",
+      "SELECT id,",
+      "sequence,",
+      "prepended_turn,",
+      "prepend_skip_reason",
+      "FROM turns",
+      "WHERE session_id = $1::uuid",
+      "AND sequence = $2",
+      "UNION ALL",
+      "SELECT t.id,",
+      "t.sequence,",
+      "t.prepended_turn,",
+      "t.prepend_skip_reason",
+      "FROM ran",
+      "JOIN turns t ON t.session_id = $3::uuid",
+      "AND t.sequence = ran.prepended_turn",
+      "AND t.sequence < ran.sequence",
+      "WHERE ran.prepend_skip_reason IN ('continuation',",
+      "'retry') )",
+      "SELECT ran.id,",
+      "ran.sequence,",
+      "s.owner_id",
+      "FROM ran",
+      "JOIN sessions s ON s.id = $4::uuid",
+      "ORDER BY ran.sequence DESC"
     ],
     [
       "select \"turns\".\"id\"",
@@ -22555,6 +22578,33 @@
       "FROM \"installation_config\"",
       "WHERE \"installation_config\".\"key\" = $3))",
       "limit $4"
+    ],
+    [
+      "WITH RECURSIVE ran AS (",
+      "SELECT id,",
+      "sequence,",
+      "prepended_turn,",
+      "prepend_skip_reason",
+      "FROM turns",
+      "WHERE session_id = $1::uuid",
+      "AND sequence = $2",
+      "UNION ALL",
+      "SELECT t.id,",
+      "t.sequence,",
+      "t.prepended_turn,",
+      "t.prepend_skip_reason",
+      "FROM ran",
+      "JOIN turns t ON t.session_id = $3::uuid",
+      "AND t.sequence = ran.prepended_turn",
+      "AND t.sequence < ran.sequence",
+      "WHERE ran.prepend_skip_reason IN ('continuation',",
+      "'retry') )",
+      "SELECT ran.id,",
+      "ran.sequence,",
+      "s.owner_id",
+      "FROM ran",
+      "JOIN sessions s ON s.id = $4::uuid",
+      "ORDER BY ran.sequence DESC"
     ],
     [
       "select \"turns\".\"forward_allowed_at\",",
@@ -22701,6 +22751,25 @@
       "$3))",
       "order by \"turns\".\"delivery_started_at\" desc",
       "limit $4"
+    ],
+    [
+      "WITH RECURSIVE told(turn,",
+      "skipped) AS (",
+      "SELECT $1::integer,",
+      "$2::text",
+      "UNION ALL",
+      "SELECT t.prepended_turn,",
+      "t.prepend_skip_reason",
+      "FROM told",
+      "JOIN turns t ON t.session_id = $3::uuid",
+      "AND t.sequence = told.turn",
+      "AND t.prepended_turn < t.sequence",
+      "WHERE told.skipped IS NULL",
+      "OR told.skipped IN ('continuation',",
+      "'retry') )",
+      "SELECT turn AS sequence",
+      "FROM told",
+      "WHERE skipped = 'left_trace'"
     ]
   ]
 }

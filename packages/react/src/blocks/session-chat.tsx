@@ -69,7 +69,11 @@ import type {
   SessionEventFrame,
 } from "../sessions.ts";
 import { groupTools, withRestarts } from "./session-chat-lines.ts";
-import { savesGoneOnFrom, WentOnLine } from "./session-from-save.tsx";
+import {
+  CutTurnGoOn,
+  savesGoneOnFrom,
+  WentOnLine,
+} from "./session-from-save.tsx";
 import {
   isByAgent,
   type SessionHandoffs,
@@ -178,6 +182,8 @@ export type ChatItem =
       readonly emergencyStopped?: boolean;
       /** Its worker went away with no word: the notice gives no cause. */
       readonly workerGone?: boolean;
+      /** It may have done something outside before it was cut off. */
+      readonly reachedOutside?: true;
       /** The notice's words when the reason has its own (`cutOffReasonWords`). */
       readonly cutOffWords?: ReturnType<typeof cutOffReasonWords>;
       /**
@@ -720,6 +726,7 @@ export function chatItems(
         emergencyStopped:
           turn.terminal_reason === TURN_EMERGENCY_STOPPED_REASON,
         workerGone: turn.terminal_reason === TURN_WORKER_GONE_REASON,
+        ...(turn.may_have_reached_outside ? { reachedOutside: true } : {}),
         cutOffWords: cutOffReasonWords(turn.terminal_reason),
       });
     }
@@ -1434,12 +1441,11 @@ export function SessionChat({
                                 "session.event.workerOwnershipLost"),
                         )}
                       </span>
-                      {lostTurnAction?.(item.ownershipLost)}
-                      {item.workerGone ? (
-                        <span className="text-muted-foreground">
-                          {t("session.event.workerGoneNote")}
-                        </span>
-                      ) : null}
+                      <CutTurnGoOn
+                        workerGone={item.workerGone}
+                        outside={item.reachedOutside}
+                        action={lostTurnAction?.(item.ownershipLost)}
+                      />
                     </div>
                   ) : (
                     <Markdown

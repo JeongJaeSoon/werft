@@ -48,6 +48,7 @@ export {
   type SubmittedTurn,
   submitterStands,
 } from "./cut-turn-retry.ts";
+export { cutRequestTrace } from "./cut-turn-trace.ts";
 export { turnGoesOnColumns, withHowItGoesOn } from "./cut-turn-wait.ts";
 export {
   type DepartedTurnsSurface,
@@ -326,6 +327,7 @@ export {
   joinLatestPullRequest,
   joinSession,
   leftJoinSession,
+  leftReason,
   linkedSessionNarrowed,
   type OutboxRowName,
   parentConversationOf,
