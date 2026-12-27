@@ -172,10 +172,10 @@ log "restore: starting ${SERVICES[*]} as project '$INTO' (ports from ${RESTORE_P
 compose_restore "$INTO" up -d --wait "${SERVICES[@]}"
 
 # --- database ----------------------------------------------------------------
-# The override dropped the init SQL mounts, so the database is empty apart
-# from what the image creates; the dump carries schema, data and journal.
+# The dump carries schema, data and journal, so it goes into a database that
+# has only what the image creates.
 TABLES="$(psql_in "$INTO" -Atc "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')")"
-[ "$TABLES" = "0" ] || die "fresh database already has $TABLES tables; the restore override did not apply"
+[ "$TABLES" = "0" ] || die "fresh database already has $TABLES tables; the dump needs an empty one"
 psql_in "$INTO" --single-transaction < "$BACKUP/db.sql" >/dev/null
 # The dump's journal must say what the manifest said, or the two were taken
 # from different databases.

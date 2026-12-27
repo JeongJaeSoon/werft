@@ -141,7 +141,9 @@ function migrationsDigest(): string {
       .update(content)
       .update("\0");
   }
-  hash.update(readFileSync(join(db, "src", "migrate.ts")));
+  for (const file of ["migrate.ts", "migration-journal.ts"]) {
+    hash.update(readFileSync(join(db, "src", file)));
+  }
   hash.update(DEFAULT_AGENT_BUDGETS_SQL);
   return hash.digest("hex").slice(0, 16);
 }

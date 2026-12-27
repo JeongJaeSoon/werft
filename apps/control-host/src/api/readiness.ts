@@ -7,6 +7,7 @@ import {
   expectedMigrations,
   type MigrationEntry,
   OPEN_LOST_CHECKPOINT_SESSIONS_SQL,
+  pendingMigrations,
 } from "@werft-ai/db";
 import { messageOf as describe } from "@werft-ai/platform";
 
@@ -84,8 +85,7 @@ function migrationDrift(
 ): string | null {
   const problem = appliedMigrationsProblem(expected, applied);
   if (problem) return problem;
-  const done = new Set(applied.map(({ when }) => when));
-  const missing = expected.find(({ when }) => !done.has(when));
+  const [missing] = pendingMigrations(expected, applied);
   return missing ? `the database is missing migration ${missing.tag}` : null;
 }
 
@@ -124,11 +124,12 @@ export function createReadinessProbe(
     }
     // The whole chain, not only its head: a missing or rewritten earlier
     // migration leaves the head intact while the schema differs from the one
-    // this build's SQL produces. Rows this build does not know are fine,
-    // whatever their time among the ones made since the numbered list closed:
-    // migrations are applied in a Job before the rollout, so the previous
-    // build must stay ready on a database that is one step ahead, and only
-    // rollback-compatible changes ship.
+    // this build's SQL produces. A database the last release before the
+    // baseline migrated has the rows of the migrations the baseline replaces
+    // in its place. Rows after the baseline that this build does not know are
+    // fine, whatever their time: migrations are applied in a Job before the
+    // rollout, so the previous build must stay ready on a database that is one
+    // step ahead, and only rollback-compatible changes ship.
     const drift = migrationDrift(expected.migrations, applied);
     if (drift) {
       return {

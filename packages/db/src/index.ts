@@ -361,6 +361,8 @@ export * from "./migration-head.ts";
 export {
   type AppliedMigration,
   appliedMigrationsProblem,
+  type MigrationEntry,
+  pendingMigrations,
 } from "./migration-journal.ts";
 export * from "./queries.ts";
 export {
