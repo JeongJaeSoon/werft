@@ -15,11 +15,6 @@ import {
   lostBranchesJa,
   lostBranchesKo,
 } from "./lost-branches.ts";
-import {
-  modelFailuresEn,
-  modelFailuresJa,
-  modelFailuresKo,
-} from "./model-failures.ts";
 import { remindersEn, remindersJa, remindersKo } from "./reminders.ts";
 import {
   repositoryConfigEn,
@@ -41,6 +36,7 @@ import {
   sessionSettingsJa,
   sessionSettingsKo,
 } from "./session-settings.ts";
+import { turnOutputEn, turnOutputJa, turnOutputKo } from "./turn-output.ts";
 
 /**
  * The session module's default messages. The web console spreads them into
@@ -506,19 +502,7 @@ export const sessionsKo = {
   "session.event.turnCancelled": "이 작업은 취소되었습니다.",
   "session.event.noApproverChannel":
     "이 요청을 승인할 수 있는 사람이 이 채널에 없어 진행하지 않았습니다. 에이전트 관리자가 이 채널에 참여하고 Slack 계정을 연결하게 해 주세요.",
-  "session.event.init": "세션 시작",
-  "session.event.vcsChanged": "작업 트리 변경",
-  "session.event.thinkingTokens": "생각 중 ({count})",
-  "session.event.thought": "생각함",
-  "session.event.toolResult": "{tool} 결과",
-  "session.event.toolResult.unknown": "도구 결과",
-  "session.event.toolResult.ok": "성공",
-  "session.event.toolResult.error": "오류",
-  "session.event.toolResult.lines": "{count}줄",
-  ...modelFailuresKo,
-  "session.event.result.success": "턴 완료",
-  "session.event.result.other": "턴 끝남({subtype})",
-  "session.event.result.tokens": "토큰 {count}",
+  ...turnOutputKo,
 } as const;
 
 export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
@@ -1000,19 +984,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.turnCancelled": "This work was cancelled.",
   "session.event.noApproverChannel":
     "No one in this channel can approve this request, so it was not carried out. Ask an agent admin to join this channel and connect their Slack account.",
-  "session.event.init": "Session started",
-  "session.event.vcsChanged": "Working tree changed",
-  "session.event.thinkingTokens": "Thinking ({count})",
-  "session.event.thought": "Thought",
-  "session.event.toolResult": "{tool} result",
-  "session.event.toolResult.unknown": "Tool result",
-  "session.event.toolResult.ok": "Succeeded",
-  "session.event.toolResult.error": "Failed",
-  "session.event.toolResult.lines": "{count} lines",
-  ...modelFailuresEn,
-  "session.event.result.success": "Turn complete",
-  "session.event.result.other": "Turn ended ({subtype})",
-  "session.event.result.tokens": "{count} tokens",
+  ...turnOutputEn,
 };
 
 export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
@@ -1481,19 +1453,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.turnCancelled": "この作業はキャンセルされました。",
   "session.event.noApproverChannel":
     "このチャンネルにはこのリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者にこのチャンネルへの参加とSlackアカウントの連携を依頼してください。",
-  "session.event.init": "セッション開始",
-  "session.event.vcsChanged": "作業ツリーの変更",
-  "session.event.thinkingTokens": "思考中（{count}）",
-  "session.event.thought": "思考内容",
-  "session.event.toolResult": "{tool}の結果",
-  "session.event.toolResult.unknown": "ツール結果",
-  "session.event.toolResult.ok": "成功",
-  "session.event.toolResult.error": "エラー",
-  "session.event.toolResult.lines": "{count}行",
-  ...modelFailuresJa,
-  "session.event.result.success": "ターン完了",
-  "session.event.result.other": "ターン終了（{subtype}）",
-  "session.event.result.tokens": "{count}トークン",
+  ...turnOutputJa,
   "session.events.more": "もっと見る",
   "session.events.less": "閉じる",
   "session.events.table": "表",
