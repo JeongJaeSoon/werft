@@ -11,13 +11,23 @@ import {
   behindPrivateChannel,
   readScope,
   sessionVisibleTo,
+  shareGone,
 } from "./session-shares.ts";
 
 // The tables below are named by hand: the enclosing query may read them too.
 
 /**
+ * Whether `session` (a sessions row or alias) may be from when its channel was
+ * private: its share says so, or went with its content when that was cleaned
+ * up.
+ */
+export const maybeOncePrivate = (session: SQL): SQL =>
+  sql`(${readScope(session)} = 'private_channel' OR ${shareGone(session)})`;
+
+/**
  * The channel `at` (workspace_id, team_id, channel_id) is public now and has
- * no session from when it was private, whose words are still its members'.
+ * no session that may be from when it was private, whose words are still its
+ * members'.
  */
 const openChannel = (at: SQL): SQL =>
   sql`(${channelKindOf(at)} = 'public_channel' AND NOT EXISTS (
@@ -25,7 +35,7 @@ const openChannel = (at: SQL): SQL =>
     JOIN sessions os ON os.parent_conversation_id = oc.id
     WHERE oc.workspace_id = ${at}.workspace_id AND oc.team_id = ${at}.team_id
       AND oc.channel_id = ${at}.channel_id
-      AND ${readScope(sql`os`)} = 'private_channel'))`;
+      AND ${maybeOncePrivate(sql`os`)}))`;
 
 /**
  * What a thing's text is from, a row for each time it was written: read as `v`,
@@ -47,7 +57,11 @@ const refusedIn = (refusal: SQL): SQL =>
     FROM (SELECT 1) one LEFT JOIN turns rt
       ON rt.session_id = ${refusal}.session_id AND rt.sequence = ${refusal}.turn_id)`;
 
-/** The sessions `v` was written in, with those they were forked from. */
+/**
+ * Of the sessions `v` was written in, with those they were forked from, one
+ * for which `test` holds or whose content is cleaned up: with its share gone,
+ * nothing says any more who could read it.
+ */
 const writtenIn = (test: SQL): SQL =>
   sql`EXISTS (WITH RECURSIVE began(id) AS (
       SELECT v.author_session_id WHERE v.author_session_id IS NOT NULL
@@ -56,7 +70,7 @@ const writtenIn = (test: SQL): SQL =>
       JOIN sessions fs ON fs.id = began.id
       WHERE fs.forked_from_session_id IS NOT NULL)
     SELECT 1 FROM began LEFT JOIN sessions ON sessions.id = began.id
-    WHERE ${test})`;
+    WHERE ${shareGone(sql`began`)} OR ${test})`;
 
 /**
  * The messages `v` came from, each as `at` (its channel) and `said` (the

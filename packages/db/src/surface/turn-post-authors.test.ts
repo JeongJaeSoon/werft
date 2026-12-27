@@ -36,6 +36,7 @@ import {
   textAuthorsAgain,
 } from "../sessions/post-authors-since.ts";
 import { idOf, person, teamPerson } from "../testing/people.ts";
+import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import {
   FIRST_TS,
   SECOND_TS,
@@ -658,6 +659,18 @@ describe("a turn's memory is judged by who reads its session", () => {
       "read_only",
     ],
     ["a channel's of no known kind", kindUnknown, "read_only"],
+    [
+      "a session whose readers are not known",
+      async (s, sessionId) => {
+        await alsoBound(s, "public_channel");
+        await seedSessionCleanup(db, {
+          sessionId,
+          workspaceId: s.workspaceId,
+          state: "purged",
+        });
+      },
+      "read_only",
+    ],
   ])("a fork of %s", async (_what, change, memory) => {
     const s = await stage();
     const source = await readWriteSession(s);

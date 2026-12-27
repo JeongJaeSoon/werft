@@ -110,6 +110,10 @@ export function readScope(session: SQL, among: SQL = sql``): SQL {
   return sql`coalesce(${session}.handed_share_scope, (SELECT osh.scope FROM session_shares osh WHERE osh.session_id = ${session}.id${among}), 'workspace')`;
 }
 
+/** Its share went with its content: `readScope` then reads the default. */
+export const shareGone = (session: SQL): SQL =>
+  sessionCleanupHid(sql`${session}.id`);
+
 // The share of the session the enclosing query reads from `sessions`.
 export const shareScope = readScope(sql`${sessions}`);
 
@@ -391,11 +395,7 @@ export async function submittedSessionsInShare(
     ? await outsideKindOfUser(db, workspaceId, viewer.userId)
     : null;
   const outside = kind === "guest" || kind === "external";
-  const viewed = await sessionsOnlyViewedBy(
-    db,
-    rows.map(({ id }) => id),
-    viewer,
-  );
+  const viewed = await sessionsOnlyViewedBy(db, sessionIds, viewer);
   return new Set(
     rows.flatMap((row) =>
       (row.closedToGuests && outside) || viewed.has(row.id) ? [] : [row.id],

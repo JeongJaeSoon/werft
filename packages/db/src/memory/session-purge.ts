@@ -30,8 +30,12 @@ export async function forgetUntakenOf(
           .where(
             and(
               eq(memoryDocuments.agentId, memoryHarvestRefusals.agentId),
-              // Another folder's file of the path is not the one refused.
-              sql`${memoryDocuments.folderId} IS NOT DISTINCT FROM ${memoryHarvestRefusals.folderId}`,
+              // Another folder's file of the path is not the one refused. A
+              // refusal for no folder is an old file's, whichever folder that
+              // is in by now.
+              sql`CASE WHEN ${memoryHarvestRefusals.folderId} IS NULL
+                THEN ${memoryDocuments.scope} = 'agent'
+                ELSE ${memoryDocuments.folderId} = ${memoryHarvestRefusals.folderId} END`,
               eq(memoryDocuments.path, memoryHarvestRefusals.path),
             ),
           ),

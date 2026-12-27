@@ -5,6 +5,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { eq } from "drizzle-orm";
 import { createPostgresConversationStore } from "../conversations/index.ts";
 import { sortMemory } from "../conversations/sort-memory.ts";
+import { createPostgresSessionPurge } from "../index.ts";
 import { folderOfDocument, sha256 } from "../memory/folder.ts";
 import type { MemoryReaders, SlackAudience } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
@@ -16,6 +17,7 @@ import {
 } from "../schema.ts";
 import { fixtureTeam } from "./fixture-team.ts";
 import { teamPerson } from "./people.ts";
+import { seedSessionCleanup } from "./session-cleanups.ts";
 import {
   makeFixtureRelease,
   SESSION_PIN_SQL_COLUMNS,
@@ -120,6 +122,32 @@ export async function oldMemoryScene(client: PGlite, db: Database) {
     }
     return id;
   };
+  /** Has the job that purges sessions take the content of `sessionId`. */
+  const purge = async (sessionId: string) => {
+    await client.query(
+      "UPDATE sessions SET admission_state = 'closed', status = 'stopped' WHERE id = $1",
+      [sessionId],
+    );
+    await seedSessionCleanup(db, {
+      sessionId,
+      workspaceId,
+      state: "deleted",
+      purgeAfter: new Date(0),
+    });
+    const job = createPostgresSessionPurge(db, "disabled");
+    const { claimed } = await job.claim();
+    for (const claim of claimed) {
+      await job.finish(claim, {
+        rows: await job.rows(claim.sessionId),
+        objects: { objects: 0, archiveObjects: 0, objectsLeft: 0 },
+      });
+    }
+    const { rows } = await client.query<{ state: string }>(
+      "SELECT state FROM session_cleanups WHERE session_id = $1",
+      [sessionId],
+    );
+    if (rows[0]?.state !== "purged") throw new Error("not purged");
+  };
   /** An attempt of `sessionId` that was handed `files` of its memory. */
   const attempt = async (
     sessionId: string,
@@ -220,6 +248,7 @@ export async function oldMemoryScene(client: PGlite, db: Database) {
     conversation,
     channel,
     session,
+    purge,
     attempt,
     file,
     revise,

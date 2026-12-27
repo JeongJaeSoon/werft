@@ -31,6 +31,7 @@ import {
   outsiderBefore,
   turnVoiceKindOf,
 } from "./attempt-requesters.ts";
+import { sessionCleanupHid } from "./cleanup-hidden.ts";
 import { conversationAudiences, sessionAudiences } from "./memory-audience.ts";
 import { nextTurnOf } from "./next-turn.ts";
 
@@ -148,7 +149,8 @@ async function takenIn(
         (SELECT json_agg(json_build_object('team', c.team_id, 'channel', c.channel_id))
           FROM source JOIN ${sessions} ON ${sessions.id} = source.id
           LEFT JOIN conversations c ON c.id = ${sessions.parentConversationId}
-          WHERE ${behindPrivateChannel}) AS behind
+          WHERE ${behindPrivateChannel}
+            OR (c.kind = 'channel' AND ${sessionCleanupHid(sessions.id)})) AS behind
       FROM took`),
   );
   if (row === undefined || row.unknown === true) return "unknown";

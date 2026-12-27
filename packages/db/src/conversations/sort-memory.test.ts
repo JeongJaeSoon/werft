@@ -186,6 +186,64 @@ describe("the files from before an agent's memory had folders", () => {
     expect(await everything()).toEqual(before);
   });
 
+  test("a file is put in a folder only while who reads each session it is from is known, whichever start it is sorted at", async () => {
+    const s = await scene();
+    const alone = await s.session({ scope: "private" });
+    const inside = await s.channel("C0PRIVATE", {
+      kind: "channel",
+      ...at("C0PRIVATE"),
+    });
+    const theirs = await s.session({ under: inside, scope: "private_channel" });
+    const dm = await s.conversation({ personUserId: s.maker });
+    const inDm = await s.session({ under: dm });
+    await s.file("mixed.md", { by: alone }, { by: await s.session() });
+    expect(await s.sort()).toEqual({ sorted: 0, left: 1 });
+    await s.file("alone.md", { by: alone });
+    await s.file("theirs.md", { by: theirs });
+    await s.file("dm.md", { by: inDm });
+    for (const session of [alone, theirs, inDm]) await s.purge(session);
+    expect(await s.sort()).toEqual({ sorted: 0, left: 4 });
+    expect(await s.folders()).toEqual({
+      "mixed.md": null,
+      "alone.md": null,
+      "theirs.md": null,
+      "dm.md": null,
+    });
+  });
+
+  test("what was said in a channel goes to everyone's folder only when it is known to have been public all along", async () => {
+    const s = await scene();
+    await holdFixtureTeam(db, s.workspaceId);
+    const was = await s.channel("C0WAS", { kind: "workspace" });
+    const open = await s.channel("C0OPEN", { kind: "workspace" });
+    const inside = await s.channel("C0PRIVATE", {
+      kind: "channel",
+      ...at("C0PRIVATE"),
+    });
+    const then = await s.session({ under: was, scope: "private_channel" });
+    const earlier = await s.session({
+      under: inside,
+      scope: "private_channel",
+    });
+    for (const session of [then, earlier]) await s.purge(session);
+    const by = await s.session();
+    await s.file("was.md", { by, from: [said("C0WAS")] });
+    await s.file("open.md", {
+      by: await s.session({ under: open }),
+      from: [said("C0OPEN")],
+    });
+    await s.file("private.md", {
+      by: await s.session({ under: inside, scope: "private_channel" }),
+      from: [said("C0PRIVATE")],
+    });
+    expect(await s.sort()).toEqual({ sorted: 2, left: 1 });
+    expect(await s.folders()).toEqual({
+      "was.md": null,
+      "open.md": "everyone",
+      "private.md": "channel:T1:C0PRIVATE",
+    });
+  });
+
   test("a file an earlier release writes again is in no folder until it is sorted by its new revision too", async () => {
     const s = await scene();
     const id = await s.file("a.md", { by: await s.session() });

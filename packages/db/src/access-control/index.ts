@@ -86,6 +86,7 @@ export {
 } from "./memory-folder-readers.ts";
 export {
   folderOfFile,
+  maybeOncePrivate,
   memoryFileToldTo,
   memoryRefusalToldTo,
   oldMemoryOfChannel,

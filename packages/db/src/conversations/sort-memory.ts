@@ -8,7 +8,7 @@ import {
   sourceSetOf,
 } from "@werft-ai/platform";
 import { and, eq, isNotNull, ne, type SQL, sql } from "drizzle-orm";
-import { readScope } from "../access-control/index.ts";
+import { maybeOncePrivate } from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
 import {
   folderOfDocument,
@@ -172,11 +172,12 @@ export async function sortMemory(
     const [conversation] = await db
       .select({
         id: conversations.id,
-        // A channel with a session from when it was private: what was said in
-        // it then was its members' alone, and a source does not say when.
+        // A channel with a session that may be from when it was private: what
+        // was said in it then was its members' alone, and a source does not
+        // say when.
         wasPrivate: sql<boolean>`EXISTS (SELECT 1 FROM sessions s
           WHERE s.parent_conversation_id = conversations.id
-            AND ${readScope(sql`s`)} = 'private_channel')`,
+            AND ${maybeOncePrivate(sql`s`)})`,
       })
       .from(conversations)
       .where(and(eq(conversations.agentId, agent.agentId), where));
@@ -188,7 +189,7 @@ export async function sortMemory(
     const place = placeOf(
       await conversationAudiences(db, conversation.id, agent, readers),
     );
-    return conversation.wasPrivate && place?.kind !== "channel" ? null : place;
+    return conversation.wasPrivate && place?.kind === "everyone" ? null : place;
   }
 
   function ofChannel(

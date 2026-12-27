@@ -16,6 +16,7 @@ import type { MemoryReaders, SlackAudience } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { sessionCleanupHid } from "./cleanup-hidden.ts";
 
 type Agent = { workspaceId: string; agentId: string };
 
@@ -75,7 +76,8 @@ const withPerson = (
  * door and its share let see it, and whoever is in the Slack channels it
  * answers, or ever answered, in. Read as every read of the session is judged
  * (`sessionVisibleTo`), not from what its share is called: a session shared
- * with the workspace is most often the managing team's alone.
+ * with the workspace is most often the managing team's alone. Of one whose
+ * content is cleaned up nobody is known: its share went with it.
  */
 export async function sessionAudiences(
   db: Database,
@@ -91,13 +93,15 @@ export async function sessionAudiences(
     parent_channel: string | null;
     person_user_id: string | null;
     open: boolean;
+    cleaned_up: boolean;
   }>(
     await db.execute(sql`
       SELECT ${readScope(sql`${sessions}`)} AS scope,
         ${behindPrivateChannel} AS behind,
         parent.kind AS parent_kind, parent.team_id AS parent_team,
         parent.channel_id AS parent_channel, parent.person_user_id,
-        ${openToWorkspace()} AS open
+        ${openToWorkspace()} AS open,
+        ${sessionCleanupHid(sessions.id)} AS cleaned_up
       FROM ${sessions}
       LEFT JOIN conversations parent
         ON parent.id = sessions.parent_conversation_id
@@ -105,7 +109,9 @@ export async function sessionAudiences(
   );
   const personUserId =
     row?.parent_kind === "dm" ? row.person_user_id : session.createdByUserId;
-  if (row === undefined) return { audiences: [UNKNOWN], personUserId };
+  if (row === undefined || row.cleaned_up) {
+    return { audiences: [UNKNOWN], personUserId };
+  }
   const person = () => personAudience(db, agent, personUserId);
   const slack = withPerson(
     await readers.audiences(db, {
