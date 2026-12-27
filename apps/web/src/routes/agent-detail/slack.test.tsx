@@ -516,16 +516,10 @@ describe("Slack management", () => {
       "Slack 앱",
       "위험 구역",
     ]);
-    // As on the GitHub tab, Manage holds the danger zone alone.
-    expect(
-      within(within(nav).getByRole("group", { name: "관리" }))
-        .getAllByRole("link")
-        .map((link) => link.textContent),
-    ).toEqual(["위험 구역"]);
     expect(
       within(nav).getByRole("link", { name: "Slack" }).getAttribute("href"),
     ).toBe("#slack-overview");
-    expect(within(status).getByText("연결됨").dataset.slot).toBe("badge");
+    expect(within(status).getByText("연결됨").dataset.slot).toBe("status-text");
     const danger = within(nav).getByRole("link", { name: "위험 구역" });
     expect(danger.getAttribute("href")).toBe("#slack-danger");
     await user.click(danger);
@@ -3482,10 +3476,10 @@ describe("Slack management", () => {
     expect(toggle.getAttribute("aria-checked")).toBe("true");
   });
 
-  for (const [label, app, installed, tone] of [
-    ["만들기 전", null, false, "neutral"],
-    ["설치 대기", APP, false, "neutral"],
-    ["연결됨", APP, true, "success"],
+  for (const [label, app, installed, dot] of [
+    ["만들기 전", null, false, "idle"],
+    ["설치 대기", APP, false, "idle"],
+    ["연결됨", APP, true, "done"],
     [
       "재설치 필요",
       {
@@ -3496,26 +3490,27 @@ describe("Slack management", () => {
         },
       },
       false,
-      "caution",
+      "wait",
     ],
   ] as const) {
     test(`shows ${label} from API state`, async () => {
       renderAt(DETAIL, routes(app, installed));
       expect((await screen.findAllByText(label)).length).toBeGreaterThan(0);
-      // The card names the state in a badge beside the title, as GitHub's.
+      // The card names the state in a word beside the title, with its dot.
       const card = screen.getByRole("region", { name: "Slack" });
-      const badge = within(card).getByText(label);
-      expect(badge.dataset.slot).toBe("badge");
-      expect(badge.className.includes(`--werft-tone-${tone}-bg`)).toBe(true);
+      const dotOf = (state: HTMLElement) =>
+        state
+          .querySelector("[data-slot=status-dot]")
+          ?.getAttribute("data-status");
+      expect(dotOf(within(card).getByText(label))).toBe(dot);
       if (installed) expect(card.textContent).toContain("·");
-      // The app's row reads its state from the same tone table.
+      // The app's row reads its state from the same table.
       if (app) {
         const rows = within(screen.getByRole("region", { name: "Slack 앱" }))
           .getAllByText(label)
-          .filter((node) => node.dataset.slot === "badge");
+          .filter((node) => node.dataset.slot === "status-text");
         expect(rows.length).toBeGreaterThan(0);
-        for (const row of rows)
-          expect(row.className.includes(`--werft-tone-${tone}-bg`)).toBe(true);
+        for (const row of rows) expect(dotOf(row)).toBe(dot);
       }
       // Before an install there are no channels to list.
       const nav = screen.getByRole("navigation", { name: "Slack 구역" });

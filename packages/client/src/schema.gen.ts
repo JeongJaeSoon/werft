@@ -27475,6 +27475,8 @@ export interface components {
                  */
                 github_write_blocked_at: string | null;
             }[];
+            /** @description How many runs the pages of `runs` hold together. Absent from a server older than the field. */
+            runs_total?: number;
             next_cursor: string | null;
             /** @description A `look_around` routine's calendar month so far, in its own time zone: the runs scheduled in it, the proposals they made and how many of those were started, and what the runs' own sessions cost. All from `team_since` on, if the agent's managing team changed within the month. The sessions a started proposal opened are not in that cost. Null for a `task` routine. Absent from a server older than the field. */
             this_month?: {

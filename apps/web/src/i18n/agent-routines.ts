@@ -1,8 +1,11 @@
 export const agentRoutinesKo = {
   "agent.tabs.routines": "루틴",
   "agent.routines.title": "루틴",
+  "agent.routines.intro":
+    "정해진 시각마다 에이전트가 Slack 채널에서 할 일을 받아 새 세션을 엽니다.",
+  "agent.routines.openProposals": "열린 제안 {count}",
   "agent.routines.hint":
-    "정해진 시각마다 에이전트가 Slack 채널에서 할 일을 받아 새 세션을 엽니다. 만들기는 이 에이전트의 관리자가 합니다. 멈춤은 관리자, 만든 사람, 그 채널에서 일을 시킬 수 있는 사람이, 다시 켜기와 삭제는 관리자와 만든 사람이 합니다.",
+    "만들기는 이 에이전트의 관리자가 합니다. 멈춤은 관리자, 만든 사람, 그 채널에서 일을 시킬 수 있는 사람이, 다시 켜기와 삭제는 관리자와 만든 사람이 합니다.",
   "agent.routines.counts": "이 에이전트에 켜진 루틴 {on}개, 하루 예상 {runs}번",
   "agent.routines.create": "새 루틴",
   "agent.routines.loading": "루틴을 불러오는 중",
@@ -34,7 +37,8 @@ export const agentRoutinesKo = {
     "제안을 낸 회차가 세 번 이어서 시작되지 않아 스스로 멈췄습니다.",
   "agent.routines.next.none": "—",
   "agent.routines.place.channel": "{channel}, 회차마다 새 스레드",
-  "agent.routines.place.channelTop": "{channel} 맨 위",
+  "agent.routines.place.lookAround": "{channel} 맨 위, 그 채널 사람의 수신함",
+  "agent.routines.place.inbox": "그 채널 사람의 수신함",
   "agent.routines.place.thread": "{channel}의 한 스레드",
   "agent.routines.maker.unknown": "알 수 없음",
   "agent.routines.schedule.once": "{date} {time} 한 번",
@@ -183,7 +187,6 @@ export const agentRoutinesKo = {
   "agent.routines.month.cost": "회차에 든 비용 {cost}",
   "agent.routines.month.teamSince": "담당 팀이 바뀐 {at}부터 셈",
   "agent.routines.proposals.title": "열린 제안",
-  "agent.routines.proposals.kind": "제안",
   "agent.routines.proposals.expires": "만료",
   "agent.routines.proposals.doneWhen": "끝났다고 볼 때:",
   "agent.routines.proposals.skip": "넘기기",
@@ -298,8 +301,11 @@ export const agentRoutinesKo = {
 export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.tabs.routines": "Routines",
   "agent.routines.title": "Routines",
+  "agent.routines.intro":
+    "At each scheduled time the agent is given its task in a Slack channel and opens a new session.",
+  "agent.routines.openProposals": "Open proposals {count}",
   "agent.routines.hint":
-    "At each scheduled time the agent is given its task in a Slack channel and opens a new session. The agent's managers create them. Managers, the person who created one and anyone who may start work in its channel pause it; managers and the person who created it turn it on again and delete it.",
+    "The agent's managers create them. Managers, the person who created one and anyone who may start work in its channel pause it; managers and the person who created it turn it on again and delete it.",
   "agent.routines.counts":
     "Turned on for this agent: {on}. Expected runs a day: {runs}.",
   "agent.routines.create": "New routine",
@@ -333,7 +339,9 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
     "Paused itself after three runs in a row proposed work no one started.",
   "agent.routines.next.none": "—",
   "agent.routines.place.channel": "{channel}, a new thread each run",
-  "agent.routines.place.channelTop": "The top of {channel}",
+  "agent.routines.place.lookAround":
+    "The top of {channel}, the inbox of that channel's people",
+  "agent.routines.place.inbox": "The inbox of that channel's people",
   "agent.routines.place.thread": "A thread in {channel}",
   "agent.routines.maker.unknown": "Unknown",
   "agent.routines.schedule.once": "Once on {date} at {time}",
@@ -486,7 +494,6 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.month.teamSince":
     "Counted from {at}, when the responsible team changed",
   "agent.routines.proposals.title": "Open proposals",
-  "agent.routines.proposals.kind": "Proposal",
   "agent.routines.proposals.expires": "Expires",
   "agent.routines.proposals.doneWhen": "Done when:",
   "agent.routines.proposals.skip": "Skip",
@@ -604,8 +611,11 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
 export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.tabs.routines": "ルーティン",
   "agent.routines.title": "ルーティン",
+  "agent.routines.intro":
+    "決めた時刻ごとに、エージェントが Slack チャンネルでタスクを受け取り新しいセッションを開きます。",
+  "agent.routines.openProposals": "未対応の提案 {count}",
   "agent.routines.hint":
-    "決めた時刻ごとに、エージェントが Slack チャンネルでタスクを受け取り新しいセッションを開きます。作成はこのエージェントの管理者が行います。停止は管理者、作成した人、そのチャンネルで作業を依頼できる人が、再開と削除は管理者と作成した人が行います。",
+    "作成はこのエージェントの管理者が行います。停止は管理者、作成した人、そのチャンネルで作業を依頼できる人が、再開と削除は管理者と作成した人が行います。",
   "agent.routines.counts":
     "このエージェントで有効なルーティン {on}件、1日の予定 {runs}回",
   "agent.routines.create": "新しいルーティン",
@@ -639,7 +649,9 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
     "提案を出した回が3回続けて開始されなかったため自動で停止しました。",
   "agent.routines.next.none": "—",
   "agent.routines.place.channel": "{channel}、回ごとに新しいスレッド",
-  "agent.routines.place.channelTop": "{channel} の先頭",
+  "agent.routines.place.lookAround":
+    "{channel} の先頭、そのチャンネルの人の受信トレイ",
+  "agent.routines.place.inbox": "そのチャンネルの人の受信トレイ",
   "agent.routines.place.thread": "{channel} のスレッド",
   "agent.routines.maker.unknown": "不明",
   "agent.routines.schedule.once": "{date} {time} に1回",
@@ -788,7 +800,6 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.month.cost": "実行にかかった費用 {cost}",
   "agent.routines.month.teamSince": "担当チームが変わった{at}から集計",
   "agent.routines.proposals.title": "未対応の提案",
-  "agent.routines.proposals.kind": "提案",
   "agent.routines.proposals.expires": "期限",
   "agent.routines.proposals.doneWhen": "完了とみなす条件:",
   "agent.routines.proposals.skip": "スキップ",

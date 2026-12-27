@@ -41,7 +41,13 @@ const historyCells = (row: HTMLElement) =>
   within(row)
     .getAllByRole("cell")
     .slice(0, 2)
-    .map((cell) => cell.textContent);
+    .map((cell) => {
+      // A face with no photo draws initials, which no one is read.
+      const said = cell.cloneNode(true) as HTMLElement;
+      for (const drawn of said.querySelectorAll("[aria-hidden=true]"))
+        drawn.remove();
+      return said.textContent;
+    });
 const tabIn = (history: { location: { search: string } }) =>
   new URLSearchParams(history.location.search).get("tab");
 /** Each figure's label, value and note line, as drawn. */
@@ -1499,7 +1505,7 @@ describe("에이전트 상세 탭", () => {
       within(table)
         .getAllByRole("columnheader")
         .map((head) => head.textContent),
-    ).toEqual(["언제", "누가", "무엇", "되돌리기"]);
+    ).toEqual(["저장 시각", "만든 사람", "바뀐 것", "되돌리기"]);
     const row = within(table).getAllByRole("row")[1] as HTMLElement;
     // Its own column, and the line a phone shows instead.
     await within(row).findAllByText(/이민호/);
@@ -1513,7 +1519,7 @@ describe("에이전트 상세 탭", () => {
         .getAllByRole("columnheader")
         .filter((head) => !head.classList.contains("max-md:hidden"))
         .map((head) => head.textContent),
-    ).toEqual(["무엇", "되돌리기"]);
+    ).toEqual(["바뀐 것", "되돌리기"]);
     expect(
       within(row)
         .getAllByRole("cell")

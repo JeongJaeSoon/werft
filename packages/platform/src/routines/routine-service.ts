@@ -1024,6 +1024,7 @@ export function createRoutineService(deps: {
               }),
           github_write_blocked_at: null,
         })),
+        runs_total: page.total,
         next_cursor: page.nextCursor,
         this_month: lookAround ? await monthOf(caller, routine) : null,
       };

@@ -8,7 +8,7 @@ export const agentInstructionsKo = {
   "agent.instructions.changed": "마지막 변경",
   "agent.instructions.console": "콘솔 지침",
   "agent.instructions.here": "이 화면",
-  "agent.instructions.edit": "고치기",
+  "agent.instructions.edit": "변경",
   "agent.instructions.field": "지침 (Markdown)",
   "agent.instructions.size": "{bytes} / {max}바이트",
   "agent.instructions.tooBig":
@@ -39,7 +39,7 @@ export const agentInstructionsEn: Record<
   "agent.instructions.changed": "Last changed",
   "agent.instructions.console": "Console instructions",
   "agent.instructions.here": "This screen",
-  "agent.instructions.edit": "Edit",
+  "agent.instructions.edit": "Change",
   "agent.instructions.field": "Instructions (Markdown)",
   "agent.instructions.size": "{bytes} / {max} bytes",
   "agent.instructions.tooBig":
@@ -70,7 +70,7 @@ export const agentInstructionsJa: Record<
   "agent.instructions.changed": "最終変更",
   "agent.instructions.console": "コンソールの指示",
   "agent.instructions.here": "この画面",
-  "agent.instructions.edit": "編集",
+  "agent.instructions.edit": "変更",
   "agent.instructions.field": "指示（Markdown）",
   "agent.instructions.size": "{bytes} / {max} バイト",
   "agent.instructions.tooBig":

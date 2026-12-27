@@ -1,5 +1,4 @@
 export const agentSlackKo = {
-  "agentSlack.cardHint": "이 에이전트가 Slack에서 쓰는 앱과 채널입니다.",
   "agentSlack.conversation": "대화",
   "agentSlack.listen.column": "듣기",
   "agentSlack.listen.free": "모든 글",
@@ -48,7 +47,6 @@ export const agentSlackKo = {
 } as const;
 
 export const agentSlackEn: Record<keyof typeof agentSlackKo, string> = {
-  "agentSlack.cardHint": "The app and channels this agent uses in Slack.",
   "agentSlack.conversation": "Conversation",
   "agentSlack.listen.column": "Listens to",
   "agentSlack.listen.free": "Every message",
@@ -97,8 +95,6 @@ export const agentSlackEn: Record<keyof typeof agentSlackKo, string> = {
 };
 
 export const agentSlackJa: Record<keyof typeof agentSlackKo, string> = {
-  "agentSlack.cardHint":
-    "このエージェントが Slack で使うアプリとチャンネルです。",
   "agentSlack.conversation": "会話",
   "agentSlack.listen.column": "聞く範囲",
   "agentSlack.listen.free": "すべての投稿",
