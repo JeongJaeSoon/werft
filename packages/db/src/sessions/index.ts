@@ -6,6 +6,11 @@ export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
 export { hideSessions, unhideSessions } from "./admin-hidden.ts";
 export type { ApprovalWaitNotice } from "./approval-reminders.ts";
 export { spendCallApproval } from "./approval-spends.ts";
+export {
+  askedSlackScopes,
+  lockAskedSlackScopes,
+  saveAskedSlackScopes,
+} from "./asked-slack-scopes.ts";
 export { type AskerKindParticipation, askerNow } from "./asker-now.ts";
 export { requestAttemptRelaunch } from "./attempt-relaunch.ts";
 export {

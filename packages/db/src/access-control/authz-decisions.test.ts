@@ -839,6 +839,27 @@ describe("the decision log", () => {
       }
     });
 
+    test("the same settings screen opened again is counted on one row; a change under the same permission is a row of its own", async () => {
+      const log = createPostgresDecisionLog(db);
+      const ask = asker("workspace.manage");
+      const opened = (): DecisionEntry => {
+        const one = ask();
+        return {
+          ...one,
+          request: {
+            ...one.request,
+            subject: { ...one.request.subject, read_only: true },
+          },
+        };
+      };
+      const [first, again] = [opened(), opened()];
+      const changed = { ...ask(), ordinary: false };
+      for (const one of [first, again, changed]) await log.record(one);
+      expect(await keptOf(first)).toEqual(
+        byId([counted(first, 2), alone(changed)]),
+      );
+    });
+
     test("a refused read, and an allowed one kept for its own sake, is a row each time", async () => {
       const log = createPostgresDecisionLog(db);
       const ask = asker();

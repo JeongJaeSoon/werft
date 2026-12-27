@@ -127,7 +127,11 @@ const REASONS = [
   "definition_active",
   "needs_value",
   "invalid_entry",
+  "endpoint_unreachable",
 ] as const;
+
+/** Refusals of an endpoint, in the words reading its models has for them. */
+const ENDPOINT_REASONS = ["address_not_allowed", "url_insecure"] as const;
 
 /** The words for a refused settings write: the server's reason first. */
 function settingsRefusal(
@@ -142,6 +146,8 @@ function settingsRefusal(
     return t("settings.error.invalid_entry", { detail: error.message });
   }
   if (known !== undefined) return t(`settings.error.${known}`);
+  const endpoint = ENDPOINT_REASONS.find((item) => item === reason);
+  if (endpoint !== undefined) return t(`settings.models.error.${endpoint}`);
   return refusalText(t, error, PERMISSION[kind], role);
 }
 
@@ -154,7 +160,7 @@ export function useSettingsWrite<V>(
   write: (client: ApiClient, variables: V) => Promise<SettingsChangeResponse>,
   handlers: {
     readonly onDone: (answer: SettingsChangeResponse, variables: V) => void;
-    readonly onRefused: (text: string) => void;
+    readonly onRefused: (text: string, error: ApiError) => void;
   },
 ) {
   return useScreenWrite(

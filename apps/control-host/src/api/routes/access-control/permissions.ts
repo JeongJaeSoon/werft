@@ -12,6 +12,7 @@ import type { createPermissionService } from "@werft-ai/platform";
 import {
   type ApiRouter,
   apiRoute,
+  callerTakingCopy,
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
@@ -37,7 +38,7 @@ export function registerPermissionRoutes(
   });
   apiRoute(router, "exportWorkspacePermissions", async (context) => {
     const { format } = requireQuery(context, permissionExportQuerySchema);
-    const result = await service.export(context.get("caller"), format);
+    const result = await service.export(callerTakingCopy(context), format);
     return jsonWithSchema(context, permissionExportSchema, result);
   });
   apiRoute(router, "getEffectivePermissions", async (context) => {

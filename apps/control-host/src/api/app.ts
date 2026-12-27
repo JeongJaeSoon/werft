@@ -490,6 +490,16 @@ export function jsonWithSchema<T extends z.ZodType>(
   return context.json(schema.parse(value), status);
 }
 
+/**
+ * The caller of a route that hands out a copy to keep outside Werft: each is a
+ * row of its own in the audit log, not counted with the screens opened.
+ */
+export function callerTakingCopy(context: Context<ApiEnvironment>): Caller {
+  const caller = context.get("caller");
+  const { read_only: _, ...subject } = caller.subject;
+  return { ...caller, subject };
+}
+
 function setHandlerClock(context: Context<ApiEnvironment>): void {
   (context.env?.setIdleTimeout ?? (() => {}))(
     context.get("handlerIdleSeconds") ?? 0,
@@ -900,6 +910,9 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
       authenticated.storedKey,
       authenticated.webSession?.sessionId as WebSessionId | undefined,
     );
+    if (BODYLESS_METHODS.has(context.req.method)) {
+      caller.subject.read_only = true;
+    }
     if (
       authenticated.storedKey !== undefined &&
       !keyMayCall(

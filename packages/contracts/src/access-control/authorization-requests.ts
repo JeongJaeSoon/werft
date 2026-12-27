@@ -477,6 +477,12 @@ export const authorizationSubjectSchema = z
     /** An audit read's kind of reason and its record kept outside Werft. */
     justification_category: z.enum(AUDIT_READ_CATEGORY_VALUES).optional(),
     justification_reference: z.string().min(1).max(200).optional(),
+    /**
+     * The request changes nothing (an HTTP GET or HEAD) and takes no copy out
+     * (an export). It decides nothing; it only tells the record apart from a
+     * change under the same action.
+     */
+    read_only: z.literal(true).optional(),
   })
   .strict();
 

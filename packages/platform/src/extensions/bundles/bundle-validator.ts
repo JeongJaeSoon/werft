@@ -5,6 +5,18 @@ import {
   bundleDigest,
   comparePaths,
 } from "@werft-ai/runtime-core";
+import {
+  Composer,
+  type CST,
+  type Document,
+  isAlias,
+  isMap,
+  isNode,
+  isScalar,
+  LineCounter,
+  Parser,
+  type YAMLMap,
+} from "yaml";
 
 /**
  * Registration-time validator for skill-only extension bundles.
@@ -104,6 +116,8 @@ const NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const MAX_FRONTMATTER_VALUE = 1024;
 /** The Agent Skills specification's bound on `compatibility`. */
 const MAX_COMPATIBILITY = 500;
+/** Characters of frontmatter read as YAML: more than every key can hold. */
+const MAX_FRONTMATTER = 64 * 1024;
 const MAX_METADATA_KEYS = 32;
 const MAX_METADATA_KEY = 64;
 /**
@@ -329,6 +343,11 @@ export function validateExtensionBundle(
     };
     skills.set(skill, state);
 
+    // An upload of more than one skill is refused below without reading them.
+    if (rest === "SKILL.md" && upload && skills.size > 1) {
+      state.hasSkillFile = true;
+      continue;
+    }
     if (rest === "SKILL.md") {
       const canonical = canonicalSkillFile(
         file.bytes,
@@ -576,11 +595,11 @@ function parsePluginJson(
 
 /**
  * Re-emits SKILL.md from parsed values only, so the engine's parser and ours
- * cannot read the same bytes differently. Frontmatter is a strict subset of
- * YAML: single-line `key: value`, no anchors, aliases, tags, block scalars,
- * comments or duplicate keys. An upload may also give `description` as a
- * block scalar; it is re-emitted quoted, so a stored tree never holds one and
- * the stored mode keeps reading what every release before it read.
+ * cannot read the same bytes differently. Stored frontmatter is a strict
+ * subset of YAML: single-line `key: value`, no anchors, aliases, tags, block
+ * scalars, comments or duplicate keys. An upload may write the same values in
+ * any YAML; they are re-emitted quoted, so the stored mode keeps reading what
+ * every release before it read.
  */
 function canonicalSkillFile(
   bytes: Uint8Array,
@@ -612,7 +631,14 @@ function canonicalSkillFile(
   };
 }
 
-type SkillFileValues = Map<string, string | boolean | Map<string, string>>;
+type SkillFileValue = string | boolean | Map<string, string>;
+type SkillFileValues = Map<string, SkillFileValue>;
+
+/** What a frontmatter says, in its order, and what of it could not be read. */
+type FrontmatterRead = {
+  entries: [key: string, value: SkillFileValue][];
+  problems: string[];
+};
 
 /**
  * SKILL.md's frontmatter and body, every problem reported. Null when there is
@@ -649,37 +675,18 @@ function parseSkillFile(
   const values: SkillFileValues = new Map();
   let ok = true;
   const front = lines.slice(1, end);
-  for (let at = 0; at < front.length; at++) {
-    const line = front[at] as string;
-    if (line === "") continue;
-    let parsed: [string, string | boolean | Map<string, string>] | string;
-    const header = upload ? BLOCK_HEADER.exec(line) : null;
-    if (line === "metadata:") {
-      const block = metadataBlock(front, at + 1);
-      at = block.next - 1;
-      parsed = block.problem ?? ["metadata", block.entries];
-    } else if (header !== null) {
-      const block = blockScalar(
-        front,
-        at + 1,
-        header[1] === ">",
-        header[2] === "-",
-      );
-      at = block.next - 1;
-      parsed =
-        block.problem ??
-        (block.value.length > MAX_FRONTMATTER_VALUE
-          ? '"description" is too long.'
-          : ["description", block.value]);
-    } else {
-      parsed = parseFrontmatterLine(line);
-    }
-    if (typeof parsed === "string") {
-      report(path, "bad_frontmatter", parsed);
-      ok = false;
-      continue;
-    }
-    const [key, value] = parsed;
+  let read = lineFrontmatter(front);
+  if (upload && read.problems.length > 0) {
+    const yaml = yamlFrontmatter(front);
+    // Not YAML either: the lines that do read still give the skill its name.
+    read =
+      yaml.entries.length > 0 ? yaml : { ...read, problems: yaml.problems };
+  }
+  for (const problem of read.problems) {
+    report(path, "bad_frontmatter", problem);
+    ok = false;
+  }
+  for (const [key, value] of read.entries) {
     if (!(SKILL_KEYS as readonly string[]).includes(key)) {
       report(
         path,
@@ -896,8 +903,28 @@ function metadataBlock(
   return { entries, next: at, problem };
 }
 
-/** Only these four headers: no indentation indicator, no keep chomping, no comment. */
-const BLOCK_HEADER = /^description:[ ]+([|>])(-?)[ ]*$/;
+/** The stored shape: one `key: value` a line, and the block of `metadata:`. */
+function lineFrontmatter(front: readonly string[]): FrontmatterRead {
+  const read: FrontmatterRead = { entries: [], problems: [] };
+  for (let at = 0; at < front.length; at++) {
+    const line = front[at] as string;
+    if (line === "") continue;
+    let parsed: FrontmatterRead["entries"][number] | string;
+    if (line === "metadata:") {
+      const block = metadataBlock(front, at + 1);
+      at = block.next - 1;
+      parsed = block.problem ?? ["metadata", block.entries];
+    } else {
+      parsed = parseFrontmatterLine(line);
+    }
+    if (typeof parsed === "string") read.problems.push(parsed);
+    else read.entries.push(parsed);
+  }
+  return read;
+}
+
+/** The names `metadataBlock` reads back from a stored tree. */
+const METADATA_KEY = /^[A-Za-z][A-Za-z0-9-]*$/;
 const span = (from: number, to: number) =>
   `${String.fromCharCode(from)}-${String.fromCharCode(to)}`;
 /** Not a YAML 1.2 nb-char: outside the printable set, or a byte order mark. */
@@ -905,94 +932,140 @@ const NOT_PRINTABLE = new RegExp(
   `[${span(0x00, 0x08)}${span(0x0b, 0x0c)}${span(0x0e, 0x1f)}${span(0x7f, 0x84)}${span(0x86, 0x9f)}${span(0xfeff, 0xfeff)}${span(0xfffe, 0xffff)}]`,
 );
 
-/**
- * The lines of a YAML block scalar. What it takes it reads as YAML 1.2 does;
- * it takes less. The indent is the first non-blank line's spaces and the block
- * ends at the first non-blank line indented less. A tab anywhere in a line's
- * leading whitespace is refused, even after the indent where YAML would keep
- * it as text, since YAML never indents with one and readers disagree on it.
- */
-function blockScalar(
-  front: readonly string[],
-  from: number,
-  folded: boolean,
-  strip: boolean,
-): { value: string; next: number; problem: string | null } {
-  const lines: string[] = [];
-  let indent = 0;
-  let widestLeadingBlank = 0;
-  let at = from;
-  for (; at < front.length; at++) {
-    const line = front[at] as string;
-    const lead = /^[ \t]*/.exec(line)?.[0] ?? "";
-    if (lead.includes("\t")) {
-      return {
-        value: "",
-        next: at + 1,
-        problem: '"description" is indented with a tab.',
-      };
-    }
-    if (lead.length === line.length) {
-      if (indent === 0) {
-        widestLeadingBlank = Math.max(widestLeadingBlank, line.length);
-        lines.push("");
-      } else {
-        lines.push(line.slice(indent));
-      }
-      continue;
-    }
-    if (indent === 0) {
-      if (lead.length === 0) break;
-      indent = lead.length;
-      if (widestLeadingBlank > indent) {
-        return {
-          value: "",
-          next: at + 1,
-          problem:
-            '"description" has a blank line indented more than its text.',
-        };
-      }
-    }
-    if (lead.length < indent) break;
-    lines.push(line.slice(indent));
+/** Only the first error is told: nothing after it is read. */
+function* upToFirstError(tokens: Iterable<CST.Token>): Generator<CST.Token> {
+  for (const token of tokens) {
+    yield token;
+    if (token.type === "error") return;
   }
+}
 
-  let value = "";
-  let blanks = 0;
-  let seen = false;
-  let moreIndented = false;
-  for (const text of lines) {
-    if (text === "") {
-      blanks++;
+/** Where the first key that an earlier one already wrote starts. */
+function repeatedKey(map: YAMLMap): number | undefined {
+  const seen = new Set<unknown>();
+  for (const { key } of map.items) {
+    if (!isScalar(key)) continue;
+    if (seen.has(key.value)) return key.range?.[0] ?? 0;
+    seen.add(key.value);
+  }
+  return undefined;
+}
+
+/**
+ * An upload's frontmatter as YAML 1.2, for what the line reader does not take:
+ * a value over several lines, a comment, a block scalar. Every value is its
+ * text; only an unquoted `true` or `false` is a flag.
+ */
+function yamlFrontmatter(front: readonly string[]): FrontmatterRead {
+  const read: FrontmatterRead = { entries: [], problems: [] };
+  const text = front.join("\n");
+  if (text.length > MAX_FRONTMATTER) {
+    read.problems.push("The frontmatter is too long.");
+    return read;
+  }
+  const lines = new LineCounter();
+  // The frontmatter starts on the file's second line.
+  const lineAt = (offset: number) => lines.linePos(offset).line + 1;
+  const composer = new Composer({
+    schema: "failsafe",
+    prettyErrors: false,
+    // `repeatedKey` holds the maps read here to it; a map anywhere else is
+    // refused whole.
+    uniqueKeys: false,
+  });
+  const tokens = new Parser(lines.addNewLine).parse(text);
+  let docs: Document.Parsed[];
+  try {
+    docs = [...composer.compose(upToFirstError(tokens), true, text.length)];
+  } catch {
+    // The parser recurses, and runs out of stack on a deep enough nesting.
+    read.problems.push("The frontmatter is nested too deeply.");
+    return read;
+  }
+  const invalid = (offset: number, message: string) => {
+    read.problems.push(
+      `Line ${lineAt(offset)} is not valid YAML: ${message}. Quote a value that contains ": " or " #".`,
+    );
+    return read;
+  };
+  // A document is always composed, of an empty text too.
+  const [doc, another] = docs as [Document.Parsed, Document.Parsed?];
+  const [error] = doc.errors;
+  if (error !== undefined) return invalid(error.pos[0], error.message);
+  if (another !== undefined)
+    return invalid(another.range[0], "Source contains multiple documents");
+  if (!isMap(doc.contents)) {
+    read.problems.push("The frontmatter must be key: value lines.");
+    return read;
+  }
+  const repeated =
+    repeatedKey(doc.contents) ??
+    doc.contents.items
+      .flatMap(({ key, value }) =>
+        isMap(value) && String(key) === "metadata" ? [repeatedKey(value)] : [],
+      )
+      .find((offset) => offset !== undefined);
+  if (repeated !== undefined)
+    return invalid(repeated, "Map keys must be unique");
+
+  // Undefined for a key with nothing after it, and for one with a problem.
+  const textOf = (name: string, node: unknown) => {
+    const value = isAlias(node) ? node.resolve(doc) : node;
+    if (value === null || value === undefined) return undefined;
+    if (!isScalar(value)) {
+      const at = lineAt((isNode(value) && value.range?.[0]) || 0);
+      read.problems.push(
+        `"${name}" must be text (line ${at}). Quote it when it contains ": ".`,
+      );
+      return undefined;
+    }
+    const said = String(value.value ?? "");
+    if (said.length > MAX_FRONTMATTER_VALUE) {
+      read.problems.push(`"${name}" is too long.`);
+      return undefined;
+    }
+    if (NOT_PRINTABLE.test(said)) {
+      read.problems.push(`"${name}" holds a character YAML does not allow.`);
+      return undefined;
+    }
+    if (value.type !== "PLAIN" || value.tag !== undefined) return said;
+    if (said === "") return undefined;
+    return said === "true" || (said === "false" ? false : said);
+  };
+  for (const item of doc.contents.items) {
+    const name = truncate(String(item.key));
+    if (name !== "metadata" || !isMap(item.value)) {
+      // A key that is refused anyway is not read: resolving an alias walks the
+      // whole document.
+      const value = (SKILL_KEYS as readonly string[]).includes(name)
+        ? textOf(name, item.value)
+        : "";
+      if (value !== undefined) read.entries.push([name, value]);
       continue;
     }
-    if (!folded) {
-      value += "\n".repeat(seen ? blanks + 1 : blanks);
-    } else if (text.startsWith(" ")) {
-      // A more-indented line keeps the breaks around it.
-      moreIndented = true;
-      value += "\n".repeat(seen ? blanks + 1 : blanks);
-    } else if (moreIndented) {
-      moreIndented = false;
-      value += "\n".repeat(blanks + 1);
-    } else if (blanks === 0) {
-      if (seen) value += " ";
-    } else {
-      value += "\n".repeat(blanks);
+    const metadata = new Map<string, string>();
+    for (const inner of item.value.items) {
+      const entry = String(inner.key);
+      if (
+        entry.length > MAX_METADATA_KEY ||
+        metadata.size === MAX_METADATA_KEYS
+      ) {
+        read.problems.push(
+          `"metadata" takes up to ${MAX_METADATA_KEYS} keys of up to ${MAX_METADATA_KEY} characters.`,
+        );
+        break;
+      }
+      if (!METADATA_KEY.test(entry)) {
+        read.problems.push(
+          `metadata key "${truncate(entry)}" must be letters, digits and dashes.`,
+        );
+        continue;
+      }
+      metadata.set(entry, String(textOf(entry, inner.value) ?? ""));
     }
-    value += text;
-    seen = true;
-    blanks = 0;
+    read.entries.push([name, metadata]);
   }
-  if (seen && !strip) value += "\n";
-  if (NOT_PRINTABLE.test(value)) {
-    return {
-      value: "",
-      next: at,
-      problem: '"description" holds a character YAML does not allow.',
-    };
-  }
-  return { value, next: at, problem: null };
+  return read;
 }
 
 // JSON.stringify leaves U+2028 and U+2029 raw, and the line parser does not
@@ -1027,10 +1100,17 @@ function parseFrontmatterLine(
 function parseFrontmatterValue(
   line: string,
 ): [string, string | boolean] | string {
-  const match = /^([A-Za-z][A-Za-z0-9-]*):[ \t]+(.+?)[ \t]*$/.exec(line);
+  // The blanks around the value are cut below, in one pass over them.
+  const match = /^([A-Za-z][A-Za-z0-9-]*):[ \t](.+)$/.exec(line);
   if (!match) return `Unsupported frontmatter line: ${truncate(line)}`;
   const key = match[1] as string;
-  const raw = match[2] as string;
+  const rest = match[2] as string;
+  const blank = (at: number) => rest[at] === " " || rest[at] === "\t";
+  let from = 0;
+  let to = rest.length;
+  while (from < to - 1 && blank(from)) from += 1;
+  while (to > from + 1 && blank(to - 1)) to -= 1;
+  const raw = rest.slice(from, to);
   if (raw === "true" || raw === "false") return [key, raw === "true"];
   if (raw.startsWith('"')) {
     try {
