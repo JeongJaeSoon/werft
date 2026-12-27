@@ -30,7 +30,11 @@ import {
   type ThreadHandoffsStoppable,
   threadCommandOf,
 } from "@werft-ai/platform";
-import { slackAiLabelSuffix, withSlackAiLabel } from "./slack-ai-label.ts";
+import {
+  slackAiLabelSuffix,
+  slackWerftCardLabel,
+  withSlackAiLabel,
+} from "./slack-ai-label.ts";
 import type { SlackBotApi } from "./slack-config-api.ts";
 import {
   authorizeSlackInput,
@@ -862,12 +866,13 @@ async function continueCutTurn(
       continued: true,
       ...(linkUrl === undefined ? {} : { linkUrl }),
     });
-    const label =
-      (await deps.outbox.aiLabelFor({
+    const label = slackWerftCardLabel(
+      await deps.outbox.aiLabelFor({
         agentId: asked.agentId,
         sessionId,
         turnId: cut.turnId,
-      })) ?? undefined;
+      }),
+    );
     await deps.slack.updateMessage?.(asked.botToken, {
       channelId: asked.channelId,
       ts,

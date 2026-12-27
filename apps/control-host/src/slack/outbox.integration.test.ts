@@ -19,6 +19,7 @@ import {
   SLACK_OUTBOX_MESSAGES,
   SLACK_RETRY_AFTER_MAX_MS,
   SLACK_THREAD_STATUS_TIMING,
+  SLACK_WERFT_ICON_URL,
   SlackApiError,
   type SlackBotApi,
   settleSlackCards,
@@ -4107,14 +4108,15 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         // Werft's own line, grey, its link still a link inside it.
         options: {
           link_names: "false",
-          username: "Notes",
+          username: "Werft · Notes",
+          icon_url: SLACK_WERFT_ICON_URL,
           blocks: JSON.stringify([
             {
               type: "context",
               elements: [
                 {
                   type: "mrkdwn",
-                  text: `${SLACK_OUTBOX_MESSAGES.en.notice}${SLACK_NOTICE_MESSAGES.en.connect}\n\n<${CONSOLE}/settings/linked-accounts|${SLACK_OUTBOX_MESSAGES.en.link}>`,
+                  text: `ℹ️ ${SLACK_NOTICE_MESSAGES.en.connect}\n\n<${CONSOLE}/settings/linked-accounts|${SLACK_OUTBOX_MESSAGES.en.link}>`,
                   verbatim: true,
                 },
               ],

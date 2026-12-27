@@ -106,7 +106,7 @@ describe("the line of a wait in the card settle pass", () => {
                 elements: [
                   {
                     type: "mrkdwn",
-                    text: `ℹ️ Werft 안내 · ${text}`,
+                    text: `ℹ️ ${text}`,
                     verbatim: true,
                   },
                 ],

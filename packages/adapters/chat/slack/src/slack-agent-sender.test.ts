@@ -12,10 +12,16 @@ import {
   type SlackSendResponse,
 } from "./slack-config-api.ts";
 import { drainSlackOutbox } from "./slack-outbox.ts";
-import { slackAgentSender } from "./slack-sender-name.ts";
+import {
+  SLACK_WERFT_ICON_URL,
+  slackAgentSender,
+  slackOpenedWith,
+  slackPostSender,
+} from "./slack-sender-name.ts";
 
 // A task's rows go out as "agent [task]", the agent's other rows as the
-// agent, and an app without chat:write.customize as itself.
+// agent, Werft's own as "Werft · agent [task]" with a face of its own, and an
+// app without chat:write.customize as itself.
 
 const TOKEN = "test-bot-credential";
 const SLACK_APP = "slack-app-sender";
@@ -91,6 +97,39 @@ describe("slackAgentSender", () => {
   });
 });
 
+describe("Werft's own sender", () => {
+  test("names Werft, the agent and the task, cut at 50 characters as an agent's is", () => {
+    expect(slackPostSender("werft", TASK, "ko")?.username).toBe(
+      "Werft · Payments Agent [Fix the login]",
+    );
+    const long = slackPostSender(
+      "werft",
+      { agentName: "Payments Agent", taskTitle: "t".repeat(60) },
+      "ko",
+    )?.username;
+    expect([...(long ?? "")]).toHaveLength(50);
+    expect(long).toEndWith("t…]");
+  });
+
+  test("is Werft alone for a line of no one agent", () => {
+    for (const postedAs of [null, { agentName: null }, { agentName: " " }]) {
+      expect(slackPostSender("werft", postedAs, "ko")).toEqual({
+        username: "Werft",
+        iconUrl: SLACK_WERFT_ICON_URL,
+        unnamed: "Werft 안내 · ",
+      });
+    }
+  });
+
+  test("its face is a file the docs site serves", async () => {
+    const name = new URL(SLACK_WERFT_ICON_URL).pathname.replace("/werft/", "");
+    const file = Bun.file(
+      new URL(`../../../../../apps/docs/public/${name}`, import.meta.url),
+    );
+    expect(await file.exists()).toBe(true);
+  });
+});
+
 const claim = (over: Partial<SurfaceOutboxClaim>): SurfaceOutboxClaim => ({
   id: "outbox-1",
   claimToken: "claim-1",
@@ -155,19 +194,43 @@ describe("posting over the fake Slack", () => {
     ]);
   }
 
-  test("a task's answer, notice and card go out as agent [task]", async () => {
+  test("a task's answer and question go out as agent [task], its notices and cards as Werft · agent [task]", async () => {
     expect(
       await usernames([
         [claim({}), TASK],
         [claim({ kind: "failure_notice" }), TASK],
         [claim({ kind: "action_notice" }), TASK],
         [claim({ kind: "input_notice", body: card }), TASK],
+        [
+          claim({ kind: "input_notice", body: { ...card, from: "agent" } }),
+          TASK,
+        ],
+        [
+          claim({
+            kind: "conversation_reply",
+            body: { text: "x", look: "notice" },
+          }),
+          TASK,
+        ],
       ]),
     ).toEqual([
       ["chat.postMessage", "Payments Agent [Fix the login]"],
+      ["chat.postMessage", "Werft · Payments Agent [Fix the login]"],
+      ["chat.postMessage", "Werft · Payments Agent [Fix the login]"],
+      ["chat.postMessage", "Werft · Payments Agent [Fix the login]"],
       ["chat.postMessage", "Payments Agent [Fix the login]"],
-      ["chat.postMessage", "Payments Agent [Fix the login]"],
-      ["chat.postMessage", "Payments Agent [Fix the login]"],
+      ["chat.postMessage", "Werft · Payments Agent [Fix the login]"],
+    ]);
+    // Werft's face goes with its name; the agent's posts have the app's own.
+    expect(
+      fakeSlack.messages.map((message) => message.options.icon_url ?? null),
+    ).toEqual([
+      null,
+      SLACK_WERFT_ICON_URL,
+      SLACK_WERFT_ICON_URL,
+      SLACK_WERFT_ICON_URL,
+      null,
+      SLACK_WERFT_ICON_URL,
     ]);
   });
 
@@ -191,7 +254,7 @@ describe("posting over the fake Slack", () => {
     ]);
   });
 
-  test("an instruction keeps its sender's name; a line to one person goes out as the agent", async () => {
+  test("an instruction keeps its sender's name; a line to one person goes out as Werft", async () => {
     expect(
       await usernames([
         [
@@ -218,7 +281,7 @@ describe("posting over the fake Slack", () => {
       ]),
     ).toEqual([
       ["chat.postMessage", "Ada (Web console)"],
-      ["chat.postEphemeral", "Payments Agent"],
+      ["chat.postEphemeral", "Werft · Payments Agent"],
       ["chat.postMessage", null],
     ]);
   });
@@ -281,15 +344,25 @@ describe("an app without chat:write.customize", () => {
     );
     expect(outcome).toMatchObject({ kind: "sent" });
     expect(
-      sent.map((input) => [input.username ?? null, input.blocks !== undefined]),
+      sent.map((input) => [
+        input.username ?? null,
+        input.iconUrl ?? null,
+        input.text,
+        JSON.stringify(input.blocks)?.match(/"text":"([^"]*)"/)?.[1],
+      ]),
     ).toEqual([
-      ["Payments Agent [Fix the login]", true],
-      [null, true],
-      [null, false],
+      [
+        "Werft · Payments Agent [Fix the login]",
+        SLACK_WERFT_ICON_URL,
+        "Done.",
+        "ℹ️ Done.",
+      ],
+      [null, null, "Werft notice · Done.", "Werft notice · ℹ️ Done."],
+      [null, null, "Werft notice · Done.", undefined],
     ]);
   });
 
-  test("a card goes once more as the app with its blocks", async () => {
+  test("a card goes once more as the app with its blocks, opened with whose it is", async () => {
     const { outcome, sent } = await posts(
       claim({ kind: "input_notice", body: card }),
       [refusal("missing_scope")],
@@ -297,10 +370,39 @@ describe("an app without chat:write.customize", () => {
     expect(outcome).toMatchObject({ kind: "sent" });
     expect(sent.map((input) => [input.username ?? null, input.blocks])).toEqual(
       [
-        ["Payments Agent [Fix the login]", card.blocks],
-        [null, card.blocks],
+        ["Werft · Payments Agent [Fix the login]", card.blocks],
+        [
+          null,
+          [
+            {
+              type: "section",
+              text: {
+                type: "mrkdwn",
+                text: "Werft notice · Approve the push?",
+              },
+            },
+          ],
+        ],
       ],
     );
+  });
+
+  test("a post whose first block holds no words gets the opening as a line above it", () => {
+    const divider = { type: "divider" };
+    const input: { text: string; blocks: Record<string, unknown>[] } = {
+      text: "x",
+      blocks: [divider],
+    };
+    expect(slackOpenedWith(input, "Werft 안내 · ")).toEqual({
+      text: "Werft 안내 · x",
+      blocks: [
+        {
+          type: "context",
+          elements: [{ type: "plain_text", text: "Werft 안내" }],
+        },
+        divider,
+      ],
+    });
   });
 
   test("a table refused as blocks goes as text, as the app", async () => {

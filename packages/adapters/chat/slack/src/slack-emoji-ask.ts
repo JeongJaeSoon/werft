@@ -39,6 +39,7 @@ import {
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
 import type { SlackPostFile } from "./slack-post-files.ts";
 import { button, plain } from "./slack-prompts.ts";
+import { slackNamedPost, slackPostSender } from "./slack-sender-name.ts";
 
 /** An agent an emoji in a channel could be for. */
 export type SlackEmojiCandidate = {
@@ -318,12 +319,19 @@ export function createSlackReactionHandler(deps: {
         const user = await deps.slack.userInfo(botToken, event.user);
         // Anyone else is no one's to ask: a mention of theirs says why.
         if (slackUserKindOf(user, claim.teamId) === "member") {
-          const sent = await deps.slack.postEphemeral(botToken, {
+          const locale = await localeOf();
+          // Asked for them all, so under none of their names.
+          const post = slackNamedPost(
+            (input: Parameters<typeof deps.slack.postEphemeral>[1]) =>
+              deps.slack.postEphemeral(botToken, input),
+            slackPostSender("werft", null, locale),
+          );
+          const sent = await post({
             channelId,
             userId: event.user,
             threadTs: at.threadTs ?? "",
             ...slackEmojiPickMessage({
-              locale: await localeOf(),
+              locale,
               ask,
               postTs,
               ts: event.event_ts,

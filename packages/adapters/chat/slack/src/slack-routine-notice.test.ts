@@ -51,9 +51,9 @@ function routineRow(input: {
 
 describe("a routine run's first line", () => {
   test.each([
-    ["ko", "ℹ️ Werft 안내 · 루틴 · 매일 보고 · 민수", "멈춤"],
-    ["ja", "ℹ️ Werft のお知らせ · ルーティン · 매일 보고 · 민수", "停止"],
-    ["en", "ℹ️ Werft notice · Routine · 매일 보고 · 민수", "Pause"],
+    ["ko", "ℹ️ 루틴 · 매일 보고 · 민수", "멈춤"],
+    ["ja", "ℹ️ ルーティン · 매일 보고 · 민수", "停止"],
+    ["en", "ℹ️ Routine · 매일 보고 · 민수", "Pause"],
   ] as const)(
     "in %s is Werft's grey line naming the routine and its maker, with [Pause] under it",
     (locale, line, label) => {
@@ -269,7 +269,7 @@ describe("a grey line about a routine", () => {
           elements: [
             {
               type: "mrkdwn",
-              text: "ℹ️ Werft notice · This run stopped past its per-run token maximum (2,000,000). To carry on, write a line in this thread.",
+              text: "ℹ️ This run stopped past its per-run token maximum (2,000,000). To carry on, write a line in this thread.",
               verbatim: true,
             },
           ],

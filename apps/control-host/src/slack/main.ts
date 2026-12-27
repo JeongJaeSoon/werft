@@ -143,7 +143,7 @@ import {
   createSlackEnqueueErrors,
   drainSlackInbox,
   drainSlackOutbox,
-  postAgentEphemeral,
+  postWerftEphemeral,
   type SlackAudienceCache,
   type SlackInboundHandler,
   type SlackInboxDrain,
@@ -633,8 +633,8 @@ export async function tellSlackRequester(
         surfaceUserId: slackUserId,
       })) ?? DEFAULT_USER_LOCALE;
     const { message, ...link } = notice;
-    const from = { botToken: token, agentId: task.agentId };
-    const sent = await postAgentEphemeral(deps, from, {
+    const from = { botToken: token, agentId: task.agentId, locale };
+    const sent = await postWerftEphemeral(deps, from, {
       channelId: task.thread.channelId,
       userId: slackUserId,
       // Asked in the channel itself: nobody has opened its thread yet.

@@ -24,6 +24,7 @@ import {
   SURFACE_EDIT_RATE_LIMITED_CODE,
   SURFACE_PROGRESS_STOPPED_CODE,
   SURFACE_RATE_LIMITED_CODE,
+  surfaceOutboxFrom,
 } from "@werft-ai/platform";
 import { slackAiLabelSuffix } from "./slack-ai-label.ts";
 import {
@@ -53,8 +54,8 @@ import {
 } from "./slack-send-result.ts";
 import {
   missingScope,
-  slackAgentSender,
   slackNamedPost,
+  slackPostSender,
 } from "./slack-sender-name.ts";
 
 /** The longest Retry-After the outbox honours before asking again. */
@@ -374,11 +375,11 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     };
     const presentation = slackOutboxPresentation(claim, guard, label);
     if (presentation.kind !== "instruction") {
-      // The agent's own row goes under its name, a task's under its title too.
+      // Under its sender's name, a task's row under its title too.
       const post = slackNamedPost(
         (input: Parameters<SlackBotSender["postMessage"]>[1]) =>
           deps.slack.postMessage(botToken, input),
-        slackAgentSender(postedAs),
+        slackPostSender(surfaceOutboxFrom(claim), postedAs, claim.body.locale),
       );
       if (presentation.kind === "text") return post(target);
       let response = await post({ ...target, blocks: presentation.blocks });
@@ -503,7 +504,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       : response;
   };
 
-  // A refusal only its reader sees, with the line as any post of the agent's.
+  // A row only its reader sees.
   const postEphemeral = async (
     botToken: string,
     claim: SurfaceOutboxClaim,
@@ -516,7 +517,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     const post = slackNamedPost(
       (input: Parameters<SlackBotSender["postEphemeral"]>[1]) =>
         deps.slack.postEphemeral(botToken, input),
-      slackAgentSender(postedAs),
+      slackPostSender(surfaceOutboxFrom(claim), postedAs, claim.body.locale),
     );
     const target = {
       channelId: claim.channelId,

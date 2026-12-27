@@ -7,9 +7,14 @@ import type {
 } from "@werft-ai/platform";
 import {
   SURFACE_OUTBOX_KIND_TABLE,
+  surfaceOutboxFrom,
   surfaceOutboxLook,
 } from "@werft-ai/platform";
-import { withSlackAiLabel } from "./slack-ai-label.ts";
+import {
+  type SlackAiLabel,
+  slackWerftCardLabel,
+  withSlackAiLabel,
+} from "./slack-ai-label.ts";
 import { slackStartCardBlocks } from "./slack-channel-introduction.ts";
 import { slackChartBlock } from "./slack-chart.ts";
 import { withDockerActions } from "./slack-docker-block.ts";
@@ -40,13 +45,7 @@ export const SLACK_OUTBOX_MESSAGES: Readonly<
     UserLocale,
     Readonly<
       Record<
-        | "emptyReply"
-        | "uncertain"
-        | "link"
-        | "web"
-        | "api"
-        | "afterTurn"
-        | "notice",
+        "emptyReply" | "uncertain" | "link" | "web" | "api" | "afterTurn",
         string
       >
     >
@@ -59,7 +58,6 @@ export const SLACK_OUTBOX_MESSAGES: Readonly<
     web: "웹 콘솔",
     api: "API",
     afterTurn: "배경 작업이 끝나 이어서 알려 드립니다.",
-    notice: "ℹ️ Werft 안내 · ",
   },
   ja: {
     emptyReply: "回答が完了しました。内容はWebで確認してください",
@@ -68,7 +66,6 @@ export const SLACK_OUTBOX_MESSAGES: Readonly<
     web: "Webコンソール",
     api: "API",
     afterTurn: "バックグラウンド作業が終わったので、続きをお知らせします。",
-    notice: "ℹ️ Werft のお知らせ · ",
   },
   en: {
     emptyReply: "The answer is done. See it on the web",
@@ -77,7 +74,6 @@ export const SLACK_OUTBOX_MESSAGES: Readonly<
     web: "Web console",
     api: "API",
     afterTurn: "The background work finished; here is what followed.",
-    notice: "ℹ️ Werft notice · ",
   },
 };
 
@@ -237,14 +233,16 @@ export function routineUrl(
 /**
  * The line a row ends with. `read` is what the store read for it, absent
  * while the agent's rollout is not `on`; a conversation's answer, which only
- * exists under `on`, always has one and carries its own name.
+ * exists under `on`, always has one and carries its own name. A card of
+ * Werft's own names who asked, and never says an AI wrote it.
  */
 export function slackOutboxAiLabel(
   claim: Pick<SurfaceOutboxClaim, "kind" | "body">,
   read?: SurfaceAiLabel,
-): SurfaceAiLabel | undefined {
+): SlackAiLabel | undefined {
   if (slackNoticeLook(claim)) return undefined;
   const { kind } = claim;
+  if (surfaceOutboxFrom(claim) === "werft") return slackWerftCardLabel(read);
   if (kind === "conversation_reply" || kind === "routine_proposal") {
     const channelsRead = claim.body.channels_read;
     return {
@@ -269,16 +267,14 @@ function slackNoticeLook(claim: Pick<SurfaceOutboxClaim, "kind" | "body">) {
 }
 
 /**
- * Escaped mrkdwn Werft says, as its grey line under the notice prefix; the
- * guard reads the line again, as the render joined it. Null past one line.
+ * Escaped mrkdwn Werft says, as its grey line; the guard reads the line again,
+ * as the render joined it. Null past one line.
  */
 export function slackWerftNoticeLine(
   mrkdwn: string,
-  locale: UserLocale | undefined,
   guard: SlackTextGuard = (text) => text,
 ): unknown | null {
-  const prefix = SLACK_OUTBOX_MESSAGES[locale ?? DEFAULT_USER_LOCALE].notice;
-  return slackContextLine(guard(`${prefix}${mrkdwn}`));
+  return slackContextLine(guard(`ℹ️ ${mrkdwn}`));
 }
 
 /**
@@ -291,7 +287,7 @@ export function slackWerftNoticeEphemeral(
 ): { text: string; blocks?: unknown[] } {
   const { guard } = slackOutboxGuard({ kind: "notice", channelId });
   const text = slackOutboxText(body, guard);
-  const line = slackWerftNoticeLine(text, body.locale, guard);
+  const line = slackWerftNoticeLine(text, guard);
   return line === null ? { text } : { text, blocks: [line] };
 }
 
@@ -314,7 +310,7 @@ export function slackOutboxFoot(
 export function slackOutboxPresentation(
   claim: Pick<SurfaceOutboxClaim, "kind" | "body">,
   guard?: SlackTextGuard,
-  label?: SurfaceAiLabel,
+  label?: SlackAiLabel,
 ):
   | {
       kind: "instruction";
@@ -377,7 +373,7 @@ export function slackOutboxPresentation(
         : (["stop", claim.body.stop_follow_up_id] as const);
   if (claim.kind === "routine_notice" && id !== undefined) {
     const text = slackOutboxText(claim.body, guard);
-    const line = slackWerftNoticeLine(text, locale, guard);
+    const line = slackWerftNoticeLine(text, guard);
     const said = line === null ? slackTextSections(text) : [line];
     if (said !== null) {
       const blocks = slackRoutineRunBlocks({
@@ -392,7 +388,7 @@ export function slackOutboxPresentation(
   // A channel set to mentions only, as Werft's line with its [Undo].
   if (claim.kind === "listen_change" && claim.body.binding_id !== undefined) {
     const text = slackOutboxText(claim.body, guard);
-    const line = slackWerftNoticeLine(text, locale, guard);
+    const line = slackWerftNoticeLine(text, guard);
     if (line !== null) {
       const { binding_id: bindingId } = claim.body;
       const blocks = slackListenChangeBlocks({
@@ -406,7 +402,7 @@ export function slackOutboxPresentation(
   // What the thread's agent waits for, as Werft's line with its [Turn off].
   if (claim.kind === "failure_notice" && claim.body.wait_id !== undefined) {
     const text = slackOutboxText(claim.body, guard);
-    const line = slackWerftNoticeLine(text, locale, guard);
+    const line = slackWerftNoticeLine(text, guard);
     if (line !== null) {
       const blocks = slackWaitArmedBlocks({
         locale: locale ?? DEFAULT_USER_LOCALE,
@@ -432,7 +428,6 @@ export function slackOutboxPresentation(
   if (slackNoticeLook(claim)) {
     const line = slackWerftNoticeLine(
       slackOutboxText(claim.body, guard),
-      locale,
       guard,
     );
     // Longer than one element holds, it goes as plain text.

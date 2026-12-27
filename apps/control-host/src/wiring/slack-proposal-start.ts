@@ -47,13 +47,13 @@ import {
   type createSlackBotApi,
   type createSlackInteractionService,
   PROPOSAL_NOTICES,
-  postAgentEphemeral,
+  postWerftEphemeral,
   readOwnReply,
   type SlackBotSender,
   sessionUrl,
-  slackAgentSender,
   slackBotToken,
   slackNamedPost,
+  slackPostSender,
   slackWerftNoticeEphemeral,
   type TaskProposalStarter,
 } from "./chat-slack.ts";
@@ -147,8 +147,8 @@ export function slackTaskProposalStarter(
         slack: deps.botApi,
         agentName: (agentId: string) => agentNameOf(db, agentId),
       };
-      const from = { botToken, agentId: pressed.agentId };
-      await postAgentEphemeral(named, from, {
+      const from = { botToken, agentId: pressed.agentId, locale };
+      await postWerftEphemeral(named, from, {
         channelId: press.channelId,
         userId: press.slackUserId,
         threadTs: press.threadTs,
@@ -330,9 +330,11 @@ export function slackTaskProposalStarter(
             const post = slackNamedPost(
               (input: Parameters<SlackBotSender["postMessage"]>[1]) =>
                 deps.botApi.postMessage(botToken, input),
-              slackAgentSender({
-                agentName: await agentNameOf(db, press.agentId),
-              }),
+              slackPostSender(
+                "werft",
+                { agentName: await agentNameOf(db, press.agentId) },
+                locale,
+              ),
             );
             const sent = await post({
               channelId: proposal.thread.channelId,

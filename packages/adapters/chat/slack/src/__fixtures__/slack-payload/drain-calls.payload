@@ -7,7 +7,7 @@
           {
             "elements": [
               {
-                "text": "ℹ️ Werft notice · We couldn't process the request right now. Try again shortly",
+                "text": "ℹ️ We couldn't process the request right now. Try again shortly",
                 "type": "mrkdwn",
                 "verbatim": true
               }
@@ -16,9 +16,10 @@
           }
         ],
         "channelId": "C0OPS",
+        "iconUrl": "https://jeongjaesoon.github.io/werft/werft-notice-512.png",
         "text": "We couldn't process the request right now. Try again shortly",
         "threadTs": "100.000100",
-        "username": "Notes Agent"
+        "username": "Werft · Notes Agent"
       }
     ],
     [
@@ -74,7 +75,7 @@
           {
             "elements": [
               {
-                "text": "ℹ️ Werft 안내 · 지금 답하지 못했어요. 다시 해 볼게요",
+                "text": "ℹ️ 지금 답하지 못했어요. 다시 해 볼게요",
                 "type": "mrkdwn",
                 "verbatim": true
               }
@@ -83,8 +84,10 @@
           }
         ],
         "channelId": "C0OPS",
+        "iconUrl": "https://jeongjaesoon.github.io/werft/werft-notice-512.png",
         "text": "지금 답하지 못했어요. 다시 해 볼게요",
-        "threadTs": "100.000100"
+        "threadTs": "100.000100",
+        "username": "Werft"
       }
     ],
     [
@@ -103,7 +106,7 @@
           {
             "elements": [
               {
-                "text": "ℹ️ Werft のお知らせ · <@U0ASKER> サーバーの空きを待っています。空きが出しだい始めます\n\n<https://console.example/sessions/019a0000|Webで開く>",
+                "text": "ℹ️ <@U0ASKER> サーバーの空きを待っています。空きが出しだい始めます\n\n<https://console.example/sessions/019a0000|Webで開く>",
                 "type": "mrkdwn",
                 "verbatim": true
               }
@@ -112,8 +115,10 @@
           }
         ],
         "channelId": "C0OPS",
+        "iconUrl": "https://jeongjaesoon.github.io/werft/werft-notice-512.png",
         "text": "<@U0ASKER> サーバーの空きを待っています。空きが出しだい始めます\n\n<https://console.example/sessions/019a0000|Webで開く>",
-        "threadTs": "100.000100"
+        "threadTs": "100.000100",
+        "username": "Werft"
       }
     ],
     [
@@ -234,8 +239,10 @@
           }
         ],
         "channelId": "C0OPS",
+        "iconUrl": "https://jeongjaesoon.github.io/werft/werft-notice-512.png",
         "text": "<@U0ASKER> A tool needs your permission\nRun a command: ls\n<https://console.example/sessions/019a0000|Open on the web>",
-        "threadTs": "100.000100"
+        "threadTs": "100.000100",
+        "username": "Werft"
       }
     ],
     [
@@ -300,7 +307,7 @@
           {
             "elements": [
               {
-                "text": "ℹ️ Werft notice · The model was changed\n\n<https://console.example/sessions/019a0000-0000-7000-8000-0000000000a5|Open on the web>",
+                "text": "ℹ️ The model was changed\n\n<https://console.example/sessions/019a0000-0000-7000-8000-0000000000a5|Open on the web>",
                 "type": "mrkdwn",
                 "verbatim": true
               }
@@ -309,8 +316,10 @@
           }
         ],
         "channelId": "C0OPS",
+        "iconUrl": "https://jeongjaesoon.github.io/werft/werft-notice-512.png",
         "text": "The model was changed\n\n<https://console.example/sessions/019a0000-0000-7000-8000-0000000000a5|Open on the web>",
-        "threadTs": "100.000100"
+        "threadTs": "100.000100",
+        "username": "Werft"
       }
     ],
     [
@@ -329,7 +338,7 @@
           {
             "elements": [
               {
-                "text": "ℹ️ Werft notice · Link your Slack account on the web",
+                "text": "ℹ️ Link your Slack account on the web",
                 "type": "mrkdwn",
                 "verbatim": true
               }
@@ -338,9 +347,11 @@
           }
         ],
         "channelId": "C0OPS",
+        "iconUrl": "https://jeongjaesoon.github.io/werft/werft-notice-512.png",
         "text": "Link your Slack account on the web",
         "threadTs": "100.000100",
-        "userId": "U0READER"
+        "userId": "U0READER",
+        "username": "Werft"
       }
     ],
     [

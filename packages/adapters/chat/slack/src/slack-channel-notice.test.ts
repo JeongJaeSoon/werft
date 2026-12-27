@@ -83,7 +83,7 @@ describe("channel notice", () => {
     expect(slackChannelNoticeDedupeKey(TARGET)).toBe(rows[0]?.dedupeKey ?? "");
   });
 
-  test("the grey line opens with the Korean notice prefix, like the other notices", async () => {
+  test("the grey line opens with one emoji, like the other notices", async () => {
     const rows: SurfaceOutboxEntry[] = [];
     await enqueueSlackChannelNotices({
       outbox: {
@@ -110,7 +110,7 @@ describe("channel notice", () => {
           elements: [
             {
               type: "mrkdwn",
-              text: "ℹ️ Werft 안내 · 이 채널의 글을 에이전트가 짧게 읽고 판단해요. 관여한 것만 남겨요.\nこのチャンネルの投稿をエージェントが短時間読んで判断します。関わったものだけを残します。",
+              text: "ℹ️ 이 채널의 글을 에이전트가 짧게 읽고 판단해요. 관여한 것만 남겨요.\nこのチャンネルの投稿をエージェントが短時間読んで判断します。関わったものだけを残します。",
               verbatim: true,
             },
           ],

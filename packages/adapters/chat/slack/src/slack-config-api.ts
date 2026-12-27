@@ -738,7 +738,7 @@ export interface SlackBotSender {
   userImage(botToken: string, userId: string): Promise<string | null>;
   /**
    * `chat.postEphemeral`; Slack's `message_ts` comes back as `ts`. `username`
-   * as `postMessage` takes it.
+   * and `iconUrl` as `postMessage` takes them.
    */
   postEphemeral(
     botToken: string,
@@ -749,6 +749,7 @@ export interface SlackBotSender {
       threadTs: string;
       text: string;
       username?: string;
+      iconUrl?: string;
       blocks?: unknown[];
     },
   ): Promise<SlackSendResponse>;
@@ -1471,6 +1472,7 @@ export function createSlackBotApi(
         ...slackThreadField(input.threadTs),
         text: input.text,
         ...(input.username === undefined ? {} : { username: input.username }),
+        ...(input.iconUrl === undefined ? {} : { icon_url: input.iconUrl }),
         ...(input.blocks === undefined ? {} : { blocks: input.blocks }),
         link_names: false,
       });

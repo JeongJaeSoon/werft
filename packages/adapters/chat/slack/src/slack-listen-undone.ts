@@ -31,7 +31,7 @@ export function slackListenUndone(input: {
     { text: input.line.text, locale, mention_user_ids },
     guard,
   );
-  const said = slackWerftNoticeLine(text, locale, guard);
+  const said = slackWerftNoticeLine(text, guard);
   const undone = slackContextLine(
     slackOutboxText(
       {

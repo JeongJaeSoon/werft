@@ -86,7 +86,6 @@ export async function sweepSlackFinishTells<
       const words = SLACK_FINISHED_WORDS[locale];
       const line = slackWerftNoticeLine(
         `${words.finished} <${url}|${words.link}>`,
-        locale,
       );
       const queued = await deps.outbox.enqueue({
         workspaceId,

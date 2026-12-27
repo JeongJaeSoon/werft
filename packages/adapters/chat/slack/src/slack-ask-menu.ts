@@ -19,6 +19,7 @@ import { recordEmojiAsk, type SlackEmojiPicker } from "./slack-emoji-pick.ts";
 import type { SlackInteractionOutcome } from "./slack-interactions.ts";
 import { slackWerftNoticeEphemeral } from "./slack-outbox-render.ts";
 import type { PressApp, PressHost } from "./slack-press-host.ts";
+import { SLACK_WERFT_UNNAMED, slackOpenedWith } from "./slack-sender-name.ts";
 
 /** The app's items in a message's ⋯ menu; none while the feature is off. */
 export function slackAskMenuItems(
@@ -103,9 +104,13 @@ export function createAskMenuPress(
           .answer(payload.response_url, {
             response_type: "ephemeral",
             replace_original: false,
-            ...slackWerftNoticeEphemeral(
-              { text: SLACK_NOTICE_MESSAGES[locale][message], locale },
-              input.channelId,
+            // An answer to a press goes out as the app, whatever it asks for.
+            ...slackOpenedWith(
+              slackWerftNoticeEphemeral(
+                { text: SLACK_NOTICE_MESSAGES[locale][message], locale },
+                input.channelId,
+              ),
+              SLACK_WERFT_UNNAMED[locale],
             ),
           })
           .catch((error: unknown) => host.failed(pressed, error));

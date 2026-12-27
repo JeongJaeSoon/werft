@@ -13,7 +13,11 @@ import type {
 import { messageOf, SURFACE_CARD_SETTLE_WINDOW_MS } from "@werft-ai/platform";
 import { publicChannelsOf } from "./channel-read-audience.ts";
 import { slackReplyAgain } from "./outbox-delivery.ts";
-import { slackAiLabelSuffix, withSlackAiLabel } from "./slack-ai-label.ts";
+import {
+  slackAiLabelSuffix,
+  slackWerftCardLabel,
+  withSlackAiLabel,
+} from "./slack-ai-label.ts";
 import {
   type SlackIntroductionItem,
   slackChannelIntroductionMessage,
@@ -51,6 +55,10 @@ import {
   slackStartedTaskProposalMessage,
 } from "./slack-task-proposal.ts";
 import { slackWaitArmedBlocks } from "./slack-wait-notice.ts";
+
+/** The cards that are the agent's own words; the others are Werft's. */
+const AGENT_CARD =
+  /^(?:task_proposal|look_around_proposal|channel_introduction):/;
 
 /** Lease 60s, takeover grace 30s, window 5 min. */
 export const SLACK_CARD_SETTLE_TIMING = {
@@ -170,7 +178,7 @@ async function drawChoice(
         blocks: slackWaitArmedBlocks({
           locale,
           waitId: claim.body.wait_id,
-          line: slackWerftNoticeLine(text, locale),
+          line: slackWerftNoticeLine(text),
         }),
       };
     }
@@ -178,7 +186,7 @@ async function drawChoice(
     return {
       rendered: "done",
       text,
-      blocks: [slackWerftNoticeLine(text, locale)],
+      blocks: [slackWerftNoticeLine(text)],
     };
   }
   // A routine draft's card loses its [Start] once its proposal expired or
@@ -513,9 +521,11 @@ export async function settleSlackCards(deps: {
         // and a wait's went out with none.
         const label = claim.dedupeKey.startsWith("routine_proposal:")
           ? { requestedBy: claim.body.requested_by ?? null }
-          : claim.body.wait_id === undefined
-            ? claim.aiLabel
-            : undefined;
+          : claim.body.wait_id !== undefined
+            ? undefined
+            : claim.body.from === "agent" || AGENT_CARD.test(claim.dedupeKey)
+              ? claim.aiLabel
+              : slackWerftCardLabel(claim.aiLabel);
         const edit = (blocks: unknown[]) =>
           deps.slack.updateMessage(botToken, {
             channelId: claim.channelId,

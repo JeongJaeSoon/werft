@@ -29,13 +29,12 @@ type DrawnLine = { text: string; blocks: unknown[] };
 
 /** A routine's line as it went up, with `words` where its button was. */
 function lineOver(input: RoutineLine, words: string): DrawnLine {
-  const locale = input.body.locale ?? DEFAULT_USER_LOCALE;
   const { guard } = slackOutboxGuard({
     kind: "routine_notice",
     channelId: input.channelId,
   });
   const text = slackOutboxText(input.body, guard);
-  const line = slackWerftNoticeLine(text, locale, guard);
+  const line = slackWerftNoticeLine(text, guard);
   // A routine's name is short enough that its words always fit.
   const said = line === null ? (slackTextSections(text) ?? []) : [line];
   return { text, blocks: [...said, slackContextLine(words)] };

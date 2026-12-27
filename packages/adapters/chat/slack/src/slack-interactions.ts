@@ -48,7 +48,11 @@ import {
   SessionServiceError,
 } from "@werft-ai/platform";
 import { createMcpAskPress, type McpAsks } from "./slack-account-ask-press.ts";
-import { slackAiLabelSuffix, withSlackAiLabel } from "./slack-ai-label.ts";
+import {
+  slackAiLabelSuffix,
+  slackWerftCardLabel,
+  withSlackAiLabel,
+} from "./slack-ai-label.ts";
 import { createAlonePress } from "./slack-alone-press.ts";
 import { createAskMenuPress } from "./slack-ask-menu.ts";
 import {
@@ -114,7 +118,7 @@ import {
   type RoutinePauser,
   type RoutinePress,
 } from "./slack-routine-notice.ts";
-import { postAgentEphemeral } from "./slack-sender-name.ts";
+import { postWerftEphemeral } from "./slack-sender-name.ts";
 import type { SlackPromptResult } from "./slack-settled-result.ts";
 import { startFreshPressNotice } from "./slack-stopped-work.ts";
 import { createWaitPress, type WaitTurner } from "./slack-wait-notice.ts";
@@ -263,7 +267,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       // Every answer to a press goes through here: none reaches a channel the
       // bot was removed from, whichever step failed first.
       if (await channelLeftFor(pressed.agentId, pressed, pressed)) return;
-      await postAgentEphemeral(deps, pressed, {
+      await postWerftEphemeral(deps, pressed, {
         channelId: pressed.channelId,
         userId: pressed.userId,
         threadTs: pressed.threadTs,
@@ -1202,12 +1206,13 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         continued: true,
         ...(linkUrl === undefined ? {} : { linkUrl }),
       });
-      const label =
-        (await deps.outbox.aiLabelFor({
+      const label = slackWerftCardLabel(
+        await deps.outbox.aiLabelFor({
           agentId: pressed.agentId,
           sessionId: value.s,
           turnId,
-        })) ?? undefined;
+        }),
+      );
       await deps.slack.updateMessage(pressed.botToken, {
         channelId: pressed.channelId,
         ts,

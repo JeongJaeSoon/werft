@@ -71,7 +71,12 @@ export function enqueueSlackOwnerPrompts(deps: {
       sessionId: due.sessionId,
       sessionLinkId: null,
       ...row(due),
-      body: { text: message.text, locale, blocks: message.blocks },
+      body: {
+        text: message.text,
+        locale,
+        blocks: message.blocks,
+        ...(prompt.kind === "question" ? { from: "agent" as const } : {}),
+      },
       sources: due.sources,
       sourcesTurn: due.sourcesTurn,
     };

@@ -463,7 +463,7 @@ export function slackThreadNoticeEntry(
         ]
       : notice.restarted?.items.length
         ? [
-            slackWerftNoticeLine(text, locale),
+            slackWerftNoticeLine(text),
             ...slackRestartedBlocks(locale, notice.restarted),
           ]
         : null;
@@ -1226,6 +1226,7 @@ export async function enqueueSlackPrompts(deps: {
         text: message.text,
         locale,
         blocks: message.blocks,
+        ...(row.prompt.kind === "question" ? { from: "agent" as const } : {}),
         ...(link_url === undefined ? {} : { link_url }),
         ...(mentionUserIds.length === 0
           ? {}

@@ -120,8 +120,7 @@ export function createSlackCodeChannelPass(
     );
     const link_url = sessionUrl(deps.consoleOrigin, row.sessionId);
     // Naming a channel or a person that the text guard would take out.
-    const block =
-      mrkdwn === undefined ? null : slackWerftNoticeLine(mrkdwn, locale);
+    const block = mrkdwn === undefined ? null : slackWerftNoticeLine(mrkdwn);
     return deps.outbox.enqueue({
       workspaceId: row.workspaceId,
       agentId: row.agentId,

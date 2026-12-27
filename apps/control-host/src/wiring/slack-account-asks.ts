@@ -20,7 +20,7 @@ import {
 import {
   authorizeSlackInput,
   type createSlackBotApi,
-  postAgentEphemeral,
+  postWerftEphemeral,
   readOwnReply,
   slackBotToken,
   slackWerftNoticeEphemeral,
@@ -101,9 +101,9 @@ export function wireOwnAccountWork(deps: {
             surfaceUserId: ask.requesterSlackUserId,
             agentId: ask.agentId,
           })) ?? DEFAULT_USER_LOCALE;
-        await postAgentEphemeral(
+        await postWerftEphemeral(
           { slack: botApi, agentName: (agentId) => agentNameOf(db, agentId) },
-          { botToken, agentId: ask.agentId },
+          { botToken, agentId: ask.agentId, locale },
           {
             channelId: ask.channelId,
             userId: ask.requesterSlackUserId,
