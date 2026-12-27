@@ -494,7 +494,8 @@ export async function giveUpAnswers(tx: Database, covered: SQL): Promise<void> {
     owed.map((row) => row.input_id),
   );
   // Of those not due, only one Slack could still be given: past
-  // ANSWER_RESUME_MS nothing starts or sends it.
+  // ANSWER_RESUME_MS nothing starts or sends it. A reply left to work is one of
+  // them though its turn was not made: the work's end has it judged again.
   await tx.execute(sql`
     UPDATE conversation_judgments j
     SET answer_resume = 'stopped', answer_due_at = NULL,
@@ -502,7 +503,10 @@ export async function giveUpAnswers(tx: Database, covered: SQL): Promise<void> {
       input_id = CASE WHEN j.answer_due_at IS NULL OR j.grade = 'm1_to_task'
         THEN j.input_id END
     WHERE j.target_ts IS NOT NULL
-      AND (j.answer IS NULL OR j.answer = 'replied')
+      AND (j.answer IS NULL OR j.answer = 'replied'
+        OR j.answer = 'not_started' AND j.grade = 'm1_to_task'
+          AND j.turn_id IS NULL
+          AND j.answer_resume IS DISTINCT FROM 'too_late')
       AND j.answer_resume IS DISTINCT FROM 'unconfirmed'
       AND (j.answer_due_at IS NOT NULL
         OR j.judged_at > now() - ${secs(ANSWER_RESUME_MS)}

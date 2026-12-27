@@ -35,7 +35,7 @@ import { launchSession } from "../testing/launches.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { armedWait, waitPastEnd, waitWorld } from "../testing/waits.ts";
 import { cancelWait } from "../waits/wait-store.ts";
-import { taskClosePayloadHash } from "./close-control.ts";
+import { closeAtomic, taskClosePayloadHash } from "./close-control.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import { decideRecoveryAtomic as decideRecoveryWith } from "./recovery-control.ts";
 import {
@@ -1924,6 +1924,50 @@ describe("a task's time rules", () => {
       });
     });
 
+    test("past its limits the shorter of its two rules is the one it is due by", async () => {
+      for (const [quietAfterLimitDays, idleDays, rule] of [
+        [20, 14, "idle"],
+        [14, 14, "idle"],
+        [7, 14, "quiet_after_limit"],
+      ] as const) {
+        const sessionId = await quietTask(rule + quietAfterLimitDays, 2, {
+          count: TASK_LIMITS_DEFAULT.turns,
+        });
+        await db
+          .update(sessions)
+          .set({
+            taskClosing: { eventRules: true, idleDays, quietAfterLimitDays },
+          })
+          .where(eq(sessions.id, sessionId));
+        expect(await readSessionTask(db, sessionId)).toMatchObject({
+          limits_reached: true,
+          estimated_close_rule: rule,
+        });
+      }
+    });
+
+    test("a person's close with no reason still says who closed it", async () => {
+      const sessionId = await quietTask("1", 2);
+      const [row] = await db
+        .select({ ownerId: sessions.ownerId, revision: sessions.revision })
+        .from(sessions)
+        .where(eq(sessions.id, sessionId));
+      const closed = await closeAtomic(db, {
+        principal: { ownerId: row?.ownerId ?? "" },
+        sessionId,
+        idempotencyKey: randomUUID(),
+        payloadHash: randomUUID(),
+        expectedRevision: row?.revision ?? 0,
+        reason: null,
+        now: new Date(),
+      });
+      expect(closed.outcome).toBe("accepted");
+      expect(await readSessionTask(db, sessionId)).toMatchObject({
+        closed_reason: null,
+        closed_by: "requester",
+      });
+    });
+
     test("a session that is no task has none", async () => {
       const sessionId = await quietTask("1", 2, { task: false });
       expect(await readSessionTask(db, sessionId)).toBeNull();
@@ -2138,11 +2182,19 @@ describe("a task's time rules", () => {
 
     test("a person's decision within the 14 days wins: the system abandons nothing, nothing resumes, and the decision is the clock", async () => {
       const sessionId = await undecidedTask("1", 13);
+      const before = await turnOf(sessionId);
+      const worked = (await readSessionTask(db, sessionId))?.worked_ms;
       const decidedAt = Date.now();
       const ownerId = await abandonByPerson(sessionId);
-      expect(
-        (await turnOf(sessionId))?.endedAt?.getTime() ?? 0,
-      ).toBeGreaterThanOrEqual(decidedAt - 1_000);
+      // The turn keeps the time it ended: the wait for the decision is no work.
+      expect((await turnOf(sessionId))?.endedAt).toEqual(
+        before?.endedAt ?? null,
+      );
+      const task = await readSessionTask(db, sessionId);
+      expect(task?.worked_ms).toBe(worked ?? -1);
+      expect(Date.parse(task?.last_activity_at ?? "")).toBeGreaterThanOrEqual(
+        decidedAt - 1_000,
+      );
       expect(await timeRules()).toBe(0);
       expect(await taskOf(sessionId)).toEqual({
         admission: "stopped",

@@ -156,6 +156,7 @@ chart는 경보 규칙을 싣지 않는다. Prometheus 규칙 예시는 [지표 
 | `werft_egress_authorizer_refusals_total` | counter | `code` | egress 판정기 리스너(`EGRESS_AUTHORIZER_PORT`)가 401·409로 답한 수. 401은 proxy의 bearer가 틀렸거나, worker의 egress 토큰이 없거나 만료·회수된 경우다. 409는 이미 받은 보고와 다른 보고가 다시 온 경우다. 셀 때마다 api 로그에 `event: egress.authorizer.refused`(`fields.status`) 한 줄을 남긴다. Datadog은 이 줄로 센다 |
 | `werft_model_call_records_dropped_total` | counter | 없음 | 모델 호출이 어떻게 끝났는지의 기록 가운데 egress proxy가 버린 수. proxy는 api가 받지 못하는 동안 기록을 10,000개까지 메모리에 두고, 넘으면 새 기록을 버린다. 버린 수는 다음 기록과 함께 온다. 호출과 비용은 바뀌지 않는다 |
 | `werft_model_call_days_unlike_total` | counter | 없음 | 모델 호출의 30일 조회 가운데, 미리 날짜별로 더해 둔 값이 호출과 맞지 않은 수. 그런 조회는 호출을 직접 세어 답하므로 화면의 값은 맞다. 하루를 더한 직후 늦게 적힌 호출이 있으면 몇 번 늘 수 있고, reconciler가 그 날을 다시 더하면 멈춘다. 계속 늘면 더해 둔 값을 믿을 수 없다는 뜻이다 |
+| `werft_api_db_connection_wait_seconds` | histogram | 없음 | api의 요청 풀에서 DB 연결을 받으려고 줄 선 시간. 비어 있는 연결을 바로 받으면 0이고, 기다리다 그만둔 것도 센다. worker heartbeat의 풀은 세지 않는다. 이 시간이 늘면 요청이 DB가 아니라 연결을 기다리는 것이다. 풀의 크기는 [데이터베이스 연결](/run-server/self-hosting/reference/database#api-풀의-크기)에 있다 |
 | `werft_malicious_packages_blocked_total` | counter | 없음 | 세션이 받으려다 거절된, [악성으로 알려진 패키지](/run-server/self-hosting/explanation/isolation#malicious-packages) 버전의 수. 세션의 실행 시도 하나에서 같은 버전은 한 번만 센다. 어느 패키지인지는 실패한 `fetch_package` receipt에 있다 |
 
 ## OTLP 이름
@@ -223,6 +224,7 @@ chart는 경보 규칙을 싣지 않는다. Prometheus 규칙 예시는 [지표 
 | `werft_egress_authorizer_refusals_total` | `werft.egress.authorizer.refusals` | `{response}` |
 | `werft_model_call_records_dropped_total` | `werft.model_call.records_dropped` | `{record}` |
 | `werft_model_call_days_unlike_total` | `werft.model_call.days_unlike` | `{read}` |
+| `werft_api_db_connection_wait_seconds` | `werft.api.db_connection.wait` | `s` |
 | `werft_malicious_packages_blocked_total` | `werft.malicious_packages.blocked` | `{package}` |
 
 ## 라벨 규칙

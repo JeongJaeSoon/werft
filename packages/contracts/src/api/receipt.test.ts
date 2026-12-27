@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { receiptSchema } from "./receipt.ts";
+import { receiptReadSchema, receiptSchema } from "./receipt.ts";
 
 const RECEIPT_ID = "019a0000-0000-7000-8000-000000000101";
 const SESSION_ID = "019a0000-0000-7000-8000-000000000102";
@@ -60,6 +60,23 @@ describe("receipt target union", () => {
           resource: { kind: "kollege", id: "x" },
           workspace_id: null,
         },
+      }).success,
+    ).toBe(false);
+  });
+
+  test("a read carries a kind of resource this version does not know, and still no blend", () => {
+    const read = {
+      ...base,
+      target_ref: {
+        resource: { kind: "from_a_newer_server", id: "x" },
+        workspace_id: WORKSPACE_ID,
+      },
+    };
+    expect(receiptReadSchema.parse(read).target_ref).toEqual(read.target_ref);
+    expect(
+      receiptReadSchema.safeParse({
+        ...read,
+        target_ref: { ...read.target_ref, session_id: SESSION_ID },
       }).success,
     ).toBe(false);
   });
