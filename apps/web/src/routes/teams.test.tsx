@@ -2050,7 +2050,7 @@ describe("팀 화면", () => {
       expect(puts(api)[0]).toMatchObject({ body: { channel_id: "C0123ABCD" } });
       expect(await screen.findByText("지정됨: C0123ABCD")).toBeDefined();
       expect(
-        await screen.findByText("관리 채널을 C0123ABCD(으)로 정했습니다."),
+        await screen.findByText("관리 채널을 정했습니다: C0123ABCD"),
       ).toBeDefined();
       await closed();
       const again = await field();
@@ -2395,7 +2395,7 @@ describe("에이전트 관리자", () => {
     ).toBe(MY_TEAMS_HINT);
     expect(
       await screen.findByRole("button", {
-        name: "결제팀을(를) 관리자에서 빼기",
+        name: "관리자에서 빼기: 결제팀",
       }),
     ).toBeDefined();
   });
@@ -2484,7 +2484,7 @@ describe("에이전트 관리자", () => {
       expect(optionTexts()).toEqual(["Danadana@example.com"]),
     );
     await user.keyboard("{Enter}");
-    expect(await toastSaid()).toBe("Dana을(를) 관리자로 추가했습니다.");
+    expect(await toastSaid()).toBe("관리자로 추가했습니다: Dana");
     expect(
       api.calls.find((c) => c.method === "POST" && c.path.endsWith("/admins"))
         ?.body,
@@ -2789,7 +2789,7 @@ describe("에이전트 관리자", () => {
     const user = await setupUser();
     const picker = await openAdminPicker();
     await pick(user, picker, "결제");
-    expect(await toastSaid()).toBe("결제팀을(를) 관리자로 추가했습니다.");
+    expect(await toastSaid()).toBe("관리자로 추가했습니다: 결제팀");
     await waitFor(() =>
       expect(
         screen.queryByText("이 에이전트를 관리할 사람이 없습니다"),
@@ -2845,7 +2845,7 @@ describe("에이전트 관리자", () => {
     ).toHaveLength(1);
 
     act(() => release());
-    expect(await toastSaid()).toBe("결제팀을(를) 관리자로 추가했습니다.");
+    expect(await toastSaid()).toBe("관리자로 추가했습니다: 결제팀");
     await waitFor(() => expect(picker.disabled).toBe(false));
     // The lock dropped focus to the page; it comes back so the next admin can
     // be typed at once.
@@ -2898,7 +2898,7 @@ describe("에이전트 관리자", () => {
     ).toEqual(
       expect.arrayContaining(["/v1/members?q=결제", "/v1/teams?q=결제"]),
     );
-    expect(await toastSaid()).toBe("결제팀을(를) 관리자로 추가했습니다.");
+    expect(await toastSaid()).toBe("관리자로 추가했습니다: 결제팀");
     await waitFor(() => expect(picker.value).toBe(""));
     expect(
       api.calls.find((c) => c.method === "POST" && c.path.endsWith("/admins"))
@@ -2911,19 +2911,17 @@ describe("에이전트 관리자", () => {
     );
 
     await user.click(
-      screen.getByRole("button", { name: "Mate을(를) 관리자에서 빼기" }),
+      screen.getByRole("button", { name: "관리자에서 빼기: Mate" }),
     );
     const dialog = await screen.findByRole("dialog");
     expect(dialog.textContent).toContain("다시 관리자로 추가하면 돌아옵니다");
     expect(dialog.textContent).not.toContain("나 자신을 빼면");
     await user.click(within(dialog).getByRole("button", { name: "빼기" }));
     await waitFor(() =>
-      expect(toastRegion()?.textContent).toBe(
-        "Mate을(를) 관리자에서 뺐습니다.",
-      ),
+      expect(toastRegion()?.textContent).toBe("관리자에서 뺐습니다: Mate"),
     );
     expect(
-      screen.queryByRole("button", { name: "Mate을(를) 관리자에서 빼기" }),
+      screen.queryByRole("button", { name: "관리자에서 빼기: Mate" }),
     ).toBeNull();
   });
 
@@ -2949,7 +2947,7 @@ describe("에이전트 관리자", () => {
     // 결제팀 also names the team page, so look for its admin row. `=== null`,
     // not toBeNull: bun's toBeNull on a present element passes after ~50s.
     expect(
-      screen.queryByRole("button", { name: "결제팀을(를) 관리자에서 빼기" }) ===
+      screen.queryByRole("button", { name: "관리자에서 빼기: 결제팀" }) ===
         null,
     ).toBe(true);
     await adminNamed("Mate");
@@ -2975,7 +2973,7 @@ describe("에이전트 관리자", () => {
     });
     const user = await setupUser();
     await user.click(
-      await screen.findByRole("button", { name: "Mate을(를) 관리자에서 빼기" }),
+      await screen.findByRole("button", { name: "관리자에서 빼기: Mate" }),
     );
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "빼기" }));
@@ -2985,7 +2983,7 @@ describe("에이전트 관리자", () => {
     // The dialog is gone and the row stays: the server did not remove them.
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(
-      screen.getByRole("button", { name: "Mate을(를) 관리자에서 빼기" }),
+      screen.getByRole("button", { name: "관리자에서 빼기: Mate" }),
     ).toBeDefined();
     expect(toastRegion() === null).toBe(true);
   });
@@ -3010,7 +3008,7 @@ describe("에이전트 관리자", () => {
     const user = await setupUser();
     await user.click(
       await screen.findByRole("button", {
-        name: "Owner을(를) 관리자에서 빼기",
+        name: "관리자에서 빼기: Owner",
       }),
     );
     const dialog = await screen.findByRole("dialog");
@@ -3041,7 +3039,7 @@ describe("에이전트 관리자", () => {
     const user = await setupUser();
     await user.click(
       await screen.findByRole("button", {
-        name: "Owner을(를) 관리자에서 빼기",
+        name: "관리자에서 빼기: Owner",
       }),
     );
     const dialog = await screen.findByRole("dialog");
@@ -3055,7 +3053,7 @@ describe("에이전트 관리자", () => {
       [`GET /v1/agents/${AGENT_ID}/admins`]: () => json(200, admins()),
     });
     const remove = (await screen.findByRole("button", {
-      name: "Mate을(를) 관리자에서 빼기",
+      name: "관리자에서 빼기: Mate",
     })) as HTMLButtonElement;
     expect(remove.disabled).toBe(false);
     expect(remove.getAttribute("aria-describedby")).toBeNull();
@@ -3070,7 +3068,7 @@ describe("에이전트 관리자", () => {
     });
     for (const name of ["Mate", "결제팀"]) {
       const remove = (await screen.findByRole("button", {
-        name: `${name}을(를) 관리자에서 빼기`,
+        name: `관리자에서 빼기: ${name}`,
       })) as HTMLButtonElement;
       expect(remove.disabled).toBe(false);
       expect(remove.getAttribute("aria-describedby")).toBeNull();
@@ -3093,7 +3091,7 @@ describe("에이전트 관리자", () => {
     });
     const user = await setupUser();
     await user.click(
-      await screen.findByRole("button", { name: "Mate을(를) 관리자에서 빼기" }),
+      await screen.findByRole("button", { name: "관리자에서 빼기: Mate" }),
     );
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "빼기" }));
@@ -3139,7 +3137,7 @@ describe("에이전트 관리자", () => {
         ),
     });
     expect(
-      await screen.findByRole("button", { name: "Mate을(를) 관리자에서 빼기" }),
+      await screen.findByRole("button", { name: "관리자에서 빼기: Mate" }),
     ).toBeDefined();
   });
 
@@ -3152,7 +3150,7 @@ describe("에이전트 관리자", () => {
     });
     await adminNamed("Mate");
     expect(
-      screen.queryByRole("button", { name: "Mate을(를) 관리자에서 빼기" }),
+      screen.queryByRole("button", { name: "관리자에서 빼기: Mate" }),
     ).toBeNull();
     expect(
       screen.queryByText(
@@ -3188,7 +3186,7 @@ describe("에이전트 관리자", () => {
     });
     await adminNamed("Mate");
     expect(
-      screen.queryByRole("button", { name: "Mate을(를) 관리자에서 빼기" }),
+      screen.queryByRole("button", { name: "관리자에서 빼기: Mate" }),
     ).toBeNull();
     expect(
       screen.queryByRole("combobox", { name: "관리자로 추가할 사람이나 팀" }),
@@ -3231,7 +3229,7 @@ describe("에이전트 관리자", () => {
         ),
     });
     expect(
-      await screen.findByRole("button", { name: "Mate을(를) 관리자에서 빼기" }),
+      await screen.findByRole("button", { name: "관리자에서 빼기: Mate" }),
     ).toBeDefined();
     expect(screen.queryByRole("button", { name: "관리자로 추가" })).toBeNull();
     const picker = await openAdminPicker();

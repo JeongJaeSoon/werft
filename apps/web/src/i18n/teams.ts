@@ -42,7 +42,7 @@ export const teamsKo = {
   "teams.channel.results": "찾은 공개 채널",
   "teams.channel.hintNoApp":
     "이 워크스페이스에 설치된 Slack 앱이 없어 이름으로 찾을 수 없습니다. 채널 ID나 채널 링크를 붙여 넣으세요.",
-  "teams.channel.saved": "관리 채널을 {channel}(으)로 정했습니다.",
+  "teams.channel.saved": "관리 채널을 정했습니다: {channel}",
   "teams.channel.cleared": "관리 채널을 비웠습니다.",
   "teams.delete": "팀 삭제",
   "teams.deleted": "팀을 삭제했습니다: {name}",

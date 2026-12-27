@@ -44,12 +44,12 @@ function agentRunning(
 }
 
 const TITLE =
-  "claude-opus-5-5이(가) 연결 anthropic-main의 사용할 모델에서 빠졌습니다";
+  "anthropic-main 연결의 사용할 모델에서 claude-opus-5-5 모델이 빠졌습니다";
 
 describe("에이전트 상세의 빠진 모델 경고", () => {
   test("지금 설정의 모델이 연결의 모델 목록에서 빠졌으면 어느 모델인지와 할 일을 보인다", async () => {
     renderAt(DETAIL, agentRunning("claude-opus-5-5"));
-    const title = await screen.findByText(`모델 ${TITLE}`);
+    const title = await screen.findByText(TITLE);
     const text = title.parentElement?.textContent ?? "";
     expect(text).toContain(
       "실행 중인 턴은 끝까지 실행되고, 그 세션의 다음 메시지부터는 멈춘 채 기다립니다",
@@ -71,7 +71,7 @@ describe("에이전트 상세의 빠진 모델 경고", () => {
       DETAIL,
       agentRunning("claude-opus-5-5", () => json(200, { items: [newer] })),
     );
-    await screen.findByText(`모델 ${TITLE}`);
+    await screen.findByText(TITLE);
     expect(screen.queryByText(/옮겨 실행됩니다/)).toBeNull();
     expect(screen.queryByRole("button", { name: /자동 이동/ })).toBeNull();
   });

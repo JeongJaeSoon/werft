@@ -342,7 +342,7 @@ describe("agentRefusal", () => {
     const message =
       "card.model: model custom model is not a model of connection anthropic-main";
     expect(refusal("ko", "UNSUPPORTED_CAPABILITY", message)).toBe(
-      "카드 모델 custom model을(를) 연결 anthropic-main이(가) 제공하지 않아 이 설정을 쓸 수 없습니다. 이 모델을 제공하는 연결을 고르거나 모델을 바꾸세요.",
+      "anthropic-main 연결이 카드 모델로 정한 custom model 모델을 제공하지 않아 이 설정을 쓸 수 없습니다. 이 모델을 제공하는 연결을 고르거나 모델을 바꾸세요.",
     );
     expect(refusal("en", "UNSUPPORTED_CAPABILITY", message)).toBe(
       "Connection anthropic-main does not offer the card's model custom model, so these settings cannot be used. Choose a connection that offers it, or change the model.",
@@ -2071,7 +2071,7 @@ describe("새 에이전트", () => {
     const confirm = await screen.findByRole("dialog");
     expect(
       within(confirm).getByText(
-        "게시하면 담당 팀 재무이(가) 이 에이전트를 쓸 수 있습니다.",
+        "게시하면 담당 팀 재무 구성원이 이 에이전트를 쓸 수 있습니다.",
       ),
     ).toBeDefined();
     await user.click(await publishIn(within(confirm)));
@@ -2085,7 +2085,7 @@ describe("새 에이전트", () => {
     );
     expect(
       await screen.findByText(
-        "결제 담당을(를) 게시했습니다. 이제 담당 팀 재무이(가) 이 에이전트를 씁니다.",
+        "결제 담당 에이전트를 게시했습니다. 이제 담당 팀 재무 구성원이 이 에이전트를 씁니다.",
       ),
     ).toBeDefined();
     expect(
@@ -3465,7 +3465,7 @@ describe("게시 전 에이전트", () => {
     await user.click(await publishIn(within(confirm)));
     expect(
       await screen.findByText(
-        "게시했습니다. 이제 담당 팀 재무이(가) 이 에이전트를 씁니다.",
+        "게시했습니다. 이제 담당 팀 재무 구성원이 이 에이전트를 씁니다.",
       ),
     ).toBeDefined();
     expect(posted(api, `/v1/agents/${AGENT_ID}/activate`)).toEqual({
@@ -3793,7 +3793,7 @@ describe("게시 전 에이전트", () => {
         const { confirm } = await openPublish(routes);
         expect(
           await confirm.findByText(
-            /비공개 채널이거나 사람이 앱을 내보낸 공개 채널이면 앱이 만들어진 뒤 그 채널에서 \/invite @결제 담당을 해야 올라가고, 그때까지 안내는 보류됩니다/,
+            /비공개 채널이거나 사람이 앱을 내보낸 공개 채널이면 앱이 만들어진 뒤 그 채널에서 \/invite @결제 담당 명령을 써야 올라가고, 그때까지 안내는 보류됩니다/,
           ),
         ).toBeDefined();
       },
@@ -3810,7 +3810,7 @@ describe("게시 전 에이전트", () => {
       await user.click(within(notice).getByRole("button", { name: "게시" }));
       const confirm = within(await screen.findByRole("dialog"));
       expect(
-        await confirm.findByText(/그 채널에서 \/invite @결제 담당을 해야/),
+        await confirm.findByText(/그 채널에서 \/invite @결제 담당 명령을 써야/),
       ).toBeDefined();
     });
 
@@ -4340,7 +4340,7 @@ describe("에이전트 상세", () => {
     for (const value of ["OLD_SECRET_NAME", "NEW_SECRET_NAME"])
       expect(dialog.textContent).not.toContain(value);
     expect(dialog.textContent).toContain(
-      `직전 설정 ${formatSettingLabel(older.label)}와 비교`,
+      `직전 설정(${formatSettingLabel(older.label)})과 비교`,
     );
     await user.click(within(dialog).getByRole("button", { name: "닫기" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -4758,7 +4758,7 @@ describe("릴리스 되돌리기", () => {
       "alert",
     );
     expect(refusal.textContent).toContain(
-      "카드 모델 claude-sonnet-5을(를) 연결 anthropic-fast이(가) 제공하지 않아",
+      "anthropic-fast 연결이 카드 모델로 정한 claude-sonnet-5 모델을 제공하지 않아",
     );
     expect(refusal.textContent).toContain(
       "되돌리지 않았습니다. 지금 설정이 유지됩니다.",

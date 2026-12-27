@@ -77,7 +77,6 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode, reasonRefusal } from "../components/refusal.ts";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
-import { subjectParticle } from "../i18n/korean-particle.ts";
 import { AchievementTabs, achievementPeriod } from "./achievements.tsx";
 import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
 import {
@@ -1624,11 +1623,7 @@ function RuleEditor({
               : t("achievementRules.edit.metaBy", {
                   version: rule.version,
                   date: dateOf(rule.created_at, locale),
-                  // Korean marks the maker with a particle the name decides.
-                  name:
-                    locale === "ko"
-                      ? `${creatorName}${subjectParticle(creatorName)}`
-                      : creatorName,
+                  name: creatorName,
                 })
             : ""
         }

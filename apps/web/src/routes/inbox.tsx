@@ -80,7 +80,6 @@ import {
   type MessageKey,
   useI18n,
 } from "../i18n/i18n.tsx";
-import { objectParticle } from "../i18n/korean-particle.ts";
 import { type InboxProposal, ProposalInboxDetail } from "./inbox-proposal.tsx";
 import { loadError, useUnavailable } from "./sessions.tsx";
 
@@ -976,16 +975,13 @@ function SetupDetail({
     readonly action: AgentSlackAction;
   };
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const { agent, action } = setup;
   return (
     <>
       <p className="m-0 [overflow-wrap:anywhere]">
         {knownCodeLabel(t, "home.todo.effect", action, {
-          agent:
-            locale === "ko"
-              ? `${agent.name}${objectParticle(agent.name)}`
-              : agent.name,
+          agent: agent.name,
         })}
       </p>
       <div data-window-answers>

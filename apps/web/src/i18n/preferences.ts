@@ -18,7 +18,7 @@ export const preferencesKo = {
   "preferences.nameRequired": "이름을 입력하세요.",
   "preferences.nameRefused":
     "저장할 수 없는 이름입니다. 화면에 보이는 글자로 한 줄, {max}자까지 쓰세요.",
-  "preferences.nameSaved": "표시 이름을 {name}(으)로 바꿨습니다.",
+  "preferences.nameSaved": "표시 이름을 바꿨습니다: {name}",
   "preferences.photo": "사진",
   "preferences.photoHint":
     "Google로 로그인하면 Google 사진이 자동으로 보입니다.",

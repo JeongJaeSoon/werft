@@ -4433,7 +4433,7 @@ describe("Slack private channel states", () => {
     );
     expect(removals()).toBe(0);
     await user.click(within(dialog).getByRole("button", { name: "빼기" }));
-    await screen.findByText("채널 ID: C3을(를) 목록에서 뺐습니다.");
+    await screen.findByText("채널 ID: C3 채널을 목록에서 뺐습니다.");
     await waitFor(() => expect(within(list).queryByText("삭제됨")).toBeNull());
     expect(removals()).toBe(1);
   });

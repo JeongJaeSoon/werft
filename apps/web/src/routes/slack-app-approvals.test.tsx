@@ -433,6 +433,14 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
     await screen.findByRole("link", { name: "배포 봇" });
     expect(count("heading", "새로 필요한 권한")).toBe(0);
     expect(document.body.textContent).not.toContain(SLACK_ADMIN);
+    // Each app's own state says it; the page does not say it again.
+    expect(count("columnheader", "꺼진 기능")).toBe(0);
+    expect(screen.queryByText(/가운데 .*끝남/)).toBeNull();
+    expect(
+      screen
+        .getAllByText("승인됨")
+        .filter((word) => word.closest("table") === null),
+    ).toEqual([]);
   });
 
   /** The page's own links; the side menu has one of the same name. */
@@ -648,13 +656,13 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
       (await rowOf(name)).querySelector("[data-slot=table-summary]")
         ?.textContent;
     expect(await lines("배포 봇")).toBe(
-      "승인 필요부탁한 글에 상태 이모지 달기 외 1개",
+      "승인 필요부탁한 글에 상태 이모지 달기 외 1개결제팀",
     );
     expect(await lines("리뷰 봇")).toBe(
-      "승인 필요부탁한 글에 상태 이모지 달기",
+      "승인 필요부탁한 글에 상태 이모지 달기결제팀",
     );
     expect(await lines("분류 봇")).toMatch(
-      /^Slack에서 끝나지 않음.*Joon 님이 시작$/,
+      /^Slack에서 끝나지 않음.*Joon 님이 시작결제팀$/,
     );
   });
 

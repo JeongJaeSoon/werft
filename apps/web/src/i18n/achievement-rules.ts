@@ -95,7 +95,7 @@ export const achievementRulesKo = {
   "achievementRules.rules.typeInUse": "이 종류를 쓰는 다른 규칙이 있습니다.",
   "achievementRules.edit.title": "규칙 편집 — {title}",
   "achievementRules.edit.meta": "v{version} · {date}",
-  "achievementRules.edit.metaBy": "v{version} · {date} {name} 만듦",
+  "achievementRules.edit.metaBy": "v{version} · {date} {name} 님이 만듦",
   "achievementRules.edit.category": "구분",
   "achievementRules.edit.ruleTitle": "제목",
   "achievementRules.edit.type": "성과 종류",
@@ -117,7 +117,7 @@ export const achievementRulesKo = {
   "achievementRules.edit.agents": "적용 에이전트",
   "achievementRules.edit.allAgents": "모든 에이전트",
   "achievementRules.edit.agentsLater": "에이전트별 규칙은 나중에 열립니다.",
-  "achievementRules.edit.nextVersion": "저장하면 {version}가 생깁니다.",
+  "achievementRules.edit.nextVersion": "저장하면 {version} 버전이 생깁니다.",
   "achievementRules.edit.saveVersion": "새 버전 저장",
   "achievementRules.edit.saved": "저장했습니다: {title} v{version}",
 };

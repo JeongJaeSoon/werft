@@ -54,13 +54,13 @@ export const homeKo = {
   "home.todo.toSessions": "세션 관리에서 보기",
   "home.todo.toAgents": "에이전트 관리에서 보기",
   "home.todo.budgetStopped":
-    "{agent} 이번 달 예산의 {percent}%를 써서 스스로 하는 일이 멈췄습니다",
-  "home.todo.budgetOut": "{agent} 이번 달 예산을 다 썼습니다",
+    "{agent} 에이전트가 이번 달 예산의 {percent}%를 써서 스스로 하는 일이 멈췄습니다",
+  "home.todo.budgetOut": "{agent} 에이전트가 이번 달 예산을 다 썼습니다",
   "home.todo.budgetOutNote": "다음 달 1일까지 새 호출을 시작하지 않습니다.",
   "home.todo.budgetShort":
-    "{agent} 이번 달 남은 예산이 모델을 한 번 부르기에는 모자라 멈췄습니다",
+    "{agent} 에이전트가 이번 달 남은 예산이 모델을 한 번 부르기에는 모자라 멈췄습니다",
   "home.todo.budgetStoppedShort":
-    "{agent} 이번 달 남은 예산이 모델을 한 번 부르기에는 모자라 스스로 하는 일을 멈췄습니다",
+    "{agent} 에이전트가 이번 달 남은 예산이 모델을 한 번 부르기에는 모자라 스스로 하는 일을 멈췄습니다",
   "home.todo.budgetShortNote":
     "다음 달 1일에 풀리고, 그 전에는 월 예산을 올리면 풀립니다.",
   "home.todo.budgetPace": "이 속도면 {date}에 다 씁니다.",
@@ -107,9 +107,9 @@ export const homeKo = {
   "home.todo.effect.managing_channel_unset":
     "담당 팀의 관리 채널을 정하면 게시 안내를 올릴 수 있습니다",
   "home.todo.effect.managing_channel_invite_needed":
-    "관리 채널에 앱이 들어가 있지 않습니다. 그 채널에서 /invite @{agent} 하면 게시 안내가 올라갑니다",
+    "관리 채널에 앱이 들어가 있지 않습니다. 그 채널에서 /invite @{agent} 명령을 쓰면 게시 안내가 올라갑니다",
   "home.todo.effect.unknown": "에이전트의 Slack 탭에서 상태를 확인하세요",
-  "home.day.title": "{name} 하루 동안 조용히 들었습니다",
+  "home.day.title": "{name} 에이전트가 하루 동안 조용히 들었습니다",
   "home.day.description":
     "{since}부터 먼저 제안하고 있습니다. 듣는 동안 나서려던 글은 이만큼이었습니다.",
   "home.day.judged": "들은 글",

@@ -603,7 +603,7 @@ describe("asking the workspace admins to allow a refused address", () => {
     await askFor("api.other.com:8443");
     expect(
       await screen.findByText(
-        "이미 요청함: 이 에이전트가 api.other.com:8443을(를) 이미 요청했습니다.",
+        "이미 요청함: 이 에이전트가 api.other.com:8443 주소를 이미 요청했습니다.",
       ),
     ).toBeDefined();
 
@@ -635,7 +635,7 @@ async function allow(address: string, scope?: string) {
     await screen.findByRole("button", { name: `${address} 허용하기` }),
   );
   const dialog = await screen.findByRole("dialog", {
-    name: `${address}을(를) 허용할까요?`,
+    name: `${address} 주소를 허용할까요?`,
   });
   if (scope !== undefined)
     await user.selectOptions(within(dialog).getByRole("combobox"), scope);
@@ -691,7 +691,7 @@ describe("[보안] a workspace admin allowing a refused address on the agent's t
     });
     await allow("docs.example.com:443");
     expect(
-      await screen.findByText(/^docs\.example\.com:443을\(를\) 허용했습니다\./),
+      await screen.findByText(/^docs\.example\.com:443 주소를 허용했습니다\./),
     ).toBeDefined();
     expect(posts(api)).toEqual([
       [

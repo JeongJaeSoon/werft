@@ -49,7 +49,7 @@ export const agentAccessKo = {
   "agentEgress.request.pending": "요청하는 중…",
   "agentEgress.request.sent": "{address} 허용을 요청했습니다.",
   "agentEgress.request.alreadyRequested":
-    "이미 요청함: 이 에이전트가 {address}을(를) 이미 요청했습니다.",
+    "이미 요청함: 이 에이전트가 {address} 주소를 이미 요청했습니다.",
   "agentEgress.error.already_allowed":
     "이미 허용됨: 워크스페이스 전체나 이 에이전트에 이 주소가 이미 허용되어 있습니다.",
   "agentEgress.error.not_denied":

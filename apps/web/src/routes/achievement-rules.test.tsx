@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
-import { objectParticle, subjectParticle } from "../i18n/korean-particle.ts";
 import {
   json,
   me,
@@ -958,7 +957,9 @@ describe("성과 규칙", () => {
       })
     ).closest("section") as HTMLElement;
     await waitFor(() =>
-      expect(editor.textContent).toContain("v1 · 2026. 10. 28. 김지민이 만듦"),
+      expect(editor.textContent).toContain(
+        "v1 · 2026. 10. 28. 김지민 님이 만듦",
+      ),
     );
   });
 
@@ -981,7 +982,9 @@ describe("성과 규칙", () => {
       })
     ).closest("section") as HTMLElement;
     await waitFor(() =>
-      expect(editor.textContent).toContain("v1 · 2026. 10. 28. 김지민이 만듦"),
+      expect(editor.textContent).toContain(
+        "v1 · 2026. 10. 28. 김지민 님이 만듦",
+      ),
     );
     const typeSelect = within(editor).getByRole("combobox", {
       name: "성과 종류",
@@ -1015,7 +1018,7 @@ describe("성과 규칙", () => {
         .getAttribute("aria-checked"),
     ).toBe("true");
     const foot = within(editor).getByText(/생깁니다/);
-    expect(foot.textContent).toBe("저장하면 v2가 생깁니다.");
+    expect(foot.textContent).toBe("저장하면 v2 버전이 생깁니다.");
 
     const definition = within(editor).getByRole("textbox", {
       name: "성과 정의",
@@ -1657,7 +1660,7 @@ describe("성과 규칙", () => {
       within(dialog).getByRole("button", { name: "luna-a 사용 중지" }),
     );
     const confirm = await screen.findByRole("dialog", {
-      name: "luna-a를 사용 중지할까요?",
+      name: "luna-a 항목을 사용 중지할까요?",
     });
     await user.click(
       within(confirm).getByRole("button", { name: "사용 중지" }),
@@ -1737,22 +1740,6 @@ describe("성과 규칙", () => {
     expect(writes(api.calls)).toEqual([]);
     expect(api.calls.some((call) => call.path === "/v1/members")).toBe(false);
   });
-});
-
-test("받침이 있으면 '이', 없으면 '가', 한글이 아니면 '이(가)'", () => {
-  expect(subjectParticle("김지민")).toBe("이");
-  expect(subjectParticle("이수")).toBe("가");
-  expect(subjectParticle("Owner")).toBe("이(가)");
-});
-
-test("받침이 있으면 '을', 없으면 '를', 한글이 아니면 '을(를)'", () => {
-  expect(objectParticle("김지민")).toBe("을");
-  expect(objectParticle("이수")).toBe("를");
-  expect(objectParticle("Owner")).toBe("을(를)");
-  // The first and the last syllable, and no name at all.
-  expect(objectParticle("가")).toBe("를");
-  expect(objectParticle("힣")).toBe("을");
-  expect(objectParticle("")).toBe("을(를)");
 });
 
 test("화면의 상한은 계약의 상한과 같다", async () => {

@@ -4424,12 +4424,14 @@ describe("승인 대기", () => {
       within(list).getByRole("button", { name: "pdf v4 검토하고 승인" }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "pdf v4을(를) 승인할까요?",
+      name: "pdf v4 버전을 승인할까요?",
     });
     expect(within(dialog).getByText("큰 변경")).toBeDefined();
     expect(writes(api.calls)).toEqual([]);
     await user.click(within(dialog).getByRole("button", { name: "승인" }));
-    expect(await screen.findByText("pdf v4을(를) 승인했습니다.")).toBeDefined();
+    expect(
+      await screen.findByText("pdf v4 버전을 승인했습니다."),
+    ).toBeDefined();
     expect(writes(api.calls)).toEqual([
       [
         "POST",
@@ -4509,7 +4511,7 @@ describe("승인 대기", () => {
       within(list).getByRole("button", { name: "pdf v2 검토하고 승인" }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "pdf v2을(를) 승인할까요?",
+      name: "pdf v2 버전을 승인할까요?",
     });
     expect(within(dialog).getByText(replaces)).toBeDefined();
   });
@@ -4552,7 +4554,7 @@ describe("승인 대기", () => {
       within(list).getByRole("button", { name: "pdf v4 검토하고 승인" }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "pdf v4을(를) 승인할까요?",
+      name: "pdf v4 버전을 승인할까요?",
     });
     expect(within(dialog).getByText("라이선스 변경")).toBeDefined();
   });
@@ -4607,7 +4609,7 @@ describe("승인 대기", () => {
       within(list).getByRole("button", { name: "pdf v4 검토하고 승인" }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "pdf v4을(를) 승인할까요?",
+      name: "pdf v4 버전을 승인할까요?",
     });
     expect(
       within(dialog).getByText("실행 환경에 없는 모듈: reportlab, pandas"),

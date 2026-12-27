@@ -208,7 +208,10 @@ function Approvals({ all }: { readonly all: ListSlackAppApprovalsResponse }) {
   const apps = (
     <Section
       title={t("slackApprovals.apps")}
-      actions={bar ? undefined : <Text variant="sub">{progress}</Text>}
+      // With none left, the line above and each app's own state say it.
+      actions={
+        bar || left === 0 ? undefined : <Text variant="sub">{progress}</Text>
+      }
     >
       {long ? (
         <FilteredApps all={all} rows={rows} />
@@ -232,17 +235,14 @@ function Approvals({ all }: { readonly all: ListSlackAppApprovalsResponse }) {
       {blocked ? (
         <TokenBanner unset={all.config_token === "unset"} />
       ) : left === 0 ? (
-        <SlackApprovalBanner
-          status="done"
-          label={t("slackApprovals.state.approved")}
-        >
+        <SlackApprovalBanner status="done">
           {t("slackApprovals.allDone")}
         </SlackApprovalBanner>
       ) : null}
       {bar ? (
         <section
           aria-label={progress}
-          className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-[var(--werft-radius-control)] bg-surface-sunken p-4"
+          className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-card border bg-card p-4"
         >
           <div className="flex min-w-0 flex-1 basis-105 flex-col">
             <Text weight="medium">{progress}</Text>
@@ -565,7 +565,11 @@ function AppTable({
     if (!first) return null;
     const features = slackFeatureNames(t, app.missing_features);
     return (
-      <TextLink asChild variant="table">
+      <TextLink
+        asChild
+        variant="table"
+        className="font-normal text-inherit md:text-foreground"
+      >
         <button
           type="button"
           className="max-w-full cursor-pointer text-left align-middle max-md:-my-2.5 max-md:py-2.5 md:truncate"
@@ -590,6 +594,8 @@ function AppTable({
       {t(`slackApprovals.state.${app.state}`)}
     </StatusText>
   );
+  // With nothing off in any row the column would be all dashes.
+  const anyOff = items.some((app) => app.missing_features.length > 0);
   return (
     <TableContainer label={t("slackApprovals.apps")} framed>
       <Table stackOnPhone={true}>
@@ -602,9 +608,11 @@ function AppTable({
             <TableHead scope="col" variant="nowrap" ratio={0}>
               {t("slackApprovals.column.status")}
             </TableHead>
-            <TableHead scope="col" ratio={3}>
-              {t("slackApprovals.column.off")}
-            </TableHead>
+            {anyOff ? (
+              <TableHead scope="col" ratio={3}>
+                {t("slackApprovals.column.off")}
+              </TableHead>
+            ) : null}
             <TableHead scope="col" ratio={1}>
               {t("slackApprovals.column.team")}
             </TableHead>
@@ -612,7 +620,7 @@ function AppTable({
               {t("slackApprovals.column.last")}
             </TableHead>
             <TableHead scope="col" variant="actions">
-              {t("slackApprovals.approve")}
+              <span className="sr-only">{t("slackApprovals.approve")}</span>
             </TableHead>
           </TableRow>
         </TableHeader>
@@ -626,6 +634,7 @@ function AppTable({
             return (
               <TableRow key={app.slack_app_id}>
                 <TableCell
+                  lead={<AgentFace agent={app.agent} />}
                   summary={
                     <span className="flex flex-col items-start gap-1">
                       {status(app)}
@@ -634,26 +643,27 @@ function AppTable({
                       ) : (
                         <span className="max-w-full truncate">{last(app)}</span>
                       )}
+                      {app.team_name ? (
+                        <span className="max-w-full truncate">
+                          {app.team_name}
+                        </span>
+                      ) : null}
                     </span>
                   }
                 >
-                  <span className="flex min-w-0 items-center gap-2">
-                    <AgentFace agent={app.agent} />
-                    <TextLink asChild variant="table">
-                      <Link
-                        to="/agents/$id"
-                        params={{ id: app.agent.id }}
-                        search={{ tab: "slack" }}
-                        title={app.agent.name}
-                        className="min-w-0 truncate"
-                      >
-                        {app.agent.name}
-                      </Link>
-                    </TextLink>
-                  </span>
+                  <TextLink asChild variant="table" className="text-foreground">
+                    <Link
+                      to="/agents/$id"
+                      params={{ id: app.agent.id }}
+                      search={{ tab: "slack" }}
+                      title={app.agent.name}
+                    >
+                      {app.agent.name}
+                    </Link>
+                  </TextLink>
                 </TableCell>
                 <TableCell variant="nowrap">{status(app)}</TableCell>
-                <TableCell>{off(app) ?? <Dash />}</TableCell>
+                {anyOff ? <TableCell>{off(app) ?? <Dash />}</TableCell> : null}
                 <TableCell>{app.team_name ?? <Dash />}</TableCell>
                 <TableCell variant="nowrap" className="text-subtle-foreground">
                   {last(app) ?? <Dash />}

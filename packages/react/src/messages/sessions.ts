@@ -387,9 +387,9 @@ export const sessionsKo = {
   "session.event.kind.result": "턴 끝",
   "session.event.kind.error": "오류",
   "session.event.error.modelNotAllowed":
-    "{model}이(가) 연결의 모델 목록에서 제외되어 이 세션의 모델 요청이 차단되었습니다. 어드민에게 모델 목록 복원을 요청하거나, 다른 모델로 새 세션을 시작하세요.",
+    "{model} 모델이 연결의 모델 목록에서 제외되어 이 세션의 모델 요청이 차단되었습니다. 어드민에게 모델 목록 복원을 요청하거나, 다른 모델로 새 세션을 시작하세요.",
   "session.event.error.modelRemoved":
-    "이 세션이 쓰던 모델 {model}이(가) 연결 {connection}의 사용할 모델에서 빠져 멈췄습니다. 보낸 메시지는 지워지지 않고 기다립니다. 어드민이 설정 > 시스템 설정 > AI 모델에서 그 모델을 다시 켠 뒤, 메시지를 한 번 더 보내야 기다리던 메시지부터 이어서 실행됩니다. 에이전트의 모델을 다른 모델로 바꿔 저장했을 때도 메시지를 한 번 더 보내면 새 모델로 이어서 실행됩니다.",
+    "이 세션이 쓰던 {model} 모델이 {connection} 연결의 사용할 모델에서 빠져 멈췄습니다. 보낸 메시지는 지워지지 않고 기다립니다. 어드민이 설정 > 시스템 설정 > AI 모델에서 그 모델을 다시 켠 뒤, 메시지를 한 번 더 보내야 기다리던 메시지부터 이어서 실행됩니다. 에이전트의 모델을 다른 모델로 바꿔 저장했을 때도 메시지를 한 번 더 보내면 새 모델로 이어서 실행됩니다.",
   ...budgetRefusalsKo,
   "session.event.error.sessionSpend":
     "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도를 넘어 모델을 부르지 못했습니다. 어드민이 세션 규칙의 '세션 하나의 비용 최대치'나 '세션 하나의 토큰 최대치'를 올리면 풀립니다.",
@@ -427,9 +427,9 @@ export const sessionsKo = {
   "session.recovery.retryRestore.hint":
     "같은 저장 지점으로 다시 복원합니다. 복원을 막던 원인을 고친 뒤에 누르세요.",
   "session.event.error.modelConnectionRemoved":
-    "{model}을(를) 쓰던 모델 연결이 꺼지거나 없어져 이 세션의 모델 요청이 차단되었습니다. 어드민에게 연결 복원을 요청하거나, 다른 연결을 쓰는 설정으로 새 세션을 시작하세요.",
+    "{model} 모델을 쓰던 모델 연결이 꺼지거나 없어져 이 세션의 모델 요청이 차단되었습니다. 어드민에게 연결 복원을 요청하거나, 다른 연결을 쓰는 설정으로 새 세션을 시작하세요.",
   "session.event.modelMigrated":
-    "{from}이(가) 허용 목록에서 빠져 같은 시리즈의 {to}(으)로 옮겼습니다. 다음 턴부터 {to}(으)로 실행됩니다.",
+    "{from} 모델이 허용 목록에서 빠져 같은 시리즈의 {to} 모델로 옮겼습니다. 다음 턴부터 {to} 모델로 실행됩니다.",
   "session.event.agentSettingsChanged":
     "에이전트의 설정이 바뀌었습니다. 이 턴부터 새 설정으로 실행됩니다.",
   "session.event.agentSettingsChangedModel":
@@ -437,7 +437,7 @@ export const sessionsKo = {
   "session.event.mcpToolsChanged":
     "이 세션에서 쓸 수 있는 MCP 도구가 바뀌었습니다. 이 턴부터 바뀐 도구로 실행됩니다.",
   "session.event.workerImageReplaced":
-    "worker 이미지 {from}이(가) 철회되어 {to}(으)로 띄웁니다.",
+    "{from} worker 이미지가 철회되어 {to} 이미지로 띄웁니다.",
   "session.event.isolationLowered": "전용 VM을 쓸 수 없어 표준으로 띄웠습니다.",
   "session.event.checkpointRestoreFallback":
     "마지막 저장 지점을 복원하지 못해 그 전 저장 지점에서 이어 갑니다. 그 뒤에 바뀐 파일과 대화 문맥은 되살리지 못했습니다.",
@@ -469,9 +469,10 @@ export const sessionsKo = {
   "session.event.approvalCheckpointFailed.verification_failed":
     "이 승인 대기의 저장 지점을 검증하지 못해 남기지 않았습니다. 뒤에 남긴 저장 지점이 이 요청을 덮지 않으면, 답하기 전에 실행이 끊길 때 이 요청은 이어 갈 수 없습니다.",
   "session.event.repositoryRestoreFailed":
-    "붙인 저장소 {repository}을(를) 이 세션이 기록한 commit {commit}(으)로 다시 받지 못해 붙이지 않았습니다. 에이전트가 다시 붙이면 브랜치의 지금 끝을 받습니다.",
+    "붙인 {repository} 저장소를 이 세션이 기록한 {commit} commit으로 다시 받지 못해 붙이지 않았습니다. 에이전트가 다시 붙이면 브랜치의 지금 끝을 받습니다.",
   ...backgroundStopsKo,
-  "session.event.catalogMcpSkipped": "없어진 카탈로그 MCP {server}은 건너뜀",
+  "session.event.catalogMcpSkipped":
+    "없어진 카탈로그 MCP {server} 서버는 건너뜀",
   "session.event.lookAroundInterjected":
     "둘러보기 세션에 요청이 들어와, 이제부터 읽기만 하지 않는 일반 세션입니다.",
   "session.event.noApprover":

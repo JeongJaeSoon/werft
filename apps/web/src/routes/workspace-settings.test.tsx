@@ -496,7 +496,7 @@ describe("워크스페이스 설정", () => {
       document.getElementById(toggle.getAttribute("aria-describedby") ?? "")
         ?.textContent,
     ).toBe(
-      "켜면 채널에서 자기 계정으로 연결한 MCP 서버를 쓴 결과는 그 사람이 검토한 뒤에만 스레드에 올라가고, 물음 카드에 [허락]이 없습니다. DM과 나만 보기 세션은 바뀌지 않습니다. 어드민이 바꿀 수 있습니다.",
+      "켜면 채널에서 자기 계정으로 연결한 MCP 서버를 쓴 결과는 그 사람이 검토한 뒤에만 스레드에 올라가고, 물음 카드에 [허락]이 없습니다. 개인 대화와 나만 보기 세션은 그대로입니다.",
     );
     const user = await setupUser();
     await user.click(toggle);
@@ -1315,7 +1315,7 @@ describe("워크스페이스 설정", () => {
     });
     expect(link.firstChild?.textContent).toBe("api.slack.com/apps");
     expect(first.textContent).toEndWith(
-      "api.slack.com/apps(새 탭에서 열림)를 엽니다.",
+      "api.slack.com/apps(새 탭에서 열림) 주소를 엽니다.",
     );
     expect(link.getAttribute("href")).toBe("https://api.slack.com/apps");
     expect(link.getAttribute("target")).toBe("_blank");

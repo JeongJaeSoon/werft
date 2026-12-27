@@ -171,7 +171,7 @@ describe("모델 연결", () => {
     await user.type(within(dialog).getByLabelText("id"), "free");
     await user.type(within(dialog).getByLabelText("키 값"), "example-key");
     await user.click(within(dialog).getByRole("button", { name: "만들기" }));
-    await screen.findByText("free를 만들었습니다.");
+    await screen.findByText("free 항목을 만들었습니다.");
     expect(writes(api.calls).map((call) => call.body)).toEqual([
       {
         id: "free",
@@ -251,7 +251,7 @@ describe("모델 연결", () => {
     await user.type(within(dialog).getByLabelText("id"), "official");
     await user.type(within(dialog).getByLabelText("키 값"), "example-key");
     await user.click(within(dialog).getByRole("button", { name: "만들기" }));
-    await screen.findByText("official를 만들었습니다.");
+    await screen.findByText("official 항목을 만들었습니다.");
     expect(
       writes(api.calls).map((call) => [call.method, call.path, call.body]),
     ).toEqual([
@@ -371,7 +371,7 @@ describe("모델 연결", () => {
     );
     await user.type(within(dialog).getByLabelText("키 값"), "example-key");
     await user.click(within(dialog).getByRole("button", { name: "만들기" }));
-    await screen.findByText("litellm-proxy를 만들었습니다.");
+    await screen.findByText("litellm-proxy 항목을 만들었습니다.");
     expect(
       writes(api.calls).map((call) => [call.method, call.path, call.body]),
     ).toEqual([
@@ -528,7 +528,7 @@ describe("모델 연결", () => {
     await user.click(
       within(confirm).getByRole("button", { name: "사용 중지" }),
     );
-    await screen.findByText("console-key를 사용 중지했습니다.");
+    await screen.findByText("console-key 항목을 사용 중지했습니다.");
     expect(writes(api.calls).map((call) => [call.path, call.body])).toEqual([
       [`${CONNECTIONS}/console-key/credential`, { value: "rotated-key" }],
       [`${CONNECTIONS}/console-key/disable`, null],
@@ -796,7 +796,7 @@ describe("모델 연결", () => {
           reason_code: "provider_answered",
           provider_status: 429,
         }),
-        "공급자가 모델 목록 요청에 HTTP 429로 답했습니다.",
+        "공급자가 모델 목록 요청에 HTTP 429 상태로 답했습니다.",
       ],
       [
         "a refused key",
@@ -914,7 +914,7 @@ describe("모델 연결", () => {
       await user.click(
         within(confirm).getByRole("button", { name: "사용 중지" }),
       );
-      await screen.findByText("console-key를 사용 중지했습니다.");
+      await screen.findByText("console-key 항목을 사용 중지했습니다.");
       expect(writes(api.calls).map((call) => call.path)).toEqual([DISABLE]);
     });
 
@@ -997,7 +997,7 @@ describe("모델 연결", () => {
       await user.click(
         within(confirm).getByRole("button", { name: "사용 중지" }),
       );
-      await screen.findByText("console-key를 사용 중지했습니다.");
+      await screen.findByText("console-key 항목을 사용 중지했습니다.");
       expect(writes(api.calls).map((call) => call.path)).toEqual([DISABLE]);
     });
 
@@ -1033,7 +1033,7 @@ describe("모델 연결", () => {
       }) as HTMLButtonElement;
       expect(button.disabled === false).toBe(true);
       await user.click(button);
-      await screen.findByText("console-key를 사용 중지했습니다.");
+      await screen.findByText("console-key 항목을 사용 중지했습니다.");
       expect(writes(api.calls).map((call) => call.path)).toEqual([DISABLE]);
       release();
     });
@@ -1159,7 +1159,7 @@ describe("모델 연결", () => {
       const table = await screen.findByRole("table", { name: "연결" });
       await choose(user, table, "off-key", "다시 켜기");
       const confirm = await screen.findByRole("dialog");
-      expect(confirm.textContent).toContain("off-key를 다시 켤까요?");
+      expect(confirm.textContent).toContain("off-key 항목을 다시 켤까요?");
       expect(writes(api.calls)).toEqual([]);
 
       await user.click(within(confirm).getByRole("button", { name: "취소" }));
@@ -1174,7 +1174,7 @@ describe("모델 연결", () => {
           name: "다시 켜기",
         }),
       );
-      await screen.findByText("off-key를 다시 켰습니다.");
+      await screen.findByText("off-key 항목을 다시 켰습니다.");
       expect(writes(api.calls).map((call) => [call.path, call.body])).toEqual([
         [ENABLE, null],
       ]);
@@ -1208,7 +1208,7 @@ describe("모델 연결", () => {
           name: "다시 켜기",
         }),
       );
-      await screen.findByText("off-key를 다시 켰습니다.");
+      await screen.findByText("off-key 항목을 다시 켰습니다.");
       await waitFor(() =>
         expect(rowOf(table, "off-key").textContent).toContain("사용 중"),
       );
@@ -1397,7 +1397,7 @@ describe("모델 연결", () => {
     await user.type(key, "8");
     expect(create.getAttribute("aria-disabled")).toBeNull();
     await user.click(create);
-    await screen.findByText("keyed를 만들었습니다.");
+    await screen.findByText("keyed 항목을 만들었습니다.");
     expect(writes(api.calls).map((call) => call.body)).toEqual([
       {
         id: "keyed",
@@ -1443,7 +1443,7 @@ describe("모델 연결", () => {
           within(confirm).getByRole("button", { name: "사용 중지" }),
         );
       },
-      "console-key를 사용 중지했습니다.",
+      "console-key 항목을 사용 중지했습니다.",
     );
   });
 
@@ -1527,7 +1527,7 @@ describe("설정의 모델 연결", () => {
     await user.type(within(dialog).getByLabelText("id"), "fresh");
     await user.type(within(dialog).getByLabelText("키 값"), "example-key");
     await user.click(within(dialog).getByRole("button", { name: "만들기" }));
-    await screen.findByText("fresh를 만들었습니다.");
+    await screen.findByText("fresh 항목을 만들었습니다.");
     expect(writes(api.calls).map((call) => [call.method, call.path])).toEqual([
       ["POST", CONNECTIONS],
     ]);

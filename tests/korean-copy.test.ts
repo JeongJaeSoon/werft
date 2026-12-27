@@ -49,6 +49,14 @@ function haeyo(clause: string): boolean {
   return !NOUNS_IN_YO.includes(end.split(/\s+/).at(-1) ?? "");
 }
 
+/**
+ * A particle that depends on how the word before it ends: written both ways,
+ * "을(를)", or one way right after a name the screen fills in. The fixed noun
+ * goes after the name ("{name} 스킬을"), or the name ends the sentence.
+ */
+const NAME_PARTICLE =
+  /[을를이가은는와과]\((?:을|를|이|가|은|는|와|과)\)|\(으\)로|\{\w+\}(?:으로|을|를|이|가|은|는|와|과|로)(?![가-힣])/;
+
 /** No-break and other unusual spaces, zero-width characters and the BOM. */
 const UNUSUAL_SPACE =
   /[\u{a0}\u{2000}-\u{200d}\u{202f}\u{205f}\u{2060}\u{3000}\u{feff}]/u;
@@ -164,6 +172,42 @@ describe("Korean copy", () => {
         .filter(haeyo)
         .map((clause) => `${at} ${clause}`),
     );
+    expect(found).toEqual([]);
+  }, 30_000);
+
+  test("the particle check catches both spellings and one right after a filled-in name", () => {
+    const caught = (text: string) => NAME_PARTICLE.test(text);
+    expect(
+      [
+        "{name}을(를) 뺐습니다.",
+        "담당 팀 {team}이(가) 씁니다.",
+        "{name}은(는) 꺼져 있습니다.",
+        "에이전트 {agent}와(과) 하던 세션",
+        "이름을 {name}(으)로 바꿨습니다.",
+        "을(를)",
+        "{id}를 다시 켰습니다.",
+        "{url}를 엽니다.",
+        "{version}과 비교합니다.",
+        "{at}이 지나면",
+      ].filter((text) => !caught(text)),
+    ).toEqual([]);
+    expect(
+      [
+        "{name} 스킬을 뺐습니다.",
+        "관리자에서 뺐습니다: {name}",
+        "{name}의 값을 바꿨습니다.",
+        "{count}개를 저장했습니다.",
+        "{at}에 끝납니다",
+        "{at}까지 믿습니다.",
+        "새 값(••••{last4})이 테스트를 기다립니다.",
+      ].filter(caught),
+    ).toEqual([]);
+  });
+
+  test("no Korean copy puts a particle that depends on the name right after it", async () => {
+    const found = (await scanned())
+      .filter(({ text }) => NAME_PARTICLE.test(text))
+      .map(({ at, text }) => `${at} ${text}`);
     expect(found).toEqual([]);
   }, 30_000);
 

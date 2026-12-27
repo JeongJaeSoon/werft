@@ -554,7 +554,7 @@ describe("GitHub 연결 › 저장소 시트", () => {
       await screen.findByRole("menuitem", { name: "맡을 App 바꾸기" }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "acme/api을(를) 맡을 App",
+      name: "acme/api 저장소를 맡을 App",
     });
     await user.selectOptions(
       await within(dialog).findByLabelText("작성용"),
@@ -571,7 +571,7 @@ describe("GitHub 연결 › 저장소 시트", () => {
       ]),
     );
     expect(
-      await screen.findByText("acme/api을(를) 맡을 App을 바꿨습니다."),
+      await screen.findByText("acme/api 저장소를 맡을 App을 바꿨습니다."),
     ).toBeDefined();
   });
 });

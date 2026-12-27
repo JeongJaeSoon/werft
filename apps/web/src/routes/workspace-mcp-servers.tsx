@@ -29,10 +29,13 @@ import {
   NativeSelectOption,
   Section,
   Skeleton,
+  type StatusDotStatus,
+  StatusText,
   Table,
   TableBody,
   TableCell,
   TableContainer,
+  TableFacts,
   TableHead,
   TableHeader,
   TableRow,
@@ -48,7 +51,6 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { useScreenWrite } from "../components/screen-write.ts";
-import { PHONE_LINE, PHONE_ROW } from "../components/stacked-cells.ts";
 import { AgentNames } from "../components/using-agents.tsx";
 import {
   isMessageKey,
@@ -174,7 +176,6 @@ export function WorkspaceMcpServers() {
       actions={
         <Button
           type="button"
-          variant="outline"
           onClick={(event) => {
             report(null);
             setOpener(event.currentTarget);
@@ -290,7 +291,11 @@ function ServersTable({
   );
 }
 
-const CELL = `${PHONE_LINE} whitespace-normal`;
+const STATE_DOT = {
+  none: "idle",
+  active: "done",
+  needs_reauth: "wait",
+} as const satisfies Record<keyof typeof MCP_STATE_BADGE, StatusDotStatus>;
 
 function ServerRow({
   server,
@@ -301,11 +306,39 @@ function ServerRow({
 }) {
   const { t } = useI18n();
   const { state } = server.connection;
+  const auth = authName(t, server.auth_kind);
+  const tools = server.unchecked
+    ? t("workspaceMcp.unchecked.toolsUnread")
+    : server.tools.length;
+  const layers =
+    server.auth_kind === "none" || !server.connection_layers
+      ? null
+      : layersText(t, server.connection_layers);
   return (
-    <TableRow className={PHONE_ROW}>
-      <TableCell className={`${CELL} py-2`}>
-        <div className="flex min-w-0 flex-col items-start gap-[var(--werft-row-line-gap)]">
-          <TextLink asChild variant="table" className="wrap-anywhere">
+    <TableRow>
+      <TableCell
+        className="whitespace-normal md:py-2"
+        summary={
+          <TableFacts
+            facts={[
+              auth,
+              server.unchecked
+                ? tools
+                : `${t("workspaceMcp.column.tools")} ${tools}`,
+              server.agents?.length ? (
+                <AgentNames key="agents" agents={server.agents} />
+              ) : null,
+              layers === null ? null : `${t("workspaceMcp.layers")} ${layers}`,
+            ]}
+          />
+        }
+      >
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+          <TextLink
+            asChild
+            variant="table"
+            className="wrap-anywhere text-foreground"
+          >
             <Link
               to="/settings/workspace/mcp-servers/$serverId"
               params={{ serverId: server.id }}
@@ -316,57 +349,30 @@ function ServerRow({
           <Text as="span" variant="meta" className="wrap-anywhere">
             {new URL(server.url).host}
           </Text>
-        </div>
+        </span>
       </TableCell>
-      <TableCell keepOnPhone className={CELL}>
-        <span className="flex flex-wrap items-center gap-1">
+      <TableCell keepOnPhone className="whitespace-normal">
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 max-md:flex-col max-md:items-end">
           {server.unchecked ? (
-            <Badge variant="amber">{t(uncheckedState(server))}</Badge>
+            <StatusText status="wait">{t(uncheckedState(server))}</StatusText>
           ) : (
-            <Badge variant={MCP_STATE_BADGE[state]}>
+            <StatusText status={STATE_DOT[state]}>
               {t(`workspaceMcp.state.${state}`)}
-            </Badge>
+            </StatusText>
           )}
           {server.session_left_out ? (
             <Badge variant="amber">{t("workspaceMcp.leftOut.short")}</Badge>
           ) : null}
         </span>
       </TableCell>
-      <TableCell
-        keepOnPhone
-        className={CELL}
-        data-label={t("workspaceMcp.column.auth")}
-      >
-        {authName(t, server.auth_kind)}
-      </TableCell>
-      <TableCell
-        keepOnPhone
-        variant="nowrap"
-        className={PHONE_LINE}
-        data-label={t("workspaceMcp.column.tools")}
-      >
-        {server.unchecked
-          ? t("workspaceMcp.unchecked.toolsUnread")
-          : server.tools.length}
-      </TableCell>
-      <TableCell
-        keepOnPhone
-        className={`${CELL} max-md:group-data-[stack]/table:flex`}
-        data-label={t("usingAgents.title")}
-      >
+      <TableCell className="whitespace-normal">{auth}</TableCell>
+      <TableCell variant="nowrap">{tools}</TableCell>
+      <TableCell className="whitespace-normal">
         <AgentNames agents={server.agents} />
       </TableCell>
-      <TableCell
-        keepOnPhone
-        className={CELL}
-        data-label={t("workspaceMcp.layers")}
-      >
-        {server.auth_kind === "none" || !server.connection_layers
-          ? "—"
-          : layersText(t, server.connection_layers)}
-      </TableCell>
+      <TableCell className="whitespace-normal">{layers ?? "—"}</TableCell>
       {connect === null ? null : (
-        <TableCell keepOnPhone variant="nowrap" className={PHONE_LINE}>
+        <TableCell keepOnPhone={server.unchecked === true} variant="nowrap">
           {server.unchecked ? (
             <ConnectImported server={server} onOutcome={connect} />
           ) : null}

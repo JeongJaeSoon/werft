@@ -227,7 +227,7 @@ export const agentRoutinesKo = {
     "다른 채널을 고르면 제안은 홈 채널 {channel}에 올라갑니다.",
   "agent.routines.pick.noHome":
     "다른 채널을 고르면 제안은 홈 채널에 올라갑니다. 아직 홈 채널이 없습니다.",
-  "agent.routines.pick.refused": "{channel}은(는) 넣지 못했습니다:",
+  "agent.routines.pick.refused": "{channel} 채널은 넣지 못했습니다:",
   "agent.routines.pick.saved": "볼 채널을 저장했습니다.",
   "agent.routines.channel.private_channel": "비공개 채널이라 고를 수 없음",
   "agent.routines.channel.external_shared": "다른 회사와 공유되어 고를 수 없음",

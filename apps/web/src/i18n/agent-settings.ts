@@ -5,7 +5,7 @@ export const agentSettingsKo = {
   "agent.unpublished.failed":
     "마지막으로 저장한 설정으로는 시험할 수 없습니다: {reason}. 설정 탭에서 고치면 시험할 수 있습니다.",
   "agent.published":
-    "게시했습니다. 이제 담당 팀 {team}이(가) 이 에이전트를 씁니다.",
+    "게시했습니다. 이제 담당 팀 {team} 구성원이 이 에이전트를 씁니다.",
   "agent.save.savedOnly": "저장했습니다. 아직 이 설정을 쓰지 않습니다.",
   "agentCard.language": "답변 언어",
   "agentCard.language.followUser": "사용자 언어 따라가기",

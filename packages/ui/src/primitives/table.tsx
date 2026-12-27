@@ -547,6 +547,8 @@ export function TableRow({
       data-selected={selected || undefined}
       className={cn(
         "max-md:group-data-[stack]/table:flex max-md:group-data-[stack]/table:items-center max-md:group-data-[stack]/table:gap-3 max-md:group-data-[stack]/table:border-b max-md:group-data-[stack]/table:py-3",
+        // The row's, not its last cell's: that one may be hidden there.
+        "max-md:group-data-[stack]/table:group-data-[framed]/frame:pr-[var(--werft-space-4)]",
         // The second class keeps the ground under the pointer: without the
         // attribute in it, the body's hover rule would win.
         selected &&
@@ -668,7 +670,7 @@ export function TableCell({
         CELL,
         "h-[var(--werft-row-min-height)] text-left leading-5 group-data-[framed]/frame:[tr:last-child>&]:border-b-0",
         CELL_VARIANT[variant],
-        "max-md:group-data-[stack]/table:hidden max-md:group-data-[stack]/table:h-auto max-md:group-data-[stack]/table:border-0 max-md:group-data-[stack]/table:p-0",
+        "max-md:group-data-[stack]/table:hidden max-md:group-data-[stack]/table:h-auto max-md:group-data-[stack]/table:border-0 max-md:group-data-[stack]/table:p-0 max-md:group-data-[stack]/table:group-data-[framed]/frame:last:pr-0",
         "max-md:group-data-[stack]/table:first:block max-md:group-data-[stack]/table:first:min-w-0 max-md:group-data-[stack]/table:first:max-w-none max-md:group-data-[stack]/table:first:flex-1",
         // On the baseline a button would leave the room of a letter's tail under it.
         keepOnPhone &&

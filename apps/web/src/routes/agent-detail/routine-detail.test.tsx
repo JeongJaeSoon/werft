@@ -1297,7 +1297,7 @@ describe("둘러보기가 보는 채널", () => {
     await user.click(box);
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     expect((await within(dialog).findByRole("alert")).textContent).toContain(
-      "#support은(는) 넣지 못했습니다: 에이전트가 채널에 들어가지 못함",
+      "#support 채널은 넣지 못했습니다: 에이전트가 채널에 들어가지 못함",
     );
     expect(box.getAttribute("aria-checked")).toBe("false");
   });

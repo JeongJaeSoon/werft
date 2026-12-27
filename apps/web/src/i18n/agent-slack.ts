@@ -19,10 +19,10 @@ export const agentSlackKo = {
   "agentSlack.goneHint": "Slack에서 삭제된 채널입니다.",
   "agentSlack.remove": "빼기",
   "agentSlack.removeOf": "{channel} 빼기",
-  "agentSlack.removeTitle": "{channel}을(를) 목록에서 뺄까요?",
+  "agentSlack.removeTitle": "{channel} 채널을 목록에서 뺄까요?",
   "agentSlack.removeConsequence":
     "이 에이전트의 채널 목록에서만 빠집니다. 이 채널에서 답한 기록과 세션은 그대로 남습니다.",
-  "agentSlack.removed": "{channel}을(를) 목록에서 뺐습니다.",
+  "agentSlack.removed": "{channel} 채널을 목록에서 뺐습니다.",
   "agentSlack.appHint": "토큰은 앱 연동에서 관리합니다.",
   "agentSlack.checkAgain": "상태 다시 확인",
   "agentSlack.judgments.all": "모두 보기",

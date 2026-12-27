@@ -41,7 +41,6 @@ import {
 import { useSlackOverduePurges } from "../components/slack-overdue-purges.tsx";
 import { useInboxCount } from "../components/work-nav.tsx";
 import { knownCodeLabel, useI18n } from "../i18n/i18n.tsx";
-import { objectParticle, subjectParticle } from "../i18n/korean-particle.ts";
 import { expiryState } from "./api-keys.tsx";
 import {
   openEgressRequestsQuery,
@@ -349,11 +348,7 @@ export function useHomeTodos(now: number, live = true) {
       note: t("home.todo.note", {
         agent: names,
         effect: knownCodeLabel(t, "home.todo.effect", action, {
-          // Korean marks the name as the object with a particle it decides.
-          agent:
-            locale === "ko"
-              ? `${agent.name}${objectParticle(agent.name)}`
-              : agent.name,
+          agent: agent.name,
         }),
       }),
       link:
@@ -439,10 +434,7 @@ export function useHomeTodos(now: number, live = true) {
             ? "home.todo.budgetOut"
             : "home.todo.budgetStopped",
         {
-          agent:
-            locale === "ko"
-              ? `${agent.name}${subjectParticle(agent.name)}`
-              : agent.name,
+          agent: agent.name,
           percent: Math.floor((spent / limit) * 100),
         },
       ),

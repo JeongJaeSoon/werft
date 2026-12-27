@@ -389,7 +389,7 @@ export function HandedComposer({
     <Text
       variant="meta"
       data-slot="session-handed-over"
-      className="min-h-12.5 content-center rounded-card border bg-surface-sunken px-3 py-2 text-control"
+      className="min-h-12.5 content-center rounded-card border bg-card px-3 py-2 text-control"
     >
       {received
         ? withLink(

@@ -43,10 +43,10 @@ export const modelsKo = {
     "모델 목록을 불러오지 못해 저장할 수 없습니다: {reason}",
 
   "agent.settingsHistory.modelRefused":
-    "카드 모델 {card}을(를) 연결 {connection}이(가) 제공하지 않아 이 설정을 쓸 수 없습니다. 이 모델을 제공하는 연결을 고르거나 모델을 바꾸세요.",
+    "{connection} 연결이 카드 모델로 정한 {card} 모델을 제공하지 않아 이 설정을 쓸 수 없습니다. 이 모델을 제공하는 연결을 고르거나 모델을 바꾸세요.",
 
   "agent.modelRemoved.title":
-    "모델 {model}이(가) 연결 {connection}의 사용할 모델에서 빠졌습니다",
+    "{connection} 연결의 사용할 모델에서 {model} 모델이 빠졌습니다",
   "agent.modelRemoved.text":
     "이 에이전트로는 새 세션이 시작되지 않습니다. 이 모델로 실행 중인 턴은 끝까지 실행되고, 그 세션의 다음 메시지부터는 멈춘 채 기다립니다. 어드민이 설정 > 시스템 설정 > AI 모델에서 이 모델을 다시 켠 뒤, 멈춘 세션에 메시지를 한 번 더 보내야 기다리던 메시지부터 이어서 실행됩니다. 설정 탭에서 모델을 연결이 제공하는 모델로 바꿔 저장하면 새 세션은 그 모델로 시작하고, 멈춘 세션도 메시지를 한 번 더 보내면 그 모델로 이어서 실행됩니다.",
 
@@ -58,7 +58,7 @@ export const modelsKo = {
   "agentCard.judgmentModelUncatalogedWarning":
     "이 판단 모델은 연결의 모델 목록에 없어 판단을 돌리지 않습니다. 이 카드로는 설정을 쓸 수 없으니 연결이 제공하는 모델이나 카드 모델 사용으로 바꾸세요.",
   "agent.settingsHistory.judgmentModelRefused":
-    "판단 모델 {model}을(를) 연결 {connection}이(가) 제공하지 않아 이 설정을 쓸 수 없습니다. 이 연결의 모델을 고르거나 카드 모델 사용으로 바꾸세요.",
+    "{connection} 연결이 판단 모델로 정한 {model} 모델을 제공하지 않아 이 설정을 쓸 수 없습니다. 이 연결의 모델을 고르거나 카드 모델 사용으로 바꾸세요.",
   "agent.settingsHistory.field.judgmentModel": "판단 모델",
   "agent.save.reason.judgment_model_not_in_connection":
     "연결이 제공하지 않는 판단 모델입니다",

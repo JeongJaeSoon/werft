@@ -31,7 +31,7 @@ export const settingsKo = {
   "settings.creating": "만드는 중…",
   "settings.disable": "사용 중지",
   "settings.disableFor": "{id} 사용 중지",
-  "settings.disableTitle": "{id}를 사용 중지할까요?",
+  "settings.disableTitle": "{id} 항목을 사용 중지할까요?",
   "settings.disableConsequence":
     "되돌릴 수 없습니다. 이 id는 다시 쓸 수 없고, 이 항목을 쓰는 에이전트는 더 이상 실행되지 않습니다.",
   "settings.connections.disableConsequence":
@@ -40,10 +40,10 @@ export const settingsKo = {
     "나중에 같은 화면에서 다시 켤 수 있습니다.",
   "settings.enable": "다시 켜기",
   "settings.enableFor": "{id} 다시 켜기",
-  "settings.enableTitle": "{id}를 다시 켤까요?",
+  "settings.enableTitle": "{id} 항목을 다시 켤까요?",
   "settings.connections.enableConsequence":
     "이 연결을 다시 쓸 수 있게 됩니다. 설정을 다시 읽은 뒤, 이 연결을 쓰는 에이전트가 다시 동작합니다. 키를 읽지 못하면 목록에 그 상태로 표시됩니다.",
-  "settings.done.enabled": "{id}를 다시 켰습니다.",
+  "settings.done.enabled": "{id} 항목을 다시 켰습니다.",
   "settings.error.not_disabled": "이미 사용 중인 연결입니다.",
   "settings.error.definition_active":
     "같은 정의의 다른 연결이 사용 중이라 켤 수 없습니다. 그 연결을 먼저 사용 중지하세요.",
@@ -71,9 +71,9 @@ export const settingsKo = {
   "settings.connections.impact.sessions": "끝나지 않은 세션: {count}개",
   "settings.connections.impact.judge":
     "성과의 AI 검토 설정이 이 연결을 가리키고 있습니다.",
-  "settings.done.created": "{id}를 만들었습니다.",
+  "settings.done.created": "{id} 항목을 만들었습니다.",
   "settings.done.value": "{id}의 값을 바꿨습니다.",
-  "settings.done.disabled": "{id}를 사용 중지했습니다.",
+  "settings.done.disabled": "{id} 항목을 사용 중지했습니다.",
   "settings.error.already_exists":
     "이미 쓴 id입니다. 사용 중지한 id도 다시 쓸 수 없습니다.",
   "settings.error.not_stored":
@@ -165,7 +165,7 @@ export const settingsKo = {
   "settings.models.error.provider_unauthorized":
     "공급자가 이 키를 거절했습니다. 키 값을 확인하세요.",
   "settings.models.error.provider_answered":
-    "공급자가 모델 목록 요청에 HTTP {status}로 답했습니다.",
+    "공급자가 모델 목록 요청에 HTTP {status} 상태로 답했습니다.",
   "settings.models.error.provider_unreachable":
     "공급자에 닿지 못했습니다. 잠시 뒤 목록을 새로고침하세요.",
   "settings.models.error.provider_failed":

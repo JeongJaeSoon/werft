@@ -232,7 +232,7 @@ const RETRY_CASES: ReadonlyArray<{
           },
         ],
       }),
-    after: /^api\.example\.com:443$/,
+    after: /^api\.example\.com$/,
   },
   {
     name: "홈의 지금 세션 수",

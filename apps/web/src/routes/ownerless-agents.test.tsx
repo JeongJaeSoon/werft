@@ -168,9 +168,7 @@ describe("설정 › 관리자 없는 에이전트", () => {
     );
     expect(screen.getByRole("link", { name: "갓 남은 봇" })).toBeDefined();
     expect(
-      await screen.findByText(
-        "주인 없는 봇의 관리자로 결제팀을(를) 지정했습니다.",
-      ),
+      await screen.findByText("주인 없는 봇의 관리자를 지정했습니다: 결제팀"),
     ).toBeDefined();
     const posts = api.calls.filter((c) => c.method === "POST");
     expect(posts.map((c) => [c.path, c.body])).toEqual([

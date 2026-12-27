@@ -149,13 +149,13 @@ describe("담당 팀을 바꾸는 확인 창", () => {
     for (const line of [
       "연결 4개, 저장소 1개를 끊습니다",
       "켜진 루틴 2개를 멈춥니다",
-      "결제 팀이 확인하고 다시 켭니다.",
+      "결제 팀 구성원이 확인하고 다시 켭니다.",
       "기다리는 승인, 질문, 주소 허용 요청 3개를 취소합니다",
       FINAL,
       "결제 팀 4명과 어드민이 관리합니다",
       "따로 지정한 팀 1개, API 키 1개를 뺍니다",
-      "재무는 더 쓸 수 없습니다",
-      "결제 팀이 새로 보는 것",
+      "재무 구성원은 더 쓸 수 없습니다",
+      "결제 팀 구성원이 새로 보는 것",
       "설정, 지침, 스킬, 변경 이력, 기억 5개",
       "재무만 보던 세션은 열리지 않습니다",
     ]) {
@@ -187,7 +187,7 @@ describe("담당 팀을 바꾸는 확인 창", () => {
     // It cuts no key now, so it says nothing of one.
     expect(within(dialog).queryByText(/뺀 API 키는/)).toBeNull();
     await user.click(
-      within(dialog).getByRole("button", { name: "결제 팀으로 바꾸기" }),
+      within(dialog).getByRole("button", { name: "담당 팀 바꾸기" }),
     );
     await waitFor(() =>
       expect(api.calls.find((call) => call.method === "PUT")?.body).toEqual({
@@ -227,7 +227,7 @@ describe("담당 팀을 바꾸는 확인 창", () => {
     );
     await within(dialog).findByRole("button", { name: "다시 시도" });
     const submit = within(dialog).getByRole("button", {
-      name: "결제 팀으로 바꾸기",
+      name: "담당 팀 바꾸기",
     }) as HTMLButtonElement;
     expect(submit.disabled).toBe(true);
   });
@@ -263,7 +263,7 @@ describe("새 담당 팀이 확인할 것", () => {
       }),
     );
     const section = await screen.findByRole("region", {
-      name: "결제 팀이 확인할 것",
+      name: "결제 팀 구성원이 확인할 것",
     });
     for (const line of [
       "끊긴 연결 4개",
@@ -316,7 +316,7 @@ describe("새 담당 팀이 확인할 것", () => {
     await user.click(await screen.findByRole("button", { name: "계속 쓰기" }));
     await waitFor(() =>
       expect(
-        screen.queryByRole("region", { name: "결제 팀이 확인할 것" }),
+        screen.queryByRole("region", { name: "결제 팀 구성원이 확인할 것" }),
       ).toBeNull(),
     );
     expect(posts()).toEqual([{ part: "api_keys", keep: true, changed_at: AT }]);
@@ -410,7 +410,7 @@ describe("담당 팀이 바뀌며 끊긴 연결", () => {
       [`PUT ${CONNECTIONS}/${CONNECTION_ID}/key`]: () =>
         json(200, { version: 1 }),
     });
-    await screen.findByText("DEPLOY_HOOK_KEY을(를) 다시 연결했습니다.");
+    await screen.findByText("다시 연결했습니다: DEPLOY_HOOK_KEY");
     // The list of the agent's secrets under it is read again.
     await waitFor(() => expect(reads(api, CONNECTIONS)).toBe(2));
     expect(

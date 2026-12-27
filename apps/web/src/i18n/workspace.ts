@@ -1,6 +1,8 @@
 export const workspaceKo = {
   "workspace.description": "워크스페이스 전체에 적용되는 설정입니다.",
   "workspace.name": "워크스페이스 이름",
+  "workspace.nameHint":
+    "콘솔에 보이는 이름입니다. 워크스페이스 ID는 바뀌지 않습니다.",
   "workspace.id": "워크스페이스 ID",
   "workspace.idHint": "API와 CLI에서 이 워크스페이스를 가리킬 때 씁니다.",
   "workspace.idCopied": "워크스페이스 ID를 복사했습니다.",
@@ -49,7 +51,7 @@ export const workspaceKo = {
   "workspace.personalReviewLabel":
     "개인 계정으로 얻은 결과는 모두 검토 뒤 올리기",
   "workspace.personalReviewHint":
-    "켜면 채널에서 자기 계정으로 연결한 MCP 서버를 쓴 결과는 그 사람이 검토한 뒤에만 스레드에 올라가고, 물음 카드에 [허락]이 없습니다. DM과 나만 보기 세션은 바뀌지 않습니다. 어드민이 바꿀 수 있습니다.",
+    "켜면 채널에서 자기 계정으로 연결한 MCP 서버를 쓴 결과는 그 사람이 검토한 뒤에만 스레드에 올라가고, 물음 카드에 [허락]이 없습니다. 개인 대화와 나만 보기 세션은 그대로입니다.",
   "workspace.personalReviewSavedOn":
     "이제 개인 계정으로 얻은 결과는 모두 본인이 검토한 뒤 올라갑니다.",
   "workspace.personalReviewSavedOff":
@@ -97,7 +99,7 @@ export const workspaceKo = {
     "만들어진 두 값 중 Refresh Token(xoxe-1-로 시작)을 복사해 아래에 붙여 넣습니다. Access Token이 아닙니다.",
   "workspace.tokenStepGenerate":
     "Your App Configuration Tokens에서 이 Slack 워크스페이스의 Generate Token을 누릅니다.",
-  "workspace.tokenStepOpen": "{url}를 엽니다.",
+  "workspace.tokenStepOpen": "{url} 주소를 엽니다.",
   "workspace.tokenReenter": "토큰 재등록",
   "workspace.tokenUnsetHint":
     "이미 만든 앱은 계속 동작합니다. 새 앱을 만들려면 토큰을 등록하세요.",
@@ -229,6 +231,8 @@ export const workspaceKo = {
 export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.description": "Settings that apply to the whole workspace.",
   "workspace.name": "Workspace name",
+  "workspace.nameHint":
+    "The name shown in the console. The workspace ID stays the same.",
   "workspace.id": "Workspace ID",
   "workspace.idHint":
     "Use this ID to identify the workspace in the API and CLI.",
@@ -279,7 +283,7 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.personalReviewLabel":
     "Review every personal account result before posting",
   "workspace.personalReviewHint":
-    "While on, a result from an MCP server someone connected with their own account in a channel is posted to the thread only after they review it, and the question card no longer offers [Allow]. DMs and sessions only they can see are not affected. An admin can change this.",
+    "While on, a result from an MCP server someone connected with their own account in a channel is posted to the thread only after they review it, and the question card no longer offers [Allow]. DMs and sessions only they can see are not affected.",
   "workspace.personalReviewSavedOn":
     "Every personal account result is now reviewed by its owner before it is posted.",
   "workspace.personalReviewSavedOff":
@@ -462,6 +466,8 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
 export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.description": "ワークスペース全体に適用される設定です。",
   "workspace.name": "ワークスペース名",
+  "workspace.nameHint":
+    "コンソールに表示される名前です。ワークスペース ID は変わりません。",
   "workspace.id": "ワークスペース ID",
   "workspace.idHint": "API や CLI でこのワークスペースを指すときに使います。",
   "workspace.idCopied": "ワークスペース ID をコピーしました。",
@@ -510,7 +516,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.personalReviewLabel":
     "個人アカウントで得た結果はすべて確認してから投稿",
   "workspace.personalReviewHint":
-    "オンの場合、チャンネルで自分のアカウントを接続した MCP サーバーを使った結果は、本人が確認してからでないとスレッドに投稿されず、質問カードに[許可]が表示されません。DM と自分だけが見られるセッションは変わりません。変更できるのは管理者です。",
+    "オンの場合、チャンネルで自分のアカウントを接続した MCP サーバーを使った結果は、本人が確認してからでないとスレッドに投稿されず、質問カードに[許可]が表示されません。DM と自分だけが見られるセッションは変わりません。",
   "workspace.personalReviewSavedOn":
     "個人アカウントで得た結果は、すべて本人が確認してから投稿されるようになりました。",
   "workspace.personalReviewSavedOff":

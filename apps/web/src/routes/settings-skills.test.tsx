@@ -121,25 +121,17 @@ const listed = (...items: Skill[]) => ({
 });
 
 describe("스킬 라이브러리 목록", () => {
-  test("Git 스킬과 업로드 스킬은 다른 아이콘과 접근 이름으로 보인다", async () => {
+  test("Git 스킬은 저장소를, 업로드 스킬은 올린 것임을 이름 옆에 적는다", async () => {
     renderAt("/settings/workspace/skills", {
       "GET /v1/auth/me": () => json(200, me()),
       ...listed(skill(), gitSkill()),
     });
     const table = await screen.findByRole("table", { name: "스킬 라이브러리" });
-    const github = await within(table).findByRole("img", {
-      name: "GitHub에서 가져옴",
-    });
-    const upload = within(table).getByRole("img", { name: "웹에서 업로드" });
-    expect(github.getAttribute("data-source")).toBe("github");
-    expect(upload.getAttribute("data-source")).toBe("upload");
-    // Different marks, not one mark under two names.
-    expect(github.innerHTML === upload.innerHTML).toBe(false);
-    const rowOf = (icon: HTMLElement) => icon.closest("tr") as HTMLElement;
-    expect(within(rowOf(github)).getByRole("link").textContent).toBe("triage");
-    expect(within(rowOf(upload)).getByRole("link").textContent).toBe(
-      "release-notes",
-    );
+    const beside = (name: string) =>
+      within(table).getByRole("link", { name }).nextElementSibling?.textContent;
+    await within(table).findByRole("link", { name: "triage" });
+    expect(beside("triage")).toBe("acme/skills");
+    expect(beside("release-notes")).toBe("웹에서 업로드");
   });
 
   const using = (...names: string[]) =>
@@ -182,8 +174,8 @@ describe("스킬 라이브러리 목록", () => {
       within(
         within(table).getByRole("link", { name }).closest("tr") as HTMLElement,
       ).getAllByRole("cell")[2]?.textContent;
-    expect(usedBy("busy")).toBe("가나외 2개");
-    expect(usedBy("idle")).toBe("없음");
+    expect(usedBy("busy")).toBe("가, 나 외 2개");
+    expect(usedBy("idle")).toBe("—");
     expect(usedBy("everyone")).toBe("모든 에이전트");
     expect(usedBy("older-api")).toBe("");
   });
@@ -352,12 +344,12 @@ describe("스킬 상세", () => {
     await user.selectOptions(mode, "required");
     await user.click(within(section).getByRole("button", { name: "지정" }));
     expect(
-      await within(section).findByText("release-notes을(를) 지정했습니다."),
+      await within(section).findByText("release-notes 스킬을 지정했습니다."),
     ).toBeDefined();
     expect(await within(section).findByText(/^필수 · v1/)).toBeDefined();
     await user.click(within(section).getByRole("button", { name: "빼기" }));
     expect(
-      await within(section).findByText("release-notes을(를) 뺐습니다."),
+      await within(section).findByText("release-notes 스킬을 뺐습니다."),
     ).toBeDefined();
     expect(
       await within(section).findByText(
@@ -410,7 +402,7 @@ describe("스킬 상세", () => {
       "required",
     );
     await user.click(within(section).getByRole("button", { name: "지정" }));
-    await within(section).findByText("release-notes을(를) 지정했습니다.");
+    await within(section).findByText("release-notes 스킬을 지정했습니다.");
     expect(api.calls.find((call) => call.method === "PUT")?.body).toEqual({
       follow: true,
       mode: "required",
@@ -680,7 +672,7 @@ describe("승인 대기 화면", () => {
     );
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: "승인" }));
-    expect(await screen.findByText(/을\(를\) 승인했습니다\./)).toBeDefined();
+    expect(await screen.findByText(/ 버전을 승인했습니다\./)).toBeDefined();
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "승인" })).toBe(null),
     );
@@ -900,7 +892,7 @@ describe("에이전트 설정 탭의 스킬 추가", () => {
     await waitFor(() => expect(versions.options).toHaveLength(1));
     expect(versions.value).toBe(versionId(1));
     await user.click(within(form).getByRole("button", { name: "추가" }));
-    await screen.findByText("release-notes을(를) 추가했습니다.");
+    await screen.findByText("release-notes 스킬을 추가했습니다.");
     expect(api.calls.find((call) => call.method === "PUT")?.body).toEqual({
       version_id: versionId(1),
       mode: "required",
@@ -1046,7 +1038,7 @@ describe("에이전트 설정 탭의 스킬 추가", () => {
     const { form } = await adding(user, "release-notes");
     await user.click(within(form).getByRole("button", { name: "추가" }));
     expect(
-      await screen.findByText("release-notes을(를) 추가했습니다."),
+      await screen.findByText("release-notes 스킬을 추가했습니다."),
     ).toBeDefined();
     expect(api.calls.find((call) => call.method === "PUT")?.body).toEqual({
       version_id: versionId(1),

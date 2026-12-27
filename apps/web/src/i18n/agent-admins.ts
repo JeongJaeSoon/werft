@@ -15,8 +15,8 @@ export const agentAdminsKo = {
     "{team} 팀에 활성 구성원이 없습니다. 다른 관리자를 추가하세요.",
   "agentAdmins.team": "팀",
   "agentAdmins.remove": "빼기",
-  "agentAdmins.removeFor": "{name}을(를) 관리자에서 빼기",
-  "agentAdmins.removeTitle": "{name}을(를) 관리자에서 뺄까요?",
+  "agentAdmins.removeFor": "관리자에서 빼기: {name}",
+  "agentAdmins.removeTitle": "{name}, 관리자에서 뺄까요?",
   "agentAdmins.removeConsequence":
     "관리자로 받은 이 에이전트의 관리 권한이 없어집니다. 다시 관리자로 추가하면 돌아옵니다.",
   "agentAdmins.removeSelfConsequence":
@@ -35,8 +35,8 @@ export const agentAdminsKo = {
     "추가할 수 있는 사람이나 팀이 없습니다. 활성 구성원과 팀이 모두 이미 관리자입니다.",
   "agentAdmins.nothingLeftMyTeams":
     "추가할 수 있는 사람이 없습니다. 내가 속한 팀의 활성 구성원이 모두 이미 관리자입니다.",
-  "agentAdmins.added": "{name}을(를) 관리자로 추가했습니다.",
-  "agentAdmins.removed": "{name}을(를) 관리자에서 뺐습니다.",
+  "agentAdmins.added": "관리자로 추가했습니다: {name}",
+  "agentAdmins.removed": "관리자에서 뺐습니다: {name}",
   "agentAdmins.mine.title": "내가 관리하는 에이전트",
   "agentAdmins.mine.intro":
     "직접 또는 팀을 통해 관리자로 지정된 에이전트입니다. 열어서 카드와 관리자를 관리합니다.",
@@ -57,7 +57,7 @@ export const agentAdminsKo = {
   "managingTeam.saving": "저장하는 중…",
   "managingTeam.audience":
     "담당 팀과 관리자가 아니면 이 에이전트의 설정을 볼 수 없습니다. 쓸 수 있는 사람은 이 에이전트를 부르고, 공개 채널에서 시작한 세션, 지금 들어가 있는 비공개 채널의 세션, 자기 세션과 공유받은 세션을 봅니다.",
-  "managingTeam.saved": "담당 팀을 {toTowards} 정했습니다.",
+  "managingTeam.saved": "담당 팀을 정했습니다: {to}",
   "managingTeam.notAllowed": "내가 속한 팀만 담당 팀으로 정할 수 있습니다.",
   "managingTeam.noChoices": "담당 팀으로 고를 수 있는 다른 팀이 없습니다.",
   "agent.ownerless.badge": "관리자 없음",
@@ -85,7 +85,7 @@ export const agentAdminsKo = {
   "ownerlessAgents.assignDescription":
     "활성 구성원 한 명이나 활성 구성원이 있는 팀을 고르세요. 지정하면 이 에이전트는 목록에서 빠지고 명령 기록이 남습니다.",
   "ownerlessAgents.assigning": "지정하는 중…",
-  "ownerlessAgents.assigned": "{agent}의 관리자로 {name}을(를) 지정했습니다.",
+  "ownerlessAgents.assigned": "{agent}의 관리자를 지정했습니다: {name}",
 };
 
 export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
@@ -147,7 +147,7 @@ export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
   "managingTeam.saving": "Saving…",
   "managingTeam.audience":
     "Only the responsible team and admins see this agent's settings. People who can use the agent can call it, and see the sessions started in public channels, those of private channels they are in now, their own and the ones shared with them.",
-  "managingTeam.saved": "The responsible team is now {toTowards}.",
+  "managingTeam.saved": "The responsible team is now {to}.",
   "managingTeam.notAllowed": "You can only pick a team you are in.",
   "managingTeam.noChoices": "There is no other team you can pick.",
   "agent.ownerless.badge": "No admin",
@@ -236,7 +236,7 @@ export const agentAdminsJa: Record<keyof typeof agentAdminsKo, string> = {
   "managingTeam.saving": "保存中…",
   "managingTeam.audience":
     "このエージェントの設定を見られるのは、担当チームと管理者だけです。エージェントを使える人は、このエージェントを呼び出し、公開チャンネルで始めたセッション、今参加している非公開チャンネルのセッション、自分のセッションと共有されたセッションを見られます。",
-  "managingTeam.saved": "担当チームを「{toTowards}」にしました。",
+  "managingTeam.saved": "担当チームを「{to}」にしました。",
   "managingTeam.notAllowed": "自分が所属するチームだけを担当チームにできます。",
   "managingTeam.noChoices": "担当チームに選べるほかのチームがありません。",
   "agent.ownerless.badge": "管理者なし",

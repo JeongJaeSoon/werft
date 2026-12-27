@@ -1123,10 +1123,15 @@ describe("현황", () => {
     [
       85,
       false,
-      "배포 지기가 이번 달 예산의 85%를 써서 스스로 하는 일이 멈췄습니다",
+      "배포 지기 에이전트가 이번 달 예산의 85%를 써서 스스로 하는 일이 멈췄습니다",
       /^이 속도면 .+에 다 씁니다\./,
     ],
-    [100, true, "배포 지기가 이번 달 예산을 다 썼습니다", /^다음 달 1일까지/],
+    [
+      100,
+      true,
+      "배포 지기 에이전트가 이번 달 예산을 다 썼습니다",
+      /^다음 달 1일까지/,
+    ],
   ])(
     "an agent stopped by its budget at %d is a to-do",
     async (spent, stopped, title, note) => {
@@ -1162,7 +1167,7 @@ describe("현황", () => {
       const todo = await region("할 일");
       expect(
         await within(todo).findAllByText(
-          "배포 지기가 이번 달 예산을 다 썼습니다",
+          "배포 지기 에이전트가 이번 달 예산을 다 썼습니다",
         ),
       ).toHaveLength(1);
       expect(within(todo).getByText(/^다음 달 1일까지/)).toBeTruthy();
@@ -1174,21 +1179,21 @@ describe("현황", () => {
       "for anyone",
       100,
       budget(90, false),
-      "배포 지기가 이번 달 남은 예산이 모델을 한 번 부르기에는 모자라 멈췄습니다",
+      "배포 지기 에이전트가 이번 달 남은 예산이 모델을 한 번 부르기에는 모자라 멈췄습니다",
       "다음 달 1일에 풀리고, 그 전에는 월 예산을 올리면 풀립니다.",
     ],
     [
       "for its own work",
       80,
       budget(60, false),
-      "배포 지기가 이번 달 남은 예산이 모델을 한 번 부르기에는 모자라 스스로 하는 일을 멈췄습니다",
+      "배포 지기 에이전트가 이번 달 남은 예산이 모델을 한 번 부르기에는 모자라 스스로 하는 일을 멈췄습니다",
       "다음 달 1일에 풀리고, 그 전에는 월 예산을 올리면 풀립니다.",
     ],
     [
       "for anyone, and is used up since",
       100,
       budget(100, true),
-      "배포 지기가 이번 달 예산을 다 썼습니다",
+      "배포 지기 에이전트가 이번 달 예산을 다 썼습니다",
       "다음 달 1일까지 새 호출을 시작하지 않습니다.",
     ],
   ] as const)(
@@ -1473,7 +1478,9 @@ describe("현황", () => {
     });
     const todo = await region("할 일");
     expect(
-      await within(todo).findByText("배포 지기가 이번 달 예산을 다 썼습니다"),
+      await within(todo).findByText(
+        "배포 지기 에이전트가 이번 달 예산을 다 썼습니다",
+      ),
     ).toBeTruthy();
     expect(await within(todo).findByText("Slack 앱 설치 대기")).toBeTruthy();
     expect(
@@ -1511,7 +1518,7 @@ describe("현황", () => {
       await Bun.sleep(50);
       expect(
         within(todo).queryAllByText(
-          `배포 지기가 이번 달 예산의 ${spent}%를 써서 스스로 하는 일이 멈췄습니다`,
+          `배포 지기 에이전트가 이번 달 예산의 ${spent}%를 써서 스스로 하는 일이 멈췄습니다`,
         ),
       ).toHaveLength(times);
       expect(
@@ -1602,7 +1609,7 @@ describe("현황", () => {
     });
     const todo = await region("할 일");
     await waitFor(() =>
-      expect(todo.textContent).toContain("/invite @에이전트 0을(를) 하면"),
+      expect(todo.textContent).toContain("/invite @에이전트 0 명령을 쓰면"),
     );
   });
 

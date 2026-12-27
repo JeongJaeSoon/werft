@@ -42,6 +42,7 @@ import {
   RelativeTime,
   RowAction,
   RowLines,
+  SettingRow,
   SettingsSection,
   Table,
   TableBody,
@@ -417,9 +418,14 @@ export function OrgKeysScreen() {
     );
   return (
     <Page title={t("apiKeys.orgTitle")} description={t("apiKeys.orgIntro")}>
-      <EmptyState
-        title={t("apiKeys.orgPending")}
-        description={t("apiKeys.orgPendingBody")}
+      <SettingsSection
+        title={t("apiKeys.orgIssued")}
+        rows={
+          <SettingRow
+            title={t("apiKeys.orgPending")}
+            description={t("apiKeys.orgPendingBody")}
+          />
+        }
       />
     </Page>
   );

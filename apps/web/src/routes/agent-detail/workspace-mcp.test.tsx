@@ -301,7 +301,7 @@ describe("에이전트 계정 연결", () => {
     await within(mcp).findByRole("switch", { name: "srv-1 켜기" });
     const first = rowText(mcp, "srv-1");
     expect(first).toContain(workspaceMcpKo["agentMcpConnection.title"]);
-    expect(first).toContain("Ada이(가) 연결함");
+    expect(first).toContain("연결한 사람: Ada");
     expect(first).toContain(workspaceMcpKo["workspaceMcp.auth.bearer"]);
     expect(first).toContain(`${workspaceMcpKo["workspaceMcp.lastFour"]} x9k2`);
     expect(first).toContain(USE);
@@ -470,7 +470,7 @@ describe("에이전트 계정 연결", () => {
     expect(writes(api).map((c) => [c.method, c.path, c.body])).toEqual([
       ["PUT", `${SERVERS}/${id(1)}/token`, { token: value }],
     ]);
-    expect(rowText(mcp, "srv-1")).toContain("Owner이(가) 연결함");
+    expect(rowText(mcp, "srv-1")).toContain("연결한 사람: Owner");
     await waitFor(() =>
       expect(services.queryClient.getMutationCache().getAll()).toEqual([]),
     );

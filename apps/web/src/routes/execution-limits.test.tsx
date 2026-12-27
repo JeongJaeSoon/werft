@@ -590,7 +590,7 @@ describe("the budget month's time zone", () => {
       budget_time_zone_change: { previous: "UTC", applies_from: applies },
     });
     expect((await rowOf("budgetTimeZone")).textContent).toContain(
-      `Asia/Seoul은 ${formatTimestamp(applies, "ko")}부터 달을 나눕니다. 그 전까지는 UTC 기준입니다.`,
+      `${formatTimestamp(applies, "ko")}부터 Asia/Seoul 기준으로 달을 나눕니다. 그 전까지는 UTC 기준입니다.`,
     );
   });
 

@@ -371,7 +371,7 @@ describe("허용 주소 화면", () => {
     await user.click(within(dialog).getByRole("button", { name: "추가" }));
     expect(
       await screen.findByText(
-        "api.example.com:443을(를) 허용했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
+        "api.example.com:443 주소를 허용했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
       ),
     ).toBeDefined();
     expect(posts(api.calls).map((call) => call.body)).toEqual([
@@ -440,7 +440,7 @@ describe("허용 주소 화면", () => {
     );
     expect(
       await screen.findByText(
-        "10.0.0.5:8443을(를) 허용했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
+        "10.0.0.5:8443 주소를 허용했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
       ),
     ).toBeDefined();
     expect(posts(api.calls).map((call) => call.body)).toEqual([
@@ -597,7 +597,7 @@ describe("허용 주소 화면", () => {
     await user.click(within(confirm).getByRole("button", { name: "삭제" }));
     expect(
       await screen.findByText(
-        "api.example.com:443을(를) 삭제했습니다. 새 연결부터 막히고, 열린 연결은 30초 안에 끊깁니다.",
+        "api.example.com:443 주소를 삭제했습니다. 새 연결부터 막히고, 열린 연결은 30초 안에 끊깁니다.",
       ),
     ).toBeDefined();
     expect(deletes()).toEqual([`${LIST}/${PUBLIC.id}`]);
@@ -619,7 +619,7 @@ describe("허용 주소 화면", () => {
         portOnly:
           "이 이름의 이 포트만 막습니다. 다른 포트도 막으려면 줄을 하나씩 추가하세요. 공개 웹 읽기가 켜져 있으면 이 사이트의 다른 포트나 IP 주소는 읽기 전용으로 열려 있을 수 있습니다.",
         added:
-          "llm.example.com:443을(를) 차단했습니다. 새 연결은 바로 막히고, 열려 있던 연결은 보통 30초 안에 끊깁니다.",
+          "llm.example.com:443 주소를 차단했습니다. 새 연결은 바로 막히고, 열려 있던 연결은 보통 30초 안에 끊깁니다.",
       },
     ],
     [
