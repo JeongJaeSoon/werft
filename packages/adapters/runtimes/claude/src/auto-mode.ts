@@ -41,7 +41,7 @@ export const TRUSTED_PLATFORM_AUTO_MODE = file.trusted;
 /**
  * The full rules for a session attached to a channel's thread, which reads
  * with its person's accounts: its "Werft Personal Results" covers every place
- * other people read, not only GitHub, and leaves what the person asked for.
+ * other people read, not only GitHub.
  */
 export const ATTACHED_PLATFORM_AUTO_MODE = {
   ...file.full,
