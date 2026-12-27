@@ -421,6 +421,20 @@ async function directMessage(id: string, note: string, answer: string) {
   });
 }
 
+/** A direct message that has been answered, with a mark in each's words. */
+async function answeredDm(id: string) {
+  const since = await psql("select now()");
+  const said = { message: `marksaid${hex(6)}`, reply: `markreply${hex(6)}` };
+  await directMessage(id, said.message, said.reply);
+  const conversationId = await poll("the turn to end", 180_000, async () => {
+    const ended = await psql(
+      `select conversation_id from conversation_turns where ended_at is not null and created_at > '${since}'`,
+    );
+    return ended === "" ? null : ended;
+  });
+  return { said, conversationId };
+}
+
 let lease: Lease | undefined;
 let runtime: Runtime | undefined;
 
@@ -574,15 +588,7 @@ test(
   async () => {
     const { marks, message } = marked("otel-ingest-engine");
     const sessionId = await completed(message);
-    const since = await psql("select now()");
-    const said = { message: `marksaid${hex(6)}`, reply: `markreply${hex(6)}` };
-    await directMessage("otel-ingest-talk", said.message, said.reply);
-    const conversationId = await poll("the turn to end", 180_000, async () => {
-      const id = await psql(
-        `select conversation_id from conversation_turns where ended_at is not null and created_at > '${since}'`,
-      );
-      return id === "" ? null : id;
-    });
+    const { said, conversationId } = await answeredDm("otel-ingest-talk");
     await engineSent("werft.session_id", sessionId, env.agentId);
     await engineSent("werft.conversation_id", conversationId, await dmAgent());
     const all = allReceived("engine-");
@@ -615,7 +621,7 @@ async function asRoot(container: string, script: string, input = "") {
 }
 
 test(
-  "[보안] with conversations and code included every word arrives with tokens masked, and the container holds neither the connection nor the session's own credential",
+  "[보안] with conversations and code included a session's every word arrives with tokens masked and a direct message's none, and the container holds neither the connection nor the session's own credential",
   async () => {
     await connectEngine(true);
     const { marks, message } = marked("otel-ingest-content", {
@@ -654,16 +660,16 @@ test(
     expect(new RegExp(held).test(lines)).toBe(false);
     expect((await settled).status).toBe("completed");
 
-    const said = { message: `marksaid${hex(6)}`, reply: `markreply${hex(6)}` };
-    await directMessage("otel-ingest-talk-on", said.message, said.reply);
-    const words = { ...marks, ...said };
     await poll("every word at the engine's address", 240_000, async () =>
-      placesIn(allReceived("engine-"), words).length ===
-      Object.keys(words).length
+      placesIn(allReceived("engine-"), marks).length ===
+      Object.keys(marks).length
         ? true
         : null,
     );
+    const { said, conversationId } = await answeredDm("otel-ingest-talk-on");
+    await engineSent("werft.conversation_id", conversationId, await dmAgent());
     const all = allReceived("engine-");
+    expect(placesIn(all, said)).toEqual([]);
     expect(all).toMatch(/through https?:\/\/[^\s"]*\[REDACTED/);
     expect(TOKEN.test(all)).toBe(false);
   },
