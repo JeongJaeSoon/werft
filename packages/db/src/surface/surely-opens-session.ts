@@ -1,8 +1,7 @@
 import { and, eq } from "drizzle-orm";
+import { sessionShownTo, storedRequester } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
-import { storedRequester } from "./linked-slack-accounts.ts";
-import { sessionShownTo } from "./session-shares.ts";
 
 /**
  * Whether an admin of the session's agent is sure to be able to open it now,

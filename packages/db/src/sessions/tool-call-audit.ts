@@ -5,6 +5,7 @@ import {
   TOOL_AUDIT_APPROVAL_BASIS_VALUES,
   TOOL_AUDIT_RECORD_VERSION,
   type ToolAuditBasis,
+  type WorkerEvent,
 } from "@werft-ai/contracts";
 import {
   REQUEST_CANCELLED_BY_TEAM_CHANGE,
@@ -23,12 +24,13 @@ import {
 import type { SessionRow } from "./fence.ts";
 import { sessionAllowCovers } from "./request-places.ts";
 import { sessionAllowLasts } from "./session-allow-scope.ts";
+import { noteSessionSignals, type SignalTelling } from "./signal-windows.ts";
 import { rememberedOffer } from "./unspent-grants.ts";
 
 type AuditRow = typeof toolCallAudits.$inferInsert;
 type PendingRow = typeof pendingRequests.$inferSelect;
 
-export type ToolAuditAppend = {
+type ToolAuditAppend = {
   session: SessionRow;
   attemptId: string;
   turn: { id: number; sequence: number };
@@ -38,6 +40,41 @@ export type ToolAuditAppend = {
 
 const isApprovalBasis = (basis: ToolAuditBasis): boolean =>
   (TOOL_AUDIT_APPROVAL_BASIS_VALUES as readonly string[]).includes(basis);
+
+/**
+ * What a batch of events carried beside them, in the transaction that stores
+ * it: the judgments its worker reported, undefined when it reported none or
+ * runs no turn, and what of them and of the new events adds to the session's
+ * signals.
+ */
+export async function keepToolAudits(
+  tx: Database,
+  telling: SignalTelling,
+  batch: Omit<ToolAuditAppend, "turn" | "reports"> & {
+    turn: { id: number | null; sequence: number | null };
+    reports: readonly SanitizedToolDecision[] | undefined;
+    /** The events not stored before. */
+    fresh: readonly WorkerEvent[];
+  },
+): Promise<ToolAuditOutcome | undefined> {
+  const { fresh, reports, turn, ...append } = batch;
+  const outcome =
+    reports !== undefined &&
+    reports.length > 0 &&
+    turn.id !== null &&
+    turn.sequence !== null
+      ? await insertToolCallAudits(tx, {
+          ...append,
+          turn: { id: turn.id, sequence: turn.sequence },
+          reports,
+        })
+      : undefined;
+  await noteSessionSignals(tx, telling, append.session.id, {
+    refused: outcome?.notPermitted ?? 0,
+    masked: fresh.reduce((sum, event) => sum + (event.masked_secrets ?? 0), 0),
+  });
+  return outcome;
+}
 
 /**
  * Stores the judgments a worker reported, inside the transaction that stores
@@ -50,7 +87,7 @@ const isApprovalBasis = (basis: ToolAuditBasis): boolean =>
  * judgment it saw. An approval it claims is checked against the request row and
  * written as `unknown/approval_unverified` when it does not hold.
  */
-export async function insertToolCallAudits(
+async function insertToolCallAudits(
   tx: Database,
   append: ToolAuditAppend,
 ): Promise<ToolAuditOutcome> {

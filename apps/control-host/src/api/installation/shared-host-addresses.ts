@@ -1,5 +1,14 @@
-import type { HostAddress } from "@werft-ai/db/component-addresses";
+import type { Database } from "@werft-ai/db";
+import {
+  COMPONENT_ADDRESS_TIMES,
+  type HostAddress,
+  keepHostAddresses,
+  recentHostAddresses,
+  reportedComponentAddresses,
+} from "@werft-ai/db/component-addresses";
+import type { StructuredLogger } from "@werft-ai/observability";
 import { classifyAddress } from "@werft-ai/system";
+import type { createInstallationHosts } from "./installation-hosts.ts";
 
 /** How long after an address was written it is not written again. */
 const WRITTEN_FOR_MS = 30_000;
@@ -46,5 +55,25 @@ export function sharedHostAddresses(deps: {
       });
     },
     recent: () => deps.recent(HOST_ADDRESS_HELD_MS),
+  };
+}
+
+/** What `createInstallationHosts` reads and writes in the database. */
+export function writtenAddresses(
+  db: Database,
+  logger: Pick<StructuredLogger, "warn">,
+): Pick<Parameters<typeof createInstallationHosts>[0], "reported" | "shared"> {
+  return {
+    reported: () => reportedComponentAddresses(db, COMPONENT_ADDRESS_TIMES),
+    shared: sharedHostAddresses({
+      write: (answered) => keepHostAddresses(db, answered),
+      recent: (withinMs) => recentHostAddresses(db, withinMs),
+      failed: (error) =>
+        logger.warn(
+          "What the installation's hosts answered was not written for the other API processes; it is tried again with the next answer",
+          // The name alone: a failed query's message spells out its parameters.
+          { error: error instanceof Error ? error.name : "error" },
+        ),
+    }),
   };
 }

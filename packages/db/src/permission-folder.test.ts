@@ -88,14 +88,19 @@ test("the folder a worker names is what people are shown, and an older worker's 
   const store = createPostgresPendingRequests(db);
   const listed = await store.listOpen(owner.ownerId, sessionId);
   const summary = { verb: { key: "action.tool.runCommand" }, target: "ls" };
-  expect(
-    listed.map((item) => [
+  const shownBy = new Map(
+    listed?.map((item) => [
       item.request_id,
-      item.kind === "permission" && item.summary,
+      item.kind === "permission" ? item.summary : undefined,
     ]),
-  ).toEqual(
-    cases.map(([id, , shown]) => [id, { ...summary, excerpt: null, ...shown }]),
   );
+  for (const [requestId, , shown] of cases) {
+    expect<unknown>(shownBy.get(requestId)).toEqual({
+      ...summary,
+      excerpt: null,
+      ...shown,
+    });
+  }
   for (const [requestId, named] of cases) {
     const display = await store.displayOf(owner.ownerId, sessionId, requestId);
     expect(display?.kind === "permission" && display.context).toEqual(named);

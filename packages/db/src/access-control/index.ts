@@ -115,7 +115,6 @@ export {
   unkeptRoutineTurnKind,
 } from "./routine-writer.ts";
 export { workspaces } from "./schema.ts";
-export { surelyOpensSession } from "./session-link.ts";
 export {
   approverCandidatePages,
   behindPrivateChannel,

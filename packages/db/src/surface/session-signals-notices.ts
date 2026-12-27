@@ -6,12 +6,12 @@ import {
   sessionSignalsDmText,
 } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
-import { surelyOpensSession } from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import { agents, sessions, slackOutbox } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { agentAdminsInSlack } from "./agent-admin-dms.ts";
+import { surelyOpensSession } from "./surely-opens-session.ts";
 
 /**
  * The direct message to every admin of the session's agent that much was

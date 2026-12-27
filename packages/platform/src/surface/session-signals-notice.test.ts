@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
+import { SESSION_SIGNALS } from "../sessions/index.ts";
 import {
-  SESSION_SIGNALS,
   sessionSignalsDmKey,
   sessionSignalsDmText,
 } from "./session-signals-notice.ts";

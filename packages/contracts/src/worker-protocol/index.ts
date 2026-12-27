@@ -4,10 +4,7 @@ import { repositoryAttachFailureSchema } from "../action/github-mcp.ts";
 import { mcpServerIdSchema } from "../agents/agents.ts";
 import { absentWorkspaceMcpShape } from "../agents/session-extensions.ts";
 import { surfaceKindSchema } from "../agents/surfaces.ts";
-import {
-  postSessionAnswerRequestSchema,
-  rememberRuleSchema,
-} from "../api/answer.ts";
+import { postSessionAnswerRequestSchema } from "../api/answer.ts";
 import {
   approvalCheckpointFailureSchema,
   sessionEventVariants,
@@ -15,8 +12,7 @@ import {
 import { MAX_TURN_SECONDS_MAX } from "../api/installation-config.ts";
 import {
   pendingQuestionSchema,
-  permissionClassifierSchema,
-  workingFolderSchema,
+  type permissionClassifierSchema,
 } from "../api/pending.ts";
 import {
   PERMISSION_RULE_MAX_LENGTH,
@@ -50,7 +46,6 @@ import {
   opaqueCursorSchema,
   repositoryPinCommitSchema,
   requestIdSchema,
-  requiredUnknownSchema,
   revisionSchema,
   sha256HexSchema,
   timestampSchema,
@@ -78,6 +73,7 @@ import {
   cancelledRequestSchema,
   controlIntentSchema,
 } from "./pending-control.ts";
+import { permissionRequestSchema } from "./permission-request.ts";
 import {
   replacedBaseSchema,
   stashLeftOutSchema,
@@ -828,31 +824,7 @@ export const registerPendingRequestSchema = workerScopeSchema
     request_id: requestIdSchema,
     input_hash: sha256HexSchema,
     request: z.discriminatedUnion("kind", [
-      z
-        .object({
-          kind: z.literal("permission"),
-          tool: z.string().min(1),
-          input: requiredUnknownSchema,
-          // The rules the engine proposed to keep allowing for the session,
-          // already filtered and redacted by the run. Stored with the row for
-          // the card and for checking an answer's `remember`; never part of
-          // what the API lists. An older worker leaves it out, and that
-          // request offers nothing.
-          remember_offer: z.array(rememberRuleSchema).min(1).optional(),
-          // The run hands an allow's `reason` to the model. Without it the
-          // server refuses an allow with a reason rather than drop the text.
-          accepts_note: z.literal(true).optional(),
-          // Auto mode refused the call: `blocked` by its verdict, or
-          // `unavailable` when it gave none. The person may let the same call
-          // through once; never for the session.
-          classifier: permissionClassifierSchema.optional(),
-          // Where the call was made (`workingFolderSchema`). An older worker
-          // leaves it out, and the card then names no folder.
-          folder: workingFolderSchema.optional(),
-          // The run's permission policy (`policy_digest` on a grant).
-          policy_digest: sha256HexSchema.optional(),
-        })
-        .strict(),
+      permissionRequestSchema,
       z
         .object({
           kind: z.literal("question"),

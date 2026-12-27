@@ -479,6 +479,16 @@ Choose one of two actions depending on whether an active turn must stop immediat
 1. **Block new inputs, pending approvals, and automatic continuations**: An agent administrator or a workspace admin adds the tool to the caller limit. The screen for reading and changing caller limits is not ready yet; until then, as an exception, call `GET /v1/agents/{id}/caller-limits` and `PUT /v1/agents/{id}/caller-limits` from a sign-in session. Covered callers get `403 FORBIDDEN` (`reason_code: caller_limited`) on new sessions and inputs, and existing "Allow for session" or parked-turn approvals are refused without re-prompting. The turns that carry on a parked turn are not created: parked requests close as `cancelled`, receipts end `failed` with `FORBIDDEN` and are audited, and timer-paused sessions stay paused until manually resumed or closed. Widening a limit applies to new sessions at once and to sessions already started from their next turn.
 2. **Stop unasked calls in a running turn immediately**: Caller limits do not stop calls already allowed in an in-flight turn (sessions keep their start-time limit). Close the session with **End session** (`POST /v1/sessions/{id}/terminate`).
 
+### A notice when much is blocked in one session [#session-signals]
+
+When the three things below happen 10 times in all within 10 minutes in one session, the agent's Slack app sends a direct message to every administrator of that agent who has linked a Slack account. It sends at most one per 10 minutes for the same session.
+
+- Blocked outbound connections
+- Tool calls refused by a rule rather than a person: a tool that is not on the allow list, and a call the `auto` mode check blocked. A call a person denied on its card, and one that expired without an answer, do not count.
+- Values masked in the session's records because they look like a secret
+
+The message holds the agent's name, how many of each there were and when the count began, and nothing of the conversation. A link to the session is added only when the recipient is confirmed to be able to view it. The session does not stop. To stop it, use one of the two ways above.
+
 ## Next steps
 
 - [Waiting for approval and resuming](/sessions/waiting-and-resume): Answer permission requests and questions
