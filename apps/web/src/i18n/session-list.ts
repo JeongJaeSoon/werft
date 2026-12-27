@@ -69,8 +69,6 @@ export const sessionListKo = {
     "어드민이 종료한 세션이라 이어 갈 수 없습니다. 새 세션을 시작하세요.",
   "session.controlWithheld":
     "세션을 시작한 사람이나 이 에이전트의 담당 팀과 관리자가 할 수 있습니다.",
-  "session.viewOnly":
-    "지금 볼 수 없는 기억 폴더를 읽은 세션이라 보기만 할 수 있습니다. 새 세션을 시작하세요.",
   "session.shareChange": "변경",
   "session.shareChange.label": "누가 보나 변경",
   "session.shareChange.title": "누가 보나",
@@ -80,16 +78,13 @@ export const sessionListKo = {
   "session.shareChange.channel": "채널을 따름",
   "session.shareChange.channelHint": "이 에이전트를 쓸 수 있는 사람이 봅니다.",
   "session.shareChange.team": "고른 팀",
-  "session.shareChange.people": "지정한 사람 {count}명(그대로)",
-  "session.shareChange.people.one": "지정한 사람 1명(그대로)",
+  "session.shareChange.people": "고른 사람",
   "session.shareChange.private": "나만 보기",
   "session.shareChange.workspaceHint": "워크스페이스 모두가 봅니다.",
   "session.shareChange.workspaceLimitedHint":
     "이 에이전트의 담당 팀과 관리자가 봅니다.",
-  "session.shareChange.teamHint":
-    "고른 팀의 지금 구성원이 봅니다. 내가 속한 팀에서 고릅니다.",
-  "session.shareChange.peopleHint":
-    "지정한 사람을 그대로 둡니다. 이 창에서는 사람을 더하거나 빼지 않습니다.",
+  "session.shareChange.teamHint": "고른 팀의 지금 구성원이 봅니다.",
+  "session.shareChange.peopleHint": "고른 사람만 봅니다.",
   "session.shareChange.privateWarning":
     "좁히면 다시 넓힐 수 없습니다. 이 세션은 나만 보게 되고, 팀과 이어가려면 새 팀 세션을 엽니다.",
   "session.shareChange.leavesSlack":
@@ -97,14 +92,39 @@ export const sessionListKo = {
   "session.shareChange.leavesSlackPrivate":
     "저장하면 Slack 스레드에는 더 올리지 않고 웹에서만 이어 갑니다. 이미 올라간 글은 채널에 남습니다.",
   "session.shareChange.teams": "팀",
-  "session.shareChange.teamsLoading": "내 팀을 읽는 중…",
-  "session.shareChange.teamsFailed": "내 팀 목록을 읽지 못했습니다.",
-  "session.shareChange.teamsNone": "내가 속한 팀이 없습니다.",
-  "session.shareChange.teamsOther":
-    "내가 속하지 않은 팀 {count}개는 그대로 둡니다.",
-  "session.shareChange.teamsOther.one":
-    "내가 속하지 않은 팀 1개는 그대로 둡니다.",
+  "session.shareChange.teamsLoading": "팀을 읽는 중…",
+  "session.shareChange.teamsFailed": "팀 목록을 읽지 못했습니다.",
+  "session.shareChange.teamsNone": "고를 팀이 없습니다.",
+  "session.shareChange.teamsManaging": "담당 팀",
+  "session.shareChange.teamsOther": "목록에 없는 팀 {count}개는 그대로 둡니다.",
+  "session.shareChange.teamsOther.one": "목록에 없는 팀 1개는 그대로 둡니다.",
   "session.shareChange.teamsRequired": "팀을 하나 이상 고르세요.",
+  "session.shareChange.peopleRequired": "사람을 한 명 이상 고르세요.",
+  "session.shareChange.peopleInvalid":
+    "저장하지 못했습니다. 사람은 100명까지 고를 수 있고, 지금 워크스페이스에 없는 사람이나 팀은 고를 수 없습니다. 목록을 확인하고 다시 저장하세요.",
+  "session.shareChange.peopleChosen": "고른 사람",
+  "session.shareChange.peopleFailed": "사람 목록을 읽지 못했습니다.",
+  "session.shareChange.peopleUnknown": "이름을 알 수 없는 사람",
+  "session.shareChange.find": "이름으로 찾아 더하기",
+  "session.shareChange.finding": "찾는 중…",
+  "session.shareChange.hits": "맞는 사람 {count}명",
+  "session.shareChange.hits.one": "맞는 사람 1명",
+  "session.shareChange.hitsMore":
+    "맞는 사람이 {count}명보다 많습니다. 이름을 더 적으면 좁혀집니다.",
+  "session.shareChange.hitsNone": "맞는 사람이 없습니다.",
+  "session.shareChange.add": "{name} 더하기",
+  "session.shareChange.remove": "{name} 빼기",
+  "session.shareChange.continue": "이어서 대화",
+  "session.shareChange.view": "보기만",
+  "session.shareChange.noteWhy":
+    "{team}의 기억을 읽은 세션이라, 다른 팀 사람은 읽기만 하고 이어서 부탁하려면 새 세션을 엽니다.",
+  "session.shareChange.noteWhyUnnamed":
+    "‘보기만’인 사람은 이 세션을 읽기만 하고, 이어서 부탁하려면 새 세션을 엽니다.",
+  "session.shareChange.noteStays":
+    "새 세션으로 이어받은 대화는 공유를 거둔 뒤에도 그 사람에게 남습니다.",
+  "session.shareChange.noteMemory":
+    "공유하는 동안 이 세션에서는 ‘모두’ 폴더의 기억만 읽고, 새로 기억하지 않습니다.",
+  "session.shareChange.saved": "누가 보는지 바꿨습니다",
   "session.shareChange.cancel": "취소",
   "session.shareChange.submit": "저장",
   "session.shareChange.narrow": "나만 보기로 좁히기",
@@ -188,8 +208,6 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
     "An admin stopped this session, so it cannot go on. Start a new session.",
   "session.controlWithheld":
     "The person who started the session, or this agent's responsible team and admins, can do this.",
-  "session.viewOnly":
-    "This session read a memory folder you can't see now, so you can only view it. Start a new session.",
   "session.shareChange": "Change",
   "session.shareChange.label": "Change who can see it",
   "session.shareChange.title": "Who can see it",
@@ -200,16 +218,14 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "session.shareChange.channelHint":
     "Everyone who can use this agent can see it.",
   "session.shareChange.team": "Chosen teams",
-  "session.shareChange.people": "{count} named people (as they are)",
-  "session.shareChange.people.one": "1 named person (as they are)",
+  "session.shareChange.people": "Chosen people",
   "session.shareChange.private": "Only me",
   "session.shareChange.workspaceHint": "Everyone in the workspace can see it.",
   "session.shareChange.workspaceLimitedHint":
     "This agent's responsible team and admins can see it.",
   "session.shareChange.teamHint":
-    "Current members of the chosen teams can see it. Choose from teams you are in.",
-  "session.shareChange.peopleHint":
-    "The named people stay as they are; this window does not add or remove anyone.",
+    "Current members of the chosen teams can see it.",
+  "session.shareChange.peopleHint": "Only the chosen people can see it.",
   "session.shareChange.privateWarning":
     "Once narrowed, it cannot be widened again. Only you will see this session; to carry on with your team, open a new team session.",
   "session.shareChange.leavesSlack":
@@ -217,13 +233,41 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "session.shareChange.leavesSlackPrivate":
     "Once saved, nothing more is posted to the Slack thread and the session continues only on the web. Messages already posted stay in the channel.",
   "session.shareChange.teams": "Teams",
-  "session.shareChange.teamsLoading": "Reading your teams…",
-  "session.shareChange.teamsFailed": "Could not read your teams.",
-  "session.shareChange.teamsNone": "You are not in any team.",
+  "session.shareChange.teamsLoading": "Reading the teams…",
+  "session.shareChange.teamsFailed": "Could not read the teams.",
+  "session.shareChange.teamsNone": "There is no team to choose.",
+  "session.shareChange.teamsManaging": "Responsible team",
   "session.shareChange.teamsOther":
-    "{count} teams you are not in stay as they are.",
-  "session.shareChange.teamsOther.one": "1 team you are not in stays as it is.",
+    "{count} teams not in the list stay as they are.",
+  "session.shareChange.teamsOther.one":
+    "1 team not in the list stays as it is.",
   "session.shareChange.teamsRequired": "Choose at least one team.",
+  "session.shareChange.peopleRequired": "Choose at least one person.",
+  "session.shareChange.peopleInvalid":
+    "Not saved. You can choose up to 100 people, and no person or team that is not in the workspace now. Check the list and save again.",
+  "session.shareChange.peopleChosen": "Chosen people",
+  "session.shareChange.peopleFailed": "Could not read the list of people.",
+  "session.shareChange.peopleUnknown": "Someone whose name is not known",
+  "session.shareChange.find": "Find by name to add",
+  "session.shareChange.finding": "Finding…",
+  "session.shareChange.hits": "{count} people match",
+  "session.shareChange.hits.one": "1 person matches",
+  "session.shareChange.hitsMore":
+    "More than {count} people match. Type more of the name to narrow it.",
+  "session.shareChange.hitsNone": "No one matches.",
+  "session.shareChange.add": "Add {name}",
+  "session.shareChange.remove": "Remove {name}",
+  "session.shareChange.continue": "Can continue",
+  "session.shareChange.view": "View only",
+  "session.shareChange.noteWhy":
+    "This session has read the memory of {team}, so people outside it can only read it and open a new session to go on.",
+  "session.shareChange.noteWhyUnnamed":
+    "People marked “View only” can only read this session and open a new session to go on.",
+  "session.shareChange.noteStays":
+    "A conversation someone carried into a new session stays with them after you stop sharing.",
+  "session.shareChange.noteMemory":
+    "While shared, this session reads only the memory in the “Everyone” folder and remembers nothing new.",
+  "session.shareChange.saved": "Changed who can see it",
   "session.shareChange.cancel": "Cancel",
   "session.shareChange.submit": "Save",
   "session.shareChange.narrow": "Narrow to only me",
@@ -308,8 +352,6 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
     "管理者が終了したセッションのため、続けられません。新しいセッションを開始してください。",
   "session.controlWithheld":
     "セッションを開始した人、またはこのエージェントの担当チームと管理者が操作できます。",
-  "session.viewOnly":
-    "今は見られないメモリフォルダを読んだセッションのため、閲覧のみできます。新しいセッションを開始してください。",
   "session.shareChange": "変更",
   "session.shareChange.label": "表示できる人を変更",
   "session.shareChange.title": "表示できる人",
@@ -319,16 +361,13 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "session.shareChange.channel": "チャンネルに従う",
   "session.shareChange.channelHint": "このエージェントを使える人が見られます。",
   "session.shareChange.team": "選んだチーム",
-  "session.shareChange.people": "指定した人 {count} 人（そのまま）",
-  "session.shareChange.people.one": "指定した人 1 人（そのまま）",
+  "session.shareChange.people": "選んだ人",
   "session.shareChange.private": "自分だけ",
   "session.shareChange.workspaceHint": "ワークスペースの全員が見られます。",
   "session.shareChange.workspaceLimitedHint":
     "このエージェントの担当チームと管理者が見られます。",
-  "session.shareChange.teamHint":
-    "選んだチームの現在のメンバーが見られます。自分が所属するチームから選びます。",
-  "session.shareChange.peopleHint":
-    "指定した人はそのままにします。この画面では人を追加・削除しません。",
+  "session.shareChange.teamHint": "選んだチームの現在のメンバーが見られます。",
+  "session.shareChange.peopleHint": "選んだ人だけが見られます。",
   "session.shareChange.privateWarning":
     "狭めると再び広げられません。このセッションは自分だけが見られるようになり、チームと続けるには新しいチームのセッションを開きます。",
   "session.shareChange.leavesSlack":
@@ -336,14 +375,41 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "session.shareChange.leavesSlackPrivate":
     "保存すると、Slack のスレッドにはこれ以上投稿されず、Web だけで続きます。投稿済みのメッセージはチャンネルに残ります。",
   "session.shareChange.teams": "チーム",
-  "session.shareChange.teamsLoading": "自分のチームを読み込んでいます…",
-  "session.shareChange.teamsFailed": "自分のチーム一覧を読み込めませんでした。",
-  "session.shareChange.teamsNone": "所属しているチームがありません。",
+  "session.shareChange.teamsLoading": "チームを読み込んでいます…",
+  "session.shareChange.teamsFailed": "チーム一覧を読み込めませんでした。",
+  "session.shareChange.teamsNone": "選べるチームがありません。",
+  "session.shareChange.teamsManaging": "担当チーム",
   "session.shareChange.teamsOther":
-    "所属していないチーム {count} 件はそのままにします。",
+    "一覧にないチーム {count} 件はそのままにします。",
   "session.shareChange.teamsOther.one":
-    "所属していないチーム 1 件はそのままにします。",
+    "一覧にないチーム 1 件はそのままにします。",
   "session.shareChange.teamsRequired": "チームを 1 つ以上選んでください。",
+  "session.shareChange.peopleRequired": "1 人以上選んでください。",
+  "session.shareChange.peopleInvalid":
+    "保存できませんでした。選べるのは 100 人までで、今ワークスペースにいない人やチームは選べません。一覧を確認して、もう一度保存してください。",
+  "session.shareChange.peopleChosen": "選んだ人",
+  "session.shareChange.peopleFailed": "人の一覧を読み込めませんでした。",
+  "session.shareChange.peopleUnknown": "名前が分からない人",
+  "session.shareChange.find": "名前で探して追加",
+  "session.shareChange.finding": "探しています…",
+  "session.shareChange.hits": "該当 {count} 人",
+  "session.shareChange.hits.one": "該当 1 人",
+  "session.shareChange.hitsMore":
+    "該当する人が {count} 人より多くいます。名前をさらに入力すると絞り込めます。",
+  "session.shareChange.hitsNone": "該当する人がいません。",
+  "session.shareChange.add": "{name} を追加",
+  "session.shareChange.remove": "{name} を外す",
+  "session.shareChange.continue": "会話を続けられる",
+  "session.shareChange.view": "閲覧のみ",
+  "session.shareChange.noteWhy":
+    "{team} のメモリを読んだセッションなので、ほかのチームの人は閲覧のみで、続けて頼むには新しいセッションを開きます。",
+  "session.shareChange.noteWhyUnnamed":
+    "「閲覧のみ」の人はこのセッションを読むだけで、続けて頼むには新しいセッションを開きます。",
+  "session.shareChange.noteStays":
+    "新しいセッションに引き継がれた会話は、共有をやめた後もその人に残ります。",
+  "session.shareChange.noteMemory":
+    "共有している間、このセッションでは「全員」フォルダのメモリだけを読み、新しく書き込みません。",
+  "session.shareChange.saved": "見られる人を変更しました",
   "session.shareChange.cancel": "キャンセル",
   "session.shareChange.submit": "保存",
   "session.shareChange.narrow": "自分だけに狭める",

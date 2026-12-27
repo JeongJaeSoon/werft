@@ -113,6 +113,11 @@ import {
 import { RuntimePackagesScreen } from "./routes/runtime-packages.tsx";
 import { SecretsScreen, secretsSearch } from "./routes/secrets.tsx";
 import {
+  SessionCarryScreen,
+  type SessionCarrySearch,
+  sessionCarrySearch,
+} from "./routes/session-carry.tsx";
+import {
   SessionCleanupsScreen,
   type SessionCleanupsSearch,
   sessionCleanupsSearch,
@@ -322,6 +327,14 @@ const session = createRoute({
   validateSearch: (search: Record<string, unknown>): SessionSearch =>
     sessionSearch(search),
   component: SessionDetailScreen,
+});
+
+const sessionCarry = createRoute({
+  getParentRoute: () => authed,
+  path: "/sessions/$id/carry",
+  validateSearch: (search: Record<string, unknown>): SessionCarrySearch =>
+    sessionCarrySearch(search),
+  component: SessionCarryScreen,
 });
 
 const mySessions = createRoute({
@@ -814,6 +827,7 @@ const routeTree = root.addChildren([
     agentRoutine,
     sessions,
     session,
+    sessionCarry,
     mySessions,
     dm,
     dmAgent,
