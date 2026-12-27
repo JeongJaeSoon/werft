@@ -4,6 +4,7 @@ import {
   Code,
   StatusText,
   Text,
+  VisibleText,
 } from "@werft-ai/ui";
 import type { JSX } from "react";
 
@@ -67,10 +68,13 @@ export function ToolCalls({
             key={call.id}
             name={toolLabel(call.name)}
             target={
-              description ??
-              (target === undefined ? undefined : (
-                <Code className="text-description">{target}</Code>
-              ))
+              description !== null ? (
+                <VisibleText text={description} />
+              ) : target === undefined ? undefined : (
+                <Code className="text-description">
+                  <VisibleText text={target} />
+                </Code>
+              )
             }
             failed={call.result?.error === true}
             status={<CallEnd call={call} />}

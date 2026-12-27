@@ -1244,10 +1244,10 @@ describe("a call that a stop cut", async () => {
     terminal_reason,
     ended_at: "2026-11-23T01:02:00.000Z",
   });
-  const call = (id: string, name = "Bash") =>
+  const call = (id: string, name = "Bash", input = {}) =>
     frame(`use-${id}`, "1", "1", {
       event: "tool_use",
-      data: { type: "assistant", tool_call: { id, name, input: {} } },
+      data: { type: "assistant", tool_call: { id, name, input } },
     });
   const result = (id: string, is_error = true) =>
     frame(`result-${id}`, "1", "1", {
@@ -1367,6 +1367,25 @@ describe("a call that a stop cut", async () => {
       view.unmount();
     },
   );
+
+  test.each([
+    [
+      "what it says it is for",
+      { command: "ls", description: "read \u202Egpj" },
+    ],
+    ["what it was called on", { command: "cat \u202Egpj" }],
+  ])("a line draws a character nobody could see in %s", (_, input) => {
+    const view = show("ko", [call("a", "Bash", input), result("a", false)]);
+    const line = view.container.querySelector(
+      "[data-slot=chat-tool-item] summary",
+    );
+    expect(
+      [...(line?.querySelectorAll("[data-slot=unseen-character]") ?? [])].map(
+        (drawn) => drawn.getAttribute("data-code"),
+      ),
+    ).toEqual(["U+202E"]);
+    view.unmount();
+  });
 
   test("a group with a failure still says that first", () => {
     const view = show("ko", [
