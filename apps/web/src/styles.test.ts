@@ -21,6 +21,10 @@ describe("styles.css", () => {
 
   test("holds the scrollbar's room, so a page that scrolls keeps the others' x", () => {
     expect(css).toMatch(/html \{\s*scrollbar-gutter: stable;/);
+    // But not under a dialog, whose overlay would stop short of it.
+    expect(css).toMatch(
+      /html:has\(> body\[data-scroll-locked\]\) \{\s*scrollbar-gutter: auto;/,
+    );
   });
 
   test("below 768 the focus scrolls clear of the phone's header and tab lines", () => {

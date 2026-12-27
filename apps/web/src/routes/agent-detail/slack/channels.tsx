@@ -1158,6 +1158,8 @@ export function SlackChannels({
                       return (
                         <SettingRow
                           key={row.id}
+                          // As tall with one line as with two.
+                          className="min-h-[calc(--spacing(10)+var(--werft-row-line-gap)+2*var(--werft-row-padding-y))]"
                           title={<ChannelName>{name}</ChannelName>}
                           badge={badgesOf(row, name)}
                           description={whyOf(row, name)}
@@ -1192,18 +1194,7 @@ export function SlackChannels({
             {messages}
             {/* The window has its own margin. */}
             <RowList variant="joined" framed={false} className="[&>li]:px-0">
-              {openRow.external_shared ? (
-                <SharedUseRows
-                  row={openRow}
-                  allowed={sharedAllowed}
-                  busy={update.isPending}
-                  refused={refusedUse}
-                  refusalId={refusalId}
-                  onChange={(use, on) =>
-                    edit(use, openRow, openName, { [use]: on })
-                  }
-                />
-              ) : (
+              {openRow.external_shared ? null : (
                 <ListenRow
                   row={openRow}
                   name={openName}
@@ -1220,10 +1211,19 @@ export function SlackChannels({
                 refusalId={refused(openRow, "report") ? refusalId : undefined}
                 onChange={(mode) => changeReport(openRow, openName, mode)}
               />
-              {/* An older server sends no switch and would refuse one. A
-                  channel shared with another organization never uses it. */}
-              {openRow.agent_account === undefined ||
-              openRow.external_shared ? null : (
+              {openRow.external_shared ? (
+                <SharedUseRows
+                  row={openRow}
+                  allowed={sharedAllowed}
+                  busy={update.isPending}
+                  refused={refusedUse}
+                  refusalId={refusalId}
+                  onChange={(use, on) =>
+                    edit(use, openRow, openName, { [use]: on })
+                  }
+                />
+              ) : // An older server sends no switch and would refuse one.
+              openRow.agent_account === undefined ? null : (
                 <AgentAccountRow
                   row={openRow}
                   name={openName}
