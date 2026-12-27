@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { startCredentialProxy } from "./credential.ts";
-import { createProxyLogger } from "./logger.ts";
+import { startCredentialProxy } from "../credential.ts";
+import { createProxyLogger } from "../logger.ts";
 import type { PackageHold } from "./package-hold-report.ts";
 import {
   filesThroughRoute,
   pypiFileOf,
-  withholdYoungFiles,
+  pypiIndexOf,
+  withoutMaliciousLinks,
 } from "./pypi-index.ts";
 
 const FILE = "packages/ab/cd/demo-1.0.tar.gz#sha256=00ff";
@@ -60,90 +61,108 @@ describe("pypiFileOf", () => {
   });
 });
 
-describe("withholdYoungFiles", () => {
-  const cutoff = ago(7).getTime();
-  const index = (files: unknown[]) =>
-    JSON.stringify({ meta: { "api-version": "1.1" }, name: "demo", files });
+describe("pypiIndexOf", () => {
+  const index = (files: unknown[], versions?: string[]) =>
+    JSON.stringify({ name: "demo", files, versions });
+  const timesOf = (text: string) =>
+    pypiIndexOf(text)?.files.map(({ path, release }) => [
+      path?.split("/").at(-1),
+      release.at,
+    ]);
 
-  test("leaves out every file of a version whose newest file is young, and keeps the versions' times", () => {
+  test("a file's time is its version's newest one, however the version is spelled", () => {
     const [month, twoDays] = [ago(30), ago(2)];
-    const out = withholdYoungFiles(
-      index([
-        fileEntry("demo-1.0.tar.gz", month),
-        fileEntry("demo-1.0-py3-none-any.whl", month),
-        // An old release's file added two days ago makes the release young.
-        fileEntry("demo-2.0.tar.gz", month),
-        fileEntry("demo-2.0-py3-none-any.whl", twoDays),
-      ]),
-      cutoff,
-    );
     expect(
-      (
-        JSON.parse(out?.text ?? "{}") as { files: Array<{ filename: string }> }
-      ).files.map((file) => file.filename),
-    ).toEqual(["demo-1.0.tar.gz", "demo-1.0-py3-none-any.whl"]);
-    expect(out?.held).toEqual(["2.0"]);
-    expect(out?.times).toEqual(
-      new Map([
-        [
-          "demo",
-          new Map([
-            ["1.0", month.getTime()],
-            ["2.0", twoDays.getTime()],
-          ]),
-        ],
-      ]),
-    );
+      timesOf(
+        index([
+          fileEntry("demo-1.0.tar.gz", month),
+          // An old release's file added two days ago makes the release young.
+          fileEntry("demo-2.0.tar.gz", month),
+          fileEntry("demo-2.0.0-py3-none-any.whl", twoDays),
+        ]),
+      ),
+    ).toEqual([
+      ["demo-1.0.tar.gz", month.getTime()],
+      ["demo-2.0.tar.gz", twoDays.getTime()],
+      ["demo-2.0.0-py3-none-any.whl", twoDays.getTime()],
+    ]);
   });
 
-  test("a version with a file of no upload time, and a file whose name holds no version, are left out with no time", () => {
+  test("a version with a file of no upload time has none, and a file whose name holds no version is not read", () => {
     const month = ago(30);
-    const out = withholdYoungFiles(
-      index([
-        fileEntry("demo-1.0.tar.gz", month),
-        fileEntry("demo-3.0.tar.gz", month),
-        fileEntry("demo-3.0-py3-none-any.whl"),
-        { ...fileEntry("demo-4.0.tar.gz"), "upload-time": "yesterday" },
-        fileEntry("demo-latest.tar.gz", month),
-        { url: "https://files.pythonhosted.org/x" },
-      ]),
-      cutoff,
-    );
     expect(
-      (
-        JSON.parse(out?.text ?? "{}") as { files: Array<{ filename: string }> }
-      ).files.map((file) => file.filename),
-    ).toEqual(["demo-1.0.tar.gz"]);
-    expect(out?.held).toEqual([]);
-    expect(out?.times).toEqual(
-      new Map([["demo", new Map([["1.0", month.getTime()]])]]),
-    );
+      timesOf(
+        index([
+          fileEntry("demo-3.0.tar.gz", month),
+          fileEntry("demo-3.0-py3-none-any.whl"),
+          { ...fileEntry("demo-4.0.tar.gz"), "upload-time": "yesterday" },
+          fileEntry("demo-latest.tar.gz", month),
+          { url: "https://files.pythonhosted.org/x" },
+          null,
+        ]),
+      ),
+    ).toEqual([
+      ["demo-3.0.tar.gz", undefined],
+      ["demo-3.0-py3-none-any.whl", undefined],
+      ["demo-4.0.tar.gz", undefined],
+    ]);
   });
 
-  test("a release an hour younger than the cutoff is held, one an hour older or exactly at it is kept", () => {
-    const hour = 3_600_000;
-    const at = (offset: number) => new Date(cutoff + offset);
-    const out = withholdYoungFiles(
-      index([
-        fileEntry("demo-1.0.tar.gz", at(-hour)),
-        fileEntry("demo-2.0.tar.gz", at(0)),
-        fileEntry("demo-3.0.tar.gz", at(hour)),
-      ]),
-      cutoff,
+  test("a file is told by its whole path on PyPI's file host, and by its hashes", () => {
+    const sha256 = "a".repeat(64);
+    const [there, elsewhere] =
+      pypiIndexOf(
+        index([
+          { ...fileEntry("demo-1.0.tar.gz"), hashes: { sha256 } },
+          {
+            ...fileEntry("demo-1.0.zip"),
+            url: "https://files.example/packages/ab/cd/demo-1.0.zip",
+          },
+        ]),
+      )?.files ?? [];
+    expect(there).toEqual({
+      version: "1.0",
+      path: "/packages/ab/cd/demo-1.0.tar.gz",
+      release: { hashes: [`sha256:${sha256}`] },
+    });
+    expect(elsewhere?.path).toBeNull();
+  });
+
+  test("with only some files it lists those and their versions", () => {
+    const read = pypiIndexOf(
+      index(
+        [
+          fileEntry("demo-1.0.tar.gz"),
+          fileEntry("demo-2.0.tar.gz"),
+          fileEntry("demo-latest.tar.gz"),
+        ],
+        ["1.0", "2.0"],
+      ),
     );
     expect(
-      (
-        JSON.parse(out?.text ?? "{}") as { files: Array<{ filename: string }> }
-      ).files.map((file) => file.filename),
-    ).toEqual(["demo-1.0.tar.gz", "demo-2.0.tar.gz"]);
-    expect(out?.held).toEqual(["3.0"]);
+      JSON.parse(read?.only(new Set(read.files.slice(0, 1))) ?? ""),
+    ).toEqual({
+      name: "demo",
+      files: [fileEntry("demo-1.0.tar.gz")],
+      versions: ["1.0"],
+    });
   });
 
   test("a body that is no JSON index reads as nothing", () => {
     for (const body of ["<html></html>", "null", "[]", '{"files":{}}']) {
-      expect(withholdYoungFiles(body, cutoff)).toBeNull();
+      expect(pypiIndexOf(body)).toBeNull();
     }
   });
+});
+
+test("an HTML index loses the links to a malicious version's files alone", () => {
+  const link = (file: string) => `<a href="https://x/${file}">${file}</a><br/>`;
+  expect(
+    withoutMaliciousLinks(
+      link("demo-1.0.tar.gz") + link("demo-1.1-py3-none-any.whl"),
+      (version) => (version === "1.1" ? {} : null),
+    ),
+  ).toBe(`${link("demo-1.0.tar.gz")}<br/>`);
 });
 
 describe("filesThroughRoute", () => {
@@ -292,13 +311,16 @@ describe("the packages route: PyPI", () => {
   }
 
   test("an index's file links go through the route, and the file is read there without the worker's credential", async () => {
-    const { pypi, files, base, headers } = start(
-      () =>
-        new Response(
-          `<a href="https://files.pythonhosted.org/${FILE}">demo</a>` +
-            `<a href="https://evil.example/${FILE}">other</a>`,
-          { headers: { "content-type": "text/html", etag: '"upstream"' } },
-        ),
+    const { pypi, files, base, headers } = start((request) =>
+      request.headers.get("accept") === JSON_INDEX
+        ? new Response(
+            JSON.stringify({ files: [fileEntry("demo-1.0.tar.gz")] }),
+          )
+        : new Response(
+            `<a href="https://files.pythonhosted.org/${FILE}">demo</a>` +
+              `<a href="https://evil.example/${FILE}">other</a>`,
+            { headers: { "content-type": "text/html", etag: '"upstream"' } },
+          ),
     );
     const indexUrl = `${base}/packages/pypi/simple/demo/`;
     const index = await fetch(indexUrl, { headers });
@@ -346,8 +368,8 @@ describe("the packages route: PyPI", () => {
   const JSON_INDEX = "application/vnd.pypi.simple.v1+json";
 
   // demo 1.0 a month old; 2.0's sdist a month old and its wheel two days;
-  // 3.0's wheel names no upload time. Every file was last modified today but
-  // 0.9's, a month ago, which the index does not list.
+  // 3.0's wheel names no upload time. Every file was last modified a month
+  // ago, 0.9's too, which the index does not list.
   function waiting() {
     const [month, twoDays] = [ago(30), ago(2)];
     const index = {
@@ -374,14 +396,9 @@ describe("the packages route: PyPI", () => {
               { headers: { "content-type": "text/html" } },
             ),
       { min_release_age_days: 7 },
-      (request) =>
+      () =>
         new Response("tarball bytes", {
-          headers: {
-            "last-modified": (request.url.includes("demo-0.9")
-              ? month
-              : ago(0)
-            ).toUTCString(),
-          },
+          headers: { "last-modified": month.toUTCString() },
         }),
     );
   }
@@ -422,7 +439,7 @@ describe("the packages route: PyPI", () => {
         "/packages/pypi-files/packages/ab/cd/demo-1.0-py3-none-any.whl",
       ],
     ]);
-    expect(index.versions).toEqual(["1.0", "2.0", "3.0"]);
+    expect(index.versions).toEqual(["1.0"]);
     expect(pypi.seen[0]?.headers.range).toBeUndefined();
     expect(pypi.seen[0]?.headers["if-none-match"]).toBeUndefined();
     expect(
@@ -463,59 +480,76 @@ describe("the packages route: PyPI", () => {
     ]);
   });
 
-  test("a file whose release time is unknown is refused: before its index is read, with a file of no upload time, or with no version in its name", async () => {
-    const { files, base, headers, held, logged } = waiting();
+  test("a file is judged by the index read for it, and refused when that names no time for it, does not list its path, or its name holds no version", async () => {
+    const { files, pypi, base, headers, held } = waiting();
     const get = async (name: string) => {
       const response = await fetch(
-        `${base}/packages/pypi-files/packages/ab/cd/${name}`,
+        `${base}/packages/pypi-files/packages/${name}`,
         { headers },
       );
       return { name, status: response.status, text: await response.text() };
     };
-    expect(await get("demo-1.0.tar.gz")).toEqual({
-      name: "demo-1.0.tar.gz",
+    const refused = (name: string, reason: string) => ({
+      name,
       status: 403,
-      text: expect.stringContaining(
-        "the release age of demo@1.0 could not be confirmed",
-      ),
+      text: expect.stringContaining(reason),
     });
-    const index = await fetch(`${base}/packages/pypi/simple/demo/`, {
-      headers: { ...headers, accept: JSON_INDEX },
-    });
-    await index.body?.cancel();
-    expect(await get("demo-3.0.tar.gz")).toEqual({
-      name: "demo-3.0.tar.gz",
-      status: 403,
-      text: expect.stringContaining(
+    expect(await get("ab/cd/demo-1.0.tar.gz")).toMatchObject({ status: 200 });
+    // The file it read the index for, and that file's metadata.
+    expect(await get("ab/cd/demo-1.0-py3-none-any.whl.metadata")).toMatchObject(
+      { status: 200 },
+    );
+    expect(pypi.seen).toHaveLength(1);
+    const unlisted = "PyPI's index of demo does not list this file";
+    for (const other of ["ab/ce/demo-1.0.tar.gz", "ab/cd/demo-0.9.tar.gz"]) {
+      expect(await get(other)).toEqual(refused(other, unlisted));
+    }
+    // Asked again for each: a file may have been added since.
+    expect(pypi.seen).toHaveLength(3);
+    expect(await get("ab/cd/demo-3.0.tar.gz")).toEqual(
+      refused(
+        "ab/cd/demo-3.0.tar.gz",
         "the release age of demo@3.0 could not be confirmed",
       ),
-    });
-    expect(await get("demo-latest.tar.gz")).toEqual({
-      name: "demo-latest.tar.gz",
-      status: 403,
-      text: "the packages route cannot tell this path's release age\n",
-    });
-    expect(held).toEqual([]);
-    expect(files.seen.map((seen) => new URL(seen.url).pathname)).toEqual([
-      "/packages/ab/cd/demo-1.0.tar.gz",
-      "/packages/ab/cd/demo-3.0.tar.gz",
-    ]);
-    expect(
-      logged.filter(
-        (line) => line.message === "Credential route release age unknown",
+    );
+    const asked = files.seen.length;
+    expect(await get("ab/cd/demo-latest.tar.gz")).toEqual(
+      refused(
+        "ab/cd/demo-latest.tar.gz",
+        "the packages route cannot tell which version this path reads",
       ),
-    ).toHaveLength(2);
+    );
+    expect(files.seen).toHaveLength(asked);
+    expect(held).toEqual([]);
   });
 
-  test("a file last modified before the wait passes without its index", async () => {
-    const { pypi, base, headers } = waiting();
+  test("a file added to an old version after its index was read makes that version wait", async () => {
+    const listed = [fileEntry("demo-1.0.tar.gz", ago(30))];
+    const { base, headers } = start(
+      () =>
+        new Response(JSON.stringify({ files: listed }), {
+          headers: { "content-type": JSON_INDEX },
+        }),
+      { min_release_age_days: 7 },
+    );
+    const get = (name: string) =>
+      fetch(`${base}/packages/pypi-files/packages/ab/cd/${name}`, { headers });
+    expect((await get("demo-1.0.tar.gz")).status).toBe(200);
+    listed.push(fileEntry("demo-1.0-py3-none-any.whl", ago(1)));
+    const added = await get("demo-1.0-py3-none-any.whl");
+    expect(added.status).toBe(403);
+    expect(await added.text()).toContain("demo@1.0 was published ");
+    expect((await get("demo-1.0.tar.gz")).status).toBe(403);
+  });
+
+  test("a file whose index cannot be read is not given", async () => {
+    const { base, headers } = start(() => new Response("no", { status: 500 }));
     const response = await fetch(
-      `${base}/packages/pypi-files/packages/ab/cd/demo-0.9.tar.gz`,
+      `${base}/packages/pypi-files/packages/ab/cd/demo-1.0.tar.gz`,
       { headers },
     );
-    expect(response.status).toBe(200);
-    expect(await response.text()).toBe("tarball bytes");
-    expect(pypi.seen).toEqual([]);
+    expect(response.status).toBe(502);
+    expect(await response.text()).toContain("could not be checked");
   });
 
   test("PyPI's HTML index and its JSON API are refused while releases wait: neither names a file's upload time", async () => {

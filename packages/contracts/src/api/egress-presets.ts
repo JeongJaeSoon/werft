@@ -10,43 +10,6 @@ const READ_ONLY: readonly EgressEntryMethod[] = ["GET", "HEAD", "OPTIONS"];
  */
 export const EGRESS_PRESETS = [
   {
-    id: "npm",
-    name: "npm",
-    entries: [{ host: "registry.npmjs.org", port: 443, methods: READ_ONLY }],
-  },
-  {
-    id: "pypi",
-    name: "PyPI",
-    entries: [
-      { host: "pypi.org", port: 443, methods: READ_ONLY },
-      { host: "files.pythonhosted.org", port: 443, methods: READ_ONLY },
-    ],
-  },
-  {
-    id: "go",
-    name: "Go modules",
-    entries: [
-      { host: "proxy.golang.org", port: 443, methods: READ_ONLY },
-      { host: "sum.golang.org", port: 443, methods: READ_ONLY },
-    ],
-  },
-  {
-    id: "crates",
-    name: "crates.io",
-    entries: [
-      { host: "index.crates.io", port: 443, methods: READ_ONLY },
-      { host: "static.crates.io", port: 443, methods: READ_ONLY },
-    ],
-  },
-  {
-    id: "maven",
-    name: "Maven Central",
-    entries: [
-      { host: "repo.maven.apache.org", port: 443, methods: READ_ONLY },
-      { host: "repo1.maven.org", port: 443, methods: READ_ONLY },
-    ],
-  },
-  {
     id: "github_content",
     name: "GitHub downloads",
     entries: [
@@ -65,9 +28,17 @@ export const EGRESS_PRESETS = [
 }[];
 
 export type EgressPreset = (typeof EGRESS_PRESETS)[number];
-export type EgressPresetId = EgressPreset["id"];
 
-export const EGRESS_PRESET_IDS = EGRESS_PRESETS.map((preset) => preset.id) as [
-  EgressPresetId,
-  ...EgressPresetId[],
-];
+/**
+ * The sets a request may name: today's, and the ones earlier releases had,
+ * which a console tab left open across an upgrade still sends.
+ */
+export const EGRESS_PRESET_IDS = [
+  "npm",
+  "pypi",
+  "go",
+  "crates",
+  "maven",
+  "github_content",
+] as const;
+export type EgressPresetId = (typeof EGRESS_PRESET_IDS)[number];

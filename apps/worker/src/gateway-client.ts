@@ -128,6 +128,7 @@ const REFUSABLE_CAPABILITIES = [
   "file_check",
   "attached_environment",
   "grant_folder",
+  "classifier_blocked",
 ] as const;
 
 // Only what a response body has to answer, so the worker never imports zod.

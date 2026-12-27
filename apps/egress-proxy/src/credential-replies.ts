@@ -14,7 +14,7 @@ import {
 import type { Authorized } from "./credential-grant.ts";
 import type { CredentialRoute } from "./credential-route.ts";
 import type { ProxyLogger } from "./logger.ts";
-import { packageRefusal } from "./package-age.ts";
+import { packageRefusal } from "./package-security/package-age.ts";
 import { undecidedMessage } from "./provider-line-hold.ts";
 import type { EgressPurpose } from "./purposes.ts";
 import { BodyTooLargeError } from "./request-bodies.ts";

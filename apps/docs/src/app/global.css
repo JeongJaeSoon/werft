@@ -104,3 +104,10 @@ body {
 [data-search-full] {
   border-radius: var(--werft-radius-control);
 }
+
+/* The 404 page holds every language; the one on <html> stays. */
+:root[lang="ko"] [data-not-found] > [lang]:not([lang="ko"]),
+:root[lang="ja"] [data-not-found] > [lang]:not([lang="ja"]),
+:root[lang="en"] [data-not-found] > [lang]:not([lang="en"]) {
+  display: none;
+}

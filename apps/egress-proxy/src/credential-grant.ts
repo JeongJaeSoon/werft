@@ -221,7 +221,7 @@ export type EgressGrant = Billed & {
   requestLimits?: RequestLimits;
   /**
    * A public registry's grant: hold back releases younger than this many
-   * days (package-age.ts). Absent, the registry is relayed as it answers.
+   * days (package-security). Absent, only malicious releases are.
    */
   minReleaseAgeDays?: number;
   /**

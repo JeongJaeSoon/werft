@@ -28,7 +28,16 @@ function check(
     const { exitCode = 0, stdout = "" } = replies[command] ?? {};
     return { exitCode, stdout: options?.capture ? stdout : "" };
   };
-  const jobs = [{ domain: "db", shards: 2, paths: [], skips: [], weights: {} }];
+  const jobs = [
+    {
+      domain: "db",
+      shards: 2,
+      processes: 1,
+      paths: [],
+      skips: [],
+      weights: {},
+    },
+  ];
   const code = checkBeforePullRequest(run, jobs, (line) => lines.push(line));
   return { code, commands, envs, output: lines.join("\n") };
 }

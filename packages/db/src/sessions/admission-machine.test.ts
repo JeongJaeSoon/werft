@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { beforeAll, expect, test } from "bun:test";
 import {
   type AdmissionState,
   isCutOffTurnReason,
@@ -175,74 +175,81 @@ const statusOf = (turns: Observed["standing"]["turns"]) => {
     : "idle";
 };
 
-test("every event on every state does what the table says, and every case of the table is met", async () => {
-  const lifecycle = await sessionLifecycle(await migratedPGlite());
+let lifecycle: Awaited<ReturnType<typeof sessionLifecycle>>;
+beforeAll(async () => {
+  lifecycle = await sessionLifecycle(await migratedPGlite());
+});
+
+/** The cases of the table the scenes met. */
+const met = new Map<string, Set<unknown>>();
+
+test.each(
+  SCENES.map((scene) => [scene.join(", ") || "a session just made", scene]),
+)("every event does what the table says: %s", async (_, scene) => {
   const wrong: unknown[] = [];
-  const met = new Map<string, Set<unknown>>();
-
-  for (const scene of SCENES) {
-    await lifecycle.undone(lifecycle.db, async (tx) => {
-      const session = await lifecycle.reach(tx, scene);
-      const row = await lifecycle.rowOf(tx, session.sessionId);
-      const { admissionState: from } = row;
-      const facts = await lifecycle.factsOf(tx, session);
-      const goesOn = await continuesFromSave(tx, row);
-      const offered = await availableActions(tx, row, 0, goesOn);
-      for (const [step, event] of STEPS) {
-        const { observed } = await lifecycle.undone(tx, (inner) =>
-          lifecycle.fire(inner, step, session),
-        );
-        const action = ACTIONS[step];
-        const taken = observed !== null && observed.refused === null;
-        // Each action the session detail offers is taken, and none that a
-        // person would look for is left out where it would be.
-        if (
-          action !== undefined &&
-          offered.available_actions?.includes(action) !== taken &&
-          !(taken && LEFT_OUT[action]?.(from, offered))
-        ) {
-          wrong.push({ where: [...scene, step].join(", "), from, taken });
-        }
-        if (observed === null) continue;
-        const move = admissionMove(from, event, facts);
-        const cell = `${from} ${event}`;
-        met.set(cell, (met.get(cell) ?? new Set()).add(move));
-
-        const where = [...scene, step].join(", ");
-        const want = expected(from, move);
-        if (!Bun.deepEquals(seen(observed), want)) {
-          wrong.push({ where, cell, want, got: seen(observed) });
-        }
-        if (observed.openInterrupt) {
-          wrong.push({ where, cell, got: "an interrupt outlives its turn" });
-        }
-        const { status, said, turns, workerWanted } = observed.standing;
-        const reads = statusOf(turns);
-        if (
-          observed.to === "active" &&
-          (status !== reads ||
-            // A session just made has told its stream nothing yet.
-            (said ?? reads) !== reads ||
-            (workerWanted && reads !== "queued"))
-        ) {
-          wrong.push({ where, cell, reads, standing: observed.standing });
-        }
-        // Whether its work went through is a person's to say, but for one that
-        // goes on from its save with their next message.
-        if (
-          observed.to === "recovery_required" &&
-          (status === "idle") !== observed.standing.waitsAtSave
-        ) {
-          wrong.push({ where, cell, got: "idle before a person decided" });
-        }
-        if (observed.wokeForTurn !== observed.turnEnded) {
-          wrong.push({ where, cell, got: "woke", wakes: observed.wokeForTurn });
-        }
+  await lifecycle.undone(lifecycle.db, async (tx) => {
+    const session = await lifecycle.reach(tx, scene);
+    const row = await lifecycle.rowOf(tx, session.sessionId);
+    const { admissionState: from } = row;
+    const facts = await lifecycle.factsOf(tx, session);
+    const goesOn = await continuesFromSave(tx, row);
+    const offered = await availableActions(tx, row, 0, goesOn);
+    for (const [step, event] of STEPS) {
+      const { observed } = await lifecycle.undone(tx, (inner) =>
+        lifecycle.fire(inner, step, session),
+      );
+      const action = ACTIONS[step];
+      const taken = observed !== null && observed.refused === null;
+      // Each action the session detail offers is taken, and none that a
+      // person would look for is left out where it would be.
+      if (
+        action !== undefined &&
+        offered.available_actions?.includes(action) !== taken &&
+        !(taken && LEFT_OUT[action]?.(from, offered))
+      ) {
+        wrong.push({ where: [...scene, step].join(", "), from, taken });
       }
-    });
-  }
+      if (observed === null) continue;
+      const move = admissionMove(from, event, facts);
+      const cell = `${from} ${event}`;
+      met.set(cell, (met.get(cell) ?? new Set()).add(move));
 
+      const where = [...scene, step].join(", ");
+      const want = expected(from, move);
+      if (!Bun.deepEquals(seen(observed), want)) {
+        wrong.push({ where, cell, want, got: seen(observed) });
+      }
+      if (observed.openInterrupt) {
+        wrong.push({ where, cell, got: "an interrupt outlives its turn" });
+      }
+      const { status, said, turns, workerWanted } = observed.standing;
+      const reads = statusOf(turns);
+      if (
+        observed.to === "active" &&
+        (status !== reads ||
+          // A session just made has told its stream nothing yet.
+          (said ?? reads) !== reads ||
+          (workerWanted && reads !== "queued"))
+      ) {
+        wrong.push({ where, cell, reads, standing: observed.standing });
+      }
+      // Whether its work went through is a person's to say, but for one that
+      // goes on from its save with their next message.
+      if (
+        observed.to === "recovery_required" &&
+        (status === "idle") !== observed.standing.waitsAtSave
+      ) {
+        wrong.push({ where, cell, got: "idle before a person decided" });
+      }
+      if (observed.wokeForTurn !== observed.turnEnded) {
+        wrong.push({ where, cell, got: "woke", wakes: observed.wokeForTurn });
+      }
+    }
+  });
   expect(wrong).toEqual([]);
+});
+
+test("the scenes above meet every case of the table", () => {
   const unmet = Object.entries(ADMISSION_MOVES).flatMap(([state, cells]) =>
     Object.entries(cells).flatMap(([event, cases]) =>
       (cases ?? [])
@@ -251,4 +258,4 @@ test("every event on every state does what the table says, and every case of the
     ),
   );
   expect(unmet).toEqual([]);
-}, 60_000);
+});

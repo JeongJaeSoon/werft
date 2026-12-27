@@ -4,6 +4,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { scopesForRole } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
+  agents,
   createPostgresApiConnectionStore,
   createPostgresEgressAccessRead,
   createPostgresSessionToolsStore,
@@ -18,6 +19,7 @@ import {
   turns,
   users,
   workerCredentials,
+  workspaces,
 } from "@werft-ai/db";
 import { fixtureEgressEntry } from "@werft-ai/db/testing/egress-entry";
 import { launchSession } from "@werft-ai/db/testing/launches";
@@ -31,6 +33,7 @@ import {
   type GitHubGate,
   githubStandIn,
   hashToken,
+  PUBLIC_PACKAGE_HOSTS,
   SecretKey,
   type SessionPlaceObserver,
 } from "@werft-ai/platform";
@@ -180,7 +183,7 @@ const listener = (
     async () => new Response("rest", { status: 418 }),
   );
 
-const ask = (host: string, features?: string[]) =>
+const ask = (host: string, features?: string[], port = 443) =>
   new Request("http://authorizer.internal/forward", {
     method: "POST",
     headers: {
@@ -190,7 +193,7 @@ const ask = (host: string, features?: string[]) =>
     body: JSON.stringify({
       token: WORKER_TOKEN,
       host,
-      port: 443,
+      port,
       client: "10.0.3.2",
       features,
     }),
@@ -1017,6 +1020,50 @@ describe("the authorizer's listener on a /forward question (PGlite)", () => {
       decision: "deny",
       reason: "credential_route",
     });
+  });
+
+  test("[보안] a public registry is refused on 443 and 80, whether a row, a wildcard row or public web read would open it", async () => {
+    await forwarding();
+    const forward = listener();
+    const asked = async (host: string, port: number) => {
+      const answer = await forward(
+        ask(host, ["entry-rules", "reads-only"], port),
+      );
+      return (await answer.json()) as { decision: string; reason?: string };
+    };
+    const registries = async () => {
+      const said = [];
+      for (const host of PUBLIC_PACKAGE_HOSTS) {
+        for (const port of [443, 80]) {
+          const { decision, reason } = await asked(host, port);
+          said.push(`${host}:${port} ${decision} ${reason}`);
+        }
+      }
+      return said;
+    };
+    const refused = PUBLIC_PACKAGE_HOSTS.flatMap((host) =>
+      [443, 80].map((port) => `${host}:${port} deny credential_route`),
+    );
+
+    await db
+      .update(workspaces)
+      .set({ settings: { public_web_read: true } as never })
+      .where(eq(workspaces.id, TEST_OWNER));
+    await db.update(agents).set({ publicWebRead: true });
+    // Public web read is on: any other public name opens on both ports.
+    expect((await asked("www.example.org", 443)).decision).toBe("allow");
+    expect(await registries()).toEqual(refused);
+
+    for (const host of [
+      ...PUBLIC_PACKAGE_HOSTS,
+      "*.crates.io",
+      "*.npmjs.org",
+    ]) {
+      for (const port of [443, 80]) {
+        await fixtureEgressEntry(db, { workspaceId: TEST_OWNER, host, port });
+      }
+    }
+    expect(await registries()).toEqual(refused);
   });
 
   test("an address with no entry is refused and leaves no row", async () => {

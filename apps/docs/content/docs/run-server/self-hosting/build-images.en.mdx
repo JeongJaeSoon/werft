@@ -86,7 +86,7 @@ A vulnerability scanner run on the worker image reports advisories for the `tar`
 It does not include `pnpm`, `yarn`, Ruby, or Bundler. To install dependencies with tools like those inside sessions, build a derived image from the shipped worker image and point `WORKER_IMAGE` to it. Follow these rules when building a derived worker:
 
 - Do not declare any `VOLUME` other than `/workspace`, and do not change the engine/SDK/CLI combination.
-- Registry access still goes solely through the egress proxy's `packages` route ([Execution backends and isolation](/run-server/self-hosting/explanation/isolation)). Because the worker writes user-level npm, Bundler, Go, and pip configs into `HOME` at claim time, do not bake registry config into the image.
+- Registry access still goes solely through the egress proxy's `packages` route ([Execution backends and isolation](/run-server/self-hosting/explanation/isolation)). Because the worker writes [user-level settings for the package tools](/run-server/self-hosting/explanation/isolation#github-packages사설-npmgem) into `HOME` at claim time, do not bake registry config into the image.
 - Claude Code mods cannot be used on a Werft worker. The image's `/etc/claude-code/managed-settings.json` allows only mods an organization manages, and Werft configures none. Do not change or remove `/etc/claude-code` in a derived image.
 - Skill files are installed read-only. Copies created outside the skill folder with Python `shutil` gain owner write permission, while copies made with shell `cp` or Node `copyFile` stay read-only and need `chmod u+w` before editing.
 
@@ -103,14 +103,14 @@ When a repository `.npmrc` sets `registry=https://registry.npmjs.org/` and user 
 | pnpm 9.15.0 | Repo value wins | Env var wins | `config get` ignores flag | Same precedence as npm |
 | yarn 1.22.22 | Ignored (`registry.yarnpkg.com`) | Ignored | CLI wins | `YARN_REGISTRY` wins (`registry.yarnpkg.com` blocked) |
 
-When a repo pins a registry, override it on the command line in sessions—for example `npm ci --registry <route>/packages/npm/`. The worker passes only an allowlisted set of environment variables to the engine and does not set `npm_config_registry`; for yarn 1, use `--registry` or `YARN_REGISTRY`.
+When a repo pins a registry, override it on the command line in sessions—for example `npm ci --registry <route>/packages/npm/`. The worker passes only an allowlisted set of environment variables to the engine and does not set `npm_config_registry`. Whatever its registry, yarn 1 asks the public registry for the files directly and is refused, so use `npm install` or `bun install`.
 
 The shipped `bun install` fetches metadata through the `packages` route, but requests tarballs directly from `dist.tarball` (`https://registry.npmjs.org/...`), which the forward proxy blocks with `403`. Because Bun lacks an equivalent to npm's `replace-registry-host` (default `npmjs`), it cannot install public npm packages directly. Use `npm`.
 
 <a id="go-툴체인-추가와-tmpfs-noexec-대응" />
 #### Where fetched packages go, and `noexec` on `/tmp` [#package-directories]
 
-The caches of `npm`, `pip`, and Go, and what `pip install` puts in the user's own place (`~/.npm`, `~/.cache`, `~/.local`, `~/go`), sit on the workspace volume rather than in the worker's memory. No checkpoint includes them, so a session that another worker takes over fetches them again. A `node_modules` or `.venv` inside a repository's folder follows that repository's `.gitignore`.
+The caches of the package tools, and what `pip install` puts in the user's own place (`~/.npm`, `~/.yarn`, `~/.cache`, `~/.local`, `~/go`, and the folders of `~/.cargo`, `~/.m2` and `~/.gradle` other than their settings), sit on the workspace volume rather than in the worker's memory. No checkpoint includes them, so a session that another worker takes over fetches them again. A `node_modules` or `.venv` inside a repository's folder follows that repository's `.gitignore`.
 
 The `local-docker` backend mounts `/tmp` so that no program can be run from it (`noexec`). Kubernetes workers have no such limit.
 
@@ -136,7 +136,7 @@ To enable GitHub Packages (private npm and RubyGems), set these two. The API ope
 ## Troubleshooting
 
 - **Shipped Bun `403` error**: `bun install` requests `dist.tarball` URLs directly and is blocked by the proxy. Use the image's `npm`.
-- **Repository `.npmrc` conflict**: npm, pnpm, and yarn follow different registry precedence rules. Check the table above and pass `--registry` or `YARN_REGISTRY`.
+- **Repository `.npmrc` conflict**: npm, pnpm, and yarn follow different registry precedence rules. Check the table above and pass `--registry`.
 - **`Permission denied` or `failed to map segment` in a build from source**: A Docker session cannot run a program from `/tmp`. See [Where fetched packages go, and `noexec` on `/tmp`](#package-directories).
 
 <a id="되돌리기" />

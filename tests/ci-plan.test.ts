@@ -32,6 +32,7 @@ import {
   reachedParts,
   withoutSurface,
 } from "../.github/scripts/unit-part.ts";
+import screenPrs from "./ci-plan.screen-prs.json";
 
 const root = mkdtempSync(join(tmpdir(), "ci-plan-"));
 const script = join(import.meta.dir, "../.github/scripts/ci-plan.sh");
@@ -183,6 +184,7 @@ function plan(
     compose_scenes: composeScenes,
     web_e2e: webE2e,
     otel,
+    planned_as: plannedAs,
     ...output
   } = Object.fromEntries(
     written
@@ -210,6 +212,8 @@ function plan(
     webE2e,
     /** Whether otel-ingest runs: tested on its own, below. */
     otel,
+    /** The event whose suites the run has: tested with manual runs, below. */
+    plannedAs,
     stdout: result.stdout.toString(),
     stderr: result.stderr.toString(),
   };
@@ -873,7 +877,7 @@ describe("compose-scenes", () => {
     expect(plan(fixture(undefined, [path])).composeScenes).toBe(planned);
   });
 
-  test("ci.yml's main push plans it, the trace, browser and kind jobs for a change that reaches none of them", () => {
+  test("ci.yml's main push plans it, the trace and kind jobs for a change that reaches none of them", () => {
     const push = (env: Record<string, string>) => {
       const result = plan(
         fixture(undefined, ["docs/a.md"]),
@@ -887,14 +891,13 @@ describe("compose-scenes", () => {
       return {
         composeScenes: result.composeScenes,
         otel: result.otel,
-        webE2e: result.webE2e,
         k8s: result.output.k8s,
       };
     };
-    const five = { composeScenes: "true", otel: "true", webE2e: "true" };
-    expect(push({ PLAN_DROPPED: "true" })).toEqual({ ...five, k8s: "true" });
+    const both = { composeScenes: "true", otel: "true" };
+    expect(push({ PLAN_DROPPED: "true" })).toEqual({ ...both, k8s: "true" });
     // images.yml plans the chart publish from k8s, so it stays by path there.
-    expect(push({})).toEqual({ ...five, k8s: "false" });
+    expect(push({})).toEqual({ ...both, k8s: "false" });
   });
 
   test("a manual run plans it", () => {
@@ -910,19 +913,63 @@ describe("web-e2e", () => {
     ["apps/web/src/routes/members.tsx", "true"],
     ["packages/ui/src/a.tsx", "true"],
     ["packages/react/src/components/a.tsx", "true"],
-    // The console's client, contracts and core decide the 401, 500, dropped
-    // connection and 409 the scenes hold.
-    ["packages/client/src/a.ts", "true"],
-    ["packages/contracts/src/a.ts", "true"],
-    ["packages/core/src/a.ts", "true"],
+    ["apps/web/package.json", "true"],
     ["tests/web-e2e/console.web.ts", "true"],
     ["tests/web-snapshots/baseline/en-US/1440/home.png", "true"],
-    [".github/workflows/ci.yml", "true"],
+    ["packages/client/src/a.ts", "false"],
+    ["packages/contracts/src/a.ts", "false"],
+    ["packages/core/src/a.ts", "false"],
+    [".github/workflows/ci.yml", "false"],
+    ["bun.lock", "false"],
     ["apps/worker/src/a.ts", "false"],
     ["packages/db/src/a.ts", "false"],
     ["docs/a.md", "false"],
   ])("a pull request of %s plans it: %s", (path, planned) => {
     expect(plan(fixture(undefined, [path])).webE2e).toBe(planned);
+  });
+
+  test("of six merged pull requests, only the one that changed the session blocks plans it", () => {
+    const planned = Object.entries(screenPrs).map(([number, files]) => {
+      const f = fixture(["README.md", ...files.removed], files.changed);
+      if (files.removed.length > 0) {
+        // One commit on the base: the plan diffs only against a parent.
+        for (const path of files.removed) rmSync(join(f.repo, path));
+        git(f.repo, "reset", "--soft", f.base);
+        commit(f.repo);
+      }
+      const result = plan(f);
+      expect(result.exitCode).toBe(0);
+      return [number, result.webE2e];
+    });
+    expect(Object.fromEntries(planned)).toEqual({
+      "4194": "true",
+      "4195": "false",
+      "4196": "false",
+      "4199": "false",
+      "4210": "false",
+      "4212": "false",
+    });
+  });
+
+  test("a main push plans it only when a release needs the commit", () => {
+    const push = (gh: Parameters<typeof fakeGh>[0], path: string) => {
+      const f = fixture();
+      put(f.repo, "CHANGELOG.md", "# Changelog\n## v0.2.0\n");
+      const base = commit(f.repo);
+      put(f.repo, path, "after\n");
+      commit(f.repo);
+      const result = plan(f, "push", base, "main", gh, "", {
+        PLAN_DROPPED: "true",
+      });
+      expect(result.exitCode).toBe(0);
+      return result.webE2e;
+    };
+    for (const path of ["apps/web/src/app.tsx", "packages/db/src/a.ts"]) {
+      expect(push("tagged", path)).toBe("false");
+      expect(push("untagged", path)).toBe("true");
+      // A lookup that fails counts as a release.
+      expect(push("down", path)).toBe("true");
+    }
   });
 
   test("a manual run plans it", () => {
@@ -1077,6 +1124,52 @@ test("manual and empty PR diffs use the full plan; main delegates the site", () 
   }
 });
 
+describe("a manual run of a branch", () => {
+  const manual = (f: ReturnType<typeof fixture>, compare: string) =>
+    plan(f, "workflow_dispatch", "", "", { script: compare }, "", {
+      PLAN_BRANCH: "true",
+    });
+
+  test("is planned as its pull request, from where it left main", () => {
+    for (const path of ["docs/settings.md", "packages/db/src/query.ts"]) {
+      const f = fixture(undefined, [path]);
+      const own = plan(f);
+      // A second commit: the first parent is not where the branch left main.
+      put(f.repo, path, "again\n");
+      commit(f.repo);
+      const result = manual(
+        f,
+        `[ "$2" = "repos/owner/repo/compare/main...${git(f.repo, "rev-parse", "HEAD")}" ] && echo ${f.base}`,
+      );
+      expect(result.output).toEqual(own.output);
+      expect(result.base).toBe(f.base);
+      expect(result.plannedAs).toBe("pull_request");
+    }
+  });
+
+  test("runs everything when where it left main cannot be read", () => {
+    for (const compare of [
+      "exit 1",
+      "echo null",
+      "exit 0",
+      `echo ${"a".repeat(40)}`,
+    ]) {
+      const result = manual(fixture(undefined, ["docs/a.md"]), compare);
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toEqual(full);
+      expect(result.plannedAs).toBe("workflow_dispatch");
+    }
+  });
+});
+
+test("planning in a full clone leaves it full", () => {
+  const f = fixture(undefined, ["docs/a.md"]);
+  put(f.repo, "docs/b.md", "after\n");
+  commit(f.repo);
+  expect(plan(f, "push").exitCode).toBe(0);
+  expect(git(f.repo, "rev-parse", "--is-shallow-repository")).toBe("false");
+});
+
 test("stacked or unknown PR bases keep full validation before retargeting", () => {
   for (const baseRef of ["feature/code", ""]) {
     const f = fixture(undefined, ["docs/prose.md"]);
@@ -1204,7 +1297,7 @@ test("invalid bases and failed fetches fail before publishing any plan", () => {
   expect(result.output).toEqual({});
   const missing = fixture(undefined, ["docs/intro.md"]);
   git(missing.repo, "remote", "set-url", "origin", join(root, "missing"));
-  const failed = plan(missing);
+  const failed = plan(missing, "pull_request", "1".repeat(40));
   expect(failed.exitCode).not.toBe(0);
   expect(failed.output).toEqual({});
 });
@@ -1280,11 +1373,6 @@ test.each([
   ["is_site_path", ["docs"], () => source("apps/docs")],
   ["is_helm_path", ["helm-chart"], () => filesUnder("deploy/helm")],
   ["is_ui_pack_path", ["ui-pack"], () => source("packages/ui")],
-  [
-    "is_web_path",
-    ["web-e2e"],
-    () => [...source("apps/web"), ...source("tests/web-e2e")],
-  ],
 ] as const)("%s names every path its job's files reach", (fn, jobs, own) => {
   const named = stepPaths(...jobs);
   // A directory a step names counts whole: its files are what the job reads.
@@ -1299,8 +1387,29 @@ test.each([
   expect(reached.filter((path) => !ok.has(path))).toEqual([]);
 });
 
+// A new package the console imports has to be sorted here: into is_web_path, or
+// into the ones only the daily run and the release's push cover.
+test("is_web_path leaves out only the core paths and what the console does not draw with", () => {
+  const reached = reach([
+    ...source("apps/web"),
+    ...source("tests/web-e2e"),
+    ...source("tests/web-snapshots"),
+    ...stepPaths("web-e2e", "web-snapshots").filter((p) => !p.endsWith("/")),
+  ]);
+  const own = accepted("is_web_path", reached);
+  const core = accepted("is_ci_core_path", reached);
+  expect(
+    reached.filter(
+      (path) =>
+        !own.has(path) &&
+        !core.has(path) &&
+        !/^packages\/(client|contracts|core)\//.test(path),
+    ),
+  ).toEqual([]);
+});
+
 describe("another workflow's file", () => {
-  test("a pull request of one runs no conditional job and every domain; a main push runs them all", () => {
+  test("a pull request of one runs no conditional job and every domain; a main push runs all but the browser jobs", () => {
     const paths = [".github/workflows/k8s-upgrade.yml"];
     const result = plan(fixture(undefined, paths));
     expect(result.output).toEqual(shared);
@@ -1320,7 +1429,7 @@ describe("another workflow's file", () => {
     expect([push.composeScenes, push.otel, push.webE2e]).toEqual([
       "true",
       "true",
-      "true",
+      "false",
     ]);
   });
 
@@ -1329,19 +1438,22 @@ describe("another workflow's file", () => {
     ".github/actions/image-cache/action.yml",
     ".github/scripts/ci-plan.sh",
     ".github/scripts/ci-reuse.sh",
-  ])("beside %s, every conditional job and domain runs", (core) => {
-    const result = plan(
-      fixture(undefined, [".github/workflows/k8s-upgrade.yml", core]),
-    );
-    expect(result.output).toMatchObject({
-      site: "true",
-      helm: "true",
-      ui_pack: "true",
-      domains: full.domains,
-    });
-    const { composeScenes, otel, webE2e } = result;
-    expect([composeScenes, otel, webE2e]).toEqual(["true", "true", "true"]);
-  });
+  ])(
+    "beside %s, every conditional job but the browser ones and every domain runs",
+    (core) => {
+      const result = plan(
+        fixture(undefined, [".github/workflows/k8s-upgrade.yml", core]),
+      );
+      expect(result.output).toMatchObject({
+        site: "true",
+        helm: "true",
+        ui_pack: "true",
+        domains: full.domains,
+      });
+      const { composeScenes, otel, webE2e } = result;
+      expect([composeScenes, otel, webE2e]).toEqual(["true", "true", "false"]);
+    },
+  );
 
   test("beside integration-domains.yml, every domain runs", () => {
     const paths = [

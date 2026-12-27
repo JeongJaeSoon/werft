@@ -3,7 +3,10 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { AgentPushedBranches } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresAgentPushedBranches } from "./agent-pushed-branches.ts";
+import {
+  agentHasPushed,
+  createPostgresAgentPushedBranches,
+} from "./agent-pushed-branches.ts";
 
 const branch = (name: string) => ({ name, kind: "branch" as const });
 const tag = (name: string) => ({ name, kind: "tag" as const });
@@ -33,6 +36,27 @@ describe("the names agents have pushed to", () => {
     expect(await branches.holdForRun(1, one)).toBe(false);
     expect(await branches.holdForRun(2, one)).toBe(true);
     expect(await branches.holdForRun(1, branch("release/ONE"))).toBe(true);
+  });
+
+  test("[보안] a push, a merge and a merge still open are an agent's, and a run alone is not", async () => {
+    const pushed = (repository: number, name = "main") =>
+      agentHasPushed(drizzle(client) as never, repository, name);
+    expect(await pushed(20)).toBe(false);
+    await branches.markPushed(20, MAIN);
+    expect(await pushed(20)).toBe(true);
+    expect(await pushed(20, "other")).toBe(false);
+    expect(await pushed(21)).toBe(false);
+
+    await branches.startMerge(22, MAIN);
+    expect(await pushed(22)).toBe(true);
+    await branches.endMerge(22, "main", false);
+    expect(await pushed(22)).toBe(false);
+    await branches.startMerge(22, MAIN);
+    await branches.endMerge(22, "main", true);
+    expect(await pushed(22)).toBe(true);
+
+    await branches.holdForRun(23, MAIN);
+    expect(await pushed(23)).toBe(false);
   });
 
   test("a branch and a tag of one name", async () => {

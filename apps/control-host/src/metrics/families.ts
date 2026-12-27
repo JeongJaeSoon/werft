@@ -550,6 +550,24 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
           : [{ labels: {}, value: snapshot.launchQueue.oldestWaitSeconds }],
     },
     {
+      name: "package_advisory_list_age_seconds",
+      type: "gauge",
+      help: "How long ago the list of known malicious packages in use was made. A newer one is looked for every six hours. No sample while there is none.",
+      samples:
+        snapshot.packageAdvisoryListAt === null
+          ? []
+          : [
+              {
+                labels: {},
+                value: Math.max(
+                  0,
+                  (Date.now() - snapshot.packageAdvisoryListAt.getTime()) /
+                    1000,
+                ),
+              },
+            ],
+    },
+    {
       name: "seat_handover_requested_total",
       type: "counter",
       help: "Idle workers told to stop the background work their session left running so a waiting turn, a person's or a routine's, gets their slot, each launch once. Less seat_handover_duration_seconds_count: the workers that kept their slot (a capture that failed, or one that stops for no one) and the few still stopping. One that kept it says so in its own log: worker.handover.kept, metric seat_handover_kept_total.",
@@ -719,7 +737,7 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     {
       name: "tool_denials_last_10m",
       type: "gauge",
-      help: "Tool calls refused in the last ten minutes, by the audit record's basis: not_permitted (the agent's tool policy), hook_deny, approval_denied, approval_expired or approval_cancelled.",
+      help: "Tool calls refused in the last ten minutes, by the audit record's basis: not_permitted (the agent's tool policy), hook_deny (the platform's own checks, and calls auto mode blocked without asking a person), approval_denied, approval_expired or approval_cancelled.",
       samples: snapshot.recentToolDenials.map((row) => ({
         labels: { basis: row.basis },
         value: row.count,

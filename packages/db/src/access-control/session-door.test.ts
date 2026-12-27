@@ -308,6 +308,17 @@ async function listed(viewer: SessionViewer): Promise<string[]> {
   return named(ids);
 }
 
+// What each lists, kept: every test that reads it puts back what it changes.
+const listings = new Map<string, Promise<string[]>>();
+const listedBy = (who: Who, present: string[]) => {
+  const key = [who, ...present].join();
+  const kept =
+    listings.get(key) ??
+    viewerOf(who, present).then((viewer) => listed(viewer));
+  listings.set(key, kept);
+  return kept;
+};
+
 /** Who sees each session of `origin`, by share scope. */
 async function seenBy(origin: Origin, present: string[]) {
   const table: Record<string, Who[]> = {};
@@ -315,7 +326,7 @@ async function seenBy(origin: Origin, present: string[]) {
     if (at === origin) for (const scope of scopes) table[scope] = [];
   }
   for (const who of PEOPLE) {
-    for (const name of await listed(await viewerOf(who, present))) {
+    for (const name of await listedBy(who, present)) {
       const [at, scope] = name.split("/") as [Origin, string];
       if (at === origin) table[scope]?.push(who);
     }
@@ -463,37 +474,46 @@ describe("a session passes the door of where it was asked for, then its share", 
     }
   });
 
+  const origins = async (viewer: SessionViewer) =>
+    new Set((await listed(viewer)).map((name) => name.split("/")[0]));
+  const guestOf = async (who: Who, publicIn: string[], dms = true) => ({
+    ...(await viewerOf(who, who === "starter" ? [conversation.private] : [])),
+    guest: { publicIn, dms },
+  });
+
   test("a guest keeps only the public channels they are in, their DMs while let in, and the console's", async () => {
-    const origins = async (viewer: SessionViewer) =>
-      new Set((await listed(viewer)).map((name) => name.split("/")[0]));
     const starter = await viewerOf("starter", [conversation.private]);
-    const guest = (publicIn: string[], dms = true): SessionViewer => ({
-      ...starter,
-      guest: { publicIn, dms },
-    });
     const all = new Set(["console", "dm", "public", "private"]);
     expect(await origins(starter)).toEqual(all);
-    expect(await origins(guest([conversation.public]))).toEqual(all);
-    expect(await origins(guest([]))).toEqual(
+    expect(
+      await origins(await guestOf("starter", [conversation.public])),
+    ).toEqual(all);
+    expect(await origins(await guestOf("starter", []))).toEqual(
       new Set(["console", "dm", "private"]),
     );
-    expect(await origins({ ...guest([], false), privateChannels: [] })).toEqual(
-      new Set(["console"]),
-    );
-    // Being in it opens nothing they may not use the agent of.
     expect(
-      await origins({ ...guest([conversation.public]), agentIds: [] }),
-    ).toEqual(new Set(["console", "dm", "private"]));
-    // Nor does using the agent open another's session to them.
-    const user = await viewerOf("usage", []);
-    expect(await listed(user)).toContain("public/workspace");
-    expect(
-      await listed({
-        ...user,
-        guest: { publicIn: [conversation.public], dms: true },
+      await origins({
+        ...(await guestOf("starter", [], false)),
+        privateChannels: [],
       }),
-    ).toEqual(["console/team", "public/team"]);
-    // Which public channels there are to ask about, for one session and all.
+    ).toEqual(new Set(["console"]));
+  });
+
+  test("being in a public channel opens to a guest nothing they may not use the agent of, and using it no other's session", async () => {
+    const publicIn = [conversation.public];
+    expect(
+      await origins({ ...(await guestOf("starter", publicIn)), agentIds: [] }),
+    ).toEqual(new Set(["console", "dm", "private"]));
+    expect(await listed(await viewerOf("usage", []))).toContain(
+      "public/workspace",
+    );
+    expect(await listed(await guestOf("usage", publicIn))).toEqual([
+      "console/team",
+      "public/team",
+    ]);
+  });
+
+  test("the public channels to ask a guest about are those of one session, or all", async () => {
     const shares = createPostgresSessionShareStore(db);
     const place = {
       conversationId: conversation.public,
