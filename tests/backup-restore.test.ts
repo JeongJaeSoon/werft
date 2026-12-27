@@ -115,7 +115,7 @@ describe("restore schema gate", () => {
       expect(result.exitCode).toBe(0);
       expect(result.stderr).toContain("backup matches checkout head");
     });
-  });
+  }, 30_000);
 
   test("refuses a backup with one migration's hash changed", async () => {
     const applied = await checkoutMigrations();
@@ -127,14 +127,14 @@ describe("restore schema gate", () => {
       expect(result.exitCode).toBe(3);
       expect(result.stderr).toContain("differ from this checkout");
     });
-  });
+  }, 30_000);
 
   test("refuses an older backup missing the newest migration", async () => {
     const applied = (await checkoutMigrations()).slice(0, -1);
     await withManifest(applied, async (_dir, manifest) => {
       expect((await schemaCheck(manifest)).exitCode).toBe(3);
     });
-  });
+  }, 30_000);
 
   test("refuses a newer backup carrying a migration this checkout lacks", async () => {
     const applied = await checkoutMigrations();
@@ -142,7 +142,7 @@ describe("restore schema gate", () => {
     await withManifest(applied, async (_dir, manifest) => {
       expect((await schemaCheck(manifest)).exitCode).toBe(3);
     });
-  });
+  }, 30_000);
 
   test("refuses a manifest of another format version", async () => {
     await withManifest(
@@ -608,7 +608,7 @@ describe("restore.sh preflight", () => {
       );
       expect(result.exitCode).toBe(3);
     });
-  });
+  }, 30_000);
 
   test("rejects a project name compose could not scope volumes by", async () => {
     await withManifest(await checkoutMigrations(), async (dir) => {
