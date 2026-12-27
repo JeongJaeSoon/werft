@@ -19,8 +19,11 @@ describe("styles.css", () => {
     expect(css).not.toContain("@theme");
   });
 
-  test("holds the scrollbar's room, so a page that scrolls keeps the others' x", () => {
-    expect(css).toMatch(/html \{\s*scrollbar-gutter: stable;/);
+  test("holds the scrollbar's room, so a page that scrolls keeps the others' x; not on a phone, whose windows reach the edge", () => {
+    expect(css).toMatch(
+      /html \{\s*\/\*[^*]*\*\/\s*@variant md \{\s*scrollbar-gutter: stable;\s*\}/,
+    );
+    expect(css.match(/scrollbar-gutter/g)).toHaveLength(1);
   });
 
   test("below 768 the focus scrolls clear of the phone's header and tab lines", () => {

@@ -507,3 +507,40 @@ describe("on a phone", () => {
     expect(opened.size).toBeGreaterThanOrEqual(55);
   }, 600_000);
 });
+
+test("on a tablet and a PC windows stand where they did", async () => {
+  const middle = { x: 0.5, y: 0.5 };
+  const windows = [
+    ["/members/invites", "구성원 초대", middle],
+    [agentTab("settings"), "에이전트 삭제", middle],
+    // The repositories hang from the right edge, a search from above.
+    [settings("integrations/github"), "저장소 관리", { right: 1, y: 0.5 }],
+    ["/teams", "검색", { x: 0.5, top: 0.12 }],
+  ] as const;
+  const wrong: string[] = [];
+  for (const width of [820, 1440]) {
+    const page = await phonePage("ko-KR", width);
+    for (const [path, name, stands] of windows) {
+      await go(page, path);
+      await page.getByRole("button", { name }).first().click();
+      await page.waitForTimeout(100);
+      const at = await page
+        .locator(ANY_WINDOW)
+        .last()
+        .evaluate((window) => {
+          const box = window.getBoundingClientRect();
+          return {
+            x: (box.left + box.right) / 2 / document.body.clientWidth,
+            y: (box.top + box.bottom) / 2 / innerHeight,
+            right: box.right / document.body.clientWidth,
+            top: box.top / innerHeight,
+          };
+        });
+      for (const [side, share] of Object.entries(stands))
+        if (Math.abs(at[side as keyof typeof at] - share) > 0.02)
+          wrong.push(`${name} ${width}: ${JSON.stringify(at)}`);
+    }
+    await page.context().close();
+  }
+  expect(wrong).toEqual([]);
+}, 60_000);

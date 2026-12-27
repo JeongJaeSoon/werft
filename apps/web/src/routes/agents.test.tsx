@@ -86,6 +86,11 @@ const stepsInState = () =>
 type User = Awaited<ReturnType<typeof setupUser>>;
 type Api = ReturnType<typeof renderAt>["api"];
 
+/** What the list itself read: the shell reads 100 for the characters it draws. */
+const listReads = (api: Api) =>
+  api.calls.filter(
+    (call) => call.path === "/v1/agents" && !call.search.includes("limit=100"),
+  );
 const currentStep = () =>
   screen
     .getByRole("navigation", { name: "에이전트 만들기 단계" })
@@ -1189,9 +1194,7 @@ describe("에이전트 목록 탭과 검색", () => {
     expect(screen.getByRole("link", { name: "다른 에이전트" })).toBeDefined();
     expect(screen.getByRole("button", { name: "전체 2" })).toBeDefined();
     expect(
-      api.calls
-        .filter((c) => c.path === "/v1/agents")
-        .map((c) => new URLSearchParams(c.search).get("q")),
+      listReads(api).map((c) => new URLSearchParams(c.search).get("q")),
     ).toEqual([null, "REFUND"]);
 
     const region = results();
@@ -1271,11 +1274,9 @@ describe("에이전트 목록 탭과 검색", () => {
     );
     expect(screen.getByRole("link", { name: "지원 담당" })).toBeDefined();
     expect(
-      api.calls
-        .filter((call) => call.path === "/v1/agents")
-        .map((call) =>
-          new URLSearchParams(call.search).get("managing_team_id"),
-        ),
+      listReads(api).map((call) =>
+        new URLSearchParams(call.search).get("managing_team_id"),
+      ),
     ).toEqual([null, support.id]);
     // The tab counts stay the server's, which know no team.
     expect(screen.getByRole("button", { name: "전체 2" })).toBeDefined();
@@ -1633,8 +1634,7 @@ describe("에이전트 목록 페이지", () => {
 
     // The rows past the first read come when they are asked for, and once.
     expect(
-      api.calls
-        .filter((call) => call.path === "/v1/agents")
+      listReads(api)
         .map((call) => new URLSearchParams(call.search))
         .map((search) => [search.get("limit"), search.get("cursor")]),
     ).toEqual([
@@ -1654,11 +1654,9 @@ describe("에이전트 목록 페이지", () => {
     expect(listedNames()).toHaveLength(10);
     expect(nav()).toBeNull();
     expect(screen.queryByText("이 쪽 비용 합계")).toBeNull();
-    expect(
-      api.calls
-        .filter((call) => call.path === "/v1/agents")
-        .map((call) => call.search),
-    ).toEqual(["?include=summary&limit=50"]);
+    expect(listReads(api).map((call) => call.search)).toEqual([
+      "?include=summary&limit=50",
+    ]);
   });
 
   test("주소의 from이 끝을 넘으면 마지막 페이지로 옮긴다", async () => {

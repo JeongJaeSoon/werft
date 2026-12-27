@@ -82,7 +82,10 @@ describe("월 예산이 0인 에이전트: 관리 목록", () => {
     expect(
       api.calls
         .filter((call) => call.path === "/v1/agents")
-        .map((call) => new URLSearchParams(call.search).get("awaiting_budget")),
+        .map((call) => new URLSearchParams(call.search))
+        // The shell reads 100, for the characters it draws.
+        .filter((search) => search.get("limit") !== "100")
+        .map((search) => search.get("awaiting_budget")),
     ).toEqual([null, "true"]);
     // A screen reader hears the narrowed count, as it does for a search.
     expect(document.querySelector("output")?.textContent).toBe("1개 표시");

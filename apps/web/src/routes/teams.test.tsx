@@ -960,7 +960,12 @@ describe("팀 화면", () => {
     ]);
     // Neither a manager nor in the team: not told which agents it has.
     expect(screen.queryByRole("region", { name: "맡은 에이전트" })).toBeNull();
-    expect(api.calls.some((c) => c.path === "/v1/agents")).toBe(false);
+    // The shell reads 100, for the characters it draws; the team reads none.
+    expect(
+      api.calls.some(
+        (c) => c.path === "/v1/agents" && !c.search.includes("limit=100"),
+      ),
+    ).toBe(false);
     for (const control of ["팀 이름 바꾸기", "구성원 추가", "팀 삭제"])
       expect(
         screen.queryByRole("button", { name: control }),

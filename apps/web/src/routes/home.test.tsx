@@ -640,8 +640,11 @@ describe("bootstrap checklist", () => {
     );
     expect(
       api.calls
-        .filter((c) =>
-          ["/v1/members", "/v1/invites", "/v1/agents"].includes(c.path),
+        .filter(
+          (c) =>
+            ["/v1/members", "/v1/invites", "/v1/agents"].includes(c.path) &&
+            // The shell's own, for the characters it draws.
+            !(c.path === "/v1/agents" && c.search.includes("limit=100")),
         )
         .map((c) => `${c.method} ${c.path}`),
     ).toEqual([]);
@@ -789,7 +792,7 @@ describe("현황", () => {
     next_cursor: string | null = null,
   ) => {
     const base = agentServer().detail().agent;
-    return () =>
+    return (request: Request) =>
       json(200, {
         items: actions.map((action, n) => ({
           ...base,
@@ -815,7 +818,8 @@ describe("현황", () => {
             channels: [],
           },
         })),
-        next_cursor,
+        // The shell reads the list to its end.
+        next_cursor: request.url.includes("cursor=") ? null : next_cursor,
       });
   };
 
@@ -1478,8 +1482,8 @@ describe("현황", () => {
     const { api } = renderAt("/", {
       ...routes(),
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/administered-agents": async () => {
-        const all = await listed(["install"])().json();
+      "GET /v1/administered-agents": async (request: Request) => {
+        const all = await listed(["install"])(request).json();
         // The list's card fields are not part of an administered agent.
         return json(200, {
           items: all.items.map(({ summary, ...agent }: AgentListItem) => agent),

@@ -139,7 +139,7 @@ export function DialogContent({
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          "fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] gap-4 md:-translate-x-1/2 md:-translate-y-1/2 rounded-card bg-popover p-4 shadow-pop sm:max-w-[30rem]",
+          "fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] gap-4 -translate-x-1/2 -translate-y-1/2 max-md:translate-none rounded-card bg-popover p-4 shadow-pop sm:max-w-[30rem]",
           className,
         )}
         {...onPhone.props}

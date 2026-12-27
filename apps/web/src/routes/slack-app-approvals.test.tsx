@@ -738,7 +738,9 @@ describe("Slack 앱 승인으로 가는 길", () => {
 
   test("the overview has one to-do for every app left, with what is off", async () => {
     renderAt("/", server(apps()));
-    const todo = (await screen.findByText(TITLE)).closest("li") as HTMLElement;
+    // Not the menu's count of the same words, which may come first.
+    const title = await screen.findByText(TITLE, { selector: "li *" });
+    const todo = title.closest("li") as HTMLElement;
     expect(todo.textContent).toContain(
       "승인하기 전에는 그 에이전트에서 꺼져 있는 기능: 부탁한 글에 상태 이모지 달기, 앱의 DM으로 글 보내기.",
     );
