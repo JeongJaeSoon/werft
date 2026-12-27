@@ -3746,22 +3746,25 @@ describe("LocalDockerBackend worker network limit", () => {
     expect(workerNetworks()).toBe(2);
   });
 
-  test("two launches sent at once are not both let in on one count: the first is built, the second waits for room", async () => {
+  test("two launches sent at once are not both let in on one count: one is built, the other waits for room", async () => {
     const backend = limited(1);
+    const intents = [intentFor(), second()];
 
-    const [built, refused] = await Promise.allSettled([
-      backend.ensureExecution(intentFor()),
-      backend.ensureExecution(second()),
-    ]);
+    // Which of the two reaches the check first is not promised.
+    const ended = await Promise.allSettled(
+      intents.map((intent) => backend.ensureExecution(intent)),
+    );
 
     expect(workerNetworks()).toBe(1);
-    expect(built?.status).toBe("fulfilled");
-    expect(
-      refused?.status === "rejected" ? refused.reason : refused,
-    ).toBeInstanceOf(ExecutionRoomError);
-    expect(docker.containers.has(containerNameFor(second(), "test-a"))).toBe(
-      false,
+    const refused = ended.flatMap((end) =>
+      end.status === "rejected" ? [end.reason] : [],
     );
+    expect(refused).toEqual([expect.any(ExecutionRoomError)]);
+    expect(
+      intents.map((intent) =>
+        docker.containers.has(containerNameFor(intent, "test-a")),
+      ),
+    ).toEqual(ended.map(({ status }) => status === "fulfilled"));
   });
 
   test("a launch refused for room is built once one before it is terminated", async () => {
