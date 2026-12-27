@@ -4,6 +4,7 @@ import {
   DEFAULT_USER_LOCALE,
   parseSessionId,
   SLACK_NOTICE_MESSAGES,
+  TURN_EMERGENCY_STOPPED_REASON,
 } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
@@ -23,6 +24,7 @@ import {
   agentReleases,
   agentVersions,
   attempts,
+  codeChannels,
   conversations,
   installationConfig,
   linkedAccounts,
@@ -954,7 +956,7 @@ describe("a private channel session's parked turn, its admin's DM", () => {
     });
   });
 
-  test("a warm list that holds the admin still has the sender ask, as they may leave before it goes", async () => {
+  test("a warm list that holds the admin writes the DM with the channel to ask Slack of", async () => {
     const w = await world({
       channel: "slack",
       conversation: "private",
@@ -1001,6 +1003,46 @@ describe("a channel's parked turn, in the thread it was asked in", () => {
       .update(sessionLinks)
       .set({ closedAt: new Date(), closedReason: "abandoned" })
       .where(eq(sessionLinks.sessionId, w.sessionId));
+  const bind = (w: World, set: Partial<typeof surfaceBindings.$inferInsert>) =>
+    db
+      .update(surfaceBindings)
+      .set(set)
+      .where(eq(surfaceBindings.workspaceId, w.workspaceId));
+  // The work goes on in a code channel opened from its private one.
+  const openCodeChannel = async (w: World) => {
+    const [install] = await db
+      .select({ id: slackInstallations.id })
+      .from(slackInstallations)
+      .where(eq(slackInstallations.workspaceId, w.workspaceId));
+    if (!install) throw new Error("no install");
+    await client.exec("SET session_replication_role = replica");
+    await db.insert(codeChannels).values({
+      id: crypto.randomUUID(),
+      workspaceId: w.workspaceId,
+      agentId: w.agentId,
+      sessionId: w.sessionId,
+      installationId: install.id,
+      originLinkId: crypto.randomUUID(),
+      originChannelId: "C0CHAN",
+      originThreadTs: THREAD,
+      originPrivate: true,
+      requestedSlackUserId: "U0REQ",
+      locale: "en",
+      state: "open",
+      channelId: "C0CODE",
+      conversationId: crypto.randomUUID(),
+      linkId: crypto.randomUUID(),
+      openedAt: new Date(),
+    });
+    await client.exec("SET session_replication_role = DEFAULT");
+  };
+  const keptTo = (w: World, code: boolean) =>
+    (code ? ["C0CHAN", "C0CODE"] : ["C0CHAN"]).map((channel_id) => ({
+      agent_id: w.agentId,
+      channel_id,
+    }));
+  const byChannel = (channels: { channel_id: string }[] | undefined) =>
+    channels?.toSorted((a, b) => a.channel_id.localeCompare(b.channel_id));
 
   test("four hours on it calls the agent's admins there, then once a day the requester too, and writes no one a DM", async () => {
     const w = await inChannel("public");
@@ -1036,36 +1078,126 @@ describe("a channel's parked turn, in the thread it was asked in", () => {
     ]);
   });
 
-  test("a private channel's work, a routine's too, names the channel it is kept to", async () => {
-    for (const routine of [false, true]) {
-      const w = await inChannel("private");
-      if (routine) await byRoutine(w);
-      const rows = await pass(w, 5 * HOUR);
-      const call = rows.find((row) => row.dedupeKey.includes(":first:"));
-      expect(call?.body.calls?.kept_to).toEqual([
-        { agent_id: w.agentId, channel_id: "C0CHAN" },
-      ]);
-      expect(rows.map((row) => row.kind)).not.toContain("approval_dm");
+  test("a private channel's work, a routine's too, names every channel it is kept to", async () => {
+    for (const code of [false, true]) {
+      for (const routine of [false, true]) {
+        const w = await inChannel("private");
+        if (routine) await byRoutine(w);
+        if (code) await openCodeChannel(w);
+        const rows = await pass(w, 5 * HOUR);
+        const call = rows.find((row) => row.dedupeKey.includes(":first:"));
+        expect(byChannel(call?.body.calls?.kept_to)).toEqual(keptTo(w, code));
+        expect(rows.map((row) => row.kind)).not.toContain("approval_dm");
+      }
     }
   });
 
-  test("with its thread gone the people it would call get a DM, of a private channel only as its members", async () => {
-    for (const conversation of ["public", "private"] as const) {
+  test("with its thread gone the people it would call get a DM, of a private channel only as members of every one", async () => {
+    for (const kept of ["public", "private", "code"] as const) {
       for (const routine of [false, true]) {
-        const w = await inChannel(conversation);
+        const w = await inChannel(kept === "public" ? "public" : "private");
         if (routine) await byRoutine(w);
+        if (kept === "code") await openCodeChannel(w);
         await closeThread(w);
         const rows = await pass(w, 5 * HOUR);
         const dm = rows.find(
           (row) => row.dedupeKey === w.keyOf("first", w.admin),
         );
         expect(dm).toMatchObject({ kind: "approval_dm", channelId: "U0ADM" });
-        expect(dm?.body.member_of?.channels).toEqual(
-          conversation === "private"
-            ? [{ agent_id: w.agentId, channel_id: "C0CHAN" }]
-            : undefined,
+        expect(byChannel(dm?.body.member_of?.channels)).toEqual(
+          kept === "public" ? undefined : keptTo(w, kept === "code"),
         );
       }
+    }
+  });
+
+  test("a channel that is gone or waits for approval takes no line: each stage is a DM", async () => {
+    for (const set of [
+      { status: "gone" },
+      { surfaceKind: "private_channel", status: "pending_approval" },
+    ] as const) {
+      const w = await inChannel("public");
+      await bind(w, set);
+      const rows = await pass(w, 5 * HOUR);
+      expect(rows.map((row) => row.dedupeKey).sort()).toEqual(
+        [w.keyOf("parked", w.requester), w.keyOf("first", w.admin)].sort(),
+      );
+      for (const row of rows) {
+        expect(row.kind).toBe("approval_dm");
+        expect(row.body.member_of?.channels).toEqual(
+          set.status === "gone" ? undefined : keptTo(w, false),
+        );
+      }
+    }
+  });
+
+  test("a line that never got to its thread is told in DMs, once, unless an emergency stop ended it", async () => {
+    const ends = [
+      ["failed", "not_in_channel", true],
+      ["uncertain", "lease_expired", true],
+      ["failed", TURN_EMERGENCY_STOPPED_REASON, false],
+      ["sent", null, false],
+    ] as const;
+    for (const [status, errorCode, turned] of ends) {
+      const w = await inChannel("private");
+      await pass(w, 5 * HOUR);
+      await db
+        .update(slackOutbox)
+        .set({
+          status,
+          errorCode,
+          ...(status === "sent" && { slackTs: THREAD }),
+        })
+        .where(eq(slackOutbox.sessionId, w.sessionId));
+      const dms = async () =>
+        (await pass(w, 6 * HOUR)).filter((row) => row.kind === "approval_dm");
+      const written = await dms();
+      expect(written.map((row) => row.dedupeKey).sort()).toEqual(
+        turned
+          ? [w.keyOf("parked", w.requester), w.keyOf("first", w.admin)].sort()
+          : [],
+      );
+      for (const row of written) {
+        expect(row.body.member_of?.channels).toEqual(keptTo(w, false));
+      }
+      await db
+        .update(slackOutbox)
+        .set({ status: "failed", errorCode: "not_member" })
+        .where(
+          and(
+            eq(slackOutbox.sessionId, w.sessionId),
+            eq(slackOutbox.kind, "approval_dm"),
+          ),
+        );
+      expect(await dms()).toHaveLength(written.length);
+    }
+  });
+
+  test("a lost line that its group expired is told in a DM while an answer still carries it on", async () => {
+    for (const answered of [false, true]) {
+      const w = await inChannel("public");
+      await db
+        .update(pendingRequests)
+        .set({ expiresAt: sql`now() - interval '1 minute'` })
+        .where(eq(pendingRequests.sessionId, w.sessionId));
+      await expireParkedGroups(db, ON);
+      await bind(w, { status: "gone" });
+      await createPostgresSlackOutboxStore(db).closeUnaddressed();
+      if (answered) {
+        await db
+          .update(pendingRequests)
+          .set({ answeredAt: new Date() })
+          .where(eq(pendingRequests.sessionId, w.sessionId));
+      }
+      for (const told of [answered ? [] : [w.sessionId], []]) {
+        expect(await remindParkedGroups(db, ON)).toEqual(told);
+      }
+      const dms = (await w.rows()).filter((row) => row.kind === "approval_dm");
+      expect(dms.map((row) => [row.dedupeKey, row.body.tells])).toEqual(
+        answered
+          ? []
+          : [[w.keyOf("expired", w.requester), "approvalWaitExpired"]],
+      );
     }
   });
 
@@ -1127,6 +1259,21 @@ describe("once one person has answered, the calls to the others", () => {
         await cards.markDue();
         return cards.claim({ limit: 10, leaseMs: 30_000, graceMs: 0 });
       };
+      expect(await take()).toEqual([]);
+      const pausedBy = (pauseReason: "awaiting_input" | null) =>
+        db
+          .update(sessions)
+          .set({ pauseReason })
+          .where(eq(sessions.id, w.sessionId));
+      await pausedBy(null);
+      expect(await take()).toEqual([]);
+      await pausedBy("awaiting_input");
+      await db
+        .update(pendingRequests)
+        .set({ expiresAt: sql`now() - interval '1 minute'` })
+        .where(eq(pendingRequests.sessionId, w.sessionId));
+      expect(await take()).toEqual([]);
+      await expireParkedGroups(db, ON);
       expect(await take()).toEqual([]);
       await db
         .update(pendingRequests)

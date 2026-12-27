@@ -54,7 +54,7 @@ The agent asks where the work started, and with no answer it calls people again 
 | Web or API | The web chat and the inbox | A DM, from the auto-pause on |
 | A direct conversation, or a session only you can see | That conversation | Nobody else is called. If your own session has no thread, you get a DM |
 
-When the thread is closed or muted and cannot take a post, the people it would have called get a DM. For a private channel's work, Werft checks again just before sending that the person is in the channel, and sends nothing if they are not or if it cannot tell.
+When the call cannot be posted, such as when the thread is closed or muted or the channel is gone, the people it would have called get a DM while the work still waits. For a private channel's work, Werft checks again just before sending that the person is in the channel, and sends nothing if they are not or if it cannot tell.
 
 | When | Who is called |
 | --- | --- |
@@ -62,7 +62,7 @@ When the thread is closed or muted and cannot take a post, the people it would h
 | Four hours after the pause | The agent's admins |
 | Once a day after that, and the day before expiry | Whoever asked and the agent's admins |
 
-The DM is a fixed message with the expiry time and an **Open session** button. It does not describe the work, and names the channel only for someone who is not in the public channel the work started in. People without a linked Slack account are not called in Slack. Once someone answers, no one is called again: the call in the thread is removed, and DMs already sent change to say no answer is needed.
+The DM is a fixed message with the expiry time and an **Open session** button. It does not describe the work, and names the channel only for someone who is not in the public channel the work started in. People without a linked Slack account are not called in Slack. Once someone answers, no one is called again: the call in the thread is removed, and DMs already sent change to say no answer is needed. After the request expires, both stay as they are for as long as an answer still carries the work on.
 
 ### Allow for session (`remember: "session"`)
 

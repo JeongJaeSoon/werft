@@ -143,10 +143,11 @@ import {
 import { enqueueAddressRequestsCancelledDms } from "./surface/address-requests-cancelled-notices.ts";
 import { agentLaterWork } from "./surface/agent-later-work.ts";
 import {
-  approvalStageTold,
+  approvalExpiryLost,
   enqueueApprovalCall,
   enqueueApprovalWaitDm,
   enqueueApprovalWaitLine,
+  takeApprovalStage,
 } from "./surface/approval-wait-notices.ts";
 import { slackAskerKind } from "./surface/asker-kind.ts";
 import { slackSessionStopParticipation } from "./surface/channel-stop.ts";
@@ -510,7 +511,8 @@ const approvalWaitDeps = (
   return {
     subjects: (input) => members.subject(input),
     notices: {
-      told: approvalStageTold,
+      take: takeApprovalStage,
+      expiryLost: approvalExpiryLost,
       line: enqueueApprovalWaitLine,
       call: enqueueApprovalCall,
       dm: enqueueApprovalWaitDm,

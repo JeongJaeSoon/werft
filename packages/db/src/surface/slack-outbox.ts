@@ -139,7 +139,7 @@ import {
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf, withoutJit } from "../statement-rows.ts";
 import { aiLabelFor, aiLabelOf } from "./ai-label.ts";
-import { approvalWaits } from "./approval-wait-notices.ts";
+import { approvalCallStands, approvalWaits } from "./approval-wait-notices.ts";
 import { closedAs, reopenClosedByOlderImage } from "./attached-outbox-rows.ts";
 import {
   budgetNoticeHolds,
@@ -411,7 +411,10 @@ const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
     ${answerableTurnAt(db, alias)}
   ) WHEN ${row}.kind = 'notice' AND ${row}.dedupe_key LIKE 'owner\\_prompt:%' THEN EXISTS (
     ${answerableRequest(db, promptRequestId(row, "owner_prompt:"), sql`${row}.session_id`)}
-  ) WHEN ${row}.dedupe_key LIKE 'approval_wait:%' THEN ${approvalWaits(db, row)}
+  ) WHEN ${row}.dedupe_key LIKE 'approval_wait:%' THEN ${
+    // "o" is a card already sent, the others a row still to go.
+    alias === "o" ? approvalCallStands(db, row) : approvalWaits(db, row)
+  }
   WHEN ${row}.dedupe_key LIKE 'session_ending:%' THEN ${approvalDmRecipientHolds(db, row)}
   WHEN ${row}.kind IN ('task_proposal', 'routine_proposal') THEN ${proposalStateOfTurn(
     sql`${row}.conversation_turn_id`,

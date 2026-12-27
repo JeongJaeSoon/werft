@@ -591,9 +591,14 @@ export type SurfaceOutboxBody = {
   };
   /**
    * On a thread's line or a direct message calling people to a request: once
-   * the request waits no more, the line goes and the message says so.
+   * the request takes no answer any more, the line goes and the message says so.
    */
   called?: true;
+  /**
+   * On a thread's line about a request that never got to its thread: those it
+   * was for were turned to in direct messages.
+   */
+  moved_to_dm?: true;
   /** On such a line: who it calls (`approvalCallReach`), read as it is sent. */
   calls?: SurfaceApprovalCalls;
   /**

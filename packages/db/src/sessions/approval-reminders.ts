@@ -19,15 +19,25 @@ import {
   remindersDue,
   requesterAt,
 } from "@werft-ai/platform";
-import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import {
   approverCandidatePages,
   createPostgresSessionShareStore,
   turnRowPlace,
 } from "../access-control/index.ts";
-import { dbNow } from "../db-clock.ts";
+import { DB_NOW, dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { pendingRequests, sessions, users } from "../schema.ts";
+import { heldAfterExpiry } from "./pending-status.ts";
 
 /** Where a person's Slack account is, in the agent's live install. */
 export type ApprovalWaitSubjects = (input: {
@@ -56,12 +66,18 @@ export type ApprovalWaitCallee = ApprovalReminderRecipient & {
 
 /**
  * Slack's part, in the pass's transaction: whether the stage was told
- * already; the line in the session's thread to one person, and the one that
- * calls several ("no_thread" when it has none to take it); and the direct
- * message from the agent's app to the person's linked account.
+ * already, `lost` once when its line never got to the thread; the line in the
+ * session's thread to one person, and the one that calls several ("no_thread"
+ * when it has none to take it); and the direct message from the agent's app to
+ * the person's linked account.
  */
 export type ApprovalWaitNotices = {
-  told(tx: Database, stage: Omit<ApprovalWaitNotice, "said">): Promise<boolean>;
+  take(
+    tx: Database,
+    stage: Omit<ApprovalWaitNotice, "said">,
+  ): Promise<"untold" | "told" | "lost">;
+  /** SQL: the line that the turn's group expired is one `take` finds lost. */
+  expiryLost(of: { sessionId: SQL; turnRowId: SQL }): SQL;
   line(
     tx: Database,
     notice: ApprovalWaitNotice & { recipient: ApprovalReminderRecipient },
@@ -224,9 +240,9 @@ async function recipientsOf(
 
 /**
  * Tells each stage once, where the request was asked: in the session's
- * thread, or, with none to take it, each person with a linked Slack account
- * in a direct message (`approvalThreadSays`). True when a row went in, which
- * says nothing of who can read it.
+ * thread, or, with none to take it or its line there lost, each person with a
+ * linked Slack account in a direct message (`approvalThreadSays`). True when a
+ * row went in, which says nothing of who can read it.
  */
 async function tell(
   tx: Database,
@@ -252,7 +268,8 @@ async function tell(
     };
     const recipients = people.map(({ recipient }) => recipient);
     const [first] = recipients;
-    if (first === undefined || (await notices.told(tx, at))) continue;
+    const standing = await notices.take(tx, at);
+    if (first === undefined || standing === "told") continue;
     const said = (locale: UserLocale) => input.said(stage, locale, false);
     const inThread = {
       ...at,
@@ -273,9 +290,11 @@ async function tell(
     // No one to call by name: the requester still reads the thread.
     if (callees.length === 0 && first.as !== "requester") continue;
     const line =
-      approvalThreadSays(place, stage, recipients) === "line"
-        ? await notices.line(tx, { ...inThread, recipient: first })
-        : await notices.call(tx, { ...inThread, people: callees, keptTo });
+      standing === "lost"
+        ? "no_thread"
+        : approvalThreadSays(place, stage, recipients) === "line"
+          ? await notices.line(tx, { ...inThread, recipient: first })
+          : await notices.call(tx, { ...inThread, people: callees, keptTo });
     if (line === "enqueued") wrote = true;
     if (line !== "no_thread") continue;
     for (const { recipient, locale, subject, outside } of people) {
@@ -300,8 +319,9 @@ async function tell(
  * The reconciler's pass over turns parked on the clock whose requests still
  * wait: each group is told the stage it is at (`remindersDue`), once, to who
  * may answer the request where it was asked (`approversOf`,
- * `reminderRecipients`). Returns the sessions told anything (a dry run: those
- * with a group due).
+ * `reminderRecipients`). The line that a group expired, lost on its way to the
+ * thread, is told again too. Returns the sessions told anything (a dry run:
+ * those with a group due).
  */
 export async function remindParkedGroups(
   db: Database,
@@ -331,10 +351,59 @@ export async function remindParkedGroups(
       group.turnRowId !== null &&
       remindersDue({ ...group, now, waiting: true }).length > 0,
   );
+  const lost = await db
+    .selectDistinct({
+      sessionId: pendingRequests.sessionId,
+      turnRowId: pendingRequests.turnId,
+    })
+    .from(pendingRequests)
+    .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
+    .where(
+      and(
+        heldAfterExpiry(DB_NOW),
+        deps.notices.expiryLost({
+          sessionId: sql`${pendingRequests.sessionId}`,
+          turnRowId: sql`${pendingRequests.turnId}`,
+        }),
+      ),
+    )
+    .limit(options.limit);
   if (options.dryRun) {
-    return [...new Set(due.map((group) => parseSessionId(group.sessionId)))];
+    return [
+      ...new Set(
+        [...due, ...lost].map((group) => parseSessionId(group.sessionId)),
+      ),
+    ];
   }
   const told = new Set<SessionId>();
+  for (const group of lost) {
+    const to = await recipientsOf(db, deps, group.turnRowId, ["expired"]);
+    if (to === null) continue;
+    const sent = await db.transaction(async (tx) => {
+      await tx
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(eq(sessions.id, group.sessionId))
+        .for("share");
+      const [held] = await tx
+        .select({ one: sql<number>`1` })
+        .from(pendingRequests)
+        .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
+        .where(
+          and(
+            eq(pendingRequests.sessionId, group.sessionId),
+            eq(pendingRequests.turnId, group.turnRowId),
+            heldAfterExpiry(DB_NOW),
+          ),
+        )
+        .limit(1);
+      return (
+        held !== undefined &&
+        tellExpired(tx, deps.notices, { ...group, to }, { stage: "expired" })
+      );
+    });
+    if (sent) told.add(parseSessionId(group.sessionId));
+  }
   for (const group of due) {
     const turnRowId = group.turnRowId as number;
     const stages = remindersDue({ ...group, now, waiting: true });
@@ -395,14 +464,22 @@ export async function tellParkExpired(
   tx: Database,
   deps: WaitDeps,
   input: { sessionId: string; turnRowId: number },
-  how: { stage: "expired" } | { stage: "ended"; cut: boolean },
+  how: Lapse,
 ): Promise<boolean> {
   const to = await recipientsOf(tx, deps, input.turnRowId, ["expired"]);
-  if (to === null) return false;
-  return tell(tx, deps.notices, {
-    ...input,
-    to,
-    said: (_stage, locale, inThread) =>
-      approvalWaitSaid(locale, { ...how, place: to.place, inThread }),
-  });
+  return to !== null && tellExpired(tx, deps.notices, { ...input, to }, how);
 }
+
+type Lapse = { stage: "expired" } | { stage: "ended"; cut: boolean };
+
+const tellExpired = (
+  tx: Database,
+  notices: ApprovalWaitNotices,
+  input: Omit<Parameters<typeof tell>[2], "said">,
+  how: Lapse,
+) =>
+  tell(tx, notices, {
+    ...input,
+    said: (_stage, locale, inThread) =>
+      approvalWaitSaid(locale, { ...how, place: input.to.place, inThread }),
+  });

@@ -163,6 +163,7 @@ export {
   actionableNow,
   actionableOfSession,
   actionableOfTurn,
+  answerableInParkedTurn,
   answerableRequest,
   awaitingInputAt,
   sessionNeedsInput,
