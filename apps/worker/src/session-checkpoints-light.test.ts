@@ -49,6 +49,7 @@ import {
 } from "@werft-ai/testkit/git-http";
 
 import { fetchBranchInstructions } from "./branch-instructions.ts";
+import { RemoteWaits } from "./capture-submodule-remotes.ts";
 import { IMAGE_GIT_AUTHOR } from "./git-trailers.ts";
 import { captureOntoChain, storedChain } from "./light-checkpoint.ts";
 import { SessionCheckpoints } from "./session-checkpoints.ts";
@@ -114,12 +115,17 @@ let bundleLimit: number | undefined;
 let workspaceLimit: number | undefined;
 /** Set while no light bundle fits, though a whole one does. */
 let lightOverLimit = false;
+/** How long remotes of submodules are waited for, when not the default. */
+let remoteWaits: RemoteWaits | undefined;
+/** Set while the remote takes requests and answers none. */
+let silent = false;
 
 /** git's smart HTTP without protocol v2, so no commit is fetched unadvertised. */
 const served = () =>
   startGitHttpServer({
     intercept(request) {
       request.headers.delete("git-protocol");
+      if (silent) return new Promise<Response>(() => {});
       if (request.url.includes("/info/refs")) {
         if (--failingAsk === 0) return new Response("no", { status: 503 });
         if (--granted < 0) return new Response("no", { status: 403 });
@@ -169,6 +175,8 @@ beforeEach(async () => {
   bundleLimit = undefined;
   workspaceLimit = undefined;
   lightOverLimit = false;
+  remoteWaits = undefined;
+  silent = false;
   await git(
     scratch,
     "init",
@@ -272,6 +280,7 @@ function worker(
         maxBundleBytes: bundleLimit,
       },
     }),
+    ...(remoteWaits && { remoteWaits }),
     instructionsCommit: () => preparer.instructionsCommit(),
     clonedCommit: () => preparer.clonedCommit(),
     // As the worker has it: a restore reads the branch as it is now.
@@ -448,6 +457,28 @@ const state = async () => ({
   status: await git(workspace, "status", "--porcelain"),
   diff: await git(workspace, "diff", "HEAD"),
 });
+
+const update = () =>
+  git(workspace, "submodule", "--quiet", "update", "--init").then(() => {});
+
+/** A submodule of the remote's, at a commit no branch of its own remote has. */
+async function submoduleOffBranch() {
+  const lib = join(server.root, "lib");
+  await git(scratch, "init", "--quiet", "--initial-branch=main", lib);
+  await git(lib, "config", "uploadpack.allowAnySHA1InWant", "true");
+  const given = await commit(lib, { "lib.txt": "given\n" });
+  await git(lib, "commit", "--quiet", "--amend", "-m", "instead");
+  await mkdir(join(other, "vendor/lib"), { recursive: true });
+  await git(
+    other,
+    ...["update-index", "--add", "--cacheinfo", `160000,${given},vendor/lib`],
+  );
+  await commit(other, {
+    ".gitmodules": `[submodule "vendor/lib"]\n\tpath = vendor/lib\n\turl = ${server.origin}/lib/.git\n`,
+  });
+  await git(other, "push", "--quiet", origin, "main");
+  return lib;
+}
 
 /** The remote starts over, so the commit the session was based on is gone. */
 async function rewriteRemote(
@@ -875,6 +906,17 @@ describe("a sealed volume of a repository session", () => {
     expect(next.manifest.workspace.remoteBase?.commits ?? []).not.toContain(
       planted,
     );
+  });
+
+  test("is taken with what the repository named for a submodule, checked out only since", async () => {
+    await submoduleOffBranch();
+    const volume = await sealed();
+
+    const { gateway, port, plan } = await reopen(volume);
+
+    expect(plan).toMatchObject({ mode: "resume", reusedVolume: true });
+    await update();
+    await publish(port, gateway, volume.from.objects, 2);
   });
 
   /** Something staged, something stashed, and someone else's branch merged. */
@@ -2233,25 +2275,55 @@ describe("a light checkpoint whose base commit is gone", () => {
     );
   });
 
-  test("saves a submodule at the commit the repository named, though no branch of its remote has it", async () => {
-    const lib = join(server.root, "lib");
-    await git(scratch, "init", "--quiet", "--initial-branch=main", lib);
-    await git(lib, "config", "uploadpack.allowAnySHA1InWant", "true");
-    const given = await commit(lib, { "lib.txt": "given\n" });
-    await git(lib, "commit", "--quiet", "--amend", "-m", "instead");
-    await mkdir(join(other, "vendor/lib"), { recursive: true });
-    await git(
-      other,
-      ...["update-index", "--add", "--cacheinfo", `160000,${given},vendor/lib`],
-    );
-    await commit(other, {
-      ".gitmodules": `[submodule "vendor/lib"]\n\tpath = vendor/lib\n\turl = ${server.origin}/lib/.git\n`,
+  test("saves a submodule at the commit the repository named, though no branch of its remote has it, and one the session made only while one has", async () => {
+    const lib = await submoduleOffBranch();
+    const first = await session(update);
+    expect(first.manifest.workspace.remoteBase).toBeDefined();
+    const resumed = async (
+      from: Awaited<ReturnType<typeof session>>,
+      generation: number,
+    ) => {
+      const next = await replacement(from, { generation });
+      await next.restore();
+      await update();
+      return async () => ({
+        objects: from.objects,
+        ...(await publish(next.port, next.gateway, from.objects, generation)),
+      });
+    };
+    const second = await (await resumed(first, 2))();
+    const save = await resumed(second, 3);
+    await save();
+    const at = join(workspace, "vendor/lib");
+    await commit(at, { "lib.txt": "the session's\n" });
+    await git(at, "push", "--quiet", lib, "HEAD:refs/heads/own");
+    await git(workspace, "add", "vendor/lib");
+    await git(workspace, "commit", "--quiet", "-m", "bump");
+    const again = await resumed(await save(), 4);
+    await again();
+    await git(lib, "branch", "--quiet", "-D", "own");
+    await expect(again()).rejects.toThrow("nothing published");
+  });
+
+  test("waits for the silent remote of a submodule only so long over all it judges and saves", async () => {
+    await submoduleOffBranch();
+    const from = await session(update);
+    remoteWaits = new RemoteWaits({
+      saveMs: 3000,
+      allMs: 3000,
+      withinMs: 60_000,
     });
-    await git(other, "push", "--quiet", origin, "main");
-    const { manifest } = await session(() =>
-      git(workspace, "submodule", "--quiet", "update", "--init"),
-    );
-    expect(manifest.workspace.remoteBase).toBeDefined();
+    const next = await replacement(from);
+    await next.restore();
+    await update();
+    silent = true;
+    server.requests.length = 0;
+    expect(await next.port.workspaceRefused()).toContain("did not answer");
+    expect(server.requests).toHaveLength(1);
+    // As a drain has it: the tool before the stop waited, the save does not.
+    const saved = publish(next.port, next.gateway, from.objects, 2);
+    await expect(saved).rejects.toThrow("nothing published");
+    expect(server.requests).toHaveLength(1);
   });
 
   test("keeps what the branch deleted or added under the session's files", async () => {

@@ -18,7 +18,6 @@ import {
   DEFAULT_MAX_MANIFEST_BYTES,
   DEFAULT_MAX_MANIFEST_OBJECTS,
   type ImmutableObjectSource,
-  ignoredPathsKey,
   isOwnershipLost,
   MAX_WORKSPACE_BUNDLE_CHAIN,
   OBJECT_UPLOAD_BYTES_IN_FLIGHT,
@@ -64,13 +63,14 @@ import {
   type RefreshInstructions,
 } from "./branch-instructions.ts";
 import { type SessionHistory, sessionAuthors } from "./capture-history.ts";
+import { RemoteWaits, submoduleGrounds } from "./capture-submodule-remotes.ts";
 import {
   type CheckpointCaptureContext,
   claimScope,
   type RuntimeResumePlan,
   type WorkerCheckpointPort,
 } from "./checkpoint.ts";
-import { leftOutRecord, readLeftOut } from "./checkpoint-left-out.ts";
+import { readLeftOut, storeLeftOut } from "./checkpoint-left-out.ts";
 import {
   CheckpointBundleRefused,
   clearWorkspace,
@@ -211,6 +211,8 @@ export type SessionCheckpointsOptions = {
   remoteBase?: RemoteBaseOptions;
   /** Swapped in by tests that need a workspace refused or captured slowly. */
   captureWorkspace?: typeof captureWorkspace;
+  /** Its own unless a test waits less for remotes. */
+  remoteWaits?: RemoteWaits;
   limits?: WorkspaceCaptureLimits;
   /** `DEFAULT_OUTPUT_LIMITS` unless a test sets smaller ones. */
   outputLimits?: OutputLimits;
@@ -345,10 +347,12 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   readonly #codec: CheckpointCodec;
   #bound: Bound | undefined;
   #lastCaptureMs: number | undefined;
+  readonly #remoteWaits: RemoteWaits;
   readonly inputSent = () => this.#bound?.instructions.inputSent();
 
   constructor(options: SessionCheckpointsOptions) {
     this.#options = options;
+    this.#remoteWaits = options.remoteWaits ?? new RemoteWaits();
     this.#codec = options.runtime.checkpointCodec;
   }
 
@@ -795,13 +799,19 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
               head: tree.staged.head,
               signal,
             });
+      const { began, ...left } = await readLeftOut(
+        this.#options.objects,
+        this.#options.logger,
+        restoring.manifest_ref,
+        tree?.stashesSkipped.length ?? 0,
+      );
       this.#bound = {
         claim,
         instructions: current?.pins ?? InstructionsPins.of(cloned),
         runtime,
         store,
         remote: known,
-        history: { merged: light?.merged, restored: tree?.staged.head },
+        history: { merged: light?.merged, restored: tree?.staged.head, began },
         committed: {
           revision: restoring.revision,
           // What a light chain holds of the remote's objects is not in its
@@ -840,12 +850,6 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           ...merged,
         };
       }
-      const left = await readLeftOut(
-        this.#options.objects,
-        this.#options.logger,
-        restoring.manifest_ref,
-        tree?.stashesSkipped.length ?? 0,
-      );
       return {
         mode: "resume",
         resume: manifest.resume,
@@ -1217,8 +1221,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       signal: new AbortController().signal,
       limits: this.#options.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS,
       instructions: this.#bound?.instructions.pin,
-      began: [this.#bound?.history?.restored, this.#options.clonedCommit?.()],
-      submodules: { ...this.#options.remoteBase, ...this.#bound?.claim },
+      ...submoduleGrounds(this.#options, this.#bound, this.#remoteWaits),
       // The capture marks a repository-less session's new files tracked
       // first, so no limit on untracked files applies to them.
       untracked: this.#bound?.claim.workspace.repository !== null,
@@ -1494,6 +1497,8 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     try {
       const workspaceCapture =
         this.#options.captureWorkspace ?? captureWorkspace;
+      const waits = this.#remoteWaits;
+      const grounds = submoduleGrounds(this.#options, bound, waits);
       const capture = (
         extra: Partial<Parameters<typeof captureWorkspace>[0]>,
       ) =>
@@ -1509,8 +1514,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
             ),
           },
           instructions: bound.instructions.pin,
-          began: [bound.history?.restored, this.#options.clonedCommit?.()],
-          submodules: { ...this.#options.remoteBase, ...bound.claim },
+          ...grounds,
           markNewFiles: bound.claim.workspace.repository === null,
           keepBranches: true,
           instructionFiles: this.#options.instructionFiles,
@@ -1839,22 +1843,13 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         `the manifest is ${encoded.bytes.byteLength} bytes, over the ${DEFAULT_MAX_MANIFEST_BYTES} the control plane reads`,
       );
     }
-    // Before the manifest, so a restore that finds the manifest finds this
-    // too; missing it costs a restore only its notice.
-    const leftOut = leftOutRecord(capture);
-    if (leftOut !== undefined) {
-      await this.#putUnlessBusy(
-        context,
-        ignoredPathsKey(manifestRef),
-        leftOut,
-      ).catch((error: unknown) => {
-        if (isOwnershipLost(error)) throw error;
-        this.#captureLogger(context).warn(
-          "worker.checkpoint.ignored_paths_failed",
-          { reason: describe(error) },
-        );
-      });
-    }
+    await storeLeftOut(capture, {
+      root: this.#options.workspaceRoot,
+      began: this.#options.clonedCommit?.() ?? bound.history?.began,
+      manifestRef,
+      put: (key, bytes) => this.#putUnlessBusy(context, key, bytes),
+      logger: this.#captureLogger(context),
+    });
     const stored = await timer.time("manifest", async () => {
       timer.startedPut();
       const result = await this.#putUnlessBusy(

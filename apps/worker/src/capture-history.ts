@@ -15,6 +15,8 @@ export type SessionHistory = {
   merged?: readonly CheckpointMergedCommit[] | undefined;
   /** HEAD as it was restored: all of it but `merged` is the session's. */
   restored?: string | undefined;
+  /** The commit an earlier run's clone began on, none of it the session's. */
+  began?: string | undefined;
   /** The emails the session commits with. */
   authors?: readonly string[];
 };

@@ -36,14 +36,28 @@ test("stash entries left out are stored beside the ignored paths, and read back 
   });
 });
 
-test("submodules that were checked out are read back by name, in all but the names that may not be shown", async () => {
-  const bytes = leftOutRecord({
-    ignored: { count: 0, paths: [] },
-    submodules: ["vendor/lib", "vendor/a`b"],
-  });
-  expect(await readAfter(new TextDecoder().decode(bytes), 0)).toEqual({
+test("submodules that were checked out, and those left with commits, are read back by name, in all but the names that may not be shown", async () => {
+  const ignored = { count: 0, paths: [] };
+  const filled = ["vendor/lib", "vendor/a`b"];
+  const read = async (...from: Parameters<typeof leftOutRecord>) =>
+    readAfter(new TextDecoder().decode(leftOutRecord(...from)), 0);
+  expect(await read({ ignored, submodules: { filled, lost: [] } })).toEqual({
     emptySubmodules: { count: 2, paths: ["vendor/lib"] },
   });
+  const submodules = { filled: [], lost: ["vendor/old"] };
+  expect(await read({ ignored, submodules })).toEqual({
+    lostSubmodules: { count: 1, paths: ["vendor/old"] },
+  });
+});
+
+test("the commit the session began on is read back, and nothing but a commit", async () => {
+  const none = { ignored: { count: 0, paths: [] } };
+  const began = "a".repeat(40);
+  const bytes = leftOutRecord(none, began);
+  expect(await readAfter(new TextDecoder().decode(bytes), 0)).toEqual({
+    began,
+  });
+  expect(await readAfter('{"began":"--all"}', 0)).toEqual({});
 });
 
 test("entries git would not put back are counted with the ones the capture left out", async () => {

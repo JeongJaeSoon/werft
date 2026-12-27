@@ -37,10 +37,12 @@ import {
   type SessionHistory,
 } from "./capture-history.ts";
 import {
-  RemoteAnswers,
-  type SubmoduleAccess,
+  AS_STORED,
+  remotesOf,
+  type SubmoduleRemotes,
 } from "./capture-submodule-remotes.ts";
 import {
+  type LeftSubmodules,
   type SubmoduleGit,
   workspaceSubmodules,
 } from "./capture-submodules.ts";
@@ -95,8 +97,7 @@ export type WorkspaceCapture = {
    * them, since every restore writes those again.
    */
   ignored: { count: number; paths: string[] };
-  /** Submodules checked out here, whose folders a restore leaves empty. */
-  submodules?: string[];
+  submodules?: LeftSubmodules;
   /**
    * Set when the bundle leaves out the remote's history: what the manifest's
    * `remoteBase` names, where `commits` are no more than `needs` so that a
@@ -377,14 +378,13 @@ type WorkspaceCaptureInput = {
   limits?: WorkspaceCaptureLimits;
   instructions?: InstructionsPin | undefined;
   /**
-   * The commits the session's work started from: HEAD of the checkpoint it
-   * went on from, and what this run cloned into an empty workspace. The
-   * submodules in them came with the repository, though the remote may no
-   * longer have the history that shows it, and only a commit they name may be
-   * missing from the submodule's own remote.
+   * The commits of the repository the session's work started from. Only a
+   * commit they name for a submodule may be missing from its own remote.
    */
   began?: ReadonlyArray<string | null | undefined>;
-  submodules?: SubmoduleAccess | undefined;
+  /** HEAD of the checkpoint it went on from, whose submodules are not new. */
+  restored?: string | undefined;
+  submodules?: SubmoduleRemotes;
   base?: BundleBase;
   /**
    * For a session without a repository: first marks every new file in the
@@ -573,15 +573,7 @@ async function captureWorkspaceOnce(
 ): Promise<WorkspaceCaptureResult> {
   const { root, signal } = input;
   const limits = input.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS;
-  const refused = (reason: string): WorkspaceCaptureResult => ({
-    status: "refused",
-    reason,
-  });
-  const tooLarge = (reason: string): WorkspaceCaptureResult => ({
-    status: "refused",
-    reason,
-    overLimit: true,
-  });
+  const tooLarge = (reason: string) => refused(reason, true);
   const gitDirectory = join(root, ".git");
   const scratch = await workerScratch(root, "capture");
   if (scratch === undefined) {
@@ -652,10 +644,11 @@ async function captureWorkspaceOnce(
     // nothing) it matches nothing, and git calls that an error.
     // Nor one submodule that is checked out: git would run another git inside
     // it, under its own config, to say what `checkSubmodules` just has.
+    const filled = submodules?.filled ?? [];
     let added = await stage([
       ...["add", "--update"],
-      ...(submodules.length === 0 ? [] : ["--", ":/"]),
-      ...submodules.map((path) => `:(top,exclude,literal)${path}`),
+      ...(filled.length === 0 ? [] : ["--", ":/"]),
+      ...filled.map((path) => `:(top,exclude,literal)${path}`),
     ]);
     if (added.code === 0) {
       added = await stage(["add", "--renormalize", "--", ":/"]);
@@ -1123,7 +1116,7 @@ async function captureWorkspaceOnce(
         headCommit,
         fingerprint,
         ignored,
-        ...(submodules.length === 0 ? {} : { submodules }),
+        ...(submodules && { submodules }),
         ...(light === undefined
           ? {}
           : {
@@ -1172,6 +1165,11 @@ type Written = {
 
 type CaptureRefused = Extract<WorkspaceCaptureResult, { status: "refused" }>;
 
+const refused = (reason: string, overLimit = false): CaptureRefused =>
+  overLimit
+    ? { status: "refused", reason, overLimit: true }
+    : { status: "refused", reason };
+
 type CaptureGit = (
   args: string[],
   env: Record<string, string>,
@@ -1206,11 +1204,16 @@ function captureGit(
     });
 }
 
+type BeforeStaging = Pick<
+  WorkspaceCaptureInput,
+  "instructions" | "began" | "restored" | "submodules"
+>;
+
 /**
  * What a capture refuses before it writes an object: HEAD with no commit,
  * an index past its size, a state it cannot represent, tracked files past
  * their sizes, submodules it cannot go without (`workspaceSubmodules`). Answers
- * HEAD's commit and the submodules checked out when none of them stands. The
+ * HEAD's commit and what is left of submodules when none of them stands. The
  * index is copied to `index` first, and every check reads the copy.
  */
 async function beforeStaging(
@@ -1219,17 +1222,12 @@ async function beforeStaging(
   index: string,
   limits: WorkspaceCaptureLimits,
   signal: AbortSignal,
-  {
-    instructions: pin,
-    began = [],
-    submodules,
-  }: Pick<WorkspaceCaptureInput, "instructions" | "began" | "submodules">,
-): Promise<{ headCommit: string; submodules: string[] } | CaptureRefused> {
+  { instructions: pin, began = [], restored, submodules }: BeforeStaging,
+): Promise<
+  | { headCommit: string; submodules: LeftSubmodules | undefined }
+  | CaptureRefused
+> {
   const gitDirectory = join(root, ".git");
-  const refused = (reason: string, overLimit = false): CaptureRefused =>
-    overLimit
-      ? { status: "refused", reason, overLimit: true }
-      : { status: "refused", reason };
   const env = { GIT_DIR: gitDirectory, GIT_WORK_TREE: root };
   const head = await runBytes(
     ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
@@ -1267,24 +1265,25 @@ async function beforeStaging(
       text(indexed, {})(["ls-files", "-z", "--stage"]),
       "ls-files",
     ),
-    pin: pin?.commit,
+    pins: [pin?.commit, restored].filter((commit) => commit !== undefined),
     began: began.filter((commit) => typeof commit === "string"),
     reach: {
       gitIn: async (at, repository) => {
-        const filters: Array<[string, string]> = [];
-        const git = text(captureGit(at, limits, signal, filters), {
+        const overrides = [...AS_STORED];
+        const git = text(captureGit(at, limits, signal, overrides), {
           GIT_DIR: repository,
+          GIT_GRAFT_FILE: "/dev/null",
           GIT_WORK_TREE: at,
         });
-        filters.push(...(await filterOverrides(git)));
+        overrides.push(...(await filterOverrides(git)));
         return git;
       },
-      remotes: new RemoteAnswers(submodules, signal),
+      remotes: remotesOf(submodules, signal),
     },
   });
   return checked.status === "refused"
     ? refused(checked.reason)
-    : { headCommit, submodules: checked.filled };
+    : { headCommit, submodules: checked.submodules };
 }
 
 /**
@@ -1298,10 +1297,6 @@ async function untrackedPaths(
   index: string,
   limits: WorkspaceCaptureLimits,
 ): Promise<string[] | CaptureRefused> {
-  const refused = (reason: string, overLimit = false): CaptureRefused =>
-    overLimit
-      ? { status: "refused", reason, overLimit: true }
-      : { status: "refused", reason };
   let listed: Uint8Array;
   try {
     // Against the workspace's repository: a file its own excludes leave
@@ -1355,16 +1350,15 @@ async function untrackedPaths(
  * read through a copy). Undefined is no promise the capture succeeds:
  * staging, line endings and the bundle's size are judged only by one.
  */
-export async function workspaceRefusal(input: {
-  root: string;
-  signal: AbortSignal;
-  limits?: WorkspaceCaptureLimits;
-  instructions?: InstructionsPin | undefined;
-  began?: NonNullable<WorkspaceCaptureInput["began"]>;
-  submodules?: WorkspaceCaptureInput["submodules"];
-  /** False skips the untracked files, for a capture that marks them first. */
-  untracked?: boolean;
-}): Promise<string | undefined> {
+export async function workspaceRefusal(
+  input: BeforeStaging & {
+    root: string;
+    signal: AbortSignal;
+    limits?: WorkspaceCaptureLimits;
+    /** False skips the untracked files, for a capture that marks them first. */
+    untracked?: boolean;
+  },
+): Promise<string | undefined> {
   const { root, signal } = input;
   const limits = input.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS;
   const scratch = await workerScratch(root, "preflight");

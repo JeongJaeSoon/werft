@@ -3,9 +3,11 @@ import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { WorkspaceDescriptor } from "@werft-ai/contracts";
+import type { SessionHistory } from "./capture-history.ts";
 import type { Remote } from "./git-environment.ts";
 import type { RepositoryAccess } from "./remote-base.ts";
 import { attachedRemote } from "./repository-routes.ts";
+import type { SessionCheckpointsOptions } from "./session-checkpoints.ts";
 import { check, type GitResult, runGit, splitSecret } from "./workspace.ts";
 
 /** How a capture reaches the remotes of the workspace's submodules. */
@@ -16,10 +18,65 @@ export type SubmoduleAccess = {
   egressTraceId?: (() => string | undefined) | undefined;
 };
 
-const ANSWER_WITHIN_MS = 30_000;
-/** All the asking of one capture, however many remotes stay silent. */
-const ANSWERS_WITHIN_MS = 60_000;
 const ANSWER_BYTES = 32 * 1024 * 1024;
+
+/** Commits are read as they are, not as a file beside them sums them up. */
+export const AS_STORED: Array<[string, string]> = [
+  ["core.commitGraph", "false"],
+];
+
+/**
+ * How long a worker waits for the remotes of submodules, over all it asks them
+ * for: a save, or a tool held while one is judged, waits `saveMs` at most, and
+ * all of them together `allMs` in any `withinMs`. A drain is shorter than that
+ * (`drainTimeoutMs`), so what it loses to remotes that stay silent is `allMs`.
+ * Past either, a remote is not asked and counts as one that did not answer.
+ */
+export class RemoteWaits {
+  /** When any remote was being asked; asked together, they count once. */
+  readonly #spans: Array<{ from: number; to: number }> = [];
+  #asking = 0;
+
+  constructor(
+    /** For tests. */
+    private readonly limits = {
+      saveMs: 10_000,
+      allMs: 20_000,
+      withinMs: 120_000,
+    },
+  ) {}
+
+  /** What a save that began at `began` may still wait. */
+  leftMs(began: number): number {
+    const { saveMs, allMs, withinMs } = this.limits;
+    const now = performance.now();
+    const waited = (since: number) =>
+      this.#spans.reduce(
+        (all, { from, to }) =>
+          all + Math.max(0, Math.min(to, now) - Math.max(from, since)),
+        0,
+      );
+    return Math.min(saveMs - waited(began), allMs - waited(now - withinMs));
+  }
+
+  async during<T>(ask: () => Promise<T>): Promise<T> {
+    const now = performance.now();
+    if (this.#asking === 0) {
+      while ((this.#spans[0]?.to ?? now) < now - this.limits.withinMs) {
+        this.#spans.shift();
+      }
+      this.#spans.push({ from: now, to: Number.POSITIVE_INFINITY });
+    }
+    this.#asking += 1;
+    try {
+      return await ask();
+    } finally {
+      this.#asking -= 1;
+      const last = this.#spans.at(-1);
+      if (this.#asking === 0 && last) last.to = performance.now();
+    }
+  }
+}
 
 /**
  * The http(s) address a submodule's remote is asked at; undefined for a path
@@ -36,20 +93,20 @@ export function askedAt(url: string): string | undefined {
 }
 
 /**
- * What the remotes of submodules say, during one capture, that they have: the
- * only word on which it leaves a session's commit out. Nothing is kept for the
- * next capture, and git runs outside the submodule, so neither what its refs
- * say of the remote nor what its config names has a part in an answer.
+ * What the remotes of submodules say, during one save, that they have: the only
+ * word on which it leaves a session's commit out. No answer is kept for the
+ * next save, only how long they were waited for (`waits`). Git runs outside the
+ * submodule, so neither what its refs say of the remote nor what its config
+ * names has a part in an answer.
  */
 export class RemoteAnswers {
   readonly #tips = new Map<string, Promise<string[] | undefined>>();
-  #until: number | undefined;
+  readonly #began = performance.now();
 
   constructor(
     private readonly access: SubmoduleAccess | undefined,
     private readonly signal: AbortSignal,
-    /** For tests. */
-    private readonly allWithinMs = ANSWERS_WITHIN_MS,
+    private readonly waits = new RemoteWaits(),
   ) {}
 
   /** Its branches' and tags' objects; undefined when it does not say. */
@@ -115,25 +172,29 @@ export class RemoteAnswers {
     }
   }
 
-  /** Git run against the remote at `address`; undefined when it fails. */
+  /**
+   * Git run against the remote at `address`; undefined when it fails, or when
+   * no more time is left to wait for one (`RemoteWaits`).
+   */
   async #ask(
     address: string,
     cwd: string,
     args: (url: string) => string[],
     env: Record<string, string> = {},
   ): Promise<GitResult | undefined> {
-    this.#until ??= Date.now() + this.allWithinMs;
-    const leftMs = this.#until - Date.now();
-    if (leftMs <= 0) return undefined;
+    const deadlineMs = Math.ceil(this.waits.leftMs(this.#began));
+    if (deadlineMs <= 0) return undefined;
     try {
       const remote = this.#remote(address);
       // The host may have moved to https. Another transport stays refused.
       const moved = remote.route === undefined && remote.protocol === "http";
-      const said = await this.#run(args(remote.route ?? remote.url), cwd, {
-        deadlineMs: Math.min(ANSWER_WITHIN_MS, leftMs),
-        env: { ...env, ...(moved && { GIT_ALLOW_PROTOCOL: "http:https" }) },
-        remote,
-      });
+      const said = await this.waits.during(() =>
+        this.#run(args(remote.route ?? remote.url), cwd, {
+          deadlineMs,
+          env: { ...env, ...(moved && { GIT_ALLOW_PROTOCOL: "http:https" }) },
+          remote,
+        }),
+      );
       return said.code === 0 ? said : undefined;
     } catch {
       this.signal.throwIfAborted();
@@ -169,9 +230,32 @@ export class RemoteAnswers {
       ...(input !== undefined && { input }),
       maxStdoutBytes: ANSWER_BYTES,
       network: remote ?? null,
-      overrides: [],
+      overrides: AS_STORED,
       redact: (text) => text,
       signal: this.signal,
     });
   }
 }
+
+/** What the captures of one save judge submodules by, sharing its answers. */
+export const submoduleGrounds = (
+  options: Pick<SessionCheckpointsOptions, "clonedCommit" | "remoteBase">,
+  bound: { claim: SubmoduleAccess; history?: SessionHistory } | undefined,
+  waits: RemoteWaits,
+) => ({
+  began: [bound?.history?.began, options.clonedCommit?.()],
+  restored: bound?.history?.restored,
+  submodules: new RemoteAnswers(
+    { ...options.remoteBase, ...bound?.claim },
+    new AbortController().signal,
+    waits,
+  ),
+});
+
+/** The answers one save shares, or how a single capture gets its own. */
+export type SubmoduleRemotes = RemoteAnswers | SubmoduleAccess | undefined;
+
+export const remotesOf = (remotes: SubmoduleRemotes, signal: AbortSignal) =>
+  remotes instanceof RemoteAnswers
+    ? remotes
+    : new RemoteAnswers(remotes, signal);

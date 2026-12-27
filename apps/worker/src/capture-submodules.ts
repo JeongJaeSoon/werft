@@ -10,8 +10,18 @@ type Gitlinks = ReadonlyMap<string, string>;
 
 type Submodules =
   | { status: "refused"; reason: string }
-  /** `filled` are those with files in their folder, which come back empty. */
-  | { status: "kept"; filled: string[] };
+  | { status: "kept"; submodules?: LeftSubmodules };
+
+/** What a checkpoint goes without, by the submodules' paths. */
+export type LeftSubmodules = {
+  /** Those with files in their folder, which comes back empty. */
+  filled: string[];
+  /**
+   * Those the workspace has no more, whose repository, still kept, has commits
+   * no remote was seen to have.
+   */
+  lost: string[];
+};
 
 /**
  * Git over a submodule. `input` goes to its stdin, and `objects` is one more
@@ -59,37 +69,75 @@ function gitlinksIn(listed: string): Gitlinks {
   return links;
 }
 
+/** Submodules looked at together, most of the time of each its remote's. */
+const AT_ONCE = 16;
+
+/** `work` on each of `items` in order, until one's result is the `last`. */
+async function eachOf<T, R>(
+  items: readonly T[],
+  work: (item: T) => Promise<R>,
+  last: (result: R) => boolean,
+): Promise<R[]> {
+  const results: R[] = [];
+  let next = 0;
+  const lane = async () => {
+    while (next < items.length) {
+      const at = next++;
+      try {
+        const result = await work(items[at] as T);
+        results[at] = result;
+        if (last(result)) next = items.length;
+      } catch (error) {
+        next = items.length;
+        throw error;
+      }
+    }
+  };
+  const lanes = await Promise.allSettled(Array.from({ length: AT_ONCE }, lane));
+  for (const ran of lanes) if (ran.status === "rejected") throw ran.reason;
+  return results;
+}
+
 /**
  * What a checkpoint of the workspace at `root` makes of its submodules, and
  * of the submodule repositories it keeps. `listed` is its index as
- * `git ls-files --stage -z` lists it, and `git` runs over the workspace.
+ * `git ls-files --stage -z` lists it, and `git` runs over the workspace. One
+ * with no submodule now is not refused for what is left of those it had: its
+ * own files would be lost over commits the checkpoint can only name.
  */
 export async function workspaceSubmodules(input: {
   root: string;
   git: Git;
   listed: string;
-  /** What the worker itself last fetched of the repository. */
-  pin: string | undefined;
+  /** Commits whose submodules came with the repository. */
+  pins: readonly string[];
   /** The commits the session's work started from. */
   began: readonly string[];
   reach: Reach;
 }): Promise<Submodules> {
-  const { root, git, pin, began, reach } = input;
+  const { root, git, pins, began, reach } = input;
   const links = gitlinksIn(input.listed);
   const modules = join(root, ".git", "modules");
   if (links.size === 0 && (await lstat(modules).catch(() => null)) === null) {
-    return { status: "kept", filled: [] };
+    return { status: "kept" };
   }
   const commits = await submoduleCommits(git, began);
+  if (links.size === 0) {
+    const lost = await lostWith(modules, commits, reach, { all: true });
+    return {
+      status: "kept",
+      submodules: { filled: [], lost: lost.map(({ name }) => name) },
+    };
+  }
   const known = await knownSubmodules(
     git,
     [...links.keys()],
-    pin === undefined ? began : [pin, ...began],
+    [...pins, ...began],
   );
   const checked = await checkSubmodules({ root, links, known, commits, reach });
   if (checked.status === "refused") return checked;
-  const kept = await checkKeptModules(modules, commits, reach);
-  return kept === undefined ? checked : refused(kept);
+  const why = lostReason(await lostWith(modules, commits, reach));
+  return why === undefined ? checked : refused(why);
 }
 
 /**
@@ -240,17 +288,11 @@ async function ownCommits(
   return answered ? OWN_COMMITS : UNASKED;
 }
 
-/**
- * Why the submodule repositories kept in `directory` hold what their remotes
- * do not. A submodule's commits stay there once its folder is emptied, and
- * once the branch checked out has no such submodule.
- */
-async function checkKeptModules(
-  directory: string,
-  commits: SubmoduleCommits,
-  reach: Reach,
-  name = "",
-): Promise<string | undefined> {
+/** A submodule's repository and its name, which may have slashes in it. */
+type Kept = { at: string; name: string };
+
+/** The submodule repositories in `directory`, but not those in one of them. */
+async function keptIn(directory: string, within: string): Promise<Kept[]> {
   const entries: Dirent[] = await readdir(directory, {
     withFileTypes: true,
   }).catch((error: unknown) => {
@@ -259,33 +301,58 @@ async function checkKeptModules(
     if (code === "ENOENT" || code === "ENOTDIR") return [];
     throw error;
   });
-  if (name !== "" && entries.some((entry) => entry.name === "HEAD")) {
-    const git = await reach.gitIn(directory, directory).catch(() => undefined);
-    const why =
-      git === undefined ? UNREAD : await ownCommits(git, commits, reach);
-    if (git === undefined || why !== undefined) {
-      return `${name} is a submodule ${why}, which a checkpoint cannot carry`;
-    }
-    return checkKeptModules(
-      join(directory, "modules"),
-      await submoduleCommits(git, commits.given),
-      reach,
-      `${name}/`,
-    );
-  }
+  const found: Kept[] = [];
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
-    const found = await checkKeptModules(
-      join(directory, entry.name),
-      commits,
-      reach,
-      name === "" || name.endsWith("/")
-        ? `${name}${entry.name}`
-        : `${name}/${entry.name}`,
-    );
-    if (found !== undefined) return found;
+    const at = join(directory, entry.name);
+    const name = `${within}${entry.name}`;
+    if (await lstat(join(at, "HEAD")).catch(() => null)) {
+      found.push({ at, name });
+    } else {
+      found.push(...(await keptIn(at, `${name}/`)));
+    }
   }
-  return undefined;
+  return found;
+}
+
+type Lost = { name: string; why: string };
+
+const lostReason = ([lost]: readonly Lost[]) =>
+  lost &&
+  `${lost.name} is a submodule ${lost.why}, which a checkpoint cannot carry`;
+
+/**
+ * Which submodule repositories kept in `directory` hold what their remotes do
+ * not: the first, or `all`. A submodule's commits stay there once its folder is
+ * emptied, and once the branch checked out has no such submodule.
+ */
+async function lostWith(
+  directory: string,
+  commits: SubmoduleCommits,
+  reach: Reach,
+  { all = false, within = "" } = {},
+): Promise<Lost[]> {
+  const found = await eachOf(
+    await keptIn(directory, within),
+    async ({ at, name }): Promise<Lost[]> => {
+      try {
+        const git = await reach.gitIn(at, at).catch(() => undefined);
+        if (git === undefined) return [{ name, why: UNREAD }];
+        const why = await ownCommits(git, commits, reach);
+        if (why !== undefined) return [{ name, why }];
+        const inner = await submoduleCommits(git, commits.given);
+        return await lostWith(join(at, "modules"), inner, reach, {
+          all,
+          within: `${name}/`,
+        });
+      } catch (error) {
+        if (!all) throw error;
+        return [{ name, why: UNREAD }];
+      }
+    },
+    (lost) => !all && lost.length > 0,
+  );
+  return found.flat();
 }
 
 /**
@@ -303,38 +370,43 @@ async function checkSubmodules(input: {
   reach: Reach;
 }): Promise<Submodules> {
   const { root, links, known, commits, reach } = input;
-  const filled: string[] = [];
-  for (const [path, commit] of links) {
-    if (!known.has(path)) {
-      return refused(
-        `${path} is a submodule (a git worktree or clone inside the workspace, once added, is one; a branch made with git switch -c in the workspace itself is not)`,
-      );
-    }
-    const at = join(root, path);
-    const found = await lstat(at).catch(() => null);
-    if (found === null) continue;
-    if (
-      !found.isDirectory() ||
-      (await realpath(at)) !== join(await realpath(root), path)
-    ) {
-      return refused(`${path} is a submodule whose folder was replaced`);
-    }
-    const entries = await readdir(at);
-    if (entries.length === 0) continue;
-    if (!entries.includes(".git")) {
-      return refused(
-        `${path} is a submodule that is not checked out, and there are files in its folder, which a checkpoint cannot carry`,
-      );
-    }
-    const changed = await changedIn(at, commit, commits, reach);
-    if (changed !== undefined) {
-      return refused(
-        `${path} is a submodule ${changed}, which a checkpoint cannot carry`,
-      );
-    }
-    filled.push(path);
-  }
-  return { status: "kept", filled };
+  const checked = await eachOf(
+    [...links],
+    async ([path, commit]): Promise<{ filled?: string; why?: string }> => {
+      if (!known.has(path)) {
+        return {
+          why: `${path} is a submodule (a git worktree or clone inside the workspace, once added, is one; a branch made with git switch -c in the workspace itself is not)`,
+        };
+      }
+      const at = join(root, path);
+      const found = await lstat(at).catch(() => null);
+      if (found === null) return {};
+      if (
+        !found.isDirectory() ||
+        (await realpath(at)) !== join(await realpath(root), path)
+      ) {
+        return { why: `${path} is a submodule whose folder was replaced` };
+      }
+      const entries = await readdir(at);
+      if (entries.length === 0) return {};
+      if (!entries.includes(".git")) {
+        return {
+          why: `${path} is a submodule that is not checked out, and there are files in its folder, which a checkpoint cannot carry`,
+        };
+      }
+      const changed = await changedIn(at, commit, commits, reach);
+      return changed === undefined
+        ? { filled: path }
+        : {
+            why: `${path} is a submodule ${changed}, which a checkpoint cannot carry`,
+          };
+    },
+    ({ why }) => why !== undefined,
+  );
+  const [why] = checked.flatMap((one) => one.why ?? []);
+  if (why !== undefined) return refused(why);
+  const filled = checked.flatMap((one) => one.filled ?? []);
+  return { status: "kept", submodules: { filled, lost: [] } };
 }
 
 /** What the checkout of `commit` at `at` holds that its remote does not. */
@@ -378,6 +450,6 @@ async function changedIn(
   const lost =
     nested.status === "refused"
       ? nested.reason
-      : await checkKeptModules(join(at, ".git", "modules"), inner, reach);
+      : lostReason(await lostWith(join(at, ".git", "modules"), inner, reach));
   return lost === undefined ? undefined : `with a submodule in it: ${lost}`;
 }

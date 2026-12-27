@@ -15,6 +15,11 @@ export function emptySubmodulesInputLine(empty: LeftOutPaths): string {
   return `This session's workspace was restored from its last checkpoint, which keeps the commit of each submodule and not its files. These folders are empty now; check them out again with \`git submodule update --init\` if you need them: ${named(empty, "submodule")}.`;
 }
 
+/** The same, for commits kept only in repositories of submodules it had. */
+export function lostSubmodulesInputLine(lost: LeftOutPaths): string {
+  return `This session's workspace was restored from its last checkpoint, which does not keep the git repository of a submodule the workspace no longer had. When it was taken, these held commits that no remote was seen to have, so work done only there may be gone. Say so if that work is still needed: ${named(lost, "submodule")}.`;
+}
+
 type LeftOutPaths = { count: number; paths: readonly string[] };
 
 function named({ count, paths }: LeftOutPaths, kind: string): string {

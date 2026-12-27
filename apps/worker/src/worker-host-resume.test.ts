@@ -77,6 +77,8 @@ function resumedLeavingOut(
       resume: "fake-session",
       restoredRevision: RESTORE.revision,
       unrestored: LEFT_OUT,
+      emptySubmodules: { count: 1, paths: ["vendor/lib"] },
+      lostSubmodules: { count: 1, paths: ["vendor/old"] },
       ...(stashLeftOut === undefined ? {} : { stashLeftOut }),
     }),
   };
@@ -192,6 +194,8 @@ describe("WorkerHost ready report", () => {
       "This session's workspace was restored from its last checkpoint",
     );
     expect(first).toContain(": dist/, node_modules/ and 1 more.");
+    expect(first).toContain("--init` if you need them: vendor/lib.");
+    expect(first).toContain("work is still needed: vendor/old.");
     expect(first).toEndWith("\n\nbuild it again");
     expect(second).toBe("and run the tests");
   });

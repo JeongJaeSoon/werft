@@ -11,6 +11,7 @@ import { existsSync } from "node:fs";
 import {
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   rm,
   symlink,
@@ -25,6 +26,7 @@ import {
 } from "@werft-ai/testkit/git-http";
 import {
   RemoteAnswers,
+  RemoteWaits,
   type SubmoduleAccess,
 } from "./capture-submodule-remotes.ts";
 import {
@@ -177,7 +179,7 @@ describe("a submodule the repository came with", () => {
   test("is kept as its commit when it was never checked out", async () => {
     await writeFile(join(root, "a.txt"), "edited\n");
     const taken = await captured();
-    expect(taken.submodules).toBeUndefined();
+    expect(taken.submodules?.filled).toEqual([]);
     expect(await snapshot(taken)).toBe(named);
   });
 
@@ -186,7 +188,7 @@ describe("a submodule the repository came with", () => {
     await writeFile(join(lib, "build"), "ignored\n");
     await writeFile(join(root, "a.txt"), "edited\n");
     const taken = await captured();
-    expect(taken.submodules).toEqual(["vendor/lib"]);
+    expect(taken.submodules?.filled).toEqual(["vendor/lib"]);
     expect(await snapshot(taken)).toBe(named);
   });
 
@@ -257,15 +259,21 @@ describe("a submodule the repository came with", () => {
     const unrelated = (
       await git(root, "commit-tree", "-m", "anew", empty.trim())
     ).trim();
-    const refusal = (began: string[]) =>
+    const refusal = (went: { restored?: string } = {}) =>
       workspaceRefusal({
         root,
         signal: new AbortController().signal,
         instructions: { commit: unrelated },
-        began,
+        ...went,
       });
-    expect(await refusal([])).toBe(`vendor/lib ${ADDED}`);
-    expect(await refusal([restored])).toBeUndefined();
+    expect(await refusal()).toBe(`vendor/lib ${ADDED}`);
+    expect(await refusal({ restored })).toBeUndefined();
+    // That it named a commit is no word that the submodule's remote has it.
+    await update();
+    await writeFile(join(lib, "lib.txt"), "only here\n");
+    await commit(lib, "own", "lib.txt");
+    const own = await commit(root, "bump", "vendor/lib");
+    expect(await refusal({ restored: own })).toBe(`${LIB} ${OWN}`);
   });
 
   test("is refused with anything in it that would not come back", async () => {
@@ -345,7 +353,7 @@ describe("a submodule the repository came with", () => {
     await git(lib, "commit", "--quiet", "-m", "inner");
     await git(lib, "push", "--quiet", "origin", "HEAD:refs/heads/inner");
     await git(root, "add", "vendor/lib");
-    expect((await captured()).submodules).toEqual(["vendor/lib"]);
+    expect((await captured()).submodules?.filled).toEqual(["vendor/lib"]);
     await writeFile(join(inner, "lib.txt"), "edited\n");
     expect(await reason()).toBe(
       `${LIB} with a submodule in it: inner is a submodule with changes in it, which a checkpoint cannot carry, which a checkpoint cannot carry`,
@@ -395,7 +403,9 @@ describe("a submodule the repository came with", () => {
       return result;
     };
 
-    expect((await runsNothing(captured)).submodules).toEqual(["vendor/lib"]);
+    expect((await runsNothing(captured)).submodules?.filled).toEqual([
+      "vendor/lib",
+    ]);
     // Its remote wants a password, which only the config could give.
     answers = false;
     expect(await runsNothing(reason)).toBe(`${LIB} ${UNASKED}`);
@@ -435,15 +445,17 @@ describe("a submodule the repository came with", () => {
     answers = ({ pathname }) =>
       pathname.startsWith("/repository/lib/.git/") ? undefined : unauthorized();
     expect(await reason()).toBe(`${LIB} ${UNASKED}`);
-    submodules = {
+    const attached = (url: string) => ({
       workspace: {
         repository: null,
-        additional_repositories: [
-          { id: "lib", url: address, branch: "main", access },
-        ],
+        additional_repositories: [{ id: "lib", url, branch: "main", access }],
       },
       repositoryTransport: () => server.origin,
-    };
+    });
+    // Another repository of the same host, whose route would answer for it.
+    submodules = attached(`${server.origin}/fork.git`);
+    expect(await reason()).toBe(`${LIB} ${UNASKED}`);
+    submodules = attached(address);
     expect(await reason()).toBeUndefined();
     await git(lib, "remote", "set-url", "origin", address.slice(0, -4));
     expect(await reason()).toBeUndefined();
@@ -499,7 +511,16 @@ describe("a submodule the repository came with", () => {
     await writeFile(join(source, "lib.txt"), "newest\n");
     await commit(source, "newest", "lib.txt");
     await git(source, "push", "--quiet", address, "main");
-    expect(await reason()).toBeUndefined();
+    const temporary = process.env.TMPDIR;
+    const into = await mkdtemp(join(scratch, "tmp-"));
+    process.env.TMPDIR = into;
+    try {
+      expect(await reason()).toBeUndefined();
+      expect(await readdir(into)).toEqual([]);
+    } finally {
+      if (temporary === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = temporary;
+    }
     // The same with no more history fetched than its remote's last commit,
     // and a branch merged since that began before it.
     await rm(join(root, ".git/modules"), { force: true, recursive: true });
@@ -605,8 +626,14 @@ describe("a commit only a submodule has is refused", () => {
   };
 
   test("once the workspace's own commit is on the remote", async () => {
-    await bumped();
+    const own = await bumped();
     expect(await reason()).toBe(`${LIB} ${OWN}`);
+    // Nor by a file that says a commit of the remote's builds on it.
+    const grafts = join(root, ".git/modules/vendor/lib/info/grafts");
+    const theirs = (await git(lib, "rev-parse", "origin/main")).trim();
+    await writeFile(grafts, `${theirs} ${own}\n`);
+    expect(await reason()).toBe(`${LIB} ${OWN}`);
+    await rm(grafts);
     await git(lib, "push", "--quiet", "origin", "HEAD:refs/heads/own");
     expect(await reason()).toBeUndefined();
   });
@@ -689,13 +716,29 @@ describe("a commit only a submodule has is refused", () => {
     expect(await reason()).toBe(`${LIB} ${OWN}`);
   });
 
-  test("once its folder is emptied, or the workspace has no submodule", async () => {
-    await bumped();
+  test("once its folder is emptied, and is named once the workspace has no submodule", async () => {
+    const own = await bumped();
     await git(root, "submodule", "--quiet", "deinit", "--force", "--all");
     expect(await reason()).toBe(`${LIB} ${OWN}`);
+    // Its own files are saved then, and it is said what may be lost.
     await git(root, "rm", "--quiet", "vendor/lib");
     await commit(root, "without it");
-    expect(await reason()).toBe(`${LIB} ${OWN}`);
+    const left = async () => (await captured()).submodules;
+    for (const said of [true, false]) {
+      answers = said;
+      expect(await reason()).toBeUndefined();
+      expect(await left()).toEqual({ filled: [], lost: ["vendor/lib"] });
+    }
+    answers = true;
+    const kept = join(root, ".git/modules/vendor/lib");
+    await git(
+      root,
+      ...[`--git-dir=${kept}`, `--work-tree=${kept}`, "push", "--quiet"],
+      ...[address, `${own}:refs/heads/own`],
+    );
+    expect(await left()).toEqual({ filled: [], lost: [] });
+    await rm(join(kept, "refs"), { recursive: true });
+    expect(await left()).toEqual({ filled: [], lost: ["vendor/lib"] });
   });
 
   test("in a repository the session made and added", async () => {
@@ -761,21 +804,43 @@ describe("a commit only a submodule has is refused", () => {
   });
 });
 
-test("remotes that stay silent are waited for together, not one after another", async () => {
+test("remotes that stay silent are waited for together, in one save and over all of them", async () => {
+  let asked = 0;
   const silent = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    fetch: () => new Promise<Response>(() => {}),
+    fetch: () => {
+      asked += 1;
+      return new Promise<Response>(() => {});
+    },
   });
   try {
     const { signal } = new AbortController();
-    const remotes = new RemoteAnswers(undefined, signal, 1000);
-    const began = Date.now();
-    for (const name of ["one", "two", "three", "four"]) {
-      const at = `http://127.0.0.1:${silent.port}/${name}`;
-      expect(await remotes.tips(at)).toBeUndefined();
-    }
-    expect(Date.now() - began).toBeLessThan(3000);
+    const waits = new RemoteWaits({
+      saveMs: 1500,
+      allMs: 2200,
+      withinMs: 5000,
+    });
+    const save = async () => {
+      const remotes = new RemoteAnswers(undefined, signal, waits);
+      const began = performance.now();
+      asked = 0;
+      for (const names of [["one", "two"], ["three"]]) {
+        const said = await Promise.all(
+          names.map((name) =>
+            remotes.tips(`http://127.0.0.1:${silent.port}/${name}`),
+          ),
+        );
+        expect(said.every((tips) => tips === undefined)).toBe(true);
+      }
+      return { asked, ms: performance.now() - began };
+    };
+    // The third is not asked, nor any once the saves have waited their share.
+    expect(await save()).toMatchObject({ asked: 2 });
+    expect((await save()).ms).toBeLessThan(1500);
+    expect(await save()).toMatchObject({ asked: 0 });
+    await Bun.sleep(5000);
+    expect(await save()).toMatchObject({ asked: 2 });
   } finally {
     await silent.stop(true);
   }

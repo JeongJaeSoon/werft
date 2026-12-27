@@ -26,6 +26,7 @@ import {
   InstructionsPins,
 } from "./branch-instructions.ts";
 import type { RuntimeResumePlan, WorkerCheckpointPort } from "./checkpoint.ts";
+import { readLeftOut } from "./checkpoint-left-out.ts";
 import { localGit } from "./checkpoint-restore.ts";
 import type { WorkerLogger } from "./console-logger.ts";
 import type { EngineExitWatch } from "./engine-processes.ts";
@@ -269,6 +270,9 @@ export async function resumeSealedVolume(
       history: {
         merged: manifest.workspace.remoteBase?.merged,
         restored: head,
+        began: (
+          await readLeftOut(options.objects, logger, restoring.manifest_ref, 0)
+        ).began,
       },
       committed: {
         revision: restoring.revision,
