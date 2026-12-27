@@ -112,6 +112,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
   "a Slack channel or topic": [
     "channel.name",
     "channels.name",
+    "emergency_stop_channel.name",
     "history.name",
     "lookupSlackChannels.name",
     "looked_at.name",
