@@ -104,7 +104,6 @@ test("an agent's account is held to the agent's own limit row, not the person de
     workspaceId,
     subject: "person_default",
     costUsd: 1_000,
-    tokens: null,
   });
   expect(await budgetLimitRowOf(db, workspaceId, agent)).toMatchObject({
     limit: { costUsd: 1 },
@@ -144,8 +143,8 @@ test("an agent's account is held to the agent's own limit row, not the person de
 test("a person's account from before agents had accounts is held to no limit, whatever rows a person once had", async () => {
   const userId = randomUUID();
   await db.insert(budgetLimits).values([
-    { workspaceId, subject: "user", subjectId: userId, costUsd: 0, tokens: 0 },
-    { workspaceId, subject: "person_default", costUsd: 0, tokens: 0 },
+    { workspaceId, subject: "user", subjectId: userId, costUsd: 0 },
+    { workspaceId, subject: "person_default", costUsd: 0 },
   ]);
   expect(
     await budgetLimitOf(db, workspaceId, { kind: "user", userId }),
