@@ -795,15 +795,31 @@ esac
     // GitHub's answers by tag: only v0.1.1 was released.
     const onlyOld = [{ ...elsewhere, match: "git/ref/tags/v0.1.1" }, absent];
 
-    test("moving a heading, or editing under a released one, is not a release", () => {
-      for (const after of [
-        changelog("v0.1.0", "v0.1.1"),
-        base.replace("text", "a corrected text"),
-      ]) {
-        const run = detect(base, after, tagged, { released: "v0.1.1" });
-        expect(run.code).toBe(0);
-        expect(run.output).toBe("tag=\n");
-      }
+    test("editing under a released heading is not a release", () => {
+      const after = base.replace("text", "a corrected text");
+      const run = detect(base, after, tagged, { released: "v0.1.1" });
+      expect(run.code).toBe(0);
+      expect(run.output).toBe("tag=\n");
+    });
+
+    test.each([
+      ["with more in its heading", ["v0.1.1 (2026-12-20)", "v0.1.0"]],
+      ["gone", ["v0.1.0"]],
+      ["gone under a new one", ["v0.1.2", "v0.1.0"]],
+      ["under an older one", ["v0.1.0", "v0.1.1"]],
+    ])("a released version %s is refused", (_name, headings) => {
+      const run = detect(base, changelog(...headings), undefined, {
+        released: "v0.1.1",
+      });
+      expect(run.code).toBe(1);
+      expect(run.err).toMatch(/exactly so|out of order|renamed/);
+      expect(run.output).toBe("");
+    });
+
+    test("a new heading is the version and nothing else", () => {
+      const run = detect(base, changelog("v0.1.2 (soon)", "v0.1.1", "v0.1.0"));
+      expect(run.code).toBe(1);
+      expect(run.err).toContain('exactly "## v0.1.2"');
     });
 
     test("more entries under a top version that was never released release it", () => {
@@ -1130,21 +1146,32 @@ esac
       });
 
       test("a released version is not retried, and that is no failure", () => {
-        const tagged = retry(base, [elsewhere, noRelease], undefined, "v0.1.1");
+        const out = { match: "releases?per_page", out: "v0.1.1" };
+        const tagged = retry(base, [elsewhere, out], undefined, "v0.1.1");
         expect(tagged.code).toBe(0);
         expect(tagged.out).toContain(
           "v0.1.1 is not retried: tag v0.1.1 already exists",
         );
         expect(tagged.out).toContain("release tag: none");
         expect(tagged.output).toBe("tag=\n");
-        // A draft Release holds the name as well.
+      });
+
+      test("a version with a tag and no published Release, or a draft alone, is not taken for a released one", () => {
+        const stopped = retry(
+          base,
+          [elsewhere, noRelease],
+          undefined,
+          "v0.1.1",
+        );
+        expect(stopped.code).toBe(1);
+        expect(stopped.err).toContain("Re-run the failed jobs");
+        expect(stopped.err).toContain("merge the release pull request");
         const drafted = retry(base, [
           absent,
           { match: "releases?per_page", out: "991" },
         ]);
-        expect(drafted.code).toBe(0);
-        expect(drafted.out).toContain("a Release for v0.1.1 already exists");
-        expect(drafted.output).toBe("tag=\n");
+        expect(drafted.code).toBe(1);
+        expect(drafted.err).toContain("a Release for v0.1.1 already exists");
       });
 
       test("a version whose tag no release made is not taken for a released one", () => {
@@ -1306,7 +1333,7 @@ esac
         const run = imageVersion(
           [releasing],
           { EVENT: "workflow_dispatch" },
-          [elsewhere, noRelease],
+          [elsewhere, { ...noRelease, out: "v0.1.2" }],
           "v0.1.2",
         );
         expect(run.code).toBe(0);
@@ -2743,15 +2770,66 @@ echo "{\\"commit\\":\\"c\\",\\"images\\":{\\"control-host\\":$image,\\"worker\\"
       noRelease,
     ];
 
-    test.each([
-      ["this run's own tag", existing(sha, 77)],
-      ["a tag made by hand on the same commit", existing(sha)],
-    ])("goes on from %s, and writes nothing", (_name, replies) => {
-      const run = tagRun(replies);
+    test("goes on from this run's own tag, and writes nothing", () => {
+      const run = tagRun(existing(sha, 77));
       expect(run).toMatchObject({ code: 0, err: "" });
       expect(run.out).toContain(`v0.1.2 is already on ${sha}`);
       expect(run.calls.some((call) => call.includes("-X POST"))).toBe(false);
     });
+
+    test.each([
+      ["the commit that added the version", 0, "release"],
+      ["a later one", 1, "other"],
+    ])(
+      "a tag made by hand on the run's commit, %s: detect, free and tag go on only when release-tags.sh counts it",
+      (_name, later, counts) =>
+        sandbox((directory) => {
+          const repo = join(directory, "repo");
+          mkdirSync(repo);
+          const git = (...args: string[]) => {
+            const { exitCode, stdout, stderr } = Bun.spawnSync(
+              [
+                ...["git", "-c", "user.name=t", "-c", "user.email=t@t.invalid"],
+                ...args,
+              ],
+              { cwd: repo },
+            );
+            if (exitCode !== 0) throw new Error(`${stderr}`);
+            return `${stdout}`.trim();
+          };
+          git("init", "-q", "-b", "main");
+          git("remote", "add", "origin", ".");
+          git("commit", "-q", "--allow-empty", "-m", "first");
+          writeFileSync(join(repo, "CHANGELOG.md"), "## v0.1.2\n\ntext\n");
+          git("add", ".");
+          git("commit", "-qm", "release");
+          if (later) git("commit", "-q", "--allow-empty", "-m", "fix");
+          git("tag", "v0.1.2");
+          const head = git("rev-parse", "HEAD");
+          const calls = fakeGh(directory, existing(head));
+          const ask = (...args: string[]) =>
+            sh(
+              directory,
+              args,
+              {
+                EVENT: "workflow_dispatch",
+                TAG: "v0.1.2",
+                GITHUB_SHA: head,
+                AFTER: head,
+                GITHUB_RUN_ID: "77",
+              },
+              repo,
+            );
+          const tags = join(root, "scripts/lib/release-tags.sh");
+          expect(ask(tags, "is", "v0.1.2").out).toStartWith(counts);
+          for (const step of ["detect", "free", "tag"]) {
+            const run = ask(script("release-auto.sh"), step);
+            expect([step, run.code]).toEqual([step, later]);
+            if (later) expect(run.err).toContain("Release a higher number");
+          }
+          expect(calls().some((call) => call.includes("-X POST"))).toBe(false);
+        }),
+    );
 
     test.each([
       [
@@ -2774,20 +2852,6 @@ echo "{\\"commit\\":\\"c\\",\\"images\\":{\\"control-host\\":$image,\\"worker\\"
       expect(run.code).toBe(1);
       expect(run.err).toContain(why);
       expect(run.calls.some((call) => call.includes("-X POST"))).toBe(false);
-    });
-
-    test("the version is free with a tag made by hand on the same commit", () => {
-      const free = (replies: Reply[]) =>
-        sandbox((directory) => {
-          fakeGh(directory, replies);
-          return sh(directory, [script("release-auto.sh"), "free"], {
-            TAG: "v0.1.2",
-            GITHUB_SHA: sha,
-          });
-        });
-      expect(free(existing(sha)).code).toBe(0);
-      expect(free(existing("e".repeat(40))).code).toBe(1);
-      expect(free(existing(sha, 12)).code).toBe(1);
     });
 
     test("a ref that cannot be created fails and leaves nothing moved", () => {

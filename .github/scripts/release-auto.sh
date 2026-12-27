@@ -73,6 +73,25 @@ headings() {
   { git show "$1:CHANGELOG.md" 2>/dev/null || true; } | sed -n 's/^## \(v[^[:space:]]*\).*/\1/p'
 }
 
+# The versions whose heading is nothing but the version, as release-tags.sh
+# wants it on main.
+exact() {
+  { git show "$1:CHANGELOG.md" 2>/dev/null || true; } | sed -n 's/^## \(v[^[:space:]]*\)$/\1/p'
+}
+
+# Commit $2 keeps the heading of every release $1 lists, and the order of the
+# versions: release-tags.sh could not find the newest release otherwise.
+releases_kept() {
+  local version state order
+  for version in $(comm -23 <(exact "$1" | sort -u) <(exact "$2" | sort -u)); do
+    state="$(bash "$tags_script" is "$version" "$1")" || fail "could not read tag ${version}"
+    [ "$state" != release ] \
+      || fail "${version} was released, and CHANGELOG.md no longer has the heading \"## ${version}\", exactly so. Put its section back under it"
+  done
+  order="$(exact "$2" | { grep -xE 'v[0-9]+\.[0-9]+\.[0-9]+' || true; })"
+  [ "$order" = "$(sort -Vr <<<"$order")" ] || fail "the versions of CHANGELOG.md are out of order: put the newest first"
+}
+
 # The text under commit $1's heading of version $2.
 section() {
   { git show "$1:CHANGELOG.md" 2>/dev/null || true; } \
@@ -100,6 +119,7 @@ detect() {
     *) fail "no release is read from a ${EVENT} run" ;;
   esac
   if [ -n "$tag" ]; then
+    grep -qxF "$tag" <<<"$(exact "$AFTER")" || fail "the heading of ${tag} in CHANGELOG.md has to be exactly \"## ${tag}\""
     others="$(bash "$tags_script" others)" || fail "could not read the v* tags"
     [ -z "$others" ] || sed 's/^/::warning::not counted as a release: /' <<<"$others" >&2
   fi
@@ -111,9 +131,10 @@ detect() {
 
 # A manual run on main retries the top version heading when no run made it:
 # a release whose checks failed has no tag, and the push that fixes it adds
-# no heading. A version already tagged or released is not retried.
+# no heading. A published version is not retried; one with a tag or a Release
+# that is not out fails, and says how it goes on.
 detect_retry() {
-  local after="${AFTER:?}" top dup why
+  local after="${AFTER:?}" top dup why state
   [[ "$after" =~ ^[0-9a-f]{40}$ ]] || fail "'${after}' is not a commit"
   dup="$(headings "$after" | sort | uniq -d)"
   [ -z "$dup" ] || fail "CHANGELOG.md has more than one section for ${dup//$'\n'/, }"
@@ -123,8 +144,12 @@ detect_retry() {
   check_version "$top"
   why="$(taken "$top")"
   if [ -n "$why" ]; then
-    is_released "$top" || fail "$why"
-    echo "${top} is not retried: ${why}"
+    state="$(bash "$tags_script" published "$top")" || fail "could not read the release ${top}"
+    case "$state" in
+      release) echo "${top} is not retried: ${why}" ;;
+      *"Release is not published") fail "${top} has a tag and no published Release, so it is not out. Re-run the failed jobs of the Images run that made the tag, or give it up and merge the release pull request, which takes its entries into the next number" ;;
+      *) fail "$why" ;;
+    esac
     return 0
   fi
   # A retry releases main's head, so the pull requests merged after the
@@ -166,7 +191,9 @@ detect_push() {
       fi
       [ -z "$why" ] || fail "${added} appears where ${gone//$'\n'/, } was (${why}): a renamed section is not a release"
     fi
+    releases_kept "$before" "$after"
   else
+    releases_kept "$before" "$after"
     # The top section changed under its own heading: more entries for a version
     # whose release was refused. A released one's text may be corrected.
     [ -n "$top" ] && [ "$(section "$before" "$top")" != "$(section "$after" "$top")" ] || return 0
@@ -215,9 +242,10 @@ find_tag() {
 }
 
 # Prints why the version $1 cannot be released from this commit, nothing when
-# it can. A tag on this very commit that no run made is in nobody's way.
+# it can. A tag on this very commit that no run made is in nobody's way when it
+# counts as the release (release-tags.sh).
 taken() {
-  local tag="$1" sha="${AFTER:-${GITHUB_SHA:?}}" found
+  local tag="$1" sha="${AFTER:-${GITHUB_SHA:?}}" found state
   find_tag "$tag"
   if [ -n "$tag_at" ] && [ "$tag_at" != "$sha" ]; then
     echo "tag ${tag} already exists on another commit, ${tag_at}. Choose a higher number in the release pull request"
@@ -226,6 +254,13 @@ taken() {
   if [ -n "$tag_run" ]; then
     echo "tag ${tag} already exists, made by Images run ${tag_run}; a version is never released twice"
     return 0
+  fi
+  if [ -n "$tag_at" ]; then
+    state="$(bash "$tags_script" is "$tag" "$sha")" || fail "could not read tag ${tag}"
+    if [ "$state" != release ]; then
+      echo "tag ${tag} already exists on ${sha} and does not count as a release (${state#other: }). Release a higher number: release-pr.yml, run on main, opens the release pull request with one"
+      return 0
+    fi
   fi
   # A draft Release holds a tag name without a tag.
   found="$(gh api --paginate "repos/${repo}/releases?per_page=100" \
@@ -501,13 +536,13 @@ tag() {
   local tag="${TAG:?}" sha="${GITHUB_SHA:?}" run="${GITHUB_RUN_ID:?}" obj peeled message
   message="$(printf '%s\n\nCreated by the Images run %s after the release approval' "$tag" "$run")"
   find_tag "$tag"
-  if [ "$tag_at" = "$sha" ] && [[ -z "$tag_run" || "$tag_run" = "$run" ]]; then
-    # This run's own earlier attempt, or a tag somebody made right here. A
-    # tag of another run would be a second release of the version.
+  # This run's own earlier attempt, or a tag somebody made right here, which
+  # `free` lets pass only when it counts as the release.
+  if [ "$tag_at" != "$sha" ] || [ "$tag_run" != "$run" ]; then free; fi
+  if [ -n "$tag_at" ]; then
     echo "${tag} is already on ${sha}"
     return 0
   fi
-  free
   obj="$(gh api -X POST "repos/${repo}/git/tags" \
     -f tag="$tag" -f message="$message" -f object="$sha" -f type=commit \
     -f "tagger[name]=github-actions[bot]" \

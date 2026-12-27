@@ -143,6 +143,31 @@ test.each<[string, string, () => void, string]>([
   expect(ask("others")).toStartWith(`${tag}: `);
 });
 
+test.each<[string, () => void, string]>([
+  [
+    "a heading with more than the version",
+    () => commit("date", "v0.3.0", "v0.2.0 (2026-12-20)", "v0.1.0"),
+    'exactly "## v0.2.0"',
+  ],
+  [
+    "a section gone",
+    () => commit("drop", "v0.3.0", "v0.1.0"),
+    'exactly "## v0.2.0"',
+  ],
+  [
+    "the versions in another order",
+    () => commit("swap", "v0.3.0", "v0.1.0", "v0.2.0"),
+    "out of order",
+  ],
+])(
+  "no older release answers for one that main's CHANGELOG.md hides: %s",
+  (_name, make, fix) => {
+    make();
+    expect(() => ask("newest")).toThrow(fix);
+    expect(() => ask("newest")).toThrow("with a pull request");
+  },
+);
+
 /** `env` with a gh whose list of Releases is `releases`, or fails on null. */
 const withReleases = (
   releases: Record<string, "draft" | "published"> | null,
@@ -180,12 +205,11 @@ test("before-head passes over a release that holds HEAD, and one that is not pub
     expect(before(none)).toMatchObject({ code: 1, out: "" });
   }
   expect(run(clone, script, "newest").out).toBe("v0.3.0");
+  const published = [...withReleases(older), script, "newest-published"];
+  expect(run(clone, ...published).out).toBe("v0.3.0");
 });
 
-test("the upgrade test starts from the release before, not from a tag passed over", () => {
-  // Before the head being released, and higher than any release.
-  git(origin, "tag", "-a", "v9.9.9", "HEAD^", "-m", "by hand");
-  git(origin, "tag", "v0.3.0", "HEAD^");
+test("k8s-upgrade.yml starts from before-head's answer, and stops without one", () => {
   const clone = directory();
   git(clone, "clone", "-q", `file://${origin}`, ".");
   cpSync(script, join(clone, "scripts/lib/release-tags.sh"));
@@ -206,17 +230,10 @@ test("the upgrade test starts from the release before, not from a tag passed ove
       `GITHUB_OUTPUT=${join(clone, "output")}`,
       ...["bash", "-ec", step?.run ?? "exit 64"],
     );
-  // A Release somebody made does not make its tag count.
-  const made = {
-    "v9.9.9": "published",
-    "v0.3.0": "published",
-    "v0.1.0": "published",
-  } as const;
-  expect(from({ ...made, "v0.2.0": "published" })).toMatchObject({
+  expect(from({ "v0.1.0": "published" })).toMatchObject({
     code: 0,
-    out: 'from: ["v0.2.0"]',
+    out: 'from: ["v0.1.0"]',
   });
-  expect(from(made).out).toBe('from: ["v0.1.0"]');
   const unread = from(null);
   expect(unread.code).toBe(1);
   expect(unread.err).toContain("could not list the releases");

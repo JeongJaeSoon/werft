@@ -29,6 +29,10 @@ const tags = (command: string, repo: string) =>
  */
 export const newestRelease = (repo: string): string => tags("newest", repo);
 
+/** The same, of those whose GitHub Release is published (GH_REPO, GH_TOKEN). */
+export const newestPublished = (repo: string): string =>
+  tags("newest-published", repo);
+
 /** A line for each v* tag that is passed over, and why. */
 export const otherTags = (repo: string): string[] =>
   tags("others", repo).split("\n").filter(Boolean);

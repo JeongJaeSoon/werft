@@ -136,7 +136,7 @@ function fakeGh(answer: "tagged" | "untagged" | "down" | { script: string }) {
       ? answer.script
       : {
           // Every tag is on another commit than the one planned.
-          tagged: `case "$*" in */git/ref/tags/*) echo "commit ${"e".repeat(40)}" ;; esac`,
+          tagged: `case "$*" in */git/ref/tags/*) echo "commit ${"e".repeat(40)}" ;; */releases*) echo v0.2.0 ;; esac`,
           // No tag (a confirmed 404) and no Release.
           untagged:
             'case "$*" in */git/ref/tags/*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;; esac',

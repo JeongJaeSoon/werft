@@ -252,12 +252,26 @@ export function versionSection(changelog: string, version: string) {
   };
 }
 
-/** The entries of all of them by kind, the first one's first. */
+/** A section's lines, an entry with what is under it each. */
+const splitEntries = (lines: string[]): string[] =>
+  lines
+    .join("\n")
+    .split(/\n(?=- )/)
+    .filter((entry) => entry !== "");
+
+/**
+ * The entries of all of them by kind, the first one's first. One that several
+ * have comes once: a version may hold those of an unpublished one before it.
+ */
 export function joinSections(all: Sections[]): Sections {
   return new Map(
     SECTIONS.map((name): [string, string[]] => [
       name,
-      all.flatMap((sections) => sections.get(name) ?? []),
+      [
+        ...new Set(
+          all.flatMap((sections) => splitEntries(sections.get(name) ?? [])),
+        ),
+      ].flatMap((entry) => entry.split("\n")),
     ]).filter(([, entries]) => entries.length > 0),
   );
 }

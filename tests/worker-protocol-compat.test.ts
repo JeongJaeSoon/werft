@@ -116,7 +116,7 @@ describe("worker protocol against the baseline release", () => {
         git(dir, "clone", "-q", "--no-tags", ...depth, url, clone);
         const before = git(clone, "rev-parse", "--is-shallow-repository");
         expect(newestRelease(clone)).toBe("v0.2.0");
-        expect(git(clone, "tag")).toBe("v0.2.0");
+        expect(git(clone, "tag").split("\n")).toContain("v0.2.0");
         // A full clone keeps its history.
         expect(git(clone, "rev-parse", "--is-shallow-repository")).toBe(before);
       }

@@ -83,7 +83,7 @@ case "$args" in
   *"/git/tags/"*)
     id="\${args#*/git/tags/}"
     git -C "$FAKE/origin.git" for-each-ref --points-at "\${id%% *}" --format='%(*objectname) %(contents)' ;;
-  *"/releases?"*) ;;
+  *"/releases?"*) jq -r "\${!#}" <<<"[$(cat "$FAKE/releases")]" ;;
   *"/actions/workflows/images.yml/runs?"*) cat "$FAKE/running" 2>/dev/null || true ;;
   *"/pulls?state=open&base=main&head=o:release/next"*)
     if [ -f "$FAKE/pull.json" ]; then jq -s . "$FAKE/pull.json"; else echo '[]'; fi ;;
@@ -185,6 +185,15 @@ function scene() {
       PR_NUMBER: "7",
     });
   };
+  let published: string[] = [];
+  /** GitHub's published Releases. */
+  const publish = (...versions: string[]) => {
+    published = [...published, ...versions];
+    const list = published.map((tag_name, id) =>
+      JSON.stringify({ id, tag_name, draft: false }),
+    );
+    writeFileSync(join(dir, "releases"), list.join(","));
+  };
   /** The tag a release run makes on main's head. */
   const tag = (version: string) => {
     git(
@@ -217,8 +226,10 @@ function scene() {
     ),
   });
   tag("v1.2.3");
+  publish("v1.2.3");
 
   return {
+    publish,
     dir,
     main,
     git,
@@ -336,6 +347,7 @@ describe("the number", () => {
         fragments: [],
         taken: false,
         others: [],
+        unpublished: [],
       },
       "0123",
       "",
@@ -763,12 +775,57 @@ describe("the release pull request", () => {
     expect(s.check()).toEqual(passes("v1.3.0"));
   });
 
-  // Published or given up: its tag stays, so the number is used.
-  test("once tagged, the next one starts from that release and keeps its section", () => {
+  test("a version with a tag and no published Release keeps its section, and the next one has its entries, its kinds and its name", () => {
+    s.land({ "changelog.d/94S-2.md": fragment("맞지 않는 변경", "둘") });
+    refreshed();
+    s.merge();
+    s.tag("v1.3.0");
+    s.land({
+      "changelog.d/94S-3.md": fragment("그 밖", "셋"),
+      ...Object.fromEntries(
+        ["", ".en", ".ja"].map((language) => [
+          `${NOTE}/94S-3/upgrade-compose${language}.mdx`,
+          "#### 할 일\n\n`vPREVIOUS`에서 올린다.\n",
+        ]),
+      ),
+    });
+    // Its run may still publish it.
+    writeFileSync(join(s.dir, "running"), "https://example.invalid/run\n");
+    expect(refreshed()).toContain("the release of v1.3.0 still runs");
+    rmSync(join(s.dir, "running"));
+    refreshed();
+    expect(s.pull()?.title).toBe("chore(release): v1.4.0");
+    expect(s.pull()?.body).toContain("맞지 않는 변경(v1.3.0)이 있어");
+    expect(s.pull()?.body).toContain("**`v1.3.0`은 공개되지 않았습니다.**");
+    const two = "### 맞지 않는 변경\n\n- 둘\n\n";
+    expect(s.file("CHANGELOG.md")).toContain(
+      `## v1.4.0\n\n${two}### 그 밖\n\n- 셋\n\n## v1.3.0\n\n${two}## v1.2.3\n`,
+    );
+    // Installations are still on the published one.
+    expect(s.file(`${PAGE}.mdx`)).toContain("`v1.2.3`에서 올린다.");
+    s.edit(tick);
+    expect(s.check()).toEqual(passes("v1.4.0"));
+
+    // Refused before its tag, it is collected again, each entry once.
+    s.merge();
+    s.land({ "changelog.d/94S-4.md": fragment("그 밖", "넷") });
+    refreshed();
+    expect(s.pull()?.title).toBe("chore(release): v1.4.0");
+    expect(s.file("CHANGELOG.md")).toContain(
+      `## v1.4.0\n\n${two}### 그 밖\n\n- 넷\n- 셋\n\n## v1.3.0\n`,
+    );
+
+    // A list that cannot be read is no answer.
+    rmSync(join(s.dir, "releases"));
+    expect(s.refresh().code).toBe(1);
+  });
+
+  test("once published, the next one starts from that release and keeps its section", () => {
     s.land({ "changelog.d/94S-2.md": fragment("그 밖", "둘") });
     refreshed();
     s.merge();
     s.tag("v1.2.4");
+    s.publish("v1.2.4");
     expect(refreshed()).toContain("nothing to release");
     s.land({ "changelog.d/94S-3.md": fragment("그 밖", "셋") });
     refreshed();
@@ -800,6 +857,7 @@ describe("the size table", () => {
     taken: false,
     others: [],
     fragments: [],
+    unpublished: [],
   };
   const sizes = (text: string) => readSizes(text);
 

@@ -56,6 +56,7 @@ function run(...extra: string[]) {
 beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), "shipped-migrations-"));
   git("init", "-q");
+  git("remote", "add", "origin", ".");
   mkdirSync(join(dir, FOLDER, "meta"), { recursive: true });
   put(first, body);
   put("0002_b.sql", "CREATE TABLE b0 (id int);");

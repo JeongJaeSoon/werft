@@ -19,7 +19,8 @@
  *   bun .github/scripts/release-pr.ts notes vX.Y.Z
  *       prints that version's text for its GitHub Release
  *
- * It imports no package, so the job that may push installs none.
+ * All but `previous` and `notes` ask GitHub which releases are published
+ * (GH_REPO, GH_TOKEN). It imports no package, so the job that may push installs none.
  */
 import {
   existsSync,
@@ -37,6 +38,7 @@ import {
 } from "../../apps/docs/src/lib/upgrade-notes.ts";
 import {
   must,
+  newestPublished,
   newestRelease,
   otherTags,
 } from "../../scripts/lib/newest-release.ts";
@@ -45,6 +47,7 @@ import {
   fragmentNames,
   joinSections,
   parseSections,
+  type Sections,
   sectionLines,
   TO_DO,
   versionSection,
@@ -183,11 +186,17 @@ export type Plan = {
   others: string[];
   /** The kinds of each fragment, by its file's name. */
   fragments: { name: string; kinds: string[] }[];
+  /**
+   * The versions a release run tagged and nobody can install, after the newest
+   * published one. Installations skip them, so this release has their entries.
+   */
+  unpublished: { name: string; kinds: string[] }[];
 };
 
 /**
  * Changes the files of `root`, a checkout of main, into the release's. Every
- * input is read before anything is written.
+ * input is read before anything is written. `previous` is the newest release,
+ * published or not.
  */
 export function prepare(root: string, previous: string, body: string): Plan {
   const path = join(root, "CHANGELOG.md");
@@ -200,6 +209,13 @@ export function prepare(root: string, previous: string, body: string): Plan {
     );
   }
   const [unreleased] = pending;
+  const published = newestPublished(root);
+  const unpublished = listed
+    .slice(listed.indexOf(previous), listed.indexOf(published))
+    .map((name = "") => ({
+      name,
+      sections: versionSection(changelog, name).sections(),
+    }));
   const fragments = fragmentNames(root).map((name) => ({
     name,
     sections: parseSections(
@@ -212,6 +228,7 @@ export function prepare(root: string, previous: string, body: string): Plan {
     ...(unreleased === undefined
       ? []
       : [versionSection(changelog, unreleased).sections()]),
+    ...unpublished.map((version) => version.sections),
   ]);
   const others = otherTags(root);
   let computed = nextVersion(
@@ -229,7 +246,7 @@ export function prepare(root: string, previous: string, body: string): Plan {
   const decided = decide(computed, readChoice(body));
   const taken = isTagged(root, decided.version);
   const notes = readNotes(root);
-  const pages = pagesWithNotes(root, notes, previous);
+  const pages = pagesWithNotes(root, notes, published);
   const released = releasedDifferences(root, previous);
 
   writeFileSync(
@@ -242,6 +259,8 @@ export function prepare(root: string, previous: string, body: string): Plan {
   }
   for (const { name } of fragments) rmSync(join(root, FRAGMENT_DIR, name));
   for (const file of released) rmSync(join(root, file));
+  const kindsOf = (of: { name: string; sections: Sections }[]) =>
+    of.map(({ name, sections: own }) => ({ name, kinds: [...own.keys()] }));
   return {
     previous,
     computed,
@@ -249,10 +268,8 @@ export function prepare(root: string, previous: string, body: string): Plan {
     taken,
     ...(lost === undefined ? {} : { lost }),
     others,
-    fragments: fragments.map(({ name, sections: own }) => ({
-      name,
-      kinds: [...own.keys()],
-    })),
+    fragments: kindsOf(fragments),
+    unpublished: kindsOf(unpublished),
   };
 }
 
@@ -299,10 +316,11 @@ export function renderBody(
   sizes: { before: Sizes; now: Sizes },
 ): string {
   const choice = readChoice(old);
-  const why = plan.fragments.flatMap(({ name, kinds }) =>
-    kinds
-      .filter((kind) => (TO_DO as readonly string[]).includes(kind))
-      .map((kind) => `${kind}(${name.replace(/\.md$/, "")})`),
+  const why = [...plan.fragments, ...plan.unpublished].flatMap(
+    ({ name, kinds }) =>
+      kinds
+        .filter((kind) => (TO_DO as readonly string[]).includes(kind))
+        .map((kind) => `${kind}(${name.replace(/\.md$/, "")})`),
   );
   const reason =
     why.length > 0
@@ -322,6 +340,10 @@ export function renderBody(
       : [
           `**\`${plan.lost}\`은 건너뜁니다.** 그 번호로 병합했지만, 같은 이름의 태그가 이미 다른 commit에 있어 내지 못했습니다.`,
         ]),
+    ...plan.unpublished.map(
+      ({ name }) =>
+        `**\`${name}\`은 공개되지 않았습니다.** 태그만 있고 공개된 GitHub Release가 없습니다. 그 판의 항목을 이 판에 함께 담고 번호에도 셌습니다. 그 판을 이어서 내려면 그 Images run의 "Re-run failed jobs"를 누릅니다.`,
+    ),
     ...(plan.others.length === 0
       ? []
       : [
@@ -445,12 +467,12 @@ function refresh(root: string, sizesDir: string | undefined): void {
     console.log(`main is ${previous}; nothing to release`);
     return;
   }
-  // A version CHANGELOG.md lists and no tag has is one whose release still
-  // runs, or was refused. Only then may its entries go into the next one.
+  // A version CHANGELOG.md lists and nobody can install is one whose release
+  // still runs, or stopped. Only then may its entries go into the next one.
   const top = /^## (v\S+)$/m.exec(
     readFileSync(join(root, "CHANGELOG.md"), "utf8"),
   )?.[1];
-  if (top !== previous) {
+  if (top !== newestPublished(root)) {
     const commit = git("log", "-1", "--format=%H", "--", "CHANGELOG.md");
     const running = api(
       `repos/${repo}/actions/workflows/images.yml/runs?branch=main&per_page=100`,

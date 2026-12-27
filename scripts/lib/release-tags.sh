@@ -9,8 +9,8 @@
 #                            CHANGELOG.md that is a release, and has its tag here
 #   release-tags.sh published TAG  the same as `is`, but a release only once its
 #                            GitHub Release is published (GH_REPO, GH_TOKEN)
-#   release-tags.sh before-head  the same as `newest`, of the published ones
-#                            that do not hold HEAD
+#   release-tags.sh newest-published  the same as `newest`, of the published ones
+#   release-tags.sh before-head  the same, of those that do not hold HEAD
 #   release-tags.sh others   a line for each v* tag of origin passed over: one
 #                            of no version in CHANGELOG.md, or one that would
 #                            stand before the newest release
@@ -18,7 +18,9 @@
 # A release's tag is on the commit of main that released its version: that
 # commit's CHANGELOG.md lists the version first, and either it is the commit
 # that added the heading, or a release run made the tag (a retry releases a
-# later commit). A question that cannot be answered fails.
+# later commit). A question that cannot be answered fails, and so does every
+# one while main's CHANGELOG.md hides a release: its heading `## vX.Y.Z` gone
+# or changed, or the versions out of order. An older release would answer.
 set -euo pipefail
 
 scratch=""
@@ -51,19 +53,22 @@ open_history() {
   main="${as_of:-refs/heads/main}"
 }
 
-# Sets `listed` to the versions CHANGELOG.md of commit $1 lists, in order.
+# Sets `listed` to the versions CHANGELOG.md of commit $1 lists, in order, and
+# `headings` to its whole headings.
 read_listed() {
   local file text
   listed=""
+  headings=""
   file="$(git -C "$from" ls-tree --name-only "$1" CHANGELOG.md)" || die "could not read $1"
   [ -n "$file" ] || return 0
   text="$(git -C "$from" show "$1:CHANGELOG.md")" || die "could not read CHANGELOG.md of $1"
   listed="$(sed -n 's/^## \(v[^[:space:]]*\).*/\1/p' <<<"$text")"
+  headings="$(sed -n '/^## v/p' <<<"$text")"
 }
 
 # Sets `state` to what `is` prints of tag $1, and `commit` to its commit.
 classify() {
-  local tag="$1" ref="refs/tags/$1" found made
+  local tag="$1" ref="refs/tags/$1" found made on_main=""
   commit=""
   if ! git rev-parse --verify --quiet "$ref" >/dev/null; then
     found="$(git ls-remote origin "$ref")" || die "git ls-remote origin ${ref} failed"
@@ -89,18 +94,21 @@ classify() {
     return 0
   fi
   read_listed "$main"
-  if ! grep -qxF "$tag" <<<"$listed"; then
-    state="other: main's CHANGELOG.md does not list it"
-    return 0
-  fi
+  ! grep -qxF "## $tag" <<<"$headings" || on_main=1
   read_listed "$commit"
   if [ "$(sed -n 1p <<<"$listed")" != "$tag" ]; then
     state="other: ${commit} is not the commit that released it"
+    [ -n "$on_main" ] || state="other: main's CHANGELOG.md does not list it"
     return 0
   fi
   state=release
   made="$(git for-each-ref --format='%(objecttype) %(contents)' "$ref")"
   if [[ "$made" == "tag "* ]] && grep -q '^Created by the Images run [0-9][0-9]* ' <<<"$made"; then
+    [ -n "$on_main" ] || die "a release run made ${tag}, and main's CHANGELOG.md has no heading that is exactly \"## ${tag}\". Put its section back under that heading, in the order of the versions, with a pull request; then run this again"
+    return 0
+  fi
+  if [ -z "$on_main" ]; then
+    state="other: main's CHANGELOG.md does not list it"
     return 0
   fi
   if git -C "$from" rev-parse --verify --quiet "$commit^" >/dev/null; then
@@ -122,30 +130,53 @@ classify_published() {
   grep -qxF "$1" <<<"$published" || state="other: its Release is not published"
 }
 
+stable='s/^## \(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$/\1/p'
 versions() {
-  sed -n 's/^## \(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$/\1/p' CHANGELOG.md
+  sed -n "$stable" CHANGELOG.md
+}
+
+# Sets `tags` to every v* tag of origin.
+read_tags() {
+  tags="$(git ls-remote --refs origin 'refs/tags/v*')" || die "git ls-remote origin failed"
+  tags="$(sed 's|.*refs/tags/||' <<<"$tags")"
+}
+
+# Fails while main's CHANGELOG.md hides a release (see the top).
+no_release_hidden() {
+  local all tag tags
+  open_history
+  read_listed "$main"
+  all="$headings"
+  listed="$(sed -n "$stable" <<<"$all")"
+  [ "$listed" = "$(sort -Vr <<<"$listed")" ] \
+    || die "the versions of main's CHANGELOG.md are out of order. Put the newest first again with a pull request; then run this again"
+  read_tags
+  for tag in $tags; do
+    # `classify` fails for a release that main does not list.
+    grep -qxF "## $tag" <<<"$all" || classify "$tag"
+  done
 }
 
 newest() {
   local version
+  no_release_hidden
   for version in $(versions); do
-    if [ "${1:-}" = before-head ]; then classify_published "$version"; else classify "$version"; fi
+    if [ -n "${1:-}" ]; then classify_published "$version"; else classify "$version"; fi
     [ "$state" = release ] || continue
     if [ "${1:-}" = before-head ] && git merge-base --is-ancestor HEAD "$commit"; then continue; fi
     echo "$version"
     return 0
   done
-  [ "${1:-}" != before-head ] || die "no version of CHANGELOG.md before $(git rev-parse HEAD) has a release tag and a published Release"
+  [ -z "${1:-}" ] || die "no version of CHANGELOG.md$([ "$1" != before-head ] || echo " before $(git rev-parse HEAD)") has a release tag and a published Release"
   die "no version of CHANGELOG.md has a release tag"
 }
 
 others() {
   local tags tag version
-  tags="$(git ls-remote --refs origin 'refs/tags/v*')" || die "git ls-remote origin failed"
-  while IFS= read -r tag; do
-    [ -n "$tag" ] || continue
-    grep -qE "^## ${tag//./\\.}([[:space:]]|\$)" CHANGELOG.md || echo "${tag}: CHANGELOG.md does not list it"
-  done < <(sed 's|.*refs/tags/||' <<<"$tags")
+  read_tags
+  for tag in $tags; do
+    grep -qxF "## $tag" CHANGELOG.md || echo "${tag}: CHANGELOG.md does not list it"
+  done
   for version in $(versions); do
     classify "$version"
     case "$state" in
@@ -166,10 +197,10 @@ case "${1:-}" in
     echo "$state"
     ;;
   newest) newest ;;
-  before-head) newest before-head ;;
+  newest-published | before-head) newest "$1" ;;
   others) others ;;
   *)
-    echo "usage: release-tags.sh is TAG [COMMIT] | published TAG | newest | before-head | others" >&2
+    echo "usage: release-tags.sh is TAG [COMMIT] | published TAG | newest | newest-published | before-head | others" >&2
     exit 2
     ;;
 esac

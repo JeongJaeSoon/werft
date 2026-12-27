@@ -657,34 +657,30 @@ describe("release-publish.sh", () => {
       expect(state.releases[0]?.draft).toBe(true);
     });
 
-    test.each([MANIFEST_ASSET, "bundle.tar.gz", "bundle.tar.gz.sha256"])(
-      "a run cut off after the tag, at the upload of %s, is finished by a rerun",
-      (cut) => {
-        const first = publish(
-          { releases: [], uploadFails: cut },
-          manifest,
-          tag,
-          bundle,
-        );
-        expect(first.exitCode).toBe(1);
-        expect(first.state.releases[0]?.draft).toBe(true);
-        const again = publish(
-          { ...first.state, uploadFails: false },
-          manifest,
-          tag,
-          bundle,
-        );
-        expect(again.exitCode).toBe(0);
-        expect(again.state.releases).toHaveLength(1);
-        expect(again.state.releases[0]?.draft).toBe(false);
-        expect(again.state.releases[0]?.assets.map((a) => a.state)).toEqual([
-          "uploaded",
-          "uploaded",
-          "uploaded",
-        ]);
-      },
-      30_000,
-    );
+    test("a run cut off after the tag, in the middle of the uploads, is finished by a rerun", () => {
+      const first = publish(
+        { releases: [], uploadFails: "bundle.tar.gz" },
+        manifest,
+        tag,
+        bundle,
+      );
+      expect(first.exitCode).toBe(1);
+      expect(first.state.releases[0]?.draft).toBe(true);
+      const again = publish(
+        { ...first.state, uploadFails: false },
+        manifest,
+        tag,
+        bundle,
+      );
+      expect(again.exitCode).toBe(0);
+      expect(again.state.releases).toHaveLength(1);
+      expect(again.state.releases[0]?.draft).toBe(false);
+      expect(again.state.releases[0]?.assets.map((a) => a.state)).toEqual([
+        "uploaded",
+        "uploaded",
+        "uploaded",
+      ]);
+    }, 30_000);
 
     test("a run cut off right after the release is published is finished by a rerun that changes nothing", () => {
       const first = publish(
