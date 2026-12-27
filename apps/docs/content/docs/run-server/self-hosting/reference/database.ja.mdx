@@ -123,7 +123,7 @@ apiのheartbeatプール（`werft:api-heartbeat`）は、表のapiの値に加�
 <a id="migration이-잠그는-시간" />
 ## migrationによるロック時間
 
-古いmainから更新する場合、0127_session_provider_tokensはusage INSERT triggerを作って既存usageをbackfillし、0129_session_provider_tokens_capは合計をJavaScriptの安全な整数範囲に制限するtriggerへ置き換えます。0169_usage_breakdown_rollupはSHARE lockでusage INSERTを止めてセッション・モデル集計をbackfillするため、データ量によって書き込み停止が長くなります。適用済みの3つは再実行されません。未適用なら保守時間とDB量を確認し、変更履歴のバージョン別手順に従ってください。
+v0.7.0のmigrationは、空のDBか、v0.6.21まで更新したDBからだけ始まります。v0.6.21までのmigrationは1つのファイルにまとまり、空のDBでだけ実行されます。v0.6.21から来たDBでは実行されません。それ以外のDBでは、表をロックしたり変更したりする前に止まり、先に何をすべきかを知らせます。
 
 migrateのSQL上限は各300秒です。手動db:migrateとHelm hookなどが重なった場合、後の処理は先の終了を待ち、残りだけを適用します。Helm hook Jobはmigrate.activeDeadlineSeconds（既定600秒）で終了します。成長する表のindexはCREATE INDEX CONCURRENTLYで書き込みを止めずに作成します。300秒を超えそうなmigrationはrelease notesで告知します。CONCURRENTLYは開始時に開いていたtransactionの終了を待つため、運用者のpsqlでBEGINを開いたままだとその分遅れます。
 

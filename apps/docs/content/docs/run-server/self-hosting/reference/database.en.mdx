@@ -123,7 +123,7 @@ The api's heartbeat pool (`werft:api-heartbeat`) sets `lock_timeout` to 2 second
 <a id="migration이-잠그는-시간" />
 ## Locks during migrations
 
-When upgrading an old main installation, `0127_session_provider_tokens` creates a usage INSERT trigger and then backfills existing usage. `0129_session_provider_tokens_cap` replaces the trigger to keep totals within JavaScript's safe integer limit. `0169_usage_breakdown_rollup` backfills session and model aggregates while a SHARE lock blocks usage INSERTs; large datasets can therefore cause a long write interruption. These three migrations do not run again if already applied. If they are pending, check your maintenance window and database size, then follow the version-specific actions in the changelog.
+The migrations of v0.7.0 start only from an empty database or one that v0.6.21 has migrated. Every migration up to v0.6.21 is now one file, which runs only on an empty database; a database that comes from v0.6.21 never runs it. On any other database the migration stops before it locks or changes a table, and says what to do first.
 
 The migrate job allows up to 300 seconds per statement. If two migrations overlap (for example, a manual `db:migrate` and a Helm hook Job), the second waits for the first to finish, then applies only the remaining migrations. The Helm hook Job stops after `migrate.activeDeadlineSeconds` (600 seconds by default). Migrations that add indexes to growing tables use `CREATE INDEX CONCURRENTLY` to avoid blocking writes. If a migration could exceed 300 seconds on a large table, its release notes call this out. A `CONCURRENTLY` index waits for all transactions that were open when it started to finish. A long-running operator transaction (an open `BEGIN` in `psql`) delays it accordingly.
 
