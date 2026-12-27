@@ -8,7 +8,8 @@
 #           the release to make; none means an ordinary merge. Anything that is
 #           not one clean new heading fails, and so does a release commit that
 #           still holds changelog fragments (changelog.d/*.md other than
-#           README.md): changelog-release.ts collects them into the heading.
+#           README.md) or upgrade notes (apps/docs/content/upgrade.d/):
+#           changelog-release.ts collects them into the heading and the pages.
 #           A retry is refused on a fragment too.
 #           EVENT workflow_dispatch (a retry of a release whose run failed):
 #           AFTER's top `## vX.Y.Z` heading, unless its tag or its Release
@@ -146,16 +147,16 @@ detect_push() {
 }
 
 fragment_names() {
-  { git ls-tree --name-only "$1:changelog.d" 2>/dev/null || true; } | { grep -vxF README.md || true; } | sort
+  git ls-tree --name-only "$1" changelog.d/ apps/docs/content/upgrade.d/ | { grep -vxF changelog.d/README.md || true; }
 }
 
 # A fragment in the commit released as $2 is an entry of that release missing
-# from its section.
+# from its section, or from the upgrade pages.
 fragments_collected() {
   local left
   left="$(fragment_names "$1")"
   [ -z "$left" ] \
-    || fail "the commit released as $2 still holds changelog fragments (changelog.d/: ${left//$'\n'/, }); a release pull request runs .github/scripts/changelog-release.ts $2, and after a refusal they are moved into the $2 section"
+    || fail "the commit released as $2 still holds changelog fragments or upgrade notes (${left//$'\n'/, }); a release pull request runs .github/scripts/changelog-release.ts $2, and after a refusal changelog fragments are moved into the $2 section by hand before it runs again"
 }
 
 # Prints why the version $1 is taken, nothing when it is free. Only a

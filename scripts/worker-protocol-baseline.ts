@@ -24,8 +24,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { deleteStale } from "./lib/worker-protocol-accepted.ts";
 import {
   type ContractsModule,
+  compatibilityProblems,
   describeProtocol,
   type Protocol,
   sameProtocol,
@@ -48,6 +50,7 @@ function run(command: string, args: string[], cwd: string): string {
 async function describeTree(
   root: string,
   release: string | null,
+  responses?: "output",
 ): Promise<Protocol> {
   const contracts = (await import(
     join(root, "packages/contracts/src/index.ts")
@@ -61,10 +64,12 @@ async function describeTree(
     Bun.resolveSync("zod", join(root, "packages/contracts"))
   );
   const commit = run("git", ["rev-parse", "HEAD"], root);
-  return describeProtocol(contracts as ContractsModule, z, {
-    release,
-    commit,
-  });
+  return describeProtocol(
+    contracts as ContractsModule,
+    z,
+    { release, commit },
+    responses,
+  );
 }
 
 /** `revision`'s protocol, read from a temporary worktree with its own dependencies. */
@@ -174,6 +179,12 @@ async function main() {
   console.log(
     `wrote ${BASELINE_FILE} (${protocol.release ?? "unreleased"} ${protocol.commit})`,
   );
+  const stale = deleteStale(
+    compatibilityProblems(protocol, await describeTree(REPO, null, "output")),
+  );
+  if (stale.length > 0) {
+    console.log(`deleted accepted differences: ${stale.join(", ")}`);
+  }
 }
 
 if (import.meta.main) {
