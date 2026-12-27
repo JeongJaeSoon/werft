@@ -13,6 +13,7 @@ import { MAX_TURN_SECONDS_MAX } from "../api/installation-config.ts";
 import {
   pendingQuestionSchema,
   type permissionClassifierSchema,
+  workingFolderSchema,
 } from "../api/pending.ts";
 import {
   PERMISSION_RULE_MAX_LENGTH,
@@ -1306,6 +1307,8 @@ export const allowCheckRequestSchema = workerScopeSchema
     request_id: requestIdSchema,
     tool_call_id: z.string().min(1).max(512),
     input_hash: sha256HexSchema,
+    // Where the call is made, for a grant that named its `folder`.
+    folder: workingFolderSchema.optional(),
   })
   .strict();
 export const allowCheckResponseSchema = z

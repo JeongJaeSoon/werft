@@ -487,6 +487,8 @@ export type SessionAllowInput = {
   allow: "session" | "grant";
   /** The call's input hash: a grant allows only the call it was asked for. */
   inputHash: string;
+  /** Where the call is made: a grant that names its folder allows it there. */
+  folder?: string | null;
   /**
    * An older worker's /session-allow, which asks before the report of a
    * grant it spent lands: only a grant it gave up keeps a parked allow from

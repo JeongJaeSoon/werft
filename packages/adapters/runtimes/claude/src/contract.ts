@@ -95,6 +95,14 @@ const CANCELLED: Record<CancelReason, string> = {
   refused: "The answer could not be applied",
 };
 
+function shownFolder(folder: string | null) {
+  const shown = redactValue(folder);
+  return {
+    folder: shown,
+    ...(shown === folder ? {} : { folderHidden: true as const }),
+  };
+}
+
 export type ClaudeProfileConfig = Pick<
   Extract<ClaudeRuntimeConfig, { mode: "new" }>,
   | "appendSystemPrompt"
@@ -742,7 +750,7 @@ class ClaudeContractRun implements AgentRun {
       askedAt,
       ...view,
       ...(view.kind === "permission" && request.folder !== undefined
-        ? { folder: redactValue(request.folder) }
+        ? shownFolder(request.folder)
         : {}),
       ...(view.kind === "permission" && shown.length > 0
         ? { rememberOffer: shown }

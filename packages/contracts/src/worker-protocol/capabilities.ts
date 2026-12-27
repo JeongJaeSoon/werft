@@ -225,6 +225,12 @@ export const workerCapabilitiesSchema = z
      * to pick one with.
      */
     file_check: z.literal(true).optional(),
+    /**
+     * A claim's grant may carry `folder`, and the worker spends it only on the
+     * call made there. A worker without the key is not handed such a grant,
+     * and asks again.
+     */
+    grant_folder: z.literal(true).optional(),
   })
   .strict();
 

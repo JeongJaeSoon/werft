@@ -93,6 +93,7 @@ import {
   openInterruptQuery,
   turnInterruptPending,
 } from "./turn-interrupts.ts";
+import { allowFolder } from "./unspent-grants.ts";
 
 const CANCELLED_BEFORE_ANSWER = {
   park: "the turn was parked before the answer reached the request",
@@ -589,6 +590,7 @@ export function createPostgresWorkerPendingStore(
         const [row] = await tx
           .select({
             kind: pendingRequests.kind,
+            payload: pendingRequests.payload,
             answer: pendingRequests.answer,
             subject: grant
               ? pendingRequests.allowSubject
@@ -666,6 +668,7 @@ export function createPostgresWorkerPendingStore(
               row.settledAt === null &&
               row.settledReason !== ALLOW_WITHDRAWN &&
               row.inputHash === input.inputHash &&
+              madeWhereAllowed(row, input.folder) &&
               (await grantUnspent(
                 tx,
                 fence,
@@ -1168,6 +1171,16 @@ export function createPostgresWorkerPendingStore(
       });
     },
   };
+}
+
+// Whether the call is made in the folder its allow is for. An allow that names
+// none passes here: a worker that compares folders never spends one.
+function madeWhereAllowed(
+  row: { payload: unknown; answer: unknown },
+  folder: string | null | undefined,
+): boolean {
+  const allowed = allowFolder(row.payload, row.answer);
+  return allowed === undefined || (allowed !== null && allowed === folder);
 }
 
 // The grant a parked allow left for turn `turnId`, carried by this attempt's

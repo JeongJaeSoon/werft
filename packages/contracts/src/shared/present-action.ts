@@ -302,7 +302,7 @@ export const WORKSPACE_ROOT = ".";
  * Whether what the call does depends on the folder it is made in. A file tool
  * given a whole path does not: a folder beside that path would only mislead.
  */
-function dependsOnFolder(tool: string, input: unknown): boolean {
+export function dependsOnFolder(tool: string, input: unknown): boolean {
   switch (tool) {
     case "Bash":
     case "Monitor":
@@ -320,6 +320,23 @@ function dependsOnFolder(tool: string, input: unknown): boolean {
     default:
       return false;
   }
+}
+
+/**
+ * Whether an allow given for a call made in `given` is for the same call made
+ * in `now`. A folder outside the workspace (null), or one nobody named, is
+ * not known to be the same one.
+ */
+export function allowCoversFolder(
+  tool: string,
+  input: unknown,
+  given: string | null | undefined,
+  now: string | null | undefined,
+): boolean {
+  return (
+    !dependsOnFolder(tool, input) ||
+    (typeof given === "string" && given === now)
+  );
 }
 
 /** A folder on one line, with what a person would not see spelled out. */

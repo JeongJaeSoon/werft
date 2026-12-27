@@ -1564,6 +1564,7 @@ export function createWorkerGateway(
         turnId: request.turn_id,
         allow: request.allow,
         inputHash: request.input_hash,
+        ...(request.folder === undefined ? {} : { folder: request.folder }),
         ...(olderWorker ? { olderWorker: true as const } : {}),
       });
     const limited = (dimension: CallerLimitDimension): AllowCheckResponse => ({

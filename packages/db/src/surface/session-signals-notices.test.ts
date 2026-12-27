@@ -22,6 +22,8 @@ import {
 import { type RoutineWorld, routineWorld } from "../testing/routines.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { slackSessionThreadNotices } from "./model-cut-notices.ts";
+import { withoutClosedSession } from "./session-signals-notices.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import { surelyOpensSession } from "./surely-opens-session.ts";
 
 let client: PGlite;
@@ -300,8 +302,7 @@ describe("whether the message names the session", () => {
     });
   });
 
-  test("one an admin hid is named to no one", async () => {
-    await member("U0ADMIN");
+  const hide = async () => {
     // What hid it is not under test; skip its keys.
     await client.exec("SET session_replication_role = replica");
     await client.query(
@@ -309,7 +310,55 @@ describe("whether the message names the session", () => {
       [world.sessionId, randomUUID()],
     );
     await client.exec("SET session_replication_role = origin");
+  };
+
+  test("one an admin hid is named to no one", async () => {
+    await member("U0ADMIN");
+    await hide();
     expect((await bodies()).get("U0ADMIN")).not.toHaveProperty("session_id");
+  });
+
+  test("it is judged again as the message goes out: named while it still opens, and told without it once it was kept to another or hidden", async () => {
+    const going = async () =>
+      (
+        await createPostgresSlackOutboxStore(db).claim({
+          limit: 10,
+          leaseMs: 30_000,
+        })
+      )
+        .filter((claim) => claim.kind === "agent_admin_dm")
+        .map((claim) => [claim.channelId, claim.body.session_id]);
+    const again = async (change: () => Promise<unknown>) => {
+      await client.query("DELETE FROM session_signal_windows");
+      await client.query("DELETE FROM slack_outbox");
+      expect((await bodies()).get("U0ADMIN")?.session_id).toBe(world.sessionId);
+      await change();
+      return going();
+    };
+    await member("U0ADMIN");
+    const holder = await member("U0HOLDER", false);
+    await heldBy(holder);
+    expect(await again(async () => {})).toEqual([["U0ADMIN", world.sessionId]]);
+    expect(await again(() => share("private"))).toEqual([
+      ["U0ADMIN", undefined],
+    ]);
+    await client.query("DELETE FROM session_shares");
+    expect(await again(hide)).toEqual([["U0ADMIN", undefined]]);
+  });
+
+  test("a message whose session cannot be judged as it goes out is told without it", async () => {
+    const row = {
+      agentId: world.agentId,
+      workspaceId: world.workspaceId,
+      body: { text: "told", session_id: world.sessionId },
+      dedupeKey: `session-signals:${world.sessionId}:not-a-person:1`,
+    };
+    const { body } = await withoutClosedSession(db, row);
+    expect(body).toMatchObject({ text: "told" });
+    expect("session_id" in body).toBe(false);
+    // Any other message keeps the session it names.
+    const other = { ...row, dedupeKey: "isolation-lowered:x" };
+    expect(await withoutClosedSession(db, other)).toBe(other);
   });
 
   test("an admin Slack says is a guest is told without it", async () => {

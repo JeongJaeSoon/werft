@@ -19,6 +19,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import {
+  createPostgresApiConnectionRequests,
   createPostgresWorkerPendingStore,
   recordEgressDenial,
 } from "./index.ts";
@@ -302,6 +303,52 @@ describe("what the egress proxy refused", () => {
     const before = await counts(run);
     await report(undefined, randomBytes(32));
     expect(await counts(run)).toEqual(before);
+  });
+});
+
+describe("what the server refused on an API connection or at the GitHub API", () => {
+  test("is one signal in each five seconds from an address's first, whatever the reason and method, though every call is counted on its row", async () => {
+    const run = await running();
+    const store = createPostgresApiConnectionRequests(db, () => {
+      throw new Error("no key is read for a refusal");
+    });
+    const caller = {
+      sessionId: run.sessionId,
+      attemptId: run.scope.attempt_id,
+      turnId: null,
+    } as Parameters<typeof store.refused>[0];
+    const refuse = (host: string, reason: string, method = "POST") =>
+      store.refused(caller, {
+        host,
+        port: 443,
+        reason,
+        method,
+      } as Parameters<typeof store.refused>[1]);
+    /** Everything kept so far, `seconds` older. */
+    const age = (seconds: number) =>
+      client.query(
+        "UPDATE egress_denials SET created_at = created_at - make_interval(secs => $1), first_at = first_at - make_interval(secs => $1), last_at = last_at - make_interval(secs => $1)",
+        [seconds],
+      );
+    for (let time = 0; time < 10; time += 1) {
+      await refuse("api.github.com", "github_api_only");
+    }
+    await refuse("api.github.com", "method", "DELETE");
+    expect(await counts(run)).toEqual({ ...NONE, egress: 1 });
+    await refuse("api.example.com", "method");
+    expect(await counts(run)).toEqual({ ...NONE, egress: 2 });
+    await age(5);
+    await refuse("api.github.com", "github_api_only");
+    await refuse("api.github.com", "github_api_only");
+    expect(await counts(run)).toEqual({ ...NONE, egress: 3 });
+    // Nothing that is refused is left off the session's own list.
+    const kept = await client.query<{ host: string; count: number }>(
+      "SELECT host, sum(count)::int AS count FROM egress_denials GROUP BY host ORDER BY host",
+    );
+    expect(kept.rows).toEqual([
+      { host: "api.example.com", count: 1 },
+      { host: "api.github.com", count: 13 },
+    ]);
   });
 });
 

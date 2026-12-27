@@ -96,7 +96,7 @@ import {
 import { egressCaKeyRewrap } from "./sessions/egress-ca.ts";
 import {
   type EgressDenialReport,
-  keepEgressDenial,
+  keepOwnRefusal,
   recordEgressDenial as recordEgressDenialWith,
 } from "./sessions/egress-denials.ts";
 import {
@@ -875,7 +875,7 @@ export const createPostgresApiConnectionRequests = (
   }),
   // A refusal goes on the sessions' own list, which only they write.
   async refused({ sessionId, attemptId, turnId }, { method, ...refusal }) {
-    await keepEgressDenial(
+    await keepOwnRefusal(
       db,
       {
         sessionId,

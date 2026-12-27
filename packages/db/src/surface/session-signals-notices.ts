@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import { DEFAULT_USER_LOCALE, type UserLocale } from "@werft-ai/contracts";
 import {
   type SessionSignalCounts,
+  type SurfaceOutboxEntry,
   sessionSignalsDmKey,
+  sessionSignalsDmReader,
   sessionSignalsDmText,
 } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
@@ -12,6 +14,29 @@ import { agents, sessions, slackOutbox } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { agentAdminsInSlack } from "./agent-admin-dms.ts";
 import { surelyOpensSession } from "./surely-opens-session.ts";
+
+/**
+ * A row as it goes out now: a message of `enqueueSignalDms` stops naming its
+ * session once its reader is not sure to open it any more.
+ */
+export async function withoutClosedSession<
+  T extends Pick<
+    SurfaceOutboxEntry,
+    "agentId" | "body" | "dedupeKey" | "workspaceId"
+  >,
+>(db: Database, row: T): Promise<T> {
+  const userId = sessionSignalsDmReader(row.dedupeKey);
+  const { session_id: sessionId, ...body } = row.body;
+  if (userId === null || sessionId === undefined) return row;
+  const { agentId, workspaceId } = row;
+  const opens = await surelyOpensSession(db, {
+    sessionId,
+    workspaceId,
+    agentId,
+    userId,
+  }).catch(() => false);
+  return opens ? row : { ...row, body };
+}
 
 /**
  * The direct message to every admin of the session's agent that much was

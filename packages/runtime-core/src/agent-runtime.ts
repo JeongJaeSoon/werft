@@ -30,9 +30,14 @@ export type CarriedAnswers = {
   /**
    * Allowed: the run sends the main thread's next same call to the host as a
    * `refusedBefore` ask instead of to auto mode, once; one the host does not
-   * allow there stays refused as those below do.
+   * allow there stays refused as those below do. `folder` is where the person
+   * was shown the call made, absent when nobody said: a call that depends on
+   * its folder and is made in another goes to a person as a new ask.
    */
-  refusedCallAllows?: readonly string[];
+  refusedCallAllows?: readonly {
+    inputHash: string;
+    folder?: string | null | undefined;
+  }[];
   /**
    * Denied, not answered in time, or allowed by someone who may no longer
    * approve: refused, asking neither auto mode nor the host, until an input

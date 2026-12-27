@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { listPendingRequestsResponseSchema } from "../api/pending.ts";
 import {
+  allowCoversFolder,
   CONFIRMED_ANSWER_REQUEST_TOOL,
   CONFIRMED_HAND_OFF_REQUEST_TOOL,
   presentPendingRequest,
@@ -8,6 +9,23 @@ import {
   writesToAgent,
   writingToAgent,
 } from "./present-action.ts";
+
+test("an allow covers the call in the folder it was given for; one outside the workspace or not named covers none, and a call no folder changes is covered anywhere", () => {
+  const bash = (given?: string | null, now?: string | null) =>
+    allowCoversFolder("Bash", { command: "ls" }, given, now);
+  expect(bash("api", "api")).toBe(true);
+  expect(bash(".", ".")).toBe(true);
+  expect(bash("api", ".")).toBe(false);
+  expect(bash("api", undefined)).toBe(false);
+  expect(bash(undefined, "api")).toBe(false);
+  expect(bash(undefined, undefined)).toBe(false);
+  expect(bash(null, null)).toBe(false);
+  const read = (file_path: string) =>
+    allowCoversFolder("Read", { file_path }, "api", "web");
+  expect(read("/etc/hosts")).toBe(true);
+  expect(read("a.ts")).toBe(false);
+  expect(allowCoversFolder("WebFetch", {}, undefined, undefined)).toBe(true);
+});
 
 describe("presentPendingRequest", () => {
   test("names what a command does and to what", () => {

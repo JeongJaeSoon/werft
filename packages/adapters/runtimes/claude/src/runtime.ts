@@ -10,16 +10,22 @@ import {
   type SpawnedProcess,
   type SpawnOptions,
 } from "@anthropic-ai/claude-agent-sdk";
-import { WERFT_MCP_SERVER } from "@werft-ai/contracts";
+import {
+  allowCoversFolder,
+  dependsOnFolder,
+  WERFT_MCP_SERVER,
+} from "@werft-ai/contracts";
 import type {
   RuntimeProcessObserver,
   ToolDecisionObserver,
 } from "@werft-ai/runtime-core";
 import {
+  ALLOWED_ELSEWHERE,
   allowedNote,
   CARRIED,
   ClassifierGrants,
   classifierOf,
+  ELSEWHERE,
   heldAsk,
   refusedAtLimit,
   refusedByPeople,
@@ -518,7 +524,11 @@ export function buildSdkOptions(
       grants.refuse(key);
       return {};
     }
-    grants.allow(key, decision.approval);
+    grants.allow(
+      key,
+      decision.approval,
+      dependsOnFolder(tool, toolInput) ? folder : undefined,
+    );
     untold.set(input.tool_use_id, null);
     return {
       hookSpecificOutput: {
@@ -591,7 +601,11 @@ export function buildSdkOptions(
       // refused the same call.
       const key = grants.keyOf(tool, toolInput, options.agentID);
       const granted = grants.take(options.toolUseID, key);
-      if (granted !== undefined && granted !== CARRIED) {
+      if (
+        granted !== undefined &&
+        granted !== CARRIED &&
+        granted !== ELSEWHERE
+      ) {
         decisions.decide({
           toolUseId: options.toolUseID,
           tool,
@@ -615,16 +629,18 @@ export function buildSdkOptions(
         // The engine says a rule would grant more than this ask's own verb.
         // An allow carried for a refused call is for that call alone.
         const suggestedRules =
-          options.suppressAlwaysAllowRule || granted === CARRIED
+          options.suppressAlwaysAllowRule || granted !== undefined
             ? []
             : offerableRules(options.suggestions, permittedTools, {
                 tool,
                 input: toolInput,
               });
         const classifier =
-          config.classifierApproval === true
-            ? refusedAtLimit(options)
-            : undefined;
+          granted === ELSEWHERE
+            ? ALLOWED_ELSEWHERE
+            : config.classifierApproval === true
+              ? refusedAtLimit(options)
+              : undefined;
         const folder = folders.get(options.toolUseID);
         const decision = await hooks.onPermission({
           ...(folder === undefined ? {} : { folder }),
@@ -635,7 +651,9 @@ export function buildSdkOptions(
           toolUseId: options.toolUseID,
           ...(suggestedRules.length === 0 ? {} : { suggestedRules }),
           ...(classifier === undefined ? {} : { classifier }),
-          ...(heldAsk(options) ? { held: true as const } : {}),
+          ...(granted === ELSEWHERE || heldAsk(options)
+            ? { held: true as const }
+            : {}),
           ...(granted === CARRIED ? { refusedBefore: true as const } : {}),
         });
         allowed = decision.behavior === "allow";
@@ -775,9 +793,12 @@ export function buildSdkOptions(
               // A person allowed this call once after auto mode refused it:
               // asking sends it to canUseTool, which spends the allow, in
               // place of the check that refused it. Rules still come first.
+              // Made in another folder, it is asked of a person there.
               if (
                 grantKey !== null &&
-                grants.reserve(grantKey, input.tool_use_id)
+                grants.reserve(grantKey, input.tool_use_id, (given) =>
+                  allowCoversFolder(toolName, toolInput, given, folder),
+                )
               ) {
                 return {
                   hookSpecificOutput: {

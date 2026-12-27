@@ -186,6 +186,7 @@ import { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
 import { markFeetDue, postFootOf } from "./post-foot.ts";
 import { progressDue } from "./progress-due.ts";
 import { goOnCard } from "./reasked-cards.ts";
+import { withoutClosedSession } from "./session-signals-notices.ts";
 import {
   slackTurnNoteColumns,
   turnRequesterId,
@@ -2190,7 +2191,9 @@ export function createPostgresSlackOutboxStore(
                WHERE ct.id = ${t.conversationTurnId}))
           )`,
         });
-      return rows
+      const going: typeof rows = [];
+      for (const row of rows) going.push(await withoutClosedSession(db, row));
+      return going
         .sort((a, b) => a.seq - b.seq)
         .map(({ seq: _, claimToken, attempts, ...row }) => ({
           ...row,

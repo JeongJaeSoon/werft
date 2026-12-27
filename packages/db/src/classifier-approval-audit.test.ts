@@ -582,6 +582,57 @@ describe("allows a resumed turn or another session may not use", () => {
     );
   });
 
+  test("a parked allow is handed with the folder its person was shown; one that names none, or kept for the session, goes as before", async () => {
+    const run = await running();
+    const bash = (command: string) => ({
+      kind: "permission" as const,
+      tool: "Bash",
+      input: { command },
+    });
+    const shown = await register(run, { ...bash("ls"), folder: "api" });
+    const unsaid = await register(run, bash("pwd"), OTHER_HASH);
+    const whole = await register(
+      run,
+      {
+        kind: "permission",
+        tool: "Read",
+        input: { file_path: "/etc/hosts" },
+        folder: "api",
+      },
+      "e".repeat(64),
+    );
+    const kept = await register(
+      run,
+      {
+        ...bash("git status"),
+        folder: "api",
+        remember_offer: [{ tool_name: "Bash", rule_content: "git status:*" }],
+      },
+      "f".repeat(64),
+    );
+    const all = [shown, unsaid, whole, kept];
+    await park(run, all);
+    for (const request_id of all) {
+      await answer(run, {
+        request_id,
+        decision: "allow",
+        ...(request_id === kept ? { remember: "session" as const } : {}),
+      });
+    }
+    const folders = async (capabilities: WorkerCapabilities) =>
+      new Map(
+        (await claimAgain(run.sessionId, capabilities)).claimed.grants?.map(
+          (grant) => [grant.request_id, grant.folder],
+        ),
+      );
+    const others = [unsaid, whole, kept].map(
+      (id) => [id, undefined] as [string, undefined],
+    );
+    expect(await folders({ grant_policy: true, grant_folder: true })).toEqual(
+      new Map([[shown, "api"], ...others]),
+    );
+  });
+
   test("an allow kept for one session covers no call of another", async () => {
     const offer = [{ tool_name: "Bash", rule_content: "git status:*" }];
     const mine = await running();
