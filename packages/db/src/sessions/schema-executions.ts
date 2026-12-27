@@ -48,7 +48,7 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
-import { bytea } from "../schema-shared.ts";
+import { bytea, retireColumns } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { receipts, sessions, turns } from "./schema.ts";
 
@@ -518,7 +518,7 @@ export const providerUsage = pgTable(
     // nothing (a connection that declared `billing: none`), not because the
     // model has no list price. False in every row from before.
     adminZeroed: boolean("admin_zeroed").notNull().default(false),
-    // Unused: model_calls has it. Kept while an older image may write it.
+    // Unused: model_calls has it. Kept while an older image names it.
     firstHeaderMs: integer("first_header_ms"),
     recordedAt: timestamp("recorded_at", { withTimezone: true })
       .notNull()
@@ -537,6 +537,8 @@ export const providerUsage = pgTable(
     check("provider_usage_cost_usd_nonneg", sql`${table.costUsd} >= 0`),
   ],
 );
+
+retireColumns(providerUsage, "firstHeaderMs");
 
 // The one launch registry: a row is the reserved slot, and it carries the
 // hash of the one-time nonce the worker trades for its binding. The row is
@@ -1339,8 +1341,7 @@ export const providerConnections = pgTable(
     modelFamilies: jsonb("model_families").$type<Record<string, unknown>>(),
     /**
      * Unused: the operator's old judgement of the engine's auto mode
-     * classifier over this connection. Nothing reads or writes it any more;
-     * kept so no migration drops data.
+     * classifier over this connection. Kept while an older image names it.
      */
     autoMode: text("auto_mode")
       .$type<"supported" | "unsupported" | "unknown">()
@@ -1400,6 +1401,8 @@ export const providerConnections = pgTable(
     ),
   ],
 );
+
+retireColumns(providerConnections, "autoMode");
 
 /**
  * One row per request refused at once because no one may answer it where it

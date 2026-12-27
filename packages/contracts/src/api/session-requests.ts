@@ -45,7 +45,7 @@ export const permissionWaitRequestSchema = z
   .strict();
 
 /** The fields of a session's start, before which of them go together. */
-export const createSessionFieldsSchema = z.strictObject(
+const createSessionFieldsSchema = z.strictObject(
   {
     title: sessionTitleSchema.optional().meta({
       description: `The session's name. Omitted, it is derived from \`message\`: whitespace and line breaks collapsed to one space, the ends trimmed, and text longer than ${SESSION_TITLE_MAX_GRAPHEMES} characters cut to ${SESSION_TITLE_MAX_GRAPHEMES - 1} and an ellipsis (…). Rename it later with \`PATCH /v1/sessions/{id}\`.`,

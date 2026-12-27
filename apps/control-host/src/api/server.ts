@@ -447,7 +447,7 @@ import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts"
 import { registerSlackSystemAppRoutes } from "./routes/surface/slack-system-app.ts";
 import { registerInternalApiRoutes } from "./routes/workers/internal.ts";
 import { sessionCleanupRoutes } from "./session-cleanup-routes.ts";
-import { PostgresSessionNotifier } from "./session-notifier.ts";
+import { startSessionNotifier } from "./session-notifier.ts";
 import { createShutdown } from "./shutdown.ts";
 import { slackEnvWarnings, slackIssuerFrom } from "./slack-config.ts";
 import { signInWithSlackOff } from "./slack-link.ts";
@@ -549,7 +549,9 @@ const objectStoreUrl =
     : (checkpointStorage.endpoint ??
       `https://${checkpointObjectStoreHost(checkpointStorage)}`);
 
-const pool = createApiPool(databaseUrl, logger, undefined, tracer);
+const counters = apiCounters(logger);
+const onWait = counters.dbConnectionWaits.observe;
+const pool = createApiPool(databaseUrl, logger, undefined, tracer, onWait);
 // Before anything below reads it: the passes that run once per start leave
 // what they could not read to the next start.
 await startupWait(
@@ -1728,8 +1730,7 @@ const conversationTurns = createConversationRuntimeTurns({
 });
 // Wakes SSE streams and waiting worker polls on NOTIFY. Both still re-read on
 // a clock of their own, so a listener that is down only adds latency.
-const notifier = new PostgresSessionNotifier(databaseUrl, logger);
-void notifier.start();
+const notifier = startSessionNotifier(databaseUrl, db, logger);
 const telemetry = createTelemetryPolicy(
   tracingSettings,
   monitoringPipeline.pipeline.wants,
@@ -1868,7 +1869,6 @@ const workers = createWorkerGateway({
 });
 // Shared by every listener below, so the count is the process's.
 const ambiguousPaths = ambiguousPathGuard(logger);
-const counters = apiCounters(logger);
 const packageSecurity = wirePackageSecurity({
   db,
   logger,

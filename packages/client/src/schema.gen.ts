@@ -12206,32 +12206,12 @@ export interface components {
                 id: string;
                 name: string;
                 settings_version_no: number;
-                /**
-                 * @deprecated
-                 * @description Same as `settings_version_no`. Removed in the next release.
-                 */
-                release_version_no?: number;
                 /** @default null */
                 settings_label: string | null;
-                /**
-                 * @deprecated
-                 * @description Same as `settings_label`. Removed in the next release.
-                 */
-                release_label?: string | null;
                 /** @default null */
                 settings_is_active: boolean | null;
-                /**
-                 * @deprecated
-                 * @description Same as `settings_is_active`. Removed in the next release.
-                 */
-                release_is_active?: boolean | null;
                 /** @default null */
                 settings_unapplied_reason: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified" | "skills_unresolved") | null;
-                /**
-                 * @deprecated
-                 * @description Same as `settings_unapplied_reason`. Removed in the next release.
-                 */
-                release_unapplied_reason?: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified" | "skills_unresolved") | null;
                 /** @default null */
                 archived: boolean | null;
             } | null;
@@ -12468,32 +12448,12 @@ export interface components {
                 id: string;
                 name: string;
                 settings_version_no: number;
-                /**
-                 * @deprecated
-                 * @description Same as `settings_version_no`. Removed in the next release.
-                 */
-                release_version_no?: number;
                 /** @default null */
                 settings_label: string | null;
-                /**
-                 * @deprecated
-                 * @description Same as `settings_label`. Removed in the next release.
-                 */
-                release_label?: string | null;
                 /** @default null */
                 settings_is_active: boolean | null;
-                /**
-                 * @deprecated
-                 * @description Same as `settings_is_active`. Removed in the next release.
-                 */
-                release_is_active?: boolean | null;
                 /** @default null */
                 settings_unapplied_reason: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified" | "skills_unresolved") | null;
-                /**
-                 * @deprecated
-                 * @description Same as `settings_unapplied_reason`. Removed in the next release.
-                 */
-                release_unapplied_reason?: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified" | "skills_unresolved") | null;
                 /** @default null */
                 archived: boolean | null;
             } | null;
@@ -12695,9 +12655,9 @@ export interface components {
                 estimated_close_rule: ("idle" | "quiet_after_limit") | null;
                 /** @description When its time rules set it aside: open, its workspace reclaimable. A turn queued clears it. Null otherwise; absent on an older server. */
                 dormant_since?: string | null;
-                /** @description Why the task closed: `completed`, `cancelled`, `failed` or `abandoned`. Null while it is open, and while a close drains. */
+                /** @description Why the task closed: `completed`, `cancelled`, `failed` or `abandoned`. Null while it is open, while a close drains, and when the close gave no reason, as a person's through the API does. */
                 closed_reason: ("completed" | "cancelled" | "failed" | "abandoned") | null;
-                /** @description Who closed it, by kind: `requester` (a person who may control the session), `pull_request_event`, `idle_rule` (its time rules) or `operator`. Null without `closed_reason`, and when the close's record does not say. */
+                /** @description Who closed it, by kind: `requester` (a person who may control the session), `pull_request_event`, `idle_rule` (its time rules) or `operator`. Null until it is closed, and when the close's record does not say. */
                 closed_by: ("requester" | "pull_request_event" | "idle_rule" | "operator") | null;
                 /** @description When the task closed: the time `closed_reason` was recorded. Null while it is open, and for a task that closed before the server kept the time; absent on an older server. */
                 closed_at?: string | null;
@@ -14415,11 +14375,6 @@ export interface components {
                 created_by_user_id: string | null;
                 created_by_api_key_id: string | null;
                 agent_settings_id: string | null;
-                /**
-                 * @deprecated
-                 * @description Same as `agent_settings_id`. Removed in the next release.
-                 */
-                agent_release_id?: string | null;
                 /** @enum {string} */
                 status: "queued" | "running" | "needs_input" | "idle" | "failed" | "stopped";
                 /** @enum {string} */
@@ -15543,11 +15498,6 @@ export interface components {
                 session_id: string;
                 agent_id: string | null;
                 agent_settings_id: string | null;
-                /**
-                 * @deprecated
-                 * @description Same as `agent_settings_id`. Removed in the next release.
-                 */
-                agent_release_id?: string | null;
                 /** Format: uuid */
                 rule_id: string;
                 /** Format: uuid */
@@ -15630,11 +15580,6 @@ export interface components {
                 session_id: string;
                 agent_id: string | null;
                 agent_settings_id: string | null;
-                /**
-                 * @deprecated
-                 * @description Same as `agent_settings_id`. Removed in the next release.
-                 */
-                agent_release_id?: string | null;
                 /** Format: uuid */
                 rule_id: string;
                 /** Format: uuid */
@@ -15692,11 +15637,6 @@ export interface components {
         AgentGitHubResponse: {
             enabled: boolean;
             active_settings_id: string | null;
-            /**
-             * @deprecated
-             * @description Same as `active_settings_id`. Removed in the next release.
-             */
-            active_release_id?: string | null;
             github: {
                 repositories: string[];
                 features: {
@@ -15853,7 +15793,7 @@ export interface components {
             } | {
                 resource: {
                     /** @enum {string} */
-                    kind: "workspace" | "session" | "invite" | "agent" | "agent_release" | "surface_binding" | "session_link" | "dispatch" | "memory" | "routine" | "artifact" | "mcp_server" | "api_key" | "team" | "extension_bundle" | "conversation" | "user";
+                    kind: "workspace" | "session" | "invite" | "agent" | "agent_release" | "surface_binding" | "session_link" | "dispatch" | "memory" | "routine" | "artifact" | "mcp_server" | "api_key" | "team" | "extension_bundle" | "skill" | "conversation" | "user";
                     id: string;
                 };
                 workspace_id: string | null;
@@ -15898,8 +15838,8 @@ export interface components {
                 request_id: string | null;
             } | {
                 resource: {
-                    /** @enum {string} */
-                    kind: "workspace" | "session" | "invite" | "agent" | "agent_release" | "surface_binding" | "session_link" | "dispatch" | "memory" | "routine" | "artifact" | "mcp_server" | "api_key" | "team" | "extension_bundle" | "conversation" | "user";
+                    /** @description What kind of thing the command was on. Known values are listed by the write side, but a newer server may return a value this version does not know: show it as is. */
+                    kind: string;
                     id: string;
                 };
                 workspace_id: string | null;
@@ -18446,20 +18386,10 @@ export interface components {
                 /** @constant */
                 code: "repository_required";
                 settings_id: string;
-                /**
-                 * @deprecated
-                 * @description Same as `settings_id`. Removed in the next release.
-                 */
-                release_id?: string;
             } | {
                 /** @constant */
                 code: "release_unavailable";
                 settings_id: string;
-                /**
-                 * @deprecated
-                 * @description Same as `settings_id`. Removed in the next release.
-                 */
-                release_id?: string;
             } | {
                 /** @constant */
                 code: "no_active_release";
@@ -18524,20 +18454,10 @@ export interface components {
                 /** @constant */
                 code: "repository_required";
                 settings_id: string;
-                /**
-                 * @deprecated
-                 * @description Same as `settings_id`. Removed in the next release.
-                 */
-                release_id?: string;
             } | {
                 /** @constant */
                 code: "release_unavailable";
                 settings_id: string;
-                /**
-                 * @deprecated
-                 * @description Same as `settings_id`. Removed in the next release.
-                 */
-                release_id?: string;
             } | {
                 /** @constant */
                 code: "no_active_release";
@@ -18641,20 +18561,10 @@ export interface components {
                 /** @constant */
                 code: "repository_required";
                 settings_id: string;
-                /**
-                 * @deprecated
-                 * @description Same as `settings_id`. Removed in the next release.
-                 */
-                release_id?: string;
             } | {
                 /** @constant */
                 code: "release_unavailable";
                 settings_id: string;
-                /**
-                 * @deprecated
-                 * @description Same as `settings_id`. Removed in the next release.
-                 */
-                release_id?: string;
             } | {
                 /** @constant */
                 code: "no_active_release";
@@ -20331,11 +20241,6 @@ export interface components {
                     more_admins: number;
                 } | null;
                 active_settings_id: string | null;
-                /**
-                 * @deprecated
-                 * @description Same as `active_settings_id`. Removed in the next release.
-                 */
-                active_release_id?: string | null;
                 activation_revision: number;
                 /** @constant */
                 auto_model_migration: false;
@@ -20375,17 +20280,7 @@ export interface components {
                     };
                     connection_id: string | null;
                     settings_label: string | null;
-                    /**
-                     * @deprecated
-                     * @description Same as `settings_label`. Removed in the next release.
-                     */
-                    release_label?: string | null;
                     settings_model: string | null;
-                    /**
-                     * @deprecated
-                     * @description Same as `settings_model`. Removed in the next release.
-                     */
-                    release_model?: string | null;
                     draft_model?: string | null;
                     admins: string[];
                     needs_input_count: number;
@@ -20911,11 +20806,6 @@ export interface components {
                     more_admins: number;
                 } | null;
                 active_settings_id: string | null;
-                /**
-                 * @deprecated
-                 * @description Same as `active_settings_id`. Removed in the next release.
-                 */
-                active_release_id?: string | null;
                 activation_revision: number;
                 /** @constant */
                 auto_model_migration: false;
@@ -21095,97 +20985,6 @@ export interface components {
                 activated_at: string | null;
                 deactivated_at: string | null;
             }[];
-            /**
-             * @deprecated
-             * @description Same as `settings_history`. Removed in the next release.
-             */
-            releases?: {
-                id: string;
-                /** Format: uuid */
-                agent_id: string;
-                /** Format: uuid */
-                version_id: string;
-                card_sha256: string;
-                connection_id: string;
-                repository_id: string | null;
-                runtime_config_snapshot: {
-                    [key: string]: unknown;
-                };
-                effective_tools: {
-                    tools: string[];
-                    mcp: string[];
-                };
-                policy_pins: {
-                    tools?: {
-                        default: {
-                            /** @enum {string} */
-                            builtin: "allow" | "ask" | "deny";
-                            /** @enum {string} */
-                            mcp: "allow" | "ask" | "deny";
-                        };
-                        per_tool: {
-                            [key: string]: "allow" | "ask" | "deny";
-                        };
-                    };
-                    github?: {
-                        repositories: string[];
-                        features: {
-                            workflows: boolean;
-                            actions: boolean;
-                            checks: boolean;
-                            issues: boolean;
-                            review: boolean;
-                        } & {
-                            [key: string]: boolean;
-                        };
-                        actions_allow: {
-                            workflow: string;
-                            ref?: string;
-                        }[];
-                        push_approval?: boolean;
-                    };
-                };
-                instructions_snapshot: ({
-                    /** @constant */
-                    kind: "no_repository";
-                } | {
-                    /** @constant */
-                    kind: "absent";
-                    repository_id: string;
-                    commit: string;
-                } | {
-                    /** @constant */
-                    kind: "text";
-                    repository_id: string;
-                    commit: string;
-                    file: string;
-                    text: string;
-                    bytes: number;
-                    truncated: boolean;
-                    secret_lines?: number[];
-                } | {
-                    /** @constant */
-                    kind: "refused";
-                    repository_id: string;
-                    commit: string;
-                    reason: string;
-                } | {
-                    /** @constant */
-                    kind: "read_failed";
-                    repository_id: string;
-                    /** @enum {string} */
-                    reason: "not_on_github" | "branch_missing" | "github_failed";
-                }) | null;
-                instructions_length?: number | null;
-                created_by: string | null;
-                /** Format: date-time */
-                created_at: string;
-                approved_by: string | null;
-                approved_at: string | null;
-                label: string;
-                activated_at: string | null;
-                deactivated_at: string | null;
-            }[];
             active_settings: {
                 id: string;
                 /** Format: uuid */
@@ -21273,107 +21072,7 @@ export interface components {
                 activated_at: string | null;
                 deactivated_at: string | null;
             } | null;
-            /**
-             * @deprecated
-             * @description Same as `active_settings`. Removed in the next release.
-             */
-            active_release?: {
-                id: string;
-                /** Format: uuid */
-                agent_id: string;
-                /** Format: uuid */
-                version_id: string;
-                card_sha256: string;
-                connection_id: string;
-                repository_id: string | null;
-                runtime_config_snapshot: {
-                    [key: string]: unknown;
-                };
-                effective_tools: {
-                    tools: string[];
-                    mcp: string[];
-                };
-                policy_pins: {
-                    tools?: {
-                        default: {
-                            /** @enum {string} */
-                            builtin: "allow" | "ask" | "deny";
-                            /** @enum {string} */
-                            mcp: "allow" | "ask" | "deny";
-                        };
-                        per_tool: {
-                            [key: string]: "allow" | "ask" | "deny";
-                        };
-                    };
-                    github?: {
-                        repositories: string[];
-                        features: {
-                            workflows: boolean;
-                            actions: boolean;
-                            checks: boolean;
-                            issues: boolean;
-                            review: boolean;
-                        } & {
-                            [key: string]: boolean;
-                        };
-                        actions_allow: {
-                            workflow: string;
-                            ref?: string;
-                        }[];
-                        push_approval?: boolean;
-                    };
-                };
-                instructions_snapshot: ({
-                    /** @constant */
-                    kind: "no_repository";
-                } | {
-                    /** @constant */
-                    kind: "absent";
-                    repository_id: string;
-                    commit: string;
-                } | {
-                    /** @constant */
-                    kind: "text";
-                    repository_id: string;
-                    commit: string;
-                    file: string;
-                    text: string;
-                    bytes: number;
-                    truncated: boolean;
-                    secret_lines?: number[];
-                } | {
-                    /** @constant */
-                    kind: "refused";
-                    repository_id: string;
-                    commit: string;
-                    reason: string;
-                } | {
-                    /** @constant */
-                    kind: "read_failed";
-                    repository_id: string;
-                    /** @enum {string} */
-                    reason: "not_on_github" | "branch_missing" | "github_failed";
-                }) | null;
-                instructions_length?: number | null;
-                created_by: string | null;
-                /** Format: date-time */
-                created_at: string;
-                approved_by: string | null;
-                approved_at: string | null;
-                label: string;
-                activated_at: string | null;
-                deactivated_at: string | null;
-            } | null;
             unreadable_settings: {
-                id: string;
-                /** @enum {string} */
-                reason_code: "policy_pins_unreadable" | "row_unreadable";
-            }[];
-            /**
-             * @deprecated
-             * @description Same as `unreadable_settings`. Removed in the next release.
-             */
-            unreadable_releases?: {
                 id: string;
                 /** @enum {string} */
                 reason_code: "policy_pins_unreadable" | "row_unreadable";
@@ -21448,11 +21147,6 @@ export interface components {
                     more_admins: number;
                 } | null;
                 active_settings_id: string | null;
-                /**
-                 * @deprecated
-                 * @description Same as `active_settings_id`. Removed in the next release.
-                 */
-                active_release_id?: string | null;
                 activation_revision: number;
                 /** @constant */
                 auto_model_migration: false;
@@ -21632,189 +21326,7 @@ export interface components {
                 activated_at: string | null;
                 deactivated_at: string | null;
             }[];
-            /**
-             * @deprecated
-             * @description Same as `settings_history`. Removed in the next release.
-             */
-            releases?: {
-                id: string;
-                /** Format: uuid */
-                agent_id: string;
-                /** Format: uuid */
-                version_id: string;
-                card_sha256: string;
-                connection_id: string;
-                repository_id: string | null;
-                runtime_config_snapshot: {
-                    [key: string]: unknown;
-                };
-                effective_tools: {
-                    tools: string[];
-                    mcp: string[];
-                };
-                policy_pins: {
-                    tools?: {
-                        default: {
-                            /** @enum {string} */
-                            builtin: "allow" | "ask" | "deny";
-                            /** @enum {string} */
-                            mcp: "allow" | "ask" | "deny";
-                        };
-                        per_tool: {
-                            [key: string]: "allow" | "ask" | "deny";
-                        };
-                    };
-                    github?: {
-                        repositories: string[];
-                        features: {
-                            workflows: boolean;
-                            actions: boolean;
-                            checks: boolean;
-                            issues: boolean;
-                            review: boolean;
-                        } & {
-                            [key: string]: boolean;
-                        };
-                        actions_allow: {
-                            workflow: string;
-                            ref?: string;
-                        }[];
-                        push_approval?: boolean;
-                    };
-                };
-                instructions_snapshot: ({
-                    /** @constant */
-                    kind: "no_repository";
-                } | {
-                    /** @constant */
-                    kind: "absent";
-                    repository_id: string;
-                    commit: string;
-                } | {
-                    /** @constant */
-                    kind: "text";
-                    repository_id: string;
-                    commit: string;
-                    file: string;
-                    text: string;
-                    bytes: number;
-                    truncated: boolean;
-                    secret_lines?: number[];
-                } | {
-                    /** @constant */
-                    kind: "refused";
-                    repository_id: string;
-                    commit: string;
-                    reason: string;
-                } | {
-                    /** @constant */
-                    kind: "read_failed";
-                    repository_id: string;
-                    /** @enum {string} */
-                    reason: "not_on_github" | "branch_missing" | "github_failed";
-                }) | null;
-                instructions_length?: number | null;
-                created_by: string | null;
-                /** Format: date-time */
-                created_at: string;
-                approved_by: string | null;
-                approved_at: string | null;
-                label: string;
-                activated_at: string | null;
-                deactivated_at: string | null;
-            }[];
             active_settings: {
-                id: string;
-                /** Format: uuid */
-                agent_id: string;
-                /** Format: uuid */
-                version_id: string;
-                card_sha256: string;
-                connection_id: string;
-                repository_id: string | null;
-                runtime_config_snapshot: {
-                    [key: string]: unknown;
-                };
-                effective_tools: {
-                    tools: string[];
-                    mcp: string[];
-                };
-                policy_pins: {
-                    tools?: {
-                        default: {
-                            /** @enum {string} */
-                            builtin: "allow" | "ask" | "deny";
-                            /** @enum {string} */
-                            mcp: "allow" | "ask" | "deny";
-                        };
-                        per_tool: {
-                            [key: string]: "allow" | "ask" | "deny";
-                        };
-                    };
-                    github?: {
-                        repositories: string[];
-                        features: {
-                            workflows: boolean;
-                            actions: boolean;
-                            checks: boolean;
-                            issues: boolean;
-                            review: boolean;
-                        } & {
-                            [key: string]: boolean;
-                        };
-                        actions_allow: {
-                            workflow: string;
-                            ref?: string;
-                        }[];
-                        push_approval?: boolean;
-                    };
-                };
-                instructions_snapshot: ({
-                    /** @constant */
-                    kind: "no_repository";
-                } | {
-                    /** @constant */
-                    kind: "absent";
-                    repository_id: string;
-                    commit: string;
-                } | {
-                    /** @constant */
-                    kind: "text";
-                    repository_id: string;
-                    commit: string;
-                    file: string;
-                    text: string;
-                    bytes: number;
-                    truncated: boolean;
-                    secret_lines?: number[];
-                } | {
-                    /** @constant */
-                    kind: "refused";
-                    repository_id: string;
-                    commit: string;
-                    reason: string;
-                } | {
-                    /** @constant */
-                    kind: "read_failed";
-                    repository_id: string;
-                    /** @enum {string} */
-                    reason: "not_on_github" | "branch_missing" | "github_failed";
-                }) | null;
-                instructions_length?: number | null;
-                created_by: string | null;
-                /** Format: date-time */
-                created_at: string;
-                approved_by: string | null;
-                approved_at: string | null;
-                label: string;
-                activated_at: string | null;
-                deactivated_at: string | null;
-            } | null;
-            /**
-             * @deprecated
-             * @description Same as `active_settings`. Removed in the next release.
-             */
-            active_release?: {
                 id: string;
                 /** Format: uuid */
                 agent_id: string;
@@ -21906,15 +21418,6 @@ export interface components {
                 /** @enum {string} */
                 reason_code: "policy_pins_unreadable" | "row_unreadable";
             }[];
-            /**
-             * @deprecated
-             * @description Same as `unreadable_settings`. Removed in the next release.
-             */
-            unreadable_releases?: {
-                id: string;
-                /** @enum {string} */
-                reason_code: "policy_pins_unreadable" | "row_unreadable";
-            }[];
             /** @description The members of this workspace the rows above name by id, each once, by display name and photo alone: never an email or a role. Empty when the caller is not told who they are; someone who is no member of the workspace has no entry. Absent from a server older than the field. */
             people?: {
                 /** Format: uuid */
@@ -21948,27 +21451,6 @@ export interface components {
                 status: "applied" | "saved" | "failed" | "unchanged" | "superseded";
                 reason: string | null;
                 settings_id: string | null;
-                /**
-                 * @deprecated
-                 * @description Same as `settings_id`. Removed in the next release.
-                 */
-                release_id?: string | null;
-                version_id: string | null;
-            };
-            /**
-             * @deprecated
-             * @description Same as `settings_save`. Removed in the next release.
-             */
-            release?: {
-                /** @enum {string} */
-                status: "applied" | "saved" | "failed" | "unchanged" | "superseded";
-                reason: string | null;
-                settings_id: string | null;
-                /**
-                 * @deprecated
-                 * @description Same as `settings_id`. Removed in the next release.
-                 */
-                release_id?: string | null;
                 version_id: string | null;
             };
             /** @description What the save stored but warns about; absent when nothing is. `agents_md_long`: the card sent has `agents_md` longer than 40000 characters, which every run of the agent pays for. `agents_md_past_conversation_turn`: the card's `agents_md` is too long for a conversation turn (120000 bytes as JSON text, about 40000 characters in Korean or Japanese), so the agent answers in conversations without it. Its work sessions still read it whole. `agents_md_secret_lines`: some lines of the card's `agents_md` look like a secret, listed in `agents_md_secret_lines`. Absent from a server older than the field. */
@@ -22068,112 +21550,11 @@ export interface components {
                 activated_at: string | null;
                 deactivated_at: string | null;
             };
-            /**
-             * @deprecated
-             * @description Same as `settings`. Removed in the next release.
-             */
-            release?: {
-                id: string;
-                /** Format: uuid */
-                agent_id: string;
-                /** Format: uuid */
-                version_id: string;
-                card_sha256: string;
-                connection_id: string;
-                repository_id: string | null;
-                runtime_config_snapshot: {
-                    [key: string]: unknown;
-                };
-                effective_tools: {
-                    tools: string[];
-                    mcp: string[];
-                };
-                policy_pins: {
-                    tools?: {
-                        default: {
-                            /** @enum {string} */
-                            builtin: "allow" | "ask" | "deny";
-                            /** @enum {string} */
-                            mcp: "allow" | "ask" | "deny";
-                        };
-                        per_tool: {
-                            [key: string]: "allow" | "ask" | "deny";
-                        };
-                    };
-                    github?: {
-                        repositories: string[];
-                        features: {
-                            workflows: boolean;
-                            actions: boolean;
-                            checks: boolean;
-                            issues: boolean;
-                            review: boolean;
-                        } & {
-                            [key: string]: boolean;
-                        };
-                        actions_allow: {
-                            workflow: string;
-                            ref?: string;
-                        }[];
-                        push_approval?: boolean;
-                    };
-                };
-                instructions_snapshot: ({
-                    /** @constant */
-                    kind: "no_repository";
-                } | {
-                    /** @constant */
-                    kind: "absent";
-                    repository_id: string;
-                    commit: string;
-                } | {
-                    /** @constant */
-                    kind: "text";
-                    repository_id: string;
-                    commit: string;
-                    file: string;
-                    text: string;
-                    bytes: number;
-                    truncated: boolean;
-                    secret_lines?: number[];
-                } | {
-                    /** @constant */
-                    kind: "refused";
-                    repository_id: string;
-                    commit: string;
-                    reason: string;
-                } | {
-                    /** @constant */
-                    kind: "read_failed";
-                    repository_id: string;
-                    /** @enum {string} */
-                    reason: "not_on_github" | "branch_missing" | "github_failed";
-                }) | null;
-                instructions_length?: number | null;
-                created_by: string | null;
-                /** Format: date-time */
-                created_at: string;
-                approved_by: string | null;
-                approved_at: string | null;
-                label: string;
-                activated_at: string | null;
-                deactivated_at: string | null;
-            };
             created: boolean;
         };
         ActivateAgentResponse: {
             active_settings_id: string;
-            /**
-             * @deprecated
-             * @description Same as `active_settings_id`. Removed in the next release.
-             */
-            active_release_id?: string;
             previous_settings_id: string | null;
-            /**
-             * @deprecated
-             * @description Same as `previous_settings_id`. Removed in the next release.
-             */
-            previous_release_id?: string | null;
             activation_revision: number;
             receipt_id: string | null;
         };
@@ -22527,11 +21908,6 @@ export interface components {
                     more_admins: number;
                 } | null;
                 active_settings_id: string | null;
-                /**
-                 * @deprecated
-                 * @description Same as `active_settings_id`. Removed in the next release.
-                 */
-                active_release_id?: string | null;
                 activation_revision: number;
                 /** @constant */
                 auto_model_migration: false;
@@ -22751,11 +22127,6 @@ export interface components {
                     more_admins: number;
                 } | null;
                 active_settings_id: string | null;
-                /**
-                 * @deprecated
-                 * @description Same as `active_settings_id`. Removed in the next release.
-                 */
-                active_release_id?: string | null;
                 activation_revision: number;
                 /** @constant */
                 auto_model_migration: false;
@@ -22825,11 +22196,6 @@ export interface components {
                         more_admins: number;
                     } | null;
                     active_settings_id: string | null;
-                    /**
-                     * @deprecated
-                     * @description Same as `active_settings_id`. Removed in the next release.
-                     */
-                    active_release_id?: string | null;
                     activation_revision: number;
                     /** @constant */
                     auto_model_migration: false;
@@ -22902,11 +22268,6 @@ export interface components {
                     more_admins: number;
                 } | null;
                 active_settings_id: string | null;
-                /**
-                 * @deprecated
-                 * @description Same as `active_settings_id`. Removed in the next release.
-                 */
-                active_release_id?: string | null;
                 activation_revision: number;
                 /** @constant */
                 auto_model_migration: false;
@@ -22964,11 +22325,6 @@ export interface components {
                 };
                 managing_team_name: string;
                 active_settings_id: string;
-                /**
-                 * @deprecated
-                 * @description Same as `active_settings_id`. Removed in the next release.
-                 */
-                active_release_id?: string;
             }[];
             next_cursor?: string;
         };
