@@ -35,6 +35,7 @@ import { wakeSlack } from "../slack-wake.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { linkDetached } from "./detached-threads.ts";
+import { emergencyStopHolds, lockWorkBindings } from "./emergency-stop-hold.ts";
 import { askedFootDue } from "./post-foot.ts";
 import { channelGuestsNow, sessionSlackPlace } from "./session-slack-place.ts";
 import { unpostedAttachedTurns } from "./silent-attached-turns.ts";
@@ -256,13 +257,15 @@ const modeOf = (stored: string | null): ThreadPostMode =>
  * Attaches the new session to the thread of the question `askId` allowed,
  * for the person it was asked of, in the transaction that makes the session:
  * no session of theirs is there without its thread. Throws when the question
- * is not theirs to carry out any more, an admin hid the thread, or it has
- * another session of theirs already, which makes no session.
+ * is not theirs to carry out any more, an admin hid the thread, it has
+ * another session of theirs already, or an emergency stop holds its work,
+ * which makes no session.
  */
 export async function attachAskedSession(
   tx: Database,
   input: { askId: string; sessionId: string; userId: string | null },
 ): Promise<void> {
+  await lockWorkBindings(tx, input.askId);
   const [ask] = rowsOf<{
     workspaceId: string;
     agentId: string;
@@ -303,6 +306,9 @@ export async function attachAskedSession(
     throw new Error(
       `The thread of account question ${input.askId} has a session of its person already`,
     );
+  }
+  if (await emergencyStopHolds(tx, input.sessionId)) {
+    throw new Error(`The work of account question ${input.askId} is stopped`);
   }
   await accountAskCarriedOut(tx, input.askId);
 }

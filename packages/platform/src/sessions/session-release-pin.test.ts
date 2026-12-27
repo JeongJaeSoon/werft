@@ -1768,6 +1768,33 @@ describe("the Slack channel a session and its turns started in", () => {
     expect(Object.hasOwn(detail, "slackPlace")).toBe(false);
   });
 
+  test("a detail names the channel whose emergency stop holds it to whom may see it, as private to anyone else, and no place", async () => {
+    for (const answer of [channel, { name: null, is_private: true }]) {
+      const { asked, slackChannels } = namer(answer);
+      const s = setup({
+        slackChannels,
+        session: { ...sessionOn(), stoppedPlace: place },
+      });
+      const detail = await s.service.getSession(s.caller, SESSION);
+      expect(detail.emergency_stop_channel).toEqual(answer);
+      expect(detail.slack_channel).toBeNull();
+      expect(Object.hasOwn(detail, "stoppedPlace")).toBe(false);
+      expect(asked).toEqual([
+        {
+          workspaceId: WORKSPACE,
+          agentId: AGENT,
+          channelId: CHANNEL,
+          viewerUserId: MEMBER,
+        },
+      ]);
+    }
+    const none = started();
+    expect(
+      (await none.service.getSession(none.caller, SESSION))
+        .emergency_stop_channel,
+    ).toBeNull();
+  });
+
   test("a list carries each session's channel and no place", async () => {
     const s = started();
     const list = await s.service.listSessions(
