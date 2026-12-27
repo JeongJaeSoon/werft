@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./migrate": "./src/migrate.ts",
+    "./migration-journal": "./src/migration-journal.ts",
     "./pool": "./src/pool.ts",
     "./scheduler-wake": "./src/sessions/scheduler-wake.ts",
     "./slack-wake": "./src/slack-wake.ts",

@@ -1,14 +1,16 @@
 import type { ReadinessCheck, ReadyDetail } from "@werft-ai/contracts";
 import {
   APPLIED_MIGRATIONS_SQL,
-  type AppliedMigration,
-  appliedMigrationsProblem,
   expectedMigrationHead,
   expectedMigrations,
-  type MigrationEntry,
   OPEN_LOST_CHECKPOINT_SESSIONS_SQL,
-  pendingMigrations,
 } from "@werft-ai/db";
+import {
+  type AppliedMigration,
+  appliedMigrationsProblem,
+  type MigrationEntry,
+  pendingMigrations,
+} from "@werft-ai/db/migration-journal";
 import { messageOf as describe } from "@werft-ai/platform";
 
 export type ReadinessResult =
