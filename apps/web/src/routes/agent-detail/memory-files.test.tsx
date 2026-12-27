@@ -77,6 +77,7 @@ function world(
   return {
     ...agentServer().routes,
     "GET /v1/auth/me": () => json(200, me()),
+    [`GET ${WRITES}`]: () => json(200, { folders: [], places: [] }),
     // Late, as over a network: a screen is drawn before the list is read again.
     [`GET ${BASE}`]: async () => {
       await Bun.sleep(30);
@@ -120,8 +121,8 @@ function world(
 
 async function place() {
   const user = await setupUser();
-  const region = await screen.findByRole("region", { name: PLACE });
-  const own = within(region);
+  await screen.findByRole("button", { name: new RegExp(`^${PLACE}`) });
+  const own = within(screen.getByRole("tabpanel", { name: "기억" }));
   const unfold = () =>
     user.click(own.getByRole("button", { name: new RegExp(`^${PLACE}`) }));
   return { user, own, unfold };
@@ -439,11 +440,9 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
     expect(
       api.calls.filter(({ path }) => path === `${BASE}/${TONE.document_id}`),
     ).toHaveLength(1);
-    // Once its notice is closed, nothing is left of the place.
-    await user.click(own.getByRole("button", { name: "알림 닫기" }));
-    await waitFor(() =>
-      expect(screen.queryByRole("region", { name: PLACE })).toBeNull(),
-    );
+    // Nothing is left of the place.
+    expect(screen.queryByText(PLACE)).toBeNull();
+    expect(own.getByText("아직 적은 것이 없습니다")).toBeTruthy();
   });
 
   test("a deletion that could not be recorded keeps the dialog open and says the file is still there", async () => {

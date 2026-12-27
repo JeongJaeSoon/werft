@@ -40,6 +40,10 @@ const NOT_READERS =
 const BUILT = [
   "achievementRules.evidence.*",
   "action.tool.*",
+  "agent.memory.files.back.*",
+  "agent.memory.files.changes.*",
+  "agent.memory.files.place.*",
+  "agent.memory.files.where.*",
   "agent.tabs.*",
   "agentGitHub.activity.**",
   "agentGitHub.feature.*",
@@ -73,7 +77,6 @@ const BUILT = [
   "loginProviders.result.entry.*",
   "loginProviders.state.*",
   "loginProviders.stateHint.*",
-  "memoryAccess.help.*",
   "monitoring.credential.*",
   "monitoring.destination.*",
   "monitoring.failure.*",

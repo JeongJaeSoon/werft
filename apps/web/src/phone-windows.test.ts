@@ -55,7 +55,7 @@ const SHEETS: Readonly<Record<string, number>> = {
   "apps/web/src/routes/achievement-rules.tsx": 2,
   "apps/web/src/routes/agent-detail/basics.tsx": 1,
   "apps/web/src/routes/agent-detail/github.tsx": 1,
-  "apps/web/src/routes/agent-detail/memory-unplaced-dialogs.tsx": 2,
+  "apps/web/src/routes/agent-detail/memory-dialogs.tsx": 2,
   "apps/web/src/routes/agent-detail/new-session.tsx": 1,
   "apps/web/src/routes/agent-detail/routine-channels.tsx": 1,
   "apps/web/src/routes/agent-detail/routine-form.tsx": 1,

@@ -1,11 +1,11 @@
 import {
-  agentMemoryUnplacedEn,
-  agentMemoryUnplacedJa,
-  agentMemoryUnplacedKo,
-} from "./agent-memory-unplaced.ts";
+  agentMemoryFilesEn,
+  agentMemoryFilesJa,
+  agentMemoryFilesKo,
+} from "./agent-memory-files.ts";
 
 export const agentMemoryKo = {
-  ...agentMemoryUnplacedKo,
+  ...agentMemoryFilesKo,
   "agent.tabs.memory": "기억",
   "agent.memory.forbidden":
     "기억은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",
@@ -76,7 +76,7 @@ export const agentMemoryKo = {
 } as const;
 
 export const agentMemoryEn: Record<keyof typeof agentMemoryKo, string> = {
-  ...agentMemoryUnplacedEn,
+  ...agentMemoryFilesEn,
   "agent.tabs.memory": "Memory",
   "agent.memory.forbidden":
     "Only workspace admins and this agent's admins see its memory.",
@@ -151,7 +151,7 @@ export const agentMemoryEn: Record<keyof typeof agentMemoryKo, string> = {
 };
 
 export const agentMemoryJa: Record<keyof typeof agentMemoryKo, string> = {
-  ...agentMemoryUnplacedJa,
+  ...agentMemoryFilesJa,
   "agent.tabs.memory": "メモリ",
   "agent.memory.forbidden":
     "メモリは、ワークスペースの管理者とこのエージェントの管理者だけが閲覧できます。",
