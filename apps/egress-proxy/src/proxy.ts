@@ -360,11 +360,14 @@ export async function startEgressProxy(
   /** Ends the one connection the proxy failed on, answered if it can be. */
   function failed(socket: Socket<ClientState>): void {
     const { phase, exchange } = socket.data;
-    exchange?.end("upstream_failed");
-    if (phase === "closed") socket.end();
-    else if (["waiting", "head", "connecting"].includes(phase)) {
-      reply(socket, 502, "the proxy failed on this request");
-    } else drop(socket);
+    try {
+      exchange?.end("upstream_failed");
+    } finally {
+      if (phase === "closed") socket.end();
+      else if (["waiting", "head", "connecting"].includes(phase)) {
+        reply(socket, 502, "the proxy failed on this request");
+      } else drop(socket);
+    }
   }
 
   /**

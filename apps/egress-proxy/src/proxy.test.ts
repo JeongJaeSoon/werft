@@ -1557,9 +1557,11 @@ describe("egress proxy", () => {
         10_000,
       );
       expect(dropped).toBe(true);
+      // The cause is as the wait began; the bytes are as it was dropped, by
+      // when the client's own kernel may have taken some.
       const fields = fellBehindFields(warnings);
       expect(fields).toMatchObject({ cause: "room" });
-      expect(Number(fields?.queuedBytes)).toBeGreaterThan(64 * 1024);
+      expect(Number(fields?.queuedBytes)).toBeGreaterThan(0);
       talk.resumeReading();
       expect(await waitFor(() => talk.isClosed(), 10_000)).toBe(true);
     } finally {
