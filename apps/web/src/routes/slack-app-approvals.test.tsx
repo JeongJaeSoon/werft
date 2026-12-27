@@ -758,7 +758,7 @@ describe("Slack 앱 승인으로 가는 길", () => {
   test("the inbox has one line for them, counted once in its badge", async () => {
     renderAt("/inbox", server(apps()));
     const row = (await screen.findByRole("link", { name: TITLE })).closest(
-      "tr",
+      "li",
     ) as HTMLElement;
     expect(row.textContent).toContain("배포 봇 외 2개");
     await screen.findByText(
