@@ -14,6 +14,8 @@ const ko = {
     "코드 채널에 있는 사람이 모두 이 채널에도 있을 때만 여기에서 내용을 주고받아요. 내용은 웹의 세션에서 볼 수 있어요.",
   codeChannelInputHeld:
     "코드 채널에 있는 사람이 모두 이 채널에도 있을 때만 여기에서 내용을 주고받아요. 그래서 이 글은 작업에 전하지 않았어요. 코드 채널에 직접 써 주세요.",
+  // In a thread whose ask went to work in a code channel, with its link.
+  codeChannelRouted: "코드 채널에서 이어서 할게요 ↗",
   // The same of what the agent came back to by itself: nobody wrote just now.
   codeChannelWokenHeld:
     "다시 살펴보고 이어서 하려던 일을 작업에 전하지 않았어요. 코드 채널에 있는 사람이 모두 이 채널에도 있을 때만 여기에서 내용을 주고받아요. 필요하면 코드 채널에 직접 써 주세요.",
@@ -84,6 +86,7 @@ export const SLACK_CODE_CHANNEL_NOTICES = {
       "コードチャンネルにいる人が全員このチャンネルにもいるときだけ、ここで内容をやり取りします。内容は Web のセッションで見られます。",
     codeChannelInputHeld:
       "コードチャンネルにいる人が全員このチャンネルにもいるときだけ、ここで内容をやり取りします。そのため、この投稿は作業に渡していません。コードチャンネルに直接書いてください。",
+    codeChannelRouted: "コードチャンネルで続けます ↗",
     codeChannelWokenHeld:
       "もう一度確認しましたが、続けて行うつもりだったことは作業に渡していません。コードチャンネルにいる人が全員このチャンネルにもいるときだけ、ここで内容をやり取りします。必要なら、コードチャンネルに直接書いてください。",
     routineCodeChannelHeld:
@@ -144,6 +147,7 @@ export const SLACK_CODE_CHANNEL_NOTICES = {
       "I share the work here only while everyone in the code channel is in this channel too. You can read it in its session on the web.",
     codeChannelInputHeld:
       "I take messages here only while everyone in the code channel is in this channel too, so this one did not reach the work. Please write it in the code channel.",
+    codeChannelRouted: "Continuing in the code channel ↗",
     codeChannelWokenHeld:
       "I looked again but did not pass the next step on to the work. I pass things on from here only while everyone in the code channel is in this channel too. If it is still needed, please write it in the code channel.",
     routineCodeChannelHeld:

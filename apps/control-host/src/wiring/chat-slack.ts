@@ -150,6 +150,7 @@ export {
   slackPublicUrlsOf,
   slackQuestionBefore,
   slackQuestionTo,
+  slackRoutineResumed,
   slackRoutineRunOver,
   slackTsBefore,
   slackWerftNoticeEphemeral,
