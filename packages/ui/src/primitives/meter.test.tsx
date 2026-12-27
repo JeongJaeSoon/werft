@@ -70,5 +70,11 @@ describe("Meter", () => {
     expect(
       classesOf(caution.querySelector("[data-slot=meter-mark]")),
     ).toContain("bg-(color:--werft-tone-caution-fg)");
+    const named = render(
+      <Meter value={1} max={2} label="d" series="rest" />,
+    ).container;
+    expect(classesOf(named.querySelector("[data-slot=meter-mark]"))).toContain(
+      "bg-series-rest",
+    );
   });
 });

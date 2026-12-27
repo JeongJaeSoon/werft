@@ -462,9 +462,10 @@ export async function cutAgentAddresses(
 }
 
 /**
- * The UTC date the agent last reached each address, by the host of the row
- * that opened it (a wildcard's own) and the port. Read from the access log,
- * so nothing is written for it on the way out.
+ * The UTC date the agent last reached each address, by the host that opened it
+ * (a wildcard's own) and the port. Read from the access log, so nothing is
+ * written for it on the way out; the log does not say which of several rows
+ * of one address it was.
  */
 async function lastUses(
   db: Database,

@@ -1284,6 +1284,18 @@ describe("사용량", () => {
       "deploy-bot$8.7125%",
       expect.stringMatching(/^나머지.*\$8\.7125%$/),
     ]);
+    // Each name's bar is its share of the day.
+    expect(
+      day
+        .getAllByRole("meter")
+        .map((bar) =>
+          Math.round(
+            (Number(bar.getAttribute("aria-valuenow")) /
+              Number(bar.getAttribute("aria-valuemax"))) *
+              100,
+          ),
+        ),
+    ).toEqual([50, 25, 25]);
 
     // The same day again: back to the seven days its bar holds, then to none.
     await user.click(day.getByRole("button", { pressed: true }));

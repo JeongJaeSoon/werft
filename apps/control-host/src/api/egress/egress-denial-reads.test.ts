@@ -505,7 +505,34 @@ describe("one agent's allowed addresses, read only", () => {
       item.last_used_on,
     ]);
 
-  test("[보안] each row says the date alone of this agent's last use through it, null for none", async () => {
+  test("rows of one address say the same date, whichever of them let the agent through", async () => {
+    for (const host of ["both.example.com", "*.example.net"])
+      for (const [agentId, method] of [
+        [null, "GET"],
+        [agentsOf.a1, "POST"],
+      ] as const)
+        await fixtureEgressEntry(db, {
+          workspaceId: ws.a,
+          agentId,
+          host,
+          methods: [method],
+        });
+    await reached("both.example.com", "2026-12-08");
+    await reached("cdn.example.net", "2026-12-10", {
+      allowedBy: "*.example.net",
+    });
+    const rows = await lastUses(agentAdmin());
+    for (const [host, day] of [
+      ["both.example.com", "2026-12-08"],
+      ["*.example.net", "2026-12-10"],
+    ] as const)
+      expect(rows.filter(([of]) => of === host)).toEqual([
+        [host, day],
+        [host, day],
+      ]);
+  });
+
+  test("[보안] each row says the date alone this agent last reached its address, null for none", async () => {
     await fixtureEgressEntry(db, {
       workspaceId: ws.a,
       agentId: agentsOf.a1,

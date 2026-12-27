@@ -142,6 +142,14 @@ function AllowedAddresses({ agentId }: { readonly agentId: string }) {
       .flatMap((secret) => secret.last_used_on ?? [])
       .sort()
       .at(-1) ?? null;
+  // The access log keeps the address, not which of its rows let a request out.
+  const sharesAddress = (row: EgressDestination) =>
+    items.some(
+      (other) =>
+        other.id !== row.id &&
+        other.kind !== "block" &&
+        sameAddress(other, row),
+    );
   const scopeOf = (agentId: string | null) =>
     t(
       agentId === null
@@ -224,6 +232,11 @@ function AllowedAddresses({ agentId }: { readonly agentId: string }) {
                     row={row}
                     unnarrowed={narrowsNothing(row, items, true)}
                   />
+                  {row.last_used_on && sharesAddress(row) ? (
+                    <Text as="span" variant="meta">
+                      {t("agentEgress.lastUsed.shared")}
+                    </Text>
+                  ) : null}
                 </AddressRow>
               ))}
               {withSecret.map((host) => (

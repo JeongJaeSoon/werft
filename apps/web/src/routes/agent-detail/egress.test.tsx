@@ -117,11 +117,49 @@ describe("an agent's allowed and refused addresses", () => {
       within(row as HTMLElement)
         .getAllByRole(role)
         .at(-1)?.textContent;
-    expect(last(head, "columnheader")).toBe("마지막 사용");
+    expect(last(head, "columnheader")).toBe("마지막 사용 (UTC)");
     expect(last(used, "cell")).toBe("12월 8일");
-    expect(used?.textContent).toContain("마지막 사용 12월 8일");
+    expect(used?.textContent).toContain("마지막 사용 12월 8일 (UTC)");
+    expect(used?.textContent).not.toContain("어느 줄로");
     expect(last(never, "cell")).toBe("—");
     expect(never?.textContent).not.toContain("마지막 사용");
+  });
+
+  test("rows of one address each say that the date is the address's and not the row's own", async () => {
+    const row = (methods: string[], agentId: string | null, port = 443) => ({
+      ...destination("api.example.com", agentId),
+      port,
+      methods,
+      last_used_on: "2026-12-08",
+    });
+    renderAt(ACCESS, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${ALLOWED}`]: () =>
+        json(200, {
+          items: [
+            row(["GET"], null),
+            row(["POST"], AGENT_ID),
+            row(["POST"], AGENT_ID, 8443),
+            {
+              ...destination("api.example.com", AGENT_ID),
+              port: 8443,
+              kind: "block",
+              network: null,
+            },
+          ],
+        }),
+      [`GET ${REFUSED}`]: () => json(200, { items: [], next_cursor: null }),
+    });
+    const table = await within(await section("허용 주소")).findByRole("table");
+    expect(
+      within(table)
+        .getAllByRole("row")
+        .slice(1)
+        .map((one) =>
+          one.textContent?.includes("어느 줄로 접속했는지는 남지 않습니다"),
+        ),
+    ).toEqual([true, true, false, false]);
   });
 
   test("[보안] a model host refused only because web search is off says why and offers no request to allow it", async () => {

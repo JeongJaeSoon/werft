@@ -195,7 +195,6 @@ function PickedBar({
       ...name,
       amount: index < row.parts.length ? (row.parts[index] ?? 0) : row.rest,
     }))
-    .filter((name) => name.amount > 0)
     .sort((a, b) => b.amount - a.amount);
   return (
     <section
@@ -237,18 +236,29 @@ function PickedBar({
           }
         />
       ) : null}
-      <ul className="m-0 flex list-none flex-col gap-2 p-0 text-description">
+      <ul className="m-0 grid list-none grid-cols-[minmax(0,max-content)_minmax(--spacing(15),1fr)_max-content_max-content] gap-x-3 gap-y-2 p-0 text-description max-sm:grid-cols-[minmax(0,max-content)_minmax(--spacing(10),1fr)_max-content]">
         {parts.map((part) => (
-          <li key={part.id} className="flex items-center gap-2">
-            <Swatch series={part.series} />
-            <span className="min-w-0 flex-1 truncate" title={part.name}>
-              {part.name}
+          <li
+            key={part.id}
+            className="col-span-full grid grid-cols-subgrid items-center"
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <Swatch series={part.series} />
+              <span className="min-w-0 truncate" title={part.name}>
+                {part.name}
+              </span>
             </span>
-            <span className="font-semibold tabular-nums">
+            <UsageMeter
+              value={part.amount}
+              max={row.total}
+              label={part.name}
+              series={part.series}
+            />
+            <span className="text-right font-semibold tabular-nums">
               {measure.text(part.amount)}
             </span>
-            <span className="w-10 text-right text-muted-foreground tabular-nums">
-              {`${Math.round((part.amount / row.total) * 100)}%`}
+            <span className="text-right text-muted-foreground tabular-nums max-sm:hidden">
+              {`${row.total > 0 ? Math.round((part.amount / row.total) * 100) : 0}%`}
             </span>
           </li>
         ))}

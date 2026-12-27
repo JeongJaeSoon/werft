@@ -26,8 +26,9 @@ export type EgressDestinationRecord = {
   createdBy: { userId: string; displayName: string } | null;
   createdAt: Date;
   /**
-   * The UTC date the agent last reached an address by this row, null when it
-   * never did. On the rows of one agent's list only, a block's aside.
+   * The UTC date the agent last reached this row's address, null when it never
+   * did: the same on every row of one host and port, whichever let it out. On
+   * the rows of one agent's list only, a block's aside.
    */
   lastUsedOn?: string | null;
 };

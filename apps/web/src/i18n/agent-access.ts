@@ -8,7 +8,7 @@ export const agentAccessKo = {
   "agentAccess.activity.first": "처음 저장",
   "agentEgress.allowed.title": "허용 주소",
   "agentEgress.allowed.description":
-    "이 에이전트가 접속할 수 있는 바깥 주소입니다. 어드민만 허용합니다.",
+    "이 에이전트가 접속할 수 있는 바깥 주소입니다. 어드민만 허용합니다. 마지막 사용은 그 주소에 마지막으로 접속한 날입니다.",
   "agentEgress.settings": "외부 사이트 접속 설정",
   "agentEgress.allowed.empty": "이 에이전트에 허용된 주소가 없습니다.",
   "agentEgress.scope.workspace": "워크스페이스 전체",
@@ -24,8 +24,10 @@ export const agentAccessKo = {
   "agentEgress.column.address": "주소",
   "agentEgress.column.scope": "허용한 곳",
   "agentEgress.column.secret": "붙는 비밀 값",
-  "agentEgress.column.lastUsed": "마지막 사용",
-  "agentEgress.lastUsed": "마지막 사용 {last}",
+  "agentEgress.column.lastUsed": "마지막 사용 (UTC)",
+  "agentEgress.lastUsed": "마지막 사용 {last} (UTC)",
+  "agentEgress.lastUsed.shared":
+    "같은 주소의 줄은 마지막 사용이 모두 같습니다. 어느 줄로 접속했는지는 남지 않습니다.",
   "agentEgress.column.turns": "막힌 턴",
   "agentEgress.column.last": "마지막 시도",
   "agentEgress.column.request": "요청",
@@ -98,7 +100,7 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agentAccess.activity.first": "First save",
   "agentEgress.allowed.title": "Allowed addresses",
   "agentEgress.allowed.description":
-    "The outside addresses this agent may reach. Only admins allow them.",
+    "The outside addresses this agent may reach. Only admins allow them. Last used is the day the agent last reached the address.",
   "agentEgress.settings": "Website access settings",
   "agentEgress.allowed.empty": "No address is allowed for this agent.",
   "agentEgress.scope.workspace": "Whole workspace",
@@ -114,8 +116,10 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.column.address": "Address",
   "agentEgress.column.scope": "Allowed for",
   "agentEgress.column.secret": "Secrets sent",
-  "agentEgress.column.lastUsed": "Last used",
-  "agentEgress.lastUsed": "Last used {last}",
+  "agentEgress.column.lastUsed": "Last used (UTC)",
+  "agentEgress.lastUsed": "Last used {last} (UTC)",
+  "agentEgress.lastUsed.shared":
+    "Rows of the same address all show the same last use. Which row let the agent through is not recorded.",
   "agentEgress.column.turns": "Turns refused",
   "agentEgress.column.last": "Last attempt",
   "agentEgress.column.request": "Request",
@@ -189,7 +193,7 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
   "agentAccess.activity.first": "初回の保存",
   "agentEgress.allowed.title": "許可するアドレス",
   "agentEgress.allowed.description":
-    "このエージェントが接続できる外部のアドレスです。許可できるのは管理者だけです。",
+    "このエージェントが接続できる外部のアドレスです。許可できるのは管理者だけです。最終使用は、そのアドレスに最後に接続した日です。",
   "agentEgress.settings": "外部サイトへのアクセスの設定",
   "agentEgress.allowed.empty":
     "このエージェントに許可したアドレスはありません。",
@@ -206,8 +210,10 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.column.address": "アドレス",
   "agentEgress.column.scope": "許可した範囲",
   "agentEgress.column.secret": "付くシークレット",
-  "agentEgress.column.lastUsed": "最終使用",
-  "agentEgress.lastUsed": "最終使用 {last}",
+  "agentEgress.column.lastUsed": "最終使用 (UTC)",
+  "agentEgress.lastUsed": "最終使用 {last} (UTC)",
+  "agentEgress.lastUsed.shared":
+    "同じアドレスの行は、最終使用がすべて同じです。どの行で接続したかは記録に残りません。",
   "agentEgress.column.turns": "拒否されたターン",
   "agentEgress.column.last": "最後の試行",
   "agentEgress.column.request": "申請",
