@@ -180,11 +180,28 @@ The grey line under the title runs the agent, who asked, where it started, and w
 
 On a wide screen the panel stays open beside the conversation; on a narrow one, open it with **Open side panel** in the header. Add `?tab=activity` or `?tab=info` to the address to open that tab.
 
-## Overview timeline
+## Overview [#overview]
 
-On web console Overview, **Since your last visit** (`GET /v1/timeline`, web login only, `403` for API keys) is a table (when, event, agent, where) of changes since your last visit: session starts, turn endings, approval requests/questions, and public channel replies. A session's title shows to those who can read the session. First visits show 7 days; loading the unfiltered first page advances the marker (items behind **Show more** are not replayed next visit, and message bodies are omitted).
+**Overview**, under Admin, puts what needs a person now and what the agents did today on one screen. Workspace admins see every agent; an agent's admins see only the agents they manage. Members who manage no agent have no Overview, and its address takes them to the inbox.
 
-Public channel replies are visible only to workspace admins and that agent's admins. Private channels and DMs appear on the **Conversation log** tab instead. The list is grouped by day, and each row gives the first part of the message, who asked, when, where, and the outcome. Open a row to see what was said, why the agent answered as it did, what it read, and the model and cost. The **One-to-one conversations** switch on the **Settings** tab is visible to all and editable by workspace admins and the agent's admins. Workspace admins, the agent's admins and its managing team's members open the list. A private channel's conversations are in it only for people in that channel now, and a DM only for its person. Slack text is never stored by Werft and is fetched on demand or linked to Slack.
+- **Needs attention**: what has stopped comes first (a model connection's refused key, a routine that stopped itself, a spent budget), then what waits for a person (sessions waiting over 30 minutes for an answer, apps and channels to approve). Four rows show, and **Show N more** opens the rest. A row opens the screen where you fix it.
+- **Today**: counted from midnight on your own clock. Each card opens the list it counts.
+- **Agents**: the last active first, with today's work, this month's achievements and cost, and the budget used. A workspace with no achievement rules has no achievements column.
+- **Cost**: the last 30 days, one bar a day. Today is hatched because it is not over. On a phone each bar is a week. **Details** opens Usage for the same 30 days. Only workspace admins see this part and the seats.
+
+| Figure | What it counts |
+| --- | --- |
+| Finished | Sessions whose last turn completed today. Sessions running, in line, or waiting for an answer now are left out; one closed after it finished today counts. A session counts once. |
+| Without asking anyone | Finished sessions with no approval request or question today |
+| Messages answered | Messages answered in the conversation itself, without opening a session |
+| Failed | Sessions whose last turn failed today or ended with an unknown result. A turn a person stopped is not a failure. |
+| Running | Sessions running now |
+
+The figures and their lists hold only the sessions and conversations you can see. What you cannot see appears neither as a row nor in a number. Cost and seats are the whole installation's.
+
+## Conversation log [#conversation-log]
+
+Conversations in channels and DMs are on the agent's **Conversation log** tab. The list is grouped by day, and each row gives the first part of the message, who asked, when, where, and the outcome. Open a row to see what was said, why the agent answered as it did, what it read, and the model and cost. The **One-to-one conversations** switch on the **Settings** tab is visible to all and editable by workspace admins and the agent's admins. Workspace admins, the agent's admins and its managing team's members open the list. A private channel's conversations are in it only for people in that channel now, and a DM only for its person. Slack text is never stored by Werft and is fetched on demand or linked to Slack.
 
 ## Watching [#follow-ups]
 
