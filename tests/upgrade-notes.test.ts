@@ -1,6 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -12,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   NOTES_DIR,
+  pagesWithNotes,
   readNotes,
   withNextRelease,
 } from "../apps/docs/src/lib/upgrade-notes.ts";
@@ -26,10 +26,7 @@ const page = "앞의 글\n\n<NextRelease />\n\n### 옛 절\n\n옛 글\n";
 const LANGUAGES = ["", ".en", ".ja"];
 
 /** A repository of a changelog, the six pages and these notes (path in upgrade.d -> text). */
-function repository(
-  notes: Record<string, string>,
-  files: Record<string, string> = {},
-): string {
+function repository(notes: Record<string, string>): string {
   const root = mkdtempSync(join(temp, "repo-"));
   const all: Record<string, string> = { "CHANGELOG.md": changelog };
   for (const name of ["upgrade-compose", "upgrade-kubernetes"]) {
@@ -40,7 +37,7 @@ function repository(
   for (const [path, text] of Object.entries(notes)) {
     all[`${NOTES_DIR}/${path}`] = text;
   }
-  for (const [path, text] of Object.entries({ ...all, ...files })) {
+  for (const [path, text] of Object.entries(all)) {
     mkdirSync(join(root, path, ".."), { recursive: true });
     writeFileSync(join(root, path), text);
   }
@@ -53,16 +50,11 @@ const each = (path: string, text: string) =>
     LANGUAGES.map((language) => [`${path}${language}.mdx`, text]),
   );
 
+/** What the release pull request does with them (release-pr.ts prepare). */
 function release(root: string) {
-  const run = Bun.spawnSync(
-    [
-      process.execPath,
-      join(repo, ".github/scripts/changelog-release.ts"),
-      "v0.6.0",
-    ],
-    { cwd: root },
-  );
-  return { code: run.exitCode, err: run.stderr.toString() };
+  const made = pagesWithNotes(root, readNotes(root), "v0.5.0");
+  for (const [path, text] of made) writeFileSync(join(root, path), text);
+  rmSync(join(root, NOTES_DIR), { recursive: true });
 }
 
 const read = (root: string, file: string) =>
@@ -80,13 +72,13 @@ describe("the next release's upgrade notes", () => {
     expect(() => readNotes(repo)).not.toThrow();
   });
 
-  test("a release writes them into the pages, newest ticket first, and deletes them", () => {
+  test("a release writes them into the pages, newest ticket first", () => {
     const root = repository({
       ...each("94S-990/upgrade-compose", through + compose("먼저")),
       ...each("94S-1002/upgrade-compose", through + compose("나중")),
       ...each("94S-1002/upgrade-kubernetes", "### 노드\n\n`vPREVIOUS` 다음\n"),
     });
-    expect(release(root)).toEqual({ code: 0, err: "" });
+    release(root);
 
     const body =
       "`v0.5.0`을 거쳐 올린다.\n\n#### 나중\n\n`v0.5.0` 나중\n\n#### 먼저\n\n`v0.5.0` 먼저";
@@ -109,7 +101,6 @@ describe("the next release's upgrade notes", () => {
         "<NextRelease />\n\n### 노드\n\n`v0.5.0` 다음",
       ),
     );
-    expect(readNotes(root)).toEqual([]);
   });
 
   test("the same notes give the same pages", () => {
@@ -142,10 +133,9 @@ describe("the next release's upgrade notes", () => {
     );
   });
 
-  test("a note merged into an open release joins the section already made", () => {
+  test("a note merged after a release that was refused joins the section it made", () => {
     const root = repository(
       each("94S-1/upgrade-compose", through + compose("첫")),
-      { "changelog.d/94S-1.md": "### 운영자가 할 일\n\n- x\n" },
     );
     release(root);
     for (const [path, text] of Object.entries(
@@ -154,48 +144,12 @@ describe("the next release's upgrade notes", () => {
       mkdirSync(join(root, NOTES_DIR, "94S-2"), { recursive: true });
       writeFileSync(join(root, NOTES_DIR, path), text);
     }
-    expect(release(root)).toEqual({ code: 0, err: "" });
+    release(root);
     expect(read(root, "upgrade-compose.mdx")).toBe(
       page.replace(
         "<NextRelease />",
         "<NextRelease />\n\n### `v0.5.0` 다음 판으로 올릴 때\n\n`v0.5.0`을 거쳐 올린다.\n\n#### 늦은\n\n`v0.5.0` 늦은\n\n#### 첫\n\n`v0.5.0` 첫",
       ),
-    );
-    expect(readFileSync(join(root, "CHANGELOG.md"), "utf8")).toBe(
-      "# 변경 기록\n\n## v0.6.0\n\n### 운영자가 할 일\n\n- x\n\n## v0.5.0\n\n- 옛 항목\n",
-    );
-  });
-
-  const note = each("94S-2/upgrade-compose", compose("일"));
-  const fragment = { "changelog.d/94S-2.md": "### 운영자가 할 일\n\n- y\n" };
-  const made = {
-    "CHANGELOG.md": changelog.replace("## v0.5.0", "## v0.6.0\n\n- x\n\n$&"),
-  };
-  test.each<[string, Record<string, string>, Record<string, string>]>([
-    ["a changelog fragment came with the note", note, fragment],
-    ["there is no note", {}, {}],
-  ])("a version already made is refused when %s", (_, notes, files) => {
-    const root = repository(notes, { ...made, ...files });
-    const before = pages(root);
-    const run = release(root);
-    expect(run.code).toBe(1);
-    expect(run.err).toContain("already has a section for v0.6.0");
-    expect(pages(root)).toEqual(before);
-    for (const path of Object.keys(files)) {
-      expect(existsSync(join(root, path))).toBe(true);
-    }
-  });
-
-  test("a version not made yet collects the unreleased entries with the notes", () => {
-    const root = repository(note, {
-      "CHANGELOG.md": changelog.replace(
-        "## v0.5.0",
-        "## 미출시\n\n### 운영자가 할 일\n\n- x\n\n$&",
-      ),
-    });
-    expect(release(root)).toEqual({ code: 0, err: "" });
-    expect(readFileSync(join(root, "CHANGELOG.md"), "utf8")).toBe(
-      "# 변경 기록\n\n## v0.6.0\n\n### 운영자가 할 일\n\n- x\n\n## v0.5.0\n\n- 옛 항목\n",
     );
   });
 
@@ -238,19 +192,8 @@ describe("the next release's upgrade notes", () => {
       each("94S-1/upgrade-compose", compose("일").replaceAll("\n", "\r\n")),
       "CRLF line ending",
     ],
-  ])("%s fails, and nothing is written or deleted", (_, notes, message) => {
-    const root = repository(notes, {
-      "changelog.d/94S-1.md": "### 운영자가 할 일\n\n- x\n",
-    });
-    const before = pages(root);
-    const run = release(root);
-    expect(run.code).toBe(1);
-    expect(run.err).toContain(message);
-    expect(pages(root)).toEqual(before);
-    expect(readFileSync(join(root, "CHANGELOG.md"), "utf8")).toBe(changelog);
-    for (const path of Object.keys(notes)) {
-      expect(existsSync(join(root, NOTES_DIR, path))).toBe(true);
-    }
+  ])("%s fails", (_, notes, message) => {
+    expect(() => readNotes(repository(notes))).toThrow(message);
   });
 
   test("every upgrade page has the place the notes go", () => {

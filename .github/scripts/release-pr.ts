@@ -1,0 +1,589 @@
+/**
+ * The release pull request: one commit on main that collects the changelog
+ * fragments and the upgrade notes into the next version. release-pr.yml keeps
+ * it, and its merge is the release (images.yml release-detect).
+ *
+ *   bun .github/scripts/release-pr.ts refresh [<sizes dir>]
+ *       makes the commit on this checkout of main, pushes it to release/next
+ *       and opens or updates its pull request. env: GH_REPO, GH_TOKEN.
+ *       <sizes dir> holds what bundle-size.ts printed for the release before
+ *       (previous.txt) and for main (main.txt).
+ *   bun .github/scripts/release-pr.ts prepare
+ *       only changes this checkout's files, to look at
+ *   bun .github/scripts/release-pr.ts check
+ *       for the pull request's CI, on the merge commit: it holds exactly what
+ *       `prepare` makes of its first parent, and PR_BODY's number and ticks
+ *       allow the release
+ *   bun .github/scripts/release-pr.ts previous
+ *       prints the newest release
+ *   bun .github/scripts/release-pr.ts notes vX.Y.Z
+ *       prints that version's text for its GitHub Release
+ *
+ * It imports no package, so the job that may push installs none.
+ */
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import {
+  NOTES_DIR,
+  pagesWithNotes,
+  readNotes,
+} from "../../apps/docs/src/lib/upgrade-notes.ts";
+import { must, newestRelease } from "../../scripts/lib/newest-release.ts";
+import {
+  FRAGMENT_DIR,
+  fragmentNames,
+  joinSections,
+  parseSections,
+  sectionLines,
+  TO_DO,
+  versionSection,
+  withVersion,
+} from "./changelog-release.ts";
+
+const BRANCH = "release/next";
+const ACCEPTED_DIR = "scripts/lib/worker-protocol-accepted";
+const UPGRADE_GUIDE =
+  "https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/upgrade-compose/";
+
+type Version = [number, number, number];
+const parse = (version: string): Version | undefined => {
+  const parts = /^v(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/.exec(
+    version,
+  );
+  return parts === null
+    ? undefined
+    : [Number(parts[1]), Number(parts[2]), Number(parts[3])];
+};
+const known = (version: string): Version => {
+  const parts = parse(version);
+  if (parts === undefined) throw new Error(`${version} is not vX.Y.Z`);
+  return parts;
+};
+function isHigher(a: Version, b: Version): boolean {
+  const at = a.findIndex((part, i) => part !== b[i]);
+  return at !== -1 && (a[at] ?? 0) > (b[at] ?? 0);
+}
+
+/**
+ * The number the changes ask for: the middle one when an operator has to act
+ * or something no longer fits, the last one otherwise. The first number is
+ * never raised here. `unreleased` is a number CHANGELOG.md already gave to a
+ * release that was refused.
+ */
+export function nextVersion(
+  previous: string,
+  toDo: boolean,
+  unreleased?: string,
+): string {
+  const [major, minor, patch] = known(previous);
+  const next: Version = toDo
+    ? [major, minor + 1, 0]
+    : [major, minor, patch + 1];
+  return unreleased !== undefined && isHigher(known(unreleased), next)
+    ? unreleased
+    : `v${next.join(".")}`;
+}
+
+const CHOICE = ["<!-- 번호 고르기 -->", "<!-- 번호 고르기 끝 -->"] as const;
+const CONFIRM = ["<!-- 사람의 확인 -->", "<!-- 사람의 확인 끝 -->"] as const;
+const AUTOMATIC = "자동";
+const CONFIRMATIONS = [
+  "태그 전 확인 묶음을 이 PR이 담은 main에서 통과했다",
+  "데모에서 확인했다",
+  "이 판에 함께 나가야 할 것이 모두 main에 있다",
+];
+
+/** The text a person writes between two markers of the body. */
+function between(
+  body: string,
+  [open, close]: readonly [string, string],
+): string | undefined {
+  const text = body.replaceAll("\r\n", "\n");
+  const start = text.indexOf(open);
+  const end = text.indexOf(close, start);
+  return start === -1 || end === -1
+    ? undefined
+    : text.slice(start + open.length, end).trim();
+}
+
+/** The number and the reason a person wrote in the body, "" for none. */
+export function readChoice(body: string): { version: string; reason: string } {
+  const text = between(body, CHOICE) ?? "";
+  const field = (name: string) =>
+    new RegExp(`^${name}:(.*)$`, "m").exec(text)?.[1]?.trim() ?? "";
+  const version = field("번호");
+  return {
+    version: version === AUTOMATIC ? "" : version,
+    reason: field("까닭"),
+  };
+}
+
+/**
+ * The number to release. A person may raise the one the changes ask for, with
+ * a reason, and never lower it. `refused` says why a choice is not taken.
+ */
+export function decide(
+  computed: string,
+  choice: { version: string; reason: string },
+): { version: string; refused?: string } {
+  if (choice.version === "") return { version: computed };
+  const chosen = parse(choice.version);
+  const refuse = (why: string) => ({ version: computed, refused: why });
+  if (chosen === undefined) {
+    return refuse(`고른 번호는 \`v0.7.0\` 꼴이어야 합니다.`);
+  }
+  if (isHigher(known(computed), chosen)) {
+    return refuse(
+      `고른 번호 \`${choice.version}\`은 이 변경에 필요한 \`${computed}\`보다 낮습니다. 번호는 올릴 수만 있습니다.`,
+    );
+  }
+  if (isHigher(chosen, known(computed)) && choice.reason === "") {
+    return refuse("번호를 올리려면 까닭을 한 줄 적어야 합니다.");
+  }
+  return { version: choice.version };
+}
+
+/** The accepted worker protocol differences of `main` the release has itself. */
+function releasedDifferences(
+  repo: string,
+  main: string,
+  previous: string,
+): string[] {
+  // "<mode> blob <id>\t<path>"; an unchanged file keeps its id.
+  const list = (commit: string) =>
+    must("git", ["ls-tree", "-r", commit, `${ACCEPTED_DIR}/`], repo)
+      .split("\n")
+      .filter(Boolean);
+  const then = list(previous);
+  return list(main)
+    .filter((line) => then.includes(line))
+    .map((line) => line.split("\t")[1] ?? "");
+}
+
+export type Plan = {
+  previous: string;
+  computed: string;
+  version: string;
+  refused?: string;
+  /** The kinds of each fragment, by its file's name. */
+  fragments: { name: string; kinds: string[] }[];
+};
+
+/**
+ * Changes the files of `root` into the release's. Every input is read before
+ * anything is written. `root` holds the files of `repo`'s commit `main`.
+ */
+export function prepare(
+  root: string,
+  previous: string,
+  body: string,
+  repo = root,
+  main = "HEAD",
+): Plan {
+  const path = join(root, "CHANGELOG.md");
+  const changelog = readFileSync(path, "utf8");
+  const listed = [...changelog.matchAll(/^## (v\S+)$/gm)].map(([, v]) => v);
+  const pending = listed.slice(0, listed.indexOf(previous));
+  if (pending.length > 1) {
+    throw new Error(
+      `CHANGELOG.md lists more than one version after ${previous}: ${pending.join(", ")}`,
+    );
+  }
+  const [unreleased] = pending;
+  const fragments = fragmentNames(root).map((name) => ({
+    name,
+    sections: parseSections(
+      readFileSync(join(root, FRAGMENT_DIR, name), "utf8"),
+      `${FRAGMENT_DIR}/${name}`,
+    ),
+  }));
+  const sections = joinSections([
+    ...fragments.map((fragment) => fragment.sections),
+    ...(unreleased === undefined
+      ? []
+      : [versionSection(changelog, unreleased).sections()]),
+  ]);
+  const computed = nextVersion(
+    previous,
+    TO_DO.some((kind) => sections.has(kind)),
+    unreleased,
+  );
+  const decided = decide(computed, readChoice(body));
+  const notes = readNotes(root);
+  const pages = pagesWithNotes(root, notes, previous);
+  const released = releasedDifferences(repo, main, previous);
+
+  writeFileSync(
+    path,
+    withVersion(changelog, decided.version, sections, unreleased),
+  );
+  for (const [page, text] of pages) writeFileSync(join(root, page), text);
+  for (const { name } of notes) {
+    rmSync(join(root, NOTES_DIR, name), { recursive: true });
+  }
+  for (const { name } of fragments) rmSync(join(root, FRAGMENT_DIR, name));
+  for (const file of released) rmSync(join(root, file));
+  return {
+    previous,
+    computed,
+    ...decided,
+    fragments: fragments.map(({ name, sections: own }) => ({
+      name,
+      kinds: [...own.keys()],
+    })),
+  };
+}
+
+type Sizes = Map<string, { bytes: number; total: number }>;
+/** What bundle-size.ts printed. */
+export const readSizes = (text: string): Sizes =>
+  new Map(
+    [
+      ...text.matchAll(/^bundle total (\S+): (\d+) bytes gzip, total (\d+)$/gm),
+    ].map(([, entry = "", bytes, total]) => [
+      entry,
+      { bytes: Number(bytes), total: Number(total) },
+    ]),
+  );
+
+function sizeTable(previous: string, before: Sizes, now: Sizes): string {
+  if (now.size === 0) {
+    return "크기를 재지 못했습니다. 이 PR의 검사가 한도를 다시 봅니다.";
+  }
+  const rows = [...now].map(([entry, { bytes, total }]) => {
+    const old = before.get(entry);
+    const signed = (n: number) => `${n > 0 ? "+" : ""}${n}`;
+    const limit =
+      old !== undefined && old.total !== total
+        ? `${total} (**\`${previous}\`의 ${old.total}에서 바뀜**)`
+        : `${total}`;
+    const state = bytes > total ? " **한도를 넘음**" : "";
+    return `| \`${entry}\` | ${old?.bytes ?? "없음"} | ${bytes}${state} | ${old === undefined ? "새 항목" : signed(bytes - old.bytes)} | ${limit} |`;
+  });
+  return [
+    `| 항목 | \`${previous}\` | 지금 | 늘어난 양 | 한도 |`,
+    "| --- | --- | --- | --- | --- |",
+    ...rows,
+    "",
+    "단위는 gzip 바이트입니다. 한도를 넘으면 이 PR의 검사가 실패합니다.",
+  ].join("\n");
+}
+
+/** The pull request's text, with what people wrote in `old` kept. */
+export function renderBody(
+  plan: Plan,
+  main: string,
+  old: string,
+  sizes: { before: Sizes; now: Sizes },
+): string {
+  const choice = readChoice(old);
+  const why = plan.fragments.flatMap(({ name, kinds }) =>
+    kinds
+      .filter((kind) => (TO_DO as readonly string[]).includes(kind))
+      .map((kind) => `${kind}(${name.replace(/\.md$/, "")})`),
+  );
+  const reason =
+    why.length > 0
+      ? `${why.join(", ")}이 있어 가운데 숫자를 올립니다.`
+      : "맞지 않는 변경이나 운영자가 꼭 할 일이 없으면 끝 숫자를 올립니다.";
+  return `이 PR을 병합하면 \`${plan.version}\`이 나갑니다. main이 바뀔 때마다 저절로 다시 맞춰지므로 파일을 직접 고치지 않습니다.
+
+## 내는 법
+
+1. 아래 "번호"와 "사람의 확인"을 채웁니다.
+2. **Enable auto-merge**를 누릅니다. 그때 검사가 시작되고, 모두 초록이면 병합되어 릴리스가 시작됩니다.
+3. 검사가 시작되지 않으면 **Approve workflows to run**을 누릅니다. 누른 뒤 main에 새 조각이 들어와 PR이 바뀌었을 때도 같습니다.
+
+## 번호
+
+\`${plan.previous}\` 다음은 \`${plan.computed}\`입니다. ${reason}
+${plan.refused === undefined ? "" : `\n**고른 번호를 쓰지 않았습니다.** ${plan.refused}\n`}
+더 올리려면 "번호"에 \`v0.7.0\`처럼 적고 "까닭"을 한 줄 적습니다. 내릴 수는 없습니다.
+
+${CHOICE[0]}
+번호: ${choice.version === "" ? AUTOMATIC : choice.version}
+까닭: ${choice.reason}
+${CHOICE[1]}
+
+## 사람의 확인
+
+모두 표시해야 검사가 통과합니다. 줄 끝에 결과의 링크나 commit을 적습니다.
+
+${CONFIRM[0]}
+${between(old, CONFIRM) || CONFIRMATIONS.map((what) => `- [ ] ${what}:`).join("\n")}
+${CONFIRM[1]}
+
+## 담은 것
+
+main의 ${main}까지 담았습니다. 변경 기록 조각은 ${plan.fragments.length}개입니다.
+
+${plan.fragments.map(({ name, kinds }) => `- ${name.replace(/\.md$/, "")}: ${kinds.join(", ")}`).join("\n")}
+
+## 번들 크기
+
+${sizeTable(plan.previous, sizes.before, sizes.now)}
+`;
+}
+
+/** Why the pull request's text does not allow the release. */
+export function bodyProblems(plan: Plan, body: string): string[] {
+  const lines = between(body, CONFIRM)?.split("\n") ?? [];
+  return [
+    ...(plan.refused === undefined ? [] : [plan.refused]),
+    ...CONFIRMATIONS.filter(
+      (what) =>
+        !lines.some((line) => /^- \[x\] /i.test(line) && line.includes(what)),
+    ).map((what) => `사람의 확인이 남았습니다: ${what}`),
+  ];
+}
+
+const NOTES_LIMIT = 100_000;
+
+/**
+ * A version's text for its GitHub Release, which takes 125,000 characters with
+ * the generated list under it: what to do before the upgrade, then the rest.
+ */
+export function releaseNotes(
+  changelog: string,
+  version: string,
+  limit = NOTES_LIMIT,
+): string {
+  const sections = versionSection(changelog, version).sections();
+  const isToDo = (kind: string) => (TO_DO as readonly string[]).includes(kind);
+  const lines = (wanted: boolean) =>
+    sectionLines(
+      new Map([...sections].filter(([kind]) => isToDo(kind) === wanted)),
+    );
+  const link = `https://github.com/JeongJaeSoon/werft/blob/${version}/CHANGELOG.md`;
+  const top = ["## 올리기 전에 할 일", "", ...lines(true)];
+  const guide = [`올리는 법은 [업그레이드 안내](${UPGRADE_GUIDE})에 있다.`, ""];
+  const rest = [...sections.keys()].some((kind) => !isToDo(kind))
+    ? ["## 바뀐 것", "", ...lines(false)]
+    : [];
+  const elsewhere = (what: string) => [
+    `${what} 길어서 [CHANGELOG.md](${link})에 있다.`,
+    "",
+  ];
+  const whole = [...top, ...guide, ...rest].join("\n");
+  if (whole.length <= limit) return whole;
+  const short = [...top, ...guide, ...elsewhere("나머지 항목은")].join("\n");
+  if (short.length <= limit) return short;
+  return [top[0], "", ...elsewhere("할 일이"), ...guide].join("\n");
+}
+
+const git = (...args: string[]) => must("git", args, process.cwd()).trim();
+
+/** The paths `prepare` may change; the pull request changes nothing else. */
+const isGenerated = (path: string) =>
+  path === "CHANGELOG.md" ||
+  [`${FRAGMENT_DIR}/`, `${NOTES_DIR}/`, `${ACCEPTED_DIR}/`].some((dir) =>
+    path.startsWith(dir),
+  ) ||
+  /^apps\/docs\/content\/docs\/run-server\/self-hosting\/upgrade-(compose|kubernetes)(\.en|\.ja)?\.mdx$/.test(
+    path,
+  );
+
+function check(root: string, body: string): string[] {
+  const dir = mkdtempSync(join(tmpdir(), "release-pr-"));
+  try {
+    // main as this merge has it, in the paths a release reads.
+    const before = git("ls-tree", "-r", "--name-only", "HEAD^1")
+      .split("\n")
+      .filter(isGenerated);
+    for (const path of before) {
+      mkdirSync(join(dir, dirname(path)), { recursive: true });
+      writeFileSync(
+        join(dir, path),
+        must("git", ["show", `HEAD^1:${path}`], root),
+      );
+    }
+    const plan = prepare(dir, newestRelease(root), body, root, "HEAD^1");
+    const changed = git("diff", "--name-only", "--no-renames", "HEAD^1", "HEAD")
+      .split("\n")
+      .filter(Boolean);
+    const text = (base: string, path: string) =>
+      existsSync(join(base, path))
+        ? readFileSync(join(base, path), "utf8")
+        : undefined;
+    // `prepare` adds no file, so these are all it can have changed.
+    const wrong = [...new Set([...before, ...changed])].filter(
+      (path) => !before.includes(path) || text(root, path) !== text(dir, path),
+    );
+    releaseNotes(text(root, "CHANGELOG.md") ?? "", plan.version);
+    return [
+      ...bodyProblems(plan, body),
+      ...(wrong.length === 0
+        ? []
+        : [
+            `릴리스 PR이 main에서 만든 것과 다릅니다(${wrong.join(", ")}). release-pr.yml이 다시 맞춘 뒤 검사를 다시 시작합니다.`,
+          ]),
+    ];
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+type PullRequest = { number: number; body: string | null };
+
+function refresh(root: string, sizesDir: string | undefined): void {
+  const repo = process.env.GH_REPO;
+  if (!repo) throw new Error("GH_REPO is not set");
+  const api = (...args: string[]) => must("gh", ["api", ...args], root);
+  const main = git("rev-parse", "HEAD");
+  const previous = newestRelease(root);
+  if (git("rev-parse", `${previous}^{commit}`) === main) {
+    console.log(`main is ${previous}; nothing to release`);
+    return;
+  }
+  // A version CHANGELOG.md lists and no tag has is one whose release still
+  // runs, or was refused. Only then may its entries go into the next one.
+  const top = /^## (v\S+)$/m.exec(
+    readFileSync(join(root, "CHANGELOG.md"), "utf8"),
+  )?.[1];
+  if (top !== previous) {
+    const commit = git("log", "-1", "--format=%H", "--", "CHANGELOG.md");
+    const running = api(
+      `repos/${repo}/actions/workflows/images.yml/runs?branch=main&per_page=100`,
+      "--jq",
+      `[.workflow_runs[] | select(.status != "completed" and (.head_sha == "${commit}" or .event == "workflow_dispatch")) | .html_url] | first // ""`,
+    ).trim();
+    if (running !== "") {
+      console.log(`the release of ${top} still runs: ${running}`);
+      return;
+    }
+  }
+
+  const [open] = JSON.parse(
+    api(
+      `repos/${repo}/pulls?state=open&base=main&head=${repo.split("/")[0]}:${BRANCH}`,
+    ),
+  ) as PullRequest[];
+  const body = open?.body ?? "";
+  const plan = prepare(root, previous, body);
+  git("add", "--all", "--", ".");
+  if (git("diff", "--cached", "--name-only") === "") {
+    console.log(
+      `nothing to collect for ${plan.version}; a manual Images run on main retries it`,
+    );
+    return;
+  }
+  const title = `chore(release): ${plan.version}`;
+  git(
+    ...["-c", "user.name=github-actions[bot]"],
+    ...[
+      "-c",
+      "user.email=41898282+github-actions[bot]@users.noreply.github.com",
+    ],
+    ...["commit", "--quiet", "-m", title],
+  );
+  // A push drops the checks of the head before it, so only for new content.
+  const files = git("diff", "--name-only", "--no-renames", "HEAD^", "HEAD");
+  const pushed = git("ls-remote", "origin", `refs/heads/${BRANCH}`);
+  let same = false;
+  if (pushed !== "") {
+    git("fetch", "--quiet", "--no-tags", "origin", BRANCH);
+    same =
+      git("log", "-1", "--format=%s", "FETCH_HEAD") === title &&
+      git(
+        "diff",
+        "--name-only",
+        "--no-renames",
+        "FETCH_HEAD^",
+        "FETCH_HEAD",
+      ) === files &&
+      git("diff", "HEAD", "FETCH_HEAD", "--", ...files.split("\n")) === "";
+  }
+  if (!same) {
+    git("push", "--quiet", "--force", "origin", `HEAD:refs/heads/${BRANCH}`);
+  }
+
+  const sizes = (name: string) =>
+    readSizes(
+      sizesDir !== undefined && existsSync(join(sizesDir, name))
+        ? readFileSync(join(sizesDir, name), "utf8")
+        : "",
+    );
+  const text = renderBody(plan, main, body, {
+    before: sizes("previous.txt"),
+    now: sizes("main.txt"),
+  });
+  const bodyFile = join(mkdtempSync(join(tmpdir(), "release-pr-")), "body.md");
+  writeFileSync(bodyFile, text);
+  const fields = ["-f", `title=${title}`, "-F", `body=@${bodyFile}`];
+  if (open !== undefined) {
+    const path = `repos/${repo}/pulls/${open.number}`;
+    const live = JSON.parse(api(path)) as PullRequest;
+    if ((live.body ?? "") !== body) {
+      console.log(
+        "the text was edited meanwhile; the run of that edit goes on",
+      );
+      return;
+    }
+    api("-X", "PATCH", path, ...fields);
+    console.log(`#${open.number} is ${plan.version} of ${main}`);
+    return;
+  }
+  try {
+    api(
+      ...["-X", "POST", `repos/${repo}/pulls`, "-f", `head=${BRANCH}`],
+      ...["-f", "base=main", ...fields],
+    );
+  } catch (error) {
+    if (!/not permitted to create/.test(String(error))) throw error;
+    throw new Error(
+      `Settings > Actions > General의 "Allow GitHub Actions to create and approve pull requests"가 꺼져 ${plan.version} 릴리스 PR을 열지 못했습니다. 켜고 다시 돌리거나 https://github.com/${repo}/compare/main...${BRANCH}?expand=1 에서 손으로 엽니다.`,
+    );
+  }
+  console.log(`opened the pull request of ${plan.version}`);
+}
+
+if (import.meta.main) {
+  const [command, argument] = process.argv.slice(2);
+  const root = process.cwd();
+  const body = process.env.PR_BODY ?? "";
+  try {
+    switch (command) {
+      case "refresh":
+        refresh(root, argument);
+        break;
+      case "prepare": {
+        const plan = prepare(root, newestRelease(root), body);
+        console.log(JSON.stringify(plan, null, 2));
+        break;
+      }
+      case "check": {
+        const problems = check(root, body);
+        if (problems.length > 0) throw new Error(problems.join("\n::error::"));
+        console.log("the release pull request is what main makes");
+        break;
+      }
+      case "previous":
+        console.log(newestRelease(root));
+        break;
+      case "notes":
+        console.log(
+          releaseNotes(
+            readFileSync(join(root, "CHANGELOG.md"), "utf8"),
+            argument ?? "",
+          ),
+        );
+        break;
+      default:
+        console.error(
+          "usage: release-pr.ts refresh [<sizes dir>] | prepare | check | previous | notes vX.Y.Z",
+        );
+        process.exit(2);
+    }
+  } catch (error) {
+    console.error(`::error::${(error as Error).message}`);
+    process.exit(1);
+  }
+}
