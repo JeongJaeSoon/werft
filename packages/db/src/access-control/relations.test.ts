@@ -1,22 +1,28 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { relationHolds } from "@werft-ai/contracts";
+import {
+  relationHolds,
+  TEAM_MEMBER_ROLE_VALUES,
+  WORKSPACE_ROLE_VALUES,
+} from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { agentReleases, agents } from "../schema.ts";
+import { agentReleases, agents, memberships } from "../schema.ts";
 import { idOf, person } from "../testing/people.ts";
 import { makeFixtureRelease } from "../testing/spec-pins.ts";
 import { lockedHoldsAgent, readAgentStanding } from "./locked-relations.ts";
 import {
   type AgentTeamNeed,
   agentRelationOf,
+  agentRelationThrough,
   agentsHeldBy,
   hasAgentRelation,
   someoneHolds,
+  teamRelationOf,
 } from "./relations.ts";
 
 /**
@@ -221,7 +227,7 @@ async function stage(scene: Scene) {
       );
     }
   });
-  return { workspaceId, agentId, userId };
+  return { workspaceId, agentId, userId, teamIds: joined.map(({ id }) => id) };
 }
 
 for (const [name, scene] of Object.entries(SCENES)) {
@@ -283,3 +289,105 @@ for (const [name, scene] of Object.entries(SCENES)) {
     }
   });
 }
+
+test("named on one agent, a person is no one to another", async () => {
+  const { workspaceId, userId } = await stage({
+    named: true,
+    relation: "manager",
+  });
+  const releaseId = await makeFixtureRelease(db, { workspaceId });
+  const [other] = await db
+    .select({
+      id: agents.id,
+      managingTeamId: agents.managingTeamId,
+      activeReleaseId: agents.activeReleaseId,
+    })
+    .from(agents)
+    .innerJoin(agentReleases, eq(agentReleases.agentId, agents.id))
+    .where(eq(agentReleases.id, releaseId));
+  if (!other) throw new Error("the scene has no other agent");
+  const { relation } = await db.transaction((tx) =>
+    readAgentStanding(tx, { workspaceId, agent: other, userId, lock: true }),
+  );
+  expect(relation).toBeNull();
+  const [row] = await db
+    .select({ relation: agentRelationOf(db, workspaceId, userId, other.id) })
+    .from(sql`(SELECT 1) AS one`);
+  expect(row?.relation).toBeNull();
+});
+
+test("an agent or a team of one workspace is asked about in it, not in another the person is in too", async () => {
+  const { agentId, userId, teamIds } = await stage({
+    named: true,
+    teams: [{ as: "managing", role: MANAGER }],
+    relation: "manager",
+  });
+  const elsewhere = await stage({ relation: null });
+  const workspaceId = elsewhere.workspaceId;
+  await db.insert(memberships).values({ workspaceId, userId, role: "member" });
+  expect(
+    await teamRelationOf(db, workspaceId, teamIds[0] ?? "", userId),
+  ).toBeNull();
+  expect(
+    await db.transaction((tx) =>
+      lockedHoldsAgent(
+        tx as unknown as Database,
+        { workspaceId, agentId, userId },
+        "team_viewer",
+      ),
+    ),
+  ).toBe(false);
+});
+
+test("a role nobody knows makes its holder nobody to the team's agents", () => {
+  for (const role of ["lead", "admin", "owner", ""]) {
+    expect(agentRelationThrough(role, "staffing", true)).toBeNull();
+    expect(agentRelationThrough(role, "holding", true)).toBeNull();
+  }
+});
+
+test("a person's relation to a team ends with their place, the team or their membership", async () => {
+  const relationIn = async (scene: Omit<Scene, "relation">, away = false) => {
+    const { workspaceId, userId, teamIds } = await stage({
+      ...scene,
+      relation: null,
+    });
+    return teamRelationOf(
+      db,
+      away ? randomUUID() : workspaceId,
+      teamIds[0] ?? "",
+      userId,
+    );
+  };
+  const manager: Team = { as: "managing", role: MANAGER };
+  expect(await relationIn({ teams: [manager] })).toBe("manager");
+  expect(await relationIn({ teams: [{ ...manager, role: "member" }] })).toBe(
+    "member",
+  );
+  expect(await relationIn({ teams: [{ ...manager, left: true }] })).toBeNull();
+  expect(
+    await relationIn({ teams: [{ ...manager, archived: true }] }),
+  ).toBeNull();
+  for (const disabled of ["member", "user"] as const) {
+    expect(await relationIn({ teams: [manager], disabled })).toBeNull();
+  }
+  expect(await relationIn({ teams: [manager] }, true)).toBeNull();
+});
+
+test("the database takes the roles there are, and no other", async () => {
+  const { rows } = await client.query<{ name: string; def: string }>(
+    `SELECT conname AS name, pg_get_constraintdef(oid) AS def FROM pg_constraint
+     WHERE conname IN ('memberships_role_check', 'invites_role_check', 'member_team_members_role_check')`,
+  );
+  const taken = Object.fromEntries(
+    rows.map(({ name, def }) => [
+      name,
+      [...def.matchAll(/'(\w+)'/g)].map(([, role]) => role).sort(),
+    ]),
+  );
+  expect(taken).toEqual({
+    memberships_role_check: [...WORKSPACE_ROLE_VALUES].sort(),
+    invites_role_check: [...WORKSPACE_ROLE_VALUES].sort(),
+    member_team_members_role_check: [...TEAM_MEMBER_ROLE_VALUES].sort(),
+  });
+});

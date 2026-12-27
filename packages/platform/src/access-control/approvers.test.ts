@@ -512,6 +512,18 @@ describe("whether anyone may answer, before the turn waits", () => {
     ).toBe(true);
   });
 
+  test("in a public channel, someone of the agent's team answers and someone of the holding team does not", async () => {
+    const as = (agentRelation: ApproverCandidate["agentRelation"]) =>
+      anyApprover(
+        placeAt("public_channel"),
+        [{ userId: PEOPLE.other, role: "member", agentRelation }],
+        everyoneIn,
+      );
+    expect(await as("manager")).toBe(true);
+    expect(await as("team_member")).toBe(true);
+    expect(await as("team_viewer")).toBe(false);
+  });
+
   test("an unknown settles it: Slack is not asked about the batches after", async () => {
     const many = Array.from({ length: 20 }, (_, i) => ({
       userId: `019a0000-0000-7000-8000-0000000002${String(i).padStart(2, "0")}`,

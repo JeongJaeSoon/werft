@@ -665,6 +665,19 @@ describe("what a change of managing team takes along", () => {
     ]).toEqual([1, 1, 1, 1, 1]);
   });
 
+  test("one named who is in the new team without managing it stays named", async () => {
+    const w = await world();
+    const mate = await person(db, w.workspaceId, "member");
+    await joinTeam(db, w.admin, w.to, mate);
+    await db.insert(agentAdmins).values({
+      workspaceId: w.workspaceId,
+      agentId: w.agentId,
+      userId: idOf(mate),
+    });
+    await moved(w, { manager_user_ids: [idOf(mate)] });
+    expect(await held(w)).toMatchObject({ named: [idOf(mate)] });
+  });
+
   test("someone of the new team, and that team, stop being named and are not among those removed", async () => {
     const w = await world();
     await db.insert(agentAdmins).values({

@@ -120,6 +120,20 @@ test("absence keeps the base role, a team grants via a role and group, and a per
     false,
   );
   expect(holdsWorkspacePermission("member", "member.manage", both)).toBe(false);
+  // Assigned, a scope's permission is still no right over the workspace.
+  const submit = { ...allow, action: "session.submit" as const };
+  const assigned = [
+    {
+      ...submit,
+      target: { kind: "user" as const, id: user },
+      group_id: null,
+      role_id: null,
+    },
+  ];
+  expect(permissionEffect("session.submit", assigned)).toBe("allow");
+  expect(holdsWorkspacePermission("owner", "session.submit", assigned)).toBe(
+    false,
+  );
 });
 
 test("multiple direct roles and groups keep all paths and a group denial beats personal allow", () => {

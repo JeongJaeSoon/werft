@@ -233,6 +233,16 @@ describe("the roles take their new names", () => {
     );
   }, 60_000);
 
+  test("no setup link made for a former role is left to use", async () => {
+    const w = await before();
+    await w.client.query(
+      "INSERT INTO setup_links (token_hash, expires_at, epoch) SELECT '\\x01', now() + interval '1 day', last_value FROM setup_link_epoch",
+    );
+    await w.up();
+    const { rows } = await w.client.query("SELECT 1 FROM setup_links");
+    expect(rows).toEqual([]);
+  }, 60_000);
+
   test("the owners are told when it was, and not where every team has one person", async () => {
     const w = await before();
     const madeAt = (since: Date) =>
@@ -243,6 +253,13 @@ describe("the roles take their new names", () => {
       started.getTime(),
     );
     expect(await madeAt(new Date(Date.now() + 60_000))).toBeNull();
+    expect(
+      await teamManagersMadeAt(
+        drizzle(w.client) as unknown as Database,
+        randomUUID(),
+        started,
+      ),
+    ).toBeNull();
 
     const alone = await before();
     await alone.client.query(

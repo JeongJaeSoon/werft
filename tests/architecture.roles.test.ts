@@ -87,9 +87,11 @@ const PEOPLE: Record<string, string> = {
 const PEOPLE_TABLES =
   /\b(agentAdmins|agentAdminTeams|memberTeamMembers|agent_admins|agent_admin_teams|member_team_members)\b/;
 
-/** Where every action is written down whether or not anything asks for it. */
+/** Where every action is written down whether or not the server asks for it. */
 const ACTION_LISTS = [
+  "apps/web/",
   "packages/contracts/src/access-control/authorization.ts",
+  "packages/contracts/src/access-control/authorization-requests.ts",
   "packages/platform/src/access-control/action-rules.ts",
   "packages/platform/src/access-control/permission-policy.ts",
   "apps/control-host/src/api/openapi.ts",
@@ -220,7 +222,7 @@ describe("who may do what is judged in one place", () => {
 
   test("every action is asked for somewhere", async () => {
     const asking = (await sources())
-      .filter(({ path }) => !ACTION_LISTS.includes(path))
+      .filter(({ path }) => !ACTION_LISTS.some((list) => path.startsWith(list)))
       .map(({ text }) => withoutComments(text))
       .join("\n");
     expect(

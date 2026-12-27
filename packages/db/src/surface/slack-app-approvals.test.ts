@@ -27,7 +27,7 @@ import {
 } from "../schema.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
-import { idOf, person } from "../testing/people.ts";
+import { idOf, joinTeam, person } from "../testing/people.ts";
 import { createPostgresSlackAppApprovalStore } from "./slack-app-approvals.ts";
 import { createPostgresSlackAppStore } from "./slack-apps.ts";
 
@@ -170,6 +170,17 @@ test("someone who is not a workspace admin is listed the agents they administer,
     .set({ disabledAt: new Date() })
     .where(eq(memberships.userId, idOf(member)));
   expect(await names(member)).toBeNull();
+});
+
+test("of the agent's managing team, who manages it is listed its app and who is only in it is not", async () => {
+  await agentApp("theirs");
+  const team = await fixtureTeam(db, workspaceId);
+  const lead = await person(db, workspaceId, "member");
+  const mate = await person(db, workspaceId, "member");
+  await joinTeam(db, admin, team, lead, "manager");
+  await joinTeam(db, admin, team, mate);
+  expect(await names(lead)).toEqual(["theirs"]);
+  expect(await names(mate)).toBeNull();
 });
 
 test("an app that lacks the channel search alone waits for approval only while its workspace and its agent both have the search on", async () => {

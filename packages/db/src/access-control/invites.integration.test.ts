@@ -740,6 +740,7 @@ integration("invite store on PostgreSQL", () => {
       await member(ws, "member"),
       await member(ws, "member"),
     ];
+    const mate = await member(ws, "member");
     const zeta = await agent(ws, "Zeta");
     const alpha = await agent(ws, "Alpha", "paused");
     const gone = await agent(ws, "Gone", "archived");
@@ -752,6 +753,14 @@ integration("invite store on PostgreSQL", () => {
       { workspaceId: ws, agentId: zeta, userId: both },
     ]);
     const crew = await team(ws, [viaTeam, both, left]);
+    // In the team, and no manager of it: they administer none of its agents.
+    await db.insert(memberTeamMembers).values({
+      id: randomUUID(),
+      workspaceId: ws,
+      role: "member",
+      teamId: crew,
+      userId: mate,
+    });
     await db
       .update(memberTeamMembers)
       .set({ removedAt: new Date() })
@@ -787,6 +796,7 @@ integration("invite store on PostgreSQL", () => {
     ]);
     expect(rows.get(left)).toEqual([]);
     expect(rows.get(none)).toEqual([]);
+    expect(rows.get(mate)).toEqual([]);
   });
 
   test("last_active_at is the newest web session touch, null without one", async () => {
