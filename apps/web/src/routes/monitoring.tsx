@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ApiError, unwrap } from "@werft-ai/client";
+import type { ApiError } from "@werft-ai/client";
 import type {
   ConnectMonitoringResponse,
   MonitoringConnection,
@@ -16,6 +16,7 @@ import {
   Checkbox,
   ConfirmDialog,
   Field,
+  FieldContent,
   FieldDescription,
   FieldError,
   FieldLabel,
@@ -32,6 +33,7 @@ import {
   SettingsSection,
   Skeleton,
   StatusText,
+  Switch,
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
@@ -43,6 +45,9 @@ import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { docsSiteUrl } from "../docs-site.ts";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
 import { objectParticle } from "../i18n/korean-particle.ts";
+import { LandOnHash } from "./agent-detail/placement.tsx";
+import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
+import { sectionTarget } from "./integration-sections.tsx";
 import {
   accountOf,
   type ConnectBody,
@@ -56,9 +61,12 @@ import {
   FIELD_LABELS,
   type FieldName,
   keepsCredential,
+  monitoringCalls,
   monitoringQuery,
   problemsOf,
   requestOf,
+  type Source,
+  withConnection,
 } from "./monitoring-data.ts";
 
 const PERMISSION = "installation.settings.manage";
@@ -77,22 +85,87 @@ export function MonitoringScreen() {
       description={t("monitoring.description")}
     >
       <ToastProvider dismissLabel={t("common.dismiss")}>
-        <ServerConnection />
+        <LandOnHash />
+        <Connections />
       </ToastProvider>
     </Page>
   );
 }
 
-function ServerConnection() {
+const SERVER: Source = { beta: [] };
+
+function Connections() {
   const { t } = useI18n();
   const { client } = useWerft();
-  const id = useId();
   const read = useQuery(monitoringQuery(client));
+  if (read.isPending)
+    return <Skeleton width="50%" label={t("status.loading.title")} />;
+  const retry = () => void read.refetch();
+  if (!read.data) return <LoadFailure error={read.error} onRetry={retry} />;
+  const { connection, engines } = read.data;
+  const server = t("monitoring.server.title");
+  return (
+    <>
+      {read.isError ? (
+        <LoadFailure error={read.error} onRetry={retry} kept />
+      ) : null}
+      <SectionNavLayout
+        label={t("integrations.sectionNav")}
+        groups={[
+          {
+            items: [
+              { id: "server", label: server },
+              ...engines.map(({ engine, name }) => ({
+                id: engine,
+                label: name,
+              })),
+            ],
+          },
+        ]}
+      >
+        <Connection
+          anchor="server"
+          title={server}
+          description={t("monitoring.server.description")}
+          source={SERVER}
+          connection={connection}
+        />
+        {engines.map((one) => (
+          <Connection
+            key={one.engine}
+            anchor={one.engine}
+            title={one.name}
+            description={t("monitoring.engine.description")}
+            source={{ engine: one.engine, beta: one.beta_signals }}
+            connection={one.connection}
+          />
+        ))}
+      </SectionNavLayout>
+    </>
+  );
+}
+
+function Connection({
+  anchor,
+  title,
+  description,
+  source,
+  connection,
+}: {
+  readonly anchor: string;
+  readonly title: string;
+  readonly description: string;
+  readonly source: Source;
+  readonly connection: MonitoringConnection | null;
+}) {
+  const { t } = useI18n();
+  const id = useId();
   const [editing, setEditing] = useState(false);
   // A new object for each move, so the same place can be asked for twice.
   const [focus, setFocus] = useState<{ readonly on: string } | null>(null);
   useEffect(() => {
-    if (focus) document.getElementById(focus.on)?.focus();
+    // After the page above has taken what changed, which may redraw the place.
+    if (focus) setTimeout(() => document.getElementById(focus.on)?.focus());
   }, [focus]);
   const opener = `${id}-open`;
   const close = () => {
@@ -100,53 +173,47 @@ function ServerConnection() {
     setFocus({ on: opener });
   };
 
-  if (read.isPending)
-    return <Skeleton width="50%" label={t("status.loading.title")} />;
-  const retry = () => void read.refetch();
-  if (!read.data) return <LoadFailure error={read.error} onRetry={retry} />;
-  const { connection } = read.data;
   return (
-    <>
-      {read.isError ? (
-        <LoadFailure error={read.error} onRetry={retry} kept />
-      ) : null}
-      <SettingsSection
-        title={t("monitoring.server.title")}
-        description={t("monitoring.server.description")}
-        box
-      >
-        {editing ? (
-          <ConnectionForm connection={connection} onClose={close} />
-        ) : connection ? (
-          <ConnectionCard
-            connection={connection}
-            changeId={opener}
-            onChange={() => setEditing(true)}
-            onDisconnected={() => setFocus({ on: opener })}
-          />
-        ) : (
-          <>
-            <div className="flex items-center justify-between gap-3">
-              <Text variant="sub">{t("monitoring.destination.none")}</Text>
-              <StatusText status="idle">
-                {t("monitoring.state.none")}
-              </StatusText>
-            </div>
-            <div>
-              <Button
-                id={opener}
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setEditing(true)}
-              >
-                {t("monitoring.connect")}
-              </Button>
-            </div>
-          </>
-        )}
-      </SettingsSection>
-    </>
+    <SettingsSection
+      {...sectionTarget(anchor)}
+      title={title}
+      description={description}
+      box
+    >
+      {editing ? (
+        <ConnectionForm
+          source={source}
+          connection={connection}
+          onClose={close}
+        />
+      ) : connection ? (
+        <ConnectionCard
+          source={source}
+          connection={connection}
+          changeId={opener}
+          onChange={() => setEditing(true)}
+          onDisconnected={() => setFocus({ on: opener })}
+        />
+      ) : (
+        <>
+          <div className="flex items-center justify-between gap-3">
+            <Text variant="sub">{t("monitoring.destination.none")}</Text>
+            <StatusText status="idle">{t("monitoring.state.none")}</StatusText>
+          </div>
+          <div>
+            <Button
+              id={opener}
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setEditing(true)}
+            >
+              {t("monitoring.connect")}
+            </Button>
+          </div>
+        </>
+      )}
+    </SettingsSection>
   );
 }
 
@@ -192,8 +259,17 @@ const useSignalNames = () => {
     signals.map((one) => t(`monitoring.signal.${one}`)).join(", ");
 };
 
+/** The signals as a source's own list names them, a beta said to be one. */
+const useSourceSignal = ({ beta }: Source) => {
+  const { t } = useI18n();
+  return (signal: MonitoringSignal) => {
+    const name = t(`monitoring.signal.${signal}`);
+    return beta.includes(signal) ? t("monitoring.beta", { name }) : name;
+  };
+};
+
 /** Keeps what the server answered as what the page shows. */
-function useKeepConnection() {
+function useKeepConnection(source: Source) {
   const { client } = useWerft();
   const cache = useQueryClient();
   const { queryKey } = monitoringQuery(client);
@@ -201,7 +277,10 @@ function useKeepConnection() {
     keep: async (connection: MonitoringConnection | null) => {
       // A read begun before the change would put the old one back.
       await cache.cancelQueries({ queryKey });
-      cache.setQueryData<MonitoringResponse>(queryKey, { connection });
+      cache.setQueryData<MonitoringResponse>(
+        queryKey,
+        (shown) => shown && withConnection(shown, source, connection),
+      );
     },
     reread: () => void cache.invalidateQueries({ queryKey }),
   };
@@ -214,11 +293,13 @@ const STATE_DOTS = {
 } as const;
 
 function ConnectionCard({
+  source,
   connection,
   changeId,
   onChange,
   onDisconnected,
 }: {
+  readonly source: Source;
   readonly connection: MonitoringConnection;
   readonly changeId: string;
   readonly onChange: () => void;
@@ -229,7 +310,9 @@ function ConnectionCard({
   const role = useRole();
   const notify = useNotify();
   const names = useSignalNames();
-  const { keep, reread } = useKeepConnection();
+  const signalName = useSourceSignal(source);
+  const calls = monitoringCalls(client, source);
+  const { keep, reread } = useKeepConnection(source);
   const { target, signals, state } = connection;
   const failureText = useFailureText(target.destination);
   const [confirming, setConfirming] = useState(false);
@@ -237,7 +320,7 @@ function ConnectionCard({
   const name = `${tool} · ${accountOf(target)}`;
 
   const test = useMutation<TestMonitoringResponse, ApiError>({
-    mutationFn: () => unwrap(client.POST("/v1/monitoring/test")),
+    mutationFn: calls.test,
     onSuccess: async ({ results, connection: next }) => {
       await keep(next);
       const failed = results.flatMap(({ signal, failure }) =>
@@ -254,7 +337,7 @@ function ConnectionCard({
     onError: reread,
   });
   const disconnect = useMutation<MonitoringResponse, ApiError>({
-    mutationFn: () => unwrap(client.DELETE("/v1/monitoring")),
+    mutationFn: calls.disconnect,
     onSuccess: async () => {
       setConfirming(false);
       await keep(null);
@@ -298,7 +381,10 @@ function ConnectionCard({
             {t(busy ? "monitoring.state.testing" : `monitoring.state.${state}`)}
           </StatusText>
         </div>
-        <Text variant="sub">{names(signals.map(({ signal }) => signal))}</Text>
+        <Text variant="sub">
+          {signals.map(({ signal }) => signalName(signal)).join(", ")}
+          {connection.include_content ? ` · ${t("monitoring.content")}` : null}
+        </Text>
         {connection.last_sent_at && (same || state !== "failing") ? (
           <Text variant="sub">{at(connection.last_sent_at)}</Text>
         ) : null}
@@ -314,7 +400,7 @@ function ConnectionCard({
                 key={signal}
                 className="sm:col-span-2 sm:grid sm:grid-cols-subgrid"
               >
-                <Text weight="medium">{t(`monitoring.signal.${signal}`)}</Text>
+                <Text weight="medium">{signalName(signal)}</Text>
                 <div>
                   <FieldError>
                     {failureText(
@@ -379,9 +465,11 @@ function ConnectionCard({
 }
 
 function ConnectionForm({
+  source,
   connection,
   onClose,
 }: {
+  readonly source: Source;
   readonly connection: MonitoringConnection | null;
   readonly onClose: () => void;
 }) {
@@ -390,7 +478,8 @@ function ConnectionForm({
   const id = useId();
   const role = useRole();
   const notify = useNotify();
-  const { keep, reread } = useKeepConnection();
+  const { keep, reread } = useKeepConnection(source);
+  const signalName = useSourceSignal(source);
   const [draft, setDraft] = useState<Draft>(() => draftOf(connection));
   const [errors, setErrors] = useState<ReadonlyMap<ErrorAt, string>>(new Map());
   const [results, setResults] = useState<readonly MonitoringTestResult[]>([]);
@@ -416,7 +505,7 @@ function ConnectionForm({
 
   const connect = useMutation<ConnectMonitoringResponse, ApiError, ConnectBody>(
     {
-      mutationFn: (body) => unwrap(client.PUT("/v1/monitoring", { body })),
+      mutationFn: monitoringCalls(client, source).connect,
       onSuccess: async (answer) => {
         if (answer.outcome === "connected") {
           await keep(answer.connection);
@@ -585,11 +674,11 @@ function ConnectionForm({
           }
         />
         <FieldLabel htmlFor={`${id}-${signal}`} className="font-normal">
-          {t(`monitoring.signal.${signal}`)}
+          {signalName(signal)}
         </FieldLabel>
       </Field>
     ) : (
-      <Text>{t(`monitoring.signal.${signal}`)}</Text>
+      <Text>{signalName(signal)}</Text>
     );
   const resultOf = (signal: MonitoringSignal) =>
     chosen.includes(signal)
@@ -683,7 +772,8 @@ function ConnectionForm({
         <FieldError id={`${id}-signals-error`}>
           {errors.get("signals")}
         </FieldError>
-        {signals.some((one) => one === "logs") ? (
+        {source.engine === undefined &&
+        signals.some((one) => one === "logs") ? (
           <Text as="div" variant="sub">
             <TextLink
               href={`${docsSiteUrl(locale)}run-server/self-hosting/data-locations/#sent-logs`}
@@ -695,6 +785,31 @@ function ConnectionForm({
           </Text>
         ) : null}
       </fieldset>
+      {source.engine === undefined ? null : (
+        <Field orientation="horizontal" className="border-t pt-4">
+          <FieldContent>
+            <FieldLabel htmlFor={`${id}-content`}>
+              {t("monitoring.content")}
+            </FieldLabel>
+            {draft.includeContent ? (
+              <FieldDescription id={`${id}-content-note`}>
+                {t(`monitoring.content.${destination}`)}
+              </FieldDescription>
+            ) : null}
+          </FieldContent>
+          <Switch
+            id={`${id}-content`}
+            checked={draft.includeContent}
+            disabled={busy}
+            aria-describedby={
+              draft.includeContent ? `${id}-content-note` : undefined
+            }
+            onCheckedChange={(includeContent) =>
+              setDraft({ ...draft, includeContent })
+            }
+          />
+        </Field>
+      )}
       <div role="alert" className="empty:hidden">
         {failed || refused ? (
           <Text>

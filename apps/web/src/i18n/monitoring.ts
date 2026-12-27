@@ -9,6 +9,17 @@ export const monitoringKo = {
     "서버와 에이전트의 상태를 모니터링 도구로 보냅니다. 이 서버의 모든 워크스페이스에 적용됩니다.",
   "monitoring.server.title": "Werft 서버",
   "monitoring.server.description": "세션 상태, 오류, 비용",
+  "monitoring.engine.description": "모델 요청, 도구 실행",
+  "monitoring.beta": "{name} (베타)",
+  "monitoring.content": "대화와 코드 포함",
+  "monitoring.content.grafana_cloud":
+    "대화와 코드가 Grafana Cloud로 전송됩니다. 비밀 값은 가려집니다.",
+  "monitoring.content.datadog":
+    "대화와 코드가 Datadog으로 전송됩니다. 비밀 값은 가려집니다.",
+  "monitoring.content.langfuse":
+    "대화와 코드가 Langfuse로 전송됩니다. 비밀 값은 가려집니다.",
+  "monitoring.content.custom":
+    "대화와 코드가 입력한 주소로 전송됩니다. 비밀 값은 가려집니다.",
 
   "monitoring.destination": "전송 대상",
   "monitoring.destination.none": "전송 대상 없음",
@@ -136,6 +147,17 @@ export const monitoringEn: Record<keyof typeof monitoringKo, string> = {
     "Sends server and agent status to a monitoring tool. Applies to every workspace on this server.",
   "monitoring.server.title": "Werft server",
   "monitoring.server.description": "Session states, errors and cost",
+  "monitoring.engine.description": "Model requests and tool runs",
+  "monitoring.beta": "{name} (beta)",
+  "monitoring.content": "Include conversations and code",
+  "monitoring.content.grafana_cloud":
+    "Conversations and code are sent to Grafana Cloud. Secret values are masked.",
+  "monitoring.content.datadog":
+    "Conversations and code are sent to Datadog. Secret values are masked.",
+  "monitoring.content.langfuse":
+    "Conversations and code are sent to Langfuse. Secret values are masked.",
+  "monitoring.content.custom":
+    "Conversations and code are sent to the address you entered. Secret values are masked.",
 
   "monitoring.destination": "Destination",
   "monitoring.destination.none": "No destination",
@@ -265,6 +287,17 @@ export const monitoringJa: Record<keyof typeof monitoringKo, string> = {
     "サーバーとエージェントの状態をモニタリングツールに送信します。このサーバーのすべてのワークスペースに適用されます。",
   "monitoring.server.title": "Werft サーバー",
   "monitoring.server.description": "セッションの状態、エラー、コスト",
+  "monitoring.engine.description": "モデルへのリクエスト、ツールの実行",
+  "monitoring.beta": "{name}（ベータ）",
+  "monitoring.content": "会話とコードを含める",
+  "monitoring.content.grafana_cloud":
+    "会話とコードが Grafana Cloud に送信されます。秘密の値は隠されます。",
+  "monitoring.content.datadog":
+    "会話とコードが Datadog に送信されます。秘密の値は隠されます。",
+  "monitoring.content.langfuse":
+    "会話とコードが Langfuse に送信されます。秘密の値は隠されます。",
+  "monitoring.content.custom":
+    "会話とコードが入力したアドレスに送信されます。秘密の値は隠されます。",
 
   "monitoring.destination": "送信先",
   "monitoring.destination.none": "送信先なし",
