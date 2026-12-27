@@ -515,7 +515,6 @@ export const sessionsKo = {
   "session.event.toolResult.lines": "{count}줄",
   ...modelFailuresKo,
   "session.event.result.success": "턴 완료",
-  "session.event.result.failed": "턴 실패",
   "session.event.result.other": "턴 끝남({subtype})",
   "session.event.result.tokens": "토큰 {count}",
 } as const;
@@ -1008,7 +1007,6 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.toolResult.lines": "{count} lines",
   ...modelFailuresEn,
   "session.event.result.success": "Turn complete",
-  "session.event.result.failed": "Turn failed",
   "session.event.result.other": "Turn ended ({subtype})",
   "session.event.result.tokens": "{count} tokens",
 };
@@ -1488,7 +1486,6 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.toolResult.lines": "{count}行",
   ...modelFailuresJa,
   "session.event.result.success": "ターン完了",
-  "session.event.result.failed": "ターン失敗",
   "session.event.result.other": "ターン終了（{subtype}）",
   "session.event.result.tokens": "{count}トークン",
   "session.events.more": "もっと見る",

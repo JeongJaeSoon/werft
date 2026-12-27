@@ -1,5 +1,6 @@
-/** Why the model gave a turn no answer, by the turn's error code. */
+/** That a turn failed, and why the model gave it no answer. */
 export const modelFailuresKo = {
+  "session.event.result.failed": "턴 실패",
   "session.event.modelFailed.busy": "모델이 붐벼 답하지 못했습니다",
   "session.event.modelFailed.error": "모델에서 오류가 나 답하지 못했습니다",
   "session.event.modelFailed.interrupted": "모델의 답이 도중에 끊겼습니다",
@@ -10,6 +11,7 @@ export const modelFailuresKo = {
 } as const;
 
 export const modelFailuresEn: Record<keyof typeof modelFailuresKo, string> = {
+  "session.event.result.failed": "Turn failed",
   "session.event.modelFailed.busy": "The model was too busy to answer",
   "session.event.modelFailed.error":
     "The model ran into an error and could not answer",
@@ -22,6 +24,7 @@ export const modelFailuresEn: Record<keyof typeof modelFailuresKo, string> = {
 };
 
 export const modelFailuresJa: Record<keyof typeof modelFailuresKo, string> = {
+  "session.event.result.failed": "ターン失敗",
   "session.event.modelFailed.busy":
     "モデルが混み合っていて回答できませんでした",
   "session.event.modelFailed.error":
