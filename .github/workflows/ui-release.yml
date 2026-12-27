@@ -1,8 +1,9 @@
 name: ui-release
 
 # Builds, smokes and packs @werft-ai/ui, and keeps the tarball as an artifact.
-# Only a push of a `ui-v*` tag publishes it, and only after a person approves
-# the `release` environment. PR consumer checks live in ci.yml; manual runs
+# Only a push of a `ui-v*` tag publishes it, and the `release` environment
+# takes no such tag: before the first release, give `publish` an environment
+# of its own with a required reviewer. PR consumer checks live in ci.yml; manual runs
 # stop after the pack as a dry run. The steps a person takes around a release are in
 # packages/ui/README.md (릴리스 절차).
 on:
@@ -81,9 +82,9 @@ jobs:
   # Only a `push` of a `ui-v*` tag qualifies: `workflow_dispatch` can name any
   # ref, tags included, so the event is checked as well as the ref. The tagged
   # commit must already be on main — a tag is not a review — which `build`
-  # checks. `release` has a required reviewer and a deployment policy listing
-  # the tag patterns it accepts; a pattern not on it is refused, not run. No
-  # checkout: this job publishes the tarball `build` tested, nothing else.
+  # checks. The deployment policy of `release` lists the refs it accepts, and
+  # `ui-v*` is not one: the job is refused, not run. It is not enough to add
+  # the pattern there: nobody approves `release`. No checkout: this job publishes the tarball `build` tested, nothing else.
   publish:
     needs: build
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/ui-v')

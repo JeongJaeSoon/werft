@@ -375,7 +375,9 @@ if (args[0] === "api") {
   } else { console.error("unexpected api call " + args.join(" ")); process.exit(9); }
 } else if (args[0] === "release" && args[1] === "create") {
   state.createArgs = args;
-  state.releases.push({ id: 100 + state.releases.length, tag_name: args[2], draft: args.includes("--draft"), prerelease: args.includes("--prerelease"), assets: [] });
+  const notes = readFileSync(args[args.indexOf("--notes-file") + 1], "utf8");
+  const body = (state.changesBody ? notes.replace(state.changesBody, "***") : notes) + "\\n\\n## What's Changed\\n";
+  state.releases.push({ id: 100 + state.releases.length, tag_name: args[2], draft: args.includes("--draft"), prerelease: args.includes("--prerelease"), body: body.replaceAll("\\n", "\\r\\n"), assets: [] });
   save();
 } else if (args[0] === "release" && args[1] === "upload") {
   const r = state.releases.find((r) => r.tag_name === args[2]);
@@ -392,12 +394,15 @@ type Fake = {
     tag_name: string;
     draft: boolean;
     prerelease?: boolean;
+    body?: string;
     assets: { id: number; name: string; state: string; content: string }[];
   }[];
   latest?: string;
   listFails?: boolean;
   uploadFails?: boolean | string;
   createArgs?: string[];
+  /** What GitHub, or a filter before it, takes out of a text it saves. */
+  changesBody?: string;
 };
 
 function publish(
@@ -405,7 +410,7 @@ function publish(
   manifest: object,
   name = tag,
   extra: Record<string, string> = {},
-  env: Record<string, string> = {},
+  notes?: string,
 ) {
   const dir = mkdtempSync(join(tmpdir(), "release-publish-"));
   try {
@@ -422,6 +427,8 @@ function publish(
       writeFileSync(path, content);
       return path;
     });
+    const notesFile = join(dir, "notes.md");
+    if (notes !== undefined) writeFileSync(notesFile, notes);
     const run = Bun.spawnSync(
       [
         join(root, ".github/scripts/release-publish.sh"),
@@ -435,7 +442,7 @@ function publish(
           GH_REPO: "octo/repo",
           FAKE_STATE: stateFile,
           PATH: `${bin}:${Bun.env.PATH}`,
-          ...env,
+          RELEASE_NOTES: notes === undefined ? "" : notesFile,
         },
       },
     );
@@ -465,6 +472,7 @@ describe("release-publish.sh", () => {
     id: 1,
     tag_name: tag,
     draft,
+    body: "The manifest (release-manifest.json) holds the image digests, the worker runtime and the chart version.\n\n## What's Changed\n",
     assets,
   });
 
@@ -481,33 +489,46 @@ describe("release-publish.sh", () => {
 
   test("the body is the generated notes plus the manifest line", () => {
     const { state } = publish({ releases: [] }, manifest);
-    const args = state.createArgs ?? [];
-    expect(args).toContain("--generate-notes");
-    const notes = args[args.indexOf("--notes") + 1] ?? "";
-    expect(notes).toContain(MANIFEST_ASSET);
-    expect(notes).toContain("image digests");
+    expect(state.createArgs).toContain("--generate-notes");
+    const body = state.releases[0]?.body ?? "";
+    expect(body.startsWith("The manifest")).toBe(true);
+    expect(body).toContain(MANIFEST_ASSET);
+    expect(body).toContain("image digests");
   });
 
-  test("the body opens with the release note when there is one, and is only the manifest line without it", () => {
-    const line = "v0.6.5에서 연 세션은 이 판에서 이어 가지 못하고 멈춥니다.";
-    const notesOf = (releaseNote: string) => {
-      const args =
-        publish(
-          { releases: [] },
-          manifest,
-          tag,
-          {},
-          { RELEASE_NOTE: releaseNote },
-        ).state.createArgs ?? [];
-      return args[args.indexOf("--notes") + 1] ?? "";
-    };
-    const noted = notesOf(line);
-    expect(noted.startsWith(`${line}\n\n`)).toBe(true);
-    expect(noted.indexOf(MANIFEST_ASSET)).toBeGreaterThan(line.length);
-    const plain = notesOf("");
-    expect(plain).not.toContain(line);
-    expect(plain.startsWith("The manifest")).toBe(true);
-    expect(plain).toContain(MANIFEST_ASSET);
+  const text = "## 올리기 전에 할 일\n\n- 첫 줄\n- 둘째 줄\n";
+
+  test("the body opens with the release's text, as written", () => {
+    const { exitCode, state } = publish(
+      { releases: [] },
+      manifest,
+      tag,
+      {},
+      text,
+    );
+    expect(exitCode).toBe(0);
+    expect(
+      state.releases[0]?.body
+        ?.replaceAll("\r\n", "\n")
+        .startsWith(`${text}\nThe manifest`),
+    ).toBe(true);
+  });
+
+  test("a text saved with anything cut or masked keeps the release a draft", () => {
+    const { exitCode, stderr, state } = publish(
+      { releases: [], changesBody: "둘째 줄" },
+      manifest,
+      tag,
+      {},
+      text,
+    );
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain("not the one written");
+    expect(state.releases[0]?.draft).toBe(true);
+    // A rerun does not publish it either.
+    const again = publish(state, manifest, tag, {}, text);
+    expect(again.exitCode).toBe(1);
+    expect(again.state.releases[0]?.draft).toBe(true);
   });
 
   test("a prerelease tag makes a prerelease", () => {
@@ -791,34 +812,33 @@ describe("images.yml release job", () => {
     const writers = Object.entries(jobs)
       .filter(([, job]) => job.permissions?.contents === "write")
       .map(([name]) => name);
-    // `release-tag` and `release-publish` are the release by merge's: the same
-    // gate comes from release-approve, which they reach through the chart.
-    // `latest` and `latest-release` mark the Latest release, after theirs
-    // is published.
+    // `latest-release` marks the Latest release, after this one is published.
     expect(writers).toEqual([
-      "release",
-      "latest",
       "release-tag",
       "release-publish",
       "latest-release",
     ]);
-    expect(jobs.latest?.needs).toBe("release");
-    expect(jobs.latest?.if).toBe(jobs.release?.if);
-    expect(jobs.release?.needs).toBe("chart-publish");
-    expect(jobs.release?.if).toBe(jobs.publish?.if);
-    expect(jobs.release?.permissions).toEqual({ contents: "write" });
+    expect(jobs["release-publish"]?.needs).toEqual([
+      "release-detect",
+      "chart-publish-release",
+    ]);
+    expect(jobs["release-publish"]?.permissions).toEqual({ contents: "write" });
   });
 
   test("the bundle is built before it is attached, and only the release job attaches it", () => {
-    const runs = (jobs.release?.steps ?? []).map((step) => step.run ?? "");
-    const text = runs.join("\n");
+    const text = (jobs["release-publish"]?.steps ?? [])
+      .map((step) => step.run ?? "")
+      .join("\n");
     expect(text.indexOf("test-ops-bundle.sh")).toBeGreaterThan(-1);
     expect(text.indexOf("test-ops-bundle.sh")).toBeLessThan(
       text.indexOf("release-publish.sh"),
     );
-    expect(text).toContain("werft-test-ops-$" + "{tag}.tar.gz.sha256");
-    expect(text).toContain(
-      '"$' + '{ref#refs/tags/}" release-manifest.json bundle-out',
+    expect(text).toContain("werft-test-ops-$" + "{TAG}.tar.gz.sha256");
+    expect(text).toContain('"$TAG" release-manifest.json bundle-out');
+    // The Release's text is the version's own section, after the note on old
+    // sessions.
+    expect(text).toMatch(
+      /release-pr\.ts notes "\$TAG" >section\.md\n.*cat note\.md; echo; cat section\.md/,
     );
     // Product plans build and check it without attaching a release. A main
     // push that changes none of its inputs leaves it out

@@ -3,14 +3,16 @@
 # order the jobs run them: `release-auto.sh detect|ci|main-chain|conformance|k8s-smoke|k8s-upgrade|suites|free|tag`,
 # and `image-version` for the publish jobs.
 #
-#   detect  EVENT push: BEFORE and AFTER (the push's two commits): the one
-#           CHANGELOG.md heading `## vX.Y.Z` that AFTER has and BEFORE lacks is
-#           the release to make; none means an ordinary merge. Anything that is
-#           not one clean new heading fails, and so does a release commit that
+#   detect  EVENT push: BEFORE and AFTER (the push's two commits): AFTER's top
+#           CHANGELOG.md heading `## vX.Y.Z` is the release to make when BEFORE
+#           lacks it, or when its section changed and it was never released;
+#           otherwise this is an ordinary merge. Anything else that changes the
+#           headings fails, and so does a release commit that
 #           still holds changelog fragments (changelog.d/*.md other than
 #           README.md) or upgrade notes (apps/docs/content/upgrade.d/):
-#           changelog-release.ts collects them into the heading and the pages.
-#           A retry is refused on a fragment too.
+#           release-pr.ts collects them into the heading and the pages.
+#           A retry is refused on a fragment too. A pull request runs it over
+#           its merge, so it fails for what the push would fail for.
 #           EVENT workflow_dispatch (a retry of a release whose run failed):
 #           AFTER's top `## vX.Y.Z` heading, unless its tag or its Release
 #           already exists. Writes `tag=` to GITHUB_OUTPUT either way.
@@ -23,9 +25,7 @@
 #   k8s-smoke  a ci.yml push or manual run of GITHUB_SHA passed its two jobs
 #           (k8s-smoke and k8s-smoke-levels), or
 #           is the main push that skipped it for the PR run of its tree that
-#           passed it. A main push plans it only for some commits (ci-plan.sh),
-#           so a pushed v* tag holds its commit to it here; none found
-#           stops the release, it is not run in its place
+#           passed it; none found stops the release, it is not run in its place
 #   k8s-upgrade  a k8s-upgrade.yml run of GITHUB_SHA passed the upgrade from
 #           the release before (the CHANGELOG.md heading under the top one);
 #           waits for one still going
@@ -35,15 +35,14 @@
 #   free   TAG has no tag ref and no Release (also run again right before tagging)
 #   tag     creates the annotated tag TAG at GITHUB_SHA and reads it back
 #   image-version  the WERFT_VERSION a run's images are built as, written to
-#           GITHUB_OUTPUT as `version=`: a pushed tag's name; on a main push or
+#           GITHUB_OUTPUT as `version=`: on a main push or
 #           retry, the tag `detect` reads, so the digest a release promotes
 #           already says its version; otherwise GITHUB_SHA. A detect that
 #           fails builds as the commit and fails nothing: release-stage.sh
 #           refuses to release a digest built as anything but the tag.
 #
 # env: GH_REPO, GH_TOKEN, GITHUB_SHA; TAG for free/tag; EVENT, AFTER and (push)
-# BEFORE for detect and image-version, which also reads GITHUB_REF and
-# GITHUB_REF_TYPE/GITHUB_REF_NAME;
+# BEFORE for detect and image-version, which also reads GITHUB_REF;
 # GITHUB_RUN_ID for tag and (push) main-chain; EVENT for main-chain.
 # CI_WAIT_SECONDS (default 5400) bounds the wait in `ci`, MAIN_CHAIN_WAIT_SECONDS
 # (default 3600) the one in `main-chain`; CI_POLL_SECONDS (default 60) is the
@@ -66,6 +65,12 @@ version_pattern="^v${number}\\.${number}\\.${number}(-${prerelease}(\\.${prerele
 headings() {
   # A commit with no CHANGELOG.md has no headings; that is not an error.
   { git show "$1:CHANGELOG.md" 2>/dev/null || true; } | sed -n 's/^## \(v[^[:space:]]*\).*/\1/p'
+}
+
+# The text under commit $1's heading of version $2.
+section() {
+  { git show "$1:CHANGELOG.md" 2>/dev/null || true; } \
+    | awk -v heading="## $2" '/^## / { inside = ($0 == heading) } inside'
 }
 
 # The checks a version heading passes before it is a release.
@@ -118,7 +123,7 @@ detect_retry() {
 }
 
 detect_push() {
-  local before="${BEFORE:?}" after="${AFTER:?}" old new gone dup
+  local before="${BEFORE:?}" after="${AFTER:?}" old new gone dup top why
   [[ "$before" =~ ^[0-9a-f]{40}$ && "$after" =~ ^[0-9a-f]{40}$ ]] \
     || fail "the push range is not two commits: ${before}..${after}"
   [[ ! "$before" =~ ^0+$ ]] || fail "the push has no previous commit, so no release can be read from it"
@@ -134,16 +139,30 @@ detect_push() {
   added="$(comm -13 <(printf '%s\n' "$old") <(printf '%s\n' "$new") | sed '/^$/d')"
   gone="$(comm -23 <(printf '%s\n' "$old") <(printf '%s\n' "$new") | sed '/^$/d')"
 
+  top="$(headings "$after" | sed -n 1p)"
+
   tag=""
   if [ -n "$added" ]; then
     [ "$(printf '%s\n' "$added" | wc -l)" -eq 1 ] \
       || fail "this push adds more than one version section: ${added//$'\n'/, }"
-    [ -z "$gone" ] || fail "${added} appears where ${gone//$'\n'/, } was: a renamed section is not a release"
-    check_version "$added"
-    fragments_collected "$after" "$added"
-    tag="$added"
-    TAG="$tag" free
+    [ "$added" = "$top" ] || fail "${added} is not the top version section"
+    # A version that was never released may go on under a higher number.
+    if [ -n "$gone" ]; then
+      why="not the top version"
+      [ "$gone" != "$(headings "$before" | sed -n 1p)" ] || why="$(taken "$gone")"
+      [ -z "$why" ] || fail "${added} appears where ${gone//$'\n'/, } was (${why}): a renamed section is not a release"
+    fi
+  else
+    # The top section changed under its own heading: more entries for a version
+    # whose release was refused. A released one's text may be corrected.
+    [ -n "$top" ] && [ "$(section "$before" "$top")" != "$(section "$after" "$top")" ] || return 0
+    why="$(taken "$top")"
+    [ -z "$why" ] || return 0
   fi
+  check_version "$top"
+  fragments_collected "$after" "$top"
+  tag="$top"
+  TAG="$tag" free
 }
 
 fragment_names() {
@@ -156,7 +175,7 @@ fragments_collected() {
   local left
   left="$(fragment_names "$1")"
   [ -z "$left" ] \
-    || fail "the commit released as $2 still holds changelog fragments or upgrade notes (${left//$'\n'/, }); a release pull request runs .github/scripts/changelog-release.ts $2, and after a refusal changelog fragments are moved into the $2 section by hand before it runs again"
+    || fail "the commit released as $2 still holds changelog fragments or upgrade notes (${left//$'\n'/, }): they were merged after the release pull request was last brought up to date. release-pr.yml collects them; once it has, merge the release pull request"
 }
 
 # Prints why the version $1 is taken, nothing when it is free. Only a
@@ -307,7 +326,7 @@ k8s_smoke() {
     fi
     echo "ci.yml run ${id} did not pass k8s-smoke"
   done
-  fail "no ci.yml push or manual run of ${sha} passed k8s-smoke; run ci.yml by hand with only=k8s-smoke on a ref at ${sha} (gh workflow run ci.yml --ref <tag> -f only=k8s-smoke), then re-run the failed jobs"
+  fail "no ci.yml push or manual run of ${sha} passed k8s-smoke; run ci.yml by hand with only=k8s-smoke on a ref at ${sha} (gh workflow run ci.yml --ref <main, or a branch at it> -f only=k8s-smoke), then re-run the failed jobs"
 }
 
 # The upgrade from the release before: the CHANGELOG.md heading under the top
@@ -347,7 +366,7 @@ k8s_upgrade() {
       sleep "${CI_POLL_SECONDS:-60}"
       continue
     fi
-    fail "no k8s-upgrade.yml run of ${sha} passed the upgrade from ${from}; run it by hand on a ref at ${sha} (gh workflow run k8s-upgrade.yml --ref <tag> -f from_release=${from}), then re-run the failed jobs"
+    fail "no k8s-upgrade.yml run of ${sha} passed the upgrade from ${from}; run it by hand on a ref at ${sha} (gh workflow run k8s-upgrade.yml --ref <main, or a branch at it> -f from_release=${from}), then re-run the failed jobs"
   done
 }
 
@@ -410,7 +429,7 @@ suite() {
     fi
     echo "ci.yml run ${id} did not pass: ${missing}"
   done
-  fail "no ci.yml push or manual run of ${sha} passed ${only}; run ci.yml by hand with only=${only} on a ref at ${sha} (gh workflow run ci.yml --ref <tag or main> -f only=${only})"
+  fail "no ci.yml push or manual run of ${sha} passed ${only}; run ci.yml by hand with only=${only} on a ref at ${sha} (gh workflow run ci.yml --ref <main, or a branch at it> -f only=${only})"
 }
 
 # All of release_suites, each said; fails naming the ones with no pass.
@@ -449,9 +468,7 @@ tag() {
 
 image_version() {
   local version="${GITHUB_SHA:?}" out found
-  if [ "${GITHUB_REF_TYPE:-}" = tag ]; then
-    version="${GITHUB_REF_NAME:?}"
-  elif [ "${GITHUB_REF:-}" = refs/heads/main ] &&
+  if [ "${GITHUB_REF:-}" = refs/heads/main ] &&
     { [ "${EVENT:-}" = push ] || [ "${EVENT:-}" = workflow_dispatch ]; }; then
     # Its own process: errexit does not hold inside an `if` condition, and
     # detect's checks rely on it.

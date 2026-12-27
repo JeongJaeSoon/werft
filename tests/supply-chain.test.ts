@@ -511,16 +511,13 @@ describe("supply-chain-verdict.sh", () => {
       const publish = Bun.YAML.parse(
         readFileSync(join(root, ".github/workflows/images.yml"), "utf8"),
       ) as {
-        jobs: Record<
-          string,
-          { steps?: { name?: string; env?: Record<string, string> }[] }
-        >;
+        jobs: Record<string, { steps?: { name?: string; run?: string }[] }>;
       };
-      const answered = publish.jobs.publish?.steps?.find(
+      const answered = publish.jobs["publish-main"]?.steps?.find(
         (step) => step.name === "Every scan answered",
       );
-      expect(answered?.env?.SCAN_SCOPE).toBe(
-        `\${{ github.ref == 'refs/heads/main' && 'dependencies' || 'all' }}`,
+      expect(answered?.run).toBe(
+        ".github/scripts/supply-chain-verdict.sh supply-chain-results fail dependencies",
       );
     });
 
@@ -831,15 +828,14 @@ describe("images.yml supply-chain", () => {
   });
 
   test("a publish waits for it and judges its own digest the same way", () => {
-    for (const name of ["publish", "publish-main"]) {
+    for (const name of ["publish-main"]) {
       const publish = workflow.jobs[name];
-      // A pushed tag also waits for its commit's conformance pass; both
-      // build every image as the run's one version (image-version).
-      expect(publish?.needs).toEqual(
-        name === "publish"
-          ? ["build", "supply-chain", "tag-conformance", "image-version"]
-          : ["build", "supply-chain", "image-version"],
-      );
+      // Every image is built as the run's one version (image-version).
+      expect(publish?.needs).toEqual([
+        "build",
+        "supply-chain",
+        "image-version",
+      ]);
       // always() would publish past a failed verdict.
       expect(publish?.if).not.toContain("always()");
       const runs = publish?.steps?.map((step) => step.run ?? "") ?? [];

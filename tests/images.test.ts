@@ -1304,7 +1304,7 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     const { jobs, permissions, on, concurrency } = Bun.YAML.parse(text) as {
       jobs: Record<string, Job>;
       permissions: Record<string, string>;
-      on: { push: { tags: string[] } };
+      on: { push: object };
       concurrency: { group: string; "cancel-in-progress": string };
     };
     const writers = Object.entries(jobs)
@@ -1354,9 +1354,7 @@ describe("compose and workflow agree with the Dockerfiles", () => {
       name: string,
       run: { event: string; ref: string; release?: boolean; chart?: boolean },
     ): boolean => {
-      if (["plan", "build", "supply-chain", "tag-conformance"].includes(name)) {
-        return true;
-      }
+      if (["plan", "build", "supply-chain"].includes(name)) return true;
       const job = jobs[name];
       if (!passes(job?.if, run)) return false;
       const needs = job?.needs === undefined ? [] : [job.needs].flat();
@@ -1365,18 +1363,15 @@ describe("compose and workflow agree with the Dockerfiles", () => {
 
     test("builds every app without package write", () => {
       expect(text).toContain("app: [control-host, worker, egress-proxy]");
-      expect(on.push.tags).toEqual(["v*"]);
+      // A pushed tag starts nothing: a release is made on main alone.
+      expect(on.push).toEqual({ branches: ["main"] });
       expect(permissions).toEqual({ contents: "read" });
       expect(writers.sort()).toEqual([
-        "chart-publish",
         "chart-publish-main",
         "chart-publish-release",
-        "index",
         "index-main",
-        "promote",
         "promote-main",
         "promote-release",
-        "publish",
         "publish-main",
       ]);
       expect(jobs.build?.steps.map((step) => step.with?.push)).toContain(false);
@@ -1384,39 +1379,33 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     });
 
     test("a published record's releasedAt is its commit's committer time, in the form the chart packager takes", () => {
-      for (const name of ["publish", "publish-main"]) {
-        const record = jobs[name]?.steps.find(
-          (step) => step.name === "Record staged digest",
-        );
-        const line = record?.run
-          ?.split("\n")
-          .find((l) => l.trim().startsWith('released_at="$('));
-        expect(line).toBeDefined();
-        expect(record?.run).toContain("releasedAt: $releasedAt");
-        const head = Bun.spawnSync(["git", "rev-parse", "HEAD"], {
+      const record = jobs["publish-main"]?.steps.find(
+        (step) => step.name === "Record staged digest",
+      );
+      const line = record?.run
+        ?.split("\n")
+        .find((l) => l.trim().startsWith('released_at="$('));
+      expect(line).toBeDefined();
+      expect(record?.run).toContain("releasedAt: $releasedAt");
+      const head = Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd: root })
+        .stdout.toString()
+        .trim();
+      const run = Bun.spawnSync(
+        ["bash", "-c", `${line}\nprintf '%s' "$released_at"`],
+        {
           cwd: root,
-        })
-          .stdout.toString()
-          .trim();
-        const run = Bun.spawnSync(
-          ["bash", "-c", `${line}\nprintf '%s' "$released_at"`],
-          {
-            cwd: root,
-            env: { ...process.env, TZ: "Asia/Tokyo", GITHUB_SHA: head },
-          },
-        );
-        const value = run.stdout.toString();
-        expect(value).toMatch(/^[1-9]\d{3}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
-        const committed = Bun.spawnSync(
-          ["git", "log", "-1", "--format=%ct", head],
-          {
-            cwd: root,
-          },
-        )
-          .stdout.toString()
-          .trim();
-        expect(Date.parse(value) / 1000).toBe(Number(committed));
-      }
+          env: { ...process.env, TZ: "Asia/Tokyo", GITHUB_SHA: head },
+        },
+      );
+      const value = run.stdout.toString();
+      expect(value).toMatch(/^[1-9]\d{3}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+      const committed = Bun.spawnSync(
+        ["git", "log", "-1", "--format=%ct", head],
+        { cwd: root },
+      )
+        .stdout.toString()
+        .trim();
+      expect(Date.parse(value) / 1000).toBe(Number(committed));
     });
 
     const commit = "0123456789abcdef0123456789abcdef01234567";
@@ -1527,7 +1516,7 @@ esac
     // The cache pull requests read (e2e, quickstart, k8s-smoke and their own
     // image builds) is written by runs that build on a trusted ref: by
     // publish-main on a main push, which builds nowhere else, and by build on
-    // a tag, scheduled or manual run, each only when the cache-to step says so
+    // a scheduled or manual run, each only when the cache-to step says so
     // (image-cache-to.sh). Never by a pull request.
     test("one job writes the layer cache per run, and never for a pull request", () => {
       const cacheTo = (name: string) =>
@@ -1552,9 +1541,7 @@ esac
       expect(gate("build")?.if).toBe(
         "matrix.app != 'none' && github.event_name != 'pull_request'",
       );
-      expect(gate("publish-main")?.if).toBe(
-        "github.event_name == 'push' && github.ref == 'refs/heads/main'",
-      );
+      expect(gate("publish-main")?.if).toBe("github.event_name == 'push'");
       // The step dates the build inputs, which takes the history, and compares
       // them with origin/main, which an earlier step fetches.
       const publishing = jobs["publish-main"]?.steps ?? [];
@@ -1593,10 +1580,9 @@ esac
       }
       const mainPush =
         "github.event_name == 'push' && github.ref == 'refs/heads/main'";
-      // publish and publish-main share their steps; only a main push writes.
-      expect(jobs.publish?.steps).toEqual(jobs["publish-main"]?.steps ?? []);
+      // Of the main runs that publish, only a push writes.
       expect(cacheTo("publish-main")).toBe(
-        expression(`${mainPush} && ${scope} || ''`),
+        expression(`github.event_name == 'push' && ${scope} || ''`),
       );
       // On a main push the build step of build does not run at all.
       const step = jobs.build?.steps.find((s) =>
@@ -1628,11 +1614,11 @@ esac
         [`vulnerabilities-${perArch}`, `vulnerabilities/${perArch}.*`],
         [`image-digest-${perArch}`, `digests/${perArch}.json`],
       ]);
-      expect(uploads(jobs.publish)).toEqual([
+      expect(uploads(jobs["publish-main"])).toEqual([
         [`arch-digest-${perArch}`, `arch-staged/${perArch}.json`],
         [`debian-sources-${perArch}`, `debian-sources/${perArch}.md`],
       ]);
-      expect(runsOf(jobs.publish)).toContain(
+      expect(runsOf(jobs["publish-main"])).toContain(
         "staging=$" +
           "{name}:staging-$" +
           "{GITHUB_RUN_ID}-$" +
@@ -1647,11 +1633,7 @@ esac
         "refs/heads/main",
         ["chart-publish-main", "index-main", "promote-main", "publish-main"],
       ],
-      [
-        "push",
-        "refs/tags/v1.2.3",
-        ["chart-publish", "index", "promote", "publish"],
-      ],
+      ["push", "refs/tags/v1.2.3", []],
       ["push", "refs/heads/feature", []],
       ["push", "refs/tags/sdk-v0.1.0", []],
       ["pull_request", "refs/pull/1/merge", []],
@@ -1715,14 +1697,32 @@ esac
       expect(plan.outputs.chart).toBe(expression("steps.plan.outputs.k8s"));
     });
 
-    test("only the tag path waits for the release environment, once, at publish", () => {
-      expect(jobs.publish?.environment).toBe("release");
-      for (const name of ["index", "promote", "chart-publish"]) {
-        expect(jobs[name]?.environment).toBeUndefined();
+    // What its settings let through is decided there; what may ask is here.
+    test("one job opens the release environment, for a release on main alone", () => {
+      expect(
+        Object.entries(jobs)
+          .filter(([, job]) => job.environment !== undefined)
+          .map(([name, job]) => [name, job.environment]),
+      ).toEqual([["release-approve", "release"]]);
+      const release = true;
+      for (const [event, ref, opens] of [
+        ["push", "refs/heads/main", true],
+        ["workflow_dispatch", "refs/heads/main", true],
+        ["push", "refs/tags/v1.2.3", false],
+        ["workflow_dispatch", "refs/tags/v1.2.3", false],
+        ["workflow_dispatch", "refs/heads/feature", false],
+        ["pull_request", "refs/pull/1/merge", false],
+        ["schedule", "refs/heads/main", false],
+      ] as const) {
+        expect([
+          event,
+          ref,
+          runs("release-approve", { event, ref, release }),
+        ]).toEqual([event, ref, opens]);
       }
-      for (const name of ["publish", "index", "promote", "chart-publish"]) {
-        expect(jobs[`${name}-main`]?.environment).toBeUndefined();
-      }
+      expect(
+        runs("release-approve", { event: "push", ref: "refs/heads/main" }),
+      ).toBe(false);
     });
 
     test("buildx writes no attestation into an image: each platform stays one manifest the index joins", () => {
@@ -1746,7 +1746,7 @@ esac
       (job?.steps ?? []).findIndex((step) => step.name === name);
 
     test("publish attests the SBOM and provenance of the digest it checked, keyless and off the registry", () => {
-      for (const name of ["publish", "publish-main"]) {
+      for (const name of ["publish-main"]) {
         const job = jobs[name];
         const [sbom, provenance, ...rest] = attests(job);
         expect(rest).toEqual([]);
@@ -1798,7 +1798,7 @@ esac
     });
 
     test("index attests the provenance of the index digests it joined", () => {
-      for (const name of ["index", "index-main"]) {
+      for (const name of ["index-main"]) {
         const job = jobs[name];
         const [provenance, ...rest] = attests(job);
         expect(rest).toEqual([]);
@@ -1823,8 +1823,9 @@ esac
     });
 
     test("the index subjects line gives actions/attest one hex digest and name per image", () => {
-      const subjects =
-        jobs.index?.steps[at(jobs.index, "Index digests to attest")];
+      const subjects = jobs["index-main"]?.steps.find(
+        (step) => step.name === "Index digests to attest",
+      );
       const directory = mkdtempSync(join(tmpdir(), "index-subjects-"));
       try {
         mkdirSync(join(directory, "staged"));
@@ -1864,9 +1865,7 @@ esac
           idToken: job.permissions?.["id-token"],
           attestations: job.permissions?.attestations,
           pullRequest:
-            ["plan", "build", "supply-chain", "tag-conformance"].includes(
-              name,
-            ) ||
+            ["plan", "build", "supply-chain"].includes(name) ||
             runs(name, { event: "pull_request", ref: "refs/pull/1/merge" }),
         }));
 
@@ -1874,7 +1873,7 @@ esac
       expect(
         oidcHolders(jobs).sort((a, b) => a.name.localeCompare(b.name)),
       ).toEqual(
-        ["index", "index-main", "publish", "publish-main"].map((name) => ({
+        ["index-main", "publish-main"].map((name) => ({
           name,
           idToken: "write",
           attestations: "write",
@@ -2061,7 +2060,10 @@ esac
       ).toBe(false);
     });
 
-    test("every later tag-path writer is reachable only through the approved publish", () => {
+    // A run cancelled or failed before the tag leaves nothing named after the
+    // version, and one stopped after it goes on with the same tag: the images,
+    // then the chart, then the Release that points at both.
+    test("a release writes in one order: every check, the tag, the images, the chart, the Release", () => {
       const needsOf = (name: string): string[] => {
         const needs = jobs[name]?.needs;
         return needs === undefined ? [] : [needs].flat();
@@ -2076,26 +2078,92 @@ esac
         seen.add(name);
         return needsOf(name).some((next) => reaches(next, target, seen));
       };
-      for (const name of ["index", "promote", "chart-publish"]) {
-        expect(reaches(name, "publish")).toBe(true);
+      const order = [
+        "release-approve",
+        "release-tag",
+        "promote-release",
+        "chart-publish-release",
+        "release-publish",
+        "latest-release",
+      ];
+      for (const [i, name] of order.entries()) {
+        for (const before of order.slice(0, i)) {
+          expect([name, before, reaches(name, before)]).toEqual([
+            name,
+            before,
+            true,
+          ]);
+        }
+      }
+      for (const check of [
+        "release-gate",
+        "sources-release",
+        "worker-compat-release",
+        "release-asserts",
+        "release-stage",
+        "chart-release",
+      ]) {
+        expect([check, reaches("release-approve", check)]).toEqual([
+          check,
+          true,
+        ]);
+        // Nothing it needs writes, so it may stop at any point.
+        const held = Object.values(jobs[check]?.permissions ?? {});
+        expect([check, held.filter((right) => right !== "read")]).toEqual([
+          check,
+          [],
+        ]);
+      }
+      // A failed job stops the ones after it: none runs whatever happened.
+      for (const name of order.slice(0, -1)) {
+        expect([name, jobs[name]?.if]).toEqual([
+          name,
+          "needs.release-detect.outputs.tag != ''",
+        ]);
       }
     });
 
+    // The version is taken once promote-release starts, so what may stop the
+    // promotion is asked of the same records before.
+    test("the promotion publishes the records the checks before the tag read", () => {
+      const stage = jobs["release-stage"];
+      const promote = jobs["promote-release"];
+      expect(runsOf(stage)).toContain(
+        ".github/scripts/image-promote.sh staged digests check",
+      );
+      const uploads = (stage?.steps ?? [])
+        .filter((step) => step.uses?.startsWith("actions/upload-artifact@"))
+        .map((step) => step.with?.name);
+      expect(uploads).toEqual([
+        "staged-digests-release",
+        "image-digests-published-release",
+      ]);
+      const downloads = (promote?.steps ?? [])
+        .filter((step) => step.uses?.startsWith("actions/download-artifact@"))
+        .map((step) => step.with?.name);
+      expect(downloads).toEqual(uploads);
+      expect((promote?.steps ?? []).flatMap((step) => step.run ?? [])).toEqual([
+        ".github/scripts/image-promote.sh staged digests",
+        "diff -r tested digests",
+      ]);
+    });
+
     test("the sources job holds no write, so it needs no approval", () => {
-      for (const name of ["sources", "sources-main"]) {
+      for (const name of ["sources-release", "sources-main"]) {
         expect(jobs[name]?.permissions).toBeUndefined();
         expect(jobs[name]?.environment).toBeUndefined();
       }
       expect(jobs["sources-main"]?.if).toBe(jobs["index-main"]?.if);
-      expect(jobs.sources?.if).toBe(jobs.publish?.if);
     });
 
     test("the chart follows its own path's promotion, and installs before it is pushed", () => {
-      expect(jobs.chart?.needs).toBe("promote");
       expect(jobs["chart-main"]?.needs).toEqual(["plan", "promote-main"]);
-      expect(jobs["chart-publish"]?.needs).toBe("chart");
       expect(jobs["chart-publish-main"]?.needs).toBe("chart-main");
-      for (const name of ["chart", "chart-main"]) {
+      expect(jobs["chart-release"]?.needs).toEqual([
+        "release-detect",
+        "release-stage",
+      ]);
+      for (const name of ["chart-release", "chart-main"]) {
         expect(jobs[name]?.permissions).toBeUndefined();
       }
       // A retry's main run promotes no main-<12>, so no chart of it either.
@@ -2103,12 +2171,12 @@ esac
       expect(jobs["chart-main"]?.if).toBe(
         `needs.plan.outputs.chart != 'false' && ${jobs["promote-main"]?.if}`,
       );
-      expect(jobs.chart?.if).toBe(jobs.publish?.if);
       expect(jobs["chart-publish-main"]?.if).toBe(jobs["promote-main"]?.if);
-      expect(jobs["chart-publish"]?.if).toBe(jobs.publish?.if);
-      expect(jobs["chart-main"]?.steps).toEqual(jobs.chart?.steps ?? []);
+      expect(jobs["chart-main"]?.steps).toEqual(
+        jobs["chart-release"]?.steps ?? [],
+      );
       expect(jobs["chart-publish-main"]?.steps).toEqual(
-        jobs["chart-publish"]?.steps ?? [],
+        jobs["chart-publish-release"]?.steps ?? [],
       );
       // Only a main chart's push may be tried again (chart-push.sh).
       expect(
@@ -2118,14 +2186,14 @@ esac
       ).toEqual([["chart-publish-main", "3"]]);
       expect(text.match(/CHART_PUSH_TRIES/g)).toHaveLength(1);
 
-      const steps = jobs.chart?.steps ?? [];
+      const steps = jobs["chart-main"]?.steps ?? [];
       const index = (needle: string) =>
         steps.findIndex((step) => (step.run ?? "").includes(needle));
       const packageStep = index("chart-package.ts published chart-out");
       const read = index("docker manifest inspect");
       const install = index("deploy/kind/up.sh");
-      // The suffix is empty on the main and pushed-tag paths, `-release` on
-      // the release by merge, so its artifacts do not meet main's.
+      // The suffix is empty on main's path and `-release` on a release's, so
+      // its artifacts do not meet main's.
       const suffix = expression("env.ARTIFACT_SUFFIX");
       const upload = steps.findIndex(
         (step) => step.with?.name === `chart${suffix}`,
@@ -2138,27 +2206,18 @@ esac
       expect(
         steps.flatMap((step) => step.with?.name ?? []).slice(0, 1),
       ).toEqual([`image-digests-published${suffix}`]);
-      expect(runsOf(jobs.chart)).not.toContain("docker login");
-      expect(runsOf(jobs["chart-publish"])).toContain("chart-push.sh");
+      expect(runsOf(jobs["chart-main"])).not.toContain("docker login");
+      expect(runsOf(jobs["chart-publish-main"])).toContain("chart-push.sh");
     });
 
-    test("both paths run one list of steps and promote after every image", () => {
-      for (const name of ["publish", "sources", "index", "promote"]) {
-        expect(jobs[`${name}-main`]?.steps).toEqual(jobs[name]?.steps ?? []);
-      }
-      // A chain per path: one job needing both would be skipped with the path
-      // that did not run, and always() would pass a failed one.
-      expect(jobs.sources?.needs).toBe("publish");
-      expect(jobs.index?.needs).toBe("sources");
-      // A release also waits for the worker compatibility gate, which runs
-      // on the same path after index (worker-compat.yml).
-      expect(jobs["worker-compat"]?.needs).toBe("index");
-      expect(jobs["worker-compat"]?.if).toBe(jobs.index?.if);
-      expect(jobs.promote?.needs).toEqual(["index", "worker-compat"]);
+    test("main's images are promoted after every image", () => {
+      expect(jobs["sources-main"]?.steps).toEqual(
+        jobs["sources-release"]?.steps ?? [],
+      );
       expect(jobs["sources-main"]?.needs).toBe("publish-main");
       expect(jobs["index-main"]?.needs).toBe("sources-main");
       expect(jobs["promote-main"]?.needs).toBe("index-main");
-      const publish = runsOf(jobs.publish);
+      const publish = runsOf(jobs["publish-main"]);
       expect(publish).toContain("git merge-base --is-ancestor");
       // The pull of the digest just pushed is the retried step; the smoke
       // that follows it is not.
@@ -2180,21 +2239,22 @@ esac
       expect(runsOf(jobs.build)).toContain(
         'image-licenses.sh "$APP" "$' + "{NAME}:sha-$" + '{GITHUB_SHA::12}"',
       );
-      // Shared steps: the tag path stays strict by the ref, not by the job,
-      // and the release by merge (RELEASE_REF set, run ref main) is strict too.
+      // Shared steps: a release sets RELEASE_REF, and is strict.
       expect(
-        jobs.sources?.steps.flatMap((step) => step.env?.SOURCES_MODE ?? []),
-      ).toEqual([
-        expression(
-          "env.RELEASE_REF == '' && github.ref == 'refs/heads/main' && 'main' || 'release'",
+        jobs["sources-main"]?.steps.flatMap(
+          (step) => step.env?.SOURCES_MODE ?? [],
         ),
-      ]);
-      expect(runsOf(jobs.sources)).toContain(
+      ).toEqual([expression("env.RELEASE_REF == '' && 'main' || 'release'")]);
+      expect(jobs["sources-main"]?.env).toBeUndefined();
+      expect(jobs["sources-release"]?.env?.RELEASE_REF).toBe(
+        `refs/tags/${expression("needs.release-detect.outputs.tag")}`,
+      );
+      expect(runsOf(jobs["sources-main"])).toContain(
         'image-sources.sh debian-sources unverified-sources "$SOURCES_MODE" held-sources-prior held-sources',
       );
       // A failed attempt hands its answers on, and the next one takes them
       // only from its own run and its own job.
-      for (const name of ["sources", "sources-main"]) {
+      for (const name of ["sources-main"]) {
         const steps = jobs[name]?.steps ?? [];
         const upload = steps.find((step) =>
           String(step.with?.name).startsWith("held-sources-"),
@@ -2212,21 +2272,23 @@ esac
         );
       }
       expect(
-        jobs.publish?.steps.flatMap((step) => step.with?.push ?? []),
+        jobs["publish-main"]?.steps.flatMap((step) => step.with?.push ?? []),
       ).toEqual([true]);
       expect(
-        jobs.publish?.steps.flatMap((step) => step.with?.tags ?? []),
+        jobs["publish-main"]?.steps.flatMap((step) => step.with?.tags ?? []),
       ).toEqual([expression("steps.meta.outputs.staging")]);
-      expect(runsOf(jobs.index)).toContain(
+      expect(runsOf(jobs["index-main"])).toContain(
         "image-index.sh arch-staged unverified-sources staged",
       );
-      expect(runsOf(jobs.promote)).toContain("image-promote.sh staged digests");
+      expect(runsOf(jobs["promote-main"])).toContain(
+        "image-promote.sh staged digests",
+      );
       // The digests of a run, for whatever reads them next.
       expect(
-        jobs.index?.steps.flatMap((step) => step.with?.name ?? []),
+        jobs["index-main"]?.steps.flatMap((step) => step.with?.name ?? []),
       ).toEqual(["unverified-sources", "staged-digests"]);
       expect(
-        jobs.promote?.steps.flatMap((step) => step.with?.name ?? []),
+        jobs["promote-main"]?.steps.flatMap((step) => step.with?.name ?? []),
       ).toEqual(["staged-digests", "image-digests-published"]);
     });
 
@@ -2237,18 +2299,15 @@ esac
           "github.event.pull_request.number || github.run_id",
         )}`,
       );
-      // Only PR runs are cancellable; tag, publish and deploy runs never are.
+      // Only PR runs are cancellable; publish and release runs never are.
       expect(concurrency["cancel-in-progress"]).toBe(
         expression("github.event_name == 'pull_request'"),
       );
-      // Tag promotions serialize per commit: two v* tags on one commit share
-      // sha-<12>, and the tag check is not atomic. Other commits never wait.
-      expect(jobs.promote?.concurrency).toEqual({
-        group: `images-promote-${expression("github.sha")}`,
-        "cancel-in-progress": false,
-      });
-      // In that group a queued entry would replace another merge's promotion.
-      expect(jobs["promote-main"]?.concurrency).toBeUndefined();
+      // In a shared group a queued entry would replace another's promotion.
+      // Two runs never promote one version: only one of them makes its tag.
+      for (const name of ["promote-main", "promote-release"]) {
+        expect(jobs[name]?.concurrency).toBeUndefined();
+      }
     });
   });
 
@@ -3957,13 +4016,14 @@ esac
         );
       const tagFile = (app: string, tag: string) =>
         join(directory, "tags", `${imageOf(app)}:${tag}`.replace(/[/:]/g, "_"));
-      const promote = (env: Record<string, string> = {}) => {
+      const promote = (env: Record<string, string> = {}, ...mode: string[]) => {
         const run = Bun.spawnSync(
           [
             "bash",
             join(root, ".github/scripts/image-promote.sh"),
             join(directory, "staged"),
             join(directory, "published"),
+            ...mode,
           ],
           {
             env: {
@@ -4040,6 +4100,35 @@ esac
       const refused = other.promote({ RELEASE_REF: "refs/heads/feature" });
       expect(refused.code).toBe(1);
       expect(other.creates()).toBe("");
+    });
+
+    test("a check writes no tag, and records what the promotion then records", () => {
+      const store = registry();
+      const env = { RELEASE_REF: "refs/tags/v1.2.3" };
+      expect(store.promote(env, "check").code).toBe(0);
+      expect(store.creates()).toBe("");
+      const checked = apps3.map(store.record);
+      expect(store.promote(env).code).toBe(0);
+      expect(store.creates()).not.toBe("");
+      expect(apps3.map(store.record)).toEqual(checked);
+    });
+
+    test("a check refuses a version whose image tag names another build", () => {
+      const store = registry();
+      writeFileSync(
+        store.tagFile("worker", "v1.2.3"),
+        digest("worker", "older"),
+      );
+      const run = store.promote({ RELEASE_REF: "refs/tags/v1.2.3" }, "check");
+      expect(run.code).toBe(1);
+      expect(run.out).toContain("refusing to move it");
+      expect(store.published()).toEqual([]);
+    });
+
+    test("a mode it does not know writes nothing", () => {
+      const store = registry();
+      expect(store.promote({}, "chek").code).toBe(2);
+      expect(store.creates()).toBe("");
     });
 
     test("any other ref writes nothing", () => {
@@ -5771,20 +5860,14 @@ describe("worker compatibility runs before a release, not on every pull request"
   const compat = parse(".github/workflows/worker-compat.yml");
   const images = parse(".github/workflows/images.yml");
 
-  test("both release paths call it with the release being made", () => {
+  test("a release calls it with the release being made", () => {
     expect(Object.keys(compat.on.workflow_call?.inputs ?? {})).toEqual([
       "release_tag",
     ]);
     const callers = Object.entries(images.jobs).filter(
       ([, job]) => job.uses === "./.github/workflows/worker-compat.yml",
     );
-    expect(callers.map(([name]) => name).sort()).toEqual([
-      "worker-compat",
-      "worker-compat-release",
-    ]);
-    expect(images.jobs["worker-compat"]?.with?.release_tag).toBe(
-      "${{ github.ref_name }}",
-    );
+    expect(callers.map(([name]) => name)).toEqual(["worker-compat-release"]);
     expect(images.jobs["worker-compat-release"]?.with?.release_tag).toBe(
       "${{ needs.release-detect.outputs.tag }}",
     );

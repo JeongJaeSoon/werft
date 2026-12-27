@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Gives a tag a GitHub Release that carries its manifest and, optionally, more
 # files: `release-publish.sh <tag> <release-manifest.json> [<file>...]`, with
-# GH_REPO and GH_TOKEN set (contents: write).
+# GH_REPO and GH_TOKEN set (contents: write). The file RELEASE_NOTES names
+# opens the Release's text.
 #
-# The Release is a draft until every file has been read back, so nobody sees a
-# release without its manifest or with half its bundle. A rerun of the same tag
+# The Release is a draft until every file and the text have been read back, so
+# nobody sees a release without its manifest or with half its bundle. A rerun of the same tag
 # converges: a file already there with the same content passes, one with other
 # content fails and nothing is overwritten, and a half-done earlier run (draft,
 # missing or unfinished asset) is completed. A *.json file is compared as JSON,
@@ -68,17 +69,19 @@ matches() {
   esac
 }
 
+{
+  [ -z "${RELEASE_NOTES:-}" ] || { cat "$RELEASE_NOTES" && echo; }
+  echo "The manifest (release-manifest.json) holds the image digests, the worker runtime and the chart version."
+} >"${work}/notes"
+
 entry="$(find_release)"
 if [ -z "$entry" ]; then
   flags=()
   case "$tag" in *-*) flags+=(--prerelease) ;; esac
-  # gh puts --notes in front of the generated notes, so the manifest line comes
-  # first, after RELEASE_NOTE when there is one. Categories come from
-  # .github/release.yml.
-  notes="The manifest (release-manifest.json) holds the image digests, the worker runtime and the chart version."
-  [ -z "${RELEASE_NOTE:-}" ] || notes="${RELEASE_NOTE}"$'\n\n'"${notes}"
+  # gh puts these notes in front of the generated ones, whose categories come
+  # from .github/release.yml.
   gh release create "$tag" --draft --verify-tag --title "$tag" --generate-notes \
-    --notes "$notes" \
+    --notes-file "${work}/notes" \
     ${flags[@]+"${flags[@]}"}
   # The listing can lag behind the create by a moment.
   for _ in 1 2 3 4 5 6 7 8 9 10; do
@@ -122,6 +125,12 @@ for file in "$manifest" "$@"; do
 done
 
 if [ "$draft" = true ]; then
+  # Every line of the text, as written: nothing cut, nothing masked.
+  gh api "repos/${repo}/releases/${id}" --jq .body | tr -d '\r' >"${work}/body"
+  if ! head -n "$(wc -l <"${work}/notes")" "${work}/body" | cmp - "${work}/notes"; then
+    echo "::error::the text of the ${tag} draft is not the one written; it stays a draft" >&2
+    exit 1
+  fi
   gh api -X PATCH "repos/${repo}/releases/${id}" -F draft=false -f make_latest=false >/dev/null
 fi
 test "$(gh api "repos/${repo}/releases/${id}" --jq .draft)" = false

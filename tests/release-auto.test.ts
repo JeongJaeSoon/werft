@@ -11,18 +11,19 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  collect,
   FRAGMENT_DIR,
   fragmentNames,
+  joinSections,
   parseSections,
+  withVersion,
 } from "../.github/scripts/changelog-release.ts";
 import {
   chartVersion,
   effectiveRef,
 } from "../.github/scripts/chart-package.ts";
 
-// A merge that turns CHANGELOG.md's `## 미출시` into `## vX.Y.Z` releases that
-// version from the same main push, with one approval and no tag before it.
+// The merge of the release pull request adds `## vX.Y.Z` to CHANGELOG.md and
+// releases that version from the same main push, its tag made after every check.
 // These tests hold the job graph (order, one approval, no write before it,
 // separate artifacts) and the scripts (detect, ci, tag, stage) against a fake
 // `gh` and a real git repository. The first real release is the owner's.
@@ -160,11 +161,12 @@ const hasTag = "needs.release-detect.outputs.tag != ''";
 const releaseJobs = [
   "sources-release",
   "release-gate",
-  "release-approve",
-  "promote-release",
+  "release-stage",
   "chart-release",
-  "chart-publish-release",
+  "release-approve",
   "release-tag",
+  "promote-release",
+  "chart-publish-release",
   "release-publish",
   "latest-release",
   "pages-release",
@@ -200,7 +202,7 @@ describe("the release jobs of a main run", () => {
       `needs.plan.outputs.chart != 'false' && ${push}`,
     );
     // What a retry promotes and approves still comes from index-main.
-    for (const name of ["worker-compat-release", "promote-release"]) {
+    for (const name of ["worker-compat-release", "release-stage"]) {
       expect(needsOf(name)).toContain("index-main");
     }
     expect(needsOf("sources-release")).toContain("publish-main");
@@ -222,7 +224,7 @@ describe("the release jobs of a main run", () => {
       'contains(fromJSON(\'["push","workflow_dispatch"]\'), github.event_name)',
     );
     expect(jobs["image-version"]?.steps[0]?.with?.["fetch-depth"]).toBe(0);
-    for (const name of ["publish", "publish-main"]) {
+    for (const name of ["publish-main"]) {
       expect(needsOf(name)).toContain("image-version");
       const steps = jobs[name]?.steps ?? [];
       const meta = steps.find((s) => s.id === "meta");
@@ -245,13 +247,11 @@ describe("the release jobs of a main run", () => {
       expect(record?.run).toContain('"WERFT_VERSION=${VERSION}"');
       expect(record?.run).toContain("version: $version");
     }
-    const promote = jobs["promote-release"]?.steps ?? [];
-    const stageAt = promote.findIndex((s) =>
-      s.run?.includes("release-stage.sh"),
-    );
+    const stage = jobs["release-stage"]?.steps ?? [];
+    const stageAt = stage.findIndex((s) => s.run?.includes("release-stage.sh"));
     expect(stageAt).toBeGreaterThanOrEqual(0);
     expect(stageAt).toBeLessThan(
-      promote.findIndex((s) => s.run?.includes("image-promote.sh")),
+      stage.findIndex((s) => s.run?.includes("image-promote.sh")),
     );
   });
 
@@ -269,7 +269,7 @@ describe("the release jobs of a main run", () => {
     }
   });
 
-  test("a main push, a manual retry and a pushed tag run their whole chain", () => {
+  test("a main push and a manual retry run their whole chain", () => {
     const main = [
       ...new Set([...from("publish-main"), ...from("release-detect")]),
     ];
@@ -284,7 +284,8 @@ describe("the release jobs of a main run", () => {
       "chart-publish-main",
       "promote-main",
     ]);
-    expect(notRun(tagPush, from("publish"))).toEqual([]);
+    // A tag starts no run, and would publish nothing if it did.
+    expect(notRun(tagPush, main)).toEqual([...main].sort());
     expect(walk(plainPush).result["chart-publish-main"]).toBe("success");
     // A release-detect that fails stops no push's main chain.
     expect(
@@ -295,13 +296,11 @@ describe("the release jobs of a main run", () => {
   });
 
   test("a failed job still stops every publish and release job after it", () => {
-    for (const run of [releasePush, retry, tagPush]) {
+    for (const run of [releasePush, retry]) {
       const { result } = walk(run);
-      const chain = [
-        ...from("publish"),
-        ...from("publish-main"),
-        ...from("release-detect"),
-      ].filter((name) => result[name] === "success");
+      const chain = [...from("publish-main"), ...from("release-detect")].filter(
+        (name) => result[name] === "success",
+      );
       expect(chain.length).toBeGreaterThan(0);
       for (const failed of Object.keys(jobs)) {
         const after = walk({ ...run, fails: failed }).result;
@@ -343,7 +342,6 @@ describe("the release jobs of a main run", () => {
       needs: ["plan", "build", "docker-slot-scan"],
     });
     expect(walk(releasePush, dind).held).toContain("publish-main");
-    expect(walk(tagPush, dind).held).toContain("publish");
     expect(walk({ ...retry, fails: "docker-slot-scan" }, dind).held).toContain(
       "publish-main",
     );
@@ -353,12 +351,7 @@ describe("the release jobs of a main run", () => {
     const environments = Object.entries(jobs)
       .filter(([, job]) => job.environment !== undefined)
       .map(([name, job]) => [name, job.environment]);
-    // `publish` is the pushed-tag chain's, `release-approve` this one's: two
-    // events, one environment, one approval each.
-    expect(environments).toEqual([
-      ["publish", "release"],
-      ["release-approve", "release"],
-    ]);
+    expect(environments).toEqual([["release-approve", "release"]]);
     const before = ancestors("release-approve");
     for (const name of before) {
       const permissions = jobs[name]?.permissions ?? {};
@@ -379,15 +372,39 @@ describe("the release jobs of a main run", () => {
     expect(before.has("promote-release")).toBe(false);
   });
 
-  test("the tag is made after the approval and after everything it names is published", () => {
-    for (const name of [
-      "release-approve",
+  // A cancelled job, like a failed one, skips every job after it.
+  test("a run stopped before the tag leaves nothing of the version, and one stopped after it no published Release", () => {
+    const writes = [
+      "release-tag",
       "promote-release",
       "chart-publish-release",
-    ]) {
-      expect(ancestors("release-tag").has(name)).toBe(true);
+      "release-publish",
+      "latest-release",
+      "pages-release",
+      "rehearsal-release",
+    ];
+    const stops = [...ancestors("release-publish")];
+    expect(stops).toContain("release-stage");
+    for (const run of [releasePush, retry]) {
+      for (const stopped of stops) {
+        const { result } = walk({ ...run, fails: stopped });
+        // main-<12> is the commit's: a retry has none, and needs none.
+        if (result[stopped] !== "failure") continue;
+        const made = writes.filter((name) => result[name] === "success");
+        const at = writes.indexOf(stopped);
+        expect({ stopped, made }).toEqual({
+          stopped,
+          made: at === -1 ? [] : writes.slice(0, at),
+        });
+      }
     }
-    expect(needsOf("release-publish")).toContain("release-tag");
+  });
+
+  test("the tag is made after the approval, and what it names is published after it", () => {
+    expect(needsOf("release-tag")).toContain("release-approve");
+    for (const name of ["promote-release", "chart-publish-release"]) {
+      expect(ancestors(name).has("release-tag")).toBe(true);
+    }
     expect(jobs["release-tag"]?.permissions).toEqual({ contents: "write" });
     expect(jobs["release-publish"]?.permissions).toEqual({ contents: "write" });
     for (const name of ["promote-release", "chart-publish-release"]) {
@@ -486,47 +503,30 @@ describe("the release jobs of a main run", () => {
     );
   });
 
-  test("it promotes main's staged digests under the same lock as a pushed tag", () => {
-    expect(jobs["promote-release"]?.concurrency).toEqual(
-      jobs.promote?.concurrency ?? {},
-    );
-    // The Release is its tag's alone: the same group name in both chains,
-    // each with the tag it releases.
-    expect(jobs.release?.concurrency).toEqual({
-      group: "images-release-${{ github.ref_name }}",
-      "cancel-in-progress": false,
-    });
-    expect(jobs["release-publish"]?.concurrency).toEqual({
-      group: "images-release-${{ needs.release-detect.outputs.tag }}",
-      "cancel-in-progress": false,
-    });
+  test("it promotes main's staged digests, and builds none", () => {
     expect(needsOf("latest-release")).toContain("release-publish");
-    expect(jobs["latest-release"]?.steps).toEqual(jobs.latest?.steps ?? []);
-    const promote = jobs["promote-release"]?.steps ?? [];
-    expect(promote.flatMap((step) => step.with?.name ?? [])).toEqual([
+    const stage = jobs["release-stage"]?.steps ?? [];
+    expect(stage.flatMap((step) => step.with?.name ?? [])).toEqual([
       "staged-digests",
       "unverified-sources-release",
+      "staged-digests-release",
       "image-digests-published-release",
     ]);
-    const runs = promote.map((step) => step.run ?? "").join("\n");
-    expect(runs.indexOf("release-stage.sh")).toBeLessThan(
-      runs.indexOf("image-promote.sh"),
-    );
-    // A tag made by someone else while the approval waited must stop the run
-    // before any vX image exists.
-    expect(runs.indexOf("release-auto.sh free")).toBeGreaterThanOrEqual(0);
-    expect(runs.indexOf("release-auto.sh free")).toBeLessThan(
-      runs.indexOf("image-promote.sh"),
-    );
-    expect(runs).not.toContain("docker/build-push-action");
+    for (const name of releaseJobs) {
+      const uses = (jobs[name]?.steps as { uses?: string }[]).map(
+        (step) => step.uses ?? "",
+      );
+      expect(uses.join("\n")).not.toContain("docker/build-push-action");
+    }
   });
 
   test("RELEASE_REF reaches every job whose scripts read the ref", () => {
     const ref = "refs/tags/${{ needs.release-detect.outputs.tag }}";
     for (const name of [
       "sources-release",
-      "promote-release",
+      "release-stage",
       "chart-release",
+      "promote-release",
       "release-publish",
     ]) {
       expect(jobs[name]?.env?.RELEASE_REF).toBe(ref);
@@ -545,6 +545,7 @@ describe("the release jobs of a main run", () => {
       "promote-main",
       "chart-main",
       "sources-release",
+      "release-stage",
       "promote-release",
       "chart-release",
     ];
@@ -765,10 +766,59 @@ esac
       expect(run.output).toBe("tag=v0.2.0-rc.1\n");
     });
 
-    test("moving a heading, or editing under one, is not a release", () => {
-      const run = detect(base, changelog("v0.1.0", "v0.1.1"));
+    const tagged = [{ match: "git/ref/tags/", out: "{}" }, noRelease];
+    // GitHub's answers by tag: only v0.1.1 was released.
+    const onlyOld = [{ match: "git/ref/tags/v0.1.1", out: "{}" }, absent];
+
+    test("moving a heading, or editing under a released one, is not a release", () => {
+      for (const after of [
+        changelog("v0.1.0", "v0.1.1"),
+        base.replace("text", "a corrected text"),
+      ]) {
+        const run = detect(base, after, tagged);
+        expect(run.code).toBe(0);
+        expect(run.output).toBe("tag=\n");
+      }
+    });
+
+    test("more entries under a top version that was never released release it", () => {
+      const refused = changelog("v0.1.2", "v0.1.1", "v0.1.0");
+      const run = detect(refused, refused.replace("text", "text\n- more"), [
+        ...onlyOld,
+        noRelease,
+      ]);
       expect(run.code).toBe(0);
-      expect(run.output).toBe("tag=\n");
+      expect(run.output).toBe("tag=v0.1.2\n");
+      // The same edit under an older version is none.
+      const older = detect(
+        refused,
+        refused.replace(/(## v0\.1\.1\n\n)text/, "$1other"),
+      );
+      expect(older.output).toBe("tag=\n");
+      expect(older.calls).toEqual([]);
+    });
+
+    test("a version that was never released goes on under a higher number, and a released one does not", () => {
+      const refused = changelog("v0.1.2", "v0.1.1", "v0.1.0");
+      const renamed = changelog("v0.2.0", "v0.1.1", "v0.1.0");
+      const run = detect(refused, renamed, [...onlyOld, noRelease]);
+      expect(run.code).toBe(0);
+      expect(run.output).toBe("tag=v0.2.0\n");
+      const released = detect(refused, renamed, tagged);
+      expect(released.code).toBe(1);
+      expect(released.err).toContain("renamed");
+      const unread = detect(refused, renamed, [
+        { match: "git/ref/tags/", code: 1, out: "Server Error (HTTP 500)" },
+        noRelease,
+      ]);
+      expect(unread.code).toBe(1);
+      expect(unread.err).toContain("could not look up");
+    });
+
+    test("a new heading under the top one is refused", () => {
+      const run = detect(base, changelog("v0.1.1", "v0.1.2", "v0.1.0"));
+      expect(run.code).toBe(1);
+      expect(run.err).toContain("not the top version");
     });
 
     test.each([
@@ -777,7 +827,7 @@ esac
         changelog("v0.1.3", "v0.1.2", "v0.1.1", "v0.1.0"),
         "more than one",
       ],
-      ["a renamed heading", changelog("v0.1.2", "v0.1.0"), "renamed"],
+      ["a renamed older heading", changelog("v0.1.2", "v0.1.1"), "renamed"],
       [
         "a duplicated heading",
         changelog("v0.1.2", "v0.1.2", "v0.1.1", "v0.1.0"),
@@ -887,7 +937,7 @@ esac
       expect(run.err).toContain(
         "(apps/docs/content/upgrade.d/94S-2, changelog.d/94S-1.md)",
       );
-      expect(run.err).toContain("changelog-release.ts v0.1.2");
+      expect(run.err).toContain("release-pr.yml collects them");
       expect(run.output).toBe("");
       expect(run.calls).toEqual([]);
       // The README alone is no fragment, and an ordinary merge may add fragments.
@@ -1116,7 +1166,6 @@ esac
             [script("release-auto.sh"), "image-version"],
             {
               GITHUB_REF: "refs/heads/main",
-              GITHUB_REF_TYPE: "branch",
               GITHUB_SHA: head,
               AFTER: head,
               BEFORE: commits.at(-2) ?? "",
@@ -1197,16 +1246,9 @@ esac
         expect(left.err).toContain("changelog fragments");
       });
 
-      test("a pushed tag builds as the tag, and no other run reads a release", () => {
-        const tag = imageVersion([releasing], {
-          EVENT: "push",
-          GITHUB_REF: "refs/tags/v0.1.2",
-          GITHUB_REF_TYPE: "tag",
-          GITHUB_REF_NAME: "v0.1.2",
-        });
-        expect(tag.output).toBe("version=v0.1.2\n");
-        expect(tag.calls).toEqual([]);
+      test("no run but main's reads a release", () => {
         for (const env of [
+          { EVENT: "push", GITHUB_REF: "refs/tags/v0.1.2" },
           { EVENT: "schedule" },
           { EVENT: "pull_request", GITHUB_REF: "refs/pull/1/merge" },
           { EVENT: "workflow_dispatch", GITHUB_REF: "refs/heads/other" },
@@ -1711,7 +1753,7 @@ jq -r "$q" "${directory}/$f"
       const none = upgradeRun([[]], {});
       expect(none.code).toBe(1);
       expect(none.err).toContain(
-        "gh workflow run k8s-upgrade.yml --ref <tag> -f from_release=v0.1.1",
+        "gh workflow run k8s-upgrade.yml --ref <main, or a branch at it> -f from_release=v0.1.1",
       );
       for (const rows of [
         [job("upgrade from v0.1.1", "failure")],
@@ -1858,14 +1900,8 @@ jq -r "$q" "${directory}/$f"
       expect(jobs.err).toContain("could not read the jobs of ci.yml run 42");
     });
 
-    test("a pushed tag and the release push both check it before their approval", () => {
-      expect(needsOf("publish")).toContain("tag-conformance");
-      expect(jobs["tag-conformance"]?.if).toBe(jobs.publish?.if);
-      expect(jobs["tag-conformance"]?.permissions).toEqual({
-        contents: "read",
-        actions: "read",
-      });
-      expect(jobs["tag-conformance"]?.steps.map((s) => s.run)).toContain(
+    test("a release checks it before its approval", () => {
+      expect(jobs["release-gate"]?.steps.map((s) => s.run)).toContain(
         ".github/scripts/release-auto.sh conformance",
       );
       expect(ancestors("release-approve").has("release-gate")).toBe(true);
@@ -2085,20 +2121,14 @@ jq -r "$q" "${directory}/$f"
       expect(jobs.err).toContain("could not read the jobs of ci.yml run 42");
     });
 
-    test("a pushed tag checks it before its approval, and the release push and retry in release-gate", () => {
-      expect(needsOf("publish")).toContain("tag-conformance");
-      expect(jobs["tag-conformance"]?.steps.map((s) => s.run)).toContain(
-        ".github/scripts/release-auto.sh k8s-smoke",
-      );
-      for (const name of ["tag-conformance", "release-gate"]) {
-        const env = jobs[name]?.steps.find(
-          (s) => s.run === ".github/scripts/release-auto.sh k8s-smoke",
-        )?.env;
-        expect(env).toEqual({
-          GH_REPO: "$" + "{{ github.repository }}",
-          GH_TOKEN: "$" + "{{ github.token }}",
-        });
-      }
+    test("a release checks it before its approval", () => {
+      const env = jobs["release-gate"]?.steps.find(
+        (s) => s.run === ".github/scripts/release-auto.sh k8s-smoke",
+      )?.env;
+      expect(env).toEqual({
+        GH_REPO: "$" + "{{ github.repository }}",
+        GH_TOKEN: "$" + "{{ github.token }}",
+      });
       expect(ancestors("release-approve").has("release-gate")).toBe(true);
     });
   });
@@ -2378,17 +2408,14 @@ jq -r "$q" "${directory}/$f"
       expect(jobs.err).toContain("could not read the jobs of ci.yml run 42");
     });
 
-    test("a pushed tag and the release push or retry check them before their approval", () => {
-      expect(needsOf("publish")).toContain("tag-conformance");
-      for (const name of ["tag-conformance", "release-gate"]) {
-        const step = jobs[name]?.steps.find(
-          (s) => s.run === ".github/scripts/release-auto.sh suites",
-        );
-        expect(step?.env).toEqual({
-          GH_REPO: "$" + "{{ github.repository }}",
-          GH_TOKEN: "$" + "{{ github.token }}",
-        });
-      }
+    test("a release checks them before its approval", () => {
+      const step = jobs["release-gate"]?.steps.find(
+        (s) => s.run === ".github/scripts/release-auto.sh suites",
+      );
+      expect(step?.env).toEqual({
+        GH_REPO: "$" + "{{ github.repository }}",
+        GH_TOKEN: "$" + "{{ github.token }}",
+      });
       expect(ancestors("release-approve").has("release-gate")).toBe(true);
     });
 
@@ -2675,94 +2702,56 @@ describe("release-stage.sh", () => {
   });
 });
 
-// Pull requests write changelog fragments; a release pull request collects
-// them with the unreleased section into the version heading detect reads.
-describe("changelog-release.ts", () => {
+// Pull requests write changelog fragments; the release pull request
+// (tests/release-pr.test.ts) collects them into the heading detect reads.
+describe("the changelog fragments", () => {
   const head = "# 변경 기록\n\n## 쓰는 방식\n\n- 규칙\n\n";
+  // As the releases before the kinds were written.
   const old = "## v0.5.0\n\n요약.\n\n### 운영자가 할 일\n\n- 옛 항목\n";
-  const unreleased =
-    "## 미출시\n\n### 운영자가 할 일\n\n- 미출시 항목 (#1)\n  - 아래 줄\n\n";
-  const ops = (entry: string) => `### 운영자가 할 일\n\n- ${entry}\n`;
+  const ops = (entry: string) => `### 운영자가 꼭 할 일\n\n- ${entry}\n`;
 
-  /** Runs the script in a repository root holding this CHANGELOG and these fragments. */
-  const release = (
-    changelog: string,
-    fragments: Record<string, string>,
-    ...args: string[]
-  ) => {
+  /** CHANGELOG.md with these fragments as v0.6.0. */
+  const release = (fragments: Record<string, string>) => {
     const dir = mkdtempSync(join(tmpdir(), "changelog-release-"));
     try {
-      writeFileSync(join(dir, "CHANGELOG.md"), changelog);
       mkdirSync(join(dir, FRAGMENT_DIR));
       writeFileSync(join(dir, FRAGMENT_DIR, "README.md"), "how");
       for (const [name, body] of Object.entries(fragments)) {
         writeFileSync(join(dir, FRAGMENT_DIR, name), body);
       }
-      const run = Bun.spawnSync(
-        [process.execPath, script("changelog-release.ts"), ...args],
-        {
-          cwd: dir,
-        },
+      const sections = joinSections(
+        fragmentNames(dir).map((name) =>
+          parseSections(fragments[name] ?? "", `${FRAGMENT_DIR}/${name}`),
+        ),
       );
-      return {
-        code: run.exitCode,
-        err: run.stderr.toString(),
-        changelog: readFileSync(join(dir, "CHANGELOG.md"), "utf8"),
-        left: readdirSync(join(dir, FRAGMENT_DIR))
-          .filter((name) => name !== "README.md")
-          .sort(),
-        readme: existsSync(join(dir, FRAGMENT_DIR, "README.md")),
-      };
+      return withVersion(head + old, "v0.6.0", sections, undefined);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   };
 
-  test("two fragments and the unreleased section become one version section, and the fragments go", () => {
-    const run = release(
-      head + unreleased + old,
-      {
-        "94S-990.md": ops("오래된 조각"),
-        "94S-1002.md": `### 보안\n\n- 보안 항목\n\n${ops("새 조각")}`,
-      },
-      "v0.6.0",
-    );
-    expect(run.err).toBe("");
-    expect(run.code).toBe(0);
-    expect(run.changelog).toBe(
-      head +
-        "## v0.6.0\n\n### 보안\n\n- 보안 항목\n\n" +
-        "### 운영자가 할 일\n\n- 새 조각\n- 오래된 조각\n- 미출시 항목 (#1)\n  - 아래 줄\n\n" +
-        old,
-    );
-    expect(run.left).toEqual([]);
-    expect(run.readme).toBe(true);
-    // The new section is the one heading detect reads as the release.
+  test("become one version section above the newest version, by kind and newest ticket first", () => {
     expect(
-      [...run.changelog.matchAll(/^## (v\S+)$/gm)].map((m) => m[1]),
-    ).toEqual(["v0.6.0", "v0.5.0"]);
-  });
-
-  test("without an unreleased section the fragments go above the newest version", () => {
-    const run = release(head + old, { "94S-1.md": ops("조각") }, "v0.6.0");
-    expect(run.code).toBe(0);
-    expect(run.changelog).toBe(`${head}## v0.6.0\n\n${ops("조각")}\n${old}`);
-  });
-
-  test("nothing to collect changes nothing", () => {
-    for (const changelog of [head + old, `${head}## 미출시\n\n${old}`]) {
-      const run = release(changelog, {}, "v0.6.0");
-      expect(run.code).toBe(0);
-      expect(run.changelog).toBe(changelog);
-      expect(run.readme).toBe(true);
-    }
+      release({
+        "94S-990.md": ops("오래된 조각"),
+        "94S-1002.md": `### 보안\n\n- 보안 항목\n  - 아래 줄\n\n${ops("새 조각")}`,
+        "94S-1003.md": "### 맞지 않는 변경\n\n- 큰 변경\n",
+      }),
+    ).toBe(
+      `${head}## v0.6.0\n\n### 맞지 않는 변경\n\n- 큰 변경\n\n### 운영자가 꼭 할 일\n\n- 새 조각\n- 오래된 조각\n\n### 보안\n\n- 보안 항목\n  - 아래 줄\n\n${old}`,
+    );
   });
 
   test.each([
     [
-      "a heading outside the two sections",
+      "a heading that is no kind",
       { "a.md": "### 추가\n\n- x\n" },
       'a.md:1: "### 추가"',
+    ],
+    [
+      "the section from before the kinds",
+      { "a.md": "### 운영자가 할 일\n\n- x\n" },
+      'say which kind it is, "### 운영자가 꼭 할 일" when an operator has to act, "### 그 밖" when not',
     ],
     [
       "a version heading",
@@ -2854,8 +2843,8 @@ describe("changelog-release.ts", () => {
     ],
     [
       "a section that starts indented",
-      { "a.md": "### 운영자가 할 일\n\n  이어지는 문장\n" },
-      'a.md: "### 운영자가 할 일" must start with an entry',
+      { "a.md": "### 그 밖\n\n  이어지는 문장\n" },
+      'a.md: "### 그 밖" must start with an entry',
     ],
     [
       "a fence info string with a backtick",
@@ -2911,7 +2900,7 @@ describe("changelog-release.ts", () => {
     ],
     [
       "spaces after a list marker",
-      { "a.md": "### 운영자가 할 일\n-   x\n  ## v999.0.1\n" },
+      { "a.md": "### 그 밖\n-   x\n  ## v999.0.1\n" },
       "a.md:2: more than one space after a list marker",
     ],
     [
@@ -2926,7 +2915,7 @@ describe("changelog-release.ts", () => {
     ],
     [
       "a tab after a list marker",
-      { "a.md": "### 운영자가 할 일\n-\tx\n  ## v0.5.0\n" },
+      { "a.md": "### 그 밖\n-\tx\n  ## v0.5.0\n" },
       "a.md:2: a control character (a tab too)",
     ],
     [
@@ -2941,7 +2930,7 @@ describe("changelog-release.ts", () => {
     ],
     [
       "a heading made in a quote",
-      { "a.md": "### 운영자가 할 일\n- > v0.5.0\n  > ---\n" },
+      { "a.md": "### 그 밖\n- > v0.5.0\n  > ---\n" },
       "a.md:2: a block quote",
     ],
     [
@@ -2969,85 +2958,30 @@ describe("changelog-release.ts", () => {
       { "a.md": `${ops("x")}  \`\`\`\n## v9.9.9\n  \`\`\`\n` },
       '"## v9.9.9"',
     ],
-  ])("%s fails, and nothing is written or deleted", (_, fragments, message) => {
-    const changelog = head + unreleased + old;
-    const run = release(
-      changelog,
-      { "ok.md": ops("ok"), ...fragments },
-      "v0.6.0",
-    );
-    expect(run.code).toBe(1);
-    expect(run.err).toContain(message);
-    expect(run.changelog).toBe(changelog);
-    expect(run.left).toEqual(Object.keys({ "ok.md": "", ...fragments }).sort());
+  ])("%s fails", (_, fragments, message) => {
+    expect(() =>
+      release({ "ok.md": ops("ok"), ...(fragments as Record<string, string>) }),
+    ).toThrow(message);
   });
 
-  test("a version that is no release, or one already listed, is refused", () => {
-    const changelog = head + unreleased + old;
-    for (const [version, message] of [
-      ["v1.2", "is not v"],
-      ["v1.2.3+b", "is not v"],
-      ["v0.5.0", "already has a section for v0.5.0"],
-      ["v1.2.3-rc-", "cannot be a chart version"],
-      [`v1.2.3-${"a".repeat(60)}`, "cannot be a chart version"],
-    ] as const) {
-      const run = release(changelog, { "a.md": ops("x") }, version);
-      expect(run.code).toBe(1);
-      expect(run.err).toContain(message);
-      expect(run.changelog).toBe(changelog);
-      expect(run.left).toEqual(["a.md"]);
-    }
-    expect(release(changelog, {}).code).toBe(2);
-  });
-
-  test("a fence that closes is kept, and a CRLF CHANGELOG is refused", () => {
-    const linked = ops(
-      "[절차](https://example.test/a) [위](#v060) `handlers[name](request)`",
-    );
-    expect(
-      collect(
-        head + old,
-        [
-          {
-            name: "c.md",
-            text: `${ops("x")}  \`\`\`\n  f[a](b)\n  \`\`\`  \n`,
-          },
-        ],
-        "v0.6.0",
+  test("a fence that closes and an absolute link are kept", () => {
+    for (const body of [
+      `${ops("x")}  \`\`\`\n  f[a](b)\n  \`\`\`  \n`,
+      ops(
+        "[절차](https://example.test/a) [위](#v060) `handlers[name](request)`",
       ),
-    ).toContain("  f[a](b)\n");
-    expect(
-      collect(head + old, [{ name: "b.md", text: linked }], "v0.6.0"),
-    ).toContain(linked.slice(-40));
-    const fenced = `### 운영자가 할 일\n\n- 명령:\n  \`\`\`sh\n  run\n  \`\`\`\n`;
-    expect(
-      collect(head + old, [{ name: "a.md", text: fenced }], "v0.6.0"),
-    ).toContain("  ```sh\n  run\n  ```\n");
-    expect(() =>
-      collect((head + unreleased + old).replaceAll("\n", "\r\n"), [], "v0.6.0"),
-    ).toThrow("CRLF");
-  });
-
-  test("an unreleased section outside the two sections is refused", () => {
-    expect(() =>
-      collect(`${head}## 미출시\n\n### 기타\n\n- x\n\n${old}`, [], "v0.6.0"),
-    ).toThrow('"### 기타"');
+      "### 운영자가 꼭 할 일\n\n- 명령:\n  ```sh\n  run\n  ```\n",
+    ]) {
+      expect(release({ "a.md": body })).toContain(`## v0.6.0\n\n${body}\n`);
+    }
   });
 
   // CI holds what this repository carries to the format, so a bad fragment
   // fails its own pull request, not the release.
-  test("this repository's fragments and unreleased section parse", () => {
-    const names = fragmentNames(root);
-    const fragments = names.map((name) => ({
-      name,
-      text: readFileSync(join(root, FRAGMENT_DIR, name), "utf8"),
-    }));
-    for (const { name, text } of fragments) {
+  test("of this repository parse", () => {
+    for (const name of fragmentNames(root)) {
+      const text = readFileSync(join(root, FRAGMENT_DIR, name), "utf8");
       expect(parseSections(text, name).size).toBeGreaterThan(0);
     }
-    const changelog = readFileSync(join(root, "CHANGELOG.md"), "utf8");
-    // A release pull request's tree has no fragment and no unreleased entry.
-    const next = collect(changelog, fragments, "v999.0.0");
-    expect(next === null || collect(next, [], "v999.0.1") === null).toBe(true);
   });
 });

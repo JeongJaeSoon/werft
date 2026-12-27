@@ -1,14 +1,16 @@
 name: Images
 
 # PRs validate amd64, and only when they change an image input (the plan job);
-# main, tags, scheduled and manual runs validate both architectures.
-# Publishing requires the supply-chain verdict; releases also require environment approval.
+# main, scheduled and manual runs validate both architectures.
+# Publishing requires the supply-chain verdict. A release is made by a run on
+# main (the release jobs below), never by a tag someone pushes.
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
     branches: [main]
+    # The default types, and a person turning on auto-merge (ci.yml says why).
+    types: [opened, synchronize, reopened, auto_merge_enabled]
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
@@ -16,13 +18,13 @@ on:
 # Read-only for every job but the publish, index and promote jobs: a pull
 # request can edit this file, so a token with package write in the PR job would
 # let a branch publish images before merge. Those jobs alone get package write,
-# and only run on a main or tag push, or a manual run on main (staging tags
+# and only run on a main push, or a manual run on main (staging tags
 # only, for a release it retries: see publish-main). Only the jobs that write a release (its
 # tag, the Release, the "Latest" mark) get contents write, after the approval.
 permissions:
   contents: read
 
-# Only pull_request runs are cancelled by a newer push. Main, tag, scheduled and
+# Only pull_request runs are cancelled by a newer push. Main, scheduled and
 # manual runs publish or promote images, so a later push must never stop them.
 # Each of those gets a group of its own: a group keeps one pending run, and a
 # newer run would silently replace it.
@@ -266,7 +268,7 @@ jobs:
             BUN_IMAGE=${{ env.BUN_IMAGE }}
             BUILDKIT_SYNTAX=${{ env.DOCKERFILE_FRONTEND_IMAGE }}
             APT_UPGRADE_KEY=${{ steps.meta.outputs.apt-upgrade-key }}
-            WERFT_VERSION=${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
+            WERFT_VERSION=${{ github.sha }}
 
       - name: Smoke
         if: matrix.app != 'none'
@@ -436,7 +438,7 @@ jobs:
           if-no-files-found: ignore
       - name: Verdict (fails on a fixable high or critical)
         env:
-          NO_VERDICT: ${{ contains(fromJSON('["pull_request","push"]'), github.event_name) && !startsWith(github.ref, 'refs/tags/') && 'warn' || 'fail' }}
+          NO_VERDICT: ${{ contains(fromJSON('["pull_request","push"]'), github.event_name) && 'warn' || 'fail' }}
           IMAGES_PLAN: ${{ needs.plan.outputs.images }}
           IMAGES_PLAN_RESULT: ${{ needs.plan.result }}
           IMAGES_BUILD_RESULT: ${{ needs.build.result }}
@@ -445,42 +447,40 @@ jobs:
 
   # Publish path, in stages so a failed verification never leaves a consumable
   # tag behind.
-  # Two chains of jobs run the same steps. `publish`, `index` and `promote` are
-  # the release: a `push` of a `v*` tag writes vX and sha-… under the `release`
-  # environment, where the repository adds required reviewers. Only `publish`
-# names it: `index`, `promote` and `chart-publish` need `publish` to succeed, so
-# the one approval gates all of them and a second prompt would only repeat it.
-# The environment holds no secrets or variables, and nothing here checks the
-# environment claim of an OIDC token (the attestations' Sigstore certificate
-# names the workflow, ref and commit), so dropping it from the later jobs
-# loses nothing. The `-main` jobs
-  # write main-<12> on a push to main, reviewed by the merge itself, so no
-  # environment. sha-<12> is not reused there: a build on another day has
-  # another digest, and promote would refuse the tag.
-  # `workflow_dispatch` can name any ref, so the event is checked as well as
-  # the ref. The commit must be on main — a tag is not a review.
-  publish:
-    needs: [build, supply-chain, tag-conformance, image-version]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+  # The `-main` jobs write main-<12> on a push to main, reviewed by the merge
+  # itself, so no environment. A release promotes the digests they made (the
+  # release jobs below); no tag a person pushes starts this workflow.
+  # `workflow_dispatch` can name any ref, so the ref is checked too.
+  #
+  # A manual run on main also publishes, under staging tags only and up to
+  # index-main: a release it retries (release-detect) promotes those digests.
+  # Its promote-main would move main-<12>, which the push run of the commit
+  # owns and image-promote.sh refuses to move to a new build. Nothing here
+  # needs release-detect: a skipped or failed ancestor skips every job after
+  # it (actions/runner#491), and a push's chain must not wait on a release.
+  publish-main:
+    needs: [build, supply-chain, image-version]
+    if: contains(fromJSON('["push","workflow_dispatch"]'), github.event_name) && github.ref == 'refs/heads/main'
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 20
-    environment: release
     # id-token and attestations sign and store the attestations
     # (see `Attest the SBOM`); no job a pull request runs holds them.
     # id-token covers the whole job, not one step: every step here runs pinned
     # code (actions at a commit, scripts of the commit this run was started on).
+    # actions: read lists the layer cache (the cache-to step).
     permissions:
       contents: read
       packages: write
+      actions: read
       id-token: write
       attestations: write
     strategy:
       fail-fast: false
-      matrix: &publish-matrix
+      matrix:
         # The same three images `build` makes.
         app: [control-host, worker, egress-proxy]
         arch: [amd64, arm64]
-    steps: &publish-steps
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -493,14 +493,12 @@ jobs:
       # A main push has no `build` scans (see `build`): its images are judged
       # below, on the pushed digest, and only npm audit comes from here.
       - name: Every scan answered
-        env:
-          SCAN_SCOPE: ${{ github.ref == 'refs/heads/main' && 'dependencies' || 'all' }}
-        run: .github/scripts/supply-chain-verdict.sh supply-chain-results fail "$SCAN_SCOPE"
+        run: .github/scripts/supply-chain-verdict.sh supply-chain-results fail dependencies
       - name: Commit must be on main
         run: |
           git fetch --no-tags origin main
           if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "::error::${GITHUB_REF_NAME} points at ${GITHUB_SHA}, which is not on main"
+            echo "::error::${GITHUB_SHA} is not on main"
             exit 1
           fi
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -533,7 +531,7 @@ jobs:
       # fails nothing.
       - id: cache-to
         name: Layer cache to write
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push'
         continue-on-error: true
         env:
           APP: ${{ matrix.app }}
@@ -559,9 +557,9 @@ jobs:
           provenance: false
           cache-from: type=gha,scope=images-${{ matrix.app }}-${{ matrix.arch }}
           # A main push builds here and nowhere else (see `build`), so this is
-          # where it writes the cache pull requests read. A tag or a manual run
-          # wrote it in `build` already.
-          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache-to.outputs.to || '' }}
+          # where it writes the cache pull requests read. A manual run wrote it
+          # in `build` already.
+          cache-to: ${{ github.event_name == 'push' && steps.cache-to.outputs.to || '' }}
           build-args: |
             BUN_IMAGE=${{ env.BUN_IMAGE }}
             BUILDKIT_SYNTAX=${{ env.DOCKERFILE_FRONTEND_IMAGE }}
@@ -627,8 +625,7 @@ jobs:
           fi
           # The images.workers releasedAt of this digest: the commit's
           # committer time, the same on every rerun, and on main's record and
-          # the release that promotes it. Not the publish order: a tag pushed
-          # on an older commit sorts below the release before it.
+          # the release that promotes it.
           released_at="$(TZ=UTC0 git log -1 --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd "$GITHUB_SHA")"
           mkdir -p arch-staged debian-sources
           docker run --rm --entrypoint cat "${NAME}@${DIGEST}" /app/DEBIAN_SOURCES.md \
@@ -649,9 +646,8 @@ jobs:
       # token, no key kept anywhere. They live in GitHub's attestation store
       # only; a copy in the registry would add a tag next to the image.
       # `gh attestation verify` finds them by digest, in any registry the image
-      # is copied to. A release release-detect finds promotes main's digests
-      # without building, so the main run that built them is the one that
-      # attests; a pushed v* tag builds again, and this job attests that build.
+      # is copied to. A release promotes main's digests without building, so
+      # the main run that built them is the one that attests.
       # A Syft, Sigstore or attestations API outage fails this job and with it
       # publish-main, on purpose: a digest without its attestations is never
       # promoted, so no tag can name one.
@@ -686,46 +682,11 @@ jobs:
           path: debian-sources/${{ matrix.app }}-${{ matrix.arch }}.md
           if-no-files-found: error
 
-  # No pull request runs ci.yml's conformance suite, so a pushed tag's commit
-  # must have passed it in a ci.yml run of its own: the main push of a
-  # CHANGELOG release heading runs it, and a manual run with only=conformance
-  # covers any other commit. Before `publish`, so before its approval.
-  # k8s-smoke likewise: a main push runs it only for some commits, so the
-  # tag's commit must have passed it (only=k8s-smoke for any other). So too
-  # e2e, the guides and workspace-quota, which a main push that reuses its PR
-  # run leaves out (only=e2e, only=quickstart, only=workspace-quota).
-  tag-conformance:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+  sources-main:
+    needs: publish-main
+    if: contains(fromJSON('["push","workflow_dispatch"]'), github.event_name) && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: ci.yml passed the conformance suite on this commit
-        env:
-          GH_REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/release-auto.sh conformance
-      - name: ci.yml passed k8s-smoke on this commit
-        env:
-          GH_REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/release-auto.sh k8s-smoke
-      - name: ci.yml passed e2e, the guides and workspace-quota on this commit
-        env:
-          GH_REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/release-auto.sh suites
-
-  sources:
-    needs: publish
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 15
     steps: &sources-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/bun-setup
@@ -736,8 +697,9 @@ jobs:
           merge-multiple: true
       # Re-run failed jobs starts this job over, so what an earlier attempt
       # of this run already found held comes back as an artifact: the same run
-      # sees only its own commit's images, and the job name keeps `sources`
-      # and `sources-main` apart. Without one the check asks about everything.
+      # sees only its own commit's images, and the job name keeps
+      # `sources-main` and `sources-release` apart. Without one the check asks
+      # about everything.
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         if: github.run_attempt > 1
         continue-on-error: true
@@ -746,7 +708,7 @@ jobs:
           path: held-sources-prior
       - name: snapshot.debian.org holds what the images list
         env:
-          SOURCES_MODE: ${{ env.RELEASE_REF == '' && github.ref == 'refs/heads/main' && 'main' || 'release' }}
+          SOURCES_MODE: ${{ env.RELEASE_REF == '' && 'main' || 'release' }}
         run: .github/scripts/image-sources.sh debian-sources unverified-sources "$SOURCES_MODE" held-sources-prior held-sources
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
@@ -760,9 +722,9 @@ jobs:
           path: unverified-sources/*.json
           if-no-files-found: error
 
-  index:
-    needs: sources
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+  index-main:
+    needs: sources-main
+    if: contains(fromJSON('["push","workflow_dispatch"]'), github.event_name) && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -770,7 +732,7 @@ jobs:
       packages: write
       id-token: write
       attestations: write
-    steps: &index-steps
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
@@ -792,7 +754,7 @@ jobs:
       - name: Join each image's two digests
         run: .github/scripts/image-index.sh arch-staged unverified-sources staged
       # The index digest is what installs pin; its two platforms were attested
-      # in the publish job (see there).
+      # in publish-main (see there).
       - name: Index digests to attest
         run: jq -r '"\(.digest | ltrimstr("sha256:"))  \(.image)"' staged/*.json | tee index-subjects.txt
       - name: Attest the build provenance of the indexes
@@ -806,115 +768,6 @@ jobs:
           path: staged/*.json
           if-no-files-found: error
 
-  # The staged control-host against the workers of the release before this
-  # one (worker-compat.yml); nothing is promoted until it passes.
-  worker-compat:
-    needs: index
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    permissions:
-      contents: read
-      packages: read
-    uses: ./.github/workflows/worker-compat.yml
-    with:
-      release_tag: ${{ github.ref_name }}
-
-  promote:
-    needs: [index, worker-compat]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    # One promotion at a time per commit: two v* tags on the same commit share
-    # the sha-<12> tag, and the check-then-write below is only safe when no
-    # other promotion of that commit runs between the check and the write.
-    # Not one group for the whole repository: a group keeps a single waiting
-    # job, so a third release would silently replace the second. Releases of
-    # different commits share neither vX nor sha-<12>.
-    concurrency:
-      group: images-promote-${{ github.sha }}
-      cancel-in-progress: false
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      packages: write
-    steps: &promote-steps
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: staged-digests
-          path: staged
-      # A release's worker runtime names the old build whose checkpoints its
-      # image resumed in worker-compat.yml's `resume`; a pattern, because a
-      # release with none before it has no record.
-      - &restorable-download
-        if: startsWith(env.RELEASE_REF || github.ref, 'refs/tags/v')
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          pattern: restorable-runtimes
-          path: restorable
-      - &restorable-merge
-        if: startsWith(env.RELEASE_REF || github.ref, 'refs/tags/v')
-        name: The earlier builds the release's worker image resumes
-        run: .github/scripts/restorable-runtimes.sh merge restorable/restorable-runtimes/restorable-runtimes.json staged
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        with:
-          driver-opts: image=${{ env.BUILDKIT_IMAGE }}
-      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      # The tags depend on the run: vX and sha-… for a tag, main-<12> for
-      # main. The set-level record consumers resolve through is the release
-      # manifest of a tag (`release`), built from the artifact below.
-      - name: Promote staged digests
-        run: .github/scripts/image-promote.sh staged digests
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: image-digests-published
-          path: digests/*.json
-          if-no-files-found: error
-
-  # A manual run on main also publishes, under staging tags only and up to
-  # index-main: a release it retries (release-detect) promotes those digests.
-  # Its promote-main would move main-<12>, which the push run of the commit
-  # owns and image-promote.sh refuses to move to a new build. Nothing here
-  # needs release-detect: a skipped or failed ancestor skips every job after
-  # it (actions/runner#491), and a push's chain must not wait on a release.
-  publish-main:
-    needs: [build, supply-chain, image-version]
-    if: contains(fromJSON('["push","workflow_dispatch"]'), github.event_name) && github.ref == 'refs/heads/main'
-    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
-    timeout-minutes: 20
-    # actions: read lists the layer cache (the cache-to step).
-    permissions:
-      contents: read
-      packages: write
-      actions: read
-      id-token: write
-      attestations: write
-    strategy:
-      fail-fast: false
-      matrix: *publish-matrix
-    steps: *publish-steps
-
-  sources-main:
-    needs: publish-main
-    if: contains(fromJSON('["push","workflow_dispatch"]'), github.event_name) && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps: *sources-steps
-
-  index-main:
-    needs: sources-main
-    if: contains(fromJSON('["push","workflow_dispatch"]'), github.event_name) && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      packages: write
-      id-token: write
-      attestations: write
-    steps: *index-steps
-
   # No job-level concurrency: main-<12> belongs to one commit and the workflow
   # group already runs one run per commit. Sharing `images-promote` would let
   # a queued merge replace another's pending promotion.
@@ -926,22 +779,41 @@ jobs:
     permissions:
       contents: read
       packages: write
-    steps: *promote-steps
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: staged-digests
+          path: staged
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=${{ env.BUILDKIT_IMAGE }}
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Promote staged digests
+        run: .github/scripts/image-promote.sh staged digests
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: image-digests-published
+          path: digests/*.json
+          if-no-files-found: error
 
-  # The chart of a promoted image set. Like publish and promote, a pair per
-  # event, each with its own `needs`: one job needing both would be skipped
-  # along with the path that did not run.
-  #   chart          package with the digests the promotion just read back,
-  #                  install that package on kind and reach /readyz, all
-  #                  without package write: a chart that cannot install is
-  #                  not published
-  #   chart-publish  push the package and read it back with no login
-  # A main push runs its pair only when the plan's `chart` says so, as it does
+  # The chart of an image set, in two jobs:
+  #   chart-main          package with the digests the promotion just read
+  #                       back, install that package on kind and reach /readyz,
+  #                       all without package write: a chart that cannot
+  #                       install is not published
+  #   chart-publish-main  push the package and read it back with no login
+  # The plan's `chart` decides whether a main push runs the pair, as it does
   # for a commit a release needs; release-gate fails on a skipped one. (A
   # documentation-only push builds no image, so it never reaches the pair.)
-  chart:
-    needs: promote
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+  # chart-release and chart-publish-release are a release's pair.
+  chart-main:
+    needs: [plan, promote-main]
+    if: needs.plan.outputs.chart != 'false' && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps: &chart-steps
@@ -1009,21 +881,19 @@ jobs:
           path: chart-out/
           if-no-files-found: error
 
-  chart-main:
-    needs: [plan, promote-main]
-    if: needs.plan.outputs.chart != 'false' && github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps: *chart-steps
-
-  chart-publish:
-    needs: chart
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+  chart-publish-main:
+    needs: chart-main
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
       packages: write
+    # ghcr sometimes does not find the manifest a push has just written. A main
+    # chart's version carries its commit, so chart-push.sh may push it again.
+    # The release job leaves this unset: a release version is pushed once.
+    env:
+      CHART_PUSH_TRIES: "3"
     steps: &chart-publish-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - *helm-tool
@@ -1041,8 +911,8 @@ jobs:
 
   # The single-server bundle (scripts/test-ops.sh, its compose files and the
   # manifest, no image) is built and checked on every run that builds images,
-  # but a main push that changes none of its inputs; only a tag's
-  # `release` job uploads it. Here it is built twice from a fixed manifest, and
+  # but a main push that changes none of its inputs; only release-publish
+  # uploads it. Here it is built twice from a fixed manifest, and
   # the two archives must be the same bytes, which a rerun of a release relies on.
   test-ops-bundle:
     needs: plan
@@ -1070,150 +940,38 @@ jobs:
           bash scripts/test-ops.sh manifest release-manifest.json infra/test-ops.env.example | jq -e '.images.control_host'
           if bash scripts/test-ops.sh upgrade release-manifest.json; then echo "upgrade must be refused in a bundle" >&2; exit 1; fi
 
-  # The GitHub Release of a tag, with one manifest file: the three image
-  # digests, the worker runtime and the chart version. It comes last because
-  # the chart is final only once chart-publish has read it back. The release
-  # is a draft until the manifest is read back; a rerun of the same tag passes
-  # on the same content and fails on other content
-  # (.github/scripts/release-publish.sh). Main runs publish no release.
-  # One writer per tag, and tags never wait for each other: a Release belongs
-  # to its tag alone. The one thing releases share, the "Latest" mark, is left
-  # to `latest`.
-  release:
-    needs: chart-publish
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    concurrency:
-      group: images-release-${{ github.ref_name }}
-      cancel-in-progress: false
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps: &release-steps
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/bun-setup
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: image-digests-published${{ env.ARTIFACT_SUFFIX }}
-          path: published
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: chart${{ env.ARTIFACT_SUFFIX }}
-          path: chart-out
-      - name: Write the manifest
-        run: bun .github/scripts/release-manifest.ts published chart-out release-manifest.json
-      - name: Build the single-server bundle
-        run: |
-          ref="${RELEASE_REF:-$GITHUB_REF}"
-          .github/scripts/test-ops-bundle.sh "${ref#refs/tags/}" release-manifest.json bundle-out
-      # By name, as every download of the release jobs: a release with none
-      # before it has no record, which only means no note.
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        continue-on-error: true
-        with:
-          name: restorable-runtimes
-          path: restorable/restorable-runtimes
-      - name: Publish the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          ref="${RELEASE_REF:-$GITHUB_REF}"
-          tag="${ref#refs/tags/}"
-          # An old release whose sessions this one cannot resume says so first.
-          RELEASE_NOTE="$(.github/scripts/restorable-runtimes.sh note restorable/restorable-runtimes/restorable-runtimes.json)"
-          export RELEASE_NOTE
-          .github/scripts/release-publish.sh "$tag" release-manifest.json \
-            "bundle-out/werft-test-ops-${tag}.tar.gz" \
-            "bundle-out/werft-test-ops-${tag}.tar.gz.sha256"
-      - name: Show the manifest
-        run: |
-          {
-            echo '```json'
-            cat release-manifest.json
-            echo '```'
-          } >>"$GITHUB_STEP_SUMMARY"
-
-  # GitHub marks one Release of the repository "Latest", so the mark is not a
-  # single release's to set. This job reads every published release and marks
-  # the highest stable version (.github/scripts/release-latest.sh), whatever
-  # tag its run released: a hotfix of an older line or a prerelease moves
-  # nothing. One group for the repository, so two of them never interleave a
-  # read with a write. GitHub keeps one waiting job per group and drops the
-  # rest; the job that does run reads the releases of the dropped ones too,
-  # and a dropped job shows as cancelled in a run whose release is complete.
-  latest:
-    needs: release
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    concurrency:
-      group: release-latest
-      cancel-in-progress: false
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    steps: &latest-steps
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/bun-setup
-      - name: Mark the highest stable release Latest
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: .github/scripts/release-latest.sh
-
-  chart-publish-main:
-    needs: chart-main
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      packages: write
-    # ghcr sometimes does not find the manifest a push has just written. A main
-    # chart's version carries its commit, so chart-push.sh may push it again.
-    # The release jobs leave this unset: a release version is pushed once.
-    env:
-      CHART_PUSH_TRIES: "3"
-    steps: *chart-publish-steps
-
-  # A release by merge. A pull request that collects changelog.d/ and
-  # CHANGELOG.md's `## 미출시` into `## vX.Y.Z` (changelog-release.ts) releases
-  # that version from the push that merges it, in this run, with one approval
-  # and no tag before it:
-  #   release-detect   reads the one new version heading of this push; no new
-  #                    heading, no other release job runs; a fragment left in
-  #                    changelog.d/ or an upgrade note fails it
+  # A release: the push that merges the release pull request (release-pr.yml)
+  # adds a `## vX.Y.Z` heading to CHANGELOG.md, and this run makes that version.
+  # Up to release-approve nothing names it outside this run, so a run cancelled
+  # or failed there leaves nothing behind:
+  #   release-detect   reads the version; without one, no other release job
+  #                    runs; a fragment left in changelog.d/ or an upgrade
+  #                    note fails it
   #   release-gate     main's whole chain and ci.yml are green on this commit
   #   sources-release  every Debian source is verified (main only warns)
-  #   release-approve  the `release` environment: the only approval, the same
-  #                    environment a pushed tag waits for at `publish`
-  #   promote-release  vX and sha-<12> on the digests main already built,
-  #                    smoked and scanned: what was scanned is what ships
-  #   chart-release, chart-publish-release, release-tag, release-publish
-  #                    the pushed-tag chain's tail, with the tag made last
+  #   release-stage    the records of the images to publish: the digests main
+  #                    already built, smoked and scanned
+  #   chart-release    the chart of those images, installed on kind
+  #   release-approve  the `release` environment: whoever its settings ask
+  # The tag comes next and holds the version for this run; what it names is
+  # published after it, the Release last. Each step takes what an earlier
+  # attempt of this run did as done:
+  #   release-tag, promote-release (vX and sha-<12> on those digests),
+  #   chart-publish-release, release-publish
   # `RELEASE_REF` stands in for GITHUB_REF in the scripts of these jobs, and
   # ARTIFACT_SUFFIX keeps their artifacts apart from main's in the same run.
-  # A tag a person pushes runs its own chain above, unchanged.
   #
-  # A release whose run failed (a gate, worker-compat) is retried by a manual
-  # run of this workflow on main, `gh workflow run images.yml --ref main`, once
-  # the fix is merged and main head's ci.yml push run has passed:
-  # re-running the failed run would test the old commit, and
-  # the fixing push adds no heading. release-detect then takes the top
-  # `## vX.Y.Z` heading when neither its tag nor its Release exists, and
-  # prints `release tag: none` otherwise. Every job above runs for it,
-  # release-approve included, on the main head; release-gate checks the
-  # commit's push run got through chart-publish-main in place of this run's
-  # own main-<12> chain. A manual run with nothing to retry stages images and
-  # releases nothing. The retry is for a release stopped before promote-release:
-  # once vX names main's digests, a new build cannot take the tag over
-  # (image-promote.sh refuses it, before anything is written), so a release
-  # stopped after it continues with "Re-run failed jobs" on its own run. A person starts the retry: the GITHUB_TOKEN of a run
-  # starts no run of this workflow, and no job here dispatches it.
+  # Before its tag exists, a failed release is retried on main's head, once the
+  # fix is merged and that head's ci.yml push run has passed: by a manual run
+  # of this workflow, `gh workflow run images.yml --ref main`. Re-running the
+  # failed run would test the old commit. release-detect then takes the top
+  # `## vX.Y.Z` heading when neither its tag nor its Release exists, and prints
+  # `release tag: none` otherwise. Every job here runs for it; release-gate
+  # checks the commit's push run got through chart-publish-main in place of
+  # this run's own main-<12> chain. After the tag, "Re-run failed jobs" on the
+  # release's own run goes on from the job that stopped. A person starts
+  # either: the GITHUB_TOKEN of a run starts no run of this workflow, and no
+  # job here dispatches it.
   release-detect:
     if: contains(fromJSON('["push","workflow_dispatch"]'), github.event_name) && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
@@ -1364,46 +1122,22 @@ jobs:
           echo "$GH_TOKEN" | skopeo login "$REGISTRY" --username "$GITHUB_ACTOR" --password-stdin
           .github/scripts/assert-release-labels.sh staged-main
 
-  release-approve:
-    needs: [release-detect, release-gate, sources-release, worker-compat-release, release-asserts]
+  # What promote-release will publish, tested before the version is taken. An
+  # image tag of this version that names another build stops the release here.
+  release-stage:
+    needs: [release-detect, index-main, sources-release, worker-compat-release]
     if: needs.release-detect.outputs.tag != ''
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    environment: release
-    steps:
-      - name: Approved
-        env:
-          TAG: ${{ needs.release-detect.outputs.tag }}
-        run: echo "release ${TAG} of ${GITHUB_SHA} is approved; no tag exists yet"
-
-  # Shares this commit's promote group with the pushed-tag chain: both write vX
-  # and sha-<12>, and the check-then-write in image-promote.sh is only safe one
-  # at a time.
-  promote-release:
-    needs: [release-detect, release-approve, index-main]
-    if: needs.release-detect.outputs.tag != ''
-    concurrency:
-      group: images-promote-${{ github.sha }}
-      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
-      packages: write
+      packages: read
     env:
       RELEASE_REF: refs/tags/${{ needs.release-detect.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Inside the promote lock: a tag or Release made during the approval wait
-      # must stop the run before any vX image is published.
-      - name: The version is still free
-        env:
-          TAG: ${{ needs.release-detect.outputs.tag }}
-          GH_REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/release-auto.sh free
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: staged-digests
@@ -1414,8 +1148,15 @@ jobs:
           path: unverified-release
       - name: Stage main's digests as the release's
         run: .github/scripts/release-stage.sh staged-main unverified-release staged
-      - *restorable-download
-      - *restorable-merge
+      # A release's worker runtime names the old build whose checkpoints its
+      # image resumed in worker-compat.yml's `resume`; a pattern, because a
+      # release with none before it has no record.
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: restorable-runtimes
+          path: restorable
+      - name: The earlier builds the release's worker image resumes
+        run: .github/scripts/restorable-runtimes.sh merge restorable/restorable-runtimes/restorable-runtimes.json staged
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: image=${{ env.BUILDKIT_IMAGE }}
@@ -1424,8 +1165,13 @@ jobs:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Promote the staged digests under the release tag
-        run: .github/scripts/image-promote.sh staged digests
+      - name: The records the promotion will write
+        run: .github/scripts/image-promote.sh staged digests check
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: staged-digests-release
+          path: staged/*.json
+          if-no-files-found: error
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: image-digests-published-release
@@ -1433,7 +1179,7 @@ jobs:
           if-no-files-found: error
 
   chart-release:
-    needs: [release-detect, promote-release]
+    needs: [release-detect, release-stage]
     if: needs.release-detect.outputs.tag != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -1442,24 +1188,25 @@ jobs:
       ARTIFACT_SUFFIX: -release
     steps: *chart-steps
 
-  chart-publish-release:
-    needs: [release-detect, chart-release]
+  # The last job that may stop a release with nothing left behind: every check
+  # is in its `needs`.
+  release-approve:
+    needs: [release-detect, release-gate, sources-release, worker-compat-release, release-asserts, chart-release]
     if: needs.release-detect.outputs.tag != ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      packages: write
-    env:
-      ARTIFACT_SUFFIX: -release
-    steps: *chart-publish-steps
+    timeout-minutes: 5
+    environment: release
+    steps:
+      - name: Approved
+        env:
+          TAG: ${{ needs.release-detect.outputs.tag }}
+        run: echo "release ${TAG} of ${GITHUB_SHA} is approved; no tag exists yet"
 
-  # The tag comes last, after the approval and after everything it names has
-  # been published, so a rejected or failed release leaves no tag behind.
-  # A GITHUB_TOKEN tag starts no run of its own: nothing else publishes, and
+  # Before anything carries the version: only one run can make the tag, so
+  # only one publishes under it. A GITHUB_TOKEN tag starts no run of its own;
   # pages-release asks for the docs site by hand.
   release-tag:
-    needs: [release-detect, chart-publish-release]
+    needs: [release-detect, release-approve]
     if: needs.release-detect.outputs.tag != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -1476,21 +1223,123 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/release-auto.sh tag
 
-  release-publish:
+  promote-release:
     needs: [release-detect, release-tag]
     if: needs.release-detect.outputs.tag != ''
-    concurrency:
-      group: images-release-${{ needs.release-detect.outputs.tag }}
-      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    env:
+      RELEASE_REF: refs/tags/${{ needs.release-detect.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: staged-digests-release
+          path: staged
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: image-digests-published-release
+          path: tested
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=${{ env.BUILDKIT_IMAGE }}
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Promote the staged digests under the release tag
+        run: .github/scripts/image-promote.sh staged digests
+      - name: What was published is what the chart was tested with
+        run: diff -r tested digests
+
+  chart-publish-release:
+    needs: [release-detect, promote-release]
+    if: needs.release-detect.outputs.tag != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    env:
+      ARTIFACT_SUFFIX: -release
+    steps: *chart-publish-steps
+
+  # The GitHub Release, once the images and the chart read back: its text is
+  # the version's section of CHANGELOG.md, its files one manifest (the three
+  # image digests, the worker runtime, the chart version) and the
+  # single-server bundle. It is a draft until every file and the text are read
+  # back; a rerun passes on the same content and fails on other content
+  # (.github/scripts/release-publish.sh).
+  release-publish:
+    needs: [release-detect, chart-publish-release]
+    if: needs.release-detect.outputs.tag != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
     env:
       RELEASE_REF: refs/tags/${{ needs.release-detect.outputs.tag }}
-      ARTIFACT_SUFFIX: -release
-    steps: *release-steps
+      TAG: ${{ needs.release-detect.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/bun-setup
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: image-digests-published-release
+          path: published
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: chart-release
+          path: chart-out
+      - name: Write the manifest
+        run: bun .github/scripts/release-manifest.ts published chart-out release-manifest.json
+      - name: Build the single-server bundle
+        run: .github/scripts/test-ops-bundle.sh "$TAG" release-manifest.json bundle-out
+      # By name, as every download of the release jobs: a release with none
+      # before it has no record, which only means no note.
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        continue-on-error: true
+        with:
+          name: restorable-runtimes
+          path: restorable/restorable-runtimes
+      # An old release whose sessions this one cannot resume says so first.
+      - name: Write the release's text
+        run: |
+          .github/scripts/restorable-runtimes.sh note restorable/restorable-runtimes/restorable-runtimes.json >note.md
+          bun .github/scripts/release-pr.ts notes "$TAG" >section.md
+          { cat note.md; echo; cat section.md; } >release-notes.md
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_NOTES: release-notes.md
+        run: |
+          .github/scripts/release-publish.sh "$TAG" release-manifest.json \
+            "bundle-out/werft-test-ops-${TAG}.tar.gz" \
+            "bundle-out/werft-test-ops-${TAG}.tar.gz.sha256"
+      - name: Show the manifest
+        run: |
+          {
+            echo '```json'
+            cat release-manifest.json
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
 
+  # GitHub marks one Release of the repository "Latest", so the mark is not a
+  # single release's to set. This job reads every published release and marks
+  # the highest stable version (.github/scripts/release-latest.sh). One group
+  # for the repository, so two of them never interleave a read with a write.
+  # GitHub keeps one waiting job per group and drops the rest; the job that
+  # does run reads the releases of the dropped ones too, and a dropped job
+  # shows as cancelled in a run whose release is complete.
   latest-release:
     needs: [release-detect, release-publish]
     if: needs.release-detect.outputs.tag != ''
@@ -1501,10 +1350,18 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
-    steps: *latest-steps
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/bun-setup
+      - name: Mark the highest stable release Latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: .github/scripts/release-latest.sh
 
-  # pages.yml deploys on a v* tag push, which release-tag's GITHUB_TOKEN tag
-  # never starts; workflow_dispatch is the one event that token may start.
+  # workflow_dispatch is the one event this job's token may start.
   pages-release:
     needs: [release-detect, release-publish]
     if: needs.release-detect.outputs.tag != ''
