@@ -134,8 +134,11 @@ export async function oldMemoryScene(client: PGlite, db: Database) {
     }
     return id;
   };
-  /** Has the job that purges sessions take the content of `sessionId`. */
-  const purge = async (sessionId: string) => {
+  /**
+   * Has the job that purges sessions take the content of `sessionId`; `before`
+   * the release that writes down who could read it, with no word of that.
+   */
+  const purge = async (sessionId: string, before = false) => {
     await client.query(
       "UPDATE sessions SET admission_state = 'closed', status = 'stopped' WHERE id = $1",
       [sessionId],
@@ -159,6 +162,12 @@ export async function oldMemoryScene(client: PGlite, db: Database) {
       [sessionId],
     );
     if (rows[0]?.state !== "purged") throw new Error("not purged");
+    if (before) {
+      await client.query(
+        "UPDATE session_cleanups SET share_scope = NULL WHERE session_id = $1",
+        [sessionId],
+      );
+    }
   };
   /** An attempt of `sessionId` that was handed `files` of its memory. */
   const attempt = async (

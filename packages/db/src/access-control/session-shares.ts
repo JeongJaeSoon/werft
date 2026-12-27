@@ -112,9 +112,12 @@ export function readScope(session: SQL, among: SQL = sql``): SQL {
   return sql`coalesce(${session}.handed_share_scope, (SELECT osh.scope FROM session_shares osh WHERE osh.session_id = ${session}.id${among}), 'workspace')`;
 }
 
-/** Its share went with its content: `readScope` then reads the default. */
-export const shareGone = (session: SQL): SQL =>
-  sessionCleanupHid(sql`${session}.id`);
+/**
+ * `readScope` of a session that may be purged, its share gone with its content:
+ * as the purge wrote it down, null for one from before it did.
+ */
+export const scopeOnceRead = (session: SQL): SQL =>
+  sql`(SELECT CASE WHEN pu.state IN ('purging', 'purged') THEN pu.share_scope ELSE ${readScope(session)} END FROM (SELECT 1) one LEFT JOIN session_cleanups pu ON pu.session_id = ${session}.id)`;
 
 // The share of the session the enclosing query reads from `sessions`.
 export const shareScope = readScope(sql`${sessions}`);
@@ -125,7 +128,16 @@ export const shareScope = readScope(sql`${sessions}`);
  * binding calls public. A kind not known counts as private, so it hides rather
  * than leaks. The one test of it, for every read and act.
  */
-export const behindPrivateChannel = sql`(${shareScope} = 'private_channel' OR EXISTS (SELECT 1 FROM ${conversations} pc WHERE pc.id = ${sessions}.parent_conversation_id AND pc.kind = 'channel' AND ${channelKindOf(sql`pc`)} IS DISTINCT FROM 'public_channel'))`;
+export const behindPrivateChannel = behindDoor(shareScope);
+
+/** The same of a session that may be purged; null when nothing says. */
+export const onceBehindPrivateChannel = behindDoor(
+  scopeOnceRead(sql`${sessions}`),
+);
+
+function behindDoor(scope: SQL): SQL {
+  return sql`(${scope} = 'private_channel' OR EXISTS (SELECT 1 FROM ${conversations} pc WHERE pc.id = ${sessions}.parent_conversation_id AND pc.kind = 'channel' AND ${channelKindOf(sql`pc`)} IS DISTINCT FROM 'public_channel'))`;
+}
 
 /** Its parent conversation is a channel a binding calls public. */
 export const inPublicChannel = sql`EXISTS (SELECT 1 FROM ${conversations} oc WHERE oc.id = ${sessions}.parent_conversation_id AND oc.kind = 'channel' AND ${channelKindOf(sql`oc`)} = 'public_channel')`;

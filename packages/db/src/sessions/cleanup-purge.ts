@@ -9,6 +9,7 @@ import {
   type SessionPurgeRows,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { readScope } from "../access-control/index.ts";
 import { purgeSessionPushes } from "../action/index.ts";
 import { purgeSessionCheckpoints } from "../checkpoints/index.ts";
 import { transactionWithBindingRetry } from "../control-shared.ts";
@@ -199,7 +200,13 @@ export function createPostgresSessionPurge(
       const claimed = rowsOf(
         await tx.execute(sql`
           UPDATE session_cleanups
-          SET state = 'purging', purge_claimed_at = now()
+          SET state = 'purging', purge_claimed_at = now()${
+            // Of one taken over the share may be gone already.
+            takenOver
+              ? sql``
+              : sql`, share_scope = (SELECT ${readScope(sql`s`)}
+                  FROM ${sessions} s WHERE s.id = ${sessionId}::uuid)`
+          }
           WHERE session_id = ${sessionId}::uuid AND state = ${row.state}
           RETURNING session_id`),
       );

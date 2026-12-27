@@ -1,4 +1,7 @@
-import { SESSION_CLEANUP_DEFERRED_REASON_VALUES } from "@werft-ai/contracts";
+import {
+  SESSION_CLEANUP_DEFERRED_REASON_VALUES,
+  type SessionShareScope,
+} from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -69,6 +72,10 @@ export const sessionCleanups = pgTable(
       text("deferred_reason").$type<
         (typeof SESSION_CLEANUP_DEFERRED_REASON_VALUES)[number]
       >(),
+    // Who could read the session, by its share's scope as the purge began:
+    // the share goes with the content, and the memory written in the session
+    // is still told of by it. Null for one purged before this was kept.
+    shareScope: text("share_scope").$type<SessionShareScope>(),
   },
   (table) => [
     // The notices whose days may have run out.

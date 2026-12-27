@@ -34,6 +34,7 @@ import {
   type SessionPurgeParticipation,
 } from "./cleanup-purge.ts";
 import { createPostgresEgressDenialRead } from "./egress-denials.ts";
+import { purgeSessionAgain } from "./purge-again.ts";
 import { insertSystemReceipt } from "./receipt-writes.ts";
 import { INCOMPATIBLE_CHECKPOINT_REASON } from "./restore-failures.ts";
 import { checkStorageCounter } from "./storage-counter-check.ts";
@@ -818,6 +819,64 @@ describe("claiming a deleted session for its purge", () => {
     });
     // Taken over a moment ago: the next run leaves it again.
     expect((await purge().claim()).claimed).toEqual([]);
+  });
+
+  test("who could read the session is written down as its purge begins, on every way to one, and stays once its share is gone", async () => {
+    const share = async (s: Seeded, scope: string | null) => {
+      await db.execute(sql`
+        DELETE FROM session_shares WHERE session_id = ${s.sessionId}::uuid`);
+      if (scope === null) return;
+      await db.execute(sql`SET session_replication_role = replica`);
+      await db.execute(sql`
+        INSERT INTO session_shares (session_id, owner_id, workspace_id, scope)
+        VALUES (${s.sessionId}::uuid, ${s.ownerId}, ${randomUUID()}::uuid,
+          ${scope})`);
+      await db.execute(sql`SET session_replication_role = origin`);
+    };
+    const written = async (s: Seeded) =>
+      rowsOf<{ share_scope: string | null }>(
+        await db.execute(sql`
+          SELECT share_scope FROM session_cleanups
+          WHERE session_id = ${s.sessionId}::uuid`),
+      )[0]?.share_scope;
+    const again = (s: Seeded) =>
+      purgeSessionAgain(db, {
+        v: 1,
+        id: randomUUID(),
+        kind: "session_purged",
+        session_id: s.sessionId,
+      });
+
+    const [waited, unshared, restored, noticed] = [
+      await closedSession(),
+      await closedSession(),
+      await closedSession(),
+      await closedSession(),
+    ];
+    await share(waited, "private_channel");
+    await share(restored, "people");
+    await share(noticed, "private");
+    for (const s of [waited, unshared, noticed]) await deleted(s.sessionId);
+    expect(await written(waited)).toBeNull();
+
+    await again(restored);
+    await again(noticed);
+    expect((await purge().claim()).claimed).toHaveLength(4);
+    const all = async () => [
+      await written(waited),
+      await written(unshared),
+      await written(restored),
+      await written(noticed),
+    ];
+    const scopes = ["private_channel", "workspace", "people", "private"];
+    expect(await all()).toEqual(scopes);
+
+    // Stopped once the shares had gone, and taken over.
+    for (const s of [waited, restored, noticed]) await share(s, null);
+    await pass(15 * MINUTE + SECOND);
+    for (const s of [restored, noticed]) await again(s);
+    expect((await run()).claimed).toHaveLength(4);
+    expect(await all()).toEqual(scopes);
   });
 
   test("the rows of a session not being purged are refused, and none goes", async () => {

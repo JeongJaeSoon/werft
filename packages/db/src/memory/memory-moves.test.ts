@@ -33,6 +33,7 @@ import {
   said,
 } from "../testing/old-memory.ts";
 import { acting, idOf, joinTeam, newTeam, person } from "../testing/people.ts";
+import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { sha256 } from "./folder.ts";
 import { deleteMemoryAgain, memoryFoldersOf } from "./index.ts";
 import { createMemoryStoreWith } from "./memory-store.ts";
@@ -466,7 +467,7 @@ describe("the memory files that no folder could be chosen for", () => {
     });
     expect(await counted()).toBe(4);
     expect(await seen(other)).toEqual(rest);
-    await s.purge(own);
+    await s.purge(own, true);
     expect(await seen(s.admin)).toEqual(rest);
     expect(await seen(other)).toEqual(rest);
     expect(await counted()).toBe(1);
@@ -485,7 +486,13 @@ describe("the memory files that no folder could be chosen for", () => {
       ...(await s.paths(s.as(s.admin, ...privateChannels))),
       ...(await named(s.as(s.admin, ...privateChannels))).refused,
     ];
-    await s.purge(then);
+    // One known to be of the open channel leaves it open.
+    const open = await s.channel("C0OPEN", { kind: "workspace" });
+    await s.purge(await s.session({ under: open }));
+    await s.file("open.md", { by: from, from: [said("C0OPEN")] });
+    expect(await names()).toEqual(["open.md"]);
+    await client.query("DELETE FROM memory_documents WHERE path = 'open.md'");
+    await s.purge(then, true);
     expect(await names()).toEqual([]);
     expect(await names(was)).toEqual(["was.md", "was-line.md"]);
     // Nor does it go where others are told of it without a word to the channel.
@@ -518,9 +525,119 @@ describe("the memory files that no folder could be chosen for", () => {
         ),
       );
     expect(await ofChannel()).toEqual([]);
-    await s.purge(gone);
+    await s.purge(gone, true);
     expect(await ofChannel()).toEqual([{ path: "gone.md" }]);
   });
+
+  test.each(["deleted", "purged"] as const)(
+    "what is from sessions %s since is told to the person of a one-to-one conversation, those in the private channel now, and else to who started it",
+    async (state) => {
+      const s = await scene();
+      const first = await s.channel("C0FIRST", {
+        kind: "channel",
+        ...at("C0FIRST"),
+      });
+      // Public now, and private when the session was held.
+      const was = await s.channel("C0WAS", { kind: "workspace" });
+      const open = await s.channel("C0OPEN", { kind: "workspace" });
+      const plain = await person(db, s.workspaceId, "member");
+      const by = idOf(s.admin);
+      const inDm = await s.session({
+        under: await s.conversation({ personUserId: idOf(plain) }),
+        by: idOf(plain),
+      });
+      const scope = "private_channel";
+      const held = {
+        "own.md": await s.session({ by, scope: "private" }),
+        "all.md": await s.session({ by }),
+        "public.md": await s.session({ by, under: open }),
+        "channel.md": await s.session({ by, under: first, scope }),
+        "was.md": await s.session({ by, under: was, scope }),
+        "dm.md": inDm,
+        "elsewhere.md": await s.session({ by }),
+      };
+      await client.exec("SET session_replication_role = replica");
+      await client.query(
+        "UPDATE sessions SET workspace_id = gen_random_uuid() WHERE id = $1",
+        [held["elsewhere.md"]],
+      );
+      await client.exec("SET session_replication_role = origin");
+      // The turns are emptied; the thread it was held in stays.
+      await client.query(
+        `INSERT INTO session_links (id, workspace_id, owner_id, session_id,
+          installation_id, surface_binding_id, surface_ref, channel_id,
+          thread_id, opened_by_ts, agent_id, release_id)
+        SELECT gen_random_uuid(), s.workspace_id, s.owner_id, s.id,
+          b.installation_id, b.id, 'T1:D0PLAIN:1.1', 'D0PLAIN', '1.1', '1.1',
+          b.agent_id, s.agent_release_id
+        FROM sessions s, surface_bindings b
+        WHERE s.id = $1 AND b.external_surface_id = 'C0FIRST'`,
+        [inDm],
+      );
+      for (const [path, session] of Object.entries(held)) {
+        await s.file(path, {
+          by: session,
+          from: path === "dm.md" ? [said("D0PLAIN")] : [],
+        });
+      }
+      await s.file("dm-line.md", { by: inDm });
+      // From a one-to-one conversation that is not known to be theirs.
+      await s.file("dm-other.md", { by: inDm, from: [said("D0OTHER")] });
+      await s.file("dm-team.md", {
+        by: inDm,
+        from: [{ ...said("D0PLAIN"), team_id: "T2" }],
+      });
+      await s.file(
+        "two.md",
+        { by: held["own.md"] },
+        { by: held["channel.md"] },
+      );
+      for (const sessionId of Object.values(held)) {
+        if (state === "purged") await s.purge(sessionId);
+        else {
+          const { workspaceId } = s;
+          await seedSessionCleanup(db, { sessionId, workspaceId, state });
+        }
+      }
+      const started = ["all.md", "own.md", "public.md"];
+      const other = await person(db, s.workspaceId, "admin");
+      expect(await s.paths(s.as(s.admin))).toEqual(started);
+      expect(await s.paths(s.as(other))).toEqual([]);
+      expect(await s.paths(s.as(other, first))).toEqual(["channel.md"]);
+      expect(await s.paths(s.as(other, was))).toEqual(["was.md"]);
+      expect(await s.paths(s.as(s.admin, first))).toEqual(
+        [...started, "channel.md", "two.md"].sort(),
+      );
+      // Of what they do not manage, their own conversations' alone.
+      const alone = (who: Caller) => ({ ...s.as(who), manages: false });
+      expect(await s.paths(alone(plain))).toEqual(["dm-line.md", "dm.md"]);
+      expect(await s.paths(alone(s.admin))).toEqual([]);
+
+      const goesTo = async (reader: MemoryFileReader, path: string) => {
+        const files = await s.store.unplaced(reader);
+        const id = files.find((file) => file.path === path)?.document_id;
+        const { destinations } = await s.preview(reader, [id as string]);
+        return destinations.map(({ kind, notices }) => [
+          kind,
+          ...notices.map(({ channel }) => channel.channel_id),
+        ]);
+      };
+      for (const [path, reader, channelId] of [
+        ["channel.md", s.as(other, first), "C0FIRST"],
+        ["was.md", s.as(other, was), "C0WAS"],
+      ] as const) {
+        expect([path, await goesTo(reader, path)]).toEqual([
+          path,
+          [["everyone", channelId], ["team", channelId], ["channel"]],
+        ]);
+      }
+      expect(await goesTo(alone(plain), "dm.md")).toEqual([["person"]]);
+      expect(await goesTo(s.as(s.admin), "own.md")).toEqual([
+        ["everyone"],
+        ["team"],
+      ]);
+    },
+  );
 
   test("why a revision of an old file was held is still told after its conversation is deleted, whichever folder the file is in", async () => {
     const s = await scene();
