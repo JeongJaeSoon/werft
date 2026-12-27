@@ -22,6 +22,7 @@ import {
 import { type RoutineWorld, routineWorld } from "../testing/routines.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { slackSessionThreadNotices } from "./model-cut-notices.ts";
+import { surelyOpensSession } from "./surely-opens-session.ts";
 
 let client: PGlite;
 let db: Database;
@@ -118,6 +119,39 @@ describe("what comes often in one session, told to its agent's admins", () => {
     }
     await times(SIGNALS_TOLD_AT * 2, { refused: 1 });
     expect(await dms()).toHaveLength(2);
+  });
+
+  test.each([
+    [
+      "their account is disabled",
+      "UPDATE users SET disabled_at = now() WHERE id = $1",
+    ],
+    [
+      "their membership is disabled",
+      "UPDATE memberships SET disabled_at = now() WHERE user_id = $1",
+    ],
+    [
+      "their Slack account is unlinked",
+      "UPDATE linked_accounts SET status = 'revoked', revoked_reason = 'unlinked', revoked_at = now() WHERE user_id = $1",
+    ],
+    [
+      "their Slack account is of another team",
+      "UPDATE linked_accounts SET external_tenant = 'T2' WHERE user_id = $1",
+    ],
+    [
+      "the agent's app is not installed",
+      "UPDATE slack_installations SET status = 'revoked', revoked_at = now() WHERE $1::uuid IS NOT NULL",
+    ],
+    [
+      "the agent's app is being deleted",
+      "UPDATE slack_apps SET state = 'deleting' WHERE $1::uuid IS NOT NULL",
+    ],
+  ])("an admin is not told while %s", async (_why, change) => {
+    const admin = await member("U0ADMIN");
+    await client.query(change, [admin]);
+    await note({ egress: SIGNALS_TOLD_AT });
+    expect((await windowOf())?.egress).toBe(SIGNALS_TOLD_AT);
+    expect(await dms()).toEqual([]);
   });
 
   test("the window lasts ten minutes from its first signal, and the next one counts from nothing and tells once more", async () => {
@@ -238,6 +272,22 @@ describe("whether the message names the session", () => {
     const { text, ...rest } = told.get("U0OTHER") ?? {};
     expect(text).toBe(told.get("U0HOLDER")?.text as string);
     expect(rest).toEqual({ locale: "en" });
+  });
+
+  test("one of another workspace is not opened by an admin of this one", async () => {
+    const userId = await member("U0ADMIN");
+    const asked = {
+      sessionId: world.sessionId,
+      workspaceId: world.workspaceId,
+      agentId: world.agentId,
+      userId,
+    };
+    expect(await surelyOpensSession(db, asked)).toBe(true);
+    await db
+      .update(sessions)
+      .set({ workspaceId: null })
+      .where(eq(sessions.id, world.sessionId));
+    expect(await surelyOpensSession(db, asked)).toBe(false);
   });
 
   test("one behind a private channel is named to no one, as only Slack can say who is in it", async () => {

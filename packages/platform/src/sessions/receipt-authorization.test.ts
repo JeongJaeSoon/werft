@@ -28,14 +28,20 @@ const bound: IdentityReader = {
   }),
 };
 
+/** What a store that cannot be read fails with. */
+const DOWN = new Error("down");
+
 function service(stored: Receipt | null = receipt, identity = bound) {
   const authorization = createAuthorizationPolicy({
     identity,
     agents: {
-      agentOf: async (_owner, resource) =>
-        resource.id === "own-session" ? "own-agent" : "other-agent",
+      agentOf: async (_owner, resource) => {
+        if (resource.id === "unread-session") throw DOWN;
+        return resource.id === "own-session" ? "own-agent" : "other-agent";
+      },
       isAdmin: async () => false,
     },
+    storageUnavailable: (error) => error === DOWN,
   });
   const unreachable = new Proxy(
     {},
@@ -123,6 +129,16 @@ test("a key without the scope is refused alike whether the receipt is there or n
   const refused = await refusal(service(), caller);
   expect(refused.code).toBe("FORBIDDEN");
   expect(await refusal(service(null), caller)).toEqual(refused);
+});
+
+test("a receipt whose session could not be read is asked for again, not said to be missing", async () => {
+  const unread = {
+    ...receipt,
+    target_ref: { ...receipt.target_ref, session_id: "unread-session" },
+  } as Receipt;
+  expect(await refusal(service(unread), testCaller(WORKSPACE))).toMatchObject({
+    code: "BACKEND_UNAVAILABLE",
+  });
 });
 
 test("receipt disclosure still requires a live identity and read scope", async () => {
