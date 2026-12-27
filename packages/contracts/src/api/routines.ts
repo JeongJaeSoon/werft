@@ -438,6 +438,10 @@ export const routineDetailSchema = z
     routine: routineSchema,
     people: namedPeopleSchema,
     runs: z.array(routineRunSchema),
+    runs_total: z.int().min(0).optional().meta({
+      description:
+        "How many runs the pages of `runs` hold together. Absent from a server older than the field.",
+    }),
     next_cursor: opaqueCursorSchema.nullable(),
     this_month: z
       .object({

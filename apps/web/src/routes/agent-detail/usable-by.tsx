@@ -17,9 +17,10 @@ import {
   FieldLabel,
   FieldLegend,
   FieldSet,
-  RadioGroup,
-  RadioGroupItem,
-  SettingsSection,
+  RowListItem,
+  SegmentedControl,
+  SegmentedControlItem,
+  SettingRow,
   Text,
 } from "@werft-ai/ui";
 import { useId, useRef, useState } from "react";
@@ -53,67 +54,65 @@ export const agentUsageQuery = (client: ApiClient, agentId: string) => ({
 });
 
 /**
- * Who may use the agent. Only those who manage it may read or change this, so
- * nobody else gets the section, and a refused read leaves it out too.
+ * The read of who may use the agent, or null where there is nothing to show:
+ * only those who manage it may read or change this, and a refused read (or an
+ * API from before the setting) leaves the row out too.
  */
-export function UsableBy({
+export function useAgentUsage(agentId: string, manages: boolean) {
+  const { client } = useWerft();
+  const usage = useQuery({
+    ...agentUsageQuery(client, agentId),
+    enabled: manages,
+  });
+  if (!manages) return null;
+  if (usage.data) return { usage: usage.data };
+  if (
+    !usage.error ||
+    isApiError(usage.error, "FORBIDDEN") ||
+    isApiError(usage.error, "NOT_FOUND")
+  )
+    return null;
+  return { error: usage.error, retry: () => void usage.refetch() };
+}
+
+/** Who may use the agent, as rows of the list its responsible team is in. */
+export function UsableByRows({
   agentId,
-  manages,
+  read,
   notify,
 }: {
   readonly agentId: string;
-  readonly manages: boolean;
+  readonly read: NonNullable<ReturnType<typeof useAgentUsage>>;
   readonly notify: Notify;
 }) {
   const { t } = useI18n();
-  const { client } = useWerft();
-  const query = agentUsageQuery(client, agentId);
-  const usage = useQuery({ ...query, enabled: manages });
-  if (!manages) return null;
-  if (!usage.data) {
-    // Refused, or an API from before the setting.
-    if (
-      !usage.error ||
-      isApiError(usage.error, "FORBIDDEN") ||
-      isApiError(usage.error, "NOT_FOUND")
-    )
-      return null;
-    return (
-      <SettingsSection title={t("agentUsage.title")}>
-        <LoadFailure error={usage.error} onRetry={() => void usage.refetch()} />
-      </SettingsSection>
-    );
-  }
+  if (read.usage)
+    return <UsageRows agentId={agentId} usage={read.usage} notify={notify} />;
   return (
-    <SettingsSection title={t("agentUsage.title")}>
-      <UsageForm
-        agentId={agentId}
-        usage={usage.data}
-        usageKey={query.queryKey}
-        notify={notify}
-      />
-    </SettingsSection>
+    <SettingRow
+      title={t("agentUsage.title")}
+      meta={<LoadFailure error={read.error} onRetry={read.retry} />}
+    />
   );
 }
 
-function UsageForm({
+function UsageRows({
   agentId,
   usage,
-  usageKey,
   notify,
 }: {
   readonly agentId: string;
   readonly usage: AgentUsage;
-  readonly usageKey: readonly unknown[];
   readonly notify: Notify;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const role = useRole();
-  const { choices, error, refetch } = useTeamChoices();
+  const { choices } = useTeamChoices();
+  const usageKey = agentUsageQuery(client, agentId).queryKey;
   const id = useId();
-  const radios = useRef<HTMLDivElement>(null);
+  const choice = useRef<HTMLSpanElement>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [failure, setFailure] = useState("");
@@ -197,99 +196,101 @@ function UsageForm({
     },
   });
 
+  const chosenTeams = (
+    <FieldSet aria-describedby={missing ? `${id}-required` : undefined}>
+      <FieldLegend variant="label">{t("agentUsage.teams")}</FieldLegend>
+      <div className="grid gap-2">
+        {rows.map((team) => (
+          <Field
+            key={team.id}
+            orientation="horizontal"
+            className="flex-wrap [overflow-wrap:anywhere]"
+          >
+            <Checkbox
+              id={`${id}-team-${team.id}`}
+              checked={teamIds.includes(team.id)}
+              disabled={save.isPending}
+              aria-describedby={
+                refused.includes(team.id) ? `${id}-no-${team.id}` : undefined
+              }
+              onCheckedChange={(checked) =>
+                edit({
+                  teamIds:
+                    checked === true
+                      ? [...teamIds, team.id]
+                      : teamIds.filter((teamId) => teamId !== team.id),
+                })
+              }
+            />
+            <FieldLabel htmlFor={`${id}-team-${team.id}`}>
+              {team.name}
+            </FieldLabel>
+            {refused.includes(team.id) ? (
+              <FieldError id={`${id}-no-${team.id}`}>
+                {t("agentUsage.notAllowed")}
+              </FieldError>
+            ) : null}
+          </Field>
+        ))}
+      </div>
+      {/* The responsible team's row above says a list that could not be read. */}
+      {choices && rows.length === 0 ? (
+        <Text variant="meta">{t("agentUsage.teamsNone")}</Text>
+      ) : null}
+      {missing ? (
+        <FieldDescription id={`${id}-required`}>
+          {t("agentUsage.teamsRequired")}
+        </FieldDescription>
+      ) : null}
+    </FieldSet>
+  );
   return (
     <>
-      <FieldSet>
-        {/* The section's heading says it on screen already. */}
-        <FieldLegend id={`${id}-legend`} variant="label" className="sr-only">
-          {t("agentUsage.title")}
-        </FieldLegend>
-        <RadioGroup
-          ref={radios}
-          value={scope}
-          onValueChange={(next) => edit({ scope: next as Scope })}
-          disabled={save.isPending}
-          aria-labelledby={`${id}-legend`}
-          aria-describedby={`${id}-note`}
-          className="grid gap-2"
-        >
-          {(["workspace", "private"] as const).map((value) => (
-            <Field key={value} orientation="horizontal" className="w-auto">
-              <RadioGroupItem id={`${id}-${value}`} value={value} />
-              <FieldLabel htmlFor={`${id}-${value}`}>
-                {t(
-                  value === "workspace"
-                    ? "agentUsage.workspace"
-                    : "agentUsage.chosen",
-                )}
-              </FieldLabel>
-            </Field>
-          ))}
-        </RadioGroup>
-      </FieldSet>
-      {scope === "private" ? (
-        <FieldSet aria-describedby={missing ? `${id}-required` : undefined}>
-          <FieldLegend variant="label">{t("agentUsage.teams")}</FieldLegend>
-          <div className="grid gap-2">
-            {rows.map((team) => (
-              <Field
-                key={team.id}
-                orientation="horizontal"
-                className="flex-wrap [overflow-wrap:anywhere]"
-              >
-                <Checkbox
-                  id={`${id}-team-${team.id}`}
-                  checked={teamIds.includes(team.id)}
+      <SettingRow
+        title={t("agentUsage.title")}
+        description={<span id={`${id}-note`}>{t("agentUsage.note")}</span>}
+        stackOnPhone={true}
+        actions={
+          <span ref={choice} className="contents">
+            <SegmentedControl
+              aria-label={t("agentUsage.title")}
+              aria-describedby={`${id}-note`}
+              value={scope}
+              onValueChange={(next) => edit({ scope: next as Scope })}
+            >
+              {(["workspace", "private"] as const).map((value) => (
+                <SegmentedControlItem
+                  key={value}
+                  value={value}
                   disabled={save.isPending}
-                  aria-describedby={
-                    refused.includes(team.id)
-                      ? `${id}-no-${team.id}`
-                      : undefined
-                  }
-                  onCheckedChange={(checked) =>
-                    edit({
-                      teamIds:
-                        checked === true
-                          ? [...teamIds, team.id]
-                          : teamIds.filter((teamId) => teamId !== team.id),
-                    })
-                  }
-                />
-                <FieldLabel htmlFor={`${id}-team-${team.id}`}>
-                  {team.name}
-                </FieldLabel>
-                {refused.includes(team.id) ? (
-                  <FieldError id={`${id}-no-${team.id}`}>
-                    {t("agentUsage.notAllowed")}
-                  </FieldError>
-                ) : null}
-              </Field>
-            ))}
-          </div>
-          {error ? (
-            <LoadFailure error={error} onRetry={refetch} />
-          ) : choices && rows.length === 0 ? (
-            <Text variant="meta">{t("agentUsage.teamsNone")}</Text>
+                >
+                  {t(
+                    value === "workspace"
+                      ? "agentUsage.workspace"
+                      : "agentUsage.chosen",
+                  )}
+                </SegmentedControlItem>
+              ))}
+            </SegmentedControl>
+          </span>
+        }
+      />
+      {scope === "private" || changed || failure ? (
+        <RowListItem className="flex-col items-stretch gap-3">
+          {scope === "private" ? chosenTeams : null}
+          {failure ? <FormError>{failure}</FormError> : null}
+          {changed ? (
+            <Button
+              type="button"
+              className="self-start"
+              disabled={missing || save.isPending}
+              onClick={() => setConfirming(true)}
+            >
+              {t("agentUsage.save")}
+            </Button>
           ) : null}
-          {missing ? (
-            <FieldDescription id={`${id}-required`}>
-              {t("agentUsage.teamsRequired")}
-            </FieldDescription>
-          ) : null}
-        </FieldSet>
+        </RowListItem>
       ) : null}
-      <Text id={`${id}-note`} variant="meta">
-        {t("agentUsage.note")}
-      </Text>
-      {failure ? <FormError>{failure}</FormError> : null}
-      <Button
-        type="button"
-        className="self-start"
-        disabled={!changed || missing || save.isPending}
-        onClick={() => setConfirming(true)}
-      >
-        {t("agentUsage.save")}
-      </Button>
       <ConfirmDialog
         open={confirming}
         onOpenChange={(open) => {
@@ -300,9 +301,9 @@ function UsageForm({
         confirmLabel={t("agentUsage.save")}
         cancelLabel={t("common.cancel")}
         busy={save.isPending}
-        // A saved change disables the button that opened this.
+        // A saved change takes away the button that opened this.
         fallbackFocus={() =>
-          radios.current?.querySelector<HTMLElement>('[aria-checked="true"]') ??
+          choice.current?.querySelector<HTMLElement>('[aria-pressed="true"]') ??
           null
         }
         onConfirm={() =>

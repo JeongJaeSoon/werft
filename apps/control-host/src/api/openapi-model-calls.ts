@@ -234,7 +234,7 @@ export const MODEL_CALL_ROUTE_DECLARATIONS = [
     path: "/v1/usage/model-calls",
     operationId: "listModelCalls",
     summary: "List a period's model calls",
-    description: `The calls \`GET /v1/usage/model-calls/summary\` counts for the same query, one page at a time. ${WHOSE}\n\n\`sort=recent\` (the default) lists the latest to end first; \`longest\`, \`slowest_first_response\` and \`most_tokens\` leave out the calls without the figure they sort by. Read the next page with \`next_cursor\`, which is null on the last one; a cursor from another sort is 400. \`turn_call\` is which call of its turn it is, from 1. \`tokens\` is null unless a successful answer began. It changes nothing.`,
+    description: `The calls \`GET /v1/usage/model-calls/summary\` counts for the same query, one page at a time. ${WHOSE}\n\n\`sort=recent\` (the default) lists the latest to end first; \`longest\`, \`slowest_first_response\` and \`most_tokens\` leave out the calls without the figure they sort by. Read the next page with \`next_cursor\`, which is null on the last one; a cursor from another sort is 400. \`turn_call\` is which call of its turn it is, from 1. \`tokens\` is null unless a successful answer began. \`place_label\` is the session's title or the Slack channel's name as the caller may see it; \`place_private\` is there, with no label, for a private channel the caller is not in. It changes nothing.`,
     query: "ModelCallListQuery",
     success: {
       status: 200,

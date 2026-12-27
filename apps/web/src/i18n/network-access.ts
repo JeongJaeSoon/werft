@@ -13,7 +13,7 @@ export const networkAccessKo = {
     "'이미 열려 있음' 주소(GitHub, 모델 주소)는 Werft가 키를 붙여 따로 처리합니다. 추가해도 막지 않지만 그 줄이 하는 일은 없습니다.",
   "networkAccess.notice.packagesRoute":
     "공개 패키지 레지스트리의 주소라서 이 줄이 여는 것은 없습니다. 패키지는 에이전트 설정의 '공개 레지스트리에서 받기'를 켜야 받습니다.",
-  "networkAccess.saved": "{address}을(를) 저장했습니다.",
+  "networkAccess.saved": "{address} 주소를 저장했습니다.",
   "networkAccess.alreadyOpen": "이미 열려 있음",
   "networkAccess.notice.directCalls":
     "세션이 이 주소를 직접 부를 수 있습니다. 설치의 키는 붙지 않고, 이 호출은 사용량과 비용에 잡히지 않습니다.",
@@ -52,7 +52,7 @@ export const networkAccessKo = {
   "networkAccess.table.allows": "허용하는 요청",
   "networkAccess.table.addedBy": "추가한 사람·날짜",
   "networkAccess.table.none": "모두 막음",
-  "networkAccess.table.all": "모든 요청",
+  "networkAccess.table.all": "모두",
   "networkAccess.table.readOnly": "읽기만",
   "networkAccess.table.readOnlyNote":
     "읽기만은 가져오기(GET, HEAD, OPTIONS)만 되고, 보내거나 바꾸는 요청(POST 등)은 막습니다.",
@@ -72,7 +72,7 @@ export const networkAccessKo = {
   "networkAccess.block.packagesRoute":
     "이 차단은 패키지 받기에는 듣지 않습니다. 막으려면 에이전트 설정에서 '공개 레지스트리에서 받기'를 끄세요.",
   "networkAccess.block.added":
-    "{address}을(를) 차단했습니다. 새 연결은 바로 막히고, 열려 있던 연결은 보통 30초 안에 끊깁니다.",
+    "{address} 주소를 차단했습니다. 새 연결은 바로 막히고, 열려 있던 연결은 보통 30초 안에 끊깁니다.",
   "networkAccess.block.removed":
     "{address} 차단을 삭제했습니다. 이 차단이 덮고 있던 허용과 공개 웹 읽기는 다시 열립니다.",
   "networkAccess.block.removeConsequence":
@@ -123,14 +123,14 @@ export const networkAccessKo = {
     "앞으로 만드는 에이전트는 공개 레지스트리가 꺼진 채 시작합니다. 있던 에이전트는 그대로입니다.",
   "networkAccess.createdByUnknown": "알 수 없음",
   "networkAccess.added":
-    "{address}을(를) 허용했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
+    "{address} 주소를 허용했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
   "networkAccess.remove": "삭제",
   "networkAccess.removeFor": "{address} 삭제",
   "networkAccess.removeTitle": "이 주소를 삭제할까요?",
   "networkAccess.removeConsequence":
     "새 연결부터 막히고, 열린 연결은 30초 안에 끊깁니다.",
   "networkAccess.removed":
-    "{address}을(를) 삭제했습니다. 새 연결부터 막히고, 열린 연결은 30초 안에 끊깁니다.",
+    "{address} 주소를 삭제했습니다. 새 연결부터 막히고, 열린 연결은 30초 안에 끊깁니다.",
   "networkAccess.form.title": "주소 추가",
   "networkAccess.form.body":
     "이름이나 IP 주소 하나와 포트를 적습니다. scheme과 경로는 받지 않습니다.",
@@ -169,11 +169,11 @@ export const networkAccessKo = {
   "networkAccess.error.pattern.syntax":
     "경로 패턴 {index}({pattern})의 {at}번째 글자를 읽을 수 없습니다. 앞뒤보기, 뒤참조, 게으른 반복, 이름 붙은 묶음은 받지 않습니다.",
   "networkAccess.error.pattern.too_long":
-    "경로 패턴 {index}({pattern})이(가) 512자를 넘습니다.",
+    "{index}번째 경로 패턴이 512자를 넘습니다: {pattern}",
   "networkAccess.error.pattern.repeat_too_large":
     "경로 패턴 {index}({pattern})의 {at}번째 글자: 반복 수는 100까지입니다.",
   "networkAccess.error.pattern.too_complex":
-    "경로 패턴 {index}({pattern})이(가) 너무 복잡합니다. 상태 1,000개까지 받습니다.",
+    "{index}번째 경로 패턴이 너무 복잡합니다. 상태 1,000개까지 받습니다: {pattern}",
   "networkAccess.error.path_patterns_too_long":
     "경로 패턴이 모두 합쳐 {bytes}바이트입니다. 2,000바이트(한글 글자당 3바이트, 패턴마다 4바이트 더함)까지 받으니 같은 주소를 한 줄 더 추가해 나누세요.",
   "networkAccess.plaintext":
@@ -327,13 +327,13 @@ export const networkAccessKo = {
   "networkAccess.requests.state.returned": "거절함",
   "networkAccess.requests.allow": "허용",
   "networkAccess.requests.allowFor": "{address} 허용",
-  "networkAccess.requests.allowTitle": "{address}을(를) 허용할까요?",
+  "networkAccess.requests.allowTitle": "{address} 주소를 허용할까요?",
   "networkAccess.requests.allowBody":
     "주소를 추가할 때와 같이 확인합니다. 열 수 없는 주소면 요청은 그대로 남습니다.",
   "networkAccess.requests.allowPending": "허용하는 중…",
   "networkAccess.requests.scope.agent": "요청한 에이전트만 ({count}개)",
   "networkAccess.requests.allowed":
-    "{address}을(를) 허용했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
+    "{address} 주소를 허용했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
   "networkAccess.requests.return": "거절",
   "networkAccess.requests.returnFor": "{address} 거절",
   "networkAccess.requests.returnTitle": "{address} 요청을 거절할까요?",
@@ -439,7 +439,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.table.allows": "Allowed requests",
   "networkAccess.table.addedBy": "Added by, on",
   "networkAccess.table.none": "All blocked",
-  "networkAccess.table.all": "All requests",
+  "networkAccess.table.all": "All",
   "networkAccess.table.readOnly": "Read only",
   "networkAccess.table.readOnlyNote":
     "Read only allows GET, HEAD and OPTIONS. Requests that send or change something (POST and the like) are blocked.",
@@ -828,7 +828,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.table.allows": "許可するリクエスト",
   "networkAccess.table.addedBy": "追加者・日付",
   "networkAccess.table.none": "すべてブロック",
-  "networkAccess.table.all": "すべてのリクエスト",
+  "networkAccess.table.all": "すべて",
   "networkAccess.table.readOnly": "読み取りのみ",
   "networkAccess.table.readOnlyNote":
     "読み取りのみは GET・HEAD・OPTIONS だけを通し、送信や変更（POST など）はブロックします。",

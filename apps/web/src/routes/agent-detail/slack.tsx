@@ -115,18 +115,17 @@ export default function SlackTab({
     if (app.isPending || identities.isPending) return <SlackSkeleton />;
   }
   const searchShown = connected && manages;
-  // As on the GitHub tab: the card and what this agent does in Slack, then
-  // under Manage the danger zone, which exists only while there is an app to
-  // revoke or delete. Before the first install there are no channels yet.
+  // The card and what this agent does in Slack, then the danger zone, which
+  // exists only while there is an app to revoke or delete. Before the first
+  // install there are no channels yet.
   const keys: readonly SectionKey[] = [
     "slack",
     ...(connected ? (["mode", "channels"] as const) : []),
     ...(searchShown ? (["search"] as const) : []),
     ...(connected && !homeStep ? (["judgments"] as const) : []),
     ...(manages ? (["token", "app"] as const) : []),
+    ...(manages && slack.removable ? (["danger"] as const) : []),
   ];
-  const manageKeys: readonly SectionKey[] =
-    manages && slack.removable ? ["danger"] : [];
   const item = (key: SectionKey) => ({
     id: SECTION[key],
     label: t(SECTION_LABEL[key]),
@@ -135,10 +134,7 @@ export default function SlackTab({
     <>
       <SectionNavLayout
         label={t("slack.sectionNav")}
-        groups={[
-          { items: keys.map(item) },
-          { label: t("slack.manage"), items: manageKeys.map(item) },
-        ]}
+        groups={[{ items: keys.map(item) }]}
       >
         <SlackHeader
           agentId={agentId}

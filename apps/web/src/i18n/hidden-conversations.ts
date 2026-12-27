@@ -20,6 +20,7 @@ export const hiddenConversationsKo = {
   "hiddenConversations.column.requester": "요청자",
   "hiddenConversations.column.set": "숨긴 것",
   "hiddenConversations.column.by": "숨긴 사람",
+  "hiddenConversations.column.byAt": "숨긴 사람·시각",
   "hiddenConversations.none": "숨긴 대화가 없습니다.",
   "hiddenConversations.noMatch": "맞는 대화가 없습니다.",
   "hiddenConversations.sessions": "세션 {count}개",
@@ -27,7 +28,6 @@ export const hiddenConversationsKo = {
   "hiddenConversations.copies": "복제한 세션 {count}개",
   "hiddenConversations.copies.one": "복제한 세션 1개",
   "hiddenConversations.unseen": "볼 수 없는 대화",
-  "hiddenConversations.askOwner": "프라이머리 오너에게 부탁",
   "hiddenConversations.byBackup": "백업 복원",
 
   "hiddenConversations.place.thread": "{name}의 스레드",
@@ -314,6 +314,7 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.column.requester": "Requester",
   "hiddenConversations.column.set": "What is hidden",
   "hiddenConversations.column.by": "Hidden by",
+  "hiddenConversations.column.byAt": "Hidden by, time",
   "hiddenConversations.none": "No hidden conversations.",
   "hiddenConversations.noMatch": "No conversation matches.",
   "hiddenConversations.sessions": "{count} sessions",
@@ -321,7 +322,6 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.copies": "{count} copied sessions",
   "hiddenConversations.copies.one": "1 copied session",
   "hiddenConversations.unseen": "Conversation you cannot see",
-  "hiddenConversations.askOwner": "Ask the primary owner",
   "hiddenConversations.byBackup": "Restored from a backup",
 
   "hiddenConversations.place.thread": "Thread in {name}",
@@ -622,6 +622,7 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.column.requester": "依頼者",
   "hiddenConversations.column.set": "非表示の範囲",
   "hiddenConversations.column.by": "非表示にした人",
+  "hiddenConversations.column.byAt": "非表示にした人・日時",
   "hiddenConversations.none": "非表示の会話はありません。",
   "hiddenConversations.noMatch": "該当する会話がありません。",
   "hiddenConversations.sessions": "セッション {count}件",
@@ -629,7 +630,6 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.copies": "複製したセッション {count}件",
   "hiddenConversations.copies.one": "複製したセッション 1件",
   "hiddenConversations.unseen": "閲覧できない会話",
-  "hiddenConversations.askOwner": "プライマリーオーナーに依頼",
   "hiddenConversations.byBackup": "バックアップの復元",
 
   "hiddenConversations.place.thread": "{name} のスレッド",

@@ -4,9 +4,18 @@ import {
   ENDED_ADMISSION_STATES,
   FINAL_ADMISSION_STATES,
   HALTED_ADMISSION_STATES,
+  LISTED_ENDED_ADMISSION_STATES,
+  LISTED_OPEN_ADMISSION_STATES,
   MOVING_ADMISSION_STATES,
   QUIET_ADMISSION_STATES,
 } from "./admission-sets.ts";
+import { ADMISSION_STATE_VALUES } from "./session.ts";
+
+test("a session is under the ended tab or open, never both or neither", () => {
+  expect(
+    [...LISTED_ENDED_ADMISSION_STATES, ...LISTED_OPEN_ADMISSION_STATES].sort(),
+  ).toEqual([...ADMISSION_STATE_VALUES].sort());
+});
 
 // Each copy's values as it spelled them out before the list took its place.
 test.each([

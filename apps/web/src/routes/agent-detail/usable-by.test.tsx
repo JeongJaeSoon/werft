@@ -36,8 +36,10 @@ function routes(put?: () => Response, read = () => json(200, usage)) {
   };
 }
 
-const radio = (name: string) => screen.findByRole("radio", { name });
+const choice = (name: string) => screen.findByRole("button", { name });
 const save = () => screen.getByRole("button", { name: "저장" });
+const noSave = () =>
+  expect(screen.queryByRole("button", { name: "저장" })).toBeNull();
 
 const savedTeamOnly: AgentUsage = {
   scope: "private",
@@ -73,7 +75,7 @@ async function confirmSave(user: User) {
 /** Chooses the team and confirms the save. */
 async function saveTeamOnly() {
   const user = await setupUser();
-  await user.click(await radio("고른 팀만"));
+  await user.click(await choice("고른 팀만"));
   await user.click(await screen.findByRole("checkbox", { name: TEAM.name }));
   await confirmSave(user);
 }
@@ -82,9 +84,9 @@ describe("권한 탭의 쓸 수 있는 사람", () => {
   test("관리자에게는 지금 값이 골라져 있고 바꾸기 전에는 저장할 수 없다", async () => {
     renderAt(TAB, routes());
     expect(
-      (await radio("워크스페이스 모두")).getAttribute("aria-checked"),
+      (await choice("워크스페이스 모두")).getAttribute("aria-pressed"),
     ).toBe("true");
-    expect(save().hasAttribute("disabled")).toBe(true);
+    noSave();
     expect(
       screen.getByText(
         "담당 팀, 에이전트 관리자, 어드민은 늘 쓸 수 있습니다. 비용은 이 에이전트의 월 예산에서 나갑니다.",
@@ -99,7 +101,7 @@ describe("권한 탭의 쓸 수 있는 사람", () => {
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });
     await screen.findByRole("heading", { name: "담당 팀" });
-    expect(screen.queryByRole("radio", { name: "고른 팀만" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "고른 팀만" })).toBeNull();
     expect(api.calls.filter((call) => call.path === USAGE)).toEqual([]);
   });
 
@@ -133,20 +135,20 @@ describe("권한 탭의 쓸 수 있는 사람", () => {
     );
     const user = await setupUser();
     const section = usageSection(
-      await screen.findByRole("heading", { name: "쓸 수 있는 사람" }),
+      await screen.findByRole("heading", { name: "담당 팀과 쓸 수 있는 사람" }),
     );
     await within(section).findByText(errorsKo["error.RATE_LIMITED"]);
-    expect(screen.queryByRole("radio", { name: "고른 팀만" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "고른 팀만" })).toBeNull();
     await user.click(
       within(section).getByRole("button", { name: "다시 시도" }),
     );
-    expect(await radio("고른 팀만")).toBeDefined();
+    expect(await choice("고른 팀만")).toBeDefined();
   });
 
   test("고른 팀만인데 팀이 없으면 저장할 수 없다", async () => {
     renderAt(TAB, routes());
     const user = await setupUser();
-    await user.click(await radio("고른 팀만"));
+    await user.click(await choice("고른 팀만"));
     await screen.findByRole("checkbox", { name: TEAM.name });
     expect(save().hasAttribute("disabled")).toBe(true);
   });
@@ -166,7 +168,7 @@ describe("권한 탭의 쓸 수 있는 사람", () => {
     const put = api.calls.find((call) => call.method === "PUT");
     expect(put?.headers.get("If-Match")).toBe("3");
     expect(put?.body).toEqual({ scope: "private", teams: [{ id: TEAM_ID }] });
-    expect(save().hasAttribute("disabled")).toBe(true);
+    await waitFor(noSave);
   });
 
   test("team_not_allowed는 그 팀 줄에 적는다", async () => {
@@ -200,7 +202,7 @@ describe("권한 탭의 쓸 수 있는 사람", () => {
     );
     expect(reads).toBe(2);
     expect(
-      (await radio("워크스페이스 모두")).getAttribute("aria-checked"),
+      (await choice("워크스페이스 모두")).getAttribute("aria-pressed"),
     ).toBe("true");
   });
 
@@ -214,7 +216,7 @@ describe("권한 탭의 쓸 수 있는 사람", () => {
       ),
     );
     const user = await setupUser();
-    await user.click(await radio("고른 팀만"));
+    await user.click(await choice("고른 팀만"));
     await services.queryClient.invalidateQueries();
     expect(reads).toBe(2);
     await user.click(await screen.findByRole("checkbox", { name: TEAM.name }));
@@ -237,7 +239,7 @@ describe("권한 탭의 쓸 수 있는 사람", () => {
       ),
     );
     const user = await setupUser();
-    await user.click(await radio("워크스페이스 모두"));
+    await user.click(await choice("워크스페이스 모두"));
     await confirmSave(user);
     await screen.findByText("쓸 수 있는 사람을 저장했습니다.");
     const put = api.calls.find((call) => call.method === "PUT");
@@ -250,7 +252,7 @@ describe("권한 탭의 쓸 수 있는 사람", () => {
       "GET /v1/teams": () => json(200, { items: [], next_cursor: null }),
     });
     const user = await setupUser();
-    await user.click(await radio("고른 팀만"));
+    await user.click(await choice("고른 팀만"));
     await screen.findByText("고를 수 있는 팀이 없습니다.");
   });
 
@@ -264,9 +266,9 @@ describe("권한 탭의 쓸 수 있는 사람", () => {
           : json(200, { items: [TEAM], next_cursor: null }),
     });
     const user = await setupUser();
-    await user.click(await radio("고른 팀만"));
+    await user.click(await choice("고른 팀만"));
     const section = usageSection(
-      await screen.findByRole("heading", { name: "쓸 수 있는 사람" }),
+      await screen.findByRole("heading", { name: "담당 팀과 쓸 수 있는 사람" }),
     );
     await within(section).findByText(errorsKo["error.RATE_LIMITED"]);
     expect(within(section).queryByRole("checkbox")).toBeNull();
@@ -335,7 +337,7 @@ describe("권한 탭의 쓸 수 있는 사람", () => {
       "GET /v1/teams": () => json(200, { items: teams, next_cursor: null }),
     });
     const user = await setupUser();
-    await user.click(await radio("고른 팀만"));
+    await user.click(await choice("고른 팀만"));
     await user.click(await screen.findByRole("checkbox", { name: TEAM.name }));
     await user.click(
       await screen.findByRole("checkbox", { name: SECOND.name }),
@@ -393,7 +395,7 @@ describe("권한 탭의 쓸 수 있는 사람", () => {
       const user = await setupUser();
       const other = await screen.findByRole("checkbox", { name: "고객지원" });
       expect(other.getAttribute("aria-checked")).toBe("true");
-      expect(save().hasAttribute("disabled")).toBe(true);
+      noSave();
       await user.click(
         await screen.findByRole("checkbox", { name: TEAM.name }),
       );
@@ -404,11 +406,11 @@ describe("권한 탭의 쓸 수 있는 사람", () => {
   });
 
   test.each([
-    ["en", "Who can use it", "Everyone in the workspace"],
-    ["ja", "使える人", "ワークスペースの全員"],
+    ["en", "Responsible team and who can use it", "Everyone in the workspace"],
+    ["ja", "担当チームと使える人", "ワークスペースの全員"],
   ] as const)("%s 문구", async (locale, title, everyone) => {
     renderAt(TAB, routes(), locale);
-    await radio(everyone);
+    await choice(everyone);
     expect(screen.getByRole("heading", { name: title })).toBeDefined();
   });
 });

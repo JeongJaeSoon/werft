@@ -1,5 +1,4 @@
 export const agentSlackKo = {
-  "agentSlack.cardHint": "이 에이전트가 Slack에서 쓰는 앱과 채널입니다.",
   "agentSlack.conversation": "대화",
   "agentSlack.listen.column": "듣기",
   "agentSlack.listen.free": "모든 글",
@@ -20,10 +19,10 @@ export const agentSlackKo = {
   "agentSlack.goneHint": "Slack에서 삭제된 채널입니다.",
   "agentSlack.remove": "빼기",
   "agentSlack.removeOf": "{channel} 빼기",
-  "agentSlack.removeTitle": "{channel}을(를) 목록에서 뺄까요?",
+  "agentSlack.removeTitle": "{channel} 채널을 목록에서 뺄까요?",
   "agentSlack.removeConsequence":
     "이 에이전트의 채널 목록에서만 빠집니다. 이 채널에서 답한 기록과 세션은 그대로 남습니다.",
-  "agentSlack.removed": "{channel}을(를) 목록에서 뺐습니다.",
+  "agentSlack.removed": "{channel} 채널을 목록에서 뺐습니다.",
   "agentSlack.appHint": "토큰은 앱 연동에서 관리합니다.",
   "agentSlack.checkAgain": "상태 다시 확인",
   "agentSlack.judgments.all": "모두 보기",
@@ -48,7 +47,6 @@ export const agentSlackKo = {
 } as const;
 
 export const agentSlackEn: Record<keyof typeof agentSlackKo, string> = {
-  "agentSlack.cardHint": "The app and channels this agent uses in Slack.",
   "agentSlack.conversation": "Conversation",
   "agentSlack.listen.column": "Listens to",
   "agentSlack.listen.free": "Every message",
@@ -97,8 +95,6 @@ export const agentSlackEn: Record<keyof typeof agentSlackKo, string> = {
 };
 
 export const agentSlackJa: Record<keyof typeof agentSlackKo, string> = {
-  "agentSlack.cardHint":
-    "このエージェントが Slack で使うアプリとチャンネルです。",
   "agentSlack.conversation": "会話",
   "agentSlack.listen.column": "聞く範囲",
   "agentSlack.listen.free": "すべての投稿",

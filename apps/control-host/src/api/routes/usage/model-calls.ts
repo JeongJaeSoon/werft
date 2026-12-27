@@ -91,7 +91,7 @@ export function registerModelCallRoutes(
       name: "model-calls",
       heading: modelCallsHeading(language),
       chunks,
-      linesOf: (calls) => modelCallsLines(language, calls),
+      linesOf: (chunk) => modelCallsLines(language, chunk),
     });
   });
 

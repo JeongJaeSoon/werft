@@ -102,11 +102,13 @@ export type EgressAuthorizerDeps = {
    * anywhere else gets no mark. Absent, its grants go unmarked and the
    * proxy, which keeps no list, refuses them.
    */
-  objectStoreAt?: {
-    hostPort: string;
-    network: () => "public" | "private" | "refused" | null;
-    deny: () => Promise<readonly string[] | null>;
-  };
+  objectStoreAt?:
+    | {
+        hostPort: string;
+        network: () => "public" | "private" | "refused" | null;
+        deny: () => Promise<readonly string[] | null>;
+      }
+    | undefined;
   /**
    * The installation's own hosts as they are now, null when they cannot
    * all be told: what a private grant's deny list is made of. Absent, the

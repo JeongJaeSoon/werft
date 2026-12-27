@@ -362,7 +362,7 @@ describe("GitHub 연결 › 에이전트가 쓸 수 있는 기능", () => {
     const review = await featureSwitch("PR 리뷰 승인");
     expect((review as HTMLButtonElement).disabled).toBe(false);
     const row = review.closest("[data-slot=setting-row]") as HTMLElement;
-    expect(within(row).getByText(/^werft-review\(으\)로 · /)).toBeDefined();
+    expect(within(row).getByText(/^werft-review App으로 · /)).toBeDefined();
   });
 
   test("자기 PR 머지는 꺼진 채로 시작하고, 켜면 merge만 true로 저장한다", async () => {
@@ -420,7 +420,7 @@ describe("GitHub 연결 › 에이전트가 쓸 수 있는 기능", () => {
       name: "기능을 끌까요?",
     });
     expect(
-      within(confirm).getByText(/자기 PR 머지을\(를\) 끕니다\. .*머지가 거절/),
+      within(confirm).getByText(/자기 PR 머지 기능을 끕니다\. .*머지가 거절/),
     ).toBeDefined();
     expect(within(confirm).queryByText(/에이전트 \d+개/)).toBeNull();
     await user.click(within(confirm).getByRole("button", { name: "끄기" }));

@@ -237,7 +237,7 @@ const RETRY_CASES: ReadonlyArray<{
           },
         ],
       }),
-    after: /^api\.example\.com:443$/,
+    after: /^api\.example\.com$/,
   },
   {
     name: "홈의 지금 세션 수",
@@ -316,8 +316,12 @@ describe("불러오기 실패", () => {
     });
   }
 
-  for (const status of ["running", "needs_input"]) {
-    test(`현황: ${status} 세션 읽기만 실패해도 알린다`, async () => {
+  // The harness answers the waiting list under its own key.
+  for (const [read, key] of [
+    ["세션 개수", "GET /v1/sessions/counts"],
+    ["답을 기다리는 세션", WAITING_SESSIONS],
+  ] as const) {
+    test(`현황: ${read} 읽기만 실패해도 알린다`, async () => {
       const routes: Routes = {
         ...meOk,
         "GET /v1/auth/me": () => json(200, memberMe()),
@@ -333,16 +337,9 @@ describe("불러오기 실패", () => {
             },
             total: 0,
           }),
-        "GET /v1/sessions": (request: Request) =>
-          new URL(request.url).searchParams.get("status") === status
-            ? failing()
-            : json(200, { items: [], next_cursor: null }),
+        "GET /v1/sessions": () => json(200, { items: [], next_cursor: null }),
       };
-      // The harness answers the waiting list under its own key.
-      renderAt("/", {
-        ...routes,
-        ...(status === "needs_input" ? { [WAITING_SESSIONS]: failing } : {}),
-      });
+      renderAt("/", { ...routes, [key]: failing });
       const now = await screen.findByRole("region", { name: "지금" });
       expect((await within(now).findByRole("alert")).textContent).toContain(
         "서버가 응답하지 않습니다",

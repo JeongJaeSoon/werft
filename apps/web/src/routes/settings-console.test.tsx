@@ -340,7 +340,9 @@ describe("모델 연결", () => {
     const table = await screen.findByRole("table", { name: "연결" });
     expectNarrowActions(table);
     const id = within(rowOf(table, "fresh")).getAllByRole("cell")[0];
-    expect(id?.textContent).toBe("freshAnthropic · api.anthropic.com값 필요");
+    expect(id?.textContent).toBe(
+      "freshAnthropic · api.anthropic.com · 토큰당 비용 집계 · 값 필요",
+    );
   });
 
   test("adding one stores the key, says the address cannot change, and warns of no egress allowlist the API still names", async () => {
@@ -1089,7 +1091,7 @@ describe("모델 연결", () => {
       );
       const warning = await within(confirm).findByRole("alert");
       expect(warning.textContent).toContain(
-        "성과 판정 설정이 이 연결을 가리키고 있습니다.",
+        "성과의 AI 판정 설정이 이 연결을 가리키고 있습니다.",
       );
       expect(warning.textContent).not.toContain("에이전트:");
       expect(warning.textContent).not.toContain("모델 호출이 거절되거나");
@@ -1103,7 +1105,7 @@ describe("모델 연결", () => {
       expect(warning.textContent).toContain("모델 호출이 거절되거나");
       expect(warning.textContent).toContain("에이전트: 2개");
       expect(warning.textContent).toContain(
-        "성과 판정 설정이 이 연결을 가리키고 있습니다.",
+        "성과의 AI 판정 설정이 이 연결을 가리키고 있습니다.",
       );
     });
 
@@ -1257,7 +1259,7 @@ describe("모델 연결", () => {
           .getAllByRole("columnheader")
           .map((header) => header.textContent),
       ).toEqual([
-        "id",
+        "이름",
         "제공 회사",
         "주소",
         "키",

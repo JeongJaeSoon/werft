@@ -2,6 +2,8 @@ import { z } from "zod";
 import {
   agentIdSchema,
   opaqueCursorSchema,
+  personSchema,
+  photoUrlSchema,
   timestampSchema,
   userIdSchema,
 } from "../shared/index.ts";
@@ -87,6 +89,8 @@ export const auditEventSchema = z
           description:
             "The target's name now. Null when it is deleted, has none or is not the caller's to see; the answer does not say which.",
         }),
+        // For a target that is a person. An export has none.
+        photo_url: photoUrlSchema,
       })
       .strict()
       .meta({
@@ -185,11 +189,7 @@ export const listAuditEventsResponseSchema = z
 // Read with `audit_log.read` alone, so it never says what the member list does
 // (email, role, teams).
 export const listAuditActorsResponseSchema = z
-  .object({
-    items: z.array(
-      z.object({ user_id: userIdSchema, display_name: z.string() }).strict(),
-    ),
-  })
+  .object({ items: z.array(personSchema) })
   .strict();
 
 /** Each audit count stops here; a count past it reads as `more`. */

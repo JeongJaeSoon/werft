@@ -95,7 +95,7 @@ export const slackJa = {
   "slack.error.consoleOrigin":
     "コンソールの公開アドレス(CONSOLE_ORIGIN)が未設定のため、Slack アプリを作成できません。管理者に設定を依頼してください。",
   "slack.error.eventsUrl":
-    "Slack がイベントを送る https アドレスが分かりません。運用者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はワークスペースの管理者が 設定 > 連携・ツール > アプリ連携 > Slack のイベントの入口アドレスを入力してください。",
+    "Slack がイベントを送る https アドレスが分かりません。運用者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はワークスペースの管理者が 設定 > 連携・ツール > アプリ連携 > Slack の「Slack の通知を受け取るアドレス」を入力してください。",
   "slack.error.creating":
     "アプリを作成中です。しばらくしてから更新すると結果が表示されます。",
   "slack.error.notInstalled":
@@ -207,7 +207,7 @@ export const slackJa = {
     "Slack アプリの作成前にエージェントを有効にしてください。",
   "slack.channels": "チャンネル",
   "slack.sectionNav": "Slack セクション",
-  "slack.manage": "管理",
+  "slack.creation": "Slack アプリの作成",
   "slack.saved": "チャンネルの使用設定を保存しました。",
   "slack.homeSaved": "ホームチャンネルを設定しました。",
   "slack.channelConnected": "チャンネルを接続しました。",

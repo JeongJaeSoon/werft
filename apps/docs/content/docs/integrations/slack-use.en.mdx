@@ -25,7 +25,7 @@ Team members can call agents from Slack channels, threads, and DMs, follow progr
 In a short chat you can ask an agent about messages in other channels. For example: `@agent sum up last week's login questions in #support`
 
 - **Public channels the agent is in**: It reads past messages over a period. It first reads as far back as the workspace setting says, and goes on to earlier ones when it needs more. It does not read replies inside threads.
-- **Public channels it is not in**: Where the app's permission to search public channels (`search:read.public`) is approved and the workspace's **Slack channel search** is on, it searches them by words and answers. It searches only when a person called it in Slack. Otherwise it does not read them; invite the agent to the channel, and it can.
+- **Public channels it is not in**: Where the app's permission to search public channels (`search:read.public`) is approved and the workspace's **Public channel search** is on, it searches them by words and answers. It searches only when a person called it in Slack. Otherwise it does not read them; invite the agent to the channel, and it can.
 - **Private channels**: Ask in a DM with the agent. It answers only someone who is in that channel now, and the agent must be in it too. Asked in a channel, it does not tell what is in another private channel.
 - **Channels it does not read**: Channels shared with another organization, channels whose sharing it cannot confirm, and channels where the agent is off. Messages by guests and people from other organizations are left out.
 - **Asked in a channel with guests or people from other organizations**: It does not answer there from other channels, nor when it cannot tell whether such people are in the channel.

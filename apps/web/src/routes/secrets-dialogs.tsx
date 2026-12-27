@@ -59,12 +59,12 @@ export type SecretOwner = { readonly id: string; readonly name: string } | null;
 
 const BEARER = "Authorization: Bearer";
 
-/** When it was last changed and by whom. */
+export const changedOn = (locale: Locale, at: string) =>
+  formatTableDateTime(at, locale, { now: Date.now(), dateAlone: true });
+
+/** When the value was last put in and by whom. */
 export const changedText = (t: Translate, locale: Locale, secret: Secret) =>
-  `${formatTableDateTime(secret.updated_at, locale, {
-    now: Date.now(),
-    dateAlone: true,
-  })} · ${secret.updated_by_name ?? t("secrets.unknownPerson")}`;
+  `${changedOn(locale, secret.updated_at)} · ${secret.updated_by_name ?? t("secrets.unknownPerson")}`;
 
 function refusalOf(
   t: Translate,

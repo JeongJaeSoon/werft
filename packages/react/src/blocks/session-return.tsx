@@ -6,28 +6,25 @@ import {
   Link,
   Text,
 } from "@werft-ai/ui";
-import { type ReactNode, useId } from "react";
+import { useId } from "react";
 import { Markdown } from "../components/index.ts";
 import { useBlockText } from "./text.ts";
 
 /**
  * Where the work stands, for a viewer who was long away: the agent's own
- * words, the requests that are theirs to answer (`children`), and Werft's
- * line of whom it waits on.
+ * words and Werft's line of whom it waits on.
  */
 export function SessionReturnPanel({
   progress,
   waiting,
   folded,
   onFoldedChange,
-  children,
 }: {
   readonly progress: SessionProgress;
   /** The session waits on a person, whom the progress may not name. */
   readonly waiting: boolean;
   readonly folded: boolean;
   readonly onFoldedChange: (folded: boolean) => void;
-  readonly children?: ReactNode;
 }) {
   const { t, locale } = useBlockText();
   const titleId = useId();
@@ -90,7 +87,6 @@ export function SessionReturnPanel({
           tableLabel={t("session.events.table")}
           newTabLabel={t("session.events.newTab")}
         />
-        {children}
       </div>
       <Text
         variant="meta"

@@ -9,7 +9,7 @@ import {
   waitEvent,
   watchServer,
 } from "../test-support/fake-watches.ts";
-import { workSession } from "../test-support/fake-work.ts";
+import { workSession, workSessionDetail } from "../test-support/fake-work.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 import { mySessionsSearch } from "./my-sessions.tsx";
 
@@ -61,7 +61,7 @@ function server(sessions: readonly SessionSummary[]) {
       const limit = Number(searchParams.get("limit") ?? 50);
       const from = Number(searchParams.get("cursor") ?? 0);
       // The sidebar's own lists ask for fewer.
-      if (limit === 12) asked.push(searchParams.toString());
+      if (limit === 50) asked.push(searchParams.toString());
       const all = matching(searchParams);
       return json(200, {
         items: all.slice(from, from + limit),
@@ -171,7 +171,7 @@ describe("my sessions (/my-sessions)", () => {
       ).toEqual([true, false]),
     );
     const user = await setupUser();
-    await user.click(screen.getByRole("tab", { name: /지켜보는 중\s*2/ }));
+    await user.click(screen.getByRole("tab", { name: /지켜보는 일\s*2/ }));
     await waitFor(() => expect(screen.queryByRole("table")).toBeNull());
     expect(document.querySelector("[data-slot=my-session-panel]")).toBeNull();
     const list = within(
@@ -190,6 +190,27 @@ describe("my sessions (/my-sessions)", () => {
           ?.getAttribute("href"),
       ),
     ).toEqual([`/sessions/${watched.id}`, undefined]);
+  });
+
+  test("the open tab is slid into view again once the counts have widened the tabs", async () => {
+    const seen: string[] = [];
+    const scroll = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: HTMLElement) {
+      if (this.getAttribute("role") === "tab") seen.push(String(tabs()));
+    };
+    try {
+      renderAt("/my-sessions?tab=watching", {
+        ...server(five()).routes,
+        "GET /v1/watches": watchServer([wait()]),
+      });
+      await waitFor(() =>
+        expect(seen.at(-1)).toBe(
+          "전체 5,답변 대기 1,진행 중 2,끝남 2,지켜보는 일 1",
+        ),
+      );
+    } finally {
+      Element.prototype.scrollIntoView = scroll;
+    }
   });
 
   test("the follow-ups section lists open ones, folds the ended, and an opened wait says what came in", async () => {
@@ -363,36 +384,43 @@ describe("my sessions (/my-sessions)", () => {
     );
     expect(await screen.findByText("이 상태의 세션이 없습니다.")).toBeTruthy();
     await waitFor(() =>
-      expect(tabs()).toEqual(["전체 1", "진행 중 1", "끝남 0"]),
+      expect(tabs()).toEqual(["전체 1", "진행 중 1", "끝남"]),
     );
   });
 
-  test("the total line counts sessions and their cost", async () => {
+  test("the total line sums their cost; the pages under it count them", async () => {
     renderAt("/my-sessions", server(five()).routes);
     const foot = within(await table())
       .getAllByRole("row")
       .at(-1) as HTMLElement;
-    expect(foot.textContent).toContain("5개");
     expect(foot.textContent).toContain("비용 합계");
     expect(foot.querySelector("[data-slot=table-sum]")?.textContent).toBe(
       "$4.00",
     );
   });
 
-  test("my sessions page by twelve", async () => {
+  test("my sessions page by what the window holds", async () => {
     const user = await setupUser();
     const { asked, routes } = server(
       Array.from({ length: 15 }, (_, at) => session(`일 ${at + 1}`, "idle")),
     );
     const { history } = renderAt("/my-sessions", routes);
-    expect(await titles()).toHaveLength(12);
-    expect(await screen.findByText("15개 가운데 1–12")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: /^2/ }));
+    expect(await titles()).toHaveLength(10);
+    expect(await screen.findByText("15개 가운데 1–10")).toBeTruthy();
+    expect(screen.getAllByText("이 쪽 비용 합계").length).toBeGreaterThan(0);
+    await user.click(screen.getByRole("button", { name: "다음" }));
     await waitFor(async () =>
-      expect(await titles()).toEqual(["일 13", "일 14", "일 15"]),
+      expect(await titles()).toEqual([
+        "일 11",
+        "일 12",
+        "일 13",
+        "일 14",
+        "일 15",
+      ]),
     );
-    expect(history.location.search).toBe("?page=2");
-    expect(asked.at(-1)).toContain("cursor=12");
+    expect(history.location.search).toBe("?from=11");
+    // One read held both pages.
+    expect(asked).toHaveLength(1);
   });
 
   test("with no session at all it says how one begins", async () => {
@@ -427,6 +455,73 @@ describe("my sessions (/my-sessions)", () => {
     ).toMatch(/^\/sessions\//);
   });
 
+  test("the panel says who sees the session and what happened, and renames it for who may", async () => {
+    globalThis.ResizeObserver = frameOf(1400);
+    const mine = session("일하는 중", "running");
+    const other = session("남의 일", "running");
+    const at = (id: string, renamable: boolean, one: SessionSummary) => ({
+      [`GET /v1/sessions/${id}`]: () =>
+        json(200, { ...workSessionDetail(one), renamable }),
+      [`GET /v1/sessions/${id}/share`]: () =>
+        json(200, {
+          session_id: id,
+          scope: "private",
+          user_ids: [],
+          team_ids: [],
+          revision: 1,
+          updated_by: null,
+          updated_at: null,
+          audience_limited: false,
+        }),
+      [`GET /v1/sessions/${id}/turns`]: () =>
+        json(200, {
+          items: [
+            {
+              turn_id: "1",
+              session_id: id,
+              status: "running",
+              message: "시작해 줘",
+              channel: "web",
+              created_by: one.created_by,
+              slack_permalink: null,
+              terminal_reason: null,
+              checkpoint_revision: null,
+              created_at: one.created_at,
+              started_at: one.created_at,
+              ended_at: null,
+            },
+          ],
+          next_cursor: null,
+        }),
+    });
+    const user = await setupUser();
+    renderAt("/my-sessions", {
+      ...server([mine, other]).routes,
+      ...at(mine.id, true, mine),
+      ...at(other.id, false, other),
+    });
+    await waitFor(() =>
+      expect(
+        panel().queryAllByRole("button", { name: /이름 바꾸기/ }),
+      ).toHaveLength(1),
+    );
+    await waitFor(() =>
+      expect(panel().queryAllByText("나만 보기")).toHaveLength(1),
+    );
+    await waitFor(() =>
+      expect(panel().queryAllByText("세션 시작")).toHaveLength(1),
+    );
+    await user.click(
+      within(await table()).getByRole("link", { name: "남의 일" }),
+    );
+    await waitFor(() =>
+      expect(panel().queryAllByText("나만 보기")).toHaveLength(1),
+    );
+    expect(
+      panel().queryAllByRole("button", { name: /이름 바꾸기/ }),
+    ).toHaveLength(0);
+  });
+
   test("on a phone the picked row opens as a sheet, and closing it gives the row focus back", async () => {
     setViewport({ width: 390, height: 844 });
     globalThis.ResizeObserver = frameOf(358);
@@ -458,12 +553,9 @@ describe("my sessions (/my-sessions)", () => {
 });
 
 describe("the address", () => {
-  test("keeps a known tab and a page past the first, and drops the rest", () => {
-    expect(mySessionsSearch({ tab: "ended", page: "3" })).toEqual({
-      tab: "ended",
-      page: 3,
-    });
-    expect(mySessionsSearch({ tab: "all", page: 1 })).toEqual({});
+  test("keeps a known tab and drops the rest", () => {
+    expect(mySessionsSearch({ tab: "ended" })).toEqual({ tab: "ended" });
+    expect(mySessionsSearch({ tab: "all" })).toEqual({});
     expect(mySessionsSearch({ tab: "watching", page: "x" })).toEqual({
       tab: "watching",
     });

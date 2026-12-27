@@ -210,9 +210,10 @@ describe("로그인 세션", () => {
       day(EXPIRES),
       "로그아웃",
     ]);
-    expect(phoneLine(second)?.textContent).toStartWith(
-      `로그인 수단 Okta·만료 ${day(EXPIRES)}`,
-    );
+    // TableTime carries its short and its full words.
+    const line = phoneLine(second)?.textContent;
+    expect(line).toStartWith("Okta · 12월 6일 10:00");
+    expect(line).toContain(` · 만료 ${day(EXPIRES)}`);
     expect(
       screen.getByText("마지막 사용 시각은 한 시간에 한 번까지만 바뀝니다."),
     ).toBeDefined();

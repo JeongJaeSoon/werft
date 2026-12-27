@@ -1,6 +1,5 @@
-// {to} and {from} are the teams' names; {toSubject}, {toTowards}, {fromTopic}
-// and {items} come with their Korean particle, which the other languages have
-// no use for.
+// {to} and {from} are the teams' names. {items} is a list of counts, "연결 3개",
+// that comes with its Korean particle; the other languages have no use for one.
 export const managingTeamChangeKo = {
   "teamChange.title": "담당 팀 바꾸기",
   "teamChange.pick": "새 담당 팀 선택",
@@ -22,9 +21,9 @@ export const managingTeamChangeKo = {
   "teamChange.mcpAccount": "이 에이전트의 계정",
   "teamChange.repositoryUse": "읽고 쓰기",
   "teamChange.keepNote":
-    "넘기면 {toSubject} 지침을 고쳐 이 에이전트로 쓸 수 있습니다. 값은 보이지 않습니다.",
+    "넘기면 {to} 구성원이 지침을 고쳐 이 에이전트로 쓸 수 있습니다. 값은 보이지 않습니다.",
   "teamChange.routines": "켜진 루틴 {count}개를 멈춥니다",
-  "teamChange.routinesHint": "{toSubject} 확인하고 다시 켭니다.",
+  "teamChange.routinesHint": "{to} 구성원이 확인하고 다시 켭니다.",
   "teamChange.requests":
     "기다리는 승인, 질문, 주소 허용 요청 {count}개를 취소합니다",
   "teamChange.requestsHint": "요청한 사람에게 알립니다.",
@@ -46,9 +45,9 @@ export const managingTeamChangeKo = {
   "teamChange.unnamedKey": "이름 없는 키",
   "teamChange.keyUsed": "마지막 사용 {at}",
   "teamChange.keyUnused": "쓴 적 없음",
-  "teamChange.fromMayUse": "{fromTopic} 말만 걸 수 있습니다",
-  "teamChange.fromMayNot": "{fromTopic} 더 쓸 수 없습니다",
-  "teamChange.sees": "{toSubject} 새로 보는 것",
+  "teamChange.fromMayUse": "{from} 구성원은 말만 걸 수 있습니다",
+  "teamChange.fromMayNot": "{from} 구성원은 더 쓸 수 없습니다",
+  "teamChange.sees": "{to} 구성원이 새로 보는 것",
   "teamChange.seesSettings": "설정, 지침, 스킬, 변경 이력",
   "teamChange.seesMemory": "설정, 지침, 스킬, 변경 이력, 기억 {count}개",
   "teamChange.sessionsShut": "{from}만 보던 세션은 열리지 않습니다",
@@ -62,10 +61,10 @@ export const managingTeamChangeKo = {
     "쓸 수 있는 사람, 월 예산, 이번 달에 쓴 비용은 바뀌지 않습니다.",
   "teamChange.final":
     "끊은 비밀 값과 폐기한 API 키는 되살릴 수 없습니다. 쓰려면 값을 다시 넣거나 키를 새로 만들어야 합니다.",
-  "teamChange.submit": "{toTowards} 바꾸기",
+  "teamChange.submit": "담당 팀 바꾸기",
   "teamChange.submitEmpty": "바꾸기",
 
-  "teamReview.title": "{toSubject} 확인할 것",
+  "teamReview.title": "{to} 구성원이 확인할 것",
   "teamReview.intro":
     "{at}에 담당 팀이 {from}에서 바뀌었습니다. 확인하기 전에는 이 에이전트가 하던 일의 일부를 하지 못합니다.",
   "teamReview.connections": "끊긴 연결 {count}개",
@@ -94,11 +93,12 @@ export const managingTeamChangeKo = {
     "담당 팀이 바뀌며 끊겼습니다. 이름과 붙는 주소만 남아 있습니다. 쓸 것만 값을 다시 넣어 연결하세요.",
   "teamCut.reconnect": "다시 연결",
   "teamCut.reconnectFor": "{name} 다시 연결",
-  "teamCut.reconnectBody": "넣은 값은 {hosts}(으)로 나가는 요청에만 붙습니다.",
+  "teamCut.reconnectBody":
+    "넣은 값은 다음 주소로 나가는 요청에만 붙습니다: {hosts}",
   "teamCut.reconnectAsk":
     "주소는 워크스페이스 어드민이 허용해야 열립니다. 막히면 이 탭의 막힌 기록에서 허용을 요청하세요.",
   "teamCut.reconnecting": "연결하는 중…",
-  "teamCut.reconnected": "{name}을(를) 다시 연결했습니다.",
+  "teamCut.reconnected": "다시 연결했습니다: {name}",
   "teamCut.taken":
     "같은 이름이나 변수로 이미 연결한 것이 있습니다. 새로고침해 확인하세요.",
 };
@@ -127,9 +127,9 @@ export const managingTeamChangeEn: Record<
   "teamChange.mcpAccount": "This agent's account",
   "teamChange.repositoryUse": "Read and write",
   "teamChange.keepNote":
-    "{toSubject} can then use what goes over through this agent by editing its instructions. The values stay hidden.",
+    "{to} can then use what goes over through this agent by editing its instructions. The values stay hidden.",
   "teamChange.routines": "Pauses routines that are on ({count})",
-  "teamChange.routinesHint": "{toSubject} checks them and turns them on again.",
+  "teamChange.routinesHint": "{to} checks them and turns them on again.",
   "teamChange.requests":
     "Cancels waiting approvals, questions and address requests ({count})",
   "teamChange.requestsHint": "The people who asked are told.",
@@ -151,9 +151,9 @@ export const managingTeamChangeEn: Record<
   "teamChange.unnamedKey": "Unnamed key",
   "teamChange.keyUsed": "last used {at}",
   "teamChange.keyUnused": "never used",
-  "teamChange.fromMayUse": "{fromTopic} can only talk to it",
-  "teamChange.fromMayNot": "{fromTopic} can no longer use it",
-  "teamChange.sees": "What {toSubject} now sees",
+  "teamChange.fromMayUse": "{from} can only talk to it",
+  "teamChange.fromMayNot": "{from} can no longer use it",
+  "teamChange.sees": "What {to} now sees",
   "teamChange.seesSettings":
     "Settings, instructions, skills and change history",
   "teamChange.seesMemory":
@@ -170,10 +170,10 @@ export const managingTeamChangeEn: Record<
     "Who can use it, the monthly budget and this month's cost do not change.",
   "teamChange.final":
     "Cut secrets and revoked API keys cannot be brought back. To use them again, enter the value again or make a new key.",
-  "teamChange.submit": "Change to {toTowards}",
+  "teamChange.submit": "Change the team",
   "teamChange.submitEmpty": "Change",
 
-  "teamReview.title": "For {toSubject} to check",
+  "teamReview.title": "For {to} to check",
   "teamReview.intro":
     "The responsible team changed from {from} at {at}. Until you check these, the agent cannot do some of what it did.",
   "teamReview.connections": "Cut connections: {count}",
@@ -238,9 +238,9 @@ export const managingTeamChangeJa: Record<
   "teamChange.mcpAccount": "このエージェントのアカウント",
   "teamChange.repositoryUse": "読み書き",
   "teamChange.keepNote":
-    "引き継ぐと、{toSubject}は指示を書き換えてこのエージェントから使えます。値は表示されません。",
+    "引き継ぐと、{to}は指示を書き換えてこのエージェントから使えます。値は表示されません。",
   "teamChange.routines": "オンのルーティン{count}件を止めます",
-  "teamChange.routinesHint": "{toSubject}が確認して、もう一度オンにします。",
+  "teamChange.routinesHint": "{to}が確認して、もう一度オンにします。",
   "teamChange.requests":
     "待っている承認、質問、アドレスの許可申請{count}件を取り消します",
   "teamChange.requestsHint": "依頼した人に知らせます。",
@@ -263,9 +263,9 @@ export const managingTeamChangeJa: Record<
   "teamChange.unnamedKey": "名前のないキー",
   "teamChange.keyUsed": "最終使用 {at}",
   "teamChange.keyUnused": "使ったことなし",
-  "teamChange.fromMayUse": "{fromTopic}は話しかけることだけできます",
-  "teamChange.fromMayNot": "{fromTopic}はもう使えません",
-  "teamChange.sees": "{toSubject}に新しく見えるもの",
+  "teamChange.fromMayUse": "{from}は話しかけることだけできます",
+  "teamChange.fromMayNot": "{from}はもう使えません",
+  "teamChange.sees": "{to}に新しく見えるもの",
   "teamChange.seesSettings": "設定、指示、スキル、変更履歴",
   "teamChange.seesMemory": "設定、指示、スキル、変更履歴、メモリ{count}件",
   "teamChange.sessionsShut": "{from}だけが見ていたセッションは開きません",
@@ -279,10 +279,10 @@ export const managingTeamChangeJa: Record<
   "teamChange.sameUse": "使える人、月の予算、今月使った費用は変わりません。",
   "teamChange.final":
     "切ったシークレットと失効した API キーは元に戻せません。使うには、値を入れ直すか、キーを新しく作る必要があります。",
-  "teamChange.submit": "{toTowards}に変更",
+  "teamChange.submit": "担当チームを変更",
   "teamChange.submitEmpty": "変更",
 
-  "teamReview.title": "{toSubject}が確認すること",
+  "teamReview.title": "{to}が確認すること",
   "teamReview.intro":
     "{at}に担当チームが{from}から変わりました。確認するまで、このエージェントはこれまでの作業の一部ができません。",
   "teamReview.connections": "切れた接続{count}件",

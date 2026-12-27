@@ -1,7 +1,6 @@
-// Format, separator, control and private-use characters: a recorded name may
-// carry one meant to reorder or hide what is drawn beside it.
-const UNDRAWN = /[\p{Cc}\p{Cf}\p{Co}\p{Zl}\p{Zp}]/gu;
+import { UNDRAWN } from "@werft-ai/ui";
 
+// A recorded name may carry one meant to reorder or hide what is beside it.
 const named = (char: string) =>
   `⟨U+${(char.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}⟩`;
 

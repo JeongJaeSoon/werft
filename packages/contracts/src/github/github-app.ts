@@ -1,13 +1,10 @@
 import { z } from "zod";
 
+import { workspaceParamsSchema } from "../access-control/workspaces.ts";
 import {
-  displayNameSchema,
-  workspaceParamsSchema,
-} from "../access-control/workspaces.ts";
-import {
+  personSchema,
   receiptIdSchema,
   timestampSchema,
-  userIdSchema,
 } from "../shared/index.ts";
 import { GITHUB_PERMISSION_RANK } from "./github-rules.ts";
 import { githubAppRoleSchema } from "./github-settings.ts";
@@ -94,10 +91,7 @@ export const putGitHubAppRequestSchema = z
   })
   .strict();
 
-const updatedBySchema = z
-  .object({ user_id: userIdSchema, display_name: displayNameSchema })
-  .strict()
-  .nullable();
+const updatedBySchema = personSchema.nullable();
 
 export const githubAppPermissionLevelSchema = z.enum([
   "read",

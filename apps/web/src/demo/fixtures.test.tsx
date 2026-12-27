@@ -12,7 +12,7 @@ import { appHarness } from "../test-support/render-app.tsx";
 import { createDemoFetch, type DemoFixtures } from "./fetch.ts";
 import fixtures from "./fixtures.json";
 
-const { cleanup, renderAt, screen, within } = await appHarness();
+const { cleanup, fireEvent, renderAt, screen, within } = await appHarness();
 const demo = fixtures as DemoFixtures;
 const responses = Object.entries(demo.responses);
 
@@ -244,6 +244,7 @@ describe("데모 픽스처", () => {
     }
 
     expect(missing).toEqual([]);
+    fireEvent.click(await screen.findByRole("button", { name: "표" }));
     const table = await screen.findByRole("table", {
       name: "에이전트 나눠 보기",
     });

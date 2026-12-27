@@ -3,8 +3,9 @@ import { describe, expect, test } from "bun:test";
 import { setupDom, setupUser } from "../test-support/dom.ts";
 
 const { fireEvent, render } = await setupDom();
-const { axisLabelIndexes, BarChart, fittedLabelIndexes, niceMax, xLabelBoxes } =
-  await import("./bar-chart.tsx");
+const { BarChart, fittedLabelIndexes, niceMax, xLabelBoxes } = await import(
+  "./bar-chart.tsx"
+);
 
 const DATA = Array.from({ length: 30 }, (_, i) => ({
   x: `2026-10-${String(i + 1).padStart(2, "0")}`,
@@ -95,6 +96,56 @@ describe("BarChart", () => {
     }
   });
 
+  test("formatValue가 있으면 막대마다 제 값과 이름을 적고 y축은 없다", () => {
+    const { container } = render(
+      <BarChart
+        data={DATA.slice(0, 5)}
+        label="비용"
+        formatX={day}
+        formatValue={(y) => `$${y}`}
+      />,
+    );
+    expect(container.querySelector("[data-axis=y]")).toBeNull();
+    expect(
+      [...container.querySelectorAll("[data-axis=x] > span")].map(
+        (label) => label.textContent,
+      ),
+    ).toEqual(["10/1", "10/2", "10/3", "10/4", "10/5"]);
+    for (const datum of DATA.slice(0, 5))
+      expect(container.textContent).toContain(`$${datum.y}`);
+  });
+
+  test("고른 색은 막대 맨 아래로 내려오고 나머지는 흐려진다", () => {
+    const { container } = render(
+      <BarChart
+        data={[
+          {
+            x: "2026-10-01",
+            y: 6,
+            segments: [
+              { value: 3, series: 1 },
+              { value: 2, series: 2 },
+              { value: 1, series: "rest" },
+            ],
+          },
+        ]}
+        label="비용"
+        formatX={day}
+        picked={2}
+      />,
+    );
+    expect(
+      [...container.querySelectorAll("[data-series]")].map((part) => [
+        part.getAttribute("data-series"),
+        part.className.includes("opacity-25"),
+      ]),
+    ).toEqual([
+      ["2", false],
+      ["1", true],
+      ["rest", true],
+    ]);
+  });
+
   test("포인터가 고른 막대는 보고 안 된 날도 진하게 바뀌고 차트는 손가락 커서다", () => {
     const { container, getAllByRole } = render(<Chart />);
     const plot = container.querySelector(
@@ -105,7 +156,7 @@ describe("BarChart", () => {
     expect(partial.dataset.partial).toBe("true");
     const mark = partial.firstElementChild as HTMLElement;
     expect(mark.className.split(" ")).toContain(
-      "group-data-active:[--werft-chart-mark:var(--werft-chart-mark-active)]",
+      "group-data-active:bg-chart-mark-active",
     );
   });
 
@@ -190,9 +241,9 @@ describe("BarChart", () => {
       "$0",
     ]);
     expect([...(xAxis?.children ?? [])].map((n) => n.textContent)).toEqual([
-      "10/1",
-      "10/9",
-      "10/17",
+      "10/6",
+      "10/14",
+      "10/22",
       "10/30",
     ]);
   });
@@ -237,30 +288,25 @@ describe("BarChart", () => {
       ...container.querySelectorAll<HTMLElement>("[data-axis=x] > span"),
     ];
     expect(labels.map((label) => label.textContent)).toEqual([
-      "10/1",
-      "10/9",
-      "10/17",
+      "10/6",
+      "10/14",
+      "10/22",
       "10/30",
     ]);
     expect(labels.map((label) => label.style.left)).toEqual([
-      `${(0.5 / 30) * 100}%`,
-      `${(8.5 / 30) * 100}%`,
-      `${(16.5 / 30) * 100}%`,
+      `${(5.5 / 30) * 100}%`,
+      `${(13.5 / 30) * 100}%`,
+      `${(21.5 / 30) * 100}%`,
       `${(29.5 / 30) * 100}%`,
     ]);
     expect(labels.every((label) => label.style.translate === "-50%")).toBe(
       true,
     );
-    // The mockup's bar: its band less 2px, at most 24px, centred.
+    // A bar takes two thirds of its band, at most 28px, centred.
     const bar = container.querySelector("[data-slot=bar-chart-plot] button");
-    expect(bar?.className).toContain("px-px");
-    expect(bar?.firstElementChild?.className).toContain("max-w-6");
+    expect(bar?.firstElementChild?.className).toContain("w-[68%]");
+    expect(bar?.firstElementChild?.className).toContain("max-w-7");
     expect(bar?.firstElementChild?.className).toContain("mx-auto");
-    expect(axisLabelIndexes(30, 4)).toEqual([0, 8, 16, 29]);
-    expect(axisLabelIndexes(13, 4)).toEqual([0, 4, 8, 12]);
-    expect(axisLabelIndexes(2, 4)).toEqual([0, 1]);
-    expect(axisLabelIndexes(1, 4)).toEqual([0]);
-    expect(axisLabelIndexes(0, 4)).toEqual([]);
   });
 
   test("하루치 자료의 x 라벨은 한 번, 이틀치는 두 번이다", () => {
@@ -283,19 +329,19 @@ describe("BarChart", () => {
     expect(labels(3)).toEqual(["10/1", "10/2", "10/3"]);
   });
 
-  test("x 라벨 수는 시안처럼 차트 폭 420 아래는 넷, 그 위는 여덟까지다", () => {
+  test("x 라벨 수는 차트 폭 420 아래는 넷, 그 위는 여덟까지고 늘 끝을 포함한다", () => {
     const days = DATA.map((datum) => day(datum.x));
     // A 1440 or 390 card's plot (274, 268) and a 2560 one's (466).
-    expect(fittedLabelIndexes(days, "band", 274)).toEqual([0, 8, 16, 29]);
-    expect(fittedLabelIndexes(days, "band", 268)).toEqual([0, 8, 16, 29]);
+    expect(fittedLabelIndexes(days, "band", 274)).toEqual([5, 13, 21, 29]);
+    expect(fittedLabelIndexes(days, "band", 268)).toEqual([5, 13, 21, 29]);
     expect(fittedLabelIndexes(days, "band", 466)).toEqual([
-      0, 4, 8, 12, 16, 20, 24, 29,
+      4, 9, 14, 19, 24, 29,
     ]);
     expect(fittedLabelIndexes(days, "point", 466)).toEqual([
-      0, 4, 8, 12, 16, 20, 24, 29,
+      4, 9, 14, 19, 24, 29,
     ]);
-    // Not laid out yet: the mockup's four.
-    expect(fittedLabelIndexes(days, "band", 0)).toEqual([0, 8, 16, 29]);
+    // Not laid out yet: four.
+    expect(fittedLabelIndexes(days, "band", 0)).toEqual([5, 13, 21, 29]);
     expect(fittedLabelIndexes(days.slice(0, 7), "band", 274)).toEqual([
       0, 2, 4, 6,
     ]);
@@ -320,8 +366,8 @@ describe("BarChart", () => {
     ];
     // Plots at 1440, 1280 and 390 wide: the mockup's four would overlap.
     expect(fittedLabelIndexes(weeks, "band", 274)).toEqual([0, 4, 8, 12]);
-    expect(fittedLabelIndexes(weeks, "band", 221)).toEqual([0, 5, 12]);
-    expect(fittedLabelIndexes(weeks, "point", 274)).toEqual([0, 5, 12]);
+    expect(fittedLabelIndexes(weeks, "band", 221)).toEqual([2, 7, 12]);
+    expect(fittedLabelIndexes(weeks, "point", 274)).toEqual([2, 7, 12]);
     expect(fittedLabelIndexes(weeks, "point", 221)).toEqual([0, 6, 12]);
     for (const place of ["band", "point"] as const)
       for (let plot = 120; plot <= 1600; plot += 1) {
@@ -350,11 +396,14 @@ describe("BarChart", () => {
         expect(right - left).toBeGreaterThanOrEqual(width);
   });
 
-  test("2560 카드의 선 그래프(플롯 379)도 시안처럼 x 라벨 여덟이다", () => {
+  test("한글과 가나는 12px로 세어 시각 라벨이 서로 붙지 않는다", () => {
+    for (const label of ["오후", "午後"])
+      expect(xLabelBoxes([label], [0], "band", 100)).toEqual([[38, 62]]);
+  });
+
+  test("x 라벨은 끝에서부터 같은 간격으로 고른다(플롯 379)", () => {
     const days = DATA.map((datum) => day(datum.x));
-    expect(fittedLabelIndexes(days, "point", 379)).toEqual([
-      0, 4, 8, 12, 16, 20, 24, 29,
-    ]);
+    expect(fittedLabelIndexes(days, "point", 379)).toEqual([5, 11, 17, 23, 29]);
   });
 
   test("compact는 포커스 없는 이미지 하나이고 이름에 요약을 담는다", () => {

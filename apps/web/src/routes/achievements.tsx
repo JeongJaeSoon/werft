@@ -16,7 +16,6 @@ import {
   Badge,
   Card,
   EmptyState,
-  ItemCount,
   Link,
   Page,
   Section,
@@ -27,6 +26,7 @@ import {
   TableBody,
   TableCell,
   TableContainer,
+  TableFacts,
   TableHead,
   TableHeader,
   TableRow,
@@ -174,6 +174,9 @@ export function AchievementsScreen() {
     );
   const usdOrDash = (amount: string | null) =>
     amount === null ? "—" : format.usd(amount);
+  // Nothing waits: no figure to act on.
+  const countOrDash = (count: number) =>
+    count === 0 ? "—" : format.count(count);
   // With no counted session the figure is all preview spend over preview
   // achievements: nothing the session count beside it could stand for.
   const perAchievement = (sessions: number, amount: string | null) =>
@@ -350,6 +353,10 @@ export function AchievementsScreen() {
                                       t("achievements.column.achievements"),
                                       format.count(rule.achievement_count),
                                     ],
+                                    [
+                                      t("achievements.column.waiting"),
+                                      countOrDash(rule.needs_review_count),
+                                    ],
                                   ])}
                                 >
                                   {rule.title}{" "}
@@ -364,7 +371,7 @@ export function AchievementsScreen() {
                                   {format.count(rule.achievement_count)}
                                 </TableCell>
                                 <TableCell variant="numeric">
-                                  {format.count(rule.needs_review_count)}
+                                  {countOrDash(rule.needs_review_count)}
                                 </TableCell>
                                 <TableCell aria-hidden="true" />
                               </TableRow>
@@ -460,17 +467,6 @@ export function AchievementsScreen() {
                 <Section
                   title={t("achievements.recent")}
                   className={SECTION_TITLE_INSET}
-                  badge={
-                    data.needs_review_count > 0 ? (
-                      <ItemCount
-                        count={data.needs_review_count}
-                        countLabel={t("achievements.needsReviewCount", {
-                          count: format.count(data.needs_review_count),
-                        })}
-                        tone="attention"
-                      />
-                    ) : undefined
-                  }
                   description={
                     <span className="mt-1 block leading-5">
                       {t("achievements.recentNote")}
@@ -544,26 +540,42 @@ function RecentRow({ row }: { readonly row: Recent }) {
   const github =
     row.evidence_kind === "github_pull_request" ||
     row.evidence_kind === "github_review";
+  const agent =
+    row.agent_name ??
+    OPERATIONS_MESSAGES[locale].usageCostTable[
+      row.agent_hidden ? "hiddenAgent" : "noAgent"
+    ];
+  const evidence = (
+    <>
+      {github ? (
+        <Link href={row.link} target="_blank" rel="noreferrer" variant="table">
+          {row.title}
+        </Link>
+      ) : (
+        row.title
+      )}
+      <FileChanges changes={row.file_changes} />
+    </>
+  );
   return (
     <TableRow>
       <TableCell
         variant="nowrap"
         summary={
-          <>
-            {status}
-            <SummaryDot />
-            <SessionName row={row} />
-          </>
+          <TableFacts
+            facts={[
+              <Fragment key="state">{status}</Fragment>,
+              agent,
+              <SessionName key="session" row={row} />,
+              row.rule_title,
+              <Fragment key="evidence">{evidence}</Fragment>,
+            ]}
+          />
         }
       >
         <TableTime value={row.created_at} locale={locale} dateAlone />
       </TableCell>
-      <TableCell>
-        {row.agent_name ??
-          OPERATIONS_MESSAGES[locale].usageCostTable[
-            row.agent_hidden ? "hiddenAgent" : "noAgent"
-          ]}
-      </TableCell>
+      <TableCell>{agent}</TableCell>
       <TableCell>
         <SessionName row={row} />
       </TableCell>
@@ -576,21 +588,7 @@ function RecentRow({ row }: { readonly row: Recent }) {
         </Badge>
       </TableCell>
       <TableCell variant="nowrap">{status}</TableCell>
-      <TableCell className="text-subtle-foreground">
-        {github ? (
-          <Link
-            href={row.link}
-            target="_blank"
-            rel="noreferrer"
-            variant="table"
-          >
-            {row.title}
-          </Link>
-        ) : (
-          row.title
-        )}
-        <FileChanges changes={row.file_changes} />
-      </TableCell>
+      <TableCell className="text-subtle-foreground">{evidence}</TableCell>
     </TableRow>
   );
 }

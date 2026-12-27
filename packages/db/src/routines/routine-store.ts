@@ -778,6 +778,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           proposals: RoutineRunRead["proposals"];
           channels: RoutineRunRead["channels"];
           place_reads: RoutineRunRead["placeReads"];
+          total: number;
           cursor_at: string;
         }
       >(
@@ -851,6 +852,8 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
                   ORDER BY lc.channel_id), '[]')
                 FROM look_around_channels lc WHERE lc.run_id = u.id)
                 AS channels,
+              (SELECT count(*)::int FROM routine_runs every
+                WHERE every.routine_id = ${routineId}::uuid) AS total,
               ${microsecondText(sql`u.scheduled_at`)} AS cursor_at
             FROM routine_runs u
             WHERE u.routine_id = ${routineId}::uuid ${before}
@@ -875,6 +878,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
             placeReads: row.place_reads,
           }),
         ),
+        total: rows[0]?.total ?? 0,
         nextCursor:
           rows.length > page.size && last !== undefined
             ? encodeRoutineRunCursor({ at: last.cursor_at })

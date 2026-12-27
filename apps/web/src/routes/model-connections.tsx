@@ -30,6 +30,7 @@ import {
   NativeSelect,
   NativeSelectOption,
   Page,
+  PHONE_QUERY,
   RelativeTime,
   SettingsSection,
   Sheet,
@@ -39,10 +40,12 @@ import {
   TableBody,
   TableCell,
   TableContainer,
+  TableFacts,
   TableHead,
   TableHeader,
   TableRow,
   Text,
+  useMediaQuery,
 } from "@werft-ai/ui";
 import { Plus, RefreshCw } from "lucide-react";
 import { useRef, useState } from "react";
@@ -52,6 +55,7 @@ import { INACTIVE_ROW_CLASS } from "../components/inactive-member.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
+import { useOpened } from "../components/window-steps.tsx";
 import { withNodes } from "../components/with-nodes.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
@@ -127,7 +131,8 @@ export function ModelConnections() {
   const [listing, setListing] = useState<string | null>(null);
   const [charging, setCharging] = useState<string | null>(null);
   const [opener, setOpener] = useState<HTMLElement | null>(null);
-  const [managing, setManaging] = useState<string | null>(null);
+  const managing = useOpened("connection");
+  const phone = useMediaQuery(PHONE_QUERY, false);
   const rows = useRowActions("connection", setOutcome);
   const retry = useSettingsWrite(
     "connection",
@@ -150,7 +155,9 @@ export function ModelConnections() {
   const items = connections.data?.items.filter(
     (item) => item.kind !== DECISION_KIND,
   );
-  const managed = items?.find((item) => item.id === managing);
+  const managed = managing.open
+    ? items?.find((item) => item.id === managing.id)
+    : undefined;
   const unpriced = unpricedModels(items ?? []);
 
   return (
@@ -260,7 +267,7 @@ export function ModelConnections() {
                       onManage={(button) => {
                         setOutcome(null);
                         setOpener(button);
-                        setManaging(item.id);
+                        managing.show(item.id);
                       }}
                     />
                   ))}
@@ -278,18 +285,17 @@ export function ModelConnections() {
         <ModelPrices />
       </SectionNavLayout>
       <Sheet
-        modal={false}
+        modal={phone}
         open={managed !== undefined}
-        onOpenChange={(open) => {
-          if (!open) setManaging(null);
-        }}
+        onOpenChange={managing.setOpen}
       >
         {managed === undefined ? null : (
           <ConnectionSheet
             item={managed}
             busy={rows.busy}
             opener={opener}
-            onClose={() => setManaging(null)}
+            // On a phone it waits under the action's window, which goes back to it.
+            onClose={phone ? undefined : () => managing.setOpen(false)}
             onValue={() => rows.openValue(managed.id, opener)}
             onModels={() => setListing(managed.id)}
             onBilling={() => setCharging(managed.id)}
@@ -402,7 +408,8 @@ function ConnectionSheet({
   readonly busy: boolean;
   /** The row's button, which gets the keyboard back. */
   readonly opener: HTMLElement | null;
-  readonly onClose: () => void;
+  /** Closes it before an action's own window; without one it stays under it. */
+  readonly onClose: (() => void) | undefined;
   readonly onValue: () => void;
   readonly onModels: () => void;
   readonly onBilling: () => void;
@@ -427,10 +434,11 @@ function ConnectionSheet({
     <Button
       type="button"
       size="sm"
-      variant={danger ? "destructive" : "outline"}
+      variant={danger ? "danger" : "outline"}
       aria-disabled={busy || undefined}
       onClick={() => {
         if (busy) return;
+        if (!onClose) return run();
         chosen.current = run;
         onClose();
       }}
@@ -441,6 +449,7 @@ function ConnectionSheet({
   return (
     <SheetContent
       side="right"
+      phone="page"
       title={item.id}
       closeLabel={t("settings.connections.closeManage")}
       onCloseAutoFocus={(event) => {
@@ -559,17 +568,17 @@ function ConnectionRow({
     >
       <TableCell
         summary={
-          <span className="flex min-w-0 items-center gap-2">
-            <span className="truncate">{`${provider} · ${address}`}</span>
-            <span className="shrink-0">
-              <StateText state={item.state} />
-            </span>
-          </span>
+          <TableFacts
+            facts={[
+              provider,
+              address,
+              t(costText(item)),
+              <StateText key="state" state={item.state} />,
+            ]}
+          />
         }
       >
-        <Code className="truncate" title={item.id}>
-          {item.id}
-        </Code>
+        <span title={item.id}>{item.id}</span>
       </TableCell>
       <TableCell>{provider}</TableCell>
       <TableCell>

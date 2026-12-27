@@ -34,7 +34,7 @@ export const sectionTarget = (id: string) =>
 
 /**
  * An integration tab with the list of its sections beside it. `sections` are
- * the ones on the page now, in its order; `danger` goes last, under Manage.
+ * the ones on the page now, in its order; `danger` goes last.
  */
 export function IntegrationSections({
   sections,
@@ -53,10 +53,7 @@ export function IntegrationSections({
   return (
     <SectionNavLayout
       label={t("integrations.sectionNav")}
-      groups={[
-        { items: sections.map(item) },
-        { label: t("slack.manage"), items: danger ? [item(danger)] : [] },
-      ]}
+      groups={[{ items: [...sections, ...(danger ? [danger] : [])].map(item) }]}
     >
       {children}
     </SectionNavLayout>

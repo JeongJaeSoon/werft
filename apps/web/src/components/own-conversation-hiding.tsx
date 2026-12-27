@@ -370,7 +370,7 @@ export function TopicHideRequest({ topicId }: { readonly topicId: string }) {
   const request = told?.request;
   if (request)
     return (
-      <span className="block">
+      <span>
         {t("hiddenConversations.ask.sent", { at: at(request.requested_at) })}
         {" · "}
         <UndoRequest conversationId={topicId} requestId={request.id} inline />
@@ -378,15 +378,14 @@ export function TopicHideRequest({ topicId }: { readonly topicId: string }) {
     );
   if (!told?.may_request) return null;
   return (
-    <>
-      {" · "}
+    <span>
       <Button type="button" {...INLINE} onClick={() => setAsking(true)}>
         {t("hiddenConversations.ask")}
       </Button>
       {asking ? (
         <AskDialog conversationId={topicId} onClose={() => setAsking(false)} />
       ) : null}
-    </>
+    </span>
   );
 }
 
