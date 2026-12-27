@@ -986,8 +986,8 @@ export function createSlackSessionHandler(
         ) {
           // M1 spoke, but its unasked turn was not made (the work open as it
           // was written, or its write lost to a deadlock), and its text went
-          // before the work closed: nothing answers it. Said per look; the
-          // metric counts the post once.
+          // before the work closed, or a stop or a hide gave it up: nothing
+          // answers it. Said per look; the metric counts the post once.
           deps.logger.warn("Slack reply M1 spoke to is left unanswered", {
             ...ids,
             session_id: heldWork,

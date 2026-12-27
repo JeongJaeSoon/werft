@@ -237,8 +237,8 @@ export interface BoundReplyStore {
   /**
    * Has the post, which M1 spoke to, judged again now that its work is
    * closed, as an answer that never started is, unless an unasked turn
-   * answered it since (`answeredUnasked`). False: its text is gone, so
-   * nothing answers it.
+   * answered it since (`answeredUnasked`). False: its text is gone, or
+   * a stop or a hide gave it up, so nothing answers it.
    */
   answerAgain(post: BoundReplyPost): Promise<boolean>;
   /**
