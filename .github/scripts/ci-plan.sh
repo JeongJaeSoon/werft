@@ -153,12 +153,13 @@ is_compose_scenes_path() {
     *) return 1 ;;
   esac
 }
-# web-e2e: the console, the components it draws with, and its scenes.
+# web-e2e and web-snapshots: the screens' own files and the scenes. Not all
+# they are built from: neither the core paths nor packages/client, contracts
+# and core are here. A break from there is found by daily-suites.yml or the
+# release's own push, not by the pull request.
 is_web_path() {
-  is_ci_core_path "$1" && return 0
   case "$1" in
-    apps/web/* | packages/ui/* | packages/react/* | packages/client/* | \
-      packages/contracts/* | packages/core/* | tests/web-e2e/* | \
+    apps/web/* | packages/ui/* | packages/react/* | tests/web-e2e/* | \
       tests/web-snapshots/* | scripts/verify/browser-path.mjs | assets/branding/favicon/*) return 0 ;;
     *) return 1 ;;
   esac
@@ -539,16 +540,19 @@ if [ "$event" = push ] && [ "${PLAN_DROPPED:-}" = true ] && [ -n "$diff_base" ];
   fi
 fi
 
-if [ "$event" = push ] && [ "$k8s" = false ] && release_pending; then
-  echo "A release needs this commit; running the kind jobs"
-  k8s=true
-fi
-# A main push runs the kind, compose, trace and browser jobs on every commit,
-# whatever its paths, and a release holds its commit to their pass. images.yml
-# reads only k8s, to plan the chart publish, so that one stays by path there.
+# A main push runs the kind, compose and trace jobs on every commit, whatever
+# its paths, and the browser jobs on one a release needs (daily-suites.yml runs
+# them on the others' newest once a day). A release holds its commit to the
+# pass of all. images.yml reads only k8s, to plan the chart publish, so that
+# one stays by path there.
 if [ "$event" = push ]; then
+  web_e2e=false
+  if release_pending; then
+    echo "A release needs this commit; running the kind and browser jobs"
+    k8s=true
+    web_e2e=true
+  fi
   compose_scenes=true
-  web_e2e=true
   otel=true
   [ "${PLAN_DROPPED:-}" != true ] || k8s=true
 fi
