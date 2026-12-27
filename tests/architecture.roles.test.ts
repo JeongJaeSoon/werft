@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
+import { AUTHORIZATION_ACTION_VALUES } from "../packages/contracts/src/index.ts";
 import { typescriptFiles } from "./typescript-files.ts";
 
 // Who may do what is judged from the relations of
@@ -85,6 +86,14 @@ const PEOPLE: Record<string, string> = {
 };
 const PEOPLE_TABLES =
   /\b(agentAdmins|agentAdminTeams|memberTeamMembers|agent_admins|agent_admin_teams|member_team_members)\b/;
+
+/** Where every action is written down whether or not anything asks for it. */
+const ACTION_LISTS = [
+  "packages/contracts/src/access-control/authorization.ts",
+  "packages/platform/src/access-control/action-rules.ts",
+  "packages/platform/src/access-control/permission-policy.ts",
+  "apps/control-host/src/api/openapi.ts",
+];
 
 const wordOf = (node: ts.Node): string | null =>
   ts.isStringLiteralLike(node) && ROLE_WORDS.has(node.text) ? node.text : null;
@@ -207,6 +216,18 @@ describe("who may do what is judged in one place", () => {
       )
       .map(({ path }) => path);
     expect(found.sort()).toEqual(Object.keys(PEOPLE).sort());
+  });
+
+  test("every action is asked for somewhere", async () => {
+    const asking = (await sources())
+      .filter(({ path }) => !ACTION_LISTS.includes(path))
+      .map(({ text }) => withoutComments(text))
+      .join("\n");
+    expect(
+      AUTHORIZATION_ACTION_VALUES.filter(
+        (action) => !asking.includes(`"${action}"`),
+      ),
+    ).toEqual([]);
   });
 
   test("each way to write the comparison is seen, and a role passed on is not one", () => {

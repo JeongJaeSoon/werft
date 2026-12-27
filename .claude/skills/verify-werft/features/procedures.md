@@ -133,7 +133,7 @@ node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 ```sh
 # Actor: owner.
 ap_as owner
-ap_web PATCH "/v1/members/$MID" '{"role":"admin"}'
+ap_web PATCH "/v1/members/$MID" '{"role":"owner"}'
 ap_web POST "/v1/members/$MID/disable" '{"reason":"verify"}'
 ap_web POST "/v1/members/$MID/enable" '{}'
 ap_web PATCH "/v1/members/$MID" '{"role":"member"}'
@@ -298,7 +298,7 @@ ap_get '/v1/sessions?relation=invalid'
 ap_get '/v1/sessions?status=closed'
 ```
 
-기대: 첫 목록 200 `items` 한 개, `next_cursor:null`; id=SID. counts 200 `total:1`, `counts.idle:1`, `queued/running/needs_input/failed/stopped:0`. shared는 자기 세션을 빼므로 빈 items. administered는 자신이 관리하는 AID의 세션을 포함한다. all도 포함. 잘못된 relation/status는 400. API q는 제목 대소문자 무시 부분 일치·ID prefix이며 최대 200자. 다른 사람의 private 세션은 목록·counts로 넓혀 볼 수 없다([access-control.md](access-control.md) e).
+기대: 첫 목록 200 `items` 한 개, `next_cursor:null`; id=SID. counts 200 `total:1`, `counts.idle:1`, `queued/running/needs_input/failed/stopped:0`. shared는 자기 세션을 빼므로 빈 items. assigned는 자신이 관리하는 AID의 세션을 포함한다. all도 포함. 잘못된 relation/status는 400. API q는 제목 대소문자 무시 부분 일치·ID prefix이며 최대 200자. 다른 사람의 private 세션은 목록·counts로 넓혀 볼 수 없다([access-control.md](access-control.md) e).
 
 `channel`·`created_by`는 query가 아니다. 응답 필드다. 목록의 `agent`·`created_by`·`channel`·`model`·`repository`를 detail과 비교한다. `created_by`는 takeover 뒤에도 최초 시작한 사람이고 legacy·발급자 없는 key는 null일 수 있다. 소스: `packages/contracts/src/api/session.ts`, `packages/db/src/session-relations.integration.test.ts`.
 
@@ -492,7 +492,7 @@ node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 node "$B" "$RUN" eval '({switches:document.querySelectorAll("main [role=switch]").length,links:[...document.querySelectorAll("[data-slot=app-sidebar] nav a")].map(x=>x.innerText)})'
 ```
 
-기대: 연동 목록 Slack “연결 안 됨”, GitHub·Google Workspace “준비 중”. 같은 쪽에 언어·테마, 로그인 수단, 로그인한 기기, 개인 API 키, 에이전트 키 구역이 있다(관리하는 에이전트가 없는 member는 에이전트 키 구역이 없다). member에게 “조직 API 키”는 없다. 폼은 이름·권한 카드·만료일(필수 아님), 에이전트 폼은 에이전트 선택. 이 member는 P-API-TEAMS·AGENTS에서 Verify Helper 관리 팀에 속했으므로 그 에이전트의 에이전트 key를 발급할 수 있다. 폼의 에이전트 칸은 “에이전트를 고르세요 / Verify Helper”이며 선택 전 제출은 비활성이다. admin은 모든 에이전트, 에이전트 관리자는 그 에이전트의 key를 발급한다(`api-key-service.ts`의 `rightFor`, `api-keys.tsx`의 `AgentKeyForm`). 역할 member만으로 발급 불가라고 판정하지 않는다. key를 화면에서 발급하면 “새 key”에 값이 한 번 보이므로 shot/eval을 하지 않고 “목록으로”를 누른다. 발급·폐기 API는 P-API-KEYS와 마지막 정리로 확인한다.
+기대: 연동 목록 Slack “연결 안 됨”, GitHub·Google Workspace “준비 중”. 같은 쪽에 언어·테마, 로그인 수단, 로그인한 기기, 개인 API 키, 에이전트 키 구역이 있다(관리하는 에이전트가 없는 member는 에이전트 키 구역이 없다). member에게 “조직 API 키”는 없다. 폼은 이름·권한 카드·만료일(필수 아님), 에이전트 폼은 에이전트 선택. 이 member는 P-API-TEAMS·AGENTS에서 Verify Helper 담당 팀의 팀 관리자(팀 관리자가 없는 팀에 처음 들어간 사람)이므로 그 에이전트의 에이전트 key를 발급할 수 있다. 폼의 에이전트 칸은 “에이전트를 고르세요 / Verify Helper”이며 선택 전 제출은 비활성이다. admin은 모든 에이전트, 에이전트 관리자는 그 에이전트의 key를 발급한다(`api-key-service.ts`의 `rightFor`, `api-keys.tsx`의 `AgentKeyForm`). 역할 member만으로 발급 불가라고 판정하지 않는다. key를 화면에서 발급하면 “새 key”에 값이 한 번 보이므로 shot/eval을 하지 않고 “목록으로”를 누른다. 발급·폐기 API는 P-API-KEYS와 마지막 정리로 확인한다.
 
 언어·테마 구역에서 한국어·日本語·English와 테마를 고른다. member가 `/settings/workspace`를 열면 권한 없음 안내만 보인다. owner로 다시 로그인한다.
 
@@ -971,7 +971,7 @@ node "$B" "$RUN" open /sessions
 node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 ```
 
-기대: 두 login 200. 이메일 demo-owner@example.test·demo-member@example.test, 역할 admin·member. 에이전트 release-notes(릴리스 노트 작성)·code-review(코드 리뷰)·support-triage(문의 분류). 새 seed의 목록은 아래와 같다(정렬 순서는 고정하지 않는다). jq 출력의 `null`은 제목 없는 세션이다.
+기대: 두 login 200. 이메일 demo-owner@example.test·demo-member@example.test, 역할 owner·member. 에이전트 release-notes(릴리스 노트 작성)·code-review(코드 리뷰)·support-triage(문의 분류). 새 seed의 목록은 아래와 같다(정렬 순서는 고정하지 않는다). jq 출력의 `null`은 제목 없는 세션이다.
 
 | 상태 | 제목 | demo-owner | demo-member |
 |---|---|---|---|

@@ -9,6 +9,8 @@ import {
   APPROVAL_PLACE_VALUES,
   type ApprovalPlace,
   AUTHORIZATION_ACTION_VALUES,
+  RELATION_VALUES,
+  relationHolds,
   type SessionShareScope,
 } from "../packages/contracts/src/index.ts";
 import { createPostgresSessionShareStore } from "../packages/db/src/access-control/session-shares.ts";
@@ -408,6 +410,34 @@ test("what a change of managing team does is the same table everywhere", () => {
     expect({ locale, widths: rows[locale].map((row) => row.length) }).toEqual({
       locale,
       widths: rows.ko.map(() => 4),
+    });
+  }
+});
+
+test("the relations of the architecture page are the code's, in its order", () => {
+  const page = readFileSync(
+    join(import.meta.dir, "../docs/architecture/permissions.md"),
+    "utf8",
+  );
+  const written = tableRows(
+    sectionOf(page, "### 관계와 품는 것", /\n##+ /),
+  ).map(([kind = "", relations = ""]) => [
+    kind.replaceAll("`", ""),
+    relations.replaceAll("`", "").split(" ⊃ "),
+  ]);
+  expect(Object.fromEntries(written)).toEqual(RELATION_VALUES);
+  // The page writes them in one line, each holding every one to its right.
+  for (const [kind, relations] of Object.entries(RELATION_VALUES)) {
+    relations.forEach((held, at) => {
+      expect(
+        relations.map((needed) =>
+          relationHolds(
+            kind as keyof typeof RELATION_VALUES,
+            held,
+            needed as never,
+          ),
+        ),
+      ).toEqual(relations.map((_, below) => below >= at));
     });
   }
 });

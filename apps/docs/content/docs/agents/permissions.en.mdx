@@ -145,13 +145,13 @@ Only a signed-in person answers permission requests and questions: a web console
 
 | Session type | Who can answer permission requests/questions and approve PRs |
 | --- | --- |
-| Regular session | Turn requester (session creator for PRs), agent administrators, workspace admins |
+| Regular session | Turn requester (session creator for PRs), agent managers, team members of the responsible and additional teams, workspace owners |
 | "Only me" session (wherever it came up) | Only the person who started the session |
 | Private Slack channel session | Those listed for a regular session who are currently in that channel |
 | Slack DM session | Requester only |
-| Session a routine opened | That agent's administrators only (not workspace admins alone) |
+| Session a routine opened | That agent's managers and the team members of its responsible and additional teams (not workspace owners alone) |
 
-The agent's own follow-up turn is judged by the last input before it that was not the agent's own. After a routine's turn, in a session the routine opened or in a thread a person opened, it follows the routine row too. The card and the notification go to that agent's administrators, it is refused at once with `409 NO_APPROVER` when there is no one to approve, and with no answer the session pauses. After a person's word it is that person's work: the person answers the card, and the agent's administrators answer as in a session that person started. The session's GitHub pushes and pull requests go by the same server verdict as in a session a person started. Even in a session a person started, GitHub writes from another person's word, and from the agent's own turns that follow it, go out through the App, and that person's name (not the starter's) is kept on the receipts, the push record and the audit log. The permission stays the session's.
+The agent's own follow-up turn is judged by the last input before it that was not the agent's own. After a routine's turn, in a session the routine opened or in a thread a person opened, it follows the routine row too. The card and the notification go to that agent's administrators, it is refused at once with `409 NO_APPROVER` when there is no one to approve, and with no answer the session pauses. After a person's word it is that person's work: the person answers the card, and the agent's managers and team members answer as in a session that person started. The session's GitHub pushes and pull requests go by the same server verdict as in a session a person started. Even in a session a person started, GitHub writes from another person's word, and from the agent's own turns that follow it, go out through the App, and that person's name (not the starter's) is kept on the receipts, the push record and the audit log. The permission stays the session's.
 
 A caller who can only view a shared session gets `403 FORBIDDEN` (`reason_code: role`) and the session stays in `needs_input` (unseen sessions return `404`). Check `answerable` in `GET /v1/sessions/{id}/pending-requests`; when `false`, the console disables allow/deny buttons with the reason.
 
@@ -165,43 +165,57 @@ Opening a PR is separate from approval eligibility: any caller allowed to send i
 
 ## Agent administrators
 
-The creator becomes an agent's administrator, and every agent has one **responsible team** that can be changed but never cleared (non-admins can only pick a team they belong to). Every member (`lead` and `member`) of the responsible team administers the agent. For agents held by the **holding team**, only its `lead` members administer the agent while `member` has read-only access.
+An agent's managers are the people who change its settings. Someone is a manager when any of these is true:
 
-Even a workspace `member` who administers an agent can change, save and go back to settings, publish the agent, manage administrators, and issue agent keys. Only workspace admins can add a team as administrator; a `member` administrator can add/remove people and remove existing teams. Direct SQL/script inserts into `agents` must insert an `agent_admins` or `agent_admin_teams` row in the same transaction or commit fails. Team roles (`lead` and `member`) are managed on the team screen. The table in [Roles and permissions](/roles-and-permissions#agent-relations) shows what each relation to an agent allows.
+- They are named as the agent's manager. Whoever creates an agent is named automatically.
+- They are a team manager of its **responsible team**. Every agent has one responsible team, which can be changed but never cleared. Anyone who is not a workspace owner can pick only a team they belong to.
+- They are a team manager of one of its **additional teams**. A workspace owner can add more teams to an agent. Costs count for the responsible team alone.
+
+**Team members** of the responsible and additional teams use the agent, see its settings and records, answer its requests, stop it in an emergency and pause its routines. They cannot change settings or turn back on what was stopped. They edit and delete the routines they made. Members of the **holding team**, which took the agents that had no team, can only look: they cannot answer or stop.
+
+When a person has several of these relations, what they can do adds up. Say the agent "Release keeper" has the platform team as its responsible team and the docs team as an additional team.
+
+- A team manager of the platform team who is a team member of the docs team manages "Release keeper".
+- Someone who is only a team member of the docs team uses "Release keeper", answers its requests and stops it. They cannot change its settings.
+- On another agent that only the docs team has, that same first person is a team member. Roles are set per team and per agent.
+
+An agent's manager who is a workspace member can change, save and go back to settings, publish the agent, name managers, and issue agent keys. Only workspace owners add a team; an agent's managers can remove one that was added. Direct SQL/script inserts into `agents` must insert an `agent_admins` or `agent_admin_teams` row in the same transaction or commit fails. [Team roles](/members#manage-teams-and-team-roles) are changed on the team screen. The table in [Roles and permissions](/roles-and-permissions#agent-relations) shows what each relation to an agent allows.
 
 | Role | Read agent info | Read settings and receipts | Change settings |
 | --- | --- | --- | --- |
-| Workspace admin | Yes | Yes | Yes |
-| Agent administrator (incl. responsible team) | Yes | Yes | Yes |
-| Holding team `member` | Yes | Yes | No (`403`) |
-| Any other `member` (outside) | No (`404`) | No (`404`) | No (`403`) |
+| Workspace owner | Yes | Yes | Yes |
+| Agent manager | Yes | Yes | Yes |
+| Team member of the responsible or an additional team (the holding team too) | Yes | Yes | No (`403`) |
+| Any other workspace member (outside) | No (`404`) | No (`404`) | No (`403`) |
 
 <Callout>
-Holding team `member` users can list managed agents with `GET /v1/agents` and `GET /v1/agents/counts` and read their settings. `include=summary` and settings-change receipts are returned only to callers who can read settings.
+The answer for one agent (`GET /v1/agents/{id}`) lists in `actions` what the person who asked can do to it. `include=summary` and settings-change receipts are returned only to callers who can read settings.
 </Callout>
 
 ### Responsible team invariants
 
-A responsible team must always have at least one active member. The following changes fail with `409 LAST_AGENT_MANAGER` (with `error.details.agent_ids`):
+A responsible team must have at least one active team manager. The following changes fail with `409 LAST_AGENT_MANAGER` (with `error.details.agent_ids`):
 
 - Removing the last active member from a responsible team.
-- Moving the responsible team to a team with no active member, or creating an agent with such a team (`agent_ids` is `[]`).
-- Removing the last individual or team administrator from a holding-team agent (for normal teams, individual and team admins can all be removed).
+- Changing the responsible team to a team with no active team manager, or creating an agent with such a team (`reason_code: team_without_manager`; `agent_ids` is `[]` when creating).
+- Removing the last named manager or additional team from a holding-team agent (an agent of any other team can lose them all).
 
-Changing a team role is not blocked. Deleting a responsible team returns `409 TEAM_MANAGES_AGENTS`; move or archive its agents first. Disabling a member or account is not blocked: agents left without an active responsible-team member appear in `agents_left_without_manager` (`{id, name}`, disabler's workspace only) and in a persistent console notice. Approval requests for such agents where workspace admins do not answer (such as those of routines) fail with `409 NO_APPROVER`.
+Removing the last active team manager of a team that still has people, or making them a team member, is refused with `409 LAST_TEAM_MANAGER` even when the team is responsible for no agent. Name another team manager first.
+
+Deleting a responsible team returns `409 TEAM_MANAGES_AGENTS`; move or archive its agents first. Disabling a member or account is not blocked: agents whose responsible team is left without an active team manager appear in `agents_left_without_manager` (`{id, name}`, disabler's workspace only) and in a persistent console notice. Meanwhile the team's members still answer requests and stop the agent, and a workspace owner changes its settings. With no team member either, approval requests that workspace owners cannot answer (such as those of routines) fail with `409 NO_APPROVER`.
 
 ### When the responsible team changes [#change-team]
 
-On the agent's **Access** tab, click **Change** next to **Responsible team** and pick a new team. A dialog shows what stops, who can get in, and what the new team starts to see. Nothing changes until you confirm. A workspace admin can pick any team; an agent administrator (`member`) can pick only a team they belong to. The new team has nothing to accept.
+On the agent's **Access** tab, click **Change** next to **Responsible team** and pick a new team. A dialog shows what stops, who can get in, and what the new team starts to see. Nothing changes until you confirm. A workspace owner can pick any team; an agent manager can pick only a team they belong to. The new team needs an active team manager, and has nothing to accept.
 
-The agent's settings go over as they are. Connections, API keys and separately added administrators do not go over by themselves: only the ones you pick in the dialog do.
+The agent's settings go over as they are. Connections, API keys, additional teams and separately named managers do not go over by themselves: only the ones you pick in the dialog do. In the table below, it is the new team's managers who edit, reconnect and turn things on again. Its members look.
 
 | What | On the change | Former team | New team |
 | --- | --- | --- | --- |
 | Settings, instructions, skills, change history | Go over | Cannot see them | Sees and edits them |
 | Secrets attached to this agent alone with their addresses, allowed addresses, repositories, MCP connections | Cut. Only the ones you pick go over | Cannot see them | Sees the names and addresses of what was cut and reconnects it |
 | Connections and models the workspace opened to every agent | Stay | Stay | Stay |
-| Separately added administrators (people and teams, the creator too) | Removed. Only the ones you pick stay | Only the people kept administer it | Administers it |
+| Additional teams and separately named agent managers (the creator too) | Removed. Only the ones you pick stay | Only the people kept manage it | Its team managers manage it |
 | API keys | Revoked. Only the ones you pick stay | Cannot see them | Sees the keys that are left and revokes them |
 | Routines | Go over, paused | Their creator can pause and delete their own, not turn them on | Checks what each does and where it reports, then turns it on |
 | Waiting approvals, questions and address requests | Cancelled, and whoever asked is told | Is told | Cannot see them |
@@ -212,16 +226,16 @@ The agent's settings go over as they are. Connections, API keys and separately a
 | Channel conversations and Slack channel links | Stay | By the channel's rules | By the channel's rules. The name of a channel they cannot see is not shown |
 | Running sessions | Go on. Only work that needs a cut connection fails | Whoever started it keeps seeing it | By the session's share scope |
 | Who can use it | Stays | Keeps talking to it if listed, or if it is open to everyone | Always can |
-| Monthly budget and this month's spending | Carry on. Counting does not start over | Cannot see them | Sees them. Only an admin edits the budget |
+| Monthly budget and this month's spending | Carry on. Counting does not start over | Cannot see them | Sees them. Only a workspace owner edits the budget |
 | Past usage and cost | Counted for the team of that time | Sees its own time | Sees from the change on |
 | A routine's runs, proposals, starts and cost this month | Counted from when the responsible team now took the agent | Cannot see them | Sees them, with the time counting started |
 | Records of refused and reached addresses | Stay. Blocked addresses stay blocked | Cannot see them | Sees from the change on |
-| Audit records | Stay | Admins only | Admins only |
+| Audit records | Stay | Workspace owners only | Workspace owners only |
 
 - A connection or key someone adds after the dialog opened is cut too. Everything not picked is cut, and the change and the cutting happen together or not at all.
 - A turn started with a revoked API key, or by someone who can no longer use the agent, stops even while it runs.
 - A secret that goes over takes the addresses it goes to with it, and one that is cut loses them with it.
-- If someone in the new team, or the new team itself, was added separately, that entry goes away. They keep administering the agent through the responsible team.
+- If the new team was an additional team, or one of its team managers was named separately, that entry goes away. They keep managing the agent through the responsible team.
 - After the change, the top of the Access tab lists what the new team should check. It goes away once the cut connections and repositories and the paused routines have all been checked. The value of a cut secret is not kept, so enter it again to reconnect.
 - A cut secret or a revoked API key cannot be brought back: enter the value again or create a new key. The dialog says so too when the change cuts a secret or revokes a key.
 - The cost of a session that goes on across the change is split between the teams by when it was spent. The session's screen shows its whole cost, which can differ from a team's total ([Cost](/usage-and-limits#cost)).
@@ -259,7 +273,7 @@ In the API this is `GET /v1/agents/{id}/usage` and `PUT /v1/agents/{id}/usage` (
 
 ### Members outside the responsible team [#outside-members]
 
-Only workspace admins, agent administrators, and responsible team members ("inside") see an agent's screens and settings. What any other `member` can do depends on whether they are among [Who can use it](#who-can-use).
+Only workspace owners, the agent's managers, and the people of its responsible and additional teams ("inside") see an agent's screens and settings. What any other `member` can do depends on whether they are among [Who can use it](#who-can-use).
 
 | What they can do | `member` who can use it | `member` who cannot |
 | --- | --- | --- |
@@ -283,12 +297,12 @@ Adding and removing administrators, setting or changing the responsible team, an
 
 ### Agents with no administrator
 
-An agent is `without_manager: true` when no active individual admin, admin-team member, or responsible-team member (for the holding team, `lead` only) remains. Workspace admins and archived agents do not count. `without_manager_since` is updated periodically in bounded batches and clears to `null` once an admin returns (`without_manager` becomes `false` immediately). Query them with `GET /v1/agents?without_manager=true` and `GET /v1/agents/counts` (`without_manager`).
+An agent is `without_manager: true` when nobody active is left among the people named as its managers and the team managers of its responsible and additional teams. Workspace owners and team members are not counted as managers, and archived agents are left out. `without_manager_since` is updated periodically in bounded batches and clears to `null` once a manager returns (`without_manager` becomes `false` immediately). Query them with `GET /v1/agents?without_manager=true` and `GET /v1/agents/counts` (`without_manager`).
 
 An active ownerless agent continues starting and running sessions across web, API, Slack, and agent keys. Pause it or revoke keys if needed, and recover administrators in order:
 
 1. Open **Agents › Needs an admin** (earliest `without_manager_since` first, up to 100 items plus the total, web admin only).
-2. Click **Name admin** and pick an active member or a team with an active member (writes `assign_ownerless_agent_admin` receipt). Adding an admin, changing the responsible team, or adding an active member (or `lead` for the holding team) also clears `without_manager`.
+2. Click **Name admin** and pick an active member or a team with an active team manager (writes an `assign_agent_manager` receipt). Naming a manager, changing the responsible team, or making a member of that team its manager also clears `without_manager`.
 3. Naming an admin does not release sessions frozen because their requester was disabled, and nobody else can continue them. If needed, end the [frozen sessions](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션) or close their open pull requests.
 
 | Status / code (naming an admin) | Cause |
@@ -296,7 +310,7 @@ An active ownerless agent continues starting and running sessions across web, AP
 | `403` | API key call (web admin session only) |
 | `404` | Archived agent (`deleted_at` set) or user/team not in workspace |
 | `409 AGENT_HAS_MANAGER` | Agent already has an admin, or `status` is `archived` without `deleted_at` |
-| `409 MANAGER_SUBJECT_INACTIVE` | Disabled user, archived team, or team with no active member (`team_without_manager` on concurrent change: retry) |
+| `409 MANAGER_SUBJECT_INACTIVE` | Disabled user, archived team, or team with no active team manager (`team_without_manager`) |
 | `409 REVISION_CONFLICT` | Lock contention across 3 attempts on a 20+ active-member team (retry) |
 
 ## Keys for external services

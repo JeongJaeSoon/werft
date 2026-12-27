@@ -141,15 +141,16 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스" />
 #### The release that renames the roles and changes what team members may do
 
-**Stop every `api`, `slack` and `scheduler` before migrate runs.** An `upgrade` that changes the worker image stops the old servers before it runs migrate, so skip the intermediate releases of [step 2](#2-control-host--egress-proxy--worker-순서) and run it once with the final release. If an old server is left running, it refuses what a workspace owner does. It lets nobody do more than before the upgrade.
+**Stop every `api`, `slack` and `scheduler` before migrate runs.** An `upgrade` that changes the worker image stops the old servers before it runs migrate, so skip the intermediate releases of [step 2](#2-control-host--egress-proxy--worker-순서) and run it once with the final release. If an old server is left running, it refuses what a workspace owner does. It lets nobody do more than before the upgrade. On Kubernetes, scale the three to 0 right before you upgrade the control plane ([upgrade the control plane](/run-server/self-hosting/upgrade-kubernetes#1-대상-chart로-egress-proxy-제어-영역-순서로-교체)).
 
 This release moves the roles as follows.
 
 - **A workspace admin becomes a workspace owner.** What they can do is the same. The primary owner stays.
 - **A team's leads and members all become managers of that team.** In earlier releases everyone in a team was an admin of the agents the team is responsible for, so nobody loses any work on an agent right after the upgrade. Only the team that holds agents that had no responsible team differs: its leads become team managers and the others stay team members. Team managers can now add and remove people in their own team, choose its managers and rename it. In earlier releases only a workspace admin could.
-- **Whoever you add to a team after the upgrade is a team member.** A team member uses the agent, reads its records, answers its approval requests, stops it in an emergency and pauses its routines. Team managers decide its settings, budget, connections, channels and API keys. See [permissions](/agents/permissions). After the upgrade, pick who stays a manager in each team and make the others team members.
+- **Whoever you add to a team after the upgrade is a team member.** A team member uses the agent, reads its records, answers its approval requests, stops it in an emergency and pauses its routines. Team managers decide its settings, connections, channels, API keys and who may use it. See [permissions](/agents/permissions). After the upgrade, pick who stays a manager in each team and make the others team members.
 - **Unused setup links are deleted.** Make a new one if you need it.
-- **Where password login is closed, only the primary owner logs in with a password.** If the primary owner has no password, the person chosen earlier stays until the primary owner makes one.
+- **Where password login is closed, only the primary owner logs in with a password.** If the primary owner has no password, the person chosen earlier stays until the primary owner makes one ([emergency login](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자)).
+- **Change programs that call the API.** Role values, paths, field names and error codes change. A request under an earlier name is refused with `reason_code: renamed` and the new name. Responses carry only the new names. The changed names are in the [CHANGELOG](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md).
 
 If anyone would no longer manage an agent they manage now, migrate fails with the number of them and this migration changes nothing. It locks `users`, `memberships`, `invites`, `agents` and the team tables, and fails if a lock is not granted within 30 seconds. Run it again in that case.
 

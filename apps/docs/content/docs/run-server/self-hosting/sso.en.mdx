@@ -9,11 +9,11 @@ outcome: "Let people sign in with an OIDC provider and set the sign-up rules"
 
 ## What you will do [#무엇을-하게-되나]
 
-Only the [primary owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) can add, change, turn on, turn off or delete providers, close and reopen password sign-in, and change the emergency admin. Other admins can read these settings, and the buttons are locked for them.
+Only the [primary owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) can add, change, turn on, turn off or delete providers, and close and reopen password sign-in. Other workspace owners can read these settings, and the buttons are locked for them.
 
 The primary owner registers a company OpenID Connect (OIDC) provider (such as Google Workspace, OneLogin, Microsoft Entra ID, Okta, or Keycloak) in the console, verifies it with a test sign-in, enables it, and configures sign-up and password sign-in rules.
 
-werft supports two sign-in methods: **password** (always used to create the first admin; even when closed installation-wide, one emergency admin retains password access) and **OIDC providers** (multiple providers can be registered in the console, one per issuer).
+werft supports two sign-in methods: **password** (always used to create the first workspace owner; even when closed installation-wide, the primary owner keeps password access) and **OIDC providers** (multiple providers can be registered in the console, one per issuer).
 
 - **Console-only configuration**: There are no SSO environment variables; provider settings and client secrets are stored in the database.
 - **Identity linking**: Users are matched by the provider's `(issuer, subject)`. On first OIDC sign-in, if a werft account exists with an email proven by the IdP, it links automatically (so password users enter the same account); unproven emails are never linked and are refused.
@@ -116,7 +116,7 @@ Sign-in requests through a provider are evaluated top to bottom:
 
 1. Check allowed domains and **Verified email** first (applies even to already-linked accounts: `403` outside allowed domains, `401` on verification failure).
 2. If `(issuer, subject)` is already linked to a werft user, sign in as that user without checking email (refused if user or membership is disabled).
-3. If a werft account already exists for the proven address, automatically link this provider account and sign in (password stays intact, `link_login_method` audit recorded, same for the emergency admin). Refused if that user or membership is disabled (`401`), or if another account from the same provider is already linked (`409 LOGIN_LINK_REQUIRED`); if the address is not proven, skip lookup and go to step 6.
+3. If a werft account already exists for the proven address, automatically link this provider account and sign in (password stays intact, `link_login_method` audit recorded, same for the primary owner). Refused if that user or membership is disabled (`401`), or if another account from the same provider is already linked (`409 LOGIN_LINK_REQUIRED`); if the address is not proven, skip lookup and go to step 6.
 4. If an active invite exists for the proven address, create an account with the invited role.
 5. If **Join without an invite** is **Join as member** and the address is proven, create a member account.
 6. Otherwise refuse with `401` (the sign-in screen does not distinguish reasons).
@@ -155,26 +155,29 @@ Installations that used `GOOGLE_OIDC_*` environment variables do not migrate set
 
 Enabling a provider with the same issuer (`https://accounts.google.com`) matches existing DB links via Google's unchanged `sub`, returning users to their existing werft accounts. Users with external sign-in methods must sign in once after switching (password-only sessions stay active).
 
-### 10. Close password sign-in and emergency admin [#10-비밀번호-로그인-닫기와-비상-관리자]
+### 10. Close password sign-in and emergency login [#10-비밀번호-로그인-닫기와-비상-관리자]
 
-To require everyone to use an OIDC provider, open **Settings > Organization > Login** and choose **Turn off** under **Password login**. Even while it is off, one **emergency admin** retains password sign-in in case providers fail.
+To require everyone to use an OIDC provider, open **Settings > Organization > Login** and choose **Turn off** under **Password login**. Even while it is off, the primary owner can sign in with a password in case providers fail. This is the **emergency login**.
 
-The emergency admin is one active user with a password whose oldest active membership has the admin role. On a new installation this starts as the first admin; choose **Change** next to **Emergency admin** to pick another admin with membership in this workspace (it cannot be left empty). The designated emergency admin cannot be disabled, demoted from admin, or have their password unlinked (`409`, `emergency_admin`)—switch the emergency admin first (if no other admin has a password, issue one via `reset-password` in [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애)).
+Nobody is chosen for the emergency login: it always goes with the primary owner, and moves when that role is transferred. While password sign-in is closed, the primary owner's password cannot be unlinked (`409`, `emergency_login`).
 
-Closing password sign-in requires all three conditions below (otherwise the button is disabled and shows the reason).
+Closing password sign-in requires both conditions below (otherwise the button is disabled and shows the reason).
 
 | Condition | `details.reason_code` when unmet |
 | --- | --- |
 | At least one provider is enabled | `no_provider` |
-| Emergency admin is set and can currently sign in with a password | `no_emergency_admin` |
-| The primary owner closing it is the emergency admin or linked to an enabled provider | `locks_out_actor` |
+| The primary owner has a password | `no_password` |
 
-If the primary owner closing it is not yet linked to an enabled provider, connect it in **My account > Sign-in methods** (when the email matches, signing in once with that provider links it too). Closing immediately ends all password sessions except the emergency admin's, and changing the emergency admin while closed ends the previous emergency admin's password sessions.
+A primary owner who signs in only with SSO and has no password makes one before closing, with `reset-password` in [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애). Closing immediately ends all password sessions except the primary owner's.
+
+To transfer the primary owner role while password sign-in is closed, the person receiving it must have a password too (otherwise `409`, `no_password`). The transfer ends the previous primary owner's password sessions, and they can no longer sign in with a password. Before transferring, connect an enabled provider in **My account > Sign-in methods** (when the email matches, signing in once with that provider links it too).
+
+On an installation upgraded from before this rule, when the primary owner has no password, whoever was chosen as emergency admin keeps signing in with their password. The moment the primary owner makes a password, the emergency login moves to them and the earlier person's password sessions end. Until then that earlier person cannot be disabled, demoted, or have their password unlinked (`409`, `emergency_login`).
 
 | Action | Result while password sign-in is closed |
 | --- | --- |
-| Non-emergency user password sign-in | `401` even with the right password |
-| Sign-in screen | Provider buttons first; password form opens via **Emergency admin sign-in** |
+| Password sign-in by anyone but the primary owner | `401` even with the right password |
+| Sign-in screen | Provider buttons first; password form opens via **Emergency login** |
 | Accepting an invite | Provider buttons only; password accept returns `403` (`password_login_closed`) |
 | Password reset link API | Issuing returns `409` (`password_login_closed`) whoever it is for; using a link an admin issued before returns `401`. Reset only with the [server command](/run-server/self-hosting/recover#2-로그인-복구-sso-장애) |
 | Disabling the last enabled provider | `409` (`last_provider`; reopen password sign-in first) |
@@ -219,7 +222,7 @@ All reason codes are listed in [SSO provider values and reason codes](/run-serve
 ## Security notes [#보안-참고]
 
 - Client secrets are sealed in the DB secret store with `PLATFORM_SECRET_KEY`; screens and APIs return only the last four characters and update timestamp and never log secrets.
-- Creating, updating, setting secrets, testing, enabling, disabling, or deleting providers, opening/closing password sign-in, changing the emergency admin, and linking/unlinking accounts all write audit entries to the DB `receipts` table (see `operation` names in [Audit log](/run-server/self-hosting/reference/sso-providers#감사-기록)).
+- Creating, updating, setting secrets, testing, enabling, disabling, or deleting providers, opening/closing password sign-in, and linking/unlinking accounts all write audit entries to the DB `receipts` table (see `operation` names in [Audit log](/run-server/self-hosting/reference/sso-providers#감사-기록)).
 - Disabling a provider ends its sessions immediately without waiting for expiry, and IdP signing keys (JWKS) are fetched fresh on every sign-in so key rotations apply automatically.
 - Sign-in uses only the endpoints validated at creation; if IdP endpoints change, disable the provider and choose **Reload** under **Configuration document**.
 - `http` IdPs are allowed only when both the IdP and `CONSOLE_ORIGIN` are loopback, so production installs never transmit secrets or codes in plaintext.

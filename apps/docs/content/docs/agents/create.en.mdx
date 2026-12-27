@@ -9,7 +9,7 @@ An agent is a named execution unit inside a workspace. Its name and description 
 
 ## Create in the web console
 
-The local stack web console runs at `http://127.0.0.1:3000/`. Admins and members who belong to a team can create an agent, unless a workspace admin [denied them agent creation](/roles-and-permissions#assignable). The creator and members of the managing team become its administrators.
+The local stack web console runs at `http://127.0.0.1:3000/`. Admins and members who belong to a team can create an agent, unless a workspace admin [denied them agent creation](/roles-and-permissions#assignable). The creator and the managing team's team managers become its agent managers.
 
 1. If this is the workspace's first setup, open the one-time setup link (`/bootstrap#setup=…`) issued by your operator to create the first admin and sign in ([First admin and keys](/run-server/self-hosting/users-and-keys)).
 2. Open **Agents** in the left sidebar and click **New agent**.
@@ -23,11 +23,11 @@ You can change the managing team or add and remove administrators later on the a
 
 - It lists only settings the agent has used as its current settings. Settings that were saved but never used get no row.
 - Each row shows **Saved at**, the author, and what changed from the row just before it (allowed repositories, model, tools and MCP, prompt, and settings). Credentials show only whether they changed, never their values.
-- A row that is not the current settings has one button, **Go back to these settings**. After you confirm, those settings become the current settings. The button shows only to people with the workspace-wide `agent.manage` permission or to that agent's administrators (users or teams named as administrators, and members of the managing team).
+- A row that is not the current settings has one button, **Go back to these settings**. After you confirm, those settings become the current settings. The button shows only to people with the workspace-wide `agent.manage` permission or to that agent's managers (people named one by one, and the team managers of the managing team and of additional teams).
 
 ## Save settings and use them as the current settings
 
-Creating an agent, editing its card, changing its managing team, saving settings, using them as the current settings, and archiving are done only on the web console screens. They are not for API keys or scripts (`403`). Every agent requires a managing team with at least one active member; admins pick any team, and other members pick one of their own teams. You can move the managing team to another team, but it can never be cleared ([Permissions](/agents/permissions)).
+Creating an agent, editing its card, changing its managing team, saving settings, using them as the current settings, and archiving are done only on the web console screens. They are not for API keys or scripts (`403`). Every agent requires a managing team with at least one active team manager; workspace owners pick any team, and other members pick one of their own teams. You can move the managing team to another team, but it can never be cleared ([Permissions](/agents/permissions)).
 
 | Refused when | Cause |
 | --- | --- |
@@ -35,7 +35,7 @@ Creating an agent, editing its card, changing its managing team, saving settings
 | 403 | Team caller does not belong to (`reason_code: team_not_allowed`) |
 | 404 | Unknown team (admin) |
 | 409 `ALREADY_EXISTS` | Duplicate `slug` in the workspace |
-| 409 `LAST_AGENT_MANAGER` | Team has no active members |
+| 409 `LAST_AGENT_MANAGER` | Team has no active team manager (`reason_code: team_without_manager`) |
 
 ### Save settings [#create-a-release]
 
@@ -67,7 +67,7 @@ Treat any unrecognized `activation` value as not switched on.
 
 ## Test before you publish [#try-it-before-you-publish]
 
-An agent with no current settings is **unpublished** and visible only to its administrators (individual admins, admin teams, and managing team members) and workspace admins. To test changes privately before publishing:
+An agent with no current settings is **unpublished** and visible only to its agent managers, the people of its managing team and additional teams, and workspace owners. Only agent managers and workspace owners start a preview session. To test changes privately before publishing:
 
 1. In the console, use **Save and test**. Werft saves the settings without making them the current settings and keeps them in the agent's `draft`. Subsequent saves that omit card or connection continue from this `draft`.
 2. Start a [preview session](/sessions/start#preview) with `"preview": true` and the ID of the saved settings. Even settings that have never been the current settings can run in preview.
@@ -124,7 +124,7 @@ If a session cannot apply the new current settings, it keeps running on its prev
 
 When an agent misbehaves, stop all of its work at once: channel, DM, web, and API sessions alike. While it is stopped, those sessions write nothing to GitHub through Werft, whoever asks. To stop one channel only, use **Emergency stop** in the menu (⋯) of the channel's row on the Slack tab ([Session lifecycle](/sessions/lifecycle)).
 
-This agent's admins and workspace admins can press it. An API key cannot.
+This agent's managers, the team members of its managing team and additional teams, and workspace owners can press it. Only agent managers and workspace owners turn the agent on again. An API key can do neither.
 
 1. On the agent's **Settings** tab, under **Danger zone**, press **Emergency stop** on the **Emergency-stop the agent** row.
 2. The dialog says how many sessions are open and how much work is under way. The totals include sessions you cannot see, because the stop reaches them too. You can stop the agent even when the totals cannot be read.
