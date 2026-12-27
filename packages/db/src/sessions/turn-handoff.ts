@@ -28,6 +28,7 @@ import {
   memoryNow,
   NO_MEMORY,
 } from "./memory-turns.ts";
+import { deniedLine } from "./request-denial.ts";
 import { agentIsDeleted } from "./runnable-gates.ts";
 import { settleStatus } from "./session-events.ts";
 import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
@@ -195,6 +196,7 @@ export async function prepareTurnHandoff(
       ),
     }),
     await endedByUpdateLine(tx, turn),
+    await deniedLine(tx, turn),
   ]) {
     if (line !== null) delivered.message = `${line}\n\n${delivered.message}`;
   }

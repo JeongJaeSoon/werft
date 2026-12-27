@@ -52,6 +52,13 @@ export const REQUEST_CANCELLED_BY_HIDING = TURN_CONVERSATION_HIDDEN_REASON;
  */
 export const REQUEST_CANCELLED_BY_TEAM_CHANGE =
   "managing_team_changed" as const;
+/**
+ * The settled reason of a request whose denial stopped its turn there. One
+ * denied without it was handed to the engine, whose turn went on.
+ */
+export const REQUEST_DENIED = "request_denied" as const;
+/** Why the requests its turn waited on beside such a one closed. */
+export const REQUEST_CANCELLED_BY_DENIAL = "beside_denied" as const;
 /** Every reason the platform cancels a request with, for good. */
 export const REQUEST_STOP_REASONS = [
   REQUEST_CANCELLED_BY_AGENT_STOP,
@@ -59,6 +66,7 @@ export const REQUEST_STOP_REASONS = [
   REQUEST_CANCELLED_BY_AGENT_DELETION,
   REQUEST_CANCELLED_BY_HIDING,
   REQUEST_CANCELLED_BY_TEAM_CHANGE,
+  REQUEST_CANCELLED_BY_DENIAL,
 ] as const;
 export type RequestStopReason = (typeof REQUEST_STOP_REASONS)[number];
 

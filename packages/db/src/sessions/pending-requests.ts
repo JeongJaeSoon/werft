@@ -23,6 +23,7 @@ import type {
 } from "@werft-ai/platform";
 import {
   isRequestStopReason,
+  REQUEST_CANCELLED_BY_DENIAL,
   REQUEST_STOP_REASONS,
   receiptActorOf,
 } from "@werft-ai/platform";
@@ -78,7 +79,6 @@ import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
 import { earliestUnknownTurn } from "./control-locks.ts";
 import {
-  type ContinuationSources,
   closeParkedGroup,
   continuationMessage,
   parkExpiryOutcome,
@@ -98,6 +98,11 @@ import {
   insertReceipt,
   principalReceipt,
 } from "./receipt-writes.ts";
+import {
+  closeOnDenial,
+  type DenialSources,
+  stopOnDenial,
+} from "./request-denial.ts";
 import {
   announceInputWaitEnded,
   inputWaitBefore,
@@ -746,6 +751,10 @@ const ownedRequest = (ownerId: string, sessionId: string, requestId: string) =>
     eq(sessions.ownerId, ownerId),
   );
 
+/** Another's denial stopped its turn: an answer it had was dropped unused. */
+const besideDenied = (row: { settledReason: string | null }) =>
+  row.settledReason === REQUEST_CANCELLED_BY_DENIAL;
+
 type PendingRequestSources = Pick<
   SessionSourceParticipation,
   | "servedTitle"
@@ -754,7 +763,7 @@ type PendingRequestSources = Pick<
   | "answerPostDeleted"
   | "nameAnswerPosts"
 > &
-  Pick<ContinuationSources, "notices">;
+  DenialSources;
 
 /**
  * The pending requests, with the surface's part in sources: a request lists
@@ -772,6 +781,9 @@ export function createPostgresPendingRequests(
     "answerPostDeleted",
     "nameAnswerPosts",
   ]);
+  if (typeof sources.handingSessionStopped !== "function") {
+    throw new Error("a denial needs the part of the work handed on");
+  }
   return {
     async requestOutcome(ownerId, sessionId, requestId) {
       const [row] = await db
@@ -779,6 +791,7 @@ export function createPostgresPendingRequests(
           kind: pendingRequests.kind,
           answer: pendingRequests.answer,
           waitEnded: closedWithWait(db),
+          settledReason: pendingRequests.settledReason,
           open: openNow(db, sessionId, requestId),
         })
         .from(pendingRequests)
@@ -788,7 +801,7 @@ export function createPostgresPendingRequests(
       if (!row) return null;
       const kind = row.kind === "permission" ? "permission" : "question";
       if (row.open) return { state: "open", kind };
-      if (row.answer === null || row.waitEnded) {
+      if (row.answer === null || row.waitEnded || besideDenied(row)) {
         return { state: "closed", kind };
       }
       if (kind === "question") return { state: "answered", kind };
@@ -843,7 +856,7 @@ export function createPostgresPendingRequests(
       } | null;
       const state = row.open
         ? ("open" as const)
-        : answer === null || row.waitEnded
+        : answer === null || row.waitEnded || besideDenied(row)
           ? ("closed" as const)
           : ("answered" as const);
       const decider = (row.answeredBy as { actor_user_id?: unknown } | null)
@@ -1353,12 +1366,51 @@ export function createPostgresPendingRequests(
             posts,
           );
         }
+        const denied =
+          input.answer.kind === "permission" && input.answer.decision === "deny"
+            ? await closeOnDenial(tx, {
+                sessionId,
+                turnRowId: pending.turnId,
+                requestId: pending.requestId,
+                receiptId,
+                parked: pending.parkedAt !== null,
+                at,
+              })
+            : null;
         await announceInputWaitEnded(tx, {
           sessionId,
           waitingBefore,
           turnRowId: pending.turnId,
           at,
         });
+        if (denied !== null) {
+          const { resumed } = await stopOnDenial(
+            tx,
+            {
+              session,
+              turnRowId: pending.turnId,
+              ownerId: scope.principal,
+              requestId: scope.requestId,
+              actor: scope.actor,
+              at,
+              beside: denied,
+            },
+            sources,
+          );
+          return {
+            outcome: "accepted",
+            response: {
+              receipt_id: receiptId,
+              receipt_status: "succeeded",
+              approval: {
+                answered_by: scope.actor,
+                surface: input.approval.surface,
+                decision_id: input.approval.decisionId,
+              },
+              resumed,
+            },
+          };
+        }
         const parked =
           pending.parkedAt === null
             ? undefined

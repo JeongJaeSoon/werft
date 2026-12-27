@@ -27,6 +27,7 @@ import {
   type PendingRequestStore,
   REQUEST_CANCELLED_BY_AGENT_DELETION,
   REQUEST_CANCELLED_BY_AGENT_STOP,
+  REQUEST_CANCELLED_BY_DENIAL,
   REQUEST_CANCELLED_BY_HIDING,
   REQUEST_CANCELLED_BY_TEAM_CHANGE,
   REQUEST_CANCELLED_BY_WORKSPACE_STOP,
@@ -42,6 +43,7 @@ const STOPPED_BY: Record<RequestStopReason, string> = {
   [REQUEST_CANCELLED_BY_AGENT_DELETION]: "The deletion of the agent",
   [REQUEST_CANCELLED_BY_HIDING]: "An admin hiding the conversation",
   [REQUEST_CANCELLED_BY_TEAM_CHANGE]: "A change of the agent's managing team",
+  [REQUEST_CANCELLED_BY_DENIAL]: "The denial of another request beside it",
 };
 
 // Kept apart from the session service so the answer path owns its own

@@ -83,8 +83,15 @@ export const TURN_REQUESTER_DISABLED_REASON = "requester_disabled";
  */
 export const TURN_CODE_CHANNEL_ARCHIVED_REASON = "code_channel_archived";
 
+/**
+ * The terminal reason of a turn a person stopped by denying a call it asked
+ * about. The session stays, and a person's next message goes on with it.
+ */
+export const TURN_REQUEST_DENIED_REASON = "request_denied";
+
 /** What the platform itself interrupts a running turn for. */
 export type PlatformInterruptReason =
+  | typeof TURN_REQUEST_DENIED_REASON
   | typeof TURN_CODE_CHANNEL_ARCHIVED_REASON
   | typeof TURN_PERMISSION_REVOKED_REASON
   | typeof TURN_REQUESTER_DISABLED_REASON

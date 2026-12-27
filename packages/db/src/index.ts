@@ -1058,7 +1058,7 @@ export const createPostgresSessionPurge = (
 
 /** The pending requests: a deleted source hides its request and title. */
 export const createPostgresPendingRequests = (db: Database) =>
-  createPendingRequestsWith(db, continuationSources);
+  createPendingRequestsWith(db, { ...continuationSources, ...stopsHandedOn });
 
 /** The achievement judgments: a session with a deleted source is not judged. */
 export const createPostgresAchievementJudgments = (db: Database) =>

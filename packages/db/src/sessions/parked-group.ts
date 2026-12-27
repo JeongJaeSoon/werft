@@ -451,7 +451,13 @@ export async function closeParkedGroup(
     continued + refused < groups.length ||
     (continued === 0 &&
       input.by !== "input" &&
-      !(await continuationQueued(tx, session.id)))
+      !(await continuationQueued(tx, session.id)) &&
+      // All it waited on was stopped while its worker still saved.
+      !(
+        input.by === "execution_gone" &&
+        groups.length === 0 &&
+        (await personsInputWaits(tx, session.id))
+      ))
   ) {
     return {
       outcome: "ok",
@@ -538,6 +544,25 @@ export async function wakeLapsedPark(
 
 function refusal(dimension: CallerLimitDimension | undefined) {
   return dimension === undefined ? {} : { refused: dimension };
+}
+
+/** Whether something a person sent waits to run. */
+export async function personsInputWaits(
+  tx: Database,
+  sessionId: string,
+): Promise<boolean> {
+  const [waiting] = await tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, sessionId),
+        eq(turns.status, "queued"),
+        turns.sentByPerson,
+      ),
+    )
+    .limit(1);
+  return waiting !== undefined;
 }
 
 async function continuationQueued(

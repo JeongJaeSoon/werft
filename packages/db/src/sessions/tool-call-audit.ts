@@ -8,7 +8,9 @@ import {
   type WorkerEvent,
 } from "@werft-ai/contracts";
 import {
+  REQUEST_CANCELLED_BY_DENIAL,
   REQUEST_CANCELLED_BY_TEAM_CHANGE,
+  REQUEST_DENIED,
   type ToolAuditOutcome,
 } from "@werft-ai/platform";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
@@ -151,9 +153,16 @@ async function insertToolCallAudits(
     if (isApprovalBasis(basis)) {
       const request =
         pendingRequestId === null ? undefined : requests.get(pendingRequestId);
+      // The denial stopped the turn, and all its worker saw was the stop.
+      if (
+        basis === "approval_cancelled" &&
+        request?.settledReason === REQUEST_DENIED
+      ) {
+        basis = "approval_denied";
+      }
       if (
         request !== undefined &&
-        verifiesApproval(report, request, {
+        verifiesApproval({ ...report, basis }, request, {
           attemptId,
           turnRowId: turn.id,
           granted: grants.get(request.requestId),
@@ -161,7 +170,8 @@ async function insertToolCallAudits(
           at: append.now,
         })
       ) {
-        answer = answerCopy(request);
+        // An allow dropped with its turn let nothing through.
+        answer = basis === "approval_cancelled" ? null : answerCopy(request);
         if (basis === "approval") approvedElsewhere.add(request.requestId);
       } else if (
         request !== undefined &&
@@ -498,7 +508,12 @@ function basisMatchesRow(
     case "approval_expired":
       return decision === null && endedBy(request, at) === "expired";
     case "approval_cancelled":
-      return decision === null && endedBy(request, at) === "cancelled";
+      // An allow another's denial dropped never reached the call.
+      return (
+        (decision === null ||
+          request.settledReason === REQUEST_CANCELLED_BY_DENIAL) &&
+        endedBy(request, at) === "cancelled"
+      );
     default:
       return false;
   }
@@ -578,7 +593,12 @@ function isResendOf(
 ): boolean {
   const unverified =
     row.basis === "approval_unverified" && isApprovalBasis(report.basis);
-  const basis = row.basis === "session_approval" ? "approval" : row.basis;
+  const basis =
+    row.basis === "session_approval"
+      ? "approval"
+      : row.basis === "approval_denied" && report.basis === "approval_cancelled"
+        ? report.basis
+        : row.basis;
   return (
     row.toolName === report.toolName &&
     row.inputSha256 === report.inputSha256 &&

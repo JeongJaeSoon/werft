@@ -73,11 +73,12 @@ const pendingRequestBase = {
       "agent_deleted",
       "conversation_hidden",
       "managing_team_changed",
+      "beside_denied",
     ])
     .optional()
     .meta({
       description:
-        "Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, an admin hiding its conversation or a change of its managing team. It takes no answer again, turned on again or not.",
+        "Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, an admin hiding its conversation, a change of its managing team or, for `beside_denied`, the denial of another request its turn waited on beside it, which stopped that turn. It takes no answer again, turned on again or not.",
     }),
 };
 export const CLASSIFIER_REASON_MAX_LENGTH = 1000;

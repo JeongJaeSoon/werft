@@ -1024,6 +1024,7 @@ export type SurfaceCardRendered =
   | "rejected"
   | "expired"
   | "waitEnded"
+  | "besideDenied"
   | "closed"
   | "stopped"
   | "workspaceStopped"

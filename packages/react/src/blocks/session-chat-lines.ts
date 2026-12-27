@@ -6,6 +6,7 @@ import {
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_PERMISSION_REVOKED_REASON,
   TURN_RAN_LONG_REASON,
+  TURN_REQUEST_DENIED_REASON,
   TURN_SLOT_YIELDED_REASON,
   TURN_SOURCE_DELETED_REASON,
   TURN_WORKER_DRAINED_REASON,
@@ -26,8 +27,12 @@ const TAKEN_BACK: Partial<Record<string, TurnEventMessageKey>> = {
   [TURN_CODE_CHANNEL_ARCHIVED_REASON]: "session.event.codeChannelArchived",
 };
 
-/** An interrupted turn that goes on by itself, or that an event line tells of. */
+/**
+ * An interrupted turn that goes on by itself, or that an event line or its
+ * denied card tells of.
+ */
 const TOLD_ELSEWHERE: ReadonlySet<string | null> = new Set([
+  TURN_REQUEST_DENIED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_INPUT_WAIT_EXPIRED_REASON,
   TURN_SLOT_YIELDED_REASON,

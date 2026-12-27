@@ -1201,6 +1201,7 @@ const CLOSED_BY = {
   agent_deleted: "session.pending.closedAgentDeleted",
   conversation_hidden: "session.pending.closedConversationHidden",
   managing_team_changed: "session.pending.closedTeamChanged",
+  beside_denied: "session.pending.closedBesideDenied",
 } as const satisfies Record<
   NonNullable<PendingRequest["closed_reason"]>,
   string

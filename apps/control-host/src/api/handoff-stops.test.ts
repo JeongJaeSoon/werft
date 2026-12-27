@@ -20,10 +20,11 @@ import {
   type Database,
   sessions,
   turns,
+  users,
 } from "@werft-ai/db";
 import { idOf, person } from "@werft-ai/db/testing/people";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { asc, eq } from "drizzle-orm";
+import { asc, desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { approvalWait } from "../testing/approval-wait.ts";
 import {
@@ -316,20 +317,54 @@ describe("work that waits for a person to allow something", () => {
     expect(await turnsIn(world.giverSessionId)).toBe(1);
   });
 
-  test.each(["allow", "deny"] as const)(
-    "goes on with the answer %s, and ends with what the agent then says",
-    async (decision) => {
-      const { id, sessionId, wait } = await parked();
-      await wait.answer(world.asker, decision);
-      await pass();
-      expect(await stands(id)).toBe("working");
-      await endLastTurn(db, sessionId, "completed", { result: "It is so." });
-      await pass();
-      expect(await stands(id)).toBe("ended: done");
-      expect((await talkOf(db, id)).at(-1)?.body).toBe("It is so.");
-      expect(await turnsIn(world.giverSessionId)).toBe(2);
-    },
-  );
+  test("goes on once allowed, and ends with what the agent then says", async () => {
+    const { id, sessionId, wait } = await parked();
+    await wait.answer(world.asker, "allow");
+    await pass();
+    expect(await stands(id)).toBe("working");
+    await endLastTurn(db, sessionId, "completed", { result: "It is so." });
+    await pass();
+    expect(await stands(id)).toBe("ended: done");
+    expect((await talkOf(db, id)).at(-1)?.body).toBe("It is so.");
+    expect(await turnsIn(world.giverSessionId)).toBe(2);
+  });
+
+  const lastTold = async () => {
+    const [told] = await db
+      .select({ message: turns.message })
+      .from(turns)
+      .where(eq(turns.sessionId, world.giverSessionId))
+      .orderBy(desc(turns.sequence))
+      .limit(1);
+    return told?.message;
+  };
+
+  test("stops once denied, and the giver is told who refused a call of what tool", async () => {
+    const { id, wait } = await parked();
+    await db
+      .update(users)
+      .set({ displayName: "Kim" })
+      .where(eq(users.id, idOf(world.asker)));
+    await wait.answer(world.asker, "deny");
+    await pass();
+    expect(await stands(id)).toBe("ended: stopped");
+    expect(await turnsIn(world.giverSessionId)).toBe(2);
+    expect(await lastTold()).toMatch(
+      /Not done: "Kim" refused a call of the tool "\w+" that it asked about/,
+    );
+  });
+
+  test("stopped for another reason after a denial, says nothing of that denial", async () => {
+    const { id, sessionId, wait } = await parked();
+    await wait.answer(world.asker, "deny");
+    await db
+      .update(turns)
+      .set({ deliveryStartedAt: new Date(Date.now() + 1_000) })
+      .where(eq(turns.sessionId, sessionId));
+    await pass();
+    expect(await stands(id)).toBe("ended: stopped");
+    expect(await lastTold()).not.toContain("refused");
+  });
 
   test("ends when nobody answered in time, and the giver is told why", async () => {
     const { id, wait } = await parked();

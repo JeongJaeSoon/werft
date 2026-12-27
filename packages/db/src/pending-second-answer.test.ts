@@ -246,12 +246,17 @@ describe.each([
   ],
   ["a question", QUESTION, questionAnswers],
 ] as const)("a second answer to %s", (_, request, bodies) => {
+  // A denial stops its turn at once, and no worker is handed it.
+  const stops = (body: PostSessionAnswerRequest) =>
+    body.kind === "permission" && body.decision === "deny";
   test("after the first is REQUEST_EXPIRED, and the first answer stands alone", async () => {
     const { sessionId, requestId, delivered } = await askingSession(request);
     const [first, second] = bodies(requestId);
     if (first === undefined || second === undefined) throw new Error();
     const accepted = await answer(sessionId, first);
-    expect(accepted.receipt_status).toBe("accepted");
+    expect(accepted.receipt_status).toBe(
+      stops(first) ? "succeeded" : "accepted",
+    );
     const before = await written(sessionId, requestId);
 
     expect(await refusal(answer(sessionId, second))).toEqual(EXPIRED);
@@ -262,7 +267,7 @@ describe.each([
       sequence: 1,
     });
     expect(await answerReceipts(requestId)).toEqual([accepted.receipt_id]);
-    expect(await delivered()).toEqual([first]);
+    expect(await delivered()).toEqual(stops(first) ? [] : [first]);
   });
 
   test("sent together with the first, in whichever order they run, only one of the two is recorded", async () => {
@@ -289,7 +294,7 @@ describe.each([
       sequence: 1,
     });
     expect(await answerReceipts(requestId)).toEqual([winner.receipt_id]);
-    expect(await delivered()).toEqual([body]);
+    expect(await delivered()).toEqual(stops(body) ? [] : [body]);
   });
 
   test("is REQUEST_EXPIRED, not REQUEST_STALE, once the asker has gone too", async () => {
