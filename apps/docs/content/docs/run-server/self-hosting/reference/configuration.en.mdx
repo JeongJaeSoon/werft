@@ -333,7 +333,7 @@ If the keys below are set and the console never had a connection, the API carrie
 | `TRACE_INSTALL_TENANT` | None | Tenant value for workspace-less spans |
 | `TRACE_TENANT_HEADERS_FILE` | None | Per-workspace headers JSON file (mode `600` required; highest precedence) |
 
-The headers of `TRACE_TENANT_*` are added only while the connection's address is the one in `OTEL_EXPORTER_OTLP_*`. They stay when you save only a new token or other data to send, and a test carries the same headers. To keep them after you change the address in the console, set the environment variable to the new address too.
+The headers of `TRACE_TENANT_*` are added only while the connection's address is the one in `OTEL_EXPORTER_OTLP_*`. They stay when you change only the token or what is sent, and test sends carry them too. To keep them after you change the address in the console, set the environment variable to the new address too.
 
 `TRACE_TENANT_HEADERS_FILE` format (keep secret out of git):
 

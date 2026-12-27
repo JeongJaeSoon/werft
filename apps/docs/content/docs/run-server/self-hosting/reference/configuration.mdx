@@ -333,7 +333,7 @@ Helm chart([Kubernetes 설치](/run-server/self-hosting/kubernetes))가 values�
 | `TRACE_INSTALL_TENANT` | 없음 | 워크스페이스 없는 span의 테넌트 값 |
 | `TRACE_TENANT_HEADERS_FILE` | 없음 | 워크스페이스별 헤더 JSON 파일(mode `600` 필수, 최우선) |
 
-`TRACE_TENANT_*`의 헤더는 연결의 주소가 `OTEL_EXPORTER_OTLP_*`의 주소와 같을 때만 붙는다. 토큰이나 전송 항목만 바꿔 저장하면 그대로 붙고, 테스트 전송에도 똑같이 붙는다. 콘솔에서 주소를 바꾼 뒤에도 쓰려면 환경 변수의 주소도 새 주소로 맞춘다.
+`TRACE_TENANT_*`의 헤더는 연결의 주소가 `OTEL_EXPORTER_OTLP_*`의 주소와 같을 때만 붙는다. 토큰이나 전송 항목만 바꿔 저장해도 그대로 붙고, 테스트 전송에도 똑같이 붙는다. 콘솔에서 주소를 바꾼 뒤에도 쓰려면 환경 변수의 주소도 새 주소로 맞춘다.
 
 `TRACE_TENANT_HEADERS_FILE` 형식(비밀이므로 저장소에 두지 않는다):
 

@@ -42,18 +42,18 @@ Backups of the database and the bucket contain all of the above; how long backup
 
 ### What the logs sent to a monitoring tool contain [#sent-logs]
 
-Once a connection sends logs, each line carries its time, level, service name, version, event name, trace id and a message Werft wrote in advance. Lines of workers and response servers carry the event name in place of the message. Beyond that, only the fields in this table are sent. Any other field stays in the server's standard output.
+Once a connection sends logs, each line carries its time, level, service name, version, event name, trace id and a message Werft wrote in advance. Lines of workers and response servers carry the event name in place of the message. Beyond that, only the fields in this table are sent. Any other field stays in the server's standard output. In the tool, field names start with `werft.` (for example, `werft.repository_id`).
 
 | What is sent | Field |
 | --- | --- |
 | Repository name | `repository_id` |
-| Host and port of an address an agent asked for | `host`, `to_host` |
-| Ids of workspaces, sessions and people, and of Slack channels and people | Fields whose name ends in `_id` or `_ids` |
+| Host and port of an address an agent asked for, blocked requests included | `host`, `to_host` |
+| Ids of workspaces, agents, sessions, people and so on, and of Slack channels and people | Fields whose name ends in `_id` or `_ids` |
 | Times | Fields whose name ends in `_at` |
 | Numbers, such as counts, costs and durations, and true or false | Any field |
 | The pattern of an API path (`/v1/sessions/:id`), not the address that was called | `route_template` |
 | Words set in advance by Werft | `action`, `backend`, `binding_kind`, `call_kind`, `channel_kind`, `decision`, `error_name`, `event_kind`, `handling`, `key_kind`, `kind`, `metric`, `mode`, `operation`, `outcome`, `pause_reason`, `previous_state`, `provider_ref`, `purpose`, `reason_code`, `retry_outcome`, `run_reason`, `setting`, `signal`, `start_outcome`, `state`, `status`, `termination_reason`, `turn_outcome`, `waited_on` |
-| Code, category and kind of an error, whether it is worth retrying, and the external service that failed with its own error code | `error` |
+| Code, category and kind of an error, whether it is worth retrying, the external service that failed with its own error code, and the codes and kinds of the errors that caused it | `error` (in the tool: `error.type`, `exception.type`, `werft.error.*`) |
 
 These are not sent:
 
