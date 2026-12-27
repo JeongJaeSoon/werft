@@ -4343,7 +4343,7 @@ describe("에이전트 상세", () => {
     for (const value of ["OLD_SECRET_NAME", "NEW_SECRET_NAME"])
       expect(dialog.textContent).not.toContain(value);
     expect(dialog.textContent).toContain(
-      `직전 설정 ${formatSettingLabel(older.label)}와 비교`,
+      `직전 설정(${formatSettingLabel(older.label)})과 비교`,
     );
     await user.click(within(dialog).getByRole("button", { name: "닫기" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
