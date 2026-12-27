@@ -1690,16 +1690,23 @@ jq -r "$q" "${directory}/$f"
         { name: "deploy/kind/upgrade.sh", conclusion: step },
       ],
     });
-    const release = "# 변경 기록\n\n## v0.1.2\n\ntext\n\n## v0.1.1\n\ntext\n";
+    const text = (...versions: string[]) =>
+      `# 변경 기록\n\n${versions.map((v) => `## ${v}\n\ntext\n`).join("\n")}`;
+    const release = text("v0.1.2", "v0.1.1", "v0.1.0");
     /**
      * Runs `release-auto.sh k8s-upgrade` at a commit whose CHANGELOG.md is
-     * `changelog`. Each call for the runs gets the next list (the last one
+     * `changelog`, after the tagged releases v0.1.0 and v0.1.1; `releases` is
+     * GitHub's list of them, null when it cannot be read. Each call for the runs gets the next list (the last one
      * again after that); a run without head_sha is of that commit.
      */
     const upgradeRun = (
       runs: UpgradeRun[][],
       jobs: Record<string, UpgradeJob[]>,
-      options: { changelog?: string; env?: Record<string, string> } = {},
+      options: {
+        changelog?: string;
+        env?: Record<string, string>;
+        releases?: { tag_name: string; draft: boolean }[] | null;
+      } = {},
     ) =>
       sandbox((directory) => {
         const repo = join(directory, "repo");
@@ -1723,6 +1730,22 @@ jq -r "$q" "${directory}/$f"
           return run.stdout.toString().trim();
         };
         git("init", "-q", "-b", "main");
+        git("remote", "add", "origin", ".");
+        const versions = ["v0.1.0", "v0.1.1"];
+        for (const [i, version] of versions.entries()) {
+          const listed = text(...versions.slice(0, i + 1).reverse());
+          writeFileSync(join(repo, "CHANGELOG.md"), listed);
+          git("add", "-A");
+          git("commit", "-q", "-m", version);
+          git("tag", version);
+        }
+        const releases =
+          options.releases === undefined
+            ? versions.map((tag_name) => ({ tag_name, draft: false }))
+            : options.releases;
+        if (releases) {
+          writeFileSync(join(directory, "releases"), JSON.stringify(releases));
+        }
         writeFileSync(join(repo, "CHANGELOG.md"), options.changelog ?? release);
         git("add", "-A");
         git("commit", "-q", "-m", "release");
@@ -1752,6 +1775,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 case "$path" in
+  repos/owner/repo/releases*) f=releases ;;
   */actions/workflows/k8s-upgrade.yml/runs*)
     n=$(cat "${directory}/runs-count" 2>/dev/null || echo 0)
     echo $((n + 1)) >"${directory}/runs-count"
@@ -1819,7 +1843,26 @@ jq -r "$q" "${directory}/$f"
       expect(result.out).toContain(
         "k8s-upgrade: the upgrade from v0.1.1 passed in run 42",
       );
-      expect(result.calls[0]).toContain(`head_sha=${result.head}`);
+      expect(result.calls[1]).toContain(`head_sha=${result.head}`);
+    });
+
+    test("the release before is the newest published one, and an unread list stops it", () => {
+      const runs = [[{ id: 42, status: "completed" }]];
+      const jobs = { "42": [job("upgrade from v0.1.0")] };
+      const first = { tag_name: "v0.1.0", draft: false };
+      for (const releases of [
+        [first],
+        [first, { tag_name: "v0.1.1", draft: true }],
+      ]) {
+        const result = upgradeRun(runs, jobs, { releases });
+        expect(result.out).toContain("the upgrade from v0.1.0 passed");
+        expect(result.code).toBe(0);
+      }
+      for (const releases of [null, []]) {
+        const result = upgradeRun(runs, jobs, { releases });
+        expect(result.code).toBe(1);
+        expect(result.err).toContain("found no release before");
+      }
     });
 
     test("waits for a run still going, and stops when it does not end", () => {
@@ -1878,15 +1921,9 @@ jq -r "$q" "${directory}/$f"
     });
 
     test("a CHANGELOG.md with no release under its top heading stops it", () => {
-      const result = upgradeRun(
-        [[]],
-        {},
-        {
-          changelog: "# 변경 기록\n\n## v0.1.0\n\ntext\n",
-        },
-      );
+      const result = upgradeRun([[]], {}, { changelog: text("v0.1.2") });
       expect(result.code).toBe(1);
-      expect(result.err).toContain("names no release under its top heading");
+      expect(result.err).toContain("found no release before");
       expect(result.calls).toEqual([]);
     });
   });

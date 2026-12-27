@@ -8,7 +8,8 @@
 # keeps a single waiting run and drops the rest. So a run does not deploy the
 # ref it was started on. It deploys what the site should be now:
 #   - the highest stable version (release-versions.ts) whose tag is a release
-#     (scripts/lib/release-tags.sh), or
+#     and whose GitHub Release is published (scripts/lib/release-tags.sh;
+#     images.yml starts pages.yml after it publishes), or
 #   - the commit of the latest manual run on main, an urgent docs fix, while
 #     that commit is newer on main than the release.
 # Every run reads both from what exists (the tags, and the run list, which
@@ -65,16 +66,19 @@ git fetch --quiet --force --tags origin "+refs/heads/main:refs/remotes/origin/ma
 
 # A tag can point anywhere; only a release of main was reviewed as one.
 tags="$(git tag --list 'v*')" || fail "could not list the tags"
+passed=""
 while :; do
   release="$(bun "${here}/release-versions.ts" latest <<<"$tags")" \
     || fail "could not pick the highest release"
   [ -n "$release" ] || break
-  state="$("${here}/../../scripts/lib/release-tags.sh" is "$release")" \
-    || fail "could not read tag ${release}"
+  state="$("${here}/../../scripts/lib/release-tags.sh" published "$release")" \
+    || fail "could not read the release ${release}"
   [ "$state" != release ] || break
   echo "::warning::${release} is not counted as a release: ${state#other: }"
+  passed=1
   tags="$(grep -vxF "$release" <<<"$tags" || true)"
 done
+[ -n "$release" ] || [ -z "$passed" ] || fail "none of the stable v* tags is a published release"
 target=""
 source=""
 if [ -n "$release" ]; then

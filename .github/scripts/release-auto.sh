@@ -28,7 +28,7 @@
 #           is the main push that skipped it for the PR run of its tree that
 #           passed it; none found stops the release, it is not run in its place
 #   k8s-upgrade  a k8s-upgrade.yml run of GITHUB_SHA passed the upgrade from
-#           the release before (the CHANGELOG.md heading under the top one);
+#           the published release before (release-tags.sh before-head);
 #           waits for one still going
 #   suite ONLY  a ci.yml push or manual run of GITHUB_SHA passed the suite
 #           ci.yml's `only=ONLY` runs (release_suites below)
@@ -386,15 +386,14 @@ k8s_smoke() {
   fail "no ci.yml push or manual run of ${sha} passed k8s-smoke; run ci.yml by hand with only=k8s-smoke on a ref at ${sha} (gh workflow run ci.yml --ref <main, or a branch at it> -f only=k8s-smoke), then re-run the failed jobs"
 }
 
-# The upgrade from the release before: the CHANGELOG.md heading under the top
-# one of GITHUB_SHA, the top one being the release made. k8s-upgrade.yml runs
+# The upgrade from the release before: the newest published one that does not
+# hold GITHUB_SHA, which is checked out. k8s-upgrade.yml chooses the same and runs
 # it on the main push of a release heading; a run still going is waited for
 # (K8S_UPGRADE_WAIT_SECONDS, default 1800). The pass is the upgrade step of
 # the job named for that release, in its newest attempt.
 k8s_upgrade() {
   local sha="${GITHUB_SHA:?}" from deadline runs id status lines conclusion passed going
-  from="$(headings "$sha" | sed -n 2p)"
-  [ -n "$from" ] || fail "CHANGELOG.md of ${sha} names no release under its top heading to upgrade from"
+  from="$(bash "$tags_script" before-head)" || fail "found no release before ${sha} to upgrade from"
   deadline=$((SECONDS + ${K8S_UPGRADE_WAIT_SECONDS:-1800}))
   while :; do
     runs="$(gh api "repos/${repo}/actions/workflows/k8s-upgrade.yml/runs?head_sha=${sha}&per_page=100" \

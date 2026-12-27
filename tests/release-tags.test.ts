@@ -143,11 +143,42 @@ test.each<[string, string, () => void, string]>([
   expect(ask("others")).toStartWith(`${tag}: `);
 });
 
-test("before-head passes over a release that holds HEAD", () => {
+/** `env` with a gh whose list of Releases is `releases`, or fails on null. */
+const withReleases = (
+  releases: Record<string, "draft" | "published"> | null,
+) => {
+  const bin = directory();
+  const list = Object.entries(releases ?? {}).map(([tag_name, is]) => ({
+    tag_name,
+    draft: is === "draft",
+  }));
+  writeFileSync(join(bin, "releases"), JSON.stringify(list));
+  writeFileSync(
+    join(bin, "gh"),
+    releases === null
+      ? "#!/usr/bin/env bash\necho 'gh: HTTP 502' >&2\nexit 1\n"
+      : `#!/usr/bin/env bash
+[[ "$*" == "api --paginate repos/o/r/releases?"* ]] || exit 9
+jq -r "\${!#}" "${bin}/releases"
+`,
+    { mode: 0o755 },
+  );
+  return ["env", `PATH=${bin}:${Bun.env.PATH}`, "GH_REPO=o/r"];
+};
+
+test("before-head passes over a release that holds HEAD, and one that is not published", () => {
   byRun("v0.3.0");
   const clone = directory();
   git(clone, "clone", "-q", `file://${origin}`, ".");
-  expect(run(clone, script, "before-head").out).toBe("v0.2.0");
+  const before = (releases: Parameters<typeof withReleases>[0]) =>
+    run(clone, ...withReleases(releases), script, "before-head");
+  const older = { "v0.1.0": "published", "v0.3.0": "published" } as const;
+  expect(before({ ...older, "v0.2.0": "published" }).out).toBe("v0.2.0");
+  expect(before(older).out).toBe("v0.1.0");
+  expect(before({ ...older, "v0.2.0": "draft" }).out).toBe("v0.1.0");
+  for (const none of [null, {}, { "v0.3.0": "published" } as const]) {
+    expect(before(none)).toMatchObject({ code: 1, out: "" });
+  }
   expect(run(clone, script, "newest").out).toBe("v0.3.0");
 });
 
@@ -167,13 +198,28 @@ test("the upgrade test starts from the release before, not from a tag passed ove
   const step = Object.values(jobs)
     .flatMap((job) => job.steps)
     .find(({ id }) => id === "from");
-  const { code, out } = run(
-    clone,
-    ...["env", "EVENT=push", "WANT=previous", "RELEASING=v0.3.0"],
-    `GITHUB_OUTPUT=${join(clone, "output")}`,
-    ...["bash", "-ec", step?.run ?? "exit 64"],
-  );
-  expect([code, out]).toEqual([0, 'from: ["v0.2.0"]']);
+  const from = (releases: Parameters<typeof withReleases>[0]) =>
+    run(
+      clone,
+      ...withReleases(releases),
+      ...["EVENT=push", "WANT=previous", "RELEASING=v0.3.0"],
+      `GITHUB_OUTPUT=${join(clone, "output")}`,
+      ...["bash", "-ec", step?.run ?? "exit 64"],
+    );
+  // A Release somebody made does not make its tag count.
+  const made = {
+    "v9.9.9": "published",
+    "v0.3.0": "published",
+    "v0.1.0": "published",
+  } as const;
+  expect(from({ ...made, "v0.2.0": "published" })).toMatchObject({
+    code: 0,
+    out: 'from: ["v0.2.0"]',
+  });
+  expect(from(made).out).toBe('from: ["v0.1.0"]');
+  const unread = from(null);
+  expect(unread.code).toBe(1);
+  expect(unread.err).toContain("could not list the releases");
 });
 
 test("a remote that cannot be read is no answer", () => {

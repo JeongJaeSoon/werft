@@ -7,7 +7,10 @@
 #                            with main as it was at COMMIT
 #   release-tags.sh newest   prints the newest version of this checkout's
 #                            CHANGELOG.md that is a release, and has its tag here
-#   release-tags.sh before-head  the same, of those that do not hold HEAD
+#   release-tags.sh published TAG  the same as `is`, but a release only once its
+#                            GitHub Release is published (GH_REPO, GH_TOKEN)
+#   release-tags.sh before-head  the same as `newest`, of the published ones
+#                            that do not hold HEAD
 #   release-tags.sh others   a line for each v* tag of origin passed over: one
 #                            of no version in CHANGELOG.md, or one that would
 #                            stand before the newest release
@@ -107,6 +110,18 @@ classify() {
   fi
 }
 
+# `classify`, where a version whose Release is absent or a draft is no release.
+published=""
+classify_published() {
+  classify "$1"
+  [ "$state" = release ] || return 0
+  if [ -z "$published" ]; then
+    published="$(gh api --paginate "repos/${GH_REPO:?}/releases?per_page=100" \
+      --jq '.[] | select(.draft == false) | .tag_name')" || die "could not list the releases"
+  fi
+  grep -qxF "$1" <<<"$published" || state="other: its Release is not published"
+}
+
 versions() {
   sed -n 's/^## \(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$/\1/p' CHANGELOG.md
 }
@@ -114,12 +129,13 @@ versions() {
 newest() {
   local version
   for version in $(versions); do
-    classify "$version"
+    if [ "${1:-}" = before-head ]; then classify_published "$version"; else classify "$version"; fi
     [ "$state" = release ] || continue
     if [ "${1:-}" = before-head ] && git merge-base --is-ancestor HEAD "$commit"; then continue; fi
     echo "$version"
     return 0
   done
+  [ "${1:-}" != before-head ] || die "no version of CHANGELOG.md before $(git rev-parse HEAD) has a release tag and a published Release"
   die "no version of CHANGELOG.md has a release tag"
 }
 
@@ -145,11 +161,15 @@ case "${1:-}" in
     classify "${2:?}"
     echo "$state"
     ;;
+  published)
+    classify_published "${2:?}"
+    echo "$state"
+    ;;
   newest) newest ;;
   before-head) newest before-head ;;
   others) others ;;
   *)
-    echo "usage: release-tags.sh is TAG [COMMIT] | newest | before-head | others" >&2
+    echo "usage: release-tags.sh is TAG [COMMIT] | published TAG | newest | before-head | others" >&2
     exit 2
     ;;
 esac
