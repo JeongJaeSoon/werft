@@ -10,7 +10,10 @@ import {
   type SpawnedProcess,
   type SpawnOptions,
 } from "@anthropic-ai/claude-agent-sdk";
-import { WERFT_MCP_SERVER } from "@werft-ai/contracts";
+import {
+  THREAD_POST_REQUEST_TOOL,
+  WERFT_MCP_SERVER,
+} from "@werft-ai/contracts";
 import type {
   RuntimeProcessObserver,
   ToolDecisionObserver,
@@ -397,6 +400,8 @@ export function buildSdkOptions(
       cwd: config.cwd,
       permissionMode: config.permissionMode,
       trusted: trustedTools.size > 0,
+      // Only a session attached to a thread has the tool that posts there.
+      attached: config.tools.includes(THREAD_POST_REQUEST_TOOL),
       allowedTools: ruleAllowed,
       ...(werftResources.length === 0
         ? {}

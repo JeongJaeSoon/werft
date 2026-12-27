@@ -66,6 +66,8 @@ export function modeSettings(input: {
   cwd: string;
   permissionMode: string | undefined;
   trusted: boolean;
+  /** The session is attached to a channel's thread. */
+  attached?: boolean;
   allowedTools: Iterable<string>;
   resourceServer?: string;
 }) {
@@ -85,7 +87,10 @@ export function modeSettings(input: {
   };
   const permissions = rules.allow.length === 0 ? {} : { permissions: rules };
   if (input.permissionMode === "auto") {
-    return { ...permissions, autoMode: platformAutoMode(input.trusted) };
+    return {
+      ...permissions,
+      autoMode: platformAutoMode(input.trusted, input.attached),
+    };
   }
   return permissions;
 }

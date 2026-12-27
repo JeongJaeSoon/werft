@@ -11,8 +11,15 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PERMISSION_MODE_VALUES } from "@werft-ai/contracts";
-import { PLATFORM_AUTO_MODE, TRUSTED_PLATFORM_AUTO_MODE } from "./auto-mode.ts";
+import {
+  PERMISSION_MODE_VALUES,
+  THREAD_POST_REQUEST_TOOL,
+} from "@werft-ai/contracts";
+import {
+  ATTACHED_PLATFORM_AUTO_MODE,
+  PLATFORM_AUTO_MODE,
+  TRUSTED_PLATFORM_AUTO_MODE,
+} from "./auto-mode.ts";
 import type { ClaudeRuntimeConfig } from "./config.ts";
 import { engineGuardPath, waitForEngineGuard } from "./engine-guard.ts";
 import { MirrorProgress } from "./mirror-progress.ts";
@@ -1124,6 +1131,18 @@ describe("Claude SDK adapter options", () => {
         hooks,
       ).settings as { autoMode: typeof PLATFORM_AUTO_MODE };
       expect(full.autoMode).toBe(PLATFORM_AUTO_MODE);
+    });
+
+    test("[보안] a session attached to a thread is judged by the rule for every place others read", () => {
+      const attached = buildSdkOptions(
+        {
+          ...untrusted,
+          tools: [...untrusted.tools, THREAD_POST_REQUEST_TOOL],
+          permissionMode: "auto",
+        },
+        { onPermission: async () => ({ behavior: "allow" as const }) },
+      ).settings as { autoMode: typeof PLATFORM_AUTO_MODE };
+      expect(attached.autoMode).toBe(ATTACHED_PLATFORM_AUTO_MODE);
     });
   });
 
