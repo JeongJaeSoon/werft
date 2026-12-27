@@ -1,8 +1,14 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, jest, test } from "bun:test";
+import { EventEmitter } from "node:events";
 import type { MonitoringSignal } from "@werft-ai/contracts";
 import type { OpenMonitoringRecord } from "@werft-ai/db";
-import { createLogger, processResource } from "@werft-ai/observability";
+import {
+  createLogger,
+  processResource,
+  traceQueries,
+} from "@werft-ai/observability";
 import { createOtelTracer } from "@werft-ai/observability/otel";
+import type { Family } from "../metrics/families.ts";
 import { recordingLogger } from "../testing/listener-refusal.ts";
 import { fakeReceivers, PRIVATE_ADDRESS } from "../testing/monitoring.ts";
 import type { EnvironmentCollector } from "./delivery.ts";
@@ -46,6 +52,7 @@ function process(
   const state = {
     connection,
     outcomes: [] as { signal: string; reason: string | null }[],
+    families: [] as Family[],
   };
   const pipeline = createMonitoringPipeline({
     local,
@@ -85,7 +92,7 @@ function process(
         deliver: net.deliverFrom(environment),
         environment,
         sharedFamilies: async () => [],
-        ownFamilies: () => [],
+        ownFamilies: () => state.families,
       }),
   };
 }
@@ -202,5 +209,102 @@ test("the environment's collector is sent each workspace's spans apart, under it
     expect(net.received.map(({ headers }) => headers["x-scope-orgid"])).toEqual(
       endpoint === ENDPOINT ? ["w1", "w2", "install"] : [undefined],
     );
+  }
+});
+
+const FROM_ENVIRONMENT = {
+  OTEL_TRACES_EXPORTER: "otlp",
+  OTEL_EXPORTER_OTLP_ENDPOINT: ENDPOINT,
+};
+
+test.each([
+  ["set in the console", null],
+  ["carried from the environment", environmentCollector(FROM_ENVIRONMENT)],
+])(
+  "a connection %s is told how many statements ran, and each slow one alone",
+  async (_, environment) => {
+    const { net, tracer, pipeline, start } = process(
+      connectionOf(["traces"], {
+        environmentUrl: environment && `${ENDPOINT}/v1/traces`,
+      }),
+      environment,
+    );
+    const pool = traceQueries(new EventEmitter(), tracer, 50);
+    const client = {
+      query: (sql: string) => Bun.sleep(sql.includes("pg_sleep") ? 80 : 0),
+    };
+    pool.emit("connect", client);
+    await start();
+    await tracer.withSpan(
+      "GET /v1/sessions",
+      { kind: "server", parent: "root" },
+      async () => {
+        for (const sql of [
+          "SELECT quick",
+          "SELECT quick",
+          "SELECT pg_sleep($1)",
+        ])
+          await client.query(sql);
+      },
+    );
+    await pipeline.close();
+    const sent = net.received.map(({ body }) => textOf(body)).join("");
+    expect(sent).toContain("werft.db.query_count");
+    expect(sent).toContain("SELECT pg_sleep($1)");
+    expect(sent).not.toContain("SELECT quick");
+  },
+);
+
+test("sending goes on by itself once a receiver that failed every signal answers again", async () => {
+  jest.useFakeTimers();
+  try {
+    const { net, state, logger, tracer, start } = process(
+      connectionOf(["logs", "metrics", "traces"]),
+    );
+    state.families = [
+      {
+        name: "sessions_open",
+        type: "gauge",
+        help: "",
+        samples: [{ labels: {}, value: 1 }],
+      },
+    ];
+    const later = async (seconds: number) => {
+      for (let at = 0; at < seconds; at += 1) {
+        if (at % 10 === 0) {
+          logger.info("line");
+          await tracer.withSpan(
+            "werft.turn",
+            { kind: "internal", parent: "root" },
+            async () => {},
+          );
+        }
+        jest.advanceTimersByTime(1_000);
+        for (let turn = 0; turn < 50; turn += 1) await Promise.resolve();
+      }
+    };
+    const last = () =>
+      Object.fromEntries(
+        state.outcomes.map(({ signal, reason }) => [signal, reason]),
+      );
+    net.answer = () => new Response(null, { status: 503 });
+    await start();
+    await later(180);
+    expect(last()).toEqual({
+      logs: "receiver_error",
+      metrics: "receiver_error",
+      traces: "receiver_error",
+    });
+    net.answer = () => new Response(null, { status: 200 });
+    net.received.length = 0;
+    await later(90);
+    expect(last()).toEqual({ logs: null, metrics: null, traces: null });
+    expect(new Set(net.received.map(({ url }) => url))).toEqual(
+      new Set(
+        ["logs", "metrics", "traces"].map((one) => `${ENDPOINT}/v1/${one}`),
+      ),
+    );
+  } finally {
+    jest.useRealTimers();
   }
 });
