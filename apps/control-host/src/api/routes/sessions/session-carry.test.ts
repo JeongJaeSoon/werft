@@ -327,6 +327,8 @@ describe("what goes along", () => {
     expect((await detail(world.asker, second)).carried_from?.session_id).toBe(
       first,
     );
+    await restart(first as SessionId);
+    expect(await wouldTake(world.asker, first)).toEqual([]);
   });
 });
 

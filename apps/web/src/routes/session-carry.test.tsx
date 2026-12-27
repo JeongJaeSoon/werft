@@ -303,6 +303,8 @@ describe("나만 보는 세션", () => {
       ),
     );
     await screen.findByRole("link", { name: GO });
+    // The way stands beside who sees it, which is read apart.
+    await screen.findAllByText("나만 보기");
     expect(screen.queryByRole("link", { name: TO_TEAM })).toBeNull();
     expect(screen.queryByRole("button", { name: TO_TEAM })).toBeNull();
   });
