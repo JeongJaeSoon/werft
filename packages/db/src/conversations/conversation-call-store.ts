@@ -66,6 +66,7 @@ import {
   conversationReplyDedupeKey,
   heardListen,
   openSlackRequestMark,
+  postHanded,
   recordSlackPostAuthors,
   takeJudgmentForTurn,
 } from "../surface/index.ts";
@@ -948,6 +949,18 @@ export function createPostgresConversationCalls(
               FOR SHARE OF b`),
           );
           if (binding === undefined) return { outcome: "no_binding" };
+          // A person's emoji gave the post to an agent: its answer is the one.
+          const handed = rowsOf(
+            await tx.execute(sql`
+              SELECT 1 FROM conversation_judgments j
+              WHERE j.id = ${input.judgmentId}::uuid AND ${postHanded({
+                workspaceId: sql`j.workspace_id`,
+                teamId: sql`j.slack_team_id`,
+                channelId: sql`j.slack_channel_id`,
+                ts: sql`j.target_ts`,
+              })}`),
+          );
+          if (handed.length > 0) return { outcome: "handed" };
           await tx.insert(conversationTurns).values({
             id: input.turnId,
             workspaceId: input.workspaceId,

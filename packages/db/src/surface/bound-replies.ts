@@ -44,6 +44,7 @@ import {
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { emergencyStopHolds } from "./emergency-stop-hold.ts";
+import { handedPostTaken } from "./handed-posts.ts";
 import { showsProgressMessage } from "./link-posting.ts";
 import { m1GateOpenForWrite } from "./m1-judgments.ts";
 
@@ -465,6 +466,20 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
         // The Way turn replied: one post, one answer, whatever the rollout is now.
         if (rowsOf(await tx.execute(answeredOf(reply))).length > 0) {
           return "quiet";
+        }
+        // A person's emoji gave it to an agent, whose ask holds it whole.
+        if (reply.mentioned !== true) {
+          const [post] = rowsOf<{ handed: boolean }>(
+            await tx.execute(
+              sql`SELECT ${handedPostTaken({
+                workspaceId: sql`${reply.workspaceId}::uuid`,
+                teamId: sql`${reply.teamId}::text`,
+                channelId: sql`${reply.channelId}::text`,
+                ts: sql`${reply.ts}::text`,
+              })} AS handed`,
+            ),
+          );
+          if (post?.handed === true) return "quiet";
         }
         // Before the agent's row, as every holder of both: the hold below
         // reads the workspace's stop under this share.

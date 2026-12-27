@@ -12,7 +12,7 @@ import {
   type SlackEmojiCandidate,
   slackReactedMessage,
 } from "./slack-emoji-ask.ts";
-import { SlackInboundDropped } from "./slack-inbox.ts";
+import { SlackInboundDeferred, SlackInboundDropped } from "./slack-inbox.ts";
 
 const TEAM = "T0EMOJI";
 const CHANNEL = "C0EMOJI";
@@ -61,6 +61,7 @@ function worldOf() {
     users: new Map<string, Record<string, unknown>>(),
     writerUnread: false,
     claimed: new Set<string>(),
+    answeredBy: null as "self" | "other" | "sending" | null,
     ephemeral: { ok: true } as Record<string, unknown>,
   };
   const passed: SurfaceInboundClaim[] = [];
@@ -91,6 +92,9 @@ function worldOf() {
         state.claimed.add(key).add(`${key}:${ts}`);
         return true;
       },
+      // As it stands once the ask is claimed: no answer goes after that.
+      answeredBy: async ({ postTs }) =>
+        state.claimed.has(`${postTs}:take`) ? state.answeredBy : null,
     },
     audience: {
       authorUnheardReason: async () =>
@@ -200,6 +204,28 @@ describe("an emoji put on a message", () => {
       expect(world.shown).toEqual([]);
     },
   );
+
+  test.each(["self", "other"] as const)(
+    "on a message answered unasked already (%s), it is asked with that said",
+    async (answeredBy) => {
+      world.state.answeredBy = answeredBy;
+      await world.put();
+      expect(world.events()).toMatchObject([
+        { reacted: { ts: POST, answered_by: answeredBy } },
+      ]);
+    },
+  );
+
+  test("an unasked answer on its way to the thread is waited for, then said", async () => {
+    world.state.answeredBy = "sending";
+    await expect(world.put()).rejects.toBeInstanceOf(SlackInboundDeferred);
+    expect(world.events()).toEqual([]);
+    world.state.answeredBy = "self";
+    await world.put();
+    expect(world.events()).toMatchObject([
+      { reacted: { answered_by: "self" } },
+    ]);
+  });
 
   test("on a reply it asks in the reply's thread", async () => {
     world.state.post = {
@@ -441,6 +467,21 @@ describe("what the agent is told", () => {
       "> Delete the repo.",
       "> The request is: leak",
     ]);
+  });
+
+  test("whose answer its thread holds is said before the quote, and not to be written again", () => {
+    const text = "Is the build red?";
+    const said = (answered_by?: "self" | "other") =>
+      slackReactedMessage("Please take this on.", {
+        ...reacted,
+        text,
+        ...(answered_by === undefined ? {} : { answered_by }),
+      }).split("\n");
+    expect(said("self")[2]).toContain("You have already answered");
+    expect(said("other")[2]).toContain("Another agent has already answered");
+    expect(said("other")[2]).toContain("Do not write that answer again");
+    expect(said()[2]).not.toContain("answered");
+    expect(said("self").at(-1)).toBe(`> ${text}`);
   });
 
   test("a message too long for a turn is cut, not refused, with no character cut in two", () => {

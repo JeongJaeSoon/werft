@@ -4,8 +4,11 @@ import {
   type SlackEmojiAsk,
 } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
+import { topicIdHidden } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { replyKeyOf } from "./conversation-replies.ts";
+import { ASK_MINUTES } from "./handed-posts.ts";
 import { slackAppCanSql } from "./slack-app-features.ts";
 import { askedSession } from "./slack-request-marks.ts";
 
@@ -36,9 +39,6 @@ type Post = {
   teamId: string;
   channelId: string;
 };
-
-/** Long enough for an ask to have become work, or come to nothing. */
-const ASK_MINUTES = 10;
 
 /** What a person's emoji on a message is looked up and kept by. */
 export function createPostgresSlackEmojiStore(db: Database) {
@@ -145,6 +145,41 @@ export function createPostgresSlackEmojiStore(db: Database) {
           WHERE ${key}`);
         return true;
       });
+    },
+
+    /**
+     * Who has answered the message in its thread with no one asking: the agent
+     * itself or another. `sending`: such an answer is on its way to Slack now.
+     * Read once the ask is claimed, as no other such answer goes from then on.
+     */
+    async answeredBy(
+      input: Post & { postTs: string; agentId: string },
+    ): Promise<"self" | "other" | "sending" | null> {
+      const rows = rowsOf<{ self: boolean; sending: boolean }>(
+        await db.execute(sql`
+          SELECT o.agent_id = ${input.agentId}::uuid AS self,
+            o.status = 'sending' AND o.lease_expires_at > now() AS sending
+          FROM agents a
+          JOIN conversation_judgments j ON j.agent_id = a.id
+            AND j.slack_team_id = ${input.teamId}
+            AND j.slack_channel_id = ${input.channelId}
+            AND j.target_ts = ${input.postTs} AND j.turn_id IS NOT NULL
+          JOIN slack_outbox o
+            ON o.dedupe_key = ${replyKeyOf(sql`j.turn_id`)}
+          WHERE a.workspace_id = ${input.workspaceId}::uuid
+            AND (o.status = 'sent'
+              OR (o.status = 'sending' AND o.lease_expires_at > now()))
+            AND NOT EXISTS (
+              SELECT 1 FROM deleted_sources d
+              WHERE d.workspace_id = a.workspace_id
+                AND d.team_id = j.slack_team_id
+                AND d.channel_id = o.channel_id AND d.ts = o.slack_ts)
+            AND NOT ${topicIdHidden(sql`(SELECT t.topic_id
+              FROM conversation_turns t WHERE t.id = j.turn_id)`)}`),
+      );
+      if (rows.length === 0) return null;
+      if (rows.some((row) => row.sending)) return "sending";
+      return rows.some((row) => row.self) ? "self" : "other";
     },
 
     /**

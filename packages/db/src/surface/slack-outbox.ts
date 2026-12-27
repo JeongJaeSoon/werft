@@ -161,6 +161,7 @@ import {
   ofSilencedTurn,
   stopCovers,
 } from "./emergency-stop-hold.ts";
+import { unaskedOfHanded } from "./handed-posts.ts";
 import { ANSWER_LATE_CODE, lateAnswer, lateTried } from "./late-answers.ts";
 import {
   AFTER_TURN_CLOSED_LINK_GRACE,
@@ -345,6 +346,7 @@ const addressed = (
     WHERE ${stopCovers(row)} AND b.emergency_stopped_at IS NOT NULL
   ))
   AND NOT ${ofSilencedTurn(row)}
+  AND NOT ${unaskedOfHanded(row)}
   AND NOT ${lateOfGone(row)}
   AND ${lateAnswer(row, expression(sql`${row}.session_id`))} IS NULL
   AND (${row}.kind <> 'channel_notice' OR ${channelNoticeCurrent(row, noticeVersions)})
@@ -2269,8 +2271,10 @@ export function createPostgresSlackOutboxStore(
               fenced(fence),
               eq(t.status, "pending"),
               sql`${t.leaseExpiresAt} > now()`,
-              // Silenced since the claim: left for closeUnaddressed to end.
+              // Silenced, or its post handed to an agent, since the claim:
+              // left for closeUnaddressed to end.
               sql`NOT ${ofSilencedTurn(outboxRow('"slack_outbox"'))}`,
+              sql`NOT ${unaskedOfHanded(outboxRow('"slack_outbox"'))}`,
             ),
           )
           .for("update");
