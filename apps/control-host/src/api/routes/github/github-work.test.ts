@@ -41,6 +41,7 @@ import {
 import { releasePolicy } from "@werft-ai/platform/testing/github";
 import { inProcessPushScanner } from "@werft-ai/platform/testing/push-scan";
 import { type FakeGitHub, startFakeGitHub } from "@werft-ai/testkit";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import { hashApiKey } from "../../keys.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import { bearerFor } from "../../test-support/bearer.ts";
@@ -1202,7 +1203,7 @@ describe("reviewing a pull request", () => {
 
   test("a body with a mention and a secret-shaped value reaches GitHub cleaned", async () => {
     const target = app();
-    const pat = `${["gh", "p"].join("")}_${crypto.randomUUID().replaceAll("-", "")}`;
+    const pat = fakeSecret("github-pat");
     const sent = await review(target, {
       event: "COMMENT",
       commit_id: COMMIT,

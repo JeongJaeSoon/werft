@@ -18,12 +18,12 @@ import {
 } from "@werft-ai/platform";
 import { gitPushGrantKeyOf, routeGitPush } from "../api/egress/git-push.ts";
 import { wireGitPusher } from "./github-api.ts";
-import { gitleaksPushScanner, gitleaksTextScanner } from "./gitleaks.ts";
 import { pushSpaceFromEnv } from "./push-space.ts";
+import { pushSecretScanner, textSecretScanner } from "./secret-scan.ts";
 
 /** The check of the text a tool call or the API writes on GitHub. */
 export const wireWrittenTextCheck = (logger: StructuredLogger) =>
-  createWrittenTextCheck({ scanner: gitleaksTextScanner(), logger });
+  createWrittenTextCheck({ scanner: textSecretScanner(), logger });
 
 type SenderDeps = Parameters<typeof createPushSender>[0];
 type PolicyDeps = Parameters<typeof createSessionPushPolicy>[0];
@@ -47,7 +47,7 @@ export function wirePushes(
   const pusher = wireGitPusher({
     ...deps.git,
     roomOf: space.roomOf,
-    scanner: gitleaksPushScanner(),
+    scanner: pushSecretScanner(),
   });
   const branches = createPostgresAgentPushedBranches(db);
   const targets = createPostgresPushTargets(db);

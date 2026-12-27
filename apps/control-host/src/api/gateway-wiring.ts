@@ -14,7 +14,7 @@ import type {
   createWorkerGateway,
   RepositorySkillGate,
 } from "@werft-ai/platform";
-import { gitleaksScanner } from "../wiring/gitleaks.ts";
+import { skillSecretScanner } from "../wiring/secret-scan.ts";
 import { skillGateProcess } from "../wiring/skill-gate.ts";
 import { skillGateHosts } from "./egress/egress-allowlist.ts";
 import { egressCaStoreOf } from "./egress/egress-ca.ts";
@@ -96,7 +96,7 @@ export function skillGateModules(
 export function repositorySkillGate(db: Database): RepositorySkillGate {
   return {
     runner: skillGateProcess(),
-    secrets: gitleaksScanner(),
+    secrets: skillSecretScanner(),
     allowedHosts: skillGateHosts(db),
     pythonModules: skillGateModules(db),
   };
