@@ -10,18 +10,24 @@ The web console at "/" is a Prefix that would also match /internal, so a
 /internal rule ahead of it answers 404 from the ALB itself
 (alb.ingress.kubernetes.io/actions.*). The AWS Load Balancer Controller
 ranks a longer Prefix ahead of a shorter one, so /internal wins over "/".
+Another controller has no such answer of its own: some drop a rule without a
+backend and send /internal by "/". There the api answers it, whose public
+port has no /internal route (listeners.ts).
 */}}
 {{- $paths := list (list "/v1" "Prefix") (list "/v1/slack/events" "Prefix") (list "/v1/slack/interactions" "Prefix") (list "/docs" "Prefix") (list "/healthz" "Exact") (list "/readyz" "Exact") }}
 {{- $blockInternal := "block-internal" }}
 {{- $annotations := deepCopy (.Values.ingress.annotations | default dict) }}
 {{- if .Values.ingress.console.enabled }}
-{{- if ne .Values.ingress.className "alb" }}{{ fail "ingress.console.enabled needs ingress.className alb: other controllers do not answer /internal with the ALB's 404" }}{{ end }}
+{{- if not .Values.ingress.className }}{{ fail "ingress.console.enabled needs ingress.className: name the controller that serves the console (alb, traefik, nginx, ...)" }}{{ end }}
 {{- /* Each of these can send a request past the /internal 404 to the api. */}}
 {{- range $key, $_ := $annotations }}
 {{- if or (regexMatch "^alb\\.ingress\\.kubernetes\\.io/(actions|conditions|transforms|group)\\." $key) (eq $key "kubernetes.io/ingress.class") }}{{ fail (printf "ingress.annotations must not set %s while ingress.console.enabled: it can route /internal past the ALB's 404" $key) }}{{ end }}
 {{- end }}
-{{- $paths = append (prepend $paths (list "/internal" "Prefix" $blockInternal)) (list "/" "Prefix") }}
+{{- $paths = append $paths (list "/" "Prefix") }}
+{{- if eq .Values.ingress.className "alb" }}
+{{- $paths = prepend $paths (list "/internal" "Prefix" $blockInternal) }}
 {{- $_ := set $annotations (printf "alb.ingress.kubernetes.io/actions.%s" $blockInternal) (dict "type" "fixed-response" "fixedResponseConfig" (dict "contentType" "text/plain" "statusCode" "404") | toJson) }}
+{{- end }}
 {{- end }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress

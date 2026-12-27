@@ -5,6 +5,8 @@ import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
   json,
+  KEY_SERVICE_SAID,
+  keyServiceError,
   me,
   memberMe,
   USER_ID,
@@ -295,6 +297,18 @@ describe("워크스페이스 MCP 서버", () => {
       await screen.findByText(/콘솔 주소\(CONSOLE_ORIGIN\)가 설정되지 않아/),
     ).toBeDefined();
     expect(left).toEqual([]);
+  });
+
+  test("a start the key service stopped says so", async () => {
+    renderAt(PAGE, {
+      ...routes([oauthServer({ connection: UNCONNECTED })]),
+      [`POST ${LIST}/${WIKI}/oauth/start`]: () => keyServiceError(),
+    });
+    const user = await setupUser();
+    await user.click(
+      within(await pageOf("wiki")).getByRole("button", { name: "wiki 연결" }),
+    );
+    expect(await screen.findByText(KEY_SERVICE_SAID)).toBeDefined();
   });
 
   test("register discovers first, then sends the name and scope", async () => {

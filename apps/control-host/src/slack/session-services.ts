@@ -16,7 +16,7 @@ import {
   agentReleaseReaders,
   createSessionService,
   type registryCatalog,
-  type SecretKey,
+  type SecretBox,
 } from "@werft-ai/platform";
 import type { Pool } from "pg";
 import { extensionDepsFor } from "../api/extension-deps.ts";
@@ -37,7 +37,7 @@ export function slackSessionServices(deps: {
   pool: Pick<Pool, "connect">;
   environment: Readonly<Record<string, string | undefined>>;
   logger: StructuredLogger;
-  secretKey: SecretKey;
+  secretKey: SecretBox;
   slackApiUrl?: string;
   fetch?: typeof fetch;
   catalog: ReturnType<typeof registryCatalog>;

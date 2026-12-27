@@ -4,6 +4,7 @@ import type { ApiErrorCode } from "@werft-ai/contracts";
 import {
   addEgressAccessBatch,
   createPostgresApiConnectionRequests,
+  createPostgresEgressCaStore,
   createPostgresEgressForwardBinding,
   createPostgresEgressForwardMark,
   createPostgresEgressForwardRead,
@@ -25,18 +26,16 @@ import {
   egressClientAddressOf,
   type GitHubGate,
   hashToken,
-  type SecretKey,
+  type SecretBox,
   type SessionToolsGate,
   signEgressLeaf,
 } from "@werft-ai/platform";
 import { z } from "zod";
-import { loadSecretKey } from "../catalog-config.ts";
 import { listenerProblem } from "../listener-problem.ts";
 import {
   createEgressAccessHandler,
   EGRESS_ACCESSES_PATH,
 } from "./egress-accesses.ts";
-import { egressCaStoreOf, keyReadOnce } from "./egress-ca.ts";
 import {
   createEgressConnectionRequestHandler,
   EGRESS_CONNECTION_REQUEST_PATH,
@@ -376,8 +375,7 @@ export function routeEgressReports(
     installationHosts: () => Promise<readonly string[] | null>;
     /** Where the object store route sends; null with checkpoints off. */
     objectStoreUrl: string | null;
-    /** Left out, this process's master key (`egressCaStoreOf`). */
-    secretKey?: SecretKey | undefined;
+    secretKey: SecretBox;
     tools: SessionToolsGate;
     github: Pick<GitHubGate, "sessionGrant">;
   },
@@ -405,9 +403,8 @@ export function routeEgressReports(
       }),
   });
   const forward = createEgressForwardHandler({ service, logger, token });
-  const authorities = egressCaStoreOf(db, deps.secretKey);
-  const own = keyReadOnce(() => loadSecretKey(process.env));
-  const masterKey = () => deps.secretKey ?? own();
+  const masterKey = () => deps.secretKey;
+  const authorities = createPostgresEgressCaStore(db, masterKey);
   const connectionRequest = createEgressConnectionRequestHandler({
     answer: createApiConnectionRequestService({
       store: createPostgresApiConnectionRequests(db, masterKey, logger),

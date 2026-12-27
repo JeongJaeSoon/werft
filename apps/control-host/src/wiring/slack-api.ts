@@ -54,7 +54,7 @@ import {
   type DeletionRecords,
   type RoutineThreadFinder,
   resolveAgentRelease,
-  type SecretKey,
+  type SecretBox,
   type SecretStore,
   type SessionCatalogView,
   type SessionPlaceObserver,
@@ -552,7 +552,7 @@ export interface SlackServicesStageDeps {
 /** The stores by which an app is removed: by Slack's event, or in the console. */
 export const slackRemovalStores = (
   db: Database,
-  key: SecretKey,
+  key: SecretBox,
   deletionRecords: DeletionRecords,
 ) => ({
   apps: createPostgresSlackAppStore(db, key, deletionRecords),

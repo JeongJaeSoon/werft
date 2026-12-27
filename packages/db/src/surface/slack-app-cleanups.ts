@@ -1,6 +1,7 @@
 import {
+  type KeysAtHand,
+  type SecretBox,
   SecretDecryptError,
-  type SecretKey,
   type SecretSlot,
   type SurfaceAppCleanupStore,
   type SurfaceAppCleanupTry,
@@ -9,7 +10,11 @@ import { and, asc, eq, isNull, lte } from "drizzle-orm";
 import { DB_NOW, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { slackAppCleanups, slackApps } from "../schema.ts";
-import { deleteSecretInTx, readSecretInTx } from "../secrets/index.ts";
+import {
+  deleteSecretInTx,
+  readSecretInTx,
+  secretTransaction,
+} from "../secrets/index.ts";
 import { mergeReceiptResult } from "../sessions/index.ts";
 
 /** Longer than the Slack calls of one try, each with its own timeout. */
@@ -30,11 +35,11 @@ const botTokenSlot = (row: {
  */
 async function takeBotToken(
   tx: Database,
-  key: SecretKey,
+  keys: KeysAtHand,
   app: { workspaceId: string; slackAppId: string },
 ): Promise<{ botToken: string | null; botTokenUnreadable: boolean }> {
   try {
-    const botToken = await readSecretInTx(tx, key, botTokenSlot(app));
+    const botToken = await readSecretInTx(tx, keys, botTokenSlot(app));
     return { botToken, botTokenUnreadable: false };
   } catch (error) {
     if (!(error instanceof SecretDecryptError)) throw error;
@@ -49,13 +54,13 @@ async function takeBotToken(
  */
 export async function bookSlackAppCleanup(
   tx: Database,
-  key: SecretKey,
+  keys: KeysAtHand,
   app: { workspaceId: string; slackAppId: string; receiptId: string | null },
 ): Promise<SurfaceAppCleanupTry> {
   await tx
     .insert(slackAppCleanups)
     .values({ ...app, attempts: 0, nextAt: DB_NOW });
-  return beginTry(tx, key, {
+  return beginTry(tx, keys, {
     slackAppId: app.slackAppId,
     attempts: 0,
     deleteRefused: false,
@@ -65,7 +70,7 @@ export async function bookSlackAppCleanup(
 /** The next try of a cleanup row the caller has locked. */
 async function beginTry(
   tx: Database,
-  key: SecretKey,
+  keys: KeysAtHand,
   row: {
     slackAppId: string;
     attempts: number;
@@ -96,7 +101,7 @@ async function beginTry(
     slackAppId,
     attempt,
     deleteRefused: row.deleteRefused,
-    ...(await takeBotToken(tx, key, {
+    ...(await takeBotToken(tx, keys, {
       workspaceId: app.workspaceId,
       slackAppId,
     })),
@@ -109,7 +114,7 @@ async function beginTry(
  */
 export async function recheckSlackAppCleanup(
   tx: Database,
-  key: SecretKey,
+  keys: KeysAtHand,
   slackAppId: string,
   receiptId: string,
 ): Promise<SurfaceAppCleanupTry | null> {
@@ -124,7 +129,7 @@ export async function recheckSlackAppCleanup(
     )
     .for("update");
   return waiting
-    ? beginTry(tx, key, {
+    ? beginTry(tx, keys, {
         ...waiting,
         deleteRefused: false,
         slackAppId,
@@ -135,11 +140,11 @@ export async function recheckSlackAppCleanup(
 
 export function slackAppCleanupStore(
   db: Database,
-  key: SecretKey,
+  box: SecretBox,
 ): SurfaceAppCleanupStore {
   return {
     claimCleanup() {
-      return db.transaction(async (tx) => {
+      return secretTransaction(db, box, async (tx, keys) => {
         const [due] = await tx
           .select({
             slackAppId: slackAppCleanups.slackAppId,
@@ -151,7 +156,7 @@ export function slackAppCleanupStore(
           .orderBy(asc(slackAppCleanups.nextAt))
           .limit(1)
           .for("update", { skipLocked: true });
-        return due ? beginTry(tx, key, due) : null;
+        return due ? beginTry(tx, keys, due) : null;
       });
     },
 

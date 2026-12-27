@@ -27,6 +27,7 @@ import { fixtureSessionThread } from "@werft-ai/db/testing/session-thread";
 import { TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
 import {
   apiConnectionStandIn,
+  apiConnectionStandInKey,
   callerFor,
   createSessionToolsGate,
   createWorkerGateway,
@@ -162,7 +163,7 @@ async function forwarding() {
 
 const listener = (
   logger = recordingLogger().logger,
-  secretKey?: SecretKey,
+  secretKey = SecretKey.fromHex(randomBytes(32).toString("hex"), "test"),
   observePlace: SessionPlaceObserver = { observe: async () => undefined },
   github: Pick<GitHubGate, "sessionGrant"> = {},
 ) =>
@@ -240,7 +241,7 @@ async function connected(sessionId: string, secretKey: SecretKey) {
     fields: [{ field_no: 1, value }],
   });
   const standIn = apiConnectionStandIn(
-    secretKey,
+    await apiConnectionStandInKey(secretKey),
     { sessionId, connectionId: made.saved.id, fieldNo: 1 },
     { fakePrefix: "", fakeLength: null },
   );
@@ -795,7 +796,8 @@ describe("a session's own requests to GitHub's API on the authorizer's listener 
       if (request_id !== undefined) named.push(request_id);
       return answer;
     };
-    const standIn = `token ${githubStandIn(secretKey, sessionId)}`;
+    const standInKey = await apiConnectionStandInKey(secretKey);
+    const standIn = `token ${githubStandIn(standInKey, sessionId)}`;
     const pasted = `token not-a-real-pat-${crypto.randomUUID()}`;
     expect(await read(standIn)).toEqual({
       decision: "allow",

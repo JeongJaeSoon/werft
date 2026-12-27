@@ -72,7 +72,7 @@ async function claim(
   const binding = testBinding({ sessionId: SESSION, ...bound });
   const gateway = gatewayWith(
     { claimAtomic: async () => ({ outcome: "claimed", binding }) },
-    { werftMcp: { grantKey: KEY, tools: options.tools ?? [] } },
+    { werftMcp: { grantKey: async () => KEY, tools: options.tools ?? [] } },
   );
   const response = await gateway.bootstrapClaim(
     { kind: "bootstrap" },
@@ -312,7 +312,9 @@ describe("the built-in werft server's egress route", () => {
           tools: openTools,
           credentialFor: async () => null,
         },
-        ...(withKey ? { werftMcp: { grantKey: KEY, tools: [] } } : {}),
+        ...(withKey
+          ? { werftMcp: { grantKey: async () => KEY, tools: [] } }
+          : {}),
       },
     );
     return { gateway, asked };

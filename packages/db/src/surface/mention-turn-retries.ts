@@ -25,7 +25,7 @@ import type {
   MentionTurnRetryRequest,
   MentionTurnRetryRequests,
   MentionTurnRetryStore,
-  SecretKey,
+  SecretBox,
   StoredSourceSet,
   UnaskedTurnRetryRequests,
   WebInputTurnRetryRequest,
@@ -173,7 +173,7 @@ async function noRuntimeThere(db: Database, at: Date): Promise<boolean> {
  */
 export function createPostgresMentionTurnRetries(
   db: Database,
-  secretKey: SecretKey,
+  secretKey: SecretBox,
   now?: () => Date,
   /** For the link an admin's budget line carries; null, it goes without. */
   consoleOrigin: string | null = null,
