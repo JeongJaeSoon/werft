@@ -3,7 +3,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as contracts from "@werft-ai/contracts";
 import { z } from "zod";
-import { ACCEPTED } from "../scripts/lib/worker-protocol-accepted.ts";
+import { UNION_REFUSES } from "../scripts/lib/schema-subset.ts";
+import {
+  ACCEPTED_BY_FILE,
+  openProblems,
+} from "../scripts/lib/worker-protocol-accepted.ts";
 import {
   compatibilityProblems,
   describeProtocol,
@@ -22,28 +26,47 @@ const current = describeProtocol(
   "output",
 );
 const problems = compatibilityProblems(baseline, current);
-const accepted = new Set(ACCEPTED.map((entry) => entry.problem));
 // The tests below change `current` on purpose; what is already accepted
 // between it and the baseline is not theirs to find.
-const unaccepted = (found: string[]) =>
-  found.filter((problem) => !accepted.has(problem));
+const unaccepted = (found: string[]) => openProblems(found);
 
 describe("worker protocol against the baseline release", () => {
   test("a worker of the baseline release can still talk to this control-host", () => {
     const open = unaccepted(problems);
     // On failure: follow the expand → contract order, or, when the
-    // difference cannot reach a worker of that release, list it in
-    // scripts/lib/worker-protocol-accepted.ts with its proof. Never
-    // regenerate the baseline to make this pass.
+    // difference cannot reach a worker of that release, list it in a file of
+    // your own in scripts/lib/worker-protocol-accepted/ with its proof
+    // (docs/ci/release-fragments.md). Never regenerate the baseline to make
+    // this pass.
     expect(open).toEqual([]);
   });
 
   test("every accepted difference is still live and has its proof", () => {
-    for (const entry of ACCEPTED) {
-      expect(problems).toContain(entry.problem);
-      expect(entry.why.length).toBeGreaterThan(0);
-      expect(existsSync(join(root, entry.proof))).toBe(true);
+    for (const [file, entries] of ACCEPTED_BY_FILE) {
+      expect(file).toMatch(/^[A-Za-z0-9][A-Za-z0-9._-]*\.ts$/);
+      expect(entries.length).toBeGreaterThan(0);
+      for (const entry of entries) {
+        expect(problems).toContain(entry.problem);
+        expect(entry.why.length).toBeGreaterThan(0);
+        expect(existsSync(join(root, entry.proof))).toBe(true);
+      }
     }
+  });
+
+  test("a union's line is accepted with the lines under it, and only then", () => {
+    const union = `/a response $: ${UNION_REFUSES}`;
+    const inner = `  /a response $.b: ${UNION_REFUSES}`;
+    const accept = (problem: string) => ({ problem, why: "x", proof: "x" });
+    const found = [union, "  one", inner, "    two", "three"];
+    expect(openProblems(found, ["  one", "    two"].map(accept))).toEqual([
+      "three",
+    ]);
+    expect(openProblems(found, ["  one", "three"].map(accept))).toEqual([
+      union,
+      inner,
+      "    two",
+    ]);
+    expect(openProblems([union], [accept(union)])).toEqual([union]);
   });
 
   test("the baseline names a released version, or none before the first one", () => {
