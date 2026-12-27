@@ -12,6 +12,19 @@ import { rowsOf } from "../statement-rows.ts";
 import { usageOf } from "../usage/index.ts";
 import { wokenTurns } from "./turn-asks.ts";
 
+/** Whether a person may use the agent now. A read that fails throws. */
+export async function personUsesAgent(
+  db: Database,
+  asked: { workspaceId: string; agentId: string; userId: string },
+): Promise<boolean> {
+  const { workspaceId, agentId, userId } = asked;
+  const who = await turnSubmitter(db, workspaceId, userId, null, null);
+  return (
+    who !== null &&
+    (await usageOf(db, { workspaceId, agentId, who, lock: false })).allowed
+  );
+}
+
 /**
  * `ConversationWaitStore.askerReaches`, asked again as what a person asked
  * for in a thread wakes. A read that fails throws: it says nothing of them.
@@ -20,11 +33,7 @@ export async function askerReaches(
   db: Database,
   asked: Parameters<ConversationWaitStore["askerReaches"]>[0],
 ): Promise<boolean> {
-  const { workspaceId, agentId, userId } = asked;
-  const who = await turnSubmitter(db, workspaceId, userId, null, null);
-  if (who === null) return false;
-  const usage = await usageOf(db, { workspaceId, agentId, who, lock: false });
-  if (!usage.allowed) return false;
+  if (!(await personUsesAgent(db, asked))) return false;
   const { repositoryId } = asked;
   return (
     repositoryId === null ||

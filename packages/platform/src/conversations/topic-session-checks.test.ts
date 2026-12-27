@@ -18,7 +18,10 @@ import {
   type TopicTurnContexts,
   topicTurnContexts,
 } from "./context-assembler.ts";
-import { createConversationReadTools } from "./conversation-read-tools.ts";
+import {
+  createConversationReadTools,
+  type TurnProgress,
+} from "./conversation-read-tools.ts";
 import type { ConversationTopicTurn } from "./ports/conversation-read-tool-store.ts";
 import { SOURCE_SET_LIMIT, type SourceKey } from "./source-sets.ts";
 import {
@@ -68,6 +71,7 @@ function contexts() {
     assembled: [] as TopicRef[],
     instructions: [] as string[],
     rooms: [] as (number | undefined)[],
+    threadOnly: [] as (boolean | undefined)[],
     leftOut: false,
     result: null as TopicTurnContext | "throw" | null,
     checkThrows: false,
@@ -81,6 +85,7 @@ function contexts() {
       state.assembled.push(topic);
       state.instructions.push(input.instructions);
       state.rooms.push(input.room);
+      state.threadOnly.push(input.threadOnly);
       if (state.result === "throw") throw new Error("database down");
       if (state.result !== null) return state.result;
       return {
@@ -125,6 +130,10 @@ function setup(options: { repositoryReads?: false } = {}) {
   };
   // What each turn's requests were let to be, by its id.
   const allowed = { bytes: [] as [string, number][], throws: false };
+  // What each turn is told of its tasks.
+  const told = {
+    now: { threadOnly: false, leftOut: [] } as TurnProgress | "throw",
+  };
   const warned: Record<string, unknown>[] = [];
   // The turns' rows, oldest first, as every API process sees them.
   const rows: (ConversationTopicTurn & { topicId: string })[] = [];
@@ -150,6 +159,10 @@ function setup(options: { repositoryReads?: false } = {}) {
             return readable.now;
           },
         }),
+    async progress() {
+      if (told.now === "throw") throw new Error("database down");
+      return told.now;
+    },
     async instructions() {
       if (agent.instructions === "throw") throw new Error("database down");
       return agent.instructions;
@@ -177,6 +190,7 @@ function setup(options: { repositoryReads?: false } = {}) {
     readable,
     agent,
     allowed,
+    told,
     warned,
     checks,
     rows,
@@ -264,6 +278,55 @@ describe("a topic session that may have read a repository", () => {
     const s = setup({ repositoryReads: false });
     await s.serve(agentTurn());
     expect((await s.serve(agentTurn())).topic_session).toBe("drop");
+  });
+});
+
+describe("a topic session that may have read how a task goes", () => {
+  const LESS: TurnProgress = {
+    threadOnly: true,
+    leftOut: ["read_task_progress"],
+  };
+
+  test("a turn told only what its thread shows starts anew after one told more, without the tools; its like go on in it, and so does one told more", async () => {
+    const s = setup();
+    const more = await s.serve();
+    expect(more).not.toHaveProperty("left_out_tools");
+    expect((await s.serve()).topic_session).toBe("keep");
+    s.told.now = LESS;
+    const less = await s.serve();
+    expect(less).toMatchObject({
+      topic_session: "drop",
+      left_out_tools: ["read_task_progress"],
+    });
+    expect((await s.serve()).topic_session).toBe("keep");
+    s.told.now = { threadOnly: false, leftOut: [] };
+    expect((await s.serve()).topic_session).toBe("keep");
+    s.told.now = LESS;
+    expect((await s.serve()).topic_session).toBe("drop");
+    expect(s.state.threadOnly).toEqual([false, false, true, true, false, true]);
+  });
+
+  test("when that cannot be read the turn is told what its thread shows alone", async () => {
+    const s = setup();
+    await s.serve();
+    s.told.now = "throw";
+    expect(await s.serve()).toMatchObject({
+      topic_session: "drop",
+      left_out_tools: ["list_open_tasks", "read_task_progress"],
+    });
+    expect(s.state.threadOnly.at(-1)).toBe(true);
+  });
+
+  test("a turn whose context cannot be assembled still leaves its tools out, and the next told less starts anew only after one told more", async () => {
+    const s = setup();
+    s.told.now = LESS;
+    s.state.result = "throw";
+    expect((await s.serve()).left_out_tools).toEqual(["read_task_progress"]);
+    s.state.result = null;
+    s.told.now = { threadOnly: false, leftOut: [] };
+    await s.serve();
+    s.told.now = LESS;
+    expect((await s.serve()).topic_session).toBe("drop");
   });
 });
 
@@ -690,6 +753,7 @@ describe("createTopicSessionChecks", () => {
         async () => state.sharing,
       );
       const checks = createTopicSessionChecks({
+        progress: async () => ({ threadOnly: false, leftOut: [] }),
         contexts,
         turns: { previousTurn: async () => last },
         instructions: async () => "",

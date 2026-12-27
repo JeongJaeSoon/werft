@@ -121,6 +121,22 @@ export function wireConversationReads(
   const workspaceMcp = createPostgresAgentWorkspaceMcpStore(deps.db);
   const sharingOf = turnChannelSharingNow({ store, sharing: deps.sharing });
   const budgets = createPostgresAgentBudgetStore(deps.db);
+  const readTools = createConversationReadTools({
+    store,
+    threads: deps.threads,
+    door: deps.door,
+    channels: deps.channels,
+    outsidersIn: deps.channels?.outsidersIn,
+    consoleOrigin: deps.consoleOrigin,
+    contexts,
+    events: deps.events,
+    repositories: repositories.reads,
+    repositoriesOf: agentRepositoriesOn(deps.db, deps.catalog),
+    serversOnOf: agentServersOn(workspaceMcp),
+    gate: deps.gate,
+    timeZoneOf: slackTimeZoneOf(deps),
+    sharingOf,
+  });
   return {
     followUpTool: createFollowUpTool({
       store,
@@ -150,6 +166,7 @@ export function wireConversationReads(
       contexts,
       turns: store,
       repositoryReads: repositories.readable,
+      progress: readTools.progress,
       instructions: async ({ scope }) => {
         const agent = await activeAgentCard(
           deps.db,
@@ -162,22 +179,7 @@ export function wireConversationReads(
         allowTurnRequestBytes(deps.db, turnId, bytes),
       logger: deps.logger,
     }),
-    readTools: createConversationReadTools({
-      store,
-      threads: deps.threads,
-      door: deps.door,
-      channels: deps.channels,
-      outsidersIn: deps.channels?.outsidersIn,
-      consoleOrigin: deps.consoleOrigin,
-      contexts,
-      events: deps.events,
-      repositories: repositories.reads,
-      repositoriesOf: agentRepositoriesOn(deps.db, deps.catalog),
-      serversOnOf: agentServersOn(workspaceMcp),
-      gate: deps.gate,
-      timeZoneOf: slackTimeZoneOf(deps),
-      sharingOf,
-    }),
+    readTools,
     handoffTools: wireConversationHandoffs({
       turns: store,
       agents: deps.agents,

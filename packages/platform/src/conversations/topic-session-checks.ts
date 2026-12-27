@@ -11,6 +11,7 @@ import {
   conversationInstructionsRoom,
 } from "@werft-ai/contracts";
 import type { TopicRef, TopicTurnContexts } from "./context-assembler.ts";
+import { THREAD_ALONE, type TurnProgress } from "./conversation-read-tools.ts";
 import type { ConversationReadToolStore } from "./ports/conversation-read-tool-store.ts";
 import { mergeSources, type SourceKey } from "./source-sets.ts";
 
@@ -43,6 +44,8 @@ type Seen = {
   internal: boolean;
   /** The session may hold the agent's memory: its last turn was handed it. */
   memory: boolean;
+  /** The session may hold how a task goes: its last turn could read one. */
+  tasks: boolean;
 };
 
 /** Logged when a new session could not be given its agent's instructions. */
@@ -91,7 +94,8 @@ function instructionsNotice(
  * topic's last turn was handed out: a session that read a repository since
  * taken from the agent is not gone on in, nor is one of an internal channel
  * once the channel is no longer known to be, nor one of a turn handed the
- * agent's memory folder by a turn handed none. A session whose agent's
+ * agent's memory folder by a turn handed none, nor one of a turn told how
+ * tasks go by a turn told only what its thread shows. A session whose agent's
  * instructions changed since is told the new ones in the turn; it starts
  * anew only for a runtime that takes no such notice, or for one too long to
  * carry. Whatever cannot be told is `drop`. A runtime that holds no session of the
@@ -119,6 +123,8 @@ export function createTopicSessionChecks(deps: {
    * one string. Absent, such a turn always starts anew.
    */
   repositoryReads?: (turn: ConversationRuntimeTurn) => Promise<string>;
+  /** What of its tasks the turn is told; unread, no more than its thread shows. */
+  progress: (turnId: ConversationTurnId) => Promise<TurnProgress>;
   now?: () => number;
   idleMs?: number;
 }) {
@@ -195,7 +201,7 @@ export function createTopicSessionChecks(deps: {
      * It carries its memory folder already, if it is handed one.
      */
     async handOut(
-      turn: ConversationRuntimeTurn,
+      leased: ConversationRuntimeTurn,
       runtimeId: ConversationRuntimeId,
       /** The runtime reads `instructions_notice` in a turn. */
       takesInstructionsNotice: boolean,
@@ -204,6 +210,13 @@ export function createTopicSessionChecks(deps: {
     ): Promise<ConversationRuntimeTurn> {
       const at = now();
       sweep(at);
+      const { threadOnly, leftOut } = await deps
+        .progress(leased.turn_id)
+        .catch(() => THREAD_ALONE);
+      const turn: ConversationRuntimeTurn = {
+        ...leased,
+        ...(leftOut.length === 0 ? {} : { left_out_tools: [...leftOut] }),
+      };
       const topicId = turn.scope.topic_id;
       const topic: TopicRef = {
         workspaceId: turn.scope.workspace_id,
@@ -257,6 +270,7 @@ export function createTopicSessionChecks(deps: {
       const assembled = await deps.contexts
         .assemble(topic, {
           instructions: instructions ?? "",
+          threadOnly,
           room,
           current: {
             inputId: null,
@@ -273,7 +287,8 @@ export function createTopicSessionChecks(deps: {
         (notice === undefined ||
           (takesInstructionsNotice &&
             conversationFreshTextExcess(notice, room) <= 0)) &&
-        (internal || entry?.internal !== true);
+        (internal || entry?.internal !== true) &&
+        !(threadOnly && entry?.tasks === true);
       const merged =
         assembled?.outcome === "assembled"
           ? mergeSources([keep ? held : [], assembled.sources.keys])
@@ -325,6 +340,7 @@ export function createTopicSessionChecks(deps: {
           // Not told here, and its tools may still read as in an internal one.
           internal: true,
           memory,
+          tasks: !threadOnly,
         });
         return {
           ...turn,
@@ -351,6 +367,8 @@ export function createTopicSessionChecks(deps: {
             : { digest: digestOf(instructions), sure: without !== "no_room" },
         internal,
         memory,
+        // One gone on with by a turn told less held no more itself.
+        tasks: !threadOnly,
       });
       return {
         ...turn,

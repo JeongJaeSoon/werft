@@ -17,6 +17,7 @@ import {
   type ConversationToolTurn,
   holdsLease,
   placeSource,
+  type SessionViewer,
   type SourcePlace,
   sourceSetOf,
   storedSourceSet,
@@ -61,6 +62,7 @@ import {
   POST_DELETED,
   TAKEN_BY_SLACK,
 } from "./input-texts.ts";
+import { progressAskers } from "./progress-askers.ts";
 import { leaseHeldUnder } from "./runtime-tokens.ts";
 import { leftItsThread } from "./session-work.ts";
 import { dmTaskHere, standaloneTaskOf } from "./standalone-tasks.ts";
@@ -124,6 +126,36 @@ type AdmitRow = ToolTurnRow & {
 const seenByNoOne = (s: SQL) =>
   sql`(${shareScopeOf("sessions")} IN ('workspace', 'private_channel') AND NOT ${s}.closed_to_guests)`;
 
+/** The viewer sees it, or no one to see for does, and so does every asker. */
+const seenByAll = (
+  db: Database,
+  s: SQL,
+  viewer: SessionViewer | null,
+  askers: readonly SessionViewer[] = [],
+) =>
+  sql.join(
+    [
+      viewer === null ? seenByNoOne(s) : sessionVisibleTo(db, viewer),
+      ...askers.map((asker) => sessionVisibleTo(db, asker)),
+    ],
+    sql` AND `,
+  );
+
+/** The session the turn's own thread holds. */
+const threadSessionOf = async (
+  db: Database,
+  { workspaceId, agentId, installationId, thread }: ConversationToolTurn,
+) =>
+  thread === null || installationId === null
+    ? null
+    : threadLinkSession(db, {
+        workspaceId,
+        agentId,
+        installationId,
+        channelId: thread.channelId,
+        threadTs: thread.ts,
+      });
+
 /**
  * A task's title as a turn may say it on in the channel: none of one told of
  * other channels, which may name what was read there.
@@ -162,6 +194,19 @@ export function createPostgresConversationReadToolStore(
   db: Database,
 ): ConversationReadToolStore {
   return {
+    async toolTurn(turnId) {
+      const [row] = rowsOf<ToolTurnRow>(
+        await db.execute(sql`
+          SELECT ${toolTurnColumns()} FROM ${toolTurnTables}
+          WHERE t.id = ${turnId}::uuid`),
+      );
+      return row === undefined ? null : toolTurnOf(turnId, row);
+    },
+
+    askersOf: (turn) => progressAskers(db, turn),
+
+    threadHoldsTask: async (turn) => (await threadSessionOf(db, turn)) !== null,
+
     admit(input) {
       return db.transaction(async (tx) => {
         const [row] = rowsOf<AdmitRow>(
@@ -594,11 +639,10 @@ export function createPostgresConversationReadToolStore(
       });
     },
 
-    async openTasks({ turn, viewer, limit }) {
+    async openTasks({ turn, viewer, askers, limit }) {
       // Qualified by the table's own name: sessionVisibleTo reads it so.
       const s = sessionAlias("sessions");
-      const visible =
-        viewer === null ? seenByNoOne(s) : sessionVisibleTo(db, viewer);
+      const visible = seenByAll(db, s, viewer, askers);
       // A DM's person also sees their standalone sessions there.
       const person =
         turn.place.kind === "dm" &&
@@ -664,20 +708,12 @@ export function createPostgresConversationReadToolStore(
       });
     },
 
-    async threadTask({ turn, viewer, events }) {
-      if (turn.thread === null || turn.installationId === null) return null;
-      const sessionId = await threadLinkSession(db, {
-        workspaceId: turn.workspaceId,
-        agentId: turn.agentId,
-        installationId: turn.installationId,
-        channelId: turn.thread.channelId,
-        threadTs: turn.thread.ts,
-      });
+    async threadTask({ turn, viewer, askers, events }) {
+      const sessionId = await threadSessionOf(db, turn);
       if (sessionId === null) return null;
       // Seen by the viewer as openTasks sees it, ended or not.
       const s = sessionAlias("sessions");
-      const visible =
-        viewer === null ? seenByNoOne(s) : sessionVisibleTo(db, viewer);
+      const visible = seenByAll(db, s, viewer, askers);
       const [row] = rowsOf<{
         id: string;
         owner_id: string;

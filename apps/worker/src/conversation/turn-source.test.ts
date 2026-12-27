@@ -135,6 +135,7 @@ describe("HttpConversationTurnSource", () => {
           "hide_ask",
           "beats_at_once",
           "telemetry",
+          "left_out_tools",
         ],
       },
     });

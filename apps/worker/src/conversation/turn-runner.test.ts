@@ -1286,6 +1286,32 @@ describe("a conversation turn's repository read tools", () => {
     ]);
   });
 
+  test("a turn's engine has none of the read tools it is given without, and does not go on in a session that had them", async () => {
+    const { module, seen } = reading("no_reply", { reason: "quiet" });
+    const { runner, tools } = runnerWith(module);
+    await runner.run(own(), live());
+    const first = seen.start;
+    const left_out_tools = ["list_open_tasks", "read_task_progress"];
+    const given = {
+      ...own(),
+      topic_session: "keep" as const,
+      left_out_tools,
+      reads_first: ["read_task_progress", "read_thread"],
+    };
+    expect(await runner.run(given, live())).toMatchObject({
+      outcome: "completed",
+    });
+    const kept = READS.filter((tool) => !left_out_tools.includes(tool));
+    expect(seen.start).not.toBe(first);
+    expect(seen.start?.config.tools).toEqual([...named(kept), ...named(OWN)]);
+    expect(toolsOf(seen)).toEqual([...kept, ...OWN]);
+    expect(turnTools(given)).toEqual([...(seen.start?.config.tools ?? [])]);
+    // Nor is one read again for it.
+    expect(tools.calls.map(({ tool }) => tool)).not.toContain(
+      "read_task_progress",
+    );
+  });
+
   test("a turn given other repository read tools does not go on in the topic's live session", async () => {
     const { module, seen } = reading("no_reply", { reason: "quiet" });
     const { runner } = runnerWith(module);

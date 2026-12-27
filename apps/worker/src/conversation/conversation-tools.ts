@@ -567,8 +567,9 @@ export class ConversationTools {
     channelReads: readonly ChannelReadTool[] = [],
     acting: readonly ConversationActingTool[] = [],
     handoffs: readonly ConversationHandoffTool[] = [],
+    conversationReads: readonly ConversationReadTool[] = CONVERSATION_READ_TOOL_VALUES,
   ): LocalToolServer {
-    const reads: LocalTool[] = CONVERSATION_READ_TOOL_VALUES.map((tool) => ({
+    const reads: LocalTool[] = conversationReads.map((tool) => ({
       name: tool,
       description: READ_TOOL_DESCRIPTIONS[tool],
       call: (signal) => this.read(key, { tool }, signal),

@@ -2,7 +2,6 @@ import { existsSync } from "node:fs";
 import {
   CHANNEL_READ_TOOL_VALUES,
   type ChannelReadTool,
-  CONVERSATION_READ_TOOL_NAMES,
   CONVERSATION_READ_TOOL_VALUES,
   CONVERSATION_TOOL_SERVER,
   CONVERSATION_TOPIC_SESSION_MAX_BYTES,
@@ -63,6 +62,14 @@ export function turnDecisionTools(
   return turn.decision_tools ?? ["reply", "no_reply"];
 }
 
+/** The read tools a turn's engine is given: all but those it is given without. */
+export function turnReadTools(
+  turn: ConversationRuntimeTurn,
+): readonly ConversationReadTool[] {
+  const without = new Set(turn.left_out_tools ?? []);
+  return CONVERSATION_READ_TOOL_VALUES.filter((tool) => !without.has(tool));
+}
+
 /**
  * The repository read tools a turn's engine is given: those the turn names
  * that this runtime knows, in this runtime's order. A turn from a control
@@ -105,8 +112,8 @@ const turnHandoffTools = (turn: ConversationRuntimeTurn) =>
 export function turnTools(turn: ConversationRuntimeTurn): string[] {
   return [
     ...CONVERSATION_BUILTIN_TOOLS,
-    ...CONVERSATION_READ_TOOL_NAMES,
     ...[
+      ...turnReadTools(turn),
       ...turnRepositoryReadTools(turn),
       ...turnChannelReadTools(turn),
       ...turnActingTools(turn),
@@ -148,8 +155,9 @@ const bytesOf = (text: string) => utf8.encode(JSON.stringify(text)).length;
 const TURN_OVERHEAD_BYTES = 1_024;
 
 // The engine was started on one model, provider, output cap and set of
-// decision, acting, handoff, repository and channel read tools: a turn on
-// others starts its own, so no turn is given a tool its requester is not.
+// decision, acting, handoff and read tools, of the conversation, repositories
+// and channels: a turn on others starts its own, so no turn is given a tool
+// its requester is not.
 const startedFor = (turn: ConversationRuntimeTurn) =>
   JSON.stringify([
     turn.model,
@@ -162,6 +170,7 @@ const startedFor = (turn: ConversationRuntimeTurn) =>
     turnActingTools(turn),
     turn.tasks_read_files === true,
     turnHandoffTools(turn),
+    turnReadTools(turn),
   ]);
 
 /**
@@ -273,8 +282,6 @@ function memoryOf(
   }
 }
 
-const READ_TOOLS: readonly string[] = CONVERSATION_READ_TOOL_VALUES;
-
 /**
  * What the reads an earlier try of the turn's input made give now, each an
  * attachment to a new session's first input, in the order the turn names
@@ -291,8 +298,9 @@ async function readAgain(input: {
   room: number;
   at: Date;
 }): Promise<AgentInputAttachment[]> {
+  const given: readonly string[] = turnReadTools(input.turn);
   const names = [...new Set(input.turn.reads_first ?? [])].filter(
-    (name): name is ConversationReadTool => READ_TOOLS.includes(name),
+    (name): name is ConversationReadTool => given.includes(name),
   );
   const texts = await Promise.all(
     names.map((tool) => input.tools.readNow(input.turn, tool, input.signal)),
@@ -435,6 +443,7 @@ export function createConversationTurnRunner(deps: {
                   turnChannelReadTools(turn),
                   turnActingTools(turn),
                   turnHandoffTools(turn),
+                  turnReadTools(turn),
                 ),
               ],
             },

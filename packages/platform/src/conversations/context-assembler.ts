@@ -584,12 +584,14 @@ export function topicTurnContexts(
     /**
      * The channel's summary, the posts kept there, a proposal's instructions
      * and an earlier answer the thread does not show are in it only while the
-     * channel is internal.
+     * channel is internal. With `threadOnly`, no such answer nor any word of a
+     * task taken part in is in it, as someone the turn answers may see none.
      */
     async assemble(
       topic: TopicRef,
       input: {
         instructions: string;
+        threadOnly?: boolean;
         /** What the instructions add to what a turn carries; absent, nothing. */
         room?: number;
         current: CurrentPost;
@@ -599,9 +601,16 @@ export function topicTurnContexts(
       if (conversation === null) return { outcome: "unknown_conversation" };
       const internal = (await sharingOf(conversation)) === "internal";
       const read = await readContext(source, conversation, topic.topicId);
+      const said = input.threadOnly
+        ? read.fragments.filter(
+            (f) =>
+              (f.kind !== "conversation_turn" || f.posted) &&
+              (f.kind !== "engagement" || f.target.kind !== "session"),
+          )
+        : read.fragments;
       const fragments = internal
-        ? read.fragments
-        : read.fragments
+        ? said
+        : said
             .filter(
               (f) =>
                 f.kind !== "channel_summary_line" &&

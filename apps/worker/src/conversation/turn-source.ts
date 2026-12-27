@@ -201,6 +201,7 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
           "hide_ask",
           "beats_at_once",
           "telemetry",
+          "left_out_tools",
         ] satisfies ConversationTurnTake[],
       },
       AbortSignal.any([

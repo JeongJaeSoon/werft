@@ -30,13 +30,16 @@ export const ACCEPTED: readonly {
     why: "the lines under it",
     proof: TURNS,
   },
-  ...["handoff_tools", "scheduled_work_tools", "tasks_read_files"].map(
-    (field) => ({
-      problem: `  ${TURN}.${field}: the receiver refuses this key (additionalProperties: false)`,
-      why: "handed only to a runtime that names it in takes",
-      proof: TURNS,
-    }),
-  ),
+  ...[
+    "handoff_tools",
+    "left_out_tools",
+    "scheduled_work_tools",
+    "tasks_read_files",
+  ].map((field) => ({
+    problem: `  ${TURN}.${field}: the receiver refuses this key (additionalProperties: false)`,
+    why: "handed only to a runtime that names it in takes",
+    proof: TURNS,
+  })),
   {
     problem: `${DECIDED}: ${NO_BRANCH}`,
     why: "the two lines under it",

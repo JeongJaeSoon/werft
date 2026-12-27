@@ -339,6 +339,10 @@ export const conversationTurns = pgTable(
     answerText: text("answer_text"),
     // Slack places and input ids (`StoredSourceSet`), never text.
     sources: jsonb().$type<StoredSourceSet>(),
+    // The Slack ts of the posts in the turn's text beside its requester's own,
+    // each in its topic's channel: whose words it answers. Its sources grow as
+    // it reads, these do not. Null where no post but the requester's is.
+    inputPosts: text("input_posts").array(),
     // A woken turn's: the channels a search found posts in for the turn that
     // armed it. Never what a post said.
     foundBySearch: jsonb("found_by_search").$type<AnswerChannelsRead>(),

@@ -510,6 +510,7 @@ describe("topic turn fragments", () => {
       store: {
         ...createPostgresConversationReadToolStore(db),
         admit: async () => ({ outcome: "admitted", turn }),
+        askersOf: async () => ({ kind: "none" }),
         addDirectSources: async () => true,
         markInternalRead: async () => true,
       },
@@ -838,6 +839,7 @@ describe("topic turn fragments", () => {
     // The turns are not rows here: the one served last is the topic's last.
     let last: ConversationTurnId | null = null;
     const checks = createTopicSessionChecks({
+      progress: async () => ({ threadOnly: false, leftOut: [] }),
       contexts: contexts(),
       turns: {
         async previousTurn() {
