@@ -7,7 +7,10 @@ import {
   type Database,
   receipts,
 } from "@werft-ai/db";
-import { holdFixtureTeam } from "@werft-ai/db/testing/fixture-team";
+import {
+  fixtureTeam,
+  holdFixtureTeam,
+} from "@werft-ai/db/testing/fixture-team";
 import { idOf, person } from "@werft-ai/db/testing/people";
 import type { Caller, MemoryFileReader } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -89,15 +92,32 @@ test("a receipt of a memory file tells of it to those who read its folder alone,
 
   const shared = await edited(reader(admin, true), null);
   const own = await edited(reader(world.asker, false), idOf(world.asker));
-  expect(await read()).toEqual([{ document_id: shared, revision: 2 }, {}]);
+  const file = { document_id: shared, revision: 2 };
+  expect(await read()).toEqual([file, {}]);
+  const team = { kind: "team", team_id: await fixtureTeam(db, workspaceId) };
+  for (const to of [team, { kind: "everyone" }]) {
+    await store.move(reader(world.asker, true), to as never, [file as never]);
+  }
+  // As if the folder between were of a private channel the admin is not in.
+  await client.query(
+    "UPDATE memory_folders SET kind = 'channel', key = 'channel:T1:C1', team_id = NULL, slack_team_id = 'T1', channel_id = 'C1' WHERE agent_id = $1 AND kind = 'team'",
+    [agentId],
+  );
+  const everyone = expect.any(String);
+  expect(await read()).toEqual([
+    file,
+    {},
+    { ...file, from_folder_id: everyone },
+    { ...file, folder_id: everyone, folder: "everyone" },
+  ]);
   // Inside the agent, and none of its admins.
   await holdFixtureTeam(db, workspaceId);
   expect(await read(world.asker)).toEqual([
     {},
     { document_id: own, revision: 2 },
+    {},
+    {},
   ]);
-  await store.delete(reader(admin, true), [
-    { document_id: shared as never, revision: 2 },
-  ]);
-  expect(await read()).toEqual([{}, {}, {}]);
+  await store.delete(reader(admin, true), [file as never]);
+  expect(await read()).toEqual([{}, {}, {}, {}, {}]);
 }, 60_000);
