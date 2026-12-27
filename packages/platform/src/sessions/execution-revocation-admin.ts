@@ -1,6 +1,8 @@
 import type {
   AdminRestoreSessionExecutionResponse,
   AdminRevokeSessionExecutionResponse,
+  SessionStopLiftReason,
+  SessionStopReason,
 } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
@@ -29,29 +31,29 @@ export function createExecutionRevocationAdminService(deps: {
   // The one place its reach is judged: a signed-in manager (an API key holds
   // no role), on any session of the workspace by its id, whatever its share
   // or private channel. Stopping the run opens nothing of the session, and
-  // nothing here lists or finds one.
+  // nothing here lists or finds one. The decision keeps who, which session
+  // and why for the audit log.
   async function inputFor(
     caller: Caller,
-    sessionId: string,
-    reason: string,
+    id: string,
+    reason: SessionStopReason | SessionStopLiftReason,
   ): Promise<ExecutionRevocationInput> {
-    await requirePermitted(authorization, caller, "session.execution_revoke", {
-      kind: "workspace",
-      id: caller.ownerId,
-    });
-    return {
-      workspaceId: caller.ownerId,
-      sessionId: sessionId.toLowerCase(),
+    const sessionId = id.toLowerCase();
+    await requirePermitted(
+      authorization,
+      caller,
+      "session.execution_revoke",
+      { kind: "session", id: sessionId },
       reason,
-      now: now(),
-    };
+    );
+    return { workspaceId: caller.ownerId, sessionId, reason, now: now() };
   }
 
   return {
     async revoke(
       caller: Caller,
       sessionId: string,
-      reason: string,
+      reason: SessionStopReason,
     ): Promise<AdminRevokeSessionExecutionResponse> {
       const input = await inputFor(caller, sessionId, reason);
       const result = await store.revoke(input);
@@ -89,7 +91,7 @@ export function createExecutionRevocationAdminService(deps: {
     async restore(
       caller: Caller,
       sessionId: string,
-      reason: string,
+      reason: SessionStopLiftReason,
     ): Promise<AdminRestoreSessionExecutionResponse> {
       const input = await inputFor(caller, sessionId, reason);
       const result = await store.restore(input);

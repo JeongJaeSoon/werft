@@ -3,6 +3,8 @@ import {
   adminRestoreSessionExecutionResponseSchema,
   adminRevokeSessionExecutionResponseSchema,
   SESSION_SCOPE_VALUES,
+  SESSION_STOP_LIFT_REASON_VALUES,
+  SESSION_STOP_REASON_VALUES,
   scopesForRole,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
@@ -24,9 +26,13 @@ const RECEIPT = crypto.randomUUID();
 const EXECUTION = crypto.randomUUID();
 const NOW = new Date("2026-12-16T00:00:00.000Z");
 
-const policy = createAuthorizationPolicy({
-  identity: { reread: async (s) => ({ status: "ok", principal: s.principal }) },
-});
+const STOP = "secret_exposed";
+const LIFT = "resolved";
+
+const identity: Parameters<typeof createAuthorizationPolicy>[0]["identity"] = {
+  reread: async (s) => ({ status: "ok", principal: s.principal }),
+};
+const policy = createAuthorizationPolicy({ identity });
 
 function person(role: WorkspaceRole) {
   return callerFor(
@@ -103,7 +109,7 @@ describe("a workspace admin's execution revocation", () => {
     const revoked = await revocations.revoke(
       person("admin"),
       SESSION.toUpperCase(),
-      "suspected leak",
+      STOP,
     );
     expect(adminRevokeSessionExecutionResponseSchema.parse(revoked)).toEqual(
       revoked,
@@ -120,45 +126,69 @@ describe("a workspace admin's execution revocation", () => {
       {
         workspaceId: WORKSPACE,
         sessionId: SESSION,
-        reason: "suspected leak",
+        reason: STOP,
         now: NOW,
       },
     ]);
   });
 
-  test("is judged on the caller's workspace, not on the session", async () => {
-    const judged: unknown[] = [];
+  test("the audit log keeps who asked, for which session and why, refused or not", async () => {
+    const kept: unknown[] = [];
     const watched = createExecutionRevocationAdminService({
-      authorization: {
-        ...policy,
-        authorize: (request, options) => {
-          judged.push([request.action, request.resource]);
-          return policy.authorize(request, options);
+      authorization: createAuthorizationPolicy({
+        identity,
+        decisions: {
+          record: async ({ request, decision }) => {
+            kept.push([
+              request.subject.principal.id,
+              request.action,
+              request.resource,
+              request.subject.justification,
+              decision.outcome,
+            ]);
+          },
         },
-      },
+      }),
       store: {
         revoke: async () => REVOKED,
         restore: async () => ({ outcome: "restored" }),
       },
       now: () => NOW,
     });
-    await watched.revoke(person("admin"), SESSION, "r");
-    await watched.restore(person("admin"), SESSION, "r");
-    const onWorkspace = [
+    const admin = person("admin");
+    const member = person("member");
+    await watched.revoke(admin, SESSION.toUpperCase(), STOP);
+    await watched.restore(admin, SESSION, LIFT);
+    await failure(watched.revoke(member, SESSION, STOP));
+    const row = (who: typeof admin, reason: string, outcome: string) => [
+      who.subject.principal.id,
       "session.execution_revoke",
-      { kind: "workspace", id: WORKSPACE, owner_scope: WORKSPACE },
+      { kind: "session", id: SESSION, owner_scope: WORKSPACE },
+      reason,
+      outcome,
     ];
-    expect(judged).toEqual([onWorkspace, onWorkspace]);
+    expect(kept).toEqual([
+      row(admin, STOP, "allow"),
+      row(admin, LIFT, "allow"),
+      row(member, STOP, "deny"),
+    ]);
+  });
+
+  test("no value is both a reason to stop and a reason to lift", () => {
+    const lifts: readonly string[] = SESSION_STOP_LIFT_REASON_VALUES;
+    expect(
+      SESSION_STOP_REASON_VALUES.filter((value) => lifts.includes(value)),
+    ).toEqual([]);
   });
 
   test("refuses a member and an admin's API key before the store", async () => {
     for (const caller of [person("member"), adminsKey]) {
       const { revocations, asked } = service(REVOKED);
       expect(
-        await failure(revocations.revoke(caller, SESSION, "r")),
+        await failure(revocations.revoke(caller, SESSION, STOP)),
       ).toMatchObject({ code: "FORBIDDEN" });
       expect(
-        await failure(revocations.restore(caller, SESSION, "r")),
+        await failure(revocations.restore(caller, SESSION, LIFT)),
       ).toMatchObject({ code: "FORBIDDEN" });
       expect(asked).toEqual([]);
     }
@@ -169,7 +199,7 @@ describe("a workspace admin's execution revocation", () => {
       outcome: "already_revoked",
       revokedAt: NOW,
     });
-    expect(await revocations.revoke(person("admin"), SESSION, "r")).toEqual({
+    expect(await revocations.revoke(person("admin"), SESSION, STOP)).toEqual({
       session_id: SESSION,
       state: "revoked",
       revoked_at: NOW.toISOString(),
@@ -194,7 +224,7 @@ describe("a workspace admin's execution revocation", () => {
     for (const [outcome, refusal] of cases) {
       const { revocations } = service(outcome);
       expect(
-        await failure(revocations.revoke(admin, SESSION, "r")),
+        await failure(revocations.revoke(admin, SESSION, STOP)),
       ).toMatchObject(refusal as object);
     }
   });
@@ -207,7 +237,7 @@ describe("a workspace admin's restore of a revoked execution", () => {
       const restored = await revocations.restore(
         person("admin"),
         SESSION,
-        "cleared",
+        LIFT,
       );
       expect(
         adminRestoreSessionExecutionResponseSchema.parse(restored),
@@ -221,7 +251,7 @@ describe("a workspace admin's restore of a revoked execution", () => {
       executionId: EXECUTION,
     });
     expect(
-      await failure(revocations.restore(person("admin"), SESSION, "r")),
+      await failure(revocations.restore(person("admin"), SESSION, LIFT)),
     ).toEqual({
       code: "REQUEST_STALE",
       details: {
@@ -232,7 +262,7 @@ describe("a workspace admin's restore of a revoked execution", () => {
     const operators = service(REVOKED, { outcome: "operator_revoked" });
     expect(
       await failure(
-        operators.revocations.restore(person("admin"), SESSION, "r"),
+        operators.revocations.restore(person("admin"), SESSION, LIFT),
       ),
     ).toEqual({
       code: "REQUEST_STALE",
@@ -240,7 +270,9 @@ describe("a workspace admin's restore of a revoked execution", () => {
     });
     const missing = service(REVOKED, { outcome: "not_found" });
     expect(
-      await failure(missing.revocations.restore(person("admin"), SESSION, "r")),
+      await failure(
+        missing.revocations.restore(person("admin"), SESSION, LIFT),
+      ),
     ).toMatchObject({ code: "NOT_FOUND" });
   });
 });

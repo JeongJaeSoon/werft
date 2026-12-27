@@ -2717,8 +2717,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Revoke a session's execution Grant, with a reason
-         * @description Admins, signed in, on any session of the workspace by its id, whatever its share or private channel: it stops the run and opens nothing of the session. In one step it fences the current worker out, revokes the session's worker tokens and holds the session from running until `POST /v1/admin/sessions/{id}/execution-restore`; it does not touch the session's owner or any other session. The `reason` is kept on the session and its `execution_revoked` event, which names the actor as `admin`. Writes a `revoke_execution` receipt, `accepted` until the execution is seen gone. A session already revoked answers 200 with the time it was revoked, a null `receipt_id` and nothing changed. A session of another workspace answers 404. A closed session answers 409 `SESSION_CLOSED`; a session on a legacy pod binding answers 409 `REQUEST_STALE` with `details.reason_code` `legacy_binding`.
+         * Emergency-stop one session, with a reason
+         * @description Admins, signed in, on any session of the workspace by its id, whatever its share or private channel: it stops the run and opens nothing of the session. In one step it fences the current worker out, revokes the session's worker tokens and holds the session from running until `POST /v1/admin/sessions/{id}/execution-restore`; it does not touch the session's owner or any other session. The `reason` is kept in the audit log with who stopped which session, and on the session (`execution_revocation`) and its `execution_revoked` event, which say `admin` and not who. Writes a `revoke_execution` receipt, `accepted` until the execution is seen gone. A session already revoked answers 200 with the time it was revoked, a null `receipt_id` and nothing changed. A session of another workspace answers 404. A closed session answers 409 `SESSION_CLOSED`; a session on a legacy pod binding answers 409 `REQUEST_STALE` with `details.reason_code` `legacy_binding`.
          *
          *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -2739,8 +2739,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Lift a session's execution revocation, with a reason
-         * @description Admins, signed in, as `POST /v1/admin/sessions/{id}/execution-revocation`. Nothing else is undone: revoked tokens stay revoked and the session keeps the state it reached, for its owner to resume or an admin to decide its recovery. Records an `execution_restored` event with the `reason`. A session that is not revoked answers `not_revoked` and changes nothing. A revocation made on the server, which an earlier release's grants command could, or one kept before who revoked was recorded, answers 409 `REQUEST_STALE` with `details.reason_code` `operator_revoked` and changes nothing: only `grants.ts restore` on the server lifts it. While the revoked execution has not been seen gone it answers 409 `REQUEST_STALE` with `details.reason_code` `execution_unconfirmed` and its `details.execution_id`.
+         * Lift the emergency stop of one session, with a reason
+         * @description Admins, signed in, as `POST /v1/admin/sessions/{id}/execution-revocation`. Nothing else is undone: revoked tokens stay revoked and the session keeps the state it reached, for its owner to resume or an admin to decide its recovery. The `reason` is kept in the audit log with who lifted it, and in an `execution_restored` event. A session that is not revoked answers `not_revoked` and changes nothing. A revocation made on the server, which an earlier release's grants command could, or one kept before who revoked was recorded, answers 409 `REQUEST_STALE` with `details.reason_code` `operator_revoked` and changes nothing: only `grants.ts restore` on the server lifts it. While the revoked execution has not been seen gone it answers 409 `REQUEST_STALE` with `details.reason_code` `execution_unconfirmed` and its `details.execution_id`.
          *
          *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -11259,8 +11259,19 @@ export interface components {
                 url?: string;
             }[];
         };
-        AdminSessionExecutionRequest: {
-            reason: string;
+        AdminRevokeSessionExecutionRequest: {
+            /**
+             * @description Why the session is stopped: `secret_exposed` (secrets or personal data came out), `unwanted_work` (it is doing something it should not) or `stop_other`.
+             * @enum {string}
+             */
+            reason: "secret_exposed" | "unwanted_work" | "stop_other";
+        };
+        AdminRestoreSessionExecutionRequest: {
+            /**
+             * @description Why the stop is lifted: `resolved` (the cause was found and fixed), `not_a_problem` or `lift_other`.
+             * @enum {string}
+             */
+            reason: "resolved" | "not_a_problem" | "lift_other";
         };
         UpdateTeamRequest: {
             name: string;
@@ -12007,6 +12018,14 @@ export interface components {
                 at: string;
                 reason: string;
             } | null;
+            /** @description Set while an emergency stop of this one session holds (`POST /v1/admin/sessions/{id}/execution-revocation`): when it was stopped and why, not who. `by` is `admin`, `operator` for a stop an earlier release's server command made, or null when that was not recorded. `reason` is one of that request's values, or the words written for a stop made before those values; it is empty once the session's content was cleaned up. The session takes no message and is not resumed until an admin lifts the stop, which works once `execution_gone` is true: the run it stopped was seen to end. Null otherwise. Absent from a server older than the field. */
+            execution_revocation?: {
+                /** Format: date-time */
+                at: string;
+                by: ("admin" | "operator") | null;
+                reason: string;
+                execution_gone: boolean;
+            } | null;
             /** @description Why the platform paused the session: `awaiting_input` while it is `pausing` or `paused` because its turn was parked on requests nobody answered; `emergency_stopped` when an admin emergency-stopped its agent, or its agent in its Slack channel (it resumes only once the agent, or the channel, is on again); `heavy_token_use` when a session that counts no cost (its model's calls are unmetered) used another 10,000,000 provider tokens since it was last paused for it, or when a routine run open in the session used the tokens its routine allows one run (`run_token_max`) since the later of the run's start and that last pause, between turns: a person's message (on the web, on Slack or on their own personal key) or a resume carries it on, while a bot's or an agent key's message is only queued; past the session token limit only an admin raising the limit lets it carry on. Null for a pause someone asked for, including one that took a park over, and for every other admission state. Absent from a server older than the field. */
             pause_reason?: ("awaiting_input" | "emergency_stopped" | "heavy_token_use") | null;
             /** @description The conversation whose turn opened the session as a task, or null. Absent from a server older than the field. */
@@ -12276,6 +12295,14 @@ export interface components {
                 /** Format: date-time */
                 at: string;
                 reason: string;
+            } | null;
+            /** @description Set while an emergency stop of this one session holds (`POST /v1/admin/sessions/{id}/execution-revocation`): when it was stopped and why, not who. `by` is `admin`, `operator` for a stop an earlier release's server command made, or null when that was not recorded. `reason` is one of that request's values, or the words written for a stop made before those values; it is empty once the session's content was cleaned up. The session takes no message and is not resumed until an admin lifts the stop, which works once `execution_gone` is true: the run it stopped was seen to end. Null otherwise. Absent from a server older than the field. */
+            execution_revocation?: {
+                /** Format: date-time */
+                at: string;
+                by: ("admin" | "operator") | null;
+                reason: string;
+                execution_gone: boolean;
             } | null;
             /** @description Why the platform paused the session: `awaiting_input` while it is `pausing` or `paused` because its turn was parked on requests nobody answered; `emergency_stopped` when an admin emergency-stopped its agent, or its agent in its Slack channel (it resumes only once the agent, or the channel, is on again); `heavy_token_use` when a session that counts no cost (its model's calls are unmetered) used another 10,000,000 provider tokens since it was last paused for it, or when a routine run open in the session used the tokens its routine allows one run (`run_token_max`) since the later of the run's start and that last pause, between turns: a person's message (on the web, on Slack or on their own personal key) or a resume carries it on, while a bot's or an agent key's message is only queued; past the session token limit only an admin raising the limit lets it carry on. Null for a pause someone asked for, including one that took a park over, and for every other admission state. Absent from a server older than the field. */
             pause_reason?: ("awaiting_input" | "emergency_stopped" | "heavy_token_use") | null;
@@ -46668,10 +46695,10 @@ export interface operations {
             content: {
                 /**
                  * @example {
-                 *       "reason": "Its agent key leaked; stop it until rotated"
+                 *       "reason": "secret_exposed"
                  *     }
                  */
-                "application/json": components["schemas"]["AdminSessionExecutionRequest"];
+                "application/json": components["schemas"]["AdminRevokeSessionExecutionRequest"];
             };
         };
         responses: {
@@ -46838,10 +46865,10 @@ export interface operations {
             content: {
                 /**
                  * @example {
-                 *       "reason": "The key was rotated"
+                 *       "reason": "resolved"
                  *     }
                  */
-                "application/json": components["schemas"]["AdminSessionExecutionRequest"];
+                "application/json": components["schemas"]["AdminRestoreSessionExecutionRequest"];
             };
         };
         responses: {

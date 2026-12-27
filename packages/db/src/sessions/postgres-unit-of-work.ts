@@ -1408,6 +1408,12 @@ export function createPostgresSessionReader(
           row.admissionState === "closed" && row.closedUnfinished === true,
         wakeup: wakeups.get(row.id) ?? null,
         admin_termination: row.adminStop,
+        execution_revocation: row.executionRevokedAt && {
+          at: row.executionRevokedAt.toISOString(),
+          by: row.executionRevokedBy as "admin" | "operator" | null,
+          reason: row.executionRevokedReason ?? "",
+          execution_gone: row.executionId === null,
+        },
         parent_conversation_id:
           row.parentConversationId as ConversationId | null,
         // numeric(14, 6) read as a number: toFixed(6) gives back its digits.

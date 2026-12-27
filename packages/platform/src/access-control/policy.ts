@@ -851,7 +851,13 @@ export function createAuthorizationPolicy(
       action === "session.approve" && resource.pending_request_id !== undefined;
     let unseen: AuthorizationReason | null = null;
     let places: PrivateChannelPlace[] = [];
-    if (resource.kind === "session" && resource.id !== null) {
+    // An emergency stop of a session is by role alone: it opens nothing of the
+    // session, so its share is not asked. The session is named for the audit.
+    if (
+      resource.kind === "session" &&
+      resource.id !== null &&
+      action !== "session.execution_revoke"
+    ) {
       const { id, owner_scope } = resource;
       places = (await sessions.privateChannels?.(owner_scope, id)) ?? [];
       const open =

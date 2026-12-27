@@ -8,7 +8,10 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { drizzle as drizzlePostgres } from "drizzle-orm/node-postgres";
 import { drizzle } from "drizzle-orm/pglite";
 import { Pool } from "pg";
-import { createPostgresSessionControl } from "../index.ts";
+import {
+  createPostgresSessionControl,
+  createPostgresSessionReader,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -218,6 +221,54 @@ for (const engine of ENGINES) {
       expect(revoked.outcome).toBe("revoked");
     };
 
+    test("the session says when, why and by whose kind it was stopped, until the stop is lifted", async () => {
+      const store = createPostgresExecutionRevocationAdmin(db);
+      const { sessionId, workspaceId } = await workspaceSession("read");
+      const read = async () => {
+        const found = await createPostgresSessionReader(db).getSession(
+          workspaceId,
+          sessionId,
+        );
+        if (!found) throw new Error("session not read");
+        return found.execution_revocation;
+      };
+      expect(await read()).toBeNull();
+
+      const revoked = await store.revoke({
+        ...input(workspaceId, sessionId),
+        reason: "secret_exposed",
+      });
+      if (revoked.outcome !== "revoked") throw new Error(revoked.outcome);
+      const at = revoked.revokedAt.toISOString();
+      expect(await read()).toEqual({
+        at,
+        by: "admin",
+        reason: "secret_exposed",
+        execution_gone: true,
+      });
+      // Written by hand, before the reasons were a list and who was kept.
+      await db
+        .update(sessions)
+        .set({
+          executionRevokedReason: "suspected leak",
+          executionRevokedBy: null,
+        })
+        .where(eq(sessions.id, sessionId));
+      expect(await read()).toEqual({
+        at,
+        by: null,
+        reason: "suspected leak",
+        execution_gone: true,
+      });
+
+      await db
+        .update(sessions)
+        .set({ executionRevokedBy: "admin" })
+        .where(eq(sessions.id, sessionId));
+      await store.restore(input(workspaceId, sessionId));
+      expect(await read()).toBeNull();
+    });
+
     test("an admin cannot lift the operator's revocation and writes nothing trying; the operator can", async () => {
       const store = createPostgresExecutionRevocationAdmin(db);
       const { sessionId, workspaceId } = await workspaceSession("operator");
@@ -390,6 +441,11 @@ for (const engine of ENGINES) {
         actor: { kind: "admin" },
       });
 
+      const read = await createPostgresSessionReader(db).getSession(
+        workspaceId,
+        sessionId,
+      );
+      expect(read?.execution_revocation?.execution_gone).toBe(false);
       // The same restore as the operator's: it waits for the execution.
       expect(
         await store.restore({ workspaceId, sessionId, reason: "r", now }),

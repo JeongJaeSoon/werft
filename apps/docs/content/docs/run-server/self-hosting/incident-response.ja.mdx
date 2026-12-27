@@ -43,8 +43,10 @@ curl -sS -X POST "$API/v1/sessions/$SESSION/terminate" \
 # WERFT_COOKIE: the cookie of a signed-in workspace admin
 curl -sS -X POST "$API/v1/admin/sessions/$SESSION/execution-revocation" \
   -H "Cookie: $WERFT_COOKIE" -H 'X-Requested-With: werft-web' \
-  -H 'Content-Type: application/json' -d '{"reason": "suspected compromise"}'
+  -H 'Content-Type: application/json' -d '{"reason": "secret_exposed"}'
 ```
+
+`reason` は決まった値から選びます。秘密や個人情報が漏れた場合は `secret_exposed`、頼んでいない作業をしている場合は `unwanted_work`、それ以外は `stop_other` です。誰がいつどのセッションをなぜ止めたかは監査ログに残ります。
 
 1 つのトランザクションで終了と同じことをすべて行い、そのセッションのすべての worker トークンを取り消し（次のリクエストは `401`）、管理者が戻すまでセッションを再び起動しません。その間、再開と `start_fresh` は拒否されます。セッションの持ち主やほかのセッションには触れません。`200` と取り消した時刻（`revoked_at`）が返れば取り消し済みで、セッション記録に `execution_revoked` イベントと receipt が残ります。すでに取り消したセッションでは `receipt_id` が null です。実行が結び付いていれば、閉じたセッションも対象です。実行がすでに消えた閉じたセッションには取り消すものがなく、`409 SESSION_CLOSED` を受けます。
 

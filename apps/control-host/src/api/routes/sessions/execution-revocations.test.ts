@@ -21,8 +21,10 @@ const WORKSPACE = crypto.randomUUID();
 const SESSION = crypto.randomUUID();
 const RECEIPT = crypto.randomUUID();
 const OVERSIZED = { reason: "x".repeat(REQUEST_BODY_MAX_BYTES) };
-// A NUL Postgres refuses, a lone surrogate it would change.
-const UNSTORABLE = ["a\u0000b", "a\ud800b"];
+const REASON = {
+  "execution-revocation": "secret_exposed",
+  "execution-restore": "resolved",
+};
 
 const refused =
   (
@@ -46,7 +48,7 @@ function app(revocations: Partial<ExecutionRevocationAdminService>) {
 const post = (
   api: ReturnType<typeof app>,
   action: "execution-revocation" | "execution-restore",
-  body: unknown = { reason: "suspected leak" },
+  body: unknown = { reason: REASON[action] },
   id: string = SESSION,
 ) =>
   api.request(`/v1/admin/sessions/${id}/${action}`, {
@@ -59,7 +61,7 @@ const post = (
   });
 
 describe("POST /v1/admin/sessions/{id}/execution-revocation", () => {
-  test("hands the trimmed reason over and answers the revocation", async () => {
+  test("hands the reason over and answers the revocation", async () => {
     const asked: [string, string][] = [];
     const response = await post(
       app({
@@ -75,19 +77,16 @@ describe("POST /v1/admin/sessions/{id}/execution-revocation", () => {
         },
       }),
       "execution-revocation",
-      { reason: "  suspected leak  " },
     );
     expect(response.status).toBe(200);
     expect(
       adminRevokeSessionExecutionResponseSchema.parse(await response.json()),
     ).toMatchObject({ session_id: SESSION, receipt_id: RECEIPT });
-    expect(asked).toEqual([[SESSION, "suspected leak"]]);
+    expect(asked).toEqual([[SESSION, "secret_exposed"]]);
   });
 
   test("refuses no reason, no admin, a session it does not have, and one it cannot stop", async () => {
-    expect(
-      (await post(app({}), "execution-revocation", { reason: "   " })).status,
-    ).toBe(400);
+    expect((await post(app({}), "execution-revocation", {})).status).toBe(400);
     expect(
       (await post(app({}), "execution-revocation", OVERSIZED)).status,
     ).toBe(413);
@@ -115,8 +114,8 @@ describe("POST /v1/admin/sessions/{id}/execution-revocation", () => {
     expect((await errorOf(closed)).code).toBe("SESSION_CLOSED");
   });
 
-  test("refuses a reason Postgres would not keep as sent, before the service", async () => {
-    for (const reason of UNSTORABLE) {
+  test("refuses a reason not on its list, one to lift a stop among them, before the service", async () => {
+    for (const reason of ["suspected leak", REASON["execution-restore"]]) {
       const response = await post(app({}), "execution-revocation", { reason });
       expect(response.status).toBe(400);
       expect(await errorOf(response)).toMatchObject({
@@ -188,8 +187,8 @@ describe("POST /v1/admin/sessions/{id}/execution-restore", () => {
     });
   });
 
-  test("refuses a reason Postgres would not keep as sent, before the service", async () => {
-    for (const reason of UNSTORABLE) {
+  test("refuses a reason not on its list, one to stop among them, before the service", async () => {
+    for (const reason of ["fixed", REASON["execution-revocation"]]) {
       const response = await post(app({}), "execution-restore", { reason });
       expect(response.status).toBe(400);
       expect(await errorOf(response)).toMatchObject({

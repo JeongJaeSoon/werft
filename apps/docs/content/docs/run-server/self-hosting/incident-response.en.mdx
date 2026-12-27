@@ -43,8 +43,10 @@ If you terminated the session in step 1 and the receipt is `succeeded`, there is
 # WERFT_COOKIE: the cookie of a signed-in workspace admin
 curl -sS -X POST "$API/v1/admin/sessions/$SESSION/execution-revocation" \
   -H "Cookie: $WERFT_COOKIE" -H 'X-Requested-With: werft-web' \
-  -H 'Content-Type: application/json' -d '{"reason": "suspected compromise"}'
+  -H 'Content-Type: application/json' -d '{"reason": "secret_exposed"}'
 ```
+
+`reason` is one of a fixed list: `secret_exposed` when secrets or personal data came out, `unwanted_work` when the session is doing something it was not asked to do, and `stop_other` for anything else. The audit log keeps who stopped which session, when and why.
 
 In one transaction it does everything a terminate does, revokes every worker token of the session (the next request is `401`), and keeps the session from being launched again until an admin restores it. Until then, resume and `start_fresh` are refused. It does not touch the session's owner or any other session. `200` with the time of the revocation (`revoked_at`) means it is revoked, and the session record gets an `execution_revoked` event and a receipt. For a session already revoked, `receipt_id` is null. A closed session is covered too while an execution is bound to it. One whose execution is already gone has nothing to revoke and answers `409 SESSION_CLOSED`.
 

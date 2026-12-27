@@ -753,6 +753,20 @@ export const sessionSummarySchema = z.object({
       description:
         "When an admin stopped the session through `POST /v1/admin/sessions/{id}/terminate`, and the `justification` they gave (the stop's reason, which its `status` event already carries); not who. Such a session is not resumed and takes no `start_fresh` (403 FORBIDDEN, `details.reason_code` `admin_terminated`): its requester goes on in a new session. Null otherwise, and for a session an admin stopped before the field. Absent from a server older than the field.",
     }),
+  execution_revocation: z
+    .object({
+      at: timestampSchema,
+      by: z.enum(["admin", "operator"]).nullable(),
+      reason: z.string(),
+      execution_gone: z.boolean(),
+    })
+    .strict()
+    .nullable()
+    .optional()
+    .meta({
+      description:
+        "Set while an emergency stop of this one session holds (`POST /v1/admin/sessions/{id}/execution-revocation`): when it was stopped and why, not who. `by` is `admin`, `operator` for a stop an earlier release's server command made, or null when that was not recorded. `reason` is one of that request's values, or the words written for a stop made before those values; it is empty once the session's content was cleaned up. The session takes no message and is not resumed until an admin lifts the stop, which works once `execution_gone` is true: the run it stopped was seen to end. Null otherwise. Absent from a server older than the field.",
+    }),
   pause_reason: pauseReasonSchema.nullable().optional().meta({
     description:
       "Why the platform paused the session: `awaiting_input` while it is `pausing` or `paused` because its turn was parked on requests nobody answered; `emergency_stopped` when an admin emergency-stopped its agent, or its agent in its Slack channel (it resumes only once the agent, or the channel, is on again); `heavy_token_use` when a session that counts no cost (its model's calls are unmetered) used another 10,000,000 provider tokens since it was last paused for it, or when a routine run open in the session used the tokens its routine allows one run (`run_token_max`) since the later of the run's start and that last pause, between turns: a person's message (on the web, on Slack or on their own personal key) or a resume carries it on, while a bot's or an agent key's message is only queued; past the session token limit only an admin raising the limit lets it carry on. Null for a pause someone asked for, including one that took a park over, and for every other admission state. Absent from a server older than the field.",
