@@ -68,6 +68,7 @@ import {
   unconfirmedWorkOf,
 } from "./ending-rows.ts";
 import { eventWithNeutralFields } from "./event-payload.ts";
+import { tellsGitHubCallEnd } from "./github-call-ends.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
 import { ranOutLive } from "./pending-status.ts";
 import { askedNoMore, goOnFromSave, savedPointOf } from "./saved-point.ts";
@@ -743,15 +744,15 @@ async function unfinishedCalls(
       : [{ kind: "other", outcome: "unknown" }];
   if (!(await calledOut(tx, session, turn))) return other;
   // A call came back when its tool has a result from after the last receipt
-  // and no use without one; a GitHub call also when the service wrote its
-  // own receipt of it. A git push has one too, its end told by its own row.
+  // and no use without one; a GitHub call also when the service wrote the
+  // receipt of its end. A git push's end is told by its own row.
   const unfinished = rowsOf<Call>(
     await tx.execute(sql`
       WITH called AS (
         SELECT c.*, (c.request_id IS NOT NULL AND (EXISTS (
             SELECT 1 FROM receipts s
             WHERE s.request_id = c.request_id
-              AND s.operation <> 'call_mcp'
+              AND ${tellsGitHubCallEnd}
               AND s.target_ref->>'session_id' = ${session.id})
           OR EXISTS (SELECT 1 FROM session_pushes p
             WHERE p.request_id = c.request_id

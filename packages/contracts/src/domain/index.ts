@@ -17,6 +17,7 @@ export * from "./routine-schedule.ts";
 export * from "./sent-file.ts";
 export * from "./settings-file.ts";
 export * from "./slack-budget-notices.ts";
+export * from "./slack-cut-turn-outside.ts";
 export * from "./slack-dated-notices.ts";
 export * from "./slack-emoji.ts";
 export * from "./slack-filled-notices.ts";

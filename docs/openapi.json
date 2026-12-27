@@ -14648,6 +14648,10 @@
               }
             ]
           },
+          "may_have_reached_outside": {
+            "description": "True on a turn that was cut off after its request may have done something outside (a call let out to an allowed address, a push, an accepted MCP tool call), in this turn or in one it went on from. A turn that continues it is told to look first whether that is already done. Absent on any other turn, and from a server before the field.",
+            "type": "boolean"
+          },
           "checkpoint_revision": {
             "anyOf": [
               {
@@ -15410,6 +15414,10 @@
                 "type": "null"
               }
             ]
+          },
+          "may_have_reached_outside": {
+            "description": "True on a turn that was cut off after its request may have done something outside (a call let out to an allowed address, a push, an accepted MCP tool call), in this turn or in one it went on from. A turn that continues it is told to look first whether that is already done. Absent on any other turn, and from a server before the field.",
+            "type": "boolean"
           },
           "checkpoint_revision": {
             "anyOf": [
@@ -19009,6 +19017,10 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "may_have_reached_outside": {
+                      "description": "True on a turn that was cut off after its request may have done something outside (a call let out to an allowed address, a push, an accepted MCP tool call), in this turn or in one it went on from. A turn that continues it is told to look first whether that is already done. Absent on any other turn, and from a server before the field.",
+                      "type": "boolean"
                     },
                     "checkpoint_revision": {
                       "anyOf": [
