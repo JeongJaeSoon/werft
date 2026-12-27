@@ -16,3 +16,4 @@ export {
   readMonitoringTargets,
   registeredModels,
 } from "./store.ts";
+export { type WordsPlace, wordsOpenIn } from "./words-open.ts";

@@ -12,6 +12,7 @@ import {
   createPostgresSessionFleet,
   createPostgresSessionReader,
 } from "../index.ts";
+import { wordsOpenIn } from "../monitoring/index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { sessionFilter } from "../sessions/session-fleet.ts";
@@ -27,7 +28,6 @@ import {
   sessionVisibleTo,
   submittedSessionsInShare,
 } from "./session-shares.ts";
-import { wordsOpenIn } from "./words-open.ts";
 
 // An agent one team manages and another uses. Every session is the starter's.
 // The named person may not use the agent; only a people share reaches them.
