@@ -4883,7 +4883,7 @@ describe("egress and claim through the real GitHub gate", () => {
         });
       await expect(
         refusal(new ForgeCredentialError("not installed", null, true)),
-      ).rejects.toMatchObject({ status: 403, code: "GITHUB_REFUSED" });
+      ).rejects.toMatchObject({ status: 409, code: "GITHUB_REFUSED" });
       await expect(
         refusal(new ForgeCredentialError("GitHub did not answer")),
       ).rejects.toMatchObject({ status: 503, code: "BACKEND_UNAVAILABLE" });

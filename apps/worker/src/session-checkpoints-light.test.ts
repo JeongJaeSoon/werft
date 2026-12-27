@@ -611,16 +611,20 @@ describe("a light checkpoint", () => {
     }
   }, 30_000);
 
-  test("leaves the workspace alone when the remote refuses access", async () => {
-    const from = await session(everyKindOfChange);
-    const next = await replacement(from);
-    status = 403;
+  // 409 is the egress proxy's, for a repository no App or setting opens now.
+  test.each([403, 409])(
+    "leaves the workspace alone when the remote refuses access with a %d",
+    async (refusal) => {
+      const from = await session(everyKindOfChange);
+      const next = await replacement(from);
+      status = refusal;
 
-    const failed = await next.restore().catch((error) => error);
+      const failed = await next.restore().catch((error) => error);
 
-    expect(releaseReason(failed)).toBe("remote_base_refused");
-    expect(await read("left-behind.txt")).toBe("stale\n");
-  });
+      expect(releaseReason(failed)).toBe("remote_base_refused");
+      expect(await read("left-behind.txt")).toBe("stale\n");
+    },
+  );
 
   test("waits out a 403 that says it is a rate limit", async () => {
     const from = await session(everyKindOfChange);

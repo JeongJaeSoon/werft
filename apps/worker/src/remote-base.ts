@@ -36,10 +36,11 @@ export class RemoteBaseUnreachable extends OutsideError {
   }
 }
 
-// What git says, directly or through the egress proxy.
+// What git says, directly or through the egress proxy, whose own refusals are
+// a 403 or a 409.
 const NOT_BY_ID = /not our ref|unadvertised object/i;
 const REFUSED =
-  /returned error: 40[134]\b|Repository not found|repository '[^']*' not found|Authentication failed|could not read Username/i;
+  /returned error: 40[1349]\b|Repository not found|repository '[^']*' not found|Authentication failed|could not read Username/i;
 
 /** A network git command's failure, as refused or as not answered. */
 export function remoteFailure(said: string): Error {

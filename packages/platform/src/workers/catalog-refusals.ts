@@ -1,3 +1,4 @@
+import { githubRefusalStatus } from "@werft-ai/contracts";
 import { ForgeCredentialError } from "../action/ports/forge.ts";
 import { WorkerGatewayError } from "./worker-gateway-heartbeat.ts";
 
@@ -22,7 +23,7 @@ export function forgeFailed(error: unknown): never {
     forgeUnavailable();
   }
   throw new WorkerGatewayError(
-    403,
+    githubRefusalStatus(null),
     "GITHUB_REFUSED",
     "No GitHub App may read the repository",
   );
