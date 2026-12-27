@@ -17,7 +17,7 @@ import { slackOneLine, slackTextSections } from "./slack-sections.ts";
 // A thread's one progress message: the agent's own note in its own words, and
 // under it the grey line that is Werft's, with [Stop] while work goes on.
 
-type NotePart = "now" | "changed" | "learned" | "stoppedAt" | "stop" | "move";
+type NotePart = "now" | "changed" | "learned" | "stop" | "move";
 
 const WORDS: Readonly<Record<UserLocale, Readonly<Record<NotePart, string>>>> =
   {
@@ -25,7 +25,6 @@ const WORDS: Readonly<Record<UserLocale, Readonly<Record<NotePart, string>>>> =
       now: "지금",
       changed: "바꾼 것",
       learned: "알아낸 것",
-      stoppedAt: "멈춘 곳",
       stop: "멈추기",
       move: "코드 채널로 옮기기",
     },
@@ -33,7 +32,6 @@ const WORDS: Readonly<Record<UserLocale, Readonly<Record<NotePart, string>>>> =
       now: "今",
       changed: "変えたこと",
       learned: "わかったこと",
-      stoppedAt: "止まったところ",
       stop: "停止",
       move: "コードチャンネルに移す",
     },
@@ -41,7 +39,6 @@ const WORDS: Readonly<Record<UserLocale, Readonly<Record<NotePart, string>>>> =
       now: "Now",
       changed: "What changed",
       learned: "What I found",
-      stoppedAt: "Where it stopped",
       stop: "Stop",
       move: "Move to a code channel",
     },
@@ -200,37 +197,50 @@ export const slackUnreadFilesNote = (count: number, locale: UserLocale) =>
     ? ""
     : ` · ${slackWerftWord(locale, "unreadFiles", { count: String(count) })}`;
 
-/** The note's parts in the order they show, each under its heading. */
+type NoteShown = { heading: string | null; words: string; whole: boolean };
+
+/**
+ * The note's parts in the order they show, each under its heading, the first
+ * of the note whole. What it does now, or will, is for work still going on:
+ * a message that ended keeps what changed and what was found.
+ */
 function noteParts(
   note: ProgressNoteText,
   stage: string,
-  ended: boolean,
   locale: UserLocale,
-): { heading: string | null; words: string }[] {
+): NoteShown[] {
   const words = WORDS[locale];
-  const lead =
-    note.now === null
-      ? note.plan === null
-        ? []
-        : [{ heading: ended ? words.stoppedAt : null, words: note.plan }]
+  const doing = note.now ?? note.plan;
+  return [
+    ...(doing === null || ENDED.has(stage)
+      ? []
       : [
           {
-            heading: ended ? words.stoppedAt : isDone(stage) ? null : words.now,
-            words: note.now,
+            heading: note.now === null ? null : words.now,
+            words: doing,
+            whole: true,
           },
-        ];
-  return [
-    ...lead,
+        ]),
     ...(note.changed === null
       ? []
-      : [{ heading: words.changed, words: note.changed }]),
+      : [
+          {
+            heading: words.changed,
+            words: note.changed,
+            whole: doing === null,
+          },
+        ]),
     ...(note.learned === null
       ? []
-      : [{ heading: words.learned, words: note.learned }]),
+      : [
+          {
+            heading: words.learned,
+            words: note.learned,
+            whole: doing === null && note.changed === null,
+          },
+        ]),
   ];
 }
-
-const isDone = (stage: string) => stage === "idle" || stage === "done";
 
 /**
  * The stage as the row keeps it: a close reads as the stop it is, or as the
@@ -242,7 +252,14 @@ function shownStage(state: string): string {
   return detail === undefined ? "done" : "ended";
 }
 
-const ENDED = new Set(["stopped", "halted", "source_deleted", "ended"]);
+const ENDED = new Set([
+  "idle",
+  "done",
+  "stopped",
+  "halted",
+  "source_deleted",
+  "ended",
+]);
 const AT_WORK = new Set([
   "running",
   "queued",
@@ -286,8 +303,7 @@ export function slackProgressBody(input: {
   };
   const stage = shownStage(row.state);
   const { note } = row;
-  const parts =
-    note === null ? [] : noteParts(note, stage, ENDED.has(stage), locale);
+  const parts = note === null ? [] : noteParts(note, stage, locale);
   const direct = row.channelId.startsWith("D");
   const acts = { s: row.sessionId, r: row.sessionLinkId };
   return {
@@ -350,48 +366,35 @@ export function slackProgressNoteBlocks(
   const { stage, note } = progress;
   if (note === null) return [];
   const blocks: unknown[] = [];
-  for (const [index, part] of noteParts(
-    note,
-    stage,
-    ENDED.has(stage),
-    locale,
-  ).entries()) {
-    const status = isDone(stage)
-      ? "complete"
-      : AT_WORK.has(stage)
-        ? note.blockedOn === null
-          ? "in_progress"
-          : "error"
-        : null;
+  for (const [index, part] of noteParts(note, stage, locale).entries()) {
     if (
       index === 0 &&
       note.now !== null &&
-      status !== null &&
+      AT_WORK.has(stage) &&
       !plain &&
       note.now.length <= CARD_TITLE_MAX &&
       !NOT_PLAIN.test(note.now)
     ) {
-      if (part.heading !== null) {
-        blocks.push({
+      blocks.push(
+        {
           type: "section",
           text: { type: "mrkdwn", text: `*${part.heading}*` },
-        });
-      }
-      blocks.push({
-        type: "task_card",
-        task_id: "now",
-        title: title(note.now),
-        status,
-      });
+        },
+        {
+          type: "task_card",
+          task_id: "now",
+          title: title(note.now),
+          status: note.blockedOn === null ? "in_progress" : "error",
+        },
+      );
       continue;
     }
-    const lead = index === 0;
-    const words = lead
+    const words = part.whole
       ? said(part.words)
       : slackOneLine(said(part.words), PAST_PART_MAX);
     const sections = slackTextSections(
       part.heading === null ? words : `*${part.heading}*\n${words}`,
-      lead,
+      part.whole,
     );
     if (sections === null) return null;
     blocks.push(...sections);

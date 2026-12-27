@@ -212,35 +212,74 @@ describe("a thread's progress message", () => {
     expect(call.text).toContain("Werft · 진행 중");
   });
 
-  test("stopped: where it stopped, by whom and when, the agent's words as they were, and no button", async () => {
-    const stopped = row({
-      note: WORKING,
-      state: `stopped:2:${NOW}~4`,
-      since: NOW,
+  describe.each([
+    ["done", "idle:3", `마침 · ${UPDATED}`],
+    ["done and closed", "closed:3", `마침 · ${UPDATED}`],
+    ["failed or cut off", "idle:3:cut", `멈춤 · ${UPDATED}`],
+    ["stopped", `stopped:2:${NOW}~4`, `${at(NOW, "05:05")}에 멈췄어요`],
+    ["cancelled", "closed:2:cancelled", `취소함 · ${at(NOW, "05:05")}`],
+    [
+      "closed by the server",
+      "closed:2:abandoned",
+      `닫힘 · ${at(NOW, "05:05")}`,
+    ],
+  ])("ended, %s", (_name, state, said) => {
+    const ended = (note: ProgressNoteText) =>
+      only(row({ note, state, since: NOW }), { ts: "150.1" });
+
+    test("keeps what changed and what was found, not what it was doing, and no button", async () => {
+      const call = await ended(WORKING);
+      expect(call.blocks).toEqual([
+        section(`*바꾼 것*\n${WORKING.changed}`),
+        section(`*알아낸 것*\n${WORKING.learned}`),
+        divider,
+        line(`Werft · ${said}`),
+      ]);
+      for (const gone of ["지금", WORKING.now, WORKING.plan]) {
+        expect(call.text).not.toContain(gone as string);
+      }
     });
-    expect((await only(stopped, { ts: "150.1" })).blocks).toEqual([
-      open(`*멈춘 곳*\n${WORKING.now}`),
-      section(`*바꾼 것*\n${WORKING.changed}`),
-      section(`*알아낸 것*\n${WORKING.learned}`),
-      divider,
-      line(`Werft · ${at(NOW, "05:05")}에 멈췄어요`),
-    ]);
+
+    test("with nothing else in the note, Werft's line is all there is", async () => {
+      for (const part of ["now", "plan"] as const) {
+        const call = await ended({ ...EMPTY, [part]: WORKING[part] });
+        expect(call.blocks).toEqual([line(`Werft · ${said}`)]);
+        expect(call.text).not.toContain(WORKING[part] as string);
+      }
+    });
   });
 
-  test("done: marked complete, and no button", async () => {
-    const note = { ...EMPTY, now: "PR #512가 병합됨", changed: "다시 보내요." };
-    for (const state of ["idle:3", "closed:3"]) {
-      expect((await only(row({ note, state }))).blocks).toEqual([
-        {
-          type: "task_card",
-          task_id: "now",
-          title: note.now,
-          status: "complete",
-        },
-        section("*바꾼 것*\n다시 보내요."),
-        divider,
-        line(`Werft · 마침 · ${UPDATED}`),
-      ]);
+  test.each([
+    ["goes on after a wait", "waiting:2:pr_checks", "running:2"],
+    ["goes on after an answer", "needs_input:2:question", "running:2"],
+    ["starts again in the same thread once done", "idle:2", "running:3"],
+    ["starts again once stopped", `stopped:2:${NOW}~4`, "queued:3"],
+  ])("work that %s shows what it does now again", async (_name, from, to) => {
+    await only(row({ note: WORKING, state: from, since: NOW }));
+    const { blocks, text } = await only(row({ note: WORKING, state: to }), {
+      ts: "150.1",
+    });
+    expect(blocks?.slice(0, 2)).toEqual([
+      { type: "section", text: { type: "mrkdwn", text: "*지금*" } },
+      {
+        type: "task_card",
+        task_id: "now",
+        title: WORKING.now,
+        status: "in_progress",
+      },
+    ]);
+    expect(text).toContain(WORKING.now as string);
+  });
+
+  test("while it waits, what it does now stays", async () => {
+    for (const state of [
+      "waiting:2:pr_checks",
+      "needs_input:2:question",
+      "paused",
+      "recovery",
+    ]) {
+      const { blocks } = await only(row({ note: WORKING, state }));
+      expect(blocks?.[0]).toEqual(open(`*지금*\n${WORKING.now}`));
     }
   });
 
