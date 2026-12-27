@@ -13,20 +13,9 @@ import {
   type SessionDetail,
   stashLeftOutOf,
   stoppedBackgroundCommands,
-  TURN_AGENT_DELETED_REASON,
-  TURN_CODE_CHANNEL_ARCHIVED_REASON,
-  TURN_CONVERSATION_HIDDEN_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
-  TURN_INPUT_WAIT_EXPIRED_REASON,
-  TURN_INPUT_WAIT_PARKED_REASON,
-  TURN_PERMISSION_REVOKED_REASON,
-  TURN_RAN_LONG_REASON,
-  TURN_SLOT_YIELDED_REASON,
-  TURN_SOURCE_DELETED_REASON,
-  TURN_WORKER_DRAINED_REASON,
   TURN_WORKER_GONE_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
-  type TurnEventMessageKey,
   type TurnSummary,
   type UnconfirmedWork,
   unrestoredPathsOf,
@@ -68,7 +57,11 @@ import type {
   EventStreamState,
   SessionEventFrame,
 } from "../sessions.ts";
-import { groupTools, withRestarts } from "./session-chat-lines.ts";
+import {
+  groupTools,
+  stoppedTurnKey,
+  withRestarts,
+} from "./session-chat-lines.ts";
 import {
   CutTurnGoOn,
   savesGoneOnFrom,
@@ -94,24 +87,6 @@ import {
   UnsentFiles,
 } from "./turn-words.tsx";
 
-/** The words of a turn, started or not, that lost what it ran on. */
-const TAKEN_BACK: Partial<Record<string, TurnEventMessageKey>> = {
-  [TURN_AGENT_DELETED_REASON]: "session.event.agentDeleted",
-  [TURN_CONVERSATION_HIDDEN_REASON]: "session.event.conversationHidden",
-  [TURN_PERMISSION_REVOKED_REASON]: "session.event.permissionRevoked",
-  [TURN_SOURCE_DELETED_REASON]: "session.event.sourceDeleted",
-  [TURN_CODE_CHANNEL_ARCHIVED_REASON]: "session.event.codeChannelArchived",
-};
-
-/** An interrupted turn that goes on by itself, or that an event line tells of. */
-const TOLD_ELSEWHERE: ReadonlySet<string | null> = new Set([
-  TURN_INPUT_WAIT_PARKED_REASON,
-  TURN_INPUT_WAIT_EXPIRED_REASON,
-  TURN_SLOT_YIELDED_REASON,
-  TURN_RAN_LONG_REASON,
-  TURN_WORKER_DRAINED_REASON,
-]);
-
 /**
  * What an interrupted turn ends for when a person stopped it: the engine's own
  * words for being cut, or its calls refused for the stop. The platform's own
@@ -123,18 +98,6 @@ const PERSON_STOPPED: ReadonlySet<string | null> = new Set([
   "aborted_tools",
   EGRESS_TURN_STOPPED_REASON,
 ]);
-
-/** The words of a turn that ended without a result and did not fail. */
-function stoppedTurnKey(turn: TurnSummary): TurnEventMessageKey | undefined {
-  const taken = TAKEN_BACK[turn.terminal_reason ?? ""];
-  if (taken) return taken;
-  if (turn.status === "cancelled") return "session.event.turnCancelled";
-  if (
-    turn.status === "interrupted" &&
-    !TOLD_ELSEWHERE.has(turn.terminal_reason)
-  )
-    return "session.event.turnStopped";
-}
 
 /** When the stream last said the session stopped or failed, else its last event. */
 export function sessionEndedAt(
