@@ -39,7 +39,7 @@
 #
 # env: GH_REPO (owner/name), GH_TOKEN with actions:read and contents:read,
 #      GITHUB_SHA (the pushed commit, checked out), BEFORE_SHA (the push's
-#      before), and the plan: TESTS HELM K8S UI_PACK
+#      before), and the plan: TESTS HELM K8S K8S_LEVELS UI_PACK
 #      DOMAINS (JSON array), DOCS_ONLY, and with TESTS=true INTEGRATION_MATRIX
 #      (the planned integration-domain matrix, one {domain, name} per job) and,
 #      on DOMAINS=["surface"], UNIT_PARTS (the planned unit matrix, one
@@ -50,7 +50,7 @@ set -euo pipefail
 
 : "${GH_REPO:?}" "${GITHUB_SHA:?}"
 before=${BEFORE_SHA:-}
-for flag in TESTS HELM K8S UI_PACK DOCS_ONLY; do
+for flag in TESTS HELM K8S K8S_LEVELS UI_PACK DOCS_ONLY; do
   case "${!flag:-}" in
     true | false) ;;
     *) echo "::error::ci-reuse.sh: $flag must be true or false" >&2; exit 2 ;;
@@ -220,7 +220,7 @@ if [ "$TESTS" = true ]; then
 fi
 [ "$HELM" = true ] && step_passed helm-chart kubeconform && helm=true
 [ "$K8S" = true ] && step_passed k8s-smoke deploy/kind/smoke.sh &&
-  step_passed k8s-smoke-levels deploy/kind/smoke.sh && k8s=true
+  { [ "$K8S_LEVELS" = false ] || step_passed k8s-smoke-levels deploy/kind/smoke.sh; } && k8s=true
 [ "$UI_PACK" = true ] && step_passed ui-pack "Install, type-check, build and render in an empty app" && ui_pack=true
 [ "$core" = true ] || none "PR #${number}'s run ${run_id} did not run and pass: ${missing}; reusing independent checks (helm=${helm} k8s=${k8s} ui_pack=${ui_pack})"
 

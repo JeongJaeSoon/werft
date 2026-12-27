@@ -284,7 +284,10 @@ class DeadlinePool extends Pool {
   private readonly line: Waiter[] = [];
   private stall: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(config?: PoolConfig) {
+  constructor(
+    config: PoolConfig,
+    private readonly onWait: ((ms: number) => void) | undefined,
+  ) {
     super(config);
     // pg's typings declare waitingCount a field, so the class body cannot
     // override pg-pool's getter; the line is part of what is waiting.
@@ -340,6 +343,7 @@ class DeadlinePool extends Pool {
     }
     if (this.line.length === 0 && this.admitted < this.options.max) {
       this.admitted += 1;
+      this.onWait?.(0);
       return Promise.resolve();
     }
     // A client that already hung up is refused only a place in line; a free
@@ -354,6 +358,7 @@ class DeadlinePool extends Pool {
         clearTimeout(timer);
         unhold?.();
         signal?.removeEventListener("abort", out);
+        this.onWait?.(performance.now() - waiter.since);
       };
       const waiter: Waiter = {
         rank: currentLineRank(),
@@ -564,7 +569,15 @@ export function createEnforcedPool(
     max = DEFAULT_POOL_MAX,
     // How long any statement on these connections waits for a row lock.
     lockTimeoutMs,
-  }: { readOnly?: boolean; max?: number; lockTimeoutMs?: number } = {},
+    // Told how long each checkout stood in the pool's line, 0 for one that
+    // found a connection free, whether or not it got one in the end.
+    onWait,
+  }: {
+    readOnly?: boolean;
+    max?: number;
+    lockTimeoutMs?: number;
+    onWait?: (ms: number) => void;
+  } = {},
 ): Pool {
   const config = enforcedConfig(connectionString, timeouts, name);
   const settings = [
@@ -574,15 +587,18 @@ export function createEnforcedPool(
       : [`-c lock_timeout=${Math.trunc(lockTimeoutMs)}`]),
   ];
   return watchIdleErrors(
-    new DeadlinePool({
-      ...config,
-      max,
-      ...(settings.length > 0
-        ? {
-            options: [config.options, ...settings].filter(Boolean).join(" "),
-          }
-        : {}),
-    }),
+    new DeadlinePool(
+      {
+        ...config,
+        max,
+        ...(settings.length > 0
+          ? {
+              options: [config.options, ...settings].filter(Boolean).join(" "),
+            }
+          : {}),
+      },
+      onWait,
+    ),
     logger,
     name,
   );

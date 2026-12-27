@@ -17568,80 +17568,118 @@ describe.each(ENGINES)(
         });
       }
 
-      test("a reply M1 spoke to whose unasked turn was not made, its work closed again: left unanswered, said in the log and the metric", async () => {
-        const { fixture, handle, sessionId } = await workThread("queued");
-        await deliver(fixture, reply());
-        expect(await drain(handle)).toMatchObject({ deferred: 1 });
-        await db
-          .update(sessions)
-          .set({ admissionState: "closing" })
-          .where(eq(sessions.id, sessionId));
-        const { speaker: issue, outcomes } = issuing();
-        const speaker: M1Speaker = {
-          async speak(spoken) {
-            // Open again as the turn is written: none is made.
-            await db
-              .update(sessions)
-              .set({ admissionState: "active" })
-              .where(eq(sessions.id, sessionId));
-            await issue.speak(spoken);
-            await db
-              .update(sessions)
-              .set({ admissionState: "closed" })
-              .where(eq(sessions.id, sessionId));
-          },
-        };
-        await judgeReplies("speak", speaker);
-        expect(outcomes).not.toContain("issued");
-        const warned: unknown[] = [];
-        const watched = handler(
-          undefined,
-          new Proxy(logger, {
-            get(target, property, receiver) {
-              if (property !== "warn") {
-                const value = Reflect.get(target, property, receiver);
-                return typeof value === "function" ? value.bind(target) : value;
-              }
-              return (message: string, fields?: Record<string, unknown>) => {
-                if (message === "Slack reply M1 spoke to is left unanswered") {
-                  warned.push(fields);
-                }
-              };
+      test.each([
+        ["given back to be judged again", true],
+        [
+          "its text gone: left unanswered, said in the log and the metric",
+          false,
+        ],
+      ])(
+        "a reply M1 spoke to whose unasked turn was not made, its work closed again: %s",
+        async (_, held) => {
+          const { fixture, handle, sessionId } = await workThread("queued");
+          await deliver(fixture, reply());
+          expect(await drain(handle)).toMatchObject({ deferred: 1 });
+          await db
+            .update(sessions)
+            .set({ admissionState: "closing" })
+            .where(eq(sessions.id, sessionId));
+          const { speaker: issue, outcomes } = issuing();
+          const speaker: M1Speaker = {
+            async speak(spoken) {
+              // Open again as the turn is written: none is made.
+              await db
+                .update(sessions)
+                .set({ admissionState: "active" })
+                .where(eq(sessions.id, sessionId));
+              await issue.speak(spoken);
+              await db
+                .update(sessions)
+                .set({ admissionState: "closed" })
+                .where(eq(sessions.id, sessionId));
             },
-          }),
-        );
-        await due();
-        expect(await drain(watched.handle)).toMatchObject({ processed: 1 });
-        expect(warned).toEqual([
-          expect.objectContaining({
-            session_id: sessionId,
-            reason_code: "work_closed_after_speak",
-          }),
-        ]);
-        expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
-        expect(await unaskedTurns()).toEqual([]);
-        await db.execute(sql`
+          };
+          await judgeReplies("speak", speaker);
+          expect(outcomes).not.toContain("issued");
+          const warned: unknown[] = [];
+          const watched = handler(
+            undefined,
+            new Proxy(logger, {
+              get(target, property, receiver) {
+                if (property !== "warn") {
+                  const value = Reflect.get(target, property, receiver);
+                  return typeof value === "function"
+                    ? value.bind(target)
+                    : value;
+                }
+                return (message: string, fields?: Record<string, unknown>) => {
+                  if (
+                    message === "Slack reply M1 spoke to is left unanswered"
+                  ) {
+                    warned.push(fields);
+                  }
+                };
+              },
+            }),
+          );
+          // As its writer records it: no turn came of the speak.
+          await db
+            .update(schema.conversationJudgments)
+            .set({ answer: "not_started" })
+            .where(eq(schema.conversationJudgments.grade, "m1_to_task"));
+          if (!held) {
+            await db
+              .delete(schema.conversationInputs)
+              .where(eq(schema.conversationInputs.slackTs, REPLY));
+          }
+          await due();
+          expect(await drain(watched.handle)).toMatchObject({ processed: 1 });
+          expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
+          expect(await unaskedTurns()).toEqual([]);
+          const [left] = await db
+            .select({
+              answer: schema.conversationJudgments.answer,
+              dueAt: schema.conversationJudgments.answerDueAt,
+            })
+            .from(schema.conversationJudgments)
+            .where(eq(schema.conversationJudgments.grade, "m1_to_task"));
+          if (held) {
+            expect(warned).toEqual([]);
+            // Due, with its text still held: `resumeAnswers` takes it from here.
+            expect(left).toEqual({ answer: null, dueAt: expect.any(Date) });
+            expect(await replyInput()).toHaveLength(1);
+            return;
+          }
+          expect(left).toEqual({ answer: "not_started", dueAt: null });
+          expect(warned).toEqual([
+            expect.objectContaining({
+              session_id: sessionId,
+              reason_code: "work_closed_after_speak",
+            }),
+          ]);
+          await db.execute(sql`
           UPDATE conversation_judgments
           SET judged_at = judged_at - interval '11 minutes'`);
-        const metrics = await schema.readPlatformMetrics(db, {
-          budget: null,
-          buckets: [],
-          storageLimitBytes: null,
-        });
-        expect(metrics.heldRepliesUnanswered).toBe(1);
-        // Held twice, the post is one reply left unanswered.
-        await db.execute(sql`
+          const metrics = await schema.readPlatformMetrics(db, {
+            budget: null,
+            buckets: [],
+            storageLimitBytes: null,
+          });
+          expect(metrics.heldRepliesUnanswered).toBe(1);
+          // Held twice, the post is one reply left unanswered.
+          await db.execute(sql`
           INSERT INTO conversation_judgments SELECT (jsonb_populate_record(
             NULL::conversation_judgments, to_jsonb(j) || jsonb_build_object(
               'id', gen_random_uuid()::text, 'input_id', NULL))).*
           FROM conversation_judgments j WHERE j.grade = 'm1_to_task'`);
-        const twice = await schema.readPlatformMetrics(db, {
-          budget: null,
-          buckets: [],
-          storageLimitBytes: null,
-        });
-        expect(twice.heldRepliesUnanswered).toBe(1);
-      });
+          const twice = await schema.readPlatformMetrics(db, {
+            budget: null,
+            buckets: [],
+            storageLimitBytes: null,
+          });
+          expect(twice.heldRepliesUnanswered).toBe(1);
+        },
+      );
 
       test("work closed while its reply waited: the reply keeps its grade and is judged once", async () => {
         const { fixture, handle, sessionId } = await workThread("queued");
