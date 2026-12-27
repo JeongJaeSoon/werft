@@ -156,6 +156,21 @@ async function threadSession(asked: Asked = {}) {
     "INSERT INTO attempts (id, session_id, execution_id, lease_epoch, execution_generation, auth_revision, state, lease_expires_at) VALUES ($1, $2, $3, 0, 0, 0, 'running', now() + interval '1 hour')",
     [attemptId, sessionId, execution],
   );
+  // Before the turn: a link hears only of turns asked since it was made.
+  const linkId = crypto.randomUUID();
+  await run(
+    "INSERT INTO session_links (id, workspace_id, owner_id, session_id, installation_id, surface_binding_id, surface_ref, channel_id, thread_id, opened_by_ts, agent_id, release_id) VALUES ($1, $2, 'owner', $3, $4, (SELECT id FROM surface_bindings LIMIT 1), $5, 'C0ROOM', $6, $6, $7, $8)",
+    [
+      linkId,
+      WORKSPACE,
+      sessionId,
+      INSTALL,
+      linkId,
+      asked.thread ?? THREAD,
+      AGENT,
+      release,
+    ],
+  );
   const { kind, id } = asked.requester ?? { kind: "user", id: MINJI };
   await run(
     `INSERT INTO turns (session_id, sequence, message, status, attempt_id, requester_kind, requester_id, actor_id, slack_message, requester_auth)
@@ -175,20 +190,6 @@ async function threadSession(asked: Asked = {}) {
       asked.slackKind === undefined
         ? null
         : JSON.stringify({ slack_user_kind: asked.slackKind }),
-    ],
-  );
-  const linkId = crypto.randomUUID();
-  await run(
-    "INSERT INTO session_links (id, workspace_id, owner_id, session_id, installation_id, surface_binding_id, surface_ref, channel_id, thread_id, opened_by_ts, agent_id, release_id) VALUES ($1, $2, 'owner', $3, $4, (SELECT id FROM surface_bindings LIMIT 1), $5, 'C0ROOM', $6, $6, $7, $8)",
-    [
-      linkId,
-      WORKSPACE,
-      sessionId,
-      INSTALL,
-      linkId,
-      asked.thread ?? THREAD,
-      AGENT,
-      release,
     ],
   );
   return { sessionId, attemptId, linkId };
