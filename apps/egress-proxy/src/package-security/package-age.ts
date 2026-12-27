@@ -266,36 +266,30 @@ export class ReleaseTimes {
   }
 }
 
-/**
- * Whether a download's `Last-Modified` alone shows its release is old
- * enough. The registry stores the file when the version is published, so
- * the file is never older than the release; a young or missing date says
- * nothing, and the release time is looked up instead.
- */
-export function oldEnoughByDate(
-  lastModified: string | null,
-  cutoff: number,
-): boolean {
-  const at = lastModified === null ? Number.NaN : Date.parse(lastModified);
-  return Number.isFinite(at) && at <= cutoff;
-}
+/** Whose tools print a plain body as the server's response, or none at all. */
+const PLAIN_REFUSALS: ReadonlySet<string> = new Set([
+  "rubygems",
+  "go",
+  "crates",
+  "crates-files",
+  "maven",
+]);
 
 /**
  * A packages route's refusal: a JSON `error`, which npm appends to the line
- * it prints, and plain text for the rest, which Go and cargo print as the
- * server's response.
+ * it prints, or plain text.
  */
 export function packageRefusal(
   error: string,
   registry = "npm",
   status = 403,
 ): Response {
-  return registry === "npm" || registry === "pypi"
-    ? Response.json({ error }, { status })
-    : new Response(`${error}\n`, {
+  return PLAIN_REFUSALS.has(registry)
+    ? new Response(`${error}\n`, {
         status,
         headers: { "content-type": "text/plain; charset=utf-8" },
-      });
+      })
+    : Response.json({ error }, { status });
 }
 
 /**
