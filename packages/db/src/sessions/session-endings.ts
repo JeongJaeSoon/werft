@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import {
+  ENDING_TELLS,
   type EndingAskedAs,
   endingNoticeText,
   GITHUB_MCP_SERVER,
   parseUserId,
   receiptActorSchema,
+  type SlackNoticeName,
   slackDateTime,
   TURN_WORKER_GONE_REASON,
   type UnconfirmedWork,
@@ -100,6 +102,7 @@ export type EndingNotice = {
   subject: { installationId: string; slackUserId: string };
   /** As `ApprovalWaitNotices.dm` has it. */
   memberOf?: { agentId: string; channelId: string }[];
+  tells: SlackNoticeName;
   text: (locale: UserLocale) => string;
   /** Where on GitHub they can look; none for one who cannot see it. */
   urls: readonly string[];
@@ -899,6 +902,7 @@ async function tell(
     "url" in item && item.url !== null ? [item.url] : [],
   );
   const { subjects, members } = parts.people(tx);
+  const cause = causeOf({ ...session, ...ending });
   const note = async (
     userId: UserId,
     askedAs: EndingAskedAs,
@@ -948,9 +952,10 @@ async function tell(
             as,
             subject,
             ...(memberOf === undefined ? {} : { memberOf }),
+            tells: ENDING_TELLS[cause],
             text: (locale) =>
               endingNoticeText(locale, {
-                cause: causeOf({ ...session, ...ending }),
+                cause,
                 as,
                 agentName: facts?.agentName ?? "",
                 session: sees ? { title: facts?.title ?? null } : null,

@@ -416,24 +416,12 @@ describe("a wait armed in a thread", () => {
     expect(off?.wait.endReason).toBe("cancelled_by_person");
     return off;
   }
-  /** What its armed line is redrawn from. */
-  const armedLine = async () => {
-    const { cards } = schema.createPostgresSlackOutboxStore(w.db);
-    const { rows } = await w.client.query<{ wait_id: WaitId }>(
-      "SELECT id AS wait_id FROM agent_waits",
-    );
-    return cards?.wait({
-      body: { text: "", ...rows[0] },
-      workspaceId: w.world.workspaceId,
-    } as never);
-  };
 
   test("turned off while its turn is in line, that turn never runs and nothing is said", async () => {
     const { thread } = await waitingThread();
     await reads();
     expect(await pass()).toEqual({ ...QUIET, queued: 1 });
     expect(await turnedOff()).toMatchObject({ turnGoesOn: false });
-    expect(await armedLine()).toMatchObject({ atWork: false });
     await expect(w.runNext(REPLY)).rejects.toThrow("no turn is in line");
     await w.endings();
     expect(await pass()).toEqual(QUIET);
@@ -452,7 +440,6 @@ describe("a wait armed in a thread", () => {
     await pass();
     await w.runNext(REPLY);
     expect(await turnedOff()).toMatchObject({ turnGoesOn: true });
-    expect(await armedLine()).toMatchObject({ atWork: true });
   });
 
   test("turned off after its turn answered, nothing is left to come", async () => {
@@ -462,7 +449,6 @@ describe("a wait armed in a thread", () => {
     await w.runNext(REPLY);
     await w.endings();
     expect(await turnedOff()).toMatchObject({ turnGoesOn: false });
-    expect(await armedLine()).toMatchObject({ atWork: false });
   });
 
   test("turned off while its turn runs, that turn waits no more and nothing follows", async () => {
@@ -477,8 +463,6 @@ describe("a wait armed in a thread", () => {
       });
     });
     await w.endings();
-    // The line says the same however late it is drawn.
-    expect(await armedLine()).toMatchObject({ atWork: true });
     expect(await pass()).toEqual(QUIET);
     expect(await waits()).toEqual([
       expect.objectContaining({

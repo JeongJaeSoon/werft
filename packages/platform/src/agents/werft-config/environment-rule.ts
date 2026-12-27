@@ -1,9 +1,10 @@
-import type {
-  AttemptId,
-  WerftConfig,
-  WerftConfigCommand,
-  WerftConfigMoment,
-  WerftConfigResult,
+import {
+  type AttemptId,
+  quotedText,
+  type WerftConfig,
+  type WerftConfigCommand,
+  type WerftConfigMoment,
+  type WerftConfigResult,
 } from "@werft-ai/contracts";
 import { payloadHash } from "../../payload-hash.ts";
 
@@ -94,21 +95,6 @@ export interface RepositoryCommands {
   readonly start: readonly WerftConfigCommand[];
 }
 
-/**
- * Text from a repository file as a JSON string, so it cannot end its line or
- * reorder what is around it.
- */
-export function quoted(value: unknown): string {
-  return JSON.stringify(value).replace(
-    /[\p{Cf}\p{Zl}\p{Zp}\u007f-\u009f]/gu,
-    (found) =>
-      found
-        .split("")
-        .map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`)
-        .join(""),
-  );
-}
-
 function dueAt(
   commands: readonly WerftConfigCommand[],
   moment: WerftConfigMoment,
@@ -131,7 +117,7 @@ const MOMENT_INTRO: Record<WerftConfigMoment, string> = {
 };
 
 function commandList(commands: readonly WerftConfigCommand[]): string {
-  return commands.map(({ run }) => `- ${quoted(run)}`).join("\n");
+  return commands.map(({ run }) => `- ${quotedText(run)}`).join("\n");
 }
 
 function repositoryPart(repository: RepositoryCommands): string | null {
@@ -142,7 +128,7 @@ function repositoryPart(repository: RepositoryCommands): string | null {
     ({ when }) => when === "on_request",
   );
   const intro = MOMENT_INTRO[restored ? "resume" : moment];
-  const parts = [`Repository ${quoted(repository.name)}: ${intro}`];
+  const parts = [`Repository ${quotedText(repository.name)}: ${intro}`];
   if (setup.length > 0) {
     const skip =
       restored || moment === "resume"

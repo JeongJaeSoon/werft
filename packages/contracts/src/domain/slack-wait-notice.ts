@@ -1,11 +1,11 @@
 import type { UserLocale } from "../access-control/auth.ts";
 import type {
-  WaitEndReason,
   WaitHeldCause,
   WaitHeldReason,
   WaitTargetKind,
 } from "../waits/wait-words.ts";
 import { budgetReserveNotice } from "./slack-budget-notices.ts";
+import type { SlackNoticeName } from "./slack-notice-kinds.ts";
 import { SLACK_NOTICE_MESSAGES } from "./slack-notices.ts";
 
 /** The wait a line is about, and until when it waits. */
@@ -100,10 +100,6 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       repositoryGone: string;
       needsPerson: Readonly<Record<WaitSeen, string>>;
       turnOff: string;
-      /** The armed line once its wait is over, in place of its words and [Turn off]. */
-      over: Readonly<Record<"ended" | "turned_off", ByTarget>>;
-      /** After `over.turned_off`, when a turn it had started was at work. */
-      workGoesOn: string;
       /** What the presser of [Turn off] alone is told. */
       told: Readonly<Record<WaitTurnOffResult, string>>;
     }
@@ -185,21 +181,6 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "{pr} 일의 push가 되지 않았어요. 여기에 글을 쓰면 이어서 해요.",
     },
     turnOff: "끄기",
-    over: {
-      ended: {
-        pr_checks: "{pr}의 CI 기다리기가 끝났어요.",
-        pr_review: "{pr}의 리뷰 기다리기가 끝났어요.",
-        pr_merged: "{pr}의 병합 기다리기가 끝났어요.",
-        slack_reply: "답글 기다리기가 끝났어요.",
-      },
-      turned_off: {
-        pr_checks: "{pr}의 CI 기다리기를 껐어요.",
-        pr_review: "{pr}의 리뷰 기다리기를 껐어요.",
-        pr_merged: "{pr}의 병합 기다리기를 껐어요.",
-        slack_reply: "답글 기다리기를 껐어요.",
-      },
-    },
-    workGoesOn: " 하던 일은 끝까지 해요.",
     told: {
       turned_off: "껐어요. 이제 기다리지 않아요",
       turned_off_at_work:
@@ -288,21 +269,6 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "{pr} のプッシュができませんでした。ここに書き込むと続けます。",
     },
     turnOff: "オフにする",
-    over: {
-      ended: {
-        pr_checks: "{pr} の CI 待ちは終わりました。",
-        pr_review: "{pr} のレビュー待ちは終わりました。",
-        pr_merged: "{pr} のマージ待ちは終わりました。",
-        slack_reply: "返信待ちは終わりました。",
-      },
-      turned_off: {
-        pr_checks: "{pr} の CI 待ちをオフにしました。",
-        pr_review: "{pr} のレビュー待ちをオフにしました。",
-        pr_merged: "{pr} のマージ待ちをオフにしました。",
-        slack_reply: "返信待ちをオフにしました。",
-      },
-    },
-    workGoesOn: "進行中だった作業は最後まで行います。",
     told: {
       turned_off: "オフにしました。もう待ちません",
       turned_off_at_work:
@@ -396,21 +362,6 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "The push for {pr} did not go through. Write here and I'll carry on.",
     },
     turnOff: "Turn off",
-    over: {
-      ended: {
-        pr_checks: "The wait for CI on {pr} is over.",
-        pr_review: "The wait for a review of {pr} is over.",
-        pr_merged: "The wait for {pr} to be merged is over.",
-        slack_reply: "The wait for a reply is over.",
-      },
-      turned_off: {
-        pr_checks: "The wait for CI on {pr} was turned off.",
-        pr_review: "The wait for a review of {pr} was turned off.",
-        pr_merged: "The wait for {pr} to be merged was turned off.",
-        slack_reply: "The wait for a reply was turned off.",
-      },
-    },
-    workGoesOn: " Work already under way goes on to its end.",
     told: {
       turned_off: "Turned off. The agent no longer waits for this",
       turned_off_at_work:
@@ -491,22 +442,27 @@ export function namingTarget(
   return text.replaceAll("{pr}", named);
 }
 
-/**
- * What the armed line says once its wait is over, however it ended;
- * `atWork`: a turn it had started was still at work then.
- */
-export function waitOverText(
-  locale: UserLocale,
-  subject: Omit<WaitNoticeSubject, "expiresAt">,
-  endReason: WaitEndReason,
-  atWork = false,
-): string {
-  const { over, workGoesOn } = SLACK_WAIT_MESSAGES[locale];
-  const text =
-    endReason === "cancelled_by_person"
-      ? `${over.turned_off[subject.kind]}${atWork ? workGoesOn : ""}`
-      : over.ended[subject.kind];
-  return namingTarget(locale, subject, text);
+export function waitNoticeName(notice: WaitNotice): SlackNoticeName {
+  switch (notice.is) {
+    case "armed":
+      return "wait.armed";
+    case "held":
+      return notice.reason === "same_failure" &&
+        notice.cause &&
+        notice.cause !== "withheld"
+        ? "wait.refused"
+        : "wait.held";
+    case "resumed":
+      return "wait.resumed";
+    case "expired":
+      return "wait.expired";
+    case "asker_gone":
+    case "channel_shared":
+    case "repository_gone":
+      return "wait.ended";
+    case "needs_person":
+      return "wait.needs_person";
+  }
 }
 
 /** The line's words in one language. */

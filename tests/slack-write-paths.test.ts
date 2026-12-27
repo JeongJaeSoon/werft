@@ -19,6 +19,8 @@ test("each outbox row that names no session is one of these", () => {
     // conversation, which its channel reads.
     [`${slack}/slack-budget-notice.ts`]: 1,
     [`${slack}/slack-channel-notice.ts`]: 1,
+    // Which agent an emoji was for, to whoever put it on.
+    [`${slack}/slack-emoji-ask.ts`]: 1,
     // Asks for a new thread, and says nothing of the hidden one.
     [`${slack}/slack-hidden-work.ts`]: 1,
     // To the one who asked to be told: a link, sent while they may open it.
@@ -45,7 +47,7 @@ test("each outbox row that names no session is one of these", () => {
     [`${db}/follow-up-notices.ts`]: 1,
     // The second names the places a run did not read, and nothing it read.
     [`${db}/look-around-posts.ts`]: 2,
-    [`${db}/mention-turn-retries.ts`]: 1,
+    [`${db}/mention-turn-retries.ts`]: 2,
     [`${db}/muted-lines.ts`]: 2,
     [`${db}/routine-proposals.ts`]: 1,
     [`${db}/routine-run-notices.ts`]: 3,
@@ -111,6 +113,28 @@ test("each writer of outbox rows past the store is one of these", () => {
   });
 });
 
+// `surfaceOutboxSaid` and a `SurfaceOutboxEntry` (`rowOf`) both make the row
+// name its notice; the store's own `enqueue` takes nothing but the latter.
+test("each row written past the store says which notice it is, but for one that says nothing new", () => {
+  const written = uses(/insert\(slackOutbox\)|INSERT INTO slack_outbox\b/g);
+  const said = uses(/\bsurfaceOutboxSaid\(|\browOf\(/g);
+  expect(
+    Object.fromEntries(
+      Object.entries(written)
+        .map(([path, rows]) => [path, rows - (said[path] ?? 0)] as const)
+        .filter(([, rows]) => rows > 0),
+    ),
+  ).toEqual({
+    // Told already, with no words: never sent.
+    [`${db}/channel-stop.ts`]: 3,
+    [`${db}/code-channel-stops.ts`]: 1,
+    [`${db}/silent-attached-turns.ts`]: 1,
+    // A row already written, again as it was.
+    [`${db}/code-channels.ts`]: 1,
+    [`${db}/slack-input-mirrors.ts`]: 1,
+  });
+});
+
 test("each call that writes in Slack is one of these", () => {
   expect(uses(DIRECT_SLACK_WRITE)).toEqual({
     // Alone to the person who wrote or pressed.
@@ -120,10 +144,12 @@ test("each call that writes in Slack is one of these", () => {
     // Windows over the Home tab, to a presser confirmed at the press.
     [`${slack}/slack-home-press.ts`]: 4,
     [`${slack}/slack-emoji-ask.ts`]: 1,
+    // Takes its question down from the direct message once it is answered.
+    [`${slack}/slack-emoji-pick.ts`]: 1,
     // The window of an exchange: only the work its presser may see.
     [`${slack}/slack-handoff-line.ts`]: 3,
     [`${slack}/slack-owner-card.ts`]: 3,
-    // `postAgentEphemeral` and the post in it, for the callers listed here.
+    // `postWerftEphemeral` and the post in it, for the callers listed here.
     [`${slack}/slack-sender-name.ts`]: 2,
     // The workspace's own app, to one member of their own account.
     [`${slack}/slack-member-notice.ts`]: 1,

@@ -11,6 +11,7 @@ import {
 } from "./budget.ts";
 import { AGENT_BUDGET_NOTICE_MESSAGES } from "./slack-budget-notices.ts";
 import { SLACK_CODE_CHANNEL_NOTICES } from "./slack-code-channel-notices.ts";
+import type { SlackNoticeMessage } from "./slack-notice-kinds.ts";
 import { SLACK_SHARED_CHANNEL_NOTICES } from "./slack-shared-channel-notices.ts";
 import { SLACK_THREAD_NOTICES } from "./slack-thread-notices.ts";
 
@@ -37,7 +38,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "원래 글이 바뀌어 이어서 할 수 없어요. 필요한 내용을 새로 적어 주세요.",
   continueDeleted:
     "원래 글이 지워져 이어서 할 수 없어요. 필요한 내용을 새로 적어 주세요.",
-  capacityWait: "서버에 빈 곳을 기다리는 중이에요. 빈 곳이 나면 바로 시작해요",
+  startLate: "시작이 늦어지고 있어요. 준비되면 바로 시작해요",
   // A notify_only thread's one start line, never edited.
   workStarted: "작업을 시작했어요",
   // A person needed where no card asks: a request the thread
@@ -159,7 +160,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   continuesOnWeb: "이 작업은 웹에서 이어서 볼 수 있어요.",
   // An allow-with-instruction button on a card posted before it was retired.
   noteRetired:
-    "지시와 함께 허용은 더 이상 제공하지 않아요. 카드의 허용이나 거부를 눌러 주세요",
+    "지시와 함께 허용은 더 이상 제공하지 않아요. 카드의 허용이나 거절을 눌러 주세요",
   // A budget account's refusal, never the session's own limit: whose
   // monthly limit it is, as the ledger charged the call.
   budgetAccountUser:
@@ -261,8 +262,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // Where not only members are known to read it, the short line below.
   mentionProviderRefused:
     "모델 연결에 문제가 있어 답할 수 없어요. 워크스페이스 어드민에게 알려 주세요",
-  // A mention's try no runtime took for its whole wait: said once to its
-  // caller, with no try after it. The short one is for a guest, and for a
+  // A mention's try no runtime took for its whole wait: said once,
+  // with no try after it. The short one is for a guest, and for a
   // channel not known to be free of another organization.
   mentionExpired:
     "지금은 답할 수 없습니다. 잠시 뒤 다시 불러 주세요. 계속되면 워크스페이스 어드민에게 알려 주세요.",
@@ -272,7 +273,6 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // Once for a mention still waiting a while after that: no button, it
   // waits on; and once when it is taken after it.
   mentionLate: "답이 늦어지고 있어요. 차례가 오면 이 스레드에 이어서 답할게요",
-  mentionResumed: "기다려 주셔서 고마워요. 이제 이어서 답할게요",
   // A mention's turn its writer never queued: ended, with nothing to try
   // again from.
   mentionUnfinished: "답을 마치지 못했어요. 다시 보내 주세요",
@@ -293,14 +293,11 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // Such a person asked for another turn of the same work; never says who.
   workspaceToolsEarlierRequester:
     "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 연결된 도구를 잠시 쓸 수 없어요. 잠시 뒤 다시 부르거나 새 작업으로 시작하세요",
-  // The same, under a turn no person started.
-  workspaceToolsAgentTurn:
-    "이 작업에 게스트이거나 확인되지 않은 사람이 참여해, 에이전트가 스스로 이어 간 이번 일에서는 연결된 도구를 쓰지 않았어요. 구성원이 글을 쓰면 이어서 할 수 있어요",
   // A GitHub tool refused for the same people; never says who.
   githubRefused:
     "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 GitHub 도구(PR, 이슈, 리뷰, CI, push, workflow)를 쓰지 않았어요. 워크스페이스 구성원이 이어서 요청하면 쓸 수 있어요",
   // Where a person's own MCP account would have come first
-  // (ownAccountsUnusedText).
+  // (ownAccountsUnusedLines).
   ownAccountSignInAgent:
     "{servers}: 개인 계정에 다시 로그인해야 해서 에이전트 계정으로 했어요. 웹 콘솔의 내 계정에서 다시 로그인할 수 있어요",
   ownAccountSignInWorkspace:
@@ -541,10 +538,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "에이전트 계정 쓰기를 멈췄던 채널에서 게스트와 다른 조직 사람이 모두 나갔어요. 다시 켜려면 이 에이전트의 채널 설정에서 에이전트 계정을 켜세요",
 } as const;
 
-export type SlackNoticeMessage = keyof typeof SLACK_NOTICE_MESSAGES_KO;
+export type SlackNoticeWord = keyof typeof SLACK_NOTICE_MESSAGES_KO;
 
 export const SLACK_NOTICE_MESSAGES: Readonly<
-  Record<UserLocale, Readonly<Record<SlackNoticeMessage, string>>>
+  Record<UserLocale, Readonly<Record<SlackNoticeWord, string>>>
 > = {
   ko: SLACK_NOTICE_MESSAGES_KO,
   ja: {
@@ -572,7 +569,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "元のメッセージが編集されたため、続けられません。必要な内容を新しく送ってください。",
     continueDeleted:
       "元のメッセージが削除されたため、続けられません。必要な内容を新しく送ってください。",
-    capacityWait: "サーバーの空きを待っています。空きが出しだい始めます",
+    startLate: "開始が遅れています。準備ができしだい始めます",
     workStarted: "作業を始めました",
     needsPersonInput:
       "回答が必要なリクエストがあります。セッションで回答してください",
@@ -734,7 +731,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mentionWaiting: "先の依頼を処理しています。まもなくお答えします",
     mentionLate:
       "お答えが遅れています。順番が来たらこのスレッドで続けてお答えします",
-    mentionResumed: "お待たせしました。続けてお答えします",
     mentionUnfinished: "回答を終えられませんでした。もう一度送ってください",
     storageLimit:
       "この環境の保存容量の上限に空きが足りず、このリクエストを受け付けられませんでした。管理者に上限を上げるよう依頼してください",
@@ -748,8 +744,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Slackでこのチャンネルの共有状況または依頼した人を確認できなかったため、ワークスペースに接続されたツールは使いませんでした",
     workspaceToolsEarlierRequester:
       "この作業にゲストまたは確認できない人が参加したため、接続されたツールを一時的に使えません。しばらくしてからもう一度呼び出すか、新しい作業として始めてください",
-    workspaceToolsAgentTurn:
-      "この作業にゲストまたは確認できない人が参加したため、エージェントが自分で続けた今回の作業では、接続されたツールを使いませんでした。メンバーが書き込むと続けられます",
     githubRefused:
       "この作業にゲストまたは確認できない人が参加したため、GitHub のツール (PR、イシュー、レビュー、CI、push、workflow) は使いませんでした。ワークスペースのメンバーが続けて依頼すれば使えます",
     ownAccountSignInAgent:
@@ -956,8 +950,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "The original message was edited, so it can't be continued. Send what you need as a new message.",
     continueDeleted:
       "The original message was deleted, so it can't be continued. Send what you need as a new message.",
-    capacityWait:
-      "Waiting for free server capacity. It starts as soon as capacity frees up",
+    startLate:
+      "This is taking a while to start. It begins as soon as it's ready",
     workStarted: "Started working on this",
     needsPersonInput:
       "A request is waiting for your answer. Answer it in the session",
@@ -1116,7 +1110,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mentionWaiting: "I'm working on an earlier request. I'll answer soon.",
     mentionLate:
       "My answer is running late. I'll reply in this thread when it's my turn.",
-    mentionResumed: "Thanks for waiting. Picking this up now.",
     mentionUnfinished: "I couldn't finish my answer. Please send it again.",
     storageLimit:
       "This installation's storage limit has too little room left, so this request was not taken. Ask an administrator to raise the limit",
@@ -1130,8 +1123,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Slack could not confirm whether this channel is shared or who made this request, so tools connected to the workspace were not used",
     workspaceToolsEarlierRequester:
       "A guest or someone who could not be confirmed took part in this work, so connected tools cannot be used for now. Ask again later, or start this as new work",
-    workspaceToolsAgentTurn:
-      "A guest or someone who could not be confirmed took part in this work, so the agent did not use connected tools while carrying on by itself. It can go on once a member writes here",
     githubRefused:
       "A guest or someone who could not be confirmed took part in this work, so the GitHub tools (pull requests, issues, reviews, CI, pushes, workflows) were not used. They work when a workspace member asks next",
     ownAccountSignInAgent:
@@ -1398,6 +1389,11 @@ export type SlackNotice = {
   link_url?: string;
 };
 
+/** Words said after a notice's own. */
+export type SlackNoticePart = Omit<SlackNotice, "message"> & {
+  message: SlackNoticeWord;
+};
+
 // A name is written by its owner: as Slack text it must not read as a mention
 // or a link.
 export const slackEscaped = (text: string) =>
@@ -1413,10 +1409,7 @@ export function slackDateTime(at: Date): string {
 /** A notice's words in one language, its `{count}`, `{time}`, `{channel}` and `{admins}` filled in. */
 export function slackNoticeText(
   locale: UserLocale,
-  notice: Pick<
-    SlackNotice,
-    "message" | "count" | "time" | "admins" | "channel"
-  >,
+  notice: SlackNoticePart,
 ): string {
   let text = withNamedAdmins(
     SLACK_NOTICE_MESSAGES[locale][notice.message],

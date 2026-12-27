@@ -113,6 +113,7 @@ describe("createOutboxSlackNoticeSink", () => {
 
   test("writes the notice in the reader's language, English without one", async () => {
     expect(await record("en")).toEqual({
+      tells: "connect",
       text: "Link your Slack account on the web",
       locale: "en",
       under_stop: "goes",
@@ -151,6 +152,7 @@ describe("createOutboxSlackNoticeSink", () => {
       onceKey: "T0ACME:C0OPS:100.000100:stop:100.000300",
     });
     expect(enqueued[0]?.body).toEqual({
+      tells: "sessionStoppedQueued",
       text: "Stopped the task as you asked. 2 waiting messages were not processed either. Mention me again to carry on.",
       locale: "en",
       under_stop: "goes",
@@ -222,6 +224,7 @@ describe("createOutboxSlackNoticeSink", () => {
     expect(unnamed.row?.body).toMatchObject({ locale: "en" });
     const unlinked = await stopLine(null, "taskStoppedBeforeStart", "U0A");
     expect(unlinked.row?.body).toEqual({
+      tells: "taskStoppedBeforeStart",
       text: SLACK_NOTICE_MESSAGES.en.taskStoppedBeforeStart,
       locale: "en",
       under_stop: "goes",

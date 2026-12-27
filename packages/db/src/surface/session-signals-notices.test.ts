@@ -258,6 +258,7 @@ describe("whether the message names the session", () => {
   test("one the workspace may open is named to each admin", async () => {
     await member("U0ADMIN");
     expect((await bodies()).get("U0ADMIN")).toEqual({
+      tells: "session.signals",
       text: expect.any(String),
       locale: "en",
       session_id: world.sessionId,
@@ -273,7 +274,7 @@ describe("whether the message names the session", () => {
     expect(told.get("U0HOLDER")?.session_id).toBe(world.sessionId);
     const { text, ...rest } = told.get("U0OTHER") ?? {};
     expect(text).toBe(told.get("U0HOLDER")?.text as string);
-    expect(rest).toEqual({ locale: "en" });
+    expect(rest).toEqual({ tells: "session.signals", locale: "en" });
   });
 
   test("one of another workspace is not opened by an admin of this one", async () => {
@@ -297,6 +298,7 @@ describe("whether the message names the session", () => {
     await heldBy(holder);
     await share("private_channel");
     expect((await bodies()).get("U0HOLDER")).toEqual({
+      tells: "session.signals",
       text: expect.any(String),
       locale: "en",
     });

@@ -1,6 +1,7 @@
 import {
   DEFAULT_USER_LOCALE,
-  SLACK_NOTICE_MESSAGES,
+  type SlackSaid,
+  slackNoticeSaid,
 } from "@werft-ai/contracts";
 import type {
   ChannelReadGate,
@@ -68,9 +69,9 @@ import {
 } from "./slack-may-tell.ts";
 import {
   enqueueSlackAfterTurnReplies,
-  enqueueSlackCapacityWaits,
   enqueueSlackInputMirrors,
   enqueueSlackInstructions,
+  enqueueSlackLateStarts,
   enqueueSlackProgress,
   enqueueSlackPrompts,
   enqueueSlackTurnAnswers,
@@ -91,6 +92,7 @@ import {
   reconcileSlackThreadStatuses,
   writeSlackThreadStatuses,
 } from "./slack-session-status.ts";
+import { slackFactsForMembers } from "./slack-turn-facts.ts";
 
 /** The row settle a delivery ends in; `lease_lost` settles nothing. */
 function settleOf(
@@ -160,6 +162,7 @@ type RowForReaders = Pick<
 const saysToMembers = (body: SurfaceOutboxBody) =>
   body.for_members !== undefined ||
   body.foot?.for_members !== undefined ||
+  body.facts?.some((fact) => fact.for_members !== undefined) === true ||
   body.routine_proposal?.sources?.some(
     (source) => "unread" in source && source.unread !== undefined,
   ) === true;
@@ -179,6 +182,11 @@ function bodyForMembers(body: SurfaceOutboxBody): SurfaceOutboxBody {
       },
     }),
   };
+  const { facts } = rest;
+  if (facts !== undefined) {
+    const { tail: _, ...apart } = said;
+    return { ...apart, ...slackFactsForMembers({ ...rest, facts }) };
+  }
   if (for_members === undefined) return said;
   return rest.tail === undefined
     ? { ...said, text: for_members }
@@ -224,7 +232,10 @@ export async function drainSlackOutbox(
       SurfaceOutboxDue &
       SurfaceOutboxWriter &
       Pick<SurfaceOutboxCards, "cards">;
-    slack: Pick<SlackBotApi, "setStatus" | "updateMessage" | "channelPlace"> &
+    slack: Pick<
+      SlackBotApi,
+      "setStatus" | "updateMessage" | "removeMessage" | "channelPlace"
+    > &
       SlackBotSender &
       SlackDirectMessageApi;
     /** Null without a master key: rows wait, unsent. */
@@ -312,7 +323,7 @@ export async function drainSlackOutbox(
   const tellThread = (
     row: SurfaceOutboxLost,
     dedupeKey: string,
-    body: SurfaceOutboxBody,
+    body: Omit<SurfaceOutboxBody, "from" | "tells"> & SlackSaid,
   ) =>
     deps.outbox.enqueue({
       workspaceId: row.workspaceId,
@@ -335,12 +346,12 @@ export async function drainSlackOutbox(
     if (row.kind !== "reply" || row.sessionId === null) return;
     const link_url = sessionUrl(deps.consoleOrigin, row.sessionId);
     const locale = row.body.locale ?? DEFAULT_USER_LOCALE;
-    const text = SLACK_OUTBOX_MESSAGES[locale].uncertain;
-    await tellThread(
-      row,
-      `uncertain:${row.id}`,
-      link_url === undefined ? { text, locale } : { text, locale, link_url },
-    );
+    await tellThread(row, `uncertain:${row.id}`, {
+      tells: "answer.unconfirmed",
+      text: SLACK_OUTBOX_MESSAGES[locale].uncertain,
+      locale,
+      ...(link_url === undefined ? {} : { link_url }),
+    });
   };
   // An answer given up on, to whoever waits for it. A bot that called is not
   // told: it would call again.
@@ -353,8 +364,10 @@ export async function drainSlackOutbox(
       return noticeUncertain(row);
     }
     const locale = row.body.locale ?? DEFAULT_USER_LOCALE;
-    const text = SLACK_NOTICE_MESSAGES[locale].mentionFailed;
-    await tellThread(row, `given_up:${row.id}`, { text, locale });
+    await tellThread(row, `given_up:${row.id}`, {
+      ...slackNoticeSaid(locale, { message: "mentionFailed" }),
+      locale,
+    });
   };
   // An approval wait's direct message whose person's place in the request's
   // private channels the reconciler's cached list could not tell goes only
@@ -504,7 +517,7 @@ export async function drainSlackOutbox(
       surfaceUserId: null,
       sessionId: null,
       sessionLinkId: null,
-      body,
+      body: { ...body, tells: "answer.withheld" },
       dedupeKey: `${reason}:${turnId}`,
     });
     return { kind: "failed", code: reason };
@@ -550,7 +563,7 @@ export async function drainSlackOutbox(
       sessionId: null,
       sessionLinkId: row.sessionLinkId,
       body: {
-        text: SLACK_NOTICE_MESSAGES[locale].continuesOnWeb,
+        ...slackNoticeSaid(locale, { message: "continuesOnWeb" }),
         locale,
         ...(link_url !== undefined && { link_url }),
       },
@@ -811,8 +824,7 @@ export async function drainSlackOutbox(
       dmOpenWait: deps.dmOpenWait ?? { until: 0, streak: 0 },
       now,
     });
-    // Before the answers: a wait that ran out is told before its failure.
-    drain.enqueued += await enqueueSlackCapacityWaits({
+    drain.enqueued += await enqueueSlackLateStarts({
       outbox: deps.outbox,
       each,
       consoleOrigin: deps.consoleOrigin,
@@ -906,12 +918,16 @@ export async function drainSlackOutbox(
       }
     }
     const cards = deps.outbox.cards;
-    const { updateMessage, channelPlace } = deps.slack;
+    const { updateMessage, removeMessage, channelPlace } = deps.slack;
     if (cards === undefined || updateMessage === undefined) return;
     try {
       const settled = await settleSlackCards({
         store: cards,
-        slack: { updateMessage, ...(channelPlace && { channelPlace }) },
+        slack: {
+          updateMessage,
+          ...(removeMessage && { removeMessage }),
+          ...(channelPlace && { channelPlace }),
+        },
         botToken: botTokenOf,
         ...(deps.cardToken === undefined ? {} : { cardToken: deps.cardToken }),
         logger: deps.logger,

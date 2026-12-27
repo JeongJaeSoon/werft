@@ -149,7 +149,7 @@ async function begun(
 ) {
   await client.exec("DELETE FROM slack_outbox");
   const outbox = createPostgresSlackOutboxStore(db);
-  const entry: SurfaceOutboxEntry = {
+  const entry = {
     workspaceId: WORKSPACE,
     agentId: AGENT,
     appId: crypto.randomUUID(),
@@ -164,7 +164,7 @@ async function begun(
     dedupeKey,
     sourcesTurn,
     ...(kind === "progress" && { progressKey: `progress:${LINK}` }),
-  };
+  } as SurfaceOutboxEntry;
   expect(await outbox.enqueue(entry)).toBe("enqueued");
   const [claim] = await outbox.claim({ limit: 10, leaseMs: 30_000 });
   if (claim === undefined) throw new Error("no claim");
@@ -233,7 +233,7 @@ describe(`the AI line a row reads on ${ENGINE}`, () => {
       [`reply:${LINK}:3`, 3, null],
       // Rows that are no one turn's result, even with its sources.
       [`uncertain:${crypto.randomUUID()}`, 1, null],
-      [`capacity_wait:${LINK}:execution:1`, null, null],
+      [`work_start:${LINK}`, null, null],
       [`thread_notice:${crypto.randomUUID()}`, null, null],
       [`notice:${crypto.randomUUID()}`, null, null],
     ];

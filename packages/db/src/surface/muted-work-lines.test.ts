@@ -179,8 +179,9 @@ const GOES = [
   { kind: "failure_notice", key: `needs_person:${LINK}:recovery:1` },
   { kind: "input_notice", key: `prompt:${LINK}:req-1` },
   { kind: "failure_notice", key: "session_cleanup_notice:notice-1" },
-  // A budget refusal told to its requester alone.
+  // A budget refusal told to its requester alone, and the thread's line of it.
   { kind: "notice", key: `failure:${LINK}:3` },
+  { kind: "failure_notice", key: `everyone:failure:${LINK}:3` },
 ];
 const HELD = [
   { kind: "reply", key: `reply:${LINK}:1` },
@@ -190,9 +191,8 @@ const HELD = [
     key: `failure:${LINK}:2`,
     body: { progress_only: true },
   },
-  // A stop said in the thread itself, a wait for room, an action's result.
+  // A stop said in the thread itself, an action's result.
   { kind: "failure_notice", key: "thread_notice:stopped-1" },
-  { kind: "failure_notice", key: `capacity_wait:${LINK}:exec:0` },
   { kind: "action_notice", key: "action:push-1:succeeded" },
   { kind: "model_notice", key: "model_cut:notice-1" },
 ];
@@ -236,6 +236,7 @@ test("a muted thread is told once that no one may answer, that work was not save
     await notices.enqueueNoApproverNotice(db, {
       sessionId: SESSION,
       requestId: "req-1",
+      tells: "noApprover",
       text: "no approver",
       locale: "ko",
     });

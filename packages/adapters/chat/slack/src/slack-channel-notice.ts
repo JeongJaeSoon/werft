@@ -72,7 +72,11 @@ export async function enqueueSlackChannelNotices(deps: {
       surfaceUserId: null,
       sessionId: null,
       sessionLinkId: null,
-      body: { text: slackChannelNoticeText(), locale: "ko" },
+      body: {
+        tells: "channel.reads",
+        text: slackChannelNoticeText(),
+        locale: "ko",
+      },
       dedupeKey: slackChannelNoticeDedupeKey(target),
     });
     return true;
