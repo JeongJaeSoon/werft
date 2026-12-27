@@ -714,8 +714,9 @@ services:
         condition: service_completed_successfully
       postgres:
         condition: service_healthy
-      # Not healthy: the api is ready only once this one has reported the
-      # addresses of the containers that report none.
+      # Not healthy, here and for reconciler and slack: the api is ready only
+      # once each of them has reported its addresses, and this one those of
+      # the containers that report none.
       api:
         condition: service_started
       egress-proxy:
@@ -792,9 +793,9 @@ services:
       postgres:
         condition: service_healthy
       # Its passes do nothing, and it is unhealthy, until the API has carried
-      # out the recorded deletions: started after it, it is so for no moment.
+      # out the recorded deletions.
       api:
-        condition: service_healthy
+        condition: service_started
 
   # Every day the purge of deleted sessions, so what a console says is deleted
   # on a day is gone within one more; every seventh day before it checkpoint
@@ -872,10 +873,10 @@ services:
       postgres:
         condition: service_healthy
       # In a restored database the API deletes again what was deleted since
-      # the backup, before it answers ready: unsent messages of it too. Not
-      # required, as the slack profile alone has no api.
+      # the backup, unsent messages of it too: until it has, a pass sends
+      # nothing. Not required, as the slack profile alone has no api.
       api:
-        condition: service_healthy
+        condition: service_started
         required: false
 
 networks:
