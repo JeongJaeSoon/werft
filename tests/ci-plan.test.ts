@@ -183,6 +183,7 @@ function plan(
     compose_scenes: composeScenes,
     web_e2e: webE2e,
     otel,
+    planned_as: plannedAs,
     ...output
   } = Object.fromEntries(
     written
@@ -210,6 +211,8 @@ function plan(
     webE2e,
     /** Whether otel-ingest runs: tested on its own, below. */
     otel,
+    /** The event whose suites the run has: tested with manual runs, below. */
+    plannedAs,
     stdout: result.stdout.toString(),
     stderr: result.stderr.toString(),
   };
@@ -1077,6 +1080,52 @@ test("manual and empty PR diffs use the full plan; main delegates the site", () 
   }
 });
 
+describe("a manual run of a branch", () => {
+  const manual = (f: ReturnType<typeof fixture>, compare: string) =>
+    plan(f, "workflow_dispatch", "", "", { script: compare }, "", {
+      PLAN_BRANCH: "true",
+    });
+
+  test("is planned as its pull request, from where it left main", () => {
+    for (const path of ["docs/settings.md", "packages/db/src/query.ts"]) {
+      const f = fixture(undefined, [path]);
+      const own = plan(f);
+      // A second commit: the first parent is not where the branch left main.
+      put(f.repo, path, "again\n");
+      commit(f.repo);
+      const result = manual(
+        f,
+        `[ "$2" = "repos/owner/repo/compare/main...${git(f.repo, "rev-parse", "HEAD")}" ] && echo ${f.base}`,
+      );
+      expect(result.output).toEqual(own.output);
+      expect(result.base).toBe(f.base);
+      expect(result.plannedAs).toBe("pull_request");
+    }
+  });
+
+  test("runs everything when where it left main cannot be read", () => {
+    for (const compare of [
+      "exit 1",
+      "echo null",
+      "exit 0",
+      `echo ${"a".repeat(40)}`,
+    ]) {
+      const result = manual(fixture(undefined, ["docs/a.md"]), compare);
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toEqual(full);
+      expect(result.plannedAs).toBe("workflow_dispatch");
+    }
+  });
+});
+
+test("planning in a full clone leaves it full", () => {
+  const f = fixture(undefined, ["docs/a.md"]);
+  put(f.repo, "docs/b.md", "after\n");
+  commit(f.repo);
+  expect(plan(f, "push").exitCode).toBe(0);
+  expect(git(f.repo, "rev-parse", "--is-shallow-repository")).toBe("false");
+});
+
 test("stacked or unknown PR bases keep full validation before retargeting", () => {
   for (const baseRef of ["feature/code", ""]) {
     const f = fixture(undefined, ["docs/prose.md"]);
@@ -1204,7 +1253,7 @@ test("invalid bases and failed fetches fail before publishing any plan", () => {
   expect(result.output).toEqual({});
   const missing = fixture(undefined, ["docs/intro.md"]);
   git(missing.repo, "remote", "set-url", "origin", join(root, "missing"));
-  const failed = plan(missing);
+  const failed = plan(missing, "pull_request", "1".repeat(40));
   expect(failed.exitCode).not.toBe(0);
   expect(failed.output).toEqual({});
 });

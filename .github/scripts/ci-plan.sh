@@ -230,19 +230,30 @@ elif [ "$event" = push ] && [ "${GITHUB_REF:-}" = refs/heads/main ]; then
   base=${BEFORE_SHA:-}
   # A new branch or a missing event range must keep full validation.
   [ "$base" != 0000000000000000000000000000000000000000 ] || base=
+elif [ "$event" = workflow_dispatch ] && [ "${PLAN_BRANCH:-}" = true ]; then
+  # A manual run of a branch, planned as its pull request would be: from the
+  # commit where the branch left main.
+  base=$(gh api "repos/${GH_REPO:?}/compare/main...$(git rev-parse HEAD)" \
+    --jq .merge_base_commit.sha) || base=unknown
 fi
 
-# A base that cannot be read fails a pull request; a main push keeps the full
-# plan instead, so the kind jobs run when nothing says they need not.
+# A base that cannot be read fails a pull request; a main push and a manual run
+# keep the full plan instead, so nothing is left out without a reason.
 unreadable() {
   echo "::error::$1" >&2
-  [ "$event" = push ] || exit 1
+  [ "$event" != pull_request ] || exit 1
   base=
+}
+# A depth would make a full clone shallow, and with it every worktree of it.
+fetch_commit() {
+  local depth=()
+  [ "$(git rev-parse --is-shallow-repository)" = false ] || depth=(--depth=1)
+  git fetch --no-tags ${depth[@]+"${depth[@]}"} origin "$1"
 }
 if [ -n "$base" ] && [[ ! "$base" =~ ^[0-9a-f]{40}$ ]]; then
   unreadable "invalid event base SHA"
 fi
-if [ -n "$base" ] && ! git fetch --no-tags --depth=1 origin "$base"; then
+if [ -n "$base" ] && ! fetch_commit "$base"; then
   unreadable "cannot fetch the event base"
 fi
 
@@ -266,8 +277,9 @@ fi
 diff_base=
 if [ -n "$base" ]; then
   checkout_base=$(git rev-parse --verify 'HEAD^1' 2>/dev/null || true)
-  if [ "$event" = push ] || [ "$base" = "$checkout_base" ]; then
+  if [ "$event" != pull_request ] || [ "$base" = "$checkout_base" ]; then
     diff_base=$base
+    [ "$event" != workflow_dispatch ] || event=pull_request
     paths="${RUNNER_TEMP:?}/ci-paths"
     git diff --name-only --no-renames -z "$base" HEAD >"$paths"
     # The same list without prose: what selects the integration domains.
@@ -495,7 +507,7 @@ if [ "$event" = push ] && [ "${PLAN_DROPPED:-}" = true ] && [ -n "$diff_base" ];
   if ! from=$(dropped_from "$diff_base"); then
     dropped=unknown
   elif [ "$from" != "$diff_base" ]; then
-    if git fetch --no-tags --depth=1 origin "$from" &&
+    if fetch_commit "$from" &&
       git diff --name-only --no-renames -z "$from" "$diff_base" >"$dropped_paths"; then
       dropped=$from
     else
@@ -563,6 +575,7 @@ printf '%s\n' \
   "base=$diff_base" \
   "dropped=$dropped" \
   "selected=$selected" \
-  "observed=$observed" >>"${GITHUB_OUTPUT:?}"
+  "observed=$observed" \
+  "planned_as=$event" >>"${GITHUB_OUTPUT:?}"
 [ -z "$files" ] || echo "files=$files" >>"$GITHUB_OUTPUT"
-echo "CI plan: files=$count docs_only=$docs_only docs_pages=$docs_pages tests=$tests product=$product ui_pack=$ui_pack compose_scenes=$compose_scenes web_e2e=$web_e2e otel=$otel site=$site quickstart=$quickstart helm=$helm k8s=$k8s domains=$domains selected=${selected:--} observed=${observed:--}"
+echo "CI plan: planned_as=$event files=$count docs_only=$docs_only docs_pages=$docs_pages tests=$tests product=$product ui_pack=$ui_pack compose_scenes=$compose_scenes web_e2e=$web_e2e otel=$otel site=$site quickstart=$quickstart helm=$helm k8s=$k8s domains=$domains selected=${selected:--} observed=${observed:--}"

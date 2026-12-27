@@ -16,6 +16,11 @@ on:
         required: false
         default: all
         options: [all, check, integration, workspace-quota, e2e, conformance, quickstart, helm-chart, k8s-smoke, agent-sdk-compat, docs, ui-pack, compose-scenes, otel-ingest, web-e2e, web-snapshots]
+      everything:
+        description: 'With `all` on a branch: run every suite, with e2e, conformance and the guides, not only what a pull request of this branch would run. main, a tag and a single job never need it.'
+        type: boolean
+        required: false
+        default: false
       update_snapshots:
         description: 'web-snapshots: upload the taken images as the web-snapshots-baseline artifact instead of comparing (a reviewer other than the worker checks them before they are committed)'
         type: boolean
@@ -54,7 +59,7 @@ concurrency:
   # images.yml run on main releases the version from main's head.
   # Manual runs are deduplicated by ref, SHA and job selection.
   group: >-
-    ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'workflow_dispatch' && (github.event.inputs.allow_parallel == 'true' && github.run_id || format('{0}-{1}-{2}', github.ref, github.sha, github.event.inputs.only))) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.commits[1] && !contains(github.event.head_commit.message, 'release') && !contains(github.event.head_commit.message, 'changelog') && 'main') || github.sha }}
+    ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'workflow_dispatch' && (github.event.inputs.allow_parallel == 'true' && github.run_id || format('{0}-{1}-{2}{3}', github.ref, github.sha, github.event.inputs.only, github.event.inputs.everything == 'true' && '-everything' || ''))) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.commits[1] && !contains(github.event.head_commit.message, 'release') && !contains(github.event.head_commit.message, 'changelog') && 'main') || github.sha }}
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
@@ -70,6 +75,9 @@ jobs:
       # ci-reuse.sh reads the PR run's jobs.
       actions: read
     outputs:
+      # The event whose suites this run has: a manual run of a branch is planned
+      # as `pull_request` (ci-plan.sh), and otherwise it is the run's own event.
+      planned_as: ${{ steps.plan.outputs.planned_as }}
       tests: ${{ steps.reuse.outputs.reused != '' && 'false' || steps.plan.outputs.tests }}
       product: ${{ steps.plan.outputs.product }}
       # Judged one by one on a reused run, like helm: a PR plan may leave it
@@ -133,6 +141,10 @@ jobs:
           PLAN_DROPPED: "true"
           # A pull request runs only the integration domains its changes reach.
           PLAN_DOMAINS: "true"
+          # A manual run of a branch runs what its pull request would. main and
+          # tags, whose results a release reads, and a job chosen by name do not
+          # take that plan.
+          PLAN_BRANCH: ${{ startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && github.event.inputs.only == 'all' && github.event.inputs.everything != 'true' }}
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/ci-plan.sh
@@ -158,7 +170,7 @@ jobs:
       - id: conformance
         name: Plan the conformance suite
         env:
-          EVENT: ${{ github.event_name }}
+          EVENT: ${{ steps.plan.outputs.planned_as }}
           ONLY: ${{ github.event.inputs.only || 'all' }}
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.sha }}
@@ -203,7 +215,7 @@ jobs:
         env:
           DOMAINS: ${{ steps.plan.outputs.domains }}
           ONLY: ${{ github.event.inputs.only || 'all' }}
-          EVENT_NAME: ${{ github.event_name }}
+          EVENT_NAME: ${{ steps.plan.outputs.planned_as }}
         run: |
           args=()
           if [ "$ONLY" != check ] && [ "$DOMAINS" = '["surface"]' ]; then
@@ -473,6 +485,7 @@ jobs:
           BASELINE: ${{ needs.baseline-ratchet.result }}
           ORDER: ${{ needs.migration-order.result }}
           EVENT: ${{ github.event_name }}
+          PLANNED_AS: ${{ needs.changes.outputs.planned_as }}
           DOCS: ${{ needs.docs-checks.result }}
           TESTS: ${{ needs.changes.outputs.tests }}
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
@@ -484,7 +497,7 @@ jobs:
           # A pull request whose changed paths reach no domain's test file
           # plans no integration job, and so none of their unit tests.
           none=
-          [ "$TESTS:$EVENT:$DOMAINS" != 'true:pull_request:[]' ] || none=none
+          [ "$TESTS:$PLANNED_AS:$DOMAINS" != 'true:pull_request:[]' ] || none=none
           case "$STATIC:${REUSED:+reused}" in
             success:* | skipped:reused) ;;
             *) echo "::error::check (static) did not pass"; exit 1 ;;
@@ -512,7 +525,7 @@ jobs:
         env:
           RESULTS: ${{ toJSON(needs) }}
           ONLY: ${{ github.event.inputs.only || 'all' }}
-          EVENT: ${{ github.event_name }}
+          EVENT: ${{ needs.changes.outputs.planned_as }}
         run: |
           [ -n "$RESULTS" ] || exit 1
           [ -n "$EVENT" ] || exit 1
@@ -753,7 +766,7 @@ jobs:
           CONFORMANCE: ${{ needs.conformance.result }}
           CONFORMANCE_PLAN: ${{ needs.changes.outputs.conformance }}
           QUICKSTART: ${{ needs.quickstart-gate.result }}
-          EVENT: ${{ github.event_name }}
+          EVENT: ${{ needs.changes.outputs.planned_as }}
           ONLY: ${{ github.event.inputs.only || 'all' }}
           PLAN: ${{ needs.changes.result }}
           TESTS: ${{ needs.changes.outputs.tests }}
@@ -983,7 +996,7 @@ jobs:
           PRODUCT: ${{ needs.changes.outputs.product }}
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
           SCENARIO: ${{ needs.e2e.result }}
-          EVENT: ${{ github.event_name }}
+          EVENT: ${{ needs.changes.outputs.planned_as }}
           CONFORMANCE_PLAN: ${{ needs.changes.outputs.conformance }}
         run: |
           [ "$PLAN" = success ] || exit 1
@@ -1022,7 +1035,7 @@ jobs:
           QUICKSTART: ${{ needs.changes.outputs.quickstart }}
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
           GUIDES: ${{ needs.quickstart.result }}
-          EVENT: ${{ github.event_name }}
+          EVENT: ${{ needs.changes.outputs.planned_as }}
           CONFORMANCE_PLAN: ${{ needs.changes.outputs.conformance }}
         run: |
           [ "$PLAN" = success ] || exit 1
@@ -1140,7 +1153,7 @@ jobs:
     needs: [changes]
     if: >-
       !cancelled()
-      && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.conformance == 'true')
+      && (needs.changes.outputs.planned_as == 'workflow_dispatch' || needs.changes.outputs.conformance == 'true')
       && needs.changes.outputs.product == 'true'
       && contains(fromJSON(needs.changes.outputs.domains), 'docker')
       && contains(fromJSON('["all","workspace-quota"]'), github.event.inputs.only || 'all')
@@ -1229,7 +1242,7 @@ jobs:
     needs: [changes]
     if: >-
       !cancelled()
-      && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.conformance == 'true')
+      && (needs.changes.outputs.planned_as == 'workflow_dispatch' || needs.changes.outputs.conformance == 'true')
       && needs.changes.outputs.product == 'true'
       && contains(fromJSON('["all","e2e"]'), github.event.inputs.only || 'all')
     runs-on: ubuntu-24.04
@@ -1315,7 +1328,7 @@ jobs:
     needs: [changes]
     if: >-
       !cancelled()
-      && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.conformance == 'true')
+      && (needs.changes.outputs.planned_as == 'workflow_dispatch' || needs.changes.outputs.conformance == 'true')
       && (needs.changes.outputs.quickstart == 'true' || github.event.inputs.only == 'quickstart')
       && contains(fromJSON('["all","quickstart"]'), github.event.inputs.only || 'all')
     runs-on: ubuntu-24.04
@@ -1706,7 +1719,7 @@ jobs:
       !cancelled() && needs.static.result != 'failure'
       && ((needs.changes.outputs.product == 'true' || needs.changes.outputs.reused != '')
         || needs.changes.outputs.dropped != '')
-      && github.event_name != 'pull_request'
+      && needs.changes.outputs.planned_as != 'pull_request'
       && contains(fromJSON('["all","agent-sdk-compat"]'), github.event.inputs.only || 'all')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
