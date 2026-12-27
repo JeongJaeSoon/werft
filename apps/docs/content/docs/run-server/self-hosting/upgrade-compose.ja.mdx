@@ -362,8 +362,62 @@ CREATE INDEX "receipts_member_notice_idx"
     'accept_invite',
     'recover_admin');
 
+CREATE TABLE "grants" (
+  "id" uuid PRIMARY KEY NOT NULL,
+  "workspace_id" uuid NOT NULL,
+  "actor_kind" text NOT NULL,
+  "actor_id" text NOT NULL,
+  "service_principal_id" text,
+  "actions" text[] NOT NULL,
+  "resource_kind" text NOT NULL,
+  "resource_id" text NOT NULL,
+  "audience_kind" text NOT NULL,
+  "audience_id" text NOT NULL,
+  "scopes" text[] DEFAULT '{}' NOT NULL,
+  "revision" integer DEFAULT 0 NOT NULL,
+  "expires_at" timestamp with time zone,
+  "revoked_at" timestamp with time zone,
+  "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+  CONSTRAINT "grants_actor_kind_check"
+    CHECK ("actor_kind" IN ('user', 'service')),
+  CONSTRAINT "grants_resource_kind_check"
+    CHECK ("resource_kind" IN ('workspace','session','invite','agent','agent_release','surface_binding','session_link','dispatch','memory','routine','artifact')),
+  CONSTRAINT "grants_audience_kind_check"
+    CHECK ("audience_kind" IN ('workspace','surface_binding','session_link','session')),
+  CONSTRAINT "grants_actions_check"
+    CHECK (cardinality("actions") > 0 AND coalesce(array_ndims("actions"), 1) = 1 AND "actions" <@ ARRAY['workspace.read','workspace.manage','agent.manage','binding.manage','binding.approve','routine.manage','session.read','session.submit','session.approve','session.control','session.recover','memory.read','memory.write','artifact.read','delivery.send']::text[]),
+  CONSTRAINT "grants_actions_resource_check"
+    CHECK ("actions" <@ CASE "resource_kind"
+    WHEN 'workspace' THEN ARRAY['workspace.read','workspace.manage','agent.manage','binding.manage','binding.approve','routine.manage','memory.read','memory.write']::text[]
+    WHEN 'session' THEN ARRAY['session.read','session.submit','session.approve','session.control','session.recover','artifact.read','delivery.send']::text[]
+    WHEN 'invite' THEN ARRAY[]::text[]
+    WHEN 'agent' THEN ARRAY['agent.manage','binding.manage','binding.approve','routine.manage','memory.read','memory.write']::text[]
+    WHEN 'agent_release' THEN ARRAY[]::text[]
+    WHEN 'surface_binding' THEN ARRAY['binding.manage','binding.approve','session.submit','delivery.send']::text[]
+    WHEN 'session_link' THEN ARRAY['session.read','session.submit','session.approve','session.control','delivery.send']::text[]
+    WHEN 'dispatch' THEN ARRAY[]::text[]
+    WHEN 'memory' THEN ARRAY['memory.read','memory.write']::text[]
+    WHEN 'routine' THEN ARRAY['routine.manage']::text[]
+    WHEN 'artifact' THEN ARRAY['artifact.read']::text[]
+    ELSE ARRAY[]::text[] END),
+  CONSTRAINT "grants_scopes_check"
+    CHECK (coalesce(array_ndims("scopes"), 1) = 1 AND "scopes" <@ ARRAY['sessions:read','sessions:write','sessions:approve','sessions:control','sessions:recover']::text[]),
+  CONSTRAINT "grants_revision_check"
+    CHECK ("revision" >= 0),
+  CONSTRAINT "grants_id_length_check"
+    CHECK (length("actor_id") BETWEEN 1 AND 128 AND ("service_principal_id" IS NULL OR length("service_principal_id") BETWEEN 1 AND 128) AND length("resource_id") BETWEEN 1 AND 512 AND length("audience_id") BETWEEN 1 AND 512),
+  CONSTRAINT "grants_workspace_ref_check"
+    CHECK (("resource_kind" <> 'workspace' OR "resource_id" = "workspace_id"::text) AND ("audience_kind" <> 'workspace' OR "audience_id" = "workspace_id"::text))
+);
+ALTER TABLE "grants"
+  ADD CONSTRAINT "grants_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id")
+  REFERENCES "workspaces"("id") ON DELETE no action ON UPDATE no action;
+CREATE INDEX "grants_lookup_idx" ON "grants"
+  USING btree ("workspace_id","actor_kind","actor_id","resource_kind","resource_id")
+  WHERE "revoked_at" IS NULL;
+
 DELETE FROM drizzle.__drizzle_migrations
-  WHERE created_at IN (1798327706000, 1798333161000, 1798339299000);
+  WHERE created_at IN (1798327706000, 1798333161000, 1798339299000, 1798340526000);
 COMMIT;
 ```
 

@@ -26,7 +26,6 @@
 | `authz_decisions` | `access-control` | Musterrolle |
 | `bootstrap_token_uses` | `access-control` | Musterrolle. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `credential_bindings` | `access-control` | Musterrolle |
-| `grants` | `access-control` | Musterrolle. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `invites` | `access-control` | Musterrolle |
 | `linked_accounts` | `access-control` | Musterrolle |
 | `login_methods` | `access-control` | Musterrolle |

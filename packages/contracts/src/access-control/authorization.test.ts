@@ -20,8 +20,6 @@ import {
   authorizationRequestSchema,
   authorizationResourceSchema,
   authorizationSubjectSchema,
-  type Grant,
-  grantSchema,
 } from "./authorization-requests.ts";
 
 const USER_ID = "019a0000-0000-7000-8000-0000000000b1";
@@ -29,20 +27,6 @@ const WORKSPACE_ID = "019a0000-0000-7000-8000-0000000000b2";
 const GRANT_ID = "019a0000-0000-7000-8000-0000000000b3";
 const SESSION_ID = "019a0000-0000-7000-8000-0000000000b4";
 const INSTALLATION_ID = "019a0000-0000-7000-8000-0000000000b5";
-
-const grant: Grant = grantSchema.parse({
-  grant_id: GRANT_ID,
-  workspace_id: WORKSPACE_ID,
-  actor: { kind: "user", id: USER_ID },
-  service_principal: { kind: "service", id: "install_1" },
-  actions: ["session.read"],
-  resource: { kind: "session", id: SESSION_ID },
-  audience: { kind: "session", id: SESSION_ID },
-  scopes: ["sessions:read"],
-  revision: 0,
-  revoked_at: null,
-  expires_at: null,
-});
 
 describe("principal and scopes", () => {
   test("an api key principal may be unmapped to a workspace, a user never is", () => {
@@ -227,62 +211,6 @@ describe("AuthorizationContext", () => {
         scopes: [],
         is_admin: true,
       }).success,
-    ).toBe(false);
-  });
-});
-
-describe("Grant", () => {
-  test("an action cannot be granted on a resource kind it does not fit", () => {
-    expect(
-      grantSchema.safeParse({
-        ...grant,
-        actions: ["session.read"],
-        resource: { kind: "workspace", id: WORKSPACE_ID },
-      }).success,
-    ).toBe(false);
-    expect(
-      grantSchema.safeParse({
-        ...grant,
-        actions: ["workspace.read"],
-        resource: { kind: "workspace", id: WORKSPACE_ID },
-        audience: { kind: "workspace", id: WORKSPACE_ID },
-      }).success,
-    ).toBe(true);
-    expect(grantSchema.safeParse({ ...grant, actions: [] }).success).toBe(
-      false,
-    );
-    // Every other contract calls this field a service actor; a user here plus
-    // a hand-built request naming the same ref would make the grant active.
-    expect(
-      grantSchema.safeParse({
-        ...grant,
-        service_principal: { kind: "user", id: USER_ID },
-      }).success,
-    ).toBe(false);
-  });
-
-  test("a grant never reaches outside the workspace it was stored under", () => {
-    // The row cannot name another workspace as what it covers: that plus a
-    // request carrying the same foreign references would match across the
-    // boundary while every field agreed with every other.
-    for (const field of ["resource", "audience"] as const) {
-      expect(
-        grantSchema.safeParse({
-          ...grant,
-          actions: ["workspace.read"],
-          resource: { kind: "workspace", id: WORKSPACE_ID },
-          audience: { kind: "workspace", id: WORKSPACE_ID },
-          [field]: { kind: "workspace", id: SESSION_ID },
-        }).success,
-      ).toBe(false);
-    }
-  });
-
-  test("a grant never widens the key scope it was issued under", () => {
-    expect(grant.scopes).toEqual(["sessions:read"]);
-    expect(
-      grantSchema.safeParse({ ...grant, scopes: ["sessions:everything"] })
-        .success,
     ).toBe(false);
   });
 });

@@ -441,24 +441,6 @@ integration("0100 identity migration on PostgreSQL", () => {
           ],
           [
             "23514",
-            `INSERT INTO grants (id, workspace_id, actor_kind, actor_id, actions, resource_kind, resource_id, audience_kind, audience_id)
-               VALUES ($1, $2, 'user', $3, ARRAY['session.read', 'session.delete'], 'session', 'x', 'workspace', $4)`,
-            [randomUUID(), workspaceId, userId, workspaceId],
-          ],
-          [
-            "23514",
-            `INSERT INTO grants (id, workspace_id, actor_kind, actor_id, actions, resource_kind, resource_id, audience_kind, audience_id)
-               VALUES ($1, $2, 'user', $3, ARRAY[]::text[], 'session', 'x', 'workspace', $4)`,
-            [randomUUID(), workspaceId, userId, workspaceId],
-          ],
-          [
-            "23514",
-            `INSERT INTO grants (id, workspace_id, actor_kind, actor_id, actions, resource_kind, resource_id, audience_kind, audience_id, scopes)
-               VALUES ($1, $2, 'user', $3, ARRAY['session.read'], 'session', 'x', 'workspace', $4, ARRAY['sessions:admin'])`,
-            [randomUUID(), workspaceId, userId, workspaceId],
-          ],
-          [
-            "23514",
             `INSERT INTO invites (id, workspace_id, email, role, token_hash, invited_by, expires_at, accepted_at, revoked_at)
                VALUES ($1, $2, 'x@example.invalid', 'member', sha256('t'::bytea), $3, now(), now(), now())`,
             [randomUUID(), workspaceId, userId],
@@ -487,75 +469,9 @@ integration("0100 identity migration on PostgreSQL", () => {
           // grants: unknown resource kind, unknown audience kind, action not
           // admitted by the resource kind, nested array, negative revision,
           // workspace ref naming another workspace.
-          [
-            "23514",
-            `INSERT INTO grants (id, workspace_id, actor_kind, actor_id, actions, resource_kind, resource_id, audience_kind, audience_id)
-             VALUES ($1, $2, 'user', $3, ARRAY['memory.read'], 'team', 'x', 'workspace', $4)`,
-            [randomUUID(), workspaceId, userId, workspaceId],
-          ],
-          [
-            "23514",
-            `INSERT INTO grants (id, workspace_id, actor_kind, actor_id, actions, resource_kind, resource_id, audience_kind, audience_id)
-             VALUES ($1, $2, 'user', $3, ARRAY['session.read'], 'session', 'x', 'agent', 'y')`,
-            [randomUUID(), workspaceId, userId],
-          ],
-          [
-            "23514",
-            `INSERT INTO grants (id, workspace_id, actor_kind, actor_id, actions, resource_kind, resource_id, audience_kind, audience_id)
-             VALUES ($1, $2, 'user', $3, ARRAY['session.read'], 'workspace', $4, 'workspace', $4)`,
-            [randomUUID(), workspaceId, userId, workspaceId],
-          ],
-          [
-            "23514",
-            `INSERT INTO grants (id, workspace_id, actor_kind, actor_id, actions, resource_kind, resource_id, audience_kind, audience_id)
-             VALUES ($1, $2, 'user', $3, ARRAY[['session.read']], 'session', 'x', 'workspace', $4)`,
-            [randomUUID(), workspaceId, userId, workspaceId],
-          ],
-          [
-            "23514",
-            `INSERT INTO grants (id, workspace_id, actor_kind, actor_id, actions, resource_kind, resource_id, audience_kind, audience_id, revision)
-             VALUES ($1, $2, 'user', $3, ARRAY['session.read'], 'session', 'x', 'workspace', $4, -1)`,
-            [randomUUID(), workspaceId, userId, workspaceId],
-          ],
-          [
-            "23514",
-            `INSERT INTO grants (id, workspace_id, actor_kind, actor_id, actions, resource_kind, resource_id, audience_kind, audience_id)
-             VALUES ($1, $2, 'user', $3, ARRAY['workspace.read'], 'workspace', $4, 'workspace', $4)`,
-            [randomUUID(), workspaceId, userId, randomUUID()],
-          ],
           // audience naming another workspace while the resource is fine
-          [
-            "23514",
-            `INSERT INTO grants (id, workspace_id, actor_kind, actor_id, actions, resource_kind, resource_id, audience_kind, audience_id)
-             VALUES ($1, $2, 'user', $3, ARRAY['session.read'], 'session', 'x', 'workspace', $4)`,
-            [randomUUID(), workspaceId, userId, randomUUID()],
-          ],
           // nested scopes array
-          [
-            "23514",
-            `INSERT INTO grants (id, workspace_id, actor_kind, actor_id, actions, resource_kind, resource_id, audience_kind, audience_id, scopes)
-             VALUES ($1, $2, 'user', $3, ARRAY['session.read'], 'session', 'x', 'workspace', $4, ARRAY[['sessions:read']])`,
-            [randomUUID(), workspaceId, userId, workspaceId],
-          ],
           // empty and oversized ids (opaqueId 1..128, refs 1..512)
-          [
-            "23514",
-            `INSERT INTO grants (id, workspace_id, actor_kind, actor_id, actions, resource_kind, resource_id, audience_kind, audience_id)
-             VALUES ($1, $2, 'user', '', ARRAY['session.read'], 'session', 'x', 'workspace', $3)`,
-            [randomUUID(), workspaceId, workspaceId],
-          ],
-          [
-            "23514",
-            `INSERT INTO grants (id, workspace_id, actor_kind, actor_id, actions, resource_kind, resource_id, audience_kind, audience_id)
-             VALUES ($1, $2, 'user', $3, ARRAY['session.read'], 'session', repeat('x', 513), 'workspace', $4)`,
-            [randomUUID(), workspaceId, userId, workspaceId],
-          ],
-          [
-            "23514",
-            `INSERT INTO grants (id, workspace_id, actor_kind, actor_id, service_principal_id, actions, resource_kind, resource_id, audience_kind, audience_id)
-             VALUES ($1, $2, 'user', $3, repeat('s', 129), ARRAY['session.read'], 'session', 'x', 'workspace', $4)`,
-            [randomUUID(), workspaceId, userId, workspaceId],
-          ],
         ];
         for (const [expected, sql, params] of attempts) {
           const error = await pool.query(sql, params).then(
@@ -565,13 +481,6 @@ integration("0100 identity migration on PostgreSQL", () => {
           expect(sqlState(error)).toBe(expected);
         }
 
-        const ok = await pool.query<{ id: string }>(
-          `INSERT INTO grants (id, workspace_id, actor_kind, actor_id, actions, resource_kind, resource_id, audience_kind, audience_id, scopes)
-             VALUES ($1, $2, 'user', $3, ARRAY['session.read', 'session.submit'], 'session', 'x', 'workspace', $4, ARRAY['sessions:read'])
-             RETURNING id`,
-          [randomUUID(), workspaceId, userId, workspaceId],
-        );
-        expect(ok.rows).toHaveLength(1);
         // A derived release id is opaque text, and since 0139 it must name
         // a release that exists. Stopped, so the pin trigger (live sessions
         // only) leaves the answer to the foreign key.

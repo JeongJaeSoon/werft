@@ -1,5 +1,4 @@
 import {
-  ACTOR_KIND_VALUES,
   AGENT_IDENTITY_PROVIDER_VALUES,
   AGENT_IDENTITY_STATUS_VALUES,
   AUTH_ATTEMPT_KIND_VALUES,
@@ -40,12 +39,8 @@ import {
 } from "drizzle-orm/pg-core";
 import { agents, sessions, slackInstallations } from "../schema.ts";
 import {
-  ACTIONS_FOR_RESOURCE_SQL,
-  AUDIENCE_KINDS_SQL,
   bytea,
-  GRANT_ACTIONS_SQL,
   oneDimensional,
-  RESOURCE_KINDS_SQL,
   SESSION_SCOPES_SQL,
   sqlList,
 } from "../schema-shared.ts";
@@ -54,7 +49,7 @@ import { sqlLiterals } from "../sql-literals.ts";
 // Identity. One workspace per installation for now; every row added by the
 // interface track carries a workspace_id. Vocabularies are CHECK constraints
 // rather than pg enums so that widening one is a plain additive migration. They
-// take values from the contracts, GRANT_RESOURCE_KIND_VALUES above a subset.
+// take values from the contracts.
 export const workspaces = pgTable("workspaces", {
   id: uuid().primaryKey(),
   slug: text().notNull().unique(),
@@ -638,87 +633,6 @@ export const linkedAccounts = pgTable(
     check(
       "linked_accounts_revoked_reason_check",
       sql`${table.revokedReason} IS NULL OR ${table.revokedReason} IN (${sqlLiterals(LINKED_ACCOUNT_REVOKED_REASON_VALUES)})`,
-    ),
-  ],
-);
-
-// One Grant row per `grantSchema`; the refs are stored as
-// (kind, id) column pairs so the evaluator (I0-5a) matches them exactly in
-// SQL without unpacking JSON. `service_principal_id` is always a service
-// actor, so it carries no kind column.
-export const grants = pgTable(
-  "grants",
-  {
-    id: uuid().primaryKey(),
-    workspaceId: uuid("workspace_id")
-      .notNull()
-      .references(() => workspaces.id),
-    actorKind: text("actor_kind").notNull(),
-    actorId: text("actor_id").notNull(),
-    servicePrincipalId: text("service_principal_id"),
-    actions: text().array().notNull(),
-    resourceKind: text("resource_kind").notNull(),
-    resourceId: text("resource_id").notNull(),
-    audienceKind: text("audience_kind").notNull(),
-    audienceId: text("audience_id").notNull(),
-    /** Narrows the key scope; never widens it. */
-    scopes: text().array().notNull().default([]),
-    revision: integer().notNull().default(0),
-    expiresAt: timestamp("expires_at", { withTimezone: true }),
-    revokedAt: timestamp("revoked_at", { withTimezone: true }),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [
-    // Evaluation is one query by actor and resource; revoked rows
-    // are kept as history and never match.
-    index("grants_lookup_idx")
-      .on(
-        table.workspaceId,
-        table.actorKind,
-        table.actorId,
-        table.resourceKind,
-        table.resourceId,
-      )
-      .where(sql`${table.revokedAt} IS NULL`),
-    check(
-      "grants_actor_kind_check",
-      sql`${table.actorKind} IN (${sqlLiterals(ACTOR_KIND_VALUES)})`,
-    ),
-    check(
-      "grants_resource_kind_check",
-      sql`${table.resourceKind} IN (${RESOURCE_KINDS_SQL})`,
-    ),
-    check(
-      "grants_audience_kind_check",
-      sql`${table.audienceKind} IN (${AUDIENCE_KINDS_SQL})`,
-    ),
-    check(
-      "grants_actions_check",
-      sql`cardinality(${table.actions}) > 0 AND ${oneDimensional(table.actions)} AND ${table.actions} <@ ${GRANT_ACTIONS_SQL}`,
-    ),
-    check(
-      "grants_actions_resource_check",
-      sql`${table.actions} <@ ${ACTIONS_FOR_RESOURCE_SQL}`,
-    ),
-    check(
-      "grants_scopes_check",
-      sql`${oneDimensional(table.scopes)} AND ${table.scopes} <@ ${SESSION_SCOPES_SQL}`,
-    ),
-    check("grants_revision_check", sql`${table.revision} >= 0`),
-    // Same bounds as opaqueIdSchema (1..128) and resource/audience
-    // refs (1..512), so an empty id cannot be stored and then never matched.
-    check(
-      "grants_id_length_check",
-      sql`length(${table.actorId}) BETWEEN 1 AND 128 AND (${table.servicePrincipalId} IS NULL OR length(${table.servicePrincipalId}) BETWEEN 1 AND 128) AND length(${table.resourceId}) BETWEEN 1 AND 512 AND length(${table.audienceId}) BETWEEN 1 AND 512`,
-    ),
-    // A grant stored under workspace A must not name workspace B (
-    // grantSchema): the evaluator compares the request's workspace with
-    // workspace_id, so such a row would match across the boundary.
-    check(
-      "grants_workspace_ref_check",
-      sql`(${table.resourceKind} <> 'workspace' OR ${table.resourceId} = ${table.workspaceId}::text) AND (${table.audienceKind} <> 'workspace' OR ${table.audienceId} = ${table.workspaceId}::text)`,
     ),
   ],
 );

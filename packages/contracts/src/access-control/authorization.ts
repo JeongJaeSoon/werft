@@ -160,7 +160,7 @@ export type Principal = z.infer<typeof principalSchema>;
 // Actors, resources and audiences
 // ---------------------------------------------------------------------------
 
-// The resource vocabulary the receipt target union and Grant share.
+// What a receipt may name as its target and a request as its resource.
 export const RESOURCE_KIND_VALUES = [
   "workspace",
   "session",
@@ -175,14 +175,14 @@ export const RESOURCE_KIND_VALUES = [
   "artifact",
   // A workspace MCP server; its id is the server's uuid.
   "mcp_server",
-  // Receipt targets only: no action is granted on a key.
+  // Receipt targets only: no action is asked on a key.
   "api_key",
   "team",
   // Receipt targets only: a stored extension bundle.
   "extension_bundle",
   // An agent's main conversation: a channel it is in, or a person's DM.
   "conversation",
-  // A person whose audit targets were listed; no grant is made on one.
+  // A person whose audit targets were listed.
   "user",
 ] as const;
 export const resourceKindSchema = z.enum(RESOURCE_KIND_VALUES);

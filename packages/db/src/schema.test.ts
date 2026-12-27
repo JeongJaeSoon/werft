@@ -3,7 +3,6 @@ import type { PGlite } from "@electric-sql/pglite";
 import {
   ADMISSION_STATE_VALUES,
   CREDENTIAL_REF_PATTERN as CONTRACT_CREDENTIAL_REF_PATTERN,
-  RESOURCE_KIND_VALUES as CONTRACT_RESOURCE_KIND_VALUES,
   RECEIPT_STATUS_VALUES,
   SESSION_STATUS_VALUES,
 } from "@werft-ai/contracts";
@@ -15,7 +14,6 @@ import {
   CREDENTIAL_REF_PATTERN,
   checkpoints,
   events,
-  GRANT_RESOURCE_KIND_VALUES,
   idempotencyKeys,
   receiptStatus,
   receipts,
@@ -46,13 +44,6 @@ describe("database schema", () => {
   test("uses the contract admission and receipt status values", () => {
     expect(admissionState.enumValues).toEqual([...ADMISSION_STATE_VALUES]);
     expect(receiptStatus.enumValues).toEqual([...RECEIPT_STATUS_VALUES]);
-  });
-
-  test("grants name only resource kinds the contract defines", () => {
-    const known: readonly string[] = CONTRACT_RESOURCE_KIND_VALUES;
-    expect(
-      GRANT_RESOURCE_KIND_VALUES.filter((kind) => !known.includes(kind)),
-    ).toEqual([]);
   });
 
   test("applies the migration twice without changing the schema", async () => {
@@ -179,7 +170,6 @@ describe("database schema", () => {
       "github_webhook_settings",
       "github_workflow_dispatches",
       "github_workspace_settings",
-      "grants",
       "handoff_lines",
       "handoff_messages",
       "handoff_wakes",

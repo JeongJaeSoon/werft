@@ -8,7 +8,6 @@ import {
 import {
   agentIdSchema,
   agentReleaseIdSchema,
-  grantIdSchema,
   INT4_MAX,
   opaqueIdSchema,
   ownerScopeSchema,
@@ -28,7 +27,6 @@ import {
   principalSchema,
   type ResourceKind,
   resourceKindSchema,
-  resourceRefSchema,
   scopesExceeding,
   sessionScopeSchema,
   slackUserKindSchema,
@@ -38,19 +36,10 @@ import {
 // carries these. Apart from authorization.ts so a browser that only reads
 // answers does not download them.
 
-export const ACTOR_KIND_VALUES = ["user", "service"] as const;
-export const actorKindSchema = z.enum(ACTOR_KIND_VALUES);
-export const actorRefSchema = z
-  .object({ kind: actorKindSchema, id: opaqueIdSchema })
+/** The installation or app acting for someone. */
+export const serviceActorSchema = z
+  .object({ kind: z.literal("service"), id: opaqueIdSchema })
   .strict();
-// Where a field means one or the other and swapping them would move
-// authority, name which one it is rather than accept either.
-export const humanActorSchema = actorRefSchema.extend({
-  kind: z.literal("user"),
-});
-export const serviceActorSchema = actorRefSchema.extend({
-  kind: z.literal("service"),
-});
 
 /**
  * What every route hands to a domain service.
@@ -152,17 +141,6 @@ export const authorizationContextSchema = z
 
 export type AuthorizationContext = z.infer<typeof authorizationContextSchema>;
 
-export const AUDIENCE_KIND_VALUES = [
-  "workspace",
-  "surface_binding",
-  "session_link",
-  "session",
-] as const;
-export const audienceKindSchema = z.enum(AUDIENCE_KIND_VALUES);
-export const audienceRefSchema = z
-  .object({ kind: audienceKindSchema, id: z.string().min(1).max(512) })
-  .strict();
-
 // Ported from Kollegium v1 `core/src/schema.ts`: an action can only ever be
 // granted on a resource type it makes sense for, so a `session.read` grant
 // cannot be widened into workspace-wide reads by swapping the resource.
@@ -245,55 +223,6 @@ export function actionAppliesTo(
 ): boolean {
   return ACTION_RESOURCE_KINDS[action]?.has(kind) ?? false;
 }
-
-// ---------------------------------------------------------------------------
-// Grant
-// ---------------------------------------------------------------------------
-
-export const grantSchema = z
-  .object({
-    grant_id: grantIdSchema,
-    workspace_id: workspaceIdSchema,
-    actor: actorRefSchema,
-    /** The installation or app acting for the actor; null for direct use. */
-    service_principal: serviceActorSchema.nullable(),
-    actions: z.array(authorizationActionSchema).min(1),
-    resource: resourceRefSchema,
-    audience: audienceRefSchema,
-    /** Never widens the key scope; it can only narrow it. */
-    scopes: z.array(sessionScopeSchema),
-    revision: revisionSchema,
-    revoked_at: timestampSchema.nullable(),
-    expires_at: timestampSchema.nullable(),
-  })
-  .strict()
-  .superRefine((grant, ctx) => {
-    for (const action of grant.actions) {
-      if (!ACTION_RESOURCE_KINDS[action].has(grant.resource.kind)) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["actions"],
-          message: `${action} cannot grant access to ${grant.resource.kind}`,
-        });
-      }
-    }
-    // A grant stored under workspace A must not name workspace B as what it
-    // covers: a grant match compares the request's workspace against
-    // `workspace_id`, so an inconsistent row plus a request carrying those
-    // same B references would otherwise match across the boundary.
-    for (const field of ["resource", "audience"] as const) {
-      const ref = grant[field];
-      if (ref.kind === "workspace" && ref.id !== grant.workspace_id) {
-        ctx.addIssue({
-          code: "custom",
-          path: [field],
-          message: "a grant cannot name another workspace",
-        });
-      }
-    }
-  });
-
-export type Grant = z.infer<typeof grantSchema>;
 
 // ---------------------------------------------------------------------------
 // The authorize() decision

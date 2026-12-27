@@ -8,6 +8,7 @@ export const ROLE_MIGRATIONS = [
   "_workspace_owner_team_manager",
   "_agent_keeps_live_manager",
   "_owner_recovered_notices",
+  "_drop_grants",
 ] as const;
 
 /** The upgrade guide in each language it is written in. */
