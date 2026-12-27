@@ -144,7 +144,7 @@ export async function throughOutage<A>(
     }
     const left = outages.unanswered(asker, from);
     const backoff = backoffMs[Math.min(asked, backoffMs.length - 1)] ?? 0;
-    if (ended() || left <= 0) return { answer, waited };
+    if (left <= 0) return { answer, waited };
     await sleep(Math.min(backoff, left));
     if (ended()) return { answer, waited };
   }
