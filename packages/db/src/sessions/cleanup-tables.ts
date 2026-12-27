@@ -104,6 +104,7 @@ export const SESSION_TABLES_ON_PURGE = {
   session_sent_files: "purge",
   session_share_targets: "purge",
   session_shares: "purge",
+  session_signal_windows: "purge",
   session_stops: "purge",
   session_unread_files: "purge",
   session_title_requests: "purge",

@@ -33,7 +33,7 @@ export async function recordWorkerStartup(
     deps.logger.warn("Worker startup not recorded", {
       session_id: fence.sessionId,
       attempt_id: fence.attemptId,
-      reason: error instanceof Error ? error.message : String(error),
+      error,
     });
     return { recorded: false };
   }

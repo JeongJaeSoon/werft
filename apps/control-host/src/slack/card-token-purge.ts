@@ -1,6 +1,5 @@
 import { type Database, purgeSlackCardTokens } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
-import { messageOf } from "@werft-ai/platform";
 
 /**
  * Destroys the bot tokens kept for deleted agents' cards once those are drawn
@@ -20,7 +19,7 @@ export async function cardTokenPurgeStep(
     }
   } catch (error) {
     logger.warn("Bot tokens kept for deleted agents' cards not destroyed", {
-      error: messageOf(error),
+      error,
     });
   }
 }

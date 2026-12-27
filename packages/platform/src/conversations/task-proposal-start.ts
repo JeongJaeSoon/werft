@@ -16,6 +16,7 @@ import {
 import type { RepositoryReadLocation } from "@werft-ai/contracts/repository-reads";
 import {
   type AuthorizationPolicy,
+  reasonCodeOf,
   SessionServiceError,
 } from "../access-control/index.ts";
 import { LANGUAGE_NAMES } from "../agents/index.ts";
@@ -47,7 +48,6 @@ import {
   fitsSessionMessage,
   openThreadTask,
   RETRYABLE_SESSION_CODES,
-  reasonCodeOf,
   taskRefusalNotice,
   taskTerms,
   type UnopenedThreadTask,
@@ -1027,7 +1027,7 @@ export async function startTaskProposal(
     .catch((error: unknown) => {
       deps.logger.warn("Started task proposal's post not closed", {
         ...ids,
-        error: error instanceof Error ? error.message : "error",
+        error,
       });
     });
   return "started";

@@ -12,7 +12,6 @@ import {
   type SchedulerLogger,
   type SchedulerRunSummary,
 } from "./options.ts";
-import { messageOf } from "./pass-context.ts";
 import type {
   ManagedWorkspace,
   WorkspaceRemovalResult,
@@ -119,7 +118,7 @@ export async function collectWorkspaces(
   } catch (error) {
     summary.workspaceScanFailed = true;
     logger.error("Listing pending workspace reclaims failed; none reclaimed", {
-      error: messageOf(error),
+      error,
     });
     return;
   }
@@ -154,7 +153,7 @@ export async function collectWorkspaces(
   } catch (error) {
     summary.workspaceScanFailed = true;
     logger.error("Listing workspaces for reclaim failed; none reclaimed", {
-      error: messageOf(error),
+      error,
     });
     return;
   }
@@ -171,7 +170,7 @@ export async function collectWorkspaces(
   } catch (error) {
     summary.workspaceScanFailed = true;
     logger.error("Listing workspaces for reclaim failed; none reclaimed", {
-      ...storeFailureOf(error),
+      error,
       session_count: labelled.length,
     });
     return;
@@ -202,7 +201,7 @@ export async function collectWorkspaces(
     } catch (error) {
       summary.workspacesFailed.push(id);
       logger.error("Claiming workspace for reclaim failed", {
-        error: messageOf(error),
+        error,
         session_id: sessionId,
         workspace_id: id,
       });
@@ -221,29 +220,6 @@ export async function collectWorkspaces(
   }
 }
 
-/**
- * A store failure as a log can carry it. A query wrapper's own message is
- * the statement with every value bound to it, here each listed session id;
- * the driver error it wraps says what went wrong, and its code which kind.
- */
-function storeFailureOf(error: unknown): {
-  error: string;
-  error_code?: string;
-} {
-  const cause =
-    error instanceof Error && error.cause instanceof Error
-      ? error.cause
-      : error;
-  const code =
-    cause instanceof Error && "code" in cause && typeof cause.code === "string"
-      ? cause.code
-      : undefined;
-  return {
-    error: messageOf(cause),
-    ...(code === undefined ? {} : { error_code: code }),
-  };
-}
-
 /** A removal nothing can race: the session is closed or has no row. */
 async function removeUnclaimed(
   removal: WorkspaceRemoval,
@@ -256,7 +232,7 @@ async function removeUnclaimed(
   } catch (error) {
     removal.summary.workspacesFailed.push(id);
     removal.logger.error("Reclaiming workspace failed", {
-      error: messageOf(error),
+      error,
       session_id: sessionId,
       workspace_id: id,
     });
@@ -289,7 +265,7 @@ async function removeClaimed(
   } catch (error) {
     summary.workspacesFailed.push(workspaceId);
     logger.error("Reclaiming claimed workspace failed; claim kept for retry", {
-      error: messageOf(error),
+      error,
       session_id: sessionId,
       workspace_id: workspaceId,
     });
@@ -305,7 +281,7 @@ async function removeClaimed(
   } catch (error) {
     summary.workspacesFailed.push(workspaceId);
     logger.error("Settling workspace reclaim failed; claim kept for retry", {
-      error: messageOf(error),
+      error,
       outcome,
       session_id: sessionId,
       workspace_id: workspaceId,

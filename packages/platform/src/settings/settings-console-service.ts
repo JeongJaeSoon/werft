@@ -40,8 +40,7 @@ import {
 } from "../catalog/index.ts";
 import {
   type InstallationHostsCause,
-  installationHostsRetry,
-  installationHostsUnknown,
+  installationHostsRefusal,
 } from "../extensions/ports/installation-hosts.ts";
 import { rsaPrivateKey } from "../github/index.ts";
 import {
@@ -483,12 +482,10 @@ export function createSettingsConsoleService(deps: {
         judged.problem === "installation_hosts_unavailable" ||
         judged.problem === "installation_hosts_pending"
       ) {
-        const retry = installationHostsRetry(judged.cause);
-        throw new SessionServiceError(
-          "BACKEND_UNAVAILABLE",
-          `connections.${id}.endpoint: ${installationHostsUnknown(judged.cause, judged.problem === "installation_hosts_pending")}; nothing was saved${retry === undefined ? "" : ", try again"}`,
-          retry,
-          { reason_code: judged.problem },
+        throw installationHostsRefusal(
+          { ...judged, problem: judged.problem },
+          (unknown) =>
+            `connections.${id}.endpoint: ${unknown}; nothing was saved`,
         );
       }
       throw judged.problem === "unreachable"
@@ -690,18 +687,19 @@ export function createSettingsConsoleService(deps: {
           outcome: error.reason,
           provider_status: error.status,
         });
-        const retryable =
+        const unavailable =
           error.reason === "provider_unreachable" ||
           error.reason === "provider_failed" ||
           error.reason === "installation_hosts_pending";
         throw new SessionServiceError(
-          retryable ? "BACKEND_UNAVAILABLE" : "BAD_REQUEST",
+          unavailable ? "BACKEND_UNAVAILABLE" : "BAD_REQUEST",
           error.message,
           undefined,
           {
             reason_code: error.reason,
             ...(error.status === null ? {} : { provider_status: error.status }),
           },
+          "models_not_listed",
         );
       }
       const saved = row.models ?? [];

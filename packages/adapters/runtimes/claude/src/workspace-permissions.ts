@@ -1,10 +1,10 @@
-import { realpathSync } from "node:fs";
 import {
   heldEnvWords,
   refusedReadNames,
   WORKSPACE_POLICY,
   workspaceAskGroups,
 } from "@werft-ai/runtime-core";
+import { tryRealpath } from "./working-folder.ts";
 
 /**
  * The shared workspace policy (`WORKSPACE_POLICY` in runtime-core) as this
@@ -52,14 +52,6 @@ export type WorkspaceRules = { allow: string[]; ask: string[]; deny: string[] };
  * the rule past the workspace.
  */
 const LITERAL_PATH = /^\/[\w./@+,:=-]*$/;
-
-function tryRealpath(path: string): string {
-  try {
-    return realpathSync(path);
-  } catch {
-    return path;
-  }
-}
 
 function workspaceRoots(cwd: string): string[] {
   const roots = new Set<string>();

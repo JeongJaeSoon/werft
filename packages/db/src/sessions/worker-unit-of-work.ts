@@ -140,6 +140,7 @@ import { claimedColumns } from "./attempt-claim-columns.ts";
 import {
   attemptStream,
   contiguousThrough,
+  turnEndedLastBy,
   turnWroteEvents,
 } from "./attempt-stream.ts";
 import { carriedOnUnsaved, endTurnAtBoundary } from "./boundary-stop.ts";
@@ -194,6 +195,7 @@ import {
   signalNextWorker,
   writeExitSession,
 } from "./execution-gone.ts";
+import { failedTurnCode } from "./failed-turn-code.ts";
 import {
   type AttemptRow,
   acquireFence,
@@ -256,7 +258,7 @@ import { standingRefusals } from "./standing-refusals.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
 import { type SessionThreadNotices, tellSeatStop } from "./thread-notices.ts";
 import { pauseForTokensIfDue as pauseForTokens } from "./token-pause.ts";
-import { insertToolCallAudits } from "./tool-call-audit.ts";
+import { keepToolAudits } from "./tool-call-audit.ts";
 import { handsSlotBack, newTurnHeld } from "./turn-end-return.ts";
 import { prepareTurnHandoff } from "./turn-handoff.ts";
 import {
@@ -300,32 +302,6 @@ function expectFenced(rows: unknown[], what: string) {
 // millisecond instead.
 // The system event a restore that fell back to an earlier revision leaves.
 export const CHECKPOINT_RESTORE_FALLBACK = "checkpoint_restore_fallback";
-
-/**
- * The turn an event for no turn belongs to: the last this attempt ended,
- * while it has none open. Never another attempt's turn: an attempt that has
- * ended none of its own leaves its events on no turn, as before.
- */
-async function turnEndedLastBy(
-  tx: Database,
-  fence: WorkerFence,
-): Promise<number | null> {
-  const [last] = await tx
-    .select({ id: turns.id, status: turns.status })
-    .from(turns)
-    .where(
-      and(
-        eq(turns.sessionId, fence.sessionId),
-        eq(turns.attemptId, fence.attemptId),
-      ),
-    )
-    .orderBy(desc(turns.sequence))
-    .limit(1);
-  if (last === undefined || OPEN_TURN_STATUSES.includes(last.status)) {
-    return null;
-  }
-  return last.id;
-}
 
 /** The stored row of exactly this commit, when it has already landed. */
 async function committedOutsideTurn(
@@ -499,6 +475,7 @@ async function probeFinalize(
         turnId: input.turnId,
         status: workerTerminalSchema.parse(turn.status),
         checkpointRevision: checkpoint?.revision ?? null,
+        errorCode: turn.errorCode,
       },
     },
   };
@@ -2451,19 +2428,15 @@ export function createPostgresWorkerUnitOfWork(
         }
         // Written here, not after the commit: a failure of this insert rolls
         // the events back too and the worker resends the same batch.
-        const toolAudit =
-          input.toolAudits !== undefined &&
-          input.toolAudits.length > 0 &&
-          turnRowId !== null &&
-          turnSequence !== null
-            ? await insertToolCallAudits(tx, {
-                session: fenced.session,
-                attemptId: fence.attemptId,
-                turn: { id: turnRowId, sequence: turnSequence },
-                now: fenced.at,
-                reports: input.toolAudits,
-              })
-            : undefined;
+        const telling = { notices, logger: options.logger };
+        const toolAudit = await keepToolAudits(tx, telling, {
+          session: fenced.session,
+          attemptId: fence.attemptId,
+          turn: { id: turnRowId, sequence: turnSequence },
+          now: fenced.at,
+          reports: input.toolAudits,
+          fresh,
+        });
         // A replay wrote nothing, and every writer of this stream holds the
         // session lock this transaction has: what was read above still stands.
         const written =
@@ -2612,6 +2585,11 @@ export function createPostgresWorkerUnitOfWork(
         }
 
         const ended = await turnEnded(tx, input, fenced.session, turn.id);
+        const errorCode = await failedTurnCode(tx, {
+          sessionId: fence.sessionId,
+          turnSequence: turn.sequence,
+          terminal: ended,
+        });
         const unknownOutcome = input.terminal.status === "outcome_unknown";
         const [terminal] = await tx
           .update(turns)
@@ -2619,6 +2597,7 @@ export function createPostgresWorkerUnitOfWork(
             status: input.terminal.status,
             endedAt: now,
             terminalReason: ended.reason,
+            errorCode,
             outcomeUnknown: unknownOutcome,
             resultJson: {
               finalize_key: input.finalizeKey,
@@ -2826,6 +2805,7 @@ export function createPostgresWorkerUnitOfWork(
             turnId: input.turnId,
             status: input.terminal.status,
             checkpointRevision,
+            errorCode,
           },
         };
       }) as Promise<FinalizeResult>;

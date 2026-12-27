@@ -24,20 +24,24 @@ export function startConfigReads(
       await Promise.all(
         pending.slice(0, 4).map(async ({ key, signaledAt, sessionIds }) => {
           try {
-            let checked = false;
-            await claimConfigRead(deps.db, key, signaledAt, async (tx) => {
-              if (
-                deps.catalog.repositories[key.repositoryId]?.branch !==
-                key.branch
-              )
-                return;
-              const read = wireWerftConfigReads({
-                ...deps,
-                memory: createPostgresWerftConfigMemory(tx),
-              });
-              await read(key);
-              checked = true;
-            });
+            const checked = await claimConfigRead(
+              deps.db,
+              key,
+              signaledAt,
+              async (tx) => {
+                if (
+                  deps.catalog.repositories[key.repositoryId]?.branch !==
+                  key.branch
+                )
+                  return false;
+                const read = wireWerftConfigReads({
+                  ...deps,
+                  memory: createPostgresWerftConfigMemory(tx),
+                });
+                await read(key);
+                return true;
+              },
+            );
             if (checked && deps.installed.docker) {
               for (const sessionId of sessionIds)
                 await notifyRepositoryDocker(deps.db, {

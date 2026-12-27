@@ -22,7 +22,7 @@ import {
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { stopCovers } from "./emergency-stop-hold.ts";
+import { stoppedInChannel } from "./emergency-stop-hold.ts";
 import { slackAppCanSql } from "./slack-app-features.ts";
 
 // The one emoji on a message that asked for work: what it should be is read
@@ -190,6 +190,10 @@ const GIVEN_UP = sql.raw(
  */
 export const marksAsTheyStand = (db: Database, which: SQL) => sql`
   SELECT marks.*, CASE
+      -- Stopped in an emergency there, the agent puts none on, and nothing it
+      -- was at is at work.
+      WHEN marks.held THEN CASE WHEN ${EYES} = ANY(marks.placed)
+        THEN ${NONE} END
       WHEN marks.gone OR marks.left_thread THEN ${NONE}
       WHEN marks.newer THEN CASE marks.asked_turn
         WHEN 'completed' THEN ${DONE}
@@ -210,6 +214,7 @@ export const marksAsTheyStand = (db: Database, which: SQL) => sql`
         ELSE ${NONE} END
     END AS wanted,
     CASE
+      WHEN marks.held THEN false
       WHEN marks.gone OR marks.left_thread THEN true
       WHEN marks.newer THEN marks.asked_turn
         NOT IN (${UNFINISHED})
@@ -230,6 +235,7 @@ export const marksAsTheyStand = (db: Database, which: SQL) => sql`
     SELECT m.workspace_id, m.agent_id, a.id AS slack_app_id,
       m.installation_id, m.team_id, m.channel_id, m.ts, m.ask_ts,
       m.shown, m.placed, m.tries, m.next_at, m.created_at, e.session_id,
+      ${stoppedInChannel(sql.raw("m"))} AS held,
       ct.id AS conversation_turn_id, ct.state AS turn_state, ct.decision,
       ct.given_up_at IS NOT NULL AS given_up,
       (SELECT o.status FROM slack_outbox o
@@ -274,12 +280,6 @@ export const marksAsTheyStand = (db: Database, which: SQL) => sql`
         AND t.slack_message->>'ts' = m.ask_ts
       ORDER BY t.sequence LIMIT 1) asked ON true
     WHERE ${which}
-      -- Stopped in an emergency there, the agent does nothing.
-      AND NOT EXISTS (
-        SELECT 1 FROM surface_bindings b
-        JOIN slack_installations bi ON bi.id = b.installation_id
-        WHERE ${stopCovers(sql.raw("m"))}
-          AND b.emergency_stopped_at IS NOT NULL)
     OFFSET 0
   ) marks
   OFFSET 0`;

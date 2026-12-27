@@ -9,11 +9,7 @@ import type { Database, InstallationConfigStore } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
 import { createPostgresInstallationConfigStore } from "@werft-ai/db";
 import { createEnforcedPool } from "@werft-ai/db/pool";
-import {
-  createLogger,
-  createTelemetryPolicy,
-  parseTracingSettings,
-} from "@werft-ai/observability";
+import { createLogger } from "@werft-ai/observability";
 import { InstallationConfigUnavailableError } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle as drizzlePool } from "drizzle-orm/node-postgres";
@@ -488,37 +484,22 @@ describe("createInstallationConfigSource", () => {
     });
   });
 
-  test("the trace content and ingest sizes each come from one read, and a blocked one refuses only its own group", async () => {
-    const memory = memoryStore({
-      trace_content_mode: "metadata",
-      trace_ingest_request_bytes: 1024,
-    });
+  test("the ingest sizes come from one read, and a blocked one refuses only its own group", async () => {
+    const memory = memoryStore({ trace_ingest_request_bytes: 1024 });
     const { source, advance } = sourceOver(memory);
-    expect(await source.traceContent()).toEqual({
-      mode: "metadata",
-      maxBytes: 32_768,
-    });
     expect(await source.ingestSizes()).toEqual({
       maxRequestBytes: 1024,
       maxBytesPerMinute: 33_554_432,
-      maxBytesPerTrace: 20_971_520,
     });
     expect(await source.get("event_replay_batch_bytes")).toBe(1_048_576);
-    memory.saved.trace_content_bytes = {
-      refused_env: "TRACE_CONTENT_MAX_BYTES",
-    };
-    memory.saved.trace_bytes_per_trace = {
-      refused_env: "TRACE_MAX_BYTES_PER_TRACE",
+    memory.saved.trace_ingest_bytes_per_minute = {
+      refused_env: "TRACE_INGEST_MAX_BYTES_PER_MIN",
     };
     advance(10_000);
-    const content = await source.traceContent().catch((error) => error);
-    expect(content).toBeInstanceOf(InstallationConfigUnavailableError);
-    expect((content as InstallationConfigUnavailableError).key).toBe(
-      "trace_content_bytes",
-    );
     const sizes = await source.ingestSizes().catch((error) => error);
+    expect(sizes).toBeInstanceOf(InstallationConfigUnavailableError);
     expect((sizes as InstallationConfigUnavailableError).key).toBe(
-      "trace_bytes_per_trace",
+      "trace_ingest_bytes_per_minute",
     );
     expect(await source.get("event_replay_batch_bytes")).toBe(1_048_576);
   });
@@ -526,18 +507,14 @@ describe("createInstallationConfigSource", () => {
   // The read itself ends on the pool's connect and query timeouts; a store
   // that rejects is what the source then sees.
   test("with the database gone the replay page and trace settings keep the last read for 60 s, then refuse, and come back with it", async () => {
-    const memory = memoryStore({ trace_content_mode: "metadata" });
+    const memory = memoryStore({ trace_ingest_request_bytes: 1024 });
     const { source, advance } = sourceOver(memory);
     await source.started;
     memory.fail(true);
     advance(59_999);
-    expect(await source.traceContent()).toEqual({
-      mode: "metadata",
-      maxBytes: 32_768,
-    });
+    expect((await source.ingestSizes()).maxRequestBytes).toBe(1024);
     advance(1);
     for (const read of [
-      () => source.traceContent(),
       () => source.ingestSizes(),
       () => source.get("event_replay_batch_bytes"),
     ]) {
@@ -546,33 +523,7 @@ describe("createInstallationConfigSource", () => {
     }
     memory.fail(false);
     expect(await source.get("event_replay_batch_bytes")).toBe(1_048_576);
-    expect((await source.traceContent()).mode).toBe("metadata");
-  });
-
-  // The claim path, as the API wires it: not a loop pass, so a blocked
-  // content key closes the claim to metadata rather than failing it.
-  test("a blocked trace content key gives each claim and next input metadata with no content, and tracing stays on", async () => {
-    const memory = memoryStore({
-      trace_content_mode: { refused_env: "TRACE_CONTENT_MODE" },
-    });
-    const { source } = sourceOver(memory);
-    await source.started;
-    const tracing = parseTracingSettings({
-      OTEL_TRACES_EXPORTER: "otlp",
-      OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector:4318",
-      TRACE_INGEST_URL: "http://api.internal:4319",
-    });
-    if (tracing === undefined) throw new Error("tracing should be on");
-    const policy = createTelemetryPolicy(tracing, source);
-    await expect(source.traceContent()).rejects.toBeInstanceOf(
-      InstallationConfigUnavailableError,
-    );
-    expect(await policy.claim("full")).toMatchObject({
-      enabled: true,
-      content_mode: "metadata",
-      content_max_bytes: 1,
-    });
-    expect(await policy.contentMode("full")).toBe("metadata");
+    expect((await source.ingestSizes()).maxRequestBytes).toBe(1024);
   });
 
   test("a saved value that breaks the key's rule blocks the key instead of running on the default", async () => {

@@ -99,7 +99,7 @@ export function lookAroundJudge(deps: {
         deps.logger.warn("Look-around run's places not judged", {
           routine_id: run.routine.id,
           run_id: run.runId,
-          error: error instanceof Error ? error.message : "error",
+          error,
         });
       }
     }

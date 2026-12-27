@@ -1005,6 +1005,11 @@ describe("web console (WEB_DIST_DIR)", () => {
         "<!doctype html><title>web</title>",
       );
       await writeFile(join(dist, "assets", "index-abc.js"), "console.log(1)");
+      await writeFile(join(dist, "assets", "app-def.js"), "console.log(2)");
+      await writeFile(
+        join(dist, "assets", "app-def.js.gz"),
+        Bun.gzipSync("console.log(2)"),
+      );
       await writeFile(join(dist, "favicon.svg"), "<svg/>");
       await writeFile(join(parent, "outside-web-dist.txt"), "secret");
       await run(createApiApp({ webDistDir: dist }));
@@ -1025,6 +1030,32 @@ describe("web console (WEB_DIST_DIR)", () => {
       expect(asset.headers.get("X-Content-Type-Options")).toBe("nosniff");
       const icon = await app.request("/favicon.svg");
       expect(icon.headers.get("Cache-Control")).toBe("no-cache");
+    });
+  });
+
+  test("sends a file's gzip copy only to a request that takes gzip, and tells caches the two apart", async () => {
+    await withDist(async (app) => {
+      const get = (encoding?: string) =>
+        app.request("/assets/app-def.js", {
+          headers:
+            encoding === undefined ? {} : { "Accept-Encoding": encoding },
+        });
+      for (const encoding of ["gzip", "br;q=1.0, gzip;q=0.8, *;q=0.1"]) {
+        const zipped = await get(encoding);
+        expect(zipped.headers.get("Content-Encoding")).toBe("gzip");
+        expect(zipped.headers.get("Vary")).toBe("Accept-Encoding");
+        expect(zipped.headers.get("Content-Type")).toContain("javascript");
+        expect(zipped.headers.get("Cache-Control")).toContain("immutable");
+        const body = Bun.gunzipSync(await zipped.arrayBuffer());
+        expect(new TextDecoder().decode(body)).toBe("console.log(2)");
+      }
+      for (const encoding of [undefined, "identity", "br", "gzip;q=0"]) {
+        const plain = await get(encoding);
+        expect(plain.headers.get("Content-Encoding")).toBeNull();
+        expect(plain.headers.get("Vary")).toBe("Accept-Encoding");
+        expect(plain.headers.get("Content-Type")).toContain("javascript");
+        expect(await plain.text()).toBe("console.log(2)");
+      }
     });
   });
 
@@ -1149,7 +1180,7 @@ describe("a failed query in the log", () => {
       const failed = sink.records.find((record) => record.level === "error");
       expect(failed?.error).toMatchObject({
         kind: "DrizzleQueryError",
-        code: "22003",
+        source_code: "22003",
       });
       expect(failed?.error?.message).toStartWith(
         "Failed query: select $1::text, $2::int4",
@@ -1158,7 +1189,7 @@ describe("a failed query in the log", () => {
       const warned = sink.records.find((record) => record.level === "warn");
       expect(warned?.fields).toMatchObject({
         error_message: failed?.error?.message,
-        failure: { kind: "DrizzleQueryError", code: "22003" },
+        failure: { kind: "DrizzleQueryError", source_code: "22003" },
       });
     } finally {
       await client.close();

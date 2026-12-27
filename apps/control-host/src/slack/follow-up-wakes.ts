@@ -329,7 +329,7 @@ export async function slackFollowUpStep(
     }
   } catch (error) {
     logger.warn(`Slack ${what} pass failed`, {
-      error: error instanceof Error ? error.message : "error",
+      error,
     });
   }
 }

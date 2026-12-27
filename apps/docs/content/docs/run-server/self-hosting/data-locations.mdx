@@ -30,7 +30,7 @@ Werft의 목표는 자격 증명과 `.gitignore` 대상 파일의 값이 어디�
 | D15 | Slack 발송 줄, 수신 원문 | PostgreSQL | 발송 줄은 저장한 그대로, 수신 원문은 가림 없음 | 수신은 처리 완료까지(실패 `7`일), 발송 줄은 세션 정리(기본 꺼짐) 때. 대화 턴의 발송 줄은 남는다 |
 | D16 | 저장한 자격 증명(모델 연결 키, App 비밀값) | PostgreSQL | 암호문만 저장한다 | 연결이나 App을 지울 때 |
 | D17 | 프로세스 로그(control, worker, egress proxy) | 컨테이너 stdout | 있음. 알려진 비밀 꼴을 가리고 본문 필드는 기본 제외 | 로그 회전. Docker는 Compose 서비스와 세션 컨테이너마다 `50` MB × `5`파일. 세션 컨테이너의 로그는 컨테이너와 함께 삭제한다 |
-| D18 | trace | 내보내기를 켠 경우의 외부 수집기 | 본문 포함이 기본(`trace_content_mode`의 `full`). 알려진 비밀 꼴만 가린다 | 수집기 설정. 내보내기는 기본 꺼짐 |
+| D18 | 로그, 메트릭, 트레이스 | [모니터링 연동](/run-server/self-hosting/observability#모니터링-연동)에서 연결한 외부 도구 | 대화와 코드의 본문은 싣지 않는다. 번호, 상태, 시각, 오류 코드, 비용을 보낸다. 로그에는 저장소 이름, 에이전트가 요청한 주소의 호스트, Slack 채널과 사람의 ID도 실린다([로그에 담기는 내용](#sent-logs)) | 받는 도구의 설정. 기본은 연결 안 됨 |
 | D19 | Google 프로필 사진(PNG·JPEG·WebP, 사람마다 한 장, `256` KiB까지) | PostgreSQL `user_photos` | 사진 그대로 | 그 Google 연결을 끊을 때, Google에서 사진을 없앤 뒤 다시 로그인할 때. 구성원 비활성화와 공급자 끄기로는 지우지 않는다 |
 | D20 | 올리거나 GitHub 저장소에서 가져온 스킬과 확장 묶음(모든 버전의 파일) | bucket `workspaces/<id>/bundles/` | 없음. 파일 그대로. 저장하기 전 검사에서 비밀 값으로 보이는 것이 나온 버전은 저장하지 않는다 | 삭제하지 않는다. 버전을 보관해도 남는다 |
 
@@ -41,6 +41,28 @@ Slack 앱을 지우거나 Slack 연결을 끊어도, 게스트나 다른 회사 
 어드민이 대화를 숨겨도 위의 내용은 그대로 남고 읽을 수 있는 사람만 줄어든다. 숨긴 대화는 프라이머리 오너가 감사 보기로만 읽는다. 프라이머리 오너가 숨긴 대화를 삭제하면 `7`일 뒤에 그 대화와 거기서 연 세션의 D1, D2, D3, D9, D10, D11, D12, D14, D15가 지워진다. D4부터 D8까지와 D13은 남는다. 풀 리퀘스트 제목처럼 대화의 말이 들어 있을 수 있는데 남는 칸은 [삭제해도 남는 것](/run-server/self-hosting/reference/storage#삭제해도-남는-것)에 모두 적었다. 숨기기와 부탁의 기록에는 사람, 시각, 고른 이유와 대화의 ID만 있고 내용은 없다. 자세한 것은 [대화 숨기기와 삭제](/run-server/self-hosting/reference/storage#대화-숨기기와-삭제)에 있다.
 
 DB와 bucket의 백업에는 위 내용이 그대로 들어가며, 백업의 보존과 열람은 Werft 밖에서 정한다.
+
+### 모니터링 도구로 보내는 로그에 담기는 내용 [#sent-logs]
+
+로그를 보내도록 연결하면 줄마다 시각, 레벨, 서비스 이름, 버전, 이벤트 이름, 트레이스 번호와 Werft가 미리 적어 둔 메시지가 나간다. worker와 응답 서버의 줄에는 메시지 대신 이벤트 이름이 들어간다. 그 밖에는 아래 표의 칸만 나가고, 표에 없는 칸은 서버의 표준 출력에만 남는다. 도구에서는 칸 이름 앞에 `werft.`이 붙는다(예: `werft.repository_id`).
+
+| 나가는 것 | 칸 |
+| --- | --- |
+| 저장소 이름 | `repository_id` |
+| 에이전트가 요청한 주소의 호스트와 포트. 막힌 요청도 포함 | `host`, `to_host` |
+| 워크스페이스, 에이전트, 세션, 사람 등의 ID와 Slack 채널, 사람의 ID | 이름이 `_id`나 `_ids`로 끝나는 칸 |
+| 시각 | 이름이 `_at`으로 끝나는 칸 |
+| 개수, 비용, 걸린 시간 같은 숫자와 참·거짓 | 이름과 관계없이 모든 칸 |
+| API 경로의 틀(`/v1/sessions/:id`). 실제로 부른 주소가 아니다 | `route_template` |
+| Werft가 정해 둔 낱말 | `action`, `backend`, `binding_kind`, `call_kind`, `channel_kind`, `decision`, `error_name`, `event_kind`, `handling`, `key_kind`, `kind`, `metric`, `mode`, `operation`, `outcome`, `pause_reason`, `previous_state`, `provider_ref`, `purpose`, `reason_code`, `retry_outcome`, `run_reason`, `setting`, `signal`, `start_outcome`, `state`, `status`, `termination_reason`, `turn_outcome`, `waited_on` |
+| 오류의 코드, 분류, 종류, 다시 해 볼 만한지, 실패한 외부 서비스와 그쪽의 오류 코드, 앞선 원인의 코드와 종류 | `error` (도구에서는 `error.type`, `exception.type`, `werft.error.*`) |
+
+아래의 것은 나가지 않는다.
+
+- 대화와 코드의 글, 도구의 입력과 결과, worker가 출력한 글
+- 오류의 문장과 오류가 난 코드의 자리
+- 채널 이름, 사람의 이름과 이메일
+- 주소의 경로와 쿼리
 
 ## 누가 읽을 수 있는가 [#readers]
 

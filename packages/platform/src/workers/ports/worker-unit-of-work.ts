@@ -27,6 +27,7 @@ import type {
   WorkspaceRepository,
 } from "@werft-ai/contracts";
 import { TURN_WORKER_OWNERSHIP_LOST_REASON } from "@werft-ai/contracts";
+import type { ErrorCode } from "@werft-ai/contracts/errors";
 import type {
   ImageRuntime,
   RuntimeFingerprint,
@@ -613,6 +614,8 @@ export type ToolAuditOutcome = {
   duplicates: number;
   conflicts: number;
   unverified: number;
+  /** Of `inserted`, the calls refused as none the agent is permitted. */
+  notPermitted: number;
 };
 
 export type CommitEventsInput = {
@@ -667,6 +670,8 @@ export type FinalizeOutcome = {
   turnId: string;
   status: FinalizeRequest["terminal"]["status"];
   checkpointRevision: number | null;
+  /** The code a failed turn was stored with; null or absent when none is. */
+  errorCode?: ErrorCode | null;
 };
 export type FinalizeResult =
   | { outcome: "finalized" | "replayed"; result: FinalizeOutcome }

@@ -1,4 +1,4 @@
-import { messageOf } from "@werft-ai/platform";
+import { CodedError, messageOf } from "@werft-ai/platform";
 import {
   LABELS,
   LocalDockerBackend,
@@ -62,13 +62,15 @@ export type WorkspaceMigrationResult =
   /** Nothing to move: the session's workspace, if any, is already current. */
   | { outcome: "current"; workspace: string | null };
 
-export class WorkspaceMigrationError extends Error {
+export class WorkspaceMigrationError extends CodedError {
   constructor(
     readonly sessionId: string,
     reason: string,
   ) {
-    super(`Workspace migration for session ${sessionId}: ${reason}`);
-    this.name = "WorkspaceMigrationError";
+    super(
+      "WORKSPACE_STORAGE_FAILED",
+      `Workspace migration for session ${sessionId}: ${reason}`,
+    );
   }
 }
 

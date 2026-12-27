@@ -273,7 +273,7 @@ describe("finished", () => {
   ] as const)(
     "outputs %p %p skips recovery only: %p",
     async (status, code, skips) => {
-      const warning = spyOn(console, "warn").mockImplementation(() => {});
+      const warning = spyOn(console, "error").mockImplementation(() => {});
       const server = Bun.serve({
         port: 0,
         fetch: () => Response.json({ error: { code } }, { status }),

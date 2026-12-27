@@ -437,6 +437,40 @@ test("only the third refusal in a row goes to a person: as the denial limit's as
   ).toEqual([["toolu_three", "blocked", true]]);
 }, 120_000);
 
+test("a person is told the folder the engine's shell stands in, whether the refusal or the denial limit asks", async () => {
+  const flagged = (id: string, command: string): Call[] => [
+    { id, name: "Bash", input: { command }, verdict: "flagged" },
+  ];
+  const { asked } = await runAuto(
+    [
+      [
+        {
+          id: "top",
+          name: "Bash",
+          input: { command: "hostname" },
+          verdict: "unavailable",
+        },
+      ],
+      [
+        {
+          id: "move",
+          name: "Bash",
+          input: { command: "mkdir -p payments && cd payments" },
+        },
+      ],
+      flagged("one", "hostname -s"),
+      flagged("two", "hostname -f"),
+      flagged("three", "hostname -d"),
+    ],
+    () => ({ behavior: "deny", message: "no" }),
+  );
+
+  expect(asked.map(({ toolUseId, folder }) => [toolUseId, folder])).toEqual([
+    ["toolu_top", "."],
+    ["toolu_three", "payments"],
+  ]);
+}, 120_000);
+
 /**
  * The engine with one extra PermissionDenied hook beside the adapter's, as
  * the pinned SDK runs it: what it waits on and what it does past its
@@ -784,6 +818,136 @@ test("the transcript as it stands while the refusal hook waits holds the call wi
   expect(await parked.effects()).toBe(0);
 }, 120_000);
 
+/** An allow of EFFECT, given for the top of the workspace. */
+const EFFECT_ALLOWED = [
+  { inputHash: approvalInputHash("Bash", EFFECT), folder: "." },
+];
+
+const goTo = (folder: string): Call => ({
+  id: "move",
+  name: "Bash",
+  input: { command: `mkdir -p ${folder} && cd ${folder}` },
+});
+
+/** How often EFFECT ran in a folder of the workspace. */
+const effectsIn = (folder: string) =>
+  readFile(join(isolated?.workspace ?? "", folder, "effects.txt"), "utf8").then(
+    (text) => text.length,
+    () => 0,
+  );
+
+test("in one turn, an allow runs the call where the person was shown it, and moved to another folder the call waits on a person again", async () => {
+  for (const [folder, asks, ran] of [
+    ["other", ["toolu_blocked", "toolu_again"], 0],
+    [".", ["toolu_blocked"], 1],
+  ] as const) {
+    const { asked, errored } = await runAuto(
+      [
+        [BLOCKED],
+        [goTo(folder)],
+        [{ ...BLOCKED, id: "again", verdict: "flagged" }],
+      ],
+      (request) =>
+        request.toolUseId === "toolu_blocked"
+          ? ALLOWED
+          : { behavior: "deny", message: "not there" },
+    );
+    expect(asked.map((request) => request.toolUseId)).toEqual([...asks]);
+    expect(asked[1]?.folder).toBe(folder === "." ? undefined : folder);
+    expect(errored.has("toolu_again")).toBe(ran === 0);
+    expect(await effectsIn(folder)).toBe(ran);
+    server?.stop();
+    await isolated?.dispose();
+  }
+}, 120_000);
+
+test("an allow is asked again in another folder and passes once in its own; past it the same call goes back to the model twice, and the third block in a row asks", async () => {
+  const again = (id: string): Call[] => [
+    { ...BLOCKED, id, verdict: "flagged" },
+  ];
+  const { asked, errored, told } = await runAuto(
+    [
+      [BLOCKED],
+      [goTo("other")],
+      again("elsewhere"),
+      [{ ...goTo(".."), id: "back" }],
+      again("granted"),
+      again("first"),
+      again("second"),
+      again("third"),
+    ],
+    (request) =>
+      request.toolUseId === "toolu_third"
+        ? { behavior: "deny", message: "Denied.", byPeople: true }
+        : ALLOWED,
+  );
+
+  expect(asked.map(({ toolUseId, folder }) => [toolUseId, folder])).toEqual([
+    ["toolu_blocked", "."],
+    ["toolu_elsewhere", "other"],
+    ["toolu_third", "."],
+  ]);
+  expect(errored.has("toolu_granted")).toBe(false);
+  for (const id of ["toolu_first", "toolu_second"]) {
+    expect(told.get(id)?.join("\n")).toContain(
+      blockedNote([{ tool_name: "Bash", tool_use_id: id }]),
+    );
+  }
+  expect(await effectsIn("other")).toBe(1);
+  expect(await effectsIn(".")).toBe(1);
+}, 120_000);
+
+test("carried from a parked turn, an allow runs nothing outside the folder it was given for: a person is asked for the folder the call is made in, and their allow runs it there", async () => {
+  for (const { before, after, given, shown } of [
+    // The agent moves before it makes the call again.
+    { before: [], after: [goTo("other")], given: ".", shown: "other" },
+    // It does not move, and the new shell starts at the top.
+    { before: [goTo("payments")], after: [], given: "payments", shown: "." },
+  ]) {
+    const parked = await cutWhileRefused([
+      ...before.map((call) => [call]),
+      [BLOCKED],
+      ...after.map((call) => [call]),
+      [{ ...BLOCKED, id: "again" }],
+    ]);
+    const asked: PermissionRequest[] = [];
+    await carryOn(
+      parked.runtime.start(
+        {
+          ...parked.config,
+          localTranscriptResume: true,
+          mode: "resume",
+          resume: parked.sessionId,
+        },
+        {
+          onPermission: async (request) => {
+            asked.push(request);
+            return { behavior: "allow" };
+          },
+        },
+      ),
+      {
+        refusedCallAllows: EFFECT_ALLOWED.map((allow) => ({
+          ...allow,
+          folder: given,
+        })),
+      },
+    );
+    expect(
+      asked.map((request) => [
+        request.toolUseId,
+        request.folder,
+        request.refusedBefore,
+        request.held,
+      ]),
+    ).toEqual([["toolu_again", shown, undefined, true]]);
+    expect(await effectsIn(shown)).toBe(1);
+    expect(await effectsIn(given)).toBe(0);
+    server?.stop();
+    await isolated?.dispose();
+  }
+}, 120_000);
+
 test("a new engine started with the allow carried for a refused call asks the host about that call in auto mode's place, once; the next same call is auto mode's again", async () => {
   const parked = await cutWhileRefused([
     [BLOCKED],
@@ -808,7 +972,7 @@ test("a new engine started with the allow carried for a refused call asks the ho
         },
       },
     ),
-    { refusedCallAllows: [approvalInputHash("Bash", EFFECT)] },
+    { refusedCallAllows: EFFECT_ALLOWED },
   );
 
   expect(ended).toBe("success");
@@ -883,7 +1047,7 @@ test("a call the host does not allow in a refusal's place is not run, nor is the
         },
       },
     ),
-    { refusedCallAllows: [approvalInputHash("Bash", EFFECT)] },
+    { refusedCallAllows: EFFECT_ALLOWED },
   );
 
   expect(
