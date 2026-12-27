@@ -1,3 +1,4 @@
+import type { AdvisoryList } from "@werft-ai/system/package-advisories";
 import {
   failedBeforeRequest,
   type UpstreamBody,
@@ -82,7 +83,6 @@ import {
   upstreamRequestHeaders,
 } from "./credential-headers.ts";
 import { builtinRefusal, serverUnauthorized } from "./credential-mcp-401.ts";
-import { createPackageReads } from "./credential-package-reads.ts";
 import { createRedirects } from "./credential-redirects.ts";
 import { createCredentialReplies } from "./credential-replies.ts";
 import {
@@ -123,22 +123,14 @@ import {
   createOwnAddressesHandler,
   OWN_ADDRESSES_PATH,
 } from "./own-addresses.ts";
+import type { DefaultBranchVersions } from "./package-security/default-branch.ts";
+import { ReleaseTimes } from "./package-security/package-age.ts";
+import type { PackageHold } from "./package-security/package-hold-report.ts";
+import type { PackageInstall } from "./package-security/package-install-report.ts";
 import {
-  askWholeDocument,
-  cutoffOf,
-  isBunClient,
-  packumentPathOf,
-  ReleaseTimes,
-  releaseTimesOf,
-} from "./package-age.ts";
-import {
-  agedReadOf,
-  goEncode,
-  goInfoOf,
-  infoTimesOf,
-  unjudgedPackagePath,
-} from "./package-age-registries.ts";
-import type { PackageHold } from "./package-hold-report.ts";
+  createPackageReads,
+  type PackageSession,
+} from "./package-security/package-reads.ts";
 import {
   type EgressPolicy,
   type EgressResolver,
@@ -332,8 +324,17 @@ export type CredentialProxyOptions = {
   /** Rooms in bytes, as main solves them from the container's memory. */
   bodyRooms?: Partial<Record<BodyRoom, number>>;
   policy: EgressPolicy;
-  /** Where a download refused for its release's age is reported; nowhere when absent. */
+  /** Where a package refused is reported; nowhere when absent. */
   reportPackageHold?: (hold: PackageHold) => void;
+  /** Where a package given to a session is reported; nowhere when absent. */
+  reportPackageInstall?: (install: PackageInstall) => void;
+  /** The packages known to be malicious, as they are now; none when absent. */
+  packageAdvisories?: () => AdvisoryList | null;
+  /** What the lockfiles on a session's default branches hold. */
+  defaultBranchVersions?: (
+    token: string,
+    attemptId: string | null,
+  ) => Promise<DefaultBranchVersions | null>;
   /** Where the end of each model call that went out is reported; nowhere when absent. */
   reportModelCall?: (grant: EgressGrant, call: ModelCall) => void;
   /** Where a workspace MCP server's own 401 or 403 is reported; nowhere when absent. */
@@ -462,7 +463,6 @@ export function startCredentialProxy(
   );
   const calls = createExchangeLedger(options.authorizer, logger);
   const toLedger = awaited(calls.tell);
-  const releaseTimes = new ReleaseTimes();
   const bodyRooms = {
     stored: DEFAULT_MAX_BODY_BYTES_IN_FLIGHT,
     called: DEFAULT_MAX_BODY_BYTES_IN_FLIGHT,
@@ -619,14 +619,55 @@ export function startCredentialProxy(
     reply,
     send,
   });
-  const {
-    listingForWorker,
-    pypiForWorker,
-    registryReader,
-    refusedYoung,
-    manifestForWorker,
-    datedForWorker,
-  } = createPackageReads({ logger, releaseTimes, reply, send }, options);
+  const packageReads = createPackageReads(
+    { logger, releaseTimes: new ReleaseTimes(), reply, send },
+    {
+      ...(options.goRetractionsTimeoutMs === undefined
+        ? {}
+        : { goRetractionsTimeoutMs: options.goRetractionsTimeoutMs }),
+      ...(options.packageAdvisories === undefined
+        ? {}
+        : { advisories: options.packageAdvisories }),
+    },
+  );
+
+  /** What the packages route asks and tells of the session a token is of. */
+  function packageSession(
+    token: string,
+    grant: EgressGrant,
+    exchangeId: string,
+    signal: AbortSignal,
+  ): PackageSession {
+    const attemptId = grant.logFields.attempt_id ?? null;
+    return {
+      onRefused: (hold) =>
+        options.reportPackageHold?.({ ...hold, token, attemptId }),
+      onInstalled: (install) =>
+        options.reportPackageInstall?.({ ...install, token, attemptId }),
+      defaultBranch: async () =>
+        (await options.defaultBranchVersions?.(token, attemptId)) ?? null,
+      async registryAt(registry, path) {
+        const question = { registry, path, regrant: true };
+        const asked = await authorize(token, "packages", question, exchangeId);
+        if (asked.kind !== "granted") return null;
+        const { upstream } = asked.grant;
+        const at = await dialable(
+          upstream,
+          upstreamPolicy(asked.grant, options.policy),
+          "packages",
+          { purpose: "packages", registry, exchange_id: exchangeId },
+          signal,
+          registeredPrivate(asked.grant) ? () => asked.grant.deny ?? [] : null,
+          registeredPublicDeny(asked.grant)
+            ? () => asked.grant.deny ?? []
+            : null,
+        );
+        return at instanceof Response
+          ? null
+          : { upstream, at, grant: asked.grant };
+      },
+    };
+  }
 
   async function exchange(
     request: Request,
@@ -653,8 +694,8 @@ export function startCredentialProxy(
     // what it holds off; false when it could not tell them.
     // `caught`: its busy answers in a row kept back (caughtRounds), or 0.
     since?: ExchangeSince,
-    // Told of a download refused for its release's age.
-    onHeld?: (hold: Omit<PackageHold, "token" | "attemptId">) => void,
+    // The packages route's word with the authorizer on the session.
+    packageOf?: PackageSession,
     // Told of an MCP server's own 401 or 403.
     onMcpRefused?: (status: 401 | 403) => void,
   ): Promise<Response> {
@@ -722,34 +763,19 @@ export function startCredentialProxy(
     }
     const upstream = grant.upstream;
     const fields = { ...who, host: first.host, port: first.port };
-    const days = grant.minReleaseAgeDays;
-    const bunClient =
-      route.purpose === "packages" &&
-      route.registry === "npm" &&
-      isBunClient(request.headers);
-    const aged =
-      route.purpose === "packages" &&
-      route.registry !== undefined &&
-      (days !== undefined || bunClient)
-        ? agedReadOf(route.registry, route.path)
-        : null;
-    if (
-      aged === null &&
-      days !== undefined &&
-      route.registry !== undefined &&
-      unjudgedPackagePath(route.registry, route.path)
-    ) {
-      logger.warn("Credential route package path not judged", {
-        ...fields,
-        path: route.path,
-      });
-      return reply(
-        403,
-        "the packages route cannot tell this path's release age",
-        "packages",
-      );
-    }
-    // Where the request went, for a release time asked of the same registry.
+    const packages =
+      route.registry === undefined || packageOf === undefined
+        ? null
+        : packageReads.begin({
+            registry: route.registry,
+            path: route.path,
+            request,
+            days: grant.minReleaseAgeDays,
+            fields,
+            session: packageOf,
+          });
+    if (packages instanceof Response) return packages;
+    // Where the request went, for what else is asked of the same registry.
     let dialled = first;
     const trimmed = upstream.pathname.replace(/\/$/, "");
     // As Git LFS finds the endpoint from a remote URL; GitHub answers a batch
@@ -800,15 +826,13 @@ export function startCredentialProxy(
           exchangeId,
           { ...ledger, open: async () => null },
           since,
-          onHeld,
+          packageOf,
           onMcpRefused,
         );
       }
       const headers = upstreamRequestHeaders(request.headers, grant);
       if (grant.account !== undefined) unbindSession(headers);
-      if (aged !== null && aged.kind !== "download" && days !== undefined) {
-        askWholeDocument(aged.registry, headers);
-      }
+      packages?.ask(headers);
       if (route.lfs !== undefined) {
         headers.set("accept", LFS_MEDIA_TYPE);
         headers.set("content-type", LFS_MEDIA_TYPE);
@@ -1073,108 +1097,9 @@ export function startCredentialProxy(
         route.purpose,
       );
     }
-    if (route.registry === "pypi")
-      return pypiForWorker(response, headers, request, fields, days);
-    if (
-      aged !== null &&
-      days === undefined &&
-      aged.kind === "listing" &&
-      request.method === "GET"
-    ) {
-      // With the wait off only Bun's document is read.
-      return listingForWorker(
-        response,
-        headers,
-        request,
-        aged,
-        null,
-        bunClient,
-        fields,
-        async () => null,
-      );
-    }
-    if (aged !== null && days !== undefined) {
-      const cutoff = cutoffOf(days, Date.now());
-      // Where a version's release time is read: the same registry, at the
-      // address the request went to.
-      const goBase = aged.registry === "go" ? aged.base : "";
-      const { at, retractionsOf } = registryReader(
-        upstream,
-        dialled,
-        base,
-        goBase,
-        grant,
-        signal,
-      );
-      const timesOf = (version: string) => {
-        if (aged.registry === "npm") {
-          return at(packumentPathOf(aged.name), "application/json", (body) =>
-            releaseTimesOf(JSON.parse(new TextDecoder().decode(body))),
-          );
-        }
-        if (aged.registry === "rubygems") {
-          return at(`/info/${aged.name}`, "*/*", (body) =>
-            infoTimesOf(new TextDecoder().decode(body)),
-          );
-        }
-        return at(`${goBase}${goEncode(version)}.info`, "*/*", (body) => {
-          const info = goInfoOf(body);
-          return info === null ? null : new Map([[info.version, info.at]]);
-        });
-      };
-      if (aged.kind === "listing" && request.method === "GET") {
-        return listingForWorker(
-          response,
-          headers,
-          request,
-          aged,
-          { cutoff, days },
-          bunClient,
-          fields,
-          timesOf,
-          retractionsOf,
-        );
-      }
-      if (aged.kind === "dated" && request.method === "GET") {
-        return datedForWorker(
-          response,
-          headers,
-          aged,
-          cutoff,
-          days,
-          fields,
-          onHeld,
-        );
-      }
-      if (aged.kind === "manifest" && request.method === "GET") {
-        return manifestForWorker(
-          response,
-          headers,
-          aged,
-          cutoff,
-          days,
-          fields,
-          timesOf,
-          onHeld,
-        );
-      }
-      if (aged.kind === "download" && aged.version !== null) {
-        const version = aged.version;
-        const refused = await refusedYoung(
-          { registry: aged.registry, name: aged.name, version },
-          response,
-          cutoff,
-          days,
-          fields,
-          () => timesOf(version),
-          onHeld,
-        );
-        if (refused !== null) {
-          await response.body?.cancel();
-          return refused;
-        }
-      }
-    }
+    const own = { upstream, at: dialled, grant };
+    const answered = await packages?.answer(response, headers, own, signal);
+    if (answered != null) return answered;
     const guarded =
       response.body?.pipeThrough(
         secretGuard(secrets, () =>
@@ -1808,14 +1733,9 @@ export function startCredentialProxy(
                 return kept;
               },
             },
-            options.reportPackageHold === undefined
-              ? undefined
-              : (hold) =>
-                  options.reportPackageHold?.({
-                    ...hold,
-                    token,
-                    attemptId: authorized.grant.logFields.attempt_id ?? null,
-                  }),
+            route.purpose === "packages"
+              ? packageSession(token, grant, exchangeId, ends)
+              : undefined,
             mcpRefusal(question.rpc as McpCall),
           );
         // The exchange a caught busy answer ended is over: the call waits its

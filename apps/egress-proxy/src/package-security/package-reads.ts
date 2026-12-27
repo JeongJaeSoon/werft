@@ -1,0 +1,764 @@
+import type { AdvisoryList } from "@werft-ai/system/package-advisories";
+import { readAtMost } from "../credential-bodies.ts";
+import { DEFAULT_GO_RETRACTIONS_TIMEOUT_MS } from "../credential-constants.ts";
+import type { Dialable, Send } from "../credential-dial.ts";
+import type { EgressGrant } from "../credential-grant.ts";
+import type { Reply } from "../credential-replies.ts";
+import type { ProxyLogger } from "../logger.ts";
+import type { DefaultBranchVersions } from "./default-branch.ts";
+import {
+  createPackageJudge,
+  type EarlyWay,
+  type PackageJudge,
+  type Release,
+  type Verdict,
+  type Wait,
+} from "./judge.ts";
+import {
+  askWholeDocument,
+  cutoffOf,
+  etagOf,
+  heldReply,
+  type Listing,
+  MAX_PACKUMENT_BYTES,
+  maliciousReply,
+  npmListing,
+  packumentPathOf,
+  type ReleaseTimes,
+  routeTarballs,
+  tarballsFor,
+  timeOf,
+} from "./package-age.ts";
+import {
+  AGED_REGISTRIES,
+  type AgedRead,
+  agedReadOf,
+  CRATES_CONFIG_PATH,
+  crateIndexPath,
+  crateListing,
+  type GoRetraction,
+  gemListing,
+  goEncode,
+  goInfoOf,
+  goListVersions,
+  goRetracted,
+  goRetractionSources,
+  goRetractionsOf,
+  goVersionsToCheck,
+  infoDigest,
+  isPackageFile,
+  MAX_GO_INFO_BYTES,
+  MAX_GO_MOD_BYTES,
+  unjudgedPackagePath,
+} from "./package-age-registries.ts";
+import type { PackageHold } from "./package-hold-report.ts";
+import type { PackageInstall } from "./package-install-report.ts";
+import {
+  distributionOf,
+  isPypiJson,
+  PYPI_JSON,
+  pypiAnswerForWorker,
+  pypiIndexOf,
+  withoutMaliciousLinks,
+} from "./pypi-index.ts";
+
+type Unowned<T> = T extends unknown ? Omit<T, "token" | "attemptId"> : never;
+
+/** A registry as one exchange may read it: its base, address and headers. */
+export type RegistryAt = { upstream: URL; at: Dialable; grant: EgressGrant };
+
+/** What a packages request needs of the session it came from. */
+export type PackageSession = {
+  onRefused(hold: Unowned<PackageHold>): void;
+  onInstalled(install: Unowned<PackageInstall>): void;
+  defaultBranch(): Promise<DefaultBranchVersions | null>;
+  /** Another registry of the route, asked for as the request's own was. */
+  registryAt(registry: string, path: string): Promise<RegistryAt | null>;
+};
+
+/** One packages request, from before it goes upstream to its answer. */
+export type PackageExchange = {
+  /** Makes the request's headers ask for what the judgment needs. */
+  ask(headers: Headers): void;
+  /** The answer for the worker; null when the registry's is relayed as is. */
+  answer(
+    response: Response,
+    headers: Headers,
+    own: RegistryAt,
+    signal: AbortSignal,
+  ): Promise<Response | null>;
+};
+
+type Judged = Exclude<Verdict, { kind: "take" }>;
+
+const UNCHECKED = "the registry's package document could not be checked";
+
+/**
+ * A registry's answers as the worker gets them: no version known to be
+ * malicious, and no young one while releases wait.
+ */
+export function createPackageReads(
+  {
+    logger,
+    releaseTimes,
+    reply,
+    send,
+  }: {
+    logger: ProxyLogger;
+    releaseTimes: ReleaseTimes;
+    reply: Reply;
+    send: Send;
+  },
+  options: {
+    goRetractionsTimeoutMs?: number;
+    advisories?: () => AdvisoryList | null;
+  },
+) {
+  const goRetractionsMs =
+    options.goRetractionsTimeoutMs ?? DEFAULT_GO_RETRACTIONS_TIMEOUT_MS;
+
+  /** A document of a registry, parsed; null if it could not be had. */
+  async function readAt<T>(
+    { upstream, at, grant }: RegistryAt,
+    path: string,
+    parse: (text: string) => T | null,
+    signal: AbortSignal,
+    accept = "*/*",
+    maxBytes = MAX_PACKUMENT_BYTES,
+  ): Promise<T | null> {
+    if (
+      at.refusal?.() != null ||
+      at.own?.() != null ||
+      at.installation?.() != null
+    ) {
+      return null;
+    }
+    try {
+      const answer = await send(upstream, at, {
+        method: "GET",
+        target: `${upstream.pathname.replace(/\/$/, "")}${path}`,
+        headers: [
+          ["host", upstream.host],
+          ["accept", accept],
+          ["accept-encoding", "identity"],
+          ...grant.headers,
+        ],
+        body: null,
+        signal,
+      });
+      const encoding = answer.headers.get("content-encoding") ?? "identity";
+      if (!answer.ok || encoding.toLowerCase() !== "identity") {
+        await answer.body?.cancel();
+        return null;
+      }
+      const body = await readAtMost(answer, maxBytes);
+      return body === null ? null : parse(new TextDecoder().decode(body));
+    } catch {
+      return null;
+    }
+  }
+
+  /** The exchange of one request; its answer already when it has one. */
+  function begin({
+    registry,
+    path,
+    request,
+    days,
+    fields,
+    session,
+  }: {
+    registry: string;
+    path: string;
+    request: Request;
+    days: number | undefined;
+    fields: Readonly<Record<string, unknown>>;
+    session: PackageSession;
+  }): PackageExchange | Response | null {
+    if (!AGED_REGISTRIES.has(registry)) return null;
+    const wait: Wait =
+      days === undefined || days === 0
+        ? null
+        : { days, cutoff: cutoffOf(days, Date.now()) };
+    const { origin } = new URL(request.url);
+    if (registry === "crates" && path === CRATES_CONFIG_PATH) {
+      return Response.json({ dl: `${origin}/packages/crates-files/crates` });
+    }
+    const read = agedReadOf(registry, path);
+    if (read === null) {
+      if (!unjudgedPackagePath(registry, path, wait !== null)) {
+        // PyPI's other pages hold links to its files too.
+        return registry === "pypi"
+          ? {
+              ask: () => {},
+              answer: (response, headers) =>
+                pypiAnswer(response, headers, request, fields),
+            }
+          : null;
+      }
+      logger.warn("Credential route package path not judged", {
+        ...fields,
+        path,
+      });
+      return reply(
+        403,
+        "the packages route cannot tell which version this path reads",
+        "packages",
+      );
+    }
+    const judge = createPackageJudge({
+      advisories: options.advisories?.() ?? null,
+      registry: read.registry,
+      name: read.name,
+      wait,
+      defaultBranch: session.defaultBranch,
+    });
+    const asked = "version" in read ? (read.version ?? undefined) : undefined;
+    const bad = judge.malicious(asked);
+    if (bad !== null) return refuse(judge, asked, bad, fields, session);
+
+    const get = request.method === "GET";
+    // Whether an answer must be read to be judged at all.
+    const judges = wait !== null || judge.named;
+    const tarballs = registry === "npm" ? tarballsFor(request.headers) : null;
+    const whole =
+      get &&
+      read.registry !== "maven" &&
+      read.kind !== "download" &&
+      (judges || (read.kind === "listing" && tarballs !== null));
+
+    return {
+      ask(headers) {
+        if (whole || read.registry === "pypi")
+          askWholeDocument(read.registry, headers, wait !== null);
+      },
+      async answer(response, headers, own, signal) {
+        const context = {
+          read,
+          judge,
+          headers,
+          request,
+          fields,
+          session,
+          own,
+          signal,
+        };
+        if (read.kind === "download") {
+          if (read.version === null) return null;
+          const { refused, early } = await judged(
+            context,
+            read.version,
+            response,
+            path,
+          );
+          if (refused !== null) {
+            await response.body?.cancel();
+            return refused;
+          }
+          if (
+            get &&
+            response.status === 200 &&
+            isPackageFile(read.registry, path)
+          ) {
+            session.onInstalled({
+              registry: read.registry,
+              package: read.name,
+              version: read.version,
+              early,
+            });
+          }
+          return null;
+        }
+        if (read.registry === "pypi") {
+          return pypiListing(context, response, judges);
+        }
+        if (!whole) return null;
+        if (read.kind === "listing") {
+          const base = tarballs === "routed" ? `${origin}/packages/npm/` : null;
+          return listing(
+            context,
+            response,
+            judges,
+            tarballs === null ? undefined : base,
+          );
+        }
+        return named(context, response);
+      },
+    };
+  }
+
+  type Context = {
+    read: AgedRead;
+    judge: PackageJudge;
+    headers: Headers;
+    request: Request;
+    fields: Readonly<Record<string, unknown>>;
+    session: PackageSession;
+    own: RegistryAt;
+    signal: AbortSignal;
+  };
+
+  function unusable(
+    { read, fields }: Pick<Context, "read" | "fields">,
+    tooLarge: boolean,
+  ): Response {
+    logger.warn("Credential route package document unusable", {
+      ...fields,
+      package: read.name,
+      too_large: tooLarge,
+    });
+    return reply(502, UNCHECKED, "packages");
+  }
+
+  /** Logs and reports a version refused, and the refusal. */
+  function refuse(
+    { registry, name, wait }: PackageJudge,
+    version: string | undefined,
+    why: Judged,
+    fields: Readonly<Record<string, unknown>>,
+    session: PackageSession,
+    note = "",
+  ): Response {
+    const about = { registry, package: name, version: version ?? "*" };
+    if (why.kind === "malicious") {
+      logger.warn("Credential route malicious package refused", {
+        ...fields,
+        ...about,
+        advisory_id: why.id,
+      });
+      session.onRefused({ ...about, advisoryId: why.id });
+      return maliciousReply({ registry, name, version }, why);
+    }
+    if (why.at === undefined || wait === null) {
+      logger.warn("Credential route release age unknown", {
+        ...fields,
+        ...about,
+      });
+      return reply(
+        // PyPI's index was read, and gives this file no time.
+        registry === "pypi" ? 403 : 502,
+        `the release age of ${name}@${version} could not be confirmed`,
+        "packages",
+      );
+    }
+    const publishedAt = new Date(why.at).toISOString();
+    logger.info("Credential route release held", {
+      ...fields,
+      ...about,
+      published_at: publishedAt,
+      min_release_age_days: wait.days,
+    });
+    session.onRefused({ ...about, publishedAt, minReleaseAgeDays: wait.days });
+    return heldReply(name, version ?? "", why.at, wait.days, registry, note);
+  }
+
+  /**
+   * Judges the one version an answer is of, its release looked up when the
+   * answer's own date does not already show that it has waited.
+   */
+  async function judged(
+    context: Context,
+    version: string,
+    response: Response,
+    path: string,
+  ): Promise<{ refused: Response | null; early?: EarlyWay | undefined }> {
+    const { read, judge, fields, session } = context;
+    // The registry stores a file when its version is published, so a file is
+    // never older than its release; a young date says nothing.
+    const stored = timeOf(response.headers.get("last-modified"));
+    const { wait } = judge;
+    let release: Release | null | undefined = { at: stored };
+    if (read.registry === "pypi") {
+      release = await pypiFile(context, path);
+      if (release === null) return { refused: unusable(context, false) };
+      if (release === undefined) {
+        logger.warn("Credential route PyPI file not in its index", {
+          ...fields,
+          package: read.name,
+          path,
+        });
+        return {
+          refused: reply(
+            403,
+            `PyPI's index of ${read.name} does not list this file`,
+            "packages",
+          ),
+        };
+      }
+    } else if (
+      read.registry !== "maven" &&
+      wait !== null &&
+      (stored === undefined || stored > wait.cutoff)
+    ) {
+      release = releaseTimes.get(read.registry, read.name, version);
+      if (release === undefined) {
+        const found = await releasesOf(context, version);
+        if (found !== null) {
+          releaseTimes.remember(read.registry, read.name, found);
+        }
+        release = found?.get(version) ?? {};
+      }
+    }
+    const verdict = await judge.verdict(version, release);
+    return verdict.kind === "take"
+      ? { refused: null, early: verdict.early }
+      : { refused: refuse(judge, version, verdict, fields, session) };
+  }
+
+  /** What the registry says of a package's versions, or for Go of one. */
+  async function releasesOf(
+    { read, own, session, signal }: Context,
+    version: string,
+  ): Promise<ReadonlyMap<string, Release> | null> {
+    const { name } = read;
+    switch (read.registry) {
+      case "npm":
+        return readAt(
+          own,
+          packumentPathOf(name),
+          (text) => npmListing(JSON.parse(text))?.releases ?? null,
+          signal,
+          "application/json",
+        );
+      case "rubygems":
+        return readAt(
+          own,
+          `/info/${name}`,
+          (text) => gemListing(text)?.releases ?? null,
+          signal,
+        );
+      case "crates": {
+        const path = crateIndexPath(name);
+        const index = await session.registryAt("crates", path);
+        return (
+          index &&
+          readAt(
+            index,
+            path,
+            (text) => crateListing(text)?.releases ?? null,
+            signal,
+          )
+        );
+      }
+      case "go":
+        return readAt(
+          own,
+          `${read.base}${goEncode(version)}.info`,
+          (text) => {
+            const info = goInfoOf(new TextEncoder().encode(text));
+            return info && new Map([[info.version, { at: info.at }]]);
+          },
+          signal,
+          "*/*",
+          MAX_GO_INFO_BYTES,
+        );
+      default:
+        return null;
+    }
+  }
+
+  /**
+   * What PyPI's index says of a file, by its whole path: a file added to an
+   * old version, or of the same name elsewhere, is not one read before.
+   * Undefined for one it does not list, null when it could not be read.
+   */
+  async function pypiFile(
+    { read, session, signal }: Context,
+    path: string,
+  ): Promise<Release | null | undefined> {
+    const file = distributionOf(path);
+    const known = releaseTimes.get("pypi", read.name, file);
+    if (known !== undefined) return known;
+    const page = `/simple/${read.name}/`;
+    const index = await session.registryAt("pypi", page);
+    const files =
+      index && (await readAt(index, page, pypiIndexOf, signal, PYPI_JSON));
+    if (files === null) return null;
+    return rememberFiles(read.name, files.files).get(file);
+  }
+
+  function rememberFiles(
+    name: string,
+    files: readonly { path: string | null; release: Release }[],
+  ): Map<string, Release> {
+    const releases = new Map<string, Release>();
+    for (const { path, release } of files) {
+      if (path !== null) releases.set(path, release);
+    }
+    releaseTimes.remember("pypi", name, releases);
+    return releases;
+  }
+
+  function logWithheld(
+    { read, judge, fields }: Context,
+    held: ReadonlyMap<string, Judged>,
+  ): void {
+    if (held.size === 0) return;
+    const malicious = [...held].filter(([, why]) => why.kind === "malicious");
+    logger.info("Credential route releases withheld", {
+      ...fields,
+      package: read.name,
+      min_release_age_days: judge.wait?.days,
+      withheld: held.size,
+      versions: [...held.keys()].slice(0, 20),
+      ...(malicious.length === 0 ? {} : { malicious: malicious.length }),
+    });
+  }
+
+  /**
+   * A listing without the versions not to be offered, read whole to be
+   * filtered; one too large or unreadable is refused, never relayed
+   * unchecked. Its validator (and for RubyGems, the digest Bundler checks)
+   * is the filtered body's own. `tarballs` is where npm's tarball addresses
+   * go: null for none, undefined for the ones they have.
+   */
+  async function listing(
+    context: Context,
+    response: Response,
+    judges: boolean,
+    tarballs: string | null | undefined,
+  ): Promise<Response> {
+    const { read, judge, headers, request } = context;
+    const body = await readAtMost(response, MAX_PACKUMENT_BYTES);
+    if (body === null) return unusable(context, true);
+    const text = new TextDecoder().decode(body);
+    let doc: unknown = null;
+    let parsed: Listing | null = null;
+    if (read.registry === "npm") {
+      try {
+        doc = JSON.parse(text);
+      } catch {}
+      parsed = npmListing(doc);
+    } else if (read.registry === "rubygems") parsed = gemListing(text);
+    else if (read.registry === "crates") parsed = crateListing(text);
+    let out: string | null = null;
+    if (read.registry === "go") out = await goList(context, text);
+    else {
+      if (parsed === null && judges) return unusable(context, false);
+      const held =
+        parsed === null || !judges
+          ? new Map<string, Judged>()
+          : await judge.withheld(parsed.releases);
+      if (parsed !== null) {
+        releaseTimes.remember(read.registry, read.name, parsed.releases);
+      }
+      logWithheld(context, held);
+      if (tarballs !== undefined && routeTarballs(doc, tarballs)) {
+        out = JSON.stringify(doc);
+      }
+      if (held.size > 0) out = parsed?.without(new Set(held.keys())) ?? out;
+    }
+    const sent = out === null ? body : new TextEncoder().encode(out);
+    if (tarballs !== undefined) headers.append("vary", "user-agent");
+    const etag = etagOf(sent);
+    headers.delete("last-modified");
+    headers.set("etag", etag);
+    if (read.registry === "npm")
+      headers.set("content-type", "application/json");
+    if (read.registry === "rubygems") {
+      const digest = infoDigest(sent);
+      headers.set("repr-digest", digest);
+      headers.set("digest", digest);
+      headers.delete("accept-ranges");
+      headers.delete("content-range");
+    }
+    return request.headers.get("if-none-match") === etag
+      ? new Response(null, { status: 304, headers })
+      : new Response(sent, { status: 200, headers });
+  }
+
+  /**
+   * A Go list, which holds no times: those of its highest versions are
+   * looked up, and one that cannot be told stays listed, its download still
+   * judged.
+   */
+  async function goList(context: Context, text: string): Promise<string> {
+    const { read, judge, fields, own, signal } = context;
+    const base = read.registry === "go" ? read.base : "";
+    const versions = goListVersions(text);
+    const checked = judge.wait === null ? [] : goVersionsToCheck(versions);
+    const releases = new Map<string, Release>();
+    const unknown: string[] = [];
+    for (const version of checked) {
+      const release = releaseTimes.get("go", read.name, version);
+      if (release === undefined) unknown.push(version);
+      else releases.set(version, release);
+    }
+    const found = await Promise.all(unknown.map((v) => releasesOf(context, v)));
+    for (const one of found) {
+      for (const [version, release] of one ?? []) {
+        releases.set(version, release);
+      }
+    }
+    releaseTimes.remember("go", read.name, releases);
+    const held = await judge.withheld(releases);
+    for (const version of versions) {
+      const bad = judge.malicious(version);
+      if (bad !== null) held.set(version, bad);
+    }
+    logWithheld(context, held);
+    // The go command learns retractions from the go.mod of the version it
+    // calls latest: with that version held back, its retractions are applied
+    // here instead. One that cannot be read leaves the list as the judgment
+    // made it, less what the others read retract.
+    const sources = goRetractionSources(checked).filter(
+      (source) => held.get(source)?.kind === "young",
+    );
+    const answers = await Promise.all(
+      sources.map((version) =>
+        readAt(
+          own,
+          `${base}${goEncode(version)}.mod`,
+          goRetractionsOf,
+          AbortSignal.any([signal, AbortSignal.timeout(goRetractionsMs)]),
+          "*/*",
+          MAX_GO_MOD_BYTES,
+        ),
+      ),
+    );
+    const retracted = new Set<string>();
+    for (const [i, source] of sources.entries()) {
+      const retractions: GoRetraction[] | null = answers[i] ?? null;
+      if (retractions === null) {
+        logger.warn("Credential route Go retractions unread", {
+          ...fields,
+          package: read.name,
+          version: source,
+        });
+        continue;
+      }
+      const these = versions.filter((v) => goRetracted(v, retractions));
+      for (const v of these) retracted.add(v);
+      if (these.length > 0) {
+        logger.info("Credential route retracted versions withheld", {
+          ...fields,
+          package: read.name,
+          version: source,
+          versions: these.slice(0, 20),
+        });
+      }
+    }
+    return versions
+      .filter((v) => !held.has(v) && !retracted.has(v))
+      .map((v) => `${v}\n`)
+      .join("");
+  }
+
+  /**
+   * An answer that names its version itself: an npm version document, or a
+   * Go `.info` or `@latest`. Refused as that version's download is, relayed
+   * as it came otherwise.
+   */
+  async function named(
+    context: Context,
+    response: Response,
+  ): Promise<Response> {
+    const { read, judge, headers, fields, session } = context;
+    const go = read.registry === "go";
+    const body = await readAtMost(
+      response,
+      go ? MAX_GO_INFO_BYTES : MAX_PACKUMENT_BYTES,
+    );
+    if (body === null) return unusable(context, true);
+    let refused: Response | null;
+    if (go) {
+      const info = goInfoOf(body);
+      if (info === null) return unusable(context, false);
+      const { version, at } = info;
+      releaseTimes.remember("go", read.name, new Map([[version, { at }]]));
+      const verdict = await judge.verdict(version, { at });
+      // go asks `@latest` when the list it got is empty: say how to go on.
+      const note =
+        read.version === null
+          ? `; a version that has waited is still taken when named, as in go get ${read.name}@<version>`
+          : "";
+      refused =
+        verdict.kind === "take"
+          ? null
+          : refuse(judge, version, verdict, fields, session, note);
+    } else {
+      let version: unknown = null;
+      try {
+        version = JSON.parse(new TextDecoder().decode(body))?.version;
+      } catch {}
+      if (typeof version !== "string" || version === "") {
+        return unusable(context, false);
+      }
+      ({ refused } = await judged(context, version, response, ""));
+    }
+    return refused ?? new Response(body, { status: response.status, headers });
+  }
+
+  /**
+   * PyPI's index with its file links on the packages route. While releases
+   * wait only its JSON index is read, which alone tells upload times.
+   */
+  async function pypiListing(
+    context: Context,
+    response: Response,
+    judges: boolean,
+  ): Promise<Response> {
+    const { read, judge, headers, request, fields } = context;
+    const contentType = response.headers.get("content-type");
+    if (!isPypiJson(contentType)) {
+      if (judge.wait === null) {
+        return pypiAnswer(response, headers, request, fields, (html) =>
+          judges ? withoutMaliciousLinks(html, judge.malicious) : html,
+        );
+      }
+      await response.body?.cancel();
+      logger.warn("Credential route package path not judged", {
+        ...fields,
+        content_type: contentType,
+      });
+      return reply(
+        403,
+        `the packages route reads PyPI's release ages from its JSON index alone (Accept: ${PYPI_JSON})`,
+        "packages",
+      );
+    }
+    return pypiAnswer(response, headers, request, fields, async (text) => {
+      const index = pypiIndexOf(text);
+      if (index === null) return null;
+      rememberFiles(read.name, index.files);
+      if (!judges) return text;
+      const keeps = new Set<(typeof index.files)[number]>();
+      const held = new Map<string, Judged>();
+      for (const file of index.files) {
+        const verdict = await judge.verdict(file.version, file.release);
+        if (verdict.kind === "take") keeps.add(file);
+        // A version of no readable time is not one that waits.
+        else if (verdict.kind === "malicious" || verdict.at !== undefined)
+          held.set(file.version, verdict);
+      }
+      logWithheld(context, held);
+      return index.only(keeps);
+    });
+  }
+
+  async function pypiAnswer(
+    response: Response,
+    headers: Headers,
+    request: Request,
+    fields: Readonly<Record<string, unknown>>,
+    filter?: (text: string) => Promise<string | null> | string | null,
+  ): Promise<Response> {
+    const answer = await pypiAnswerForWorker(
+      response,
+      headers,
+      request,
+      filter,
+    );
+    if (answer !== null) return answer;
+    logger.warn("Credential route PyPI answer unusable", {
+      ...fields,
+      status: response.status,
+    });
+    return reply(
+      502,
+      "the registry's answer could not be pointed at the packages route",
+      "packages",
+    );
+  }
+
+  return { begin };
+}

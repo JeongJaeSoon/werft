@@ -40,10 +40,10 @@ import {
   connectionsWithin,
   openFileLimitAtStart,
 } from "./open-files.ts";
-import {
-  createPackageHoldReporter,
-  type PackageHold,
-} from "./package-hold-report.ts";
+import { startAdvisorySource } from "./package-security/advisory-source.ts";
+import { createDefaultBranchReader } from "./package-security/default-branch.ts";
+import { createPackageHoldReporter } from "./package-security/package-hold-report.ts";
+import { createPackageInstallReporter } from "./package-security/package-install-report.ts";
 import {
   type EgressProxyOptions,
   startEgressProxy,
@@ -134,10 +134,10 @@ export async function main(
           token: config.credential.authorizerToken,
           logger,
         });
-  const holds =
+  const packages =
     config.credential === null
       ? null
-      : createPackageHoldReporter({
+      : await packageSecurity({
           authorizerUrl: config.credential.authorizerUrl,
           token: config.credential.authorizerToken,
           logger,
@@ -158,7 +158,7 @@ export async function main(
     ...(forwardAllow === null ? {} : { forwardAllow }),
     ...(who === undefined ? {} : { who }),
     ...(reportDenial === undefined ? {} : { reportDenial }),
-    ...(holds === null ? {} : { reportPackageHold: holds }),
+    ...(packages === null ? {} : { packages: packages.routes }),
     ...(modelCalls === null ? {} : { reportModelCall: modelCalls }),
     ...(config.credential === null
       ? {}
@@ -205,7 +205,7 @@ export async function main(
   if (
     config.credential === null ||
     options.credential === null ||
-    holds === null ||
+    packages === null ||
     modelCalls === null
   ) {
     logger.warn(
@@ -249,10 +249,32 @@ export async function main(
       await access?.stop();
       await ends?.stop();
       forwardAllow?.stop();
-      holds.stop();
+      packages.stop();
       // The calls this stop cut are told before the process goes.
       await modelCalls.settled();
       modelCalls.stop();
+    },
+  };
+}
+
+/** What the packages route goes by and tells, all of it by the authorizer. */
+async function packageSecurity(authorizer: {
+  authorizerUrl: string;
+  token: string;
+  logger: ProxyLogger;
+}) {
+  const advisories = await startAdvisorySource(authorizer);
+  const holds = createPackageHoldReporter(authorizer);
+  return {
+    routes: {
+      packageAdvisories: advisories.current,
+      defaultBranchVersions: createDefaultBranchReader(authorizer),
+      reportPackageHold: holds,
+      reportPackageInstall: createPackageInstallReporter(authorizer),
+    },
+    stop() {
+      advisories.stop();
+      holds.stop();
     },
   };
 }
@@ -311,7 +333,7 @@ export function listenerOptions(
     forwardAllow?: ForwardAllow;
     who?: EgressWho;
     reportDenial?: (denial: EgressDenial) => void;
-    reportPackageHold?: (hold: PackageHold) => void;
+    packages?: Awaited<ReturnType<typeof packageSecurity>>["routes"];
     reportModelCall?: (grant: EgressGrant, call: ModelCall) => void;
     reportMcpServerRefusal?: (refusal: McpServerRefusal) => void;
   },
@@ -364,9 +386,7 @@ export function listenerOptions(
     // grant carries, the network of the setting that names it. A grant with
     // no mark the proxy keeps to is refused, wherever it points.
     policy: { allow: [], allowPrivate: [] },
-    ...(parts.reportPackageHold === undefined
-      ? {}
-      : { reportPackageHold: parts.reportPackageHold }),
+    ...parts.packages,
     ...(parts.reportModelCall === undefined
       ? {}
       : { reportModelCall: parts.reportModelCall }),
