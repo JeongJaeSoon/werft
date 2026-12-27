@@ -1,49 +1,33 @@
-import type { UsageSeriesResponse } from "@werft-ai/contracts";
-import { BarChart, ChartXAxis, cn, StatValue } from "@werft-ai/ui";
-import type { JSX, ReactNode } from "react";
+import { ChartXAxis, cn } from "@werft-ai/ui";
+import type { JSX } from "react";
 
-import type { OperationsFormat, UsageTrendMessages } from "./messages.ts";
-import { Box, Value } from "./placeholders.tsx";
-import { UsageCard } from "./usage-card.tsx";
-import { spentOn } from "./usage-kpis.tsx";
-import { useOperationsMessages } from "./use-messages.ts";
-
-type Bucket = UsageSeriesResponse["buckets"][number];
-type Unit = UsageSeriesResponse["bucket"];
-
-export type UsageTrendKind = "sessions" | "runTime";
-
-// A small BarChart's height with its labels, so the lines sit in the same box.
-const CHART_HEIGHT = "calc(var(--spacing) * 35)";
 // The line's plot is one unit between two buckets and PLOT tall, stretched to its box.
 const PLOT = 100;
-const TREND_STROKE = "stroke-chart-mark";
-
-const DAY_MS = 86_400_000;
+const STEPS = 4;
 
 /**
- * A y axis as the usage mockup draws it: a step of 1, 2 or 5 times a power
- * of ten, the smallest that reaches the peak in five steps, and as many steps
- * as reach it. A count steps by whole numbers, at least two of them, so every
- * tick is a whole number of sessions.
+ * A y axis: a step of 1, 2 or 5 times a power of ten, the smallest that
+ * reaches the peak in four steps, and as many steps as reach it. A count
+ * steps by whole numbers, at least two of them, so every tick is a whole
+ * number of sessions.
  */
 export function axisScale(
   peak: number,
   integer: boolean,
 ): { readonly step: number; readonly intervals: number } {
   const reach = integer ? Math.max(peak, 1) : peak > 0 ? peak : 1;
-  const base = 10 ** Math.floor(Math.log10(reach / 5));
+  const base = 10 ** Math.floor(Math.log10(reach / STEPS));
   const step =
     [1, 2, 5, 10]
       .map((times) => Math.round(times * base * 1e9) / 1e9)
-      .find((size) => !(integer && size < 1) && reach <= size * 5 + 1e-9) ??
+      .find((size) => !(integer && size < 1) && reach <= size * STEPS + 1e-9) ??
     10 * base;
   const intervals = Math.max(integer ? 2 : 1, Math.ceil(peak / step - 1e-9));
   return { step, intervals };
 }
 
 /** An axis number with the decimals its step has: 0.5 steps read "1.0". */
-function axisNumber(value: number, step: number): string {
+export function axisNumber(value: number, step: number): string {
   const digits =
     step >= 1 ? 0 : Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
   return value.toLocaleString("en-US", {
@@ -57,48 +41,6 @@ export const monthDay = (date: string) =>
 
 /** The UTC hour an instant is in. */
 export const hourLabel = (since: string) => `${since.slice(11, 13)}:00`;
-
-/**
- * A bucket's UTC hour, its day, or a week's first and last day, so the
- * short first week reads as short on the axis too.
- */
-export function bucketLabel(bucket: Bucket, unit: Unit): string {
-  if (unit === "hour" && bucket.since) return hourLabel(bucket.since);
-  const days = bucket.days ?? 1;
-  if (unit !== "week" || days === 1) return monthDay(bucket.date);
-  const last = new Date(Date.parse(bucket.date) + (days - 1) * DAY_MS);
-  return `${monthDay(bucket.date)}–${monthDay(last.toISOString())}`;
-}
-
-/**
- * What each card counts, how its total and its rows read, and its y axis:
- * whether it counts whole things, the unit its ticks count in, and a tick.
- */
-function kindOf(
-  kind: UsageTrendKind,
-  format: OperationsFormat,
-  messages: UsageTrendMessages,
-) {
-  switch (kind) {
-    case "sessions":
-      return {
-        pick: (b: Bucket) => b.session_count,
-        text: format.count,
-        integer: true,
-        unit: 1,
-        tick: (value: number) => format.count(value),
-      };
-    case "runTime":
-      return {
-        pick: (b: Bucket) => b.run_seconds,
-        text: format.duration,
-        integer: false,
-        unit: 3600,
-        tick: (seconds: number, step: number) =>
-          messages.hours(axisNumber(seconds / 3600, step)),
-      };
-  }
-}
 
 /** The line's plot width: the first bucket at its left edge, the last at its right. */
 const lineWidth = (count: number) => Math.max(1, count - 1);
@@ -127,6 +69,12 @@ export interface TrendSeries {
   readonly dash?: string | undefined;
 }
 
+/** A dollar tick: whole from a $1 step, cents under it, as small as the step below a cent. */
+export function dollarTick(value: number, step: number): string {
+  if (value === 0 && step < 0.01) return "$0";
+  return `$${axisNumber(value, step < 1 ? Math.min(step, 0.01) : step)}`;
+}
+
 /** A y axis in dollars for values up to `peak`: its top, and its ticks top first. */
 export function dollarAxis(peak: number): {
   readonly top: number;
@@ -135,9 +83,8 @@ export function dollarAxis(peak: number): {
   const { step, intervals } = axisScale(peak, false);
   return {
     top: step * intervals,
-    ticks: Array.from(
-      { length: intervals + 1 },
-      (_, index) => `$${axisNumber(step * (intervals - index), step)}`,
+    ticks: Array.from({ length: intervals + 1 }, (_, index) =>
+      dollarTick(step * (intervals - index), step),
     ),
   };
 }
@@ -225,170 +172,5 @@ export function TrendLine({
       </svg>
       <ChartXAxis labels={labels} place="point" />
     </div>
-  );
-}
-
-/**
- * Each bucket's whole spend as a line, with the same buckets in a table for
- * screen readers.
- */
-export function CostLine({
-  buckets,
-  unit,
-  label,
-  usd,
-}: {
-  readonly buckets: readonly Bucket[];
-  readonly unit: Unit;
-  /** Names the chart to screen readers. */
-  readonly label: string;
-  readonly usd: (value: number) => string;
-}): JSX.Element {
-  const labels = buckets.map((bucket) => bucketLabel(bucket, unit));
-  const values = buckets.map(spentOn);
-  return (
-    <>
-      <TrendLine
-        lines={[{ id: "cost", values, stroke: TREND_STROKE }]}
-        labels={labels}
-        {...dollarAxis(Math.max(0, ...values))}
-      />
-      <table className="sr-only">
-        <caption>{label}</caption>
-        <tbody>
-          {values.map((value, index) => (
-            <tr key={buckets[index]?.since ?? buckets[index]?.date}>
-              <th scope="row">{labels[index]}</th>
-              <td>{usd(value)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </>
-  );
-}
-
-export interface UsageTrendCardProps {
-  readonly kind: UsageTrendKind;
-  /**
-   * GET /v1/usage/series?bucket=auto `buckets`, oldest first; undefined
-   * while read.
-   */
-  readonly buckets: readonly Bucket[] | undefined;
-  /** The same answer's `bucket`: hours, days or weeks. */
-  readonly unit: Unit;
-  /** In place of the total and chart when the series failed. */
-  readonly error?: ReactNode;
-  readonly messages?: Partial<UsageTrendMessages> | undefined;
-}
-
-/**
- * A period's sessions (bars) or run time (a line) over the buckets
- * the API picked for it, with the total above. The chart is the card's one
- * view; the same buckets are in a table for screen readers.
- */
-export function UsageTrendCard({
-  kind,
-  buckets,
-  unit,
-  error,
-  messages: override,
-}: UsageTrendCardProps): JSX.Element {
-  const { messages, format } = useOperationsMessages("usageTrend", override);
-  const {
-    pick,
-    text,
-    integer,
-    unit: tickUnit,
-    tick,
-  } = kindOf(kind, format, messages);
-  const title = messages[kind];
-  // An hour's date repeats; its start does not.
-  const rows = (buckets ?? []).map((b) => ({
-    key: b.since ?? b.date,
-    date: b.date,
-    label: bucketLabel(b, unit),
-    days: b.days ?? 1,
-    value: pick(b),
-  }));
-  const values = rows.map((row) => row.value);
-  const byKey = new Map(rows.map((row) => [row.key, row]));
-  // Hours all touch their one day; days and weeks add up to the period.
-  const days =
-    unit === "hour"
-      ? new Set(rows.map((row) => row.date)).size
-      : rows.reduce((sum, row) => sum + row.days, 0);
-  const label = messages.chart(title, days, unit);
-  const { step, intervals } = axisScale(
-    Math.max(0, ...values) / tickUnit,
-    integer,
-  );
-  const yMax = step * intervals * tickUnit;
-  const ticks = Array.from({ length: intervals + 1 }, (_, index) =>
-    tick(step * (intervals - index) * tickUnit, step),
-  );
-  const weeks = unit === "week";
-  return (
-    <UsageCard card={kind} title={title}>
-      <div className="relative flex min-w-0 flex-col gap-2 px-4">
-        {error ?? (
-          <StatValue className="text-title">
-            <Value loading={buckets === undefined} width="9ch">
-              {text(values.reduce((sum, value) => sum + value, 0))}
-            </Value>
-          </StatValue>
-        )}
-        {error ? null : buckets === undefined ? (
-          <Box chart height={CHART_HEIGHT} />
-        ) : values.length === 0 ? (
-          <p className="m-0 text-control text-muted-foreground">
-            {messages.empty}
-          </p>
-        ) : (
-          <>
-            {kind === "sessions" ? (
-              <BarChart
-                small
-                label={label}
-                data={rows.map((row) => ({ x: row.key, y: row.value }))}
-                yMax={yMax}
-                yIntervals={intervals}
-                formatX={(x) => byKey.get(x)?.label ?? x}
-                formatY={(value) => tick(value, step)}
-                formatTip={(d) =>
-                  `${byKey.get(d.x)?.label ?? d.x} · ${title} ${text(d.y)}`
-                }
-              />
-            ) : (
-              <TrendLine
-                lines={[{ id: kind, values, stroke: TREND_STROKE }]}
-                labels={rows.map((row) => row.label)}
-                top={yMax}
-                ticks={ticks}
-              />
-            )}
-            <table className="sr-only">
-              <caption>{label}</caption>
-              <thead>
-                <tr>
-                  <th scope="col">{weeks ? messages.week : messages.day}</th>
-                  {weeks ? <th scope="col">{messages.days}</th> : null}
-                  <th scope="col">{title}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={row.key}>
-                    <th scope="row">{row.label}</th>
-                    {weeks ? <td>{messages.dayCount(row.days)}</td> : null}
-                    <td>{text(row.value)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </>
-        )}
-      </div>
-    </UsageCard>
   );
 }

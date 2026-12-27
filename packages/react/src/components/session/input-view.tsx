@@ -20,19 +20,11 @@ export interface InputViewNames {
 export function InputView({
   request,
   names,
-  rawLabel,
 }: {
   readonly request: PermissionRequest;
   readonly names: InputViewNames;
-  /** Folds the raw input under this label, for a view that is always open. */
-  readonly rawLabel?: string;
 }): JSX.Element {
   const details = request.summary?.details ?? [];
-  const raw = (
-    <CodeBlock className="max-h-60 overflow-y-auto">
-      {inputText(request.input, request.tool)}
-    </CodeBlock>
-  );
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <KeyValueList
@@ -42,12 +34,9 @@ export function InputView({
           {
             id: "tool",
             label: names.tool,
-            value:
-              rawLabel === undefined ? (
-                <span className="font-mono text-caption">{request.tool}</span>
-              ) : (
-                request.tool
-              ),
+            value: (
+              <span className="font-mono text-caption">{request.tool}</span>
+            ),
           },
           ...details.map(({ name, value }) => ({
             id: name,
@@ -56,16 +45,9 @@ export function InputView({
           })),
         ]}
       />
-      {rawLabel === undefined ? (
-        raw
-      ) : (
-        <details className="min-w-0">
-          <summary className="w-fit cursor-pointer rounded-control py-0.5 text-caption text-muted-foreground hover:text-foreground max-md:py-3">
-            {rawLabel}
-          </summary>
-          <div className="mt-2">{raw}</div>
-        </details>
-      )}
+      <CodeBlock className="max-h-60 overflow-y-auto">
+        {inputText(request.input, request.tool)}
+      </CodeBlock>
     </div>
   );
 }

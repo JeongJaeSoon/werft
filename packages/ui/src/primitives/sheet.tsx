@@ -53,6 +53,11 @@ export type SheetContentProps = Omit<
   readonly closeLabel: string;
   readonly side?: "bottom" | "right" | undefined;
   /**
+   * A right one that lies over a dimmed page instead of beside it: a dialog
+   * that Escape and a press outside close. Leave `Sheet` modal with it.
+   */
+  readonly over?: boolean | undefined;
+  /**
    * On a phone: `sheet` rises from the bottom, for something done; `page`
    * covers the screen, for something looked at. Give a page an address.
    */
@@ -70,6 +75,7 @@ export function SheetContent({
   title,
   closeLabel,
   side = "bottom",
+  over = false,
   phone = "sheet",
   closeButton = true,
   showTitle = true,
@@ -92,7 +98,8 @@ export function SheetContent({
   const close = useContext(CloseWindowContext);
   const onPhone = usePhoneWindow({ kind: phone, close });
   const mergedRef = useMergedRef(onPhone.ref, ref);
-  const drawer = side === "right" && !onPhone.phone;
+  const right = side === "right" && !onPhone.phone;
+  const drawer = right && !over;
   const page = phone === "page" && onPhone.phone;
   return (
     <DialogPortal>
@@ -106,7 +113,7 @@ export function SheetContent({
         aria-describedby={undefined}
         className={cn(
           "fixed z-50 overflow-y-auto bg-popover px-4 text-foreground outline-none",
-          drawer
+          right
             ? "inset-y-0 right-0 w-[21.5rem] pb-4 shadow-drawer"
             : "inset-x-0 bottom-0 max-h-[80vh] rounded-t-(--werft-radius-sheet) pb-6",
           page ? "pt-0" : showTitle ? "pt-2" : "pt-1",

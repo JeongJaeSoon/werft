@@ -33,6 +33,7 @@ export {
   type BarChartSeries,
   ChartXAxis,
   niceMax,
+  SERIES_FILL,
 } from "./bar-chart.tsx";
 export {
   type BrandMarkProps,

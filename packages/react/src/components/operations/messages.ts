@@ -153,25 +153,18 @@ export interface UsageOutcomesMessages {
  */
 export interface UsageTotalsMessages {
   readonly title: string;
-  readonly cost: string;
   readonly sessionsNote: string;
   readonly tokensNote: string;
-  readonly perSession: string;
-  readonly perSessionNote: string;
   readonly cacheHit: string;
   readonly cacheHitNote: string;
-  /** Shorter than the overview's: the tile is half a narrow card wide. */
+  /** Shorter than the overview's: the card is half a phone wide. */
   readonly runTimeNote: string;
-  /** Under the cost; as short as the run time note. */
-  readonly estimated: string;
 }
 
-/** The session and run time cards: a total over a daily chart. */
+/** The sessions and the run time: their figures and their charts. */
 export interface UsageTrendMessages {
   readonly sessions: string;
   readonly runTime: string;
-  /** The hidden table's date column. */
-  readonly day: string;
   /** A y tick of the run time chart: "1.5시간". */
   readonly hours: (hours: string) => string;
   /** The chart's name: what is counted, per which unit, over how many days. */
@@ -180,12 +173,6 @@ export interface UsageTrendMessages {
     days: number,
     unit: UsageSeriesUnit | undefined,
   ) => string;
-  /** The hidden table's first column when its rows are weeks. */
-  readonly week: string;
-  /** The hidden table's column of the days in each week. */
-  readonly days: string;
-  readonly dayCount: (days: number) => string;
-  readonly empty: string;
 }
 
 export interface UsageBasisMessages {
@@ -604,27 +591,18 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       usageTotals: {
         title: "기간 합계",
-        cost: "비용",
         sessionsNote: "이 기간에 시작한 것",
         tokensNote: "모든 호출의 토큰",
-        perSession: "세션당 비용",
-        perSessionNote: "세션 비용 ÷ 세션 수",
         cacheHit: "캐시 사용 비율",
         cacheHitNote: "캐시에서 읽은 입력",
         runTimeNote: "답을 기다린 시간 포함",
-        estimated: "추정",
       },
       usageTrend: {
         sessions: "세션 수",
         runTime: "실행 시간",
-        day: "날짜",
         hours: (hours) => `${hours}시간`,
         chart: (title, days, unit) =>
           `${unit === "week" ? "주별" : unit === "hour" ? "시간별" : "일자별"} ${title}, ${days}일`,
-        week: "기간",
-        days: "일수",
-        dayCount: (days) => `${days}일`,
-        empty: "이 기간의 기록이 없습니다.",
       },
       usageToolCalls: USAGE_TOOL_CALLS_MESSAGES.ko,
       usageBasis: {
@@ -800,27 +778,18 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       usageTotals: {
         title: "期間の合計",
-        cost: "費用",
         sessionsNote: "この期間に開始",
         tokensNote: "全呼び出しのトークン",
-        perSession: "セッションあたりの費用",
-        perSessionNote: "費用 ÷ セッション数",
         cacheHit: "キャッシュ利用率",
         cacheHitNote: "キャッシュ済み入力",
         runTimeNote: "回答待ちの時間を含む",
-        estimated: "推定",
       },
       usageTrend: {
         sessions: "セッション数",
         runTime: "実行時間",
-        day: "日付",
         hours: (hours) => `${hours}時間`,
         chart: (title, days, unit) =>
           `${unit === "week" ? "週別" : unit === "hour" ? "時間別" : "日別"}${title}、${days}日`,
-        week: "期間",
-        days: "日数",
-        dayCount: (days) => `${days}日間`,
-        empty: "この期間の記録はありません。",
       },
       usageToolCalls: USAGE_TOOL_CALLS_MESSAGES.ja,
       usageBasis: {
@@ -999,27 +968,18 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       usageTotals: {
         title: "Totals for the period",
-        cost: "Cost",
         sessionsNote: "Started in this period",
         tokensNote: "Tokens of every call",
-        perSession: "Cost per session",
-        perSessionNote: "Session cost ÷ sessions",
         cacheHit: "Cache use",
         cacheHitNote: "Input read from cache",
         runTimeNote: "Incl. waiting time",
-        estimated: "Est.",
       },
       usageTrend: {
         sessions: "Sessions",
         runTime: "Run time",
-        day: "Date",
         hours: (hours) => `${hours}h`,
         chart: (title, days, unit) =>
           `${title} per ${unit ?? "day"}, ${days === 1 ? "1 day" : `${days} days`}`,
-        week: "Period",
-        days: "Days",
-        dayCount: (days) => (days === 1 ? "1 day" : `${days} days`),
-        empty: "Nothing was recorded in this period.",
       },
       usageToolCalls: USAGE_TOOL_CALLS_MESSAGES.en,
       usageBasis: {

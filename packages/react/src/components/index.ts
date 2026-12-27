@@ -43,8 +43,7 @@ export {
   type CostliestSessionsCardProps,
   CostReviewCard,
   type CostReviewCardProps,
-  SeatTimeByLevelCard,
-  SeatTimeByTeamCard,
+  SeatTimeCard,
   type SeatTimeCardProps,
   SessionLimitsCard,
   type SessionLimitsCardProps,
@@ -138,6 +137,14 @@ export {
   type ToolsSummaryProps,
 } from "./operations/tools-summary.tsx";
 export {
+  averageOf,
+  costMeasure,
+  hatchNote,
+  UsageBars,
+  usageCosts,
+  usageRows,
+} from "./operations/usage-bars.tsx";
+export {
   UsageBasis,
   type UsageBasisProps,
   UsageReadAt,
@@ -163,7 +170,19 @@ export {
 export {
   UsageCostTrend,
   type UsageCostTrendProps,
-} from "./operations/usage-daily-cost.tsx";
+} from "./operations/usage-cost-trend.tsx";
+export { USAGE_COST_TREND_MESSAGES } from "./operations/usage-cost-trend-messages.ts";
+export {
+  USAGE_DETAIL_KINDS,
+  type UsageDetailKind,
+  UsageDetails,
+  type UsageDetailsProps,
+} from "./operations/usage-details.tsx";
+export {
+  cacheHitRate,
+  UsageFigures,
+  type UsageFiguresProps,
+} from "./operations/usage-figures.tsx";
 export {
   USAGE_PERIODS,
   USAGE_SPLITS,
@@ -192,17 +211,6 @@ export {
   type UsageToolCallsCardProps,
   type UsageToolCallsView,
 } from "./operations/usage-tool-calls.tsx";
-export {
-  cacheHitRate,
-  UsageTotalsCard,
-  type UsageTotalsCardProps,
-} from "./operations/usage-totals.tsx";
-export {
-  CostLine,
-  UsageTrendCard,
-  type UsageTrendCardProps,
-  type UsageTrendKind,
-} from "./operations/usage-trend.tsx";
 export { ReceiptLink, type ReceiptLinkProps } from "./receipt/receipt-link.tsx";
 export {
   RECEIPT_OPERATION_LABEL,

@@ -392,10 +392,10 @@
     --werft-chart-mark-active: #27303f;
     --werft-chart-track: #ededf0;
     --werft-chart-grid: #ededf0;
-    /* Hatch lines over a stacked bar: visible on every series hue. */
+    /* Hatch lines over a bar not final yet: the card's colour, on every hue. */
     --werft-chart-hatch: color-mix(
       in srgb,
-      var(--werft-color-foreground) 55%,
+      var(--werft-color-surface) 62%,
       transparent
     );
   }

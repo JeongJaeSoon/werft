@@ -85,10 +85,6 @@ const row = (request: Permission) => {
   return { view, title, command, onAllow, onDeny };
 };
 
-/** The words of a title without the mark that ends it. */
-const words = (title: HTMLElement) =>
-  title.textContent?.replaceAll("\u2060", "");
-
 describe("a request to run a command", () => {
   test("is named by what it is for, over the whole command it would run", () => {
     // The two need not agree, so the command is on the screen without a press.
@@ -99,7 +95,7 @@ describe("a request to run a command", () => {
         { key: RUN, target: "Look at the open pull requests" },
       ),
     );
-    expect(words(title)).toBe("Look at the open pull requests");
+    expect(title.textContent).toBe("Look at the open pull requests");
     expect(title.getAttribute("aria-expanded")).toBe("true");
     expect(command()).toBe(MERGE);
   });
@@ -112,7 +108,7 @@ describe("a request to run a command", () => {
         { key: RUN, target: "gh pr merge 214 --squash" },
       ),
     );
-    expect(words(title)).toBe("gh pr merge 214 --squash");
+    expect(title.textContent).toBe("gh pr merge 214 --squash");
     expect(title.querySelector("code")).not.toBeNull();
     expect(command()).toBe(MERGE);
   });
@@ -126,7 +122,7 @@ describe("a request to run a command", () => {
         { key: RUN, target: "<b>Safe</b>" },
       ),
     );
-    expect(words(title)).toBe("<b>Safe</b>");
+    expect(title.textContent).toBe("<b>Safe</b>");
     expect(command()).toBe(markup);
     expect(view.container.querySelector("img")).toBeNull();
   });

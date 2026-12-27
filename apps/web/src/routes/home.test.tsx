@@ -923,11 +923,6 @@ describe("현황", () => {
     renderAt("/", {
       ...routes(),
       ...waits([125]),
-      "GET /v1/sessions?status=running": () =>
-        json(200, {
-          items: [{ ...oneSession, title: "주간 문의 요약" }],
-          next_cursor: null,
-        }),
     });
     const now = await region("지금");
     await waitFor(() =>
@@ -936,7 +931,7 @@ describe("현황", () => {
           .getAllByRole("link")
           .map((link) => [link.textContent, link.getAttribute("href")]),
       ).toEqual([
-        ["진행 중1주간 문의 요약", "/sessions?status=running"],
+        ["진행 중1", "/sessions?status=running"],
         ["답변 대기4가장 오래 2시간", "/sessions?status=needs_input"],
         ["쉬는 중14다음 말을 기다리는 세션", "/sessions?status=idle"],
         ["실행 자리4 / 10기다리는 일 없음", "/operations#seats"],
@@ -1073,7 +1068,6 @@ describe("현황", () => {
       ]),
     );
     const todo = await region("할 일");
-    expect(todo.querySelector("h2 + span")?.textContent).toContain("4");
     expect(
       within(todo).getByRole("link", { name: "배포 키" }).getAttribute("href"),
     ).toBe("/account#agent-keys");
@@ -1364,7 +1358,7 @@ describe("현황", () => {
     expect(todo.textContent).not.toContain("30분 넘게");
   });
 
-  test("the cost card draws 30 days and the agents' cost and sessions", async () => {
+  test("the cost card draws the days and says what the total holds", async () => {
     renderAt("/", {
       ...routes(),
       "GET /v1/usage/series": () =>
@@ -1385,43 +1379,18 @@ describe("현황", () => {
             },
           ]),
         ),
-      "GET /v1/usage/summary": () =>
-        json(200, { ...recorded("/v1/usage/summary"), cost_usd: "132.75" }),
-      "GET /v1/usage/breakdown": () => {
-        const answer = breakdown([
-          {
-            key: AGENT_ID,
-            label: "문의 분류",
-            session_count: 89,
-            cost_usd: "180",
-          },
-          { key: null, label: null },
-        ]);
-        answer.rows[0].conversation.cost_usd = "5.75";
-        return json(200, answer);
-      },
     });
     const cost = await region("30일 비용");
     expect(await within(cost).findByText("$498.68")).toBeTruthy();
     expect(cost.textContent).toContain("추정 · 세션 $486.20 · 대화 $12.48");
     expect(
-      within(cost)
-        .getAllByRole("row")
-        .map((row) => row.textContent),
-    ).toEqual(["10/22$402.50", "10/23$96.18"]);
-    const agents = within(cost).getByRole("list", {
-      name: "에이전트별 비용과 세션 수",
-    });
-    await waitFor(() =>
-      expect(
-        within(agents)
-          .getAllByRole("listitem")
-          .map((row) => row.textContent),
-      ).toEqual(["문분문의 분류$185.7589"]),
-    );
-    expect(
-      await within(cost).findByText("세션 312개 · 내가 시작한 것 $132.75"),
-    ).toBeTruthy();
+      [...cost.querySelectorAll('[data-slot="bar-chart-plot"] button')].map(
+        (bar) => bar.getAttribute("aria-label")?.split(" · ").slice(0, 2),
+      ),
+    ).toEqual([
+      ["10/22", "$402.50"],
+      ["10/23", "$96.18"],
+    ]);
     expect(
       within(cost).getByRole("link", { name: "사용량" }).getAttribute("href"),
     ).toBe("/operations/usage");
@@ -1722,8 +1691,7 @@ describe("현황", () => {
       "GET /v1/usage/series": () => apiError(500, "INTERNAL", "boom"),
     });
     const cost = await region("30일 비용");
-    // The agents' costs are unread here too, so there are two retries.
-    await within(cost).findAllByRole("button", { name: "다시 시도" });
+    await within(cost).findByRole("button", { name: "다시 시도" });
     expect(cost.textContent).not.toContain("$0.00");
   });
 
@@ -1770,8 +1738,6 @@ describe("현황", () => {
     const todo = await region("할 일");
     await within(todo).findByText("Slack 앱 설치 대기");
     await within(todo).findByText("읽지 못한 할 일이 있을 수 있습니다.");
-    // The count beside the title stops short.
-    expect(todo.querySelector("h2 + span")?.textContent).toContain("1+");
     fail = false;
     const asked = () =>
       api.calls.filter((call) => call.path === "/v1/api-keys").length;
@@ -1790,17 +1756,6 @@ describe("현황", () => {
     expect(todo.textContent).not.toContain("지금 볼 일이 없습니다.");
   });
 
-  test("found to-dos draw no count while a read is still out", async () => {
-    renderAt("/", {
-      ...routes(),
-      "GET /v1/agents": listed(["install"]),
-      "GET /v1/workspace/skills": never,
-    });
-    const todo = await region("할 일");
-    await within(todo).findByText("Slack 앱 설치 대기");
-    expect(todo.querySelector("h2 + span")?.textContent ?? "").toBe("");
-  });
-
   test.each([
     [
       "waiting sessions",
@@ -1809,16 +1764,20 @@ describe("현황", () => {
         "GET /v1/sessions?status=needs_input": () =>
           json(200, { items: [], next_cursor: "next" }),
       },
+      "기다리는 세션이 더 있어 다 확인하지 못했습니다.",
     ],
-    ["agents", { "GET /v1/agents": listed(["install"], [], [], "next") }],
+    [
+      "agents",
+      { "GET /v1/agents": listed(["install"], [], [], "next") },
+      "에이전트가 더 있어 다 확인하지 못했습니다.",
+    ],
   ])(
-    "the count over a list of %s cut short stops short",
-    async (_, partial) => {
+    "found to-dos do not hide that a list of %s was cut short",
+    async (_, partial, text) => {
       renderAt("/", { ...routes(), ...partial });
       const todo = await region("할 일");
-      await waitFor(() =>
-        expect(todo.querySelector("h2 + span")?.textContent).toContain("1+"),
-      );
+      await within(todo).findByText("Slack 앱 설치 대기");
+      expect(await within(todo).findByText(text)).toBeTruthy();
     },
   );
 
@@ -1926,28 +1885,6 @@ describe("현황", () => {
       ).toBe("—"),
     );
     expect(within(now).getByRole("button", { name: "다시 시도" })).toBeTruthy();
-  });
-
-  test("the cost note and bars hold while my own cost is unread", async () => {
-    renderAt("/", {
-      ...routes(),
-      "GET /v1/usage/summary": () => new Promise<Response>(() => {}),
-      "GET /v1/usage/series": () => json(200, series([])),
-      "GET /v1/usage/breakdown": () =>
-        json(
-          200,
-          breakdown([{ key: AGENT_ID, label: "문의 분류", cost_usd: "180" }]),
-        ),
-    });
-    const cost = await region("30일 비용");
-    const list = await within(cost).findByRole("list", {
-      name: "에이전트별 비용과 세션 수",
-    });
-    expect(list.querySelector<HTMLElement>("[style]")?.style.width).toBe(
-      "100%",
-    );
-    await waitFor(() => expect(cost.textContent).toMatch(/세션 [\d,]+개/));
-    expect(cost.textContent).not.toContain("내가 시작한 것");
   });
 
   test("a period of unpriced calls does not read as $0.00", async () => {

@@ -265,7 +265,7 @@ export function HomeTimeline() {
                         {when}
                       </Text>
                     </TableCell>
-                    <TableCell className="max-md:whitespace-normal max-md:py-2">
+                    <TableCell className="max-md:whitespace-normal max-md:px-0! max-md:py-3">
                       <StatusLabel
                         axis="turn"
                         state={shapeOf(item).state}
@@ -304,7 +304,7 @@ export function HomeTimeline() {
         {timeline.hasNextPage ? (
           <Button
             variant="outline"
-            className="justify-self-start"
+            className="justify-self-start max-md:justify-self-stretch"
             disabled={timeline.isFetchingNextPage}
             onClick={() => void timeline.fetchNextPage()}
           >
@@ -342,7 +342,7 @@ export function HomeTimeline() {
       }
     >
       <div className="grid min-w-0 gap-4">
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 max-md:*:flex-1">
           <SelectFilter
             label={t("home.timeline.agent")}
             value={agentId}

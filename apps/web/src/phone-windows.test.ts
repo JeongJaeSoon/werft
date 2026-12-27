@@ -26,7 +26,7 @@ const PAGES: Readonly<Record<string, number>> = {
   "apps/web/src/routes/decision-model.tsx": 1,
   "apps/web/src/routes/model-connections.tsx": 1,
   "apps/web/src/routes/model-prices.tsx": 1,
-  "apps/web/src/routes/operations.tsx": 1,
+  "apps/web/src/routes/operations.tsx": 2,
   "apps/web/src/routes/slack-app-approvals.tsx": 1,
   "apps/web/src/routes/workspace-github-repositories.tsx": 1,
   "packages/react/src/components/operations/model-calls/call-detail.tsx": 1,

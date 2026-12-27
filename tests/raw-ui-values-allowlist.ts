@@ -60,9 +60,6 @@ export const rawUiValuesAllowlist: RawUiCounts = {
   "packages/react/src/components/operations/usage-basis.tsx": {
     "raw-length": 1,
   },
-  "packages/react/src/components/operations/usage-daily-cost.tsx": {
-    "raw-length": 1,
-  },
   "packages/react/src/components/operations/usage-initiator-split.tsx": {
     "raw-length": 2,
   },

@@ -297,8 +297,7 @@ export function PermissionRow({
           <span className="min-w-0 break-keep wrap-anywhere">
             {title.node}
             {/* A word joiner holds the mark to the last word. */}
-            <span aria-hidden="true">
-              {"\u2060"}
+            <span aria-hidden="true" className="before:content-['\2060']">
               <i className="ml-2 inline-block size-2 rounded-full -translate-y-px bg-[var(--werft-tone-attention-fg)]" />
             </span>
           </span>

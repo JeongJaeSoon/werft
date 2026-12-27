@@ -4,16 +4,16 @@ import { type JSX, type ReactNode, useState } from "react";
 
 import type { Locale } from "../../messages/index.ts";
 import { useWerft } from "../../provider.tsx";
-import { OPERATIONS_MESSAGES } from "./messages.ts";
-import { Box, Value } from "./placeholders.tsx";
-import { UsageCard } from "./usage-card.tsx";
-import { USAGE_COST_TREND_MESSAGES } from "./usage-cost-trend-messages.ts";
 import {
   type ChartOrTable,
   ChartTableSwitch,
   type CostColumn,
   CostTable,
-} from "./usage-daily-cost.tsx";
+} from "./cost-table.tsx";
+import { OPERATIONS_MESSAGES } from "./messages.ts";
+import { Box, Value } from "./placeholders.tsx";
+import { UsageCard } from "./usage-card.tsx";
+import { USAGE_COST_TREND_MESSAGES } from "./usage-cost-trend-messages.ts";
 import { dollarAxis, monthDay, TrendLine } from "./usage-trend.tsx";
 
 const DAY_MS = 86_400_000;

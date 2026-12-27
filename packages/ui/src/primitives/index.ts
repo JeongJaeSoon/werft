@@ -131,7 +131,7 @@ export {
 } from "./sheet.tsx";
 export { Skeleton, type SkeletonProps } from "./skeleton.tsx";
 export { Sparkline, type SparklineProps } from "./sparkline.tsx";
-export { StatValue, type StatValueProps } from "./stat-value.tsx";
+export { StatText, StatValue, type StatValueProps } from "./stat-value.tsx";
 export {
   StatusDot,
   type StatusDotProps,
