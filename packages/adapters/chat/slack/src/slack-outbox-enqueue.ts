@@ -36,7 +36,7 @@ import type {
   SurfaceWorkReportDue,
   UnmirroredWebInput,
 } from "@werft-ai/platform";
-import { askAgainAfter } from "@werft-ai/platform";
+import { askAgainAfter, wentOnFromSaveText } from "@werft-ai/platform";
 import {
   SlackApiError,
   type SlackDirectMessageApi,
@@ -857,6 +857,7 @@ export async function enqueueSlackTurnAnswers(deps: {
               turnId: turn.turnId,
               reason: turn.terminalReason,
               ...(turn.cutTurnRetry === "gave_up" ? { gaveUp: true } : {}),
+              ...(turn.reachedOutside ? { reachedOutside: true } : {}),
               ...(link_url === undefined ? {} : { linkUrl: link_url }),
             }),
             locale,
@@ -968,10 +969,13 @@ export async function enqueueSlackTurnAnswers(deps: {
     const below = [...(direct ? unused : []), denied].filter(
       (line) => line !== null,
     );
-    // The first answer after an attempt that gave none says so once, first.
+    // The first answer after an attempt that gave none, or after the session
+    // went back to its last save, says so once, first.
     const above =
       turn.state !== "completed" || turn.startedOver == null
-        ? []
+        ? turn.state === "completed" && turn.wentOnFrom !== undefined
+          ? [wentOnFromSaveText(locale, turn.wentOnFrom)]
+          : []
         : [
             [
               SLACK_NOTICE_MESSAGES[locale].startedFresh,

@@ -149,6 +149,66 @@
           "status": "sent"
         }
       ]
+    ],
+    [
+      [
+        "postMessage",
+        {
+          "blocks": [
+            {
+              "elements": [
+                {
+                  "text": "ℹ️ Werft 안내 · '월요일 PR 정리' 루틴이 이번 회차에 할 일을 작업에 전하지 않았어요. 코드 채널에 있는 사람이 모두 이 채널에도 있을 때만 여기에서 내용을 주고받아요. 다음 회차에 다시 확인해요. 그 전에 필요하면 코드 채널에 직접 써 주세요.",
+                  "type": "mrkdwn",
+                  "verbatim": true
+                }
+              ],
+              "type": "context"
+            }
+          ],
+          "channelId": "C0OPS",
+          "text": "'월요일 PR 정리' 루틴이 이번 회차에 할 일을 작업에 전하지 않았어요. 코드 채널에 있는 사람이 모두 이 채널에도 있을 때만 여기에서 내용을 주고받아요. 다음 회차에 다시 확인해요. 그 전에 필요하면 코드 채널에 직접 써 주세요.",
+          "threadTs": "100.000100",
+          "username": "Notes Agent"
+        }
+      ],
+      [
+        "settle",
+        {
+          "slackTs": "200.000200",
+          "status": "sent"
+        }
+      ]
+    ],
+    [
+      [
+        "postMessage",
+        {
+          "blocks": [
+            {
+              "elements": [
+                {
+                  "text": "ℹ️ Werft 안내 · '월요일 PR 정리' 루틴이 이번 회차에 할 일을 작업에 전하지 않았어요. 코드 채널에 있는 사람이 모두 이 채널에도 있을 때만 여기에서 내용을 주고받아요. 필요하면 코드 채널에 직접 써 주세요.",
+                  "type": "mrkdwn",
+                  "verbatim": true
+                }
+              ],
+              "type": "context"
+            }
+          ],
+          "channelId": "C0OPS",
+          "text": "'월요일 PR 정리' 루틴이 이번 회차에 할 일을 작업에 전하지 않았어요. 코드 채널에 있는 사람이 모두 이 채널에도 있을 때만 여기에서 내용을 주고받아요. 필요하면 코드 채널에 직접 써 주세요.",
+          "threadTs": "100.000100",
+          "username": "Notes Agent"
+        }
+      ],
+      [
+        "settle",
+        {
+          "slackTs": "200.000200",
+          "status": "sent"
+        }
+      ]
     ]
   ],
   "run-started-thread": [

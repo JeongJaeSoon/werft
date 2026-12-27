@@ -38,3 +38,4 @@
 | [기능별 확인 map](../.claude/skills/verify-werft/features/README.md) | 기능마다의 진입점과 확인 방법 |
 | [CI check 목록](ci/checks.md) | 필수 check와 그 밖의 gate, push 전에 돌릴 것 |
 | [변경 기록 조각](../changelog.d/README.md) | 설치하는 사람이 알아야 할 변경을 적는 법 |
+| [릴리스 조각](ci/release-fragments.md) | 업그레이드 문서의 할 일과 worker 규약 예외를 PR마다 자기 파일에 쓰는 법, 이미 써 둔 브랜치가 옮기는 법 |

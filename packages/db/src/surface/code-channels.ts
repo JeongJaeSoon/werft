@@ -23,7 +23,6 @@ import {
   codeChannelKeys,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { originPrivateNow } from "../access-control/index.ts";
 import {
   createPostgresConversationStore,
   servedTitle,
@@ -31,10 +30,14 @@ import {
 import type { Database } from "../queries.ts";
 import {
   fromSessions,
+  fromToldSession,
   insertSystemReceipt,
   joinLatestPullRequest,
+  joinSession,
+  leftReason,
   linkedSessionNarrowed,
   sessionAdmission,
+  sessionAlias,
   sessionHiddenByAdmin,
   sessionHidingOf,
 } from "../sessions/index.ts";
@@ -53,6 +56,10 @@ import { closingReportMode } from "./link-posting.ts";
 import { slackAppCanSql } from "./slack-app-features.ts";
 
 const cc = sql.raw("cc");
+
+/** Why the work of closed link `l`, of session `s`, ended. */
+const endReason = () => sql`CASE WHEN l.closed_reason <> 'abandoned'
+  THEN l.closed_reason ELSE ${leftReason(sessionAlias("s"))} END`;
 
 // What every step reads of a row, with where its thread is. An install Slack
 // revoked is asked nothing more.
@@ -592,9 +599,10 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
       return rowsOf<CodeChannelToEnd>(
         await db.execute(sql`
           SELECT ${place}, cc.channel_id AS "channelId",
-            cc.link_id AS "linkId", l.closed_reason AS reason, cc.attempts
+            cc.link_id AS "linkId", ${endReason()} AS reason, cc.attempts
           FROM code_channels cc ${installed}
           JOIN session_links l ON l.id = cc.link_id
+          ${joinSession("s", "l.session_id")}
           WHERE ${idsIn(ids)}`),
       );
     },
@@ -758,7 +766,12 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
       >(
         await db.execute(sql`
           SELECT ${place}, cc.channel_id AS "channelId", cc.link_id AS "linkId",
-            ${originPrivateNow(cc)} AS "originPrivate", pr.url, pr.state
+            pr.url, pr.state,
+            (SELECT json_build_object('workspaceId', cc.workspace_id,
+              'agentId', cc.agent_id, 'installationId', cc.installation_id,
+              'channelId', cc.channel_id, 'channels', ts.told_channel_ids,
+              'dm', false, 'personUserId', NULL)
+              ${fromToldSession("cc")}) AS told
           FROM code_channels cc ${installed}
           ${joinLatestPullRequest("cc.session_id")}
           WHERE cc.state = 'open' AND cc.told_at IS NOT NULL AND ${goesOn()}

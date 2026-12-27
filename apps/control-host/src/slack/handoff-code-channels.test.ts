@@ -2,6 +2,7 @@
 // line and what came back go, and who may read them there.
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  type HandoffId,
   type SessionId,
   SLACK_CHANNEL_THREAD_TS,
   SLACK_HANDOFF_MESSAGES,
@@ -21,7 +22,7 @@ import {
   ORIGIN,
   type Posted,
 } from "../testing/code-channel-handoffs.ts";
-import { hidingBy, receiverSessionOf } from "../testing/handoffs.ts";
+import { cutOffIn, hidingBy, receiverSessionOf } from "../testing/handoffs.ts";
 
 const REQUEST = "Add up the third quarter's sales.";
 const RESULT = "It came to 412.";
@@ -367,6 +368,213 @@ describe("where a line and what came back go", () => {
     expect(only(await c.pass()).text).toContain(HANDED);
     expect(only(await c.soon()).text).toContain(HANDED);
   });
+});
+
+describe("[보안] what comes back to a thread's session goes by who reads its channel then", () => {
+  const giverTurns = (sessionId: SessionId) =>
+    c.sql<{ status: string; message: string }>(
+      "SELECT status, message FROM turns WHERE session_id = $1 ORDER BY sequence",
+      sessionId,
+    );
+  const bound = (shared: boolean, heard: boolean) =>
+    c.sql(
+      `UPDATE surface_bindings SET external_shared = $1,
+         external_shared_at = CASE WHEN $2 THEN now() END`,
+      shared,
+      heard,
+    );
+  /** Work the thread's session handed on, its own turn answered. */
+  async function handed() {
+    await world("public_channel");
+    const { sessionId, threadTs } = await c.begun();
+    const id = await c.hands(sessionId);
+    await c.ends(sessionId, "I asked.");
+    expect(only(await c.pass()).thread).toBe(threadTs);
+    return { sessionId, threadTs, id };
+  }
+  /** The giver answers with what it was told, if a turn of it was woken. */
+  async function answers(sessionId: SessionId) {
+    const last = (await giverTurns(sessionId)).at(-1);
+    if (last?.status === "queued") await c.ends(sessionId, last.message);
+    return c.after(MINUTE);
+  }
+  /** A pass of the api once `ms` went by since it came back. */
+  async function later(ms: number) {
+    await c.sql(
+      `UPDATE agent_handoffs SET look_again_at = NULL,
+         ended_at = ended_at - $1 * interval '1 millisecond'`,
+      ms,
+    );
+    await c.apiPass();
+  }
+
+  test("the company alone: the session is told, and answers in its thread", async () => {
+    const { sessionId, threadTs, id } = await handed();
+    await c.comesBack(id);
+    const reply = only(await answers(sessionId), "reply");
+    expect(reply).toMatchObject({ channel: ORIGIN, thread: threadTs });
+    expect(holds(reply, RESULT)).toBe(true);
+  });
+
+  test("shared since: the session is not told, then or later, and its thread has nothing of it", async () => {
+    const { sessionId, id } = await handed();
+    await bound(true, true);
+    await c.comesBack(id);
+    expect(await giverTurns(sessionId)).toHaveLength(1);
+    expect(ofKind(await answers(sessionId), "reply")).toEqual([]);
+    await bound(false, true);
+    await later(MINUTE);
+    expect(await giverTurns(sessionId)).toHaveLength(1);
+  });
+
+  test("Slack is asked as it comes back", async () => {
+    const { sessionId, id } = await handed();
+    c.slack.heard = () => bound(true, true);
+    await c.comesBack(id);
+    expect(await giverTurns(sessionId)).toHaveLength(1);
+  });
+
+  test("a question back is not told either, and the work ends", async () => {
+    const { sessionId, id } = await handed();
+    await bound(true, true);
+    await c.asks(id, "Gross or net?");
+    expect(await giverTurns(sessionId)).toHaveLength(1);
+    expect(await c.sql("SELECT state, end_reason FROM agent_handoffs")).toEqual(
+      [{ state: "ended", end_reason: "giver_stopped" }],
+    );
+  });
+
+  test("not known: the session is told once it is, and no more past an hour", async () => {
+    const { sessionId, id } = await handed();
+    await bound(false, false);
+    await c.comesBack(id);
+    await later(MINUTE);
+    expect(await giverTurns(sessionId)).toHaveLength(1);
+    await bound(false, true);
+    await later(MINUTE);
+    expect(await giverTurns(sessionId)).toHaveLength(2);
+
+    await c.ends(sessionId, "It is in.");
+    await c.writes(sessionId, ORIGIN);
+    const second = await c.hands(sessionId);
+    await c.ends(sessionId, "I asked again.");
+    await bound(false, false);
+    await c.comesBack(second);
+    await later(61 * MINUTE);
+    await bound(false, true);
+    await later(MINUTE);
+    expect(await giverTurns(sessionId)).toHaveLength(3);
+  });
+
+  /** Told while the company alone read there; a later turn asks again. */
+  async function told() {
+    const work = await handed();
+    await c.comesBack(work.id);
+    await c.ends(work.sessionId, "It is in.");
+    await c.writes(work.sessionId, ORIGIN);
+    return work;
+  }
+
+  test("a later turn reads it again where the company alone reads", async () => {
+    const { sessionId, id } = await told();
+    expect(await c.reads(sessionId, id)).toContain(RESULT);
+  });
+
+  // An invitation another organization has yet to take is kept as shared.
+  test.each([
+    ["shared or invited", true, true],
+    ["not known", false, false],
+  ])(
+    "%s: a later turn reads that it is done, and why its words are left out",
+    async (_name, shared, heard) => {
+      const { sessionId, id } = await told();
+      await bound(shared, heard);
+      const text = await c.reads(sessionId, id);
+      expect(text).toContain(TITLE);
+      expect(text).toContain("It did the work.");
+      expect(text).toContain("another organization may read the channel");
+      expect(text).not.toContain(RESULT);
+      expect(await c.reads(sessionId)).toContain(id);
+    },
+  );
+
+  test("Slack is asked as a later turn reads it", async () => {
+    const { sessionId, id } = await told();
+    c.slack.heard = () => bound(true, true);
+    expect(await c.reads(sessionId, id)).not.toContain(RESULT);
+  });
+
+  test("what never came back there is not read there either", async () => {
+    const { sessionId, id } = await handed();
+    await bound(true, true);
+    await c.comesBack(id);
+    await c.writes(sessionId, ORIGIN);
+    const text = await c.reads(sessionId, id);
+    expect(text).toContain("another organization may read the channel");
+    expect(text).not.toContain(RESULT);
+  });
+
+  describe("work that was cut off midway", () => {
+    const TOOL = "create_issue";
+    async function cutOff(id: HandoffId) {
+      await cutOffIn(c.w.db, await receiverSessionOf(c.w.db, id), TOOL);
+      await c.apiPass();
+    }
+
+    test("the company alone: the session is told, and by what tool", async () => {
+      const { sessionId, id } = await handed();
+      await cutOff(id);
+      const last = (await giverTurns(sessionId)).at(-1);
+      expect(last?.message).toContain("cut off midway");
+      expect(last?.message).toContain(TOOL);
+      expect(await c.reads(sessionId)).toContain(TOOL);
+    });
+
+    test.each([
+      ["shared or invited", true, true],
+      ["not known", false, false],
+    ])(
+      "%s: the session is not told, and reads of it without the tool",
+      async (_name, shared, heard) => {
+        const { sessionId, id } = await handed();
+        await bound(shared, heard);
+        await cutOff(id);
+        expect(await giverTurns(sessionId)).toHaveLength(1);
+        await c.writes(sessionId, ORIGIN);
+        for (const text of [
+          await c.reads(sessionId),
+          await c.reads(sessionId, id),
+        ]) {
+          expect(text).toContain("cut off midway");
+          expect(text).not.toContain(TOOL);
+        }
+      },
+    );
+  });
+});
+
+test("[보안] a pull request is linked in the code channel only while everyone there may read the work", async () => {
+  await world("public_channel");
+  const { sessionId } = await moved();
+  const url = "https://github.com/acme/app/pull/7";
+  await c.sql(
+    `INSERT INTO session_outcomes (id, owner_id, session_id, type, url, state,
+       state_changed_at)
+     VALUES (gen_random_uuid(), $1, $2, 'github_pull_request', $3, 'open', now())`,
+    c.w.world.workspaceId,
+    sessionId,
+    url,
+  );
+  const linked = async () => {
+    await c.channels();
+    return (await c.after(MINUTE)).filter((post) => holds(post, url));
+  };
+  for (const ids of [WITH_ANOTHER, [...BOTH, "U0GUEST"]]) {
+    await c.membersNow(CODE, ids);
+    expect(await linked()).toEqual([]);
+  }
+  await c.membersNow(CODE, [...BOTH, "U0MATE"]);
+  expect(await linked()).toMatchObject([{ channel: CODE }]);
 });
 
 describe("before the code channel is archived", () => {

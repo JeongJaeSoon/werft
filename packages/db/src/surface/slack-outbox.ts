@@ -96,7 +96,7 @@ import {
   answersSaid,
   attemptsJoined,
   budgetRefusalOfTurn,
-  cutTurnRetryOf,
+  cutTurnAtSave,
   endedByPerson,
   executionsJoined,
   expression,
@@ -109,6 +109,7 @@ import {
   joinSession,
   joinTurn,
   lastTurnSequence,
+  leftUnknown,
   nobodyAsked,
   parentConversationOf,
   pendingRequestsJoined,
@@ -125,14 +126,16 @@ import {
   sessionPaused,
   sessionRuntimeKind,
   sessionsJoined,
-  startedOverOfTurn,
   startFreshOffered,
   startFreshWaits,
   surfacePromptOf,
   taskCloseReason,
   titleSources,
+  turnGoesOnColumns,
   turnsJoined,
   turnUnasked,
+  waitsAtSave,
+  withHowItGoesOn,
   withoutNullNotes,
   workerLaunchesJoined,
 } from "../sessions/index.ts";
@@ -149,6 +152,7 @@ import {
 } from "./budget-notices.ts";
 import { calledMembers } from "./called-people.ts";
 import { askedInOrigin, underEarlierLink } from "./code-channel-links.ts";
+import { cutTurnNotesOf } from "./cut-turn-notes.ts";
 import {
   detachLinks,
   linkDetached,
@@ -158,7 +162,7 @@ import {
 } from "./detached-threads.ts";
 import {
   endedByStop,
-  ofSilencedTurn,
+  silenced,
   stopAtSend,
   stopEndsRetry,
   stopLineAtSend,
@@ -181,7 +185,6 @@ import {
 } from "./link-posting.ts";
 import { beginMuted, mutedWorkTakes, passesMute } from "./muted-lines.ts";
 import { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
-import { outsideRoutinesOf } from "./outside-routine-runs.ts";
 import { markFeetDue, postFootOf } from "./post-foot.ts";
 import { progressDue } from "./progress-due.ts";
 import { goOnCard } from "./reasked-cards.ts";
@@ -326,7 +329,7 @@ const lateOfGone = (row: SQL) => sql`(
 // cards, any of its turn's; for a task or routine proposal's post, its
 // proposal not expired. Checked again at claim, since a row can wait out
 // a backoff after any of it changed.
-const addressed = (
+export const addressed = (
   db: Database,
   alias: "c" | '"slack_outbox"',
   noticeVersions: readonly SlackNoticeVersionEntry[],
@@ -341,7 +344,7 @@ const addressed = (
   -- A channel notice waits on its channel instead: claim holds it.
   AND (${row}.kind = 'channel_notice' OR ${channelNotWaiting(row)})
   AND NOT ${endedByStop(row)}
-  AND NOT ${ofSilencedTurn(row)}
+  AND NOT ${silenced(row)}
   AND NOT ${lateOfGone(row)}
   AND ${lateAnswer(row, expression(sql`${row}.session_id`))} IS NULL
   AND (${row}.kind <> 'channel_notice' OR ${channelNoticeCurrent(row, noticeVersions)})
@@ -941,13 +944,14 @@ export function createPostgresSlackOutboxStore(
                  t.status IN (${STOPPED_TURNS})
                  OR (t.status IN (${ENDED_WITH_POST_TURNS})
                    AND t.created_at < l2.created_at)
-                 -- Not outcome_unknown: an operator may yet confirm it
-                 -- completed, and then it owes its reply.
-                 OR (t.status IN ('completed', 'failed') AND EXISTS (
+                 -- outcome_unknown while it holds its session may yet be
+                 -- confirmed completed, and then it owes its reply.
+                 OR ((t.status IN ('completed', 'failed') OR (t.status = 'outcome_unknown' AND ${leftUnknown("t")}))
+                   AND (${cutTurnAtSave("t", "told")} OR EXISTS (
                    SELECT 1 FROM ${t} o
                    WHERE o.dedupe_key = (CASE WHEN t.status = 'completed' THEN 'reply' ELSE 'failure' END)
                      || ':' || l2.id || ':' || t.sequence
-                 ))
+                 )))
                  OR ${completedPassed("t", sql.raw("l2"))}
                  OR ${retryRunAgain("t")}
                )),
@@ -1004,7 +1008,7 @@ export function createPostgresSlackOutboxStore(
                           THEN 'reply' ELSE 'failure' END)
                         || ':' || l2.id || ':' || t.sequence
                     )))
-                  AND NOT ${completedPassed("t", sql.raw("l2"))} AND NOT ${retryRunAgain("t")}
+                  AND NOT ${completedPassed("t", sql.raw("l2"))} AND NOT ${retryRunAgain("t")} AND NOT ${cutTurnAtSave("t", "told")}
                   AND NOT (l2.muted AND t.status = 'completed')
               )
               -- A progress message that went up says the work closed
@@ -1255,8 +1259,7 @@ export function createPostgresSlackOutboxStore(
           terminalReason: joinedTurns.terminalReason,
           sessionPaused,
           startFreshOffered,
-          startedOver: startedOverOfTurn,
-          cutTurnRetry: cutTurnRetryOf,
+          ...turnGoesOnColumns(),
           attemptId: joinedTurns.attemptId,
           requesterSlackUserId: linkedAccounts.externalUserId,
           locale: workLocale,
@@ -1316,7 +1319,7 @@ export function createPostgresSlackOutboxStore(
                   )
                   AND NOT ${owesInstruction("ot", sql.raw("ol"), true)}
                   AND NOT ${completedWaits("ot", sql.raw("ol"))}
-                  AND NOT ${retryRunAgain("ot")}
+                  AND NOT ${retryRunAgain("ot")} AND NOT ${cutTurnAtSave("ot", "held")}
                 ORDER BY ot.sequence
                 LIMIT ${limit}
               ) open
@@ -1332,7 +1335,7 @@ export function createPostgresSlackOutboxStore(
             inArray(joinedTurns.status, ENDED_WITH_POST),
             // The turn a session's end cut: the thread hears of the end alone.
             sql`NOT (${joinedTurns.status} = 'outcome_unknown' AND ${joinedSessions.admissionState} IN (${sqlLiterals(CLOSING_ADMISSION_STATES)}))`,
-            sql`NOT ${startFreshWaits}`,
+            sql`NOT ${startFreshWaits} AND NOT ${cutTurnAtSave('"turns"', "held")}`,
             // A turn from before the thread is not the thread's to answer.
             gte(joinedTurns.createdAt, sessionLinks.createdAt),
             sql`NOT EXISTS (
@@ -1357,24 +1360,18 @@ export function createPostgresSlackOutboxStore(
           .filter((row) => row.status === "completed" && row.attemptId !== null)
           .map((row) => row.turnRowId),
       );
-      const outside = await outsideRoutinesOf(db, rows);
+      const cut = await cutTurnNotesOf(db, rows);
       const asked = await askedInOrigin(db, rows);
       return rows.map(
         ({
           turnRowId,
           status,
           attemptId: _,
-          cutTurnRetry,
-          startedOver,
           ...row
         }): SurfaceUnansweredTurn => ({
-          ...withoutNullNotes(row),
+          ...withoutNullNotes(withHowItGoesOn(row)),
           ...asked.get(turnRowId),
-          ...(startedOver === null
-            ? {}
-            : { startedOver: { outsideUnknown: startedOver } }),
-          ...(cutTurnRetry === null ? {} : { cutTurnRetry }),
-          ...outside.get(turnRowId),
+          ...cut.get(turnRowId),
           state: status === "completed" ? "completed" : "failed",
           events: said
             .filter((event) => event.turnId === turnRowId)
@@ -1675,6 +1672,7 @@ export function createPostgresSlackOutboxStore(
               SELECT 'recovery', (
                 ${lastTurnSequence(session, "rt")}), NULL::int
               WHERE ${sessionAwaitsRecovery(sessionAlias("sessions"))}
+                AND NOT ${waitsAtSave(sessionAlias("sessions"))}
             ) r
             WHERE session_links.session_id IS NOT NULL
               AND session_links.revoked_at IS NULL
@@ -2272,7 +2270,7 @@ export function createPostgresSlackOutboxStore(
               eq(t.status, "pending"),
               sql`${t.leaseExpiresAt} > now()`,
               // Silenced since the claim: left for closeUnaddressed to end.
-              sql`NOT ${ofSilencedTurn(outboxRow('"slack_outbox"'))}`,
+              sql`NOT ${silenced(outboxRow('"slack_outbox"'))}`,
             ),
           )
           .for("update");

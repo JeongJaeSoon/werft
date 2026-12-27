@@ -54,6 +54,7 @@ import { AFTER_TURN_CLOSED_LINK_GRACE } from "./link-posting.ts";
 import { giveUpAnswers } from "./m1-judgments.ts";
 import { slackSessionThreadNotices } from "./model-cut-notices.ts";
 import { noticeLocale } from "./notice-locale.ts";
+import { stopSentFiles } from "./sent-files-hold.ts";
 import { markUnpostedTold } from "./silent-attached-turns.ts";
 import { forgetEndedFinishTells } from "./slack-finish-tells.ts";
 import { closeHeldOfFailedMirror } from "./slack-input-holds.ts";
@@ -471,7 +472,8 @@ type PostsOf =
  * each such send under way. What no pass has written yet is told already, so
  * it is not written once the stop is over: an answer or a failure, the word
  * that work is done, a code channel's lines, what a person alone is told or
- * asked of their own account's work.
+ * asked of their own account's work. The files that go under an answer later
+ * have no post yet either, and are stopped first, as a send takes them.
  */
 async function cancelStoppedPosts(
   tx: Database,
@@ -484,6 +486,7 @@ async function cancelStoppedPosts(
   if ("column" in of) {
     const theirs = (at: string) =>
       sql`${sql.raw(at)}.${sql.raw(of.column)} = ${of.id}::uuid`;
+    await stopSentFiles(tx, theirs("session_links"));
     const cancelled = await cancelPostsOf(
       tx,
       sql`${theirs("slack_outbox")} AND (${endsUnder("beyond", row)} OR ${only})`,
@@ -502,14 +505,15 @@ async function cancelStoppedPosts(
     ...channel,
     sessions: sql`${`{${ids.join(",")}}`}::uuid[]`,
   };
+  const worksThere = (at: string) =>
+    sql`(${sql.raw(at)}.agent_id = ${place.agentId}
+      AND ${sessionWorksIn(sql.raw(`${at}.session_id`), place)})`;
+  await stopSentFiles(tx, worksThere("session_links"));
   const cancelled = await cancelPostsOf(
     tx,
     endsUnderChannel(row, place, only),
     EMERGENCY_STOPPED,
   );
-  const worksThere = (at: string) =>
-    sql`(${sql.raw(at)}.agent_id = ${place.agentId}
-      AND ${sessionWorksIn(sql.raw(`${at}.session_id`), place)})`;
   await markUntoldTold(
     tx,
     worksThere,

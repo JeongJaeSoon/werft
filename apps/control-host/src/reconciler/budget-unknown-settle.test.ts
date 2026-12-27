@@ -380,6 +380,24 @@ describe("reservations of unknown end of an ended turn", () => {
     expect((await reservationOf(running.exchangeId))?.state).toBe("reserved");
   });
 
+  test("a turn of unknown outcome ended with the save its session went on from, and a later one did not", async () => {
+    const left = await sessionCall({ turnStatus: "outcome_unknown" });
+    const later = await sessionCall({
+      turnStatus: "outcome_unknown",
+      turns: [
+        { status: "cancelled", startedAgo: "4 hours", endedAgo: "3 hours" },
+        { status: "outcome_unknown", startedAgo: "3 hours" },
+      ],
+    });
+    await db
+      .update(schema.sessions)
+      .set({ unsavedTurnSequence: 1 })
+      .where(inArray(schema.sessions.id, [left.sessionId, later.sessionId]));
+    await settle();
+    expect((await reservationOf(left.exchangeId))?.state).toBe("settled");
+    expect((await reservationOf(later.exchangeId))?.state).toBe("reserved");
+  });
+
   test("a lease not run out keeps the hold", async () => {
     const call = await sessionCall({ turnStatus: "cancelled" });
     // The proxy's renewal moved the lease after the mark.

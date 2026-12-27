@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
-import type {
-  SurfaceOutboxEntry,
-  SurfaceUnansweredTurn,
+import {
+  type SurfaceOutboxEntry,
+  type SurfaceUnansweredTurn,
+  wentOnFromSaveText,
 } from "@werft-ai/platform";
 import {
   enqueueSlackTurnAnswers,
@@ -104,6 +105,33 @@ test("the first answer after it opens with the earlier attempt, and with what is
     turn(3, { state: "completed", events: answer("Done.") }),
   ]);
   expect(next?.body.text).toBe("Done.");
+});
+
+test("the first answer after a session went on from its last save opens with that, and a failed one does not", async () => {
+  const wentOnFrom = new Date("2026-12-26T05:02:00Z");
+  const said = async (locale: "ko" | "en" | "ja") => {
+    const [row] = await rowsFor([
+      turn(2, {
+        locale,
+        state: "completed",
+        events: answer("Done."),
+        wentOnFrom,
+      }),
+    ]);
+    return row?.body.text;
+  };
+  for (const locale of ["ko", "en", "ja"] as const) {
+    expect(await said(locale)).toBe(
+      `${wentOnFromSaveText(locale, wentOnFrom)}\n\nDone.`,
+    );
+  }
+  expect(await said("ko")).toMatch(
+    /^마지막으로 저장한 때\(.+\)부터 이어서 했어요\. 그 뒤에 바꾼 파일은 남아 있지 않아요\./,
+  );
+  const [failed] = await rowsFor([
+    turn(2, { terminalReason: "execution_gone", wentOnFrom }),
+  ]);
+  expect(failed?.body.text).toBe(SLACK_NOTICE_MESSAGES.ko.failed);
 });
 
 test("a thread that hears only of its work's ends is told the same, once for the wait", async () => {

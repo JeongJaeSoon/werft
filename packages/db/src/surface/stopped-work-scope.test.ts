@@ -263,6 +263,54 @@ describe("work that moved to a code channel", () => {
     expect(await codes()).toEqual(["emergency_stopped", "emergency_stopped"]);
   });
 
+  test("files on their way to a thread are stopped with either, and those beside it with the channel's alone", async () => {
+    const code = await moved();
+    const beside = await sharedIn("200.1");
+    const by = await otherAgent();
+    const files = { its: place.sessionId, beside, others: await session() };
+    const [link] = await db
+      .select()
+      .from(schema.sessionLinks)
+      .where(eq(schema.sessionLinks.sessionId, beside));
+    if (!link) throw new Error("no link");
+    // Another agent's, in the channel too; its release is not under test.
+    await client.exec("SET session_replication_role = replica");
+    await db.insert(schema.sessionLinks).values({
+      ...link,
+      ...by,
+      id: randomUUID(),
+      sessionId: files.others,
+      surfaceRef: "slack:T1:C1:300.1",
+      threadId: "300.1",
+      openedByTs: "300.1",
+    });
+    await client.exec("SET session_replication_role = origin");
+    await db.insert(schema.sessionSentFiles).values(
+      Object.values(files).map((sessionId) => ({
+        id: randomUUID(),
+        sessionId,
+        turnSequence: 1,
+        attemptId: "att-1",
+        linkId: place.linkId,
+        position: 0,
+        path: "out/a.csv",
+        nextAt: new Date(Date.now() + 60_000),
+      })),
+    );
+    const stopped = async () => {
+      const rows = await db.select().from(schema.sessionSentFiles);
+      return Object.entries(files).flatMap(([name, id]) =>
+        rows.some((row) => row.sessionId === id && row.stoppedAt !== null)
+          ? [name]
+          : [],
+      );
+    };
+    await place.stop("channel", code);
+    expect(await stopped()).toEqual(["its"]);
+    await place.stop("channel");
+    expect(await stopped()).toEqual(["its", "beside"]);
+  });
+
   // Each differs from the stopped agent's work in one thing alone.
   test.each([
     ["another agent", async () => otherAgent()],

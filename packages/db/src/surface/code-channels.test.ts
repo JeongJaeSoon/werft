@@ -19,6 +19,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresAgentEmergencyStopStore,
+  createPostgresSessionControl,
   createPostgresSessionShareStore,
   createPostgresSessionStops,
   createPostgresSurfaceBindingStore,
@@ -660,6 +661,154 @@ describe("the end", () => {
     expect(await store().markEnded()).toBe(1);
     return { id, link };
   }
+
+  const WEB = {
+    principal: { kind: "user", id: ASKER },
+    userId: ASKER,
+  } as const;
+  const KEY = {
+    principal: { kind: "api_key", id: "key-1" },
+    userId: ASKER,
+  } as const;
+  /** Ends the session as `by`, or as the system, and its link as a pass does. */
+  async function terminated(by: typeof WEB | typeof KEY | null) {
+    await person(db, WORKSPACE, "member", ASKER);
+    const [row] = (
+      await run("SELECT revision FROM sessions WHERE id = $1", [work.session])
+    ).rows;
+    const { outcome } = await createPostgresSessionControl(db).terminateAtomic({
+      principal: {
+        ownerId: WORKSPACE,
+        ...(by && {
+          actor: { ...by, workspaceId: WORKSPACE, apiKeyId: null },
+        }),
+      },
+      sessionId: work.session,
+      idempotencyKey: randomUUID(),
+      payloadHash: "end",
+      expectedRevision: Number(row?.revision),
+      reason: null,
+      now: new Date(),
+    });
+    expect(outcome).toBe("accepted");
+    expect(await outbox().closeFinishedLinks(10)).toBe(1);
+  }
+  const closedFor = async (reason: string | null) => {
+    await run(
+      `UPDATE sessions SET admission_state = 'closed',
+         task_closed_reason = $1`,
+      [reason],
+    );
+    expect(await outbox().closeFinishedLinks(10)).toBe(1);
+  };
+  const answered = async (sources: object | null = null) => {
+    const link = String((await openLink())[0]?.id);
+    await queue({
+      kind: "reply",
+      key: `reply:${link}:1`,
+      link,
+      channel: CODE,
+      thread: SLACK_CHANNEL_THREAD_TS,
+      body: { text: "the result" },
+    });
+    await run(
+      "UPDATE slack_outbox SET status = 'sent', attempts = 1, sources = $1",
+      [sources === null ? null : JSON.stringify(sources)],
+    );
+  };
+
+  test.each([
+    ["a person on the web", () => terminated(WEB), "ended_on_web"],
+    ["a call with an API key", () => terminated(KEY), "completed"],
+    ["the system", () => terminated(null), "completed"],
+    ["nothing that says why", () => closedFor(null), "completed"],
+    ["its pull request", () => closedFor("completed"), "completed"],
+    ["its time rules", () => closedFor("abandoned"), "abandoned"],
+    ["a cancel", () => closedFor("cancelled"), "cancelled"],
+    ["a failure", () => closedFor("failed"), "failed"],
+  ] as const)("ended by %s: said as that", async (_name, close, reason) => {
+    const id = await moved();
+    await close();
+    expect(await store().markEnded()).toBe(1);
+    expect(await store().toEnd(10, 60_000)).toMatchObject([{ id, reason }]);
+  });
+
+  describe.each([
+    ["its pull request", () => closedFor("completed")],
+    ["a person on the web", () => terminated(WEB)],
+  ] as const)("the result of work ended by %s", (_name, close) => {
+    const PLACE_OF_ASK = { team_id: "T1", channel_id: ORIGIN, ts: THREAD };
+
+    async function resultSent(meanwhile: () => Promise<unknown>) {
+      await members(CODE, ["U1"]);
+      await members(ORIGIN, ["U1"]);
+      const id = await moved();
+      await answered({
+        direct: [PLACE_OF_ASK],
+        inherited: [],
+      });
+      await close();
+      await store().markEnded();
+      await meanwhile();
+      expect(await store().queueResult(id)).toBe(true);
+      await sent();
+      // The code channel is told of a stop from outside by itself.
+      const { rows } = await run(
+        "SELECT dedupe_key FROM slack_outbox WHERE status = 'sent' AND channel_id = $1",
+        [ORIGIN],
+      );
+      return { id, keys: rows.map((row) => row.dedupe_key) };
+    }
+
+    test("goes to the thread, once", async () => {
+      const { id, keys } = await resultSent(async () => undefined);
+      expect(keys).toEqual([codeChannelKeys.end(id, 0)]);
+      expect(await store().endTold(id)).toBe("told");
+      expect(await sent()).toEqual([]);
+    });
+
+    test.each([
+      [
+        "an emergency stop of the thread's channel",
+        () =>
+          run(
+            `UPDATE surface_bindings SET mode = 'off',
+               emergency_stopped_at = now(), emergency_stop_reason = 'test'
+             WHERE id = $1`,
+            [BINDING],
+          ),
+      ],
+      [
+        "a delete of the message that asked",
+        () =>
+          run(
+            `INSERT INTO deleted_sources (workspace_id, team_id, channel_id,
+               ts, deleted_at) VALUES ($1, 'T1', $2, $3, now())`,
+            [WORKSPACE, ORIGIN, THREAD],
+          ),
+      ],
+      [
+        "a session shown to fewer people on the web",
+        () =>
+          run(
+            `INSERT INTO session_shares (session_id, owner_id, workspace_id,
+               scope) VALUES ($1, $2::text, $2::uuid, 'private')`,
+            [work.session, WORKSPACE],
+          ),
+      ],
+      [
+        "people in the code channel who are not in a private origin",
+        async () => {
+          await originIs("private_channel");
+          await codeIs("private_channel");
+          await kinds({ U1: "member", U2: "member" });
+          await members(CODE, ["U1", "U2"]);
+        },
+      ],
+    ] as const)("stays out of it after %s", async (_what, meanwhile) => {
+      expect((await resultSent(meanwhile)).keys).toEqual([]);
+    });
+  });
 
   test("work that goes on is not ended, nor ended twice", async () => {
     await moved();
@@ -1325,6 +1474,41 @@ describe("who may read it", () => {
     ]);
     expect(await told()).toEqual([]);
     expect(await told("no-session-id")).toEqual([]);
+  });
+
+  test("[보안] a pull request says which other channels its session was told of", async () => {
+    const id = await moved();
+    await store().told(id);
+    await run(
+      `INSERT INTO session_outcomes (id, owner_id, session_id, type, url,
+         state, state_changed_at)
+       VALUES (gen_random_uuid(), $1, $2, 'github_pull_request',
+         'https://github.com/acme/app/pull/7', 'open', now())`,
+      [WORKSPACE, work.session],
+    );
+    const at = {
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      installationId: INSTALLATION,
+      channelId: CODE,
+      dm: false,
+      personUserId: null,
+    };
+    for (const [closed, channels, told] of [
+      [false, null, null],
+      [true, `{${CODE}}`, null],
+      [true, "{C0OTHER}", { ...at, channels: ["C0OTHER"] }],
+      [true, null, { ...at, channels: null }],
+    ] as const) {
+      await run(
+        `UPDATE sessions SET closed_to_guests = $2, told_channel_ids = $3
+         WHERE id = $1`,
+        [work.session, closed, channels],
+      );
+      expect(await store().pullRequestsToShow(10)).toMatchObject([
+        { id, repository: "acme/app", told },
+      ]);
+    }
   });
 });
 

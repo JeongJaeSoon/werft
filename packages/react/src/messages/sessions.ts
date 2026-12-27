@@ -177,9 +177,9 @@ export const sessionsKo = {
   "session.blocked.sourceDeleted":
     "원본 Slack 메시지가 지워져 세션이 멈췄습니다.",
   "session.checkpointHeld.tooLarge":
-    "작업 공간이 저장 지점의 크기 상한을 넘어 저장하지 못했습니다. 저장할 때까지 이 세션이 작업 자리를 계속 씁니다. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀립니다. 커밋은 256 MiB까지만 저장되므로, 큰 파일을 커밋했다면 그 커밋도 되돌려야 합니다.",
+    "작업 공간이 저장 지점의 크기 상한을 넘어 저장하지 못했습니다. 계속 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경은 사라집니다. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀립니다. 커밋은 256 MiB까지만 저장되므로, 큰 파일을 커밋했다면 그 커밋도 되돌려야 합니다.",
   "session.checkpointHeld.failed":
-    "작업 공간의 저장 지점을 남기지 못했습니다. 저장할 때까지 이 세션이 작업 자리를 계속 씁니다.",
+    "작업 공간의 저장 지점을 남기지 못했습니다. 계속 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경은 사라집니다.",
   "session.progress.tools": "도구 호출 {count}",
   "session.progress.toolsAtLeast": "도구 호출 {count}+",
   "session.progress.time": "시간 {duration}",
@@ -412,6 +412,8 @@ export const sessionsKo = {
   "session.event.workerGone": "하던 턴이 끊겼습니다.",
   "session.event.workerGoneNote":
     "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
+  "session.event.cutTurnOutsideNote":
+    "이어서 하면, push나 댓글처럼 바깥에 이미 한 일이 있는지 먼저 확인하라고 에이전트에게 알립니다.",
   "session.event.storageUnavailable":
     "저장 서버에 닿지 못해 이 요청이 멈췄습니다. 이 요청에서 바뀐 파일은 저장되지 않았습니다.",
   "session.event.cutTurnRetrying": "하던 턴이 끊겨 다시 시도합니다.",
@@ -655,9 +657,9 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.blocked.sourceDeleted":
     "The Slack message it came from was deleted, so the session stopped.",
   "session.checkpointHeld.tooLarge":
-    "The workspace is over the checkpoint storage limit, so it could not be saved. Until it is, this session keeps holding its place to run. Delete large files or move them out of the workspace to free it. Commits are saved only up to 256 MiB, so a commit that added a large file has to be undone too.",
+    "The workspace is over the checkpoint storage limit, so it could not be saved. If it still cannot be saved, the work stops and the changes that were not saved are lost. Delete large files or move them out of the workspace to free it. Commits are saved only up to 256 MiB, so a commit that added a large file has to be undone too.",
   "session.checkpointHeld.failed":
-    "The workspace could not be saved to a checkpoint. Until it is, this session keeps holding its place to run.",
+    "The workspace could not be saved to a checkpoint. If it still cannot be saved, the work stops and the changes that were not saved are lost.",
   "session.progress.tools": "Tool calls {count}",
   "session.progress.toolsAtLeast": "Tool calls {count}+",
   "session.progress.time": "Time {duration}",
@@ -899,6 +901,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.workerGone": "The turn was cut off.",
   "session.event.workerGoneNote":
     "Work done after the last save may still be there.",
+  "session.event.cutTurnOutsideNote":
+    "If you continue, the agent is told to check first for anything it already did outside, such as a push or a comment.",
   "session.event.storageUnavailable":
     "Stopped because the storage server couldn't be reached. Files changed in this request weren't saved.",
   "session.event.cutTurnRetrying": "The turn was cut off. Trying again.",
@@ -1142,9 +1146,9 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.blocked.sourceDeleted":
     "元の Slack メッセージが削除されたため、セッションは停止しました。",
   "session.checkpointHeld.tooLarge":
-    "作業スペースが保存ポイントの容量上限を超えたため、保存できませんでした。保存できるまで、このセッションは作業枠を使い続けます。大きなファイルを削除するか作業スペースの外へ移すと解放されます。コミットは 256 MiB までしか保存されないため、大きなファイルをコミットした場合はそのコミットも取り消す必要があります。",
+    "作業スペースが保存ポイントの容量上限を超えたため、保存できませんでした。このまま保存できないと作業を止め、保存できなかった変更は失われます。大きなファイルを削除するか作業スペースの外へ移すと解放されます。コミットは 256 MiB までしか保存されないため、大きなファイルをコミットした場合はそのコミットも取り消す必要があります。",
   "session.checkpointHeld.failed":
-    "作業スペースの保存ポイントを残せませんでした。保存できるまで、このセッションは作業枠を使い続けます。",
+    "作業スペースの保存ポイントを残せませんでした。このまま保存できないと作業を止め、保存できなかった変更は失われます。",
   "session.progress.tools": "ツール呼び出し {count}",
   "session.progress.toolsAtLeast": "ツール呼び出し {count}+",
   "session.progress.time": "時間 {duration}",
@@ -1376,6 +1380,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.workerGone": "作業中のターンが途切れました。",
   "session.event.workerGoneNote":
     "最後の保存の後に行った作業は残っている場合があります。",
+  "session.event.cutTurnOutsideNote":
+    "続けると、push やコメントなど、外部ですでに行ったことがないか先に確認するよう、エージェントに伝えます。",
   "session.event.storageUnavailable":
     "保存サーバーに接続できず、この依頼は止まりました。この依頼で変更したファイルは保存されていません。",
   "session.event.cutTurnRetrying":

@@ -154,7 +154,10 @@ export type FakeSlackCodeChannel = {
 
 /** A chat.postMessage or chat.postEphemeral the fake accepted. */
 export type FakeSlackMessage = {
-  method: "chat.postMessage" | "chat.postEphemeral";
+  method:
+    | "chat.postMessage"
+    | "chat.postEphemeral"
+    | "files.completeUploadExternal";
   channelId: string;
   threadTs: string | null;
   /** The ephemeral's reader. */
@@ -210,9 +213,31 @@ type Context = {
 };
 
 class SlackError extends Error {
-  constructor(readonly code: string) {
+  constructor(
+    readonly code: string,
+    /** What the answer carries beside the code. */
+    readonly body: object = {},
+  ) {
     super(code);
   }
+}
+
+/** The manifest a call carries; Slack takes no menu items without interactivity. */
+function manifestParam(json: string | undefined): object {
+  const manifest = JSON.parse(json ?? "null");
+  if (manifest === null || typeof manifest !== "object") {
+    throw new SlackError("invalid_manifest");
+  }
+  const { features, settings } = manifest;
+  if (features?.shortcuts?.length && !settings?.interactivity?.is_enabled) {
+    throw new SlackError("invalid_manifest", {
+      errors: [
+        "Shortcuts requires interactivity",
+        "Shortcuts requires Socket Mode enabled",
+      ].map((message) => ({ message, pointer: "/features/shortcuts" })),
+    });
+  }
+  return manifest;
 }
 
 // Slack's limits on a message's blocks: 50 in all, a collapsible container
@@ -317,6 +342,8 @@ export function createFakeSlackWebApi(
   /** The scopes each issued bot token holds, as Slack's header lists them. */
   const tokenScopes = new Map<string, string>();
   const files = new Map<string, Uint8Array<ArrayBuffer>>();
+  /** The files whose bytes an app said it would send. */
+  const uploads = new Set<string>();
   const installAnswer: Record<string, unknown> = {};
   const manifestUpdateAnswer: Record<string, unknown> = {};
   const users = new Map<string, FakeSlackUser>();
@@ -350,6 +377,13 @@ export function createFakeSlackWebApi(
       options,
     });
     return ts;
+  };
+  const checkFilesWrite = (context: Context) => {
+    installedBot(context);
+    const held = tokenScopes.get(context.token ?? "");
+    if (held !== undefined && !held.split(",").includes("files:write")) {
+      throw new SlackError("missing_scope");
+    }
   };
   const failures = new Map<string, string>();
   const holds: FakeSlackWebApi["holds"] = new Map();
@@ -959,6 +993,39 @@ export function createFakeSlackWebApi(
       };
     },
 
+    // The address takes the bytes of one file, which nobody sees until a
+    // post names it.
+    "files.getUploadURLExternal"(context) {
+      checkFilesWrite(context);
+      const { filename, length } = context.params;
+      if (!filename || !length) throw new SlackError("invalid_arguments");
+      const id = `F0${hex(5).toUpperCase()}`;
+      uploads.add(id);
+      return { file_id: id, upload_url: `${context.origin}/files/${id}` };
+    },
+
+    // Its post is kept with the messages, the files' titles its text.
+    "files.completeUploadExternal"(context) {
+      checkFilesWrite(context);
+      const { channel_id, thread_ts, files: named } = context.params;
+      const posted = JSON.parse(named ?? "[]") as {
+        id: string;
+        title?: string;
+      }[];
+      if (posted.length === 0) throw new SlackError("invalid_arguments");
+      if (posted.some(({ id }) => !files.has(id))) {
+        throw new SlackError("file_not_found");
+      }
+      const params = {
+        ...(channel_id !== undefined && { channel: channel_id }),
+        ...(thread_ts !== undefined && { thread_ts }),
+        text: posted.map(({ id, title }) => title ?? id).join(", "),
+        files: JSON.stringify(posted),
+      };
+      post("files.completeUploadExternal", { ...context, params }, null);
+      return { files: posted };
+    },
+
     "views.open": openView,
 
     // Over the window the press was made in: it is a window of its own.
@@ -1125,10 +1192,7 @@ export function createFakeSlackWebApi(
 
     "apps.manifest.create"(context) {
       configToken(context);
-      const manifest = JSON.parse(context.params.manifest ?? "null");
-      if (manifest === null || typeof manifest !== "object") {
-        throw new SlackError("invalid_manifest");
-      }
+      const manifest = manifestParam(context.params.manifest);
       appCounter += 1;
       const app: FakeSlackApp = {
         appId: `A0FAKE${hex(4).toUpperCase()}${appCounter}`,
@@ -1154,7 +1218,7 @@ export function createFakeSlackWebApi(
     "apps.manifest.update"(context) {
       configToken(context);
       const app = appOf(context.params.app_id);
-      app.manifest = JSON.parse(context.params.manifest ?? "null");
+      app.manifest = manifestParam(context.params.manifest);
       return {
         app_id: app.appId,
         permissions_updated: false,
@@ -1629,6 +1693,12 @@ export function createFakeSlackWebApi(
         else return null;
         return Response.json({ ok: true });
       }
+      if (url.pathname.startsWith("/files/") && request.method === "POST") {
+        const id = url.pathname.slice("/files/".length);
+        if (!uploads.delete(id)) return new Response(null, { status: 404 });
+        files.set(id, await request.bytes());
+        return new Response("OK");
+      }
       // Stands in for files.slack.com, which takes a bot token alone.
       if (url.pathname.startsWith("/files/") && request.method === "GET") {
         const token = request.headers.get("authorization")?.slice(7) ?? "";
@@ -1990,7 +2060,7 @@ export function createFakeSlackWebApi(
         if (!(error instanceof SlackError)) throw error;
         calls.push({ method, ok: false, error: error.code });
         // Slack answers HTTP 200 with ok:false.
-        return Response.json({ ok: false, error: error.code });
+        return Response.json({ ok: false, error: error.code, ...error.body });
       }
     },
   };

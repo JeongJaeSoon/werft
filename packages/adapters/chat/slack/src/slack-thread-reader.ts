@@ -140,7 +140,7 @@ async function waitingAsked<T>(
 }
 
 /** One page of a thread as Slack gives it, or why it did not. */
-async function threadPage(
+export async function threadPage(
   deps: ThreadReaderDeps<never>,
   botToken: string,
   {

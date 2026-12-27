@@ -66,6 +66,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   judgment_buffer_overflows: "slack_team_id slack_channel_id",
   judgment_channel_tallies: "slack_team_id slack_channel_id",
   mention_thread_statuses: "team_id channel_id thread_ts",
+  slack_held_files: "team_id channel_id ts file_id -name",
   slack_inbound_events:
     "team_id app_id event_id event_type event_subtype drop_reason -payload author_user_id conversation_key drop_fields trace_context",
   slack_emoji_asks: "team_id channel_id post_ts ts",

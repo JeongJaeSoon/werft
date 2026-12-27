@@ -24,6 +24,7 @@ import { useAgentOpenable } from "../sessions.ts";
 import { askerOf } from "./session-chat.tsx";
 import {
   cutOffReasonWords,
+  cutTurnNotes,
   type SessionStep,
   type SessionStepState,
   type SessionSteps,
@@ -307,6 +308,8 @@ export interface SessionStepListProps {
   readonly continued?: ReadonlyMap<string, string> | undefined;
   /** The fix for a step a lost worker cut off, drawn under its row. */
   readonly cutOffAction?: (step: SessionStep) => ReactNode;
+  /** A cut-off turn the session goes on without: nothing of it is left. */
+  readonly leftBehind?: (turnId: string) => boolean;
 }
 
 /**
@@ -320,6 +323,7 @@ export function SessionStepList({
   steps,
   continued,
   cutOffAction,
+  leftBehind,
 }: SessionStepListProps) {
   const { t } = useBlockText();
   const titleId = useId();
@@ -350,6 +354,7 @@ export function SessionStepList({
                 blocked={focused ? blocked : null}
                 agent={session.agent}
                 cutOffAction={cutOffAction}
+                leftBehind={leftBehind?.(step.turn.turn_id) === true}
               />
             );
           })}
@@ -375,6 +380,7 @@ function StepRow({
   blocked,
   agent,
   cutOffAction,
+  leftBehind,
 }: {
   readonly step: SessionStep;
   readonly continued: string | undefined;
@@ -382,17 +388,28 @@ function StepRow({
   readonly blocked: Blocked | null;
   readonly agent: SessionDetailData["agent"];
   readonly cutOffAction: SessionStepListProps["cutOffAction"];
+  readonly leftBehind: boolean;
 }) {
   const { t, locale } = useBlockText();
   const { turn, state } = step;
   const [dot, label] = STEP_STATE[state];
   // When it ended, or started while it runs: a clock time, as the log has.
   const at = turn.ended_at ?? turn.started_at;
-  const workerGone = turn.terminal_reason === TURN_WORKER_GONE_REASON;
   const under = state === "cut_off" || blocked !== null;
   // Going on asks for these words again: all of them, and whose they were,
   // stand above the button.
   const goOn = state === "cut_off" ? cutOffAction?.(step) : null;
+  const notes = leftBehind
+    ? ""
+    : cutTurnNotes(
+        {
+          workerGone: turn.terminal_reason === TURN_WORKER_GONE_REASON,
+          outside: turn.may_have_reached_outside,
+          goesOn: Boolean(goOn),
+        },
+        t,
+        locale,
+      );
   // The platform's own words are for the agent: the chat's line for it stands
   // here, except where going on sends those words again.
   const message =
@@ -444,14 +461,16 @@ function StepRow({
               ) : null}
               <Text variant="meta" className="m-0 text-destructive">
                 {t(
-                  cutOffReasonWords(turn.terminal_reason) ??
-                    "session.steps.cutOff",
+                  leftBehind
+                    ? "session.event.workerGone"
+                    : (cutOffReasonWords(turn.terminal_reason) ??
+                        "session.steps.cutOff"),
                 )}
               </Text>
               {goOn}
-              {workerGone ? (
+              {notes ? (
                 <Text variant="meta" className="m-0">
-                  {t("session.event.workerGoneNote")}
+                  {notes}
                 </Text>
               ) : null}
             </div>

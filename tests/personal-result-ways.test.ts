@@ -15,6 +15,8 @@ import { createPostgresSessionShareStore } from "../packages/db/src/access-contr
 import type { Database } from "../packages/db/src/queries.ts";
 import * as schema from "../packages/db/src/schema.ts";
 import { createPostgresSlackOutboxStore } from "../packages/db/src/surface/slack-outbox.ts";
+import { createPostgresSentFiles } from "../packages/db/src/surface/slack-sent-files.ts";
+import { createPostgresThreadFiles } from "../packages/db/src/surface/thread-files.ts";
 import {
   type Caller,
   callerFor,
@@ -82,6 +84,8 @@ const OUTBOX_WAYS: Record<SurfaceOutboxKind, string> = {
   channel_introduction: NO_SESSION,
   // Of work handed on, which a session attached to a thread hands none.
   handoff_line: NO_LINK,
+  // Files go under an answer of the session.
+  file_post: NO_LINK,
 };
 
 const TOOL_WAYS: Record<string, string> = {
@@ -95,11 +99,14 @@ const TOOL_WAYS: Record<string, string> = {
   wait_for: "a wait of the session, seen by who sees the session",
   needs_own_account: "a turn answering in a channel alone has it",
   move_to_code_channel: "a session answering in a channel alone has it",
+  send_files: "a session with a link to a thread alone has it",
   // Only what the call answers the session itself.
   search_docs: "reads",
   get_status: "reads",
   read_skill: "reads",
   people_in_thread: "reads",
+  thread_files: "reads",
+  open_thread_file: "reads",
 };
 
 /**
@@ -286,7 +293,11 @@ test("each file that reads what a session said is listed with whom it is read fo
 
 test("each tool of the built-in server is listed with what its call lets out", () => {
   expect(
-    werftMcpParts({ version: "test" }, { waits: "on" } as never)
+    werftMcpParts({ version: "test" }, {
+      waits: "on",
+      fileSender: {},
+      threadFiles: {},
+    } as never)
       .flatMap(({ tools }) => (tools ?? []).map(({ name }) => name))
       .sort(),
   ).toEqual(Object.keys(TOOL_WAYS).sort());
@@ -475,12 +486,34 @@ test.each(["notice", "approval_dm"] as const)(
   },
 );
 
-test("with a link to the thread its reply still does not go, while the session is its person's alone", async () => {
-  await client.query(
+const link = () =>
+  client.query(
     "INSERT INTO session_links (id, workspace_id, owner_id, session_id, installation_id, surface_binding_id, surface_ref, channel_id, thread_id, opened_by_ts, agent_id, release_id) VALUES ($1, $2, $3, $4, $5, $6, gen_random_uuid()::text, 'C0ROOM', $7, $7, $8, gen_random_uuid())",
     [LINK, WORKSPACE, PERSON, SESSION, INSTALL, BINDING, THREAD, AGENT],
   );
+
+test("with a link to the thread its reply still does not go, while the session is its person's alone", async () => {
+  await link();
   expect(await goes("reply")).toBe(false);
   await client.exec("DELETE FROM slack_outbox; DELETE FROM session_shares");
   expect(await goes("reply")).toBe(true);
+});
+
+test("attached to a thread it has no tool for files there; with a link to one it has", async () => {
+  await client.query(
+    "INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id, client_id, redirect_url, bot_scopes) VALUES ($1, $2, 'agent', $3, 'created', 'A0APP', 'A0APP.c', 'https://example.invalid/slack/callback', ARRAY['files:read', 'files:write'])",
+    [APP, WORKSPACE, AGENT],
+  );
+  await client.query(
+    "INSERT INTO attempts (id, session_id, execution_id, lease_epoch, execution_generation, auth_revision, state, lease_expires_at, checks_files) VALUES ('att', $1, 'exe', 1, 1, 0, 'running', now(), true)",
+    [SESSION],
+  );
+  const call = { sessionId: SESSION as string, attemptId: "att" };
+  const tools = async () => ({
+    send: await createPostgresSentFiles(db).availableTo(call),
+    read: (await createPostgresThreadFiles(db).threadOf(call)) !== null,
+  });
+  expect(await tools()).toEqual({ send: false, read: false });
+  await link();
+  expect(await tools()).toEqual({ send: true, read: true });
 });

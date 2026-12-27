@@ -43,6 +43,7 @@ import {
   type WorkerGatewayClient,
   WorkerGatewayRequestError,
 } from "@werft-ai/runtime-core";
+import type { SecretScrubber } from "@werft-ai/system";
 import type { BoundaryStopAsk } from "./boundary-stop.ts";
 import { WORKER_CAPABILITIES } from "./capabilities.ts";
 import type {
@@ -248,6 +249,15 @@ export type WorkerHostOptions = {
       files: readonly TurnFile[] | undefined,
     ): Promise<string | undefined>;
   };
+  /**
+   * Checks the files a completed turn's agent picked to send against the
+   * session's secret values. Never throws; `cancelled` ends it early.
+   */
+  sentFiles?: (
+    scope: WorkerScope,
+    scrubber: Pick<SecretScrubber, "scrub">,
+    cancelled: () => boolean,
+  ) => Promise<void>;
   /** The git settings the claim's engine runs every git under. */
   gitEnvironment?: (
     claim: BootstrapClaimResponse,

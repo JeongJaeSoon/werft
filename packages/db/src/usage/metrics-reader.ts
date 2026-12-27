@@ -65,6 +65,7 @@ import {
   actionableKindsBySession,
   holdsExecutionSlot,
   INSTALLATION_STORAGE_SCOPE,
+  leftUnknown,
   readSchedulerPassTotals,
   readWarmSeats,
   readWorkerStartupTotals,
@@ -769,8 +770,10 @@ async function readOutcomeUnknownTurns(db: Database) {
     .where(
       and(
         eq(turns.status, "outcome_unknown"),
-        // One on a closed session waits for no one's decision.
+        // One on a closed session waits for no one's decision, nor does one
+        // the session went on without.
         ne(sessions.admissionState, "closed"),
+        sql`NOT ${leftUnknown('"turns"')}`,
       ),
     );
   return row?.count ?? 0;

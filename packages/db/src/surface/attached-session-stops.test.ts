@@ -228,6 +228,9 @@ test("its detail names the channel whose stop holds it, while it does", async ()
   });
 });
 
+/** The engine has none of the session's earlier turns. */
+const NONE_HELD = { attemptId: "att-next", through: 0 };
+
 /** Which turns of the session the console marks as having a post kept back. */
 const marksOf = async (id: string) =>
   (
@@ -240,8 +243,8 @@ test.each([...STOP_REACHES])(
   "a post a stop of the %s kept from the thread is marked on its turn and told to the agent with each later turn, and never goes by itself",
   async (reach) => {
     const read = () => marksOf(sessionId);
-    const told = (sequence: number) =>
-      threadPostsParticipation.threadPosts(db, { sessionId, sequence });
+    const told = (sequence: number, held = NONE_HELD) =>
+      threadPostsParticipation.threadPosts(db, { sessionId, sequence }, held);
 
     const { id } = await threadPost({ body: { text: "The summary." } });
     expect(await read()).toEqual([undefined]);
@@ -256,15 +259,18 @@ test.each([...STOP_REACHES])(
       expect(line).toContain("emergency stop");
       expect(line).toContain("Do not post them again unless");
       expect(line).toContain("| The summary.");
+      // The turn that made it is one the engine still has, or is not.
+      expect(await told(later, { ...NONE_HELD, through: 1 })).toBe(line);
     }
     // Not to the turn that made it, nor to another of the person's sessions.
     expect(await told(1)).toBeNull();
     const another = await attachedTo("C0OTHER");
     expect(
-      await threadPostsParticipation.threadPosts(db, {
-        sessionId: another,
-        sequence: 2,
-      }),
+      await threadPostsParticipation.threadPosts(
+        db,
+        { sessionId: another, sequence: 2 },
+        NONE_HELD,
+      ),
     ).toBeNull();
     expect(await marksOf(another)).toEqual([undefined]);
 
@@ -279,7 +285,11 @@ test.each([...STOP_REACHES])(
 
 test("a post lost another way is not marked as a stop's, and one of a deleted message is told of nowhere", async () => {
   const told = () =>
-    threadPostsParticipation.threadPosts(db, { sessionId, sequence: 2 });
+    threadPostsParticipation.threadPosts(
+      db,
+      { sessionId, sequence: 2 },
+      NONE_HELD,
+    );
   await threadPost({ status: "failed", errorCode: "channel_not_found" });
   expect(await told()).toBeNull();
 

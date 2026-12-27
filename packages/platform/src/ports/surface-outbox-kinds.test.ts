@@ -44,6 +44,7 @@ test("the kind table sends a notice by Notifiable, a decision request by Approva
     "finish_dm",
     "thread_post",
     "handoff_line",
+    "file_post",
   ]);
 });
 
@@ -103,7 +104,7 @@ test("a kind without a word for an emergency stop does not compile", () => {
   expect(typed.reply).toBeUndefined();
 });
 
-test("a person's words, a reaction, a routine's line, a budget line and a line of handed-on work carry no AI line; every other kind does", () => {
+test("a person's words, a reaction, a routine's line, a budget line, a post of files and a line of handed-on work carry no AI line; every other kind does", () => {
   expect(
     SURFACE_OUTBOX_KIND_VALUES.filter(
       (kind) => !SURFACE_OUTBOX_KIND_TABLE[kind].aiLabelled,
@@ -118,5 +119,6 @@ test("a person's words, a reaction, a routine's line, a budget line and a line o
     "budget_notice",
     "finish_dm",
     "handoff_line",
+    "file_post",
   ]);
 });

@@ -27,6 +27,7 @@ import {
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { SESSION_ENDING_KEY_PREFIX } from "./ending-notices.ts";
+import { lockFilesAtSend, ofHeldFiles } from "./sent-files-hold.ts";
 
 /** One agent's channel, whichever of its installs in the Slack team it is by. */
 export type StoppedPlace = {
@@ -114,9 +115,11 @@ const withWorksOf = (from: SQL, session: SQL, which: SQL) => sql`
     CROSS JOIN LATERAL ${workplacesOf(session)} its WHERE ${which})`;
 
 // The session outbox row `row` is of: its own, its thread's, the one it says is
-// finished, or the ended one it tells a person of who no longer sees it.
+// finished or says it tells of, or the ended one it tells a person of who no
+// longer sees it.
 const sessionOf = (row: SQL) => sql`coalesce(${row}.session_id,
   (${row}.body #>> '{finished,session_id}')::uuid,
+  (${row}.body ->> 'work_session_id')::uuid,
   (SELECT ol.session_id FROM session_links ol
     WHERE ol.id = ${row}.session_link_id),
   CASE WHEN starts_with(${row}.dedupe_key, ${SESSION_ENDING_KEY_PREFIX})
@@ -232,13 +235,17 @@ export const stopHoldsWork = (row: SQL) => sql`(
 // a line about it, of a since deleted agent (the delete leaves the install as
 // it was), or of a turn an emergency stop gave up. A row written beside the
 // stop, which its cancel could not see, is found here before it is sent.
-export const ofSilencedTurn = (row: SQL) => sql`(
+const ofSilencedTurn = (row: SQL) => sql`(
   ${row}.conversation_turn_id IS NOT NULL AND (EXISTS (
     SELECT 1 FROM agents da
     WHERE da.id = ${row}.agent_id AND da.deleted_at IS NOT NULL
   ) OR EXISTS (
     SELECT 1 FROM conversation_turns gt
     WHERE gt.id = ${row}.conversation_turn_id AND gt.given_up_at IS NOT NULL)))`;
+
+/** Outbox row `row` is no longer to go, whenever it was written. */
+export const silenced = (row: SQL) =>
+  sql`(${ofSilencedTurn(row)} OR ${ofHeldFiles(row)})`;
 
 const STOPPED_LINE = {
   agent: "taskAgentStopped",
@@ -345,6 +352,7 @@ export async function stopLineAtSend(
       AND (${isIn(o, BOUND)} OR ${isOfWorkIn(o, BOUND, oneIsIn(WORKS, BOUND))})
     ORDER BY b.id
     FOR SHARE OF b`);
+  await lockFilesAtSend(tx, id);
   return { ends: false };
 }
 

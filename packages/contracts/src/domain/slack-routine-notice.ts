@@ -5,7 +5,8 @@ import { SLACK_NOTICE_MESSAGES } from "./slack-notices.ts";
  * A line Werft posts about a routine where its runs go: a run's first line
  * (`run_started`, which carries the [Pause]), runs skipped in a row, the
  * routine pausing itself (with the people it tells), a run cut off, a run
- * stopped past its per-run token maximum, and runs a down server let pass.
+ * stopped past its per-run token maximum, runs a down server let pass, and a
+ * run kept from its thread's work for who is in that work's code channel.
  */
 export type RoutineNotice =
   | { kind: "run_started"; name: string; createdBy: string | null }
@@ -25,7 +26,8 @@ export type RoutineNotice =
     }
   | { kind: "run_interrupted"; name: string }
   | { kind: "run_token_max"; tokens: number }
-  | { kind: "server_down"; name: string; count: number };
+  | { kind: "server_down"; name: string; count: number }
+  | { kind: "code_channel_held"; name: string; again: boolean };
 
 const SLACK_USER_ID = /^[UW][A-Z0-9]{2,}$/;
 
@@ -104,6 +106,13 @@ export function routineNoticeText(
           "{count}",
           wholeAboveZero("count", notice.count),
         ),
+        notice.name,
+      );
+    case "code_channel_held":
+      return named(
+        notice.again
+          ? messages.routineCodeChannelHeld
+          : messages.routineCodeChannelHeldLast,
         notice.name,
       );
   }
