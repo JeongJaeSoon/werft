@@ -10,7 +10,7 @@ const { WerftProvider } = await import("../../provider.tsx");
 const { UsageCard } = await import("./usage-card.tsx");
 const { UsageMeter } = await import("./usage-meter.tsx");
 const { UsageInitiatorSplit } = await import("./usage-initiator-split.tsx");
-const { toolCallBuckets, UsageToolCallsCard } = await import(
+const { toolCallRows, UsageToolCallsCard } = await import(
   "./usage-tool-calls.tsx"
 );
 const { axisScale } = await import("./usage-trend.tsx");
@@ -59,61 +59,88 @@ describe("도구 호출 묶음", () => {
       failed: i % 5 === 0 ? 1 : 0,
     }));
   const spans = (days: ReturnType<typeof perDay>) =>
-    toolCallBuckets(days).buckets.map((b) => [b.first, b.last, b.days]);
+    toolCallRows(days).rows.map((row) => [row.from, row.to, row.days]);
 
   test("90일은 bucket=auto의 주 13개다: 마지막 날부터 7일씩, 첫 묶음은 남은 6일이고 합은 날의 합이다", () => {
     // The period of the server's own 90-day test, 2026-09-18 to 2026-12-16:
     // it answers weeks starting 09-18 (6 days), 09-24, … 12-10 (7 days).
     const days = perDay("2026-09-18", 90);
-    const { week, buckets } = toolCallBuckets(days);
-    expect(week).toBe(true);
-    expect(buckets).toHaveLength(13);
-    expect(buckets.slice(0, 2)).toEqual([
-      {
-        first: "2026-09-18",
-        last: "2026-09-23",
-        days: 6,
-        calls: 21,
-        failed: 2,
-      },
-      {
-        first: "2026-09-24",
-        last: "2026-09-30",
-        days: 7,
-        calls: 40,
-        failed: 1,
-      },
+    const { unit, rows } = toolCallRows(days);
+    expect(unit).toBe("week");
+    expect(rows).toHaveLength(13);
+    const figures = rows.map((row) => [
+      row.label,
+      row.days,
+      row.total,
+      row.parts[0],
     ]);
-    expect(buckets.at(-1)).toEqual({
-      first: "2026-12-10",
-      last: "2026-12-16",
-      days: 7,
-      calls: 49,
-      failed: 1,
-    });
-    expect(buckets.slice(1).every((b) => b.days === 7)).toBe(true);
-    expect(buckets.reduce((sum, b) => sum + b.calls, 0)).toBe(495);
-    expect(buckets.reduce((sum, b) => sum + b.failed, 0)).toBe(18);
+    expect(figures.slice(0, 2)).toEqual([
+      ["9/18–9/23", 6, 21, 2],
+      ["9/24–9/30", 7, 40, 1],
+    ]);
+    expect(figures.at(-1)).toEqual(["12/10–12/16", 7, 49, 1]);
+    expect(rows.slice(1).every((row) => row.days === 7)).toBe(true);
+    expect(rows.reduce((sum, row) => sum + row.total, 0)).toBe(495);
+    expect(rows.reduce((sum, row) => sum + (row.parts[0] ?? 0), 0)).toBe(18);
+  });
+
+  test("읽은 때에 끝나지 않은 날과 시간, 7일이 못 되는 주는 빗금이고, 읽은 때를 모르면 빗금이 없다", () => {
+    const days = perDay("2026-12-14", 3);
+    const open = (rows: ReturnType<typeof toolCallRows>["rows"]) =>
+      rows.map((row) => row.open);
+    expect(
+      open(toolCallRows(days, undefined, "2026-12-16T05:06:00.000Z").rows),
+    ).toEqual([false, false, true]);
+    expect(
+      open(toolCallRows(days, undefined, "2026-12-17T00:00:00.000Z").rows),
+    ).toEqual([false, false, false]);
+    expect(open(toolCallRows(days).rows)).toEqual([false, false, false]);
+    const hours = ["04", "05"].map((hour) => ({
+      since: `2026-12-16T${hour}:00:00.000Z`,
+      calls: 1,
+      failed: 0,
+    }));
+    expect(
+      open(toolCallRows(days, hours, "2026-12-16T05:06:00.000Z").rows),
+    ).toEqual([false, true]);
+    expect(
+      toolCallRows(perDay("2026-09-18", 90)).rows.map((row) => row.short),
+    ).toEqual([true, ...Array(12).fill(false)]);
+
+    const card = withPlatform(
+      <UsageToolCallsCard
+        perDay={days}
+        refreshedAt="2026-12-16T05:06:00.000Z"
+      />,
+    );
+    expect(
+      card.getByRole("button", {
+        name: "12/16 · 호출 3 · 실패 0 · 아직 세는 중",
+      }),
+    ).toBeTruthy();
+    expect(card.getByText("빗금은 날이 다 차지 않은 구간입니다.")).toBeTruthy();
+    fireEvent.click(card.getByRole("button", { name: "표" }));
+    expect(card.queryByText("빗금은 날이 다 차지 않은 구간입니다.")).toBeNull();
   });
 
   test("31일까지는 날마다, 32일부터 주다(bucket=auto의 31일 경계)", () => {
-    expect(toolCallBuckets(perDay("2026-10-25", 30)).week).toBe(false);
+    expect(toolCallRows(perDay("2026-10-25", 30)).unit).toBe("day");
     expect(spans(perDay("2026-10-25", 30))).toHaveLength(30);
     expect(spans(perDay("2026-10-25", 30)).at(-1)).toEqual([
-      "2026-11-23",
-      "2026-11-23",
+      "11/23",
+      "11/23",
       1,
     ]);
     expect(spans(perDay("2026-10-25", 31))).toHaveLength(31);
-    expect(toolCallBuckets(perDay("2026-10-25", 32)).week).toBe(true);
+    expect(toolCallRows(perDay("2026-10-25", 32)).unit).toBe("week");
     expect(spans(perDay("2026-10-25", 32))).toEqual([
-      ["2026-10-25", "2026-10-28", 4],
-      ["2026-10-29", "2026-11-04", 7],
-      ["2026-11-05", "2026-11-11", 7],
-      ["2026-11-12", "2026-11-18", 7],
-      ["2026-11-19", "2026-11-25", 7],
+      ["10/25", "10/28", 4],
+      ["10/29", "11/4", 7],
+      ["11/5", "11/11", 7],
+      ["11/12", "11/18", 7],
+      ["11/19", "11/25", 7],
     ]);
-    expect(toolCallBuckets([]).buckets).toEqual([]);
+    expect(toolCallRows([]).rows).toEqual([]);
   });
 
   test("시간별 수가 오면 날 대신 시간마다 막대 하나고, 합과 표도 시간의 것이다", async () => {

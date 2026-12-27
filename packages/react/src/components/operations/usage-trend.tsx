@@ -47,24 +47,30 @@ const lineWidth = (count: number) => Math.max(1, count - 1);
 
 /**
  * The line through each bucket's value at x = i, from edge to edge as the
- * mockup draws it; a single one is a dot in the middle (a zero-length stroke
- * with a round cap).
+ * mockup draws it. A null breaks it; a value between two breaks, or alone, is
+ * a dot (a zero-length stroke with a round cap), a lone one in the middle.
  */
-export function trendPath(values: readonly number[], top: number): string {
+export function trendPath(
+  values: readonly (number | null)[],
+  top: number,
+): string {
   return values
-    .map((value, day) => {
+    .map((value, at) => {
+      if (value === null) return "";
+      const starts = (values[at - 1] ?? null) === null;
+      const ends = (values[at + 1] ?? null) === null;
       const y = (PLOT - (value / top) * PLOT).toFixed(2);
-      const x = values.length === 1 ? 0.5 : day;
-      return `${day === 0 ? "M" : "L"}${x} ${y}`;
+      const x = values.length === 1 ? 0.5 : at;
+      return `${starts ? "M" : "L"}${x} ${y}${starts && ends ? "h0" : ""}`;
     })
-    .join("")
-    .concat(values.length === 1 ? "h0" : "");
+    .join("");
 }
 
 /** One line of a chart; with several, a dash tells it apart without its hue. */
 export interface TrendSeries {
   readonly id: string;
-  readonly values: readonly number[];
+  /** Null where nothing was recorded. */
+  readonly values: readonly (number | null)[];
   readonly stroke: string;
   readonly dash?: string | undefined;
 }
@@ -89,6 +95,23 @@ export function dollarAxis(peak: number): {
   };
 }
 
+/** A line's own stroke, beside its name in a legend. */
+export function LineKey({
+  stroke,
+  dash,
+}: Pick<TrendSeries, "stroke" | "dash">): JSX.Element {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 20 2" className="h-0.5 w-5 flex-none">
+      <path
+        d="M0 1H20"
+        className={stroke}
+        strokeWidth={2}
+        strokeDasharray={dash}
+      />
+    </svg>
+  );
+}
+
 export function TrendLine({
   lines,
   labels,
@@ -97,6 +120,7 @@ export function TrendLine({
   tall = false,
 }: {
   readonly lines: readonly TrendSeries[];
+  /** Spread evenly along the plot: one a value, or fewer. */
   readonly labels: readonly string[];
   readonly top: number;
   /** Top first, one a grid line. */
@@ -105,7 +129,8 @@ export function TrendLine({
   readonly tall?: boolean | undefined;
 }): JSX.Element {
   const steps = ticks.length - 1;
-  const width = lineWidth(labels.length);
+  const buckets = lines[0]?.values.length ?? labels.length;
+  const width = lineWidth(buckets);
   const height = tall ? "h-40" : "h-27";
   // Hidden whole: the card's table carries the same buckets for screen readers.
   // The same box as a small BarChart's: ticks in 36px, 12px right of the plot.
@@ -159,6 +184,7 @@ export function TrendLine({
         {lines.map((line) => (
           <path
             key={line.id}
+            data-series={line.id}
             d={trendPath(line.values, top)}
             className={cn("fill-none", line.stroke)}
             // A lone day's dot needs a wider cap to be seen.

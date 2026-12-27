@@ -1000,6 +1000,7 @@ export function OperationsToolsScreen() {
           <UsageToolCallsCard
             perDay={loading ? undefined : tools.data?.per_day}
             perHour={loading ? undefined : tools.data?.per_hour}
+            refreshedAt={tools.data?.refreshed_at}
           />
         )}
         <ToolTable

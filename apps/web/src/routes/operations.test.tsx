@@ -580,8 +580,8 @@ describe("사용량", () => {
       ].map((card) => card.textContent),
     ).toEqual([
       "시간을 가장 많이 쓴 도구Bash합친 시간 3시간 42분",
-      "자주 실패하는 도구Edit실패율 1.7%",
-      "가장 느린 도구WebFetch중앙값 12.4초",
+      "실패율이 가장 높은 도구Edit실패율 1.7%",
+      "가장 오래 걸리는 도구WebFetch중앙값 12.4초",
     ]);
     expect(toolNames()).toEqual(["Bash", "Read", "Edit", "WebFetch"]);
     const tabs = screen.getByRole("navigation", { name: "사용량 탭" });
@@ -935,9 +935,7 @@ describe("사용량", () => {
       );
       expect(figure()).toBeUndefined();
 
-      await user.click(
-        within(views).getByRole("button", { name: "그래프와 숫자" }),
-      );
+      await user.click(within(views).getByRole("button", { name: "그래프" }));
       await waitFor(() => expect(figure()).toBe("495실패 18"));
 
       // Back to 30 days, the table is a row a day with no days column.
@@ -979,7 +977,7 @@ describe("사용량", () => {
         .querySelector("[aria-hidden=true]");
       expect(
         [...(ticks?.querySelectorAll("span") ?? [])].map((s) => s.textContent),
-      ).toEqual(["4", "3", "2", "1", "0"]);
+      ).toEqual(["2", "1", "0"]);
     });
 
     test("per_day가 없는 옛 API면 카드 대신 지금의 요약 문장을 둔다", async () => {

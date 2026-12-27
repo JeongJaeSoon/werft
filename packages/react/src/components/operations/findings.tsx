@@ -58,7 +58,7 @@ export function Findings({
                   messages.none
                 ) : (
                   <span
-                    className="block truncate font-mono text-title"
+                    className="block truncate max-md:text-part"
                     title={finding.name}
                   >
                     {finding.name}

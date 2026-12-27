@@ -5,6 +5,7 @@ import type {
   SeatSession,
 } from "@werft-ai/contracts/execution-queue";
 import {
+  ItemCount,
   KeyValueList,
   Table,
   TableBody,
@@ -23,6 +24,7 @@ import { shortSessionId } from "../session/session-overview.tsx";
 import { SessionStatusLabel } from "../session/session-status-label.tsx";
 import { COST_CARDS_MESSAGES } from "./cost-cards-messages.ts";
 import { OPERATIONS_MESSAGES } from "./messages.ts";
+import { PersonName } from "./person-name.tsx";
 import { Rows, Value } from "./placeholders.tsx";
 import { lastMinutes, SEAT_SPAN_MINUTES } from "./queue-history.tsx";
 import type { QueueHistorySpan } from "./queue-history-messages.ts";
@@ -41,7 +43,10 @@ export interface QueueLineCardProps {
   readonly rulesLink?: ((label: string) => ReactNode) | undefined;
 }
 
-/** The line for a seat: how long it is, was, and took. */
+/** A small card's facts: the names as wide as the longest, the values beside them. */
+const FACTS = "grid-cols-[max-content_minmax(0,1fr)]";
+
+/** The line for a seat: how long it was and took. */
 export function QueueLineCard({
   flow,
   limits,
@@ -51,7 +56,6 @@ export function QueueLineCard({
   const { locale } = useWerft();
   const messages = RUNNING_NOW_MESSAGES[locale].line;
   const { format } = OPERATIONS_MESSAGES[locale];
-  const inLine = limits?.usage.sessions_in_line;
   const basis = limits?.limits.execution_seats_basis;
   const longest = () => {
     if (!flow?.history) return messages.unrecorded;
@@ -79,21 +83,9 @@ export function QueueLineCard({
     <UsageCard card="line" title={messages.title}>
       <div className="flex flex-col gap-3 px-4">
         <KeyValueList
+          variant="grid"
+          className={FACTS}
           items={[
-            // An api from before the figure answers without it.
-            ...(limits !== undefined && inLine === undefined
-              ? []
-              : [
-                  {
-                    label: messages.now,
-                    value: shown(
-                      inLine === undefined,
-                      inLine === 0
-                        ? messages.none
-                        : messages.count(format.count(inLine ?? 0)),
-                    ),
-                  },
-                ]),
             {
               label: messages.longest,
               value: shown(flow === undefined, longest()),
@@ -116,6 +108,7 @@ export function QueueLineCard({
                   : messages.count(format.count(ended)),
               ),
             },
+            // An api from before the figure answers without it.
             ...(limits !== undefined && basis === undefined
               ? []
               : [
@@ -130,7 +123,7 @@ export function QueueLineCard({
           ]}
         />
         <Text as="p" variant="meta" className="m-0">
-          {messages.note}
+          {messages.hour} {messages.note}
         </Text>
         {rulesLink?.(messages.rules)}
       </div>
@@ -161,6 +154,7 @@ export function SeatSessionsCard({
     <UsageCard
       card="seatSessions"
       title={messages.title}
+      aside={<ItemCount count={sessions?.length} countLabel={undefined} />}
       // Always here: words that came and went would tell of a hidden session.
       note={messages.note}
     >
@@ -199,7 +193,11 @@ export function SeatSessionsCard({
                     </TableCell>
                     <TableCell>{agent}</TableCell>
                     <TableCell>
-                      {session.created_by?.display_name ?? messages.byAgent}
+                      {session.created_by ? (
+                        <PersonName person={session.created_by} />
+                      ) : (
+                        messages.byAgent
+                      )}
                     </TableCell>
                     <TableCell variant="numeric">{time}</TableCell>
                     <TableCell variant="nowrap">
@@ -238,19 +236,21 @@ export function StorageCard({ limits }: StorageCardProps): JSX.Element {
     <UsageCard card="storage" title={messages.title}>
       <div className="flex flex-col gap-3 px-4">
         <div className="grid grid-cols-[max-content_minmax(--spacing(15),1fr)_max-content] items-center gap-3 text-control">
-          <span>{messages.input}</span>
+          <span className="text-subtle-foreground">{messages.input}</span>
           <UsageMeter
             value={used}
             max={most ?? 1}
             label={messages.inputMeter}
           />
-          <span className="text-muted-foreground tabular-nums">
+          <span className="tabular-nums">
             <Value loading={loading}>
               {`${format.bytes(used ?? 0)} / ${format.bytes(most ?? 0)}`}
             </Value>
           </span>
         </div>
         <KeyValueList
+          variant="grid"
+          className={FACTS}
           items={[
             {
               label: messages.outputs,
@@ -283,8 +283,6 @@ export interface AgentsNowCardProps {
    * for a viewer's own; undefined while it is read.
    */
   readonly agents: readonly AgentNow[] | undefined;
-  /** False leaves the lines out, which `/v1/sessions/counts` does not tell. */
-  readonly lines?: boolean;
   /**
    * False for an api from before the counts: it lists the waiting agents
    * alone, so none listed does not say that none works.
@@ -298,12 +296,11 @@ export interface AgentsNowCardProps {
 }
 
 /**
- * Each agent's sessions now, and what of it waits in a line: sessions for a
- * seat, model calls for the model's provider.
+ * Each agent's sessions now and, while any waits in a line, what of it does:
+ * sessions for a seat, model calls for the model's provider.
  */
 export function AgentsNowCard({
   agents,
-  lines: showsLines = true,
   counted,
   agentLink,
 }: AgentsNowCardProps): JSX.Element {
@@ -328,10 +325,12 @@ export function AgentsNowCard({
             },
           ],
     );
+  const showsLines = agents?.some((row) => waits(row).length > 0) ?? false;
   return (
     <UsageCard
       card="agentsNow"
       title={messages.title}
+      aside={<ItemCount count={agents?.length} countLabel={undefined} />}
       note={counted ? messages.note : undefined}
     >
       <TableContainer label={messages.title}>

@@ -452,8 +452,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       findings: {
         most_time: "시간을 가장 많이 쓴 도구",
-        fails_often: "자주 실패하는 도구",
-        slowest: "가장 느린 도구",
+        fails_often: "실패율이 가장 높은 도구",
+        slowest: "가장 오래 걸리는 도구",
         detail: {
           most_time: (total) => `합친 시간 ${total}`,
           fails_often: (rate) => `실패율 ${rate}`,
@@ -639,8 +639,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       findings: {
         most_time: "最も時間を使ったツール",
-        fails_often: "失敗が多いツール",
-        slowest: "最も遅いツール",
+        fails_often: "失敗率が最も高いツール",
+        slowest: "最も時間がかかるツール",
         detail: {
           most_time: (total) => `合計時間 ${total}`,
           fails_often: (rate) => `失敗率 ${rate}`,
@@ -829,8 +829,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       findings: {
         most_time: "Most time spent",
-        fails_often: "Fails most often",
-        slowest: "Slowest",
+        fails_often: "Highest failure rate",
+        slowest: "Longest per call",
         detail: {
           most_time: (total) => `Total time ${total}`,
           fails_often: (rate) => `Failure rate ${rate}`,

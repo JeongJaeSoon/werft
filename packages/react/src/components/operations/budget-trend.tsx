@@ -14,7 +14,7 @@ import { OPERATIONS_MESSAGES } from "./messages.ts";
 import { Box, Value } from "./placeholders.tsx";
 import { UsageCard } from "./usage-card.tsx";
 import { USAGE_COST_TREND_MESSAGES } from "./usage-cost-trend-messages.ts";
-import { dollarAxis, monthDay, TrendLine } from "./usage-trend.tsx";
+import { dollarAxis, LineKey, monthDay, TrendLine } from "./usage-trend.tsx";
 
 const DAY_MS = 86_400_000;
 const NAMED = 4;
@@ -219,18 +219,7 @@ export function BudgetTrendCard({
               <ul className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-caption text-muted-foreground">
                 {lines.map((line) => (
                   <li key={line.id} className="flex min-w-0 items-center gap-2">
-                    <svg
-                      aria-hidden="true"
-                      viewBox="0 0 28 2"
-                      className="h-0.5 w-7 flex-none"
-                    >
-                      <path
-                        d="M0 1H28"
-                        className={line.stroke}
-                        strokeWidth={2}
-                        strokeDasharray={line.dash}
-                      />
-                    </svg>
+                    <LineKey stroke={line.stroke} dash={line.dash} />
                     <span className="wrap-anywhere">{line.name}</span>
                   </li>
                 ))}

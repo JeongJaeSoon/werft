@@ -406,6 +406,7 @@
     "/v1/usage/tools?scope=installation&since=2026-11-17T00%3A00%3A00.000Z&until=2026-12-17T00%3A00%3A00.000Z": {
       "status": 200,
       "json": {
+        "refreshed_at": "2026-12-16T05:06:00.000Z",
         "tools": [
           {"name":"Read","calls":9240,"failed":38,"total_ms":231000,"median_ms":12,"max_ms":2100,"description":null},
           {"name":"Bash","calls":4812,"failed":211,"total_ms":9214000,"median_ms":840,"max_ms":118400,"description":null},

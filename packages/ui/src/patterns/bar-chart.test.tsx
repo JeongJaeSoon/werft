@@ -396,6 +396,11 @@ describe("BarChart", () => {
         expect(right - left).toBeGreaterThanOrEqual(width);
   });
 
+  test("한글과 가나는 12px로 세어 시각 라벨이 서로 붙지 않는다", () => {
+    for (const label of ["오후", "午後"])
+      expect(xLabelBoxes([label], [0], "band", 100)).toEqual([[38, 62]]);
+  });
+
   test("x 라벨은 끝에서부터 같은 간격으로 고른다(플롯 379)", () => {
     const days = DATA.map((datum) => day(datum.x));
     expect(fittedLabelIndexes(days, "point", 379)).toEqual([5, 11, 17, 23, 29]);

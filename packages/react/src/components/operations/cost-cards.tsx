@@ -5,10 +5,8 @@ import type {
   UsageSummaryResponse,
 } from "@werft-ai/contracts";
 import {
-  Avatar,
   ItemCount,
   KeyValueList,
-  personInitials,
   Table,
   TableBody,
   TableCell,
@@ -25,6 +23,7 @@ import { useWerft } from "../../provider.tsx";
 import { shortSessionId } from "../session/session-overview.tsx";
 import { COST_CARDS_MESSAGES } from "./cost-cards-messages.ts";
 import { OPERATIONS_MESSAGES } from "./messages.ts";
+import { PersonName } from "./person-name.tsx";
 import { Rows, Value } from "./placeholders.tsx";
 import { RUNNING_NOW_MESSAGES } from "./running-now-messages.ts";
 import { UsageCard } from "./usage-card.tsx";
@@ -232,16 +231,7 @@ export function CostliestSessionsCard({
                       </TableCell>
                       <TableCell>
                         {person ? (
-                          <span className="flex min-w-0 items-center gap-2">
-                            <Avatar
-                              initials={personInitials(person.display_name)}
-                              photo={person.photo_url ?? undefined}
-                              className="size-5"
-                            />
-                            <span className="truncate">
-                              {person.display_name}
-                            </span>
-                          </span>
+                          <PersonName person={person} />
                         ) : (
                           words.byAgent
                         )}

@@ -154,8 +154,13 @@ const NARROW = new Map([
   [":", 3.4],
   [".", 3.4],
 ]);
+// Hangul, kana and Han take the whole 12px.
+const WIDE = /[\u3000-\u9fff\uac00-\ud7a3]/;
 const labelWidth = (label: string) =>
-  [...label].reduce((sum, char) => sum + (NARROW.get(char) ?? 7), 0);
+  [...label].reduce(
+    (sum, char) => sum + (NARROW.get(char) ?? (WIDE.test(char) ? 12 : 7)),
+    0,
+  );
 const LABEL_GAP = 8;
 
 /** A bar's label centres under its bar; a line's first and last end at the plot's edges. */

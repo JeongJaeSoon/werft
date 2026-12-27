@@ -56,7 +56,6 @@ function ViewerAgentsNow() {
     <AgentsNowCard
       agents={counts.data?.agents}
       counted={true}
-      lines={false}
       agentLink={agentLink}
     />
   );
@@ -107,12 +106,6 @@ function InstallationNow() {
             <div id={SEATS_ID} className="flex scroll-mt-4 flex-col">
               <QueueHistoryChart
                 history={flow?.history}
-                seats={
-                  limits && {
-                    used: limits.usage.execution_slots_used,
-                    limit: limits.limits.execution_slot_limit,
-                  }
-                }
                 span={span}
                 onSpanChange={setSpan}
               />

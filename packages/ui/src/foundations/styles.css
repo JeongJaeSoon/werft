@@ -137,6 +137,8 @@
    * the words keep the title's edge. The thin line under a row is drawn, not a
    * border, so it can end where the words end, and it gives way to a ground on
    * either side of it. A phone's stacked rows keep their own line (table.tsx).
+   * A card whose table goes edge to edge sets --werft-table-line-inset and
+   * --werft-table-row-radius to 0.
    */
   @media (min-width: 48rem) {
     [data-slot="table-container"]:not([data-framed])
@@ -154,18 +156,37 @@
         background-size: 100% 1px;
       }
       > :first-child {
-        background-position-x: var(--werft-table-padding-x);
+        background-position-x: var(
+          --werft-table-line-inset,
+          var(--werft-table-padding-x)
+        );
       }
       > :last-child {
-        background-size: calc(100% - var(--werft-table-padding-x)) 1px;
+        background-size: calc(
+            100% -
+            var(--werft-table-line-inset, var(--werft-table-padding-x))
+          )
+          1px;
       }
       > td:first-child {
-        border-start-start-radius: var(--werft-radius-row);
-        border-end-start-radius: var(--werft-radius-row);
+        border-start-start-radius: var(
+          --werft-table-row-radius,
+          var(--werft-radius-row)
+        );
+        border-end-start-radius: var(
+          --werft-table-row-radius,
+          var(--werft-radius-row)
+        );
       }
       > td:last-child {
-        border-start-end-radius: var(--werft-radius-row);
-        border-end-end-radius: var(--werft-radius-row);
+        border-start-end-radius: var(
+          --werft-table-row-radius,
+          var(--werft-radius-row)
+        );
+        border-end-end-radius: var(
+          --werft-table-row-radius,
+          var(--werft-radius-row)
+        );
       }
     }
     [data-slot="table-container"]:not([data-framed])

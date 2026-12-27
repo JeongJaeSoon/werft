@@ -209,7 +209,6 @@ export {
 export {
   UsageToolCallsCard,
   type UsageToolCallsCardProps,
-  type UsageToolCallsView,
 } from "./operations/usage-tool-calls.tsx";
 export { ReceiptLink, type ReceiptLinkProps } from "./receipt/receipt-link.tsx";
 export {

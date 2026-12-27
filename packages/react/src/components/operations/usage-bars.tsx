@@ -278,6 +278,8 @@ export interface UsageBarsProps {
   readonly few?: boolean | undefined;
   /** The last bar's date even while it is counted, where the page has no other. */
   readonly dated?: boolean | undefined;
+  /** More of a bar, after its amount in its tooltip. */
+  readonly detail?: ((row: UsageRow) => string) | undefined;
 }
 
 /**
@@ -295,6 +297,7 @@ export function UsageBars({
   tall,
   few,
   dated = false,
+  detail,
 }: UsageBarsProps): JSX.Element {
   const { locale } = useWerft();
   const messages = USAGE_COST_TREND_MESSAGES[locale];
@@ -320,6 +323,7 @@ export function UsageBars({
       [
         row.label,
         measure.text(row.total),
+        ...(detail ? [detail(row)] : []),
         ...(row.open ? [messages.counting] : []),
         ...(row.unreported ? [messages.partial] : []),
       ].join(" · "),

@@ -44,9 +44,6 @@ export const rawUiValuesAllowlist: RawUiCounts = {
   "packages/react/src/components/operations/placeholders.tsx": {
     "raw-length": 1,
   },
-  "packages/react/src/components/operations/queue-history.tsx": {
-    "raw-length": 1,
-  },
   "packages/react/src/components/operations/slot-use.tsx": { "raw-length": 1 },
   "packages/react/src/components/operations/tool-calls.tsx": {
     "raw-length": 2,
