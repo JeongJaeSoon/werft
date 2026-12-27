@@ -22,8 +22,9 @@ test("each place that decides on a channel's stored sharing alone is one of thes
     "packages/adapters/chat/slack/src/slack-session-place.ts": 1,
     "packages/db/src/surface/shared-channel-sql.ts": 2,
     "packages/db/src/surface/session-slack-place.ts": 2,
-    "packages/db/src/surface/surface-bindings.ts": 1,
-    // Listening to every message is off in a shared channel, always.
+    // The other of its two: the agent's own account is off there, always.
+    "packages/db/src/surface/surface-binding-record.ts": 2,
+    // So is listening to every message.
     "packages/db/src/conversations/conversation-call-store.ts": 1,
     "packages/db/src/conversations/judgment-buffer.ts": 1,
     "packages/db/src/surface/channel-introduction-turns.ts": 1,
@@ -32,8 +33,6 @@ test("each place that decides on a channel's stored sharing alone is one of thes
     "packages/db/src/surface/slack-channel-notices.ts": 1,
     "packages/db/src/surface/surface-binding-listen.ts": 1,
     "packages/platform/src/surface/surface-binding-service.ts": 2,
-    // So is the agent's own account.
-    "packages/db/src/surface/surface-binding-record.ts": 1,
     // What was said elsewhere, a budget or a personal session is not told
     // there, nor work moved from there.
     "packages/adapters/chat/slack/src/slack-start-refusals.ts": 1,

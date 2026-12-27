@@ -68,7 +68,6 @@ import {
 import { heardListen, insertDmBindingRow } from "./dm-rows.ts";
 import { externalSharingRecords } from "./external-sharing.ts";
 import { closeWaitingOf, removeGoneBinding } from "./gone-bindings.ts";
-import { workspaceSharedChannelUses } from "./shared-channel-use.ts";
 import {
   noteOf,
   noteUntimedLeave,
@@ -77,7 +76,6 @@ import {
 import { tellChannelNowPublic } from "./slack-channel-notices.ts";
 import {
   ACTIVE_OR_LEFT,
-  agentAccountWrite,
   channelOf,
   clearOtherHomes,
   bindingColumns as columns,
@@ -88,6 +86,7 @@ import {
   type SaveInput,
   savedOver,
   settingsOver,
+  switchesWrite,
   webListenChange,
   writeReceipt,
 } from "./surface-binding-record.ts";
@@ -186,15 +185,8 @@ async function save(
       const settings = settingsOver(input, current);
       if (!settings) return NEVER_BOUND;
       const { mode, home, ceiling } = settings;
-      const account = agentAccountWrite(input.agentAccount, current);
-      if (account === "external_shared") return { outcome: account };
-      const { sharedTools, sharedFiles } = input;
-      if (sharedTools || sharedFiles) {
-        if (!current?.externalShared) return { outcome: "not_shared" };
-        const allowed = await workspaceSharedChannelUses(tx, workspaceId);
-        if ((sharedTools && !allowed.tools) || (sharedFiles && !allowed.files))
-          return { outcome: "workspace_off" };
-      }
+      const switches = await switchesWrite(tx, workspaceId, input, current);
+      if ("outcome" in switches) return switches;
       const isLeft = current?.status === "left";
       // A channel Slack deleted stays inactive through any save: only a join
       // of the bot shows it is there after all.
@@ -231,9 +223,7 @@ async function save(
         ...(input.reportMode === undefined
           ? {}
           : { reportMode: input.reportMode }),
-        ...account,
-        ...(sharedTools === undefined ? {} : { sharedTools }),
-        ...(sharedFiles === undefined ? {} : { sharedFiles }),
+        ...switches,
         home,
         ceilingActions: [...ceiling.actions],
         ceilingDisclosure: ceiling.disclosure,

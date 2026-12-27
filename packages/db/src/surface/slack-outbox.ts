@@ -153,6 +153,7 @@ import {
 import { calledMembers } from "./called-people.ts";
 import { askedInOrigin, underEarlierLink } from "./code-channel-links.ts";
 import {
+  cardStanding,
   detachLinks,
   linkDetached,
   maySendNow,
@@ -190,7 +191,6 @@ import {
   slackTurnNoteColumns,
   turnRequesterId,
 } from "./session-slack-place.ts";
-import { callsTurnedOff } from "./shared-channel-sql.ts";
 import { SLACK_OUTBOX_APP_DELETED } from "./slack-app-close.ts";
 import { channelLeft, channelNotWaiting } from "./slack-channel-left.ts";
 import {
@@ -552,10 +552,7 @@ function createPostgresSlackCardSettleStore(
             json_build_object('agentId', st.agent_id, 'installationId', st.installation_id) AS install,
             st.dedupe_key, st.body, st.settle_rendered, st.settle_uncertain_rev,
             st.settle_uncertain_latest_at IS NOT NULL AS uncertain, pick.inherited, st.settle_attempts,
-            NOT ${stillShared(db, sql.raw("st"))}
-              OR ${callsTurnedOff(sql`st.installation_id`, sql`st.channel_id`)}
-              AS detached,
-            ${toldPlaceOf("st")} AS told,
+            ${cardStanding(db, "st")},
             ${aiLabelOf("st")} AS ai_label,
             ${conversationScopeOf(sql`st.session_id`, sql`st.installation_id`)} AS conversation_scope`),
       );

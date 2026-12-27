@@ -18,6 +18,7 @@ import type { Database } from "../queries.ts";
 import { surfaceBindings } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { bindingModeRead } from "./dm-rows.ts";
+import { workspaceSharedChannelUses } from "./shared-channel-use.ts";
 
 // The statuses a deletion or a lost channel changes: a binding in use, one
 // waiting, one the bot left. A revoked, gone or legacy row stays.
@@ -139,24 +140,43 @@ export const agentAccountOn = () => sql<boolean>`(
     false))`;
 
 /**
- * The switch as a save writes it: unsent keeps the channel's (a new row is
- * set by no one), and it is never turned on where Slack last said
- * another organization shares the channel. Turning it on is the one thing that
- * ends a pause a guest caused; any other save leaves the pause as it is.
+ * The channel's switches as a save writes them; an unsent one keeps what the
+ * channel has (a new row is set by no one). The agent account is never turned
+ * on where Slack last said another organization shares the channel, and turning
+ * it on is the one thing that ends a pause a guest caused. Connected tools and
+ * files are turned on only there, and only as far as the workspace allows.
  */
-export function agentAccountWrite(
-  sent: boolean | undefined,
+export async function switchesWrite(
+  tx: Database,
+  workspaceId: string,
+  sent: Pick<SaveInput, "agentAccount" | "sharedTools" | "sharedFiles">,
   current: { externalShared: boolean } | undefined,
-):
-  | { agentAccount?: boolean; agentAccountGuestPausedAt?: null }
-  | "external_shared" {
-  if (sent === true && current?.externalShared === true) {
-    return "external_shared";
+): Promise<
+  | {
+      agentAccount?: boolean;
+      agentAccountGuestPausedAt?: null;
+      sharedTools?: boolean;
+      sharedFiles?: boolean;
+    }
+  | { outcome: "external_shared" | "not_shared" | "workspace_off" }
+> {
+  const { agentAccount, sharedTools, sharedFiles } = sent;
+  if (agentAccount && current?.externalShared === true) {
+    return { outcome: "external_shared" };
   }
-  if (sent === true) {
-    return { agentAccount: true, agentAccountGuestPausedAt: null };
+  if (sharedTools || sharedFiles) {
+    if (!current?.externalShared) return { outcome: "not_shared" };
+    const allowed = await workspaceSharedChannelUses(tx, workspaceId);
+    if ((sharedTools && !allowed.tools) || (sharedFiles && !allowed.files)) {
+      return { outcome: "workspace_off" };
+    }
   }
-  return sent === undefined ? {} : { agentAccount: sent };
+  return {
+    ...(agentAccount === undefined ? {} : { agentAccount }),
+    ...(agentAccount ? { agentAccountGuestPausedAt: null } : {}),
+    ...(sharedTools === undefined ? {} : { sharedTools }),
+    ...(sharedFiles === undefined ? {} : { sharedFiles }),
+  };
 }
 
 type ReceiptOperation =

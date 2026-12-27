@@ -31,6 +31,7 @@ import {
   closingReportMode,
 } from "./link-posting.ts";
 import { sessionNoticeLocale } from "./notice-locale.ts";
+import { callsTurnedOff } from "./shared-channel-sql.ts";
 import { channelReadByMembersNow } from "./slack-channel-left.ts";
 import { reopenSlackRequestMarks } from "./slack-request-marks.ts";
 
@@ -86,6 +87,18 @@ export const toldPlaceOf = (name: OutboxRowName) => {
     CASE WHEN ${row}.kind = 'approval_dm' THEN split_part(${row}.dedupe_key, ':', 4)
       ELSE ts.created_by_user_id::text END)
   ${fromToldSession(name)})`;
+};
+
+/**
+ * What a card edited in place is told of where row `name` stands: `detached`,
+ * for a thread no longer its session's or a shared channel with calls turned
+ * off, and `told` (`toldPlaceOf`).
+ */
+export const cardStanding = (db: Database, name: OutboxRowName) => {
+  const row = sql.raw(name);
+  return sql`NOT ${stillShared(db, row)}
+    OR ${callsTurnedOff(sql`${row}.installation_id`, sql`${row}.channel_id`)}
+    AS detached, ${toldPlaceOf(name)} AS told`;
 };
 
 /**

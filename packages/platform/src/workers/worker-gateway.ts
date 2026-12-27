@@ -55,7 +55,6 @@ import {
   EGRESS_TURN_STOPPED_REASON,
   ENGINE_COAUTHOR_EMAILS,
   GITHUB_MCP_SERVER,
-  githubRefusalStatus,
   IMAGE_GIT_AUTHOR,
   MAX_RESTORE_CONFIGS,
   type RuntimeKind,
@@ -69,8 +68,6 @@ import {
   type AuthorizationPolicy,
   type CallerLimitDimension,
   callerLimitedMessage,
-  SHARED_TOOLS_HINTS,
-  type SharedToolsRefusal,
 } from "../access-control/index.ts";
 import {
   hashJudgmentToken,
@@ -197,6 +194,11 @@ import {
   egressTrustForClaim,
 } from "./egress-trust-wire.ts";
 import { finalizeAnswer } from "./finalize-answer.ts";
+import {
+  type ConnectedToolsRefusal,
+  githubRefused,
+  requireConnectedTools,
+} from "./github-refusals.ts";
 import {
   type ImagePackagesDeps,
   imagePackagesCalls,
@@ -535,12 +537,8 @@ export function createWorkerGateway(
       store: GitHubPackagesStore;
       upstreams?: Partial<Record<GitHubPackagesRegistry, string>>;
     };
-    // Why the attempt may not clone, fetch or read GitHub's packages for the
-    // channel its session is in; null when it may. Absent, no channel does.
-    connectedToolsRefusal?: (attempt: {
-      sessionId: string;
-      attemptId: string;
-    }) => Promise<SharedToolsRefusal | null>;
+    // Absent, no channel keeps GitHub's credential from an attempt.
+    connectedToolsRefusal?: ConnectedToolsRefusal;
     // Absent, a session keeps the title cut from its first message.
     titles?: { store: SessionTitleStore; titler: SessionTitler };
     // Absent, a metered call's token is refused like any unknown one. A gate
@@ -1234,30 +1232,7 @@ export function createWorkerGateway(
 
   const { marked, heldPublic } = createUpstreamMarking(deps);
 
-  function githubRefused(
-    reason: GitHubGateError["reasonCode"] | SharedToolsRefusal,
-    message = `GitHub work refused: ${reason}`,
-  ): never {
-    throw new WorkerGatewayError(
-      githubRefusalStatus(reason),
-      "GITHUB_REFUSED",
-      message,
-      false,
-      undefined,
-      reason,
-    );
-  }
-
   const accessed = egressAccessRecorder(deps.recordEgressAccess);
-
-  /** Refuses GitHub's credential where the session's channel keeps it off. */
-  async function requireConnectedTools(attempt: {
-    sessionId: string;
-    attemptId: string;
-  }): Promise<void> {
-    const refused = (await deps.connectedToolsRefusal?.(attempt)) ?? null;
-    if (refused !== null) githubRefused(refused, SHARED_TOOLS_HINTS[refused]);
-  }
 
   // Another repository is reached only with the gate's own token: the gate
   // decides whether the session's release still lets it, so a
@@ -2107,7 +2082,7 @@ export function createWorkerGateway(
             "GitHub Packages are not served here",
           );
         }
-        await requireConnectedTools(result);
+        await requireConnectedTools(deps.connectedToolsRefusal, result);
         const decision = await decideGitHubPackages({
           sessionId: result.sessionId,
           attemptId: result.attemptId,
@@ -2278,7 +2253,7 @@ export function createWorkerGateway(
           ),
         );
       }
-      await requireConnectedTools(result);
+      await requireConnectedTools(deps.connectedToolsRefusal, result);
       // A session started without a repository reaches only the ones it
       // attached.
       if (result.repository === null) {

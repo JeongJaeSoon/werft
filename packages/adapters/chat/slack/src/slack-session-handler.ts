@@ -2135,12 +2135,9 @@ export function createSlackSessionHandler(
         return deps.slack.channelKind(botToken, event.channel);
       }
       const askedAt = new Date();
-      const { kind, ...shares } = await deps.slack.channelPlace(
-        botToken,
-        event.channel,
-      );
-      heard = { ...shares, askedAt };
-      return kind;
+      const place = await deps.slack.channelPlace(botToken, event.channel);
+      heard = { ...place, askedAt };
+      return place.kind;
     };
     const eventKind =
       event.channel_type !== undefined
