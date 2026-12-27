@@ -1,5 +1,5 @@
 import { type PendingRequest, WORKSPACE_ROOT } from "@werft-ai/contracts";
-import { CodeBlock, KeyValueList } from "@werft-ai/ui";
+import { CodeBlock, KeyValueList, Text } from "@werft-ai/ui";
 import type { JSX } from "react";
 
 import { inputText } from "./input-text.ts";
@@ -31,6 +31,34 @@ const folderText = (folder: string | null, names: FolderNames) =>
     : folder === WORKSPACE_ROOT
       ? names.root
       : folder;
+
+/**
+ * The folder the call was made in, for a card or a row that folds its input:
+ * who allows it reads it without opening that. Its `InputView` is then given
+ * no `folder` name, so it is not said twice.
+ */
+export function FolderLine({
+  request,
+  names,
+}: {
+  readonly request: PermissionRequest;
+  readonly names: InputViewNames;
+}): JSX.Element | null {
+  const folder = request.summary?.folder;
+  if (folder === undefined || names.folder === undefined) return null;
+  return (
+    <Text
+      variant="meta"
+      data-slot="folder-line"
+      className="[overflow-wrap:anywhere]"
+    >
+      {names.folder.label}{" "}
+      <span className="text-foreground">
+        {folderText(folder, names.folder)}
+      </span>
+    </Text>
+  );
+}
 
 /**
  * A tool request's input: its values by name, then the raw input, because the

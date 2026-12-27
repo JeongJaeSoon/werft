@@ -483,7 +483,7 @@ Choose one of two actions depending on whether an active turn must stop immediat
 
 When the three things below happen 10 times in all within 10 minutes in one session, the agent's Slack app sends a direct message to every administrator of that agent who has linked a Slack account. It sends at most one per 10 minutes for the same session.
 
-- Blocked outbound connections
+- Blocked outbound connections: calls to the same address within 5 seconds count once.
 - Tool calls refused by a rule rather than a person: a tool that is not on the allow list, and a call the `auto` mode check blocked. A call a person denied on its card, and one that expired without an answer, do not count.
 - Values masked in the session's records because they look like a secret
 
