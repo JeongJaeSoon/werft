@@ -205,6 +205,8 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   installation_config: "key value",
   isolation_checks: "fingerprint reason_codes details node pod_uid",
   outcome_refresh_quotas: "quota_key",
+  package_advisory_list: "sha256",
+  package_versions: "registry name version",
   pending_deletion_records: "record_id body",
   repository_docker_notices: "repository_id config_commit",
   slack_outbox_rate_blocks: "scope",

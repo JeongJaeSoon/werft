@@ -383,6 +383,9 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
       git_commit)
     VALUES (${id}, 'other-app', ${randomBytes(20).toString("hex")})`);
   await db.execute(sql`
+    INSERT INTO session_package_versions (session_id, registry, name, version)
+    VALUES (${id}, 'npm', 'left-pad', '1.3.0')`);
+  await db.execute(sql`
     INSERT INTO session_stops (session_id, idempotency_key, cancelled)
     VALUES (${id}, ${randomUUID()}, 0)`);
   await db.execute(sql`
