@@ -9,7 +9,7 @@ import {
 export const OWN_ACCOUNT_TOOL = "needs_own_account";
 
 const DESCRIPTION = [
-  "Use this when what the person asked for needs a service you have no tools for here, such as their calendar or mail. Some MCP servers can be used in this channel only with the account of the person asking. Call it before you say that you cannot reach a service, and also when they ask for the same thing again.",
+  "Use this when what the person asked for needs a service you have no tools for here, such as their calendar, mail, notes or documents. Some MCP servers can be used in this channel only with the account of the person asking. Call it before you say that you cannot reach something of theirs or did not find it, and also when they ask for the same thing again.",
   "Call it without `server` to see which ones, then again with the one you need. After this turn Werft asks that person privately, does the work with their account and shows them the answer. Do not call it for work you can do with the tools you have.",
   "Everyone in the channel reads your answer. Never name the service there or say that an account, a connection or a confirmation is needed: Werft tells the thread whom it waits for.",
 ].join("\n\n");

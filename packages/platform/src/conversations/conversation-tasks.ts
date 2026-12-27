@@ -21,6 +21,7 @@ import {
   type Caller,
   SessionServiceError,
 } from "../access-control/index.ts";
+import { LANGUAGE_NAMES } from "../agents/index.ts";
 import {
   repositoryIdOf,
   type SessionCatalogView,
@@ -34,6 +35,7 @@ import type {
   SessionLinkRecord,
   SessionLinkStore,
 } from "../surface/ports/session-link-store.ts";
+import { textLanguage } from "../text-language.ts";
 import type { AnswerParts, AskedWords } from "./answer-words.ts";
 import type { ChannelReadGate } from "./channel-read-gate.ts";
 import { messageOrigin } from "./message-origin.ts";
@@ -579,16 +581,28 @@ export function draftBlock(draft: { goal: string; doneWhen?: string }) {
 
 /** What a task a woken turn opens starts with, before the turn's own draft. */
 const WOKEN_TASK_LINE =
-  "Your task. No one asked just now: you came back by yourself to what someone asked for in this thread, and found this work to do. To change a pull request that is already open, push your commits to its own branch, and to one somebody else opened only when the task below names it as the one to change. Where that branch does not take your push, open a new pull request instead, and say in it and in your answer why, and which one it is for.";
+  "Your task. No one asked just now: you came back by yourself to what someone asked for in this thread, and found this work to do.";
 
 const wokenTaskMessage = (draft: ConversationTaskDraft) =>
   `${WOKEN_TASK_LINE}\n${draftBlock(draft)}`;
 
 /**
+ * Which language the person wrote in, said after a reading that may be in
+ * another: a model answered in the reading's. None when their words do not say.
+ */
+function writtenIn(requestText: string): string {
+  const language = textLanguage(requestText);
+  if (language === null) return "";
+  const name = LANGUAGE_NAMES[language];
+  return `\n\nThe person wrote in ${name}. Write to them in ${name}, whatever language the reading above is in, unless your settings or your instructions name another language to answer in, or they write to you in another.`;
+}
+
+/**
  * The task's first message: the person's words, then how the conversation
  * read them and, where a search was part of it, when that was and in which
- * channels. The reading is left out when it would take the message past a
- * session message's size, so the task still opens.
+ * channels, and the language of their words. The reading is left out when it
+ * would take the message past a session message's size, so the task still
+ * opens.
  */
 export function withReading(
   requestText: string,
@@ -596,7 +610,7 @@ export function withReading(
   found: AnswerChannelsRead | null,
   leftOut: () => void,
 ) {
-  const message = `${requestText}\n\nHow the conversation read the request above. The person's own words win wherever this differs from them:\n${draftBlock(draft)}${found === null ? "" : `\n\n${foundNote(found)}`}`;
+  const message = `${requestText}\n\nHow the conversation read the request above. The person's own words win wherever this differs from them:\n${draftBlock(draft)}${found === null ? "" : `\n\n${foundNote(found)}`}${writtenIn(requestText)}`;
   if (fitsSessionMessage(message)) return message;
   leftOut();
   return requestText;

@@ -54,6 +54,7 @@ import {
 } from "../packages/contracts/src/index.ts";
 import { describeTools } from "../packages/platform/src/action/tools/dispatch.ts";
 import { trustedGitHubTools } from "../packages/platform/src/catalog/index.ts";
+import { conversationAgentText } from "../packages/platform/src/conversations/agent-words.ts";
 import { withReading } from "../packages/platform/src/conversations/conversation-tasks.ts";
 import { textLanguage } from "../packages/platform/src/text-language.ts";
 import {
@@ -542,7 +543,13 @@ async function converse(scene: Scene, model: string, budget: number) {
   } as unknown as Parameters<typeof turnInstructions>[0];
   try {
     const stage = await runStage(
-      `${conversationInstructions(AGENT)}\n\n[now] ${scene.asks}`,
+      `${conversationInstructions(
+        conversationAgentText({
+          name: "Werft",
+          agentsMd: AGENT,
+          language: null,
+        }),
+      )}\n\n[now] ${scene.asks}`,
       {
         cwd: root,
         env: { ...sceneEnv(root), CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" },
