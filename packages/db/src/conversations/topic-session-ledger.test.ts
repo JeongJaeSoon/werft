@@ -17,6 +17,7 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { removeAllRecords } from "../testing/conversation-records.ts";
 import { conversationTurnQueueFixture } from "../testing/conversation-turn-queue.ts";
 import { turnReported, turnTaken } from "../testing/topic-turn-rows.ts";
 import { deleteTopicContents } from "./topic-contents.ts";
@@ -190,6 +191,14 @@ describe("the topic session ledger in the database", () => {
       [recent.entry.topicId, out.entry.topicId].sort(),
     );
     expect(await ledger().read(unreported.entry.topicId)).toBeNull();
+  });
+
+  test("a channel's rows go as its conversation's records are deleted", async () => {
+    await db.delete(sessions);
+    const { turn } = await kept();
+    await kept();
+    await removeAllRecords(db, turn.scope.conversation_id);
+    expect(await db.$count(sessions)).toBe(0);
   });
 
   test("a topic's row goes as its contents are deleted, and a workspace's rows with its turns; another topic's stays", async () => {
