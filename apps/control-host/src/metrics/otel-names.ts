@@ -195,6 +195,10 @@ export const OTEL_METRICS = {
     name: "werft.model_call.days_unlike",
     unit: "{read}",
   },
+  api_db_connection_wait_seconds: {
+    name: "werft.api.db_connection.wait",
+    unit: "s",
+  },
 } as const satisfies Record<string, { name: string; unit: string }>;
 
 export type FamilyName = keyof typeof OTEL_METRICS;
