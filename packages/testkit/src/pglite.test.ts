@@ -373,18 +373,42 @@ describe("a migrated database used again", () => {
       const started = await answer(first, STARTED);
       const before = await answer(first, look);
       await first.exec(leave);
-      expect(await answer(first, look)).not.toEqual(before);
+      const left = await answer(first, look);
+      expect(left).not.toEqual(before);
       await first.close();
 
       const next = await migratedPGlite();
       try {
         expect(await answer(next, STARTED)).toEqual(started);
         expect(await answer(next, look)).toEqual(before);
+        // The same transaction and file numbers are given out again here.
+        await next.exec(leave);
+        expect(await answer(next, look)).toEqual(left);
       } finally {
         await next.close();
       }
     },
   );
+
+  // What a statement reads comes from memory, so none above sees a file.
+  test("has the files it was opened with, byte for byte", async () => {
+    const files = async (client: PGlite) =>
+      Bun.hash(await (await client.dumpDataDir("none")).arrayBuffer());
+    const first = await migratedPGlite();
+    const before = await files(first);
+    await first.exec(
+      "UPDATE settings_generation SET generation = generation + 1",
+    );
+    await first.exec("CHECKPOINT");
+    expect(await files(first)).not.toBe(before);
+    await first.close();
+    const next = await migratedPGlite();
+    try {
+      expect(await files(next)).toBe(before);
+    } finally {
+      await next.close();
+    }
+  });
 
   // What keeps a database from being handed on at all.
   const SPENT: [
