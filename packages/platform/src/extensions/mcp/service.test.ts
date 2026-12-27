@@ -407,6 +407,18 @@ describe("OAuth", () => {
     );
   });
 
+  test("a callback whose issuer differs by the trailing slash alone connects", async () => {
+    const context = setup();
+    const created = await context.service.create(admin, oauthBody);
+    const started = await context.service.startOAuth(admin, created.id);
+    const server = await context.service.completeOAuth(admin, created.id, {
+      code: "example-code",
+      state: new URL(started.authorization_url).searchParams.get("state") ?? "",
+      iss: `${FAKE_ISSUER}/`,
+    });
+    expect(server.connection.state).toBe("active");
+  });
+
   test("a grant wider than asked for is revoked and not stored", async () => {
     const context = setup({
       remote: {

@@ -74,6 +74,7 @@ import {
   pkcePair,
   registerClient,
   revokeToken,
+  sameIssuer,
   scopeWidens,
   type WorkspaceMcpRemoteDeps,
   WorkspaceMcpRemoteError,
@@ -903,7 +904,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       const { oauth } = flow;
       if (
         body.iss !== undefined
-          ? body.iss !== oauth.issuer
+          ? !sameIssuer(body.iss, oauth.issuer)
           : oauth.issParameterSupported
       ) {
         throw refused(

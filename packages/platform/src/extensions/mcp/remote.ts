@@ -205,6 +205,28 @@ function refuseUnstorable(
 /** The URL without one trailing `/`, as resource identifiers compare. */
 const withoutSlash = (url: string) => url.replace(/\/$/, "");
 
+/**
+ * Whether two issuer identifiers name one authorization server: the same
+ * text, or one trailing `/` apart, as Google writes its own both ways.
+ */
+export const sameIssuer = (a: string, b: string) =>
+  a === b || a === `${b}/` || b === `${a}/`;
+
+/**
+ * What an authorization server needs in the sign-in address beyond the
+ * standard parameters, by issuer. Google hands out a refresh token only for
+ * these two, and without one a connection ends with its first access token.
+ */
+const SIGN_IN_PARAMS: readonly {
+  issuer: string;
+  params: Readonly<Record<string, string>>;
+}[] = [
+  {
+    issuer: "https://accounts.google.com",
+    params: { access_type: "offline", prompt: "consent" },
+  },
+];
+
 /** RFC 9728 / RFC 6750 parameters of a `WWW-Authenticate: Bearer` challenge. */
 export function bearerChallengeOf(header: string | null): {
   resourceMetadata: string | null;
@@ -333,7 +355,7 @@ export async function discover(
       "The authorization server publishes no metadata",
     );
   }
-  if (stringOf(metadata.issuer) !== issuer) {
+  if (!sameIssuer(stringOf(metadata.issuer) ?? "", issuer)) {
     throw fail(
       "issuer_mismatch",
       "The authorization server's metadata names another issuer",
@@ -503,6 +525,12 @@ export function authorizationUrl(input: {
   url.searchParams.set("code_challenge_method", "S256");
   url.searchParams.set("resource", input.pin.resource);
   if (input.pin.scope !== null) url.searchParams.set("scope", input.pin.scope);
+  const extra = SIGN_IN_PARAMS.find((known) =>
+    sameIssuer(known.issuer, input.pin.issuer),
+  );
+  for (const [name, value] of Object.entries(extra?.params ?? {})) {
+    url.searchParams.set(name, value);
+  }
   return url.toString();
 }
 
