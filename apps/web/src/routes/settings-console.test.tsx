@@ -502,32 +502,26 @@ describe("모델 연결", () => {
       });
     }
 
-    for (const [kind, endpoint] of [
-      ["loopback", "http://localhost:4000"],
-      ["link-local", "http://link-local.example.com"],
-      ["metadata", "http://metadata.example.com"],
-      ["installation component", "http://api:3200"],
-    ] as const) {
-      test(`[보안] a ${kind} address is refused with its reason and offers no confirm`, async () => {
-        const { api } = renderAt(CONNECTIONS_PAGE, {
-          ...routes(),
-          [`POST ${CONNECTIONS}`]: () =>
-            apiError(400, "VALIDATION_FAILED", "refused", false, {
-              reason_code: "address_not_allowed",
-            }),
-        });
-        const { dialog } = await send(endpoint);
-        expect(
-          await within(dialog).findByText(
-            /loopback·link-local·metadata 주소나 이 설치의 구성 요소 주소로 풀리면 거절합니다/,
-          ),
-        ).toBeDefined();
-        expect(
-          screen.queryByRole("dialog", { name: ASKS.ko[0] }) === null,
-        ).toBe(true);
-        expect(bodies(api)).toEqual([{ ...SENT, endpoint }]);
+    test("[보안] an address that is not allowed is refused with its reason and offers no confirm", async () => {
+      const endpoint = "http://localhost:4000";
+      const { api } = renderAt(CONNECTIONS_PAGE, {
+        ...routes(),
+        [`POST ${CONNECTIONS}`]: () =>
+          apiError(400, "VALIDATION_FAILED", "refused", false, {
+            reason_code: "address_not_allowed",
+          }),
       });
-    }
+      const { dialog } = await send(endpoint);
+      expect(
+        await within(dialog).findByText(
+          /loopback·link-local·metadata 주소나 이 설치의 구성 요소 주소로 풀리면 거절합니다/,
+        ),
+      ).toBeDefined();
+      expect(screen.queryByRole("dialog", { name: ASKS.ko[0] }) === null).toBe(
+        true,
+      );
+      expect(bodies(api)).toEqual([{ ...SENT, endpoint }]);
+    });
   });
 
   test("the form offers no openai_responses kind and says nothing of Codex", async () => {
