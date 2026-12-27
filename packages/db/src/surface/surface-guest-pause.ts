@@ -1,15 +1,15 @@
 import { randomUUID } from "node:crypto";
 import {
   DEFAULT_USER_LOCALE,
-  SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
+  slackNoticeSaid,
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
-  asWerftNotice,
   type SurfaceBindingRecord,
   type SurfaceGuestPauseChannel,
   type SurfaceGuestPauseStore,
+  surfaceOutboxSaid,
 } from "@werft-ai/platform";
 import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { administers } from "../access-control/index.ts";
@@ -140,16 +140,18 @@ async function enqueueChannelLine(
       agentId: binding.agentId,
       slackAppId: to.slackAppId,
       installationId: binding.installationId,
-      kind: "channel_scope_notice",
+      ...surfaceOutboxSaid({
+        kind: "channel_scope_notice",
+        body: {
+          ...slackNoticeSaid(locale, { message: "agentAccountGuestPaused" }),
+          locale,
+        },
+      }),
       channelId: binding.channelId,
       threadTs: "",
       slackUserId: null,
       sessionId: null,
       sessionLinkId: null,
-      body: asWerftNotice({
-        text: SLACK_NOTICE_MESSAGES[locale].agentAccountGuestPaused,
-        locale,
-      }),
       dedupeKey: `agent-account-paused:${binding.agentId}:${binding.id}:${binding.pausedAt.toISOString()}`,
     })
     .onConflictDoNothing({ target: slackOutbox.dedupeKey });
@@ -244,18 +246,20 @@ export async function enqueueChannelAdminDms(
           agentId: binding.agentId,
           slackAppId: admin.slackAppId,
           installationId: binding.installationId,
-          kind: "agent_admin_dm" as const,
+          ...surfaceOutboxSaid({
+            kind: "agent_admin_dm",
+            body: {
+              ...slackNoticeSaid(locale, { message: notice.message }),
+              locale,
+              ...(notice.under_stop && { under_stop: notice.under_stop }),
+              channels_agent_id: binding.agentId,
+            },
+          }),
           channelId: admin.slackUserId,
           threadTs: "",
           slackUserId: null,
           sessionId: null,
           sessionLinkId: null,
-          body: {
-            text: SLACK_NOTICE_MESSAGES[locale][notice.message],
-            locale,
-            ...(notice.under_stop && { under_stop: notice.under_stop }),
-            channels_agent_id: binding.agentId,
-          },
           // `agentAdminDmHolds` reads the person from the key's third part.
           dedupeKey: `${notice.key}:${binding.agentId}:${admin.userId}:${binding.id}:${notice.at.toISOString()}`,
         };

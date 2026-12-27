@@ -2,6 +2,7 @@ import {
   type ModelCutCause,
   type ReleaseUnappliedReason,
   type ReplacedBase,
+  type SlackNoticeName,
   type StashLeftOut,
   stoppedBackgroundCommands,
   stoppedForSeatHandover,
@@ -50,6 +51,7 @@ export type SessionThreadNotices = {
     input: {
       sessionId: string;
       requestId: string;
+      tells: SlackNoticeName;
       text: string;
       locale: UserLocale;
     },
@@ -93,10 +95,6 @@ export type SessionThreadNotices = {
       releaseId: string;
       reason: ReleaseUnappliedReason;
     },
-  ): Promise<number>;
-  enqueueWorkerImageReplacedNotices(
-    tx: Database,
-    input: { sessionId: string; generation: number },
   ): Promise<number>;
   /**
    * The admins of the agent hear in a direct message that its sessions ran

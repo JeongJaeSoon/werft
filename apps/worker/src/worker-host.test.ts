@@ -1504,7 +1504,7 @@ describe("WorkerHost approvals", () => {
       {
         behavior: "deny",
         message:
-          "The user denied this request. Their reason: Not on this workspace",
+          'The user denied this request. Their reason: "Not on this workspace"',
       },
       {
         behavior: "allow",

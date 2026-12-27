@@ -600,7 +600,7 @@ integration(
         parked.parkedTurnRowId,
       );
       expect(turn.message).toContain(
-        "Bash call: denied. Reason: not on a Friday",
+        'Bash call: denied. Reason: "not on a Friday"',
       );
       expect(
         await flow.db
