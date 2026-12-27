@@ -372,7 +372,22 @@ integration(
       // Run beside the worker, as a person acting while its turn runs.
       during: () => Promise<void> = async () => {},
     ) {
-      const { turn, queueId } = await continuing(sessionId, parkedTurnRowId);
+      return run(
+        sessionId,
+        await continuing(sessionId, parkedTurnRowId),
+        steps,
+        during,
+      );
+    }
+
+    // A new worker claims the session and runs `next`, the park before it.
+    async function run(
+      sessionId: string,
+      next: { turn: typeof turns.$inferSelect; queueId: number },
+      steps: (uuid: string) => FakeStep[],
+      during: () => Promise<void>,
+    ) {
+      const { turn, queueId } = next;
       const launch = await launchSession(flow.db, { sessionId });
       const runtime = new FakeAgentRuntime(
         steps(inputUuid(sessionId, String(turn.sequence), String(queueId))),
@@ -477,19 +492,6 @@ integration(
       });
       const denied = Promise.withResolvers<void>();
       beforeAllowCheck = () => denied.promise;
-      const known = new Set([parked.requestId]);
-      const denyNext = async (what: string) => {
-        const asked = await until(async () => {
-          const rows = await pendingRows(parked.sessionId);
-          return rows.find((row) => !known.has(row.requestId));
-        }, what);
-        known.add(asked.requestId);
-        await answer(parked.sessionId, {
-          request_id: asked.requestId,
-          kind: "permission",
-          action: "deny",
-        });
-      };
       try {
         const resumed = await resume(
           parked.sessionId,
@@ -508,15 +510,24 @@ integration(
             { type: "await-input" },
           ],
           async () => {
-            await denyNext("the call beside it to be asked");
+            const beside = await until(async () => {
+              const rows = await pendingRows(parked.sessionId);
+              return rows.find((row) => row.requestId !== parked.requestId);
+            }, "the call beside it to be asked");
+            await answer(parked.sessionId, {
+              request_id: beside.requestId,
+              kind: "permission",
+              action: "deny",
+            });
             denied.resolve();
-            await denyNext("the call it was given on to be asked again");
           },
         );
-        expect(resumed.runtime.permissionDecisions).toEqual([
-          expect.objectContaining({ behavior: "deny" }),
-          expect.objectContaining({ behavior: "deny" }),
+        expect(resumed.summary.turns).toMatchObject([
+          { turnId: String(resumed.turn.sequence), status: "interrupted" },
         ]);
+        expect(resumed.runtime.permissionDecisions).not.toContainEqual({
+          behavior: "allow",
+        });
       } finally {
         denied.resolve();
         beforeAllowCheck = async () => {};
@@ -586,22 +597,24 @@ integration(
       }
     }, 60_000);
 
-    test("a denial resumes with the turn told so, and leaves no grant: the same call is asked again", async () => {
+    test("a denial after the worker left rests the session with no grant, and a person's word runs on, told what was refused: the same call is asked again", async () => {
       const parked = await parkedOn(DEPLOY);
       const answered = await answer(parked.sessionId, {
         request_id: parked.requestId,
         kind: "permission",
         action: "deny",
-        reason: "not on a Friday",
       });
-      expect(answered).toMatchObject({ resumed: true, waiting_for: 0 });
-      const { turn } = await continuing(
-        parked.sessionId,
-        parked.parkedTurnRowId,
-      );
-      expect(turn.message).toContain(
-        'Bash call: denied. Reason: "not on a Friday"',
-      );
+      expect(answered.resumed ?? false).toBe(false);
+      expect(await receiptStatus(answered.receipt_id)).toEqual({
+        status: "succeeded",
+        error: null,
+      });
+      expect(
+        await flow.db
+          .select()
+          .from(turns)
+          .where(eq(turns.sessionId, parked.sessionId)),
+      ).toHaveLength(1);
       expect(
         await flow.db
           .select()
@@ -609,26 +622,33 @@ integration(
           .where(eq(permissionGrants.sessionId, parked.sessionId)),
       ).toEqual([]);
 
-      const resumed = await resume(
+      const said = await post(`/v1/sessions/${parked.sessionId}/messages`, {
+        message: "deploy it after all",
+        mode: "enqueue",
+      });
+      expect(said.status).toBe(202);
+      const [next] = await flow.db
+        .select({ turn: turns, queueId: queueMessages.id })
+        .from(turns)
+        .innerJoin(queueMessages, eq(queueMessages.turnId, turns.id))
+        .where(eq(turns.sessionId, parked.sessionId));
+      if (!next) throw new Error("no turn for the message");
+
+      const resumed = await run(
         parked.sessionId,
-        parked.parkedTurnRowId,
+        next,
         (uuid) => [
           { type: "await-input" },
           {
             type: "permissions",
             requests: [
-              {
-                ...DEPLOY,
-                requestId: "sdk-again",
-                toolUseId: "toolu_again",
-              },
+              { ...DEPLOY, requestId: "sdk-again", toolUseId: "toolu_again" },
             ],
           },
           { type: "emit", message: result(uuid) },
           { type: "await-input" },
         ],
         async () => {
-          // Asked again: with no grant the call waits on a person.
           const again = await until(async () => {
             const rows = await pendingRows(parked.sessionId);
             return rows.find((row) => row.requestId !== parked.requestId);
@@ -636,21 +656,19 @@ integration(
           await answer(parked.sessionId, {
             request_id: again.requestId,
             kind: "permission",
-            action: "deny",
+            action: "allow",
           });
         },
       );
+      const told = resumed.runtime.inputs[0]?.message ?? "";
+      expect(told).toContain("A person refused these calls of yours");
+      expect(told).toEndWith("deploy it after all");
       expect(resumed.summary.turns).toMatchObject([
-        { turnId: String(turn.sequence), status: "completed" },
+        { turnId: String(next.turn.sequence), status: "completed" },
       ]);
       expect(resumed.runtime.permissionDecisions).toEqual([
-        expect.objectContaining({ behavior: "deny" }),
+        { behavior: "allow" },
       ]);
-      expect(await receiptStatus(answered.receipt_id)).toEqual({
-        status: "succeeded",
-        error: null,
-      });
-      expect(resumed.runtime.inputs[0]?.message ?? "").toContain("denied");
     }, 60_000);
 
     test("a question's chosen option resumes the turn, which is told what was asked and chosen", async () => {
