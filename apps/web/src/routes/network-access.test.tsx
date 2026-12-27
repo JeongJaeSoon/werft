@@ -208,10 +208,10 @@ describe("허용 주소 화면", () => {
         ]),
         locale,
       );
-      const allowed = (await screen.findByText("static.crates.io:443")).closest(
+      const allowed = (await screen.findByText("static.crates.io")).closest(
         "tr",
       );
-      const blocked = screen.getByText("repo1.maven.org:443").closest("tr");
+      const blocked = screen.getByText("repo1.maven.org").closest("tr");
       expect(allowed?.textContent).toContain(opensNothing);
       expect(allowed?.textContent).not.toContain(open);
       expect(blocked?.textContent).toContain(stopsNothing);
