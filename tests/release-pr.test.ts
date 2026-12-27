@@ -49,6 +49,7 @@ const DECIDING = [
   ".github/scripts/changelog-release.ts",
   "apps/docs/src/lib/upgrade-notes.ts",
   "scripts/lib/newest-release.ts",
+  "scripts/lib/release-tags.sh",
 ];
 
 const ACCEPTED = "scripts/lib/worker-protocol-accepted";
@@ -72,7 +73,16 @@ field() {
   jq -n --arg title "$title" --rawfile body "$body" '{number: 7, title: $title, body: $body}' >"$FAKE/pull.json"
 }
 case "$args" in
-  *"/git/ref/tags/"*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+  *"/git/ref/tags/"*)
+    tag="\${args#*/git/ref/tags/}"
+    id="$(git -C "$FAKE/origin.git" rev-parse --verify --quiet "refs/tags/\${tag%% *}")" || {
+      echo "gh: Not Found (HTTP 404)" >&2
+      exit 1
+    }
+    echo "$(git -C "$FAKE/origin.git" cat-file -t "$id") $id" ;;
+  *"/git/tags/"*)
+    id="\${args#*/git/tags/}"
+    git -C "$FAKE/origin.git" for-each-ref --points-at "\${id%% *}" --format='%(*objectname) %(contents)' ;;
   *"/releases?"*) ;;
   *"/actions/workflows/images.yml/runs?"*) cat "$FAKE/running" 2>/dev/null || true ;;
   *"/pulls?state=open&base=main&head=o:release/next"*)
@@ -324,6 +334,8 @@ describe("the number", () => {
         computed: "v1.2.4",
         version: "v1.2.4",
         fragments: [],
+        taken: false,
+        others: [],
       },
       "0123",
       "",
@@ -581,34 +593,60 @@ describe("the release pull request", () => {
     expect(other.out).toBe("release tag: v1.2.4");
   });
 
-  test.each([
-    ["of a version CHANGELOG.md does not list", "v9.9.9"],
-    ["of a listed version, not made by a release run", "v1.2.4"],
-  ])("a tag %s changes no number and stops", (_name, version) => {
-    s.land({ "changelog.d/94S-2.md": fragment("그 밖", "둘") });
-    refreshed();
-    s.edit(tick);
-    if (version === "v1.2.4") s.merge();
-    s.git(s.main, "tag", version);
+  /** A tag somebody pushes, on the first commit unless `at` says another. */
+  const byHand = (version: string, at?: string) => {
+    const first = s.git(s.main, "rev-list", "--max-parents=0", "HEAD");
+    s.git(s.main, "tag", version, at ?? first);
     s.git(s.main, "push", "-q", "origin", version);
-    s.land({ "changelog.d/94S-3.md": fragment("그 밖", "셋") });
-    const [title, head] = [s.pull()?.title, s.head()];
-    const { code, err } = s.refresh();
-    expect(code).toBe(1);
-    expect(err).toContain(version);
-    expect([s.pull()?.title, s.head()]).toEqual([title, head]);
+  };
+
+  test("a tag that is no release changes no number and stops nothing, and is named", () => {
+    s.land({ "changelog.d/94S-2.md": fragment("그 밖", "둘") });
+    byHand("v9.9.9", "HEAD");
+    expect(refreshed()).toContain(
+      "::warning::not counted as a release: v9.9.9: ",
+    );
+    expect(s.pull()?.title).toBe("chore(release): v1.2.4");
+    expect(s.pull()?.body).toContain("`v1.2.3` 다음은 `v1.2.4`");
+    expect(s.pull()?.body).toMatch(/릴리스로 세지 않은.*: `v9\.9\.9`$/m);
+    s.edit(tick);
+    const { code, out, err } = s.check();
+    expect([code, out]).toEqual([0, passes("v1.2.4").out]);
+    expect(err).toContain("::warning::not counted as a release: v9.9.9: ");
   });
 
-  test("a tag no release made stops the release's check too", () => {
+  test("a tag of the next number on another commit stops until a person goes above it", () => {
+    s.land({ "changelog.d/94S-2.md": fragment("그 밖", "둘") });
+    byHand("v1.2.4");
+    refreshed();
+    expect(s.pull()?.title).toBe("chore(release): v1.2.4");
+    expect(s.pull()?.body).toContain("**번호를 올려야 합니다.**");
+    s.edit(tick);
+    const stopped = s.check();
+    expect(stopped.code).toBe(1);
+    expect(stopped.err).toContain("v1.2.4 already exists on another commit");
+    s.edit(choose("v1.2.5", "v1.2.4 태그가 있음"));
+    refreshed();
+    expect(s.pull()?.title).toBe("chore(release): v1.2.5");
+    expect(s.pull()?.body).not.toContain("**번호를 올려야 합니다.**");
+    s.edit(tick);
+    expect(s.check()).toMatchObject({ code: 0, out: passes("v1.2.5").out });
+  });
+
+  test("a merged number lost to such a tag goes on under the next free one", () => {
     s.land({ "changelog.d/94S-2.md": fragment("그 밖", "둘") });
     refreshed();
     s.edit(tick);
-    expect(s.check()).toEqual(passes("v1.2.4"));
-    s.git(s.main, "tag", "v9.9.9");
-    s.git(s.main, "push", "-q", "origin", "v9.9.9");
-    const { code, err } = s.check();
-    expect(code).toBe(1);
-    expect(err).toContain("v9.9.9");
+    s.merge();
+    byHand("v1.2.4");
+    byHand("v1.2.5");
+    refreshed();
+    expect(s.pull()?.title).toBe("chore(release): v1.2.6");
+    expect(s.pull()?.body).toContain("**`v1.2.4`은 건너뜁니다.**");
+    expect(s.file("CHANGELOG.md")).toContain("## v1.2.6\n");
+    expect(s.file("CHANGELOG.md")).not.toContain("## v1.2.4\n");
+    s.edit(tick);
+    expect(s.check()).toMatchObject({ code: 0, out: passes("v1.2.6").out });
   });
 
   test("the same content is not pushed again, so its checks stay", () => {
@@ -759,6 +797,8 @@ describe("the size table", () => {
     previous: "v1.2.3",
     computed: "v1.2.4",
     version: "v1.2.4",
+    taken: false,
+    others: [],
     fragments: [],
   };
   const sizes = (text: string) => readSizes(text);

@@ -7,7 +7,8 @@
 # There is one site, and the runs of pages.yml wait in one group where GitHub
 # keeps a single waiting run and drops the rest. So a run does not deploy the
 # ref it was started on. It deploys what the site should be now:
-#   - the highest stable release tag on main (release-versions.ts), or
+#   - the highest stable version (release-versions.ts) whose tag is a release
+#     (scripts/lib/release-tags.sh), or
 #   - the commit of the latest manual run on main, an urgent docs fix, while
 #     that commit is newer on main than the release.
 # Every run reads both from what exists (the tags, and the run list, which
@@ -62,22 +63,18 @@ manual="$(awk '$3 == "workflow_dispatch" && $4 == "main" && !seen { print $5; se
 git fetch --quiet --force --tags origin "+refs/heads/main:refs/remotes/origin/main" \
   || fail "could not fetch main and the tags"
 
-# A tag can point anywhere; only a commit on main was reviewed.
-all="$(git tag --list 'v*')" || fail "could not list the tags"
-tags=""
-while IFS= read -r tag; do
-  [ -n "$tag" ] || continue
-  commit="$(git rev-parse --verify --quiet "refs/tags/${tag}^{commit}")" \
-    || fail "tag ${tag} names no commit"
-  if is_ancestor "$commit" origin/main; then
-    tags="${tags}${tag}"$'\n'
-  else
-    echo "${tag} is not on main: not a candidate"
-  fi
-done <<<"$all"
-
-release="$(printf '%s' "$tags" | bun "${here}/release-versions.ts" latest)" \
-  || fail "could not pick the highest release"
+# A tag can point anywhere; only a release of main was reviewed as one.
+tags="$(git tag --list 'v*')" || fail "could not list the tags"
+while :; do
+  release="$(bun "${here}/release-versions.ts" latest <<<"$tags")" \
+    || fail "could not pick the highest release"
+  [ -n "$release" ] || break
+  state="$("${here}/../../scripts/lib/release-tags.sh" is "$release")" \
+    || fail "could not read tag ${release}"
+  [ "$state" != release ] || break
+  echo "::warning::${release} is not counted as a release: ${state#other: }"
+  tags="$(grep -vxF "$release" <<<"$tags" || true)"
+done
 target=""
 source=""
 if [ -n "$release" ]; then

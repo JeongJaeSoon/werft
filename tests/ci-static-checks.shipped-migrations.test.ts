@@ -13,7 +13,6 @@ import {
   changedSinceTag,
   FOLDER,
   journalChangedSince,
-  newest,
   resolveBase,
 } from "../.github/scripts/shipped-migrations.ts";
 
@@ -61,18 +60,19 @@ beforeAll(() => {
   put(first, body);
   put("0002_b.sql", "CREATE TABLE b0 (id int);");
   journal(entries);
-  git("add", ".");
-  git("commit", "-q", "-m", "ship");
-  git("tag", "v0.9.0");
-  // An older tag with other bytes must not be the one compared with.
+  const list = (text: string) => writeFileSync(join(dir, "CHANGELOG.md"), text);
+  // Neither an older release with other bytes nor a tag of no release is the
+  // one compared with.
+  list("## v0.9.0\n");
   put(first, "stale");
-  git("commit", "-qam", "stale");
-  git("tag", "v0.10.0");
+  git("add", ".");
+  git("commit", "-q", "-m", "stale");
+  git("tag", "v0.9.0");
+  git("tag", "v9.9.9");
+  list("## v0.10.0\n\n## v0.9.0\n");
   put(first, body);
-  git("commit", "-qam", "same again");
-  git("tag", "v0.10.0-rc.1");
-  git("tag", "-d", "v0.10.0");
-  git("tag", "v0.10.0", "HEAD");
+  git("commit", "-qam", "ship");
+  git("tag", "v0.10.0");
   // main moved on past the tag: a file and a journal entry only main has.
   put("0003_c.sql", "CREATE TABLE c (id int);");
   journal([
@@ -93,13 +93,6 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("shipped-migrations.ts", () => {
   afterEach(reset);
-
-  test("the newest release is the highest version, not a prerelease", () => {
-    expect(newest(["v0.9.0", "v0.10.0", "v0.10.0-rc.1", "x"])).toBe("v0.10.0");
-    expect(newest(["v0.6.9", "v0.6.10"])).toBe("v0.6.10");
-    expect(newest(["v0.6.10", "v0.6.9"])).toBe("v0.6.10");
-    expect(newest([])).toBeUndefined();
-  });
 
   test("passes while the shipped bytes are the same, and for a new file", () => {
     put("0004_new.sql", "CREATE TABLE d (id int);");
@@ -171,6 +164,7 @@ describe("shipped-migrations.ts", () => {
       sh("init", "-q");
       mkdirSync(join(bare, FOLDER), { recursive: true });
       writeFileSync(join(bare, FOLDER, first), body);
+      writeFileSync(join(bare, "CHANGELOG.md"), "## v0.1.0\n");
       sh("add", ".");
       sh("commit", "-q", "-m", "x");
       const red = Bun.spawnSync(["bun", script, bare], { stderr: "pipe" });
@@ -181,7 +175,7 @@ describe("shipped-migrations.ts", () => {
       sh("remote", "add", "origin", empty);
       const none = Bun.spawnSync(["bun", script, bare], { stderr: "pipe" });
       expect(none.exitCode).toBe(1);
-      expect(none.stderr.toString()).toContain("no v* release tag");
+      expect(none.stderr.toString()).toContain("has a release tag");
     } finally {
       rmSync(bare, { recursive: true, force: true });
     }

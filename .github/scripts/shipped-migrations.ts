@@ -16,13 +16,12 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { newestRelease } from "../../scripts/lib/newest-release.ts";
 
 export const FOLDER = "packages/db/migrations";
 const JOURNAL = `${FOLDER}/meta/_journal.json`;
 // Entry fields the migrator turns into the stored (when, hash) or statements.
 const ENTRY_FIELDS = ["idx", "when", "tag", "version", "breakpoints"] as const;
-
-const RELEASE = /^v(\d+)\.(\d+)\.(\d+)$/;
 
 function git(root: string, args: string[]) {
   return spawnSync("git", args, {
@@ -37,43 +36,6 @@ function must(root: string, args: string[]): Buffer {
     throw new Error(`git ${args.join(" ")} failed: ${run.stderr}`);
   }
   return run.stdout;
-}
-
-export function newest(tags: string[]): string | undefined {
-  const num = (tag: string) => RELEASE.exec(tag)?.slice(1).map(Number) ?? [];
-  return tags
-    .filter((tag) => RELEASE.test(tag))
-    .sort((a, b) => {
-      const [x, y] = [num(a), num(b)];
-      return (
-        (x[0] ?? 0) - (y[0] ?? 0) ||
-        (x[1] ?? 0) - (y[1] ?? 0) ||
-        (x[2] ?? 0) - (y[2] ?? 0)
-      );
-    })
-    .at(-1);
-}
-
-/** The newest release tag, fetched from origin when the checkout has none. */
-function newestTag(root: string): string {
-  const local = newest(must(root, ["tag", "-l", "v*"]).toString().split("\n"));
-  if (local) return local;
-  const remote = newest(
-    must(root, ["ls-remote", "--tags", "origin", "refs/tags/v*"])
-      .toString()
-      .split("\n")
-      .map((line) => line.split("refs/tags/")[1] ?? ""),
-  );
-  if (!remote) throw new Error("no v* release tag, locally or on origin");
-  must(root, [
-    "fetch",
-    "--quiet",
-    "--no-tags",
-    "--depth=1",
-    "origin",
-    `+refs/tags/${remote}:refs/tags/${remote}`,
-  ]);
-  return remote;
 }
 
 function fix(file: string, ref: string, what = "") {
@@ -148,7 +110,7 @@ if (import.meta.main) {
   if (at >= 0 && !flag) throw new Error("--base needs a git ref");
   const baseRef = flag || process.env.SHIPPED_MIGRATIONS_BASE || undefined;
   const root = resolve(args[0] ?? ".");
-  const refs = [newestTag(root)];
+  const refs = [newestRelease(root)];
   if (baseRef) refs.push(resolveBase(root, baseRef));
   const changed = refs.flatMap((ref) => [
     ...changedSinceTag(root, ref),

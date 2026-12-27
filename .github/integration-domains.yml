@@ -624,6 +624,7 @@ domains:
       - tests/release-asserts.
       - tests/release-auto.
       - tests/release-pr.
+      - tests/release-tags.
       - tests/release-versions.
       - tests/regen-only-check.
       - tests/schema-subset.

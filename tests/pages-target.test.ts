@@ -39,6 +39,8 @@ type Run = {
   /** That manual run was started after this run, so the list names it first. */
   manualIsNewer?: boolean;
   listFails?: boolean;
+  /** Tags of versions CHANGELOG.md does not list. */
+  unlisted?: string[];
   /** How many reads of the run list do not show this run, or the fix, yet. */
   lagging?: number;
   /** This run is a rerun: its attempt, and the attempt the list shows. */
@@ -77,7 +79,18 @@ function ask(tags: Tags, run: Run) {
     const origin = join(directory, "origin");
     mkdirSync(origin);
     git(origin, "init", "-q", "-b", "main");
+    // Each commit's CHANGELOG.md lists the versions tagged on it first, but
+    // for the ones a test names in `unlisted`.
+    let listed = "";
     const commit = (message: string) => {
+      const own = Object.entries(tags)
+        .filter(([tag, at]) => at === message && !run.unlisted?.includes(tag))
+        .map(([tag]) => `## ${tag}\n`);
+      const before = listed;
+      listed = own.join("") + listed;
+      writeFileSync(join(origin, "CHANGELOG.md"), listed);
+      if (message === "side") listed = before;
+      git(origin, "add", ".");
       git(origin, "commit", "-q", "--allow-empty", "-m", message);
       return git(origin, "rev-parse", "HEAD");
     };
@@ -299,7 +312,26 @@ describe("pages-target.sh", () => {
         { ref: "refs/tags/v9.0.0", at: "side", manual: "side" },
       );
       expect(got).toMatchObject({ exitCode: 0, at: "c2", source: "v1.4.0" });
-      expect(got.stdout).toContain("v9.0.0 is not on main");
+      expect(got.stdout).toMatch(/v9\.0\.0 is not counted .* is not on main/);
+    },
+    SLOW,
+  );
+
+  test(
+    "a tag on main that is no release changes nothing, and is named",
+    () => {
+      const got = ask(
+        { ...released, "v9.9.9": "c4", "v9.9.8": "c1" },
+        {
+          ref: "refs/tags/v1.4.0",
+          at: "c2",
+          unlisted: ["v9.9.9", "v9.9.8"],
+        },
+      );
+      expect(got).toMatchObject({ exitCode: 0, at: "c2", source: "v1.4.0" });
+      for (const tag of ["v9.9.9", "v9.9.8"]) {
+        expect(got.stdout).toContain(`${tag} is not counted as a release`);
+      }
     },
     SLOW,
   );

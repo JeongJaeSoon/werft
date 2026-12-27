@@ -120,21 +120,6 @@ describe("worker protocol against the baseline release", () => {
         // A full clone keeps its history.
         expect(git(clone, "rev-parse", "--is-shallow-repository")).toBe(before);
       }
-      // A listed version's tag no release run made stops it: a plain one, and
-      // one on a commit that does not list the version first.
-      const again = (name: string) => {
-        const clone = join(dir, name);
-        git(dir, "clone", "-q", "--no-tags", `file://${origin}`, clone);
-        return () => newestRelease(clone);
-      };
-      git(origin, "tag", "v0.3.0");
-      expect(again("plain")).toThrow("v0.3.0 was not made by a release run");
-      git(origin, "tag", "-d", "v0.3.0");
-      list("v0.4.0", "v0.3.0", "v0.2.0", "v0.1.0");
-      release("v0.3.0");
-      expect(again("elsewhere")).toThrow(
-        "v0.3.0 was not made by a release run",
-      );
       // A remote that cannot be read is no answer about a tag.
       const cut = join(dir, "clone0");
       git(cut, "remote", "set-url", "origin", join(dir, "gone"));

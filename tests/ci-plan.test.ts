@@ -135,7 +135,8 @@ function fakeGh(answer: "tagged" | "untagged" | "down" | { script: string }) {
     typeof answer === "object"
       ? answer.script
       : {
-          tagged: "exit 0",
+          // Every tag is on another commit than the one planned.
+          tagged: `case "$*" in */git/ref/tags/*) echo "commit ${"e".repeat(40)}" ;; esac`,
           // No tag (a confirmed 404) and no Release.
           untagged:
             'case "$*" in */git/ref/tags/*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;; esac',
@@ -816,6 +817,7 @@ describe("a main commit a release needs runs the kind jobs", () => {
     const f = fixture();
     put(f.repo, "CHANGELOG.md", changelog(...before));
     const base = commit(f.repo);
+    if (gh === "tagged") git(f.repo, "tag", before[0] ?? "");
     put(f.repo, "CHANGELOG.md", changelog(...after));
     put(f.repo, path, "after\n");
     commit(f.repo);

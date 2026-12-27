@@ -35,7 +35,11 @@ import {
   pagesWithNotes,
   readNotes,
 } from "../../apps/docs/src/lib/upgrade-notes.ts";
-import { must, newestRelease } from "../../scripts/lib/newest-release.ts";
+import {
+  must,
+  newestRelease,
+  otherTags,
+} from "../../scripts/lib/newest-release.ts";
 import {
   FRAGMENT_DIR,
   fragmentNames,
@@ -150,27 +154,8 @@ export function decide(
   return { version: choice.version };
 }
 
-/**
- * The newest release. A `v*` tag of no version in CHANGELOG.md was made by
- * something else than a release, and stops whatever asks.
- */
-function previousRelease(root: string): string {
-  const listed = readFileSync(join(root, "CHANGELOG.md"), "utf8").split("\n");
-  const stray = must(
-    "git",
-    ["ls-remote", "--refs", "origin", "refs/tags/v*"],
-    root,
-  )
-    .split("\n")
-    .flatMap((line) => line.split("\trefs/tags/")[1] ?? [])
-    .filter((tag) => !listed.includes(`## ${tag}`));
-  if (stray.length > 0) {
-    throw new Error(
-      `CHANGELOG.md에 없는 판의 태그가 있습니다: ${stray.join(", ")}. \`v*\` 태그는 옮기거나 지울 수 없으므로 저장소의 오너에게 알립니다.`,
-    );
-  }
-  return newestRelease(root);
-}
+const isTagged = (root: string, version: string): boolean =>
+  must("git", ["ls-remote", "origin", `refs/tags/${version}`], root) !== "";
 
 /** The accepted worker protocol differences the release `previous` has itself. */
 function releasedDifferences(root: string, previous: string): string[] {
@@ -190,6 +175,12 @@ export type Plan = {
   computed: string;
   version: string;
   refused?: string;
+  /** `version` already has a tag, which is no release: it cannot be released. */
+  taken: boolean;
+  /** The number a merged release lost to such a tag. */
+  lost?: string;
+  /** The v* tags passed over, and why. */
+  others: string[];
   /** The kinds of each fragment, by its file's name. */
   fragments: { name: string; kinds: string[] }[];
 };
@@ -222,12 +213,21 @@ export function prepare(root: string, previous: string, body: string): Plan {
       ? []
       : [versionSection(changelog, unreleased).sections()]),
   ]);
-  const computed = nextVersion(
+  const others = otherTags(root);
+  let computed = nextVersion(
     previous,
     TO_DO.some((kind) => sections.has(kind)),
     unreleased,
   );
+  // Main already lists this number, so keeping it could leave no pull request
+  // to choose another one in.
+  const lost =
+    computed === unreleased && isTagged(root, computed) ? computed : undefined;
+  while (lost !== undefined && isTagged(root, computed)) {
+    computed = nextVersion(computed, false);
+  }
   const decided = decide(computed, readChoice(body));
+  const taken = isTagged(root, decided.version);
   const notes = readNotes(root);
   const pages = pagesWithNotes(root, notes, previous);
   const released = releasedDifferences(root, previous);
@@ -246,6 +246,9 @@ export function prepare(root: string, previous: string, body: string): Plan {
     previous,
     computed,
     ...decided,
+    taken,
+    ...(lost === undefined ? {} : { lost }),
+    others,
     fragments: fragments.map(({ name, sections: own }) => ({
       name,
       kinds: [...own.keys()],
@@ -305,6 +308,26 @@ export function renderBody(
     why.length > 0
       ? `${why.join(", ")}이 있어 가운데 숫자를 올립니다.`
       : "맞지 않는 변경이나 운영자가 꼭 할 일이 없으면 끝 숫자를 올립니다.";
+  const notices = [
+    ...(plan.refused === undefined
+      ? []
+      : [`**고른 번호를 쓰지 않았습니다.** ${plan.refused}`]),
+    ...(plan.taken
+      ? [
+          `**번호를 올려야 합니다.** \`${plan.version}\` 태그가 이미 다른 commit에 있어 이 번호로는 낼 수 없습니다. "번호"에 더 높은 번호를, "까닭"에 한 줄을 적습니다.`,
+        ]
+      : []),
+    ...(plan.lost === undefined
+      ? []
+      : [
+          `**\`${plan.lost}\`은 건너뜁니다.** 그 번호로 병합했지만, 같은 이름의 태그가 이미 다른 commit에 있어 내지 못했습니다.`,
+        ]),
+    ...(plan.others.length === 0
+      ? []
+      : [
+          `**릴리스로 세지 않은 \`v*\` 태그가 있습니다.** 다음 번호와 호환 기준에 쓰지 않았습니다: ${plan.others.map((line) => `\`${line.split(":")[0]}\``).join(", ")}`,
+        ]),
+  ];
   return `이 PR을 병합하면 \`${plan.version}\`이 나갑니다. main이 바뀔 때마다 저절로 다시 맞춰지므로 파일을 직접 고치지 않습니다.
 
 ## 내는 법
@@ -316,7 +339,7 @@ export function renderBody(
 ## 번호
 
 \`${plan.previous}\` 다음은 \`${plan.computed}\`입니다. ${reason}
-${plan.refused === undefined ? "" : `\n**고른 번호를 쓰지 않았습니다.** ${plan.refused}\n`}
+${notices.map((notice) => `\n${notice}\n`).join("")}
 더 올리려면 "번호"에 \`v0.7.0\`처럼 적고 "까닭"을 한 줄 적습니다. 내릴 수는 없습니다.
 
 ${CHOICE[0]}
@@ -396,7 +419,7 @@ function check(root: string, merge: string, body: string): string[] {
   if (git("rev-parse", `${merge}^1`) !== git("rev-parse", "HEAD")) {
     throw new Error(`this checkout is not the main ${merge} was merged onto`);
   }
-  const plan = prepare(root, previousRelease(root), body);
+  const plan = prepare(root, newestRelease(root), body);
   releaseNotes(readFileSync(join(root, "CHANGELOG.md"), "utf8"), plan.version);
   git("add", "--all", "--", ".");
   const wrong = git("diff", "--cached", "--name-only", "--no-renames", merge);
@@ -417,7 +440,7 @@ function refresh(root: string, sizesDir: string | undefined): void {
   if (!repo) throw new Error("GH_REPO is not set");
   const api = (...args: string[]) => must("gh", ["api", ...args], root);
   const main = git("rev-parse", "HEAD");
-  const previous = previousRelease(root);
+  const previous = newestRelease(root);
   if (git("rev-parse", `${previous}^{commit}`) === main) {
     console.log(`main is ${previous}; nothing to release`);
     return;
@@ -447,6 +470,9 @@ function refresh(root: string, sizesDir: string | undefined): void {
   ) as PullRequest[];
   const body = open?.body ?? "";
   const plan = prepare(root, previous, body);
+  for (const line of plan.others) {
+    console.log(`::warning::not counted as a release: ${line}`);
+  }
   git("add", "--all", "--", ".");
   if (git("diff", "--cached", "--name-only") === "") {
     console.log(
@@ -538,7 +564,7 @@ if (import.meta.main) {
         refresh(root, argument);
         break;
       case "prepare": {
-        const plan = prepare(root, previousRelease(root), body);
+        const plan = prepare(root, newestRelease(root), body);
         console.log(JSON.stringify(plan, null, 2));
         break;
       }
@@ -549,7 +575,7 @@ if (import.meta.main) {
         break;
       }
       case "previous":
-        console.log(previousRelease(root));
+        console.log(newestRelease(root));
         break;
       case "notes":
         console.log(

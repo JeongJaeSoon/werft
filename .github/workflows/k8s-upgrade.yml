@@ -67,8 +67,7 @@ jobs:
           WANT: ${{ inputs.from_release || 'previous' }}
           RELEASING: ${{ steps.detect.outputs.tag }}
         run: |
-          previous="$(git tag --list 'v*' --sort=-v:refname --no-contains HEAD |
-            awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/ { print; exit }')"
+          previous="$(scripts/lib/release-tags.sh before-head)" || previous=""
           case "$EVENT:$WANT" in
             push:*) from="$([ -z "$RELEASING" ] || jq -cn --arg p "$previous" '[$p]')" ;;
             schedule:*) from="$(jq -cn --arg p "$previous" '[$p, "none"]')" ;;

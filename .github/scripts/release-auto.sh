@@ -14,8 +14,9 @@
 #           A retry is refused on a fragment too. A pull request runs it over
 #           its merge, so it fails for what the push would fail for.
 #           EVENT workflow_dispatch (a retry of a release whose run failed):
-#           AFTER's top `## vX.Y.Z` heading, unless its tag or its Release
-#           already exists. Writes `tag=` to GITHUB_OUTPUT either way.
+#           AFTER's top `## vX.Y.Z` heading, unless it was released. A version
+#           whose tag is on another commit and is no release fails. Names the
+#           v* tags that count as no release. Writes `tag=` to GITHUB_OUTPUT either way.
 #   ci      waits for the ci.yml push run of GITHUB_SHA and requires success
 #   main-chain  main's chain of GITHUB_SHA got through chart-publish-main:
 #           EVENT push waits for this run's (GITHUB_RUN_ID), a retry reads the
@@ -34,8 +35,10 @@
 #   suites  every one of those
 #   person  this run, and its attempt, was started by a person's account, not by
 #           an App or a bot; one that cannot be read is refused
-#   free   TAG has no tag ref and no Release (also run again right before tagging)
-#   tag     creates the annotated tag TAG at GITHUB_SHA and reads it back
+#   free   TAG has no Release, and no tag but one on GITHUB_SHA that no run made
+#           (also run again right before tagging)
+#   tag     creates the annotated tag TAG at GITHUB_SHA and reads it back; one
+#           already there, this run's own or no run's, is left as it is
 #   image-version  the WERFT_VERSION a run's images are built as, written to
 #           GITHUB_OUTPUT as `version=`: on a main push or
 #           retry, the tag `detect` reads, so the digest a release promotes
@@ -52,6 +55,7 @@
 set -euo pipefail
 
 repo="${GH_REPO:?}"
+tags_script="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/scripts/lib/release-tags.sh"
 
 fail() {
   echo "::error::$*" >&2
@@ -95,6 +99,10 @@ detect() {
     workflow_dispatch) detect_retry ;;
     *) fail "no release is read from a ${EVENT} run" ;;
   esac
+  if [ -n "$tag" ]; then
+    others="$(bash "$tags_script" others)" || fail "could not read the v* tags"
+    [ -z "$others" ] || sed 's/^/::warning::not counted as a release: /' <<<"$others" >&2
+  fi
   echo "release tag: ${tag:-none}"
   if [ -n "${GITHUB_OUTPUT:-}" ]; then
     echo "tag=${tag}" >>"$GITHUB_OUTPUT"
@@ -115,6 +123,7 @@ detect_retry() {
   check_version "$top"
   why="$(taken "$top")"
   if [ -n "$why" ]; then
+    is_released "$top" || fail "$why"
     echo "${top} is not retried: ${why}"
     return 0
   fi
@@ -151,7 +160,10 @@ detect_push() {
     # A version that was never released may go on under a higher number.
     if [ -n "$gone" ]; then
       why="not the top version"
-      [ "$gone" != "$(headings "$before" | sed -n 1p)" ] || why="$(taken "$gone")"
+      if [ "$gone" = "$(headings "$before" | sed -n 1p)" ]; then
+        why="$(taken "$gone")"
+        [ -z "$why" ] || is_released "$gone" "$before" || why=""
+      fi
       [ -z "$why" ] || fail "${added} appears where ${gone//$'\n'/, } was (${why}): a renamed section is not a release"
     fi
   else
@@ -159,7 +171,7 @@ detect_push() {
     # whose release was refused. A released one's text may be corrected.
     [ -n "$top" ] && [ "$(section "$before" "$top")" != "$(section "$after" "$top")" ] || return 0
     why="$(taken "$top")"
-    [ -z "$why" ] || return 0
+    [ -z "$why" ] || ! is_released "$top" "$before" || return 0
   fi
   check_version "$top"
   fragments_collected "$after" "$top"
@@ -180,22 +192,54 @@ fragments_collected() {
     || fail "the commit released as $2 still holds changelog fragments or upgrade notes (${left//$'\n'/, }): they were merged after the release pull request was last brought up to date. release-pr.yml collects them; once it has, merge the release pull request"
 }
 
-# Prints why the version $1 is taken, nothing when it is free. Only a
+# Sets `tag_at` to the commit tag $1 is on, empty without the tag, and `tag_run`
+# to the Images run that made it, empty for a tag made otherwise. Only a
 # confirmed 404 is an absent tag: a lookup that fails fails.
-taken() {
-  local tag="$1" out found
-  if out="$(gh api "repos/${repo}/git/ref/tags/${tag}" 2>&1)"; then
-    echo "tag ${tag} already exists; a version is never released twice"
+find_tag() {
+  local out kind id
+  tag_at=""
+  tag_run=""
+  if ! out="$(gh api "repos/${repo}/git/ref/tags/$1" --jq '"\(.object.type) \(.object.sha)"' 2>&1)"; then
+    [[ "$out" == *"HTTP 404"* ]] || fail "could not look up tag $1: ${out}"
     return 0
   fi
-  case "$out" in
-    *"HTTP 404"*) ;;
-    *) fail "could not look up tag ${tag}: ${out}" ;;
-  esac
+  read -r kind id <<<"$out"
+  tag_at="$id"
+  if [ "$kind" = tag ]; then
+    out="$(gh api "repos/${repo}/git/tags/${id}" --jq '"\(.object.sha) \(.message)"')" \
+      || fail "could not read tag $1"
+    tag_at="${out%% *}"
+    tag_run="$(sed -n 's/^Created by the Images run \([0-9][0-9]*\) .*/\1/p' <<<"$out" | sed -n 1p)"
+  fi
+  [ -n "$tag_at" ] || fail "could not read the commit of tag $1"
+}
+
+# Prints why the version $1 cannot be released from this commit, nothing when
+# it can. A tag on this very commit that no run made is in nobody's way.
+taken() {
+  local tag="$1" sha="${AFTER:-${GITHUB_SHA:?}}" found
+  find_tag "$tag"
+  if [ -n "$tag_at" ] && [ "$tag_at" != "$sha" ]; then
+    echo "tag ${tag} already exists on another commit, ${tag_at}. Choose a higher number in the release pull request"
+    return 0
+  fi
+  if [ -n "$tag_run" ]; then
+    echo "tag ${tag} already exists, made by Images run ${tag_run}; a version is never released twice"
+    return 0
+  fi
   # A draft Release holds a tag name without a tag.
   found="$(gh api --paginate "repos/${repo}/releases?per_page=100" \
     --jq ".[] | select(.tag_name == \"${tag}\") | .id")" || fail "could not list releases"
   [ -z "$found" ] || echo "a Release for ${tag} already exists"
+}
+
+# Whether the version $1, which is taken, was released: by its tag, or by a
+# Release that has none. $2 is the commit of main to judge by, when a later
+# one may have renamed the version. In a checkout with the history of main or an origin.
+is_released() {
+  local state
+  state="$(bash "$tags_script" is "$1" "${2:-}")" || fail "could not read tag $1"
+  [[ "$state" != other:* ]]
 }
 
 # A merge's run is of who merged, or of who turned on auto-merge.
@@ -457,23 +501,22 @@ suites() {
 tag() {
   local tag="${TAG:?}" sha="${GITHUB_SHA:?}" run="${GITHUB_RUN_ID:?}" obj peeled message
   message="$(printf '%s\n\nCreated by the Images run %s after the release approval' "$tag" "$run")"
-  if obj="$(gh api "repos/${repo}/git/ref/tags/${tag}" --jq .object.sha 2>/dev/null)"; then
-    # Only this run's own earlier attempt counts as done; any other tag at the
-    # same commit is a second release of the version.
-    existing="$(gh api "repos/${repo}/git/tags/${obj}" --jq .message 2>/dev/null)" || existing=""
-    [[ "$existing" == *"Images run ${run} "* ]] \
-      || fail "tag ${tag} already exists and was not made by this run"
-  else
-    free
-    obj="$(gh api -X POST "repos/${repo}/git/tags" \
-      -f tag="$tag" -f message="$message" -f object="$sha" -f type=commit \
-      -f "tagger[name]=github-actions[bot]" \
-      -f "tagger[email]=41898282+github-actions[bot]@users.noreply.github.com" \
-      --jq .sha)" || fail "could not create the tag object for ${tag}"
-    # 422 means another run made the ref first: nothing is overwritten.
-    gh api -X POST "repos/${repo}/git/refs" -f ref="refs/tags/${tag}" -f sha="$obj" >/dev/null \
-      || fail "could not create refs/tags/${tag}"
+  find_tag "$tag"
+  if [ "$tag_at" = "$sha" ] && [[ -z "$tag_run" || "$tag_run" = "$run" ]]; then
+    # This run's own earlier attempt, or a tag somebody made right here. A
+    # tag of another run would be a second release of the version.
+    echo "${tag} is already on ${sha}"
+    return 0
   fi
+  free
+  obj="$(gh api -X POST "repos/${repo}/git/tags" \
+    -f tag="$tag" -f message="$message" -f object="$sha" -f type=commit \
+    -f "tagger[name]=github-actions[bot]" \
+    -f "tagger[email]=41898282+github-actions[bot]@users.noreply.github.com" \
+    --jq .sha)" || fail "could not create the tag object for ${tag}"
+  # 422 means another run made the ref first: nothing is overwritten.
+  gh api -X POST "repos/${repo}/git/refs" -f ref="refs/tags/${tag}" -f sha="$obj" >/dev/null \
+    || fail "could not create refs/tags/${tag}"
   peeled="$(gh api "repos/${repo}/git/tags/${obj}" --jq .object.sha)" || fail "could not read tag ${tag} back"
   [ "$peeled" = "$sha" ] || fail "tag ${tag} points at ${peeled}, not the approved ${sha}"
   echo "tagged ${tag} at ${sha}"

@@ -225,6 +225,7 @@ describe("migration-merged.sh", () => {
     };
     git(origin, "init", "-q", "-b", "main");
     commit(`${folder}/1_old.sql`);
+    writeFileSync(join(origin, "CHANGELOG.md"), "## v0.1.0\n");
     commit("release");
     git(origin, "tag", "-a", "v0.1.0", "-m", "v0.1.0");
     const release = git(origin, "rev-parse", "HEAD");
@@ -235,6 +236,8 @@ describe("migration-merged.sh", () => {
       git(origin, "switch", "-q", "main");
       return { pr, head, commit: commit(adds) };
     });
+    // No release, so the commits before it are still named.
+    git(origin, "tag", "v9.9.9");
     const work = directory();
     git(work, "clone", "-q", "--depth=2", "--no-tags", `file://${origin}`, ".");
     return { release, merged, work };
