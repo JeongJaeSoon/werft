@@ -11,6 +11,9 @@
 #                            GitHub Release is published (GH_REPO, GH_TOKEN)
 #   release-tags.sh newest-published  the same as `newest`, of the published ones
 #   release-tags.sh before-head  the same, of those that do not hold HEAD
+#   release-tags.sh hidden TAG COMMIT  what `is` would print once main as it was
+#                            at COMMIT had the heading of TAG back; a tag that
+#                            no release run made needs its Release published too
 #   release-tags.sh others   a line for each v* tag of origin passed over: one
 #                            of no version in CHANGELOG.md, or one that would
 #                            stand before the newest release
@@ -19,8 +22,9 @@
 # commit's CHANGELOG.md lists the version first, and either it is the commit
 # that added the heading, or a release run made the tag (a retry releases a
 # later commit). A question that cannot be answered fails, and so does every
-# one while main's CHANGELOG.md hides a release: its heading `## vX.Y.Z` gone
-# or changed, or the versions out of order. An older release would answer.
+# one while CHANGELOG.md hides a release: its heading `## vX.Y.Z` gone or
+# changed, or the versions out of order. An older release would answer. The
+# checkout that puts main's right again is answered.
 set -euo pipefail
 
 scratch=""
@@ -35,6 +39,7 @@ shallow="$(git rev-parse --is-shallow-repository)"
 from=""
 main=""
 as_of=""
+restored=""
 # Where main's history is read. A shallow checkout has none, and stays as it
 # is: a bare clone of the commits alone answers for it.
 open_history() {
@@ -66,10 +71,12 @@ read_listed() {
   headings="$(sed -n '/^## v/p' <<<"$text")"
 }
 
-# Sets `state` to what `is` prints of tag $1, and `commit` to its commit.
+# Sets `state` to what `is` prints of tag $1, `commit` to its commit, and
+# `by_run` for a release whose tag a release run made.
 classify() {
-  local tag="$1" ref="refs/tags/$1" found made on_main=""
+  local tag="$1" ref="refs/tags/$1" found made on_main="$restored"
   commit=""
+  by_run=""
   if ! git rev-parse --verify --quiet "$ref" >/dev/null; then
     found="$(git ls-remote origin "$ref")" || die "git ls-remote origin ${ref} failed"
     if [ -z "$found" ]; then
@@ -104,7 +111,8 @@ classify() {
   state=release
   made="$(git for-each-ref --format='%(objecttype) %(contents)' "$ref")"
   if [[ "$made" == "tag "* ]] && grep -q '^Created by the Images run [0-9][0-9]* ' <<<"$made"; then
-    [ -n "$on_main" ] || die "a release run made ${tag}, and main's CHANGELOG.md has no heading that is exactly \"## ${tag}\". Put its section back under that heading, in the order of the versions, with a pull request; then run this again"
+    by_run=1
+    [ -n "$on_main" ] || grep -qxF "## $tag" CHANGELOG.md || die "a release run made ${tag}, and main's CHANGELOG.md has no heading that is exactly \"## ${tag}\". Put its section back under that heading, in the order of the versions, with a pull request; then run this again"
     return 0
   fi
   if [ -z "$on_main" ]; then
@@ -141,18 +149,18 @@ read_tags() {
   tags="$(sed 's|.*refs/tags/||' <<<"$tags")"
 }
 
-# Fails while main's CHANGELOG.md hides a release (see the top).
+# Fails while CHANGELOG.md hides a release (see the top).
 no_release_hidden() {
-  local all tag tags
+  local all tag tags order
+  order="$(versions)"
+  [ "$order" = "$(sort -Vr <<<"$order")" ] \
+    || die "the versions of CHANGELOG.md are out of order. Put the newest first again with a pull request; then run this again"
   open_history
   read_listed "$main"
   all="$headings"
-  listed="$(sed -n "$stable" <<<"$all")"
-  [ "$listed" = "$(sort -Vr <<<"$listed")" ] \
-    || die "the versions of main's CHANGELOG.md are out of order. Put the newest first again with a pull request; then run this again"
   read_tags
   for tag in $tags; do
-    # `classify` fails for a release that main does not list.
+    # `classify` fails for a release that neither main nor this checkout lists.
     grep -qxF "## $tag" <<<"$all" || classify "$tag"
   done
 }
@@ -196,11 +204,18 @@ case "${1:-}" in
     classify_published "${2:?}"
     echo "$state"
     ;;
+  hidden)
+    as_of="${3:?}"
+    restored=1
+    classify "${2:?}"
+    if [ "$state" = release ] && [ -z "$by_run" ]; then classify_published "$2"; fi
+    echo "$state"
+    ;;
   newest) newest ;;
   newest-published | before-head) newest "$1" ;;
   others) others ;;
   *)
-    echo "usage: release-tags.sh is TAG [COMMIT] | published TAG | newest | newest-published | before-head | others" >&2
+    echo "usage: release-tags.sh is TAG [COMMIT] | published TAG | hidden TAG COMMIT | newest | newest-published | before-head | others" >&2
     exit 2
     ;;
 esac

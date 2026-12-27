@@ -718,12 +718,22 @@ esac
         released?: string;
         /** A tag made by hand, on the after commit. */
         byHand?: string;
+        /** CHANGELOG of a commit before both, and `git tag`'s arguments there. */
+        earlier?: { text: string; tag: string[] };
       } = {},
     ) =>
       sandbox((directory) => {
         const repo = join(directory, "repo");
         mkdirSync(repo);
         git(repo, "init", "-q", "-b", "main");
+        if (options.earlier) {
+          writeFileSync(join(repo, "CHANGELOG.md"), options.earlier.text);
+          git(repo, "add", "-A");
+          git(repo, "commit", "-q", "-m", "earlier");
+          if (options.earlier.tag.length > 0) {
+            git(repo, "tag", ...options.earlier.tag);
+          }
+        }
         writeFileSync(join(repo, "README.md"), "x");
         if (before !== null) writeFileSync(join(repo, "CHANGELOG.md"), before);
         git(repo, "add", "-A");
@@ -873,6 +883,58 @@ esac
       const run = detect(base, changelog("v0.1.1", "v0.1.2", "v0.1.0"));
       expect(run.code).toBe(1);
       expect(run.err).toContain("not the top version");
+    });
+
+    const byRun = [
+      ...["-a", "v0.1.1", "-m"],
+      "v0.1.1\n\nCreated by the Images run 1 after the release approval",
+    ];
+    const whole = changelog("v0.1.2", "v0.1.1", "v0.1.0");
+    test.each([
+      ["gone", changelog("v0.1.2", "v0.1.0"), whole],
+      ["gone from the top", changelog("v0.1.0"), base],
+      ["renamed", changelog("v0.1.2", "v0.1.0"), base],
+      ["with more in it", changelog("v0.1.1 (soon)", "v0.1.0"), base],
+    ])(
+      "the heading of a released version, %s, comes back and releases nothing",
+      (_name, before, after) => {
+        const run = detect(before, after, [], {
+          earlier: { text: base, tag: byRun },
+        });
+        expect(run).toMatchObject({ code: 0, output: "tag=\n", calls: [] });
+      },
+    );
+
+    test("under the top one, only the heading of a released version comes back", () => {
+      const back = (tag: string[], published: string) =>
+        detect(
+          changelog("v0.1.2", "v0.1.0"),
+          whole,
+          [{ match: "releases?per_page", out: published }],
+          { earlier: { text: base, tag } },
+        );
+      for (const run of [
+        back([], "v0.1.1"),
+        back(["v0.1.1"], "v0.1.0"),
+        back(["v0.1.0"], "v0.1.0"),
+      ]) {
+        expect(run).toMatchObject({ code: 1, output: "" });
+        expect(run.err).toContain("v0.1.1 is not the top version");
+      }
+      // Made by hand, and its Release is out.
+      expect(back(["v0.1.1"], "v0.1.1")).toMatchObject({
+        code: 0,
+        output: "tag=\n",
+      });
+      // In its place, too.
+      const misplaced = detect(
+        changelog("v0.1.2", "v0.1.0"),
+        changelog("v0.1.2", "v0.1.0", "v0.1.1"),
+        [],
+        { earlier: { text: base, tag: byRun } },
+      );
+      expect(misplaced).toMatchObject({ code: 1, output: "" });
+      expect(misplaced.err).toContain("out of order");
     });
 
     test.each([

@@ -165,6 +165,17 @@ test.each<[string, () => void, string]>([
     make();
     expect(() => ask("newest")).toThrow(fix);
     expect(() => ask("newest")).toThrow("with a pull request");
+    // The checkout of that pull request, before main has it.
+    const right = git(origin, "show", "HEAD^:CHANGELOG.md");
+    for (const depth of [[], ["--depth=1"]]) {
+      const clone = directory();
+      git(clone, "clone", "-q", ...depth, `file://${origin}`, ".");
+      writeFileSync(join(clone, "CHANGELOG.md"), `${right}\n`);
+      expect(run(clone, script, "newest")).toMatchObject({
+        code: 0,
+        out: "v0.2.0",
+      });
+    }
   },
 );
 

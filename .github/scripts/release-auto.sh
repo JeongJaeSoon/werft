@@ -92,6 +92,17 @@ releases_kept() {
   [ "$order" = "$(sort -Vr <<<"$order")" ] || fail "the versions of CHANGELOG.md are out of order: put the newest first"
 }
 
+# The versions whose heading commit $2 puts back: released before commit $1,
+# which has no such heading. They release nothing, wherever they stand.
+headings_back() {
+  local version state
+  for version in $(comm -13 <(exact "$1" | sort -u) <(exact "$2" | sort -u)); do
+    [[ "$version" =~ $version_pattern ]] || continue
+    state="$(bash "$tags_script" hidden "$version" "$1")" || fail "could not read tag ${version}"
+    [ "$state" != release ] || echo "$version"
+  done
+}
+
 # The text under commit $1's heading of version $2.
 section() {
   { git show "$1:CHANGELOG.md" 2>/dev/null || true; } \
@@ -159,7 +170,7 @@ detect_retry() {
 }
 
 detect_push() {
-  local before="${BEFORE:?}" after="${AFTER:?}" old new gone dup top why
+  local before="${BEFORE:?}" after="${AFTER:?}" old new gone dup top why back
   [[ "$before" =~ ^[0-9a-f]{40}$ && "$after" =~ ^[0-9a-f]{40}$ ]] \
     || fail "the push range is not two commits: ${before}..${after}"
   [[ ! "$before" =~ ^0+$ ]] || fail "the push has no previous commit, so no release can be read from it"
@@ -178,6 +189,8 @@ detect_push() {
   top="$(headings "$after" | sed -n 1p)"
 
   tag=""
+  back="$(headings_back "$before" "$after")"
+  [ -z "$back" ] || added="$(grep -vxF "$back" <<<"$added" || true)"
   if [ -n "$added" ]; then
     [ "$(printf '%s\n' "$added" | wc -l)" -eq 1 ] \
       || fail "this push adds more than one version section: ${added//$'\n'/, }"
@@ -194,6 +207,7 @@ detect_push() {
     releases_kept "$before" "$after"
   else
     releases_kept "$before" "$after"
+    ! grep -qxF "$top" <<<"$back" || return 0
     # The top section changed under its own heading: more entries for a version
     # whose release was refused. A released one's text may be corrected.
     [ -n "$top" ] && [ "$(section "$before" "$top")" != "$(section "$after" "$top")" ] || return 0
