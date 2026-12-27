@@ -16,6 +16,7 @@ import {
   type RuntimeModule,
   type RuntimeProfileInput,
   type RuntimeStart,
+  type ToolPrecheck,
 } from "@werft-ai/runtime-core";
 import { installedRuntimes } from "@werft-ai/runtime-registry";
 import { REPAIR_TOOL_PATH } from "./attribution-repair.ts";
@@ -60,6 +61,7 @@ import {
 } from "./package-managers.ts";
 import { writeRepositoryRoutes } from "./repository-routes.ts";
 import { scrubbingLogger } from "./secret-scrubber.ts";
+import { pathRefusal, sentFileCheck } from "./sent-files.ts";
 import { SessionCheckpoints } from "./session-checkpoints.ts";
 import {
   createIngestTelemetry,
@@ -161,6 +163,12 @@ export function createWorkerHost(
     );
   const eventCodecFor = (kind: string) =>
     kind === runtime.descriptor.kind ? runtime.eventCodec : undefined;
+  const turnFiles = sessionTurnFiles({
+    home: config.runtime.home,
+    gateway,
+    objects,
+    warn: (message, fields) => logger.warn(message, fields),
+  });
   host = new WorkerHost({
     checkpoints:
       overrides.checkpoints ??
@@ -244,12 +252,8 @@ export function createWorkerHost(
         signal,
       }),
     memory: sessionMemoryFolder(config.runtime.home, gateway),
-    turnFiles: sessionTurnFiles({
-      home: config.runtime.home,
-      gateway,
-      objects,
-      warn: (message, fields) => logger.warn(message, fields),
-    }),
+    turnFiles,
+    sentFiles: sentFileCheck({ gateway, objects, warn }),
     placeInstructions: (claim, signal) =>
       placeInstructionFiles({
         root: config.runtime.cwd,
@@ -291,7 +295,15 @@ export function createWorkerHost(
       : {}),
     logger,
     objectStoreAccess: objectToken,
-    runtimes: overrides.runtimes ?? workerRuntimeRegistry(config, engines),
+    runtimes:
+      overrides.runtimes ??
+      workerRuntimeRegistry(
+        config,
+        engines,
+        async (tool, input) =>
+          pathRefusal(tool, input, host?.secrets) ??
+          turnFiles.beforeTool(tool, input),
+      ),
     eventCodecFor,
     telemetry:
       overrides.telemetry ??
@@ -334,6 +346,7 @@ export function workerRuntimeRegistry(
     timeouts?: Pick<WorkerTimeouts, "toolUseFrameWaitMs">;
   },
   engines: EngineProcesses,
+  precheckFiles?: ToolPrecheck,
 ): RuntimeRegistry {
   const installed = new InstalledRuntimes([imageRuntime()]);
   return {
@@ -344,6 +357,7 @@ export function workerRuntimeRegistry(
         processObserver: engines,
         stateDir: config.runtime.claudeConfigDir,
         providerMaxRetries: config.runtime.providerMaxRetries,
+        ...(precheckFiles && { precheckTool: precheckFiles }),
         ...(config.timeouts?.toolUseFrameWaitMs === undefined
           ? {}
           : { toolCallWaitMs: config.timeouts.toolUseFrameWaitMs }),

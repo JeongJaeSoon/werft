@@ -1,6 +1,12 @@
 import { and, eq, gte, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { attempts, receipts, turns, workerCredentials } from "../schema.ts";
+import {
+  attempts,
+  receipts,
+  sessionPushes,
+  turns,
+  workerCredentials,
+} from "../schema.ts";
 
 /**
  * Which trace turn `turnSequence` of the session left of having reached
@@ -8,17 +14,19 @@ import { attempts, receipts, turns, workerCredentials } from "../schema.ts";
  * for none: the turn's mark of a call let out to an address the workspace
  * allows (forward-allowed-turn.ts); its attempt's mark of one, a turn open
  * or not, since a connection opened then may have carried the turn's calls
- * unmarked; or an accepted `call_mcp` receipt naming the turn (a GitHub tool
- * that writes at once, a workspace MCP server's tool). A refused call left
- * none. Null says the turn reached nothing only of a turn whose calls were
- * all answered by a release that writes the marks. A turn or attempt that is
- * not found is not known to have reached nothing: a trace.
+ * unmarked; a push it sent to GitHub, however that ended; or an accepted
+ * `call_mcp` receipt naming the turn (a GitHub tool that writes at once, a
+ * workspace MCP server's tool). A refused call left none. Null says the turn
+ * reached nothing only of a turn whose calls were all answered by a release
+ * that writes the marks. A turn or attempt that is not found is not known to
+ * have reached nothing: a trace.
  */
 export type CutTurnTrace =
   | "turn_unknown"
   | "turn_marked"
   | "attempt_unknown"
   | "attempt_marked"
+  | "pushed"
   | "call_mcp";
 
 export async function cutTurnTrace(
@@ -49,6 +57,17 @@ export async function cutTurnTrace(
   if (turn.forwardAllowedAt !== null) return "turn_marked";
   if (turn.attemptId === null) return "attempt_unknown";
   if (turn.attemptForwardAllowedAt !== null) return "attempt_marked";
+  const [push] = await tx
+    .select({ id: sessionPushes.id })
+    .from(sessionPushes)
+    .where(
+      and(
+        eq(sessionPushes.sessionId, sessionId),
+        eq(sessionPushes.turnSequence, turnSequence),
+      ),
+    )
+    .limit(1);
+  if (push !== undefined) return "pushed";
   // receipts has no index on its session; the owner's, from when the turn
   // was queued, keeps the read to the rows written since.
   const [call] = await tx

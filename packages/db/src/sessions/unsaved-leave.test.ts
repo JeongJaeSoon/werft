@@ -18,7 +18,15 @@ import {
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { events, sessions, turns, workerLaunches } from "../schema.ts";
+import {
+  events,
+  sessionEndingNotices,
+  sessionEndings,
+  sessions,
+  turns,
+  workerLaunches,
+} from "../schema.ts";
+import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { TEST_WORKER_OPTIONS, testWorkerGateway } from "../testing/gateway.ts";
 import { confirmExecutionGone } from "../testing/launches.ts";
 import { claimedSession, claimLaunch } from "../testing/sessions.ts";
@@ -32,6 +40,7 @@ import {
   UNSAVED_REQUEST_LINE,
   unsavedWorkLine,
 } from "./cut-off-input.ts";
+import { causeOf } from "./ending-rows.ts";
 import { acquireFence } from "./fence.ts";
 import { pauseBlocker } from "./pause-control.ts";
 import { unsavedAtPoll } from "./unsaved-leave.ts";
@@ -39,8 +48,8 @@ import { unsavedAtPoll } from "./unsaved-leave.ts";
 /*
  * An idle worker whose saves keep failing gives its seat back without them:
  * the thread is told first, the worker goes only once told to by its poll,
- * and its session goes on from its last checkpoint with no one asked. This
- * release takes such a session over but sends no worker away itself.
+ * and its session goes on from its last checkpoint with no one asked. What
+ * no thread has is told in the console's inbox instead.
  */
 
 const CATALOG: SessionCatalog = testSessionCatalog({
@@ -86,7 +95,7 @@ afterEach(async () => {
 const ago = (seconds: number) =>
   sql`clock_timestamp() - ${seconds} * interval '1 second'`;
 
-/** `true` is a release that sends workers away; the default is this one. */
+/** `false` is a release that sends no worker away, as v0.6.20. */
 const work = (leavesUnsaved = LEAVES_UNSAVED) =>
   createPostgresWorkerUnitOfWork(db, {
     logger: createLogger({ sinks: [logs] }),
@@ -241,7 +250,14 @@ async function gap(worker: Worker): Promise<boolean> {
   return contextGap(row, await contextCoverage(db, row));
 }
 
-describe("telling the thread that saves fail", () => {
+/** What the inbox was given of the session's saves. */
+const endingsOf = (worker: Worker) =>
+  db
+    .select()
+    .from(sessionEndings)
+    .where(eq(sessionEndings.sessionId, worker.sessionId));
+
+describe("telling that saves fail, in the inbox of a session with no thread", () => {
   test.each([
     ["publish_failed", UNSAVED_RULES.tellAfterMs],
     ["workspace_too_large", UNSAVED_RULES.tellAfterMs],
@@ -255,11 +271,25 @@ describe("telling the thread that saves fail", () => {
       reason,
     });
     await poll(early);
-    expect((await rowOf(early)).unsavedToldAt).toBeNull();
+    expect(await endingsOf(early)).toEqual([]);
 
     const due = await failing({ idleS: seconds + 5, toldS: null, reason });
     expect(await leaves(due)).toBe(false);
-    expect((await rowOf(due)).unsavedToldAt).not.toBeNull();
+    expect(await endingsOf(due)).toHaveLength(1);
+    for (const worker of [early, due]) {
+      expect((await rowOf(worker)).unsavedToldAt).toBeNull();
+    }
+  });
+
+  test("with no turn that ran since the last telling, there is nothing to tell", async () => {
+    const worker = await failing({ toldS: null });
+    await db
+      .update(sessions)
+      .set({ unsavedTurnSequence: 2 })
+      .where(eq(sessions.id, worker.sessionId));
+    expect(await leaves(worker)).toBe(false);
+    expect((await rowOf(worker)).unsavedToldAt).not.toBeNull();
+    expect(await endingsOf(worker)).toEqual([]);
   });
 
   test("says nothing of a session that is saved, or whose reason a person settles", async () => {
@@ -270,10 +300,11 @@ describe("telling the thread that saves fail", () => {
     for (const worker of [saved, held]) {
       expect(await leaves(worker)).toBe(false);
       expect((await rowOf(worker)).unsavedToldAt).toBeNull();
+      expect(await endingsOf(worker)).toEqual([]);
     }
   });
 
-  test("a save that commits, and the next claim, end what was told", async () => {
+  test("a save that commits,and the next claim, end what was told", async () => {
     const worker = await failing({ idleS: MINUTE });
     await append(worker);
     expect((await poll(worker)).input?.turn_id).toBe("3");
@@ -429,7 +460,139 @@ describe("a person waits for the seat", () => {
   });
 });
 
-describe("this release, which sends no worker away", () => {
+test("this release sends workers away", async () => {
+  expect(LEAVES_UNSAVED).toBe(true);
+  const worker = await failing();
+  await otherSaved(MINUTE);
+  const answer = await gateway().nextInput(worker.principal, worker.scope);
+  expect(answer.leave_unsaved).toBe(true);
+});
+
+describe.each([
+  ["Slack never took", async () => "undelivered" as const],
+  ["no thread has", slackSessionThreadNotices.tellSavesFailing],
+] as const)("a warning %s", (_, tellSavesFailing) => {
+  const toldS = UNSAVED_RULES.toldMs / 1_000;
+  const unseenS = UNSAVED_RULES.unseenMs / 1_000;
+
+  async function polled(worker: Worker, asked = false) {
+    const fenced = await acquireFence(db, worker.fence);
+    if (fenced.outcome !== "ok") throw new Error(fenced.outcome);
+    return unsavedAtPoll(
+      db,
+      {
+        tellNotSaved: () => Promise.reject(new Error("gives nothing up")),
+        tellSavesFailing,
+      },
+      fenced,
+      { asked, leaves: true },
+    );
+  }
+  /** One undelivered, in the inbox since `putS` seconds ago. */
+  async function inInbox(putS = 0, idleS = LATE * 5) {
+    const worker = await failing({ idleS, toldS: null });
+    expect(await polled(worker)).toBeNull();
+    const [ending] = await endingsOf(worker);
+    if (ending === undefined) throw new Error("nothing in the inbox");
+    await db
+      .update(sessionEndings)
+      .set({ createdAt: ago(putS) })
+      .where(eq(sessionEndings.receiptId, ending.receiptId));
+    await db
+      .update(sessions)
+      .set({ checkpointCommittedAt: ago(LATE * 5 + HOUR) })
+      .where(eq(sessions.id, worker.sessionId));
+    const reader = crypto.randomUUID();
+    await db.insert(sessionEndingNotices).values({
+      receiptId: ending.receiptId,
+      userId: reader,
+      askedAs: "requester",
+      way: "inbox",
+    });
+    return {
+      worker,
+      seen: (seconds: number) =>
+        db
+          .update(sessionEndingNotices)
+          .set({ seenAt: ago(seconds) })
+          .where(eq(sessionEndingNotices.userId, reader)),
+    };
+  }
+
+  test("is put in the inbox once, and does not count as told", async () => {
+    const { worker } = await inInbox();
+    expect(await polled(worker)).toBeNull();
+    const endings = await endingsOf(worker);
+    expect(endings).toHaveLength(1);
+    expect(endings[0]).toMatchObject({ work: [], goneAt: null, savedAt: null });
+    expect(causeOf({ ...endings[0]!, handedByAgentId: null })).toBe(
+      "saves_failing",
+    );
+    expect((await rowOf(worker)).unsavedToldAt).toBeNull();
+  });
+
+  test.each([
+    ["for less than ten minutes", toldS - 30, null],
+    ["ten minutes ago", toldS + 30, { leaveUnsaved: true }],
+  ] as const)("once seen, %s", async (_, seenS, goes) => {
+    const { worker, seen } = await inInbox(HOUR);
+    await seen(seenS);
+    await polled(worker);
+    expect((await rowOf(worker)).unsavedToldAt).not.toBeNull();
+    await otherSaved(1);
+    expect(await polled(worker)).toEqual(goes);
+  });
+
+  test.each([
+    ["for less than a day", unseenS - 60, null],
+    ["for a day", unseenS + 60, { leaveUnsaved: true }],
+  ] as const)("not seen %s", async (_, putS, goes) => {
+    const { worker } = await inInbox(putS);
+    await otherSaved(MINUTE);
+    await polled(worker);
+    expect(await polled(worker)).toEqual(goes);
+  });
+
+  test("a person who waits for the seat has it ten minutes after the warning is seen, and not while it is unseen", async () => {
+    const waitedS = UNSAVED_RULES.waitedMs / 1_000;
+    const { worker, seen } = await inInbox(HOUR, waitedS + HOUR);
+    const handover = () => store(true).requestSeatHandover(worker.ref, 120);
+    await otherSaved(1);
+    await polled(worker, true);
+    expect(await polled(worker, true)).toBeNull();
+    expect(await handover()).toBe("not_waiting");
+
+    await seen(toldS + 30);
+    await polled(worker, true);
+    // Nobody waits: it stays its six hours.
+    expect(await polled(worker)).toBeNull();
+    expect(await polled(worker, true)).toEqual({ leaveUnsaved: true });
+    expect(await handover()).toBe("requested");
+  });
+
+  test("with no one to tell, it counts as told after a day too", async () => {
+    const { worker } = await inInbox(unseenS + 60);
+    await db.delete(sessionEndingNotices);
+    await otherSaved(MINUTE);
+    await polled(worker);
+    expect(await polled(worker)).toEqual({ leaveUnsaved: true });
+  });
+
+  test("a save that goes through ends it: failing again is told anew", async () => {
+    const { worker } = await inInbox(HOUR);
+    await append(worker);
+    expect((await poll(worker)).input?.turn_id).toBe("3");
+    await turnEnds(worker, "3", 1);
+    await append(worker);
+    expect((await poll(worker)).input?.turn_id).toBe("4");
+    await turnEnds(worker, "4");
+    await idleFor(worker, LATE);
+    expect(await polled(worker)).toBeNull();
+    expect(await endingsOf(worker)).toHaveLength(2);
+  });
+});
+
+describe("a release that sends no worker away", () => {
   /** The ways it may tell the thread, and which a poll took. */
   async function polled(worker: Worker) {
     const fenced = await acquireFence(db, worker.fence);
@@ -454,9 +617,9 @@ describe("this release, which sends no worker away", () => {
       const worker = await failing({ toldS });
       await otherSaved(MINUTE);
       const before = await rowOf(worker);
-      const { workers } = await store().backgroundWaits(DOCKER);
+      const { workers } = await store(false).backgroundWaits(DOCKER);
       expect(workers).toEqual([]);
-      expect(await store().requestSeatHandover(worker.ref, 120)).toBe(
+      expect(await store(false).requestSeatHandover(worker.ref, 120)).toBe(
         "not_waiting",
       );
       // Nor when a later release's scheduler asked it to.
@@ -464,7 +627,10 @@ describe("this release, which sends no worker away", () => {
         .update(workerLaunches)
         .set({ handoverRequestedAt: ago(1) })
         .where(eq(workerLaunches.executionId, worker.executionId));
-      const answer = await gateway().nextInput(worker.principal, worker.scope);
+      const answer = await gateway(false).nextInput(
+        worker.principal,
+        worker.scope,
+      );
       expect(answer.leave_unsaved).toBeUndefined();
       // What it says is no warning a later release may count.
       expect((await rowOf(worker)).unsavedToldAt).toEqual(before.unsavedToldAt);
@@ -588,7 +754,7 @@ describe("the release of a worker that went without its last save", () => {
     expect(next.claimed.restore?.revision).toBe(0);
     expect(next.input?.message).toBe(
       [
-        `${unsavedWorkLine(true)} ${UNSAVED_REQUEST_LINE}`,
+        `${unsavedWorkLine(true)}\n${UNSAVED_REQUEST_LINE}`,
         "go on",
         NEW_WORKER_LINE,
         NEW_REQUEST_LINE,
@@ -640,7 +806,7 @@ describe("the release of a worker that went without its last save", () => {
     const next = await nextWorker(worker);
     expect(next.claimed.restore).toBeNull();
     expect(next.input?.message).toStartWith(
-      `${unsavedWorkLine(false)} ${UNSAVED_REQUEST_LINE}\n\nfirst input\n\n`,
+      `${unsavedWorkLine(false)}\n${UNSAVED_REQUEST_LINE}\n\nfirst input\n\n`,
     );
     // A volume that is still there is taken as it is (GitWorkspace.prepare).
     expect(unsavedWorkLine(false)).toContain("check what is there first");

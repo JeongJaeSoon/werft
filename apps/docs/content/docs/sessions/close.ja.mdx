@@ -85,6 +85,8 @@ curl -sS "$API/v1/sessions/$TID/turns/1" -H "Authorization: Bearer $KEY" | jq '{
 
 ## 復旧判断
 
+セッション詳細に `continues_from_save` があれば、復旧判断は要りません。人が次のメッセージを送ると[最後の checkpoint から続けます](/sessions/lifecycle#turn-states)。エージェントキーだけで使うセッションや、続ける checkpoint がないセッションに、下の判断を使います。
+
 `outcome_unknown` は成功でも失敗でもありません。外部への影響を確認した人が `sessions:recover` スコープで 5 つの判断から 1 つを送信します。
 
 | 判断 | 動作 |

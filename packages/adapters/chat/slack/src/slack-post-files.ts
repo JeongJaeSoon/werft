@@ -1,8 +1,18 @@
-import { type SlackUserKind, turnFileIdSchema } from "@werft-ai/contracts";
+import {
+  MESSAGE_FILES_MAX,
+  type SlackUserKind,
+  type TurnFileHeld,
+  turnFileIdSchema,
+} from "@werft-ai/contracts";
 import { z } from "zod";
 
 /** A file attached to a post: its Slack id, and the name Slack gives with it. */
-export type SlackPostFile = { id: string; name: string | null };
+export type SlackPostFile = {
+  id: string;
+  name: string | null;
+  /** Why no session may read it. */
+  held?: TurnFileHeld;
+};
 
 const fileSchema = z.object({
   id: turnFileIdSchema,
@@ -99,17 +109,25 @@ export function postWithFiles<
 }
 
 /**
- * The files of a post by someone of the workspace. One written by a person of
- * another organization, or by someone Slack does not tell about, gives its
- * text alone.
+ * The files of a post by who wrote it. Those of a person of another
+ * organization, or of someone Slack does not tell about, are held, and so are
+ * those past what one message may bring: a turn names them and says why.
  */
-export function filesOfOurs(
+export function filesFrom(
   files: readonly SlackPostFile[] | undefined,
   writer: SlackUserKind | "unknown" | undefined,
 ): { files?: SlackPostFile[] } {
-  return files === undefined ||
-    files.length === 0 ||
-    (writer !== "member" && writer !== "guest")
-    ? {}
-    : { files: [...files] };
+  if (files === undefined || files.length === 0) return {};
+  const held: TurnFileHeld | undefined =
+    writer === "member" || writer === "guest"
+      ? undefined
+      : writer === "external"
+        ? "outsider"
+        : "unknown_poster";
+  return {
+    files: files.map((file, index) => {
+      const why = held ?? (index < MESSAGE_FILES_MAX ? undefined : "too_many");
+      return why === undefined ? file : { ...file, held: why };
+    }),
+  };
 }

@@ -2,6 +2,7 @@ import {
   CONFIRMED_ANSWER_TOOL,
   CONFIRMED_HAND_OFF_TOOL,
   type HandoffState,
+  type SessionId,
 } from "@werft-ai/contracts";
 import { z } from "zod";
 import {
@@ -21,6 +22,7 @@ import {
   noTurn,
   refused,
   said,
+  showsOthersWork,
   writingOf,
 } from "./giving-tools.ts";
 import { type AskedCall, handoffConfirmation } from "./handoff-confirmation.ts";
@@ -52,7 +54,7 @@ export function handoffPart(deps: {
   store: HandoffCallStore &
     HandoffConfirmationStore &
     GivingDeps["store"] &
-    Pick<HandoffStore, "ask" | "decline">;
+    Pick<HandoffStore, "ask" | "decline" | "readersOf">;
   agents: GivingDeps["agents"];
   place: SessionPlaceObserver;
 }): WerftMcpPart {
@@ -68,7 +70,14 @@ export function handoffPart(deps: {
       }
       return store.callingTurn(call);
     },
-    givenBy: ({ sessionId }, id) => store.givenBy({ sessionId }, id),
+    async givenBy({ sessionId }, id) {
+      const given = await store.givenBy({ sessionId }, id);
+      if (!showsOthersWork(given, id)) return given;
+      await deps.place.observe({ sessionId }, { asked: [], staleOnly: false });
+      return (await store.readersOf(sessionId as SessionId)) === "company"
+        ? given
+        : given.map((one) => ({ ...one, wordWithheld: true }));
+    },
     requestIdOf: ({ requestId }) => requestId,
     holds: holds.unasked,
   };

@@ -440,6 +440,31 @@ describe("what the receiver's turn came to", () => {
     expect(await stands(id)).toBe("ended: done");
   });
 
+  test.each([
+    ["one of its people was told that nobody could", sql`told_at = now()`],
+    ["it goes on from its save", sql`continued_at = now()`],
+    ["there is nothing more to look at", sql`next_look_at = NULL`],
+    ["the session waits at no save", sql`saved_at = NULL`],
+  ])(
+    "a turn cut off holds its end back while what it left outside is being confirmed, until %s",
+    async (_, settled) => {
+      const id = await handIn(db, world);
+      await pass();
+      const sessionId = await receiverSessionOf(db, id);
+      await endLastTurn(db, sessionId, "failed", { reason: "worker_gone" });
+      await db.execute(sql`INSERT INTO session_endings
+      (receipt_id, session_id, turn_id, open_push_ids, work, gone_at, saved_at)
+      SELECT gen_random_uuid(), t.session_id, t.id, '{}', '[]'::jsonb, now(), now()
+      FROM turns t WHERE t.session_id = ${sessionId}::uuid`);
+      await pass();
+      expect(await stands(id)).toBe("working");
+      await db.execute(sql`UPDATE session_endings SET ${settled}
+      WHERE session_id = ${sessionId}::uuid`);
+      await pass();
+      expect(await stands(id)).toBe("ended: failed");
+    },
+  );
+
   test("a session closed under it ends it", async () => {
     const id = await handIn(db, world);
     await pass();

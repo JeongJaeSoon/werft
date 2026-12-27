@@ -2,7 +2,11 @@ import {
   defaultReportMode,
   SLACK_CHANNEL_THREAD_TS,
 } from "@werft-ai/contracts";
-import { isCodeChannelEnd, surfaceToldKey } from "@werft-ai/platform";
+import {
+  isCodeChannelEnd,
+  isSentFilesKey,
+  surfaceToldKey,
+} from "@werft-ai/platform";
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
@@ -223,6 +227,8 @@ export async function linkTakesNew(
   ) {
     return true;
   }
+  // The files of such an answer, and the line on those left out.
+  if (link.lately && isSentFilesKey(linkId, dedupeKey)) return true;
   const lost = dedupeKey.startsWith(UNCERTAIN_PREFIX)
     ? dedupeKey.slice(UNCERTAIN_PREFIX.length)
     : null;

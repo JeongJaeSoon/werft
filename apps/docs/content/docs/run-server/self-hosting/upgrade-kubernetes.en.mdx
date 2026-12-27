@@ -237,6 +237,10 @@ From the release after `v0.6.20`, an agent can hand work to another agent. After
 
 **If you deleted an agent on the release after `v0.6.20`, keep that release's servers running for 10 minutes before you roll back to `v0.6.20`.** For the reason, and for what to do if you already rolled back and changing the master key stopped, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#삭제한-에이전트의-bot-token을-잠시-남기는-릴리스).
 
+### Release where a session cut off before its save goes on [#저장하지-못한-채-끊긴-세션이-이어-가는-릴리스]
+
+From the release after `v0.6.20`, a session that was cut off before all of its work was saved goes on from its last checkpoint, and an idle worker whose saves keep failing stops without saving. **Upgrade through `v0.6.20`, and do not roll back from this release to anything before `v0.6.20`.** For the reason and what changes after a rollback, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#저장하지-못한-채-끊긴-세션이-이어-가는-릴리스).
+
 ### Release that puts development tools in the worker image [#worker-이미지에-개발-도구가-들어가는-릴리스]
 
 From the release after `v0.6.20`, the worker image has npm (with `npx`), pip, make, gcc, g++, curl, jq and Go. This change has no database migration.

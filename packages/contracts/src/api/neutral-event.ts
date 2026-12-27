@@ -205,6 +205,25 @@ export function unsavedWorkOf(
   };
 }
 
+export const CONTINUED_FROM_SAVE_SUBTYPE = "continued_from_save";
+
+/**
+ * When the save a session went on from was made and the last turn it went on
+ * without, of a `continued_from_save` event. Null for anything else.
+ */
+export function continuedFromSaveOf(
+  data: unknown,
+): { savedAt: string; afterTurnId: string } | null {
+  const record = asRecord(data);
+  return record !== null &&
+    record.type === "system" &&
+    record.subtype === CONTINUED_FROM_SAVE_SUBTYPE &&
+    typeof record.saved_at === "string" &&
+    typeof record.after_turn_id === "string"
+    ? { savedAt: record.saved_at, afterTurnId: record.after_turn_id }
+    : null;
+}
+
 /**
  * The command names of a `background_tasks_stopped` event, or null for
  * anything else. The event arrives from a worker, so only names of that shape

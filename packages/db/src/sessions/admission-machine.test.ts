@@ -19,6 +19,7 @@ import {
   sessionLifecycle,
 } from "../testing/session-lifecycle.ts";
 import { availableActions } from "./available-actions.ts";
+import { continuesFromSave } from "./cut-turn-wait.ts";
 
 const RUNS = ["worker_claimed", "input_taken"] as const;
 const SAVED = [...RUNS, "turn_ended"] as const;
@@ -80,7 +81,24 @@ const SCENES: readonly (readonly LifecycleStep[])[] = [
   [...RESUMING, "worker_claimed"],
   [...RESUMING, ...DIES, ...DIES, "worker_claimed"],
   [...RUNS_AGAIN, "interrupt"],
+  [...RUNS_AGAIN, "turn_unknown"],
   [...RUNS_AGAIN, "turn_unknown", "worker_gone"],
+  // Cut off with a push nobody saw the end of: it waits at its last save.
+  [...RUNS_AGAIN, "push_sent"],
+  [...RUNS_AGAIN, "push_sent", "worker_gone"],
+  [...RUNS_AGAIN, "push_sent", "turn_unknown"],
+  [...RUNS_AGAIN, "push_sent", "turn_unknown", "worker_gone"],
+  [...RUNS_AGAIN, "push_sent", "turn_unknown", "worker_gone", "input"],
+  [...RUNS_AGAIN, "push_sent", "turn_unknown_saved", "worker_gone"],
+  [...RUNS_AGAIN, "interrupt", "pause"],
+  [...RUNS_AGAIN, "turn_failed", "pause"],
+  [...RUNS_AGAIN, "turn_failed", "input", "input_taken", "push_sent", "pause"],
+  // Stopped by an earlier release: the next message takes it on all the same.
+  [...RUNS_AGAIN, "turn_failed", "worker_gone", "older_gap"],
+  // With no save to go on from, or none it may, it stops as before.
+  [...RUNS, "interrupt"],
+  [...RUNS, "turn_failed", "input", "input_taken", "pause"],
+  [...RUNS_AGAIN, "restart", "turn_unknown", "worker_gone"],
   [...RUNS_AGAIN, "turn_unknown_saved", "worker_gone"],
   [...RUNS_AGAIN, "turn_failed", "restart", "pause"],
   [...RUNS_AGAIN, "turn_failed", "input", "input_taken", "pause"],
@@ -122,10 +140,11 @@ const LEFT_OUT: Partial<
 > = {
   // It only drops what waits: nothing a person would restart runs there.
   restart: (from) => ["pausing", "resuming", "stopping"].includes(from),
-  // Such a session has one way on.
-  abandon: (_, { stopped_before_answer: stopped }) => stopped !== null,
+  // Such a session has one way on, or goes on with the next message.
+  abandon: (_, { stopped_before_answer: stopped, available_actions: offers }) =>
+    stopped !== null || offers?.includes("message") === true,
 };
-type Stopped = "stopped_before_answer";
+type Stopped = "stopped_before_answer" | "available_actions";
 
 const expected = (from: AdmissionState, move: AdmissionMove | null) => {
   if (move === null) return "cannot happen";
@@ -167,7 +186,8 @@ test("every event on every state does what the table says, and every case of the
       const row = await lifecycle.rowOf(tx, session.sessionId);
       const { admissionState: from } = row;
       const facts = await lifecycle.factsOf(tx, session);
-      const offered = await availableActions(tx, row, 0);
+      const goesOn = await continuesFromSave(tx, row);
+      const offered = await availableActions(tx, row, 0, goesOn);
       for (const [step, event] of STEPS) {
         const { observed } = await lifecycle.undone(tx, (inner) =>
           lifecycle.fire(inner, step, session),
@@ -207,8 +227,12 @@ test("every event on every state does what the table says, and every case of the
         ) {
           wrong.push({ where, cell, reads, standing: observed.standing });
         }
-        // Whether its work went through is a person's to say.
-        if (observed.to === "recovery_required" && status === "idle") {
+        // Whether its work went through is a person's to say, but for one that
+        // goes on from its save with their next message.
+        if (
+          observed.to === "recovery_required" &&
+          (status === "idle") !== observed.standing.waitsAtSave
+        ) {
           wrong.push({ where, cell, got: "idle before a person decided" });
         }
         if (observed.wokeForTurn !== observed.turnEnded) {

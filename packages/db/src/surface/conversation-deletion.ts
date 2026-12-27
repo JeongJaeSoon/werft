@@ -218,21 +218,29 @@ export function createPostgresConversationDeletion(
       if (row?.state !== "deleting") return;
       const place = placeOfHidden(workspaceId, row);
       if (place.thread === null) return;
-      for (const at of await codeChannelsOf(tx, place)) {
+      // The post first, as whoever writes both does.
+      const forgetOf = async (posts: SQL) => {
         await tx.execute(sql`
-          UPDATE slack_post_authors SET files = NULL
-          WHERE workspace_id = ${workspaceId}::uuid AND team_id = ${at.teamId}
-            AND channel_id = ${at.channelId} AND files IS NOT NULL`);
+          UPDATE slack_post_authors p SET files = NULL
+          WHERE p.workspace_id = ${workspaceId}::uuid AND p.files IS NOT NULL
+            AND ${posts}`);
+        await tx.execute(sql`
+          DELETE FROM slack_held_files h USING slack_post_authors p
+          WHERE (h.workspace_id, h.team_id, h.channel_id, h.ts)
+              = (p.workspace_id, p.team_id, p.channel_id, p.ts)
+            AND p.workspace_id = ${workspaceId}::uuid AND ${posts}`);
+      };
+      for (const at of await codeChannelsOf(tx, place)) {
+        await forgetOf(sql`p.team_id = ${at.teamId}
+          AND p.channel_id = ${at.channelId}`);
       }
       const { teamId, channelId, threadTs } = place.thread;
       const topics = topicsAt(place);
       const named = (sources: SQL) => sql`${sources} -> 'direct' @>
         jsonb_build_array(jsonb_build_object('team_id', p.team_id,
           'channel_id', p.channel_id, 'ts', p.ts))`;
-      await tx.execute(sql`
-        UPDATE slack_post_authors p SET files = NULL
-        WHERE p.workspace_id = ${workspaceId}::uuid AND p.team_id = ${teamId}
-          AND p.channel_id = ${channelId} AND p.files IS NOT NULL
+      await forgetOf(sql`p.team_id = ${teamId}
+          AND p.channel_id = ${channelId}
           AND (p.ts = ${threadTs}
             OR EXISTS (SELECT 1 FROM conversation_inputs i
               WHERE i.topic_id IN (${topics}) AND i.slack_ts = p.ts)

@@ -417,7 +417,7 @@ jq -e '.error.code == "SESSION_CLOSED"' /tmp/werft-closed.json
 
 OpenAPI: [`decideSessionRecovery`](/reference/http-api/recovery/decideSessionRecovery), [`resumeSession`](/reference/http-api/session-control/resumeSession)
 
-When a turn is cut off and no one knows what it did outside, the session becomes `admission_state: recovery_required` and the turn `outcome_unknown`. A person checks, then decides how to go on.
+When a turn is cut off and no one knows what it did outside, the session becomes `admission_state: recovery_required`. If the session detail has `continues_from_save` set, the next message a person sends (on the web, in Slack or with a personal key) goes on from the last checkpoint ([going on after a cut-off](/sessions/lifecycle#turn-states)). With an agent key, or when that value is `null`, a person checks, then decides how to go on.
 
 | `decision` | When |
 | --- | --- |

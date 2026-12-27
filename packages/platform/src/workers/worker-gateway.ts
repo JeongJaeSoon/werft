@@ -234,7 +234,6 @@ import {
   quietAnswer,
 } from "./pending-control-wire.ts";
 import type { McpEgressStore } from "./ports/mcp-egress.ts";
-import type { WorkerSessionFiles } from "./ports/session-files.ts";
 import type {
   ClaimInput as ClaimInputOf,
   EgressBindings,
@@ -519,8 +518,6 @@ export function createWorkerGateway(
     repositoryPins?: RepositoryPinStore;
     // Absent, no claim asks for its image's package list.
     imagePackages?: ImagePackagesDeps;
-    // Absent, a turn names no file attached to its message.
-    sessionFiles?: WorkerSessionFiles;
     // Days a public registry's release is held back, asked at each grant (a
     // throw refuses it); absent or 0, the registries relay as they answer.
     packagesMinReleaseAgeDays?: () => Promise<number>;
@@ -608,7 +605,8 @@ export function createWorkerGateway(
     telemetry?: ClaimTelemetrySource;
     egressTrust?: EgressTrustSource;
     options: WorkerGatewayOptions;
-  } & Parameters<typeof workerReportCalls>[2],
+  } & Parameters<typeof workerReportCalls>[2] &
+    Parameters<typeof workerFolderCalls>[2],
 ) {
   const { work, catalog, checkpoints, pending, neutralize } = deps;
 

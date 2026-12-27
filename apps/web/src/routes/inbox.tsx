@@ -239,7 +239,9 @@ function Inbox() {
           ? t(
               ending.cause === "closed"
                 ? "inbox.ending.unseen"
-                : "inbox.ending.unseenCut",
+                : ending.cause === "saves_failing"
+                  ? "inbox.ending.unseenUnsaved"
+                  : "inbox.ending.unseenCut",
             )
           : (ending.session?.title ?? shortSessionId(ending.session_id)),
       agent: ending.agent_name ?? t("session.agent.hidden"),
@@ -849,9 +851,9 @@ function setupTarget({
 
 /**
  * That a session the reader asked for was closed, or cut off by an expired
- * request, on work outside nobody could confirm, in the words its Slack
- * notice has. Someone who cannot see the
- * session now has nothing to open.
+ * request, on work outside nobody could confirm, or that it cannot be saved,
+ * in the words its Slack notice has. Someone who cannot see the session now
+ * has nothing to open.
  */
 function EndingDetail({ ending }: { readonly ending: EndingNoticeItem }) {
   const { t, locale } = useI18n();

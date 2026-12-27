@@ -9,6 +9,7 @@ import type {
   StatusEventPhase,
 } from "../api/event.ts";
 import {
+  continuedFromSaveOf,
   eventEngineEvent,
   eventText,
   eventThinking,
@@ -111,6 +112,7 @@ export type TurnEventMessageKey =
   | "session.event.workspaceStartedOver.damaged"
   | "session.event.unsavedWorkDropped"
   | "session.event.unsavedWorkDropped.neverSaved"
+  | "session.event.continuedFromSave"
   | `session.event.approvalCheckpointFailed.${ApprovalCheckpointFailure}`
   | "session.event.repositoryRestoreFailed"
   | "session.event.backgroundTasksStopped"
@@ -710,6 +712,14 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
                 savedAt: unsaved.savedAt,
               }),
         ],
+      };
+    }
+    const wentOn = continuedFromSaveOf(data);
+    if (wentOn !== null) {
+      const { savedAt } = wentOn;
+      return {
+        label,
+        summary: [message("session.event.continuedFromSave", { savedAt })],
       };
     }
     const stopped = stoppedBackgroundCommands(data);

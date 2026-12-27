@@ -185,6 +185,7 @@ describe("GitHub pull requests", () => {
       title: "closed later",
       body: "",
       state: "closed",
+      created_at: "2026-10-01T00:00:00Z",
       merged_at: null,
       closed_at: "2026-10-01T00:00:00Z",
       author_app_id: 1,

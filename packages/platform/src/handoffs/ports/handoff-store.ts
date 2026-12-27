@@ -6,7 +6,9 @@ import type {
   SessionId,
 } from "@werft-ai/contracts";
 import type { TextAuthor } from "../../sessions/index.ts";
+import type { EndingWork } from "../../sessions/ports/session-endings.ts";
 import type { ToldChannels } from "../../sessions/ports/session-unit-of-work.ts";
+import type { HandingTurn } from "../handoff-rules.ts";
 
 /**
  * The turn that hands work on, or answers a question about it. What a
@@ -114,6 +116,11 @@ export type HandoffBack = HandoffReturnRef & {
   receiverAgentId: string;
   receiverAgentName: string | null;
   endReason: HandoffEndReason | null;
+  /**
+   * What nobody could confirm of its work outside, where it failed as it was
+   * cut off midway; null for any other end.
+   */
+  cutOff: readonly EndingWork[] | null;
   /** Null without a message, and for an emptied one. */
   text: string | null;
   sources: unknown;
@@ -216,6 +223,8 @@ export interface HandoffStore {
     limit: number;
     lateAfterMs: number;
   }): Promise<HandoffReturns[]>;
+  /** Who reads the places the session's answers land in, as last heard. */
+  readersOf(sessionId: SessionId): Promise<HandingTurn["readers"]>;
   /**
    * The giver will not take these: an end counts as told, and work that
    * waits for its word ends with `reason`.
