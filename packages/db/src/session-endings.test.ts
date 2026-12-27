@@ -15,6 +15,8 @@ import {
   EGRESS_PURPOSE_VALUES,
   endingNoticeText,
   parseSessionId,
+  RECEIPT_OPERATION_VALUES,
+  type ReceiptOperation,
   type SessionId,
   SLACK_NOTICE_MESSAGES,
   slackDateTime,
@@ -50,6 +52,7 @@ import {
   createPostgresSessionControl,
   createPostgresSessionEndingReadStore,
   createPostgresSessionStops,
+  createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
   createSessionUnitOfWorkWithoutSurface,
   recordEgressAccess,
@@ -99,12 +102,15 @@ import {
 import { earliestUnknownTurn } from "./sessions/control-locks.ts";
 import {
   CHECK_UNCONFIRMED_LINE,
+  CONFIRMED_LINE,
+  CONTINUED_TRACE_LINE,
   LEFT_TRACE_LINE,
   UNCONFIRMED_LINE,
   WENT_ON_LINE,
 } from "./sessions/cut-off-input.ts";
 import { continuesFromSave } from "./sessions/cut-turn-wait.ts";
 import { unconfirmedWorkOf } from "./sessions/ending-rows.ts";
+import { GITHUB_TOOL_END_RECEIPTS } from "./sessions/github-call-ends.ts";
 import { ENDING_CONFIRM_MS } from "./sessions/session-endings.ts";
 import type { SessionThreadNotices } from "./sessions/thread-notices.ts";
 import { unsavedAtPoll } from "./sessions/unsaved-leave.ts";
@@ -609,6 +615,17 @@ async function called(
 
 const GITHUB = { name: "github", id: null };
 
+/** A receipt the service writes under a call's request. */
+const wrote = (s: Working, operation: ReceiptOperation, requestId: string) =>
+  db.insert(receipts).values({
+    id: randomUUID(),
+    ownerId: s.workspaceId,
+    operation,
+    targetRef: { session_id: s.sessionId, request_id: requestId },
+    requestId,
+    status: "succeeded",
+  });
+
 /** What the stream's projection leaves of a call that came back, or did not. */
 async function streamed(s: Working, name: string, back: boolean) {
   const event = async () => {
@@ -992,26 +1009,43 @@ describe("what is left unconfirmed", () => {
     },
   );
 
-  test("a GitHub call the service wrote its own receipt of is not left; another is", async () => {
-    const w = await world();
-    const s = await working(w);
-    const done = randomUUID();
-    await called(s, GITHUB, "create_issue", done);
-    await db.insert(receipts).values({
-      id: randomUUID(),
-      ownerId: s.workspaceId,
-      operation: "create_issue",
-      targetRef: { session_id: s.sessionId, turn_id: "1", request_id: done },
-      requestId: done,
-      status: "succeeded",
-    });
-    await called(s, GITHUB, "add_comment", randomUUID());
-    await end(s, "terminate");
-    await pass();
-    expect(await unconfirmedWorkOf(db, s.sessionId)).toEqual([
-      { kind: "tool", server: "GitHub", tool: "add_comment" },
-    ]);
-  });
+  describe.each(Object.entries(GITHUB_TOOL_END_RECEIPTS))(
+    "a GitHub call of %s",
+    (tool, ends) => {
+      test("is not left once the service wrote the receipt of its end", async () => {
+        const s = await working(await world());
+        const requestId = randomUUID();
+        await called(s, GITHUB, tool, requestId);
+        await wrote(s, "mint_github_token", requestId);
+        await wrote(s, ends, requestId);
+        await end(s, "terminate");
+        await pass();
+        expect(await unconfirmedWorkOf(db, s.sessionId)).toEqual([]);
+      });
+
+      test.each([
+        ["the token it was made with", ["mint_github_token"]],
+        ["nothing", []],
+        [
+          "receipts of other work",
+          RECEIPT_OPERATION_VALUES.filter((other) => other !== ends),
+        ],
+      ] satisfies [string, ReceiptOperation[]][])(
+        "is left where its request wrote %s",
+        async (_, wrotes) => {
+          const s = await working(await world());
+          const requestId = randomUUID();
+          await called(s, GITHUB, tool, requestId);
+          for (const other of wrotes) await wrote(s, other, requestId);
+          await end(s, "terminate");
+          await pass();
+          expect(await unconfirmedWorkOf(db, s.sessionId)).toEqual([
+            { kind: "tool", server: "GitHub", tool },
+          ]);
+        },
+      );
+    },
+  );
 
   test("waits until the stream's calls are read, and no longer than the time to confirm", async () => {
     const w = await world();
@@ -1787,27 +1821,33 @@ describe("a turn its worker ended on a request that expired", () => {
     },
   );
 
-  test("that saves keep failing is in the inbox of whoever asked when Slack never took it, until a save goes through", async () => {
-    const w = await world();
-    const s = await working(w);
-    await savesFail(s, async () => "undelivered");
-    expect(await inbox(w, w.admin)).toEqual([]);
-    expect(await inbox(w, w.requester)).toMatchObject([
-      {
-        cause: "saves_failing",
-        as: "requester",
-        session: { title: "Fix the build" },
-        workKinds: [],
-      },
-    ]);
-    // It says nothing was cut off, so the session lists no such work.
-    expect(await unconfirmedWorkOf(db, s.sessionId)).toEqual([]);
-    await db
-      .update(sessions)
-      .set({ checkpointCommittedAt: new Date(Date.now() + 1_000) })
-      .where(eq(sessions.id, s.sessionId));
-    expect(await inbox(w, w.requester)).toEqual([]);
-  });
+  test.each([
+    [
+      "a save goes through",
+      { checkpointCommittedAt: new Date(Date.now() + 3_600_000) },
+    ],
+    ["the session starts over", { contextResetTurnSequence: 1 }],
+  ])(
+    "that saves keep failing is in the inbox of whoever asked when Slack never took it, until %s",
+    async (_until, ends) => {
+      const w = await world();
+      const s = await working(w);
+      await savesFail(s, async () => "undelivered");
+      expect(await inbox(w, w.admin)).toEqual([]);
+      expect(await inbox(w, w.requester)).toMatchObject([
+        {
+          cause: "saves_failing",
+          as: "requester",
+          session: { title: "Fix the build" },
+          workKinds: [],
+        },
+      ]);
+      // It says nothing was cut off, so the session lists no such work.
+      expect(await unconfirmedWorkOf(db, s.sessionId)).toEqual([]);
+      await db.update(sessions).set(ends).where(eq(sessions.id, s.sessionId));
+      expect(await inbox(w, w.requester)).toEqual([]);
+    },
+  );
 
   test("a direct message Slack did not take is in the inbox instead, when work was cut off", async () => {
     const w = await world();
@@ -2275,6 +2315,27 @@ describe("a session cut off after its last save", () => {
       expect(message).toEndWith("and now?");
     });
 
+    test("with [Continue], told to look first for what the turn may have done outside", async () => {
+      const s = await savedOnce(await world());
+      await reachedOut(s);
+      await cut(s);
+      const continued = await createPostgresSessionUnitOfWork(
+        db,
+      ).appendInputAtomic({
+        principal: { ...s.requester, requestId: randomUUID() },
+        sessionId: s.sessionId,
+        idempotencyKey: randomUUID(),
+        payloadHash: "continue:2",
+        message: "",
+        continueTurn: 2,
+        limits: { storageLimitBytes: 1e15 },
+      });
+      expect(continued.outcome).toBe("accepted");
+      expect((await nextWorker(s)).message).toEndWith(
+        `${CONTINUED_TRACE_LINE}\n\nsecond input`,
+      );
+    });
+
     test("and once more from the same save when the turn it went on with is cut off too", async () => {
       const s = await savedOnce(await world());
       await s.finish("completed");
@@ -2346,37 +2407,103 @@ describe("a session cut off after its last save", () => {
       expect(message).toEndWith("third input");
     });
 
-    test("until GitHub says whether its one call for a pull request opened one, of the branch it pushed", async () => {
-      const w = await world();
-      await linkSlack(w, w.requester);
-      const s = await savedOnce(w);
-      const push = await pushOf(s);
+    test.each([
+      ["with a token minted for it", true],
+      ["with the token there already", false],
+    ])(
+      "until GitHub says whether its one call for a pull request opened one, of the branch it pushed (%s)",
+      async (_, minted) => {
+        const w = await world();
+        await linkSlack(w, w.requester);
+        const s = await savedOnce(w);
+        const push = await pushOf(s);
+        await db
+          .update(sessionPushes)
+          .set({ state: "pushed", endedAt: sql`now()` })
+          .where(eq(sessionPushes.id, push));
+        const requestId = randomUUID();
+        await called(s, GITHUB, "open_pull_request", requestId);
+        if (minted) await wrote(s, "mint_github_token", requestId);
+        await cut(s);
+        expect(await stateOf(s)).toEqual(WAITS);
+        expect(await pass()).toBe(0);
+        const reads = createPostgresSessionEndingReadStore(db);
+        const [due] = await reads.claimUnread({ limit: 10, leaseMs: 60_000 });
+        expect(due?.looks).toEqual([
+          {
+            of: "pull_request",
+            calledAt: expect.any(Date),
+            branches: [{ repositoryId: "acme/api", branch: "agent/fix" }],
+          },
+        ]);
+        await reads.record(
+          (await waiting(s)).receiptId,
+          [{ of: "pull_request", outcome: "done" }],
+          60_000,
+        );
+        expect(await pass()).toBe(0);
+        expect(await stateOf(s)).toMatchObject({ admissionState: "active" });
+        expect(await dmsOf(w)).toEqual([]);
+        await says(s);
+        const { message } = await nextWorker(s);
+        expect(message).toContain(
+          [
+            CONFIRMED_LINE,
+            '- a push of "agent/fix" to the repository "acme/api"',
+            '- a call of the tool "open_pull_request" of the MCP server "GitHub"',
+          ].join("\n"),
+        );
+        expect(message).not.toContain(UNCONFIRMED_LINE);
+      },
+    );
+
+    test("for a person, over one of two pushes of a branch: the turn after is told to look first, and not that it was done", async () => {
+      const s = await savedOnce(await world());
+      const taken = await pushOf(s);
       await db
         .update(sessionPushes)
         .set({ state: "pushed", endedAt: sql`now()` })
-        .where(eq(sessionPushes.id, push));
-      await called(s, GITHUB, "open_pull_request", randomUUID());
+        .where(eq(sessionPushes.id, taken));
+      await pushOf(s);
       await cut(s);
-      expect(await stateOf(s)).toEqual(WAITS);
-      expect(await pass()).toBe(0);
-      const reads = createPostgresSessionEndingReadStore(db);
-      const [due] = await reads.claimUnread({ limit: 10, leaseMs: 60_000 });
-      expect(due?.looks).toEqual([
-        {
-          of: "pull_request",
-          calledAt: expect.any(Date),
-          branches: [{ repositoryId: "acme/api", branch: "agent/fix" }],
-        },
-      ]);
-      await reads.record(
-        (await waiting(s)).receiptId,
-        [{ of: "pull_request", outcome: "done" }],
-        60_000,
+      await says(s);
+      const { message } = await nextWorker(s);
+      expect(message).toContain(
+        `${UNCONFIRMED_LINE}\n- a push of "agent/fix" to the repository "acme/api"\n${CHECK_UNCONFIRMED_LINE}`,
       );
-      expect(await pass()).toBe(0);
-      expect(await stateOf(s)).toMatchObject({ admissionState: "active" });
-      expect(await dmsOf(w)).toEqual([]);
+      expect(message).not.toContain(CONFIRMED_LINE);
     });
+
+    test.each(
+      [
+        "comment_pull_request",
+        "merge_pull_request",
+        "dispatch_workflow",
+      ].flatMap((tool) => [
+        [tool, "with a token minted for it", true] as const,
+        [tool, "with the token there already", false] as const,
+      ]),
+    )(
+      "for a person, over a GitHub call of %s no answer came to (%s): the turn after is told to look first",
+      async (tool, _, minted) => {
+        const s = await savedOnce(await world());
+        const requestId = randomUUID();
+        await called(s, GITHUB, tool, requestId);
+        if (minted) await wrote(s, "mint_github_token", requestId);
+        await cut(s);
+        await pass();
+        expect(await stateOf(s)).toEqual(WAITS);
+        expect(await wanted(s)).toBe(false);
+        await says(s);
+        expect((await nextWorker(s)).message).toContain(
+          [
+            UNCONFIRMED_LINE,
+            `- a call of the tool "${tool}" of the MCP server "GitHub"`,
+            CHECK_UNCONFIRMED_LINE,
+          ].join("\n"),
+        );
+      },
+    );
 
     test.each([
       [
