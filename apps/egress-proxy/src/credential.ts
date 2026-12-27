@@ -10,11 +10,11 @@ import { createAdmission, type WaitRoom } from "./admission.ts";
 import { metered, tracked } from "./answer-body.ts";
 import {
   budgetRefusalLog,
-  credentialRefused,
   isBudgetRefusal,
   type Refused,
   refusalKindOf,
   refusedOf,
+  refusedWords,
 } from "./authorizer-refusals.ts";
 import {
   arrivingBody,
@@ -1601,11 +1601,7 @@ export function startCredentialProxy(
           if (answer.packagesOff !== undefined) {
             return packagesOffReply(answer.packagesOff, route.registry);
           }
-          if (answer.status === 503) {
-            return reply(503, NOT_DECIDED, route.purpose);
-          }
-          const said = answer.said ?? credentialRefused(null);
-          return reply(answer.status, said, route.purpose);
+          return reply(answer.status, refusedWords(answer), route.purpose);
         };
         let authorized = await Promise.race([ask(), bodyStalled]);
         if (sessionMovedUnder(request, authorized)) {

@@ -1,6 +1,7 @@
 import {
   BUDGET_EXCEEDED,
   CREDENTIAL_REFUSAL_REASONS,
+  NOT_DECIDED,
   PACKAGES_OFF,
   PACKAGES_OFF_REASONS,
   PROXY_TOKEN_REFUSED,
@@ -66,6 +67,10 @@ export type Refused = {
   unreachable?: Unreachable;
   unanswerable?: string;
 };
+
+/** The words of an answer nothing else names: a 503 refuses no one's token. */
+export const refusedWords = ({ status, said }: Refused): string =>
+  status === 503 ? NOT_DECIDED : (said ?? credentialRefused(null));
 
 /** What a 403 of the authorizer's says by its reason_code, else its words. */
 function refusedFor(
