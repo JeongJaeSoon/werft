@@ -59,7 +59,7 @@ export function RequestCommand({
   );
 }
 
-export type RequestRowProps = Omit<ComponentProps<"article">, "title"> & {
+export type RequestLineProps = Omit<ComponentProps<"article">, "title"> & {
   /** Names the row's title and what it opens. */
   readonly rowId: string;
   readonly mark: "mine" | "others";
@@ -85,7 +85,7 @@ export type RequestRowProps = Omit<ComponentProps<"article">, "title"> & {
  * it, or in halves at the card's foot where the card is narrow. The answers
  * stay in sight however long what it opens to is.
  */
-export function RequestRow({
+export function RequestLine({
   rowId,
   mark,
   title,
@@ -99,7 +99,7 @@ export function RequestRow({
   children,
   className,
   ...props
-}: RequestRowProps): JSX.Element {
+}: RequestLineProps): JSX.Element {
   return (
     <article
       aria-labelledby={`${rowId}-title`}
@@ -172,7 +172,7 @@ export function RequestRow({
   );
 }
 
-/** The answers of a `RequestRow`, always as wide as each other. */
+/** The answers of a `RequestLine`, always as wide as each other. */
 export function RequestAnswers({
   className,
   ...props

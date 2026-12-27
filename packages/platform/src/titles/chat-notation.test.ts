@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
 import {
-  readableSlackText,
-  slackTextWithoutNames,
+  chatTextWithoutNames,
+  readableChatText,
   unnamedInTitle,
-} from "./slack-words.ts";
+} from "./chat-notation.ts";
 
 const read = (text: string) =>
-  readableSlackText(
+  readableChatText(
     text,
     {
       person: async (id) => (id === "U0MINA" ? "Mina" : null),
@@ -29,7 +29,7 @@ test.each([
 });
 
 test("the title's model is shown no name Slack wrote beside a channel", async () => {
-  expect(await slackTextWithoutNames("Move it to <#C0PRIVATE|secret>")).toBe(
+  expect(await chatTextWithoutNames("Move it to <#C0PRIVATE|secret>")).toBe(
     "Move it to #…",
   );
 });

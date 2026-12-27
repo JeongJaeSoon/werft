@@ -10,6 +10,7 @@ import {
 import type { CreatedSurfaceApp, RotatedConfigToken } from "@werft-ai/platform";
 import { z } from "zod";
 import { rateLimitedBy, SlackApiError } from "./slack-api-error.ts";
+import { botOf, slackId, slackMember } from "./slack-member.ts";
 import { threadOfPermalink } from "./slack-message-place.ts";
 import { postWithFiles } from "./slack-post-files.ts";
 import {
@@ -91,7 +92,6 @@ export interface SlackInstallApi {
   botIdentity(botToken: string): Promise<SlackBotIdentity>;
 }
 
-const slackId = z.string().regex(/^[A-Z0-9]{1,64}$/);
 const opaque = z.string().regex(/^[\x21-\x7e]{1,4096}$/);
 
 const rotateAnswer = z.object({
@@ -814,25 +814,6 @@ const listPeopleAnswer = z.object({
   response_metadata: z
     .object({ next_cursor: z.string().max(4096).optional() })
     .optional(),
-});
-
-const slackMember = z.object({
-  id: slackId,
-  team_id: slackId,
-  name: z.string().min(1).max(255),
-  real_name: z.string().max(255).optional(),
-  profile: z
-    .object({ display_name: z.string().max(255).optional() })
-    .optional(),
-  is_bot: z.boolean().default(false),
-  deleted: z.boolean().default(false),
-});
-
-const botOf = (member: z.infer<typeof slackMember>): SlackWorkspaceBot => ({
-  id: member.id,
-  teamId: member.team_id,
-  name: member.profile?.display_name || member.real_name || member.name,
-  deleted: member.deleted,
 });
 
 const listUsersAnswer = z.object({

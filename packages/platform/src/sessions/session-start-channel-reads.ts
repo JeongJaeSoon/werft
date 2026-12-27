@@ -5,7 +5,7 @@ import type {
   ConversationChannels,
   SearchedChannels,
 } from "../access-control/index.ts";
-import { readableSlackText, type SlackNamer } from "../titles/index.ts";
+import { type ChatNamer, readableChatText } from "../titles/index.ts";
 import type {
   SearchedStartChannels,
   SessionStartChannels,
@@ -135,7 +135,7 @@ export function startChannelReads(namer: SessionStartChannels | undefined) {
     workspaceId: string,
     agentId: string,
     viewerUserId: string | null,
-  ): SlackNamer {
+  ): ChatNamer {
     const once = (ask: (id: string) => Promise<string | null>) => {
       const asked = new Map<string, Promise<string | null>>();
       return (id: string) => {
@@ -168,7 +168,7 @@ export function startChannelReads(namer: SessionStartChannels | undefined) {
    * not told stays its id, with no label, for the screen to put in words.
    */
   async function wordsOf(actor: Caller, turns: readonly TurnRecord[]) {
-    const namers = new Map<string, SlackNamer>();
+    const namers = new Map<string, ChatNamer>();
     return Promise.all(
       turns.map(async ({ slackPlace, message, person_message, brief }) => {
         if (!slackPlace) return {};
@@ -178,7 +178,7 @@ export function startChannelReads(namer: SessionStartChannels | undefined) {
           textNamer(actor.ownerId, agentId, nameViewerOf(actor));
         namers.set(agentId, names);
         const read = (text: string) =>
-          readableSlackText(text, names, (sign, id) => `<${sign}${id}>`);
+          readableChatText(text, names, (sign, id) => `<${sign}${id}>`);
         return {
           message: await read(message),
           ...(person_message == null

@@ -48,6 +48,7 @@ import {
   useSessionControl,
 } from "../sessions.ts";
 import { useSlowPending } from "../slow-pending.ts";
+import { useArrived } from "./arrived-request.ts";
 import { noteRefusal, reasonCode } from "./note-refusal.ts";
 import { type Outcome, OutcomeLine } from "./outcome-line.tsx";
 import { PermissionRow, QuestionRow } from "./request-row.tsx";
@@ -397,28 +398,6 @@ export function RecoveryDecisions({
 }
 
 const NO_REQUESTS: readonly PendingRequest[] = [];
-
-/**
- * The request that came last while the list was on the screen, for a screen
- * reader to say once. Those there from the start are read with the list, and
- * one whose answer was refused is not new.
- */
-function useArrived(
-  items: readonly PendingRequest[],
-): PendingRequest | undefined {
-  const seen = useRef<Set<string> | null>(null);
-  const [arrived, setArrived] = useState<PendingRequest | undefined>();
-  useEffect(() => {
-    const first = seen.current === null;
-    seen.current ??= new Set();
-    const known = seen.current;
-    const fresh = items.filter((one) => !known.has(one.request_id));
-    for (const one of fresh) known.add(one.request_id);
-    const last = fresh.at(-1);
-    if (!first && last !== undefined) setArrived(last);
-  }, [items]);
-  return arrived;
-}
 
 /** The session's open requests, each answerable where it is drawn. */
 export function PendingAnswers({

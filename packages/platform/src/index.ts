@@ -512,7 +512,7 @@ export * from "./settings/settings-transfer-service.ts";
 export * from "./package-security/index.ts";
 export * from "./titles/session-title.ts";
 export * from "./titles/session-titler.ts";
-export { hasSlackNotation } from "./titles/slack-words.ts";
+export { hasChatNotation } from "./titles/chat-notation.ts";
 export * from "./sessions/session-work.ts";
 export * from "./usage/model-call-service.ts";
 export * from "./usage/usage-service.ts";

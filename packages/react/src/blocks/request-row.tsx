@@ -6,7 +6,7 @@ import {
   formatTableDateTime,
   RequestAnswer,
   RequestAnswers,
-  RequestRow,
+  RequestLine,
   RequestSplitAnswer,
   RowMenuItem,
 } from "@werft-ai/ui";
@@ -310,7 +310,7 @@ export function PermissionRow({
     once: true,
   };
   return (
-    <RequestRow
+    <RequestLine
       rowId={id}
       mark={readOnly ? "others" : "mine"}
       title={open ? openedTitle(t, request).node : title.node}
@@ -367,7 +367,7 @@ export function PermissionRow({
     >
       <RequestCall request={request} />
       {expired ? null : <Waits request={request} now={now} />}
-    </RequestRow>
+    </RequestLine>
   );
 }
 
@@ -472,7 +472,7 @@ export function QuestionRow({
     options.length >= MANY_ANSWERS ||
     options.some((option) => option.label.length > LONG_ANSWER);
   return (
-    <RequestRow
+    <RequestLine
       rowId={id}
       mark={readOnly ? "others" : "mine"}
       title={
@@ -518,6 +518,6 @@ export function QuestionRow({
       )}
     >
       {expired ? null : <Waits request={request} now={now} />}
-    </RequestRow>
+    </RequestLine>
   );
 }

@@ -1,5 +1,5 @@
 /** The names a text's Slack notation is read with; null for one not told. */
-export type SlackNamer = {
+export type ChatNamer = {
   person(slackUserId: string): Promise<string | null>;
   channel(channelId: string): Promise<string | null>;
 };
@@ -16,9 +16,9 @@ const sameLink = (url: string, label: string) =>
  * never used: Slack writes a private channel's name into it, whoever reads.
  * What no name is told for goes through `unnamed`.
  */
-export async function readableSlackText(
+export async function readableChatText(
   text: string,
-  namer: SlackNamer,
+  namer: ChatNamer,
   unnamed: (sign: "@" | "#", id: string) => string,
 ): Promise<string> {
   const parts: (string | Promise<string>)[] = [];
@@ -53,18 +53,18 @@ export async function readableSlackText(
   return (await Promise.all(parts)).join("");
 }
 
-/** Whether a text holds notation `readableSlackText` would change. */
-export const hasSlackNotation = (text: string): boolean =>
+/** Whether a text holds notation `readableChatText` would change. */
+export const hasChatNotation = (text: string): boolean =>
   text.search(NOTATION) !== -1;
 
 /** For a title, which everyone reads alike and no screen words again. */
 export const unnamedInTitle = (sign: "@" | "#"): string => `${sign}…`;
 
-const NO_NAMES: SlackNamer = {
+const NO_NAMES: ChatNamer = {
   person: async () => null,
   channel: async () => null,
 };
 
 /** The text without a name asked for: what the title's model is shown. */
-export const slackTextWithoutNames = (text: string): Promise<string> =>
-  readableSlackText(text, NO_NAMES, unnamedInTitle);
+export const chatTextWithoutNames = (text: string): Promise<string> =>
+  readableChatText(text, NO_NAMES, unnamedInTitle);

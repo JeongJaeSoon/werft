@@ -27,10 +27,10 @@ import { sessionExtensionsOf } from "../extensions/index.ts";
 import { operatorUnmetered } from "../limits/index.ts";
 import { payloadHash } from "../payload-hash.ts";
 import {
+  chatTextWithoutNames,
   deriveSessionTitle,
-  hasSlackNotation,
-  readableSlackText,
-  slackTextWithoutNames,
+  hasChatNotation,
+  readableChatText,
   unnamedInTitle,
 } from "../titles/index.ts";
 import { namedRelease, type SessionStartRequest } from "./named-release.ts";
@@ -164,17 +164,17 @@ export function sessionStart(
     workspaceId: string,
     agentId: string,
   ): Promise<string | null> {
-    if (!hasSlackNotation(text)) return deriveSessionTitle(text);
+    if (!hasChatNotation(text)) return deriveSessionTitle(text);
     const { textNamer } = startChannelReads(deps.slackChannels);
     const { promise: late, resolve } = Promise.withResolvers<string>();
     const timer = setTimeout(
-      () => resolve(slackTextWithoutNames(text)),
+      () => resolve(chatTextWithoutNames(text)),
       TITLE_NAMES_WAIT_MS,
     );
     try {
       return deriveSessionTitle(
         await Promise.race([
-          readableSlackText(
+          readableChatText(
             text,
             textNamer(workspaceId, agentId, null),
             unnamedInTitle,
