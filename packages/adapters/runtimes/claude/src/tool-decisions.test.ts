@@ -68,6 +68,7 @@ function rig(
         tool_name: tool,
         tool_input: input,
         tool_use_id: id,
+        cwd: "/workspace",
         ...(event === "PermissionDenied" ? { reason } : {}),
       } as never,
       id,
@@ -247,9 +248,17 @@ describe("tool decisions the adapter reports", () => {
     const unjudged = "Classifier unavailable";
     await hook("PreToolUse", ...call, "toolu_1");
     await hook("PermissionDenied", ...call, "toolu_1", unjudged);
-    await hook("PreToolUse", ...call, "toolu_2");
+    // The allow is handed to this call.
+    expect(await hook("PreToolUse", ...call, "toolu_2")).toMatchObject({
+      hookSpecificOutput: { permissionDecision: "ask" },
+    });
     await hook("PermissionDenied", ...call, "toolu_2");
     expect(asked).toEqual(["toolu_1"]);
+    // Nor is anybody when the check gives no verdict on such a call.
+    await hook("PermissionDenied", ...call, "toolu_3", unjudged);
+    await hook("PreToolUse", ...call, "toolu_4");
+    await hook("PermissionDenied", ...call, "toolu_4", unjudged);
+    expect(asked).toEqual(["toolu_1", "toolu_3"]);
     expect(observed.map((d) => [d.toolUseId, d.classifierBlocked])).toEqual([
       ["toolu_2", true],
     ]);

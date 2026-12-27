@@ -606,6 +606,8 @@ export function buildSdkOptions(
     const blocked: typeof input.tool_calls = [];
     const told: string[] = [];
     for (const call of input.tool_calls) {
+      // No hook of its own ends a call that a rule refused.
+      folders.delete(call.tool_use_id);
       const said = untold.get(call.tool_use_id);
       if (said === undefined) {
         const names = refusedFileNames(call);
