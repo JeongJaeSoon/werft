@@ -98,6 +98,7 @@ export const MEMBER_NOTICE_RECEIPT_OPERATIONS = [
   "change_member_role",
   "accept_invite",
   "recover_admin",
+  "recover_owner",
 ] as const;
 export const sqlList = (values: readonly string[]) =>
   values.map((value) => `'${value}'`).join(",");

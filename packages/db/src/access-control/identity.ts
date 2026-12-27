@@ -225,12 +225,12 @@ export async function bootstrapAdmin(
       // A workspace is born with its repository ceiling written, so a null
       // ceiling (which rejects everything) never reaches a new workspace.
       await ensureInstalledRepositoryCeiling(tx, workspace.id);
-      // Recovery writes recover_admin under the same id below instead.
+      // Recovery writes recover_owner under the same id below instead.
       if (!recovered) {
         await receiptWrites.insertPrincipalReceipt(tx, input, {
           id: input.receiptId,
           ownerId: workspace.id,
-          operation: "bootstrap_admin",
+          operation: "bootstrap_owner",
           targetRef: {
             resource: { kind: "workspace", id: workspace.id },
             workspace_id: workspace.id,
@@ -306,7 +306,7 @@ export async function bootstrapAdmin(
       await receiptWrites.insertPrincipalReceipt(tx, input, {
         id: input.receiptId,
         ownerId: workspace.id,
-        operation: "recover_admin",
+        operation: "recover_owner",
         targetRef: {
           resource: { kind: "workspace", id: workspace.id },
           workspace_id: workspace.id,

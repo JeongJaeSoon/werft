@@ -193,7 +193,7 @@ class MemoryIdentityStore implements IdentityStore {
       }
       this.receipts.push({
         id: input.receiptId,
-        operation: "recover_admin",
+        operation: "recover_owner",
         targetRef: {
           resource: { kind: "workspace", id: workspace.id },
           workspace_id: workspace.id,
@@ -1216,7 +1216,7 @@ describe("account recovery", () => {
     expect(h.identity.workspaces).toHaveLength(1);
     expect(ownerMembership.disabledAt).toBeNull();
     expect(h.identity.sessions.every((s) => s.revokedAt !== null)).toBe(true);
-    expect(h.identity.receipts[0]?.operation).toBe("recover_admin");
+    expect(h.identity.receipts[0]?.operation).toBe("recover_owner");
     expect(h.identity.receipts[0]?.requestId).toBe(
       restored.headers.get("X-Request-Id"),
     );

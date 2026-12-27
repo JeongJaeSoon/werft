@@ -1123,7 +1123,7 @@ integration("invites across admin recovery on PostgreSQL", () => {
       .from(receipts)
       .where(eq(receipts.id, recovery));
     expect(recovered).toEqual({
-      operation: "recover_admin",
+      operation: "recover_owner",
       requestId: recovering,
     });
 

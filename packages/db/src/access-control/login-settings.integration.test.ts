@@ -296,7 +296,7 @@ integration("who may sign in with a password", () => {
       loginMethodId: randomUUID(),
     });
     // POST /v1/auth/bootstrap spent the link: the receipt names that request.
-    expect(await requestOf("bootstrap_admin")).toBe(booting);
+    expect(await requestOf("bootstrap_owner")).toBe(booting);
     expect(await store.read()).toEqual({
       passwordLogin: "on",
       emergencyLogin: {

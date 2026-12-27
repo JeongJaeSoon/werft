@@ -851,7 +851,7 @@ describe("bootstrap", () => {
 
     const first = await admin("first@example.invalid");
     expect(await named()).toBe(first.user.id);
-    expect(await recorded("bootstrap_admin")).toMatchObject({
+    expect(await recorded("bootstrap_owner")).toMatchObject({
       user_id: first.user.id,
     });
 
@@ -863,7 +863,7 @@ describe("bootstrap", () => {
     await client.exec("SET session_replication_role = origin");
     const next = await admin("next@example.invalid");
     expect(await named()).toBe(next.user.id);
-    expect(await recorded("recover_admin")).toMatchObject({
+    expect(await recorded("recover_owner")).toMatchObject({
       user_id: next.user.id,
     });
     await client.close();

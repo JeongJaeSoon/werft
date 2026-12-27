@@ -23,7 +23,9 @@ export const newAdminResult = (
 
 /** Written out for the partial index over the receipts a person is told of. */
 function makesAdmin() {
-  return sql.raw("('change_member_role', 'accept_invite', 'recover_admin')");
+  return sql.raw(
+    "('change_member_role', 'accept_invite', 'recover_admin', 'recover_owner')",
+  );
 }
 
 /**

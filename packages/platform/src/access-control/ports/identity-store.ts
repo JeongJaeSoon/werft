@@ -47,8 +47,8 @@ export type BootstrapInput = {
   /** sha256 of the setup link's token; the link is deleted with the admin. */
   setupTokenHash: Uint8Array;
   /**
-   * The receipt's id: `recover_admin` when an admin is recovered, else
-   * `bootstrap_admin` when the first workspace is made.
+   * The receipt's id: `recover_owner` when an owner is recovered, else
+   * `bootstrap_owner` when the first workspace is made.
    */
   receiptId: string;
   /** The HTTP request that spent the link; null for the demo accounts. */

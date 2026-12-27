@@ -39,18 +39,18 @@ export const RECEIPT_OPERATION_VALUES = [
   // owner's receipt list so the owner sees why the session stopped.
   "revoke_execution",
   // Account recovery: a one-time link issued and the password set
-  // from it, and an admin added or restored from a setup link when no live
-  // admin remained.
+  // from it, and an owner added or restored from a setup link when no live
+  // owner remained.
   "issue_password_reset",
   "reset_password",
-  "recover_admin",
-  // The first admin and workspace made from a setup link: the workspace's
-  // first receipt, naming the link.
-  "bootstrap_admin",
-  // The same two, written before owner and admin became one role. Kept so
-  // those rows still read; nothing writes them any more.
   "recover_owner",
+  // The first owner and workspace made from a setup link: the workspace's
+  // first receipt, naming the link.
   "bootstrap_owner",
+  // The same two, written while the role was called admin. Kept so those rows
+  // still read; nothing writes them any more.
+  "recover_admin",
+  "bootstrap_admin",
   // Who the workspace's primary owner is, when no bootstrap or recovery
   // receipt says it. The upgrade that added the role writes one.
   "set_primary_owner",

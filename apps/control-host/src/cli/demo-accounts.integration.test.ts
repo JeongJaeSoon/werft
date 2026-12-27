@@ -80,7 +80,7 @@ integration("seedDemoAccounts on PostgreSQL", () => {
       await db
         .select({ requestId: schema.receipts.requestId })
         .from(schema.receipts)
-        .where(eq(schema.receipts.operation, "bootstrap_admin")),
+        .where(eq(schema.receipts.operation, "bootstrap_owner")),
     ).toEqual([{ requestId: null }]);
 
     const before = await db.select().from(users);

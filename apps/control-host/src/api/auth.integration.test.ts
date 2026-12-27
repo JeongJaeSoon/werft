@@ -259,7 +259,7 @@ integration("auth API on PostgreSQL", () => {
       .select()
       .from(receipts)
       .where(eq(receipts.ownerId, workspaceId));
-    expect(written.map((r) => r.operation)).toEqual(["bootstrap_admin"]);
+    expect(written.map((r) => r.operation)).toEqual(["bootstrap_owner"]);
     const [user] = await db.select().from(users);
     expect(written[0]?.result).toMatchObject({
       user_id: user?.id,

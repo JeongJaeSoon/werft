@@ -339,7 +339,7 @@ integration("account recovery on PostgreSQL", () => {
       const [receipt] = await db
         .select()
         .from(receipts)
-        .where(eq(receipts.operation, "recover_admin"));
+        .where(eq(receipts.operation, "recover_owner"));
       expect(receipt).toMatchObject({
         ownerId: workspace.id,
         targetRef: {
