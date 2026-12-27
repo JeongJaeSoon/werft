@@ -88,6 +88,19 @@ function madeOf(name: string): string[] {
   return found;
 }
 
+// The other half of the Slack role's, in ../slack/main.test.ts.
+test("every Slack read of the api goes through what hears a private channel", () => {
+  const heard =
+    "hearingPrivateChannels({ ...outbound.slack, db, secretKey, logger })";
+  expect(madeOf("slackReads")).toEqual([
+    expect.stringContaining(`...${heard},`),
+  ]);
+  // The other one calls with a config token, which reads no channel.
+  expect(spreadInto("wireSlackConfig")).toEqual(["outbound.slack"]);
+  expect(source.text.match(/\boutbound\.slack\b/g)).toHaveLength(2);
+  expect(source.text).not.toMatch(/slackApiUrlFrom|\.\.\.outbound\b(?!\.)/);
+});
+
 // createConversationRuntimeTurns treats earlierReads as optional, so a
 // server.ts without it still starts: a re-run turn then never hears which read
 // tools an earlier attempt already used.

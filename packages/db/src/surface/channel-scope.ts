@@ -111,11 +111,12 @@ export async function channelSessionPlaces(
 /**
  * Every place, of any agent, whose binding records one of these channels as
  * public, revoked bindings included: reads go by them once none is live.
+ * `onlyTeam`: no install is of a Slack team other than the place's.
  */
 export async function publicChannelPlaces(
   db: Database,
   channelIds: readonly string[],
-): Promise<ChannelSessionPlace[]> {
+): Promise<(ChannelSessionPlace & { onlyTeam: boolean })[]> {
   if (channelIds.length === 0) return [];
   const rows = await db
     .selectDistinct({
@@ -124,6 +125,9 @@ export async function publicChannelPlaces(
       installationId: slackInstallations.id,
       teamId: slackInstallations.teamId,
       channelId: surfaceBindings.externalSurfaceId,
+      onlyTeam: sql<boolean>`NOT EXISTS (
+        SELECT 1 FROM slack_installations other
+        WHERE other.team_id <> ${slackInstallations.teamId})`,
     })
     .from(surfaceBindings)
     .innerJoin(

@@ -170,15 +170,27 @@ async function judged(place: ChannelSessionPlace & { sessionId: string }) {
 /** Slack answering `answer` to every call, heard as the roles hear it. */
 function slack(
   answer: Record<string, unknown>,
-  options: { own?: ChannelKindAnswer; waitMs?: number } = {},
+  options: {
+    own?: ChannelKindAnswer;
+    waitMs?: number;
+    /** The Slack team of the app that asks; null when Slack does not say. */
+    team?: string | null;
+  } = {},
 ) {
+  const { team = null } = options;
   const hearing = hearingPrivateChannels({
     db,
     secretKey: SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST"),
     apiUrl: API,
     logger: { info: () => {}, warn: () => {} },
-    fetch: (async () =>
-      Response.json({ ok: true, ...answer })) as unknown as typeof fetch,
+    fetch: (async (url: string) =>
+      Response.json(
+        !url.endsWith("/auth.test")
+          ? { ok: true, ...answer }
+          : team === null
+            ? { ok: false, error: "internal_error" }
+            : { ok: true, team_id: team, user_id: "U0ASKS", bot_id: "B0ASKS" },
+      )) as unknown as typeof fetch,
     kindOf: async () => options.own ?? { unconfirmed: "channel_unreadable" },
     // Longer than a test may take, so that none passes by giving up waiting.
     waitMs: options.waitMs ?? 600_000,
@@ -186,6 +198,7 @@ function slack(
   return (method: string, params: Record<string, string> = {}) =>
     hearing.fetch(`${API}/${method}`, {
       method: "POST",
+      headers: { Authorization: `Bearer ${randomUUID()}` },
       body: new URLSearchParams(params).toString(),
     });
 }
@@ -439,6 +452,68 @@ describe("a channel Slack answers is private", () => {
       { own: { kind: "public_channel" } },
     )("conversations.info", { channel: place.channelId });
     expect(await kindOf(place)).toBe("public_channel");
+  });
+
+  test("is moved where only revoked connections are left in it", async () => {
+    const place = await channel();
+    await client.query(
+      "UPDATE surface_bindings SET status = 'revoked', revoked_at = now() WHERE external_surface_id = $1",
+      [place.channelId],
+    );
+    await slack({ channel: { is_private: true } })("conversations.info", {
+      channel: place.channelId,
+    });
+    expect(await kindOf(place)).toBe("private_channel");
+    const { rows } = await client.query(
+      "SELECT scope FROM session_shares WHERE session_id = $1",
+      [place.sessionId],
+    );
+    expect(rows).toEqual([{ scope: "private_channel" }]);
+  });
+
+  describe("beside an app of another Slack team", () => {
+    const beside = randomUUID();
+    const OTHER = "T0BESIDE";
+    const heardBy = async (
+      team: string | null,
+      own?: ChannelKindAnswer,
+    ): Promise<string | undefined> => {
+      const place = await channel();
+      await slack(
+        { channel: { is_private: true } },
+        { team, ...(own ? { own } : {}) },
+      )("conversations.info", { channel: place.channelId });
+      return kindOf(place);
+    };
+    beforeAll(async () => {
+      await client.query(
+        "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, 'A0BESIDE', $3)",
+        [beside, workspaceId, OTHER],
+      );
+    });
+    afterAll(async () => {
+      await client.query("DELETE FROM slack_installations WHERE id = $1", [
+        beside,
+      ]);
+    });
+
+    test("is moved when an app of its own team was answered", async () => {
+      expect(await heardBy(TEAM)).toBe("private_channel");
+    });
+
+    test("is left when another team's app was answered and its own says neither", async () => {
+      expect(await heardBy(OTHER)).toBe("public_channel");
+    });
+
+    test("is left when Slack does not say whose app was answered", async () => {
+      expect(await heardBy(null)).toBe("public_channel");
+    });
+
+    test("is moved whoever was answered once its own app says so", async () => {
+      expect(await heardBy(OTHER, { kind: "private_channel" })).toBe(
+        "private_channel",
+      );
+    });
   });
 });
 
