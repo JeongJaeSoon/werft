@@ -178,8 +178,12 @@ credential route에서 자리를 기다리는 요청은 엔진이 `60`초 안에
 
 ### 로그와 이벤트의 가림
 
-- **이벤트와 승인 요청**: worker는 tool event와 승인 요청의 `input`에서 `authorization`·`cookie`·`secret`·`password`·`api_key` 등 민감 키 값과 `Bearer …`·`sk-ant-…` 패턴을 `[REDACTED]`로 가린다(`api_key=값`은 끝이 분명하면 값만, 아니면 문자열 전체 가림; 승인 판단을 위해 파일 경로는 유지). worker가 보유한 비밀(launch nonce, session credential, egress token)도 원문 그대로 찾아 `<redacted>`로 치환한다(base64 재인코딩 값은 미차단).
-- **프로세스 로그**: API·worker·egress proxy의 stdout 로그에서 `authorization`·`token`·`secret`·`password`·`credential`·`api_key` 값을 `[REDACTED]`로 가린다. `Bearer …`·`sk-…`·`gh?_…`·`AKIA…`·`ASIA…`·`AIza…`·`npm_…` 패턴과 `token=…`이 들어 있는 문자열도 같다. URL 로그인(`https://user:pass@host`)은 자격 부분만 가린다. 여러 줄은 줄 단위로 가린 뒤 병합한다. 이 가림은 로그에만 적용하고 저장 이벤트에는 적용하지 않는다.
+- **사람이 읽는 글**: 답, 진행 글, 도구 호출과 결과, 승인 카드에서는 키와 비밀 값만 가리고 나머지 글은 그대로 둔다.
+  - 가린 자리에는 `[가린 키: AWS]`처럼 종류를 적는다. 종류를 모르면 `[가린 값]`이라고 적는다. 글의 언어를 따라 영어나 일본어로도 적는다.
+  - `password`, `access_token`, `api-key`처럼 비밀을 뜻하는 이름이 붙은 값도 가린다. `max_tokens`, `token_count`처럼 비밀이 아닌 이름의 값과 파일 경로는 그대로 보인다.
+  - worker가 가진 비밀(launch nonce, session credential, egress token)은 그 값으로 찾는다. base64나 URL 인코딩으로 적힌 것도 찾는다.
+  - 비밀 값이 있는지 확인하지 못한 글은 내보내지 않는다. 세션의 글은 확인하지 못했다는 문장으로 바꾸고, Slack 글은 보내지 않고 다시 시도하고, 승인이 필요한 호출은 사람에게 묻지도 실행하지도 않는다.
+- **프로세스 로그**: API·worker·egress proxy의 stdout 로그에서 `authorization`·`token`·`secret`·`password`·`credential`·`api_key` 값을 `[REDACTED]`로 가린다. `Bearer …`·`sk-…`·`gh?_…`·`AKIA…`·`ASIA…`·`AIza…`·`npm_…` 패턴과 `token=…`이 들어 있는 문자열도 같다. URL 로그인(`https://user:pass@host`)은 자격 부분만 가린다. 여러 줄은 줄 단위로 가린 뒤 병합한다. 확인하지 못한 줄은 글을 빼고 남긴다. 사람이 읽는 글보다 넓게 가리며, 감사 기록 내보내기와 텔레메트리도 같은 규칙을 쓴다. 저장 이벤트에는 적용하지 않는다.
 
 ### GitHub Packages(사설 npm·gem)
 
