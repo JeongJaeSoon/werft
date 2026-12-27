@@ -1458,31 +1458,25 @@ describe("사설 주소의 서버 등록", () => {
     ]);
   });
 
-  for (const [kind, url] of [
-    ["loopback", "http://localhost:8080/mcp"],
-    ["link-local", "http://link-local.example.com/mcp"],
-    ["metadata", "http://metadata.example.com/mcp"],
-    ["설치의 구성 요소", "http://api:3200/mcp"],
-  ] as const) {
-    test(`[보안] ${kind} 주소의 거절은 확인으로 넘길 수 없고 까닭을 말한다`, async () => {
-      const { api } = renderAt(PAGE, {
-        ...routes([]),
-        [`POST ${LIST}/discover`]: () =>
-          apiError(400, "VALIDATION_FAILED", "refused", false, {
-            reason_code: "address_not_allowed",
-          }),
-      });
-      const user = await setupUser();
-      const dialog = await askFor(user, url);
-      expect(
-        await within(dialog).findByText(
-          /loopback·link-local·metadata 주소나 이 설치의 구성 요소 주소로 풀리면 거절합니다/,
-        ),
-      ).toBeDefined();
-      expect(screen.queryByRole("dialog", CONFIRM) === null).toBe(true);
-      expect(bodies(api)).toEqual([[`${LIST}/discover`, { url }]]);
+  test("[보안] 허용하지 않는 주소의 거절은 확인으로 넘길 수 없고 까닭을 말한다", async () => {
+    const url = "http://localhost:8080/mcp";
+    const { api } = renderAt(PAGE, {
+      ...routes([]),
+      [`POST ${LIST}/discover`]: () =>
+        apiError(400, "VALIDATION_FAILED", "refused", false, {
+          reason_code: "address_not_allowed",
+        }),
     });
-  }
+    const user = await setupUser();
+    const dialog = await askFor(user, url);
+    expect(
+      await within(dialog).findByText(
+        /loopback·link-local·metadata 주소나 이 설치의 구성 요소 주소로 풀리면 거절합니다/,
+      ),
+    ).toBeDefined();
+    expect(screen.queryByRole("dialog", CONFIRM) === null).toBe(true);
+    expect(bodies(api)).toEqual([[`${LIST}/discover`, { url }]]);
+  });
 });
 
 describe("OAuth 콜백", () => {

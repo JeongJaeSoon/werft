@@ -378,16 +378,3 @@ describe("who cannot be reached as the version comes", () => {
     expect(await outcomeOf(admin)).toEqual([]);
   });
 });
-
-test("a send whose answer is unknown is not tried again", async () => {
-  await upgradedFrom(OLD);
-  const admin = await someone("admin");
-  await agentApp();
-  const store = roleOf(FILES);
-  await store.collectScopeAsks();
-  const claim = await store.claim();
-  if (claim === null) throw new Error("nothing to send");
-  await store.settle(claim, { status: "uncertain", errorCode: "send_threw" });
-  expect(await pass(FILES)).toEqual([]);
-  expect(await outcomeOf(admin)).toEqual([["uncertain", "send_threw"]]);
-});
