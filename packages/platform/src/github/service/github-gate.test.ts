@@ -1372,7 +1372,7 @@ describe("credentials and receipts", () => {
     const { gate, receipts, author } = harness();
     const read = { workspaceId: "owner-a", repositoryId: "app" };
     expect(await gate.lockfileRead(read)).not.toBeNull();
-    const permissions = { contents: "read", pull_requests: "read" };
+    const permissions = { contents: "read", pull_requests: "read" } as const;
     expect(
       author?.issued.map((token) => [token.use, token.permissions]),
     ).toEqual([["lockfile_read", permissions]]);
