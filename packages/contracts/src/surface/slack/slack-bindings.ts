@@ -100,6 +100,13 @@ export const patchSlackBindingRequestSchema = z
     listen: bindingListenSchema.optional(),
     report_mode: reportModeChoiceSchema.nullable().optional(),
     agent_account: z.boolean().optional(),
+    /**
+     * What the agent may do while another organization shares the channel.
+     * Turning one on is refused for a channel not shared, while Slack does
+     * not say who shares it, and while the workspace has it off.
+     */
+    shared_tools: z.boolean().optional(),
+    shared_files: z.boolean().optional(),
     home: z.boolean().optional(),
     /** As in the PUT: required to turn on an emergency-stopped channel. */
     reason: z.string().trim().min(1).max(500).optional(),
@@ -245,6 +252,12 @@ export const SLACK_BINDING_MESSAGES = {
     "게스트나 다른 조직 사람이 있는 채널에서는 에이전트 계정을 켤 수 없어요",
   agentAccountGuestUnknown:
     "Slack에서 이 채널에 게스트나 다른 조직 사람이 있는지 확인하지 못해 에이전트 계정을 켜지 않았어요. 잠시 뒤 다시 시도하세요",
+  notShared:
+    "지금은 다른 조직과 함께 쓰는 채널이 아니라서 켤 수 없어요. 목록을 새로 읽어 확인하세요",
+  sharedUseUnknown:
+    "Slack이 이 채널의 외부 공유 여부를 알려주지 않아 켜지 않았어요. 잠시 뒤 다시 시도하세요",
+  sharedUseOff:
+    "워크스페이스 설정에서 꺼져 있어요. 어드민이 먼저 허용해야 채널에서 켤 수 있어요",
 } as const;
 /** The `details.reason_code` sent with each of those messages. */
 export const SLACK_BINDING_REASON_CODES = {
@@ -264,6 +277,9 @@ export const SLACK_BINDING_REASON_CODES = {
   agentAccountSharingUnknown: "sharing_unknown",
   agentAccountGuest: "guest_in_channel",
   agentAccountGuestUnknown: "guest_unknown",
+  notShared: "channel_not_shared",
+  sharedUseUnknown: "sharing_unknown",
+  sharedUseOff: "workspace_off",
 } as const satisfies Record<keyof typeof SLACK_BINDING_MESSAGES, string>;
 
 export type PutSlackBindingRequest = z.infer<

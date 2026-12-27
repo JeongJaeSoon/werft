@@ -513,7 +513,7 @@ describe("createSlackThreadReader", () => {
               if (limited === "conversations.info") {
                 throw new SlackRateLimitedError(limited, 30);
               }
-              return "internal";
+              return { sharing: "internal", organizations: [] };
             },
             async userInfo() {
               calls.push("users.info");

@@ -155,7 +155,7 @@ curl -sS "$API/v1/sessions/$SID/pull-requests/7/comments" \
 
 ## セッション内の `gh` と `git push` [#session-github]
 
-エージェントの GitHub がオンなら、エージェントは `gh`、スクリプト、`git` でも GitHub を使います。共有セッションでも個人セッション（DM、自分だけ）でも同じで、`github.com` でも GitHub Enterprise Server でも同じです。GitHub に見える名前は作成用の GitHub App で、本物の token はセッションの中に入りません。
+エージェントの GitHub がオンなら、エージェントは `gh`、スクリプト、`git` でも GitHub を使います。共有セッションでも個人セッション（DM、自分だけ）でも同じで、`github.com` でも GitHub Enterprise Server でも同じです。GitHub に見える名前は作成用の GitHub App で、本物の token はセッションの中に入りません。[他の組織と共有するチャンネル](/integrations/slack#shared-channels)のセッションでは、**接続したツールの使用** がオンのときだけ GitHub を使います。リポジトリの clone と fetch も同じです。
 
 | 操作 | GitHub に見える名前 | キーが付く場所 | 記録 | 止めるもの |
 | --- | --- | --- | --- | --- |

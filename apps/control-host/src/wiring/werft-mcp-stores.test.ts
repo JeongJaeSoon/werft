@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { werftMcpParts } from "../api/routes/extensions/builtin/werft-mcp.ts";
 import { werftMcpStores } from "./werft-mcp-stores.ts";
 
-type Files = Parameters<typeof werftMcpStores>[4];
+type Files = Parameters<typeof werftMcpStores>[5];
 
 /** The names of the built-in server's tools about files, with these behind them. */
 const fileTools = (files: unknown) =>
@@ -10,6 +10,7 @@ const fileTools = (files: unknown) =>
     { version: "test" },
     werftMcpStores(
       { access: {} } as never,
+      {} as never,
       {} as never,
       {} as never,
       {} as never,

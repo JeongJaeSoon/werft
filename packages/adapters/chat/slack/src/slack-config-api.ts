@@ -1,10 +1,10 @@
 import {
   isChannelThread,
   type SlackChannel,
-  type SlackChannelSharing,
+  type SlackChannelShares,
   type SlackUser,
   type SurfaceChannelKind,
-  slackChannelSharingOf,
+  slackChannelSharesOf,
   slackPermalinkSchema,
 } from "@werft-ai/contracts";
 import type { CreatedSurfaceApp, RotatedConfigToken } from "@werft-ai/platform";
@@ -561,7 +561,7 @@ export interface SlackChannelSharingApi {
   channelSharing(
     botToken: string,
     channelId: string,
-  ): Promise<SlackChannelSharing>;
+  ): Promise<SlackChannelShares>;
 }
 
 export type SlackChannelMembership = {
@@ -605,7 +605,7 @@ export interface SlackBotApi {
   channelPlace?(
     botToken: string,
     channelId: string,
-  ): Promise<{ kind: SurfaceChannelKind; sharing: SlackChannelSharing }>;
+  ): Promise<{ kind: SurfaceChannelKind } & SlackChannelShares>;
   /** `conversations.info`: what kind of place the channel is. */
   channelKind(botToken: string, channelId: string): Promise<SurfaceChannelKind>;
   /**
@@ -853,6 +853,8 @@ const conversationInfoAnswer = z.object({
     is_archived: z.boolean().optional(),
     is_ext_shared: z.boolean().optional(),
     is_pending_ext_shared: z.boolean().optional(),
+    connected_team_ids: z.array(z.string()).optional().catch(undefined),
+    pending_connected_team_ids: z.array(z.string()).optional().catch(undefined),
   }),
 });
 
@@ -1230,7 +1232,7 @@ export function createSlackBotApi(
         { token: botToken, body: new URLSearchParams({ channel: channelId }) },
         conversationInfoAnswer,
       );
-      return slackChannelSharingOf(channel);
+      return slackChannelSharesOf(channel);
     },
 
     async channelPlace(botToken, channelId) {
@@ -1245,7 +1247,7 @@ export function createSlackBotApi(
           : channel.is_private || channel.is_mpim
             ? "private_channel"
             : "public_channel",
-        sharing: slackChannelSharingOf(channel),
+        ...slackChannelSharesOf(channel),
       };
     },
 

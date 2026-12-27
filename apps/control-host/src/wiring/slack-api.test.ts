@@ -13,6 +13,7 @@ import { slackEventEnvelope } from "@werft-ai/testkit/fakes/slack";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import {
+  attemptToolsRefusal,
   inboxWithRequestTrace,
   type SlackServicesStageDeps,
   slackEventsStores,
@@ -165,6 +166,35 @@ describe("the stores an app is removed by", () => {
     });
     await client.close();
   });
+});
+
+test("a session's place decides what its attempt fetches, but for the repositories of one that brings back what the session held, until it takes a turn", async () => {
+  const client = await migratedPGlite();
+  const sessionId = crypto.randomUUID();
+  const refusal = attemptToolsRefusal(
+    drizzle(client, { schema }) as unknown as schema.Database,
+    async () => ({ refused: "shared_tools_channel_off", shared: true }),
+  );
+  const restoring = { sessionId, attemptId: "att-now" };
+  const both = async () => [
+    await refusal(restoring, "repository"),
+    await refusal(restoring, "packages"),
+  ];
+  const OFF = "shared_tools_channel_off";
+  expect(await both()).toEqual([OFF, OFF]);
+  // The session and the attempt the turn names are not under test.
+  await client.exec("SET session_replication_role = replica");
+  const ran = (sequence: number, attemptId: string) =>
+    client.query(
+      `INSERT INTO turns (session_id, sequence, message, status, attempt_id)
+       VALUES ($1, $2, 'go', 'completed', $3)`,
+      [sessionId, sequence, attemptId],
+    );
+  await ran(1, "att-before");
+  expect(await both()).toEqual([null, OFF]);
+  await ran(2, restoring.attemptId);
+  expect(await both()).toEqual([OFF, OFF]);
+  await client.close();
 });
 
 describe("the wired events service", () => {

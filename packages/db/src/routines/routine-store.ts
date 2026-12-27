@@ -21,7 +21,6 @@ import {
   nextFailStreak,
   type Principal,
   type RoutineCreateInput,
-  type RoutinePausedReason,
   type RoutineRecord,
   type RoutineRunRead,
   type RoutineRunRecord,
@@ -78,6 +77,8 @@ import {
 } from "../succeeded-receipt.ts";
 import { emptyFindings } from "./look-around-channels.ts";
 import { leftNoPlaceToLookAt } from "./look-around-reads.ts";
+import type { StoredPausedReason } from "./schema.ts";
+import { pausedReasonOf, type StoredPause } from "./shared-channel-routines.ts";
 import {
   lockedTeamStands,
   routineTeamOf,
@@ -103,7 +104,7 @@ type Instant = Date | string;
 // node-postgres reads bigint as text.
 type Big = number | string;
 
-type RoutineRow = {
+type RoutineRow = StoredPause & {
   id: string;
   workspace_id: string;
   agent_id: string;
@@ -120,7 +121,6 @@ type RoutineRow = {
   kind: RoutineKind;
   sources: LookAroundSource[] | null;
   state: RoutineState;
-  paused_reason: RoutinePausedReason | null;
   next_run_at: Instant | null;
   consecutive_misses: number;
   maker_checked: boolean;
@@ -178,7 +178,7 @@ function routineOf(row: RoutineRow): RoutineRecord {
     kind: row.kind,
     sources: row.sources,
     state: row.state,
-    pausedReason: row.paused_reason,
+    pausedReason: pausedReasonOf(row),
     nextRunAt: msOrNull(row.next_run_at),
     consecutiveMisses: row.consecutive_misses,
     makerChecked: row.maker_checked,
@@ -235,7 +235,7 @@ const sessionPausedForInput = (sessionId: SQL, agentId: SQL) =>
           AND ask.resolved_at IS NULL
           AND ${turnCarriesRoutine(sql`pa.id`, sql`asking.sequence`, agentId)}))`;
 
-const pausedSet = (reason: RoutinePausedReason) =>
+const pausedSet = (reason: StoredPausedReason) =>
   sql`paused_reason = ${reason}`;
 const resumedSet = (nextRunAt: number | null, makerChecked: boolean) =>
   sql`paused_reason = NULL,
@@ -1186,7 +1186,7 @@ export function createPostgresLookAroundStops(
 ): LookAroundStopStore {
   return {
     async standingsOfRun(runId) {
-      const [held] = rowsOf<RoutineRow & { resumed_at: Instant | null }>(
+      const [held] = rowsOf<RoutineRow>(
         await db.execute(sql`
           SELECT ro.* FROM routines ro
           JOIN routine_runs r ON r.routine_id = ro.id

@@ -29,6 +29,7 @@ import {
   type GitHubPermissions,
   GitHubUnavailableError,
 } from "../github/ports/github-gate.ts";
+import { defaultSwitches } from "../testing/session-tools.ts";
 import { MASKED } from "../text-checks.ts";
 import { READ_TOOL_DATA_NOTE } from "./conversation-read-tools.ts";
 import {
@@ -107,6 +108,8 @@ function setup(
     // Bound, and told a minute ago that no other organization shares it.
     binding: bound(new Date(NOW - 60_000)) as ConversationChannelBinding | null,
     slack: "internal" as SlackChannelSharing | null | Error,
+    // Whether the channel's connected tools are on while others share it.
+    toolsOn: false,
     gate: null as Error | null,
     granted: true,
     permissions: null as GitHubPermissions | null,
@@ -333,6 +336,10 @@ function setup(
         return state.slack;
       },
     },
+    switchesOf: async () => ({
+      workspace: { calls: true, tools: true, files: false },
+      channel: { tools: state.toolsOn, files: false },
+    }),
     catalog: {
       repositories: {
         web: { url: "https://github.com/acme/web", branch: "main" },
@@ -495,6 +502,7 @@ describe("the agent's own turn reads a repository it may read", () => {
         repositoryReadsClosed: async () => false,
       },
       sharing: { sharingOf: async () => "internal" },
+      switchesOf: defaultSwitches,
       catalog: { repositories: {} } as never,
       now: () => new Date(NOW),
     });
@@ -890,6 +898,13 @@ describe("the channel is judged again at every read", () => {
     s.state.slack = "external";
     expect(await s.read(FILE)).toEqual(refused("external_shared_channel"));
     expect(s.seen.grants).toEqual([]);
+  });
+
+  test("one whose connected tools are on is read while another organization shares it", async () => {
+    const s = setup();
+    s.state.binding = bound(new Date(NOW - 1_000), true);
+    s.state.toolsOn = true;
+    expect((await s.read(FILE)).outcome).toBe("read");
   });
 
   test("with no answer from Slack the audience is unconfirmed", async () => {
@@ -1411,6 +1426,7 @@ describe("what the agent may read now, as one string", () => {
           tallyRepositoryRead: async () => {},
         },
         sharing: { sharingOf: async () => null },
+        switchesOf: defaultSwitches,
         catalog: { repositories: {} } as never,
       }).readable("w", "a");
     expect(await listed(["web", "api"], true)).toBe('[["api","web"],true]');

@@ -6,6 +6,7 @@ import * as schema from "@werft-ai/db";
 import {
   createPostgresApiConnectionStore,
   createPostgresEgressAccessRead,
+  createPostgresSessionToolsStore,
   createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
   egressAccesses,
@@ -25,6 +26,7 @@ import { TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
 import {
   apiConnectionStandIn,
   callerFor,
+  createSessionToolsGate,
   createWorkerGateway,
   type GitHubGate,
   githubStandIn,
@@ -165,7 +167,10 @@ const listener = (
     {
       db,
       logger,
-      observePlace,
+      tools: createSessionToolsGate({
+        placeOf: createPostgresSessionToolsStore(db).placeOf,
+        observePlace,
+      }),
       github,
       secretKey,
       token: BEARER,

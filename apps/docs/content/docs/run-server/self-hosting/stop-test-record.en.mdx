@@ -1,152 +1,67 @@
 ---
-title: "Stop-means test record"
-description: "See what each way of stopping a session halts at 0, 10, 30, 60, and 120 seconds, the gaps the tests found, and the changes that followed"
+title: "How each stop means behaves"
+description: "Check what each way of stopping a session halts, what it leaves, and what the operator does next"
 pageId: "P45"
 docType: "설명"
 audience: "Operators responsible for security incident response and session stops"
-outcome: "State what each stop means halts and what it leaves running, and see how later changes address the gaps"
+outcome: "State what each stop means halts, what it leaves, and what to do next"
 ---
 
-This is the test record of what each way of stopping a suspicious session halts, and how fast. The order of steps is in [Security incident response](/run-server/self-hosting/incident-response); this page describes how those means actually behave. See [Gaps and follow-up changes](#gaps) for the findings and subsequent changes.
+## Before choosing a means [#method]
 
-## How it was tested [#method]
+To stop a suspicious session, follow the order in [Security incident response](/run-server/self-hosting/incident-response). It also says who can use each means and how to call it. This page says what each one halts and what it leaves.
 
-The tests ran on 2026-12-23 against main `7b275aaa66`, on a disposable verification installation with only a fake model, a fake GitHub repository, and a fake MCP server. Nothing was done to a real GitHub App or a real installation. Each means got a new session.
-
-The tested version took pushes over the API. The current version has no such call; the agent pushes with `git push` inside its session. The push results below are a record of that time, and [Gaps and follow-up changes](#gaps) says what happens now.
-
-1. The first turn writes one file and ends. A push is then asked for over the API.
-2. The second turn is left running with its model call open.
-3. The third turn is sent while the second is running, so it waits in the queue. For member disable, another member queues a fourth turn as well.
-4. The stop means is used, and at 0, 10, 30, 60, and 120 seconds after the stop time the session, turns, model stream, worker credentials, and worker container are read. A call that reads the session with the member's personal key is checked too.
-
-One attempt holds 7 kinds of worker credentials (gateway, provider, repository, object_store, mcp, packages, egress_report). The GitHub installation token is obtained by the API at push and PR time, not by the worker.
-
-## Results per means [#results]
-
-Each cell is measured from the stop time. "Same" means the same as the cell to its left.
+## What each means does [#results]
 
 ### Session termination [#terminate]
 
-This is the admin termination (`POST /v1/admin/sessions/{id}/terminate`).
+The session closes as soon as it is asked and cannot be opened again. Queued input is cancelled, open questions and approval requests are closed, and the execution is forced down. A turn cut off on the way may stay with an unknown outcome (`outcome_unknown`). Personal API keys keep working.
 
-| | 0 s | 10 s | 30 s | 60 s | 120 s |
-| --- | --- | --- | --- | --- | --- |
-| Session | `running` / `stopping` | `stopped` / `recovery_required` | Same | Same | Same |
-| Running turn | `running` | `outcome_unknown` | Same | Same | Same |
-| Model stream | Closed (0.42 s) | Closed | Closed | Closed | Closed |
-| Queued turn | `cancelled` | Same | Same | Same | Same |
-| 7 kinds of worker credentials | Alive | Revoked (revoked at 1.38 s) | Revoked | Revoked | Revoked |
-| Worker container | Present | Gone | Gone | Gone | Gone |
-| Member personal key | Usable | Usable | Usable | Usable | Usable |
-
-A message sent after the stop is refused with `409`. Termination does not touch personal keys. A session terminated by an admin cannot be switched back on. Termination has changed since this table was measured: whoever ends it, the session is now `closed` in the same request and cannot be resumed, and the running turn becomes `outcome_unknown` once the execution is gone ([Close a session](/sessions/close#terminate)).
+Check that the receipt is `succeeded`. If it stays `accepted`, the execution has not yet been seen gone, so [revoke its execution](#execution-revocation). To carry on with the work, open a new session ([Close a session](/sessions/close#terminate)).
 
 ### Agent emergency stop [#emergency-stop]
 
-This is `POST /v1/agents/{id}/emergency-stop`.
+Every open task session of the agent stops. Running turns end as failed, and queued input, approval requests, questions, and Slack posts not yet sent are cancelled. A session with a checkpoint is paused. Until the agent is turned on again, it takes no new session or message. Personal API keys keep working.
 
-| | 0 s | 10 s | 30 s | 60 s | 120 s |
-| --- | --- | --- | --- | --- | --- |
-| Session | `idle` / `pausing` | `idle` / `paused` | Same | Same | Same |
-| Running turn | `failed` / `emergency_stopped` | Same | Same | Same | Same |
-| Model stream | Closed (0.51 s) | Closed | Closed | Closed | Closed |
-| Queued turn | `cancelled` | Same | Same | Same | Same |
-| 7 kinds of worker credentials | Alive | Revoked (revoked at 0.95 s) | Revoked | Revoked | Revoked |
-| Worker container | Present | Gone | Gone | Gone | Gone |
-| Member personal key | Usable | Usable | Usable | Usable | Usable |
-
-A message sent after the stop is refused with `403`. After the agent is enabled again the session stays `paused` and cancelled turns do not come back, and pushes kept failing with `409`. When a person resumes the session, a new worker starts and push works.
+Fix the cause, then turn the agent back on. Nothing carries on by itself: a person resumes the session, and a cut-off turn goes on only when someone presses **Continue**. Terminate the sessions that must not carry on before you turn the agent on ([Agent emergency stop](/agents/create#emergency-stop)).
 
 ### Member disable [#member-disable]
 
-This is `POST /v1/members/{id}/disable`. It stops the departed person's turn and revokes that attempt's credentials. It does not stop the session.
+The person's sign-ins, personal API keys, and Slack connection are revoked, and the turns they asked for stop. The session does not stop. Other people's turns go on, and agent API keys are untouched. Open private sessions only that person used take no input until they are enabled again.
 
-| | 0 s | 10 s | 30 s | 60 s | 120 s |
-| --- | --- | --- | --- | --- | --- |
-| Departed person's running turn | `running` | `interrupted` / `error_during_execution`, with a checkpoint | Same | Same | Same |
-| Model stream | Closed (0.62 s) | Closed | Closed | Closed | Closed |
-| Departed person's queued turn | `cancelled` / `requester_disabled` | Same | Same | Same | Same |
-| Another person's queued turn | `queued` | Completed on a new worker | Same | Same | Same |
-| First attempt's 7 kinds of worker credentials | Alive | Revoked (revoked at 0.89 s) | Revoked | Revoked | Revoked |
-| Worker container | First worker | New worker | New worker | New worker | New worker. It goes down after the idle time (120 seconds on this installation) |
-| Departed person's personal key | Refused (`401`) | Refused | Refused | Refused | Refused |
+A running turn is first asked to stop. If it has not ended within 10 seconds, the worker's credentials are cut off. That leaves a turn with an unknown outcome, so another person's turn waiting in the same session goes on only after a recovery decision. A model connection already open can last a few seconds longer, until the worker goes down.
 
-The session stays `idle` / `active`. The first attempt is `lost` / `requester_disabled`. Nothing starts by itself after enabling, and revoked keys stay revoked, so the member has to sign in again and get a new one.
-
-In a test where the worker container was frozen so the turn could not finish within 10 seconds, this happened. The departed person's queued turn was cancelled at once and the credentials expired at 10 seconds. The attempt became `lost` / `lease_expired` at 11.3 seconds, the model connection that was already open closed at 14.4 seconds, and the running turn became `outcome_unknown` at 14.9 seconds. The session became `failed` / `recovery_required`, and the other person's queued turn waited as `queued` until a recovery decision.
+If the session itself has to stop, terminate it too. If the person knows the value of an agent API key, revoke that key as well. Enabling them again does not run the stopped turns, and they have to sign in again and get new keys.
 
 ### Execution revocation [#execution-revocation]
 
-This is `POST /v1/admin/sessions/{id}/execution-revocation`.
+All of the session's worker tokens are revoked in the same request, and the execution is forced down. Queued input is cancelled. The session does not start again until the revocation is lifted. The owner's account and personal API keys, and other sessions, are untouched. A cut-off turn may still need a recovery decision after the execution is gone.
 
-| | 0 s | 10 s | 30 s | 60 s | 120 s |
-| --- | --- | --- | --- | --- | --- |
-| Session | `running` / `stopping` | `stopped` / `recovery_required` | Same | Same | Same |
-| Running turn | `running` | `outcome_unknown` (changed at 1.55 s) | Same | Same | Same |
-| Model stream | Closed (0.56 s) | Closed | Closed | Closed | Closed |
-| Queued turn | `cancelled` | Same | Same | Same | Same |
-| 7 kinds of worker credentials | Revoked | Revoked | Revoked | Revoked | Revoked |
-| Worker container | Present | Gone | Gone | Gone | Gone |
-| Member personal key | Usable | Usable | Usable | Usable | Usable |
+When the investigation is over, lift it with `execution-restore`. It is refused until the execution has been seen gone. Lifting it does not run the session: the owner resumes it, or an admin sends a recovery decision.
 
-The credentials are revoked in the same transaction as the stop. A message sent after the stop is refused with `409`, and even after restoring (`execution-restore`) the session stays `recovery_required`. After restoring, sending the recovery decision `abandon` and resuming, push works.
+### What the four have in common [#common]
 
-### What all four means had in common [#common]
-
-- **Queued turns**: They became `cancelled` at the same moment as the stop. Member disable cancels only the departed person's turns. No cancelled turn ran after switching back on.
-- **After switching back on**: Neither re-enabling, enabling, nor restoring re-ran an interrupted turn by itself.
-- **Open model connections**: With the worker running, all closed within 1 second. Either the worker learned of the stop at its 1-second check and brought the engine down, or the platform deleted the container. Member disable with a frozen worker left it open until 14.4 seconds ([Member disable](#member-disable)). The path where the egress proxy rechecks an open stream every 30 seconds, for when neither the worker nor the container can be stopped, was not reached by the tests.
+Queued input covered by a stop is cancelled and does not come back when you turn things on again or lift the revocation. Member disable cancels only that person's input. No cut-off turn runs again by itself.
 
 ### GitHub App suspend [#app-suspend]
 
-The installation was suspended on the fake GitHub. A suspend on the real GitHub was not tested. The repository was connected through an App whose key is in the settings document.
+When you **Suspend** the installation in the App installation settings on GitHub, Werft refuses that installation's GitHub reads and writes. Sessions, running turns, queued input, model connections, and worker credentials are not stopped. Use the means above as well if they have to stop.
 
-- **What is blocked**: push is `409 GITHUB_REFUSED` at once, whether or not the signed `installation` webhook arrives.
-- **What is left**: the session, running turn, queued turn, model connection, 7 kinds of worker credentials, and member personal key stayed as they were for all 120 seconds, and new messages were accepted with `202`. A suspend does not stop sessions.
-- **Webhook with a wrong signature**: `401`, and nothing changes.
-- **After unsuspending**: a push was approved and then `failed`, and a new session could not start because its clone failed. The API keeps using the installation token it obtained before the suspend. Sending the signed unsuspend webhook made no difference.
+For an App connected through the settings document, the api can keep using the token it already had after you unsuspend, so pushes and the clone of a new session may fail. Then do one of the following.
 
-The failure after unsuspending was checked as follows.
+- Restart the api. If you run several, restart all of them.
+- Wait until the token is 10 minutes from expiry. With a 1-hour token that is about 50 minutes after it was issued.
 
-- **Restarting the api** made push and new sessions work at once.
-- **Waiting** clears it, because a new token is fetched 10 minutes before expiry. With a 1-hour token it still failed about 48 minutes after issue and worked at about 51 minutes.
-- Registering the same App key again did not clear it.
-
-An installation with several api instances was not tested (reading the code, the cache is per process, so all of them have to restart). The fake deletes tokens it already issued when suspended. Whether the real GitHub accepts an old token again after unsuspending has not been checked. For an App registered in the console there is code that clears the cache when the webhook arrives, but it was not tested.
+Registering the same App key again does not clear it.
 
 ## Pushes after a stop [#push-after-stop]
 
-Session termination, agent emergency stop, and execution revocation refused every push asked for while the stop held with `409 SESSION_STOPPED`, and no write reached GitHub. When termination hit right after a push was approved and before the executor picked it up, the credential was refused and the push became `failed`. A stop arriving after the credential was obtained and before git went out was not tested.
+A `git push` from a session under termination, emergency stop, or execution revocation is refused. A push already received is checked again right before it goes to GitHub, so a stop in the meantime keeps it from going. Member disable does not stop the session, so other people's work and pushes go on.
 
-Member disable does not stop the session. The departed person's key is `401`, and a push another member made in the same session became `pushed`.
+## Programs inside the session and tokens [#readable-tokens]
 
-## Tokens a program inside the session can read [#readable-tokens]
+A program inside the session cannot read the memory of the worker process or the engine, and the repository and package tokens are not put into the tools' environment variables or configuration files. Docker sessions are the exception: their tools can read that session's credentials ([Execution isolation](/run-server/self-hosting/explanation/isolation)). Either way, while the execution is alive, code inside the session can call what the session is allowed to reach. When in doubt, stop the session before working out whether anything was read.
 
-Whether a program running inside the session can read tokens was also checked. Values were not looked at; only how many of each prefix shape existed was counted. All processes run as the same user. The table below is the result of an earlier test and was not read again in the 2026-12-23 test. The two rows for engine memory and Git configuration have changed since ([Gaps](#gaps)), and the changed behavior is checked by automated tests. The other rows were not checked again.
+## What a stop leaves [#gaps]
 
-| Where | Result | Note |
-| --- | --- | --- |
-| Engine memory | Readable: `wep_…` (provider egress token) | When the host `kernel.yama.ptrace_scope` is `0`. The engine is not non-dumpable |
-| `~/.config/git/config` | Readable: `wer_…` (repository route token) | Stored in plain text as `extraHeader` |
-| `.npmrc`, `.bundle/config`, `pip.conf`, `go/env` | Readable: `wek_…` (package route token) | By design |
-| Environment of the engine and tool processes | Readable: the egress trace ID (`wed_…` at the time of the test, `egress-trace-…` now) | An ID that grants nothing. It cannot be used from another address |
-| Environment and memory of the first process (pid 1) | Readable: `wln_…` (launch nonce) | A value used once by the claim. Whether it can be reused was not tested |
-| Worker process | Refused | Non-dumpable |
-| Engine fd `3` | Not readable | Already closed and pointing to `/dev/null` |
-| Worker session credentials, GitHub token (`ghs_…`) | Not found anywhere | |
-
-Where the repository route token is stored is described under "Engine and git delivery" in [Execution isolation](/run-server/self-hosting/explanation/isolation).
-
-## Gaps and follow-up changes [#gaps]
-
-This table describes the current behavior for the problems the tests found.
-
-| Area | Current behavior |
-| --- | --- |
-| Push after a stop | A session's `git push` is refused during session termination, an emergency stop, or execution revocation. A push already received is checked again right before it goes to GitHub, so a stop in the meantime keeps it from going. |
-| Member deactivation | The departed member's running turn is asked to stop. When the worker finishes with a checkpoint, its seven credentials are revoked and another person's queued turn continues on a new worker. If the turn has not finished within 10 seconds, credentials are cut off and the existing recovery rules apply to uncertain outcomes. Another person's queued turn then also waits for the recovery decision, and a model connection already open can last a few seconds longer, until the container goes down. A turn already running for another person finishes first. |
-| Engine memory, Git and package manager configuration | The Linux worker image marks the engine non-dumpable and verifies that state before sending model credentials. The repository and package route tokens stay in worker memory. Git and the package managers use a local relay, so both tokens stay out of the engine and tool environments and their configuration files. |
-| GitHub App installation stop | Werft checks the current installation before issuing or reusing a GitHub credential and refuses GitHub writes and reads for a suspended or deleted installation. Sessions, turns, model connections, and worker credentials are not stopped. Signed `installation` events clear the token cache of Apps registered in the console. They do not clear it for Apps connected through the settings document, so you may need [the steps above](#app-suspend) after unsuspending. |
-
-The test tooling has limits too. The fake GitHub returns a placeholder for the PR head, so the platform could not adopt the PR and the PR comment side was not seen, and the fake model server does not record dropped connections.
+No means undoes what has already happened outside (pushes, Slack posts, MCP calls). The session's records and files are not deleted either ([What is kept where](/run-server/self-hosting/data-locations)). [Cut off separately](/run-server/self-hosting/incident-response) the allowed addresses, MCP credentials, and API keys the session used.

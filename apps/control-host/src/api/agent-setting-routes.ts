@@ -14,6 +14,7 @@ import {
   createPostgresMemoryUnplacedStore,
   createPostgresRoutineStore,
   createPostgresShadowDayResultStore,
+  createPostgresSharedChannelReader,
   createPostgresSurfaceBindingStore,
   createPostgresWorkspaceEmergencyStopStore,
   repositoryDockerNoticesFor,
@@ -120,7 +121,10 @@ export function agentSettingRoutes(deps: {
     authorization,
     store: createPostgresAgentPublicWebReadStore(db),
   });
-  const sharingOf = channelSharingNow({ sharing: deps.channelSharing });
+  const sharingOf = channelSharingNow({
+    sharing: deps.channelSharing,
+    switchesOf: createPostgresSharedChannelReader(db).switchesOf,
+  });
   const routines = createRoutineService({
     authorization,
     store: createPostgresRoutineStore(db),

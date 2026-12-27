@@ -27,6 +27,7 @@ import {
   type WorkerGateway,
 } from "@werft-ai/platform";
 import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
+import { openTools } from "@werft-ai/platform/testing/session-tools";
 import { ClaudeSdkRuntime, runtimeEnvironment } from "@werft-ai/runtime-claude";
 import { mint } from "@werft-ai/system/wire-values";
 import {
@@ -1537,6 +1538,7 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
       workspaceMcp: {
         store: createPostgresWorkspaceMcpEgressStore(db),
         credentialFor: async () => ({ kind: "bearer", token: SERVER_TOKEN }),
+        tools: openTools,
       },
       privateUpstream: { deny: async () => gates.deny ?? ["api", "postgres"] },
     });

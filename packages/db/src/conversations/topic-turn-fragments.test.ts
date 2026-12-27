@@ -22,6 +22,7 @@ import {
   placeSource,
   storedSourceSet,
 } from "@werft-ai/platform";
+import { defaultSwitches } from "@werft-ai/platform/testing/session-tools";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
@@ -74,7 +75,10 @@ describe("topic turn fragments", () => {
   const contexts = (said: SlackChannelSharing | null = null) =>
     createPostgresTopicTurnContexts(
       db,
-      channelSharingNow({ sharing: { sharingOf: async () => said } }),
+      channelSharingNow({
+        sharing: { sharingOf: async () => said },
+        switchesOf: defaultSwitches,
+      }),
     );
   const asked = {
     instructions: "",

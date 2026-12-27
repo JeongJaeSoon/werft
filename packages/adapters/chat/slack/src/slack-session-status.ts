@@ -204,7 +204,7 @@ export async function writeSlackThreadStatuses(deps: {
           if (await deps.store.skip(claim, claim.dirtyRev)) pass.skipped += 1;
           continue;
         }
-        const status = claim.detached
+        const status = claim.silenced
           ? "active"
           : slackSessionStatus(slackStatusMaterial(facts));
         if (

@@ -363,6 +363,9 @@ export function me(
         channel_history_days: 7,
         channel_history_posts: 50,
         channel_search: true,
+        shared_channel_calls: true,
+        shared_channel_tools: false,
+        shared_channel_files: false,
         achievement_judge: {
           connection_id: null,
           threshold: 0.9,
