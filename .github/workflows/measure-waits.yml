@@ -1,0 +1,82 @@
+name: measure-waits
+
+on:
+  push:
+    branches: [JeongJaeSoon/measure-waits-4035]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: measure-waits
+  cancel-in-progress: true
+
+env:
+  BEFORE_SHA: 10aa96e403
+  AFTER_SHA: f51891839c
+
+jobs:
+  measure:
+    name: measure (runner ${{ matrix.runner }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/bun-setup
+      - uses: ./.github/actions/headless-browser
+      - run: scripts/bun-install.sh --frozen-lockfile
+      - uses: ./.github/actions/image-cache
+      - name: Both versions, each on a stack of its own
+        env:
+          E2E_COMPOSE_OVERRIDE: tests/e2e/compose.ci-mirror.yml
+          E2E_COMPOSE_CACHE: tests/e2e/compose.ci-cache.yml
+          E2E_UP_ONLY: "1"
+          E2E_EXECUTION_NETWORK_LIMIT: "24"
+          WORKER_IDLE_TIMEOUT_SEC: "60"
+        run: |
+          mkdir -p "$RUNNER_TEMP/results"
+          for side in before after; do
+            sha="$BEFORE_SHA"; [ "$side" = before ] || sha="$AFTER_SHA"
+            git worktree add -q --detach "$RUNNER_TEMP/$side" "$sha"
+            cd "$RUNNER_TEMP/$side"
+            scripts/bun-install.sh --frozen-lockfile
+            E2E_OUT="$RUNNER_TEMP/$side-stack" tests/e2e/run.sh
+            (set +x; . "$RUNNER_TEMP/$side-stack/vars.sh"; bun "$GITHUB_WORKSPACE/measure/stack.ts" "$RUNNER_TEMP/$side.json")
+            cd "$GITHUB_WORKSPACE"
+          done
+          nproc; free -g | head -2
+      - name: Waits
+        id: waits
+        run: bun measure/waits.ts
+      - name: Seed 50,000 sessions
+        if: "!cancelled()"
+        run: |
+          for side in before after; do
+            project="$(jq -r .project "$RUNNER_TEMP/$side.json")"
+            postgres="$(docker ps -q --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=postgres)"
+            docker exec -i "$postgres" psql -U postgres -d sessions -v ON_ERROR_STOP=1 \
+              -v sessions=50000 -v agents=100 -v members=210 -v teams=24 \
+              -v team_members=100 -v keys=10 <scripts/verify/seed-scale.sql
+          done
+      - name: Console
+        if: "!cancelled()"
+        run: bun measure/console.ts
+      - name: PgBouncer
+        if: "!cancelled()"
+        run: |
+          sudo apt-get update -q >/dev/null
+          sudo apt-get install -y -q pgbouncer >/dev/null
+          sudo systemctl stop pgbouncer || true
+          bun packages/db/measure/pooler.ts
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: measure-waits-${{ matrix.runner }}
+          path: ${{ runner.temp }}/results
+          if-no-files-found: ignore
