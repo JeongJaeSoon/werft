@@ -3,7 +3,9 @@
  * Holds a CI run to the time budgets of .github/ci-budgets.yml. It fails
  * nothing: what is over gets a `::warning` and a row in the step summary,
  * and the count goes to `over=` for the "Over budget <n>" step name that a
- * later main push reads through the jobs API.
+ * later main push reads through the jobs API. Only a run of every integration
+ * domain gives a count: a main push that reuses a pull request's results runs
+ * no test, and its 0 would end every streak.
  *
  *   ci-budget.ts check --junit <dir> --jobs <jobs.json> --run <run.json>
  *   ci-budget.ts streak --over <n>
@@ -23,12 +25,14 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { readJobs } from "./integration-jobs.ts";
 
 export const BUDGET_KEYS = [
   "unit_file_seconds",
   "integration_file_seconds",
   "unit_part_minutes",
   "shard_test_minutes",
+  "run_test_minutes",
   "e2e_shard_minutes",
   "kind_job_minutes",
   "pr_check_wall_minutes",
@@ -114,6 +118,15 @@ export function overBudget(input: {
 }): Over[] {
   const { budgets } = input;
   const over: Over[] = [];
+  // The files' own time, not the shards': one more shard, or one more process
+  // in it, hides growth from every other line here.
+  const tested = input.files.reduce((sum, { seconds }) => sum + seconds, 0);
+  if (tested > budgets.run_test_minutes * 60)
+    over.push({
+      what: "all test files of the run",
+      took: `${(tested / 60).toFixed(1)} min`,
+      budget: `${budgets.run_test_minutes} min`,
+    });
   for (const { file, seconds, layer } of input.files) {
     const budget =
       layer === "unit"
@@ -249,7 +262,12 @@ function check(args: string[]) {
   console.log(`${over.length} over budget`);
   if (process.env.GITHUB_STEP_SUMMARY)
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, summaryOf(over));
-  if (process.env.GITHUB_OUTPUT)
+  const everyDomain = readJobs(
+    readFileSync(join(root, ".github/integration-domains.yml"), "utf8"),
+  ).every(({ domain }) =>
+    shards.some(({ name }) => name.startsWith(`${domain}-`)),
+  );
+  if (process.env.GITHUB_OUTPUT && everyDomain)
     appendFileSync(process.env.GITHUB_OUTPUT, `over=${over.length}\n`);
 }
 
