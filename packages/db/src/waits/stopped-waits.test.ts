@@ -13,7 +13,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { dbNow } from "../db-clock.ts";
-import { createPostgresStoppedWaitStore } from "../index.ts";
+import { createPostgresStoppedWaitStore, runWaitWakes } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -29,7 +29,9 @@ import { sendInput } from "../testing/sessions.ts";
 import {
   armedWait,
   askedPush,
+  WAIT_SESSION_BUDGET,
   type WaitWorld,
+  waitPastEnd,
   waitSession,
   waitWorld,
 } from "../testing/waits.ts";
@@ -147,6 +149,29 @@ test("the stops are listed with what stopped, longest stopped first; no other ho
 });
 
 // Keeps the inbox from naming an agent the session list does not name.
+test("one no person asked for is listed once its date passes only with something left undone", async () => {
+  const past = async (note: string | null) => {
+    const id = await armedWait(db, world, {
+      target: {
+        kind: "pr_review",
+        repositoryId: "acme/api",
+        pullRequestNumber: note === null ? 21 : 22,
+      },
+      followsReviews: true,
+      note,
+    });
+    await waitPastEnd(db, id);
+    return id;
+  };
+  await past(null);
+  const asked = await past("translate the review");
+  const { ended } = await runWaitWakes(db, WAIT_SESSION_BUDGET, (_, error) => {
+    throw error;
+  });
+  expect(ended).toBe(2);
+  expect(await ids()).toEqual([asked]);
+});
+
 test("a stop of an agent the asker may no longer use is told without its name or id", async () => {
   await hold(await waitOn(1), "budget");
   await db
