@@ -47,6 +47,8 @@ The ID of saved settings is the hash of the card, connection, and pinned runtime
 
 Saved settings become the current settings through **Go back to these settings** in the console's **Change history** or **Save** on the detail settings. A concurrent update is refused with `409 REVISION_CONFLICT`. Choosing earlier settings goes back to them immediately in the same way.
 
+Using the settings that are already current again returns `200` and leaves `activation_revision` as it is. This holds when the request's `expected_revision` is the current value or the one just before it, and the settings can still run.
+
 Each saved settings entry records `activated_at` (when it last became the current settings) and `deactivated_at` (when other settings replaced it). `deactivated_at` is `null` for the current settings, and both are `null` for settings that have never been used.
 
 ### List and check status
