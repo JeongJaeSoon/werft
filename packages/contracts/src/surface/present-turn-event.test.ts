@@ -1127,6 +1127,21 @@ describe("presentTurnEvent", () => {
     }
   });
 
+  test("a pull request found later is named by its number", () => {
+    const { summary } = presentTurnEvent({
+      event: "system",
+      data: {
+        type: "system",
+        subtype: "pull_request_found",
+        number: 8,
+        url: "https://github.com/acme/app/pull/8",
+      },
+    });
+    expect(summary).toEqual([
+      { key: "session.event.pullRequestFound", params: { number: "8" } },
+    ] as never);
+  });
+
   test("a restore that went back to an earlier checkpoint says what was lost", () => {
     const fallback = {
       type: "system",

@@ -17,6 +17,7 @@ import {
   eventToolResult,
   eventTurnEnd,
   type LostBranches,
+  pullRequestFoundOf,
   replacedBaseOf,
   stashLeftOutOf,
   stoppedBackgroundCommands,
@@ -111,6 +112,7 @@ export type TurnEventMessageKey =
   | "session.event.mergedBranchesLost.unnamed"
   | "session.event.workspaceStartedOver"
   | "session.event.workspaceStartedOver.damaged"
+  | "session.event.pullRequestFound"
   | "session.event.unsavedWorkDropped"
   | "session.event.unsavedWorkDropped.neverSaved"
   | "session.event.unsavedWorkDropped.sessionLimit"
@@ -734,6 +736,17 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
           savedAt === null
             ? message(keys.neverSaved)
             : message(keys.saved, { savedAt }),
+        ],
+      };
+    }
+    const found = pullRequestFoundOf(data);
+    if (found !== null) {
+      return {
+        label,
+        summary: [
+          message("session.event.pullRequestFound", {
+            number: String(found.number),
+          }),
         ],
       };
     }

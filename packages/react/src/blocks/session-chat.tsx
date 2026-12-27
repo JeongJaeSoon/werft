@@ -9,6 +9,7 @@ import {
   isCutOffTurnReason,
   isNoApproverNotice,
   presentTurnEvent,
+  pullRequestFoundOf,
   replacedBaseOf,
   type SessionDetail,
   stashLeftOutOf,
@@ -80,6 +81,7 @@ import {
   withHandoffs,
 } from "./session-handoff-lines.ts";
 import { HandedOn, HandoffMessage } from "./session-handoffs.tsx";
+import { NoticeLine } from "./session-notice-line.tsx";
 import { cutOffReasonWords } from "./session-steps.ts";
 import { UnconfirmedWorkLine } from "./session-stopped.tsx";
 import type { SessionReminder, SessionWatching } from "./session-watching.ts";
@@ -246,6 +248,7 @@ export type ChatItem =
       readonly noApprover?: true;
       /** Its reader does what it asks on their own accounts' page. */
       readonly signIn?: true;
+      readonly href?: string | undefined;
     }
   | {
       /**
@@ -501,8 +504,13 @@ export function chatItems(
         unrestoredPathsOf(payload.data) !== null ||
         stashLeftOutOf(payload.data) !== null ||
         replacedBaseOf(payload.data) !== null ||
-        unsavedWorkOf(payload.data) !== null
+        unsavedWorkOf(payload.data) !== null ||
+        pullRequestFoundOf(payload.data) !== null ||
+        inputWaitNoticeStage(payload.data) !== null ||
+        githubActionFailureOf(payload.data) !== null
       ) {
+        // The open request says it itself, with the time to answer by.
+        if (inputWaitNoticeStage(payload.data) === "parked") continue;
         // What a restore left out or a save missed is gone from disk; the
         // person may be counting on it, so it is said in the conversation.
         items.push({
@@ -513,21 +521,7 @@ export function chatItems(
             presentTurnEvent(payload).summary,
             formatMessage,
           ),
-        });
-      } else if (
-        inputWaitNoticeStage(payload.data) !== null ||
-        githubActionFailureOf(payload.data) !== null
-      ) {
-        // The open request says it itself, with the time to answer by.
-        if (inputWaitNoticeStage(payload.data) === "parked") continue;
-        items.push({
-          kind: "notice",
-          id: frame.id,
-          at: frame.occurredAt,
-          text: turnSummaryText(
-            presentTurnEvent(payload).summary,
-            formatMessage,
-          ),
+          href: pullRequestFoundOf(payload.data)?.url,
         });
       } else if (isNoApproverNotice(payload.data)) {
         items.push({
@@ -1368,10 +1362,13 @@ export function SessionChat({
           ) : (
             <li key={item.id}>
               {item.kind === "notice" ? (
-                <Text variant="meta" className="text-center">
-                  {time(item.at)} · {item.text}
+                <NoticeLine
+                  time={time(item.at)}
+                  text={item.text}
+                  href={item.href}
+                >
                   {item.noApprover ? noApproverAction?.() : null}
-                </Text>
+                </NoticeLine>
               ) : item.kind === "lateForSlack" ? (
                 <Text variant="meta" className="text-center">
                   {t("session.record.lateForSlack")}

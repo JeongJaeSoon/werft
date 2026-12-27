@@ -2177,7 +2177,7 @@ const app = createApiApp({
     registerPullRequestRoutes(
       router,
       pullRequests,
-      createSessionPushList({ authorization, records: pushes.records }),
+      createSessionPushList({ authorization, ...pushes }),
     );
     registerGitHubWorkRoutes(router, githubWork);
     registerSessionAttributionRoutes(

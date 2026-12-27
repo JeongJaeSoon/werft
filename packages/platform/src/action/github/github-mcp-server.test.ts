@@ -157,6 +157,8 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     checkedByActionsAlone: unused,
     listOpenPullRequestHeads: unused,
     getBranchHead: unused,
+    getTagTarget: unused,
+    hasCommit: unused,
     hasBranch: async (branch) => {
       if (branch === "unreadable") {
         throw new GitHubCallError("branch read", 502, "req-9");

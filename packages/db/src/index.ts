@@ -13,6 +13,7 @@ import {
   createPostgresSessionShareStore as createSessionShareStore,
   sessionAudienceCount,
 } from "./access-control/session-shares.ts";
+import { createPostgresPushLooks as createPushLooksWith } from "./action/push-looks.ts";
 import { createPostgresPushTargets as createPushTargetsWith } from "./action/push-targets.ts";
 import {
   createPostgresAgentBudgetStore as createAgentBudgetStoreWith,
@@ -152,6 +153,7 @@ import { withLateAnswers } from "./surface/late-answers.ts";
 import { tellMcpRefusal } from "./surface/mcp-refusal-notices.ts";
 import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { slackOutsideStopNotices } from "./surface/outside-stop-notices.ts";
+import { tellPullRequestFound } from "./surface/pull-request-found.ts";
 import { slackSessionCleanupNotices } from "./surface/session-cleanup-notice.ts";
 import { slackSessionCloseParticipation } from "./surface/session-close-participation.ts";
 import { withUnreadFiles } from "./surface/session-files.ts";
@@ -580,6 +582,9 @@ export const createPostgresWorkerPendingStore = (db: Database) =>
 
 export const createPostgresPushTargets = (db: Database) =>
   createPushTargetsWith(db, sessionHeld);
+
+export const createPostgresPushLooks = (db: Database) =>
+  createPushLooksWith(db, tellPullRequestFound);
 
 export const createPostgresGitHubGateStore = (db: Database) =>
   createGitHubGateStoreWith(db, sessionHeld);

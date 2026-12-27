@@ -75,11 +75,19 @@ export const sessionPushes = pgTable(
     previousCommit: text("previous_commit"),
     // Null when the push deleted the ref.
     commit: text(),
-    // `sent` until its end is known, and for good when nobody learned it.
+    // `sent` until its end is known: from the answer, or else from GitHub
+    // asked later (push-looks.ts) or a person who looked.
     state: text().notNull().default("sent"),
     reason: text(),
     sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
+    // Set ahead of asking GitHub to open a pull request of this push, and
+    // cleared once it is known whether one was.
+    pullRequestSentAt: timestamp("pull_request_sent_at", {
+      withTimezone: true,
+    }),
+    // When GitHub was last asked what became of either.
+    askedAt: timestamp("asked_at", { withTimezone: true }),
   },
   (table) => [
     index("session_pushes_session_idx").on(table.sessionId, table.sentAt),
@@ -88,6 +96,11 @@ export const sessionPushes = pgTable(
       table.repositoryId,
       table.ref,
     ),
+    index("session_pushes_look_idx")
+      .on(table.sentAt)
+      .where(
+        sql`${table.state} = 'sent' OR ${table.pullRequestSentAt} IS NOT NULL`,
+      ),
     check(
       "session_pushes_state_check",
       sql`${table.state} IN (${sql.raw(sqlList(SESSION_PUSH_STATE_VALUES))}) AND (${table.state} = 'sent') = (${table.endedAt} IS NULL)`,

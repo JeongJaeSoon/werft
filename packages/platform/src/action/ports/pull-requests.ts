@@ -173,6 +173,23 @@ export interface PullRequestStore {
     },
   ): Promise<string>;
   /**
+   * Notes on the push of `commit` to `head` that GitHub is about to be asked
+   * to open its pull request: until `savePullRequest` or `endOpening`, GitHub
+   * is asked later whether it did (push-looks.ts).
+   */
+  beginOpening(at: {
+    sessionId: string;
+    repositoryId: string;
+    head: string;
+    commit: string;
+  }): Promise<void>;
+  /** GitHub said, or was never asked: there is nothing to look for. */
+  endOpening(at: {
+    sessionId: string;
+    repositoryId: string;
+    head: string;
+  }): Promise<void>;
+  /**
    * Records the pull request of a branch the session pushed, with its
    * `open_pull_request` receipt. When the session has it already, keeps that
    * one and the receipt says `created: false`. The first write writes its

@@ -221,6 +221,25 @@ export function unsavedWorkOf(
   };
 }
 
+export const PULL_REQUEST_FOUND_SUBTYPE = "pull_request_found";
+
+/**
+ * The pull request a `pull_request_found` event names: a call opened it and
+ * its answer never came. Null for anything else.
+ */
+export function pullRequestFoundOf(
+  data: unknown,
+): { number: number; url: string } | null {
+  const record = asRecord(data);
+  return record !== null &&
+    record.type === "system" &&
+    record.subtype === PULL_REQUEST_FOUND_SUBTYPE &&
+    typeof record.number === "number" &&
+    typeof record.url === "string"
+    ? { number: record.number, url: record.url }
+    : null;
+}
+
 export const CONTINUED_FROM_SAVE_SUBTYPE = "continued_from_save";
 
 /**

@@ -6,7 +6,13 @@ import type { GitHubApi } from "./github-api.ts";
 /** Repository metadata and file reads: the PR template and the push executor's default branch. */
 export type RepositoryReadable = Pick<
   GitHubApi,
-  "getRepository" | "getBranchHead" | "hasBranch" | "readTree" | "readBlob"
+  | "getRepository"
+  | "getBranchHead"
+  | "getTagTarget"
+  | "hasBranch"
+  | "hasCommit"
+  | "readTree"
+  | "readBlob"
 >;
 
 export type PullRequestReadable = Pick<

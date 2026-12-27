@@ -168,6 +168,7 @@ import {
   emergencyStopSlackBindingRequestSchema,
   emergencyStopSlackBindingResponseSchema,
   endingNoticeParamsSchema,
+  endSessionPushRequestSchema,
   eraseMemoryRevisionParamsSchema,
   eraseMemoryRevisionResponseSchema,
   exportSettingsResponseSchema,
@@ -507,6 +508,7 @@ import {
   sessionGitHubAttributionSchema,
   sessionIdParamsSchema,
   sessionOutputParamsSchema,
+  sessionPushParamsSchema,
   sessionRepositorySchema,
   sessionShareSchema,
   sessionSummarySchema,
@@ -775,6 +777,7 @@ const requestComponents = {
   ResumeSessionRequest: resumeSessionRequestSchema,
   RestartSessionResponse: restartSessionResponseSchema,
   RecoveryDecisionRequest: recoveryDecisionRequestSchema,
+  EndSessionPushRequest: endSessionPushRequestSchema,
   OpenPullRequestRequest: openPullRequestRequestSchema,
   UpdatePullRequestRequest: updatePullRequestRequestSchema,
   CommentPullRequestRequest: commentPullRequestRequestSchema,
@@ -7229,7 +7232,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Pushes & pull requests",
     summary: "List what the session pushed",
     description:
-      "Every branch and tag the session's own `git push` sent to GitHub, newest first, at most 200. A row is written before the send. `state` is `sent` until the end is known, and stays so when nobody learned it: the ref on GitHub says it then. It becomes `pushed`, or `refused` with GitHub's reason in `reason`. A push refused before it was sent has no row; its `push` receipt says why.\n\nA push an earlier version had taken to send later is here too, under the id it had, with `turn_id` null. An update ends the ones still waiting: `refused` with `reason` `server_updated` was not sent; `pushed` with `pull_request_not_opened` is on GitHub without its pull request; `pushed` with `pull_request_unknown` is on GitHub, and nobody learned whether its pull request is open.",
+      "Every branch and tag the session's own `git push` sent to GitHub, newest first, at most 200. A row is written before the send. `state` is `sent` until the end is known. It becomes `pushed`, or `refused` with GitHub's reason in `reason`. When the answer never came, GitHub is asked from five minutes on, for 30 days: a push it does not have becomes `refused` with `reason` `not_on_github`, and one it does not settle has `unconfirmed`. A push refused before it was sent has no row; its `push` receipt says why.\n\nA push an earlier version had taken to send later is here too, under the id it had, with `turn_id` null. An update ends the ones still waiting: `refused` with `reason` `server_updated` was not sent; `pushed` with `pull_request_not_opened` is on GitHub without its pull request; `pushed` with `pull_request_unknown` is on GitHub, and nobody learned whether its pull request is open.",
     scope: "read",
     success: {
       status: 200,
@@ -7238,6 +7241,33 @@ export const API_ROUTE_DECLARATIONS = [
       example: { items: [EXAMPLE_SESSION_PUSH] },
     },
     errors: [401, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/sessions/{id}/pushes/{push_id}/end",
+    operationId: "endSessionPush",
+    tag: "Pushes & pull requests",
+    summary: "Say how an unconfirmed push ended",
+    description:
+      "For a signed-in person who looked at GitHub; API keys are refused. Ends a push whose list item has `unconfirmed` as `pushed` or `refused`, with `reason` `said_by_person`. Only the record changes and nothing is sent to GitHub. Leaves a `push` receipt that names the person.",
+    auth: "session",
+    scope: "control",
+    idempotent: false,
+    body: "EndSessionPushRequest",
+    requestExample: { pushed: true },
+    success: {
+      status: 200,
+      schema: "ListSessionPushesResponse",
+      description: "The session's pushes after it.",
+      example: { items: [EXAMPLE_SESSION_PUSH] },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 403: ["FORBIDDEN"], 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      NOT_FOUND: "Also when `push_id` names no push of the session.",
+      REVISION_CONFLICT:
+        "The push's end is known by now, or GitHub is still to be asked.",
+    },
   },
   {
     method: "get",
@@ -16242,6 +16272,7 @@ function paramsSchemaFor(path: string): z.ZodObject {
   if (path.startsWith("/v1/sessions/{id}/pull-requests/{number}")) {
     return pullRequestParamsSchema;
   }
+  if (path.includes("{push_id}")) return sessionPushParamsSchema;
   if (path.includes("{run_id}")) return workflowRunParamsSchema;
   if (path === "/v1/sessions/{id}/github/pull-requests/{number}/reviews") {
     return pullRequestReviewParamsSchema;

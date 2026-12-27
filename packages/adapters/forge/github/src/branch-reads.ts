@@ -7,7 +7,14 @@ export function branchReadsOf(
   target: { owner: string; repo: string },
   headers: { authorization: string },
   quiet: <T>(what: string, send: () => Promise<T>) => Promise<T>,
-): Pick<GitHubApi, "getBranchHead" | "hasBranch" | "pullRequestsOpenedFrom"> {
+): Pick<
+  GitHubApi,
+  | "getBranchHead"
+  | "getTagTarget"
+  | "hasBranch"
+  | "hasCommit"
+  | "pullRequestsOpenedFrom"
+> {
   const read = (branch: string) =>
     quiet("branch read", () =>
       client.request("GET /repos/{owner}/{repo}/branches/{branch}", {
@@ -49,7 +56,47 @@ export function branchReadsOf(
           headers,
         }),
       );
-      return data.map((pull) => new Date(pull.created_at));
+      return data.map((pull) => ({
+        number: pull.number,
+        url: pull.html_url,
+        title: pull.title,
+        base: pull.base.ref,
+        openedAt: new Date(pull.created_at),
+      }));
+    },
+    async getTagTarget(tag) {
+      try {
+        const { data } = await quiet("tag read", () =>
+          client.request("GET /repos/{owner}/{repo}/git/ref/{ref}", {
+            ...target,
+            ref: `tags/${tag}`,
+            headers,
+          }),
+        );
+        return data.object.sha;
+      } catch (error) {
+        if (error instanceof GitHubCallError && error.status === 404) {
+          return null;
+        }
+        throw error;
+      }
+    },
+    async hasCommit(sha) {
+      try {
+        await quiet("commit read", () =>
+          client.request("GET /repos/{owner}/{repo}/git/commits/{commit_sha}", {
+            ...target,
+            commit_sha: sha,
+            headers,
+          }),
+        );
+        return true;
+      } catch (error) {
+        if (error instanceof GitHubCallError && error.status === 404) {
+          return false;
+        }
+        throw error;
+      }
     },
   };
 }

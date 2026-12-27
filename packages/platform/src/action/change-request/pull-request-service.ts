@@ -481,6 +481,7 @@ export function createPullRequestService(
         refuse,
       );
       const base = body.base ?? registered;
+      let opening = false;
       try {
         const commit = await forge
           .getBranchHead(head)
@@ -531,6 +532,10 @@ export function createPullRequestService(
         // Judged again at the last moment before GitHub is written, not
         // under a lock: no row lock is held across a forge call.
         await recheck();
+        if (found === null) {
+          await store.beginOpening({ sessionId, repositoryId, head, commit });
+          opening = true;
+        }
         const opened =
           found === null
             ? await forge.createPullRequest({
@@ -594,6 +599,12 @@ export function createPullRequestService(
           receipt_id: saved.receiptId,
         };
       } catch (error) {
+        const answered =
+          error instanceof SessionServiceError ||
+          (isForgeFailure(error) && !leftUnanswered(error));
+        if (opening && answered) {
+          await store.endOpening({ sessionId, repositoryId, head });
+        }
         if (isForgeFailure(error))
           return await refuse("forge_failed", { base, ...doneOrNot(error) });
         throw error;

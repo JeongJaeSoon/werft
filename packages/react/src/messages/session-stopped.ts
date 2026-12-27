@@ -34,6 +34,7 @@ export const sessionStoppedKo = {
   "session.fromSave.waits.reader":
     "대화할 수 있는 사람이 말을 보내면 마지막으로 저장한 {savedAt}부터 이어 갑니다. 그 뒤에 바꾼 파일은 남아 있지 않습니다.",
   "session.event.continuedFromSave": "{savedAt}에 저장한 때부터 이어 감",
+  "session.event.pullRequestFound": "PR을 열었습니다: #{number}",
   "session.composer.closed": "닫은 세션에는 더 쓸 수 없습니다.",
   "session.unconfirmed":
     "닫을 때 하던 일이 끝났는지 확인하지 못했습니다: {work}. 이미 반영됐을 수 있고, 에이전트가 다시 하지는 않습니다.",
@@ -79,6 +80,7 @@ export const sessionStoppedEn: Record<keyof typeof sessionStoppedKo, string> = {
   "session.fromSave.waits.reader":
     "Once someone who can write in this session sends a message, it goes on from the last save at {savedAt}. The files changed after that are gone.",
   "session.event.continuedFromSave": "Went on from the save at {savedAt}",
+  "session.event.pullRequestFound": "Opened a pull request: #{number}",
   "session.composer.closed": "You cannot write in a closed session.",
   "session.unconfirmed":
     "We could not confirm whether this finished before the session closed: {work}. It may already have taken effect, and the agent will not do it again.",
@@ -125,6 +127,7 @@ export const sessionStoppedJa: Record<keyof typeof sessionStoppedKo, string> = {
   "session.fromSave.waits.reader":
     "このセッションで会話できる人がメッセージを送ると、最後に保存した {savedAt} から続けます。その後に変更したファイルは残っていません。",
   "session.event.continuedFromSave": "{savedAt} に保存した時点から続行",
+  "session.event.pullRequestFound": "PR を開きました: #{number}",
   "session.composer.closed": "閉じたセッションには書き込めません。",
   "session.unconfirmed":
     "閉じたときに進行中だった作業が終わったか確認できませんでした: {work}。すでに反映されている可能性があり、エージェントがやり直すことはありません。",

@@ -516,6 +516,7 @@ export const responseSchemas = {
   "GET /v1/sessions/{id}/pending-requests": listPendingRequestsResponseSchema,
   "POST /v1/sessions/{id}/answers": postSessionAnswerResponseSchema,
   "GET /v1/sessions/{id}/pushes": listSessionPushesResponseSchema,
+  "POST /v1/sessions/{id}/pushes/{push_id}/end": listSessionPushesResponseSchema,
   "GET /v1/sessions/{id}/pull-requests": listPullRequestsResponseSchema,
   "POST /v1/sessions/{id}/pull-requests": openPullRequestResponseSchema,
   "PATCH /v1/sessions/{id}/pull-requests/{number}": updatePullRequestResponseSchema,

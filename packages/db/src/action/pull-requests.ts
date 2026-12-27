@@ -162,6 +162,55 @@ export async function insertPullRequestOutcome(
   if (inserted.length > 0) await queueAchievementJudgment(tx, input.sessionId);
 }
 
+const BRANCH_REF = "refs/heads/";
+
+/**
+ * Notes on the push that sent `commit` to `head` that GitHub is about to be
+ * asked to open its pull request: push-looks.ts asks later if no answer comes.
+ */
+async function beginOpening(
+  db: Database,
+  at: {
+    sessionId: string;
+    repositoryId: string;
+    head: string;
+    commit: string;
+  },
+): Promise<void> {
+  await db
+    .update(sessionPushes)
+    .set({ pullRequestSentAt: sql`now()`, askedAt: null })
+    .where(
+      eq(
+        sessionPushes.id,
+        sql`(SELECT p.id FROM session_pushes p
+          WHERE p.session_id = ${at.sessionId}::uuid
+            AND p.repository_id = ${at.repositoryId}
+            AND p.ref = ${BRANCH_REF + at.head}
+            AND p.commit = ${at.commit} AND p.state <> 'refused'
+          ORDER BY p.sent_at DESC LIMIT 1)`,
+      ),
+    );
+}
+
+/** It is known by now whether the session's branch has its pull request. */
+async function endOpening(
+  db: Database,
+  at: { sessionId: string; repositoryId: string; head: string },
+): Promise<void> {
+  await db
+    .update(sessionPushes)
+    .set({ pullRequestSentAt: null })
+    .where(
+      and(
+        eq(sessionPushes.sessionId, at.sessionId),
+        eq(sessionPushes.repositoryId, at.repositoryId),
+        eq(sessionPushes.ref, BRANCH_REF + at.head),
+        isNotNull(sessionPushes.pullRequestSentAt),
+      ),
+    );
+}
+
 /** The write behind the store's, for a caller that holds the transaction. */
 export async function savePullRequest(
   tx: Database,
@@ -178,6 +227,7 @@ export async function savePullRequest(
     .from(sessions)
     .where(eq(sessions.id, sessionId))
     .for("update");
+  await endOpening(tx, input);
   const [same] = await tx.select().from(pullRequests).where(isIt).limit(1);
   const recorded = same === undefined ? null : publicPullRequest(same);
   const created = same === undefined && input.created;
@@ -369,6 +419,9 @@ export function createPostgresPullRequests(db: Database): PullRequestStore {
         return receiptId;
       });
     },
+
+    beginOpening: (at) => beginOpening(db, at),
+    endOpening: (at) => endOpening(db, at),
 
     savePullRequest(input) {
       return db.transaction((tx) => savePullRequest(tx, input));

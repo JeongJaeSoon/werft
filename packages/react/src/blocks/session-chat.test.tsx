@@ -2100,6 +2100,40 @@ test("a restart's line comes after all its earlier turns said, even later than i
   view.unmount();
 });
 
+test("a pull request found after its turn failed is a line with a link to it", () => {
+  const url = "https://github.com/acme/app/pull/8";
+  const view = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <WerftProvider
+        client={{} as ApiClient}
+        locale="ko"
+        renderLink={({ children }) => <a href="/">{children}</a>}
+      >
+        <SessionChat
+          state="open"
+          turns={[
+            { ...turn("1", "PR 열어줘", null), status: "failed" as const },
+          ]}
+          events={[
+            frame("1", "1", "2", {
+              event: "system",
+              data: {
+                type: "system",
+                subtype: "pull_request_found",
+                number: 8,
+                url,
+              },
+            }),
+          ]}
+        />
+      </WerftProvider>
+    </QueryClientProvider>,
+  );
+  const link = view.getByRole("link", { name: "PR을 열었습니다: #8" });
+  expect(link.getAttribute("href")).toBe(url);
+  view.unmount();
+});
+
 test("where a session went on from its last save is one line, over the first message after it, and the cut it left is not told again", () => {
   const cut = (turnId: string, message: string): TurnSummary => ({
     ...turn(turnId, message, null),

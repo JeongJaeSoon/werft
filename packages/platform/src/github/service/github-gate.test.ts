@@ -123,6 +123,8 @@ function fakeApi(): GitHubApi {
     readBlob: unused,
     findPullRequestForBranch: unused,
     pullRequestsOpenedFrom: unused,
+    getTagTarget: unused,
+    hasCommit: unused,
     hasActiveWorkflow: unused,
     isAncestor: unused,
     createPullRequest: unused,

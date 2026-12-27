@@ -75,6 +75,12 @@ function harness(
     getBranchHead: async () => {
       throw new Error("not used");
     },
+    getTagTarget: async () => {
+      throw new Error("not used");
+    },
+    hasCommit: async () => {
+      throw new Error("not used");
+    },
     itemState: async () => {
       throw new Error("not used");
     },

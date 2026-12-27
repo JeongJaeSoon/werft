@@ -23,6 +23,18 @@ export const SESSION_PUSH_UPDATE_REASON_VALUES = [
 export type SessionPushUpdateReason =
   (typeof SESSION_PUSH_UPDATE_REASON_VALUES)[number];
 
+/**
+ * The `reason` of a push whose answer never came, by how its end was learned
+ * later: GitHub does not have it, or a person looked and said. One GitHub
+ * has reads `pushed` with no reason.
+ */
+export const SESSION_PUSH_FOUND_REASON_VALUES = [
+  "not_on_github",
+  "said_by_person",
+] as const;
+export type SessionPushFoundReason =
+  (typeof SESSION_PUSH_FOUND_REASON_VALUES)[number];
+
 /** One branch or tag a session's `git push` sent to GitHub. */
 export const sessionPushSchema = z.object({
   id: z.uuid(),
@@ -45,11 +57,28 @@ export const sessionPushSchema = z.object({
   state: sessionPushStateSchema,
   reason: z.string().nullable().meta({
     description:
-      "Why GitHub did not take it, as `git push` printed it, or how an update ended it.",
+      "Why GitHub did not take it, as `git push` printed it, or how an update ended it. `not_on_github` or `said_by_person` for one whose answer never came: how its end was learned later.",
   }),
   sent_at: timestampSchema,
+  unconfirmed: z.boolean().optional().meta({
+    description:
+      "True on a `sent` push whose answer never came and that GitHub, asked since, has not settled. `POST /v1/sessions/{id}/pushes/{push_id}/end` lets a person who looked say how it ended. Absent on any other push, and from a server before the field.",
+  }),
 });
 export type SessionPush = z.infer<typeof sessionPushSchema>;
+
+export const sessionPushParamsSchema = z.object({
+  id: z.uuid(),
+  push_id: z.uuid(),
+});
+
+/** What a person who looked at GitHub says of an `unconfirmed` push. */
+export const endSessionPushRequestSchema = z.strictObject({
+  pushed: z.boolean().meta({
+    description: "Whether GitHub has what the push sent.",
+  }),
+});
+export type EndSessionPushRequest = z.infer<typeof endSessionPushRequestSchema>;
 
 /** The session's pushes, newest first. */
 export const listSessionPushesResponseSchema = z.object({

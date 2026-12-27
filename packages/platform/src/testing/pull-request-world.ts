@@ -178,6 +178,8 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
     >(),
     /** The store's. */
     saved: [] as PullRequest[],
+    /** The branch whose pull request GitHub is noted as asked to open. */
+    opening: null as string | null,
     /** Those of them it recorded as found open, by URL. */
     adopted: [] as string[],
     receipts: [] as PullRequestReceipt[],
@@ -297,7 +299,14 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
       world.dueAgain.push(url);
       return receiptId(world.receipts.length);
     },
+    beginOpening: async ({ head }) => {
+      world.opening = head;
+    },
+    endOpening: async () => {
+      world.opening = null;
+    },
     savePullRequest: async (input) => {
+      world.opening = null;
       world.receipts.push({
         ...input,
         operation: "open_pull_request",

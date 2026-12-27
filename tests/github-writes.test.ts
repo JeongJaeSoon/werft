@@ -139,7 +139,9 @@ const FORGE: Record<keyof GitHubApi, "read" | "write"> = {
   maxBodyLength: "read",
   getRepository: "read",
   getBranchHead: "read",
+  getTagTarget: "read",
   hasBranch: "read",
+  hasCommit: "read",
   readTree: "read",
   readBlob: "read",
   findPullRequestForBranch: "read",
@@ -441,10 +443,11 @@ describe("what a caller writes to GitHub", () => {
       // Reads whether a push an earlier version sent got to GitHub.
       `${ACTION}/change-request/retired-pushes.ts`,
       `${ACTION}/github/github-work-service.ts`,
+      // Reads what became of the work a session's end cut, and of the pushes
+      // and pull requests whose answer never came.
+      "packages/platform/src/sessions/github-asks.ts",
       // Reads what became of a pull request, and clones.
       "packages/platform/src/sessions/outcome-refresher.ts",
-      // Reads what became of the work a session's end cut.
-      "packages/platform/src/sessions/session-ending-reads.ts",
       // Reads what a wait on a pull request waits for.
       "packages/platform/src/waits/wait-github-read.ts",
       "packages/platform/src/workers/worker-gateway.ts",

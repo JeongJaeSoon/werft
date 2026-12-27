@@ -1,0 +1,340 @@
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { randomBytes, randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import {
+  pullRequestFoundOf,
+  pushReceiptResultSchema,
+  type ReceiptActor,
+} from "@werft-ai/contracts";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import {
+  createPostgresPullRequests,
+  createPostgresPushLooks,
+  createPostgresSessionPushes,
+} from "../index.ts";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import {
+  events,
+  pullRequests,
+  receipts,
+  sessionOutcomes,
+  sessionPushes,
+  sessions,
+  slackOutbox,
+} from "../schema.ts";
+import { fixtureSessionThread } from "../testing/session-thread.ts";
+import { waitWorld } from "../testing/waits.ts";
+
+const OWNER = "owner-looks";
+const ASKER: ReceiptActor = {
+  principal: { kind: "api_key", id: "key-asker" },
+  actor_user_id: null,
+  agent_id: null,
+};
+const PERSON: ReceiptActor = {
+  principal: { kind: "user", id: "user-1" },
+  actor_user_id: "user-1",
+  agent_id: null,
+};
+const HEAD = "agent/fix";
+const COMMIT = randomBytes(20).toString("hex");
+const BEFORE = randomBytes(20).toString("hex");
+const FOUND = {
+  number: 8,
+  url: "https://github.com/acme/app/pull/8",
+  title: "Fix",
+  base: "main",
+  openedAt: new Date(),
+};
+
+let client: PGlite;
+let db: Database;
+
+beforeAll(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+}, 60_000);
+
+// A claim takes what any session left.
+beforeEach(async () => {
+  await db.delete(sessionPushes);
+});
+
+afterAll(() => client.close());
+
+const looks = () => createPostgresPushLooks(db);
+const ago = (minutes: number) => sql`now() - ${minutes} * interval '1 minute'`;
+const DAY = 24 * 60;
+
+async function newSession() {
+  const id = randomUUID();
+  await db.insert(sessions).values({
+    id,
+    ownerId: OWNER,
+    repoUrl: "https://github.com/acme/app.git",
+    branch: "main",
+    repositoryId: "app",
+  });
+  return id;
+}
+
+type Sent = {
+  sentMinutesAgo?: number;
+  openingMinutesAgo?: number;
+  askedMinutesAgo?: number;
+  state?: "sent" | "pushed" | "refused";
+  /** One the version before had taken to send, as its update left it. */
+  earlier?: boolean;
+};
+
+async function pushed(sessionId: string, ownerId: string, at: Sent = {}) {
+  const id = randomUUID();
+  const state = at.state ?? "sent";
+  await db.insert(sessionPushes).values({
+    id,
+    ownerId,
+    sessionId,
+    turnSequence: at.earlier ? null : 1,
+    requestId: at.earlier ? id : randomUUID(),
+    actor: ASKER,
+    repositoryId: "app",
+    ref: `refs/heads/${HEAD}`,
+    previousCommit: BEFORE,
+    commit: COMMIT,
+    state,
+    sentAt: ago(at.sentMinutesAgo ?? 6),
+    endedAt: state === "sent" ? null : sql`now()`,
+    ...(at.openingMinutesAgo === undefined
+      ? {}
+      : { pullRequestSentAt: ago(at.openingMinutesAgo) }),
+    ...(at.askedMinutesAgo === undefined
+      ? {}
+      : { askedAt: ago(at.askedMinutesAgo) }),
+  });
+  return id;
+}
+
+const rowOf = async (id: string) =>
+  (await db.select().from(sessionPushes).where(eq(sessionPushes.id, id)))[0];
+const receiptsOf = (requestId: string) =>
+  db.select().from(receipts).where(eq(receipts.requestId, requestId));
+
+test("a push is asked about once nothing may still be sending it, and then ever more rarely", async () => {
+  const sessionId = await newSession();
+  for (const [at, due] of [
+    [{ sentMinutesAgo: 4 }, false],
+    [{ sentMinutesAgo: 6 }, true],
+    [{ sentMinutesAgo: 6, askedMinutesAgo: 0.5 }, false],
+    [{ sentMinutesAgo: 6, askedMinutesAgo: 1.5 }, true],
+    // A day on, every 2.4 hours.
+    [{ sentMinutesAgo: DAY, askedMinutesAgo: 120 }, false],
+    [{ sentMinutesAgo: DAY, askedMinutesAgo: 150 }, true],
+    [{ sentMinutesAgo: 31 * DAY }, false],
+    [{ sentMinutesAgo: 6, state: "pushed" }, false],
+    [{ sentMinutesAgo: 6, state: "refused" }, false],
+    [{ sentMinutesAgo: 6, earlier: true }, false],
+  ] as [Sent, boolean][]) {
+    const id = await pushed(sessionId, OWNER, at);
+    const claimed = await looks().claim(10);
+    expect([at, claimed.map(({ pushId }) => pushId)]).toEqual([
+      at,
+      due ? [id] : [],
+    ]);
+    // Marked asked, so no other replica takes it.
+    expect(await looks().claim(10)).toEqual([]);
+    await db.delete(sessionPushes);
+  }
+});
+
+test("what is asked is the ref, what it held and the commit sent", async () => {
+  const sessionId = await newSession();
+  const pushId = await pushed(sessionId, OWNER);
+  expect(await looks().claim(10)).toEqual([
+    {
+      of: "push",
+      pushId,
+      sessionId,
+      repositoryId: "app",
+      ref: `refs/heads/${HEAD}`,
+      previous: BEFORE,
+      commit: COMMIT,
+    },
+  ]);
+});
+
+test("a pull request asked for is noted on its push, and asked about a minute on until its end is known", async () => {
+  const sessionId = await newSession();
+  const store = createPostgresPullRequests(db);
+  const at = { sessionId, repositoryId: "app", head: HEAD };
+  const pushId = await pushed(sessionId, OWNER, { state: "pushed" });
+  const other = await pushed(await newSession(), OWNER, { state: "pushed" });
+  await store.beginOpening({ ...at, commit: COMMIT });
+  expect((await rowOf(pushId))?.pullRequestSentAt).toBeInstanceOf(Date);
+  expect((await rowOf(other))?.pullRequestSentAt).toBeNull();
+  expect(await looks().claim(10)).toEqual([]);
+  await db
+    .update(sessionPushes)
+    .set({ pullRequestSentAt: ago(2) })
+    .where(eq(sessionPushes.id, pushId));
+  expect(await looks().claim(10)).toEqual([
+    {
+      of: "pull_request",
+      pushId,
+      sessionId,
+      repositoryId: "app",
+      branch: HEAD,
+      sentAt: expect.any(Date),
+    },
+  ]);
+  await store.endOpening(at);
+  expect((await rowOf(pushId))?.pullRequestSentAt).toBeNull();
+});
+
+test("an end learned from GitHub is on the row, with a receipt by who pushed", async () => {
+  const sessionId = await newSession();
+  for (const [there, state, reason] of [
+    [true, "pushed", null],
+    [false, "refused", "not_on_github"],
+  ] as const) {
+    const id = await pushed(sessionId, OWNER);
+    await looks().endPush(id, there);
+    // Once: what is known by now is not written again.
+    await looks().endPush(id, !there);
+    const row = await rowOf(id);
+    expect(row).toMatchObject({ state, reason, endedAt: expect.any(Date) });
+    const written = await receiptsOf(row?.requestId ?? "");
+    expect(written).toMatchObject([
+      {
+        operation: "push",
+        status: there ? "succeeded" : "failed",
+        actor: ASKER,
+        result: { target_branch: HEAD, git_commit: COMMIT },
+      },
+    ]);
+    pushReceiptResultSchema.parse(written[0]?.result);
+  }
+});
+
+test("a pull request found is recorded as the session's, and its stream and thread hear of it once", async () => {
+  const { sessionId } = await waitWorld(db);
+  await fixtureSessionThread(db, sessionId);
+  const [session] = await db
+    .select()
+    .from(sessions)
+    .where(eq(sessions.id, sessionId));
+  const id = await pushed(sessionId, session?.ownerId ?? "", {
+    state: "pushed",
+    openingMinutesAgo: 2,
+  });
+  await looks().endPullRequest(id, FOUND);
+  await looks().endPullRequest(id, FOUND);
+  expect((await rowOf(id))?.pullRequestSentAt).toBeNull();
+  expect(
+    await db
+      .select()
+      .from(pullRequests)
+      .where(eq(pullRequests.sessionId, sessionId)),
+  ).toMatchObject([{ number: 8, url: FOUND.url, head: HEAD, base: "main" }]);
+  expect(
+    await db
+      .select()
+      .from(sessionOutcomes)
+      .where(eq(sessionOutcomes.sessionId, sessionId)),
+  ).toHaveLength(1);
+  const said = await db
+    .select()
+    .from(events)
+    .where(eq(events.sessionId, sessionId));
+  expect(
+    said.flatMap(({ payload }) => pullRequestFoundOf(payload) ?? []),
+  ).toEqual([{ number: 8, url: FOUND.url }]);
+  const posts = await db
+    .select()
+    .from(slackOutbox)
+    .where(eq(slackOutbox.sessionId, sessionId));
+  expect(
+    posts.filter(({ body }) => JSON.stringify(body).includes(FOUND.url)),
+  ).toHaveLength(1);
+});
+
+test("nobody is told of a pull request that was not opened, or that the agent recorded meanwhile", async () => {
+  const sessionId = await newSession();
+  const said = async () =>
+    (
+      await db.select().from(events).where(eq(events.sessionId, sessionId))
+    ).flatMap(({ payload }) => pullRequestFoundOf(payload) ?? []);
+  const none = await pushed(sessionId, OWNER, {
+    state: "pushed",
+    openingMinutesAgo: 2,
+  });
+  await looks().endPullRequest(none, null);
+  expect((await rowOf(none))?.pullRequestSentAt).toBeNull();
+  const recorded = await pushed(sessionId, OWNER, {
+    state: "pushed",
+    openingMinutesAgo: 2,
+  });
+  await createPostgresPullRequests(db).savePullRequest({
+    ownerId: OWNER,
+    sessionId,
+    actor: ASKER,
+    repositoryId: "app",
+    number: 8,
+    url: FOUND.url,
+    title: "Fix",
+    head: HEAD,
+    base: "main",
+    created: false,
+  });
+  await looks().endPullRequest(recorded, FOUND);
+  // Nor of one the session has on record from before the call.
+  const again = await pushed(sessionId, OWNER, {
+    state: "pushed",
+    openingMinutesAgo: 2,
+  });
+  await looks().endPullRequest(again, FOUND);
+  expect((await rowOf(again))?.pullRequestSentAt).toBeNull();
+  expect(await said()).toEqual([]);
+});
+
+test("a person ends only a push GitHub was asked about and did not settle", async () => {
+  const sessionId = await newSession();
+  const say = (pushId: string, over: object = {}) =>
+    looks().endByPerson({
+      ownerId: OWNER,
+      sessionId,
+      pushId,
+      pushed: true,
+      actor: PERSON,
+      ...over,
+    });
+  const unconfirmed = async (id: string) =>
+    (await createPostgresSessionPushes(db).list(OWNER, sessionId)).find(
+      (push) => push.id === id,
+    )?.unconfirmed;
+  for (const [at, open] of [
+    [{ sentMinutesAgo: 2 }, false],
+    [{ sentMinutesAgo: 6 }, false],
+    [{ sentMinutesAgo: 6, state: "pushed" }, false],
+    [{ sentMinutesAgo: 6, askedMinutesAgo: 1 }, true],
+    [{ sentMinutesAgo: 6, earlier: true }, true],
+    [{ sentMinutesAgo: 31 * DAY }, true],
+  ] as [Sent, boolean][]) {
+    const id = await pushed(sessionId, OWNER, at);
+    expect([at, await unconfirmed(id)]).toEqual([at, open ? true : undefined]);
+    expect(await say(id, { ownerId: "someone-else" })).toBeNull();
+    expect(await say(id, { sessionId: randomUUID() })).toBeNull();
+    expect([at, await say(id)]).toEqual([at, open ? "ended" : "settled"]);
+    if (!open) continue;
+    expect(await say(id)).toBe("settled");
+    const row = await rowOf(id);
+    expect(row).toMatchObject({ state: "pushed", reason: "said_by_person" });
+    // By who said it, not by who pushed.
+    expect(await receiptsOf(row?.requestId ?? "")).toMatchObject([
+      { operation: "push", status: "succeeded", actor: PERSON },
+    ]);
+  }
+  expect(await say(randomUUID())).toBeNull();
+});
