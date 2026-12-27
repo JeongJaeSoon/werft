@@ -34,6 +34,8 @@ import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { answerableRefs, openPlaces } from "./pending-requests.ts";
 import { publicStatusOfSessionIs } from "./pending-status.ts";
 import { requesterDeparted } from "./requester-departed.ts";
+import { waitsAtSave } from "./saved-point.ts";
+import { sessionAlias } from "./session-fragments.ts";
 import { sessionPart, sessionParts } from "./session-parts.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
@@ -136,17 +138,21 @@ export function sessionFilter(
 // The session's last turn was cut off: by its worker's lost lease, by an
 // emergency stop of its channel, or by a server shutdown after which nothing
 // carries it on (held for a person). One cancelled before it ran (an
-// emergency stop's) is not the last.
+// emergency stop's) is not the last. Nor is it said of a session that goes on
+// from its last save: nothing of that turn is left to carry on.
 export const LAST_TURN_CUT_OFF = sql<boolean>`coalesce((
-  SELECT (t.status = 'failed' AND t.terminal_reason IN (${sql.join(
-    CUT_OFF_TURN_REASONS.map((reason) => sql`${reason}`),
-    sql`, `,
-  )})) OR (t.status = 'interrupted'
+  SELECT t.sequence > coalesce(${sessions}.unsaved_turn_sequence, 0)
+    AND NOT (${sessions}.admission_state = 'recovery_required'
+      AND ${waitsAtSave(sessionAlias("sessions"))})
+    AND ((t.status = 'failed' AND t.terminal_reason IN (${sql.join(
+      CUT_OFF_TURN_REASONS.map((reason) => sql`${reason}`),
+      sql`, `,
+    )})) OR (t.status = 'interrupted'
     AND t.terminal_reason = ${TURN_WORKER_DRAINED_REASON}
     AND EXISTS (
       SELECT 1 FROM ${events} e
       WHERE e.session_id = t.session_id AND e.turn_id = t.id
-        AND e.type = 'system' AND e.payload ->> 'subtype' = ${TURN_DRAIN_HELD}))
+        AND e.type = 'system' AND e.payload ->> 'subtype' = ${TURN_DRAIN_HELD})))
   FROM ${turns} t
   WHERE t.session_id = ${sessions}.id AND t.status <> 'cancelled'
   ORDER BY t.sequence DESC LIMIT 1

@@ -172,6 +172,7 @@ import {
   standingAnswers,
   withdrawAllow,
 } from "./answer-recheck.ts";
+import { registeredInputHash } from "./approval-input.ts";
 import { forgeUnavailable, moved } from "./catalog-refusals.ts";
 import {
   type CheckpointSettingOptions,
@@ -233,7 +234,6 @@ import {
   quietAnswer,
 } from "./pending-control-wire.ts";
 import type { McpEgressStore } from "./ports/mcp-egress.ts";
-import type { WorkerSessionFiles } from "./ports/session-files.ts";
 import type {
   ClaimInput as ClaimInputOf,
   EgressBindings,
@@ -519,8 +519,6 @@ export function createWorkerGateway(
     repositoryPins?: RepositoryPinStore;
     // Absent, no claim asks for its image's package list.
     imagePackages?: ImagePackagesDeps;
-    // Absent, a turn names no file attached to its message.
-    sessionFiles?: WorkerSessionFiles;
     // Absent, a turn is told nothing of the time.
     clockNote?: (sessionId: string, turnId: string) => Promise<string>;
     // Days a public registry's release is held back, asked at each grant (a
@@ -610,7 +608,8 @@ export function createWorkerGateway(
     telemetry?: ClaimTelemetrySource;
     egressTrust?: EgressTrustSource;
     options: WorkerGatewayOptions;
-  } & Parameters<typeof workerReportCalls>[2],
+  } & Parameters<typeof workerReportCalls>[2] &
+    Parameters<typeof workerFolderCalls>[2],
 ) {
   const { work, catalog, checkpoints, pending, neutralize } = deps;
 
@@ -2706,13 +2705,12 @@ export function createWorkerGateway(
     ): Promise<RegisterPendingResponse> {
       const fence = requireScope(principal, request);
       const checkpoint =
-        request.checkpoint === undefined
-          ? undefined
-          : await approvalCheckpointOf(
-              fence,
-              request.turn_id,
-              request.checkpoint,
-            );
+        request.checkpoint &&
+        (await approvalCheckpointOf(
+          fence,
+          request.turn_id,
+          request.checkpoint,
+        ));
       // Read before the transaction, never on its connection or its clock;
       // a failure refuses only a new row, so a replay still lands.
       const ttl = await pendingTtlMs().then(
@@ -2737,7 +2735,7 @@ export function createWorkerGateway(
         fence,
         turnId: request.turn_id,
         requestId: request.request_id,
-        inputHash: request.input_hash,
+        inputHash: registeredInputHash(request),
         request: request.request,
         ...(request.announce === undefined
           ? {}

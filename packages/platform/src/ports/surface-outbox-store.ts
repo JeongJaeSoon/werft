@@ -164,6 +164,11 @@ export type SurfacePromptCard = {
  * monthly budget, once per agent, month and line, at the top of its home
  * channel (`threadTs` ""), with no session. It goes only while the agent
  * still stands at that line and no other organization shares the channel.
+ * `file_post`: the files a turn's agent picked, in one post with no text right
+ * under the turn's answer (`body.files`), once per link and turn. Slack holds
+ * their bytes already and nobody sees them until this send, so it is judged as
+ * the answer was, again, and never sent a second time. An image from before the
+ * kind leaves its rows pending.
  * `thread_post`: a result a personal session attached to a thread posts to
  * that thread with its post tool, as the agent's words over a line naming
  * whose accounts it was made with (`body.foot`). The session has no link: the
@@ -203,6 +208,7 @@ export const SURFACE_OUTBOX_KIND_VALUES = [
   "finish_dm",
   "thread_post",
   "handoff_line",
+  "file_post",
 ] as const;
 export type SurfaceOutboxKind = (typeof SURFACE_OUTBOX_KIND_VALUES)[number];
 
@@ -248,6 +254,7 @@ export const SURFACE_OUTBOX_KIND_TABLE = {
   finish_dm: { send: "direct", aiLabelled: false, look: "notice" },
   thread_post: { send: "direct", aiLabelled: true, look: "answer" },
   handoff_line: { send: "direct", aiLabelled: false, look: "notice" },
+  file_post: { send: "direct", aiLabelled: false, look: "answer" },
 } as const satisfies SurfaceOutboxKindTable;
 
 /** Every kind's row of the table; a kind missing any column does not compile. */
@@ -491,6 +498,8 @@ export type SurfaceOutboxBody = {
    * went on in, if any, whose thread there is checked again before it goes.
    */
   finished?: { channel_id: string; session_id?: string };
+  /** On a `file_post`: Slack's ids of the files it holds unseen, and their names. */
+  files?: { id: string; title: string }[];
   /**
    * On an `approval_dm`: whether its person was told as the requester or as
    * one of the agent's admins, which is checked again before it goes.
@@ -683,6 +692,11 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
   startFreshOffered?: boolean;
   /** Of the first answer after a session started over; else null or absent. */
   startedOver?: { outsideUnknown: boolean } | null;
+  /**
+   * When the save the session went on from was made, of the first answer
+   * after it whose people were not told as it was cut off; else absent.
+   */
+  wentOnFrom?: Date;
   /**
    * Of a turn whose worker went away: `again`, its input runs again by
    * itself, so its notice says that in place of [Continue]; `gave_up`, the

@@ -19,7 +19,7 @@ import {
 import { type WokenTurnWorld, wokenTurnWorld } from "../testing/woken-turns.ts";
 import { wireConversationReads } from "./conversation-repository-reads.ts";
 import { type SlackTimeZoneDeps, turnClockNotes } from "./slack-time-zone.ts";
-import { wireWorkerTurns } from "./worker-turns.ts";
+import { wireSlackTurns } from "./worker-turns.ts";
 
 let client: Awaited<ReturnType<typeof migratedPGlite>>;
 let w: WokenTurnWorld;
@@ -138,14 +138,12 @@ describe("turnClockNotes", () => {
       })
       .returning({ id: schema.turns.id });
     const { deps, asked } = slack(async () => "Asia/Tokyo");
-    const { clockNote } = wireWorkerTurns(
-      { ...deps, apiUrl: "http://slack.invalid/api" } as Parameters<
-        typeof wireWorkerTurns
-      >[0],
-      deps.slack,
+    const { gateway } = wireSlackTurns(
+      deps as Parameters<typeof wireSlackTurns>[0],
+      { readOutputs: async () => null } as never,
       undefined,
     );
-    expect(await clockNote(sessionId, String(turn?.id))).toMatch(
+    expect(await gateway.clockNote(sessionId, String(turn?.id))).toMatch(
       /^It is now .+ \(America\/Los_Angeles\)\. /,
     );
     expect(asked).toEqual([]);

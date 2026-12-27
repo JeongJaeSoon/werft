@@ -36,7 +36,7 @@ import {
   createPostgresMentionTurnRetries,
   createPostgresMentionTurnStatuses,
   createPostgresRoutinePausedLines,
-  createPostgresRoutineRunDownLines,
+  createPostgresRoutineRunLines,
   createPostgresRoutineRunNotices,
   createPostgresRoutineRunTurns,
   createPostgresRoutineStore,
@@ -79,7 +79,6 @@ import {
   CATALOG_REFRESH_MS,
   type ConversationRouteOutcome,
   type ConversationTaskOutcome,
-  channelSharingNow,
   createCatalogRegistry,
   createConversationCalls,
   createDmRequesterCheck,
@@ -130,6 +129,8 @@ import {
   slackCarriedAuthors,
 } from "../wiring/carried-authors.ts";
 import {
+  slackOutboxSharing,
+  slackSharingNow,
   wireChannelReadGate,
   wireOutboxReadChecks,
 } from "../wiring/channel-reading.ts";
@@ -139,7 +140,6 @@ import {
   createOutboxSlackNoticeSink,
   createSlackAudienceCache,
   createSlackBotApi,
-  createSlackChannelSharingReader,
   createSlackEnqueueErrors,
   drainSlackInbox,
   drainSlackOutbox,
@@ -679,6 +679,7 @@ export function slackConversationTasks(deps: {
   const { db, logger } = deps;
   const { authorization, sessions, channelMembers, codeChannels } =
     slackSessionServices(deps);
+  const apps = createPostgresSlackAppStore(db, deps.secretKey);
   const shared = {
     links: createPostgresSessionLinkStore(db),
     authorization,
@@ -688,10 +689,7 @@ export function slackConversationTasks(deps: {
       slack: deps.slack,
       botToken: (workspaceId, agentId) =>
         agentSlackBotToken(
-          {
-            apps: createPostgresSlackAppStore(db, deps.secretKey),
-            secrets: createPostgresSecretStore(db, deps.secretKey),
-          },
+          { apps, secrets: createPostgresSecretStore(db, deps.secretKey) },
           workspaceId,
           agentId,
         ),
@@ -720,7 +718,7 @@ export function slackConversationTasks(deps: {
       db,
       apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(deps.environment),
       ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
-      appStore: createPostgresSlackAppStore(db, deps.secretKey),
+      appStore: apps,
       secrets: () => createPostgresSecretStore(db, deps.secretKey),
       logger,
       access: { authorization, channelMembers },
@@ -760,38 +758,6 @@ export function slackConversationTasks(deps: {
   };
 }
 
-/** Whether another organization shares an agent's channel now. */
-function slackSharingNow(deps: {
-  db: Database;
-  secretKey: SecretKey;
-  slack: Parameters<typeof createSlackChannelSharingReader>[0]["slack"];
-}) {
-  const { db, secretKey, slack } = deps;
-  return channelSharingNow({
-    sharing: createSlackChannelSharingReader({
-      apps: createPostgresSlackAppStore(db, secretKey),
-      secrets: createPostgresSecretStore(db, secretKey),
-      slack,
-      bindings: createPostgresSurfaceBindingStore(db),
-    }),
-  });
-}
-
-/** The same of an outbox row's channel, from its live binding's last word. */
-export function slackOutboxSharing(
-  deps: Parameters<typeof slackSharingNow>[0],
-): Parameters<typeof drainSlackOutbox>[0]["sharingOf"] {
-  const sharingNow = slackSharingNow(deps);
-  const bindings = createPostgresSurfaceBindingStore(deps.db);
-  return async ({ workspaceId, agentId, installationId, channelId }) =>
-    sharingNow({
-      ...(await bindings.findLiveSlackChannel(installationId, channelId)),
-      workspaceId,
-      agentId,
-      channelId,
-    });
-}
-
 /**
  * The pass's step that opens routines' runs and reads the open ones for
  * their end. A run waits its turn in its thread's conversation line behind
@@ -813,7 +779,7 @@ export function slackRoutineRuns(deps: {
   fetch?: typeof fetch;
 }) {
   const { db, logger } = deps;
-  const { authorization, controls, sessions, channelMembers } =
+  const { authorization, controls, sessions, channelMembers, codeChannels } =
     slackSessionServices(deps);
   const store = createPostgresRoutineStore(db);
   const links = createPostgresSessionLinkStore(db);
@@ -848,7 +814,8 @@ export function slackRoutineRuns(deps: {
       }),
     }),
     notice: createPostgresRoutineRunNotices(db, deps.outbox),
-    serverDown: createPostgresRoutineRunDownLines(db, deps.outbox),
+    ...createPostgresRoutineRunLines(db, deps.outbox),
+    codeChannels: codeChannels.gate,
     members: channelMembers,
     pausedMissed: createPostgresRoutinePausedLines(db, deps.outbox),
     postLookAroundProposals: createPostgresLookAroundPosts(db),
@@ -1459,7 +1426,14 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
       limit: settings.batchSize,
     });
     await slackCodeChannelStep(
-      { ...reads, outbox, botToken, consoleOrigin, leaseMs: settings.leaseMs },
+      {
+        ...reads,
+        secretKey,
+        outbox,
+        botToken,
+        consoleOrigin,
+        leaseMs: settings.leaseMs,
+      },
       { limit: settings.batchSize, deadline },
     );
     // A routines' step that fails is logged and leaves the answers their pass.

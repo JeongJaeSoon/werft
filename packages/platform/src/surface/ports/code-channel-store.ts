@@ -4,6 +4,7 @@ import type {
   UserLocale,
 } from "@werft-ai/contracts";
 import type { SurfaceOutboxKind } from "../../ports/surface-outbox-store.ts";
+import type { SurfaceToldPlace } from "./told-place.ts";
 
 /** The app and team a Slack event names, which are one installation. */
 export type CodeChannelApp = { appId: string; teamId: string };
@@ -65,7 +66,11 @@ export type CodeChannelToTell = CodeChannelPlace & {
 export type CodeChannelToEnd = CodeChannelPlace & {
   channelId: string;
   linkId: string;
-  reason: "completed" | "cancelled" | "failed" | "abandoned";
+  /**
+   * `ended_on_web`: a person ended the session there. `abandoned`: its time
+   * rules closed it. `completed` also when nothing says why it ended.
+   */
+  reason: "completed" | "cancelled" | "failed" | "abandoned" | "ended_on_web";
   attempts: number;
 };
 
@@ -104,8 +109,8 @@ export type CodeChannelAudience = {
 export type CodeChannelPullRequest = CodeChannelPlace & {
   channelId: string;
   linkId: string;
-  /** Whether the work came from a channel not known to be public. */
-  originPrivate: boolean;
+  /** What decides whether the session, told of other channels, may speak there. */
+  told: SurfaceToldPlace | null;
   url: string;
   repository: string;
   number: number;
@@ -266,4 +271,5 @@ export const CODE_CHANNEL_OUTBOX_PLACES = {
   look_around_proposal: "elsewhere",
   budget_notice: "elsewhere",
   finish_dm: "elsewhere",
+  file_post: "held",
 } as const satisfies Record<SurfaceOutboxKind, "held" | "elsewhere">;

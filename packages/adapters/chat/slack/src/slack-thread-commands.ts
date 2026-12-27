@@ -117,6 +117,7 @@ export function slackWorkStatus(
     | "admission_state"
     | "pause_reason"
     | "stopped_before_answer"
+    | "continues_from_save"
     | "pending_request_count"
     | "last_turn_cut_off"
     | "current_turn_id"
@@ -136,6 +137,9 @@ export function slackWorkStatus(
   ) {
     const pauseReason = detail.pause_reason ?? null;
     lines.push({ message: stoppedWorkNotice({ admission, pauseReason }) });
+  } else if (detail.continues_from_save?.waits) {
+    const time = new Date(detail.continues_from_save.saved_at);
+    lines.push({ message: "statusWaitsAtSave", time });
   } else if (admission === "recovery_required") {
     lines.push({
       message: detail.stopped_before_answer

@@ -145,7 +145,6 @@ import {
   derivedSecretKey,
   publicUpstreamJudge,
   registryCatalog,
-  SKILL_DAILY_CHECK_PASS_MS,
   searchPasses,
   settingsJudgeConnections,
   turnNoApprover,
@@ -191,6 +190,7 @@ import {
   wireReleaseInstructions,
 } from "../wiring/release-instructions.ts";
 import { rereadOf, wireSettingsTransfer } from "../wiring/settings-transfer.ts";
+import { startDailySkillCheck } from "../wiring/skill-daily-check.ts";
 import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
 import {
   slackActiveReleaseWarning,
@@ -214,7 +214,7 @@ import {
   werftMcpStores,
   wireLookAroundTargetReader,
 } from "../wiring/werft-mcp-stores.ts";
-import { wireWorkerTurns } from "../wiring/worker-turns.ts";
+import { wireSlackTurns } from "../wiring/worker-turns.ts";
 import { wireAgentMcp, wireMcpEgress } from "../wiring/workspace-mcp.ts";
 import { createAccountLinkCookies } from "./account-link-cookie.ts";
 import {
@@ -1617,15 +1617,21 @@ const githubMcpGrantKey =
 // The built-in `werft` MCP server every session has: what it serves is its
 // parts', and a claim trusts exactly the tools they name.
 const werftVersion = werftVersionOf(process.env);
+// Kept in the checkpoint bucket; without one the routes are absent.
+const skillObjects = extensionBundleObjects(checkpointStorage);
+const slackFiles = wireSlackTurns(
+  { ...slackReads, slack: slackBotApi, access, consoleOrigin, secretKey },
+  checkpoints.outputs,
+  skillObjects,
+);
 const werftMcpServerParts = werftMcpParts(
   { version: werftVersion },
   werftMcpStores(
-    slackReads,
-    slackBotApi,
+    { ...slackReads, slack: slackBotApi, access },
     installationConfig,
     github,
-    access,
     slackChannelKinds,
+    slackFiles.tool,
   ),
 ).concat(handoffs.tools);
 const werftMcp = createWerftMcpServer({
@@ -1636,8 +1642,6 @@ const werftMcp = createWerftMcpServer({
 const werftMcpGrantKey =
   egressAuthorizer === null ? null : werftMcpGrantKeyOf(secretKey);
 const extensionBundles = extensionBundleSource(checkpointStorage, db);
-// Skill trees live in the checkpoint bucket; without one the routes are absent.
-const skillObjects = extensionBundleObjects(checkpointStorage);
 // One host reader for the repository gate and the review screen, so they agree.
 const skillHosts = renderedHostExtractor;
 const skillReader = wireGitHubSkillReader({ logger });
@@ -1689,17 +1693,7 @@ const skillRepositories =
             fields,
           ),
       });
-if (skillRepositories !== undefined) {
-  // A repository's listing and every skill switched on in it, about once a day.
-  const daily = () => {
-    void skillRepositories.daily().catch((error: unknown) =>
-      logger.warn("The daily skill repository check failed", {
-        error_name: error instanceof Error ? error.name : typeof error,
-      }),
-    );
-  };
-  setInterval(daily, SKILL_DAILY_CHECK_PASS_MS).unref();
-}
+startDailySkillCheck(skillRepositories, logger);
 const skillGitSources = createPostgresSkillGitSourceStore(db);
 const skills =
   skillObjects === undefined
@@ -1788,7 +1782,7 @@ const workers = createWorkerGateway({
   repositoryPins: repositoryPinStore,
   ...workerStores(db, logger),
   memory: agentMemory,
-  ...wireWorkerTurns(slackReads, slackBotApi, skillObjects),
+  ...slackFiles.gateway,
   attribution: {
     store: sessionAttribution,
     ledger: commitAttributions,
@@ -2367,6 +2361,7 @@ onStopSignals(
         ...pushes.loops,
         { name: "outcome-refresher", close: () => outcomeRefresher.stop() },
         ...dueReads,
+        ...slackFiles.loops,
         { name: "handoffs", close: () => handoffPass.stop() },
         { name: "achievement-judge", close: () => achievementJudge.stop() },
         ...(m1Judgments === undefined

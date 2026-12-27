@@ -1,11 +1,10 @@
-import {
-  type ConversationId,
-  type ConversationRouteEffect,
-  type ConversationTopicId,
-  type ConversationTurnId,
-  isChannelThread,
-  type SlackNotice,
-  type SlackNoticeMessage,
+import type {
+  ConversationId,
+  ConversationRouteEffect,
+  ConversationTopicId,
+  ConversationTurnId,
+  SlackNotice,
+  SlackNoticeMessage,
 } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
@@ -14,6 +13,10 @@ import {
 import { dataBlock } from "../data-block.ts";
 import type { SessionService } from "../sessions/index.ts";
 import type { WokenBy } from "../sessions/ports/session-unit-of-work.ts";
+import {
+  type CodeChannelJudge,
+  keptFromCodeChannel,
+} from "./code-channel-work.ts";
 import {
   CONNECT_REASONS,
   type ConversationTurnSurfaceSubject,
@@ -185,14 +188,7 @@ export async function routeConversationTurn(
     authorization: Pick<AuthorizationPolicy, "authorize">;
     sessions: Pick<SessionService, "appendMessage">;
     carriedAuthors: CarriedAuthors;
-    /**
-     * Whether what is said in the origin thread may go to the work under a
-     * code channel's link: only `yes` may. The one a person's message there is
-     * judged by.
-     */
-    codeChannels: {
-      ofLink(linkId: string): Promise<"yes" | "no" | "unknown" | null>;
-    };
+    codeChannels: CodeChannelJudge;
     /** An ephemeral line to the requester; false when Slack did not take it. */
     tellRequester(
       route: PendingConversationRoute,
@@ -288,40 +284,37 @@ export async function routeConversationTurn(
   }
   // Closed since, or never this conversation's.
   if (task === null) return told("failed", "routeFailed", "task_not_open");
-  // As a person's message in the thread is judged before it is taken. Whoever
-  // asked may not be there as a turn wakes, so the thread itself is told.
-  if (
-    route.wokenBy !== null &&
-    task.kind === "linked" &&
-    isChannelThread(task.threadTs) &&
-    (await deps.codeChannels.ofLink(task.linkId)) !== "yes"
-  ) {
-    return told("refused", "codeChannelInputHeld", "code_channel_audience");
-  }
-
-  const requestId = deps.newRequestId?.() ?? crypto.randomUUID();
-  const refused = async (reason: string | undefined) => {
+  const refused = async (
+    reason: string | undefined,
+    notice = routeRefusalNotice(reason, deps.connectUrl),
+  ) => {
     deps.logger.info("Conversation turn refused by its task", {
       ...ids,
       reason,
     });
     if (await deps.store.handed(route)) return routed(task);
-    const heard = await deps.tellRequester(
-      route,
-      routeRefusalNotice(reason, deps.connectUrl),
-    );
-    if (
-      await deps.store.settle(
-        route,
-        "refused",
-        heard ? null : "routeFailed",
-        null,
-      )
-    ) {
+    const heard = await deps.tellRequester(route, notice);
+    const line =
+      notice.message === "codeChannelInputHeld"
+        ? notice.message
+        : "routeFailed";
+    if (await deps.store.settle(route, "refused", heard ? null : line, null)) {
       return "refused" as const;
     }
     return settledElsewhere();
   };
+  if (
+    task.kind === "linked" &&
+    (await keptFromCodeChannel(deps.codeChannels, task, thread))
+  ) {
+    const reason = "code_channel_audience";
+    // Whoever asked may not be there as a turn wakes: the thread is told.
+    return route.wokenBy === null
+      ? refused(reason, { message: "codeChannelInputHeld" })
+      : told("refused", "codeChannelWokenHeld", reason);
+  }
+
+  const requestId = deps.newRequestId?.() ?? crypto.randomUUID();
   const decision = await deps.authorization.authorize({
     action: "session.submit",
     subject: subject.subject,

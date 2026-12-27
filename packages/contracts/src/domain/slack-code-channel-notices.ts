@@ -16,7 +16,16 @@ const ko = {
     "코드 채널에 있는 사람이 모두 이 채널에도 있을 때만 여기에서 내용을 주고받아요. 그래서 이 글은 작업에 전하지 않았어요. 코드 채널에 직접 써 주세요.",
   // In a thread whose ask went to work in a code channel, with its link.
   codeChannelRouted: "코드 채널에서 이어서 할게요 ↗",
+  // The same of what the agent came back to by itself: nobody wrote just now.
+  codeChannelWokenHeld:
+    "다시 살펴보고 이어서 하려던 일을 작업에 전하지 않았어요. 코드 채널에 있는 사람이 모두 이 채널에도 있을 때만 여기에서 내용을 주고받아요. 필요하면 코드 채널에 직접 써 주세요.",
+  // A run of a routine whose thread's work is there; the last names no next run.
+  routineCodeChannelHeld:
+    "'{name}' 루틴이 이번 회차에 할 일을 작업에 전하지 않았어요. 코드 채널에 있는 사람이 모두 이 채널에도 있을 때만 여기에서 내용을 주고받아요. 다음 회차에 다시 확인해요. 그 전에 필요하면 코드 채널에 직접 써 주세요.",
+  routineCodeChannelHeldLast:
+    "'{name}' 루틴이 이번 회차에 할 일을 작업에 전하지 않았어요. 코드 채널에 있는 사람이 모두 이 채널에도 있을 때만 여기에서 내용을 주고받아요. 필요하면 코드 채널에 직접 써 주세요.",
   codeChannelDone: "코드 채널로 옮긴 작업이 끝났어요.",
+  codeChannelEndedOnWeb: "코드 채널로 옮긴 작업을 사람이 웹에서 끝냈어요.",
   codeChannelPullRequest: "PR을 열었어요.",
   codeChannelCancelled: "코드 채널로 옮긴 작업이 취소됐어요.",
   codeChannelLeftIdle: "코드 채널로 옮긴 작업이 활동이 없어 닫혔어요.",
@@ -78,7 +87,15 @@ export const SLACK_CODE_CHANNEL_NOTICES = {
     codeChannelInputHeld:
       "コードチャンネルにいる人が全員このチャンネルにもいるときだけ、ここで内容をやり取りします。そのため、この投稿は作業に渡していません。コードチャンネルに直接書いてください。",
     codeChannelRouted: "コードチャンネルで続けます ↗",
+    codeChannelWokenHeld:
+      "もう一度確認しましたが、続けて行うつもりだったことは作業に渡していません。コードチャンネルにいる人が全員このチャンネルにもいるときだけ、ここで内容をやり取りします。必要なら、コードチャンネルに直接書いてください。",
+    routineCodeChannelHeld:
+      "ルーティン「{name}」の今回の実行では、行うことを作業に渡していません。コードチャンネルにいる人が全員このチャンネルにもいるときだけ、ここで内容をやり取りします。次の実行でもう一度確認します。その前に必要なら、コードチャンネルに直接書いてください。",
+    routineCodeChannelHeldLast:
+      "ルーティン「{name}」の今回の実行では、行うことを作業に渡していません。コードチャンネルにいる人が全員このチャンネルにもいるときだけ、ここで内容をやり取りします。必要なら、コードチャンネルに直接書いてください。",
     codeChannelDone: "コードチャンネルに移した作業が終わりました。",
+    codeChannelEndedOnWeb:
+      "コードチャンネルに移した作業は、ウェブから手動で終了されました。",
     codeChannelPullRequest: "PR を開きました。",
     codeChannelCancelled: "コードチャンネルに移した作業は取り消されました。",
     codeChannelLeftIdle:
@@ -131,7 +148,15 @@ export const SLACK_CODE_CHANNEL_NOTICES = {
     codeChannelInputHeld:
       "I take messages here only while everyone in the code channel is in this channel too, so this one did not reach the work. Please write it in the code channel.",
     codeChannelRouted: "Continuing in the code channel ↗",
+    codeChannelWokenHeld:
+      "I looked again but did not pass the next step on to the work. I pass things on from here only while everyone in the code channel is in this channel too. If it is still needed, please write it in the code channel.",
+    routineCodeChannelHeld:
+      "This run of the routine '{name}' did not pass its task on to the work. I pass things on from here only while everyone in the code channel is in this channel too. I will check again on the next run. If it is needed before then, please write it in the code channel.",
+    routineCodeChannelHeldLast:
+      "This run of the routine '{name}' did not pass its task on to the work. I pass things on from here only while everyone in the code channel is in this channel too. If it is still needed, please write it in the code channel.",
     codeChannelDone: "The work moved to a code channel is done.",
+    codeChannelEndedOnWeb:
+      "The work moved to a code channel was ended by someone on the web.",
     codeChannelPullRequest: "I opened a pull request.",
     codeChannelCancelled: "The work moved to a code channel was cancelled.",
     codeChannelLeftIdle:

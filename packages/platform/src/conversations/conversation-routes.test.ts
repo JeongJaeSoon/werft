@@ -144,10 +144,13 @@ function standalone(options: {
   append?: (...handed: unknown[]) => Promise<void>;
   carriedAuthors?: CarriedAuthors;
   codeChannel?: "yes" | "no" | "unknown" | null;
+  /** Slack took the line only the requester sees; true unless said. */
+  heard?: boolean;
   route?: PendingConversationRoute;
 }) {
   const steps: string[] = [];
   const settled: [string, unknown, unknown][] = [];
+  const told: unknown[] = [];
   const store: ConversationRouteStore = {
     pending: async () => options.route ?? DM_ROUTE,
     handed: async () => false,
@@ -185,13 +188,16 @@ function standalone(options: {
             return options.codeChannel ?? null;
           },
         },
-        tellRequester: async () => true,
+        tellRequester: async (_route, notice) => {
+          told.push(notice.message);
+          return options.heard ?? true;
+        },
         connectUrl: "https://example.test/connect",
         logger: { info() {}, warn() {} },
       },
       TURN,
     );
-  return { run, steps, settled };
+  return { run, steps, settled, told };
 }
 
 describe("routeConversationTurn to a DM person's standalone session", () => {
@@ -325,36 +331,87 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
     expect(input.origin.intake).not.toHaveProperty("topic");
   });
 
-  test.each([
-    ["no", ["judge:l", "settle:refused"]],
-    ["unknown", ["judge:l", "settle:refused"]],
-    // No longer open as it is judged.
-    [null, ["judge:l", "settle:refused"]],
-    ["yes", ["judge:l", "append", "settle:routed"]],
-  ] as const)(
-    "with someone from outside in the code channel a woken turn's work is not handed on (%p)",
-    async (codeChannel, steps) => {
+  describe.each([
+    ["a person's", null],
+    [
+      "a woken turn's",
+      { method: "follow_up" as const, follow_up_id: crypto.randomUUID() },
+    ],
+  ])("%s ask of the work of a code channel", (_whose, wokenBy) => {
+    const inCodeChannel = {
+      kind: "linked" as const,
+      linkId: "l",
+      channelId: "C0CODE",
+      threadTs: SLACK_CHANNEL_THREAD_TS,
+      openedByTs: "5.0",
+    };
+
+    test("goes to it with no one from outside in the channel", async () => {
       const h = standalone({
-        found: {
-          kind: "linked",
-          linkId: "l",
-          channelId: "C0CODE",
-          threadTs: SLACK_CHANNEL_THREAD_TS,
-          openedByTs: "5.0",
-        },
-        codeChannel,
+        found: inCodeChannel,
+        codeChannel: "yes",
+        route: { ...ROUTE, wokenBy },
+      });
+      expect(await h.run()).toBe("routed");
+      expect(h.steps).toEqual(["judge:l", "append", "settle:routed"]);
+      expect(h.told).toEqual([]);
+    });
+
+    test.each([["no"], ["unknown"], [null]] as const)(
+      "is kept from it when the channel's people are judged %p",
+      async (codeChannel) => {
+        const h = standalone({
+          found: inCodeChannel,
+          codeChannel,
+          route: { ...ROUTE, wokenBy },
+        });
+        expect(await h.run()).toBe("refused");
+        expect(h.steps).toEqual(["judge:l", "settle:refused"]);
+        // A person is told alone; a woken turn's thread is.
+        expect(h.told).toEqual(
+          wokenBy === null ? ["codeChannelInputHeld"] : [],
+        );
+        expect(h.settled).toEqual([
+          ["refused", wokenBy === null ? null : "codeChannelWokenHeld", null],
+        ]);
+      },
+    );
+
+    test("made in the code channel itself goes to it, judged by no one", async () => {
+      const h = standalone({
+        found: inCodeChannel,
+        codeChannel: "no",
         route: {
           ...ROUTE,
-          wokenBy: { method: "follow_up", follow_up_id: crypto.randomUUID() },
-        },
+          wokenBy,
+          thread: {
+            ...ROUTE.thread,
+            channelId: inCodeChannel.channelId,
+            threadTs: inCodeChannel.threadTs,
+          },
+        } as PendingConversationRoute,
       });
-      expect(await h.run()).toBe(codeChannel === "yes" ? "routed" : "refused");
-      expect(h.steps).toEqual([...steps]);
-      expect(h.settled[0]?.[1]).toBe(
-        codeChannel === "yes" ? null : "codeChannelInputHeld",
-      );
-    },
-  );
+      expect(await h.run()).toBe("routed");
+      expect(h.steps).toEqual(["append", "settle:routed"]);
+    });
+  });
+
+  test("a person Slack could not tell alone is told in the thread they asked in", async () => {
+    const h = standalone({
+      found: {
+        kind: "linked",
+        linkId: "l",
+        channelId: "C0CODE",
+        threadTs: SLACK_CHANNEL_THREAD_TS,
+        openedByTs: "5.0",
+      },
+      codeChannel: "no",
+      heard: false,
+      route: ROUTE,
+    });
+    expect(await h.run()).toBe("refused");
+    expect(h.settled).toEqual([["refused", "codeChannelInputHeld", null]]);
+  });
 
   test("the input it hands on carries its sources and what their authors are now, asked before anything is bound", async () => {
     const handed: unknown[][] = [];

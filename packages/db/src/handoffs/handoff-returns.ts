@@ -15,6 +15,7 @@ import { and, asc, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { uuidIn } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { agentHandoffs, handoffMessages } from "../schema.ts";
+import { cutOffWork } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { takeUp } from "./handoff-looks.ts";
 import {
@@ -64,6 +65,7 @@ const DUE = {
 type Made = {
   handoff: HandoffRow;
   receiverAgentName: string | null;
+  cutOff: HandoffBack["cutOff"];
   word: HandoffMessageRow | undefined;
 };
 
@@ -86,6 +88,29 @@ export async function lastWordOfEach(
   return new Map(last.map((word) => [word.handoffId, word]));
 }
 
+/**
+ * Of handoffs that failed as the session doing the work was cut off midway,
+ * what nobody could confirm of its work outside; null for any other.
+ */
+export async function cutOffOfEach(
+  db: Database,
+  handoffs: readonly Pick<
+    HandoffRow,
+    "receiverSessionId" | "endReason" | "endedAt"
+  >[],
+) {
+  const work = await cutOffWork(
+    db,
+    handoffs.flatMap(({ receiverSessionId, endReason, endedAt }) =>
+      endReason === "failed" && receiverSessionId !== null && endedAt !== null
+        ? [{ sessionId: receiverSessionId, at: endedAt }]
+        : [],
+    ),
+  );
+  return (handoff: Pick<HandoffRow, "receiverSessionId">) =>
+    work.get(handoff.receiverSessionId ?? "") ?? null;
+}
+
 /** The handoffs `which` holds for, each with the word it came back with. */
 async function madeBy(db: Database, which: SQL): Promise<Made[]> {
   const rows = await db
@@ -97,11 +122,16 @@ async function madeBy(db: Database, which: SQL): Promise<Made[]> {
     db,
     rows.map(({ handoff }) => handoff.id),
   );
+  const cutOffOf = await cutOffOfEach(
+    db,
+    rows.map(({ handoff }) => handoff),
+  );
   return rows.map((row) => {
     const { id, state, endReason } = row.handoff;
     const word = words.get(id);
     return {
       ...row,
+      cutOff: cutOffOf(row.handoff),
       word: word?.kind === wordOf(state, endReason) ? word : undefined,
     };
   });
@@ -119,7 +149,12 @@ const isTold = ({
     ? handoff.endToldAt !== null || handoff.endReason === "giver_stopped"
     : (word?.deliveredAt ?? null) !== null;
 
-function backOf({ handoff, receiverAgentName, word }: Made): HandoffBack {
+function backOf({
+  handoff,
+  receiverAgentName,
+  cutOff,
+  word,
+}: Made): HandoffBack {
   return {
     id: handoff.id,
     state: handoff.state as HandoffBack["state"],
@@ -129,6 +164,7 @@ function backOf({ handoff, receiverAgentName, word }: Made): HandoffBack {
     receiverAgentId: handoff.receiverAgentId,
     receiverAgentName,
     endReason: handoff.endReason,
+    cutOff,
     text: word?.body ?? null,
     // An emptied word says nothing of the deleted post it came from.
     sources: word?.body == null ? null : word.sources,

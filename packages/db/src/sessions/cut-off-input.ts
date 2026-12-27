@@ -4,6 +4,7 @@ import {
   isCutOffTurnReason,
   stoppedBackgroundCommands,
   TURN_EMERGENCY_STOPPED_REASON,
+  type UnconfirmedWork,
 } from "@werft-ai/contracts";
 import {
   and,
@@ -13,21 +14,30 @@ import {
   gt,
   isNotNull,
   lt,
+  lte,
   ne,
   or,
   sql,
 } from "drizzle-orm";
 import { followUpFact } from "../action/index.ts";
 import type { Database } from "../queries.ts";
-import { attempts, events, sessions, turns } from "../schema.ts";
+import {
+  attempts,
+  events,
+  sessionEndings,
+  sessions,
+  turns,
+} from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { routineTurnClosed } from "./attempt-requesters.ts";
 import { contextCoverage } from "./context-gap.ts";
 import { cutTurnAfterRetrySince } from "./cut-turn-retry-since.ts";
 import { cutTurnTrace } from "./cut-turn-trace.ts";
+import { namedWork, unconfirmedOf } from "./ending-rows.ts";
 import type { SessionRow } from "./fence.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
 import type { PrependSkipReason } from "./prepend-skip-reasons.ts";
+import { personWaitsOnTurn } from "./queue-keys.ts";
 import {
   lostWakeupLine,
   pendingWakeups,
@@ -93,8 +103,32 @@ export function unsavedWorkLine(everSaved: boolean): string {
   return `${back} What it did outside the workspace (pushes, messages, changes in other systems) still stands, so look there before you do any of it again.`;
 }
 
-/** Between `unsavedWorkLine` and the input of the last turn of that work. */
-export const UNSAVED_REQUEST_LINE = "The last request of that work was:";
+/**
+ * The same of a session whose worker was cut off, which goes on from its last
+ * save: some of that work may not have been finished.
+ */
+export const WENT_ON_LINE =
+  "This session was cut off and goes on from its last save: the conversation and the workspace folder are back as they were at that save, and the files changed after it are gone. No request made after that save is run again by itself. What was done outside the workspace since (pushes, messages, changes in other systems) still stands, so look there before you do any of it again.";
+
+/** Before the list of what that cut-off work was doing outside. */
+export const UNCONFIRMED_LINE =
+  "Nobody could confirm whether this was done before the cut-off:";
+
+/** After it. */
+export const CHECK_UNCONFIRMED_LINE =
+  "Before you do any of these again, look outside whether it is already done. Where you have no way to look, ask the person once before you do it again.";
+
+/** Between those lines and what was asked for in that work, oldest first. */
+export const UNSAVED_REQUEST_LINE =
+  "What was asked for in that work, oldest first:";
+
+/** Between two of those requests. */
+export const NEXT_REQUEST_LINE = "---";
+
+/** Before the input of a cut-off turn that is not run again, as it may have
+ * done something outside. */
+export const LEFT_TRACE_LINE =
+  "The request before this one was cut off midway and is not run again by itself. It may already have done something outside, such as a push or a tool call that changes something: before you do any of it again, look whether it is already done, and where you have no way to look, ask the person once. That request was:";
 
 /** Stands for a cut-off request whose message was edited since: neither text. */
 export const EDITED_INPUT_LINE =
@@ -160,6 +194,9 @@ export async function deliveredTurnInput(
     workspaceId: string | null;
     redelivery: boolean;
     unsaved?: UnsavedWork | null;
+    /** Whether the session goes on from a save, which the cut-off request
+     * that is not run again came after. */
+    fromSave?: boolean;
   },
   sources: InputSources,
 ): Promise<DeliveredInput> {
@@ -176,23 +213,43 @@ export async function deliveredTurnInput(
     { ...input, leftBehind: over?.sequence ?? null },
     sources,
   );
+  const first = record ?? input.turn;
   const stopped = await stoppedBackground(tx, input.turn);
   const lost = await lostWakeups(tx, input.turn);
   const moved = await onNewWorker(tx, input.turn, input.attemptId);
   const unsaved =
     moved && input.unsaved
-      ? await unsavedWork(tx, input.turn, input, input.unsaved, sources)
+      ? await unsavedWork(
+          tx,
+          input.turn,
+          { ...input, putFirst: text === null ? null : first.prependedTurn },
+          input.unsaved,
+          sources,
+        )
       : null;
+  const traced =
+    input.fromSave === true &&
+    first.prependSkipReason === "left_trace" &&
+    first.prependedTurn !== null
+      ? first.prependedTurn
+      : null;
+  // One that work's own lines quote is not quoted twice.
+  const leftTrace =
+    traced === null || (unsaved !== null && traced <= unsaved.through)
+      ? null
+      : await requestOf(tx, input.turn, traced, input.workspaceId, sources);
+  const quoted = unsaved?.quotes === true || leftTrace !== null;
   const message =
     text === null
       ? edited
         ? `${EDITED_INPUT_LINE}\n\n${NEW_REQUEST_LINE}\n\n${own}`
-        : unsaved?.quotes
+        : quoted
           ? `${NEW_REQUEST_LINE}\n\n${own}`
           : own
       : `${CUT_OFF_INPUT_LINE}\n\n${text}\n\n${NEW_REQUEST_LINE}\n\n${own}`;
   const lines = [
     ...(unsaved === null ? [] : [unsaved.text]),
+    ...(leftTrace === null ? [] : [`${LEFT_TRACE_LINE}\n\n${leftTrace}`]),
     ...(over === null ? [] : [START_OVER_LINE]),
     ...(over?.outsideUnknown ? [OUTSIDE_UNKNOWN_LINE] : []),
     ...(moved ? [NEW_WORKER_LINE] : []),
@@ -202,8 +259,9 @@ export async function deliveredTurnInput(
   return { message: [...lines, message].join("\n\n"), record };
 }
 
-/** The work a session goes on without: its last turn, and what it goes on from. */
-export type UnsavedWork = { turn: number; everSaved: boolean };
+/** The work a session goes on without: what comes after the turn `after` that
+ * its last save holds, through `turn`; and whether there is such a save. */
+export type UnsavedWork = { after: number; turn: number; everSaved: boolean };
 
 /**
  * The work the engine restored for this session does not have, when a worker
@@ -215,28 +273,142 @@ export async function workLeftUnsaved(
   session: SessionRow,
 ): Promise<UnsavedWork | null> {
   const turn = session.unsavedTurnSequence;
-  if (turn === null || turn <= (session.contextResetTurnSequence ?? 0)) {
-    return null;
+  const reset = session.contextResetTurnSequence ?? 0;
+  if (turn === null || turn <= reset) return null;
+  const saved = (await contextCoverage(tx, session)).checkpointedTurn ?? 0;
+  if (turn > saved) {
+    return {
+      after: Math.max(saved, reset),
+      turn,
+      everSaved: hasRestorePoint(session),
+    };
   }
-  const { checkpointedTurn } = await contextCoverage(tx, session);
-  if (turn <= (checkpointedTurn ?? 0)) return null;
-  return { turn, everSaved: hasRestorePoint(session) };
+  // A save that holds the cut turn itself still leaves what it did outside
+  // to be told.
+  const at = { after: turn - 1, turn, everSaved: true };
+  return turn === saved && (await cutOffWork(tx, session.id, at)) !== null
+    ? at
+    : null;
 }
 
 /**
- * What the new worker is told of that work, with its last request where that
- * can still be read. A message edited or deleted since is only left out: the
- * work was done on it, and nobody is to be asked for it again.
+ * What the new worker is told of that work: all a person asked for in it, and
+ * its last request whoever made it, where that can still be read. A message
+ * edited or deleted since is only left out: the work was done on it, and
+ * nobody is to be asked for it again. So is the one the turn's own input puts
+ * first (`putFirst`). Of a session that was cut off, also what it was doing
+ * outside that nobody could confirm.
  */
 async function unsavedWork(
   tx: Database,
   turn: DeliveredTurn,
-  input: { workspaceId: string | null },
+  input: { workspaceId: string | null; putFirst: number | null },
   unsaved: UnsavedWork,
   sources: InputSources,
-): Promise<{ text: string; quotes: boolean }> {
-  const line = unsavedWorkLine(unsaved.everSaved);
-  const [last] = await tx
+): Promise<{ text: string; quotes: boolean; through: number }> {
+  const asked = await tx
+    .select({
+      sessionId: turns.sessionId,
+      sequence: turns.sequence,
+      message: turns.message,
+      sources: turns.sources,
+      prependedTurn: turns.prependedTurn,
+      prependSkipReason: turns.prependSkipReason,
+    })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, turn.sessionId),
+        gt(turns.sequence, unsaved.after),
+        lte(turns.sequence, unsaved.turn),
+        isNotNull(turns.deliveryStartedAt),
+        ne(turns.status, "cancelled"),
+        or(personWaitsOnTurn, eq(turns.sequence, unsaved.turn)),
+      ),
+    )
+    .orderBy(asc(turns.sequence));
+  const requests: string[] = [];
+  for (const { prependedTurn, prependSkipReason, ...one } of asked) {
+    // A run of an earlier turn's input again has the same text.
+    const again =
+      (prependSkipReason === "continuation" || prependSkipReason === "retry") &&
+      asked.some(({ sequence }) => sequence === prependedTurn);
+    if (again || one.sequence === input.putFirst) continue;
+    const read = await readCutOff(tx, one, input.workspaceId, sources);
+    if ("text" in read) requests.push(read.text);
+  }
+  const cut = await cutOffWork(tx, turn.sessionId, unsaved);
+  const line = [
+    cut === null ? unsavedWorkLine(unsaved.everSaved) : WENT_ON_LINE,
+    ...(cut === null || cut.length === 0
+      ? []
+      : [
+          UNCONFIRMED_LINE,
+          ...cut.map((item) => `- ${unconfirmedItem(item)}`),
+          CHECK_UNCONFIRMED_LINE,
+        ]),
+  ].join("\n");
+  return {
+    text:
+      requests.length === 0
+        ? line
+        : `${line}\n${UNSAVED_REQUEST_LINE}\n\n${requests.join(`\n\n${NEXT_REQUEST_LINE}\n\n`)}`,
+    quotes: requests.length > 0,
+    through: unsaved.turn,
+  };
+}
+
+/** Names of a request or a branch are data: one line each, quoted. */
+const unconfirmedItem = (item: UnconfirmedWork): string =>
+  item.kind === "push"
+    ? `a push of ${JSON.stringify(item.branch)} to the repository ${JSON.stringify(item.repository)}`
+    : item.kind === "tool"
+      ? `a call of the tool ${JSON.stringify(item.tool)} of the MCP server ${JSON.stringify(item.server)}`
+      : "a request sent to an outside address";
+
+/**
+ * What the cuts in that work left unconfirmed outside, each once; null when
+ * no cut was in it (its worker went by itself).
+ */
+async function cutOffWork(
+  tx: Database,
+  sessionId: string,
+  { after, turn }: UnsavedWork,
+): Promise<UnconfirmedWork[] | null> {
+  const cuts = await tx
+    .select({ work: sessionEndings.work })
+    .from(sessionEndings)
+    .innerJoin(turns, eq(turns.id, sessionEndings.turnId))
+    .where(
+      and(
+        eq(sessionEndings.sessionId, sessionId),
+        isNotNull(sessionEndings.savedAt),
+        isNotNull(sessionEndings.continuedAt),
+        gt(turns.sequence, after),
+        lte(turns.sequence, turn),
+      ),
+    )
+    .orderBy(asc(sessionEndings.createdAt));
+  if (cuts.length === 0) return null;
+  const named = await namedWork(
+    tx,
+    cuts.flatMap(({ work }) => unconfirmedOf(work)),
+  );
+  return [
+    ...new Map(named.map((item) => [unconfirmedItem(item), item])).values(),
+  ];
+}
+
+/** The input of the session's turn `sequence`, or null where it is not to be
+ * read any more. */
+async function requestOf(
+  tx: Database,
+  turn: DeliveredTurn,
+  sequence: number,
+  workspaceId: string | null,
+  sources: InputSources,
+): Promise<string | null> {
+  const [of] = await tx
     .select({
       sessionId: turns.sessionId,
       sequence: turns.sequence,
@@ -245,18 +417,10 @@ async function unsavedWork(
     })
     .from(turns)
     .where(
-      and(
-        eq(turns.sessionId, turn.sessionId),
-        eq(turns.sequence, unsaved.turn),
-      ),
+      and(eq(turns.sessionId, turn.sessionId), eq(turns.sequence, sequence)),
     );
-  const read = last && (await readCutOff(tx, last, input.workspaceId, sources));
-  return read !== undefined && "text" in read
-    ? {
-        text: `${line} ${UNSAVED_REQUEST_LINE}\n\n${read.text}`,
-        quotes: true,
-      }
-    : { text: line, quotes: false };
+  const read = of && (await readCutOff(tx, of, workspaceId, sources));
+  return read !== undefined && "text" in read ? read.text : null;
 }
 
 /**

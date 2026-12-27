@@ -165,15 +165,19 @@ const post = (
   requestId = REQUEST,
 ) => posts().post({ ...of, requestId, text });
 
-/** `by` allows a call that posts `text`, once, as the attempt's turn asked. */
+/**
+ * `by` allows a call that posts `text`, once, as the attempt's turn asked, on
+ * a card that showed `shown`.
+ */
 const approve = (
   of: { sessionId: string; attemptId: string },
   text: string,
   by = OWNER,
+  shown = text,
 ) =>
   client.query(
     `INSERT INTO pending_requests (request_id, session_id, turn_id, attempt_id, kind, tool_use_id, tool, payload, input_hash, expires_at, resolved_at, answered_at, answer, allow_subject)
-     SELECT $2, session_id, id, attempt_id, 'permission', $2, $3::text, jsonb_build_object('kind', 'permission', 'tool', $3::text), $4, now() + interval '1 hour', now(), now(), '{"decision":"allow"}'::jsonb, $5
+     SELECT $2, session_id, id, attempt_id, 'permission', $2, $3::text, jsonb_build_object('kind', 'permission', 'tool', $3::text, 'input', jsonb_build_object('text', $6::text)), $4, now() + interval '1 hour', now(), now(), '{"decision":"allow"}'::jsonb, $5
      FROM turns WHERE session_id = $1 AND status = 'running'`,
     [
       of.sessionId,
@@ -190,6 +194,7 @@ const approve = (
         },
         surface: { kind: "web" },
       }),
+      shown,
     ],
   );
 
@@ -761,8 +766,11 @@ describe("the next turn of the thread's own session", () => {
     );
     return slackTs(at);
   }
-  const told = (sessionId: string, sequence = 2) =>
-    threadPostsLine(db, { sessionId, sequence });
+  const told = (
+    sessionId: string,
+    sequence = 2,
+    held = { attemptId: "att-next", through: sequence - 1 },
+  ) => threadPostsLine(db, { sessionId, sequence }, held);
 
   test("is handed what was posted since the last one, oldest first, each as a block of material", async () => {
     const thread = await threads();
@@ -806,6 +814,28 @@ describe("the next turn of the thread's own session", () => {
     const next = await told(thread, 3);
     expect(next).toContain("| A later one.");
     expect(next).not.toContain("The summary.");
+  });
+
+  test("is handed again what the turns after its save were told, when it goes on from that save, and once more only then", async () => {
+    const thread = await threads();
+    await sent("Before the save.", ago(90));
+    await sent("The summary.");
+    await client.query(
+      "UPDATE turns SET delivery_started_at = $2 WHERE session_id = $1 AND sequence = 2",
+      [thread, ago(5)],
+    );
+    await sent("A later one.", ago(2));
+    const held = { attemptId: "att-next", through: 1 };
+    const line = await told(thread, 3, held);
+    expect(line).toContain("| The summary.");
+    expect(line).toContain("| A later one.");
+    expect(line).not.toContain("Before the save.");
+    // The turn it went on with is in the context, saved yet or not.
+    await client.query(
+      "INSERT INTO turns (session_id, sequence, message, status, attempt_id, delivery_started_at) VALUES ($1, 3, 'go on', 'completed', $2, $3)",
+      [thread, held.attemptId, ago(1)],
+    );
+    expect(await told(thread, 4, held)).toBeNull();
   });
 
   test.each(["pending", "sending", "uncertain", "failed"])(
@@ -1270,6 +1300,19 @@ describe("the way a session posts, worked out again at every call", () => {
     expect(await post(of, SECRET_TEXT)).toBe("unapproved");
     await client.query("DELETE FROM approval_spends");
     await client.query("DELETE FROM pending_requests");
+  });
+
+  test("an approval posts only the text its card showed", async () => {
+    const of = await session();
+    await reviewAll(true);
+    await listed(of);
+    await approve(of, "The summary.", OWNER, "Another text.");
+    expect(await post(of, "The summary.")).toBe("unapproved");
+    expect(await post(of, "Another text.")).toBe("unapproved");
+    expect(await outboxRows()).toEqual([]);
+
+    await approve(of, "The summary.");
+    expect(await post(of, "The summary.")).toBe("posted");
   });
 
   test("an approval kept for the session posts the text it was given on, once, and no other", async () => {

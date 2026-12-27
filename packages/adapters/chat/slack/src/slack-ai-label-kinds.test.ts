@@ -64,8 +64,9 @@ const LINE: Partial<Record<SurfaceOutboxKind, boolean>> = {
   // A person's own words under their name.
   instruction: false,
   input_mirror: false,
-  // No post.
+  // No words of its own.
   reaction: false,
+  file_post: false,
 };
 
 const CARD_BLOCKS = [
@@ -123,7 +124,7 @@ const row = (
 });
 
 type Sent = {
-  method: "post" | "ephemeral" | "edit" | "reaction";
+  method: "post" | "ephemeral" | "edit" | "reaction" | "files";
   text?: string;
   blocks?: unknown[];
 };
@@ -159,6 +160,7 @@ async function deliver(
       addReaction: send("reaction") as NonNullable<
         SlackBotSender["addReaction"]
       >,
+      postFiles: send("files") as NonNullable<SlackBotSender["postFiles"]>,
       userImage: async () => null,
     },
     botToken: async () => "bot",

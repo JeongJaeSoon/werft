@@ -56,6 +56,7 @@ export const REPLY: Decision = {
   reason: "it is what was asked",
 };
 
+export type ToldAlone = { channelId: string; userId: string; text: string };
 export type HeldTurn = {
   turnId: ConversationTurnId;
   leaseId: string;
@@ -145,6 +146,8 @@ export async function wokenTurnWorld(
       throw new Error("Slack is not asked");
     }) as unknown as typeof fetch,
   };
+  /** The lines Slack showed one person alone, in order. */
+  const toldAlone: ToldAlone[] = [];
   const tasks = () =>
     slackConversationTasks({
       db,
@@ -154,7 +157,13 @@ export async function wokenTurnWorld(
       secretKey,
       catalog: catalog as never,
       slack: {
-        postEphemeral: async () => ({ httpStatus: 200, body: { ok: true } }),
+        postEphemeral: async (
+          _: string,
+          { channelId, userId, text }: ToldAlone,
+        ) => {
+          toldAlone.push({ channelId, userId, text });
+          return { httpStatus: 200, body: { ok: true } };
+        },
       } as never,
       botToken: async () => "bot-token-for-tests",
       outbox: schema.createPostgresSlackOutboxStore(db),
@@ -175,6 +184,7 @@ export async function wokenTurnWorld(
     catalog,
     nextTs,
     slackAnswers,
+    toldAlone,
     tasks,
     /** Another member of its team who linked their Slack account. */
     linkedPerson,

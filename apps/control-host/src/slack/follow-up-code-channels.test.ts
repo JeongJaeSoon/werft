@@ -1,7 +1,7 @@
 // A reminder or a wait of a thread whose work a person moved to a code channel:
 // the work did not leave the thread, what the agent finds is said where it was
-// asked for, and what is left to do goes to the moved work while only people of
-// the thread's channel are there.
+// asked for, and what is left to do goes to the moved work. When it is kept from
+// it is in code-channel-work.test.ts.
 import { afterEach, describe, expect, test } from "bun:test";
 import { type SessionId, SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
 import {
@@ -99,7 +99,6 @@ describe("a reminder of a thread whose work went to a code channel", () => {
 });
 
 const WORDS = SLACK_NOTICE_MESSAGES.en;
-const IN_CODE = ["U0ASKER", "U0BOT"];
 
 /** Work in a code channel, whose thread a reminder or a wait set there wakes. */
 async function wokenThere(
@@ -125,7 +124,6 @@ async function findsWork(sessionId: SessionId, threadTs: string) {
     "SELECT task_effect FROM conversation_turns WHERE id = $1",
     turnId,
   );
-  c.slack.up = true;
   const posts = await c.pass();
   return {
     effect: turn?.task_effect,
@@ -164,28 +162,5 @@ describe.each([
         ],
       });
     });
-
-    test.each([
-      () => c.membersNow(CODE, [...IN_CODE, "U0GUEST"]),
-      () => c.membersNow(CODE, [...IN_CODE, "U0PARTNER"]),
-      async () => {
-        await c.membersNow(CODE, IN_CODE);
-        c.slack.up = false;
-      },
-    ])(
-      "with someone from outside there it is not handed on (%#)",
-      async (stands) => {
-        const { sessionId, threadTs } = await wokenThere(origin, by);
-        await stands();
-        expect(await findsWork(sessionId, threadTs)).toEqual({
-          effect: "refused",
-          taken: 0,
-          sessions: [{ id: sessionId }],
-          said: [
-            { here: true, text: WORDS.codeChannelInputHeld, link: undefined },
-          ],
-        });
-      },
-    );
   },
 );

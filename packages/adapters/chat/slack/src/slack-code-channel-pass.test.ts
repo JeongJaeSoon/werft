@@ -64,6 +64,7 @@ let result: boolean;
 /** What the last look at the channel's lines of handed-on work comes to. */
 let lastEdits: "waiting" | "done" | Error;
 let mayShow: "yes" | "no" | "unknown";
+let mayTell: "yes" | "no" | "unknown";
 let moves: "moved" | "gone" | "hidden";
 let toShut: CodeChannelToShut[];
 let warned: unknown[][];
@@ -84,6 +85,7 @@ beforeEach(() => {
   result = true;
   lastEdits = "done";
   mayShow = "yes";
+  mayTell = "yes";
   moves = "moved";
   toShut = [];
   warned = [];
@@ -152,7 +154,18 @@ const run = () =>
       invite: async (_token, input) => step("invite", undefined)(input),
       showPullRequest: async (_token, input) => step("tab", undefined)(input),
     },
-    gate: { ofLink: async () => mayShow },
+    codeChannels: { ofLink: async () => mayShow },
+    sharingOf: async () => "internal",
+    outsidersIn: async () => "absent",
+    readByMembersOnly: async () => true,
+    channelReads: {
+      mayTell: async (_to: unknown, channels: readonly string[]) => {
+        did.push(["mayTell", channels]);
+        return mayTell;
+      },
+    } as unknown as NonNullable<
+      Parameters<typeof createSlackCodeChannelPass>[0]["channelReads"]
+    >,
     outbox: {
       enqueue: async (row) => {
         did.push(["enqueue", row.dedupeKey]);
@@ -532,6 +545,65 @@ describe("the end", () => {
     for (const row of queued) expect(row.channelId).toBe("C0ORIGIN");
   });
 
+  test.each([
+    [
+      "ko",
+      {
+        completed: "코드 채널로 옮긴 작업이 끝났어요.",
+        ended_on_web: "코드 채널로 옮긴 작업을 사람이 웹에서 끝냈어요.",
+        cancelled: "코드 채널로 옮긴 작업이 취소됐어요.",
+        abandoned: "코드 채널로 옮긴 작업이 활동이 없어 닫혔어요.",
+        failed: "코드 채널로 옮긴 작업을 끝내지 못했어요.",
+      },
+    ],
+    [
+      "ja",
+      {
+        completed: "コードチャンネルに移した作業が終わりました。",
+        ended_on_web:
+          "コードチャンネルに移した作業は、ウェブから手動で終了されました。",
+        cancelled: "コードチャンネルに移した作業は取り消されました。",
+        abandoned: "コードチャンネルに移した作業は、活動がないため閉じました。",
+        failed: "コードチャンネルに移した作業を終えられませんでした。",
+      },
+    ],
+    [
+      "en",
+      {
+        completed: "The work moved to a code channel is done.",
+        ended_on_web:
+          "The work moved to a code channel was ended by someone on the web.",
+        cancelled: "The work moved to a code channel was cancelled.",
+        abandoned:
+          "The work moved to a code channel was closed for inactivity.",
+        failed: "The work moved to a code channel did not finish.",
+      },
+    ],
+  ] as const satisfies [
+    CodeChannelToEnd["locale"],
+    Record<CodeChannelToEnd["reason"], string>,
+  ][])(
+    "with no result, each end has its own words in %s",
+    async (locale, words) => {
+      result = false;
+      for (const [reason, text] of Object.entries(words)) {
+        queued = [];
+        toEnd = [
+          ending({ locale, reason: reason as CodeChannelToEnd["reason"] }),
+        ];
+        await run();
+        expect(queued.map((row) => row.body.text)).toEqual([text]);
+      }
+    },
+  );
+
+  test("work a person ended on the web posts its result, and no line beside it", async () => {
+    toEnd = [ending({ reason: "ended_on_web" })];
+    await run();
+    expect(steps()).toEqual(["queueResult", "retry"]);
+    expect(queued).toEqual([]);
+  });
+
   test("a channel waits for the last edit of its lines, and not for one that cannot be made", async () => {
     told = "told";
     toEnd = [ending()];
@@ -565,7 +637,7 @@ describe("a pull request", () => {
     ...PLACE,
     channelId: "C0CODE",
     linkId: "link-2",
-    originPrivate: false,
+    told: null,
     url: "https://github.com/acme/shop/pull/42",
     repository: "acme/shop",
     number: 42,
@@ -602,8 +674,8 @@ describe("a pull request", () => {
     expect(did.at(-1)?.[0]).toBe("shown");
   });
 
-  test("[보안] of a private channel's work is shown only while everyone there is in both", async () => {
-    pulls = [pull({ originPrivate: true })];
+  test("[보안] is shown only while everyone there may read the work", async () => {
+    pulls = [pull()];
     for (const may of ["no", "unknown"] as const) {
       mayShow = may;
       did = [];
@@ -611,6 +683,30 @@ describe("a pull request", () => {
       expect(steps()).toEqual(["retry"]);
     }
     mayShow = "yes";
+    await run();
+    expect(steps()).toContain("tab");
+  });
+
+  test("[보안] of a session told of other channels is shown as its answers are", async () => {
+    const { workspaceId, agentId, installationId } = PLACE;
+    const told = {
+      workspaceId,
+      agentId,
+      installationId,
+      channelId: "C0CODE",
+      dm: false,
+      personUserId: null,
+      channels: ["C0OTHER"],
+    };
+    pulls = [pull({ told })];
+    for (const may of ["no", "unknown"] as const) {
+      mayTell = may;
+      did = [];
+      await run();
+      expect(did[0]).toEqual(["mayTell", ["C0OTHER"]]);
+      expect(steps()).toEqual(["mayTell", "retry"]);
+    }
+    mayTell = "yes";
     await run();
     expect(steps()).toContain("tab");
   });

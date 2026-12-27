@@ -625,6 +625,7 @@ export function wiredProposalPresses(
         channels: [],
         found: null,
       }),
+      codeChannels: { ofLink: async () => "yes" },
     },
     logger: new StructuredLogger({ sinks: [sink] }),
     agentSettings: {} as SlackInteractionsStageDeps["agentSettings"],

@@ -22,7 +22,7 @@ import {
 } from "../extensions/index.ts";
 import { quotedAgent } from "../sessions/index.ts";
 import { maskSecrets } from "../text-checks.ts";
-import { askerCaller, HANDOFF_END_WORDS } from "./handoff-pass.ts";
+import { askerCaller, handoffEndWords } from "./handoff-pass.ts";
 import { handOffRefusal } from "./handoff-rules.ts";
 import {
   ANSWER_HANDOFF_TOOL,
@@ -175,18 +175,39 @@ export function writingOf(text: string, ...names: string[]): HandoffWriting {
   return { text: kept, key };
 }
 
-/** `withheld`: it was told of a channel this turn has read nothing of. */
-export type ShownHandoff = GivenHandoff & { withheld?: true };
+/**
+ * `withheld`: it was told of a channel this turn has read nothing of.
+ * `wordWithheld`: not only the company reads what is answered there, or
+ * nobody knows.
+ */
+export type ShownHandoff = GivenHandoff & {
+  withheld?: true;
+  wordWithheld?: true;
+};
+
+/**
+ * Whether what is shown of these has more of another agent's work than that
+ * there is some and how it stands: its words, of the one asked for by `id`, or
+ * the names of what it left unconfirmed.
+ */
+export const showsOthersWork = (
+  given: readonly GivenHandoff[],
+  id: HandoffId | undefined,
+) =>
+  given.some(
+    ({ word, cutOff }) =>
+      (id !== undefined && word !== null) || (cutOff ?? []).length > 0,
+  );
 
 const WITHHELD =
   "it was made from another channel's messages, which are not told on here";
 
 /** Of one handoff, whether or not there is a word of the other agent's to show. */
 function givenWords(one: ShownHandoff): string {
-  const { state, endReason } = one;
+  const { state } = one;
   const is =
     state === "ended"
-      ? HANDOFF_END_WORDS[endReason ?? "failed"]
+      ? handoffEndWords(one, !one.withheld && !one.wordWithheld)
       : STATE_WORDS[state];
   const title = one.withheld
     ? `its title is left out: ${WITHHELD}`
@@ -196,9 +217,12 @@ function givenWords(one: ShownHandoff): string {
   return `Handoff ${one.id}, to ${quotedAgent(one.receiverAgentName)}, ${title}. ${is}`;
 }
 
-function wordOf({ withheld, word }: ShownHandoff): string {
+function wordOf({ withheld, wordWithheld, word }: ShownHandoff): string {
   if (word === null) return "It wrote nothing yet.";
   if (withheld) return `What it wrote is left out: ${WITHHELD}.`;
+  if (wordWithheld) {
+    return `What it wrote is left out: ${REFUSED.shared_channel}`;
+  }
   // What it was written from counts as read only in the turn that took it.
   if (!word.told) return "What it wrote comes to you in a message.";
   return word.text === null

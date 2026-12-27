@@ -1,10 +1,8 @@
+import { type Database, slackAskerOf, slackIdOfWaitAsker } from "@werft-ai/db";
 import {
   clockOfConversationTurn,
   clockOfSessionTurn,
-  type Database,
-  slackAskerOf,
-  slackIdOfWaitAsker,
-} from "@werft-ai/db";
+} from "@werft-ai/db/turn-clock";
 import {
   type ConversationToolTurn,
   clockNote,

@@ -1,13 +1,13 @@
-import { wireWorkerSessionFiles } from "./session-files.ts";
+import { wireSlackFiles } from "./session-files.ts";
 import { type SlackTimeZoneDeps, turnClockNotes } from "./slack-time-zone.ts";
 
-/** What the worker gateway hands a turn beside its message. */
-export const wireWorkerTurns = (
-  deps: Parameters<typeof wireWorkerSessionFiles>[0] &
-    Omit<SlackTimeZoneDeps, "slack">,
-  slack: SlackTimeZoneDeps["slack"],
-  objects: Parameters<typeof wireWorkerSessionFiles>[1],
-) => ({
-  ...wireWorkerSessionFiles(deps, objects),
-  clockNote: turnClockNotes({ ...deps, slack }).ofSession,
-});
+/** A session's files with Slack, and what a turn is told of the time there. */
+export function wireSlackTurns(
+  deps: Parameters<typeof wireSlackFiles>[0] & SlackTimeZoneDeps,
+  outputs: Parameters<typeof wireSlackFiles>[1],
+  objects: Parameters<typeof wireSlackFiles>[2],
+) {
+  const files = wireSlackFiles(deps, outputs, objects);
+  const clockNote = turnClockNotes(deps).ofSession;
+  return { ...files, gateway: { ...files.gateway, clockNote } };
+}

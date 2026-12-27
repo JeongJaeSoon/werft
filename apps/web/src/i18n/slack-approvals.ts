@@ -17,6 +17,7 @@ export const slackApprovalsKo = {
   "slackApprovals.feature.reactions": "부탁한 글에 상태 이모지 달기",
   "slackApprovals.feature.direct_messages": "앱의 DM으로 글 보내기",
   "slackApprovals.feature.files": "글에 붙인 파일 읽기",
+  "slackApprovals.feature.send_files": "만든 파일을 답 아래에 올리기",
   "slackApprovals.feature.quick_asks": "이모지와 메시지 메뉴로 부탁하기",
   "slackApprovals.feature.code_channels": "긴 일을 코드 채널로 옮기기",
   "slackApprovals.feature.channel_search": "공개 채널에서 찾기",
@@ -28,7 +29,9 @@ export const slackApprovalsKo = {
   "slackApprovals.featureHint.direct_messages":
     "알림을 이 앱의 DM으로 보냅니다. 웹에서 먼저 말을 건 사람의 Slack DM에도 그 글을 남깁니다. 승인 전에는 알림이 Slack의 앱 목록 아래로 가고, 웹에서 쓴 글은 이미 열린 DM에만 남습니다.",
   "slackApprovals.featureHint.files":
-    "사람이 글에 붙인 그림, PDF, 글 파일을 에이전트가 읽습니다. 승인 전에는 읽지 못했다고 답에 적습니다.",
+    "사람이 글에 붙인 파일을 에이전트가 읽습니다. 승인 전에는 읽지 못했다고 답에 적습니다.",
+  "slackApprovals.featureHint.send_files":
+    "부탁받아 만든 엑셀이나 문서 같은 파일을 스레드의 답 바로 아래에 올립니다. 승인 전에는 답만 올리고, 파일은 세션에 둡니다.",
   "slackApprovals.featureHint.quick_asks":
     "다른 사람의 글에 🤖 같은 이모지를 붙이거나 ⋯ 메뉴를 골라 일을 맡깁니다. 승인 전에는 멘션으로만 부탁합니다.",
   "slackApprovals.featureHint.code_channels":
@@ -124,6 +127,8 @@ export const slackApprovalsEn: Record<keyof typeof slackApprovalsKo, string> = {
     "Showing the state of the work on the message that asked",
   "slackApprovals.feature.direct_messages": "Sending messages in the app's DM",
   "slackApprovals.feature.files": "Reading files attached to a message",
+  "slackApprovals.feature.send_files":
+    "Posting the files it makes under its answer",
   "slackApprovals.feature.quick_asks":
     "Asking with an emoji or from a message's menu",
   "slackApprovals.feature.code_channels": "Moving long work to a code channel",
@@ -136,7 +141,9 @@ export const slackApprovalsEn: Record<keyof typeof slackApprovalsKo, string> = {
   "slackApprovals.featureHint.direct_messages":
     "Sends notices in this app's DM. Also copies the message to the Slack DM of a person who wrote on the web first. Until approved, notices arrive under Apps in Slack, and web messages are copied only to a DM that is already open.",
   "slackApprovals.featureHint.files":
-    "Lets the agent read pictures, PDFs and text files people attach to a message. Until approved its answer says it could not read them.",
+    "Lets the agent read the files people attach to a message. Until approved its answer says it could not read them.",
+  "slackApprovals.featureHint.send_files":
+    "Posts files it was asked to make, such as a spreadsheet or a document, right under its answer in the thread. Until approved it posts only the answer, and the files stay in the session.",
   "slackApprovals.featureHint.quick_asks":
     "Lets people hand over a message by putting an emoji such as 🤖 on it or from its ⋯ menu. Until approved they ask with a mention.",
   "slackApprovals.featureHint.code_channels":
@@ -223,6 +230,7 @@ export const slackApprovalsJa: Record<keyof typeof slackApprovalsKo, string> = {
   "slackApprovals.feature.reactions": "依頼した投稿に状態の絵文字を付ける",
   "slackApprovals.feature.direct_messages": "アプリの DM でメッセージを送る",
   "slackApprovals.feature.files": "投稿に添付したファイルを読む",
+  "slackApprovals.feature.send_files": "作ったファイルを回答の下に投稿する",
   "slackApprovals.feature.quick_asks": "絵文字とメッセージのメニューで依頼する",
   "slackApprovals.feature.code_channels": "長い作業をコードチャンネルに移す",
   "slackApprovals.feature.channel_search": "公開チャンネルから探す",
@@ -234,7 +242,9 @@ export const slackApprovalsJa: Record<keyof typeof slackApprovalsKo, string> = {
   "slackApprovals.featureHint.direct_messages":
     "通知をこのアプリの DM で送ります。Web で先に話しかけた人の Slack の DM にも、そのメッセージを残します。承認するまでは、通知は Slack の「App」の下に届き、Web で書いたメッセージはすでに開いている DM にだけ残ります。",
   "slackApprovals.featureHint.files":
-    "投稿に添付した画像、PDF、テキストファイルをエージェントが読みます。承認するまでは、読めなかったことを回答に書きます。",
+    "人が投稿に添付したファイルをエージェントが読みます。承認するまでは、読めなかったことを回答に書きます。",
+  "slackApprovals.featureHint.send_files":
+    "依頼されて作った Excel や文書などのファイルを、スレッドの回答のすぐ下に投稿します。承認するまでは回答だけを投稿し、ファイルはセッションに残します。",
   "slackApprovals.featureHint.quick_asks":
     "ほかの人の投稿に 🤖 などの絵文字を付けるか ⋯ メニューから選んで、作業を任せます。承認するまではメンションで依頼します。",
   "slackApprovals.featureHint.code_channels":

@@ -38,7 +38,11 @@ export async function sweepSlackPostAuthors(
           SELECT 1 FROM task_proposal_sources p
           WHERE p.workspace_id = ${row.workspaceId}
             AND p.team_id = ${row.teamId} AND p.channel_id = ${row.channelId}
-            AND p.ts = ${row.ts})) AS used
+            AND p.ts = ${row.ts}) OR EXISTS (
+          SELECT 1 FROM session_opened_files f
+          WHERE f.workspace_id = ${row.workspaceId}
+            AND f.team_id = ${row.teamId} AND f.channel_id = ${row.channelId}
+            AND f.ts = ${row.ts})) AS used
         FROM old`),
     );
     const at = (used: boolean) =>

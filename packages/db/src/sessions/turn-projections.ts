@@ -37,6 +37,7 @@ import {
   privateSession,
   type SessionRowName,
 } from "./session-projections.ts";
+import { leftUnknown } from "./status-sets.ts";
 
 // What a session's turns, events, requests and launches say about its work,
 // as SQL another domain puts in its own statement: one statement, one
@@ -485,6 +486,16 @@ export const turnsJoined = () => ({
 /** The outer statement's turns rows under `as`, as its FROM names them. */
 export const fromTurns = (as: "ot" | "t") => sql`FROM ${turns} ${sql.raw(as)}`;
 
+/** The newest checkpoint the outer statement's turn `t` committed, if any. */
+export const checkpointRevisionOfTurn = sql<number | null>`(
+  SELECT max(cp.revision) FROM checkpoints cp
+  WHERE cp.session_id = t.session_id AND cp.turn_id = t.id)`;
+
+/** Whether the attempt's worker checks the files its agent picks to send. */
+export const attemptChecksFiles = (attemptId: SQL) =>
+  sql<boolean>`EXISTS (SELECT 1 FROM attempts ca
+    WHERE ca.id = ${attemptId} AND ca.checks_files)`;
+
 /**
  * Whether the platform runs the outer statement's cut-off turn `as` again by
  * itself: a `retry` turn goes on from it (cut-turn-retry.ts).
@@ -525,12 +536,10 @@ export const joinTurn = (
   return sql`${sql.raw(kind)} turns ${at} ON ${at}.id = ${sql.raw(turnId)}`;
 };
 
-/** Whether the outer statement's `session` has a turn in one of `statuses`. */
-export const sessionTurnIn = (
-  session: '"sessions"."id"',
-  statuses: readonly string[],
-) =>
-  sql<boolean>`EXISTS (SELECT 1 FROM turns t WHERE t.session_id = ${sql.raw(session)} AND t.status IN (${sqlLiterals(statuses)}))`;
+/** Whether the outer statement's `session` has a turn whose unknown outcome
+ * still holds it. */
+export const sessionTurnUnknown = (session: '"sessions"."id"') =>
+  sql<boolean>`EXISTS (SELECT 1 FROM turns t WHERE t.session_id = ${sql.raw(session)} AND t.status = 'outcome_unknown' AND NOT ${leftUnknown("t")})`;
 
 /**
  * The turns of `place`'s workspace that name message `ts` of its channel as
