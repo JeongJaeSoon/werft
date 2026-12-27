@@ -83,7 +83,7 @@ API `/readyz` alone does not guarantee a safe upgrade. Database schema, worker p
 
 ## Pre-upgrade gates [#실행-전-게이트]
 
-- **Rollback and upgrade floors**: for releases after `v0.6.19`, both the upgrade floor and the rollback floor are `v0.6.19`. From `v0.6.18` or earlier, upgrade to `v0.6.19` first, and roll back only to `v0.6.19` ([Upgrading past `v0.6.19`](#v0619-다음-판으로-올릴-때)). When you upgrade to one of `v0.6.16` through `v0.6.19`, the upgrade floor is `v0.6.15` ([The release that removes the LiteLLM price snapshot](#litellm-단가-스냅샷을-지우는-릴리스)). The rollback floor of those releases is `v0.2.0`, or any later release marked irreversible in the changelog. Direct upgrades from `v0.3.0` or earlier are unsupported. Crossing below a floor requires restoring the pre-upgrade database backup.
+- **Rollback and upgrade floors**: for releases after `v0.6.20`, both the upgrade floor and the rollback floor are `v0.6.20` ([Release where a session cut off before its save goes on](#저장하지-못한-채-끊긴-세션이-이어-가는-릴리스)). For `v0.6.20` itself, both are `v0.6.19`. From `v0.6.18` or earlier, upgrade to `v0.6.19` first, and roll back only to `v0.6.19` ([Upgrading past `v0.6.19`](#v0619-다음-판으로-올릴-때)). When you upgrade to one of `v0.6.16` through `v0.6.19`, the upgrade floor is `v0.6.15` ([The release that removes the LiteLLM price snapshot](#litellm-단가-스냅샷을-지우는-릴리스)). The rollback floor of those releases is `v0.2.0`, or any later release marked irreversible in the changelog. Direct upgrades from `v0.3.0` or earlier are unsupported. Crossing below a floor requires restoring the pre-upgrade database backup.
 - **Staging verification**: on a test installation with new control-host + previous worker, confirm turn `1` completes → remove worker → turn `2` completes from checkpoint with no `400 BAD_REQUEST` on worker API requests.
 - **Unknown workspace and agent settings**: current builds ignore unknown workspace setting keys and GitHub permission switches while isolating unreadable agent settings into `unreadable_settings`. After storing new keys or switches, do not roll back to releases that reject them.
 
@@ -137,6 +137,8 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 
 <a id="v0620-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.20`
+
+**From `v0.6.19` or earlier, upgrade to `v0.6.20` first, and roll back from this release only to `v0.6.20`.** Before you roll back, read these sections in this order: [handed work](#에이전트가-다른-에이전트에게-일을-맡기는-릴리스), [deleted agents](#삭제한-에이전트의-bot-token을-잠시-남기는-릴리스) and [sessions that were cut off](#저장하지-못한-채-끊긴-세션이-이어-가는-릴리스).
 
 <a id="남은-codex-기록을-먼저-지우는-릴리스" />
 #### Release to delete leftover Codex records before
@@ -201,7 +203,7 @@ You can roll back to `v0.6.20`. That release neither reads nor writes the droppe
 
 From this release, an agent can hand work to another agent in the same workspace and go on when the answer comes back ([hand work to another agent](/sessions/waiting-and-resume#handoffs)). There is no setting to turn on. Put api on the new release before web.
 
-You can roll back to an earlier release. Check the following first. It applies to every release without this feature: `v0.6.20` and all before it.
+You can roll back to `v0.6.20`. Check the following first.
 
 - **Sessions whose returned answers must stay hidden.** After a rollback, the answers that came back from handed work are visible to everyone who can see the session that handed it over, including people who cannot see the session that did the work.
   - For a session on the web or in a public channel, the person who started it can change its visibility to "Only me" before you roll back. A session changed to "Only me" cannot be widened again.
@@ -242,6 +244,17 @@ The worker image now has npm (with `npx`), pip, make, gcc, g++, curl, jq and Go.
 docker run --rm --network none -v <volume>:/workspace alpine \
   sh -c 'chmod -R u+w /workspace/.git/werft-packages-*'
 ```
+
+<a id="저장하지-못한-채-끊긴-세션이-이어-가는-릴리스" />
+#### Release where a session cut off before its save goes on
+
+From this release, a session that was cut off before all of its work was saved asks for no recovery decision and [goes on from its last checkpoint](/sessions/lifecycle#turn-states). An idle worker whose saves keep failing also [stops without saving](/run-server/self-hosting/capacity) once people were told, and gives its execution slot back. There is no setting to turn on.
+
+- **Upgrade through `v0.6.20`, and do not roll back from this release to anything before `v0.6.20`.** An earlier release asks for a recovery decision on a session left without its save, and no answer goes on from the last checkpoint. The same holds while this release and an earlier one run side by side.
+- A session an earlier release had already stopped goes on by the same rules once a person sends the next message. The upgrade itself changes none of them.
+- While you are rolled back to `v0.6.20`, a session that is cut off asks for a recovery decision, as before. A session that had already gone on from its last checkpoint and still has an `outcome_unknown` turn refuses two things: resuming after a pause, and answers to an approval request or a question that waited so long that its worker stopped. Do not pause such a session while you are rolled back. Both work again after you upgrade.
+- If a session was waiting for a person's message when you rolled back to `v0.6.20`, leave it as it is until you upgrade again. It then goes on with the next message. If you press **Start over** in the meantime, it starts without the earlier conversation. After any other recovery decision, it may not go on from its last checkpoint even once you upgrade.
+- To hear early of sessions that cannot be saved, set an alert on `werft_sessions_unsaved`.
 
 <a id="v0619-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.19`

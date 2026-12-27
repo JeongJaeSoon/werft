@@ -165,6 +165,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     readTree: unused,
     readBlob: unused,
     findPullRequestForBranch: unused,
+    pullRequestsOpenedFrom: unused,
     hasActiveWorkflow: unused,
     isAncestor: unused,
     createPullRequest: unused,

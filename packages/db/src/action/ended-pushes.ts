@@ -1,6 +1,19 @@
-import { and, asc, eq, gte, inArray, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  like,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessionPushes, turns } from "../schema.ts";
+
+const BRANCH_REF = "refs/heads/";
 
 /**
  * How far a push got, for one whose session has ended. `lost`: it was sent and
@@ -62,6 +75,49 @@ export async function endedPushesOf(
       ),
     )
     .orderBy(asc(sessionPushes.sentAt), asc(sessionPushes.id));
+}
+
+/** The pushes the session's turn `turnSequence` sent. */
+export async function pushIdsOfTurn(
+  db: Database,
+  sessionId: string,
+  turnSequence: number,
+): Promise<string[]> {
+  const rows = await db
+    .select({ id: sessionPushes.id })
+    .from(sessionPushes)
+    .where(
+      and(
+        eq(sessionPushes.sessionId, sessionId),
+        eq(sessionPushes.turnSequence, turnSequence),
+      ),
+    );
+  return rows.map((row) => row.id);
+}
+
+/** Every branch the session pushed and did not delete. */
+export async function pushedBranchesOf(
+  db: Database,
+  sessionId: string,
+): Promise<{ repositoryId: string; branch: string }[]> {
+  const rows = await db
+    .selectDistinct({
+      repositoryId: sessionPushes.repositoryId,
+      ref: sessionPushes.ref,
+    })
+    .from(sessionPushes)
+    .where(
+      and(
+        eq(sessionPushes.sessionId, sessionId),
+        ne(sessionPushes.state, "refused"),
+        isNotNull(sessionPushes.commit),
+        like(sessionPushes.ref, `${BRANCH_REF}%`),
+      ),
+    );
+  return rows.map(({ repositoryId, ref }) => ({
+    repositoryId,
+    branch: ref.slice(BRANCH_REF.length),
+  }));
 }
 
 /** Of the session's pushes, those the platform may still be sending. */

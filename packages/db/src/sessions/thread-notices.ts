@@ -195,13 +195,14 @@ export type SessionThreadNotices = {
   ): Promise<void>;
   /**
    * Has the thread told, once a stretch, that work which still cannot be
-   * saved is given up. When that went out, or now where no one can be told
-   * there; null while it is still on its way.
+   * saved is given up. When that went out, or now for a session with no
+   * thread; null while it is still on its way, and `undelivered` once Slack
+   * is not known to have taken it and it is not sent again.
    */
   tellSavesFailing(
     tx: Database,
     input: FailingSaves & { sessionId: string },
-  ): Promise<Date | null>;
+  ): Promise<Date | null | "undelivered">;
   /** A worker went without what it could not save after that turn. */
   enqueueUnsavedWorkNotice(
     tx: Database,

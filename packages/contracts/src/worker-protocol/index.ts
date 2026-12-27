@@ -90,8 +90,10 @@ import {
 import { claimTelemetrySchema, traceContentModeSchema } from "./telemetry.ts";
 import { toolDecisionsFieldSchema } from "./tool-call-audit.ts";
 import {
+  sentFilesRequestSchema,
+  sentFilesResponseSchema,
   sessionFileAnswerSchema,
-  turnFileIdSchema,
+  sessionFileRequestSchema,
   turnFileSchema,
 } from "./turn-files.ts";
 import {
@@ -1171,12 +1173,6 @@ export const memoryFolderFileSchema = z.object({
 // announced `agent_memory`, on a claim that carried it.
 export const memoryFilesRequestSchema = workerScopeSchema.strict();
 
-/** One file a turn's input named, to be read from the session's objects. */
-export const sessionFileRequestSchema = workerScopeSchema
-  .extend({ file_id: turnFileIdSchema })
-  .strict();
-export type SessionFileRequest = z.infer<typeof sessionFileRequestSchema>;
-
 /** How many files a turn hands in without their bodies, at most. */
 export const MEMORY_HARVEST_UNREAD_MAX_FILES = 1_000;
 /** The longest path a harvest names; a longer one is never handed in. */
@@ -1778,6 +1774,10 @@ export const WORKER_PROTOCOL_ROUTES = {
   "/session-file": {
     request: sessionFileRequestSchema,
     response: sessionFileAnswerSchema,
+  },
+  "/sent-files": {
+    request: sentFilesRequestSchema,
+    response: sentFilesResponseSchema,
   },
   "/restore-plan": {
     request: restorePlanRequestSchema,

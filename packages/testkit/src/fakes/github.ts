@@ -62,6 +62,7 @@ export type FakeGitHubPullRequest = {
   title: string;
   body: string;
   state: "open" | "closed";
+  created_at: string;
   merged_at: string | null;
   closed_at: string | null;
   /** The pending squash merge's uuid (`merge-async`), once one was asked for. */
@@ -985,6 +986,7 @@ export async function startFakeGitHub(
         repo: { full_name: `${owner}/${name}` },
       },
       base: { ref: pull.base },
+      created_at: pull.created_at,
       merged_at: pull.merged_at,
       closed_at: pull.closed_at,
       merge_commit_sha: pull.merged_at === null ? null : "c".repeat(40),
@@ -1063,6 +1065,7 @@ export async function startFakeGitHub(
         title: String(input.title ?? ""),
         body: String(input.body ?? ""),
         state: "open",
+        created_at: new Date().toISOString(),
         merged_at: null,
         closed_at: null,
         author_app_id: grant.appId,

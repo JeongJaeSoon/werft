@@ -64,6 +64,7 @@ let result: boolean;
 /** What the last look at the channel's lines of handed-on work comes to. */
 let lastEdits: "waiting" | "done" | Error;
 let mayShow: "yes" | "no" | "unknown";
+let mayTell: "yes" | "no" | "unknown";
 let moves: "moved" | "gone" | "hidden";
 let toShut: CodeChannelToShut[];
 let warned: unknown[][];
@@ -84,6 +85,7 @@ beforeEach(() => {
   result = true;
   lastEdits = "done";
   mayShow = "yes";
+  mayTell = "yes";
   moves = "moved";
   toShut = [];
   warned = [];
@@ -152,7 +154,18 @@ const run = () =>
       invite: async (_token, input) => step("invite", undefined)(input),
       showPullRequest: async (_token, input) => step("tab", undefined)(input),
     },
-    gate: { ofLink: async () => mayShow },
+    codeChannels: { ofLink: async () => mayShow },
+    sharingOf: async () => "internal",
+    outsidersIn: async () => "absent",
+    readByMembersOnly: async () => true,
+    channelReads: {
+      mayTell: async (_to: unknown, channels: readonly string[]) => {
+        did.push(["mayTell", channels]);
+        return mayTell;
+      },
+    } as unknown as NonNullable<
+      Parameters<typeof createSlackCodeChannelPass>[0]["channelReads"]
+    >,
     outbox: {
       enqueue: async (row) => {
         did.push(["enqueue", row.dedupeKey]);
@@ -565,7 +578,7 @@ describe("a pull request", () => {
     ...PLACE,
     channelId: "C0CODE",
     linkId: "link-2",
-    originPrivate: false,
+    told: null,
     url: "https://github.com/acme/shop/pull/42",
     repository: "acme/shop",
     number: 42,
@@ -602,8 +615,8 @@ describe("a pull request", () => {
     expect(did.at(-1)?.[0]).toBe("shown");
   });
 
-  test("[보안] of a private channel's work is shown only while everyone there is in both", async () => {
-    pulls = [pull({ originPrivate: true })];
+  test("[보안] is shown only while everyone there may read the work", async () => {
+    pulls = [pull()];
     for (const may of ["no", "unknown"] as const) {
       mayShow = may;
       did = [];
@@ -611,6 +624,30 @@ describe("a pull request", () => {
       expect(steps()).toEqual(["retry"]);
     }
     mayShow = "yes";
+    await run();
+    expect(steps()).toContain("tab");
+  });
+
+  test("[보안] of a session told of other channels is shown as its answers are", async () => {
+    const { workspaceId, agentId, installationId } = PLACE;
+    const told = {
+      workspaceId,
+      agentId,
+      installationId,
+      channelId: "C0CODE",
+      dm: false,
+      personUserId: null,
+      channels: ["C0OTHER"],
+    };
+    pulls = [pull({ told })];
+    for (const may of ["no", "unknown"] as const) {
+      mayTell = may;
+      did = [];
+      await run();
+      expect(did[0]).toEqual(["mayTell", ["C0OTHER"]]);
+      expect(steps()).toEqual(["mayTell", "retry"]);
+    }
+    mayTell = "yes";
     await run();
     expect(steps()).toContain("tab");
   });

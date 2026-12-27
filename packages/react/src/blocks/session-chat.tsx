@@ -69,6 +69,7 @@ import type {
   SessionEventFrame,
 } from "../sessions.ts";
 import { groupTools, withRestarts } from "./session-chat-lines.ts";
+import { savesGoneOnFrom, WentOnLine } from "./session-from-save.tsx";
 import {
   isByAgent,
   type SessionHandoffs,
@@ -86,6 +87,7 @@ import {
   instructionOf,
   isProposed,
   UnreadFiles,
+  UnsentFiles,
 } from "./turn-words.tsx";
 
 /** The words of a turn, started or not, that lost what it ran on. */
@@ -248,6 +250,13 @@ export type ChatItem =
       readonly id: string;
       readonly at: string;
     }
+  | {
+      /** Under an answer whose files are not all in Slack (`unsent_files`). */
+      readonly kind: "unsentFiles";
+      readonly id: string;
+      readonly at: string;
+      readonly files: NonNullable<TurnSummary["unsent_files"]>;
+    }
   | ({
       /** A reminder that went to the thread (`SessionWatching.reminders`). */
       readonly kind: "reminded";
@@ -322,6 +331,10 @@ export function chatItems(
   });
   const lateForSlack = new Set(
     (turns ?? []).flatMap((turn) => turn.slack_late_answers ?? []),
+  );
+  // Taken by the first result of its turn, the answer they go under.
+  const unsentFiles = new Map(
+    (turns ?? []).map((turn) => [turn.turn_id, turn.unsent_files]),
   );
   const heldReplies = new Set<string>();
   const personStopped = new Set(
@@ -612,6 +625,15 @@ export function chatItems(
       });
       continue;
     }
+    if (payload.event === "result" && frame.turnId !== null && !withheld) {
+      const files = unsentFiles.get(frame.turnId);
+      unsentFiles.delete(frame.turnId);
+      if (files !== undefined) {
+        const id = `unsent:${frame.id}`;
+        items.push({ kind: "unsentFiles", id, at: frame.occurredAt, files });
+      }
+      continue;
+    }
     if (payload.event !== "assistant" && payload.event !== "tool_use") continue;
     const call = eventToolCall(payload.data);
     if (withheld) {
@@ -756,6 +778,8 @@ export interface SessionChatProps {
   readonly lostTurnAction?: (turnId: string) => ReactNode;
   /** Drawn after the notice of a request no one may answer: where to fix it. */
   readonly noApproverAction?: () => ReactNode;
+  /** The cut-off turn the host says itself was cut off (`FromSaveNote`). */
+  readonly cutTold?: string | undefined;
   /** When a closed session ended: its last line says so. */
   readonly finishedAt?: string | undefined;
   /** Under that line: what it was doing outside, its result not known. */
@@ -1119,6 +1143,7 @@ export function SessionChat({
   ended = false,
   onTurnOff,
   budgetZeroSaid = false,
+  cutTold,
 }: SessionChatProps): JSX.Element {
   const { t, formatMessage, locale } = useBlockText();
   const root = useRef<HTMLDivElement>(null);
@@ -1164,10 +1189,19 @@ export function SessionChat({
     item.kind === "reminded" &&
     Date.parse(item.at) > Date.parse(finishedAt);
   const later = items.filter(isLater);
-  const lines = later.length === 0 ? items : items.filter((i) => !isLater(i));
+  const saves = useMemo(() => savesGoneOnFrom(events), [events]);
+  // That a turn was cut off is said once: by the line where the session went
+  // on without it, or the note over the composer.
+  const leftBehind = (item: ChatItem) =>
+    item.kind === "reply" &&
+    item.ownershipLost !== undefined &&
+    (item.ownershipLost === cutTold ||
+      saves.some(({ after }) => String(after) === item.ownershipLost));
+  const lines = items.filter((item) => !isLater(item) && !leftBehind(item));
   const drawn = withRestarts(
     groupTools(withHandoffs(lines, handoffs)),
     restarts,
+    saves,
   );
   // The chat draws no status lines; a screen reader still hears the latest.
   const lastStatus = [...events]
@@ -1243,6 +1277,10 @@ export function SessionChat({
         {drawn.map((item) =>
           item.kind === "restart" ? (
             <li key={item.id}>{restartLine?.(item.restart)}</li>
+          ) : item.kind === "wentOn" ? (
+            <li key={item.id}>
+              <WentOnLine savedAt={item.savedAt} />
+            </li>
           ) : item.kind === "handed" ? (
             <li key={item.id}>
               <HandedOn handoffs={item.handoffs} />
@@ -1331,6 +1369,8 @@ export function SessionChat({
                 <Text variant="meta" className="text-center">
                   {t("session.record.lateForSlack")}
                 </Text>
+              ) : item.kind === "unsentFiles" ? (
+                <UnsentFiles files={item.files} />
               ) : item.kind === "reminded" ? (
                 <RemindedLine item={item} when={when(item.at)} />
               ) : item.kind === "reminder" ? (

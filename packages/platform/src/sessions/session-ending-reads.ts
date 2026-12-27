@@ -27,8 +27,9 @@ import type {
 import type { SessionOutcomeStore } from "./ports/session-outcomes.ts";
 
 // An ended session's work outside goes through two passes, as a wait does.
-// This one, beside the API, asks GitHub what became of the pushes no one could
-// confirm, and only reads. The reconciler's settles the
+// This one, beside the API, asks GitHub what became of the pushes, and of the
+// pull request a call may have opened, that no one could confirm, and only
+// reads. The reconciler's settles the
 // ending with what it said and tells the person whose work it was.
 
 const READ_PASS_EVERY_MS = 15_000;
@@ -37,6 +38,11 @@ const READ_LEASE_MS = 2 * 60_000;
 const READS_AT_ONCE = 10;
 /** How long after GitHub gave no answer, or the hourly share was spent. */
 const READ_AGAIN_MS = 60_000;
+/** A call this recent may still be opening its pull request. */
+const OPENING_MS = 60_000;
+
+type PushLook = Extract<EndingLook, { of: "push" }>;
+type PullRequestLook = Extract<EndingLook, { of: "pull_request" }>;
 
 type Logger = {
   warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
@@ -56,7 +62,7 @@ export function createSessionEndingReads(deps: {
    */
   async function pushed(
     { api }: GitHubGrant,
-    { branch, commit }: EndingLook,
+    { branch, commit }: PushLook,
   ): Promise<boolean> {
     try {
       const head = await api.getBranchHead(branch);
@@ -76,25 +82,78 @@ export function createSessionEndingReads(deps: {
     }
   }
 
+  /**
+   * Whether the call opened a pull request: one opened since from a branch
+   * the session pushed. None at all from any of them says it did not, and
+   * nothing is said by one that was there before, or with no branch to look
+   * at. Null while the call may still be under way.
+   */
+  async function pullRequestOpened(
+    sessionId: string,
+    { calledAt, branches }: PullRequestLook,
+  ): Promise<EndingAnswer["outcome"] | null> {
+    let outcome: EndingAnswer["outcome"] | null =
+      branches.length === 0
+        ? "unknown"
+        : Date.now() < calledAt.getTime() + OPENING_MS
+          ? null
+          : "not_done";
+    for (const { repositoryId, branch } of branches) {
+      const opened = await asked(
+        { sessionId, repositoryId, purpose: "pull_request_read", requests: 1 },
+        ({ api }) => api.pullRequestsOpenedFrom(branch),
+      );
+      if (opened === null) outcome = null;
+      else if (opened === "unknown") outcome &&= "unknown";
+      else if (opened.some((at) => at >= calledAt)) return "done";
+      else if (opened.length > 0) outcome &&= "unknown";
+    }
+    return outcome;
+  }
+
   /** Null when GitHub could not be asked now, which is no answer. */
   async function read(
     sessionId: string,
     look: EndingLook,
   ): Promise<EndingAnswer["outcome"] | null> {
+    if (look.of === "pull_request") return pullRequestOpened(sessionId, look);
+    const found = await asked(
+      {
+        sessionId,
+        repositoryId: look.repositoryId,
+        purpose: "clone",
+        // A branch head, whether the commit is on it, and the repository.
+        requests: 3,
+      },
+      (grant) => pushed(grant, look),
+    );
+    return typeof found !== "boolean" ? found : found ? "done" : "not_done";
+  }
+
+  /**
+   * What GitHub answers; "unknown" when the session may not ask it, null when
+   * it could not be asked now.
+   */
+  async function asked<T>(
+    {
+      requests,
+      ...work
+    }: {
+      sessionId: string;
+      repositoryId: string;
+      purpose: "clone" | "pull_request_read";
+      requests: number;
+    },
+    ask: (grant: GitHubGrant) => Promise<T>,
+  ): Promise<T | "unknown" | null> {
     let unit: string | null = null;
     try {
       // Judged as the session's own work on the repository is.
-      const grant = await gate.grant({
-        sessionId,
-        purpose: "clone",
-        repositoryId: look.repositoryId,
-        actor: null,
-      });
+      const grant = await gate.grant({ ...work, actor: null });
       if (grant === null) return "unknown";
       unit = await grant.unit();
-      // A branch head, whether the commit is on it, and the repository.
-      if (!(await quota.spend(unit, 3))) return null;
-      return (await pushed(grant, look)) ? "done" : "not_done";
+      if (!(await quota.spend(unit, requests))) return null;
+      return await ask(grant);
     } catch (error) {
       // The session may not see the repository now: nothing to ask again.
       if (error instanceof GitHubGateError) return "unknown";
@@ -139,7 +198,11 @@ export function createSessionEndingReads(deps: {
               },
             );
             if (outcome !== null) {
-              answers.push({ pushId: look.pushId, outcome });
+              answers.push(
+                look.of === "push"
+                  ? { of: "push", pushId: look.pushId, outcome }
+                  : { of: "pull_request", outcome },
+              );
             }
           }
           await store.record(endingId, answers, READ_AGAIN_MS);

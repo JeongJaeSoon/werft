@@ -28,6 +28,7 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import {
+  cutOffIn,
   hiddenNow,
   hidingBy,
   makeReceiverPrivate,
@@ -770,6 +771,52 @@ describe("what the giver's thread is shown of it", () => {
     expect((await read(other.turnId)).text).toBe(
       "Nothing was handed on from here.",
     );
+  });
+
+  // An invitation another organization has yet to take is told as external.
+  test.each([
+    ["shared or invited", "external"],
+    ["not known", null],
+  ] as const)(
+    "[보안] %s: a later turn there reads that it is done, and why its words are left out",
+    async (_name, sharing) => {
+      const { thread, id } = await cameBack();
+      await h.wakes();
+      await w.runNext(REPLY);
+      await w.endings();
+      const later = await w.askedTurn(thread.topicId);
+      h.now.sharing = sharing;
+      const { text } = await read(later.turnId, { handoff_id: id });
+      expect(text).toContain("third quarter");
+      expect(text).toContain("It did the work.");
+      expect(text).toContain("another organization may read the channel");
+      expect(text).not.toContain("412");
+      expect((await read(later.turnId)).text).toContain(id);
+      h.now.sharing = "internal";
+      expect((await read(later.turnId, { handoff_id: id })).text).toContain(
+        "It came to 412.",
+      );
+    },
+  );
+
+  test("[보안] the tool of work cut off midway is named only where the company alone reads", async () => {
+    const { thread, id } = await handedOn();
+    await cutOffIn(w.db, await receiverSessionOf(w.db, id), "create_issue");
+    await h.apiPass();
+    await h.wakes();
+    await w.runNext(REPLY);
+    await w.endings();
+    const later = await w.askedTurn(thread.topicId);
+    for (const args of [{}, { handoff_id: id }]) {
+      for (const sharing of ["external", null] as const) {
+        h.now.sharing = sharing;
+        const { text } = await read(later.turnId, args);
+        expect(text).toContain("cut off midway");
+        expect(text).not.toContain("create_issue");
+      }
+      h.now.sharing = "internal";
+      expect((await read(later.turnId, args)).text).toContain("create_issue");
+    }
   });
 
   test("[보안] work told of another channel is named without its words to a turn that did not read it", async () => {
