@@ -800,7 +800,8 @@ function ConnectionForm({
             </FieldLabel>
             {draft.includeContent ? (
               <FieldDescription id={`${id}-content-note`}>
-                {t(`monitoring.content.${destination}`)}
+                {t(`monitoring.content.${destination}`)}{" "}
+                {t("monitoring.content.except")}
               </FieldDescription>
             ) : null}
           </FieldContent>

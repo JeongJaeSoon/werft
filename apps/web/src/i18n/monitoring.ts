@@ -13,13 +13,12 @@ export const monitoringKo = {
   "monitoring.beta": "{name} (베타)",
   "monitoring.content": "대화와 코드 포함",
   "monitoring.content.grafana_cloud":
-    "대화와 코드가 Grafana Cloud로 전송됩니다. 비밀 값은 가려집니다.",
-  "monitoring.content.datadog":
-    "대화와 코드가 Datadog으로 전송됩니다. 비밀 값은 가려집니다.",
-  "monitoring.content.langfuse":
-    "대화와 코드가 Langfuse로 전송됩니다. 비밀 값은 가려집니다.",
-  "monitoring.content.custom":
-    "대화와 코드가 입력한 주소로 전송됩니다. 비밀 값은 가려집니다.",
+    "대화와 코드가 Grafana Cloud로 전송됩니다.",
+  "monitoring.content.datadog": "대화와 코드가 Datadog으로 전송됩니다.",
+  "monitoring.content.langfuse": "대화와 코드가 Langfuse로 전송됩니다.",
+  "monitoring.content.custom": "대화와 코드가 입력한 주소로 전송됩니다.",
+  "monitoring.content.except":
+    'DM, "나만 보기" 세션, 비공개 채널의 글은 전송하지 않습니다. 등록한 비밀 값과 비밀로 보이는 값은 가립니다.',
 
   "monitoring.destination": "전송 대상",
   "monitoring.destination.none": "전송 대상 없음",
@@ -152,13 +151,13 @@ export const monitoringEn: Record<keyof typeof monitoringKo, string> = {
   "monitoring.beta": "{name} (beta)",
   "monitoring.content": "Include conversations and code",
   "monitoring.content.grafana_cloud":
-    "Conversations and code are sent to Grafana Cloud. Secret values are masked.",
-  "monitoring.content.datadog":
-    "Conversations and code are sent to Datadog. Secret values are masked.",
-  "monitoring.content.langfuse":
-    "Conversations and code are sent to Langfuse. Secret values are masked.",
+    "Conversations and code are sent to Grafana Cloud.",
+  "monitoring.content.datadog": "Conversations and code are sent to Datadog.",
+  "monitoring.content.langfuse": "Conversations and code are sent to Langfuse.",
   "monitoring.content.custom":
-    "Conversations and code are sent to the address you entered. Secret values are masked.",
+    "Conversations and code are sent to the address you entered.",
+  "monitoring.content.except":
+    'Text from DMs, "Only me" sessions and private channels is not sent. Registered secret values and values that look like secrets are masked.',
 
   "monitoring.destination": "Destination",
   "monitoring.destination.none": "No destination",
@@ -293,13 +292,12 @@ export const monitoringJa: Record<keyof typeof monitoringKo, string> = {
   "monitoring.beta": "{name}（ベータ）",
   "monitoring.content": "会話とコードを含める",
   "monitoring.content.grafana_cloud":
-    "会話とコードが Grafana Cloud に送信されます。シークレットは伏せられます。",
-  "monitoring.content.datadog":
-    "会話とコードが Datadog に送信されます。シークレットは伏せられます。",
-  "monitoring.content.langfuse":
-    "会話とコードが Langfuse に送信されます。シークレットは伏せられます。",
-  "monitoring.content.custom":
-    "会話とコードが入力したアドレスに送信されます。シークレットは伏せられます。",
+    "会話とコードが Grafana Cloud に送信されます。",
+  "monitoring.content.datadog": "会話とコードが Datadog に送信されます。",
+  "monitoring.content.langfuse": "会話とコードが Langfuse に送信されます。",
+  "monitoring.content.custom": "会話とコードが入力したアドレスに送信されます。",
+  "monitoring.content.except":
+    "DM、「自分だけ」のセッション、非公開チャンネルの文章は送信しません。登録したシークレットの値と、シークレットに見える値は伏せます。",
 
   "monitoring.destination": "送信先",
   "monitoring.destination.none": "送信先なし",
