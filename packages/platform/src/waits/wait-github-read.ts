@@ -19,6 +19,10 @@ import {
   type GitHubWork,
 } from "../github/ports/github-gate.ts";
 import type { SessionOutcomeStore } from "../sessions/ports/session-outcomes.ts";
+import {
+  type SessionToolsGate,
+  SharedToolsError,
+} from "../workers/session-tools-gate.ts";
 import { ciFailureShape, type InboundSeen } from "./wait-rules.ts";
 
 /** What a wait on a pull request waits for. */
@@ -188,6 +192,7 @@ export function createWaitGitHubReader(deps: {
   gate: Pick<GitHubGate, "grant"> &
     Pick<GitHubConversationReadGate, "conversationRead">;
   quota: Pick<SessionOutcomeStore, "spend" | "noteRateLimit">;
+  tools: SessionToolsGate;
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());
@@ -197,6 +202,8 @@ export function createWaitGitHubReader(deps: {
       purpose: "actions_read" | "pull_request_read";
     },
   ): Promise<GitHubGrant> {
+    const { refused } = await deps.tools({ sessionId: work.sessionId });
+    if (refused !== null) throw new SharedToolsError(refused);
     const grant = await deps.gate.grant({ ...work, actor: null });
     if (grant === null) {
       throw new GitHubUnavailableError("The repository is not on GitHub");
@@ -451,7 +458,8 @@ export function createWaitGitHubReader(deps: {
         }
         if (
           error instanceof ForgeCredentialError ||
-          error instanceof GitHubUnavailableError
+          error instanceof GitHubUnavailableError ||
+          error instanceof SharedToolsError
         ) {
           return { kind: "unread", againInMs: READ_AGAIN_MS };
         }

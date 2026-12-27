@@ -194,6 +194,7 @@ import { rereadOf, wireSettingsTransfer } from "../wiring/settings-transfer.ts";
 import { startDailySkillCheck } from "../wiring/skill-daily-check.ts";
 import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
 import {
+  attemptToolsRefusal,
   slackActiveReleaseWarning,
   slackEventsStores,
   slackRemovalStores,
@@ -766,6 +767,7 @@ const sessions = createSessionService({
   launchable: (spec) => launchableKind(spec.runtime.kind),
   limits: installationConfig.sessionLimits,
   place: sessionPlace,
+  tools: sessionPlace.tools,
   fleet: createPostgresSessionFleet(db),
 });
 const sessionOutputs = createSessionOutputService({
@@ -1511,6 +1513,7 @@ const repositoryAttachments = createRepositoryAttachmentService({
 });
 const githubMcp = createGitHubMcpServer({
   store: githubMcpStore,
+  tools: sessionPlace.tools,
   authorization,
   ...githubMcpLogs(logger),
   services: (bound) => ({
@@ -1527,6 +1530,7 @@ const pushes = wirePushes({
   gate: github,
   installations: githubResolver,
   sessions: githubMcpStore,
+  tools: sessionPlace.tools,
   git: {
     maxGitMemoryBytes: checkpointGitMemoryBytes,
     internalOrigins: internalRouteOrigin === null ? [] : [internalRouteOrigin],
@@ -1545,7 +1549,13 @@ const outcomeRefresher = createOutcomeRefresher({
   resolver: githubResolver,
   logger,
 }).start();
-const dueReads = startDueReads(db, github, slackChannelMembers, logger);
+const dueReads = startDueReads(
+  db,
+  github,
+  sessionPlace.tools,
+  slackChannelMembers,
+  logger,
+);
 const handoffs = wireHandoffs(db, {
   sessions,
   controls: sessionControls,
@@ -1630,6 +1640,7 @@ const werftMcpServerParts = werftMcpParts(
     { ...slackReads, slack: slackBotApi, access },
     installationConfig,
     github,
+    sessionPlace.tools,
     slackChannelKinds,
     slackFiles.tool,
   ),
@@ -1719,6 +1730,7 @@ const conversationTurnQueue = turnQueueOn(db);
 const conversationReadToolStore = createPostgresConversationReadToolStore(db);
 const conversationReads = wireConversationReads({
   ...slackReads,
+  tools: sessionPlace.tools,
   ...proposalStarts,
   store: conversationReadToolStore,
   slack: slackBotApi,
@@ -1799,7 +1811,7 @@ const workers = createWorkerGateway({
     ...wireMcpEgress(db, logger, access),
     credentialFor: workspaceMcp.credentialFor,
     publicUpstream: { judge: publicUpstreamJudge(connectionNetwork) },
-    observePlace: sessionPlace,
+    tools: sessionPlace.tools,
   },
   privateUpstream: {
     deny: installationHosts,
@@ -1846,6 +1858,7 @@ const workers = createWorkerGateway({
       }),
   packagesMinReleaseAgeDays: packagesMinReleaseAgeDaysOf(installationConfig),
   packagesSwitch: (sessionId) => sessionPackagesSwitch(db, sessionId),
+  connectedToolsRefusal: attemptToolsRefusal(db, sessionPlace.tools),
   recordEgressAccess: (access) => recordEgressAccess(db, access),
   githubPackages: {
     store: githubPackagesStore,
@@ -1917,7 +1930,7 @@ const authorizerListener =
                   db,
                   logger,
                   installationHosts: () => installationHosts(),
-                  observePlace: sessionPlace,
+                  tools: sessionPlace.tools,
                   github,
                   objectStoreUrl,
                   token: egressAuthorizer.token,

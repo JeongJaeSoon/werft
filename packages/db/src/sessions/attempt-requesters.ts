@@ -756,6 +756,25 @@ export async function attemptTurnsOf(
 }
 
 /**
+ * Whether the attempt is bringing back the folder of a session that ran a
+ * turn before it, and has taken none itself: what it fetches is what the
+ * session already held.
+ */
+export async function attemptRestores(
+  db: Database,
+  input: { sessionId: string; attemptId: string },
+): Promise<boolean> {
+  const [ran] = await db
+    .select({
+      own: sql<boolean>`coalesce(bool_or(${turns.attemptId} = ${input.attemptId}), false)`,
+      earlier: sql<boolean>`coalesce(bool_or(${turns.attemptId} <> ${input.attemptId}), false)`,
+    })
+    .from(turns)
+    .where(eq(turns.sessionId, input.sessionId));
+  return ran?.earlier === true && !ran.own;
+}
+
+/**
  * An attempt's turns as they will be once it takes the session's next one:
  * what its calls are then judged on. Null when no turn waits.
  */

@@ -82,6 +82,7 @@ import {
   PUSHED,
   pullRequestWorld,
 } from "@werft-ai/platform/testing/pull-request-world";
+import { openTools } from "@werft-ai/platform/testing/session-tools";
 import { approvalInputHash } from "@werft-ai/runtime-core";
 import { REDACTED, sanitizeText } from "@werft-ai/system";
 import { type FakeGitHub, startFakeGitHub } from "@werft-ai/testkit";
@@ -257,6 +258,7 @@ beforeEach(async () => {
       grantKey: CHECKING.github,
       handle: createGitHubMcpServer({
         store,
+        tools: openTools,
         authorization,
         services: (bound) =>
           realServices?.(bound) ?? {

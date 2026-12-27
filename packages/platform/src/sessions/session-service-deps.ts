@@ -9,6 +9,7 @@ import type { CallerLimitGate } from "../access-control/ports/agent-caller-limit
 import type { SessionCatalogView } from "../catalog/index.ts";
 import type { SessionExtensionsDeps } from "../extensions/index.ts";
 import type { SessionLimits, Setting } from "../limits/index.ts";
+import type { SessionToolsGate } from "../workers/session-tools-gate.ts";
 import { readInputLimits } from "./input-limits.ts";
 import type { AgentReleaseLookup } from "./named-release.ts";
 import type { OriginWording } from "./ports/origin-wording.ts";
@@ -79,6 +80,9 @@ export type SessionServiceDeps = {
   // a turn is queued on it. Required, so a host that leaves it out does not
   // build: the MCP egress alone would ask only once a word grew old.
   place: SessionPlaceObserver;
+  // Whether the channel a session starts in lets it clone. Absent, a start
+  // names its repository all the same, and the worker gateway refuses it.
+  tools?: SessionToolsGate;
   fleet?: SessionFleetReader;
   now?: () => Date;
 };

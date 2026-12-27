@@ -260,6 +260,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // How a workspace's agents read Slack channels, changed; the result holds
   // the values before and after.
   "set_channel_reading",
+  // What agents may do in Slack channels shared with another organization,
+  // changed; the result holds the values before and after.
+  "set_shared_channels",
   // One agent's search of public channels turned off or back on; the result
   // holds the value before and after.
   "set_agent_channel_search",

@@ -13,6 +13,7 @@ import {
   GitHubGateError,
   type GitHubWork,
 } from "../github/ports/github-gate.ts";
+import type { SharedToolsRefusal } from "../workers/session-tools-gate.ts";
 import {
   createWaitGitHubReader,
   type PullRequestWaitKind,
@@ -60,6 +61,7 @@ function world() {
     share: 1000,
     fail: null as Error | null,
     refuse: null as Error | null,
+    toolsRefused: null as SharedToolsRefusal | null,
   };
   const works: GitHubWork[] = [];
   const agentReads: GitHubConversationRead[] = [];
@@ -133,6 +135,10 @@ function world() {
         noted.push(note);
       },
     },
+    tools: async () =>
+      state.toolsRefused === null
+        ? { refused: null, shared: false }
+        : { refused: state.toolsRefused },
     now: () => NOW,
   });
   const target = (kind: PullRequestWaitKind) => ({
@@ -540,6 +546,18 @@ describe("what a read passes and spends", () => {
       againInMs: 60 * MINUTE,
     });
   });
+});
+
+test("a session whose channel keeps connected tools off reads nothing from GitHub, and is read again once they are on", async () => {
+  const { state, reader, target, works } = world();
+  state.toolsRefused = "shared_tools_channel_off";
+  expect(await reader.read(target("pr_merged"), {})).toEqual({
+    kind: "unread",
+    againInMs: 5 * MINUTE,
+  });
+  expect(works).toEqual([]);
+  state.toolsRefused = null;
+  expect((await reader.read(target("pr_merged"), {})).kind).toBe("not_yet");
 });
 
 describe("a wait armed in a conversation", () => {

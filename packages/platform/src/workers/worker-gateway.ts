@@ -265,6 +265,10 @@ import {
 import { restorePlanOnWire } from "./restore-plan-wire.ts";
 import { sessionRuntimeConfig } from "./runtime-config-of-spec.ts";
 import {
+  SHARED_TOOLS_HINTS,
+  type SharedToolsRefusal,
+} from "./session-tools-gate.ts";
+import {
   withRestoreSettingsNamedFor,
   withSettingsNamedFor,
 } from "./settings-named-for.ts";
@@ -532,6 +536,12 @@ export function createWorkerGateway(
       store: GitHubPackagesStore;
       upstreams?: Partial<Record<GitHubPackagesRegistry, string>>;
     };
+    // Why the attempt may not clone, fetch or read GitHub's packages for the
+    // channel its session is in; null when it may. Absent, no channel does.
+    connectedToolsRefusal?: (attempt: {
+      sessionId: string;
+      attemptId: string;
+    }) => Promise<SharedToolsRefusal | null>;
     // Absent, a session keeps the title cut from its first message.
     titles?: { store: SessionTitleStore; titler: SessionTitler };
     // Absent, a metered call's token is refused like any unknown one. A gate
@@ -1237,6 +1247,23 @@ export function createWorkerGateway(
   }
 
   const accessed = egressAccessRecorder(deps.recordEgressAccess);
+
+  /** Refuses GitHub's credential where the session's channel keeps it off. */
+  async function requireConnectedTools(attempt: {
+    sessionId: string;
+    attemptId: string;
+  }): Promise<void> {
+    const refused = (await deps.connectedToolsRefusal?.(attempt)) ?? null;
+    if (refused === null) return;
+    throw new WorkerGatewayError(
+      403,
+      "GITHUB_REFUSED",
+      SHARED_TOOLS_HINTS[refused],
+      false,
+      undefined,
+      refused,
+    );
+  }
 
   // Another repository is reached only with the gate's own token: the gate
   // decides whether the session's release still lets it, so a
@@ -2086,6 +2113,7 @@ export function createWorkerGateway(
             "GitHub Packages are not served here",
           );
         }
+        await requireConnectedTools(result);
         const decision = await decideGitHubPackages({
           sessionId: result.sessionId,
           attemptId: result.attemptId,
@@ -2256,6 +2284,7 @@ export function createWorkerGateway(
           ),
         );
       }
+      await requireConnectedTools(result);
       // A session started without a repository reaches only the ones it
       // attached.
       if (result.repository === null) {

@@ -4,7 +4,10 @@ import type {
   GitHubPolicySource,
   ReceiptActor,
 } from "@werft-ai/contracts";
-import type { AttemptRequesterRefusal } from "../../workers/index.ts";
+import type {
+  AttemptRequesterRefusal,
+  SharedToolsRefusal,
+} from "../../workers/index.ts";
 
 /** What the built-in `github` MCP server is judged on, read for every exchange. */
 export type GitHubMcpSessionState = {
@@ -106,7 +109,7 @@ export type GitHubRequesterRefusalRecord = Omit<
   turnId: string | null;
   /** `refusedCallActor`. */
   actor: ReceiptActor | null;
-  reason: AttemptRequesterRefusal;
+  reason: AttemptRequesterRefusal | SharedToolsRefusal;
   message: string;
 };
 

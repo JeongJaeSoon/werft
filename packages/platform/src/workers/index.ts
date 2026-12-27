@@ -14,3 +14,8 @@ export {
   type EgressEntryRules,
   egressEntryRulesOf,
 } from "./egress-entry-rules.ts";
+export {
+  type SessionToolsGate,
+  SHARED_TOOLS_HINTS,
+  type SharedToolsRefusal,
+} from "./session-tools-gate.ts";

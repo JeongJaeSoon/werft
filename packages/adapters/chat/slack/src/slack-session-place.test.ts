@@ -75,7 +75,7 @@ function observer(
       slack: {
         channelSharing: async (_token, channelId) => {
           asked.push(channelId);
-          return answer(channelId);
+          return { sharing: await answer(channelId), organizations: [] };
         },
       },
       bindings,
@@ -125,7 +125,7 @@ describe("createSlackSessionPlaceObserver", () => {
     ]);
   });
 
-  test("for an MCP call only a word of not shared grown old is asked again", async () => {
+  test("for a connected tool's call only a word grown old, or none, is asked of, shared or not", async () => {
     const { place, asked } = observer(
       [
         channel("C0FRESH"),
@@ -144,7 +144,7 @@ describe("createSlackSessionPlaceObserver", () => {
       { sessionId: "sess-1" },
       { asked: [], staleOnly: true },
     );
-    expect(asked).toEqual(["C0OLD"]);
+    expect(asked).toEqual(["C0NEVER", "C0OLD", "C0SHAREDOLD"]);
   });
 
   test("a word of not shared holds five minutes: told 4m59s ago it is not asked about for an MCP call, told 5m01s ago it is", async () => {

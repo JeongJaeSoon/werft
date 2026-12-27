@@ -16,6 +16,8 @@ import {
   type McpRefusalCap,
   type McpRefusedResult,
   mcpToolKind,
+  type SessionPlaceOf,
+  type SessionToolsPlace,
   type SessionWorkspaceMcp,
   WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
   visibleMcpTools,
@@ -254,12 +256,18 @@ export type SessionPlaceChannel = {
  * `channelsAnsweredNow` only those its answers still go to. `companyOnly`
  * says whether all who read in the former are known, now, to be of the
  * company, and `readByMembersOnly` the same of one channel, as last heard.
+ * `place` is who reads there: `stale` once Slack's word that no other
+ * organization does is older than it holds.
  */
 export type SessionPlaceParticipation = {
   place: (
     db: Database,
     input: SessionPlaceInput,
-  ) => Promise<WorkspaceMcpSessionState["place"]>;
+  ) => Promise<"internal" | "external" | "unconfirmed" | "stale">;
+  tools: (
+    db: Database,
+    input: SessionPlaceChannelsInput,
+  ) => Promise<SessionToolsPlace>;
   channelsEverIn: (
     db: Database,
     input: SessionPlaceChannelsInput,
@@ -279,17 +287,14 @@ export type SessionPlaceParticipation = {
 };
 
 /**
- * The channels of a session's place; none for a session with no agent. A
- * session about to be made under a conversation has its conversation's.
+ * Null for a session with no agent, which has no place. A session about to be
+ * made under a conversation has its conversation's.
  */
-export async function sessionPlaceChannelsOf(
+async function placeInputOf(
   db: Database,
-  participation: Pick<SessionPlaceParticipation, "channelsEverIn">,
-  of: { sessionId: string } | { agentId: string; parentConversationId: string },
-): Promise<SessionPlaceChannel[]> {
-  if (!("sessionId" in of)) {
-    return participation.channelsEverIn(db, { sessionId: null, ...of });
-  }
+  of: SessionPlaceOf,
+): Promise<SessionPlaceChannelsInput | null> {
+  if (!("sessionId" in of)) return { sessionId: null, ...of };
   const { sessionId } = of;
   const [session] = await db
     .select({
@@ -299,14 +304,35 @@ export async function sessionPlaceChannelsOf(
     .from(sessions)
     .where(eq(sessions.id, sessionId))
     .limit(1);
-  if (session === undefined || session.releaseId === null) return [];
+  if (session === undefined || session.releaseId === null) return null;
   const release = await releaseDenyOf(db, session.releaseId);
-  if (release === null) return [];
-  return participation.channelsEverIn(db, {
-    sessionId,
-    agentId: release.agentId,
-    parentConversationId: session.parentConversationId,
-  });
+  return release === null
+    ? null
+    : {
+        sessionId,
+        agentId: release.agentId,
+        parentConversationId: session.parentConversationId,
+      };
+}
+
+/** The channels of a session's place. */
+export async function sessionPlaceChannelsOf(
+  db: Database,
+  participation: Pick<SessionPlaceParticipation, "channelsEverIn">,
+  of: SessionPlaceOf,
+): Promise<SessionPlaceChannel[]> {
+  const input = await placeInputOf(db, of);
+  return input === null ? [] : participation.channelsEverIn(db, input);
+}
+
+/** Whether a session's place lets it use connected tools. */
+export async function sessionToolsPlaceOf(
+  db: Database,
+  participation: Pick<SessionPlaceParticipation, "tools">,
+  of: SessionPlaceOf,
+): Promise<SessionToolsPlace> {
+  const input = await placeInputOf(db, of);
+  return input === null ? "open" : participation.tools(db, input);
 }
 
 const agentSubjectOf = (agentId: string) =>
@@ -512,7 +538,6 @@ export function createPostgresWorkspaceMcpEgressStore(
         agentId: release.agentId,
         parentConversationId: session.parentConversationId,
       };
-      const place = await participation.place(db, where);
       const answered = await participation.channelsAnsweredNow(db, where);
       const agentConnection = await ownConnectionOf(
         db,
@@ -626,7 +651,6 @@ export function createPostgresWorkspaceMcpEgressStore(
         audience,
         ...callableTools(started, row, by),
         turnId,
-        place,
         requesterSlackKind,
         attemptRequesters,
         actor: await actorOf(
