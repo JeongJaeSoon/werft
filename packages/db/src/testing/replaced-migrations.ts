@@ -29,9 +29,21 @@ function run(command: string, args: string[], input?: Buffer): Buffer {
  */
 export function replacedMigrations(): Migration[] {
   const { release, migrations } = readBaseline(MIGRATIONS_FOLDER);
-  // TEMPORARY until v0.6.21 is tagged: the commit of main its migrations end at.
-  const tag = "e6285610da85432e1c036c98a6db87a57f46bcf1";
-  run("git", ["fetch", "--quiet", "--depth=1", "origin", tag]);
+  const tag = `refs/tags/${release}`;
+  if (run("git", ["tag", "--list", release]).length === 0) {
+    // Only a checkout that is shallow already: --depth would cut a whole one.
+    const shallow = run("git", ["rev-parse", "--is-shallow-repository"])
+      .toString()
+      .startsWith("true");
+    run("git", [
+      "fetch",
+      "--quiet",
+      "--no-tags",
+      ...(shallow ? ["--depth=1"] : []),
+      "origin",
+      `${tag}:${tag}`,
+    ]);
+  }
   const folder = mkdtempSync(join(tmpdir(), "replaced-migrations-"));
   try {
     const path = "packages/db/migrations";
