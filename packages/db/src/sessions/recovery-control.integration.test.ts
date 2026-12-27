@@ -1761,6 +1761,7 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
         decision: "abandon",
         evidence_ref: null,
         reason: "mirror failed, output discarded",
+        decided_at: expect.any(String),
       },
     });
     // The old attempt is fenced out; a replay from it is a plain 409, and
