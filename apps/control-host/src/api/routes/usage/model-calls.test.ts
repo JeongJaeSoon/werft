@@ -403,24 +403,32 @@ test("only the admin is told of connections with no call they may see, and each 
   ]);
 });
 
-/** All each path tells `who`; a file's lines too. */
-async function everything(who: Person, id: string) {
-  const answers: string[] = [];
-  for (const path of [
-    ...["1h", "24h", "7d", "30d"].flatMap((period) => [
-      `/summary?scope=all&period=${period}`,
-      `/duration?scope=all&period=${period}`,
-      `/connections?period=${period}`,
-      `/busy?scope=all&period=${period}`,
-      `?scope=all&period=${period}&sort=longest`,
-      `/file?scope=all&period=${period}`,
-    ]),
+const ofPeriods = (periods: readonly string[]) =>
+  periods.flatMap((period) => [
+    `/summary?scope=all&period=${period}`,
+    `/duration?scope=all&period=${period}`,
+    `/connections?period=${period}`,
+    `/busy?scope=all&period=${period}`,
+    `?scope=all&period=${period}&sort=longest`,
+    `/file?scope=all&period=${period}`,
+  ]);
+/** Every path there is to be told of calls, in parts a slow runner answers well within one test's time limit. */
+const PATHS = {
+  "an hour and a day": () => ofPeriods(["1h", "24h"]),
+  "a week and a month": () => ofPeriods(["7d", "30d"]),
+  "a search and one call": (id: string) => [
     `/summary?${EVERY}&result=busy&result=succeeded&model=model-a`,
     `/summary?${EVERY}&q=secret`,
     `?${EVERY}&q=secret`,
     `/find?number=${id}`,
     `/${id}`,
-  ]) {
+  ],
+} as const;
+
+/** All each of `paths` tells `who`; a file's lines too. */
+async function toldBy(who: Person, paths: readonly string[]) {
+  const answers: string[] = [];
+  for (const path of paths) {
     const response = await get(who, path);
     expect(response.status, path).toBe(200);
     answers.push(`${path} ${await response.text()}`);
@@ -558,12 +566,8 @@ test("a channel's call is named by its channel as a session is, one never rename
   }
 });
 
-test("a call one may not see changes no answer at all, nor does its number answer unlike one there is none of", async () => {
-  const it = await calls();
-  const before = {
-    lead: await everything("lead", it.calls.ownA),
-    admin: await everything("admin", it.calls.ownA),
-  };
+/** Calls neither the agent's admin nor the workspace's may see. */
+async function hiddenCalls() {
   const secret = await session("other", "secret plan");
   await narrow(secret);
   const hidden = await dm("member", AGENTS.a);
@@ -596,8 +600,33 @@ test("a call one may not see changes no answer at all, nor does its number answe
     }
   }
   const [firstHidden = ""] = sent;
-  for (const who of ["lead", "admin"] as const) {
-    expect(await everything(who, it.calls.ownA)).toEqual(before[who]);
+  return { secret, firstHidden };
+}
+
+const SHUT_OUT = ["lead", "admin"] as const;
+
+test.each(
+  SHUT_OUT.flatMap((who) =>
+    (Object.keys(PATHS) as (keyof typeof PATHS)[]).map(
+      (part) => [who, part] as const,
+    ),
+  ),
+)(
+  "a call one may not see changes no answer at all: %s, %s",
+  async (who, part) => {
+    const it = await calls();
+    const paths = PATHS[part](it.calls.ownA);
+    const before = await toldBy(who, paths);
+    await hiddenCalls();
+    expect(await toldBy(who, paths)).toEqual(before);
+  },
+);
+
+test.each(SHUT_OUT)(
+  "the number of a call one may not see answers as one there is none of: %s",
+  async (who) => {
+    await calls();
+    const { secret, firstHidden } = await hiddenCalls();
     const unknown = await (
       await get(who, `/find?number=${randomUUID()}`)
     ).text();
@@ -614,16 +643,16 @@ test("a call one may not see changes no answer at all, nor does its number answe
     );
     expect(shut).toEqual(none as NonNullable<typeof none>);
     expect(shut?.status).toBe(404);
-  }
-  // What was hidden is there for whom it is.
-  const theirs = await read(
-    "other",
-    `/find?number=${secret}`,
-    modelCallFindResponseSchema,
-  );
-  expect(theirs).toMatchObject({ found: "session" });
-  expect(theirs.items).toHaveLength(8);
-});
+    // What was hidden is there for whom it is.
+    const theirs = await read(
+      "other",
+      `/find?number=${secret}`,
+      modelCallFindResponseSchema,
+    );
+    expect(theirs).toMatchObject({ found: "session" });
+    expect(theirs.items).toHaveLength(8);
+  },
+);
 
 /** All that is told `who` of the calls `query` keeps. */
 async function keptBy(
