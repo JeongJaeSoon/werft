@@ -392,6 +392,23 @@ describe("an engine's words", () => {
     expect(sentBy(at)).toEqual(expected);
   });
 
+  test("[보안] left out because their place could not be read are told of on stdout, once and without them", async () => {
+    const at = process(wanting());
+    at.state.open = null;
+    await at.start();
+    handIn(at.pipeline, "s1");
+    await at.pipeline.close();
+    expect(sentBy(at)).toEqual(all(false));
+    expect(at.said).toMatchObject([
+      {
+        level: "warn",
+        event: "monitoring.words_left_out",
+        fields: { source: "werft" },
+      },
+    ]);
+    expect(JSON.stringify(at.said)).not.toContain(WORDS);
+  });
+
   test("[보안] of one place that is closed stay, and those of another go with them", async () => {
     const at = process(wanting({ signals: connectionOf(["logs"]).signals }));
     at.state.open = ["s2"];

@@ -282,6 +282,26 @@ export function createMonitoringPipeline(options: {
     }
   };
 
+  let unjudgedLoggedAt = 0;
+  /** Those of `places` that are open. Not known to be is closed. */
+  const openOf = async (
+    places: readonly WordsPlace[],
+  ): Promise<ReadonlySet<string>> => {
+    if (!deps || places.length === 0) return new Set();
+    try {
+      return await deps.wordsOpenIn(places);
+    } catch (error) {
+      if (Date.now() - unjudgedLoggedAt >= DROPS_LOGGED_MS) {
+        unjudgedLoggedAt = Date.now();
+        local.warn(
+          "Conversation text was left out of monitoring data: who may see it could not be read",
+          { event: "monitoring.words_left_out", source, error },
+        );
+      }
+      return new Set();
+    }
+  };
+
   /**
    * Sends a batch, each try anew: with the words of those records alone that
    * may still go, by the connection and by who sees the place they are of.
@@ -296,13 +316,7 @@ export function createMonitoringPipeline(options: {
     for (const { place, wordsFor } of batch)
       if (place && wordsFor !== null && wordsFor === wordsAskedFor())
         places.set(place.id, place);
-    // Not known to be open is closed.
-    const open =
-      places.size === 0
-        ? new Set<string>()
-        : ((await deps
-            ?.wordsOpenIn([...places.values()])
-            .catch(() => undefined)) ?? new Set<string>());
+    const open = await openOf([...places.values()]);
     // From here to the sending nothing waits: this is what the words go by.
     const asked = wordsAskedFor();
     const records = batch.flatMap(({ record, wordsFor, bare, place }) => {
