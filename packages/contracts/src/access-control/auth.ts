@@ -466,7 +466,8 @@ export const authMeResponseSchema = z
          * but a role they changed, their own joining by an invite and those
          * from before they were an admin. The console shows a notice from it.
          * `by_name` is who changed the role or sent the invite, null for the
-         * server's operator. `own_invite` is an invite they sent.
+         * server's operator. `own_invite` is an invite they sent; `you_by_…`
+         * is of themselves made an admin.
          */
         admins_added: z
           .array(
@@ -480,6 +481,8 @@ export const authMeResponseSchema = z
                   "invite",
                   "own_invite",
                   "operator",
+                  "you_by_role_change",
+                  "you_by_operator",
                 ]),
               })
               .strict(),

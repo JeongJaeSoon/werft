@@ -37,7 +37,10 @@ export function newAdminTold() {
     SELECT m.user_id, jsonb_build_object(
         'admin_name', made.display_name,
         'by_name', maker.display_name,
-        'via', CASE WHEN maker.id IS NULL THEN 'operator'
+        'via', CASE WHEN made.id = m.user_id THEN
+            CASE WHEN maker.id IS NULL THEN 'you_by_operator'
+              ELSE 'you_by_role_change' END
+          WHEN maker.id IS NULL THEN 'operator'
           WHEN r.operation <> 'accept_invite' THEN 'role_change'
           WHEN maker.id = m.user_id THEN 'own_invite'
           ELSE 'invite' END) AS facts

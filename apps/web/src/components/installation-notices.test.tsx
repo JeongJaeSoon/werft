@@ -219,13 +219,12 @@ describe("the banners each login closes for itself", () => {
     })),
   });
 
-  const added = (
-    ...admins: [string, "role_change" | "invite" | "own_invite" | "operator"][]
-  ): Partial<User> => ({
+  type Added = NonNullable<User["admins_added"]>[number];
+  const added = (...admins: [string, Added["via"]][]): Partial<User> => ({
     admins_added: admins.map(([admin_name, via]) => ({
       at: AT,
       admin_name,
-      by_name: via === "operator" ? null : "지수",
+      by_name: via.endsWith("operator") ? null : "지수",
       via,
     })),
   });
@@ -267,6 +266,25 @@ describe("the banners each login closes for itself", () => {
       `${WHEN}에 서버 운영자가 민호 님을 어드민으로 정했습니다. 모르는 일이라면 서버 운영자에게 물어보세요. 구성원 보기`,
     ],
     [
+      "the reader, made an admin by another admin",
+      added(["민호", "you_by_role_change"]),
+      `${WHEN}에 지수 님이 회원님을 어드민으로 바꿨습니다. 모르는 일이라면 바꾼 사람이나 다른 어드민에게 물어보세요. 구성원 보기`,
+    ],
+    [
+      "the reader, made an admin by the server's operator",
+      added(["민호", "you_by_operator"]),
+      `${WHEN}에 서버 운영자가 회원님을 어드민으로 정했습니다. 모르는 일이라면 서버 운영자에게 물어보세요. 구성원 보기`,
+    ],
+    [
+      "the reader among several admins",
+      added(
+        ["유나", "invite"],
+        ["민호", "you_by_role_change"],
+        ["민호", "you_by_operator"],
+      ),
+      "어드민이 3번 추가되었습니다: 유나 님(지수 님이 초대), 회원님(지수 님이 변경) 및 회원님(서버 운영자가 지정). 모르는 일이 있다면 추가한 사람이나 다른 어드민에게 물어보세요. 구성원 보기",
+    ],
+    [
       "several admins, each with who made them",
       added(
         ["민호", "role_change"],
@@ -274,7 +292,7 @@ describe("the banners each login closes for itself", () => {
         ["도윤", "own_invite"],
         ["서준", "operator"],
       ),
-      "어드민이 4번 추가되었습니다: 민호 님(지수 님이 변경), 유나 님(지수 님이 초대), 도윤 님(회원님이 초대) 및 서준 님(서버 운영자가 지정). 모르는 일이 있다면 바꾼 사람이나 다른 어드민에게 물어보세요. 구성원 보기",
+      "어드민이 4번 추가되었습니다: 민호 님(지수 님이 변경), 유나 님(지수 님이 초대), 도윤 님(회원님이 초대) 및 서준 님(서버 운영자가 지정). 모르는 일이 있다면 추가한 사람이나 다른 어드민에게 물어보세요. 구성원 보기",
     ],
     [
       "a transfer, with a password",

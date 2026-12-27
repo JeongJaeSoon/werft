@@ -42296,7 +42296,9 @@
                             "role_change",
                             "invite",
                             "own_invite",
-                            "operator"
+                            "operator",
+                            "you_by_role_change",
+                            "you_by_operator"
                           ]
                         }
                       },

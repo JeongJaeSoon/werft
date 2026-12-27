@@ -246,11 +246,12 @@ describe("each way to become an admin is told to the admins", () => {
       by_name: "Park",
       via: "role_change",
     };
+    const toKim: NewAdminFacts = { ...facts, via: "you_by_role_change" };
     expect(await inSlack()).toEqual([
-      ["Kim", "admin_added", facts],
+      ["Kim", "admin_added", toKim],
       ["Lee", "admin_added", facts],
     ]);
-    expect(await inConsole(kim)).toEqual([facts]);
+    expect(await inConsole(kim)).toEqual([toKim]);
     expect(await inConsole(lee)).toEqual([facts]);
     expect(await inConsole(park)).toEqual([]);
     expect(await inConsole(member)).toEqual([]);
@@ -383,7 +384,7 @@ describe("each way to become an admin is told to the admins", () => {
     const facts: NewAdminFacts = {
       admin_name: "Kim",
       by_name: null,
-      via: "operator",
+      via: "you_by_operator",
     };
     expect(await inSlack()).toEqual([["Kim", "admin_added", facts]]);
     expect(await inConsole(user)).toEqual([facts]);
@@ -470,12 +471,18 @@ test("a person is told once, and of no admin made before they were one", async (
     by_name: "Park",
     via: "role_change",
   };
+  const toChoi: NewAdminFacts = { ...facts, via: "you_by_role_change" };
   expect(await inSlack()).toEqual([
-    ["Choi", "admin_added", facts],
+    ["Choi", "admin_added", toChoi],
     ["Kim", "admin_added", facts],
     ["Lee", "admin_added", facts],
   ]);
-  expect(await inConsole(choi)).toEqual([facts]);
+  expect(await inConsole(choi)).toEqual([toChoi]);
+  // Kim, an admin by now, is told of both: of themselves, and of Choi.
+  expect((await inConsole(kim)).map((one) => one.via)).toEqual([
+    "role_change",
+    "you_by_role_change",
+  ]);
   expect((await inConsole(lee)).map((one) => one.admin_name)).toEqual([
     "Choi",
     "Kim",

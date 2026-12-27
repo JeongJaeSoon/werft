@@ -193,6 +193,14 @@ const ADDED_SAID = {
     "shell.adminsAdded.many.own_invite",
   ],
   operator: ["shell.adminsAdded.operator", "shell.adminsAdded.many.operator"],
+  you_by_role_change: [
+    "shell.adminsAdded.you_by_role_change",
+    "shell.adminsAdded.many.you_by_role_change",
+  ],
+  you_by_operator: [
+    "shell.adminsAdded.you_by_operator",
+    "shell.adminsAdded.many.you_by_operator",
+  ],
 } as const;
 
 /** The same of the admins added, each with who added them. */

@@ -18293,7 +18293,7 @@ export interface components {
                     admin_name: string;
                     by_name: string | null;
                     /** @enum {string} */
-                    via: "role_change" | "invite" | "own_invite" | "operator";
+                    via: "role_change" | "invite" | "own_invite" | "operator" | "you_by_role_change" | "you_by_operator";
                 }[];
                 /** Format: uuid */
                 login_session_id?: string;

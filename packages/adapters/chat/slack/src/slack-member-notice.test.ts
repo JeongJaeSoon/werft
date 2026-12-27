@@ -65,6 +65,14 @@ const RECOVERED: MemberNotice = {
   kind: "admin_added",
   facts: { admin_name: "민호", by_name: null, via: "operator" },
 };
+const YOU_ADDED: MemberNotice = {
+  kind: "admin_added",
+  facts: { admin_name: "민호", by_name: "지수", via: "you_by_role_change" },
+};
+const YOU_RECOVERED: MemberNotice = {
+  kind: "admin_added",
+  facts: { admin_name: "민호", by_name: null, via: "you_by_operator" },
+};
 
 const message = (
   notice: MemberNotice,
@@ -252,7 +260,7 @@ describe("what a notice says", () => {
     [
       ADDED,
       "en",
-      "There is a new admin\n지수 made 민호 an admin. If you didn't expect this, ask them or another admin.",
+      "There is a new admin\n지수 made 민호 an admin. If you didn't expect this, ask 지수 or another admin.",
     ],
     [
       ADDED,
@@ -303,6 +311,36 @@ describe("what a notice says", () => {
       RECOVERED,
       "ja",
       "新しい管理者が追加されました\nサーバーの運用者が민호 さんを管理者に設定しました。心当たりがない場合は、サーバーの運用者に確認してください。",
+    ],
+    [
+      YOU_ADDED,
+      "ko",
+      "어드민이 되었습니다\n지수 님이 회원님을 어드민으로 바꿨습니다. 모르는 일이라면 바꾼 사람이나 다른 어드민에게 물어보세요.",
+    ],
+    [
+      YOU_ADDED,
+      "en",
+      "You are now an admin\n지수 made you an admin. If you didn't expect this, ask 지수 or another admin.",
+    ],
+    [
+      YOU_ADDED,
+      "ja",
+      "管理者になりました\n지수 さんがあなたを管理者に変更しました。心当たりがない場合は、変更した人か別の管理者に確認してください。",
+    ],
+    [
+      YOU_RECOVERED,
+      "ko",
+      "어드민이 되었습니다\n서버 운영자가 회원님을 어드민으로 정했습니다. 모르는 일이라면 서버 운영자에게 물어보세요.",
+    ],
+    [
+      YOU_RECOVERED,
+      "en",
+      "You are now an admin\nThe server's operator made you an admin. If you didn't expect this, ask the operator.",
+    ],
+    [
+      YOU_RECOVERED,
+      "ja",
+      "管理者になりました\nサーバーの運用者があなたを管理者に設定しました。心当たりがない場合は、サーバーの運用者に確認してください。",
     ],
   ] as [MemberNotice, "ko" | "en" | "ja", string][])(
     "%o in %s",

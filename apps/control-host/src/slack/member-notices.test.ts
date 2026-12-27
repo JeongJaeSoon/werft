@@ -66,7 +66,9 @@ test("a new admin is told to the admins, but not to the one who made them", asyn
   await step(db);
   await step(db);
   expect(w.told(w.to).map((message) => message.text)).toEqual([
-    expect.stringContaining("박하린 님이 김도현 님을 어드민으로 바꿨습니다"),
+    expect.stringContaining(
+      "어드민이 되었습니다\n박하린 님이 회원님을 어드민으로 바꿨습니다",
+    ),
   ]);
   expect(w.told(w.from)).toEqual([]);
 });

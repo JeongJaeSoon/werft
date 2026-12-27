@@ -261,12 +261,19 @@ export type NoticesEnded = { at: Date; byName: string | null };
 /**
  * Who became an admin, and by whom: a person who changed their role or
  * invited them, or with null the server's operator. `own_invite`: by an invite
- * of the person who is told.
+ * of the person who is told. `you_by_…`: the new admin is the person who is
+ * told.
  */
 export type NewAdminFacts = {
   admin_name: string;
   by_name: string | null;
-  via: "role_change" | "invite" | "own_invite" | "operator";
+  via:
+    | "role_change"
+    | "invite"
+    | "own_invite"
+    | "operator"
+    | "you_by_role_change"
+    | "you_by_operator";
 };
 export type NewAdmin = NewAdminFacts & { at: Date };
 
