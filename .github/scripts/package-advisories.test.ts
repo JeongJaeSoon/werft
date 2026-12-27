@@ -127,6 +127,24 @@ test.each([false, true])("reads a zip's wanted files (zip64: %p)", (zip64) => {
   ]);
 });
 
+test("one job writes the list, to its own branch and to no release or tag", () => {
+  const path = join(import.meta.dir, "../workflows/package-advisories.yml");
+  const text = readFileSync(path, "utf8");
+  const { env, permissions, jobs } = Bun.YAML.parse(text) as {
+    env: Record<string, string>;
+    permissions: Record<string, string>;
+    jobs: Record<string, { if?: string; permissions?: Record<string, string> }>;
+  };
+  expect(env.BRANCH).toBe("package-security-data");
+  expect(permissions).toEqual({ contents: "read" });
+  const writers = Object.entries(jobs).filter(
+    ([, job]) => job.permissions?.contents === "write",
+  );
+  expect(writers.map(([name]) => name)).toEqual(["publish"]);
+  expect(jobs.publish?.if).toContain("github.ref == 'refs/heads/main'");
+  expect(text).not.toMatch(/gh release|\/releases|refs\/tags|git push/);
+});
+
 test("the images are published with the list, by the job that pushes them", () => {
   const images = Bun.YAML.parse(
     readFileSync(join(import.meta.dir, "../workflows/images.yml"), "utf8"),
