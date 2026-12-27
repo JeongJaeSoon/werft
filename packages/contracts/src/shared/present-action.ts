@@ -334,8 +334,8 @@ function shownFolder(folder: string): string {
 
 /**
  * The plain-words line a card shows over a tool's raw input: what the tool
- * does and what it does it to, with the named values under it. It helps a person decide; the raw input
- * still goes with it, folded. Never throws.
+ * does and what it does it to, with the named values under it. It helps a
+ * person decide; the raw input still goes with it, folded. Never throws.
  */
 export function presentPendingRequest(
   tool: string,
