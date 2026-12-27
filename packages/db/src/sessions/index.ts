@@ -326,6 +326,7 @@ export {
   joinLatestPullRequest,
   joinSession,
   leftJoinSession,
+  leftReason,
   linkedSessionNarrowed,
   type OutboxRowName,
   parentConversationOf,

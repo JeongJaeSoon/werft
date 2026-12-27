@@ -265,6 +265,16 @@ From this release, three switches decide what an agent may do in [Slack channels
 - Sessions and routines in channels that were already shared when you upgrade go on as they were. When another organization joins or is invited after the upgrade, routines that post in that channel are paused, and tasks started before that continue on the web.
 - After a rollback to an earlier release the three switches are not used, and agents answer again even where Call agents was off. When you upgrade again the saved values apply as they were, so check which channels have them on.
 
+<a id="가려지는-입력이-있는-워크플로-실행을-거절하는-릴리스" />
+#### Release that refuses a workflow run with a masked input
+
+From this release, the server computes the value that identifies a tool approval. A GitHub workflow run that asks a person for approval is refused, without posting a card, when the approval card would mask any of its input values ([tool calls a person approved](/integrations/github#approved-tool-calls)).
+
+- **A value that is no secret can be blocked too, because of its input's name.** A value is masked, whatever it is, when the name contains `token`, `secret`, `password`, `credential`, `cookie`, `authorization`, `api_key`, `access_key` or `private_key`, or is `home` or ends with `_home`. Names such as `max_tokens` and `token_count` count. A value shaped like a key or a token is masked as well.
+- **If your agents run workflows, check the input names of `workflow_dispatch` before you upgrade.** Rename such an input in the repository's workflow file, or have a person run that workflow on GitHub. Use the new name everywhere else that calls the workflow.
+- A blocked call is refused again with the same input. The agent is told which field was masked and that a person can run it on GitHub.
+- This change has no database migration, and you can roll back to `v0.6.20`.
+
 <a id="v0619-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.19`
 

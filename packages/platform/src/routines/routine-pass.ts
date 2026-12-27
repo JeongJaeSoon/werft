@@ -16,8 +16,10 @@ import {
 import { type Caller, SessionServiceError } from "../access-control/index.ts";
 import {
   type CarriedAuthors,
+  type CodeChannelJudge,
   continueThreadWork,
   dataBlock,
+  keptFromCodeChannel,
   RETRYABLE_SESSION_CODES,
   type ReadBefore,
   SESSION_READ_TOO_MUCH,
@@ -64,6 +66,7 @@ import {
   routineRunNext,
 } from "./routine-run-queue.ts";
 import type { RoutineThreadFinder } from "./routine-service.ts";
+import { nextFailStreak } from "./routine-stop.ts";
 import { routineTick } from "./routine-tick.ts";
 
 // The pass that opens a routine's runs: holds each routine whose time has
@@ -423,6 +426,18 @@ export type RoutinePassDeps = {
     open: Pick<OpenRoutineRun, "routine" | "run">,
     place: RoutineRunPlace,
     ts: string,
+  ): Promise<void>;
+  codeChannels: CodeChannelJudge;
+  /**
+   * One line in the run's thread at `ts`, written once: what it was to do did
+   * not go to the thread's work, for who is in its code channel. `again`:
+   * another run is to come, which asks anew.
+   */
+  codeChannelHeld(
+    open: Pick<OpenRoutineRun, "routine" | "run">,
+    place: RoutineRunPlace,
+    ts: string,
+    again: boolean,
   ): Promise<void>;
   /**
    * Takes [Pause] off the line of a run that is over and says how it came
@@ -1015,6 +1030,29 @@ export async function runRoutinePass(
         return fail(run, "session_gone");
       }
       tokensAtStart = before.providerTokens;
+      const held = await deps.threads.route(routine.installationId, surfaceRef);
+      if (
+        held !== "revoked" &&
+        held.link !== null &&
+        held.sessionId === work.sessionId &&
+        (await keptFromCodeChannel(
+          deps.codeChannels,
+          {
+            linkId: held.link.id,
+            channelId: held.link.channelId,
+            threadTs: held.link.threadId,
+          },
+          { channelId: routine.channelId, threadTs: threadId },
+        ))
+      ) {
+        const again =
+          routine.state === "on" &&
+          routine.nextRunAt !== null &&
+          !nextFailStreak(routine.consecutiveMisses, "failed").stop;
+        await deps.codeChannelHeld(open, place, threadId, again);
+        await deps.turns.settle(turnId, "refused");
+        return fail(run, "code_channel_audience");
+      }
     } else {
       // As a message in the channel opens one: a private channel's
       // session is its members', under the channel's conversation.

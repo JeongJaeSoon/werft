@@ -549,6 +549,65 @@ describe("the end", () => {
     for (const row of queued) expect(row.channelId).toBe("C0ORIGIN");
   });
 
+  test.each([
+    [
+      "ko",
+      {
+        completed: "코드 채널로 옮긴 작업이 끝났어요.",
+        ended_on_web: "코드 채널로 옮긴 작업을 사람이 웹에서 끝냈어요.",
+        cancelled: "코드 채널로 옮긴 작업이 취소됐어요.",
+        abandoned: "코드 채널로 옮긴 작업이 활동이 없어 닫혔어요.",
+        failed: "코드 채널로 옮긴 작업을 끝내지 못했어요.",
+      },
+    ],
+    [
+      "ja",
+      {
+        completed: "コードチャンネルに移した作業が終わりました。",
+        ended_on_web:
+          "コードチャンネルに移した作業は、ウェブから手動で終了されました。",
+        cancelled: "コードチャンネルに移した作業は取り消されました。",
+        abandoned: "コードチャンネルに移した作業は、活動がないため閉じました。",
+        failed: "コードチャンネルに移した作業を終えられませんでした。",
+      },
+    ],
+    [
+      "en",
+      {
+        completed: "The work moved to a code channel is done.",
+        ended_on_web:
+          "The work moved to a code channel was ended by someone on the web.",
+        cancelled: "The work moved to a code channel was cancelled.",
+        abandoned:
+          "The work moved to a code channel was closed for inactivity.",
+        failed: "The work moved to a code channel did not finish.",
+      },
+    ],
+  ] as const satisfies [
+    CodeChannelToEnd["locale"],
+    Record<CodeChannelToEnd["reason"], string>,
+  ][])(
+    "with no result, each end has its own words in %s",
+    async (locale, words) => {
+      result = false;
+      for (const [reason, text] of Object.entries(words)) {
+        queued = [];
+        toEnd = [
+          ending({ locale, reason: reason as CodeChannelToEnd["reason"] }),
+        ];
+        await run();
+        expect(queued.map((row) => row.body.text)).toEqual([text]);
+      }
+    },
+  );
+
+  test("work a person ended on the web posts its result, and no line beside it", async () => {
+    toEnd = [ending({ reason: "ended_on_web" })];
+    await run();
+    expect(steps()).toEqual(["queueResult", "retry"]);
+    expect(queued).toEqual([]);
+  });
+
   test("a channel waits for the last edit of its lines, and not for one that cannot be made", async () => {
     told = "told";
     toEnd = [ending()];

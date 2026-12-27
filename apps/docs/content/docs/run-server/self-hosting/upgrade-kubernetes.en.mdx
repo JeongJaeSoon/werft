@@ -245,6 +245,10 @@ From the release after `v0.6.20`, a session that was cut off before all of its w
 
 From the release after `v0.6.20`, connected tools and file uploads work in Slack channels shared with another organization only once they are turned on. For where they are turned on, by whom, and what changes after a rollback, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#다른-조직과-함께-쓰는-채널을-스위치로-정하는-릴리스).
 
+### Release that refuses a workflow run with a masked input [#가려지는-입력이-있는-워크플로-실행을-거절하는-릴리스]
+
+From the release after `v0.6.20`, a GitHub workflow run that asks a person for approval is refused when the approval card would mask any of its input values. A value that is no secret is masked too when its name contains a word such as `token`. **If your agents run workflows, check their input names before you upgrade.** For the names that are masked and what to do, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#가려지는-입력이-있는-워크플로-실행을-거절하는-릴리스).
+
 ### Release that puts development tools in the worker image [#worker-이미지에-개발-도구가-들어가는-릴리스]
 
 From the release after `v0.6.20`, the worker image has npm (with `npx`), pip, make, gcc, g++, curl, jq and Go. This change has no database migration.

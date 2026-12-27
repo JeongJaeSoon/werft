@@ -10,6 +10,7 @@ import {
   type ConversationTopicId,
   type ConversationTurnId,
   MESSAGE_MAX_BYTES,
+  SLACK_CHANNEL_THREAD_TS,
   type SlackNotice,
   type SlackUserKind,
   type TaskProposalId,
@@ -84,6 +85,9 @@ let place: ProposalPressPlace | null;
 let judgment: ProposalPresserJudgment;
 let spawn: AuthorizationDecision;
 let held: SessionLinkRecord | null;
+/** What the people of a code channel are judged, in order; `yes` past them. */
+let codeChannel: ("yes" | "no" | "unknown" | null)[];
+let judged: string[];
 let openError: Error | null;
 /** What each look for a session made under the link finds, in order. */
 let madeNow: (string | null)[];
@@ -320,6 +324,13 @@ const run = (input = press(), words?: ProposalStarterWords) =>
           return {} as never;
         },
       },
+      codeChannels: {
+        async ofLink(linkId) {
+          judged.push(linkId);
+          const [now] = codeChannel.splice(0, 1);
+          return now === undefined ? "yes" : now;
+        },
+      },
       tasks: {
         async dropUnopenedLink(link) {
           dropped.push(link.id);
@@ -456,6 +467,8 @@ beforeEach(() => {
   judgment = { status: "allowed", subject: subjectOf(PRESSER) };
   spawn = allow;
   held = null;
+  codeChannel = [];
+  judged = [];
   openError = null;
   madeNow = [];
   appendError = null;
@@ -1147,6 +1160,54 @@ describe("a press of a proposal's [Start]", () => {
       expect(await run()).toBe("started");
       expect(appended).toEqual([]);
       expect(recorded).toEqual([made]);
+    });
+
+    describe("where that task moved to a code channel", () => {
+      const moved = () => {
+        const made = heldWithSession();
+        // Its thread's link, as it is found from the thread it was moved from.
+        Object.assign(held as SessionLinkRecord, {
+          channelId: "C0CODE",
+          threadId: SLACK_CHANNEL_THREAD_TS,
+        });
+        proposal.siblingSessionId = made;
+        return made;
+      };
+
+      test("it goes into it with no one from outside there, asked before the start and before the message", async () => {
+        const made = moved();
+        expect(await run()).toBe("started");
+        expect(appended.map((input) => input.sessionId)).toEqual([made]);
+        expect(judged).toEqual([held?.id, held?.id] as string[]);
+      });
+
+      test.each([["no"], ["unknown"], [null]] as const)(
+        "judged %p nothing starts, its presser alone is told, and a later press starts it",
+        async (now) => {
+          const made = moved();
+          codeChannel = [now];
+          await run();
+          expect(starts).toEqual([]);
+          expect(proposal.state).toBe("open");
+          expect(appended).toEqual([]);
+          expect(told).toEqual([{ message: "codeChannelInputHeld" }]);
+
+          expect(await run()).toBe("started");
+          expect(appended.map((input) => input.sessionId)).toEqual([made]);
+          expect(recorded).toEqual([made]);
+        },
+      );
+
+      test("with someone from outside there since it started, no message goes in and the proposal is open again", async () => {
+        moved();
+        codeChannel = ["yes", "no"];
+        await run();
+        expect(starts).toEqual([PRESSER]);
+        expect(proposal.state).toBe("open");
+        expect(appended).toEqual([]);
+        expect(recorded).toEqual([]);
+        expect(told).toEqual([{ message: "codeChannelInputHeld" }]);
+      });
     });
 
     test("a session that cannot take it yet tells its starter alone to press again, and their next press adds it, keyed as before", async () => {

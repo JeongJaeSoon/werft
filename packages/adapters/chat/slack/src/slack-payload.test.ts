@@ -1293,6 +1293,8 @@ describe("Slack payload fixtures: what the drain sends", () => {
             { kind: "run_interrupted", name },
             { kind: "run_token_max", tokens: 2_000_000 },
             { kind: "server_down", name, count: 4 },
+            { kind: "code_channel_held", name, again: true },
+            { kind: "code_channel_held", name, again: false },
           ] as const
         ).map((notice) =>
           sent(

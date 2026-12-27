@@ -41,7 +41,8 @@ export type AgentAppManifestInput = {
    * The events route for this agent; its interactions route sits beside
    * it. Absent at creation: Slack checks the
    * URL with a challenge signed by a secret the app does not have yet, so
-   * Finalize adds it once the route can answer.
+   * Finalize adds it once the route can answer, and with it the menu items:
+   * Slack refuses `shortcuts` from an app without interactivity.
    */
   eventsUrl?: string | undefined;
   /** What the app is asked to hold; absent, what a new app is. */
@@ -75,10 +76,10 @@ const asksCodeChannels = (botScopes: readonly string[]) =>
 export function buildAgentAppManifest(input: AgentAppManifestInput) {
   const name = clip(input.name.trim(), APP_NAME_MAX);
   const { botScopes, botEvents } = input.permissions ?? slackAppPermissions({});
-  const shortcuts = slackAskMenuItems(
-    botScopes,
-    input.language ?? DEFAULT_USER_LOCALE,
-  );
+  const shortcuts =
+    input.eventsUrl === undefined
+      ? undefined
+      : slackAskMenuItems(botScopes, input.language ?? DEFAULT_USER_LOCALE);
   return {
     display_information: { name },
     features: {

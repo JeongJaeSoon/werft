@@ -32,8 +32,11 @@ import {
   fromToldSession,
   insertSystemReceipt,
   joinLatestPullRequest,
+  joinSession,
+  leftReason,
   linkedSessionNarrowed,
   sessionAdmission,
+  sessionAlias,
   sessionHiddenByAdmin,
   sessionHidingOf,
 } from "../sessions/index.ts";
@@ -51,6 +54,10 @@ import { closingReportMode } from "./link-posting.ts";
 import { slackAppCanSql } from "./slack-app-features.ts";
 
 const cc = sql.raw("cc");
+
+/** Why the work of closed link `l`, of session `s`, ended. */
+const endReason = () => sql`CASE WHEN l.closed_reason <> 'abandoned'
+  THEN l.closed_reason ELSE ${leftReason(sessionAlias("s"))} END`;
 
 // What every step reads of a row, with where its thread is. An install Slack
 // revoked is asked nothing more.
@@ -588,9 +595,10 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
       return rowsOf<CodeChannelToEnd>(
         await db.execute(sql`
           SELECT ${place}, cc.channel_id AS "channelId",
-            cc.link_id AS "linkId", l.closed_reason AS reason, cc.attempts
+            cc.link_id AS "linkId", ${endReason()} AS reason, cc.attempts
           FROM code_channels cc ${installed}
           JOIN session_links l ON l.id = cc.link_id
+          ${joinSession("s", "l.session_id")}
           WHERE ${idsIn(ids)}`),
       );
     },

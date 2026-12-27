@@ -174,6 +174,7 @@ import {
   standingAnswers,
   withdrawAllow,
 } from "./answer-recheck.ts";
+import { registeredInputHash } from "./approval-input.ts";
 import { forgeUnavailable, moved } from "./catalog-refusals.ts";
 import {
   type CheckpointSettingOptions,
@@ -2726,13 +2727,12 @@ export function createWorkerGateway(
     ): Promise<RegisterPendingResponse> {
       const fence = requireScope(principal, request);
       const checkpoint =
-        request.checkpoint === undefined
-          ? undefined
-          : await approvalCheckpointOf(
-              fence,
-              request.turn_id,
-              request.checkpoint,
-            );
+        request.checkpoint &&
+        (await approvalCheckpointOf(
+          fence,
+          request.turn_id,
+          request.checkpoint,
+        ));
       // Read before the transaction, never on its connection or its clock;
       // a failure refuses only a new row, so a replay still lands.
       const ttl = await pendingTtlMs().then(
@@ -2757,7 +2757,7 @@ export function createWorkerGateway(
         fence,
         turnId: request.turn_id,
         requestId: request.request_id,
-        inputHash: request.input_hash,
+        inputHash: registeredInputHash(request),
         request: request.request,
         ...(request.announce === undefined
           ? {}
