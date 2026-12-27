@@ -5,6 +5,7 @@ import {
   type Translate,
 } from "../../../i18n/i18n.tsx";
 import { reasonCodeOf, storeOff } from "../../workspace-slack.tsx";
+import type { SharedUse } from "./channel-settings.tsx";
 import type { BindingEdit } from "./save-binding.ts";
 
 export type Binding =
@@ -17,7 +18,7 @@ export type BindingChange =
       readonly row?: undefined;
     }
   | {
-      readonly kind: "reaction" | "report" | "listen" | "account";
+      readonly kind: "reaction" | "report" | "listen" | "account" | SharedUse;
       /** Only what the control changed. */
       readonly edit: BindingEdit;
       /** On a change made in a row: the row and its name, to say which one was refused. */
@@ -115,6 +116,8 @@ export function slackReason(error: unknown, t: Translate): string | undefined {
     if (reason === "slack_bot_unknown") return t("slack.error.botUnknown");
     if (reason === "external_shared_channel")
       return t("agentSlack.listen.sharedOnly");
+    if (reason === "channel_not_shared") return t("sharedChannels.notShared");
+    if (reason === "workspace_off") return t("sharedChannels.workspaceOff");
   }
   if (
     code === "REVISION_CONFLICT" &&

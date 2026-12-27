@@ -210,6 +210,11 @@ import {
   settingsTransferJa,
   settingsTransferKo,
 } from "./settings-transfer.ts";
+import {
+  sharedChannelsEn,
+  sharedChannelsJa,
+  sharedChannelsKo,
+} from "./shared-channels.ts";
 import { shellEn, shellJa, shellKo } from "./shell.ts";
 import {
   skillLibraryEn,
@@ -909,6 +914,7 @@ describe("i18n", () => {
         skillReviewKo,
         agentSkillsKo,
         agentSlackKo,
+        sharedChannelsKo,
         skillRepositoryWaitKo,
         githubKo,
         githubDeliveriesKo,
@@ -995,6 +1001,7 @@ describe("i18n", () => {
         skillReviewJa,
         agentSkillsJa,
         agentSlackJa,
+        sharedChannelsJa,
         skillRepositoryWaitJa,
         githubJa,
         githubDeliveriesJa,
@@ -1081,6 +1088,7 @@ describe("i18n", () => {
         skillReviewEn,
         agentSkillsEn,
         agentSlackEn,
+        sharedChannelsEn,
         skillRepositoryWaitEn,
         githubEn,
         githubDeliveriesEn,
