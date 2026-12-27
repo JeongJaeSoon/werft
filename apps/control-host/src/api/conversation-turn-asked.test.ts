@@ -9,7 +9,11 @@ import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
 import { makeFixtureRelease } from "@werft-ai/db/testing/spec-pins";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
-import { createAuthorizationPolicy, SecretKey } from "@werft-ai/platform";
+import {
+  createAuthorizationPolicy,
+  SecretKey,
+  type SessionStartChannels,
+} from "@werft-ai/platform";
 import { createFakeSlackWebApi } from "@werft-ai/testkit/fakes/slack";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -60,6 +64,13 @@ const outsider = randomUUID();
 const turnIds = Object.fromEntries(
   NAMES.map((name) => [name, randomUUID()]),
 ) as Record<Name, string>;
+
+/** How Slack answers of every channel while it cannot tell of any. */
+let away: SessionStartChannels["named"] | null = null;
+const AWAY = [
+  async () => ({ name: null, is_private: true, unconfirmed: true as const }),
+  () => Promise.reject(new Error("Slack is away")),
+];
 
 let client: PGlite;
 let agentId: string;
@@ -318,13 +329,16 @@ beforeAll(async () => {
         logger,
       }),
       startChannels: {
-        named: async ({ channelId, viewerUserId }) =>
-          channelId === PUBLIC
+        named: async (question) => {
+          if (away) return away(question);
+          const { channelId, viewerUserId } = question;
+          return channelId === PUBLIC
             ? { name: "deploys", is_private: false }
             : {
                 name: viewerUserId === member ? "ops" : null,
                 is_private: true,
-              },
+              };
+        },
         botName: async () => null,
       },
       stoppedWaits: {} as never,
@@ -395,6 +409,24 @@ describe("what the list of conversation turns says was asked", () => {
     });
     expect(own.raw).not.toContain(ASKED.private);
     expect(own.raw).not.toContain(ASKED.turned);
+  });
+
+  test("[보안] while Slack can tell of no channel, no channel's words leave the server", async () => {
+    try {
+      for (away of AWAY) {
+        for (const who of ["outsider", "member", "dmPerson"] as const) {
+          const { raw } = await listed(who);
+          for (const name of NAMES) {
+            if (name !== "dm") expect(raw).not.toContain(ASKED[name]);
+          }
+        }
+        const own = await listed("dmPerson");
+        expect(own.asked.dm).toEqual(read(ASKED.dm));
+        expect(own.asked.public).toEqual(missing("withheld"));
+      }
+    } finally {
+      away = null;
+    }
   });
 
   test("[보안] neither a deleted post, a guest's nor a hidden thread's words are in anyone's list", async () => {

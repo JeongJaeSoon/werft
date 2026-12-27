@@ -61,8 +61,8 @@ export const CONVERSATION_TURN_PLACE_VALUES = ["channel", "dm"] as const;
 
 /**
  * Why a message or an answer comes with no text: not for this reader
- * (`withheld`: in the list for a channel they are not in, elsewhere from an
- * older server alone), Slack's read still on its way (`loading`), Slack could
+ * (`withheld`: in the list for a channel not confirmed to be theirs to see,
+ * elsewhere from an older server alone), Slack's read still on its way (`loading`), Slack could
  * not be read or Werft's copy is gone (`unavailable`), gone from Slack
  * (`deleted`), too far into a long thread for one read to reach, or past the
  * threads one page of the list reads (`not_loaded`).

@@ -37,6 +37,8 @@ import { NOT_FOUND } from "./service-errors.ts";
 export type StoredConversationTurn = {
   item: Omit<ConversationTurnItem, "withheld">;
   conversationId: string;
+  /** The channel it is in, whether or not it has a thread; null for a DM. */
+  channelId: string | null;
 };
 
 /** One turn with where the message it answered is, still without any text. */
@@ -167,10 +169,8 @@ export function createConversationTurnListService(deps: {
   ) =>
     deps.channels(
       caller,
-      rows.map(({ item }) =>
-        item.place === "channel" && item.slack_thread !== null
-          ? { agentId, channelId: item.slack_thread.channel_id }
-          : null,
+      rows.map(({ channelId }) =>
+        channelId === null ? null : { agentId, channelId },
       ),
     );
 
@@ -199,7 +199,7 @@ export function createConversationTurnListService(deps: {
       const askedOf = await askedTexts(
         caller.ownerId,
         agentId,
-        page.items.filter((_row, index) => !unseen(channels[index] ?? null)),
+        page.items.filter((row, index) => tells(row, channels[index] ?? null)),
       );
       return {
         items: page.items.map((row, index) => ({
@@ -527,6 +527,15 @@ function firstPart(text: string): string {
     ? characters.join("")
     : `${characters.slice(0, FIRST_PART_CHARACTERS).join("").trimEnd()}…`;
 }
+
+/**
+ * Whether the reader is told what was said in a turn they may view: in a DM,
+ * and in a channel confirmed to be one they may see now.
+ */
+const tells = (
+  { item }: StoredConversationTurn,
+  channel: SlackStartChannel | null,
+) => item.place === "dm" || (channel !== null && channel.name !== null);
 
 /** A private channel the reader is not in: neither its name nor its id goes. */
 const unseen = (channel: SlackStartChannel | null) =>

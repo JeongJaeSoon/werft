@@ -211,6 +211,7 @@ const turnRows = (where: SQL, tail: SQL) => sql`
 function storedOf(row: PageRow): StoredConversationTurn {
   return {
     conversationId: row.conversation_id,
+    channelId: row.conversation_kind === "dm" ? null : row.channel_id,
     item: {
       id: row.id,
       started_at: iso(row.created_at),

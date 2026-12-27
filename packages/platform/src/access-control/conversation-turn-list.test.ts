@@ -231,6 +231,7 @@ function turnRow(conversationId: string): StoredConversationTurnDetail {
   };
   return {
     conversationId,
+    channelId: conversationId === DM ? null : channelId,
     item: {
       id,
       started_at: "2026-12-07T05:00:00.000Z",
@@ -549,7 +550,7 @@ describe("which turns are there, by who reads them", () => {
   });
 
   test("a turn names its channel as a session does, and a DM's names none", async () => {
-    const { list } = world();
+    const { list, rows } = world();
     const placesOf = async (who: Who) =>
       (
         await list.listConversationTurns(caller(who), AGENT, { limit: 50 })
@@ -561,6 +562,10 @@ describe("which turns are there, by who reads them", () => {
       [{ name: "secret-ops", is_private: true }, true],
     ]);
     expect(await placesOf("self")).toEqual([open, [null, true]]);
+    // One in no thread yet is in its channel all the same.
+    const row = rows.get(PUBLIC) as StoredConversationTurnDetail;
+    rows.set(PUBLIC, { ...row, item: { ...row.item, slack_thread: null } });
+    expect(await placesOf("admin")).toEqual([[open[0], false]]);
   });
 
   test("[보안] of a private channel the reader is not in, neither its name nor its id is told, in the list or by id", async () => {
@@ -598,7 +603,7 @@ describe("which turns are there, by who reads them", () => {
     }
   });
 
-  test("a channel Slack can say nothing of keeps its thread and has no name", async () => {
+  test("a channel Slack can say nothing of keeps its thread, and has neither a name nor what was asked", async () => {
     for (const named of [
       async () => ({
         name: null,
@@ -613,7 +618,11 @@ describe("which turns are there, by who reads them", () => {
         { limit: 50 },
       );
       expect(items).toMatchObject([
-        { slack_channel: null, slack_thread: { channel_id: "C0PUBLIC" } },
+        {
+          slack_channel: null,
+          slack_thread: { channel_id: "C0PUBLIC" },
+          asked: { body: null, body_state: "withheld" },
+        },
       ]);
     }
   });
