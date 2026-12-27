@@ -1018,7 +1018,7 @@ describe("성과 규칙", () => {
         .getAttribute("aria-checked"),
     ).toBe("true");
     const foot = within(editor).getByText(/생깁니다/);
-    expect(foot.textContent).toBe("저장하면 v2 버전이 생깁니다.");
+    expect(foot.textContent).toBe("저장하면 새 버전(v2)이 생깁니다.");
 
     const definition = within(editor).getByRole("textbox", {
       name: "성과 정의",
@@ -1660,7 +1660,7 @@ describe("성과 규칙", () => {
       within(dialog).getByRole("button", { name: "luna-a 사용 중지" }),
     );
     const confirm = await screen.findByRole("dialog", {
-      name: "luna-a 항목을 사용 중지할까요?",
+      name: "luna-a 연결을 사용 중지할까요?",
     });
     await user.click(
       within(confirm).getByRole("button", { name: "사용 중지" }),

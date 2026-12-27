@@ -6,16 +6,18 @@ import {
   budgetZeroNotice,
   costUsdSchema,
   DEFAULT_USER_LOCALE,
-  egressDeniedText,
   eventText,
   eventToolCall,
   finalReplyText,
   inBudgetTimeZone,
   isLostWorkerTurnReason,
-  ownAccountsUnusedText,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
+  type SlackSaid,
   slackMirrorCorrelationIdSchema,
+  slackNoticeMayFallToThread,
+  slackNoticeSaid,
+  slackNoticeShown,
   slackNoticeText,
   TURN_STALLED_REASON,
   TURN_STORAGE_UNAVAILABLE_REASON,
@@ -24,7 +26,7 @@ import {
 } from "@werft-ai/contracts";
 import type {
   SurfaceAfterTurnReply,
-  SurfaceCapacityWait,
+  SurfaceLateStart,
   SurfaceOutboxBody,
   SurfaceOutboxDue,
   SurfaceOutboxEntry,
@@ -36,7 +38,11 @@ import type {
   SurfaceWorkReportDue,
   UnmirroredWebInput,
 } from "@werft-ai/platform";
-import { askAgainAfter, wentOnFromSaveText } from "@werft-ai/platform";
+import {
+  askAgainAfter,
+  asWerftNotice,
+  surfaceEveryoneRow,
+} from "@werft-ai/platform";
 import {
   SlackApiError,
   type SlackDirectMessageApi,
@@ -52,6 +58,7 @@ import { slackHideBlocks } from "./slack-hide-ask.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import type {
   SlackNoticeSink,
+  SlackThreadNoticeEntry,
   SlackThreadNoticeRecord,
 } from "./slack-notice-sink.ts";
 import {
@@ -59,9 +66,9 @@ import {
   sessionUrl,
   slackInstructionSender,
   slackOutboxGuard,
-  slackWerftNoticeLine,
 } from "./slack-outbox-render.ts";
 import { slackProgressBody } from "./slack-progress-message.ts";
+import { slackPromptSays } from "./slack-prompt-said.ts";
 import {
   consoleLink,
   escapeMrkdwn,
@@ -71,6 +78,8 @@ import {
   slackPromptMessage,
 } from "./slack-prompts.ts";
 import { slackRestartedBlocks } from "./slack-restart-notice.ts";
+import { slackTurnFacts, withSlackFacts } from "./slack-turn-facts.ts";
+import { slackWerftSaid } from "./slack-werft-said.ts";
 
 /** Enqueues the instructions sent from the web or the API, once each. */
 export async function enqueueSlackInstructions(deps: {
@@ -263,26 +272,26 @@ export function slackTurnDedupeKey(
  * other calls holding it, with no amount; else whose limit it is. A refusal
  * an older image kept has no cost and reads as the limit reached.
  */
-function budgetRefusalText(
+function budgetRefusalSaid(
   locale: UserLocale,
   refusal: NonNullable<SurfaceUnansweredTurn["budgetRefusal"]>,
   /** Who reads a refusal over no budget; null outside the workspace. */
   zeroReader: BudgetZeroReader | null,
   /** Whether the thread may be told why the budget refused. */
   tellable: boolean,
-): string {
+): SlackSaid {
   if (refusal.zero) {
-    return slackNoticeText(locale, budgetZeroNotice(zeroReader));
+    return slackNoticeSaid(locale, budgetZeroNotice(zeroReader));
   }
-  if (!tellable) return SLACK_NOTICE_MESSAGES[locale].budgetUntold;
+  if (!tellable) return slackNoticeSaid(locale, { message: "budgetUntold" });
   const message = costUsdSchema.safeParse(refusal.reserveCost).success
     ? budgetReserveNotice(tellable, false, refusal.held)
     : BUDGET_ACCOUNT_NOTICE[refusal.owner];
-  return inBudgetTimeZone(
-    SLACK_NOTICE_MESSAGES[locale][message],
-    refusal.timeZone,
-    refusal.liftsOn,
-  );
+  const { tells, text } = slackNoticeSaid(locale, { message });
+  return {
+    tells,
+    text: inBudgetTimeZone(text, refusal.timeZone, refusal.liftsOn),
+  };
 }
 
 export function slackPromptDedupeKey(
@@ -391,7 +400,7 @@ export function createOutboxSlackNoticeSink(
         })) ??
         DEFAULT_USER_LOCALE;
       const {
-        message: _message,
+        message: tells,
         count: _count,
         time: _time,
         ...link
@@ -401,24 +410,36 @@ export function createOutboxSlackNoticeSink(
         notice.notice,
         notice.threadTs,
       );
-      await outbox.enqueue({
+      const place = {
         workspaceId: notice.workspaceId,
         agentId: notice.agentId,
         appId: notice.slackAppId,
         installationId: notice.installationId,
-        kind: "notice",
         channelId: notice.channelId,
         threadTs: notice.threadTs,
-        surfaceUserId: notice.slackUserId,
         sessionId: null,
         sessionLinkId: null,
+      };
+      const everyone = surfaceEveryoneRow({
+        ...place,
+        body: { tells, locale, ...underStop(notice) },
+        dedupeKey: notice.onceKey,
+      });
+      if (everyone !== null) await outbox.enqueue(everyone);
+      await outbox.enqueue({
+        ...place,
+        kind: "notice",
+        surfaceUserId: notice.slackUserId,
         body: {
+          tells,
           text: noticeLines(locale, notice),
           locale,
           ...underStop(notice),
           ...link,
           ...(hideBlocks === undefined ? {} : { blocks: hideBlocks }),
-          ...(notice.threadIfRefused ? { thread_if_refused: true } : {}),
+          ...(notice.threadIfRefused && slackNoticeMayFallToThread(tells)
+            ? { thread_if_refused: true }
+            : {}),
           ...(notice.aloneInChannel ? { alone_in_channel: true } : {}),
         },
         dedupeKey: notice.unlessThreadLine
@@ -442,13 +463,8 @@ export function createOutboxSlackNoticeSink(
 export function slackThreadNoticeEntry(
   notice: SlackThreadNoticeRecord,
   locale: UserLocale,
-): SurfaceOutboxEntry {
-  const {
-    message: _message,
-    count: _count,
-    time: _time,
-    ...link
-  } = notice.notice;
+): SlackThreadNoticeEntry {
+  const { message: tells, count: _count, time: _time, ...link } = notice.notice;
   const text = noticeLines(locale, notice);
   // A connect card: the words over [connectInConsole]. Without a link it is
   // safe to show, the words go as the thread's line.
@@ -458,12 +474,12 @@ export function slackThreadNoticeEntry(
   const card =
     button !== undefined
       ? [
-          { type: "section", text: plain(text) },
+          ...(slackWerftSaid(tells, escapeMrkdwn(text)) ?? []),
           { type: "actions", elements: [button] },
         ]
       : notice.restarted?.items.length
         ? [
-            slackWerftNoticeLine(text, locale),
+            ...(slackWerftSaid(tells, text) ?? []),
             ...slackRestartedBlocks(locale, notice.restarted),
           ]
         : null;
@@ -479,6 +495,7 @@ export function slackThreadNoticeEntry(
     sessionId: notice.sessionId,
     sessionLinkId: notice.sessionLinkId,
     body: {
+      tells,
       text,
       locale,
       ...underStop(notice),
@@ -497,7 +514,7 @@ export function slackThreadNoticeEntry(
   };
 }
 
-/** How long a worker waits for room before its thread hears of it. */
+/** How long a worker waits for room before a progress message says so. */
 export const SLACK_CAPACITY_WAIT_NOTICE_MS = 30_000;
 
 /** A progress link's one progress message, for the task's whole life. */
@@ -518,7 +535,7 @@ export function slackProgressDedupeKey(
  * Puts up, or updates, each progress link's progress message when what it
  * should show changed: the first update posts it in the link's thread, the
  * start notice of the work, and later ones edit it in place, which notifies
- * no one. A worker's wait for room shows there instead of its own notice.
+ * no one. A late start shows there instead of in a line of its own.
  */
 export async function enqueueSlackProgress(deps: {
   outbox: Pick<SurfaceOutboxDue, "progressDue"> &
@@ -658,6 +675,7 @@ export async function enqueueSlackWorkReports(deps: {
       sessionId: row.sessionId,
       sessionLinkId: row.sessionLinkId,
       body: {
+        tells: WORK_REPORT_MESSAGES[row.report],
         // The allowlist lets the mention through; the text has to hold it.
         text: `${asker === null ? "" : `${mention(asker)} `}${SLACK_NOTICE_MESSAGES[locale][WORK_REPORT_MESSAGES[row.report]]}`,
         locale,
@@ -678,84 +696,58 @@ export async function enqueueSlackWorkReports(deps: {
   });
 }
 
-/** One notice per thread per launch that waits: a wait is told once. */
-export function slackCapacityWaitDedupeKey(
-  sessionLinkId: string,
-  executionId: string,
-  generation: number,
-): string {
-  return `capacity_wait:${sessionLinkId}:${executionId}:${generation}`;
-}
+const lateStartRow = (start: SurfaceLateStart) => ({
+  kind: "progress" as const,
+  dedupeKey: start.over ? `${start.lineKey}:over` : start.lineKey,
+  progressKey: start.lineKey,
+});
 
 /**
- * Tells each thread, once, that its session's worker waits for room. Nothing
- * says when room is found; if none is, the failed turns' notice says so.
+ * Tells each thread, once, that what a person asked for there starts late, and
+ * takes the line down once it started or never will. The removal names no
+ * session, so a mute or a closed thread since leaves no such line up.
  */
-export async function enqueueSlackCapacityWaits(deps: {
-  outbox: Pick<SurfaceOutboxDue, "capacityWaits"> &
+export async function enqueueSlackLateStarts(deps: {
+  outbox: Pick<SurfaceOutboxDue, "lateStarts"> &
     Pick<SurfaceOutboxWriter, "enqueue">;
   each?: SlackEnqueueEach;
   consoleOrigin: string | null;
   limit: number;
 }): Promise<number> {
-  const capacityWaits = deps.outbox.capacityWaits;
-  if (capacityWaits === undefined) return 0;
-  const keyOf = (wait: SurfaceCapacityWait) =>
-    slackCapacityWaitDedupeKey(
-      wait.sessionLinkId,
-      wait.executionId,
-      wait.generation,
-    );
-  const put = async (wait: SurfaceCapacityWait) => {
-    const link_url = sessionUrl(deps.consoleOrigin, wait.sessionId);
-    const locale = wait.locale ?? DEFAULT_USER_LOCALE;
+  const lateStarts = deps.outbox.lateStarts;
+  if (lateStarts === undefined) return 0;
+  const put = async (start: SurfaceLateStart) => {
+    const link_url = sessionUrl(deps.consoleOrigin, start.sessionId);
+    const locale = start.locale ?? DEFAULT_USER_LOCALE;
     await deps.outbox.enqueue({
-      workspaceId: wait.workspaceId,
-      agentId: wait.agentId,
-      appId: wait.slackAppId,
-      installationId: wait.installationId,
-      // A thread notice for everyone there, like a failed turn's.
-      kind: "failure_notice",
-      channelId: wait.channelId,
-      threadTs: wait.threadTs,
+      ...lateStartRow(start),
+      workspaceId: start.workspaceId,
+      agentId: start.agentId,
+      appId: start.slackAppId,
+      installationId: start.installationId,
+      channelId: start.channelId,
+      threadTs: start.threadTs,
       surfaceUserId: null,
-      sessionId: wait.sessionId,
-      sessionLinkId: wait.sessionLinkId,
-      body: {
-        text: SLACK_NOTICE_MESSAGES[locale].capacityWait,
+      ...(start.over
+        ? { sessionId: null, sessionLinkId: null }
+        : { sessionId: start.sessionId, sessionLinkId: start.sessionLinkId }),
+      body: asWerftNotice({
+        ...slackNoticeSaid(locale, { message: "startLate" }),
         locale,
         ...(link_url === undefined ? {} : { link_url }),
-      },
-      dedupeKey: keyOf(wait),
+        ...(start.over ? { remove_post: true } : {}),
+      }),
     });
     return true;
   };
   return (deps.each ?? enqueueEachOrThrow)({
-    name: "capacity_waits",
+    name: "late_starts",
     limit: deps.limit,
-    read: (limit) =>
-      capacityWaits.call(deps.outbox, limit, SLACK_CAPACITY_WAIT_NOTICE_MS),
-    endsAs: (wait) =>
-      endedRow(wait, { kind: "failure_notice", dedupeKey: keyOf(wait) }),
+    read: (limit) => lateStarts.call(deps.outbox, limit),
+    endsAs: (start) => endedRow(start, lateStartRow(start)),
     put,
   });
 }
-
-// Where a person signs in to the accounts of their own.
-const ownAccountsUrl = (consoleOrigin: string | null) =>
-  consoleOrigin === null
-    ? undefined
-    : new URL("/account#linked-accounts", consoleOrigin).toString();
-
-// The agent's connections tab, where its admin sees blocked addresses and
-// asks for them.
-const agentAccessUrl = (consoleOrigin: string | null, agentId: string) =>
-  consoleOrigin === null
-    ? undefined
-    : new URL(
-        `/agents/${encodeURIComponent(agentId)}?tab=connect#con-addr`,
-        consoleOrigin,
-      ).toString();
 
 /**
  * A cut-off turn's notice with whose routine's run it was, after the
@@ -775,6 +767,8 @@ function withOutsideRoutine(
   const line = routine.name === null ? whose : `'${routine.name}' · ${whose}`;
   const [happened, ...rest] = notice.blocks;
   return {
+    tells:
+      routine.by === "guest" ? "cutRoutineOfGuest" : "cutRoutineUnconfirmed",
     // Read as mrkdwn, unlike the plain block: a routine's name is a person's.
     text: `${notice.text}\n${escapeMrkdwn(line)}`,
     blocks: [happened, { type: "section", text: plain(line) }, ...rest],
@@ -833,13 +827,21 @@ export async function enqueueSlackTurnAnswers(deps: {
       turn.state === "completed" || ownershipLost || startFresh
         ? null
         : (turn.sessionLimit ?? null);
-    // A budget account's later refusal goes to the person who asked alone;
-    // the first, and every one in a direct message, to the thread.
+    const refused =
+      refusal == null
+        ? null
+        : budgetRefusalSaid(
+            locale,
+            refusal,
+            turn.budgetZeroReader ?? null,
+            turn.budgetTellable ?? false,
+          );
+    // What only the person who asked is told goes to them alone, but in a
+    // direct message, and where Slack has no account of theirs.
     const alone =
-      refusal != null &&
-      (!refusal.first || refusal.zero === true) &&
-      !turn.channelId.startsWith("D") &&
-      turn.requesterSlackUserId !== null
+      refused !== null &&
+      slackNoticeShown(refused.tells).to === "one" &&
+      !turn.channelId.startsWith("D")
         ? turn.requesterSlackUserId
         : null;
     // A cut-off turn the platform runs again by itself says only that, once:
@@ -878,112 +880,45 @@ export async function enqueueSlackTurnAnswers(deps: {
         : undefined;
     const answer =
       turn.state === "completed" ? finalReplyText(turn.events) : "";
-    const text =
+    const notice = (message: SlackNoticeMessage) =>
+      slackNoticeSaid(locale, { message });
+    /** What Werft says in an answer's place; null for an answer. */
+    const said: SlackSaid | null =
       turn.state === "completed"
-        ? answer || SLACK_OUTBOX_MESSAGES[locale].emptyReply
+        ? answer !== ""
+          ? null
+          : {
+              tells: "answer.empty",
+              text: SLACK_OUTBOX_MESSAGES[locale].emptyReply,
+            }
         : retrying
-          ? SLACK_NOTICE_MESSAGES[locale].cutTurnRetrying
+          ? notice("cutTurnRetrying")
           : card !== null
-            ? card.text
+            ? { tells: card.tells, text: card.text }
             : startFresh
-              ? SLACK_NOTICE_MESSAGES[locale].startFresh
-              : refusal != null
-                ? budgetRefusalText(
-                    locale,
-                    refusal,
-                    turn.budgetZeroReader ?? null,
-                    turn.budgetTellable ?? false,
-                  )
+              ? notice("startFresh")
+              : refused !== null
+                ? refused
                 : sessionLimit !== null
-                  ? SLACK_NOTICE_MESSAGES[locale][
+                  ? notice(
                       sessionLimit === "spend"
                         ? "sessionLimitSpend"
-                        : "sessionLimitUnknownPrice"
-                    ]
+                        : "sessionLimitUnknownPrice",
+                    )
                   : turn.terminalReason === "no_capacity"
-                    ? SLACK_NOTICE_MESSAGES[locale][
-                        turn.sessionPaused ? "noCapacityPaused" : "noCapacity"
-                      ]
+                    ? notice(
+                        turn.sessionPaused ? "noCapacityPaused" : "noCapacity",
+                      )
                     : turn.terminalReason === TURN_TOOL_CALL_LIMIT_REASON
-                      ? SLACK_NOTICE_MESSAGES[locale].toolCallLimit
+                      ? notice("toolCallLimit")
                       : turn.terminalReason === TURN_STALLED_REASON
-                        ? SLACK_NOTICE_MESSAGES[locale].turnStalled
-                        : SLACK_NOTICE_MESSAGES[locale].failed;
-    // Said once: in a channel to the person who asked alone, and of a turn
-    // no one asked for only in the session's record; in a direct message,
-    // where no one else reads, under the turn's own answer.
-    const skipped =
-      turn.workspaceToolsSkipped == null ||
-      card !== null ||
-      retrying ||
-      alone !== null
-        ? null
-        : SLACK_NOTICE_MESSAGES[locale][
-            (
-              {
-                shared_channel: "workspaceToolsSharedChannel",
-                requester: "workspaceToolsRequester",
-                unconfirmed: "workspaceToolsUnconfirmed",
-                earlier_requester: "workspaceToolsEarlierRequester",
-                agent_turn: "workspaceToolsAgentTurn",
-              } as const
-            )[turn.workspaceToolsSkipped]
-          ];
-    const githubRefused =
-      turn.githubRefused !== true || card !== null || retrying || alone !== null
-        ? null
-        : SLACK_NOTICE_MESSAGES[locale].githubRefused;
-    const otherAccount =
-      !turn.ownAccountsUnused?.length ||
-      card !== null ||
-      retrying ||
-      alone !== null
-        ? null
-        : ownAccountsUnusedText(
-            locale,
-            turn.ownAccountsUnused,
-            ownAccountsUrl(deps.consoleOrigin),
-          );
-    const blocked =
-      !turn.egressDenied?.length || card !== null || retrying || alone !== null
-        ? null
-        : turn.egressDenied;
-    const addresses =
-      blocked === null || turn.egressWithheld
-        ? null
-        : egressDeniedText(
-            locale,
-            blocked,
-            agentAccessUrl(deps.consoleOrigin, turn.agentId),
-          );
-    const direct = turn.channelId.startsWith("D");
-    const denied =
-      blocked === null
-        ? null
-        : direct && addresses !== null
-          ? addresses
-          : SLACK_NOTICE_MESSAGES[locale].egressDeniedWithheld;
-    const unused = [skipped, githubRefused, otherAccount].filter(
-      (line) => line !== null,
-    );
-    const below = [...(direct ? unused : []), denied].filter(
-      (line) => line !== null,
-    );
-    // The first answer after an attempt that gave none, or after the session
-    // went back to its last save, says so once, first.
-    const above =
-      turn.state !== "completed" || turn.startedOver == null
-        ? turn.state === "completed" && turn.wentOnFrom !== undefined
-          ? [wentOnFromSaveText(locale, turn.wentOnFrom)]
-          : []
-        : [
-            [
-              SLACK_NOTICE_MESSAGES[locale].startedFresh,
-              ...(turn.startedOver.outsideUnknown
-                ? [SLACK_NOTICE_MESSAGES[locale].startedFreshOutsideUnknown]
-                : []),
-            ].join(locale === "ja" ? "" : " "),
-          ];
+                        ? notice("turnStalled")
+                        : notice("failed");
+    const text = said?.text ?? answer;
+    const facts =
+      card !== null || retrying || alone !== null
+        ? { under: [], alone: [] }
+        : slackTurnFacts(turn, locale, deps.consoleOrigin);
     const called =
       turn.state === "completed" &&
       turn.endsWait === true &&
@@ -1000,49 +935,61 @@ export async function enqueueSlackTurnAnswers(deps: {
       sessionId: turn.sessionId,
       sessionLinkId: turn.sessionLinkId,
     };
+    const body = {
+      ...withSlackFacts(`${called}${text}`, facts.under),
+      locale,
+      ...(link_url === undefined ? {} : { link_url }),
+      ...(budgetUrl === undefined ? {} : { link_url: budgetUrl }),
+      ...(card === null ? {} : { blocks: card.blocks }),
+      ...(retrying ? { progress_only: true as const } : {}),
+      // Nothing is asked of whoever asked while the turn runs again.
+      ...(turn.requesterSlackUserId === null || alone !== null || retrying
+        ? {}
+        : { mention_user_ids: [turn.requesterSlackUserId] }),
+    };
+    const dedupeKey = slackTurnDedupeKey(
+      turn.state,
+      turn.sessionLinkId,
+      turn.turnId,
+    );
+    const everyone =
+      alone === null || said === null
+        ? null
+        : surfaceEveryoneRow({
+            ...place,
+            body: { tells: said.tells, locale },
+            dedupeKey,
+          });
+    // Before the turn counts as answered: a pass that fails between the two
+    // writes both again.
+    if (everyone !== null) await deps.outbox.enqueue(everyone);
     await deps.outbox.enqueue({
       ...place,
-      kind:
-        turn.state === "completed"
-          ? "reply"
-          : alone === null
-            ? "failure_notice"
-            : "notice",
+      ...(said === null
+        ? { kind: "reply", body }
+        : turn.state === "completed"
+          ? // No answer to show: the line in its place is Werft's own.
+            {
+              kind: "reply",
+              body: asWerftNotice({ ...body, tells: said.tells }),
+            }
+          : {
+              kind: alone === null ? "failure_notice" : "notice",
+              body: { ...body, tells: said.tells },
+            }),
       surfaceUserId: alone,
-      body: {
-        text: `${called}${[...above, text, ...below].join("\n\n")}`,
-        ...(below.length === 0 ? {} : { tail: below.join("\n\n") }),
-        // In a channel the addresses are the only line below an answer.
-        ...(direct || addresses === null ? {} : { for_members: addresses }),
-        locale,
-        ...(link_url === undefined ? {} : { link_url }),
-        ...(budgetUrl === undefined ? {} : { link_url: budgetUrl }),
-        ...(card === null ? {} : { blocks: card.blocks }),
-        ...(retrying ? { progress_only: true as const } : {}),
-        // Nothing is asked of whoever asked while the turn runs again.
-        ...(turn.requesterSlackUserId === null || alone !== null || retrying
-          ? {}
-          : { mention_user_ids: [turn.requesterSlackUserId] }),
-        // No answer to show: the line in its place is Werft's own.
-        ...(turn.state === "completed" && answer === ""
-          ? { look: "notice" as const }
-          : {}),
-      },
-      dedupeKey: slackTurnDedupeKey(
-        turn.state,
-        turn.sessionLinkId,
-        turn.turnId,
-      ),
+      dedupeKey,
       sources: turn.sources,
       sourcesTurn: turn.turnId,
     });
-    if (unused.length > 0 && !direct && turn.requesterSlackUserId !== null) {
+    const first = facts.alone[0]?.tells;
+    if (first != null) {
       const dedupeKey = `workspace_tools:${turn.sessionLinkId}:${turn.turnId}`;
       notes.set(dedupeKey, {
         ...place,
         kind: "notice",
         surfaceUserId: turn.requesterSlackUserId,
-        body: { text: unused.join("\n\n"), locale },
+        body: { tells: first, ...withSlackFacts("", facts.alone), locale },
         dedupeKey,
       });
       await putNotes();
@@ -1226,6 +1173,7 @@ export async function enqueueSlackPrompts(deps: {
         text: message.text,
         locale,
         blocks: message.blocks,
+        ...slackPromptSays(row.prompt),
         ...(link_url === undefined ? {} : { link_url }),
         ...(mentionUserIds.length === 0
           ? {}

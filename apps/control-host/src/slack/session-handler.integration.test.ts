@@ -6271,6 +6271,7 @@ describe.each(ENGINES)(
         const lines = await undelivered();
         expect(lines).toHaveLength(1);
         expect(lines[0]).toMatchObject({
+          tells: "replyUndelivered",
           mention_user_ids: ["U0ONE", "U0TWO"],
           text: expect.stringContaining("<@U0ONE> <@U0TWO>"),
         });
@@ -8171,6 +8172,7 @@ describe.each(ENGINES)(
             "D0OWNER",
             "100.000100",
             {
+              tells: "threadMovedOn",
               text: en.threadMovedOn,
               locale: "en",
               under_stop: "goes",
@@ -8204,6 +8206,7 @@ describe.each(ENGINES)(
             "D0OWNER",
             "100.000100",
             {
+              tells: "threadMovedOnAlone",
               text: en.threadMovedOnAlone,
               locale: "en",
               under_stop: "goes",
@@ -9115,7 +9118,7 @@ describe.each(ENGINES)(
         .filter((posted) => posted.method === "chat.postEphemeral")
         .map((posted) => [posted.userId, posted.threadTs, posted.text]);
 
-    test("with no runtime a mention waits 2 min in its queue, then ends once on the line to its caller that it cannot be answered: no late, retry or failure line, no second try, its thread set back once", async () => {
+    test("with no runtime a mention waits 2 min in its queue, then ends once on the thread's line that it cannot be answered: no late, retry or failure line, no second try, its thread set back once", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
@@ -9161,10 +9164,10 @@ describe.each(ENGINES)(
       );
       slack.messages.length = 0;
       await sendOutbox();
-      expect(postsIn("100.000100")).toEqual([]);
-      expect(toldAlone()).toEqual([
-        [PERSON, null, line(SLACK_NOTICE_MESSAGES.en.mentionExpired)],
+      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
+        line(SLACK_NOTICE_MESSAGES.en.mentionExpiredShort),
       ]);
+      expect(toldAlone()).toEqual([]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
     });
 
@@ -9185,10 +9188,11 @@ describe.each(ENGINES)(
       slack.messages.length = 0;
       await sendOutbox();
       const posts = postsIn("100.000100").map((post) => post.text);
-      expect(posts).toEqual([line(SLACK_NOTICE_MESSAGES.en.mentionWaiting)]);
-      expect(toldAlone().map((told) => told[2])).toEqual([
-        line(SLACK_NOTICE_MESSAGES.en.mentionExpired),
+      expect(posts).toEqual([
+        line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
+        line(SLACK_NOTICE_MESSAGES.en.mentionExpiredShort),
       ]);
+      expect(toldAlone()).toEqual([]);
     });
 
     test("a runtime back 1 min 50 s after a mention came in takes it: its answer, and no line that it cannot be answered", async () => {
@@ -9235,13 +9239,18 @@ describe.each(ENGINES)(
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
     });
 
-    test("a mention still waiting 2 min after it came in is told once it runs late, two passes at once or not; once a runtime takes it, once that it is picked up, then its answer", async () => {
+    test("a mention still waiting 2 min after it came in is told once it runs late, two passes at once or not, in the line that said it waits; the line goes once its answer is there", async () => {
       await runtimeThere();
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
       const start = await cameIn(fixture);
       await endings(new Date(start + MENTION_TURN_WAIT_LINE_MS + 100));
+      for (const seen of [slack.messages, slack.updates, slack.deletions]) {
+        seen.length = 0;
+      }
+      await sendOutbox();
+      const waitingTs = postsIn("100.000100")[0]?.ts ?? "";
       expect(
         await endings(new Date(start + MENTION_TURN_LATE_LINE_MS - 1_000)),
       ).toMatchObject({ waiting: 0, late: 0 });
@@ -9254,7 +9263,7 @@ describe.each(ENGINES)(
       const passes = await Promise.all([endings(late), endings(late)]);
       expect(passes.map((pass) => pass.late).sort()).toEqual([0, 1]);
       expect(await endings(new Date(late.getTime() + MINUTE_MS))).toMatchObject(
-        { late: 0, resumed: 0, gaveUp: 0 },
+        { late: 0, gaveUp: 0 },
       );
 
       const back = new Date(late.getTime() + 2 * MINUTE_MS);
@@ -9264,8 +9273,7 @@ describe.each(ENGINES)(
         leaseMs: CONVERSATION_TURN_LEASE_MS,
       });
       if (turn === null) throw new Error("the waiting mention was not taken");
-      const taken = await Promise.all([endings(back), endings(back)]);
-      expect(taken.map((pass) => pass.resumed).sort()).toEqual([0, 1]);
+      await sendOutbox();
       expect(await decide(turn, "Here it is.")).toMatchObject({
         outcome: "recorded",
       });
@@ -9281,17 +9289,21 @@ describe.each(ENGINES)(
         now: new Date(back.getTime() + 10_000),
       });
       expect(await endings(new Date(back.getTime() + MINUTE_MS))).toMatchObject(
-        { replied: 1, resumed: 0, gaveUp: 0 },
+        { replied: 1, gaveUp: 0 },
       );
 
-      slack.messages.length = 0;
+      // Past the pause between two changes of one post.
+      await db.update(schema.slackOutbox).set({ nextAttemptAt: null });
+      await db.delete(schema.slackOutboxRateBlocks);
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
         line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
-        line(SLACK_NOTICE_MESSAGES.en.mentionLate),
-        line(SLACK_NOTICE_MESSAGES.en.mentionResumed),
         expect.stringContaining("Here it is."),
       ]);
+      expect(slack.updates.map(({ ts, text }) => [ts, text])).toEqual([
+        [waitingTs, line(SLACK_NOTICE_MESSAGES.en.mentionLate)],
+      ]);
+      expect(slack.deletions.map(({ ts }) => ts)).toEqual([waitingTs]);
     });
 
     test("two passes at once write one line to call again and no next try", async () => {
@@ -9318,10 +9330,10 @@ describe.each(ENGINES)(
       ]);
       slack.messages.length = 0;
       await sendOutbox();
-      expect(postsIn("100.000100")).toEqual([]);
-      expect(toldAlone()).toEqual([
-        [PERSON, null, line(SLACK_NOTICE_MESSAGES.en.mentionExpired)],
+      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
+        line(SLACK_NOTICE_MESSAGES.en.mentionExpiredShort),
       ]);
+      expect(toldAlone()).toEqual([]);
     });
 
     // v1-b/F1: a mention's try that ends with no decision is tried again.
@@ -10164,9 +10176,12 @@ describe.each(ENGINES)(
         await endings(new Date(Date.now() + MENTION_TURN_WAIT_LINE_MS + 100)),
       ).toMatchObject({ waiting: 0 });
       slack.messages.length = 0;
+      slack.updates.length = 0;
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
         line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
+      ]);
+      expect(slack.updates.map((post) => post.text)).toEqual([
         line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
       ]);
     });
@@ -13603,7 +13618,7 @@ describe.each(ENGINES)("an emoji that asks on %s", (engine) => {
         bindings: createPostgresSurfaceBindingStore(db),
         now: () => new Date(),
         emoji: {
-          asks: { agentsIn: refused },
+          asks: { agentsIn: refused, answered: refused },
           answer: refused,
           inbox: createPostgresSlackInboundEventStore(db),
           slack: createSlackBotApi({ apiUrl: slack.url }),

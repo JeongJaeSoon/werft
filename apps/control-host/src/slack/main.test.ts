@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { slackOutboxPresentation, slackOutboxText } from "@werft-ai/chat-slack";
+import {
+  SLACK_WERFT_ICON_URL,
+  slackOutboxPresentation,
+  slackOutboxText,
+} from "@werft-ai/chat-slack";
 import { createMemorySlackNoticeSink } from "@werft-ai/chat-slack/testing/slack";
 import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
@@ -815,6 +819,7 @@ describe("tellSlackRequester", () => {
     );
     expect(told).toBe(true);
     const body = {
+      tells: "taskConnect" as const,
       text: SLACK_NOTICE_MESSAGES.en.taskConnect,
       locale: "en" as const,
       link_url,
@@ -827,7 +832,7 @@ describe("tellSlackRequester", () => {
         elements: [
           {
             type: "mrkdwn",
-            text: `ℹ️ Werft notice · ${slackOutboxText(body)}`,
+            text: `👉 ${slackOutboxText(body)}`,
             verbatim: true,
           },
         ],
@@ -841,7 +846,8 @@ describe("tellSlackRequester", () => {
         threadTs: "",
         text: slackOutboxText(body),
         blocks: notice.blocks,
-        username: "Payments Agent",
+        username: "Werft · Payments Agent",
+        iconUrl: SLACK_WERFT_ICON_URL,
       },
     ]);
   });

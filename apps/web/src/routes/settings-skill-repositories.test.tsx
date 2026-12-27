@@ -483,7 +483,10 @@ describe("스킬 저장소 추가", () => {
         json(200, detail([skill(1, "pdf"), skill(2, "docx")])),
     });
     const { user, dialog } = await open();
-    expect(dialog.textContent).toContain("추가가 곧 승인입니다.");
+    expect(dialog.textContent).toContain(
+      "스킬을 켜면 자동 검사를 통과한 버전이 어드민의 승인을 기다리고",
+    );
+    expect(dialog.textContent).not.toContain("추가가 곧 승인");
     await user.type(
       within(dialog).getByLabelText("GitHub 저장소"),
       "anthropics/skills",

@@ -1,7 +1,7 @@
 import {
   DEFAULT_USER_LOCALE,
   type RoutineNotice,
-  routineNoticeText,
+  routineNoticeSaid,
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
@@ -135,7 +135,7 @@ export function createPostgresRoutinePausedLines(
       sessionLinkId: null,
       sessionId: null,
       body: {
-        text: routineNoticeText(locale, {
+        ...routineNoticeSaid(locale, {
           kind: "paused_itself",
           name: routine.name,
           cause:
@@ -195,7 +195,7 @@ export function createPostgresRoutineRunLines(
       sessionLinkId: null,
       sessionId: null,
       body: {
-        text: routineNoticeText(locale, notice),
+        ...routineNoticeSaid(locale, notice),
         locale,
         ...work,
       },
@@ -355,7 +355,7 @@ export function createPostgresRoutineRunNotices(
         sessionLinkId: null,
         sessionId: null,
         body: {
-          text: routineNoticeText(locale, {
+          ...routineNoticeSaid(locale, {
             kind: "run_started",
             name: routine.name,
             createdBy: createdByName,

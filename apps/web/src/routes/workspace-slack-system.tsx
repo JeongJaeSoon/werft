@@ -480,6 +480,11 @@ const NOTICES = [
     who: "slackSystem.notices.hideAsked.who",
     where: "slackSystem.notices.hideAsked.where",
   },
+  {
+    what: "slackSystem.notices.approve",
+    who: "slackSystem.notices.approve.who",
+    where: "slackSystem.notices.approve.where",
+  },
 ] as const satisfies readonly Record<"what" | "who" | "where", MessageKey>[];
 
 function Notices() {

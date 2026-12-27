@@ -93,7 +93,7 @@ async function enqueue(
   channelId: string,
   more: Partial<SurfaceOutboxEntry> = {},
 ) {
-  const entry: SurfaceOutboxEntry = {
+  const entry = {
     workspaceId: WORKSPACE,
     agentId: AGENT,
     appId: APP,
@@ -107,7 +107,7 @@ async function enqueue(
     body: { text: name },
     dedupeKey: name,
     ...more,
-  };
+  } as SurfaceOutboxEntry;
   expect(await outbox().enqueue(entry)).toBe("enqueued");
 }
 

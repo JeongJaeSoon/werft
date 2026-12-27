@@ -186,6 +186,7 @@ describe("which places a look-around run read, and what its channel is told", ()
     expect(told).toEqual({
       dedupe_key: `look_around_unread:${first}`,
       body: {
+        tells: "look_around.unread",
         text: "The 'morning rounds' look-around could not look at some places. See its runs in the console",
         for_members:
           "The 'morning rounds' look-around could not look at: issues and pull requests of acme/app (GitHub refused the read)",

@@ -6,6 +6,7 @@ import {
   sessionSignalsDmKey,
   sessionSignalsDmReader,
   sessionSignalsDmText,
+  surfaceOutboxSaid,
 } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
 import { agentIdOfRelease } from "../agents/index.ts";
@@ -86,17 +87,20 @@ export async function enqueueSignalDms(
         agentId: agent.id,
         slackAppId: admin.slackAppId,
         installationId: admin.installationId,
-        kind: "agent_admin_dm",
+        ...surfaceOutboxSaid({
+          kind: "agent_admin_dm",
+          body: {
+            tells: "session.signals",
+            text: sessionSignalsDmText(locale, agent.name, openedAt, window),
+            locale,
+            ...(opens ? { session_id: sessionId } : {}),
+          },
+        }),
         channelId: admin.slackUserId,
         threadTs: "",
         slackUserId: null,
         sessionId: null,
         sessionLinkId: null,
-        body: {
-          text: sessionSignalsDmText(locale, agent.name, openedAt, window),
-          locale,
-          ...(opens ? { session_id: sessionId } : {}),
-        },
         dedupeKey: sessionSignalsDmKey(sessionId, admin.userId, openedAt),
       })
       .onConflictDoNothing({ target: slackOutbox.dedupeKey })

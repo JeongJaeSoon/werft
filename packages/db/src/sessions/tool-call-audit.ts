@@ -70,7 +70,7 @@ export async function keepToolAudits(
         })
       : undefined;
   await noteSessionSignals(tx, telling, append.session.id, {
-    refused: outcome?.notPermitted ?? 0,
+    refused: outcome?.refused ?? 0,
     masked: fresh.reduce((sum, event) => sum + (event.masked_secrets ?? 0), 0),
   });
   return outcome;
@@ -96,7 +96,7 @@ async function insertToolCallAudits(
     duplicates: 0,
     conflicts: 0,
     unverified: 0,
-    notPermitted: 0,
+    refused: 0,
   };
   if (append.reports.length === 0) return outcome;
   const { session, attemptId, turn } = append;
@@ -206,10 +206,16 @@ async function insertToolCallAudits(
     .insert(toolCallAudits)
     .values(rows)
     .onConflictDoNothing()
-    .returning({ basis: toolCallAudits.basis });
+    .returning({
+      basis: toolCallAudits.basis,
+      callKey: toolCallAudits.callKey,
+    });
   outcome.inserted = inserted.length;
-  outcome.notPermitted = inserted.filter(
-    ({ basis }) => basis === "not_permitted",
+  // A blocked call a person was asked about is counted as its request is
+  // registered, and its report carries no `classifierBlocked`.
+  outcome.refused = inserted.filter(
+    ({ basis, callKey }) =>
+      basis === "not_permitted" || fresh.get(callKey)?.classifierBlocked,
   ).length;
   return outcome;
 }

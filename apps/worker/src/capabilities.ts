@@ -104,4 +104,7 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   file_check: true,
   // takeGrant spends a grant that names a `folder` only on the call made there.
   grant_folder: true,
+  // tool-audit.ts marks the report of a call auto mode blocked, when
+  // `runtime_config.classifier_blocked` says the server takes the mark.
+  classifier_blocked: true,
 };

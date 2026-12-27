@@ -38,11 +38,9 @@ async function settleWith(
   edit: () => void = () => {},
   {
     stopped = false,
-    atWork = false,
     rendered = null,
   }: {
     stopped?: boolean;
-    atWork?: boolean;
     rendered?: SurfaceCardClaim["rendered"];
   } = {},
 ) {
@@ -62,7 +60,6 @@ async function settleWith(
       endReason,
       expiresAt: new Date("2026-10-10T03:00:00Z"),
       stopped,
-      atWork,
     }),
     beginSend: async () => new Date(0),
     finish: told("finish"),
@@ -76,6 +73,10 @@ async function settleWith(
         calls.push(["updateMessage", input]);
         edit();
       },
+      removeMessage: async (_token: string, input: unknown) => {
+        calls.push(["removeMessage", input]);
+        edit();
+      },
     } as never,
     botToken: async () => "test-credential",
     logger: { info: () => {}, warn: () => {} },
@@ -87,37 +88,25 @@ async function settleWith(
 }
 
 describe("the line of a wait in the card settle pass", () => {
-  test.each([
-    ["done", "PR #412의 CI 기다리기가 끝났어요."],
-    ["cancelled_by_person", "PR #412의 CI 기다리기를 껐어요."],
-  ] as const)(
-    "once the wait ended as %s, the same post says so, with no button",
-    async (endReason, text) => {
-      expect(await settleWith(endReason)).toEqual([
-        [
-          "updateMessage",
-          {
-            channelId: "C0ROOM1",
-            ts: "1700000000.000300",
-            text,
-            blocks: [
-              {
-                type: "context",
-                elements: [
-                  {
-                    type: "mrkdwn",
-                    text: `ℹ️ Werft 안내 · ${text}`,
-                    verbatim: true,
-                  },
-                ],
-              },
-            ],
-          },
-        ],
-        ["finish", expect.objectContaining({ rendered: "done" })],
-      ]);
+  const GONE = [
+    ["removeMessage", { channelId: "C0ROOM1", ts: "1700000000.000300" }],
+    ["finish", expect.objectContaining({ rendered: "done" })],
+  ];
+
+  test.each(["done", "cancelled_by_person", "expired"] as const)(
+    "once the wait ended as %s the post is taken down",
+    async (endReason) => {
+      expect(await settleWith(endReason)).toEqual(GONE);
     },
   );
+
+  test("a post someone took down already is as good as taken down", async () => {
+    expect(
+      await settleWith("done", () => {
+        throw new SlackApiError("chat.delete", "message_not_found", true);
+      }),
+    ).toEqual(GONE);
+  });
 
   test("while the wait is open the post is left as it is", async () => {
     expect((await settleWith(null)).map(([name]) => name)).toEqual(["skip"]);
@@ -136,17 +125,6 @@ describe("the line of a wait in the card settle pass", () => {
       button: JSON.stringify(edit.blocks).includes("wait.turn_off"),
     };
   };
-
-  test("turned off with a turn it woke at work, the post says that work goes on", async () => {
-    const calls = await settleWith("cancelled_by_person", undefined, {
-      atWork: true,
-    });
-    expect(edited(calls)).toEqual({
-      text: "PR #412의 CI 기다리기를 껐어요. 하던 일은 끝까지 해요.",
-      rendered: "done",
-      button: false,
-    });
-  });
 
   test("while an emergency stop holds the wait the same post says so, over its [Turn off]", async () => {
     const calls = await settleWith(null, undefined, { stopped: true });
@@ -168,10 +146,20 @@ describe("the line of a wait in the card settle pass", () => {
     });
   });
 
-  test("an edit Slack refuses is owed again later", async () => {
-    const calls = await settleWith("done", () => {
-      throw new SlackApiError("chat.update", "internal_error", true);
-    });
-    expect(calls.map(([name]) => name)).toEqual(["updateMessage", "defer"]);
-  });
+  test.each([
+    ["an edit", null, { stopped: true }, "updateMessage"],
+    ["a removal", "done", {}, "removeMessage"],
+  ] as const)(
+    "%s Slack refuses is owed again later",
+    async (_what, endReason, wait, method) => {
+      const calls = await settleWith(
+        endReason,
+        () => {
+          throw new SlackApiError(method, "internal_error", true);
+        },
+        wait,
+      );
+      expect(calls.map(([name]) => name)).toEqual([method, "defer"]);
+    },
+  );
 });

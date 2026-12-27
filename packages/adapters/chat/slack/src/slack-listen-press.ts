@@ -1,9 +1,9 @@
 import {
   SLACK_INTERACTION_ACTIONS,
-  SLACK_NOTICE_MESSAGES,
   type SlackBlockActionsPayload,
   type SlackNoticeMessage,
   slackListenUndoValueSchema,
+  slackNoticeSaid,
   slackProposalValueSchema,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -133,7 +133,7 @@ export function createListenPress(
       if (result.kind === "told") {
         await host.tell(
           pressed,
-          SLACK_NOTICE_MESSAGES[locale][result.message],
+          slackNoticeSaid(locale, { message: result.message }),
           result.link_url,
         );
       } else if (result.kind === "undone") {

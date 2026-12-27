@@ -60,7 +60,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" \
 | `waiting_for_slot` | 空き実行スロットがなく scheduler の列で待機 | 作業枠を待っています |
 | `waiting_after_slot_return` | 枠を譲るか返却して再び待機 | 枠を譲って再び待っています |
 
-`waiting_for_capacity` は連携する Slack スレッドに一度通知します（`progress` 報告形式では進捗メッセージを更新）。Kubernetes で 15 分間 worker Pod を配置できる node がなければスロットを返却して列の後ろに並び直し（`waiting_after_slot_return`）、`resuming` セッションはその状態のまま待って復元します。予算超過や復元延期で起動できないセッションにはスロット待機値は付かず、`waiting_for_slot`・`waiting_after_slot_return` は Slack に通知されません。
+何を待つ場合でも、Slack で人が頼んだ作業が、始められるようになってから 1 分たっても始まらなければ、そのスレッドに「開始が遅れています。準備ができしだい始めます」という一行が依頼ごとに一度投稿され、始まるか止まると削除されます。`progress` 報告形式では、新しい投稿の代わりに進捗メッセージがそう変わります。ルーティンのように人が頼んでいない作業と、前の作業や承認を待つ作業には投稿されません。Kubernetes で 15 分間 worker Pod を配置できる node がなければスロットを返却して列の後ろに並び直し（`waiting_after_slot_return`）、`resuming` セッションはその状態のまま待って復元します。予算超過や復元延期で起動できないセッションにはスロット待機値は付きません。
 
 セッション詳細の `wait_position` は待機順位です（`place: 1` が次の空きスロットを取得）。実行中セッションが最も少ない所有者が優先されるため到着順とは異なる場合があります。先頭 `counted`（50）番目まで数え、それ以降や長時間作業用の枠が埋まってスキップされたセッションは `place` または `wait_position` が `null` になります（一覧応答には含まれません）。
 

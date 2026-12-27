@@ -31,6 +31,7 @@ import {
 } from "./slack-may-tell.ts";
 import { sessionUrl } from "./slack-outbox-render.ts";
 import { SLACK_SEND_MAX_ATTEMPTS } from "./slack-send-result.ts";
+import { slackWerftSaid } from "./slack-werft-said.ts";
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
@@ -214,19 +215,24 @@ export async function postSlackSentFiles(
         const text = (["shared", "unsent", "unsure"] as const)
           .flatMap((as) => (by[as] === 0 ? [] : [says[as](by[as])]))
           .join("\n");
+        const tells =
+          by.unsent + by.unsure > 0
+            ? "answer.files_left_out"
+            : "answer.files_on_web";
         await deps.outbox.enqueue({
           ...place(answer),
           kind: "failure_notice",
           // Not the session's words, so it is not held as they are.
           sessionId: null,
           body: {
+            tells,
             text,
             locale,
             ...(link_url !== undefined && { link_url }),
             ...(link_url !== undefined &&
               by.shared > 0 && {
                 blocks: [
-                  { type: "section", text: { type: "mrkdwn", text } },
+                  ...(slackWerftSaid(tells, text) ?? []),
                   {
                     type: "actions",
                     elements: [homeLinkButton(GET_FILES[locale], link_url)],

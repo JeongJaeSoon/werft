@@ -41,10 +41,10 @@ export const skillReviewKo = {
   "skills.workspace.follows": "현재 버전 따라감",
   "skills.workspace.none": "워크스페이스 범위에는 지정하지 않았습니다.",
   "skills.reviewPage.title": "{name} {version}",
-  "skills.reviewPage.against": "앞서 승인한 {version} 버전과 비교합니다.",
+  "skills.reviewPage.against": "앞 승인 버전({version})과 비교합니다.",
   "skills.reviewPage.first":
     "앞 승인 버전이 없어 모든 파일이 새로 추가된 것으로 보입니다.",
-  "skills.reviewPage.trigger": "커밋 {commit} · {trigger}",
+  "skills.reviewPage.trigger": "커밋 {commit} · 들어온 계기: {trigger}",
   "skills.reviewPage.files": "파일 {count}개",
   "skills.reviewPage.filesDescription":
     "저장될 트리의 모든 파일입니다. scripts/ 아래 파일과 실행 비트가 있는 파일을 먼저 보입니다.",

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import {
   codeChannelId,
   SLACK_CHANNEL_THREAD_TS,
-  SLACK_NOTICE_MESSAGES,
+  slackNoticeSaid,
 } from "@werft-ai/contracts";
 import {
   CODE_CHANNEL_AUDIENCE_CODE,
@@ -222,9 +222,9 @@ describe("[보안] words of work moved to a code channel, as they are about to g
           threadTs: sent.claimed.threadTs,
           sessionId: null,
           body: {
-            text: SLACK_NOTICE_MESSAGES.en[
-              toOrigin ? "codeChannelHeldInThread" : "codeChannelHeld"
-            ],
+            ...slackNoticeSaid("en", {
+              message: toOrigin ? "codeChannelHeldInThread" : "codeChannelHeld",
+            }),
             locale: "en",
             link_url: `https://werft.example/sessions/${sent.claimed.sessionId}`,
           },

@@ -34,19 +34,19 @@ import { slackTextSections } from "./slack-sections.ts";
 // Whether each kind carries the line; a kind missing here fails the test.
 const LINE: Partial<Record<SurfaceOutboxKind, boolean>> = {
   reply: true,
-  input_notice: true,
   welcome: true,
   progress: true,
   conversation_reply: true,
   task_proposal: true,
   routine_proposal: true,
   channel_introduction: true,
-  publish_notice: true,
-  publish_dm: true,
-  finish_dm: false,
   look_around_post: true,
   look_around_proposal: true,
   thread_post: true,
+  // Werft's own cards, which name who asked and no AI.
+  input_notice: false,
+  publish_notice: false,
+  publish_dm: false,
   // Werft's own lines, shown grey with no AI line.
   notice: false,
   failure_notice: false,
@@ -60,6 +60,7 @@ const LINE: Partial<Record<SurfaceOutboxKind, boolean>> = {
   emergency_stop_notice: false,
   routine_notice: false,
   budget_notice: false,
+  finish_dm: false,
   handoff_line: false,
   // A person's own words under their name.
   instruction: false,
@@ -753,9 +754,7 @@ describe("the AI line on outbox rows", () => {
       expect(sent[0]?.blocks).toEqual([
         {
           type: "context",
-          elements: [
-            { type: "mrkdwn", text: "ℹ️ Werft 안내 · Done.", verbatim: true },
-          ],
+          elements: [{ type: "mrkdwn", text: "ℹ️ Done.", verbatim: true }],
         },
       ]);
       expect(sent[1]?.blocks).toBeUndefined();
@@ -772,9 +771,7 @@ describe("the AI line on outbox rows", () => {
     expect(said?.blocks).toEqual([
       {
         type: "context",
-        elements: [
-          { type: "mrkdwn", text: "ℹ️ Werft 안내 · Done.", verbatim: true },
-        ],
+        elements: [{ type: "mrkdwn", text: "ℹ️ Done.", verbatim: true }],
       },
     ]);
     const [answer] = await deliver(row("conversation_reply"), ADA);
@@ -800,44 +797,58 @@ describe("the AI line on outbox rows", () => {
     ).elements[0];
     expect(line?.verbatim).toBe(true);
     expect(line?.text).toBe(
-      "ℹ️ Werft notice · Pushed to #release-notes by x@ada for acme/web on " +
+      "ℹ️ Pushed to #release-notes by x@ada for acme/web on " +
         "claude-x@2026 see <https://github.com/acme/web/pull/7>",
     );
     expect(said?.text).not.toContain("@channel");
   });
 
-  // The render joins the prefix to the text: the guard reads the line as
+  // The render joins the emoji to the text: the guard reads the line as
   // Slack will, not only the text before it.
-  test("the guard reads the grey line as rendered, its prefix included", () => {
+  test("the guard reads the grey line as rendered, its emoji included", () => {
     const seen: string[] = [];
     const presentation = slackOutboxPresentation(
       row("notice", { body: { text: "Done.", locale: "en" } }),
       (text) => {
         seen.push(text);
-        return text.replace("ℹ️ ", "");
+        return text.replace("ℹ️ ", "read: ");
       },
     );
-    expect(seen).toContain("ℹ️ Werft notice · Done.");
+    expect(seen).toContain("ℹ️ Done.");
     expect(presentation).toEqual({
       kind: "blocks",
       blocks: [
         {
           type: "context",
-          elements: [
-            { type: "mrkdwn", text: "Werft notice · Done.", verbatim: true },
-          ],
+          elements: [{ type: "mrkdwn", text: "read: Done.", verbatim: true }],
         },
       ],
       fallback: true,
     });
   });
 
-  test("a failure notice's card keeps its own blocks and the AI line", async () => {
+  test("a card of Werft's keeps its own blocks and names who asked, no AI; a question is the agent's and has the AI line", async () => {
     const card = row("failure_notice", {
       body: { text: "Start fresh?", locale: "ko", blocks: CARD_BLOCKS },
     });
     const [said] = await deliver(card, ADA);
-    expect(said?.blocks).toEqual([
+    const asked = {
+      type: "context",
+      elements: [{ type: "plain_text", text: "Ada 님 요청", emoji: false }],
+    };
+    expect(said?.blocks).toEqual([...CARD_BLOCKS, asked]);
+    expect(said?.text).toBe("Start fresh?");
+    const [permission] = await deliver(row("input_notice"), ADA);
+    expect(permission?.blocks).toEqual([...CARD_BLOCKS, asked]);
+    // Nobody asked: no line at all.
+    const [unasked] = await deliver(row("input_notice"), {
+      requestedBy: null,
+    });
+    expect(unasked?.blocks).toEqual(CARD_BLOCKS);
+    const question = row("input_notice");
+    question.body = { ...question.body, from: "agent" };
+    const [put] = await deliver(question, ADA);
+    expect(put?.blocks).toEqual([
       ...CARD_BLOCKS,
       slackAiLabelBlock("ko", "Ada"),
     ]);
@@ -900,13 +911,18 @@ describe("a redrawn card", () => {
     return sent[0];
   }
 
-  test("ends with the AI line under rollout on", async () => {
+  test("ends with who asked under rollout on, as Werft's card", async () => {
     const card = await redraw(ADA);
     expect(card?.blocks).toEqual([
       ...CARD_BLOCKS,
-      slackAiLabelBlock("en", "Ada"),
+      {
+        type: "context",
+        elements: [
+          { type: "plain_text", text: "Requested by Ada", emoji: false },
+        ],
+      },
     ]);
-    expect(card?.text).toBe("Approve?\n\nAI agent · Werft");
+    expect(card?.text).toBe("Approve?");
   });
 
   test("is as before while the rollout is off or shadow", async () => {

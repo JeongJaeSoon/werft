@@ -47,7 +47,7 @@ export const ko = {
   "limits.budgetTimeZone.detail":
     "IANA 시간대 이름(예: Asia/Seoul)만 고를 수 있습니다. 이번 달은 지금 경계 그대로 셉니다.",
   "limits.budgetTimeZone.pending":
-    "{date}부터 {zone} 기준으로 달을 나눕니다. 그 전까지는 {previous} 기준입니다.",
+    "{date}부터 {zone} 시간대로 달을 나눕니다. 그 전까지는 {previous} 기준입니다.",
   "limits.budgetTimeZone.refused":
     "예산 계정이 달을 정하지 못해 모델 호출이 거절됩니다.",
   "limits.budgetTimeZone.invalid":

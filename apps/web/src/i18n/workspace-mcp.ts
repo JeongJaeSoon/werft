@@ -310,7 +310,7 @@ export const workspaceMcpKo = {
     "워크스페이스 어드민이 먼저 연결해야 쓸 수 있습니다.",
   "workspaceMcp.private.title": "사설 주소에 연결할까요?",
   "workspaceMcp.private.body":
-    "{address} 주소는 사설 네트워크에 있습니다. 연결하면 모든 에이전트가 이 서버의 도구로 사설 네트워크에 닿을 수 있습니다.",
+    "{address} 주소는 사설 네트워크에 있습니다. 연결하면 Werft가 이 서버에 에이전트의 MCP 요청과 이 서버용으로 저장한 자격 증명을 보내고, 모든 에이전트가 이 서버의 도구로 사설 네트워크에 닿을 수 있습니다. 직접 운영하는 서버인지 확인하세요.",
   "workspaceMcp.private.confirm": "사설 주소로 연결",
   "workspaceMcp.error.already_checked":
     "이미 연결을 확인한 서버입니다. 화면을 새로 고치세요.",
@@ -708,7 +708,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "A workspace manager has to connect it first.",
   "workspaceMcp.private.title": "Connect to a private address?",
   "workspaceMcp.private.body":
-    "{address} is on a private network. Once connected, every agent can reach that network through this server’s tools.",
+    "{address} is on a private network. Once connected, Werft sends this server the agents’ MCP requests and the credential stored for it, and every agent can reach that network through its tools. Make sure it is a server you run.",
   "workspaceMcp.private.confirm": "Connect to private address",
   "workspaceMcp.error.already_checked":
     "This server's connection is already checked. Reload the page.",
@@ -1114,7 +1114,7 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "先にワークスペースの管理者が接続する必要があります。",
   "workspaceMcp.private.title": "プライベートアドレスに接続しますか？",
   "workspaceMcp.private.body":
-    "{address} はプライベートネットワークにあります。接続すると、すべてのエージェントがこのサーバーのツールを通じてそのネットワークに到達できます。",
+    "{address} はプライベートネットワークにあります。接続すると、Werft はこのサーバーにエージェントの MCP リクエストとこのサーバー用に保存した認証情報を送り、すべてのエージェントがこのサーバーのツールを通じてそのネットワークに到達できます。自分で運用しているサーバーかどうかを確認してください。",
   "workspaceMcp.private.confirm": "プライベートアドレスに接続",
   "workspaceMcp.error.already_checked":
     "このサーバーの接続はすでに確認されています。ページを再読み込みしてください。",

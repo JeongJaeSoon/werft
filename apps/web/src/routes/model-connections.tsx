@@ -16,6 +16,7 @@ import {
   Button,
   Checkbox,
   Code,
+  ConfirmDialog,
   EmptyState,
   Field,
   FieldContent,
@@ -959,6 +960,18 @@ export const DECISION_KIND = "openai_decisions" satisfies ConnectionKind;
 
 const AGENT_KINDS = CONNECTION_KINDS.filter((kind) => kind !== DECISION_KIND);
 
+/**
+ * What a new connection sends. No billing: the server judges each model's
+ * charge, and an admin changes it per model afterwards.
+ */
+type NewConnection = Omit<
+  CreateSettingsConnectionRequest,
+  "acknowledge_private" | "billing" | "endpoint"
+> & {
+  readonly endpoint?: string;
+  readonly acknowledge_private?: true;
+};
+
 export function AddConnection({
   open,
   onOpenChange,
@@ -993,21 +1006,22 @@ export function AddConnection({
   const [error, setError] = useState<string | null>(null);
   // Set when a kind with no default address is submitted without one.
   const [endpointMissing, setEndpointMissing] = useState(false);
+  // The body the server last answered as private; sent again only once the
+  // person confirms, never on the screen's own guess.
+  const [privateAsk, setPrivateAsk] = useState<NewConnection | null>(null);
+  const sent = useRef<NewConnection | null>(null);
   const create = useSettingsWrite(
     "connection",
-    (
-      client,
-      // No billing: the server judges each model's charge, and an admin
-      // changes it per model afterwards.
-      body: Omit<
-        CreateSettingsConnectionRequest,
-        "acknowledge_private" | "billing" | "endpoint"
-      > & {
-        readonly endpoint?: string;
-      },
-    ) => unwrap(client.POST("/v1/installation/settings/connections", { body })),
+    (client, body: NewConnection) => {
+      sent.current = body;
+      return unwrap(
+        client.POST("/v1/installation/settings/connections", { body }),
+      );
+    },
     {
       onDone: (answer) => {
+        sent.current = null;
+        setPrivateAsk(null);
         onOpenChange(false);
         onOutcome({
           kind: "notice",
@@ -1015,7 +1029,19 @@ export function AddConnection({
         });
         onCreated?.(answer.id);
       },
-      onRefused: setError,
+      onRefused: (text, refusal) => {
+        const body = sent.current;
+        sent.current = null;
+        if (
+          body !== null &&
+          reasonCode(refusal) === "private_address_unacknowledged"
+        ) {
+          setPrivateAsk(body);
+          return;
+        }
+        setPrivateAsk(null);
+        setError(text);
+      },
     },
   );
   return (
@@ -1024,6 +1050,7 @@ export function AddConnection({
       opener={opener}
       onOpenChange={(next) => {
         setError(null);
+        setPrivateAsk(null);
         setEndpointMissing(false);
         if (!next) {
           setKind(initialKind);
@@ -1135,6 +1162,27 @@ export function AddConnection({
         </Field>
       ) : null}
       <SecretInput label={t("settings.connections.key")} />
+      <ConfirmDialog
+        open={privateAsk !== null}
+        onOpenChange={(next) => (next ? null : setPrivateAsk(null))}
+        title={t("settings.private.title")}
+        consequence={t("settings.private.body", {
+          address: privateAsk?.endpoint
+            ? new URL(privateAsk.endpoint).host
+            : "",
+        })}
+        target={
+          <Code className="wrap-anywhere">{privateAsk?.endpoint ?? ""}</Code>
+        }
+        busy={create.isPending}
+        confirmLabel={t("settings.private.confirm")}
+        cancelLabel={t("common.cancel")}
+        onConfirm={() => {
+          if (privateAsk === null) return;
+          setError(null);
+          create.mutate({ ...privateAsk, acknowledge_private: true });
+        }}
+      />
     </FormDialog>
   );
 }

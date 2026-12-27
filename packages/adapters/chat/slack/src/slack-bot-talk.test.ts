@@ -131,14 +131,12 @@ describe("a bot's mention in a thread with a session", () => {
       fallback: true,
       blocks: [
         {
-          type: "context",
-          elements: [
-            {
-              type: "mrkdwn",
-              text: "ℹ️ Werft 안내 · 사람 없이 봇과 같은 말을 되풀이하거나 진전 없이 주고받고 있어 여기서 기다려요. 사람이 이 스레드에 글을 쓰면 이어 가요",
-              verbatim: true,
-            },
-          ],
+          type: "section",
+          text: {
+            type: "mrkdwn",
+            text: "🛑 사람 없이 봇과 같은 말을 되풀이하거나 진전 없이 주고받고 있어 여기서 기다려요. 사람이 이 스레드에 글을 쓰면 이어 가요",
+            verbatim: true,
+          },
         },
       ],
     });

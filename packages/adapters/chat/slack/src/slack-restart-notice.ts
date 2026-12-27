@@ -3,6 +3,7 @@ import {
   SLACK_INTERACTION_ACTIONS,
   SLACK_RESTART_MESSAGES,
   type SlackBlockActionsPayload,
+  type SlackNoticeName,
   type SlackRearmResult,
   type SlackRearmValue,
   type SlackRestartedItem,
@@ -101,6 +102,19 @@ function redrawn(
   return changed ? blocks : null;
 }
 
+const REARM_TELLS = {
+  armed: "restart.put_back",
+  rearmed: "restart.put_back",
+  taken: "restart.under_way",
+  unlinked: "restart.link_first",
+  past: "restart.not_put_back",
+  pull_request_closed: "restart.not_put_back",
+  note_deleted: "restart.not_put_back",
+  closed: "restart.not_put_back",
+  refused: "restart.not_put_back",
+  unavailable: "restart.not_put_back",
+} as const satisfies Record<SlackRearmResult, SlackNoticeName>;
+
 /**
  * [Wait again], from the service it is pressed in: answered at once, then the
  * presser judged and the item armed as theirs, the presser alone told, and
@@ -155,7 +169,10 @@ export function createRearmPress(
       }
       await host.tell(
         pressed,
-        SLACK_RESTART_MESSAGES[locale].told[result],
+        {
+          tells: REARM_TELLS[result],
+          text: SLACK_RESTART_MESSAGES[locale].told[result],
+        },
         result === "unlinked" ? deps.connectUrl : undefined,
       );
       host.handled(agentId, host.ok(`rearm:${result}`));

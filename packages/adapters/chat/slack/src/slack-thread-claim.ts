@@ -15,6 +15,7 @@ import {
 } from "./slack-inbox.ts";
 import { withoutBotMention } from "./slack-mention.ts";
 import type { SlackThreadNoticeRecord } from "./slack-notice-sink.ts";
+import { mention } from "./slack-prompts.ts";
 import type { SlackSessionHandlerDeps } from "./slack-session-handler-deps.ts";
 
 /**
@@ -59,10 +60,7 @@ async function waitForOpening(
       ...entry,
       body: {
         ...entry.body,
-        text: replyUndeliveredText(
-          locale,
-          writers.map((writer) => `<@${writer}>`),
-        ),
+        text: replyUndeliveredText(locale, writers.map(mention)),
         mention_user_ids: writers,
       },
     }),

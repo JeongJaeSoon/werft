@@ -428,19 +428,20 @@ scene(
   },
 );
 
-scene("an invite link sent before v0.6.17 opens", async (open) => {
-  const token = `apv_${randomBytes(32).toString("base64url")}`;
-  const page = await open();
-  const { asked } = await invitePage(page);
-  await page.goto(`${site.url}/invite/${token}`);
-  await page
-    .getByRole("button", { name: authEn["invite.account.new"] })
-    .waitFor();
-  expect(new URL(page.url()).pathname).toBe("/invite");
-  const urls = asked.map((line) => line.split(" ")[0] ?? "");
-  expect(urls.length).toBeGreaterThan(1);
-  expect(urls.slice(1).filter((url) => url.includes(token)).length).toBe(0);
-});
+scene(
+  "an invite link sent before v0.6.17 says to ask for a new one",
+  async (open) => {
+    const token = `apv_${randomBytes(32).toString("base64url")}`;
+    const page = await open();
+    const { asked } = await invitePage(page);
+    await page.goto(`${site.url}/invite/${token}`);
+    await page.getByText(authEn["invite.invalid.title"]).waitFor();
+    expect(new URL(page.url()).pathname).toBe("/invite");
+    const urls = asked.map((line) => line.split(" ")[0] ?? "");
+    expect(urls.length).toBeGreaterThan(1);
+    expect(urls.slice(1).filter((url) => url.includes(token)).length).toBe(0);
+  },
+);
 
 const AXE_SCRIPT = Bun.resolveSync("axe-core/axe.min.js", import.meta.dir);
 const AXE_SCREENS = [

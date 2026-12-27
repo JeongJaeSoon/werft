@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { SLACK_INBOUND_MAX_ATTEMPTS } from "@werft-ai/contracts";
 import { SessionServiceError } from "@werft-ai/platform";
-import { slackAiLabelBlock } from "./slack-ai-label.ts";
 import { slackOwnershipLostNotice } from "./slack-prompts.ts";
 import {
   continueOnMention,
@@ -719,7 +718,7 @@ describe("continueOnMention", () => {
     expect(seen.notices).toEqual([]);
   });
 
-  test("the redrawn notice says why the turn was cut off, keeps the AI line, and links the console where there is one", async () => {
+  test("the redrawn notice says why the turn was cut off, names who asked, and links the console where there is one", async () => {
     for (const [connectUrl, link] of [
       // Only the console's origin goes into the link, no userinfo or path.
       [
@@ -745,8 +744,16 @@ describe("continueOnMention", () => {
         {
           channelId: "C0OPS",
           ts: "100.000150",
-          text: `${words.text}\n\nAI agent · Werft`,
-          blocks: [...words.blocks, slackAiLabelBlock("en", "Ada")],
+          text: words.text,
+          blocks: [
+            ...words.blocks,
+            {
+              type: "context",
+              elements: [
+                { type: "plain_text", text: "Requested by Ada", emoji: false },
+              ],
+            },
+          ],
         },
       ]);
     }

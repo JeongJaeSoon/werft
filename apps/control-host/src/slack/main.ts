@@ -2,8 +2,8 @@ import {
   type ConversationTurnId,
   DEFAULT_USER_LOCALE,
   formatSurfaceRef,
-  SLACK_NOTICE_MESSAGES,
   type SlackNotice,
+  slackNoticeSaid,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
@@ -143,7 +143,7 @@ import {
   createSlackEnqueueErrors,
   drainSlackInbox,
   drainSlackOutbox,
-  postAgentEphemeral,
+  postWerftEphemeral,
   type SlackAudienceCache,
   type SlackInboundHandler,
   type SlackInboxDrain,
@@ -635,8 +635,8 @@ export async function tellSlackRequester(
         surfaceUserId: slackUserId,
       })) ?? DEFAULT_USER_LOCALE;
     const { message, ...link } = notice;
-    const from = { botToken: token, agentId: task.agentId };
-    const sent = await postAgentEphemeral(deps, from, {
+    const from = { botToken: token, agentId: task.agentId, locale };
+    const sent = await postWerftEphemeral(deps, from, {
       channelId: task.thread.channelId,
       userId: slackUserId,
       // Asked in the channel itself: nobody has opened its thread yet.
@@ -645,7 +645,7 @@ export async function tellSlackRequester(
           ? ""
           : task.thread.threadTs,
       ...slackWerftNoticeEphemeral(
-        { text: SLACK_NOTICE_MESSAGES[locale][message], locale, ...link },
+        { ...slackNoticeSaid(locale, { message }), locale, ...link },
         task.thread.channelId,
       ),
     });

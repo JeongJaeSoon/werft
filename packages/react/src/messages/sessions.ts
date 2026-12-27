@@ -475,7 +475,7 @@ export const sessionsKo = {
     "붙인 {repository} 저장소를 이 세션이 기록한 {commit} commit으로 다시 받지 못해 붙이지 않았습니다. 에이전트가 다시 붙이면 브랜치의 지금 끝을 받습니다.",
   ...backgroundStopsKo,
   "session.event.catalogMcpSkipped":
-    "없어진 카탈로그 MCP {server} 서버는 건너뜀",
+    "없어진 카탈로그 MCP 서버({server})는 건너뜀",
   "session.event.lookAroundInterjected":
     "둘러보기 세션에 요청이 들어와, 이제부터 읽기만 하지 않는 일반 세션입니다.",
   "session.event.noApprover":

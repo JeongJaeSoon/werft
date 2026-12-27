@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import {
-  cleanupNoticeText,
+  cleanupNoticeSaid,
   DEFAULT_USER_LOCALE,
-  SLACK_NOTICE_MESSAGES,
+  slackNoticeSaid,
   TURN_EMERGENCY_STOPPED_REASON,
 } from "@werft-ai/contracts";
+import { surfaceOutboxSaid } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { hastenLinesOfSession } from "../handoffs/index.ts";
 import { slackOutbox } from "../schema.ts";
@@ -68,18 +69,22 @@ export const slackSessionCleanupNotices: SessionCleanupNotices = {
       agentId: link.agentId,
       slackAppId: link.slackAppId,
       installationId: link.installationId,
-      kind: "failure_notice",
+      ...surfaceOutboxSaid({
+        kind: "failure_notice",
+        body: {
+          ...slackNoticeSaid(locale, {
+            message: notice.task
+              ? "cleanupDeferredTask"
+              : "cleanupDeferredSession",
+          }),
+          locale,
+        },
+      }),
       channelId: link.channelId,
       threadTs: link.threadTs,
       slackUserId: null,
       sessionId: notice.sessionId,
       sessionLinkId: link.id,
-      body: {
-        text: SLACK_NOTICE_MESSAGES[locale][
-          notice.task ? "cleanupDeferredTask" : "cleanupDeferredSession"
-        ],
-        locale,
-      },
       dedupeKey: cleanupDeferredKey(sql`${notice.noticeId}`),
     });
     await wakeSlack(tx, "outbox");
@@ -96,20 +101,22 @@ export const slackSessionCleanupNotices: SessionCleanupNotices = {
       agentId: link.agentId,
       slackAppId: link.slackAppId,
       installationId: link.installationId,
-      kind: "failure_notice",
+      ...surfaceOutboxSaid({
+        kind: "failure_notice",
+        body: {
+          ...cleanupNoticeSaid(locale, {
+            task: notice.task,
+            idleDays: notice.idleDays,
+            deleteAfter: notice.deleteAfter,
+          }),
+          locale,
+        },
+      }),
       channelId: link.channelId,
       threadTs: link.threadTs,
       slackUserId: null,
       sessionId: notice.sessionId,
       sessionLinkId: link.id,
-      body: {
-        text: cleanupNoticeText(locale, {
-          task: notice.task,
-          idleDays: notice.idleDays,
-          deleteAfter: notice.deleteAfter,
-        }),
-        locale,
-      },
       dedupeKey: cleanupNoticeKey(sql`${notice.noticeId}`),
     });
     await wakeSlack(tx, "outbox");
