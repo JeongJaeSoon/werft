@@ -16,6 +16,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresSessionFleet,
   createPostgresSessionReader,
+  createPostgresTimelineStore,
   createPostgresUsageReader,
 } from "./index.ts";
 import type { Database } from "./queries.ts";
@@ -254,7 +255,7 @@ test("the rows add up to the counts, for each reader and filter", async () => {
   ).toEqual([]);
 });
 
-test("the counts and the fleet's figures are read with JIT off, and the connection they ran on keeps its own setting", async () => {
+test("the counts, the fleet's figures and the timeline are read with JIT off, and the connection they ran on keeps its own setting", async () => {
   const settingOf = async (on: Pick<PGlite, "query">) =>
     (await on.query<{ jit: string }>("SHOW jit")).rows[0]?.jit;
   const readWith: (string | undefined)[] = [];
@@ -291,7 +292,18 @@ test("the counts and the fleet's figures are read with JIT off, and the connecti
   await fleet.costOf(ws, {}, viewer);
   expect(readWith.splice(0)).toEqual(["off"]);
   await fleet.agentFleet(ws, [known.id], viewer);
-  expect(readWith).toEqual(["off", "off", "off"]);
+  expect(readWith.splice(0)).toEqual(["off", "off", "off"]);
+  await createPostgresTimelineStore(through).sessionEvents({
+    workspaceId: ws,
+    since: new Date(0).toISOString(),
+    until: new Date().toISOString(),
+    agentId: null,
+    outcome: null,
+    cursor: undefined,
+    limit: 50,
+    viewer,
+  });
+  expect(readWith).toEqual(["off"]);
   expect(await settingOf(client)).toBe("on");
 });
 
