@@ -130,6 +130,7 @@ import { withinUploadBudget } from "./upload-budget.ts";
 import {
   committedInstructionsOf,
   storableRepositoryUrl,
+  type WorkspacePreparer,
   workerScratch,
 } from "./workspace.ts";
 import {
@@ -202,11 +203,9 @@ export type SessionCheckpointsOptions = {
   >;
   /** The engine's instruction files, in order of preference, a restore reads at the pinned commit. */
   instructionFiles: readonly string[];
-  /**
-   * The commit the workspace preparer read the instruction file from, for a
-   * session with nothing to restore; a restore takes the checkpoint's instead.
-   */
-  instructionsCommit?: () => string | null;
+  /** For a session with nothing to restore; a restore takes the checkpoint's. */
+  instructionsCommit?: WorkspacePreparer["instructionsCommit"];
+  clonedCommit?: WorkspacePreparer["clonedCommit"];
   refreshInstructions?: RefreshInstructions;
   /** Absent, a checkpoint that leaves the remote's history out is refused. */
   remoteBase?: RemoteBaseOptions;
@@ -1218,7 +1217,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       signal: new AbortController().signal,
       limits: this.#options.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS,
       instructions: this.#bound?.instructions.pin,
-      restored: this.#bound?.history?.restored,
+      began: [this.#bound?.history?.restored, this.#options.clonedCommit?.()],
       // The capture marks a repository-less session's new files tracked
       // first, so no limit on untracked files applies to them.
       untracked: this.#bound?.claim.workspace.repository !== null,
@@ -1509,7 +1508,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
             ),
           },
           instructions: bound.instructions.pin,
-          restored: bound.history?.restored,
+          began: [bound.history?.restored, this.#options.clonedCommit?.()],
           markNewFiles: bound.claim.workspace.repository === null,
           keepBranches: true,
           instructionFiles: this.#options.instructionFiles,

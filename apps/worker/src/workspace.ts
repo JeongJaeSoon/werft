@@ -80,6 +80,11 @@ export interface WorkspacePreparer {
    */
   instructionsCommit(): string | null;
   /**
+   * The commit the workspace was cloned at, before the engine could change
+   * anything in it; null for one kept from an earlier run.
+   */
+  clonedCommit?(): string | null;
+  /**
    * The descriptor's additional repositories as git remotes, once the
    * checkout (or its restore) is in place; absent on a host whose engine
    * never touches a repository.
@@ -208,6 +213,7 @@ export type Git = (
  */
 export class GitWorkspace implements WorkspacePreparer {
   private instructions: PinnedInstructions = NOTHING_PINNED;
+  private cloned: string | null = null;
 
   constructor(
     private readonly root: string,
@@ -231,6 +237,10 @@ export class GitWorkspace implements WorkspacePreparer {
 
   instructionsCommit(): string | null {
     return this.instructions.commit;
+  }
+
+  clonedCommit(): string | null {
+    return this.cloned;
   }
 
   /**
@@ -288,6 +298,7 @@ export class GitWorkspace implements WorkspacePreparer {
       this.instructionFiles,
       signal,
     );
+    this.cloned = this.instructions.commit;
   }
 
   async prepare(input: {
@@ -304,6 +315,7 @@ export class GitWorkspace implements WorkspacePreparer {
       input.signal,
     );
     this.instructions = NOTHING_PINNED;
+    this.cloned = null;
     if (input.restore !== null) {
       // Decided before anything reads the checkout: the restorer replaces it
       // whole, and a half-restored one (a stopped earlier attempt) may have a

@@ -204,15 +204,15 @@ describe("a submodule the repository came with", () => {
     const unrelated = (
       await git(root, "commit-tree", "-m", "anew", empty.trim())
     ).trim();
-    const refusal = (more: { restored?: string }) =>
+    const refusal = (began: string[]) =>
       workspaceRefusal({
         root,
         signal: new AbortController().signal,
         instructions: { commit: unrelated },
-        ...more,
+        began,
       });
-    expect(await refusal({})).toBe(`vendor/lib ${ADDED}`);
-    expect(await refusal({ restored })).toBeUndefined();
+    expect(await refusal([])).toBe(`vendor/lib ${ADDED}`);
+    expect(await refusal([restored])).toBeUndefined();
   });
 
   test("is refused with anything in it that would not come back", async () => {
@@ -340,6 +340,155 @@ describe("a submodule the repository came with", () => {
     expect((await captured()).submodules).toEqual(["vendor/lib"]);
     expect(existsSync(ran) ? await readFile(ran, "utf8") : "").toBe("");
   });
+});
+
+describe("a commit only a submodule has is refused", () => {
+  const OWN = `with commits or stashes in it that its remote does not have, which a checkpoint cannot carry`;
+  /** A commit in the submodule, and the workspace's own that names it, pushed. */
+  const bumped = async () => {
+    await update();
+    await git(root, "switch", "--quiet", "--create", "feat");
+    await writeFile(join(lib, "lib.txt"), "only here\n");
+    const own = await commit(lib, "own", "lib.txt");
+    await commit(root, "bump", "vendor/lib");
+    await git(root, "push", "--quiet", "origin", "feat");
+    return own;
+  };
+
+  test("once the workspace's own commit is on the remote", async () => {
+    await bumped();
+    expect(await reason()).toBe(`${LIB} ${OWN}`);
+    await git(lib, "push", "--quiet", "origin", "HEAD:refs/heads/own");
+    expect(await reason()).toBeUndefined();
+  });
+
+  test("when the worker has fetched that commit from the remote since", async () => {
+    await bumped();
+    const fetched = (await git(root, "rev-parse", "HEAD")).trim();
+    expect(await capture({ commit: fetched })).toMatchObject({
+      status: "refused",
+      reason: `${LIB} ${OWN}`,
+    });
+  });
+
+  test("held by a tag alone", async () => {
+    await update();
+    await writeFile(join(lib, "lib.txt"), "tagged\n");
+    await commit(lib, "tagged", "lib.txt");
+    await git(lib, "tag", "keep");
+    await git(lib, "checkout", "--quiet", named);
+    expect(await reason()).toBe(`${LIB} ${OWN}`);
+  });
+
+  test("held by nothing in it but another branch of the workspace", async () => {
+    await bumped();
+    await git(root, "switch", "--quiet", "main");
+    await git(lib, "checkout", "--quiet", named);
+    expect(await reason()).toBe(`${LIB} ${OWN}`);
+  });
+
+  test("once its folder is emptied, or the workspace has no submodule", async () => {
+    await bumped();
+    await git(root, "submodule", "--quiet", "deinit", "--force", "--all");
+    expect(await reason()).toBe(`${LIB} ${OWN}`);
+    await git(root, "rm", "--quiet", "vendor/lib");
+    await commit(root, "without it");
+    expect(await reason()).toBe(`${LIB} ${OWN}`);
+  });
+
+  test("in a repository the session made and added", async () => {
+    const mine = join(root, "tools");
+    await git(scratch, "init", "--quiet", "--initial-branch=main", mine);
+    await writeFile(join(mine, "tool.txt"), "only here\n");
+    await commit(mine, "tool", "tool.txt");
+    await git(root, "switch", "--quiet", "--create", "feat");
+    await commit(root, "add tools", "tools");
+    await git(root, "push", "--quiet", "origin", "feat");
+    expect(await reason()).toBe(`tools is a submodule ${OWN}`);
+  });
+
+  test("in a submodule of the submodule, checked out or not", async () => {
+    await update();
+    const inner = join(lib, "inner");
+    await git(
+      lib,
+      ...["-c", "protocol.file.allow=always", "submodule", "--quiet", "add"],
+      ...[join(scratch, "lib"), "inner"],
+    );
+    const bump = async (message: string) => {
+      await commit(lib, message, "inner");
+      await git(lib, "push", "--quiet", "origin", "HEAD:refs/heads/inner");
+      await commit(root, message, "vendor/lib");
+    };
+    await bump("inner");
+    expect(await reason()).toBeUndefined();
+    await writeFile(join(inner, "lib.txt"), "deep\n");
+    await commit(inner, "deep", "lib.txt");
+    await bump("deep");
+    expect(await reason()).toBe(
+      `${LIB} with a submodule in it: inner is a submodule ${OWN}, which a checkpoint cannot carry`,
+    );
+    await git(lib, "submodule", "--quiet", "deinit", "--force", "--all");
+    expect(await reason()).toBe(`vendor/lib/inner is a submodule ${OWN}`);
+  });
+
+  test("in one emptied out of a submodule that keeps its own repository", async () => {
+    await rm(lib, { recursive: true });
+    await git(scratch, "clone", "--quiet", join(scratch, "lib"), lib);
+    await git(
+      lib,
+      ...["-c", "protocol.file.allow=always", "submodule", "--quiet", "add"],
+      ...[join(scratch, "lib"), "inner"],
+    );
+    await commit(lib, "inner", "inner");
+    await writeFile(join(lib, "inner/lib.txt"), "deep\n");
+    await commit(join(lib, "inner"), "deep", "lib.txt");
+    await git(lib, "submodule", "--quiet", "deinit", "--force", "--all");
+    await git(lib, "push", "--quiet", "origin", "HEAD:refs/heads/inner");
+    await git(root, "add", "vendor/lib");
+    expect(await reason()).toBe(
+      `${LIB} with a submodule in it: inner is a submodule ${OWN}, which a checkpoint cannot carry`,
+    );
+  });
+
+  test("but not one the repository named before the session began", async () => {
+    await update();
+    // As if no branch of its remote had it any more.
+    await git(lib, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD");
+    await git(lib, "update-ref", "-d", "refs/remotes/origin/main");
+    await git(lib, "branch", "--quiet", "-D", "main");
+    expect(await reason()).toBe(`${LIB} ${OWN}`);
+    expect(
+      await workspaceRefusal({
+        root,
+        signal: new AbortController().signal,
+        began: [undefined, null, pin],
+      }),
+    ).toBeUndefined();
+  });
+});
+
+test("a submodule cloned in part is refused as it is, not completed first", async () => {
+  await update();
+  for (const [key, value] of [
+    ["core.repositoryFormatVersion", "1"],
+    ["extensions.partialClone", "origin"],
+    ["remote.origin.promisor", "true"],
+  ] as const) {
+    await git(lib, "config", key, value);
+  }
+  const tree = (await git(lib, "rev-parse", "HEAD^{tree}")).trim();
+  await rm(
+    join(
+      root,
+      ".git/modules/vendor/lib/objects",
+      tree.slice(0, 2),
+      tree.slice(2),
+    ),
+  );
+  expect(await reason()).toBe(
+    `${LIB} that git cannot read, which a checkpoint cannot carry`,
+  );
 });
 
 test("a submodule the session added is refused, committed or not", async () => {

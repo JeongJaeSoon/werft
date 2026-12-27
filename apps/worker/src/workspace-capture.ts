@@ -36,11 +36,7 @@ import {
   originUpstream,
   type SessionHistory,
 } from "./capture-history.ts";
-import {
-  checkSubmodules,
-  gitlinksIn,
-  givenSubmodules,
-} from "./capture-submodules.ts";
+import { workspaceSubmodules } from "./capture-submodules.ts";
 import { readStashes } from "./checkpoint-stash.ts";
 import { digestFile, hashParts } from "./file-digests.ts";
 import type { GitExtras } from "./git-environment.ts";
@@ -374,11 +370,13 @@ type WorkspaceCaptureInput = {
   limits?: WorkspaceCaptureLimits;
   instructions?: InstructionsPin | undefined;
   /**
-   * HEAD of the checkpoint the session went on from. A submodule in it was
-   * told from one the session added when it was saved, and the remote may no
-   * longer have the history that shows it.
+   * The commits the session's work started from: HEAD of the checkpoint it
+   * went on from, and what this run cloned into an empty workspace. The
+   * submodules in them came with the repository, though the remote may no
+   * longer have the history that shows it, and only a commit they name may be
+   * missing from the submodule's own remote.
    */
-  restored?: string | undefined;
+  began?: ReadonlyArray<string | null | undefined>;
   base?: BundleBase;
   /**
    * For a session without a repository: first marks every new file in the
@@ -499,10 +497,7 @@ async function markNewFiles(
   const neutralized: Array<[string, string]> = [];
   const options = {
     cwd: root,
-    extra: {
-      config: CHECKPOINT_GIT_CONFIG,
-      env: { GIT_DIR: gitDirectory, GIT_WORK_TREE: root },
-    },
+    extra: captureExtra({ GIT_DIR: gitDirectory, GIT_WORK_TREE: root }),
     limits: checkpointGitLimits(limits),
     network: null,
     overrides: neutralized,
@@ -795,10 +790,7 @@ async function captureWorkspaceOnce(
           ],
           {
             cwd: root,
-            extra: {
-              config: CHECKPOINT_GIT_CONFIG,
-              env: { GIT_DIR: repository },
-            },
+            extra: captureExtra({ GIT_DIR: repository }),
             limits: { ...gitLimits, fileSizeBytes: maxBytes + 1 },
             maxStdoutBytes: OUTPUT_LIMIT_BYTES,
             network: null,
@@ -861,10 +853,7 @@ async function captureWorkspaceOnce(
           ["pack-objects", "--stdout", "--delta-base-offset"],
           {
             cwd: root,
-            extra: {
-              config: CHECKPOINT_GIT_CONFIG,
-              env: { GIT_DIR: repository },
-            },
+            extra: captureExtra({ GIT_DIR: repository }),
             input: `${listing.objects.join("\n")}\n`,
             limits: gitLimits,
             maxStdoutBytes: maxBytes + 1,
@@ -1182,6 +1171,11 @@ type CaptureGit = (
   input?: string,
 ) => Promise<{ code: number; stderr: string; stdout: Uint8Array }>;
 
+const captureExtra = (env: Record<string, string>) => ({
+  config: CHECKPOINT_GIT_CONFIG,
+  env: { ...env, GIT_NO_LAZY_FETCH: "1" },
+});
+
 /** Git as a capture runs it, under its settings and limits. */
 function captureGit(
   root: string,
@@ -1193,7 +1187,7 @@ function captureGit(
   return (args, env, maxStdoutBytes = OUTPUT_LIMIT_BYTES, input) =>
     runGitBytes(args, {
       cwd: root,
-      extra: { config: CHECKPOINT_GIT_CONFIG, env },
+      extra: captureExtra(env),
       ...(input === undefined ? {} : { input }),
       limits: gitLimits,
       maxStdoutBytes,
@@ -1207,7 +1201,7 @@ function captureGit(
 /**
  * What a capture refuses before it writes an object: HEAD with no commit,
  * an index past its size, a state it cannot represent, tracked files past
- * their sizes, a submodule it cannot go without (`checkSubmodules`). Answers
+ * their sizes, submodules it cannot go without (`workspaceSubmodules`). Answers
  * HEAD's commit and the submodules checked out when none of them stands. The
  * index is copied to `index` first, and every check reads the copy.
  */
@@ -1219,8 +1213,8 @@ async function beforeStaging(
   signal: AbortSignal,
   {
     instructions: pin,
-    restored,
-  }: Pick<WorkspaceCaptureInput, "instructions" | "restored">,
+    began = [],
+  }: Pick<WorkspaceCaptureInput, "instructions" | "began">,
 ): Promise<{ headCommit: string; submodules: string[] } | CaptureRefused> {
   const gitDirectory = join(root, ".git");
   const refused = (reason: string, overLimit = false): CaptureRefused =>
@@ -1253,24 +1247,18 @@ async function beforeStaging(
       const result = await run(args, env);
       return { ...result, stdout: new TextDecoder().decode(result.stdout) };
     };
-  const links = gitlinksIn(
-    await required(
+  const checked = await workspaceSubmodules({
+    root,
+    git: text(runBytes, {
+      ...env,
+      ...(pin?.objects && { GIT_ALTERNATE_OBJECT_DIRECTORIES: pin.objects }),
+    }),
+    listed: await required(
       text(indexed, {})(["ls-files", "-z", "--stage"]),
       "ls-files",
     ),
-  );
-  if (links.size === 0) return { headCommit, submodules: [] };
-  const checked = await checkSubmodules({
-    root,
-    links,
-    given: await givenSubmodules(
-      text(runBytes, {
-        ...env,
-        ...(pin?.objects && { GIT_ALTERNATE_OBJECT_DIRECTORIES: pin.objects }),
-      }),
-      [...links.keys()],
-      [pin?.commit, restored].filter((commit) => commit !== undefined),
-    ),
+    pin: pin?.commit,
+    began: began.filter((commit) => typeof commit === "string"),
     gitIn: async (at, repository) => {
       const filters: Array<[string, string]> = [];
       const git = text(captureGit(at, limits, signal, filters), {
@@ -1359,7 +1347,7 @@ export async function workspaceRefusal(input: {
   signal: AbortSignal;
   limits?: WorkspaceCaptureLimits;
   instructions?: InstructionsPin | undefined;
-  restored?: string | undefined;
+  began?: NonNullable<WorkspaceCaptureInput["began"]>;
   /** False skips the untracked files, for a capture that marks them first. */
   untracked?: boolean;
 }): Promise<string | undefined> {
@@ -1422,14 +1410,11 @@ async function workspaceMarker(
   const run = (args: string[], index?: string) =>
     runGitBytes(args, {
       cwd: root,
-      extra: {
-        config: CHECKPOINT_GIT_CONFIG,
-        env: {
-          GIT_DIR: gitDirectory,
-          ...(index === undefined ? {} : { GIT_INDEX_FILE: index }),
-          GIT_WORK_TREE: root,
-        },
-      },
+      extra: captureExtra({
+        GIT_DIR: gitDirectory,
+        ...(index === undefined ? {} : { GIT_INDEX_FILE: index }),
+        GIT_WORK_TREE: root,
+      }),
       limits: checkpointGitLimits(limits),
       maxStdoutBytes: OUTPUT_LIMIT_BYTES,
       network: null,

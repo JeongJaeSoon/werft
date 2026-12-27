@@ -352,6 +352,7 @@ class Scene {
           this.#limit ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS.maxBundleBytes,
       },
       instructionsCommit: () => preparer.instructionsCommit(),
+      clonedCommit: () => preparer.clonedCommit(),
       refreshInstructions: (input) =>
         fetchBranchInstructions({
           ...input,

@@ -273,6 +273,7 @@ function worker(
       },
     }),
     instructionsCommit: () => preparer.instructionsCommit(),
+    clonedCommit: () => preparer.clonedCommit(),
     // As the worker has it: a restore reads the branch as it is now.
     refreshInstructions: (input) =>
       fetchBranchInstructions({
@@ -2234,6 +2235,31 @@ describe("a light checkpoint whose base commit is gone", () => {
     expect(await git(workspace, "ls-files", "--stage", "vendor/lib")).toContain(
       newer,
     );
+  });
+
+  test("saves a submodule at the commit the repository named, though no branch of its remote has it", async () => {
+    const lib = join(scratch, "lib");
+    await git(scratch, "init", "--quiet", "--initial-branch=main", lib);
+    await git(lib, "config", "uploadpack.allowAnySHA1InWant", "true");
+    const given = await commit(lib, { "lib.txt": "given\n" });
+    await git(lib, "commit", "--quiet", "--amend", "-m", "instead");
+    await mkdir(join(other, "vendor/lib"), { recursive: true });
+    await git(
+      other,
+      ...["update-index", "--add", "--cacheinfo", `160000,${given},vendor/lib`],
+    );
+    await commit(other, {
+      ".gitmodules": `[submodule "vendor/lib"]\n\tpath = vendor/lib\n\turl = ${lib}\n`,
+    });
+    await git(other, "push", "--quiet", origin, "main");
+    const { manifest } = await session(() =>
+      git(
+        workspace,
+        ...["-c", "protocol.file.allow=always", "submodule", "--quiet"],
+        ...["update", "--init"],
+      ),
+    );
+    expect(manifest.workspace.remoteBase).toBeDefined();
   });
 
   test("keeps what the branch deleted or added under the session's files", async () => {

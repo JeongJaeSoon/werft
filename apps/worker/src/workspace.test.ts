@@ -109,6 +109,21 @@ describe("GitWorkspace", () => {
     expect(await Bun.file(join(root, "README.md")).text()).toBe("seed\n");
   });
 
+  test("says what it was cloned at, and nothing of a checkout an engine has worked in", async () => {
+    const commit = git(["rev-parse", "main"], origin);
+    const workspace = new GitWorkspace(root, ["CLAUDE.md"]);
+    const again = async () => {
+      const action = await workspace.prepare({
+        descriptor: descriptor(),
+        restore: null,
+        signal: new AbortController().signal,
+      });
+      return [action, workspace.clonedCommit(), workspace.instructionsCommit()];
+    };
+    expect(await again()).toEqual(["clone", commit, commit]);
+    expect(await again()).toEqual(["reuse", null, commit]);
+  });
+
   test("reuses a sound checkout of the same origin and keeps its work", async () => {
     await prepare(descriptor());
     await writeFile(join(root, "notes.txt"), "left by the last attempt\n");
