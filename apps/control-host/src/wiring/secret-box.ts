@@ -11,7 +11,7 @@ import {
   type ServiceKey,
 } from "@werft-ai/db";
 import {
-  AppError,
+  CodedError,
   type KeyServiceTrouble,
   type KeyWrapper,
   newDataKey,
@@ -30,7 +30,7 @@ export const SECRET_KEY_SETTING = "PLATFORM_SECRET_KEY";
 /** A path to a file holding the key, such as a mounted compose secret. */
 export const SECRET_KEY_FILE_SETTING = "PLATFORM_SECRET_KEY_FILE";
 
-export type MasterKeyErrorCode =
+export type MasterKeyReason =
   | "master_key_missing"
   | "master_key_invalid"
   | "master_key_mismatch"
@@ -38,12 +38,12 @@ export type MasterKeyErrorCode =
   | "master_key_not_in_use";
 
 /** Why no master key was loaded; the message never carries a key or a path's content. */
-export class MasterKeyError extends AppError {
+export class MasterKeyError extends CodedError {
   constructor(
-    readonly code: MasterKeyErrorCode,
+    readonly reason: MasterKeyReason,
     message: string,
   ) {
-    super("invalid_request", message);
+    super("MASTER_KEY_REFUSED", message);
   }
 }
 

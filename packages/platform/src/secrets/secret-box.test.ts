@@ -296,7 +296,7 @@ describe("how long an opened key is kept", () => {
       pass(53.9);
       expect(await opens()).toBe(true);
       pass(0.2);
-      await expect(opens()).rejects.toMatchObject({ reason, refused: false });
+      await expect(opens()).rejects.toMatchObject({ reason, retryable: true });
       expect((await box.trouble())?.reason).toBe(reason);
       wrapper.failing = null;
       expect(await opens()).toBe(true);
@@ -346,7 +346,7 @@ describe("how long an opened key is kept", () => {
       wrapper.failing = reason;
       pass(1.1);
       // The first value and the work key are due; the other is not.
-      await expect(opens()).rejects.toMatchObject({ reason, refused: true });
+      await expect(opens()).rejects.toMatchObject({ reason, retryable: false });
       await expect(openIn(box, other, later)).rejects.toMatchObject({ reason });
       await expect(box.useKey("turns")).rejects.toMatchObject({ reason });
       expect((await box.trouble())?.reason).toBe(reason);

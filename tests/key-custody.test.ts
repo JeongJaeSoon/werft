@@ -183,7 +183,7 @@ const refusal = (work: Promise<unknown>) =>
   work.then(
     () => null,
     (error: unknown) =>
-      error instanceof MasterKeyError ? error.code : String(error),
+      error instanceof MasterKeyError ? error.reason : String(error),
   );
 
 const sealedRows = async (db: Database) =>
@@ -308,20 +308,20 @@ describe("the first start on a key service's key", () => {
   }, 60_000);
 
   test.each([
-    ["no_answer", false],
-    ["no_credentials", false],
-    ["key_disabled", true],
-    ["no_permission", true],
+    ["no_answer", true],
+    ["no_credentials", true],
+    ["key_disabled", false],
+    ["no_permission", false],
   ] as const)(
     "a service that says %s stops it with that error, and nothing is kept",
-    async (reason, refused) => {
+    async (reason, retryable) => {
       const db = await freshDb();
       const kms = fakeKeyWrapper();
       const { wrapperOf, keyOf } = services(kms);
       kms.failing = reason;
       await expect(
         openSecretBox(db, keyOf(kms), wrapperOf),
-      ).rejects.toMatchObject({ reason, refused });
+      ).rejects.toMatchObject({ reason, retryable });
       expect(await db.select().from(keyCustody)).toEqual([]);
     },
     60_000,
@@ -515,7 +515,7 @@ describe.each(WAYS)("a move from $name", ({ keys }) => {
     await expect(
       moveToKey(db, from, { kind: "service", ref: third.ref }, wrapperOf),
     ).rejects.toMatchObject({
-      code: "master_key_not_in_use",
+      reason: "master_key_not_in_use",
       message: expect.stringContaining("being moved between two other keys"),
     });
     expect([await sealedRows(db), await readKeyCustody(db)]).toEqual(before);
@@ -992,7 +992,7 @@ describe("a move that should not begin", () => {
     await expect(
       moveToKey(db, hexKey().key, hexKey().key, wrapperOf),
     ).rejects.toMatchObject({
-      code: "master_key_not_in_use",
+      reason: "master_key_not_in_use",
       message: expect.stringContaining("neither of the two keys"),
     });
   }, 60_000);

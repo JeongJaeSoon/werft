@@ -23,17 +23,17 @@ const files = (content: Record<string, string>) => (path: string) => {
 const holds = (key: ConfiguredKey, hex: string) =>
   key.kind === "key" && key.key.bytes().equals(Buffer.from(hex, "hex"));
 
-/** The refusal's code, once its message is seen to hold none of `written`. */
-function codeOf(run: () => unknown, ...written: string[]) {
+/** The refusal's reason, once its message is seen to hold none of `written`. */
+function reasonOf(run: () => unknown, ...written: string[]) {
   try {
     run();
   } catch (error) {
     expect(error).toBeInstanceOf(MasterKeyError);
-    const { code, message } = error as MasterKeyError;
+    const { reason, message } = error as MasterKeyError;
     for (const text of [HEX, OTHER_HEX, ...written]) {
       expect(text !== "" && message.includes(text)).toBe(false);
     }
-    return code;
+    return reason;
   }
   throw new Error("loaded");
 }
@@ -82,10 +82,10 @@ describe("the shapes the key's setting takes", () => {
     ],
   ])("[보안] %s is refused, without what was written", (_name, value) => {
     expect(
-      codeOf(() => loadSecretKey({ [SECRET_KEY_SETTING]: value }), value),
+      reasonOf(() => loadSecretKey({ [SECRET_KEY_SETTING]: value }), value),
     ).toBe("master_key_invalid");
     expect(
-      codeOf(
+      reasonOf(
         () =>
           loadSecretKey(
             { [SECRET_KEY_FILE_SETTING]: "/k" },
@@ -134,7 +134,7 @@ describe("the key from a file", () => {
       [HEX, ADDRESS],
       [ADDRESS, fakeKeyRef()],
     ] as const) {
-      expect(codeOf(() => load(value, file), ADDRESS)).toBe(
+      expect(reasonOf(() => load(value, file), ADDRESS)).toBe(
         "master_key_mismatch",
       );
     }
@@ -148,7 +148,9 @@ describe("the key from a file", () => {
       // Compose passes an unset variable through as empty.
       { [SECRET_KEY_SETTING]: "", [SECRET_KEY_FILE_SETTING]: "" },
     ]) {
-      expect(codeOf(() => loadSecretKey(env, read))).toBe("master_key_missing");
+      expect(reasonOf(() => loadSecretKey(env, read))).toBe(
+        "master_key_missing",
+      );
     }
   });
 });

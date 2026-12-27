@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { KeyServiceReason } from "@werft-ai/contracts";
-import { OutsideError } from "@werft-ai/runtime-core";
+import { CodedError } from "@werft-ai/runtime-core";
 import {
   derivedKey,
   type KeyContext,
@@ -41,28 +41,23 @@ const REASON_TEXT: Record<KeyServiceReason, string> = {
 };
 
 /** The key service did not open or wrap a key; its message names no key. */
-export class KeyServiceError extends OutsideError {
+export class KeyServiceError extends CodedError {
   constructor(
     readonly reason: KeyServiceReason,
     options?: ErrorOptions,
   ) {
-    super("key_service", REASON_TEXT[reason], options);
-  }
-
-  /** An answer that says no, as opposed to no answer. */
-  get refused(): boolean {
-    return this.reason !== "no_answer" && this.reason !== "no_credentials";
-  }
-
-  /** What a log line says beside the error's name. */
-  get code(): string {
-    return this.reason;
+    super("KEY_SERVICE_FAILED", REASON_TEXT[reason], {
+      ...options,
+      reason,
+      source: "key_service",
+      sourceCode: reason,
+    });
   }
 }
 
 /** The key service did not answer, so asking again may do. */
 export const isKeyServiceAway = (error: unknown): boolean =>
-  error instanceof KeyServiceError && !error.refused;
+  error instanceof KeyServiceError && error.retryable;
 
 /**
  * The outside service that wraps and unwraps data keys. Both throw
@@ -278,7 +273,7 @@ export function wrappedKeyBox(
         cache.delete(id);
         throw error;
       }
-      if (error.refused) {
+      if (!error.retryable) {
         cache.clear();
         throw error;
       }

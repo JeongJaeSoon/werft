@@ -729,7 +729,7 @@ function useErrorHandlers(
         "BACKEND_UNAVAILABLE",
         "A stored credential could not be opened or kept: the key service cannot be used",
         { reason_code: "key_service" },
-        !error.refused,
+        error.retryable,
       );
     }
     // The key lookup in the auth middleware runs before any route, so a
