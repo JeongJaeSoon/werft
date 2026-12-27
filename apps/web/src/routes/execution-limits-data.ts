@@ -54,7 +54,7 @@ const number = (
 
 /**
  * Every setting on the page by the name its messages go under. `env` is the
- * variable migrate carried it in from; none for a key born in the console.
+ * variable it was read from before; none for a key born in the console.
  */
 export const LIMITS = {
   wait: {

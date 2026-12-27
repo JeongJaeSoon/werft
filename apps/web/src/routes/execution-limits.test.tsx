@@ -5,7 +5,6 @@ import {
   INSTALLATION_CONFIG_KEYS,
   type InstallationConfig,
   type InstallationConfigKey,
-  installationConfigEnvOf,
   installationConfigRemovedEnvOf,
 } from "@werft-ai/contracts";
 import { withQueryScope } from "@werft-ai/core";
@@ -995,11 +994,8 @@ describe("the page's data", () => {
   test("each variable name and range equals the contract's", () => {
     for (const name of NAMES) {
       const { key, env, rule } = limitOf(name);
-      // A row blocked by a carry still names its variable, carried or no more.
-      expect([name, env]).toEqual([
-        name,
-        installationConfigEnvOf(key) ?? installationConfigRemovedEnvOf(key),
-      ]);
+      // A row an earlier migrate blocked still names its variable.
+      expect([name, env]).toEqual([name, installationConfigRemovedEnvOf(key)]);
       const { schema, default: fallback } = INSTALLATION_CONFIG[key];
       const takes = (value: unknown) => schema.safeParse(value).success;
       // The default survives the dialog it opens in.
