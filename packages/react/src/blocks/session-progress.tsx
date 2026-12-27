@@ -23,6 +23,7 @@ import { useAgentOpenable } from "../sessions.ts";
 import { askerOf } from "./session-instruction.tsx";
 import {
   cutOffReasonWords,
+  cutTurnNotes,
   type SessionStep,
   type SessionStepState,
   type SessionSteps,
@@ -353,11 +354,21 @@ function StepRow({
   const [dot, label] = STEP_STATE[state];
   // When it ended, or started while it runs: a clock time, as the log has.
   const at = turn.ended_at ?? turn.started_at;
-  const workerGone = turn.terminal_reason === TURN_WORKER_GONE_REASON;
   const under = state === "cut_off" || blocked !== null;
   // Going on asks for these words again: all of them, and whose they were,
   // stand above the button.
   const goOn = state === "cut_off" ? cutOffAction?.(step) : null;
+  const notes = leftBehind
+    ? ""
+    : cutTurnNotes(
+        {
+          workerGone: turn.terminal_reason === TURN_WORKER_GONE_REASON,
+          outside: turn.may_have_reached_outside,
+          goesOn: Boolean(goOn),
+        },
+        t,
+        locale,
+      );
   // The platform's own words are for the agent: the chat's line for it stands
   // here, except where going on sends those words again.
   const message =
@@ -416,9 +427,9 @@ function StepRow({
                 )}
               </Text>
               {goOn}
-              {workerGone && !leftBehind ? (
+              {notes ? (
                 <Text variant="meta" className="m-0">
-                  {t("session.event.workerGoneNote")}
+                  {notes}
                 </Text>
               ) : null}
             </div>

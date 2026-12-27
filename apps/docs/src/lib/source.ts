@@ -1,9 +1,11 @@
 import { type LoaderPlugin, llms, loader } from "fumadocs-core/source";
 import { metaSchema, pageSchema } from "fumadocs-core/source/schema";
+import { applyMdxPreset } from "fumadocs-mdx/config";
 import { defineDocs } from "fumadocs-mdx/macro";
 import { mapTagFolders } from "./api-sidebar";
 import { i18n, type Locale, messages } from "./i18n";
 import { openapi, slugifyTag } from "./openapi";
+import { remarkNextRelease } from "./remark-next-release";
 import { withBasePath } from "./shared";
 import { buildSidebarTree, sidebarLabels } from "./sidebar-tree";
 
@@ -11,6 +13,9 @@ const docs = defineDocs({
   dir: "content/docs",
   docs: {
     schema: pageSchema,
+    mdxOptions: applyMdxPreset({
+      remarkPlugins: (preset) => [remarkNextRelease, ...preset],
+    }),
     postprocess: { includeProcessedMarkdown: true },
   },
   meta: { schema: metaSchema },

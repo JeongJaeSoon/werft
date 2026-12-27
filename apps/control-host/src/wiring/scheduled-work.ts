@@ -38,6 +38,8 @@ export type ScheduledWorkDeps = {
   /** Tells a public channel from one only its members turn a routine on in. */
   startChannels: SessionStartChannels;
   bindings?: SurfaceBindingStore;
+  /** Told of each routine turned back on: `slackRoutineResumedLines`. */
+  resumed?: ((routineId: string) => Promise<void>) | undefined;
   /** Whether a look back wakes its agent now; tests alone name another. */
   followUps?: typeof FOLLOW_UP_WAKING;
 };
@@ -70,6 +72,7 @@ export function consoleScheduledWork(deps: ScheduledWorkDeps) {
     workspaceMcp: createPostgresAgentWorkspaceMcpStore(db),
     members: deps.channelMembers,
     channelNames: channelNameGate(deps.startChannels),
+    resumed: deps.resumed,
     // Only making a routine and running one now ask these, and neither is
     // done here.
     threads: { find: async () => "unavailable" },
@@ -86,7 +89,8 @@ export function consoleScheduledWork(deps: ScheduledWorkDeps) {
     store: createPostgresFollowUpStore(db),
   });
 
-  async function openLookBacks(caller: Caller, agentId: string) {
+  /** `own`: those they asked for alone, of an agent that may not be theirs to see. */
+  async function openLookBacks(caller: Caller, agentId: string, own: boolean) {
     const items: FollowUpItem[] = [];
     let cursor: string | undefined;
     do {
@@ -98,6 +102,7 @@ export function consoleScheduledWork(deps: ScheduledWorkDeps) {
           limit: 100,
           ...(cursor === undefined ? {} : { cursor }),
         }),
+        { own },
       );
       items.push(...page.items);
       cursor = page.next_cursor ?? undefined;
@@ -109,21 +114,25 @@ export function consoleScheduledWork(deps: ScheduledWorkDeps) {
     /** Off until they wake their agent: a promise nobody keeps is not told. */
     lookBacksOn,
 
-    /** All the console lists for the person; nothing of an agent they may not see. */
+    /**
+     * All the console lists for the person. The agent is its managing team's
+     * to see: anyone else has what they asked it for themselves.
+     */
     async listed(caller: Caller, agentId: string) {
+      const lookBacks = async (own: boolean) =>
+        lookBacksOn ? openLookBacks(caller, agentId, own) : [];
       try {
-        const [{ items }, lookBacks] = await Promise.all([
+        const [{ items }, open] = await Promise.all([
           routines.list(caller, agentId),
-          lookBacksOn ? openLookBacks(caller, agentId) : [],
+          lookBacks(false),
         ]);
         return {
           routines: items.filter(({ state }) => state !== "ended"),
-          lookBacks,
+          lookBacks: open,
         };
       } catch (error) {
-        // One who may not see the agent itself may still have work with it.
-        if (refusedBy(error, UNSEEN)) return { routines: [], lookBacks: [] };
-        throw error;
+        if (!refusedBy(error, UNSEEN)) throw error;
+        return { routines: [], lookBacks: await lookBacks(true) };
       }
     },
 
@@ -135,7 +144,7 @@ export function consoleScheduledWork(deps: ScheduledWorkDeps) {
       }),
 
     /**
-     * `unchanged`: a routine another press moved there first. `refused` says
+     * `unchanged`: another press moved it there first. `refused` says
      * neither why nor whether there is such a thing.
      */
     async move(
@@ -144,13 +153,11 @@ export function consoleScheduledWork(deps: ScheduledWorkDeps) {
       { act, id }: HomeMove,
     ): Promise<"moved" | "unchanged" | "refused"> {
       try {
-        if (act === "follow_up_stop") {
-          await followUps.cancel(caller, agentId, id);
-          return "moved";
-        }
-        const { receipt_id } = await (act === "routine_pause"
-          ? routines.pause(caller, id)
-          : routines.resume(caller, id));
+        const { receipt_id } = await (act === "follow_up_stop"
+          ? followUps.cancel(caller, agentId, id)
+          : act === "routine_pause"
+            ? routines.pause(caller, id)
+            : routines.resume(caller, id));
         return receipt_id === null ? "unchanged" : "moved";
       } catch (error) {
         if (refusedBy(error, MOVE_REFUSALS)) return "refused";

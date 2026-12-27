@@ -4259,6 +4259,37 @@ describe("a turn its worker's lost lease cut off", () => {
     );
   });
 
+  test("a turn that may have done something outside says beside its button that this is checked first, and no more once there is no button", async () => {
+    const outside =
+      "이어서 하면, push나 댓글처럼 바깥에 이미 한 일이 있는지 먼저 확인하라고 에이전트에게 알립니다.";
+    const cut = {
+      ...lost,
+      terminal_reason: "worker_gone",
+      may_have_reached_outside: true,
+    };
+    render(() => [cut]);
+    // The chat's notice and the step's line each say it by their own button.
+    const said = () => screen.queryAllByText(`${GONE_NOTE} ${outside}`);
+    await waitFor(() => expect(said()).toHaveLength(2));
+    for (const note of said()) {
+      expect(
+        within(note.parentElement as HTMLElement).getByRole("button", {
+          name: /이어서 하기$/,
+          // The steps are in a tab that is not open.
+          hidden: true,
+        }),
+      ).toBeTruthy();
+    }
+    cleanup();
+
+    render(() => [
+      cut,
+      { ...lost, turn_id: "2", status: "completed", terminal_reason: null },
+    ]);
+    expect((await screen.findAllByText(GONE_NOTE)).length).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toContain(outside);
+  });
+
   test("a press queues one turn, and the button goes with the turn it went on from", async () => {
     const user = await setupUser();
     let turns: unknown[] = [lost];
@@ -8892,6 +8923,36 @@ describe("session steps", () => {
         "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
       ),
     ).toBeNull();
+  });
+
+  test("a step that may have done something outside says beside the way on that this is checked first", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailWith({
+        status: "idle",
+        current_turn_id: null,
+        pending_request_count: 0,
+        attention: null,
+      }),
+      [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
+        json(200, { answerable: true, items: [] }),
+      [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
+        json(200, {
+          items: [
+            turn("1", "failed", {
+              terminal_reason: "storage_unavailable",
+              may_have_reached_outside: true,
+              created_by: { user_id: OTHER_ID, display_name: "김하나" },
+            }),
+          ],
+          next_cursor: null,
+        }),
+    });
+    const list = await openSteps();
+    expect(
+      await within(list).findByText(
+        "이어서 하면, push나 댓글처럼 바깥에 이미 한 일이 있는지 먼저 확인하라고 에이전트에게 알립니다.",
+      ),
+    ).toBeTruthy();
   });
 
   test("a step whose worker went away says so with no cause, and what may remain beside the way on", async () => {

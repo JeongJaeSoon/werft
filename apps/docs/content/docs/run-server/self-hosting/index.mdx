@@ -84,7 +84,7 @@ LLM 서비스 주소를 허용 주소에 넣어도 앱은 막지 않는다. 그 
 
 `litellm` 연결에서 모델 ID가 Claude인 Claude 세션은 `auto`로 돈다. 판정하는 분류기도 같은 연결로 부르는 Claude 모델이라, LiteLLM이 엔진의 검토 요청(beta)과 그 결과를 넘겨야 한다. `403`을 원인 코드 없이 돌려주는 gateway는 엔진이 검토 beta를 거절당한 것으로 읽어, 그 프로세스는 서버 판정을 더 요청하지 않는다.
 
-LiteLLM이 넘겨야 하는 것은 요청의 `anthropic-beta` 헤더와 `safeguards` 본문, 응답의 `safeguard_results`다. egress proxy는 이 셋을 지우거나 고치지 않는다(코드로 확인). 참고로, 사내 LiteLLM을 거친 Claude 모델 세션에서 auto mode가 동작하는 것을 오너가 실측한 적이 있다. 설치마다의 판정과 LiteLLM을 바꾸거나 올린 뒤의 확인은 아래로 한다. 이 절차는 Claude Code를 LiteLLM에 직접 붙이므로 Werft 세션과 egress proxy를 거치는 길은 확인하지 않는다.
+LiteLLM이 넘겨야 하는 것은 요청의 `anthropic-beta` 헤더와 `safeguards` 본문, 응답의 `safeguard_results`다. egress proxy는 이 셋을 지우거나 고치지 않는다(코드로 확인). 참고로, Werft를 만드는 쪽의 LiteLLM을 거친 Claude 모델 세션에서는 auto mode가 동작하는 것을 확인한 적이 있다. 설치마다의 판정과 LiteLLM을 바꾸거나 올린 뒤의 확인은 아래로 한다. 이 절차는 Claude Code를 LiteLLM에 직접 붙이므로 Werft 세션과 egress proxy를 거치는 길은 확인하지 않는다.
 
 1. LiteLLM 키를 가진 사람이 Claude Code `2.1.345` 이상을 사내 LiteLLM에 붙여 `claude --permission-mode auto`로 띄운다.
 2. 셸 명령 하나를 시키고, 응답 뒤 `/status`의 `Auto mode server`가 `Enabled`인지 본다.

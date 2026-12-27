@@ -1186,7 +1186,7 @@ jobs:
   # and no tag before it:
   #   release-detect   reads the one new version heading of this push; no new
   #                    heading, no other release job runs; a fragment left in
-  #                    changelog.d/ fails it
+  #                    changelog.d/ or an upgrade note fails it
   #   release-gate     main's whole chain and ci.yml are green on this commit
   #   sources-release  every Debian source is verified (main only warns)
   #   release-approve  the `release` environment: the only approval, the same

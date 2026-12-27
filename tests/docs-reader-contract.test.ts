@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import remarkGfm from "remark-gfm";
 import remarkMdx from "remark-mdx";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
+import { readDocsPage } from "./docs-page.ts";
 
 const root = join(
   import.meta.dir,
@@ -51,7 +51,7 @@ describe("self-hosting reader contract", () => {
   test("public prose omits internal review history", () => {
     const found: string[] = [];
     for (const file of new Bun.Glob("**/*.mdx").scanSync(root)) {
-      const text = readFileSync(join(root, file), "utf8");
+      const text = readDocsPage(join(root, file));
       for (const issue of violations(text)) found.push(`${file}: ${issue}`);
     }
     expect(found).toEqual([]);
