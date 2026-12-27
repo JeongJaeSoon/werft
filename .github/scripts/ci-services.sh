@@ -107,6 +107,10 @@ launch() {
   echo "image pull" >"$dir/$service.step"
   fetch_retried "$dir/$service.pull" pull_cut "$dir/$service.pulling" "${!#}"
   echo "docker run" >"$dir/$service.step"
+  if [ "$service" = postgres ]; then
+    # Nothing here outlives the job, so nothing waits for a disk.
+    set -- "$@" -c fsync=off -c synchronous_commit=off -c full_page_writes=off
+  fi
   "$docker" run --detach --name "ci-$service" "$@"
 }
 
