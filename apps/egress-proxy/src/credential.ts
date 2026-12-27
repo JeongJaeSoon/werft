@@ -10,10 +10,10 @@ import { interfaceAddresses } from "./address-report.ts";
 import { createAdmission, type WaitRoom } from "./admission.ts";
 import { metered, tracked } from "./answer-body.ts";
 import {
-  credentialRefused,
   type Refused,
   refusalKindOf,
   refusedOf,
+  refusedWords,
 } from "./authorizer-refusals.ts";
 import {
   budgetHeld,
@@ -116,7 +116,6 @@ import {
   sessionMovedUnder,
   toldSession,
 } from "./mcp-session-renewal.ts";
-import { messageOf } from "./message-of.ts";
 import { type ModelCall, modelCallRecord } from "./model-call-report.ts";
 import { connectionsFor, openFileLimitAtStart } from "./open-files.ts";
 import {
@@ -173,6 +172,7 @@ import {
   readWhole,
   throwIfStalled,
 } from "./request-bodies.ts";
+import { awaited, later, unawaited } from "./unawaited.ts";
 import { unbilledUsage, usageMeter } from "./usage.ts";
 import { usageSender } from "./usage-report.ts";
 
@@ -443,15 +443,10 @@ export function startCredentialProxy(
   // ends while the proxy drains is still counted.
   const sending = new Set<Promise<void>>();
   let draining = false;
-  function awaited<A extends unknown[]>(send: (...args: A) => Promise<void>) {
-    return (...args: A): Promise<void> => {
-      const sent = send(...args);
-      sending.add(sent);
-      void sent.finally(() => sending.delete(sent));
-      return sent;
-    };
-  }
   const reportUsage = awaited(
+    logger,
+    "usage report",
+    sending,
     usageSender({
       url: usageUrl,
       token: options.authorizer.token,
@@ -462,7 +457,7 @@ export function startCredentialProxy(
     }),
   );
   const calls = createExchangeLedger(options.authorizer, logger);
-  const toLedger = awaited(calls.tell);
+  const toLedger = awaited(logger, "exchange ledger", sending, calls.tell);
   const bodyRooms = {
     stored: DEFAULT_MAX_BODY_BYTES_IN_FLIGHT,
     called: DEFAULT_MAX_BODY_BYTES_IN_FLIGHT,
@@ -583,6 +578,7 @@ export function startCredentialProxy(
       selfAddresses,
       logger,
       reply,
+      retryLater,
     });
 
   function send(
@@ -930,7 +926,7 @@ export function startCredentialProxy(
           if (backoff === undefined || Date.now() + backoff > deadline) {
             logger.warn("Credential route upstream unavailable", {
               ...fields,
-              error: messageOf(error),
+              error,
             });
             return builtinUnavailable();
           }
@@ -1380,8 +1376,9 @@ export function startCredentialProxy(
       let going = request;
       let session =
         route.purpose === "mcp" ? sessionAccountHeaders(request.headers) : {};
+      const cut = () => revocation.abort(new Error("egress grant ended"));
       const watchGrant = (grant: EgressGrant) => {
-        regrant = setTimeout(async () => {
+        regrant = later(logger, "regrant", regrantIntervalMs, cut, async () => {
           // From its start: a call that would connect while it is under way
           // has no answer either.
           unsure = true;
@@ -1408,11 +1405,11 @@ export function startCredentialProxy(
           const stale = performance.now() - grantedAt >= regrantGraceMs;
           if (refused || stale) {
             logCut(again, { ...grant.logFields, ...logged(), stale });
-            revocation.abort(new Error("egress grant ended"));
+            cut();
             return;
           }
           watchGrant(grant);
-        }, regrantIntervalMs);
+        });
       };
       try {
         if (route.purpose === "mcp") {
@@ -1542,8 +1539,7 @@ export function startCredentialProxy(
           if (answer.packagesOff !== undefined) {
             return packagesOffReply(answer.packagesOff, route.registry);
           }
-          const said = answer.said ?? credentialRefused(null);
-          return reply(answer.status, said, route.purpose);
+          return reply(answer.status, refusedWords(answer), route.purpose);
         };
         let authorized = await Promise.race([ask(), bodyStalled]);
         if (sessionMovedUnder(request, authorized)) {
@@ -1769,7 +1765,7 @@ export function startCredentialProxy(
           logger.warn("Credential route upstream failed", {
             ...logged(),
             status: response.status,
-            error: messageOf(error),
+            error,
           });
           return reply(502, "upstream connection failed", route.purpose);
         }
@@ -1830,7 +1826,7 @@ export function startCredentialProxy(
     open: () => server.pendingRequests,
     stop(): void {
       stopped.abort();
-      server.stop(true);
+      unawaited(logger, "stop", () => server.stop(true));
     },
   };
 }

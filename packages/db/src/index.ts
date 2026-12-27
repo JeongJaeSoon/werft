@@ -162,6 +162,7 @@ import { slackSessionPlaceParticipation } from "./surface/session-slack-place.ts
 import { createPostgresChannelMemberStore as createChannelMemberStoreWith } from "./surface/slack-channel-members.ts";
 import { authorsToAsk } from "./surface/slack-post-authors.ts";
 import { withUnsentFiles } from "./surface/slack-sent-files.ts";
+import { withStoppedThreadPosts } from "./surface/stopped-thread-posts.ts";
 import { threadPostsParticipation } from "./surface/thread-post-words.ts";
 import {
   slackIdOfWaitAsker,
@@ -368,6 +369,7 @@ export {
   type AppliedMigration,
   appliedMigrationsProblem,
 } from "./migration-journal.ts";
+export * from "./monitoring/index.ts";
 export * from "./queries.ts";
 export {
   createPostgresLookAroundStops,
@@ -638,7 +640,12 @@ export const createPostgresSessionReader = (
   ): Promise<T[]> => {
     let found = await withTurnWords(db, sessionId, turns);
     // What Slack gave them, and what of them it did not take.
-    for (const read of [withLateAnswers, withUnreadFiles, withUnsentFiles]) {
+    for (const read of [
+      withLateAnswers,
+      withStoppedThreadPosts,
+      withUnreadFiles,
+      withUnsentFiles,
+    ]) {
       found = await read(db, sessionId, found);
     }
     const seen = await withoutUnseenWords(db, sessionId, found, readBy);
@@ -682,9 +689,12 @@ export const createPostgresSessionReader = (
       // A stop refuses start_fresh whatever the session's state says.
       const held = await emergencyStopHolds(db, session.id);
       const stop = await sessionAgentStopOf(db, session.id);
+      const binding = await emergencyStopBindingOf(db, session.id);
       return {
         ...(held ? actionsWhileHeld(session) : session),
-        emergency_stop_binding_id: await emergencyStopBindingOf(db, session.id),
+        emergency_stop_binding_id: binding?.id ?? null,
+        emergency_stop_channel_only: binding?.only ?? null,
+        stoppedPlace: binding?.place ?? null,
         emergency_stopped: held,
         agent_emergency_stop: stop,
         audience_count: await sessionAudienceCount(db, session.id),
@@ -1192,7 +1202,10 @@ export * from "./surface/slack-channel-members.ts";
 export * from "./surface/slack-channel-notices.ts";
 export * from "./surface/slack-config-tokens.ts";
 export * from "./surface/slack-emoji-asks.ts";
-export * from "./surface/slack-finish-tells.ts";
+export {
+  createPostgresSlackFinishTells,
+  type SlackFinishTell,
+} from "./surface/slack-finish-tells.ts";
 export { createPostgresSlackHomePlaces } from "./surface/slack-home-places.ts";
 export * from "./surface/slack-inbound-events.ts";
 export * from "./surface/slack-install-states.ts";

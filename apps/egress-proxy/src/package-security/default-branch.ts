@@ -6,7 +6,6 @@ import {
 } from "@werft-ai/system/package-advisories";
 import { readAtMost } from "../credential-bodies.ts";
 import type { ProxyLogger } from "../logger.ts";
-import { messageOf } from "../message-of.ts";
 
 export const DEFAULT_BRANCH_VERSIONS_PATH = "/default-branch-versions";
 
@@ -111,9 +110,7 @@ export function createDefaultBranchReader(options: {
       if (versions === null) throw new Error("answered something unusable");
       return versions;
     } catch (error) {
-      options.logger.warn("Default branch versions not told", {
-        error: messageOf(error),
-      });
+      options.logger.warn("Default branch versions not told", { error });
       return null;
     }
   }
@@ -122,12 +119,13 @@ export function createDefaultBranchReader(options: {
     const key = attemptId ?? token;
     const found = kept.get(key);
     if (found !== undefined && found.until > now()) return found.answer;
-    const entry = { answer: ask(token), until: Number.POSITIVE_INFINITY };
+    const answer = ask(token).then((versions) => {
+      if (versions === null) entry.until = now() + UNANSWERED_MS;
+      return versions;
+    });
+    const entry = { answer, until: Number.POSITIVE_INFINITY };
     kept.delete(key);
     kept.set(key, entry);
-    void entry.answer.then((versions) => {
-      if (versions === null) entry.until = now() + UNANSWERED_MS;
-    });
     for (const oldest of kept.keys()) {
       if (kept.size <= MAX_KEPT) break;
       kept.delete(oldest);

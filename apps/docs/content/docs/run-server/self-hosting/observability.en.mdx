@@ -9,9 +9,9 @@ outcome: "Configure and verify session data flow, structured logs, OTel traces, 
 
 ## What you will do [#무엇을-하게-되나]
 
-Understand Werft's session data flow and structured log contract, test OTLP trace reception with local example collectors (Grafana LGTM and Langfuse), and configure and verify the Datadog Agent monitoring baseline on a Compose deployment.
+Understand Werft's session data flow and structured log contract, and send logs, metrics and traces to a monitoring tool from the console. Test reception with local example collectors (Grafana LGTM and Langfuse), and configure and verify the Datadog Agent monitoring baseline on a Compose deployment.
 
-Werft does not export OpenTelemetry traces by default. For trace export keys see [Trace export in the configuration reference](/run-server/self-hosting/reference/configuration#트레이스-내보내기); for Kubernetes Prometheus metrics see [Collect metrics](/run-server/self-hosting/collect-metrics).
+Until you [connect a tool in the console](#모니터링-연동), Werft sends no logs, metrics or traces outside. For the settings that stay in environment variables see [Trace export in the configuration reference](/run-server/self-hosting/reference/configuration#트레이스-내보내기); for Prometheus metrics see [Collect metrics](/run-server/self-hosting/collect-metrics).
 
 ## Before you begin [#준비물]
 
@@ -74,7 +74,23 @@ Idle sessions have their `events` rows archived to object storage and served tra
 
 #### Structured log format [#구조화-로그-형식]
 
-Every stdout log line is a single JSON object containing top-level `timestamp`, `level`, `service`, `version`, `event`, `message`, identity fields (`request_id`, `session_id`, `turn_id`, `conversation_turn_id`, `attempt_id`, `workspace_id`, `runtime_token_id`), `trace_id`, `span_id`, and `error` (`kind`, `message`, `code`, plus `stack` when `LOG_LEVEL=debug`), with all other data under `fields`. Because every component shares this schema, filtering by `@session_id` gathers every line that names the session. A line that does not know whose connection it is, such as `Egress denied`, has no session ID.
+Every stdout log line is a single JSON object containing top-level `timestamp`, `level`, `service`, `version`, `event`, `message`, identity fields (`request_id`, `session_id`, `turn_id`, `conversation_turn_id`, `attempt_id`, `workspace_id`, `runtime_token_id`), `trace_id`, `span_id`, and `error`, with all other data under `fields`. Because every component shares this schema, filtering by `@session_id` gathers every line that names the session. A line that does not know whose connection it is, such as `Egress denied`, has no session ID. An error a program did not catch and a command that failed are written to stderr as one line of the same form. `LOG_FORMAT=text` writes the same content for a person to read.
+
+| Level | Meaning |
+| --- | --- |
+| `error` | Work was lost, or a person has to step in. Example: a session could not be started after all |
+| `warn` | Work went on, but the operator should know. Example: it succeeded on the third try |
+| `info` | Work that started and ended normally, and requests refused because of the requester (a failed sign-in, a missing permission, `Egress denied`) |
+| `debug` | Only for fixing a problem. Where in the code an error arose (`error.stack`) is recorded only here |
+
+`error` has the fields below. A field with no value is left out.
+
+| Field | What it holds |
+| --- | --- |
+| `code`, `category`, `retryable` | Werft's error code, its category, and whether the same request may succeed later. The same code appears in the API's turn `error_code`, `error.type` in traces, and the metric `werft_turns_failed_total` |
+| `kind`, `message` | The kind of error and its original text |
+| `source`, `source_code` | The outside service that failed and the name it gave the error. Example: `ECONNREFUSED`, `not_in_channel` |
+| `causes` | The causes behind it, nearest first, up to five |
 
 | ID | What it identifies | Example query |
 | --- | --- | --- |
@@ -82,13 +98,64 @@ Every stdout log line is a single JSON object containing top-level `timestamp`, 
 | `session_id`, `attempt_id`, `workspace_id` | The session, its execution attempt, and the workspace. On every line of a worker that has taken a session | `@session_id:<value> service:werft-worker` |
 | `turn_id` | A turn within the session | `@session_id:<value> @turn_id:<value>` |
 | `conversation_turn_id` | A turn of a conversation answered without a session | `@conversation_turn_id:<value>` |
-| `fields.exchange_id` | One model call. On its lines whether it succeeded or ended in `429` or `5xx`, and the same as `exchange_id` in `model_calls` and `provider_usage` and `werft.exchange_id` in traces | `@fields.exchange_id:<value> service:werft-egress-proxy` |
+| `exchange_id` | One model call. On its lines whether it succeeded or ended in `429` or `5xx`, and the same as `exchange_id` in `model_calls` and `provider_usage` and `werft.exchange_id` in traces | `@exchange_id:<value> service:werft-egress-proxy` |
 | `fields.approval_request_id` | An approval request put to a person | `@fields.approval_request_id:<value>` |
 | `fields.mcp_call_id` | A call to the Werft MCP or a GitHub tool | `@fields.mcp_call_id:<value>` |
 
 `service` identifies the process: `werft-api`, `werft-metrics`, `werft-scheduler`, `werft-reconciler`, `werft-slack`, `werft-worker`, `werft-conversation-runtime`, `werft-egress-proxy`, `werft-cli` (operator commands and one-off jobs), and `werft-migrate` (migrations). Changing `OTEL_SERVICE_NAME` affects trace service names only, not log `service`; local builds report `version` as `0.0.0-unknown`. When trace export is enabled, `trace_id` and `span_id` populate inside active spans.
 
-### 2. Run OTLP example collectors (Grafana LGTM and Langfuse) [#2-otlp-예제-수집기-띄우기]
+### 2. Connect a monitoring tool in the console [#모니터링-연동]
+
+In **Settings > System > Monitoring**, an admin picks where to send and what to send, then presses **Test and connect**. It takes effect at once with no restart, for every workspace on this server. Each chosen item is sent once as a test, and the connection is saved only when all of them go through.
+
+| Destination | What you enter | What is sent |
+| --- | --- | --- |
+| Grafana Cloud | OTLP endpoint, instance ID, API token | Logs, metrics, traces |
+| Datadog | Site, API key | Logs, metrics, traces |
+| Langfuse | Region, project ID, secret key | Traces |
+| Custom | OTLP endpoint, authorization header | Logs, metrics, traces |
+
+- **Custom** works with any collector that takes OTLP/HTTP (protobuf). Enter the endpoint without an ending such as `/v1/logs`. The authorization header is the whole value of the `Authorization` header (for example `Bearer <token>`).
+- **A collector inside your company**: with Custom, an endpoint on a private network may use `http://` and may leave the authorization header empty. A public address needs both `https://` and an authorization header. The address a name resolves to is judged again at each sending. Nothing is sent to metadata addresses, link-local, loopback or the Werft server's own addresses, and redirects are not followed.
+- **When you change the endpoint or the destination**, the stored key is not sent to the new address. Enter the key again. On a private network address, an empty authorization header means none is sent.
+- The stored key is encrypted with the master key and never shown again. Disconnecting deletes it.
+
+#### What is sent [#무엇이-나가나]
+
+Conversations, code, prompts and tool input and output are never sent, whatever the settings.
+
+| Item | Content |
+| --- | --- |
+| Logs | The API, Slack, scheduler, reconciler and egress proxy send [a fixed set of fields](/run-server/self-hosting/data-locations#sent-logs) from each line of their [structured logs](#구조화-로그-형식). These include repository names, the hosts agents asked for, and the ids of Slack channels and people. The text of an error stays in standard output. Lines of workers and response servers carry only the level, event name, ids, and error code and kind |
+| Metrics | [The metrics of `/metrics`](/run-server/self-hosting/reference/metrics#otlp-이름), every 60 seconds. No session or person ids |
+| Traces | Name, time, duration, status, ids and token counts of turns, model calls, tools, API requests and Slack processing |
+
+The API gathers what the other processes and the workers produce and sends it. The only way out to open is the one from the API to the destination.
+
+- **If you already collect container logs or `/metrics`, the same data is stored twice in the tool.** Turn one of them off.
+- **This connection cannot tell you that the Werft server has stopped entirely.** Watch the container logs or `/metrics` for that.
+- Data that could not be sent stays only in memory of a fixed size, and the oldest is dropped when it is full or after three failed tries. What is left is lost on a restart. Sessions and answers never wait for a slow or stopped destination. The number dropped is in the `monitoring.dropped` line of standard output.
+- Counters go to Datadog as what was added since the last sending (delta), and elsewhere as running totals (cumulative). Datadog answers cumulative counters with a success and drops them.
+
+#### When the connection fails [#연결이-실패할-때]
+
+The states are **Connected**, **Some data not sent**, **Sending failed** and **Not connected**. A failure shows its reason and the time of the last sending. Having nothing to send is not a failure. What the destination wrote is copied to neither the screen nor the log.
+
+| Reason shown | What to do |
+| --- | --- |
+| Authentication failed (401, 403) | Check the token or key, and the instance ID or site. Datadog answers `403` to a key of another site |
+| Address not found (404, 405) | The endpoint includes `/v1/…`, or it is not an address that takes OTLP |
+| Data too large (413) | Check how much the destination takes at once |
+| Too many requests (429), destination error (5xx) | It is sent again after a moment. If this continues, check the destination's status and plan |
+| Redirected (3xx) | Redirects are not followed. Enter the address it redirects to as the endpoint |
+| Request refused (any other 4xx) | Check that the destination takes OTLP/HTTP (protobuf) |
+| Some data was rejected | The destination refused some of the records in a request. Check its ingestion rules |
+| Cannot connect, timed out | Check the way out from the server to that address (firewall, DNS) |
+| Address not allowed | It is a metadata, link-local, loopback or Werft server address. Enter another |
+| A public address with `http://` or without an authorization header | Enter `https://` and an authorization header, or use a private network address |
+| The stored key cannot be read | The server's master key changed. Enter the key again |
+
+### 3. Run OTLP example collectors (Grafana LGTM and Langfuse) [#2-otlp-예제-수집기-띄우기]
 
 `infra/observability/` provides two standalone Docker Compose collector examples for single-machine OTLP/HTTP verification. Both bind loopback ports only and are not production setups.
 
@@ -142,7 +209,7 @@ Inspect traces at `http://localhost:25000/project/werft-local/traces/<trace_id>`
 | `gen_ai.operation.name=execute_tool`, `gen_ai.tool.name` | Tool (tool name) |
 | `werft.*` and resource attributes | Metadata |
 
-### 3. Configure Datadog Agent monitoring [#3-datadog-agent-감시-구성]
+### 4. Configure Datadog Agent monitoring [#3-datadog-agent-감시-구성]
 
 Werft does not embed the Datadog SDK. Adding the optional [`infra/compose.datadog.yml`](https://github.com/JeongJaeSoon/werft/blob/main/infra/compose.datadog.yml) overlay runs pinned image `gcr.io/datadoghq/agent:7.83.3` to collect Docker JSON stdout logs, `/readyz`, read-only PostgreSQL custom queries, and host metrics. Definitions live in [`infra/datadog/definitions`](https://github.com/JeongJaeSoon/werft/tree/main/infra/datadog/definitions); no repository tool or CI calls the Datadog API.
 
@@ -243,7 +310,8 @@ werft.llm_request werft.tool werft.turn
 
 ## Troubleshooting [#자주-막히는-곳]
 
-- **No traces arrive in the collector**: OTel export is off by default. Enable `OTEL_TRACES_EXPORTER=otlp` and `TRACE_INGEST_URL` per [Trace export](/run-server/self-hosting/reference/configuration#트레이스-내보내기).
+- **No traces arrive in the collector**: look at the state and the reason under [Monitoring](#모니터링-연동) in the console and press **Send a test**. If it is connected and only some arrive, look at `OTEL_TRACES_SAMPLER`.
+- **It is connected, but data of Slack or the workers is missing**: that process cannot reach the API's ingest address. In a compose file of your own, give `api`, `slack`, `scheduler`, `reconciler` and `egress-proxy` the same `TRACE_INGEST_URL`.
 - **An entire tool result is replaced with `[REDACTED]`**: colon-delimited patterns such as `password: â¦` trigger full-block redaction in the event mapper.
 - **Langfuse password changes do not take effect**: initial credentials are baked when volumes are created; run `down -v` before restarting.
 - **Datadog compose rendering fails**: missing `DD_ENV` or `DD_VERSION` in `/etc/werft/datadog.env` causes `docker compose config` to reject the render.
@@ -264,6 +332,6 @@ To remove Datadog Agent, drop `-f infra/compose.datadog.yml` and `--env-file /et
 
 - [Collect metrics](/run-server/self-hosting/collect-metrics): Kubernetes `/metrics` scraping and alerting
 - [Platform metrics contract](/run-server/self-hosting/reference/metrics): metric names and labels
-- [Trace export configuration](/run-server/self-hosting/reference/configuration#트레이스-내보내기): OTLP, tenant, and ingest settings
+- [Trace export configuration](/run-server/self-hosting/reference/configuration#트레이스-내보내기): sampling, service name, and ingest address
 - [Storage and limits](/run-server/self-hosting/reference/storage#데이터별-보존): per-data retention and deletion rules
 - [Event streaming](/messages/streaming)

@@ -69,7 +69,7 @@ export function slackHandoffWakes(deps: SlackWakeDeps) {
         result.failed += 1;
         deps.logger.warn("Handoff returns not brought to their thread", {
           conversation_id: due.returns.conversationId,
-          error: error instanceof Error ? error.message : "error",
+          error,
         });
       }
     }

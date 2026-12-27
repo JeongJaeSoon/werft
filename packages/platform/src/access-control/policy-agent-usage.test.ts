@@ -203,7 +203,10 @@ describe("a private agent's usage", () => {
           throw new TypeError("log down");
         },
       },
-      logger: { warn: (message, fields) => warned.push([message, fields]) },
+      logger: {
+        info() {},
+        warn: (message, fields) => warned.push([message, fields]),
+      },
     });
     expect(await policy.authorize(starting())).toMatchObject({
       outcome: "deny",
@@ -225,7 +228,10 @@ describe("a private agent's usage", () => {
           throw new RangeError("usage down");
         },
       }).agents,
-      logger: { warn: (message, fields) => warned.push([message, fields]) },
+      logger: {
+        info() {},
+        warn: (message, fields) => warned.push([message, fields]),
+      },
     });
     expect(await policy.authorize(starting())).toMatchObject({
       outcome: "deny",

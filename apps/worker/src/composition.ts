@@ -19,6 +19,7 @@ import {
   type ToolPrecheck,
 } from "@werft-ai/runtime-core";
 import { installedRuntimes } from "@werft-ai/runtime-registry";
+import type { LogForwarder } from "@werft-ai/system/log-forward";
 import { REPAIR_TOOL_PATH } from "./attribution-repair.ts";
 import { fetchBranchInstructions } from "./branch-instructions.ts";
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
@@ -92,6 +93,8 @@ export type WorkerComposition = {
   engines?: EngineProcesses;
   gateway?: WorkerGatewaySession;
   logger?: WorkerLogger;
+  /** Takes what `logger` writes; the session's telemetry opens and ends it. */
+  logLines?: LogForwarder;
   objectStore?: CheckpointObjectStore;
   runtimes?: RuntimeRegistry;
   telemetry?: TelemetryFactory;
@@ -146,12 +149,13 @@ export function createWorkerHost(
     .then((version) => uvConfiguration(config.runtime.home, version));
   const credentialRelay = new CredentialRelay(
     config.egressCredentialUrl,
+    warn,
     async (file) =>
-      (await uv).downloaded(file).catch((error: unknown) =>
-        logger.warn("worker.package_managers.not_written", {
-          reason: messageOf(error),
-        }),
-      ),
+      (await uv)
+        .downloaded(file)
+        .catch((error: unknown) =>
+          warn("worker.package_managers.not_written", { error }),
+        ),
   );
   const checkout = new GitWorkspace(
     config.runtime.cwd,
@@ -328,6 +332,7 @@ export function createWorkerHost(
       createIngestTelemetry({
         requestTimeoutMs: config.timeouts.requestTimeoutMs,
         eventCodecFor,
+        logLines: overrides.logLines,
       }),
     timeouts: config.timeouts,
     workspace,

@@ -118,25 +118,24 @@ export function startPackageAdvisories(deps: {
       bundledSeen = true;
     }
     if (!(await claimPackageAdvisoryFetch(db, EVERY))) return;
-    let failure: string | null = null;
+    let failure: { error: unknown } | null = null;
     try {
       await take(await (deps.fetchList ?? fetchList)(deps.url), "published");
     } catch (error) {
-      failure = error instanceof Error ? error.message : String(error);
+      failure = { error };
     }
     const turned = await settlePackageAdvisoryFetch(db, failure !== null);
     // One line as it starts to fail, not one a try: the list's age is a metric.
     if (failure !== null && turned) {
-      logger.warn("Newer package advisory list not taken; the one held stays", {
-        error: failure,
-      });
+      logger.warn(
+        "Newer package advisory list not taken; the one held stays",
+        failure,
+      );
     }
   }
 
   const polling = startPolling(deps.lookMs ?? LOOK_MS, pass, (error) => {
-    logger.warn("Package advisory list pass failed", {
-      error: error instanceof Error ? error.message : String(error),
-    });
+    logger.warn("Package advisory list pass failed", { error });
   });
   polling.wake();
   return polling;

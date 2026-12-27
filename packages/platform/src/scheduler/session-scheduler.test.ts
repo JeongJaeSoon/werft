@@ -9,6 +9,7 @@ import {
   queueSourceKeySchema,
 } from "@werft-ai/contracts/queue-keys";
 import type { ImageRuntime } from "@werft-ai/runtime-core";
+import { logError } from "@werft-ai/system/log-record";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { InstallationConfigUnavailableError } from "../limits/installation-limits.ts";
 import type {
@@ -6877,7 +6878,7 @@ describe("a pass over launches still running", () => {
       ),
     ).toEqual([
       {
-        fields: { error: "daemon unreachable" },
+        fields: { error: new Error("daemon unreachable") },
         level: "warn",
         message: "Listing execution resources failed; each is inspected",
       },
@@ -7496,7 +7497,7 @@ describe("starts out at the provider at once", () => {
           .filter(
             (r) => r.message === "Reconciling execution failed; row left as is",
           )
-          .map((r) => (r.fields as { error: string }).error),
+          .map((r) => (r.fields as { error: Error }).error.message),
       ).toEqual([
         "observation write refused",
         "Another start threw this pass; none more goes out",
@@ -7594,7 +7595,7 @@ describe("queue samples", () => {
       {
         level: "warn",
         message: "Queue sample not recorded",
-        fields: { error: "sample refused" },
+        fields: { error: new Error("sample refused") },
       },
     ]);
     expect(
@@ -7660,7 +7661,7 @@ describe("pass totals", () => {
       {
         level: "warn",
         message: "Pass totals not recorded",
-        fields: { error: "totals refused" },
+        fields: { error: new Error("totals refused") },
       },
     ]);
     expect(
@@ -8180,7 +8181,7 @@ describe("runScheduler workspace GC", () => {
     expect(backend.workspaces.has("ap-ws-done")).toBe(true);
   });
 
-  test("a refused session query logs the driver's own words and the id count, not the statement or its values", async () => {
+  test("a refused session query's log line holds the driver's own words and the id count, not the values", async () => {
     const { backend, records, run, store } = harness();
     const sessionId = crypto.randomUUID();
     backend.workspaces.set("ap-ws-done", sessionId);
@@ -8205,14 +8206,15 @@ describe("runScheduler workspace GC", () => {
       {
         level: "error",
         message: "Listing workspaces for reclaim failed; none reclaimed",
-        fields: {
-          error: "bind message has 4467 parameter formats but 0 parameters",
-          error_code: "08P01",
-          session_count: 1,
-        },
+        fields: { error: expect.any(Error), session_count: 1 },
       },
     ]);
-    expect(JSON.stringify(failed)).not.toContain(sessionId);
+    const { error } = failed[0]?.fields as { error: Error };
+    const line = logError(error, false);
+    expect(line.causes).toEqual([
+      { kind: "Error", message: cause.message, source_code: "08P01" },
+    ]);
+    expect(JSON.stringify(line)).not.toContain(sessionId);
   });
 
   test("a backend that does not own its workspaces runs no GC", async () => {

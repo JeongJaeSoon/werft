@@ -117,6 +117,7 @@ export type KubernetesBackendConfig = {
   /** Replaces the image's `CMD` (Pod `args`); tests run a sleeping busybox. */
   command?: string[];
   workerLimits?: { maxTurnSeconds: number; providerMaxRetries: number };
+  logFormat?: string | undefined;
   logLevel?: string;
   /** Docker sessions; absent or null while the chart has them off. */
   docker?: DockerSessionConfig | null;

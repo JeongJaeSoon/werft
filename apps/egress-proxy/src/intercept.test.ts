@@ -688,6 +688,44 @@ describe("a tunnel to an API connection's address", () => {
     }
   });
 
+  test("a request the proxy failed on is answered though its end cannot be told", async () => {
+    authority.swap = () => ({
+      status: 200,
+      body: { decision: "allow", request_id: "row-1", headers: {} },
+    });
+    const told: string[] = [];
+    const through = await startProxy({
+      logger: {
+        ...recording,
+        info(message, fields) {
+          if (message === "Egress allowed") throw new Error("no stdout");
+          recording.info(message, fields);
+        },
+      },
+      ends: {
+        open: () => ({
+          sent() {},
+          received() {},
+          answered() {},
+          end(reason) {
+            told.push(reason);
+            if (reason === "upstream_failed") throw new Error("no stdout");
+          },
+        }),
+      },
+    });
+    try {
+      const { raw } = await tunnel("api.example.com:443", through);
+      const socket = await secured(raw, "api.example.com");
+      const answer = await exchange(socket, get("/v1/items"));
+      expect(answer).toStartWith("HTTP/1.1 502 ");
+      expect(told[0]).toBe("upstream_failed");
+      socket.destroy();
+    } finally {
+      through.stop();
+    }
+  });
+
   test("[보안] a request cut off on either side is still told how it ended", async () => {
     let row = 0;
     let held: Promise<void> | null = null;

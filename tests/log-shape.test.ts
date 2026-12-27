@@ -6,7 +6,9 @@ import {
   imageVersion,
   MemoryLogSink,
   setLogIdentity,
+  turnTraceId,
 } from "@werft-ai/observability";
+import { LOG_LEVELS, logError } from "@werft-ai/system/log-record";
 import { LOG_IDS, type LogIdName } from "@werft-ai/system/wire-values";
 import { Glob } from "bun";
 
@@ -201,7 +203,7 @@ describe("one log record shape for every process", () => {
       proxy = JSON.parse(line);
     }).error("worker.failed", { error: failure(), n: 1 });
 
-    const expected = { kind: "Error", message: "boom", code: "E_BOOM" };
+    const expected = { kind: "Error", message: "boom", source_code: "E_BOOM" };
     expect(worker.error).toEqual(expected);
     expect(proxy.error).toEqual(expected);
     expect(Object.keys(worker)).toEqual([
@@ -267,12 +269,15 @@ describe("one log record shape for every process", () => {
       "turn_id",
       "attempt_id",
       "workspace_id",
+      "trace_id",
       "error",
       "fields",
     ]);
     expect(platform).toMatchObject({
       turn_id: "3",
-      error: { kind: "TypeError", message: "boom", code: "E_BOOM" },
+      // No span is active, so it is the turn's own trace.
+      trace_id: turnTraceId("ses_1", 3),
+      error: { kind: "TypeError", message: "boom", source_code: "E_BOOM" },
       fields: { stage: "finalize" },
     });
     expect(without(worker)).toEqual(without(platform));
@@ -283,7 +288,7 @@ describe("one log record shape for every process", () => {
 
   test("every logger lifts the ids LOG_IDS names, in its order, and leaves any other under fields", () => {
     const ids = Object.fromEntries(LOG_IDS.map((name, at) => [name, `n${at}`]));
-    const others = { exchange_id: "ex_1", conversation_id: "c_1", turnId: 3 };
+    const others = { input_id: "in_1", conversation_id: "c_1", turnId: 3 };
     const sink = new MemoryLogSink();
     createLogger({ sinks: [sink] }).info("probe", { ...others, ...ids });
     const lines: Record<string, unknown>[] = [
@@ -359,6 +364,7 @@ describe("the Datadog definitions read the record the loggers write", () => {
     "turn_id",
     "conversation_turn_id",
     "attempt_id",
+    "exchange_id",
     "request_id",
   ] as const satisfies readonly LogIdName[];
 
@@ -439,7 +445,13 @@ describe("the Datadog definitions read the record the loggers write", () => {
 
   test("the error kind is a facet, and the pipeline's sample is a record in the loggers' order", () => {
     const facets: { path: string }[] = definition("log-facets.json").facets;
-    expect(facets.map(({ path }) => path)).toContain("@error.kind");
+    expect(facets.map(({ path }) => path)).toEqual(
+      expect.arrayContaining([
+        "@error.code",
+        "@error.kind",
+        "@error.source_code",
+      ]),
+    );
 
     const [sample] =
       definition("log-pipeline.json").requests[0].processors[0].samples;
@@ -460,6 +472,48 @@ describe("the Datadog definitions read the record the loggers write", () => {
     expect(keys).toEqual(order.filter((key) => keys.includes(key)));
     expect(keys.every((key) => order.includes(key))).toBe(true);
   });
+});
+
+describe("the operator's pages say what the loggers write", () => {
+  const page = (name: string, language: string) =>
+    readFileSync(
+      join(
+        import.meta.dir,
+        "../apps/docs/content/docs/run-server/self-hosting",
+        `${name}${language}.mdx`,
+      ),
+      "utf8",
+    );
+
+  test.each(["", ".en", ".ja"])(
+    "each level, each key of an error and each id on top is on the page%s",
+    (language) => {
+      const observability = page("observability", language);
+      for (const level of LOG_LEVELS) {
+        expect(observability).toContain(`| \`${level}\` |`);
+      }
+      const { stack, ...shown } = logError(
+        Object.assign(new Error("x", { cause: new Error("y") }), {
+          code: "PROVIDER_BUSY",
+          category: "outside",
+          retryable: true,
+          source: "model",
+          sourceCode: "overloaded_error",
+        }),
+        true,
+      );
+      expect(stack).toBeString();
+      expect(Object.keys(shown)).toHaveLength(8);
+      for (const key of [...Object.keys(shown), "error.stack"]) {
+        expect(observability).toContain(`\`${key}\``);
+      }
+      for (const id of LOG_IDS) {
+        expect(observability).toContain(`\`${id}\``);
+        for (const text of [observability, page("incident-response", language)])
+          expect(text).not.toContain(`fields.${id}`);
+      }
+    },
+  );
 });
 
 describe("the worker's line", () => {
@@ -498,6 +552,7 @@ describe("the worker's line", () => {
       "session_id",
       "turn_id",
       "attempt_id",
+      "trace_id",
       "fields",
     ]);
   });

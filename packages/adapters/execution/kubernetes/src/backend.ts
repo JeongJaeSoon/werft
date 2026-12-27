@@ -1,10 +1,13 @@
 import type { ExecutionState, WorkerRuntime } from "@werft-ai/contracts";
 import {
+  CodedError,
   type EnsureExecutionResult,
   type ExecutionBackend,
   type ExecutionBackendCapabilities,
+  ExecutionConflictError,
   type ExecutionObservation,
   type ExecutionRef,
+  IsolationContractError,
   isolationNetworkOf,
   isolationVerdictOf,
   type LaunchIntent,
@@ -77,38 +80,12 @@ const SECRET_LANDING_REQUESTS = 2;
  */
 const DIGEST_REFERENCE = /^([^@\s]+)@sha256:[a-f0-9]{64}$/;
 
-export class ImageReferenceError extends Error {
+export class ImageReferenceError extends CodedError {
   constructor(readonly reference: string) {
     super(
+      "EXECUTION_UNSUPPORTED",
       `Image ${reference} is not pinned by digest. In kubernetes mode WORKER_IMAGE must be repository@sha256:<digest>; a tag can move under a running session and the scheduler resolves none`,
     );
-    this.name = "ImageReferenceError";
-  }
-}
-
-export class ExecutionConflictError extends Error {
-  constructor(
-    readonly ref: ExecutionRef,
-    readonly expected: string,
-    readonly found: string | undefined,
-  ) {
-    super(
-      `Pod for execution ${ref.executionId} generation ${ref.generation} belongs to ${found ?? "<none>"}, not ${expected}`,
-    );
-    this.name = "ExecutionConflictError";
-  }
-}
-
-/** See the Docker backend's error of the same name. */
-export class IsolationContractError extends Error {
-  constructor(
-    readonly ref: ExecutionRef,
-    readonly found: string,
-  ) {
-    super(
-      `Pod for execution ${ref.executionId} generation ${ref.generation} carries isolation ${found}, newer than this control host's ${ISOLATION_CONTRACT}; roll forward or remove it deliberately`,
-    );
-    this.name = "IsolationContractError";
   }
 }
 
@@ -116,13 +93,12 @@ export class IsolationContractError extends Error {
  * The PVC under this session's workspace name is not one this host would
  * mount. Reported, not fixed: it carries the session's working tree.
  */
-export class WorkspaceClaimError extends Error {
+export class WorkspaceClaimError extends CodedError {
   constructor(
     readonly claim: string,
     readonly reason: string,
   ) {
-    super(`Workspace claim ${claim} ${reason}`);
-    this.name = "WorkspaceClaimError";
+    super("WORKSPACE_STORAGE_FAILED", `Workspace claim ${claim} ${reason}`);
   }
 }
 
@@ -227,9 +203,10 @@ export class KubernetesBackend implements ExecutionBackend {
           );
           if (verdict === "newer") {
             throw new IsolationContractError(
+              "Pod",
               intent,
-              existing.metadata.annotations?.[ANNOTATIONS.isolation] ??
-                "<none>",
+              existing.metadata.annotations?.[ANNOTATIONS.isolation],
+              ISOLATION_CONTRACT,
             );
           }
           // Ownership first: another launch's Pod is never ours to delete.
@@ -348,8 +325,10 @@ export class KubernetesBackend implements ExecutionBackend {
     );
     if (verdict === "newer") {
       throw new IsolationContractError(
+        "Pod",
         ref,
-        pod.metadata.annotations?.[ANNOTATIONS.isolation] ?? "<none>",
+        pod.metadata.annotations?.[ANNOTATIONS.isolation],
+        ISOLATION_CONTRACT,
       );
     }
     const state = stateOf(pod);
@@ -471,6 +450,7 @@ export class KubernetesBackend implements ExecutionBackend {
     const labels = pod.metadata.labels ?? {};
     if (labels[LABELS.installation] !== config.installationId) {
       throw new ExecutionConflictError(
+        "Pod",
         ref,
         config.installationId,
         labels[LABELS.installation],
@@ -929,7 +909,12 @@ export class KubernetesBackend implements ExecutionBackend {
       operationId !== intent.operationId ||
       pod.metadata.labels?.[LABELS.installation] !== this.config.installationId
     ) {
-      throw new ExecutionConflictError(intent, intent.operationId, operationId);
+      throw new ExecutionConflictError(
+        "Pod",
+        intent,
+        intent.operationId,
+        operationId,
+      );
     }
   }
 
@@ -941,6 +926,7 @@ export class KubernetesBackend implements ExecutionBackend {
       Number(labels[LABELS.generation]) !== ref.generation
     ) {
       throw new ExecutionConflictError(
+        "Pod",
         ref,
         `${this.config.installationId}/${ref.executionId}/g${ref.generation}`,
         `${labels[LABELS.installation]}/${labels[LABELS.executionId]}/g${labels[LABELS.generation]}`,

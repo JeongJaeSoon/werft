@@ -1,5 +1,5 @@
 import type { ProxyLogger } from "../logger.ts";
-import { messageOf } from "../message-of.ts";
+import { later } from "../unawaited.ts";
 import type { EarlyWay } from "./judge.ts";
 
 /** A package file the route gave a session. */
@@ -37,6 +37,7 @@ export function createPackageInstallReporter(options: {
   retryMs?: number;
 }): (install: PackageInstall) => void {
   const url = new URL(PACKAGE_INSTALLS_PATH, options.authorizerUrl);
+  const { retryMs = RETRY_MS } = options;
   const told = new Set<string>();
   let waiting: PackageInstall[] = [];
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -71,7 +72,7 @@ export function createPackageInstallReporter(options: {
       return answer.status < 500;
     } catch (error) {
       options.logger.warn("Package installs not recorded", {
-        error: messageOf(error),
+        error,
         packages: some.length,
       });
       return false;
@@ -92,11 +93,17 @@ export function createPackageInstallReporter(options: {
       const sent = new Set(some);
       waiting = waiting.filter((one) => !sent.has(one));
     }
-    later(answered ? 0 : (options.retryMs ?? RETRY_MS));
+    flushIn(answered ? 0 : retryMs);
   }
 
-  function later(ms: number): void {
-    timer = setTimeout(() => void flush(), ms);
+  function flushIn(ms: number): void {
+    timer = later(
+      options.logger,
+      "package installs",
+      ms,
+      () => flushIn(retryMs),
+      flush,
+    );
     timer.unref?.();
   }
 
@@ -120,6 +127,6 @@ export function createPackageInstallReporter(options: {
     if (told.size >= MAX_REMEMBERED) told.clear();
     told.add(key);
     waiting.push(install);
-    if (timer === null) later(options.gatheredMs ?? GATHERED_MS);
+    if (timer === null) flushIn(options.gatheredMs ?? GATHERED_MS);
   };
 }

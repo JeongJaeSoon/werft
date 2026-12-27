@@ -124,7 +124,7 @@ describe("runTaskProposalExpiry", () => {
       {
         level: "warn",
         message: "Ignored look-around routines not stopped",
-        fields: { run_count: 1, error: "db down" },
+        fields: { run_count: 1, error: new Error("db down") },
       },
       {
         level: "info",

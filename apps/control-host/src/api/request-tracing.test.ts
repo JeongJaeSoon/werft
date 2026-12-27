@@ -31,8 +31,6 @@ function recordingTracer() {
   const tracer = createOtelTracer({
     serviceName: "werft-api-test",
     sampler: { kind: "always_on", ratio: 1 },
-    headers: {},
-    tenantHeaders: () => ({}),
     exporter: {
       export(batch, done) {
         spans.push(...batch);
@@ -183,7 +181,9 @@ describe("API request span", () => {
             503,
             "BACKEND_UNAVAILABLE",
             "Authorization unavailable",
-            false,
+            undefined,
+            null,
+            "egress_decided",
           );
         });
         router.get("/crash", () => {

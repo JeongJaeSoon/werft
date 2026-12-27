@@ -29,9 +29,11 @@ import {
   TURN_TIMEOUT_BEFORE_INPUT_REASON,
   WAITS_FOR_SESSION_REASON,
 } from "@werft-ai/contracts";
+import { isErrorCode } from "@werft-ai/contracts/errors";
 import {
   type AgentRun,
   type CheckpointLease,
+  CodedError,
   type EventCodec,
   type GitEnvironment,
   type ImageRuntime,
@@ -334,6 +336,28 @@ export function countStop(logger: WorkerLogger, ended: Stop | undefined): Stop {
   return stop;
 }
 
+/** Logs how a turn ended, a failed one with the error code it was stored with. */
+export function logFinalized(
+  logger: WorkerLogger,
+  turnId: string,
+  { status, reason }: Settlement,
+  errorCode: string | undefined,
+  startedAt: number,
+): void {
+  logger[status === "failed" ? "warn" : "info"]("worker.turn.finalized", {
+    turn_id: turnId,
+    status,
+    // The control plane's verification of the checkpoint, retries included.
+    finalize_ms: Math.round(performance.now() - startedAt),
+    ...(isErrorCode(errorCode) && {
+      error: new CodedError(
+        errorCode,
+        `The turn failed: ${reason ?? "no reason given"}`,
+      ),
+    }),
+  });
+}
+
 /** What a heartbeat tells of the transcript mirror, when the port keeps one. */
 export function transcriptReportOf(
   checkpoints: WorkerCheckpointPort,
@@ -430,6 +454,8 @@ export type Turn = {
   timers: ReturnType<typeof setTimeout>[];
   turnId: string;
   uuid: string;
+  /** What the control host stored the failed turn with. */
+  errorCode?: string | undefined;
   spans: TurnSpans;
   phases: TurnPhases;
 };

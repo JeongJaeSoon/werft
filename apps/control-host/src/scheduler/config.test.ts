@@ -330,6 +330,17 @@ describe("schedulerConfigFromEnv", () => {
     ).toThrow("LOG_LEVEL must be one of debug|info|warn|error");
   });
 
+  test("a LOG_FORMAT that names none stops the scheduler, and a set one goes on to the workers", () => {
+    expect(dockerOf(schedulerConfigFromEnv(base)).logFormat).toBeUndefined();
+    expect(
+      dockerOf(schedulerConfigFromEnv({ ...base, LOG_FORMAT: "text" }))
+        .logFormat,
+    ).toBe("text");
+    expect(() =>
+      schedulerConfigFromEnv({ ...base, LOG_FORMAT: "pretty" }),
+    ).toThrow("LOG_FORMAT must be one of json|text");
+  });
+
   test("rejects missing or malformed settings by name", () => {
     expect(() =>
       schedulerConfigFromEnv({ ...base, EXECUTION_INSTALLATION_ID: undefined }),

@@ -92,7 +92,7 @@ export async function answerWithinDeadline(
           : { receipt_id: error.receiptId }),
       };
       return problemResponse(error.status, error.code, error.message, {
-        retryable: false,
+        retryCase: "egress_decided",
         details: Object.keys(details).length === 0 ? null : details,
       });
     }

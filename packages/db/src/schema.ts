@@ -22,6 +22,7 @@ export * from "./handoffs/schema.ts";
 export * from "./inbound/schema.ts";
 export * from "./limits/schema.ts";
 export * from "./memory/schema.ts";
+export * from "./monitoring/schema.ts";
 export * from "./package-security/schema.ts";
 export * from "./routines/schema.ts";
 export * from "./routines/schema-look-around-channels.ts";

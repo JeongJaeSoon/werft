@@ -1,3 +1,10 @@
+import {
+  type RelayFailed,
+  type RelayWarn,
+  relayedBody,
+  relayFailed,
+} from "./relay-answer.ts";
+
 type Route = "repository" | "packages";
 
 const REQUEST_HEADERS = [
@@ -35,12 +42,16 @@ export class CredentialRelay {
   private server: ReturnType<typeof Bun.serve> | undefined;
   private tokens: Partial<Record<Route, string>> = {};
   private stopped = false;
+  private readonly failed: RelayFailed;
 
   constructor(
     private readonly credentialUrl: string,
+    warn?: RelayWarn,
     /** Told the name of each PyPI file before its bytes are passed on. */
     private readonly pypiFile: (name: string) => Promise<void> = async () => {},
-  ) {}
+  ) {
+    this.failed = relayFailed("credential", warn);
+  }
 
   originFor = (token: string): string => this.open("repository", token);
 
@@ -62,6 +73,10 @@ export class CredentialRelay {
       // A push may be of any size and is passed on as it is read.
       maxRequestBodySize: Number.MAX_SAFE_INTEGER,
       fetch: (request, server) => this.forward(request, server.url),
+      error: (error) => {
+        this.failed("before_answer", error);
+        return unavailable();
+      },
     });
     this.server.unref();
     return this.server.url.origin;
@@ -113,12 +128,17 @@ export class CredentialRelay {
       ) {
         await this.pypiFile(pathname.slice(pathname.lastIndexOf("/") + 1));
       }
-      return new Response(response.body, {
-        status: response.status,
-        headers: answer,
-      });
-    } catch {
-      return new Response("Egress transport unavailable", { status: 502 });
+      return new Response(
+        relayedBody(response.body, request.signal, this.failed),
+        { status: response.status, headers: answer },
+      );
+    } catch (error) {
+      if (!request.signal.aborted) this.failed("before_answer", error);
+      return unavailable();
     }
   }
 }
+
+/** No refusal: the same request may be sent again. */
+const unavailable = () =>
+  new Response("Egress transport unavailable", { status: 503 });

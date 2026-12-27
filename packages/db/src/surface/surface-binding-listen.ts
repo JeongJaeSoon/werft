@@ -259,6 +259,7 @@ async function queueMentionOnlyLine(
         bot: `<@${bot}>`,
       }),
       locale: input.locale,
+      under_stop: "goes",
       mention_user_ids: [input.slackUserId, bot],
       binding_id: bindingId,
     },

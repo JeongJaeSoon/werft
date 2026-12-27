@@ -57,7 +57,7 @@ export async function defaultBranchVersions(
       } catch (error) {
         deps.logger.warn("Lockfiles of a default branch not read", {
           repository_id: repositoryId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
         return null;
       }

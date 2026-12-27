@@ -59,7 +59,6 @@ export const fakeServerFiles: readonly string[] = [
   "packages/adapters/forge/github/src/forge-github-pulls.test.ts",
   "packages/adapters/runtimes/claude/src/remote-mcp.test.ts",
   "packages/adapters/runtimes/claude/src/werft-mcp-slots.integration.test.ts",
-  "packages/observability/src/tracing/tracing.test.ts",
   "packages/platform/src/scheduler/execution-backend-common.test.ts",
   "tests/api-shutdown-kept-connection.test.ts",
   "tests/backup-restore.test.ts",

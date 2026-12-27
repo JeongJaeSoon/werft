@@ -233,10 +233,7 @@ export function routePackageSecurity(
     try {
       return await route.answer(request);
     } catch (error) {
-      logger.warn("Package report not answered", {
-        path,
-        error: error instanceof Error ? error.message : String(error),
-      });
+      logger.warn("Package report not answered", { path, error });
       return problem(503, "BACKEND_UNAVAILABLE", "Not answered; ask again");
     }
   };

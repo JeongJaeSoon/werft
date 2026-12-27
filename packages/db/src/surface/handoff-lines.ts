@@ -57,7 +57,6 @@ import { rowsOf } from "../statement-rows.ts";
 import { sessionNoticeThread } from "./action-notices.ts";
 import { alsoIn, codeChannelAudienceOf } from "./code-channel-audience.ts";
 import { originThreadAskedIn } from "./code-channel-links.ts";
-import { stopCovers } from "./emergency-stop-hold.ts";
 import { readByMembersOnly } from "./session-slack-place.ts";
 import { topicNoticeThread } from "./wait-notices.ts";
 
@@ -176,21 +175,6 @@ async function firstPlace(tx: Database, line: HandoffLineRow, of: LineContent) {
     work.handoff.askedByUserId,
     false,
   );
-}
-
-async function stoppedAt(tx: Database, place: LinePlace): Promise<boolean> {
-  const [row] = rowsOf<{ stopped: boolean }>(
-    await tx.execute(sql`
-      SELECT EXISTS (
-        SELECT 1 FROM (SELECT ${place.channelId}::text AS channel_id,
-            ${place.agentId}::uuid AS agent_id,
-            ${place.installationId}::uuid AS installation_id) o,
-          surface_bindings b
-          JOIN slack_installations bi ON bi.id = b.installation_id
-        WHERE ${stopCovers(sql.raw("o"))} AND b.emergency_stopped_at IS NOT NULL
-      ) AS stopped`),
-  );
-  return row?.stopped === true;
 }
 
 /** Of the agents of the work, those each of the people may use. */
@@ -424,16 +408,10 @@ const standing = (
       : []),
   ]);
 
-/** Whether a post may go to the place: no emergency stop, no admin's hiding. */
-async function takesPosts(
-  tx: Database,
-  place: LinePlace,
-): Promise<"yes" | "stopped" | "hidden"> {
-  if (await stoppedAt(tx, place)) return "stopped";
-  const hiding =
-    (await threadHidingOf(tx, place)) ?? (await codeChannelHidingOf(tx, place));
-  return hiding === null ? "yes" : "hidden";
-}
+/** Whether an admin hid the thread or the code channel: no post goes there. */
+const hiddenAt = async (tx: Database, place: LinePlace): Promise<boolean> =>
+  ((await threadHidingOf(tx, place)) ??
+    (await codeChannelHidingOf(tx, place))) !== null;
 
 async function queueLook(
   tx: Database,
@@ -508,12 +486,19 @@ export function createPostgresHandoffLineStore(db: Database): HandoffLineStore {
               lookAt: fromDbNow(MINUTE_MS),
             });
           }
-          const takes = await takesPosts(tx, place);
-          if (takes !== "yes") {
-            // One made visible again has its line put right by then.
-            return same({
-              lookAt: fromDbNow(takes === "stopped" ? MINUTE_MS : HOUR_MS),
-            });
+          // An emergency stop leaves the post it finds to its edits. One it
+          // ended before it was up does not go up, the stop over or not.
+          if (
+            last?.errorCode === TURN_EMERGENCY_STOPPED_REASON &&
+            !(await postStands(tx, id))
+          ) {
+            return last.status === "sending"
+              ? same({ lookAt: fromDbNow(nextLookMs(quietMs)) })
+              : same({ live: false, shown: [] });
+          }
+          // One made visible again has its line put right by then.
+          if (await hiddenAt(tx, place)) {
+            return same({ lookAt: fromDbNow(HOUR_MS) });
           }
           await queueLook(tx, line, content, place);
           return { outcome: "queued" as const };
@@ -668,7 +653,7 @@ export function createPostgresHandoffLineStore(db: Database): HandoffLineStore {
                 AND cc.id = ${codeChannelId}::uuid`),
           );
           if (is?.old || content.look !== line.look) {
-            if ((await takesPosts(tx, last)) !== "yes") continue;
+            if (await hiddenAt(tx, last)) continue;
             await queueLook(tx, line, content, last);
             waiting = true;
           } else if (last.status === "pending" || last.status === "sending") {

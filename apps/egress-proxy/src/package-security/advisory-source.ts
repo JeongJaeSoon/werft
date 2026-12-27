@@ -7,7 +7,7 @@ import {
 } from "@werft-ai/system/package-advisories";
 import { readAtMost } from "../credential-bodies.ts";
 import type { ProxyLogger } from "../logger.ts";
-import { messageOf } from "../message-of.ts";
+import { later } from "../unawaited.ts";
 
 export const PACKAGE_ADVISORIES_PATH = "/package-advisories";
 
@@ -35,7 +35,7 @@ export async function startAdvisorySource(options: {
   askMs?: number;
   unansweredMs?: number;
 }): Promise<{ current: () => AdvisoryList | null; stop: () => void }> {
-  const { logger } = options;
+  const { logger, unansweredMs = UNANSWERED_MS } = options;
   const url = new URL(PACKAGE_ADVISORIES_PATH, options.authorizerUrl);
   let current: AdvisoryList | null = null;
   let etag: string | null = null;
@@ -87,21 +87,26 @@ export async function startAdvisorySource(options: {
       answered = false;
       if (!failing) {
         logger.warn("Package advisory list not told; the one in use stays", {
-          error: messageOf(error),
+          error,
         });
       }
     }
     failing = !answered;
+    pollIn(answered ? (options.askMs ?? ASK_MS) : unansweredMs);
+  }
+
+  function pollIn(ms: number): void {
     if (stopped) return;
-    timer = setTimeout(
-      () => void poll(),
-      answered
-        ? (options.askMs ?? ASK_MS)
-        : (options.unansweredMs ?? UNANSWERED_MS),
+    timer = later(
+      logger,
+      "package advisory list",
+      ms,
+      () => pollIn(unansweredMs),
+      poll,
     );
     timer.unref?.();
   }
-  void poll();
+  pollIn(0);
 
   return {
     current: () => current,
