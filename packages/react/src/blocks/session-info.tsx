@@ -34,6 +34,7 @@ import { useWerft } from "../provider.tsx";
 import { useAgentOpenable } from "../sessions.ts";
 import { LEVEL_NAME } from "./launch-records.tsx";
 import { focusLost } from "./session-actions.tsx";
+import { carriedRows } from "./session-carry.tsx";
 import { HEAD_LINK, SessionRename, useForkParts } from "./session-forks.tsx";
 import { HandedOverBy, handedRows } from "./session-handoffs.tsx";
 import { SlackMark } from "./slack-mark.tsx";
@@ -347,6 +348,7 @@ export function SessionInfo({
         none
       ),
     },
+    ...carriedRows(t, renderLink, session.carried_from),
     ...(firstMessage === undefined
       ? []
       : [
