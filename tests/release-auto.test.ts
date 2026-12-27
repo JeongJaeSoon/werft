@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   existsSync,
   mkdirSync,
@@ -27,6 +27,9 @@ import {
 // These tests hold the job graph (order, one approval, no write before it,
 // separate artifacts) and the scripts (detect, ci, tag, stage) against a fake
 // `gh` and a real git repository. The first real release is the owner's.
+
+// Many scenes are a chain of git and shell processes.
+setDefaultTimeout(30_000);
 
 const root = join(import.meta.dir, "..");
 const sha = "0123456789abcdef0123456789abcdef01234567";

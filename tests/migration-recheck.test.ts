@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   mkdirSync,
   mkdtempSync,
@@ -12,6 +12,9 @@ import { join } from "node:path";
 // A pull request's migrations are tested with the ones main has now, in a job
 // GitHub runs again when main gets another. The job, what `check` asks after
 // it, and the script that has it run again.
+
+// Many scenes are a chain of git and shell processes.
+setDefaultTimeout(30_000);
 
 const root = join(import.meta.dir, "..");
 const scripts = join(root, ".github/scripts");
