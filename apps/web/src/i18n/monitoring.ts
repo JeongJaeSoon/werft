@@ -18,7 +18,7 @@ export const monitoringKo = {
   "monitoring.content.langfuse": "대화와 코드가 Langfuse로 전송됩니다.",
   "monitoring.content.custom": "대화와 코드가 입력한 주소로 전송됩니다.",
   "monitoring.content.except":
-    'DM, "나만 보기" 세션, 비공개 채널의 글은 전송하지 않습니다. 등록한 비밀 값과 비밀로 보이는 값은 가립니다.',
+    "어드민 모두가 볼 수 있는 세션의 글만 나갑니다. DM, 나만 보기, 비공개 채널, 골라 공유한 세션은 숫자만 나갑니다. 등록한 비밀 값과 비밀로 보이는 값은 가립니다.",
 
   "monitoring.destination": "전송 대상",
   "monitoring.destination.none": "전송 대상 없음",
@@ -157,7 +157,7 @@ export const monitoringEn: Record<keyof typeof monitoringKo, string> = {
   "monitoring.content.custom":
     "Conversations and code are sent to the address you entered.",
   "monitoring.content.except":
-    'Text from DMs, "Only me" sessions and private channels is not sent. Registered secret values and values that look like secrets are masked.',
+    'Text is sent only from sessions every admin can see. DMs, private channels, and sessions shared as "Only me" or with chosen people or teams send numbers only. Registered secret values and values that look like secrets are masked.',
 
   "monitoring.destination": "Destination",
   "monitoring.destination.none": "No destination",
@@ -297,7 +297,7 @@ export const monitoringJa: Record<keyof typeof monitoringKo, string> = {
   "monitoring.content.langfuse": "会話とコードが Langfuse に送信されます。",
   "monitoring.content.custom": "会話とコードが入力したアドレスに送信されます。",
   "monitoring.content.except":
-    "DM、「自分だけ」のセッション、非公開チャンネルの文章は送信しません。登録したシークレットの値と、シークレットに見える値は伏せます。",
+    "文章を送信するのは、ワークスペースの管理者全員が見られるセッションだけです。DM、「自分だけ」、非公開チャンネル、相手を選んで共有したセッションは数値だけを送信します。登録したシークレットの値と、シークレットに見える値は伏せます。",
 
   "monitoring.destination": "送信先",
   "monitoring.destination.none": "送信先なし",

@@ -568,7 +568,7 @@ describe("the engine's card", () => {
         json(200, { outcome: "connected", connection: saved }),
     });
     await press("연결");
-    const note = /전송됩니다. DM, /;
+    const note = /전송됩니다. 어드민 /;
     expect(screen.queryAllByText(note)).toEqual([]);
     await user.click(screen.getByRole("switch", { name: "대화와 코드 포함" }));
     for (const [destination, where] of [
@@ -579,7 +579,7 @@ describe("the engine's card", () => {
     ] as const) {
       await choose(destination);
       expect(screen.getByText(note).textContent).toBe(
-        `대화와 코드가 ${where} 전송됩니다. DM, "나만 보기" 세션, 비공개 채널의 글은 전송하지 않습니다. 등록한 비밀 값과 비밀로 보이는 값은 가립니다.`,
+        `대화와 코드가 ${where} 전송됩니다. 어드민 모두가 볼 수 있는 세션의 글만 나갑니다. DM, 나만 보기, 비공개 채널, 골라 공유한 세션은 숫자만 나갑니다. 등록한 비밀 값과 비밀로 보이는 값은 가립니다.`,
       );
     }
     expect((await card()).getByText("트레이스 (베타)")).toBeDefined();
