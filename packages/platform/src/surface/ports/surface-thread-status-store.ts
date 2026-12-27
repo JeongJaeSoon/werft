@@ -34,8 +34,11 @@ export type SurfaceThreadStatusClaim = SurfaceThreadStatusTarget &
     inherited: boolean;
     sentStatus: string | null;
     sentAt: Date | null;
-    /** The thread is its session's no longer: it is set idle once. */
-    detached?: boolean;
+    /**
+     * The thread is its session's no longer, or its channel's calls are turned
+     * off: it is set idle once.
+     */
+    silenced?: boolean;
   };
 
 export type SurfaceThreadStatusReconcile = SurfaceThreadStatusTarget & {

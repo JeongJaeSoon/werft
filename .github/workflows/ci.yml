@@ -1613,9 +1613,10 @@ jobs:
 
   # The built console in a real browser against the demo fixtures
   # (tests/web-e2e): a conflict between two tabs, a 401, a 500, a dropped
-  # connection and a double press. A pull request runs it for the console's
-  # paths (ci-plan.sh is_web_path), a main push always; `integration` holds the
-  # result to that plan.
+  # connection and a double press. A pull request runs it for the screens' own
+  # files (ci-plan.sh is_web_path), a main push when a release needs the
+  # commit, and daily-suites.yml once a day; `integration` holds the result to
+  # that plan.
   web-e2e:
     needs: [changes]
     if: >-
@@ -1648,7 +1649,7 @@ jobs:
   # The demo console's main screens at 1440, 2560 and 390 wide in Korean,
   # English and Japanese against tests/web-snapshots/baseline, with no
   # sideways scroll, one breadcrumb x across settings and the Slack tab of an
-  # agent with no home channel. The same paths as web-e2e. A dispatch with
+  # agent with no home channel. The same plan as web-e2e. A dispatch with
   # update_snapshots uploads the taken images for a reviewer other than the
   # worker to check before they are committed.
   web-snapshots:

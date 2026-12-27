@@ -604,6 +604,7 @@ describe("OpenAPI document", () => {
         "/v1/workspaces/{id}",
         "/v1/workspaces/{id}/audit-retention",
         "/v1/workspaces/{id}/channel-reading",
+        "/v1/workspaces/{id}/shared-channels",
         "/v1/workspaces/{id}/slack-guest",
         "/v1/workspaces/{id}/memory-ceiling",
         "/v1/workspaces/{id}/new-agent-packages",

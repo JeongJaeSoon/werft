@@ -1,19 +1,11 @@
-import { i18n, localeNames, localeStorageKey } from "@/lib/i18n";
+import { i18n, localeNames } from "@/lib/i18n";
+import { pickLanguageScript } from "@/lib/locale-script";
 import { appName, basePath } from "@/lib/shared";
 
-// A static export has no server to read Accept-Language, so a path without a
-// language picks one in the browser: the stored choice, then the browser's
-// languages, then Korean. It keeps the rest of the path, query and hash.
+// A path without a language picks one in the browser and keeps the rest of the
+// path, query and hash.
 const script = `(() => {
-  const languages = ${JSON.stringify(i18n.languages)};
-  let lang;
-  try {
-    lang = localStorage.getItem(${JSON.stringify(localeStorageKey)});
-  } catch {}
-  if (!languages.includes(lang)) {
-    const preferred = navigator.languages?.length ? navigator.languages : [navigator.language ?? ""];
-    lang = preferred.map((tag) => tag.toLowerCase().split("-")[0]).find((tag) => languages.includes(tag)) ?? ${JSON.stringify(i18n.defaultLanguage)};
-  }
+  ${pickLanguageScript}
   const base = ${JSON.stringify(basePath)};
   const rest = location.pathname.slice(base.length);
   location.replace(base + "/" + lang + rest + location.search + location.hash);

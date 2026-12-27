@@ -6,7 +6,6 @@ import {
   SCHEDULED_WORK_TOOL,
   type ScheduledWorkRefusal,
   type ScheduledWorkToolArgs,
-  type SlackChannelSharing,
 } from "@werft-ai/contracts";
 import type { ConversationRuntimeTokenCaller } from "../ports/conversation-turn-queue.ts";
 import { localDateTimeAt, resolvedTimeZone } from "../routines/index.ts";
@@ -16,6 +15,7 @@ import {
 } from "../surface/ports/person-in-place.ts";
 import type { ChannelReadAudience } from "./channel-read-gate.ts";
 import { fittedReadResult } from "./conversation-read-tools.ts";
+import type { TurnChannelSharingNow } from "./conversation-repository-reads.ts";
 import type {
   ConversationReadToolStore,
   ConversationToolTurn,
@@ -107,8 +107,9 @@ const refused = (reason: ScheduledWorkRefusal) =>
  * What an agent does at set times, told, stopped and offered to be turned back
  * on in words, for a person's message in Slack. In a channel only what
  * everyone who reads it may see is told: the channel's own, and that of public
- * channels where no guest or other organization is known to read. What is not
- * told is never stopped, nor said to be there. A stop is judged for the
+ * channels where no guest is known to read. In a channel another organization
+ * shares nothing is told, and the person is sent to a direct message. What is
+ * not told is never stopped, nor said to be there. A stop is judged for the
  * person who said it, as they say it; turning back on, and stopping a look
  * back another person asked for, is left to a button a person presses.
  */
@@ -117,9 +118,7 @@ export function createScheduledWorkTool(deps: {
   /** Whether a turn's requester is in its private channel now. */
   door: PlaceMembers;
   /** Whether another organization shares a channel turn's channel now. */
-  sharingOf(
-    turn: ConversationToolTurn,
-  ): Promise<SlackChannelSharing | null | "unbound">;
+  sharingOf: TurnChannelSharingNow;
   outsidersIn?: ChannelReadAudience["outsidersIn"] | undefined;
   /** All of the agent's that has not ended. */
   workOf(turn: ConversationToolTurn): Promise<ScheduledWork[]>;
@@ -139,7 +138,6 @@ export function createScheduledWorkTool(deps: {
   async function onlyMembersRead(turn: ConversationToolTurn): Promise<boolean> {
     const { place, installationId } = turn;
     if (place.kind === "dm" || installationId === null) return false;
-    if ((await deps.sharingOf(turn)) !== "internal") return false;
     const outsiders = await deps.outsidersIn?.({
       workspaceId: turn.workspaceId,
       agentId: turn.agentId,
@@ -316,6 +314,9 @@ export function createScheduledWorkTool(deps: {
         });
         if (inside !== "open" && inside !== "member") {
           return refused("not_channel_member");
+        }
+        if ((await deps.sharingOf(turn, "recall")) !== "internal") {
+          return refused("shared_channel");
         }
       } else if (asker.standing === "unconfirmed") {
         return refused("person_unconfirmed");

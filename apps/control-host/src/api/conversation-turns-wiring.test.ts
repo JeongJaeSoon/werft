@@ -106,7 +106,7 @@ test("a turn and a session are given how their person asks for a hide", async ()
     "turnHandOut(db, conversationCallStore)",
   );
   expect(spreadInto("createWorkerGateway")).toContain(
-    "workerStores(db, logger)",
+    "workerStores(db, logger, tools)",
   );
 
   const hide = { locale: "ja", page: true, mention: true } as const;
@@ -118,7 +118,9 @@ test("a turn and a session are given how their person asks for a hide", async ()
     },
   } as unknown as Database;
   const turn = turnHandOut(db, { boundTurnPermitAtomic: async () => {} });
-  const worker = workerStores(db, new StructuredLogger({ sinks: [] }));
+  const worker = workerStores(db, new StructuredLogger({ sinks: [] }), () => {
+    throw new Error("a claim asks nothing of connected tools");
+  });
   const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
   expect(await turn.hideAsk?.(turnId)).toEqual(hide);
   expect(await worker.hideAsk?.(crypto.randomUUID())).toEqual(hide);

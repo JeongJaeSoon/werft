@@ -166,7 +166,7 @@ export interface AuthorizationPolicy {
    */
   refuse?(
     request: AuthorizationRequest,
-    reason: "surface_mismatch",
+    reason: "surface_mismatch" | "shared_channel_off",
   ): Promise<AuthorizationDecision>;
   /**
    * Whose sessions this subject may pass the door of now, for a read across

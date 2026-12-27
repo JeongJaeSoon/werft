@@ -484,7 +484,7 @@ async function drainFixture(
         return "gone";
       },
     },
-    sharingOf: async () => null,
+    sharingOf: async () => "internal",
     logger: { info: () => {}, warn: () => {} },
     consoleOrigin,
     batchSize: 10,

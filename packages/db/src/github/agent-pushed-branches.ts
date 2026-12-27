@@ -10,6 +10,23 @@ import { agentPushedBranches } from "../schema.ts";
  */
 const RUN_STARTS_WITHIN = sql`interval '1 minute'`;
 
+/** Whether an agent ever pushed to the branch, or merged or may have merged into it. */
+export async function agentHasPushed(
+  db: Database,
+  repository: number,
+  name: string,
+): Promise<boolean> {
+  const { githubRepositoryId, branch, pushedAt, mergesOpen } =
+    agentPushedBranches;
+  const [row] = await db
+    .select({
+      pushed: sql<boolean>`${pushedAt} IS NOT NULL OR ${mergesOpen} > 0`,
+    })
+    .from(agentPushedBranches)
+    .where(and(eq(githubRepositoryId, repository), eq(branch, name)));
+  return row?.pushed === true;
+}
+
 /**
  * Both sides write the branch's one row, each only where the other has not
  * been: whichever comes second sees the first.

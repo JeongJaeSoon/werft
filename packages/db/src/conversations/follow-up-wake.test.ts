@@ -464,6 +464,31 @@ describe("waking a due follow-up", () => {
     expect(await ownTurns()).toEqual([]);
   });
 
+  test("an emergency stop in a channel drops it whoever shares the channel, and once over the sharing is judged", async () => {
+    const stopped = (is: boolean) =>
+      client.query(
+        `UPDATE surface_bindings SET mode = $2,
+           emergency_stopped_at = CASE WHEN $3 THEN now() END,
+           emergency_stop_reason = CASE WHEN $3 THEN 'stop' END WHERE id = $1`,
+        [place.bindingId, is ? "off" : "on", is],
+      );
+    const next = async (n: number) =>
+      due({ topic: await followUpThread(db, world, `1700000000.00091${n}`) });
+    for (const [n, sharing] of (["external", null] as const).entries()) {
+      await stopped(true);
+      expect(await wake(await next(2 * n), { sharing })).toEqual(
+        dropped("agent_stopped"),
+      );
+      await stopped(false);
+      expect(await wake(await next(2 * n + 1), { sharing })).toEqual(
+        sharing === null
+          ? { outcome: "wait", on: "sharing" }
+          : dropped("channel_shared"),
+      );
+    }
+    expect(await ownTurns()).toEqual([]);
+  });
+
   test.each([
     [
       "the channel archived",
@@ -509,7 +534,7 @@ describe("waking a due follow-up", () => {
     expect(await ownTurns()).toEqual([]);
   });
 
-  test("a channel shared with another organization drops it with that reason, whether Slack says so now or its binding already does", async () => {
+  test("a channel another organization came into since it was set drops it with that reason, whether Slack says so now or its binding already does", async () => {
     const asked = await due();
     expect(await wake(asked, { sharing: "external" })).toEqual(
       dropped("channel_shared"),
@@ -518,12 +543,21 @@ describe("waking a due follow-up", () => {
     const heard = await due({
       topic: await followUpThread(db, world, "1700000000.000900"),
     });
-    await client.query(
-      "UPDATE surface_bindings SET external_shared = true WHERE id = $1",
-      [place.bindingId],
-    );
+    const shared = (since: string) =>
+      client.query(
+        `UPDATE surface_bindings
+         SET external_shared = true, shared_since = ${since} WHERE id = $1`,
+        [place.bindingId],
+      );
+    await shared("now()");
     expect(await wake(heard)).toEqual(dropped("channel_shared"));
     expect(await ownTurns()).toEqual([]);
+    // One set after the channel came to be shared goes on in it.
+    const since = await due({
+      topic: await followUpThread(db, world, "1700000000.000901"),
+    });
+    await shared("now() - interval '1 year'");
+    expect((await wake(since)).outcome).toBe("issued");
   });
 
   test("a channel nobody could say of whether it is shared: it waits while in time, then is dropped with that reason", async () => {

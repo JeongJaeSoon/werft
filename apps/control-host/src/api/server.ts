@@ -78,8 +78,6 @@ import {
   openLostCheckpointNotices,
   readSettingsGeneration,
   recordEgressAccess,
-  recordPackageHold,
-  sessionPackagesSwitch,
   slackAppKind,
   workspaceRepositoryCeiling,
 } from "@werft-ai/db";
@@ -87,6 +85,7 @@ import {
   forgetComponentAddresses,
   reportComponentAddresses,
 } from "@werft-ai/db/component-addresses";
+import { sessionPackagesSwitch } from "@werft-ai/db/package-security";
 import {
   createLogger,
   createTelemetryPolicy,
@@ -181,6 +180,7 @@ import { startLookAroundMarks } from "../wiring/look-around-watch.ts";
 import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
 import { connectMonitoring, startMonitoring } from "../wiring/monitoring.ts";
 import { wireOutbound } from "../wiring/outbound.ts";
+import { wirePackageSecurity } from "../wiring/package-security.ts";
 import { wirePushes, wireWrittenTextCheck } from "../wiring/pushes.ts";
 import {
   wireBranchHeads,
@@ -273,14 +273,9 @@ import {
 } from "./egress/egress-authorizer.ts";
 import { egressDestinationRoutes } from "./egress/egress-destination-routes.ts";
 import { routeEgressReports } from "./egress/egress-forward.ts";
-import {
-  createPackageHoldHandler,
-  routePackageHolds,
-} from "./egress/package-holds.ts";
 import { extensionDepsFor, skillStoresFor } from "./extension-deps.ts";
 import {
   egressTrustSource,
-  installationHostsHeldRecorder,
   repositorySkillGate,
   turnHandOut,
   workerAnswerLogs,
@@ -718,6 +713,7 @@ const sessionPlace = wireSlackSessionPlace({
   bindings: surfaceBindingStore,
   members: slackChannelMembers,
 });
+const { tools } = sessionPlace;
 const githubSettingsStore = createPostgresGitHubSettingsStore(db);
 const extensionDeps = extensionDepsFor(db);
 const agents = createAgentService({
@@ -761,6 +757,7 @@ const sessions = createSessionService({
   launchable: (spec) => launchableKind(spec.runtime.kind),
   limits: installationConfig.sessionLimits,
   place: sessionPlace,
+  tools,
   fleet: createPostgresSessionFleet(db),
 });
 const sessionOutputs = createSessionOutputService({
@@ -1487,6 +1484,7 @@ const repositoryAttachments = createRepositoryAttachmentService({
 });
 const githubMcp = createGitHubMcpServer({
   store: githubMcpStore,
+  tools,
   authorization,
   ...githubMcpLogs(logger),
   services: (bound) => ({
@@ -1503,6 +1501,7 @@ const pushes = wirePushes({
   gate: github,
   installations: githubResolver,
   sessions: githubMcpStore,
+  tools,
   git: {
     maxGitMemoryBytes: checkpointGitMemoryBytes,
     internalOrigins: internalRouteOrigin === null ? [] : [internalRouteOrigin],
@@ -1521,7 +1520,7 @@ const outcomeRefresher = createOutcomeRefresher({
   resolver: githubResolver,
   logger,
 }).start();
-const dueReads = startDueReads(db, github, slackChannelMembers, logger);
+const dueReads = startDueReads(db, github, tools, slackChannelMembers, logger);
 const handoffs = wireHandoffs(db, {
   sessions,
   controls: sessionControls,
@@ -1606,6 +1605,7 @@ const werftMcpServerParts = werftMcpParts(
     { ...slackReads, slack: slackBotApi, access },
     installationConfig,
     github,
+    tools,
     slackChannelKinds,
     slackFiles.tool,
   ),
@@ -1695,6 +1695,7 @@ const conversationTurnQueue = turnQueueOn(db);
 const conversationReadToolStore = createPostgresConversationReadToolStore(db);
 const conversationReads = wireConversationReads({
   ...slackReads,
+  tools,
   ...proposalStarts,
   store: conversationReadToolStore,
   slack: slackBotApi,
@@ -1756,7 +1757,7 @@ const workers = createWorkerGateway({
   github,
   attachments: repositoryAttachmentStore,
   repositoryPins: repositoryPinStore,
-  ...workerStores(db, logger),
+  ...workerStores(db, logger, tools),
   memory: agentMemory,
   ...slackFiles.gateway,
   attribution: {
@@ -1775,7 +1776,7 @@ const workers = createWorkerGateway({
     ...wireMcpEgress(db, logger, access),
     credentialFor: workspaceMcp.credentialFor,
     publicUpstream: { judge: publicUpstreamJudge(connectionNetwork) },
-    observePlace: sessionPlace,
+    tools,
   },
   privateUpstream: {
     deny: installationHosts,
@@ -1789,11 +1790,6 @@ const workers = createWorkerGateway({
         : null;
     },
   },
-  onInstallationHostsHeld: installationHostsHeldRecorder(db, logger),
-  onMcpReceiptError: (error) =>
-    logger.error("MCP refusal receipt not recorded", {
-      error: error instanceof Error ? error.name : "error",
-    }),
   ...workerAnswerLogs(logger),
   onTurnStopped: (refused) =>
     logger.info("Egress refused: turn stopped", {
@@ -1870,6 +1866,13 @@ const workers = createWorkerGateway({
 // Shared by every listener below, so the count is the process's.
 const ambiguousPaths = ambiguousPathGuard(logger);
 const counters = apiCounters(logger);
+const packageSecurity = wirePackageSecurity({
+  db,
+  logger,
+  gate: github,
+  minReleaseAgeDays: packagesMinReleaseAgeDaysOf(installationConfig),
+  blocked: counters.packagesBlocked.add,
+});
 const monitoring = connectMonitoring({
   db,
   databaseUrl,
@@ -1895,18 +1898,14 @@ const authorizerListener =
           monitoring.withEgressLogs(
             { token: egressAuthorizer.token },
             pushes.route(
-              routePackageHolds(
-                createPackageHoldHandler({
-                  record: (report) => recordPackageHold(db, report),
-                  logger,
-                  token: egressAuthorizer.token,
-                }),
+              packageSecurity.route(
+                { token: egressAuthorizer.token },
                 routeEgressReports(
                   {
                     db,
                     logger,
                     installationHosts: () => installationHosts(),
-                    observePlace: sessionPlace,
+                    tools,
                     github,
                     objectStoreUrl,
                     token: egressAuthorizer.token,
@@ -2361,6 +2360,7 @@ onStopSignals(
       ],
       [
         ...pushes.loops,
+        ...packageSecurity.loops,
         { name: "outcome-refresher", close: () => outcomeRefresher.stop() },
         ...dueReads,
         ...slackFiles.loops,

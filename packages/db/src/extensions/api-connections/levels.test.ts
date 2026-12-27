@@ -13,6 +13,7 @@ import {
   SecretKey,
   type SessionCatalog,
 } from "@werft-ai/platform";
+import { openTools } from "@werft-ai/platform/testing/session-tools";
 import { ENTRY_METHODS, type EntryMethod } from "@werft-ai/system";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -383,7 +384,6 @@ describe("a workspace's and an agent's API connections", () => {
     expect(found).not.toHaveProperty("connectionHeaders");
     const requests = createPostgresApiConnectionRequestStore(db as never, {
       secretKey: () => secret,
-      participation: { place: async () => "internal" },
     });
     const apart = () =>
       requests.allowedApart({
@@ -438,7 +438,6 @@ describe("a workspace's and an agent's API connections", () => {
     const { agentId, attemptId, sessionId } = world;
     const store = createPostgresApiConnectionRequestStore(db, {
       secretKey: () => secret,
-      participation: { place: async () => "internal" },
     });
     const readOnly = async () =>
       (await store.caller(world.reportHash))?.readOnly;
@@ -484,7 +483,7 @@ describe("a workspace's and an agent's API connections", () => {
     });
     const answer = createApiConnectionRequestService({
       store: { ...store, refused: async () => {} },
-      observePlace: { observe: async () => [] } as never,
+      tools: openTools,
       secretKey: () => secret,
       holds: async () => "token",
       refusalNotKept: (error) => {
@@ -548,7 +547,6 @@ describe("a workspace's and an agent's API connections", () => {
       const { attemptId, sessionId } = world;
       const store = createPostgresApiConnectionRequestStore(db, {
         secretKey: () => secret,
-        participation: { place: async () => "internal" },
       });
       const first = and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1));
       await db.update(turns).set({ status, attemptId }).where(first);
@@ -589,7 +587,6 @@ describe("a workspace's and an agent's API connections", () => {
     const { agentId, other, workspaceId } = world;
     const requests = createPostgresApiConnectionRequestStore(db as never, {
       secretKey: () => secret,
-      participation: { place: async () => "internal" },
     });
     const blocked = (
       of: Partial<Parameters<typeof requests.blocked>[0]> = {},
@@ -883,7 +880,6 @@ describe("a workspace's and an agent's API connections", () => {
     const { workspaceId, agentId, sessionId, reportHash } = world;
     const store = createPostgresApiConnectionRequestStore(db, {
       secretKey: () => secret,
-      participation: { place: async () => "internal" },
     });
     const answer = createApiConnectionRequestService({
       store: {
@@ -896,7 +892,7 @@ describe("a workspace's and an agent's API connections", () => {
         record: async () => "",
         refused: async () => {},
       },
-      observePlace: { observe: async () => [] } as never,
+      tools: openTools,
       secretKey: () => secret,
       holds: async () => "token",
       refusalNotKept: (error) => {

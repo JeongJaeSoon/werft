@@ -26,7 +26,7 @@ import {
   type GitHubGate,
   hashToken,
   type SecretKey,
-  type SessionPlaceObserver,
+  type SessionToolsGate,
   signEgressLeaf,
 } from "@werft-ai/platform";
 import { z } from "zod";
@@ -378,8 +378,7 @@ export function routeEgressReports(
     objectStoreUrl: string | null;
     /** Left out, this process's master key (`egressCaStoreOf`). */
     secretKey?: SecretKey | undefined;
-    /** Asks Slack again before a key goes where its word has grown old. */
-    observePlace: SessionPlaceObserver;
+    tools: SessionToolsGate;
     github: Pick<GitHubGate, "sessionGrant">;
   },
   rest: (request: Request) => Promise<Response>,
@@ -413,7 +412,7 @@ export function routeEgressReports(
     answer: createApiConnectionRequestService({
       store: createPostgresApiConnectionRequests(db, masterKey, logger),
       secretKey: masterKey,
-      observePlace: deps.observePlace,
+      tools: deps.tools,
       holds: (question) => service.mark(question),
       github: {
         api: (sessionId, at) => sessionGitHubApi(db, sessionId, at),

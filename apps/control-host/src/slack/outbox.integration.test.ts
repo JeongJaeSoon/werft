@@ -487,7 +487,7 @@ function outboxPass(
     outbox: createPostgresSlackOutboxStore(db),
     slack: slackApi,
     botToken,
-    sharingOf: async () => null,
+    sharingOf: async () => "internal",
     logger,
     consoleOrigin: CONSOLE,
     batchSize: 10,

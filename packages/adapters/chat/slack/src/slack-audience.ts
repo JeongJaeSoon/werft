@@ -1,5 +1,6 @@
 import {
   SLACK_MEMBER_CACHE_TTL_MS,
+  type SlackChannelShares,
   type SlackChannelSharing,
   type SlackUnheardReason,
   type SlackUserKind,
@@ -30,7 +31,7 @@ export type SlackChannelQuestion = {
    * Slack's word this input already had from its own `conversations.info`,
    * as of `askedAt`: recorded as an answer, Slack not asked again.
    */
-  heard?: { sharing: SlackChannelSharing; askedAt: Date };
+  heard?: SlackChannelShares & { askedAt: Date };
   /** Throws Slack's 429 instead of answering null, for a caller that stops on it. */
   rateLimitThrows?: boolean;
   /** Told why `conversations.info` gave no answer. */
@@ -160,18 +161,13 @@ export function createSlackAudience(deps: {
     const hit = kept(channels, key);
     if (hit !== undefined) return hit;
     if (question.heard !== undefined) {
-      return record(
-        key,
-        question,
-        question.heard.sharing,
-        question.heard.askedAt,
-      );
+      return record(key, question, question.heard, question.heard.askedAt);
     }
     if (question.botToken === null) return null;
     const askedAt = new Date(now());
-    let sharing: SlackChannelSharing;
+    let shares: SlackChannelShares;
     try {
-      sharing = await deps.slack.channelSharing(
+      shares = await deps.slack.channelSharing(
         question.botToken,
         question.channelId,
       );
@@ -183,13 +179,13 @@ export function createSlackAudience(deps: {
       question.failed?.(error);
       return null;
     }
-    return record(key, question, sharing, askedAt);
+    return record(key, question, shares, askedAt);
   }
 
   async function record(
     key: string,
     question: SlackChannelQuestion,
-    sharing: SlackChannelSharing,
+    { sharing, organizations }: SlackChannelShares,
     askedAt: Date,
   ): Promise<SlackChannelSharing> {
     const held = await deps.bindings.recordExternalShared(
@@ -197,6 +193,7 @@ export function createSlackAudience(deps: {
       question.channelId,
       sharing === "external",
       askedAt,
+      organizations,
     );
     // Only a share is kept: a kept "internal" would let posts be held after a
     // share whose event never came.

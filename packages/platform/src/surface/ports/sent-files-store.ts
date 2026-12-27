@@ -22,10 +22,10 @@ export type SentFile = {
 
 /**
  * What holds a turn's files back wherever its answer went. `stopped`: an
- * emergency stop since they were picked, ended or not. `hidden`: their session
- * is hidden now.
+ * emergency stop since they were picked, ended or not. `gone`: their session is
+ * hidden or their agent deleted.
  */
-export type SentFilesHeld = "stopped" | "hidden";
+export type SentFilesHeld = "stopped" | "gone";
 
 /** One turn's files, all of them, claimed to be brought a step further. */
 export type SentFilesDue = SentFilesOf & {

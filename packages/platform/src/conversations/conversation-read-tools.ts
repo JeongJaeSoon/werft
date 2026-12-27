@@ -44,7 +44,7 @@ import type { ChannelReads } from "./channel-reads.ts";
 import { type TopicTurnContexts, truncatePost } from "./context-assembler.ts";
 import type {
   ConversationRepositoryReads,
-  turnChannelSharingNow,
+  TurnChannelSharingNow,
 } from "./conversation-repository-reads.ts";
 import type { AgentRepositoriesOf } from "./conversation-tasks.ts";
 import type {
@@ -270,7 +270,7 @@ export function createConversationReadTools(deps: {
    */
   timeZoneOf?: (turn: ConversationToolTurn) => Promise<string | null>;
   /** Whether another organization shares the turn's channel, as of now. */
-  sharingOf: ReturnType<typeof turnChannelSharingNow>;
+  sharingOf: TurnChannelSharingNow;
   /** The reads of the chat's other channels; absent, a turn has none. */
   channels?: Pick<ChannelReadGate, "recheck"> &
     Pick<ChannelReads, "call" | "searchCopied">;
@@ -808,7 +808,7 @@ export function createConversationReadTools(deps: {
           return { outcome: "refused", reason: "bad_schedule" };
         }
         if (decision.sources !== undefined) {
-          const sharing = await deps.sharingOf(turn);
+          const sharing = await deps.sharingOf(turn, "listen");
           if (sharing !== "internal") {
             return {
               outcome: "refused",

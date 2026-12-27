@@ -102,7 +102,7 @@ jobs:
         run: |
           .github/scripts/main-failure-body.sh "$RUN_ID" "$RUN_ATTEMPT" >main.md
           # The suite of each failed job line, `- [<job>](<url>)`: one a line.
-          suites=$(sed -nE 's/^- \[(conformance|e2e|quickstart|workspace-quota)[] (].*/\1/p' main.md | sort -u)
+          suites=$(sed -nE 's/^- \[(conformance|e2e|quickstart|workspace-quota|web-e2e|web-snapshots)[] (].*/\1/p' main.md | sort -u)
           {
             echo "<!-- ci-conformance-daily-failure -->"
             echo "A daily suite run on main's head (daily-suites.yml) did not pass."

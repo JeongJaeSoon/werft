@@ -74,6 +74,9 @@ const REFUSALS = {
   not_channel: () => bindingError("BAD_REQUEST", "notChannel"),
   already_stopped: () => bindingError("REVISION_CONFLICT", "alreadyStopped"),
   external_shared: () => bindingError("BAD_REQUEST", "agentAccountExternal"),
+  not_shared: () => bindingError("BAD_REQUEST", "notShared"),
+  sharing_unknown: () => bindingError("BAD_REQUEST", "sharedUseUnknown"),
+  workspace_off: () => bindingError("BAD_REQUEST", "sharedUseOff"),
   outranked: OUTRANKED,
   actor_inactive: ACTOR_INACTIVE,
 } satisfies Record<string, () => SessionServiceError>;
@@ -141,6 +144,8 @@ export function surfaceBindingView(
             via: record.listenChanged.via,
           },
     external_shared: record.externalShared === true,
+    shared_tools: record.sharedTools === true,
+    shared_files: record.sharedFiles === true,
     revision: record.revision,
     created_at: record.createdAt.toISOString(),
     revoked_at: record.revokedAt?.toISOString() ?? null,
@@ -276,7 +281,8 @@ export function createSurfaceBindingService(deps: {
     request: Pick<
       PutSlackBindingRequest,
       "channel_id" | "listen" | "agent_account"
-    >,
+    > &
+      Pick<PatchSlackBindingRequest, "shared_tools" | "shared_files">,
     mayBind: boolean,
   ): Promise<{ channelKind: SurfaceChannelKind; externalShared: boolean }> {
     await permitted(caller, agentId);
@@ -293,11 +299,15 @@ export function createSurfaceBindingService(deps: {
     // save goes on: what is held is judged again on every post. The agent's
     // account is for the agent's own people, so it is turned on only where
     // Slack says no other organization shares the channel and no guest is
-    // in it.
+    // in it. What is turned on for a shared channel is turned on for the
+    // organizations Slack names now, which the save then reads: refused
+    // where it does not answer.
     const sharing =
       request.channel_id !== null &&
       (request.listen === "free" ||
         request.agent_account === true ||
+        request.shared_tools === true ||
+        request.shared_files === true ||
         (mayBind && request.listen === undefined))
         ? await channels.sharingOf(caller.ownerId, agentId, request.channel_id)
         : undefined;
@@ -323,6 +333,9 @@ export function createSurfaceBindingService(deps: {
             : "agentAccountGuestUnknown",
         );
       }
+    }
+    if ((request.shared_tools || request.shared_files) && sharing === null) {
+      throw REFUSALS.sharing_unknown();
     }
     const externalShared = sharing === "external";
     if (externalShared && request.listen === "free") {
@@ -404,6 +417,12 @@ export function createSurfaceBindingService(deps: {
           ...(request.agent_account === undefined
             ? {}
             : { agentAccount: request.agent_account }),
+          ...(request.shared_tools === undefined
+            ? {}
+            : { sharedTools: request.shared_tools }),
+          ...(request.shared_files === undefined
+            ? {}
+            : { sharedFiles: request.shared_files }),
           ...(home === undefined ? {} : { home }),
           ...(reason === undefined ? {} : { reason }),
         }),
