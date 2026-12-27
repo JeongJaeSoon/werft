@@ -267,7 +267,38 @@ describe("work that moved to a code channel", () => {
     const code = await moved();
     const beside = await sharedIn("200.1");
     const by = await otherAgent();
-    const files = { its: place.sessionId, beside, others: await session() };
+    // Asked for in the channel, its thread in another.
+    const elsewhere = await sharedIn("400.1");
+    await db
+      .update(schema.sessionLinks)
+      .set({ channelId: "C0OTHER", surfaceRef: "slack:T1:C0OTHER:400.1" })
+      .where(eq(schema.sessionLinks.sessionId, elsewhere));
+    const conversationId = randomUUID();
+    const channel = {
+      workspaceId: place.workspaceId,
+      teamId: "T1",
+      channelId: place.channelId,
+    };
+    await db
+      .insert(schema.channelContexts)
+      .values({ id: randomUUID(), ...channel })
+      .onConflictDoNothing();
+    await db.insert(schema.conversations).values({
+      id: conversationId,
+      ...channel,
+      agentId: place.agentId,
+      kind: "channel",
+    });
+    await client.query(
+      "UPDATE sessions SET parent_conversation_id = $1 WHERE id = $2",
+      [conversationId, elsewhere],
+    );
+    const files = {
+      its: place.sessionId,
+      beside,
+      elsewhere,
+      others: await session(),
+    };
     const [link] = await db
       .select()
       .from(schema.sessionLinks)
@@ -308,7 +339,7 @@ describe("work that moved to a code channel", () => {
     await place.stop("channel", code);
     expect(await stopped()).toEqual(["its"]);
     await place.stop("channel");
-    expect(await stopped()).toEqual(["its", "beside"]);
+    expect(await stopped()).toEqual(["its", "beside", "elsewhere"]);
   });
 
   // Each differs from the stopped agent's work in one thing alone.
