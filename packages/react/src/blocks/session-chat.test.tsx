@@ -418,6 +418,7 @@ describe("chatItems for a turn its worker's lost lease cut off", () => {
   test.each([
     ["interrupted", "error_during_execution", ["session.event.turnStopped"]],
     ["cancelled", "stop_requested", ["session.event.turnCancelled"]],
+    ["interrupted", "request_denied", []],
     ["interrupted", "input_wait_parked", []],
     ["interrupted", "input_wait_expired", []],
     ["interrupted", "slot_yielded", []],

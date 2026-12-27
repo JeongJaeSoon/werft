@@ -564,6 +564,13 @@ export function SessionDetail({
   ) : pending.error ? (
     renderError(pending.error, () => void pending.refetch())
   ) : null;
+  // Paused for an answer that a denial or a stop made needless: it rests as
+  // any other, and the next message goes on with it. One held on a lapsed
+  // request still lists it.
+  const waitGivenUp =
+    detail.status === "idle" &&
+    detail.pause_reason === "awaiting_input" &&
+    pending.data?.items.length === 0;
   const standing = (
     <>
       <SessionStatusLabel
@@ -598,6 +605,7 @@ export function SessionDetail({
       detail.admission_state === "closed" ||
       stopped !== null ||
       fromSave?.waits ||
+      waitGivenUp ||
       stateSaysAdmission(detail) ? null : (
         <StatusLabel
           axis="admission"

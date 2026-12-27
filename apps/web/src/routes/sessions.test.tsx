@@ -5777,6 +5777,36 @@ describe("session runtime", () => {
     );
   });
 
+  test.each([
+    ["given up", [], "작업 상태: 쉬는 중"],
+    [
+      "held on a lapsed request",
+      [{ ...pending.items[0], expired: true }],
+      "작업 상태: 쉬는 중세션 상태: 일시 정지됨",
+    ],
+  ])("a wait %s reads as it stands", async (_, items, standing) => {
+    renderAt(`/sessions/${SESSION_ID}?tab=info`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, {
+          ...detail,
+          admission_state: "paused",
+          pause_reason: "awaiting_input",
+          status: "idle",
+          current_turn_id: null,
+        }),
+      [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
+        json(200, { ...pending, items }),
+    });
+    await waitFor(() =>
+      expect(
+        pageHead().textContent?.match(
+          /작업 상태: 쉬는 중(세션 상태: 일시 정지됨)?/,
+        )?.[0],
+      ).toBe(standing),
+    );
+  });
+
   test("after resume the keyboard waits out resuming on the outcome and lands on pause, never on terminate", async () => {
     const user = await setupUser();
     let state = {
