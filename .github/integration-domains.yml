@@ -445,6 +445,7 @@ domains:
       - scripts/d2-gate/
       - scripts/dev/
       - scripts/image-packages.
+      - scripts/image-prune.
       - scripts/lib/
       - scripts/server-commands.txt
       - scripts/test-ops.sh
