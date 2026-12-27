@@ -538,18 +538,43 @@ describe("ci.yml main push group", () => {
     };
     expect(group(pr)).toBe("CI-pull_request-12");
     expect(cancels(pr)).toBe("true");
-    const manual = (allow_parallel: string) => ({
+    const manual = (allow_parallel: string, everything = "false") => ({
       workflow: "CI",
       event_name: "workflow_dispatch",
       ref: "refs/heads/main",
       sha,
       run_id: "99",
-      event: { inputs: { only: "e2e", allow_parallel } },
+      event: { inputs: { only: "e2e", allow_parallel, everything } },
     });
     expect(group(manual("false"))).toBe(
       `CI-workflow_dispatch-refs/heads/main-${sha}-e2e`,
     );
     expect(group(manual("true"))).toBe("CI-workflow_dispatch-99");
+    // The narrower run of the same commit does not cancel it.
+    expect(group(manual("false", "true"))).not.toBe(group(manual("false")));
+  });
+
+  test("only a manual run of all jobs of a branch is planned as its pull request", () => {
+    const steps = (
+      ci?.jobs.changes as {
+        steps?: { id?: string; env?: Record<string, string> }[];
+      }
+    ).steps;
+    const expression = steps
+      ?.find((step) => step.id === "plan")
+      ?.env?.PLAN_BRANCH?.replace(/^\$\{\{|\}\}$/g, "");
+    const branch = (ref: string, inputs: Record<string, string>) =>
+      evaluate(expression ?? "", { github: { ref, event: { inputs } } });
+    const all = { only: "all", everything: "false" };
+    expect(branch("refs/heads/fix", all)).toBe(true);
+    for (const [ref, inputs] of [
+      ["refs/heads/main", all],
+      ["refs/tags/v1.2.3", all],
+      ["refs/heads/fix", { ...all, everything: "true" }],
+      ["refs/heads/fix", { ...all, only: "e2e" }],
+      ["refs/pull/1/merge", {}],
+    ] as const)
+      expect(branch(ref, inputs)).toBe(false);
   });
 
   type Step = { if?: string; uses?: string; run?: string };
@@ -574,7 +599,10 @@ describe("ci.yml main push group", () => {
         evaluate(jobs[name]?.if ?? "", {
           github: { event_name, ref: "refs/heads/main", event: {} },
           needs: {
-            changes: { result: "success", outputs: { ...outputs, ...plan } },
+            changes: {
+              result: "success",
+              outputs: { ...outputs, planned_as: event_name, ...plan },
+            },
           },
         }),
       );
@@ -595,6 +623,9 @@ describe("ci.yml main push group", () => {
         name,
         dispatch: true,
       });
+      expect(
+        runs(name, "workflow_dispatch", { planned_as: "pull_request" }),
+      ).toBe(false);
       // A red suite fails its run: nothing lets it pass quietly.
       expect(
         (jobs[name] as { "continue-on-error"?: unknown })["continue-on-error"],
