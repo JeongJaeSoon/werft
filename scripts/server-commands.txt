@@ -6,7 +6,6 @@
 
 # Run by an operator
 admin.ts
-grants.ts
 login-recovery.ts
 master-key-rewrap.ts
 settings.ts
@@ -35,6 +34,7 @@ budget-unknown.ts
 conversation-records.ts
 conversation-runtime-tokens.ts
 conversation-turn.ts
+grants.ts
 private-channel-sessions.ts
 slack-app.ts
 slack-inbound-payloads.ts

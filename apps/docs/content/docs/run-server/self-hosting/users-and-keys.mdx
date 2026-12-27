@@ -136,16 +136,9 @@ key의 만료는 발급할 때 정해진다. [로그인과 키의 최대 수명]
 
 사용자에게 key를 폐기할 연락 경로를 전달한다. 개인 key는 만든 사람이 **내 계정 › 개인 API 키**에서 폐기하고, 에이전트 key는 어드민이나 그 에이전트의 관리자가 폐기한다. 개인 key를 만든 사람이 폐기할 수 없으면 어드민이 [그 key만 폐기](/members)하거나 그 구성원을 비활성화한다([5단계](#5-멤버-내보내기와-인수)).
 
-세션의 실행 권한은 워크스페이스 어드민이 로그인한 세션으로 API를 불러 회수하고 복원한다. `POST /v1/admin/sessions/{id}/execution-revocation`과 `POST /v1/admin/sessions/{id}/execution-restore`에 `{"reason": "<text>"}`를 보낸다. 화면은 아직 없다. 그 workspace의 세션만, 세션 id를 알 때만 된다. 공유 범위와 비공개 채널에 상관없이 되며, 응답과 기록에는 세션 내용이 담기지 않는다. API key로는 부를 수 없다.
+세션의 실행 권한은 워크스페이스 어드민이 로그인한 세션으로 API를 불러 회수하고 복원한다. `POST /v1/admin/sessions/{id}/execution-revocation`과 `POST /v1/admin/sessions/{id}/execution-restore`에 `{"reason": "<value>"}`를 보낸다. 화면은 아직 없다. 그 workspace의 세션만, 세션 id를 알 때만 된다. 공유 범위와 비공개 채널에 상관없이 되며, 응답과 기록에는 세션 내용이 담기지 않는다. API key로는 부를 수 없다.
 
-어드민이 복원할 수 없는 회수는 서버에서 운영자 CLI로 복원한다.
-
-```bash
-API_CONTAINER='<api-container-id-from-this-installation>'
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/grants.ts restore <session_id> --reason <text>
-```
-
-API_CONTAINER는 이 설치의 status와 Docker project label로 확인한 API 컨테이너 id로 바꾼다. Kubernetes에서는 설치 버전의 저장소 checkout과 호스트 Bun·kubectl을 준비하고 `grants:k8s`를 사용한다. `NAMESPACE`와 `RELEASE`의 기본값은 둘 다 werft다.
+`reason`은 정해진 값에서 고른다. 회수할 때는 `secret_exposed`(비밀이나 개인 정보가 드러남), `unwanted_work`(맡기지 않은 일을 함), `stop_other`(그 밖) 가운데 하나, 복원할 때는 `resolved`(원인을 찾아 고침), `not_a_problem`(문제가 아니었음), `lift_other`(그 밖) 가운데 하나다. 누가 언제 어느 세션을 왜 회수하고 복원했는지는 감사 기록에 남는다.
 
 | 작업 | 효과 |
 | --- | --- |
@@ -153,7 +146,7 @@ API_CONTAINER는 이 설치의 status와 Docker project label로 확인한 API �
 | 실행 권한 회수 | 지정한 세션의 실행 권한과 자격 증명을 회수하고 실행 종료를 요청한다 |
 | 실행 권한 복원 | execution 부재가 확인된 뒤 실행 권한을 복원한다. 폐기한 API key를 되살리지 않는다 |
 
-예전에 서버의 `grants revoke`로 회수한 세션과 누가 회수했는지 기록되지 않은 세션은 운영자만 `grants restore`로 복원한다. 어드민이 복원을 부르면 409 `REQUEST_STALE`(`details.reason_code`는 `operator_revoked`)로 거절되고 아무것도 바뀌지 않는다. `reason`은 세션 이벤트에 남아, 그 세션을 볼 수 있는 사람(member 포함)이 읽는다.
+예전에 서버의 `grants revoke`로 회수한 세션과 누가 회수했는지 기록되지 않은 세션도 어드민이 같은 방법으로 복원한다. 세션을 읽으면 `execution_revocation.by`가 각각 `operator`와 null이다. `reason`은 세션 이벤트에 남아, 그 세션을 볼 수 있는 사람(member 포함)이 읽는다.
 
 ### 4. 개인 key
 
@@ -257,7 +250,7 @@ API_CONTAINER는 이 설치의 status와 Docker project label로 확인한 API �
 
 ## 확인
 
-각 사용자의 key로 `/v1/sessions`를 읽으면 허용 범위의 응답이 와야 하고, key 없이 요청하면 401이어야 한다. 폐기한 key는 인증되지 않아야 한다. grants 출력의 receipt와 execution 상태를 확인하여 수락과 실제 종료를 구분한다.
+각 사용자의 key로 `/v1/sessions`를 읽으면 허용 범위의 응답이 와야 하고, key 없이 요청하면 401이어야 한다. 폐기한 key는 인증되지 않아야 한다. 실행 권한을 회수한 응답의 receipt와 세션의 `execution_revocation.execution_gone`을 확인하여 수락과 실제 종료를 구분한다.
 
 ## 자주 막히는 곳
 
@@ -267,7 +260,7 @@ API_CONTAINER는 이 설치의 status와 Docker project label로 확인한 API �
 
 ## 되돌리기
 
-이미 만든 첫 어드민을 지우기 위해 설치를 reset하지 않는다. 잘못 발급한 key를 revoke하고 올바른 scope로 새 key를 만든다. grants restore는 옛 실행이 사라진 뒤에만 한다.
+이미 만든 첫 어드민을 지우기 위해 설치를 reset하지 않는다. 잘못 발급한 key를 revoke하고 올바른 scope로 새 key를 만든다. 실행 권한은 옛 실행이 사라진 뒤에만 복원된다.
 
 ## 다음에 읽을 곳
 

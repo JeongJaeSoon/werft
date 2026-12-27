@@ -11,6 +11,7 @@ import {
 import {
   callerFor,
   createAuthorizationPolicy,
+  type IdentityReader,
 } from "../access-control/policy.ts";
 import { createExecutionRevocationAdminService } from "./execution-revocation-admin.ts";
 import type {
@@ -29,7 +30,7 @@ const NOW = new Date("2026-12-16T00:00:00.000Z");
 const STOP = "secret_exposed";
 const LIFT = "resolved";
 
-const identity: Parameters<typeof createAuthorizationPolicy>[0]["identity"] = {
+const identity: IdentityReader = {
   reread: async (s) => ({ status: "ok", principal: s.principal }),
 };
 const policy = createAuthorizationPolicy({ identity });
@@ -140,7 +141,7 @@ describe("a workspace admin's execution revocation", () => {
         decisions: {
           record: async ({ request, decision }) => {
             kept.push([
-              request.subject.principal.id,
+              request.subject.principal?.id,
               request.action,
               request.resource,
               request.subject.justification,
@@ -161,7 +162,7 @@ describe("a workspace admin's execution revocation", () => {
     await watched.restore(admin, SESSION, LIFT);
     await failure(watched.revoke(member, SESSION, STOP));
     const row = (who: typeof admin, reason: string, outcome: string) => [
-      who.subject.principal.id,
+      who.subject.principal?.id,
       "session.execution_revoke",
       { kind: "session", id: SESSION, owner_scope: WORKSPACE },
       reason,
@@ -258,15 +259,6 @@ describe("a workspace admin's restore of a revoked execution", () => {
         reason_code: "execution_unconfirmed",
         execution_id: EXECUTION,
       },
-    });
-    const operators = service(REVOKED, { outcome: "operator_revoked" });
-    expect(
-      await failure(
-        operators.revocations.restore(person("admin"), SESSION, LIFT),
-      ),
-    ).toEqual({
-      code: "REQUEST_STALE",
-      details: { reason_code: "operator_revoked" },
     });
     const missing = service(REVOKED, { outcome: "not_found" });
     expect(

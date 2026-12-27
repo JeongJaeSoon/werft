@@ -10,7 +10,6 @@ const ROOT = join(import.meta.dir, "../../../..");
 const USAGE = {
   admin: `usage: bun run apps/control-host/src/main.ts admin bootstrap-owner --email <address> --out <file>
        bun run apps/control-host/src/main.ts admin set-primary-owner --email <address>`,
-  grants: `Usage: bun run apps/control-host/src/cli/grants.ts restore <session_id> --reason <text>`,
   "login-recovery": `Usage: bun run apps/control-host/src/cli/login-recovery.ts status
        bun run apps/control-host/src/cli/login-recovery.ts enable-password
        bun run apps/control-host/src/cli/login-recovery.ts disable-provider (--id <provider_id> | --all)
@@ -55,13 +54,6 @@ const CASES: Record<Command, readonly Case[]> = {
     [["--nope"], 2, unknownOption("--nope")],
     [["bootstrap-owner", "--email"], 2, missingValue("--email")],
     [["nope"], 2, null],
-  ],
-  grants: [
-    [[], 1, null],
-    [["--help"], 1, unknownOption("--help")],
-    [["--nope"], 1, unknownOption("--nope")],
-    [["restore", "--reason"], 1, missingValue("--reason")],
-    [["nope"], 1, null],
   ],
   "login-recovery": [
     [[], 2, null],
@@ -130,7 +122,8 @@ describe("a command's refusal of its arguments, as an operator sees it", () => {
       2,
       "/terminate",
     ],
-    ["grants revoke", [cli("grants")], ["revoke", "s"], 1, "revocation"],
+    ["grants revoke", [cli("grants")], ["revoke", "s"], 2, "revocation"],
+    ["grants restore", [cli("grants")], ["restore", "s"], 2, "-restore"],
     ["agents-without-budget", [cli("agents-without-budget")], [], 2, "budgets"],
     ["budget-unknown", [cli("budget-unknown")], ["list"], 2, "a day after"],
     [

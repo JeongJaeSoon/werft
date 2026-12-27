@@ -16,10 +16,7 @@ import type {
   ExecutionRevocationInput,
 } from "./ports/execution-revocation-admin.ts";
 
-/**
- * A workspace admin's revocation of a session's execution Grant, the
- * operator's grants command behind the API.
- */
+/** A workspace admin's emergency stop of one session, and its lifting. */
 export function createExecutionRevocationAdminService(deps: {
   authorization: AuthorizationPolicy;
   store: ExecutionRevocationAdminStore;
@@ -101,13 +98,6 @@ export function createExecutionRevocationAdminService(deps: {
           return { session_id: input.sessionId, state: result.outcome };
         case "not_found":
           throw NOT_FOUND();
-        case "operator_revoked":
-          throw new SessionServiceError(
-            "REQUEST_STALE",
-            "The host operator revoked this session; only the operator can restore it",
-            undefined,
-            { reason_code: "operator_revoked" },
-          );
         case "execution_unconfirmed":
           throw new SessionServiceError(
             "REQUEST_STALE",

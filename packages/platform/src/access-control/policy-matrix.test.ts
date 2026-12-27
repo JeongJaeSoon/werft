@@ -221,7 +221,7 @@ describe("the permission matrix", () => {
   });
 
   test("an emergency stop reaches a session no one but its members sees, for a manager alone", async () => {
-    const unseen: World["sessions"][] = [
+    const unseen: NonNullable<World["sessions"]>[] = [
       { visibleTo: async () => false },
       { visibleTo: async () => false, privateChannels: async () => [PLACE] },
     ];

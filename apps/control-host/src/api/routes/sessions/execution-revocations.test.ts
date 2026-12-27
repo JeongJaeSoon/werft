@@ -174,17 +174,6 @@ describe("POST /v1/admin/sessions/{id}/execution-restore", () => {
         execution_id: executionId,
       },
     });
-    const operators = await post(
-      app({
-        restore: refused("REQUEST_STALE", { reason_code: "operator_revoked" }),
-      }),
-      "execution-restore",
-    );
-    expect(operators.status).toBe(409);
-    expect(await errorOf(operators)).toMatchObject({
-      code: "REQUEST_STALE",
-      details: { reason_code: "operator_revoked" },
-    });
   });
 
   test("refuses a reason not on its list, one to stop among them, before the service", async () => {

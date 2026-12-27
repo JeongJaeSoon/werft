@@ -143,16 +143,9 @@ A key gets its expiry when it is issued. See [Maximum lifetime of sign-ins and A
 
 Tell users whom to contact to revoke a key. A personal key is revoked by its maker under **My account › Personal API keys**, and an agent key by a workspace admin or that agent's admin. When the maker of a personal key cannot revoke it, an admin [revokes that key alone](/members) or disables that member ([step 5](#5-멤버-내보내기와-인수)).
 
-A workspace admin revokes and restores a session's execution grant by calling the API from an admin sign-in session: send `{"reason": "<text>"}` to `POST /v1/admin/sessions/{id}/execution-revocation` and `POST /v1/admin/sessions/{id}/execution-restore`. There is no screen for it yet. It reaches only that workspace's sessions, and only by a session id already known. It works whatever the session's share scope or private channel, and neither the answer nor the records carry the session's content. An API key cannot call it.
+A workspace admin revokes and restores a session's execution grant by calling the API from an admin sign-in session: send `{"reason": "<value>"}` to `POST /v1/admin/sessions/{id}/execution-revocation` and `POST /v1/admin/sessions/{id}/execution-restore`. There is no screen for it yet. It reaches only that workspace's sessions, and only by a session id already known. It works whatever the session's share scope or private channel, and neither the answer nor the records carry the session's content. An API key cannot call it.
 
-A revocation an admin cannot restore is restored on the server with the operator CLI:
-
-```bash
-API_CONTAINER='<api-container-id-from-this-installation>'
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/grants.ts restore <session_id> --reason <text>
-```
-
-Replace API_CONTAINER with the API container id identified from this installation's status and Docker project label. On Kubernetes, prepare a checkout matching the installed version and host Bun and kubectl, then use `grants:k8s`. Both `NAMESPACE` and `RELEASE` default to werft.
+`reason` is one of a fixed list. To revoke: `secret_exposed` (secrets or personal data came out), `unwanted_work` (the session is doing something it was not asked to do) or `stop_other`. To restore: `resolved` (the cause was found and fixed), `not_a_problem` or `lift_other`. The audit log keeps who revoked and restored which session, when and why.
 
 | Operation | Effect |
 | --- | --- |
@@ -160,7 +153,7 @@ Replace API_CONTAINER with the API container id identified from this installatio
 | Execution grant revocation | Revokes the specified session's execution grant and credentials and requests execution termination |
 | Execution grant restore | Restores the execution grant after execution is confirmed absent. It does not revive a revoked API key |
 
-A session revoked earlier with `grants revoke` on the server, or with no record of who revoked it, is restored only by the operator with `grants restore`. An admin's restore of it is refused with 409 `REQUEST_STALE` (`details.reason_code` is `operator_revoked`) and changes nothing. The `reason` stays on the session's events, where anyone who can see the session, members included, reads it.
+A session revoked earlier with `grants revoke` on the server, or with no record of who revoked it, is restored by an admin the same way. Reading the session gives `execution_revocation.by` as `operator` for the first and null for the second. The `reason` stays on the session's events, where anyone who can see the session, members included, reads it.
 
 <a id="4-개인-key" />
 ### 4. Personal keys
@@ -270,7 +263,7 @@ The installation has a maximum, in days, for a sign-in and for each kind of API 
 <a id="확인" />
 ## Verify
 
-Reading `/v1/sessions` with each user's key must return a response within its allowed scope; a request without a key must return 401. Revoked keys must fail authentication. Check the grants output receipt and execution state to distinguish acceptance from actual termination.
+Reading `/v1/sessions` with each user's key must return a response within its allowed scope; a request without a key must return 401. Revoked keys must fail authentication. Check the receipt a revocation answers with and the session's `execution_revocation.execution_gone` to distinguish acceptance from actual termination.
 
 <a id="자주-막히는-곳" />
 ## Troubleshooting
@@ -282,7 +275,7 @@ If `admin bootstrap-owner` ends with `usage: bun run src/main.ts <api|metrics> |
 <a id="되돌리기" />
 ## Roll back
 
-Do not reset the installation to remove an already-created first admin. Revoke incorrectly issued keys and create new ones with the correct scopes. Restore grants only after the old execution is gone.
+Do not reset the installation to remove an already-created first admin. Revoke incorrectly issued keys and create new ones with the correct scopes. An execution grant is restored only after the old execution is gone.
 
 <a id="다음에-읽을-곳" />
 ## Next steps

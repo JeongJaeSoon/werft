@@ -18,7 +18,7 @@ Every Werft server consists of the API (including the web console), scheduler, r
 | Single server | 1 Linux host, Docker Compose (one worker container per session) | Docker 28+, Compose 2.24.6+, XFS `prjquota`, persistent AWS S3 | [Single-server installation](/run-server/self-hosting/single-server) |
 | Kubernetes | Published Helm chart (one worker Pod per session) | `helm` 3, NetworkPolicy-enforcing CNI, PostgreSQL 16, S3-compatible store | [Kubernetes installation](/run-server/self-hosting/kubernetes) |
 
-Choose a single server if you want to operate one machine with `scripts/test-ops.sh`. Choose Kubernetes if you already run a cluster, PostgreSQL, and object storage and need HA or a custom S3 endpoint. The single-server path supports persistent AWS S3 only and treats HA as out of scope. Installing on Kubernetes needs no repository checkout; only the operator command `bun run grants:k8s` requires a checkout of the installed version plus host Bun and `kubectl` ([Revocation contacts and execution grants](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)).
+Choose a single server if you want to operate one machine with `scripts/test-ops.sh`. Choose Kubernetes if you already run a cluster, PostgreSQL, and object storage and need HA or a custom S3 endpoint. The single-server path supports persistent AWS S3 only and treats HA as out of scope. Installing on Kubernetes needs no repository checkout.
 
 | Goal | Start here |
 | --- | --- |
