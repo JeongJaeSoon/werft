@@ -947,7 +947,13 @@ export const createPostgresMemoryStore = (
 export const createPostgresMemoryFileStore = (
   db: Database,
   deletions: DeletionRecords,
-) => createMemoryFileStoreWith(db, memoryChannels, deletions);
+) =>
+  createMemoryFileStoreWith(
+    db,
+    memoryChannels,
+    deletions,
+    sessionSources.servedTitle("sessions"),
+  );
 
 /** `sortMemory`, by the same Slack channels. */
 export const sortAgentMemory = (

@@ -195,9 +195,9 @@ export const memoryDocuments = pgTable(
     uniqueIndex("memory_documents_agent_file_uniq")
       .on(table.workspaceId, table.agentId, table.path)
       .where(sql`${table.scope} = 'agent'`),
-    uniqueIndex("memory_documents_folder_path_uniq")
+    uniqueIndex("memory_documents_folder_active_uniq")
       .on(table.folderId, table.path)
-      .where(sql`${table.folderId} IS NOT NULL`),
+      .where(sql`${table.folderId} IS NOT NULL AND ${table.state} = 'active'`),
     check(
       "memory_documents_arrays_check",
       sql`${oneDimensional(table.ancestorIds)} AND ${oneDimensional(table.personalSubjects)} AND NOT (${table.id} = ANY(${table.ancestorIds}))`,

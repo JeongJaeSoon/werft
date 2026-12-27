@@ -49,6 +49,7 @@ import {
   folderRows,
   lockFolder,
   lockFolderOfSession,
+  nameTaken,
   staysIn,
 } from "./folder.ts";
 import { harvestIn } from "./harvest.ts";
@@ -359,6 +360,9 @@ export function createMemoryStoreWith(
         if (!("current" in memoryFileMove(doc.state, "revert"))) {
           return { outcome: "refused", reason: "not_allowed" };
         }
+        if (nameTaken(rows, doc)) {
+          return { outcome: "refused", reason: "name_taken" };
+        }
         const limit = memoryFolderFull(rows, doc, bodyBytes(target.body));
         if (limit !== null) return { outcome: "refused", reason: limit };
         const revision = doc.lastRevision + 1;
@@ -414,6 +418,9 @@ export function createMemoryStoreWith(
         }
         if (!("current" in memoryFileMove(doc.state, "release"))) {
           return { outcome: "refused", reason: "not_allowed" };
+        }
+        if (nameTaken(rows, doc)) {
+          return { outcome: "refused", reason: "name_taken" };
         }
         const limit = memoryFolderFull(rows, doc, bodyBytes(held.body));
         if (limit !== null) return { outcome: "refused", reason: limit };

@@ -150,6 +150,35 @@ export async function folderForWriting(
 }
 
 /**
+ * Whether another of the folder's files has the name. One that is held or was
+ * deleted by a session is shown to nobody there, so it keeps no name.
+ */
+export const nameTaken = (
+  folder: readonly FolderRow[],
+  file: Pick<FolderRow, "id" | "path">,
+): boolean =>
+  folder.some(
+    ({ id, path, state }) =>
+      state === "active" && path === file.path && id !== file.id,
+  );
+
+const SHOWN_LAST = ["absent", "deleted", "quarantined", "active"] as const;
+
+/** One folder's files by name: the one shown there before any that is not. */
+export const filesByPath = (
+  folder: readonly FolderRow[],
+): Map<string, FolderRow> =>
+  new Map(
+    [...folder]
+      .sort(
+        (a, b) =>
+          SHOWN_LAST.indexOf(a.state) - SHOWN_LAST.indexOf(b.state) ||
+          (a.id < b.id ? -1 : 1),
+      )
+      .map((file) => [file.path, file]),
+  );
+
+/**
  * What keeps a file in its folder when a release that knows folders gives it
  * a revision: one from before them is a folder's own file from then on.
  */

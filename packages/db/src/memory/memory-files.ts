@@ -20,13 +20,13 @@ import {
   memoryFolderFull,
   memoryLineTexts,
 } from "@werft-ai/platform";
-import { and, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, isNull, ne, type SQL, sql } from "drizzle-orm";
 import {
   hearsMemoryFolder,
   insideAgent,
   memoryFolderReadBy,
   memoryHearersKnown,
-  sessionVisibleTo,
+  sessionShownTo,
   uuidIn,
 } from "../access-control/index.ts";
 import { memoryLevelsOf } from "../agents/index.ts";
@@ -116,6 +116,8 @@ export function createMemoryFileStoreWith(
   db: Database,
   channels: MemoryChannels,
   deletions: DeletionRecords,
+  /** Of the row `sessions`, as any reader is served it. */
+  sessionTitle: SQL,
 ): MemoryFileStore {
   /** Where the agent answers, by the same table a turn's folders are. */
   async function placesOf(reader: MemoryFileReader): Promise<MemoryPlace[]> {
@@ -213,7 +215,7 @@ export function createMemoryFileStoreWith(
           to_char(c.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at,
           c.person AS by_id,
           (SELECT u.display_name FROM users u WHERE u.id = c.person) AS by_name,
-          sessions.id AS session_id, sessions.title AS session_title,
+          sessions.id AS session_id, ${sessionTitle} AS session_title,
           ${FOLDER_COLUMNS}
         FROM (
           SELECT CASE WHEN r.author_user_id IS NULL THEN 'written'
@@ -231,7 +233,7 @@ export function createMemoryFileStoreWith(
           FROM memory_moves h WHERE h.document_id = ${documentId}::uuid
         ) c
         LEFT JOIN sessions ON sessions.id = c.session
-          AND ${sessionVisibleTo(db, reader.viewer)}
+          AND ${sessionShownTo(db, reader.viewer)}
         LEFT JOIN memory_folders f ON f.id = c.folder
           AND ${memoryFolderReadBy(db, reader, sql`c.folder`)}
         ORDER BY c.at DESC, c.revision DESC NULLS FIRST`),

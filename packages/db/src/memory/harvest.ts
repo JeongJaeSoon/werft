@@ -55,6 +55,7 @@ import { memorySince, memoryTurnOf } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   type FolderRow,
+  filesByPath,
   folderForWriting,
   lockFolderOfLive,
   refusalKey,
@@ -421,6 +422,7 @@ async function refuseFile(
 
 async function harvestDeletion(
   db: Database,
+  sessionId: string,
   doc: FolderRow | undefined,
   path: string,
   baseRevision: number | null,
@@ -428,6 +430,7 @@ async function harvestDeletion(
   const deletion = memoryHarvestDeletion({
     state: doc?.state ?? "absent",
     exists: doc !== undefined,
+    handed: doc !== undefined && (await wasHanded(db, sessionId, doc.id)),
     baseRevision,
     currentRevision: doc?.currentRevision ?? null,
   });
@@ -740,6 +743,7 @@ async function harvestFileAlone(
       body === null
         ? harvestDeletion(
             savepoint,
+            turn.ref.sessionId,
             folder.get(file.path),
             file.path,
             file.baseRevision,
@@ -786,7 +790,7 @@ export async function harvestIn(
     ref.agentId,
     turn.folderId,
   );
-  const folder = new Map(rows.map((one) => [one.path, one]));
+  const folder = filesByPath(rows);
   const sorted = [...files].sort((a, b) =>
     named(a) < named(b) ? -1 : named(a) > named(b) ? 1 : 0,
   );

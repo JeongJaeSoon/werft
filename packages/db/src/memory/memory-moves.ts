@@ -34,7 +34,7 @@ import { memoryMoves } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { type FileRow, fileShown, filesReadBy } from "./file-rows.ts";
-import { folderForWriting, lockFolder } from "./folder.ts";
+import { folderForWriting, lockFolder, nameTaken } from "./folder.ts";
 import { memoryFoldersOf } from "./folder-rows.ts";
 import { purgeDocument, receiptTarget } from "./memory-store.ts";
 import type { MemoryChannels, SlackChannelAt } from "./readers.ts";
@@ -321,9 +321,7 @@ export function createMemoryMoves(
       reader.agentId,
       folderId,
     );
-    if (there.some(({ path, id }) => path === row.path && id !== row.id)) {
-      return "name_taken";
-    }
+    if (nameTaken(there, row)) return "name_taken";
     const [size] = rowsOf<{ bytes: number }>(
       await tx.execute(sql`
         SELECT octet_length(body) AS bytes FROM memory_revisions
