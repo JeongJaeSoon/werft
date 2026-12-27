@@ -17,9 +17,13 @@
 @source "../../../packages/react/src";
 
 /* Pages centre in what the scrollbar leaves; holding its room keeps every
-   page's edges at the same x whether the page scrolls or not. */
+   page's edges at the same x whether the page scrolls or not. Not on a phone,
+   where a window would stop short of that room. */
 html {
-  scrollbar-gutter: stable;
+  /* biome-ignore lint/suspicious/noUnknownAtRules: a Tailwind 4 directive */
+  @variant md {
+    scrollbar-gutter: stable;
+  }
 }
 
 /* Under a dialog the page has no scrollbar, and Radix holds its room on the
@@ -41,10 +45,10 @@ html {
 
 body {
   margin: 0;
-  background: var(--werft-color-surface);
+  background: var(--werft-color-canvas);
   color: var(--werft-color-foreground);
   font-family: var(--werft-font-sans);
-  font-size: var(--werft-text-label);
+  font-size: var(--werft-text-sm);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   /* Korean breaks between words, not syllables; a word too long still wraps. */

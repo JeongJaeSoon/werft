@@ -2,9 +2,9 @@ import { z } from "zod";
 
 import {
   agentIdSchema,
+  personSchema,
   sessionIdSchema,
   timestampSchema,
-  userIdSchema,
 } from "../shared/index.ts";
 import { sessionStatusSchema } from "./session.ts";
 
@@ -84,10 +84,7 @@ const seatSessionSchema = z
       .strict()
       .nullable(),
     /** Null when no person started it, as a routine's run. */
-    created_by: z
-      .object({ user_id: userIdSchema, display_name: z.string() })
-      .strict()
-      .nullable(),
+    created_by: personSchema.nullable(),
     status: sessionStatusSchema,
     /** When it took the slot it holds. */
     held_since: timestampSchema,

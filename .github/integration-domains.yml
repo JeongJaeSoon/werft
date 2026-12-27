@@ -317,6 +317,7 @@ domains:
       apps/control-host/src/slack/handoff-wakes.test.ts: 29
       apps/control-host/src/slack/web-turn-endings.test.ts: 17
     reads_tree:
+      - apps/web/src/phone-windows.test.ts
       - apps/web/src/routes/workspace-shell-split.test.tsx
       - packages/adapters/chat/slack/src/slack-agent-sender.test.ts
       - packages/client/src/boundary.test.ts

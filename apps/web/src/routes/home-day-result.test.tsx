@@ -66,7 +66,7 @@ describe("home day result", () => {
       }),
     );
     const card = await screen.findByRole("region", {
-      name: "도우미가 하루 동안 조용히 들었습니다",
+      name: "도우미 에이전트가 하루 동안 조용히 들었습니다",
     });
     // Speaking first begins when the day ended (09:35 in Seoul), not when it began.
     expect(card.textContent).toContain("2026. 12. 21. 09:35부터");
@@ -103,7 +103,7 @@ describe("home day result", () => {
       ),
     );
     const card = await screen.findByRole("region", {
-      name: "도우미가 하루 동안 조용히 들었습니다",
+      name: "도우미 에이전트가 하루 동안 조용히 들었습니다",
     });
     expect(count(card, "나서려던 글")).toBe("0");
     expect(within(card).getByText("나설 만한 글이 없었습니다.")).toBeTruthy();
@@ -122,7 +122,7 @@ describe("home day result", () => {
       ),
     );
     await screen.findByRole("region", {
-      name: "리뷰어가 하루 동안 조용히 들었습니다",
+      name: "리뷰어 에이전트가 하루 동안 조용히 들었습니다",
     });
     expect(cards()).toHaveLength(2);
   });
@@ -147,7 +147,7 @@ describe("home day result", () => {
     );
     const user = await setupUser();
     const card = await screen.findByRole("region", {
-      name: "도우미가 하루 동안 조용히 들었습니다",
+      name: "도우미 에이전트가 하루 동안 조용히 들었습니다",
     });
     await user.click(within(card).getByRole("button", { name: "켜지 않기" }));
     await waitFor(() => expect(cards()).toHaveLength(0));
@@ -189,7 +189,7 @@ describe("home day result", () => {
     );
     const user = await setupUser();
     const card = await screen.findByRole("region", {
-      name: "도우미가 하루 동안 조용히 들었습니다",
+      name: "도우미 에이전트가 하루 동안 조용히 들었습니다",
     });
     expect(cards()).toHaveLength(2);
     await user.click(within(card).getByRole("button", { name: "켜지 않기" }));
@@ -213,7 +213,7 @@ describe("home day result", () => {
     );
     const user = await setupUser();
     const card = await screen.findByRole("region", {
-      name: "도우미가 하루 동안 조용히 들었습니다",
+      name: "도우미 에이전트가 하루 동안 조용히 들었습니다",
     });
     const button = within(card).getByRole("button", { name: "켜지 않기" });
     await user.click(button);
@@ -237,7 +237,7 @@ describe("home day result", () => {
     );
     const user = await setupUser();
     const card = await screen.findByRole("region", {
-      name: "도우미가 하루 동안 조용히 들었습니다",
+      name: "도우미 에이전트가 하루 동안 조용히 들었습니다",
     });
     await user.click(within(card).getByRole("button", { name: "켜지 않기" }));
     const alert = await within(card).findByRole("alert");

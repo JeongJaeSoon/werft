@@ -1,4 +1,8 @@
-import type { ModelCallPeriod, ModelCallReader } from "@werft-ai/platform";
+import type {
+  ModelCallFilter,
+  ModelCallPeriod,
+  ModelCallReader,
+} from "@werft-ai/platform";
 import { and, inArray, or, type SQL, sql } from "drizzle-orm";
 import { servedTitle } from "../conversations/index.ts";
 import {
@@ -11,7 +15,6 @@ import {
 import type { Database } from "../queries.ts";
 import {
   agents,
-  conversations,
   modelCallAddedDays,
   modelCallDayHours,
   modelCallDayPlaces,
@@ -35,7 +38,7 @@ import {
 } from "./model-call-reach.ts";
 
 type ReadOptions = {
-  text?: string | undefined;
+  wanted?: Wanted | undefined;
   inPlace?: SQL | undefined;
   onUnlike?: (() => void) | undefined;
 };
@@ -93,21 +96,32 @@ const agentsNamed = ({ hiddenAgentIds }: ModelCallReader, text: string) =>
 const titled = (text: string) =>
   sql`${hasText(sql`s.title`, text)} AND ${hasText(servedTitle("s"), text)}`;
 
-/** `text` in one of a call's names as the reader is told them, in any case. */
-export function named(reader: ModelCallReader, text: string): SQL {
+/** A text looked for, and the conversations whose channel's name has it. */
+export type Wanted = { text: string; channelsNamed: readonly string[] };
+
+export const wantedOf = ({
+  text,
+  channelsNamed = [],
+}: ModelCallFilter): Wanted | undefined =>
+  text === undefined ? undefined : { text, channelsNamed };
+
+/** The text in one of a call's names as the reader is told them, in any case. */
+export function named(
+  reader: ModelCallReader,
+  { text, channelsNamed }: Wanted,
+): SQL {
   return sql`(${hasText(sql`c.model`, text)} OR ${hasText(sql`c.connection_id`, text)}
     OR c.agent_id IN (${agentsNamed(reader, text)})
     OR c.session_id IN (SELECT s.id FROM ${sessions} s WHERE ${titled(text)})
-    OR c.conversation_id IN (SELECT id FROM ${conversations}
-      WHERE ${hasText(sql`channel_name`, text)}))`;
+    OR c.conversation_id = ANY(${listed(channelsNamed)}))`;
 }
 
 /**
  * `read` of a period's calls, in one moment: from its days added up when it
  * can be, and else from the calls themselves. What the days tell counts only
- * when `read` finds nothing `unlike` in it. `text` keeps the calls with it in
- * a name, and `inPlace` those of one session or conversation, which its index
- * finds.
+ * when `read` finds nothing `unlike` in it. `wanted` keeps the calls with it
+ * in a name, and `inPlace` those of one session or conversation, which its
+ * index finds.
  */
 export function readPeriod<Row>(
   db: Database,
@@ -117,7 +131,7 @@ export function readPeriod<Row>(
     tx: Database,
     of: { calls: Calls; days?: AddedDays },
   ) => Promise<{ rows: Row[]; unlike: number }>,
-  { text, inPlace, onUnlike }: ReadOptions = {},
+  { wanted, inPlace, onUnlike }: ReadOptions = {},
 ): Promise<Row[]> {
   return oneMoment(db, async (tx) => {
     const places =
@@ -126,9 +140,7 @@ export function readPeriod<Row>(
         : null;
     if (places !== null) {
       const names =
-        text === undefined
-          ? undefined
-          : await namesIn(tx, reader, places, period, text);
+        wanted && (await namesIn(tx, reader, places, period, wanted));
       const { calls } = names ?? places;
       if (!period.daily || places.few || names?.many) {
         return (await read(tx, { calls })).rows;
@@ -139,7 +151,7 @@ export function readPeriod<Row>(
       onUnlike?.();
     }
     const where = sql`${await inReach(tx, reader)} AND ${inPeriod(period)}
-      AND ${and(text === undefined ? undefined : named(reader, text), inPlace) ?? sql`true`}`;
+      AND ${and(wanted && named(reader, wanted), inPlace) ?? sql`true`}`;
     const calls = {
       from: sql`${modelCalls} c`,
       where: await seenOnly(tx, reader, where),
@@ -150,18 +162,18 @@ export function readPeriod<Row>(
 
 /**
  * The calls of a period, of every agent, that the viewer may see and that
- * have `text` in a name, found through the places its days name; null when
- * they do not tell.
+ * have what is `wanted` in a name, found through the places its days name;
+ * null when they do not tell.
  */
 export async function seenInDays(
   db: Database,
   reader: ModelCallReader,
   period: ModelCallPeriod,
-  text: string | undefined,
+  wanted: Wanted | undefined,
 ): Promise<Calls | null> {
   const places = await placesIn(db, reader, period);
-  if (places === null || text === undefined) return places?.calls ?? null;
-  return (await namesIn(db, reader, places, period, text)).calls;
+  if (places === null || wanted === undefined) return places?.calls ?? null;
+  return (await namesIn(db, reader, places, period, wanted)).calls;
 }
 
 /**
@@ -303,7 +315,7 @@ async function placesIn(
 type PlacesIn = NonNullable<Awaited<ReturnType<typeof placesIn>>>;
 
 /**
- * What has `text` in one of its names: the calls `summed`, by what the days
+ * What has the text in one of its names: the calls `summed`, by what the days
  * are added up by, and the `places` the viewer may see. Asked of each name
  * once, and not of each call. `calls` are both, and `many` whether the places
  * have more calls than are worth reading beside the days.
@@ -313,11 +325,9 @@ async function namesIn(
   reader: ModelCallReader,
   { of, inDays, besides, callsOf, seen, seenCalls, calls }: PlacesIn,
   period: ModelCallPeriod,
-  text: string,
+  { text, channelsNamed }: Wanted,
 ) {
   const has = (name: SQL) => hasText(name, text);
-  const listedOf = (which: keyof Place) =>
-    listed(seen.map((place) => place[which]));
   const found = await planned<{ part: string; name: string }>(
     db,
     sql`WITH used AS MATERIALIZED (
@@ -330,13 +340,12 @@ async function namesIn(
         WHERE ${has(sql`connection_id`)}
       UNION ALL SELECT 'agent', id::text FROM (${agentsNamed(reader, text)}) a
       UNION ALL SELECT 'place', s.id::text FROM ${sessions} s
-        WHERE s.id = ANY(${listedOf("session")}) AND ${titled(text)}
-      UNION ALL SELECT 'place', id::text FROM ${conversations}
-        WHERE id = ANY(${listedOf("conversation")}) AND ${has(sql`channel_name`)}`,
+        WHERE s.id = ANY(${listed(seen.map((place) => place.session))})
+          AND ${titled(text)}`,
   );
   const namesOf = (part: string) =>
     found.filter((row) => row.part === part).map(({ name }) => name);
-  const isNamed = new Set(namesOf("place"));
+  const isNamed = new Set([...namesOf("place"), ...channelsNamed]);
   const places = seen.filter((place) =>
     isNamed.has(place.session ?? place.conversation ?? ""),
   );

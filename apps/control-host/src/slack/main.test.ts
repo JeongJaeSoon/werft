@@ -709,6 +709,33 @@ test("a pass sends the answers of the turns it ended before any other step, and 
   expect(order).toEqual([...order].sort((a, b) => a - b));
 });
 
+// The other half of the api role's, in conversation-turns-wiring.test.ts.
+test("every Slack call of a pass goes through what hears a private channel", async () => {
+  const source = await Bun.file(new URL("./main.ts", import.meta.url)).text();
+  const from = source.indexOf("async function slackPass(");
+  const pass = source.slice(from, source.indexOf("\n}\n", from));
+  const heard = `const calling = hearingPrivateChannels({
+      db,
+      secretKey,
+      logger,
+      apiUrl: slackApiUrlFrom(environment),
+      ...slackSend(otel),
+    });
+    const send = { fetch: calling.fetch };`;
+  expect(pass).toContain(heard);
+  // No step makes a way to Slack of its own past the one above.
+  const rest = pass.replace(heard, "");
+  expect(rest).not.toMatch(/slackSend\(|slackApiUrlFrom\(|\bfetch\b/);
+  // These bring their own, so what hears comes last over it.
+  const outbound = rest.slice(rest.indexOf("wireSlackOutbound({"));
+  expect(outbound.slice(0, outbound.indexOf("});"))).toEndWith(
+    "...send,\n    ",
+  );
+  expect(rest.match(/slackSessionHandler\(\{[^}]*\}/)?.[0]).toContain(
+    "...send,",
+  );
+});
+
 test("each drain of the outbox is handed what the role keeps between passes", async () => {
   const source = await Bun.file(new URL("./main.ts", import.meta.url)).text();
   const drain = source.slice(

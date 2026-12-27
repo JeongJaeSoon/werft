@@ -13,7 +13,7 @@ describe("RowAction", () => {
     const button = getByRole("button", { name: "연결 해제" });
     expect(button.getAttribute("type")).toBe("button");
     expect(button.getAttribute("data-size")).toBe("sm");
-    expect(button.className).toContain("border-border");
+    expect(button.className).toContain("shadow-control");
     expect(button.className).toContain(FLOOR);
   });
 

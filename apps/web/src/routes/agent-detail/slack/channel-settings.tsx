@@ -1,7 +1,6 @@
 import { Link as RouterLink } from "@tanstack/react-router";
 import type { SharedChannelsSetting } from "@werft-ai/contracts";
 import {
-  APP_NAV_BESIDE,
   Badge,
   Button,
   Dialog,
@@ -13,17 +12,14 @@ import {
   focusBack,
   Link,
   SettingRow,
-  Sheet,
-  SheetContent,
   Switch,
   Text,
-  useMediaQuery,
 } from "@werft-ai/ui";
 import { type ReactNode, type RefObject, useId } from "react";
 import { type MessageKey, useI18n } from "../../../i18n/i18n.tsx";
 import type { Binding } from "./shared.ts";
 
-/** A channel's settings: a sheet from the bottom on a phone, else a dialog. */
+/** A channel's settings, one row each, saved as they are changed. */
 export function ChannelSettingsWindow({
   title,
   note,
@@ -43,41 +39,26 @@ export function ChannelSettingsWindow({
 }) {
   const { t } = useI18n();
   const noteId = useId();
-  const phone = !useMediaQuery(APP_NAV_BESIDE, true);
-  const line = note ? (
-    <Text variant="sub" id={noteId}>
-      {note}
-    </Text>
-  ) : null;
-  const onOpenChange = (next: boolean) => {
-    if (!next) onClose();
-  };
-  const content = {
-    "aria-describedby": note ? noteId : undefined,
-    onCloseAutoFocus: (event: Event) => focusBack(opener.current)(event),
-  };
-  if (phone)
-    return (
-      <Sheet open={open} onOpenChange={onOpenChange}>
-        <SheetContent
-          title={title}
-          closeLabel={t("common.close")}
-          className="[--werft-control-height:--spacing(11)]"
-          {...content}
-        >
-          {line}
-          {children}
-        </SheetContent>
-      </Sheet>
-    );
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent {...content}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <DialogContent
+        aria-describedby={note ? noteId : undefined}
+        onCloseAutoFocus={(event) => focusBack(opener.current)(event)}
+      >
         <DialogHeader>
           <DialogTitle className="[overflow-wrap:anywhere]">
             {title}
           </DialogTitle>
-          {line}
+          {note ? (
+            <Text variant="sub" id={noteId}>
+              {note}
+            </Text>
+          ) : null}
         </DialogHeader>
         {children}
         <DialogFooter>

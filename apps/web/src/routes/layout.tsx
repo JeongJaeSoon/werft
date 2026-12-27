@@ -63,10 +63,12 @@ import { PhoneHeaderSlotProvider } from "../components/phone-header-slot.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { useTabTitle } from "../components/tab-title.ts";
 import { applyTheme, storedTheme } from "../components/theme.ts";
+import { WindowSteps } from "../components/window-steps.tsx";
 import {
   isAccountPath,
   isWorkPath,
   SESSION_PATH,
+  startsConversations,
   useInboxCount,
   useWorkAgents,
 } from "../components/work-nav.tsx";
@@ -102,7 +104,9 @@ export function RootLayout() {
       {authed ? null : (
         <div className="hidden grow basis-0 group-has-[>.auth-page]/root:block" />
       )}
-      <Outlet />
+      <WindowSteps>
+        <Outlet />
+      </WindowSteps>
       {authed ? null : (
         <footer className="mt-auto flex justify-end group-has-[>.auth-page]/root:grow group-has-[>.auth-page]/root:basis-0 group-has-[>.auth-page]/root:items-end">
           <div className="p-4">
@@ -180,7 +184,8 @@ function LocaleSwitch() {
   const { t, locale, setLocale } = useI18n();
   return (
     <Field orientation="horizontal" className="w-auto gap-2">
-      <FieldLabel>{t("common.language")}</FieldLabel>
+      {/* Each choice is its language's own name. */}
+      <FieldLabel className="sr-only">{t("common.language")}</FieldLabel>
       <NativeSelect
         value={locale}
         onChange={(event) => setLocale(event.target.value as Locale)}
@@ -240,6 +245,8 @@ function AuthedShell() {
   // the sidebar's rows by name in the document.
   const phone = !useMediaQuery(APP_NAV_BESIDE, true);
   const [phoneSlot, setPhoneSlot] = useState<HTMLElement | null>(null);
+  // Agents are drawn by the characters this list holds, on every screen.
+  useQuery(agentsQuery(client));
   const tabs =
     phone &&
     ![SESSION_PATH, DM_AGENT_PATH, HIDDEN_STEP_PATH].some((path) =>
@@ -261,8 +268,9 @@ function AuthedShell() {
             slotRef={setPhoneSlot}
             // A phone's header starts a new conversation on the work side's
             // screens, the agent roster too, as the design draws it: it has
-            // no sidebar to hold the button.
-            work={isWorkPath(pathname)}
+            // no sidebar to hold the button. The account page and the teams
+            // are settings, where the design draws none.
+            work={startsConversations(pathname)}
           />
         ) : null}
         <AppSidebar
@@ -308,7 +316,7 @@ const DM_LIST_PATH = /^\/dm\/?$/;
 // Under these items every address is a tab of one page, under the item's
 // title, not a screen of its own.
 const ONE_PAGE_ITEMS =
-  /^\/(?:members|operations|settings\/workspace\/integrations|agents\/ownerless|sessions\/(?:cleanups|hidden)|achievements\/rules)(?:\/|$)/;
+  /^\/(?:members|operations|settings\/workspace\/integrations|agents\/(?:ownerless|slack-approvals)|sessions\/(?:cleanups|hidden)|achievements\/rules)(?:\/|$)/;
 
 const HIDDEN_CONVERSATION_PATH = /^\/sessions\/hidden\/[^/]+/;
 // Their buttons stand at the screen's foot, where the tabs would be.
@@ -347,6 +355,13 @@ function usePhoneHead(
     enabled: false,
   });
   const agents = useQuery({ ...agentsQuery(client), enabled: false });
+  const managedId = AGENT_PATH.exec(pathname)?.[1];
+  const managed = useQuery({
+    ...agentQuery(client, managedId === "new" ? "" : (managedId ?? "")),
+    enabled: false,
+  });
+  if (managed.data && !managed.isError)
+    return { title: managed.data.agent.name, own: true, back: "/agents" };
   if (sessionId !== undefined) {
     // A session's line says its title and leads back to the person's own
     // sessions, as the design draws it; untitled, unread or failed, that
@@ -665,7 +680,7 @@ function ShellMain({
   return (
     <Main
       className={cn(
-        "web-shell__main flex w-full min-w-0 flex-col bg-surface md:col-start-2 md:row-start-1",
+        "web-shell__main flex w-full min-w-0 flex-col bg-background md:col-start-2 md:row-start-1",
         // Below md the header's back button is the way up, so the line above
         // the title goes; when the header says the title, the h1 stays for
         // screen readers and the focus a page change gives it.

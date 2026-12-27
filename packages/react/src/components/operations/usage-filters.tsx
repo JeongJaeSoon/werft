@@ -4,10 +4,13 @@ import {
   cn,
   NativeSelect,
   NativeSelectOption,
+  PHONE_QUERY,
   SegmentedControl,
   SegmentedControlItem,
+  useMediaQuery,
 } from "@werft-ai/ui";
-import { type JSX, type ReactNode, useRef } from "react";
+import { SlidersHorizontal } from "lucide-react";
+import { type JSX, type ReactNode, useRef, useState } from "react";
 
 import { useWerft } from "../../provider.tsx";
 import type { UsageFiltersMessages } from "./messages.ts";
@@ -128,8 +131,46 @@ export function UsageFilters({
   const { messages } = useOperationsMessages("usageFilters", override);
   const picked = team?.value !== undefined || agent?.value !== undefined;
   const picks = useRef<HTMLDivElement>(null);
+  // On a phone the period stands alone, and a button opens the rest under it.
+  const folds =
+    useMediaQuery(PHONE_QUERY, false) && onSplitChange !== undefined;
+  const [open, setOpen] = useState(false);
+  const shown = !folds || open;
+  const nameOf = (pick: UsageFilterPick | undefined, unlisted: string) =>
+    pick?.value === undefined
+      ? []
+      : [
+          pick.options?.find((option) => option.id === pick.value)?.label ??
+            unlisted,
+        ];
+  const names = [
+    ...nameOf(team, messages.unlistedTeam),
+    ...nameOf(agent, messages.unlistedAgent),
+  ];
+  // How the folded filters are set, where that is not as they start.
+  const set = [
+    ...(scope === "me" ? [messages.me] : []),
+    ...names,
+    ...(split === undefined || split === "agent"
+      ? []
+      : [`${messages.split}: ${messages.splits[split]}`]),
+  ];
   // On a phone the picks share a line of their own, half each.
   const pickClass = "flex-1 sm:max-w-48 sm:flex-none";
+  const scopePick =
+    scope === undefined || !shown ? null : (
+      <SegmentedControl
+        aria-label={messages.scope}
+        size="sm"
+        value={scope}
+        onValueChange={(value) => onScopeChange?.(value as UsageSummaryScope)}
+      >
+        <SegmentedControlItem value="me">{messages.me}</SegmentedControlItem>
+        <SegmentedControlItem value="installation">
+          {messages.installation}
+        </SegmentedControlItem>
+      </SegmentedControl>
+    );
   return (
     <div
       data-slot="usage-filters"
@@ -139,24 +180,18 @@ export function UsageFilters({
         basis === undefined ? "mb-6" : "mb-4",
       )}
     >
-      {scope === undefined ? null : (
-        <SegmentedControl
-          aria-label={messages.scope}
-          size="sm"
-          value={scope}
-          onValueChange={(value) => onScopeChange?.(value as UsageSummaryScope)}
-        >
-          <SegmentedControlItem value="me">{messages.me}</SegmentedControlItem>
-          <SegmentedControlItem value="installation">
-            {messages.installation}
-          </SegmentedControlItem>
-        </SegmentedControl>
-      )}
+      {folds ? null : scopePick}
       <SegmentedControl
         aria-label={messages.period}
         size="sm"
         value={String(days)}
         onValueChange={(value) => onDaysChange(Number(value) as UsagePeriod)}
+        className={
+          // One row that shares the line; a wrapping one would stack.
+          folds
+            ? "min-w-0 flex-1 flex-nowrap *:min-w-0 *:flex-1 *:justify-center"
+            : undefined
+        }
       >
         {periods.map((period) => (
           <SegmentedControlItem key={period} value={String(period)}>
@@ -166,7 +201,31 @@ export function UsageFilters({
           </SegmentedControlItem>
         ))}
       </SegmentedControl>
-      {team === undefined && agent === undefined ? null : (
+      {folds ? (
+        <>
+          <Button
+            variant="outline"
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+            className="flex-none"
+          >
+            <SlidersHorizontal aria-hidden="true" />
+            {messages.filter}
+            {names.length > 0 ? (
+              <span className="font-normal text-subtle-foreground tabular-nums">
+                {names.length}
+              </span>
+            ) : null}
+          </Button>
+          {set.length > 0 && !open ? (
+            <p className="m-0 basis-full text-description text-muted-foreground">
+              {set.join(" · ")}
+            </p>
+          ) : null}
+          {scopePick}
+        </>
+      ) : null}
+      {!shown || (team === undefined && agent === undefined) ? null : (
         <div
           ref={picks}
           data-slot="usage-picks"
@@ -192,7 +251,7 @@ export function UsageFilters({
           )}
         </div>
       )}
-      {picked && onClear ? (
+      {shown && picked && onClear ? (
         <Button
           variant="link"
           size="sm"
@@ -206,7 +265,7 @@ export function UsageFilters({
           {messages.clear}
         </Button>
       ) : null}
-      {onSplitChange === undefined ? null : (
+      {onSplitChange === undefined || !shown ? null : (
         <div className="flex items-center gap-2 sm:ml-4">
           {/* The group's own label says it to a screen reader. */}
           <span aria-hidden className="text-caption text-muted-foreground">
@@ -225,12 +284,12 @@ export function UsageFilters({
           </SegmentedControl>
         </div>
       )}
-      {basis === undefined ? null : (
+      {basis === undefined || folds ? null : (
         // Pushes the note to the row's end; once the row is too narrow the
         // note wraps to the next line's start, as in the mockup's toolbar.
         <span aria-hidden="true" className="grow" />
       )}
-      {basis}
+      {shown ? basis : null}
     </div>
   );
 }

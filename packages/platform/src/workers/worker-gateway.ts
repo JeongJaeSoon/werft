@@ -450,7 +450,7 @@ export function createWorkerGateway(
     skillCalling?: SkillCallingOf;
     checkpoints: CheckpointVerifier;
     // Absent when no object store is configured; see CheckpointProtocol.
-    checkpointProtocol?: CheckpointProtocol;
+    checkpointProtocol?: CheckpointProtocol | undefined;
     // Ends a nextInput's wait when its session is notified (a turn, a drain).
     // Absent, or while it is not listening, the poll asks again as before.
     wakeup?: {

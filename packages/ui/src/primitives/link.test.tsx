@@ -93,11 +93,11 @@ describe("Link", () => {
     const classes = link.className.split(" ");
     expect(classes).toContain("inline-flex");
     expect(classes).toContain("gap-1");
-    expect(classes).toContain("text-control");
+    expect(classes).toContain("text-description");
     expect(classes).toContain("text-link");
     const icon = link.querySelector("svg");
     expect(icon?.getAttribute("aria-hidden")).toBe("true");
-    expect(icon?.getAttribute("class")).toContain("lucide-arrow-right");
+    expect(icon?.getAttribute("class")).toContain("lucide-chevron-right");
     expect(icon?.getAttribute("class")).toContain("size-3.5");
     expect(icon?.getAttribute("stroke-width")).toBe("1.5");
     expect(link.lastElementChild === icon).toBe(true);

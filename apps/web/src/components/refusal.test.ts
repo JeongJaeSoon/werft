@@ -130,7 +130,7 @@ describe("화면별 거절 문구", () => {
         "type",
       ),
     ).toBe(
-      "보관하지 않은 성과 type은 50개까지입니다. type 하나를 보관한 뒤 다시 하세요.",
+      "보관하지 않은 성과 종류는 50개까지입니다. 종류 하나를 보관한 뒤 다시 하세요.",
     );
     // The server's reason wins over the 403 sentence.
     expect(

@@ -20,7 +20,6 @@ import {
 import { lookedUpText } from "../components/channel-text.ts";
 import { useToast } from "../components/toast.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
-import { subjectParticle } from "../i18n/korean-particle.ts";
 import { useSlackChannelNames } from "./agent-detail/slack/queries.ts";
 /**
  * What a new agent's first day heard, for the admins who may turn speaking
@@ -89,13 +88,7 @@ function DayResult({
     <Section
       className="min-w-0"
       data-slot="home-day-result"
-      title={t("home.day.title", {
-        // Korean marks the name as the subject with a particle it decides.
-        name:
-          locale === "ko"
-            ? `${result.name}${subjectParticle(result.name)}`
-            : result.name,
-      })}
+      title={t("home.day.title", { name: result.name })}
     >
       <Card className="flex flex-col gap-4 p-4">
         <Text variant="meta">

@@ -92,9 +92,9 @@ export const skillReviewKo = {
   "skills.reviewPage.reject": "거절",
   "skills.reviewPage.approving": "승인하는 중…",
   "skills.reviewPage.rejecting": "거절하는 중…",
-  "skills.reviewPage.approved": "{version}을(를) 승인했습니다.",
-  "skills.reviewPage.rejected": "{version}을(를) 거절했습니다.",
-  "skills.reviewPage.rejectTitle": "{version}을(를) 거절할까요?",
+  "skills.reviewPage.approved": "{version} 버전을 승인했습니다.",
+  "skills.reviewPage.rejected": "{version} 버전을 거절했습니다.",
+  "skills.reviewPage.rejectTitle": "{version} 버전을 거절할까요?",
   "skills.reviewPage.rejectDescription":
     "거절한 버전은 에이전트에 지정할 수 없습니다. 이미 지정된 버전이면 세션 시작을 막습니다.",
   "skills.refused.self_review":

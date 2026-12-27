@@ -196,6 +196,8 @@ export type RoutineRunSums = {
 export type RoutineRunPage = {
   /** Newest scheduled time first. */
   runs: RoutineRunRead[];
+  /** How many runs the routine has, whichever page this is. */
+  total: number;
   nextCursor: string | null;
 };
 

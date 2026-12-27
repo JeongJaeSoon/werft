@@ -181,6 +181,7 @@ import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
 import { connectMonitoring, startMonitoring } from "../wiring/monitoring.ts";
 import { wireOutbound } from "../wiring/outbound.ts";
 import { wirePackageSecurity } from "../wiring/package-security.ts";
+import { hearingPrivateChannels } from "../wiring/private-channel-heard.ts";
 import { wirePushes, wireWrittenTextCheck } from "../wiring/pushes.ts";
 import {
   wireBranchHeads,
@@ -685,7 +686,7 @@ const slackSecretStore = () => createPostgresSecretStore(db, secretKey);
 const slackStores = slackRemovalStores(db, secretKey, deletionRecords);
 const slackReads = {
   db,
-  ...outbound.slack,
+  ...hearingPrivateChannels({ ...outbound.slack, db, secretKey, logger }),
   appStore: slackStores.apps,
   secrets: slackSecretStore,
   logger,
@@ -1745,9 +1746,7 @@ const workers = createWorkerGateway({
   // manifest, objects and workspace bundle were read back from S3 (checked by
   // git), and the pointer itself advances inside the turn's own transaction.
   checkpoints: checkpoints.verifier,
-  ...(checkpoints.protocol === undefined
-    ? {}
-    : { checkpointProtocol: checkpoints.protocol }),
+  checkpointProtocol: checkpoints.protocol,
   pending: createPostgresWorkerPendingStore(db, logger),
   noApprover: (turn) =>
     turnNoApprover(
@@ -1959,9 +1958,7 @@ const authorizerListener =
                         : {
                             objectStore:
                               checkpointObjectRouteSigner(checkpointStorage),
-                            ...(objectStoreAt === undefined
-                              ? {}
-                              : { objectStoreAt }),
+                            objectStoreAt,
                           }),
                       token: egressAuthorizer.token,
                     }),
@@ -1987,9 +1984,7 @@ const passwords = new PasswordChecks({
   keys: new AuthAttemptKeys(derivedSecretKey(secretKey, "auth-attempt-keys")),
   rules: settings.signIn.rules,
   logger,
-  ...(settings.signIn.clientIpHeader === undefined
-    ? {}
-    : { clientIpHeader: settings.signIn.clientIpHeader }),
+  clientIpHeader: settings.signIn.clientIpHeader,
 });
 if (settings.signIn.clientIpHeader === undefined) {
   logger.warn(
@@ -2065,6 +2060,7 @@ const app = createApiApp({
   identity,
   authorization,
   hiddenAgentRefs: sessions.hiddenAgentRefs,
+  photoVersions: profiles.photoVersions,
   skillUploads: skills !== undefined,
   slackEventResponses: counters.slackEventResponses,
   registerPublicRoutes: (router) => {
@@ -2145,7 +2141,13 @@ const app = createApiApp({
     registerPauseRoutes(router, sessions);
     registerCloseRoutes(router, sessions);
     registerReceiptRoutes(router, sessions);
-    wireUsageRoutes(router, usage, { db, authorization, catalog, counters });
+    wireUsageRoutes(router, usage, {
+      db,
+      authorization,
+      catalog,
+      counters,
+      startChannels: slackLookups.startChannels,
+    });
     registerInstallationSettingsRoutes(router, settingsTransfer);
     registerSettingsConsoleRoutes(router, settingsConsole);
     registerLoginProviderRoutes(router, providerAdmin);
@@ -2261,9 +2263,7 @@ const app = createApiApp({
     });
     stream.routes(router);
   },
-  ...(settings.webDistDir === undefined
-    ? {}
-    : { webDistDir: settings.webDistDir }),
+  webDistDir: settings.webDistDir,
   readiness: shutdown.readiness(
     createReadinessProbe({
       db: probePool,

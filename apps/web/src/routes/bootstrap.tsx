@@ -20,7 +20,7 @@ import {
   SETUP_LINK_TTL_HOURS,
   WORKSPACE_NAME_MAX,
 } from "../auth/limits.ts";
-import { AuthPage, FormError } from "../components/auth-page.tsx";
+import { AuthActions, AuthPage, FormError } from "../components/auth-page.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 
@@ -116,20 +116,22 @@ function LoginLink() {
 function LinkUnusable({ missing }: { readonly missing: boolean }) {
   const { t } = useI18n();
   return (
-    <StatusScreen
-      kind="custom"
+    <AuthPage
       status={missing ? "setup-link-missing" : "setup-link-invalid"}
       alert
       title={t(
         missing ? "bootstrap.linkMissing.title" : "bootstrap.linkInvalid.title",
       )}
-      body={
+      description={
         missing
           ? t("bootstrap.linkMissing.body")
           : t("bootstrap.linkInvalid.body", { hours: SETUP_LINK_TTL_HOURS })
       }
-      actions={<LoginLink />}
-    />
+    >
+      <AuthActions>
+        <LoginLink />
+      </AuthActions>
+    </AuthPage>
   );
 }
 
@@ -158,14 +160,14 @@ export function BootstrapScreen() {
   }, [setupToken, mutate]);
 
   let body: ReactNode;
-  if (setupToken === null) body = <LinkUnusable missing />;
+  if (setupToken === null) return <LinkUnusable missing />;
   // The link is the only input: a malformed one (400) is as unusable as a spent one.
-  else if (
+  if (
     check.isError &&
     (check.error.status === 401 || check.error.status === 400)
   )
-    body = <LinkUnusable missing={false} />;
-  else if (check.isError)
+    return <LinkUnusable missing={false} />;
+  if (check.isError)
     body = (
       <StatusScreen
         kind="error"
@@ -174,7 +176,7 @@ export function BootstrapScreen() {
       />
     );
   else if (!check.isSuccess) body = <StatusScreen kind="loading" />;
-  else body = <OwnerForm setupToken={setupToken} />;
+  else return <OwnerForm setupToken={setupToken} />;
   return <AuthPage title={t("bootstrap.title")}>{body}</AuthPage>;
 }
 
@@ -210,8 +212,7 @@ function OwnerForm({ setupToken }: { readonly setupToken: string }) {
   const errorText = create.error ? t(errorKey(create.error.code)) : null;
 
   return (
-    <>
-      <Text variant="sub">{t("bootstrap.intro")}</Text>
+    <AuthPage title={t("bootstrap.title")} description={t("bootstrap.intro")}>
       <form className="flex flex-col gap-4" onSubmit={submit}>
         {FIELDS.map((field) => {
           const hint =
@@ -266,6 +267,6 @@ function OwnerForm({ setupToken }: { readonly setupToken: string }) {
           <Link to="/login">{t("bootstrap.loginLink")}</Link>
         </TextLink>
       </Text>
-    </>
+    </AuthPage>
   );
 }

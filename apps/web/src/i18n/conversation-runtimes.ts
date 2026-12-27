@@ -16,6 +16,7 @@ export const conversationRuntimesKo = {
   "conversationRuntimes.description":
     "응답 서버는 Slack 채널과 1:1 대화에서 에이전트의 답을 만드는 프로그램입니다. 모르는 응답 서버가 보이거나 서버가 뚫렸다고 의심될 때 여기서 연결을 끊습니다.",
   "conversationRuntimes.listTitle": "응답 서버 목록",
+  "conversationRuntimes.quiet": "응답 없는 서버 {count}개",
   "conversationRuntimes.empty": "등록된 응답 서버가 없습니다.",
   "conversationRuntimes.emptyHint":
     "응답 서버가 뜨면 스스로 등록해 여기에 보입니다.",
@@ -46,13 +47,14 @@ export const conversationRuntimesKo = {
     "이 서버는 더 턴을 받지 못하고, 처리 중인 턴 {count}개는 끝납니다. 서버는 곧 내려가고 같은 Pod·컨테이너로는 다시 등록되지 않습니다. 다시 돌리려면 그 Pod·컨테이너를 새로 띄우세요.",
   "conversationRuntimes.revoked":
     "{seat}의 연결을 끊었습니다. 끝낸 턴은 {count}개입니다.",
-  "conversationRuntimes.remove": "지우기",
-  "conversationRuntimes.removeFor": "{seat} 지우기",
-  "conversationRuntimes.removeTitle": "이 응답 서버를 목록에서 지울까요?",
+  "conversationRuntimes.remove": "삭제",
+  "conversationRuntimes.removeFor": "{seat} 삭제",
+  "conversationRuntimes.removeTitle": "이 응답 서버를 목록에서 삭제할까요?",
   "conversationRuntimes.removeConsequence":
-    "연결이 끊긴 서버를 목록에서 지웁니다. 끊은 일과 지운 일은 감사 기록에 남습니다.",
-  "conversationRuntimes.removeHeld": "처리 중인 턴이 끝나면 지울 수 있습니다.",
-  "conversationRuntimes.removed": "{seat}을(를) 목록에서 지웠습니다.",
+    "연결이 끊긴 서버를 목록에서 삭제합니다. 끊은 일과 삭제한 일은 감사 기록에 남습니다.",
+  "conversationRuntimes.removeHeld":
+    "처리 중인 턴이 끝나면 삭제할 수 있습니다.",
+  "conversationRuntimes.removed": "{seat} 서버를 목록에서 삭제했습니다.",
 } as const;
 
 export const conversationRuntimesEn: Record<
@@ -71,6 +73,7 @@ export const conversationRuntimesEn: Record<
   "conversationRuntimes.description":
     "A response server is the program that writes an agent's answers in Slack channels and one-to-one chats. Disconnect one here if you see a server you do not know, or suspect a server was broken into.",
   "conversationRuntimes.listTitle": "Response server list",
+  "conversationRuntimes.quiet": "Servers not responding: {count}",
   "conversationRuntimes.empty": "No response server is enrolled.",
   "conversationRuntimes.emptyHint":
     "A response server enrolls itself when it starts and shows here.",
@@ -131,6 +134,7 @@ export const conversationRuntimesJa: Record<
   "conversationRuntimes.description":
     "応答サーバーは、Slack のチャンネルと1対1の会話でエージェントの返答を作るプログラムです。知らない応答サーバーがあるときや、サーバーが侵害された疑いがあるときは、ここで接続を切ります。",
   "conversationRuntimes.listTitle": "応答サーバーの一覧",
+  "conversationRuntimes.quiet": "応答のないサーバー {count}台",
   "conversationRuntimes.empty": "登録された応答サーバーはありません。",
   "conversationRuntimes.emptyHint":
     "応答サーバーが起動すると自分で登録し、ここに表示されます。",
