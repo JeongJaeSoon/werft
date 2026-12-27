@@ -153,6 +153,7 @@ describe("a routine's pause line", () => {
         channel_id: string;
         thread_ts: string;
         body: {
+          tells?: string;
           text: string;
           locale: UserLocale;
           mention_user_ids?: string[];
@@ -184,6 +185,7 @@ describe("a routine's pause line", () => {
       channel_id: "C1",
       thread_ts: "",
       body: {
+        tells: "routinePausedMissed",
         text: routineNoticeText(locale, {
           kind: "paused_itself",
           name: routine.name,

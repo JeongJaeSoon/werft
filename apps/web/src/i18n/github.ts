@@ -41,17 +41,17 @@ export const githubKo = {
   "github.apps.wideBody":
     "{list}. 플랫폼은 이 권한으로 토큰을 발급하지 않지만, 키가 새면 GitHub에서는 쓸 수 있습니다.",
   "github.apps.need":
-    "{features}을(를) 쓰려면 이 App에 {permissions} 권한이 필요합니다. 더하면 GitHub가 설치한 계정마다 owner에게 승인을 요청합니다. 다시 설치하지 않아도 됩니다.",
+    "{features} 기능을 쓰려면 이 App에 {permissions} 권한이 필요합니다. 더하면 GitHub가 설치한 계정마다 owner에게 승인을 요청합니다. 다시 설치하지 않아도 됩니다.",
   "github.apps.addPermissions": "GitHub에서 권한 추가",
   "github.apps.copyOwnerNote": "App 소유자에게 보낼 안내 복사",
   "github.apps.ownerNote":
     "GitHub App {name}에 권한을 더해 주세요: {permissions}.\n권한 설정: {url}\n저장하면 GitHub가 이 App을 설치한 계정마다 owner에게 승인을 요청합니다. 다시 설치하지 않아도 됩니다.",
   "github.apps.pendingLine":
-    "{accounts}의 owner가 {permissions}을(를) 승인하면 그 계정 저장소에서도 이 App의 권한이 모두 동작합니다.",
+    "{accounts}의 owner가 승인하면 그 계정 저장소에서도 이 App의 권한이 모두 동작합니다. 기다리는 승인: {permissions}",
   "github.apps.pendingSome": "새 권한",
   "github.apps.copyInstallNote": "owner에게 보낼 안내 복사",
   "github.apps.installNote":
-    "GitHub App {name}이(가) 권한 승인을 기다립니다: {permissions}.\n계정마다 설치 설정에서 승인해 주세요.\n{lines}",
+    "GitHub App {name}의 권한 승인이 필요합니다: {permissions}.\n계정마다 설치 설정에서 승인해 주세요.\n{lines}",
   "github.apps.rejected":
     "GitHub가 이 App의 키를 받지 않습니다. 키가 지워졌다면 ⋯ 메뉴에서 새 키를 등록하고, App이 삭제됐다면 새 App을 추가해 저장소 고정을 옮기세요. 고정이 없는 저장소의 요청도 실패합니다.",
   "github.apps.removeTitle": "App 연결을 해제할까요?",
@@ -207,17 +207,16 @@ export const githubKo = {
   "github.sheet.branch": "기본 브랜치 바꾸기",
   "github.sheet.branchTitle": "{name}의 기본 브랜치",
   "github.sheet.pins": "맡을 App 바꾸기",
-  "github.sheet.pinsTitle": "{name}을(를) 맡을 App",
+  "github.sheet.pinsTitle": "{name} 저장소를 맡을 App",
   "github.sheet.pinsHint":
     "이 저장소의 토큰은 고른 App이 발급합니다. 이 저장소에 닿지 않는 App을 고르면 그 App을 저장소에 설치할 때까지 요청이 거절됩니다.",
-  "github.sheet.pinsSaved": "{name}을(를) 맡을 App을 바꿨습니다.",
+  "github.sheet.pinsSaved": "{name} 저장소를 맡을 App을 바꿨습니다.",
   "github.sheet.unpinned": "고정 안 함",
   "github.sheet.notReaching": "{name} (이 저장소에 설치 안 됨)",
   "github.sheet.outside": "설치 밖 저장소",
   "github.sheet.outsideHint":
     "에이전트가 골랐지만 지금 어느 설치도 닿지 않는 저장소입니다. 설치가 사라져도 여기 남습니다.",
   "github.sheet.outsideBadge": "설치 밖",
-  "github.repo.pickTitle": "App이 설치된 저장소",
   "github.repo.pickHint":
     "GitHub가 App 설치에 허용한 저장소입니다. 목록에 없으면 GitHub에서 App 설치에 저장소를 더하세요.",
   "github.repo.pickEmpty": "이 설치에 허용된 저장소가 없습니다.",
@@ -231,9 +230,6 @@ export const githubKo = {
   "github.repo.installationReviewer": "{account} (리뷰 승인용 App)",
   "github.repo.installationChoose": "설치를 고르세요",
   "github.repo.installation": "설치",
-  "github.repo.pageOf": "{total}개 중 {from}–{to}",
-  "github.repo.previousPage": "이전",
-  "github.repo.nextPage": "다음",
   "github.repo.private": "비공개",
   "github.repo.branch": "기본 브랜치",
   "github.repo.branchHint":
@@ -241,7 +237,7 @@ export const githubKo = {
   "github.repo.branchInvalid":
     "브랜치 이름이 올바르지 않습니다. 공백과 ~ ^ : ? * [ \\ 없이 {max}자까지 쓰고, .. @{ // /.를 넣거나 - / .로 시작하거나 / .lock으로 끝낼 수 없습니다.",
   "github.repo.save": "저장",
-  "github.repo.saved": "{name}의 기본 브랜치를 {branch}(으)로 바꿨습니다.",
+  "github.repo.saved": "{name}의 기본 브랜치를 바꿨습니다: {branch}",
   "github.repo.conflict":
     "다른 곳에서 이 저장소를 먼저 바꿨습니다. 새로 읽은 값을 확인하고 다시 저장하세요.",
   "github.feature.base": "PR 작성·수정",
@@ -268,7 +264,7 @@ export const githubKo = {
     "워크스페이스 전체의 상한입니다. 에이전트마다 켜는 것은 에이전트의 GitHub 탭에서 합니다. 스위치를 바꾸면 바로 저장되고, 앞 설정으로 도는 세션도 다음 GitHub 요청부터 따릅니다.",
   "github.ceiling.always": "항상 켜짐",
   "github.ceiling.agentsUsing": "지금 설정에서 켠 에이전트 {count}개",
-  "github.ceiling.viaApp": "{name}(으)로 · {using}",
+  "github.ceiling.viaApp": "{name} App으로 · {using}",
   "github.ceiling.appShort": "App 권한 필요",
   "github.ceiling.pending": "일부 계정 승인 대기",
   "github.ceiling.saving": "{feature} 저장하는 중…",
@@ -278,9 +274,9 @@ export const githubKo = {
     "다른 곳에서 먼저 바꿨습니다. 스위치를 지금 저장된 값으로 되돌렸습니다.",
   "github.ceiling.lowerTitle": "기능을 끌까요?",
   "github.ceiling.lowerBody":
-    "{feature}을(를) 끕니다(지금 설정에서 켠 에이전트 {count}개). 앞 설정으로 도는 세션도 다음 GitHub 요청부터 거절됩니다.",
+    "{feature} 기능을 끕니다(지금 설정에서 켠 에이전트 {count}개). 앞 설정으로 도는 세션도 다음 GitHub 요청부터 거절됩니다.",
   "github.ceiling.lowerBodyNoCount":
-    "{feature}을(를) 끕니다. 앞 설정으로 도는 세션도 다음 GitHub 요청부터 머지가 거절됩니다.",
+    "{feature} 기능을 끕니다. 앞 설정으로 도는 세션도 다음 GitHub 요청부터 머지가 거절됩니다.",
   "github.ceiling.lowerConfirm": "끄기",
   "github.permissions.level.read": "읽기",
   "github.permissions.level.write": "쓰기",
@@ -558,7 +554,6 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.sheet.outsideHint":
     "Repositories agents picked that no installation reaches now. They stay here when an installation goes away.",
   "github.sheet.outsideBadge": "Outside",
-  "github.repo.pickTitle": "Repositories the App is installed on",
   "github.repo.pickHint":
     "The repositories GitHub lets the App's installation reach. If one is missing, add it to the App's installation on GitHub.",
   "github.repo.pickEmpty": "This installation reaches no repository.",
@@ -572,9 +567,6 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.repo.installationReviewer": "{account} (reviewer App)",
   "github.repo.installationChoose": "Choose an installation",
   "github.repo.installation": "Installation",
-  "github.repo.pageOf": "{from}–{to} of {total}",
-  "github.repo.previousPage": "Previous",
-  "github.repo.nextPage": "Next",
   "github.repo.private": "Private",
   "github.repo.branch": "Default branch",
   "github.repo.branchHint":
@@ -900,7 +892,6 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.sheet.outsideHint":
     "エージェントが選んだものの、いまどのインストールも届かないリポジトリです。インストールがなくなってもここに残ります。",
   "github.sheet.outsideBadge": "インストール外",
-  "github.repo.pickTitle": "App がインストールされたリポジトリ",
   "github.repo.pickHint":
     "GitHub が App のインストールに許可したリポジトリです。一覧にない場合は GitHub で App のインストールにリポジトリを加えてください。",
   "github.repo.pickEmpty":
@@ -915,9 +906,6 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.repo.installationReviewer": "{account}(レビュー承認用 App)",
   "github.repo.installationChoose": "インストール先を選んでください",
   "github.repo.installation": "インストール先",
-  "github.repo.pageOf": "{total} 件中 {from}–{to}",
-  "github.repo.previousPage": "前へ",
-  "github.repo.nextPage": "次へ",
   "github.repo.private": "非公開",
   "github.repo.branch": "デフォルトブランチ",
   "github.repo.branchHint":

@@ -4,6 +4,7 @@ import {
   SegmentedControl,
   SegmentedControlItem,
   Skeleton,
+  TOUCH_CLASS,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -100,7 +101,7 @@ export function CallGraph(props: CallGraphProps): JSX.Element {
       <div className="mb-2 flex min-h-7 flex-wrap items-center gap-2">
         <h2
           id={titleId}
-          className="m-0 min-w-0 flex-1 truncate font-medium text-control leading-5"
+          className="m-0 min-w-0 flex-1 truncate font-semibold text-control leading-5"
         >
           {m.graph}
         </h2>
@@ -545,6 +546,7 @@ function SpellMarks({
                 type="button"
                 aria-pressed={on}
                 className={cn(
+                  TOUCH_CLASS,
                   "absolute top-1 inline-flex h-6 max-w-full items-center gap-1 whitespace-nowrap rounded-(--werft-radius-key) border-0 bg-(color:--werft-tone-attention-bg) px-2 font-medium text-(color:--werft-tone-attention-fg) text-caption hover:underline focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-1 aria-pressed:underline",
                   left === null && "invisible",
                 )}

@@ -158,6 +158,7 @@ export function QuestionCard({
       aria-busy={pending || undefined}
       slot="question-card"
       data-expired={expired || undefined}
+      data-window-part
       className={className}
       {...within}
     >
@@ -172,7 +173,12 @@ export function QuestionCard({
           onAnswer={(answer) => onSubmit([answer])}
         />
       ) : (
-        <form className="flex flex-col gap-2" onSubmit={submit} noValidate>
+        <form
+          data-window-part
+          className="flex flex-col gap-2"
+          onSubmit={submit}
+          noValidate
+        >
           {request.questions.map((question) => (
             <QuestionFields
               key={question.question_id}
@@ -188,17 +194,21 @@ export function QuestionCard({
               }
             />
           ))}
-          <FieldError>{error}</FieldError>
-          {expired ? null : (
-            <Button
-              type="submit"
-              size="sm"
-              className={cn("self-end", variant === "card" && "mt-1")}
-              disabled={pending || disabled}
-            >
-              <Busy shown={pending} />
-              {messages.submit}
-            </Button>
+          {expired ? (
+            <FieldError>{error}</FieldError>
+          ) : (
+            <div data-window-answers className="contents">
+              <FieldError>{error}</FieldError>
+              <Button
+                type="submit"
+                size="sm"
+                className={cn("self-end", variant === "card" && "mt-1")}
+                disabled={pending || disabled}
+              >
+                <Busy shown={pending} />
+                {messages.submit}
+              </Button>
+            </div>
           )}
         </form>
       )}
@@ -254,81 +264,87 @@ function ChoiceRow({
         {question.prompt}
       </p>
       {expired ? null : (
-        <fieldset
-          aria-labelledby={promptId}
-          className="m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0"
-        >
-          {question.options.map((option, index) => (
-            <Button
-              key={option.option_id}
-              type="button"
-              size="sm"
-              variant={index === 0 ? "default" : "outline"}
-              className={cn(
-                "px-2.5",
-                index === 0 ? "border border-primary" : "border-border-strong",
-              )}
-              disabled={blocked && !pending}
-              aria-disabled={pending || undefined}
-              once={true}
-              onClick={() => {
-                if (blocked) return;
-                setPicked(option.option_id);
-                answer([option.option_id]);
+        <div data-window-answers className="contents">
+          <fieldset
+            data-window-buttons
+            aria-labelledby={promptId}
+            className="m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0"
+          >
+            {question.options.map((option, index) => (
+              <Button
+                key={option.option_id}
+                type="button"
+                size="sm"
+                variant={index === 0 ? "default" : "outline"}
+                className={cn(
+                  "px-2.5",
+                  index === 0
+                    ? "border border-primary"
+                    : "border-border-strong",
+                )}
+                disabled={blocked && !pending}
+                aria-disabled={pending || undefined}
+                once={true}
+                onClick={() => {
+                  if (blocked) return;
+                  setPicked(option.option_id);
+                  answer([option.option_id]);
+                }}
+              >
+                <Busy shown={pending && picked === option.option_id} />
+                {option.label}
+              </Button>
+            ))}
+            {question.allow_free_text ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="border-border-strong px-2.5"
+                aria-expanded={typing}
+                disabled={blocked && !pending}
+                onClick={() => setTyping((open) => !open)}
+              >
+                {messages.answerDirect}
+              </Button>
+            ) : null}
+          </fieldset>
+          {typing ? (
+            <form
+              className="flex flex-col gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const free = text.trim();
+                if (free === "" || blocked) return;
+                setPicked(null);
+                answer([], free);
               }}
             >
-              <Busy shown={pending && picked === option.option_id} />
-              {option.label}
-            </Button>
-          ))}
-          {question.allow_free_text ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="border-border-strong px-2.5"
-              aria-expanded={typing}
-              disabled={blocked && !pending}
-              onClick={() => setTyping((open) => !open)}
-            >
-              {messages.answerDirect}
-            </Button>
+              <Input
+                // The field opens from a button press; it takes the keyboard.
+                autoFocus
+                aria-label={messages.freeText}
+                value={text}
+                maxLength={1000}
+                readOnly={pending}
+                onChange={(event) => setText(event.target.value)}
+              />
+              <Button
+                type="submit"
+                size="sm"
+                className="self-start border border-primary px-2.5"
+                disabled={blocked && !pending}
+                aria-disabled={pending || undefined}
+              >
+                <Busy shown={pending && picked === null} />
+                {messages.submit}
+              </Button>
+            </form>
           ) : null}
-        </fieldset>
+          <FieldError>{error}</FieldError>
+        </div>
       )}
-      {typing && !expired ? (
-        <form
-          className="flex flex-col gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const free = text.trim();
-            if (free === "" || blocked) return;
-            setPicked(null);
-            answer([], free);
-          }}
-        >
-          <Input
-            // The field opens from a button press; it takes the keyboard.
-            autoFocus
-            aria-label={messages.freeText}
-            value={text}
-            maxLength={1000}
-            readOnly={pending}
-            onChange={(event) => setText(event.target.value)}
-          />
-          <Button
-            type="submit"
-            size="sm"
-            className="self-start border border-primary px-2.5"
-            disabled={blocked && !pending}
-            aria-disabled={pending || undefined}
-          >
-            <Busy shown={pending && picked === null} />
-            {messages.submit}
-          </Button>
-        </form>
-      ) : null}
-      <FieldError>{error}</FieldError>
+      {expired ? <FieldError>{error}</FieldError> : null}
     </>
   );
 }

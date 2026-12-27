@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test";
 import {
   asWerftNotice,
+  type SurfaceOutboxEntry,
+  type SurfaceOutboxSaid,
+  surfaceOutboxFrom,
+} from "./surface-outbox-said.ts";
+import {
   SURFACE_OUTBOX_KIND_TABLE,
   SURFACE_OUTBOX_KIND_VALUES,
   SURFACE_OUTBOX_UNDER_STOP,
@@ -76,7 +81,66 @@ test("Werft's own lines look like notices; answers, cards, a person's words and 
   expect(surfaceOutboxLook({ kind: "conversation_reply", body: {} })).toBe(
     "answer",
   );
-  expect(asWerftNotice({ text: "x" })).toEqual({ text: "x", look: "notice" });
+  expect(asWerftNotice({ text: "x", tells: "failed" })).toEqual({
+    text: "x",
+    tells: "failed",
+    look: "notice",
+  });
+});
+
+test("a row goes out as its kind's speaker, but a line marked a notice as Werft and the agent's own question as the agent", () => {
+  const from = (who: string) =>
+    SURFACE_OUTBOX_KIND_VALUES.filter(
+      (kind) =>
+        SURFACE_OUTBOX_KIND_TABLE[kind].look === "answer" &&
+        surfaceOutboxFrom({ kind, body: {} }) === who,
+    );
+  expect(from("person")).toEqual(["instruction", "input_mirror"]);
+  expect(from("werft")).toEqual([
+    "input_notice",
+    "publish_notice",
+    "publish_dm",
+  ]);
+  for (const kind of SURFACE_OUTBOX_KIND_VALUES) {
+    if (SURFACE_OUTBOX_KIND_TABLE[kind].look === "notice")
+      expect(surfaceOutboxFrom({ kind, body: {} })).toBe("werft");
+    expect(surfaceOutboxFrom({ kind, body: { look: "notice" } })).toBe("werft");
+  }
+  expect(
+    surfaceOutboxFrom({ kind: "input_notice", body: { from: "agent" } }),
+  ).toBe("agent");
+});
+
+test("a line of Werft's that names no notice does not compile, nor an agent's that names one", () => {
+  // @ts-expect-error Werft's line has to say which notice it is
+  const unnamed: SurfaceOutboxSaid = { kind: "notice", body: { text: "x" } };
+  const marked: SurfaceOutboxSaid = {
+    kind: "reply",
+    // @ts-expect-error so does one marked in an answer's kind
+    body: { text: "x", look: "notice" },
+  };
+  // @ts-expect-error the agent's own words are no notice
+  const agents: SurfaceOutboxSaid = {
+    kind: "reply",
+    body: { text: "x", tells: "failed" },
+  };
+  expect([unnamed, marked, agents]).toHaveLength(3);
+  // @ts-expect-error a row to write is held to the same
+  const row: SurfaceOutboxEntry = {
+    kind: "notice",
+    body: { text: "x" },
+    workspaceId: "w",
+    agentId: "a",
+    appId: "app",
+    installationId: "i",
+    channelId: "C",
+    threadTs: "1.0",
+    surfaceUserId: null,
+    sessionLinkId: null,
+    sessionId: null,
+    dedupeKey: "k",
+  };
+  expect(row.dedupeKey).toBe("k");
 });
 
 test("a kind row without its look does not compile", () => {

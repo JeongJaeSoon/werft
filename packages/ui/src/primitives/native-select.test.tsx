@@ -9,18 +9,18 @@ const { NativeSelect, NativeSelectOption } = await import(
 const { Input } = await import("./input.tsx");
 
 describe("Input·NativeSelect v4 여백", () => {
-  test("입력은 좌우 12px·위아래 0이고 네 변 테두리가 border-input이다", () => {
+  test("입력은 좌우 12px·위아래 0이고 가장자리는 컨트롤 그림자가 그린다", () => {
     const { getByRole } = render(<Input aria-label="이름" />);
     const classes = getByRole("textbox", { name: "이름" }).className.split(" ");
     expect(classes).toContain("px-3");
     expect(classes).toContain("py-0");
     expect(classes).not.toContain("py-1");
-    expect(classes).toContain("border-input");
-    expect(classes).not.toContain("border-b-input");
+    expect(classes).toContain("border-transparent");
+    expect(classes).toContain("shadow-control");
     expect(classes).toContain("h-[var(--werft-control-height)]");
   });
 
-  test("select는 오른쪽 40px(글자→화살표 12px), sm은 28px 높이에 12px 글자, 화살표는 text-3이다", () => {
+  test("select는 오른쪽 40px(글자→화살표 12px), sm은 28px 높이에 13px 글자, 화살표는 text-3이다", () => {
     const { getByRole } = render(
       <>
         <NativeSelect aria-label="관계">
@@ -37,7 +37,7 @@ describe("Input·NativeSelect v4 여백", () => {
       "px-3",
       "py-0",
       "pr-10",
-      "border-input",
+      "shadow-control",
       "text-control",
     ]) {
       expect(classes).toContain(name);
@@ -48,8 +48,10 @@ describe("Input·NativeSelect v4 여백", () => {
     expect(sm.getAttribute("data-size")).toBe("sm");
     expect(sm.className.split(" ")).toEqual(
       expect.arrayContaining([
-        "data-[size=sm]:h-[var(--werft-control-height-sm)]",
-        "data-[size=sm]:text-caption",
+        "md:data-[size=sm]:h-[var(--werft-control-height-sm)]",
+        "md:data-[size=sm]:text-description",
+        // A phone gives both sizes the 44px a finger needs.
+        "max-md:h-11",
       ]),
     );
     const icon = select.parentElement?.querySelector("svg");

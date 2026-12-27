@@ -68,7 +68,7 @@ describe("Tabs", () => {
     expect(list).not.toContain("group-data-[orientation=horizontal]/tabs:h-9");
     const tab = getByRole("tab", { name: "개요" }).className.split(" ");
     for (const name of [
-      "group-data-[variant=line]/tabs-list:px-0.5",
+      "group-data-[variant=line]/tabs-list:px-0",
       "group-data-[variant=line]/tabs-list:py-2",
       "group-data-[variant=line]/tabs-list:border-0",
     ]) {
@@ -153,7 +153,7 @@ describe("Tabs", () => {
     expect(list.getAttribute("data-variant")).toBe("default");
     const classes = list.className.split(" ");
     expect(classes).toContain("bg-segment-track");
-    expect(classes).toContain("p-[3px]");
+    expect(classes).toContain("p-0.5");
     expect(classes).toContain(
       "group-data-[orientation=horizontal]/tabs:h-[var(--werft-control-height)]",
     );
@@ -167,7 +167,7 @@ describe("Tabs", () => {
     );
   });
 
-  test("개수는 이름 뒤에 읽히고 0도 그리며 countLabel이 있으면 그 문장을 읽는다", () => {
+  test("개수는 이름 뒤에 읽히고 0은 읽히기만 하며 countLabel이 있으면 그 문장을 읽는다", () => {
     const { getByRole } = render(
       <Tabs defaultValue="a">
         <TabsList variant="line">
@@ -189,11 +189,9 @@ describe("Tabs", () => {
     const number = counted.querySelector('[data-slot="item-count"]');
     expect(number?.previousSibling?.textContent).toBe(" ");
     expect(number?.className.split(" ")).toContain("tabular-nums");
-    expect(
-      getByRole("tab", { name: "요청 0" }).querySelector(
-        '[data-slot="item-count"]',
-      )?.textContent,
-    ).toBe("0");
+    const zero = getByRole("tab", { name: "요청 0" });
+    expect(zero.querySelector('[data-slot="item-count"]')).toBeNull();
+    expect(zero.querySelector(".sr-only")?.textContent).toBe("0");
     const labelled = getByRole("tab", { name: "실행 중 3개 실행 중" });
     expect(
       labelled

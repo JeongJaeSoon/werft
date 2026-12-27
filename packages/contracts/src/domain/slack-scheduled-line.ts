@@ -1,4 +1,5 @@
 import type { UserLocale } from "../access-control/auth.ts";
+import type { SlackSaid } from "./slack-notice-kinds.ts";
 import { SLACK_NOTICE_MESSAGES, slackDateTime } from "./slack-notices.ts";
 import { slackClock, slackWerftWord } from "./slack-werft-line.ts";
 
@@ -57,6 +58,21 @@ export const SLACK_SCHEDULED_LINE: Readonly<Record<UserLocale, Messages>> = {
     stopLookBack: "Turn off",
   },
 };
+
+export const slackScheduledSaid = (
+  locale: UserLocale,
+  line: SlackScheduledLine,
+): SlackSaid => ({
+  tells:
+    line.kind === "routine"
+      ? line.stopped
+        ? "schedule.routine_stopped"
+        : "schedule.resume_asked"
+      : line.stopped
+        ? "schedule.look_back"
+        : "schedule.stop_asked",
+  text: slackScheduledLine(locale, line),
+});
 
 /** The names and notes are filled in as given; the renderer escapes them. */
 export function slackScheduledLine(

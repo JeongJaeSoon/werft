@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { DEFAULT_USER_LOCALE } from "@werft-ai/contracts";
-import { approvalWaitDedupeKey } from "@werft-ai/platform";
+import { approvalWaitDedupeKey, surfaceOutboxSaid } from "@werft-ai/platform";
 import { eq, type SQL, sql } from "drizzle-orm";
 import {
   approvalDmRecipientHolds,
@@ -56,13 +56,15 @@ export async function enqueueApprovalWaitLine(
       agentId: link.agentId,
       slackAppId: link.slackAppId,
       installationId: link.installationId,
-      kind: "failure_notice",
+      ...surfaceOutboxSaid({
+        kind: "failure_notice",
+        body: { ...input.said(locale), locale },
+      }),
       channelId: link.channelId,
       threadTs: link.threadTs,
       slackUserId: null,
       sessionId: input.sessionId,
       sessionLinkId: link.id,
-      body: { text: input.text(locale), locale },
       dedupeKey: approvalWaitDedupeKey({
         turnRowId: input.turnRowId,
         stage: input.stage,
@@ -108,28 +110,30 @@ export async function enqueueApprovalWaitDm(
       agentId: input.agentId,
       slackAppId: app.slackAppId,
       installationId: input.subject.installationId,
-      kind: "approval_dm",
+      ...surfaceOutboxSaid({
+        kind: "approval_dm",
+        body: {
+          ...input.said(locale),
+          locale,
+          approver_as: input.recipient.as,
+          ...(input.memberOf === undefined
+            ? {}
+            : {
+                member_of: {
+                  user_id: input.recipient.userId,
+                  channels: input.memberOf.map((channel) => ({
+                    agent_id: channel.agentId,
+                    channel_id: channel.channelId,
+                  })),
+                },
+              }),
+        },
+      }),
       channelId: input.subject.slackUserId,
       threadTs: "",
       slackUserId: null,
       sessionId: input.sessionId,
       sessionLinkId: null,
-      body: {
-        text: input.text(locale),
-        locale,
-        approver_as: input.recipient.as,
-        ...(input.memberOf === undefined
-          ? {}
-          : {
-              member_of: {
-                user_id: input.recipient.userId,
-                channels: input.memberOf.map((channel) => ({
-                  agent_id: channel.agentId,
-                  channel_id: channel.channelId,
-                })),
-              },
-            }),
-      },
       dedupeKey: approvalWaitDedupeKey({
         turnRowId: input.turnRowId,
         stage: input.stage,

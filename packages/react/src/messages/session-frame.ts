@@ -6,7 +6,6 @@ import { DOCKER_NOT_YET } from "@werft-ai/contracts";
  * values.
  */
 export const sessionFrameKo = {
-  "session.head.agent": "에이전트",
   "session.head.by": "요청 {person}",
   "session.head.from": "{channel}에서 시작",
   "session.head.private": "비공개",
@@ -60,7 +59,6 @@ export const sessionFrameKo = {
 } as const;
 
 export const sessionFrameEn: Record<keyof typeof sessionFrameKo, string> = {
-  "session.head.agent": "Agent",
   "session.head.by": "Requested by {person}",
   "session.head.from": "Started from {channel}",
   "session.head.private": "Private",
@@ -114,7 +112,6 @@ export const sessionFrameEn: Record<keyof typeof sessionFrameKo, string> = {
 };
 
 export const sessionFrameJa: Record<keyof typeof sessionFrameKo, string> = {
-  "session.head.agent": "エージェント",
   "session.head.by": "依頼 {person}",
   "session.head.from": "{channel}で開始",
   "session.head.private": "非公開",

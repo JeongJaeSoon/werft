@@ -234,20 +234,37 @@ describe("the [Wait again] button", () => {
       true,
     ]);
     expect(shown[0]?.text.text).toEndWith("까지 · 다시 걸었어요.");
-    expect(seen.told).toEqual(["Waiting for it again."]);
+    expect(seen.told).toEqual([
+      { tells: "restart.put_back", text: "Waiting for it again." },
+    ]);
     expect(seen.results).toEqual(["rearm:armed"]);
   });
 
   test.each([
-    ["refused", "Only people who can write to this task can do this."],
+    [
+      "refused",
+      {
+        tells: "restart.not_put_back",
+        text: "Only people who can write to this task can do this.",
+      },
+    ],
     [
       "unlinked",
       [
-        "Only people with a linked Slack account can do this. Link your account, then press it again",
+        {
+          tells: "restart.link_first",
+          text: "Only people with a linked Slack account can do this. Link your account, then press it again",
+        },
         "https://app.example/link",
       ],
     ],
-    ["closed", "The task is closed, so it can't wait for anything."],
+    [
+      "closed",
+      {
+        tells: "restart.not_put_back",
+        text: "The task is closed, so it can't wait for anything.",
+      },
+    ],
   ] as const)(
     "%s is told to the presser alone and leaves the message",
     async (result, told) => {
@@ -265,7 +282,10 @@ describe("the [Wait again] button", () => {
       true,
     );
     expect(seen.told).toEqual([
-      "This didn't work right now. Press it again in a moment",
+      {
+        tells: "restart.not_put_back",
+        text: "This didn't work right now. Press it again in a moment",
+      },
     ]);
     expect(seen.edits).toEqual([]);
   });

@@ -833,6 +833,7 @@ const SHARED_PLATFORM_PORTS = [
   "deletion-records.ts",
   "outbound-http.ts",
   "setting-section.ts",
+  "surface-outbox-said.ts",
   "surface-outbox-store.ts",
 ];
 

@@ -158,14 +158,14 @@ describe("관리자 탭의 담당 팀", () => {
     const { user, select } = await opened();
     await user.selectOptions(select, OTHER_TEAM.id);
     await user.click(
-      await screen.findByRole("button", { name: "영업으로 바꾸기" }),
+      await screen.findByRole("button", { name: "담당 팀 바꾸기" }),
     );
     // Locked while the request is out, and it says so.
     await waitFor(() => expect(select.disabled).toBe(true));
     expect(screen.getByRole("button", { name: "저장하는 중…" })).toBeDefined();
     expect(toast()).toBeUndefined();
     act(() => release());
-    await waitFor(() => expect(toast()).toBe("담당 팀을 영업으로 정했습니다."));
+    await waitFor(() => expect(toast()).toBe("담당 팀을 정했습니다: 영업"));
     expect(
       (await screen.findByRole("link", { name: "영업" })).getAttribute("href"),
     ).toBe(`/members/teams/${OTHER_TEAM.id}`);
@@ -208,7 +208,7 @@ describe("관리자 탭의 담당 팀", () => {
     const { user, select } = await opened();
     await user.selectOptions(select, OTHER_TEAM.id);
     await user.click(
-      await screen.findByRole("button", { name: "영업으로 바꾸기" }),
+      await screen.findByRole("button", { name: "담당 팀 바꾸기" }),
     );
     expect(
       await screen.findByText(
@@ -393,7 +393,7 @@ describe("담당 팀 구성원과 바깥 구성원", () => {
     const { api } = renderAt(`${DETAIL}?tab=card`, routes);
     expect(await screen.findByText(/^보기만 할 수 있습니다\./)).toBeDefined();
     expect(
-      screen.queryByRole("button", { name: "이름 바꾸기", hidden: true }),
+      screen.queryByRole("button", { name: "이름 변경", hidden: true }),
     ).toBeNull();
     const user = await setupUser();
     await screen.findByRole("tabpanel");
@@ -420,7 +420,7 @@ describe("담당 팀 구성원과 바깥 구성원", () => {
       });
       expect(
         await screen.findByRole("button", {
-          name: "이름 바꾸기",
+          name: "이름 변경",
           hidden: true,
         }),
       ).toBeDefined();
@@ -452,7 +452,7 @@ describe("담당 팀 구성원과 바깥 구성원", () => {
     });
     expect(
       await screen.findByRole("button", {
-        name: "이름 바꾸기",
+        name: "이름 변경",
         hidden: true,
       }),
     ).toBeDefined();
@@ -475,7 +475,10 @@ describe("담당 팀 구성원과 바깥 구성원", () => {
     expect(document.body.textContent).not.toContain("결제 담당");
     expect(document.body.textContent).not.toContain("재무");
     expect(screen.queryByRole("tab") === null).toBe(true);
-    expect(api.calls.some((c) => c.path === "/v1/agents")).toBe(false);
+    // Only the shell reads the list, for the characters it draws.
+    expect(
+      api.calls.filter((c) => c.path === "/v1/agents").length,
+    ).toBeLessThanOrEqual(1);
   });
 });
 

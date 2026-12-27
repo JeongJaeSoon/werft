@@ -1,7 +1,6 @@
 /** The agent roster at /dm: the agents a person manages or their team is in charge of, a table and the picked one's details. */
 export const rosterKo = {
-  "roster.description":
-    "내가 쓸 수 있는 에이전트입니다. 줄을 고르면 상세가 보입니다.",
+  "roster.description": "내가 쓸 수 있는 에이전트입니다.",
   "roster.noTeam": "담당 팀 없음",
   "roster.tabs": "에이전트 상태",
   "roster.tab.all": "전체",
@@ -37,7 +36,7 @@ export const rosterKo = {
 } as const;
 
 export const rosterEn: Record<keyof typeof rosterKo, string> = {
-  "roster.description": "Agents you can use. Pick a row to see its details.",
+  "roster.description": "Agents you can use.",
   "roster.noTeam": "No managing team",
   "roster.tabs": "Agent status",
   "roster.tab.all": "All",
@@ -57,7 +56,7 @@ export const rosterEn: Record<keyof typeof rosterKo, string> = {
   "roster.panelClose": "Close",
   "roster.active": "Unfinished sessions {count}",
   "roster.openChat": "Open conversation",
-  "roster.openChatOff": "This agent does not take personal conversations.",
+  "roster.openChatOff": "This agent does not take one-to-one conversations.",
   "roster.openDetail": "View details",
   "roster.model": "Model",
   "roster.team": "Managing team",
@@ -74,8 +73,7 @@ export const rosterEn: Record<keyof typeof rosterKo, string> = {
 };
 
 export const rosterJa: Record<keyof typeof rosterKo, string> = {
-  "roster.description":
-    "あなたが使えるエージェントです。行を選ぶと詳細が表示されます。",
+  "roster.description": "あなたが使えるエージェントです。",
   "roster.noTeam": "担当チームなし",
   "roster.tabs": "エージェントの状態",
   "roster.tab.all": "すべて",

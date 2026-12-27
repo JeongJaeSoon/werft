@@ -95,7 +95,8 @@ describe("허용 주소 화면", () => {
       "추가한 사람·날짜",
       "동작",
     ]);
-    expect(rows[0]?.textContent).toContain("api.example.com:443");
+    // The usual port goes unsaid; another is part of the address.
+    expect(rows[0]?.querySelector("code")?.textContent).toBe("api.example.com");
     expect(rows[0]?.textContent).toContain("워크스페이스 전체");
     expect(rows[1]?.textContent).toContain("10.0.0.5:8443");
     expect(screen.getAllByText("사설 주소").length).toBe(1);
@@ -108,7 +109,7 @@ describe("허용 주소 화면", () => {
       routes([destination({ host: "*.docs.example.com" }), PUBLIC]),
     );
     const rows = await rowsOf("허용 주소");
-    expect(rows[0]?.textContent).toContain("*.docs.example.com:443");
+    expect(rows[0]?.textContent).toContain("*.docs.example.com");
     expect(rows[0]?.textContent).toContain("하위 이름 전부");
     expect(rows[1]?.textContent).not.toContain("하위 이름 전부");
     expect(
@@ -207,10 +208,10 @@ describe("허용 주소 화면", () => {
         ]),
         locale,
       );
-      const allowed = (await screen.findByText("static.crates.io:443")).closest(
+      const allowed = (await screen.findByText("static.crates.io")).closest(
         "tr",
       );
-      const blocked = screen.getByText("repo1.maven.org:443").closest("tr");
+      const blocked = screen.getByText("repo1.maven.org").closest("tr");
       expect(allowed?.textContent).toContain(opensNothing);
       expect(allowed?.textContent).not.toContain(open);
       expect(blocked?.textContent).toContain(stopsNothing);
@@ -267,7 +268,7 @@ describe("허용 주소 화면", () => {
       {
         scope:
           "워크스페이스에 둔 차단은 에이전트의 허용도 닫습니다. 모델, Git, MCP 연결의 요청에는 듣지 않습니다.",
-        badge: "차단",
+        badge: "모두 막음",
         overrides: "차단이 앞섬",
         route:
           "이 차단은 모델, Git, MCP 요청에는 듣지 않습니다. 막으려면 그 연결을 지우세요.",
@@ -278,7 +279,7 @@ describe("허용 주소 화면", () => {
       {
         scope:
           "A block on the workspace also shuts an agent's allow. It does not apply to requests of model, Git or MCP connections.",
-        badge: "Block",
+        badge: "All blocked",
         overrides: "Block wins",
         route:
           "This block does not apply to model, Git or MCP requests. To stop them, remove that connection.",
@@ -289,7 +290,7 @@ describe("허용 주소 화면", () => {
       {
         scope:
           "ワークスペースに置いた遮断は、エージェントの許可も閉じます。モデル・Git・MCP 接続のリクエストには適用されません。",
-        badge: "遮断",
+        badge: "すべてブロック",
         overrides: "遮断が優先",
         route:
           "この遮断はモデル・Git・MCP のリクエストには適用されません。止めるにはその接続を削除してください。",
@@ -317,8 +318,10 @@ describe("허용 주소 화면", () => {
         "row",
       );
       expect(
-        within(rows[0] as HTMLElement).getByText(words.badge),
-      ).toBeDefined();
+        within(rows[0] as HTMLElement)
+          .getAllByRole("cell")[2]
+          ?.querySelector('[data-slot="badge"]')?.textContent,
+      ).toBe(words.badge);
       expect(rows[0]?.textContent).toContain(words.route);
       expect(rows[1]?.textContent).toContain(words.overrides);
       expect(rows[1]?.textContent).not.toContain(words.route);
@@ -430,7 +433,7 @@ describe("허용 주소 화면", () => {
     await user.click(within(dialog).getByRole("button", { name: "추가" }));
     expect(
       await screen.findByText(
-        "api.example.com:443을(를) 허용했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
+        "api.example.com:443 주소를 허용했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
       ),
     ).toBeDefined();
     expect(posts(api.calls).map((call) => call.body)).toEqual([
@@ -499,7 +502,7 @@ describe("허용 주소 화면", () => {
     );
     expect(
       await screen.findByText(
-        "10.0.0.5:8443을(를) 허용했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
+        "10.0.0.5:8443 주소를 허용했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
       ),
     ).toBeDefined();
     expect(posts(api.calls).map((call) => call.body)).toEqual([
@@ -656,7 +659,7 @@ describe("허용 주소 화면", () => {
     await user.click(within(confirm).getByRole("button", { name: "삭제" }));
     expect(
       await screen.findByText(
-        "api.example.com:443을(를) 삭제했습니다. 새 연결부터 막히고, 열린 연결은 30초 안에 끊깁니다.",
+        "api.example.com:443 주소를 삭제했습니다. 새 연결부터 막히고, 열린 연결은 30초 안에 끊깁니다.",
       ),
     ).toBeDefined();
     expect(deletes()).toEqual([`${LIST}/${PUBLIC.id}`]);
@@ -678,7 +681,7 @@ describe("허용 주소 화면", () => {
         portOnly:
           "이 이름의 이 포트만 막습니다. 다른 포트도 막으려면 줄을 하나씩 추가하세요. 공개 웹 읽기가 켜져 있으면 이 사이트의 다른 포트나 IP 주소는 읽기 전용으로 열려 있을 수 있습니다.",
         added:
-          "llm.example.com:443을(를) 차단했습니다. 새 연결은 바로 막히고, 열려 있던 연결은 보통 30초 안에 끊깁니다.",
+          "llm.example.com:443 주소를 차단했습니다. 새 연결은 바로 막히고, 열려 있던 연결은 보통 30초 안에 끊깁니다.",
       },
     ],
     [

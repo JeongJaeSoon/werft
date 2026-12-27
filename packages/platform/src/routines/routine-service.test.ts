@@ -259,7 +259,7 @@ function world(
         : [{ user_id: createdByUserId, display_name: "Mina", active: true }],
     runPage: async (_routineId, { viewer }) => {
       runViewers.push(viewer.userId);
-      return { runs, nextCursor: null };
+      return { runs, total: runs.length, nextCursor: null };
     },
     runSums: async (_routineId, since) => {
       summedSince.push(new Date(since).toISOString());

@@ -57,6 +57,7 @@ function ProfileSection() {
       rows={
         <>
           <SettingRow
+            stackOnPhone
             title={t("preferences.name")}
             description={t("preferences.nameHint")}
             actions={
@@ -67,11 +68,13 @@ function ProfileSection() {
             }
           />
           <SettingRow
+            stackOnPhone
             title={t("preferences.photo")}
             description={t("preferences.photoHint")}
             actions={<MyAvatar />}
           />
           <SettingRow
+            stackOnPhone
             title={t("preferences.email")}
             actions={
               <Value>
@@ -80,10 +83,12 @@ function ProfileSection() {
             }
           />
           <SettingRow
+            stackOnPhone
             title={t("preferences.role")}
             actions={<Value>{role}</Value>}
           />
           <SettingRow
+            stackOnPhone
             title={t("preferences.workspace")}
             actions={<Value>{me?.workspace?.name}</Value>}
           />
@@ -97,7 +102,7 @@ function ProfileSection() {
 function Value({ children }: { readonly children: ReactNode }) {
   const { t } = useI18n();
   return (
-    <span className="max-w-40 text-right text-control [overflow-wrap:anywhere] sm:max-w-96">
+    <span className="text-control [overflow-wrap:anywhere] sm:max-w-96 sm:text-right">
       {children ?? t("sessions.none")}
     </span>
   );

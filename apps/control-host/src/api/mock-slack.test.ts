@@ -742,7 +742,7 @@ describe("fake Slack takes a card with a folded container and its one-line settl
               elements: [
                 {
                   type: "mrkdwn",
-                  text: ":white_check_mark: *웹에서 허용됨* · <@U0DECIDER>",
+                  text: "✅ *웹에서 허용됨* · <@U0DECIDER>",
                 },
                 {
                   type: "plain_text",

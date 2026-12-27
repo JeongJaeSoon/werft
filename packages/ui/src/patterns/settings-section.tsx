@@ -35,11 +35,11 @@ export interface SettingsSectionProps {
    */
   readonly actions?: ReactNode | undefined;
   /**
-   * Draws the body in one bordered box, for content that is not already a
-   * framed table or row list (a form, a paragraph, an empty state).
+   * Draws the body in one card, for content that is not already a framed
+   * table or row list (a form, a paragraph, an empty state).
    */
   readonly box?: boolean | undefined;
-  /** SettingRows in their own bordered box under the body. */
+  /** SettingRows in their own card under the body. */
   readonly rows?: ReactNode | undefined;
   readonly foot?: ReactNode | undefined;
   /** Wraps the body, rows and foot in a form. */
@@ -72,7 +72,7 @@ export function SettingsSection({
   const content = (
     <>
       {children && box ? (
-        <div className="flex min-w-0 flex-col gap-4 rounded-card border bg-card p-4">
+        <div className="flex min-w-0 flex-col gap-4 rounded-card bg-card p-4 shadow-card">
           {children}
         </div>
       ) : (
@@ -98,7 +98,7 @@ export function SettingsSection({
       // A page may zero the row padding so unframed rows sit on its edge;
       // the section's rows and tables are in a box, which needs it back.
       className={cn(
-        "flex min-w-0 flex-col gap-4 [--werft-row-padding-x:var(--werft-space-4)]",
+        "flex min-w-0 flex-col gap-(--werft-space-heading) [--werft-row-padding-x:var(--werft-space-4)]",
         tabIndex === -1 && "outline-none",
         className,
       )}
@@ -112,7 +112,7 @@ export function SettingsSection({
               id={titleId}
               ref={titleRef}
               tabIndex={titleRef ? -1 : undefined}
-              className="m-0 font-medium text-body leading-5"
+              className="m-0 font-semibold text-part tracking-[-0.01em]"
             >
               {title}
             </Heading>
@@ -127,7 +127,7 @@ export function SettingsSection({
         {description ? (
           <div
             id={descriptionId}
-            className="m-0 text-control text-muted-foreground"
+            className="m-0 text-description text-muted-foreground leading-5"
           >
             {description}
           </div>

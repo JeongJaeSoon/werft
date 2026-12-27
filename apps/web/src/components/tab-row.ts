@@ -1,0 +1,33 @@
+import { type RefObject, useEffect, useRef } from "react";
+
+/**
+ * A page's row of tabs: its rule runs the page's width, and on a phone it
+ * slides sideways from edge to edge with no bar, a page margin beside the
+ * first and the last tab. y stays hidden, as the underline's 1px overhang
+ * would bring a vertical bar where bars take space.
+ */
+export const TAB_ROW =
+  "w-auto justify-start overflow-x-auto overflow-y-hidden border-b [scrollbar-width:none] max-md:-mx-4 max-md:max-w-none max-md:scroll-px-4 max-md:px-4 md:w-full";
+
+export const activeTabOf = (
+  row: RefObject<HTMLElement | null>,
+): HTMLElement | null =>
+  row.current?.querySelector<HTMLElement>(
+    '[role="tab"][data-state="active"]',
+  ) ?? null;
+
+/**
+ * Keeps the chosen tab in what a phone shows of the row, also once the counts
+ * widen the tabs. `drawn` is what the row's width follows.
+ */
+export function useActiveTabInView(tab: string, drawn = "") {
+  const row = useRef<HTMLDivElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the tab or the row's width changes
+  useEffect(() => {
+    activeTabOf(row)?.scrollIntoView?.({
+      block: "nearest",
+      inline: "nearest",
+    });
+  }, [tab, drawn]);
+  return row;
+}

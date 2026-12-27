@@ -828,7 +828,7 @@ export const slackChannelLifecycle = pgTable(
 );
 
 /**
- * When the daily check last looked at an agent's channel, so every replica
+ * When the scheduled check last looked at an agent's channel, so every replica
  * takes the one longest unseen next, also after a restart.
  */
 export const slackChannelKindChecks = pgTable(
@@ -1381,6 +1381,12 @@ export const slackOutbox = pgTable(
     index("slack_outbox_progress_idx")
       .on(table.installationId, table.progressKey, table.seq)
       .where(sql`${table.progressKey} IS NOT NULL`),
+    // The lines saying a request starts late, to take down (late-starts.ts).
+    index("slack_outbox_start_late_idx")
+      .on(table.seq)
+      .where(
+        sql`${table.kind} = 'progress' AND starts_with(${table.progressKey}, 'start_late:')`,
+      ),
     check(
       "slack_outbox_status_check",
       sql`${table.status} IN ('pending', 'sending', 'sent', 'failed', 'uncertain', 'voided_by_delete')`,

@@ -3,6 +3,7 @@ import { DEFAULT_USER_LOCALE, type UserLocale } from "@werft-ai/contracts";
 import {
   addressRequestsCancelledDmKey,
   addressRequestsCancelledText,
+  surfaceOutboxSaid,
 } from "@werft-ai/platform";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { Database } from "../queries.ts";
@@ -103,25 +104,28 @@ export async function enqueueAddressRequestsCancelledDms(
         agentId: input.agentId,
         slackAppId: person.slackAppId,
         installationId: person.installationId,
-        kind: "agent_admin_dm" as const,
         channelId: person.slackUserId,
         threadTs: "",
         slackUserId: null,
         sessionId: null,
         sessionLinkId: null,
-        body: {
-          text: addressRequestsCancelledText(
+        ...surfaceOutboxSaid({
+          kind: "agent_admin_dm",
+          body: {
+            tells: "addresses.cancelled",
+            text: addressRequestsCancelledText(
+              locale,
+              person.agentName,
+              input.cancelled
+                .filter((ask) => ask.requestedByUserId === person.userId)
+                .map(({ host, port }) => `${host}:${port}`)
+                .sort(),
+            ),
             locale,
-            person.agentName,
-            input.cancelled
-              .filter((ask) => ask.requestedByUserId === person.userId)
-              .map(({ host, port }) => `${host}:${port}`)
-              .sort(),
-          ),
-          locale,
-          // The console tells no one who only asked.
-          under_stop: "goes" as const,
-        },
+            // The console tells no one who only asked.
+            under_stop: "goes",
+          },
+        }),
         dedupeKey: addressRequestsCancelledDmKey(
           input.agentId,
           person.userId,

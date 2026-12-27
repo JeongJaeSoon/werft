@@ -1,6 +1,5 @@
 import { Link as RouterLink } from "@tanstack/react-router";
 import {
-  Badge,
   Button,
   Code,
   FieldError,
@@ -8,6 +7,7 @@ import {
   Link,
   MoreLink,
   Skeleton,
+  StatusText,
 } from "@werft-ai/ui";
 import { ExternalLink } from "lucide-react";
 import { type ReactNode, useId } from "react";
@@ -25,7 +25,7 @@ import { useSlackBindings, useSlackChannels } from "./queries.ts";
 import {
   SECTION,
   SECTION_TARGET,
-  STATE_BADGE,
+  STATE_DOT,
   slackFailure,
   slackReason,
   slackState,
@@ -150,13 +150,12 @@ export function SlackHeader({
           app.isPending ? (
             placeholder(true)
           ) : (
-            <Badge variant={STATE_BADGE[state]}>
+            <StatusText status={STATE_DOT[state]}>
               {t(`slack.state.${state}`)}
-            </Badge>
+            </StatusText>
           )
         }
         summary={summary}
-        description={t("agentSlack.cardHint")}
       >
         {error ? (
           <LoadFailure

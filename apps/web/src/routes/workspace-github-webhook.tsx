@@ -14,7 +14,6 @@ import {
   Alert,
   AlertDescription,
   AlertTitle,
-  Badge,
   Button,
   Field,
   FieldDescription,
@@ -26,6 +25,7 @@ import {
   SettingRow,
   SettingsSection,
   Skeleton,
+  StatusText,
   Text,
 } from "@werft-ai/ui";
 import { type FormEvent, useEffect, useRef, useState } from "react";
@@ -57,9 +57,9 @@ export const WEBHOOK_REASON = {
 type Failed = Extract<GitHubWebhookUpdate, { outcome: "failed" }>;
 
 const DELIVERY_STATE = {
-  none: { variant: "gray", label: "github.deliveries.state.none" },
-  ok: { variant: "green", label: "github.deliveries.state.ok" },
-  failing: { variant: "red", label: "github.deliveries.state.failing" },
+  none: { dot: "idle", label: "github.deliveries.state.none" },
+  ok: { dot: "done", label: "github.deliveries.state.ok" },
+  failing: { dot: "failed", label: "github.deliveries.state.failing" },
 } as const satisfies Record<GitHubWebhookDeliveryStatus["state"], object>;
 
 const DELIVERY_FAILURE = {
@@ -81,9 +81,9 @@ function DeliveryRow({
     <SettingRow
       title={name}
       badge={
-        <Badge variant={DELIVERY_STATE[state].variant}>
+        <StatusText status={DELIVERY_STATE[state].dot}>
           {t(DELIVERY_STATE[state].label)}
-        </Badge>
+        </StatusText>
       }
       description={
         last ? (

@@ -35,7 +35,6 @@ import {
   type SurfaceProgressLink,
   type SurfacePromptCard,
 } from "@werft-ai/platform";
-import { slackAiLabelBlock } from "./slack-ai-label.ts";
 import type { DockerBlocker } from "./slack-docker-block.ts";
 import {
   createSlackInteractionService,
@@ -730,7 +729,7 @@ describe("Slack interactions", () => {
     // The presser reads English; the card was posted in Japanese.
     expect(update.blocks[0]?.elements.map((e) => e.text)).toEqual([
       // Decided in Slack, so the line names no "Web".
-      `:white_check_mark: *許可済み* · <@${LINKED}>`,
+      `✅ *許可済み* · <@${LINKED}>`,
       "コマンド実行: ls",
       "<https://console.example/sessions/x|Webで開く>",
     ]);
@@ -758,6 +757,58 @@ describe("Slack interactions", () => {
       },
       channelId: CHANNEL,
     });
+  });
+
+  test("the agent an emoji is for, pressed in a direct message, is an ask in the channel it names", async () => {
+    const recorded: unknown[] = [];
+    const unasked = () => Promise.reject(new Error("not asked here"));
+    const body = press(
+      `${SLACK_INTERACTION_ACTIONS.emojiPick}:0`,
+      { a: AGENT, p: THREAD_TS, e: "take", t: THREAD_TS, c: CHANNEL },
+      LINKED,
+      { channel: "D0PERSON", thread: undefined as never },
+    );
+    const outcome = await createSlackInteractionService({
+      ...deps(),
+      emoji: {
+        asks: {
+          agentsIn: (at) =>
+            Promise.resolve([
+              {
+                agentId: AGENT,
+                name: "Notes",
+                callable: at.channelId === CHANNEL,
+                bound: false,
+                slackAppId: "app",
+                appId: APP,
+              },
+            ]),
+          // The pressed message is its direct message: its own address has it.
+          answered: () => Promise.resolve(CARD_TS),
+        },
+        inbox: {
+          record: (row) => {
+            recorded.push(row);
+            return Promise.resolve("recorded" as never);
+          },
+        },
+        answer: unasked,
+        slack: {
+          channelKind: unasked,
+          openDirectMessage: unasked,
+          deleteMessage: unasked,
+        },
+      },
+    }).receive({
+      agentId: AGENT,
+      rawBody: new TextEncoder().encode(body),
+      ...signed(body),
+    });
+    await drain();
+    expect(outcome).toMatchObject({ result: "accepted" });
+    expect(recorded).toMatchObject([
+      { payload: { event: { user: LINKED, item: { channel: CHANNEL } } } },
+    ]);
   });
 
   test("a plain deny never carries remember", async () => {
@@ -1090,7 +1141,7 @@ describe("Slack interactions", () => {
       blocks?: unknown[];
     };
     expect(sent.userId).toBe(STRANGER);
-    expect(sent.username).toBe("Payments Agent");
+    expect(sent.username).toBe("Werft · Payments Agent");
     expect(sent.text).toContain("https://app.example/settings/linked-accounts");
     // The grey line an outbox notice is, its words the same.
     expect(sent.blocks).toEqual([
@@ -1099,7 +1150,7 @@ describe("Slack interactions", () => {
         elements: [
           {
             type: "mrkdwn",
-            text: `ℹ️ Werft notice · ${sent.text}`,
+            text: `👉 ${sent.text}`,
             verbatim: true,
           },
         ],
@@ -1723,7 +1774,7 @@ describe("the continue button on the notice of a turn its worker's lost lease en
     expect(shown).not.toContain(SLACK_INTERACTION_ACTIONS.turnContinue);
   });
 
-  test("the redrawn notice keeps the AI line under rollout `on`, and has none without", async () => {
+  test("the redrawn notice names who asked under rollout `on`, and no one without", async () => {
     await send(pressContinue("3"));
     aiLabel = { requestedBy: "Ada" };
     await send(pressContinue("3"));
@@ -1735,8 +1786,13 @@ describe("the continue button on the notice of a turn its worker's lost lease en
       (call) => call.args[1] as { text: string; blocks: unknown[] },
     );
     expect(JSON.stringify(off)).not.toContain("Werft");
-    expect(on?.blocks.at(-1)).toEqual(slackAiLabelBlock("en", "Ada"));
-    expect(on?.text).toEndWith("\n\nAI agent · Werft");
+    expect(on?.blocks.at(-1)).toEqual({
+      type: "context",
+      elements: [
+        { type: "plain_text", text: "Requested by Ada", emoji: false },
+      ],
+    });
+    expect(on?.text).toBe(off?.text as string);
   });
 
   test("pressed again, the same turn is asked for again and the store answers it once", async () => {
@@ -3430,16 +3486,25 @@ describe("a press on the MCP account question, as Slack sends it", () => {
         result: "mcp_ask:chosen",
       });
       expect(chosen).toEqual([{ id: askId, choice }]);
+      const text = slackOwnAccountText("en", word, {
+        name: `<@${LINKED}>`,
+        server: "Linear",
+      });
       expect(after).toEqual([
         [
           "https://hooks.slack.com/actions/T0OPS/1/x",
           {
             replace_original: true,
             response_type: "ephemeral",
-            text: slackOwnAccountText("en", word, {
-              name: `<@${LINKED}>`,
-              server: "Linear",
-            }),
+            text,
+            blocks: [
+              {
+                type: "context",
+                elements: [
+                  { type: "mrkdwn", text: `✅ ${text}`, verbatim: true },
+                ],
+              },
+            ],
           },
         ],
         ["carryOut", askId],

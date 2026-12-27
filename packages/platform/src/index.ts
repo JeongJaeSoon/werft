@@ -111,7 +111,6 @@ export * from "./surface/unsaved-work-notice.ts";
 export * from "./surface/runtime-retired-notice.ts";
 export * from "./surface/uninstall-deadline.ts";
 export * from "./surface/release-unapplied-notice.ts";
-export * from "./surface/worker-image-replaced-notice.ts";
 export * from "./surface/isolation-lowered-notice.ts";
 export * from "./surface/session-signals-notice.ts";
 export * from "./surface/address-requests-cancelled-notice.ts";
@@ -196,7 +195,11 @@ export * from "./conversations/summary-folds.ts";
 export * from "./conversations/provider-call-grade.ts";
 export * from "./access-control/conversation-follow-ups.ts";
 export * from "./access-control/conversation-turn-list.ts";
-export type { ChannelNameGate } from "./access-control/channel-names.ts";
+export type {
+  ChannelNameGate,
+  ConversationChannels,
+  SearchedChannels,
+} from "./access-control/channel-names.ts";
 export * from "./access-control/task-proposal-list.ts";
 export * from "./access-control/watches.ts";
 export * from "./memory/memory-refusal-list.ts";
@@ -339,7 +342,11 @@ export * from "./sessions/ports/session-place-observer.ts";
 export * from "./sessions/ports/session-place-readers.ts";
 export * from "./sessions/ports/session-share-store.ts";
 export * from "./sessions/ports/session-start-channels.ts";
-export { channelNameGate } from "./sessions/session-start-channel-reads.ts";
+export {
+  channelNameGate,
+  conversationChannels,
+  searchedChannels,
+} from "./sessions/session-start-channel-reads.ts";
 export * from "./titles/ports/session-title-store.ts";
 export * from "./sessions/ports/session-unit-of-work.ts";
 export * from "./settings/ports/settings-document-store.ts";
@@ -354,10 +361,12 @@ export * from "./surface/ports/surface-inbound-event-store.ts";
 export * from "./surface/ports/surface-install-store.ts";
 export * from "./surface/ports/surface-system-app-store.ts";
 export * from "./surface/ports/surface-thread-status-store.ts";
+export * from "./ports/surface-outbox-said.ts";
 export * from "./ports/surface-outbox-store.ts";
 export * from "./surface/ports/sent-files-store.ts";
 export * from "./surface/ports/surface-outbox-codes.ts";
 export * from "./surface/ports/surface-pending-prompt.ts";
+export * from "./surface/ports/surface-turn-notes.ts";
 export * from "./surface/ports/surface-thread-line.ts";
 export * from "./surface/ports/routine-proposal-card.ts";
 export * from "./surface/ports/thread-files.ts";

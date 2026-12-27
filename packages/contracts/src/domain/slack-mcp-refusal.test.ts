@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { USER_LOCALE_VALUES } from "../access-control/auth.ts";
 import type { McpRefusal } from "../api/turn.ts";
-import { slackMcpRefusalText } from "./slack-mcp-refusal.ts";
+import { slackMcpRefusalSaid } from "./slack-mcp-refusal.ts";
 
 const server = "$& linear";
 const REFUSALS: McpRefusal[] = [
@@ -20,8 +20,8 @@ const REFUSALS: McpRefusal[] = [
 test.each([...USER_LOCALE_VALUES])(
   "%s: each refusal has its own words, which name the server as it is called",
   (locale) => {
-    const said = REFUSALS.map((refusal) =>
-      slackMcpRefusalText(locale, refusal),
+    const said = REFUSALS.map(
+      (refusal) => slackMcpRefusalSaid(locale, refusal).text,
     );
     expect(new Set(said).size).toBe(REFUSALS.length);
     for (const line of said) {

@@ -21,6 +21,7 @@ import {
   type CodeChannelToShut,
   type CodeChannelToTell,
   codeChannelKeys,
+  surfaceOutboxSaid,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
@@ -208,17 +209,20 @@ async function endProgressPost(
 ): Promise<void> {
   const said = slackWerftWord(locale, "moved");
   const key = `progress:${linkId}`;
-  const body = {
-    text: said,
-    locale,
-    foot: { text: `${said} · ${slackClock(Date.now() / 1000)}` },
-    progress: { stage: "ended", note: null },
-  };
+  const { kind, body } = surfaceOutboxSaid({
+    kind: "progress",
+    body: {
+      text: said,
+      locale,
+      foot: { text: `${said} · ${slackClock(Date.now() / 1000)}` },
+      progress: { stage: "ended", note: null },
+    },
+  });
   await tx.execute(sql`
     INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
       installation_id, kind, channel_id, thread_ts, body, dedupe_key, progress_key)
     SELECT ${randomUUID()}::uuid, p.workspace_id, p.agent_id, p.slack_app_id,
-      p.installation_id, 'progress', p.channel_id, p.thread_ts,
+      p.installation_id, ${kind}, p.channel_id, p.thread_ts,
       ${JSON.stringify(body)}::jsonb, ${`${key}:0:closed:0:abandoned`}, ${key}
     FROM slack_outbox p
     WHERE p.progress_key = ${key} AND p.status IN ('sent', 'sending')

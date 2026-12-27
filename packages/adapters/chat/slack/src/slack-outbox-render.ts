@@ -1,15 +1,24 @@
-import { DEFAULT_USER_LOCALE, type UserLocale } from "@werft-ai/contracts";
+import {
+  DEFAULT_USER_LOCALE,
+  type SlackNoticeName,
+  type UserLocale,
+} from "@werft-ai/contracts";
 import type {
   SurfaceAiLabel,
+  SurfaceOutboxBody,
   SurfaceOutboxClaim,
-  SurfaceOutboxEntry,
   SurfaceUnpostedInstruction,
 } from "@werft-ai/platform";
 import {
   SURFACE_OUTBOX_KIND_TABLE,
+  surfaceOutboxFrom,
   surfaceOutboxLook,
 } from "@werft-ai/platform";
-import { withSlackAiLabel } from "./slack-ai-label.ts";
+import {
+  type SlackAiLabel,
+  slackWerftCardLabel,
+  withSlackAiLabel,
+} from "./slack-ai-label.ts";
 import { slackStartCardBlocks } from "./slack-channel-introduction.ts";
 import { slackChartBlock } from "./slack-chart.ts";
 import { withDockerActions } from "./slack-docker-block.ts";
@@ -27,10 +36,12 @@ import {
 } from "./slack-progress-message.ts";
 import { slackRoutineRunBlocks } from "./slack-routine-notice.ts";
 import { slackRoutineProposalRowBlocks } from "./slack-routine-proposal.ts";
-import { slackContextLine, slackTextSections } from "./slack-sections.ts";
+import { slackTextSections } from "./slack-sections.ts";
 import { SLACK_USERNAME_MAX, slackNameWithin } from "./slack-sender-name.ts";
+import { slackFactLines } from "./slack-turn-facts.ts";
 import { slackUrlRefs } from "./slack-url-refs.ts";
 import { slackWaitArmedBlocks } from "./slack-wait-notice.ts";
+import { slackWerftSaid } from "./slack-werft-said.ts";
 
 /** chat.postMessage truncates `text` past this many characters. */
 export const SLACK_TEXT_MAX = 40_000;
@@ -40,13 +51,7 @@ export const SLACK_OUTBOX_MESSAGES: Readonly<
     UserLocale,
     Readonly<
       Record<
-        | "emptyReply"
-        | "uncertain"
-        | "link"
-        | "web"
-        | "api"
-        | "afterTurn"
-        | "notice",
+        "emptyReply" | "uncertain" | "link" | "web" | "api" | "afterTurn",
         string
       >
     >
@@ -59,7 +64,6 @@ export const SLACK_OUTBOX_MESSAGES: Readonly<
     web: "웹 콘솔",
     api: "API",
     afterTurn: "배경 작업이 끝나 이어서 알려 드립니다.",
-    notice: "ℹ️ Werft 안내 · ",
   },
   ja: {
     emptyReply: "回答が完了しました。内容はWebで確認してください",
@@ -68,7 +72,6 @@ export const SLACK_OUTBOX_MESSAGES: Readonly<
     web: "Webコンソール",
     api: "API",
     afterTurn: "バックグラウンド作業が終わったので、続きをお知らせします。",
-    notice: "ℹ️ Werft のお知らせ · ",
   },
   en: {
     emptyReply: "The answer is done. See it on the web",
@@ -77,7 +80,6 @@ export const SLACK_OUTBOX_MESSAGES: Readonly<
     web: "Web console",
     api: "API",
     afterTurn: "The background work finished; here is what followed.",
-    notice: "ℹ️ Werft notice · ",
   },
 };
 
@@ -101,7 +103,7 @@ export function slackInstructionSender(
  * What goes to Slack: the body's Markdown as mrkdwn with every control
  * escaped, cut to fit with its link kept whole after it.
  */
-function outboxLink(body: SurfaceOutboxEntry["body"]): string {
+function outboxLink(body: SurfaceOutboxBody): string {
   if (body.link_url === undefined || !isSafeLink(body.link_url)) return "";
   const { link } = SLACK_OUTBOX_MESSAGES[body.locale ?? DEFAULT_USER_LOCALE];
   return `<${body.link_url}|${link}>`;
@@ -111,7 +113,7 @@ function outboxLink(body: SurfaceOutboxEntry["body"]): string {
 export type SlackTextGuard = (text: string) => string;
 
 function outboxEscaper(
-  body: SurfaceOutboxEntry["body"],
+  body: SurfaceOutboxBody,
   guard: SlackTextGuard = (text) => text,
 ) {
   return (value: string) =>
@@ -130,7 +132,7 @@ function outboxEscaper(
  * each table as one line per row.
  */
 export function slackReplyBlocks(
-  body: SurfaceOutboxEntry["body"],
+  body: SurfaceOutboxBody,
   guard: SlackTextGuard = (text) => text,
 ): unknown[] | null {
   const parts = markdownToSlackParts(body.text);
@@ -170,7 +172,7 @@ export function slackReplyBlocks(
 }
 
 export function slackOutboxText(
-  body: SurfaceOutboxEntry["body"],
+  body: SurfaceOutboxBody,
   guard?: SlackTextGuard,
   // Room kept for what the caller adds after, so the cut never drops it.
   reserve = 0,
@@ -211,7 +213,7 @@ export function slackOutboxText(
 
 /** An answer's words as the blocks its post shows; null when they do not fit. */
 export const slackAnswerBlocks = (
-  body: SurfaceOutboxEntry["body"],
+  body: SurfaceOutboxBody,
   guard?: SlackTextGuard,
 ): unknown[] | null =>
   slackReplyBlocks(body, guard) ??
@@ -237,14 +239,16 @@ export function routineUrl(
 /**
  * The line a row ends with. `read` is what the store read for it, absent
  * while the agent's rollout is not `on`; a conversation's answer, which only
- * exists under `on`, always has one and carries its own name.
+ * exists under `on`, always has one and carries its own name. A card of
+ * Werft's own names who asked, and never says an AI wrote it.
  */
 export function slackOutboxAiLabel(
   claim: Pick<SurfaceOutboxClaim, "kind" | "body">,
   read?: SurfaceAiLabel,
-): SurfaceAiLabel | undefined {
+): SlackAiLabel | undefined {
   if (slackNoticeLook(claim)) return undefined;
   const { kind } = claim;
+  if (surfaceOutboxFrom(claim) === "werft") return slackWerftCardLabel(read);
   if (kind === "conversation_reply" || kind === "routine_proposal") {
     const channelsRead = claim.body.channels_read;
     return {
@@ -269,30 +273,17 @@ function slackNoticeLook(claim: Pick<SurfaceOutboxClaim, "kind" | "body">) {
 }
 
 /**
- * Escaped mrkdwn Werft says, as its grey line under the notice prefix; the
- * guard reads the line again, as the render joined it. Null past one line.
- */
-export function slackWerftNoticeLine(
-  mrkdwn: string,
-  locale: UserLocale | undefined,
-  guard: SlackTextGuard = (text) => text,
-): unknown | null {
-  const prefix = SLACK_OUTBOX_MESSAGES[locale ?? DEFAULT_USER_LOCALE].notice;
-  return slackContextLine(guard(`${prefix}${mrkdwn}`));
-}
-
-/**
  * A line Werft tells one person straight, not through the outbox, shown as
- * the outbox shows a notice: the grey line, its text the notification.
+ * the outbox shows a notice, its text the notification.
  */
 export function slackWerftNoticeEphemeral(
-  body: SurfaceOutboxEntry["body"],
+  body: SurfaceOutboxBody & { tells: SlackNoticeName },
   channelId: string,
 ): { text: string; blocks?: unknown[] } {
   const { guard } = slackOutboxGuard({ kind: "notice", channelId });
   const text = slackOutboxText(body, guard);
-  const line = slackWerftNoticeLine(text, body.locale, guard);
-  return line === null ? { text } : { text, blocks: [line] };
+  const said = slackWerftSaid(body.tells, text, guard);
+  return said === null ? { text } : { text, blocks: said };
 }
 
 /**
@@ -300,7 +291,7 @@ export function slackWerftNoticeEphemeral(
  * is. The link is Werft's own, to a post of the same channel.
  */
 export function slackOutboxFoot(
-  body: SurfaceOutboxEntry["body"],
+  body: SurfaceOutboxBody,
   guard: SlackTextGuard = (text) => text,
 ): string | undefined {
   if (body.foot === undefined) return undefined;
@@ -314,11 +305,11 @@ export function slackOutboxFoot(
 export function slackOutboxPresentation(
   claim: Pick<SurfaceOutboxClaim, "kind" | "body">,
   guard?: SlackTextGuard,
-  label?: SurfaceAiLabel,
+  label?: SlackAiLabel,
 ):
   | {
       kind: "instruction";
-      sender: NonNullable<SurfaceOutboxEntry["body"]["sender"]>;
+      sender: NonNullable<SurfaceOutboxBody["sender"]>;
     }
   | {
       kind: "blocks";
@@ -376,9 +367,11 @@ export function slackOutboxPresentation(
         ? (["resume", claim.body.resume_routine_id] as const)
         : (["stop", claim.body.stop_follow_up_id] as const);
   if (claim.kind === "routine_notice" && id !== undefined) {
-    const text = slackOutboxText(claim.body, guard);
-    const line = slackWerftNoticeLine(text, locale, guard);
-    const said = line === null ? slackTextSections(text) : [line];
+    const said = slackWerftSaid(
+      claim.body.tells,
+      slackOutboxText(claim.body, guard),
+      guard,
+    );
     if (said !== null) {
       const blocks = slackRoutineRunBlocks({
         locale: locale ?? DEFAULT_USER_LOCALE,
@@ -391,27 +384,33 @@ export function slackOutboxPresentation(
   }
   // A channel set to mentions only, as Werft's line with its [Undo].
   if (claim.kind === "listen_change" && claim.body.binding_id !== undefined) {
-    const text = slackOutboxText(claim.body, guard);
-    const line = slackWerftNoticeLine(text, locale, guard);
-    if (line !== null) {
+    const said = slackWerftSaid(
+      claim.body.tells,
+      slackOutboxText(claim.body, guard),
+      guard,
+    );
+    if (said !== null) {
       const { binding_id: bindingId } = claim.body;
       const blocks = slackListenChangeBlocks({
         locale: locale ?? DEFAULT_USER_LOCALE,
         bindingId,
-        said: [line],
+        said,
       });
       return { kind: "blocks", blocks, fallback: false };
     }
   }
   // What the thread's agent waits for, as Werft's line with its [Turn off].
   if (claim.kind === "failure_notice" && claim.body.wait_id !== undefined) {
-    const text = slackOutboxText(claim.body, guard);
-    const line = slackWerftNoticeLine(text, locale, guard);
-    if (line !== null) {
+    const said = slackWerftSaid(
+      claim.body.tells,
+      slackOutboxText(claim.body, guard),
+      guard,
+    );
+    if (said !== null) {
       const blocks = slackWaitArmedBlocks({
         locale: locale ?? DEFAULT_USER_LOCALE,
         waitId: claim.body.wait_id,
-        line,
+        said,
       });
       return { kind: "blocks", blocks, fallback: false };
     }
@@ -429,18 +428,27 @@ export function slackOutboxPresentation(
       fallback: claim.kind === "handoff_line",
     };
   }
+  const escaped = outboxEscaper(claim.body, guard);
+  const { above, lines } = slackFactLines(
+    claim.body,
+    (text) => escaped(markdownToSlackMrkdwn(text)),
+    guard,
+  );
   if (slackNoticeLook(claim)) {
-    const line = slackWerftNoticeLine(
-      slackOutboxText(claim.body, guard),
-      locale,
-      guard,
-    );
-    // Longer than one element holds, it goes as plain text.
-    return line === null
+    // A notice may be its facts alone.
+    const said =
+      above.text === "" && lines.length > 0
+        ? []
+        : slackWerftSaid(
+            claim.body.tells,
+            slackOutboxText(above, guard),
+            guard,
+          );
+    return said === null
       ? { kind: "text" }
       : {
           kind: "blocks",
-          blocks: withDockerActions(line, claim.body, locale),
+          blocks: withDockerActions([...said, ...lines], claim.body, locale),
           fallback: true,
         };
   }
@@ -448,8 +456,8 @@ export function slackOutboxPresentation(
     claim.kind === "reply" ||
     claim.kind === "conversation_reply" ||
     claim.kind === "thread_post";
-  const table = reply ? slackReplyBlocks(claim.body, guard) : null;
-  if (label === undefined && foot === undefined) {
+  const table = reply ? slackReplyBlocks(above, guard) : null;
+  if (label === undefined && foot === undefined && lines.length === 0) {
     return table === null
       ? { kind: "text" }
       : { kind: "blocks", blocks: table, fallback: true };
@@ -457,14 +465,14 @@ export function slackOutboxPresentation(
   // The text, then the AI line; too big for blocks, the text carries both.
   // An answer a person asked for is open from the start.
   const said = reply
-    ? slackAnswerBlocks(claim.body, guard)
-    : slackTextSections(slackOutboxText(claim.body, guard));
+    ? slackAnswerBlocks(above, guard)
+    : slackTextSections(slackOutboxText(above, guard));
   return said === null ||
-    said.length >= (label?.channelsRead === undefined ? 50 : 49)
+    said.length + lines.length >= (label?.channelsRead === undefined ? 50 : 49)
     ? { kind: "text" }
     : {
         kind: "blocks",
-        blocks: withSlackAiLabel(said, locale, label, foot),
+        blocks: withSlackAiLabel([...said, ...lines], locale, label, foot),
         fallback: true,
       };
 }
@@ -1454,7 +1462,7 @@ export function guardSlackOutboxBody(
     SurfaceOutboxClaim,
     "kind" | "body" | "channelId" | "conversationScope"
   >,
-): { body: SurfaceOutboxEntry["body"]; dropped: string[] } {
+): { body: SurfaceOutboxBody; dropped: string[] } {
   const { body } = claim;
   if (body.blocks !== undefined) return { body, dropped: [] };
   const { guard, dropped } = slackOutboxGuard(claim);
@@ -1462,7 +1470,7 @@ export function guardSlackOutboxBody(
 }
 
 export function slackInstructionFallbackText(
-  body: SurfaceOutboxEntry["body"],
+  body: SurfaceOutboxBody,
   text: string,
   username: string,
   guard?: SlackTextGuard,

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
@@ -64,8 +64,14 @@ import { createPostgresChannelReadStore } from "./turn-channel-reads.ts";
 const key = () =>
   SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY");
 
+const opened: PGlite[] = [];
+afterEach(async () => {
+  for (const client of opened.splice(0)) await client.close();
+});
+
 async function database() {
   const client = await migratedPGlite();
+  opened.push(client);
   return { client, db: drizzle(client, { schema }) as unknown as Database };
 }
 

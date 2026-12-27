@@ -83,7 +83,7 @@ jobs:
       # Judged one by one on a reused run, like helm: a PR plan may leave it
       # out where a main push plans it, and then main still runs it.
       ui_pack: ${{ steps.reuse.outputs.ui_pack == 'true' && 'false' || steps.plan.outputs.ui_pack }}
-      # A main push plans this and the two below on every commit, and runs them
+      # A main push plans this and the two below for a release, and runs them
       # whatever a reused PR run did.
       compose_scenes: ${{ steps.plan.outputs.compose_scenes }}
       otel: ${{ steps.plan.outputs.otel }}
@@ -94,6 +94,7 @@ jobs:
       docs_pages: ${{ steps.plan.outputs.docs_pages }}
       helm: ${{ steps.reuse.outputs.helm == 'true' && 'false' || steps.plan.outputs.helm }}
       k8s: ${{ steps.reuse.outputs.k8s == 'true' && 'false' || steps.plan.outputs.k8s }}
+      k8s_levels: ${{ steps.reuse.outputs.k8s == 'true' && 'false' || steps.plan.outputs.k8s_levels }}
       domains: ${{ steps.plan.outputs.domains }}
       integration_files: ${{ steps.plan.outputs.files }}
       reused: ${{ steps.reuse.outputs.reused }}
@@ -242,6 +243,7 @@ jobs:
           TESTS: ${{ steps.plan.outputs.tests }}
           HELM: ${{ steps.plan.outputs.helm }}
           K8S: ${{ steps.plan.outputs.k8s }}
+          K8S_LEVELS: ${{ steps.plan.outputs.k8s_levels }}
           UI_PACK: ${{ steps.plan.outputs.ui_pack }}
           DOMAINS: ${{ steps.plan.outputs.domains }}
           INTEGRATION_MATRIX: ${{ steps.domains.outputs.matrix }}
@@ -252,10 +254,11 @@ jobs:
           SELECTED_DOMAINS: ${{ !contains(github.event.head_commit.message, 'release') && !contains(github.event.head_commit.message, 'changelog') && steps.plan.outputs.selected || '' }}
         run: bash .github/scripts/ci-reuse.sh >>"$GITHUB_OUTPUT"
       # A release reads this step's conclusion (release-auto.sh k8s-smoke):
-      # this push skips k8s-smoke only because the PR run of its tree passed it.
+      # this push skips k8s-smoke only because the PR run of its tree passed it,
+      # k8s-smoke-levels too. A push that needed no levels gives no such proof.
       - id: reused-k8s
         name: k8s-smoke passed in the reused PR run
-        if: steps.reuse.outputs.k8s == 'true'
+        if: steps.reuse.outputs.k8s == 'true' && steps.plan.outputs.k8s_levels == 'true'
         env:
           REUSED: ${{ steps.reuse.outputs.reused }}
         run: echo "k8s-smoke passed in ${REUSED:-the reused PR run (the rest of the plan runs here)}"
@@ -830,7 +833,7 @@ jobs:
             . as $needs
             | .changes.outputs as $plan
             | {
-                "k8s-smoke": ($plan.k8s == "true"),
+                "k8s-smoke": ($plan.k8s == "true" or $plan.k8s_levels == "true"),
                 "ui-pack": ($plan.ui_pack == "true"),
                 "compose-scenes": ($plan.compose_scenes == "true"),
                 "otel-ingest": ($plan.otel == "true"),
@@ -838,7 +841,7 @@ jobs:
                 "web-snapshots": ($plan.web_e2e == "true")
               } as $expected
             | (["all", "integration"] | index($only) != null)
-              and (["k8s", "ui_pack", "compose_scenes", "otel", "web_e2e"] | all(.[]; $plan[.] == "true" or $plan[.] == "false"))
+              and (["k8s", "k8s_levels", "ui_pack", "compose_scenes", "otel", "web_e2e"] | all(.[]; $plan[.] == "true" or $plan[.] == "false"))
               and ($expected | to_entries | all(.[];
                 $needs[.["key"]].result == (if $only == "all" and .value then "success" else "skipped" end)))
           ' <<<"$RESULTS" >/dev/null; then
@@ -1484,10 +1487,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [core, levels]
+        # Each part by its own plan; a run of levels alone is a pull request
+        # that changes nothing else the kind install is made of.
+        part: ${{ fromJSON(needs.changes.outputs.k8s != 'true' && '["levels"]' || needs.changes.outputs.k8s_levels == 'true' && '["core","levels"]' || '["core"]') }}
     needs: [changes]
     if: >-
-      needs.changes.outputs.k8s == 'true'
+      (needs.changes.outputs.k8s == 'true' || needs.changes.outputs.k8s_levels == 'true')
       && contains(fromJSON('["all","k8s-smoke"]'), github.event.inputs.only || 'all')
       && !cancelled()
     runs-on: ubuntu-24.04
@@ -1541,9 +1546,9 @@ jobs:
   # The worker, the egress proxy and the teardown on the compose stack
   # (tests/compose-scenes): pause and resume against the database, private
   # egress refused and the allowlisted host reached, nothing left after the
-  # stack goes down. A pull request runs it for its own paths (ci-plan.sh
-  # is_compose_scenes_path), a main push always;
-  # `integration` holds the result to that plan.
+  # stack goes down. A pull request runs it for the code it guards (ci-plan.sh
+  # is_compose_scenes_path), a main push when a release needs the commit, and
+  # daily-suites.yml once a day; `integration` holds the result to that plan.
   compose-scenes:
     needs: [changes]
     if: >-
@@ -1578,9 +1583,9 @@ jobs:
   # the api exports to: a session worker's spans arrive through the ingest
   # listener; the conversation runtime's lane takes a span only under the
   # turn's lease (403 for another lease) and a live runtime token (401 once it
-  # is rotated out), and a refused span never reaches the collector. A pull
-  # request runs it for its own paths (ci-plan.sh is_otel_path), a main push
-  # always; `integration` holds the result to that plan.
+  # is rotated out), and a refused span never reaches the collector. No pull
+  # request runs it: a main push does when a release needs the commit, and
+  # daily-suites.yml once a day; `integration` holds the result to that plan.
   otel-ingest:
     needs: [changes]
     if: >-
@@ -1637,7 +1642,7 @@ jobs:
           WEB_E2E_OUT: ${{ runner.temp }}/web-e2e
         run: |
           mkdir -p "$WEB_E2E_OUT"
-          bun test ./tests/web-e2e/console.web.ts --timeout 60000
+          bun test ./tests/web-e2e/console.web.ts ./tests/web-e2e/phone.web.ts --timeout 60000
       - if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

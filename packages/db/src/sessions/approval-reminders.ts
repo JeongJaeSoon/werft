@@ -1,7 +1,8 @@
 import {
-  approvalWaitText,
+  approvalWaitSaid,
   parseSessionId,
   type SessionId,
+  type SlackSaid,
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
@@ -38,7 +39,7 @@ export type ApprovalWaitNotice = {
   stage: ApprovalReminderStage;
   recipient: ApprovalReminderRecipient;
   /** The words in each language; the row takes its reader's. */
-  text: (locale: UserLocale) => string;
+  said: (locale: UserLocale) => SlackSaid;
 };
 
 /**
@@ -179,11 +180,11 @@ async function tell(
     sessionId: string;
     turnRowId: number;
     to: NonNullable<Awaited<ReturnType<typeof recipientsOf>>>;
-    text: (
+    said: (
       stage: ApprovalReminderStage,
       locale: UserLocale,
       inThread: boolean,
-    ) => string;
+    ) => SlackSaid;
   },
 ): Promise<boolean> {
   let wrote = false;
@@ -194,12 +195,12 @@ async function tell(
       turnRowId: input.turnRowId,
       stage,
       recipient,
-      text: (locale: UserLocale) => input.text(stage, locale, false),
+      said: (locale: UserLocale) => input.said(stage, locale, false),
     };
     if (recipient.as === "requester") {
       const line = await notices.line(tx, {
         ...row,
-        text: (locale) => input.text(stage, locale, true),
+        said: (locale) => input.said(stage, locale, true),
       });
       if (line === "enqueued") wrote = true;
       if (line !== "no_thread") continue;
@@ -292,8 +293,8 @@ export async function remindParkedGroups(
         sessionId: group.sessionId,
         turnRowId,
         to,
-        text: (stage, locale, inThread) =>
-          approvalWaitText(locale, {
+        said: (stage, locale, inThread) =>
+          approvalWaitSaid(locale, {
             stage: stage === "parked" || stage === "last" ? stage : "reminder",
             expiresAt: group.expiresAt,
             place: to.place,
@@ -325,7 +326,7 @@ export async function tellParkExpired(
   return tell(tx, deps.notices, {
     ...input,
     to,
-    text: (_stage, locale, inThread) =>
-      approvalWaitText(locale, { ...how, place: to.place, inThread }),
+    said: (_stage, locale, inThread) =>
+      approvalWaitSaid(locale, { ...how, place: to.place, inThread }),
   });
 }
