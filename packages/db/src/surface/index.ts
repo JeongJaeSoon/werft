@@ -45,6 +45,7 @@ export {
   sessionNoticeLocale,
 } from "./notice-locale.ts";
 export { threadLinkSession } from "./session-links.ts";
+export { sharedAfterTurn } from "./shared-channel-sql.ts";
 export { slackAppCanSql } from "./slack-app-features.ts";
 export { destroyAgentSlackAppSecrets } from "./slack-apps.ts";
 export { endCarriedEvent } from "./slack-inbound-events.ts";

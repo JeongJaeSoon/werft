@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { EntryRule } from "@werft-ai/system/entry-rules";
+import type { SessionToolsGate } from "../../access-control/index.ts";
 import { ForgeCredentialError } from "../../action/ports/forge.ts";
 import { GitHubGateError } from "../../github/ports/github-gate.ts";
 import { SecretKey } from "../../secrets/secret-cipher.ts";
 import { openTools } from "../../testing/session-tools.ts";
 import { egressClientAddressOf } from "../../workers/egress-forward-service.ts";
-import type { SessionToolsGate } from "../../workers/session-tools-gate.ts";
 import {
   type ApiConnectionCaller,
   type ApiConnectionRequestField,

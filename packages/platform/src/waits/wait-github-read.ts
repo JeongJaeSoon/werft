@@ -3,6 +3,10 @@ import {
   type SessionId,
   type WaitTargetKind,
 } from "@werft-ai/contracts";
+import {
+  type SessionToolsGate,
+  SharedToolsError,
+} from "../access-control/index.ts";
 import { ForgeCredentialError } from "../action/ports/forge.ts";
 import type {
   GitHubCiRun,
@@ -19,10 +23,6 @@ import {
   type GitHubWork,
 } from "../github/ports/github-gate.ts";
 import type { SessionOutcomeStore } from "../sessions/ports/session-outcomes.ts";
-import {
-  type SessionToolsGate,
-  SharedToolsError,
-} from "../workers/session-tools-gate.ts";
 import { ciFailureShape, type InboundSeen } from "./wait-rules.ts";
 
 /** What a wait on a pull request waits for. */

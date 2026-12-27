@@ -8,6 +8,7 @@ import {
   type WaitId,
 } from "@werft-ai/contracts";
 import { z } from "zod";
+import { SharedToolsError } from "../../../access-control/index.ts";
 import { ForgeCredentialError } from "../../../action/ports/forge.ts";
 import { dataBlock } from "../../../data-block.ts";
 import {
@@ -22,7 +23,6 @@ import type {
   WaitArmStore,
   WaitEndText,
 } from "../../../waits/ports/wait-arm-store.ts";
-import { SharedToolsError } from "../../../workers/session-tools-gate.ts";
 import {
   type WerftMcpPart,
   type WerftMcpToolResult,

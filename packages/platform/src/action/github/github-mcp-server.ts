@@ -7,12 +7,12 @@ import {
   isRecord,
 } from "@werft-ai/contracts";
 import { z } from "zod";
-import type { AuthorizationPolicy } from "../../access-control/index.ts";
-import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
 import type {
+  AuthorizationPolicy,
   SessionToolsGate,
   SharedToolsRefusal,
-} from "../../workers/index.ts";
+} from "../../access-control/index.ts";
+import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
 import { refusalOf } from "../refusal.ts";
 import { retiredTool } from "../retired-tools.ts";
 import {

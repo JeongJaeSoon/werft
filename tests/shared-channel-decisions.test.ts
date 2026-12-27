@@ -20,7 +20,7 @@ test("each place that decides on a channel's stored sharing alone is one of thes
     "packages/platform/src/surface/channel-sharing-now.ts": 1,
     "packages/adapters/chat/slack/src/slack-decision.ts": 1,
     "packages/adapters/chat/slack/src/slack-session-place.ts": 1,
-    "packages/db/src/shared-channel-sql.ts": 2,
+    "packages/db/src/surface/shared-channel-sql.ts": 2,
     "packages/db/src/surface/session-slack-place.ts": 2,
     "packages/db/src/surface/surface-bindings.ts": 1,
     // Listening to every message is off in a shared channel, always.

@@ -1,10 +1,10 @@
 import type { ReceiptActor, SlackUserKind, UserId } from "@werft-ai/contracts";
+import type { SharedToolsRefusal } from "../../access-control/index.ts";
 import type { WorkspaceMcpToolBlocker } from "../../catalog/index.ts";
 import type {
   AttemptRequesterRefusal,
   AttemptRequesters,
 } from "../attempt-requesters.ts";
-import type { SharedToolsRefusal } from "../session-tools-gate.ts";
 import type {
   McpCallRefusalRecord,
   McpRefusalCap,

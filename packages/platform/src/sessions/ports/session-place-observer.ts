@@ -1,10 +1,4 @@
-/**
- * A session, or one about to be made under an agent's conversation: it has
- * no thread of its own yet, only the channel its conversation is in.
- */
-export type SessionPlaceOf =
-  | { sessionId: string }
-  | { agentId: string; parentConversationId: string };
+import type { SessionPlaceOf } from "../../access-control/index.ts";
 
 /**
  * Asks Slack again whether another organization shares the channels a

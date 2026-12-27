@@ -15,7 +15,7 @@ import {
 } from "@werft-ai/contracts/conversation-waits";
 import { ForgeCredentialError } from "../action/ports/forge.ts";
 import type { AgentBudgetStore } from "../agents/ports/agent-budget-store.ts";
-import type { TurnChannelSharingNow } from "../conversations/conversation-repository-reads.ts";
+import type { TurnChannelSharingNow } from "../conversations/index.ts";
 import type {
   ConversationReadToolStore,
   ConversationToolTurn,

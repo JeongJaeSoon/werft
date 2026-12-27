@@ -1,5 +1,3 @@
-import type { SlackChannelSharing } from "@werft-ai/contracts";
-
 /** What the workspace's admins allow in shared channels. */
 export type SharedChannelSwitches = {
   /** Being called there, and posting there. */
@@ -41,7 +39,7 @@ export type SharedChannelUse = keyof typeof SWITCH_OF;
 export function sharedChannelRefusal(
   use: SharedChannelUse,
   channel: {
-    sharing: SlackChannelSharing | null;
+    sharing: "internal" | "external" | null;
     workspace: SharedChannelSwitches;
     channel: ChannelSwitches;
   },

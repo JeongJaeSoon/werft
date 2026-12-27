@@ -69,6 +69,8 @@ import {
   type AuthorizationPolicy,
   type CallerLimitDimension,
   callerLimitedMessage,
+  SHARED_TOOLS_HINTS,
+  type SharedToolsRefusal,
 } from "../access-control/index.ts";
 import {
   hashJudgmentToken,
@@ -264,10 +266,6 @@ import {
 } from "./restorable-runtimes.ts";
 import { restorePlanOnWire } from "./restore-plan-wire.ts";
 import { sessionRuntimeConfig } from "./runtime-config-of-spec.ts";
-import {
-  SHARED_TOOLS_HINTS,
-  type SharedToolsRefusal,
-} from "./session-tools-gate.ts";
 import {
   withRestoreSettingsNamedFor,
   withSettingsNamedFor,
@@ -1235,14 +1233,17 @@ export function createWorkerGateway(
 
   const { marked, heldPublic } = createUpstreamMarking(deps);
 
-  function githubRefused(error: GitHubGateError): never {
+  function githubRefused(
+    reason: GitHubGateError["reasonCode"] | SharedToolsRefusal,
+    message = `GitHub work refused: ${reason}`,
+  ): never {
     throw new WorkerGatewayError(
-      githubRefusalStatus(error.reasonCode),
+      githubRefusalStatus(reason),
       "GITHUB_REFUSED",
-      `GitHub work refused: ${error.reasonCode}`,
+      message,
       false,
       undefined,
-      error.reasonCode,
+      reason,
     );
   }
 
@@ -1254,15 +1255,7 @@ export function createWorkerGateway(
     attemptId: string;
   }): Promise<void> {
     const refused = (await deps.connectedToolsRefusal?.(attempt)) ?? null;
-    if (refused === null) return;
-    throw new WorkerGatewayError(
-      403,
-      "GITHUB_REFUSED",
-      SHARED_TOOLS_HINTS[refused],
-      false,
-      undefined,
-      refused,
-    );
+    if (refused !== null) githubRefused(refused, SHARED_TOOLS_HINTS[refused]);
   }
 
   // Another repository is reached only with the gate's own token: the gate
@@ -1281,7 +1274,7 @@ export function createWorkerGateway(
         repositoryId,
       });
     } catch (error) {
-      if (error instanceof GitHubGateError) githubRefused(error);
+      if (error instanceof GitHubGateError) githubRefused(error.reasonCode);
       forgeUnavailable();
     }
     const entry = own(catalog.repositories, repositoryId);
@@ -2326,7 +2319,7 @@ export function createWorkerGateway(
       } catch (error) {
         // The proxy hands git only a refusal; the session's receipt (the
         // gate's) carries the reason for the person reading the session.
-        if (error instanceof GitHubGateError) githubRefused(error);
+        if (error instanceof GitHubGateError) githubRefused(error.reasonCode);
         // The adapter logs why; nothing of its error reaches the proxy.
         forgeUnavailable();
       }

@@ -10,7 +10,10 @@ import {
   scopesForRole,
   type TurnDetail,
 } from "@werft-ai/contracts";
-import { SessionServiceError } from "../access-control/index.ts";
+import {
+  SessionServiceError,
+  type SessionToolsGate,
+} from "../access-control/index.ts";
 import {
   callerFor,
   createAuthorizationPolicy,
@@ -35,7 +38,6 @@ import {
   attachmentContext,
   memoryAttachmentStore,
 } from "../testing/repository-attachment-fakes.ts";
-import type { SessionToolsGate } from "../workers/session-tools-gate.ts";
 import type { SessionStartRequest } from "./named-release.ts";
 import type { SessionViewer } from "./ports/session-share-store.ts";
 import type { SessionStartChannels } from "./ports/session-start-channels.ts";

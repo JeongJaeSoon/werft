@@ -1,5 +1,5 @@
+import type { SessionToolsGate } from "../access-control/index.ts";
 import type { SharedChannelSwitchReader } from "../surface/index.ts";
-import type { SessionToolsGate } from "../workers/session-tools-gate.ts";
 
 /** A session no other organization's channel holds back. */
 export const openTools: SessionToolsGate = async () => ({

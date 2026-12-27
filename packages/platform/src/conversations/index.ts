@@ -2,6 +2,7 @@
 // only the names other domains use, not a barrel over the directory.
 
 export { dataBlock } from "../data-block.ts";
+export type { TurnChannelSharingNow } from "./conversation-repository-reads.ts";
 export {
   type ConversationTaskDraft,
   type ConversationTurnSurfaceSubject,

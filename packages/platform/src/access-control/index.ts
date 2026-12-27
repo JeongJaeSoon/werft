@@ -58,6 +58,13 @@ export {
   WORKSPACE_RECLAIMING,
 } from "./service-errors.ts";
 export {
+  type SessionPlaceOf,
+  type SessionToolsGate,
+  SHARED_TOOLS_HINTS,
+  SharedToolsError,
+  type SharedToolsRefusal,
+} from "./session-tools.ts";
+export {
   type ChannelSwitches,
   type SharedChannelSwitches,
   type SharedChannelUse,

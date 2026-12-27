@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { SharedToolsRefusal } from "../../access-control/index.ts";
 import {
   MCP_TOOL_METHODS,
   WorkspaceMcpRemoteError,
@@ -15,7 +16,6 @@ import type {
   PrivateUpstreamGate,
   PublicUpstreamGate,
 } from "../private-upstream.ts";
-import type { SharedToolsRefusal } from "../session-tools-gate.ts";
 import {
   createWorkspaceMcpEgress,
   type WorkspaceMcpCallCredential,

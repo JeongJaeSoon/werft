@@ -18,6 +18,10 @@ import {
   createAuthorizationPolicy,
 } from "../../access-control/policy.ts";
 import {
+  type SessionTools,
+  SHARED_TOOLS_HINTS,
+} from "../../access-control/session-tools.ts";
+import {
   GitHubCallError,
   type GitHubGate,
   GitHubGateError,
@@ -36,10 +40,6 @@ import {
   memoryAttachmentStore,
 } from "../../testing/repository-attachment-fakes.ts";
 import { openTools } from "../../testing/session-tools.ts";
-import {
-  type SessionTools,
-  SHARED_TOOLS_HINTS,
-} from "../../workers/session-tools-gate.ts";
 import type { PushActor } from "../change-request/push-decision.ts";
 import { createWrittenTextCheck } from "../change-request/written-text.ts";
 import type { GitHubApi } from "../ports/github-api.ts";

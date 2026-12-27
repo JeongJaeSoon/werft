@@ -4,10 +4,8 @@ import type {
   GitHubPolicySource,
   ReceiptActor,
 } from "@werft-ai/contracts";
-import type {
-  AttemptRequesterRefusal,
-  SharedToolsRefusal,
-} from "../../workers/index.ts";
+import type { SharedToolsRefusal } from "../../access-control/index.ts";
+import type { AttemptRequesterRefusal } from "../../workers/index.ts";
 
 /** What the built-in `github` MCP server is judged on, read for every exchange. */
 export type GitHubMcpSessionState = {

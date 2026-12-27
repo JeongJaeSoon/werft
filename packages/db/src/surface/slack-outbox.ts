@@ -139,7 +139,6 @@ import {
   withoutNullNotes,
   workerLaunchesJoined,
 } from "../sessions/index.ts";
-import { callsTurnedOff } from "../shared-channel-sql.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { aiLabelOf } from "./ai-label.ts";
@@ -191,6 +190,7 @@ import {
   slackTurnNoteColumns,
   turnRequesterId,
 } from "./session-slack-place.ts";
+import { callsTurnedOff } from "./shared-channel-sql.ts";
 import { SLACK_OUTBOX_APP_DELETED } from "./slack-app-close.ts";
 import { channelLeft, channelNotWaiting } from "./slack-channel-left.ts";
 import {

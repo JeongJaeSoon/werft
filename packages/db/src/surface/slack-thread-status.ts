@@ -15,9 +15,9 @@ import {
   sessionsJoined,
   sessionTurnUnknown,
 } from "../sessions/index.ts";
-import { callsTurnedOff } from "../shared-channel-sql.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { linkDetached } from "./detached-threads.ts";
+import { callsTurnedOff } from "./shared-channel-sql.ts";
 import { channelLeft } from "./slack-channel-left.ts";
 import { ms, type Raw } from "./slack-shared.ts";
 

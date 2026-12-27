@@ -6,7 +6,7 @@ import type {
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { surfaceBindings, workspaces } from "../schema.ts";
-import { sharedAfterTurn } from "../shared-channel-sql.ts";
+import { sharedAfterTurn } from "./shared-channel-sql.ts";
 
 /** What the workspace's admins allow in channels another organization shares. */
 export async function workspaceSharedChannelUses(

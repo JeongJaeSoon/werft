@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { SessionId } from "@werft-ai/contracts";
+import type { SharedToolsRefusal } from "../access-control/index.ts";
 import { ForgeCredentialError } from "../action/ports/forge.ts";
 import type {
   GitHubCiRun,
@@ -13,7 +14,6 @@ import {
   GitHubGateError,
   type GitHubWork,
 } from "../github/ports/github-gate.ts";
-import type { SharedToolsRefusal } from "../workers/session-tools-gate.ts";
 import {
   createWaitGitHubReader,
   type PullRequestWaitKind,

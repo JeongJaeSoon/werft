@@ -19,13 +19,13 @@ import { z } from "zod";
 import {
   type AuthorizationPolicy,
   SessionServiceError,
+  SHARED_TOOLS_HINTS,
+  type SharedToolsRefusal,
 } from "../../access-control/index.ts";
 import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
 import {
   type AttemptRequesterRefusal,
   refusedCallActor,
-  SHARED_TOOLS_HINTS,
-  type SharedToolsRefusal,
 } from "../../workers/index.ts";
 import { refusalFromServiceError, refusalOf } from "../refusal.ts";
 import { callApproved } from "./approval.ts";

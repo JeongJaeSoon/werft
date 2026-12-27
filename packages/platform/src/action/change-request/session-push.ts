@@ -3,13 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PushReasonCode, PushRefusal } from "@werft-ai/contracts";
 import { messageOf } from "@werft-ai/runtime-core";
-import type { AuthorizationPolicy } from "../../access-control/index.ts";
+import type {
+  AuthorizationPolicy,
+  SessionToolsGate,
+} from "../../access-control/index.ts";
 import { repositoryBinding } from "../../catalog/index.ts";
 import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
-import {
-  refusedCallActor,
-  type SessionToolsGate,
-} from "../../workers/index.ts";
+import { refusedCallActor } from "../../workers/index.ts";
 import type { PushReceivable } from "../ports/git-push.ts";
 import { type PushOutcome, pushRefusalError } from "../ports/push-outcome.ts";
 import type {

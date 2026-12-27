@@ -28,9 +28,8 @@ import { notifyAfterCommit } from "../commit-notices.ts";
 import { fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { conversationTurnPermits, conversationTurns } from "../schema.ts";
-import { sharedAfterTurn } from "../shared-channel-sql.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { heardListen } from "../surface/index.ts";
+import { heardListen, sharedAfterTurn } from "../surface/index.ts";
 import { foundBySearchOf } from "./answer-channels.ts";
 import {
   insertTurnPermitIn,

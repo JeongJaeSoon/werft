@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { parseUserId } from "@werft-ai/contracts";
+import type { SessionToolsGate } from "../../access-control/index.ts";
 import type { WorkspaceMcpSubject } from "../../extensions/index.ts";
 import { openTools } from "../../testing/session-tools.ts";
 import type {
@@ -9,7 +10,6 @@ import type {
   WorkspaceMcpEgressStore,
   WorkspaceMcpSessionState,
 } from "../ports/workspace-mcp-egress.ts";
-import type { SessionToolsGate } from "../session-tools-gate.ts";
 import type { McpEgressRequest } from "./mcp-egress.ts";
 import { recordWorkspaceMcpServerRefusal } from "./mcp-server-refusal.ts";
 import { createWorkspaceMcpEgress } from "./workspace-mcp-egress.ts";

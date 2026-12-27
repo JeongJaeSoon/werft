@@ -4,21 +4,21 @@ import type {
   RepositoryCeiling,
   SpecSource,
 } from "@werft-ai/contracts";
-import type { AuthorizationPolicy } from "../access-control/index.ts";
+import type {
+  AuthorizationPolicy,
+  SessionPlaceOf,
+  SessionToolsGate,
+} from "../access-control/index.ts";
 import type { CallerLimitGate } from "../access-control/ports/agent-caller-limits-store.ts";
 import type { SessionCatalogView } from "../catalog/index.ts";
 import type { SessionExtensionsDeps } from "../extensions/index.ts";
 import type { SessionLimits, Setting } from "../limits/index.ts";
-import type { SessionToolsGate } from "../workers/session-tools-gate.ts";
 import { readInputLimits } from "./input-limits.ts";
 import type { AgentReleaseLookup } from "./named-release.ts";
 import type { OriginWording } from "./ports/origin-wording.ts";
 import type { SessionControl } from "./ports/session-control.ts";
 import type { SessionFleetReader } from "./ports/session-fleet.ts";
-import type {
-  SessionPlaceObserver,
-  SessionPlaceOf,
-} from "./ports/session-place-observer.ts";
+import type { SessionPlaceObserver } from "./ports/session-place-observer.ts";
 import type { SessionStartChannels } from "./ports/session-start-channels.ts";
 import type {
   InputAcceptance,

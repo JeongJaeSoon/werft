@@ -20,10 +20,10 @@ import {
   sessionNeedsInput,
   unfinishedTurnMark,
 } from "../sessions/index.ts";
-import { callsTurnedOff } from "../shared-channel-sql.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { stopCovers } from "./emergency-stop-hold.ts";
+import { callsTurnedOff } from "./shared-channel-sql.ts";
 import { slackAppCanSql } from "./slack-app-features.ts";
 
 // The one emoji on a message that asked for work: what it should be is read

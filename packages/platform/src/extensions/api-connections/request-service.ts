@@ -4,12 +4,12 @@ import {
   type EntryVerdict,
   judgeEntryRequest,
 } from "@werft-ai/system/entry-rules";
+import type { SessionToolsGate } from "../../access-control/index.ts";
 import { GitHubGateError } from "../../github/ports/github-gate.ts";
 import type { SecretKey } from "../../secrets/index.ts";
 import {
   type AttemptRequesters,
   attemptRequesterRefusal,
-  type SessionToolsGate,
 } from "../../workers/index.ts";
 import type { EgressClientAddress } from "../../workers/ports/egress-forward.ts";
 import type { WorkspaceMcpSessionState } from "../../workers/ports/workspace-mcp-egress.ts";

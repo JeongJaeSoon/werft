@@ -820,6 +820,7 @@ domains:
       - tests/server-auth-wiring.
       - tests/server-file-read.
       - tests/server-heartbeat-wiring.
+      - tests/shared-channel-decisions.
       - tests/slack-data-page.
       - tests/slack-event-judgement.
       - tests/slack-notice-setting-labels.

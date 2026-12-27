@@ -1,4 +1,8 @@
 import { randomUUID } from "node:crypto";
+import {
+  type SessionToolsGate,
+  SHARED_TOOLS_HINTS,
+} from "../../access-control/index.ts";
 import type { EgressUpstream } from "../../catalog/index.ts";
 import {
   decideMcpCall,
@@ -24,10 +28,6 @@ import {
   publicDenyAsked,
   registeredUpstream,
 } from "../private-upstream.ts";
-import {
-  type SessionToolsGate,
-  SHARED_TOOLS_HINTS,
-} from "../session-tools-gate.ts";
 import {
   ownAccountUnusedResult,
   usedConnectionMark,

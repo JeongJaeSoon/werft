@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { SharedToolsRefusal } from "../access-control/index.ts";
 import { repositoryBinding } from "../catalog/bindings.ts";
 import type { CatalogRepository } from "../catalog/catalog.ts";
 import {
@@ -14,7 +15,6 @@ import { testCatalog } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
 import { PUBLIC_PACKAGE_REGISTRIES } from "./package-registries.ts";
 import type { WorkerUnitOfWork } from "./ports/worker-unit-of-work.ts";
-import type { SharedToolsRefusal } from "./session-tools-gate.ts";
 import { createWorkerGateway, type PackagesSwitch } from "./worker-gateway.ts";
 import type { EgressAccess } from "./worker-gateway-egress-record.ts";
 
@@ -260,7 +260,7 @@ describe("a repository's grant and the access log", () => {
         github: gate(new GitHubGateError("repository_not_allowed", null)),
       });
       await expect(fetchRepository(instance, asked)).rejects.toMatchObject({
-        status: 403,
+        status: 409,
         code: "GITHUB_REFUSED",
         reasonCode: "shared_tools_channel_off",
       });
