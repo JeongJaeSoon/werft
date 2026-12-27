@@ -4,6 +4,7 @@ import * as schema from "@werft-ai/db";
 import { seedLoginProvider } from "@werft-ai/db/testing/login-provider";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { staleAgentApp } from "../testing/stale-agent-app.ts";
 import { memberNoticeWorld } from "./test-support/member-notices.ts";
 
 // What the workspace's own app tells its members, from the transfer or the
@@ -27,8 +28,8 @@ afterAll(async () => {
 // First: the permissions a version asks for are new to a database once.
 test("apps a new version needs approved are told to who may approve them, and a lost answer is not sent again", async () => {
   const w = await world(db);
-  await w.staleAgentApp();
-  await w.staleAgentApp();
+  await staleAgentApp(db, w.workspaceId);
+  await staleAgentApp(db, w.workspaceId);
   let lost = false;
   await step(db, async (...sent) => {
     const response = await fetch(...sent);
