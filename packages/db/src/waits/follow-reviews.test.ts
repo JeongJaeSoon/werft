@@ -187,7 +187,10 @@ describe("after the turn that opened the pull request", () => {
     },
   );
 
-  test("asked for by someone from outside, none is and nothing is said of it", async () => {
+  test.each([
+    "asked for by someone from outside",
+    "in a session someone from outside wrote to before",
+  ])("%s, none is and nothing is said of it", async (whose) => {
     const requesterAuth = {
       method: "slack_link",
       installation_id: randomUUID(),
@@ -195,7 +198,12 @@ describe("after the turn that opened the pull request", () => {
       linked_account_revision: 1,
       slack_user_kind: "external",
     } as never;
-    await follow(await running({ requesterAuth }));
+    let call = await running({ requesterAuth });
+    if (whose.startsWith("in a session")) {
+      await endLast();
+      call = await says("open a pull request for it");
+    }
+    await follow(call);
     expect(await rows()).toEqual([]);
     expect(await lines()).toEqual([]);
   });
