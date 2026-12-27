@@ -331,8 +331,13 @@ export function createSessionForkCopier(deps: SessionForkCopierDependencies) {
       return { ...value, parts, sha256: digestParts(parts) };
     };
     const codec = own(codecs, manifest.engine) as CheckpointCodec;
+    const kept = Object.fromEntries(
+      Object.entries(manifest).filter(
+        ([part]) => !deps.store.leavesOut.some((left) => left === part),
+      ),
+    ) as CheckpointManifest;
     const encoded = codec.encode({
-      ...manifest,
+      ...kept,
       ...(manifest.outputs === undefined
         ? {}
         : {
