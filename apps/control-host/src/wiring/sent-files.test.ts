@@ -94,6 +94,15 @@ async function sharedNow(shared: typeof slack.shared) {
   );
 }
 
+/** A channel shared since before the work, and whether files are on in it. */
+async function sharedBefore(files = false) {
+  slack.shared = true;
+  await client.exec(
+    `UPDATE surface_bindings SET external_shared = true, shared_files = ${files};
+     UPDATE workspaces SET settings = settings || '{"shared_channel_files": true}'`,
+  );
+}
+
 const answerOf = async (method: string, body: Record<string, unknown>) => {
   const instead = slack.answers[method]?.shift();
   if (instead !== undefined) return instead();
@@ -266,11 +275,14 @@ beforeEach(async () => {
   await client.exec(`
     TRUNCATE sessions, slack_outbox, slack_outbox_rate_blocks,
       slack_channel_member_cache, session_cleanup_sweep, deleted_sources CASCADE;
-    UPDATE agents SET status = 'active', emergency_stopped_at = NULL,
+    UPDATE agents SET status = 'active', deleted_at = NULL, deleted_by = NULL,
+      emergency_stopped_at = NULL,
       emergency_stopped_by = NULL, emergency_stop_reason = NULL;
-    UPDATE workspaces SET settings = settings - 'kill_switch';
+    UPDATE workspaces
+      SET settings = settings - 'kill_switch' - 'shared_channel_files';
     UPDATE surface_bindings
       SET external_shared = false, external_shared_at = now(), mode = 'on',
+        shared_files = false, shared_since = NULL, shared_organizations = NULL,
         emergency_stopped_at = NULL, emergency_stopped_by = NULL,
         emergency_stop_reason = NULL, emergency_stop_prior_mode = NULL`);
 });
@@ -802,57 +814,46 @@ describe("what Slack answers of the post", () => {
 });
 
 describe("[보안] files go only where their answer may", () => {
-  for (const [what, shared, why] of [
-    [
-      "another organization shares",
-      true,
-      "is shared with another organization",
-    ],
-    ["one is invited to", "invited", "one is invited to it"],
-    ["Slack does not tell of", null, "could not confirm"],
-  ] as const) {
-    test(`none is picked in a channel ${what}, and the agent is told why`, async () => {
-      await sharedNow(shared);
-      const at = await work();
-      const { refused, text } = await send(at, ["out/a.csv"]);
-      expect(refused).toBe(true);
-      expect(text).toContain("files cannot be posted in this channel");
-      expect(text).toContain(why);
-      expect(text).toContain("Answer in words as usual");
-      expect(await picked()).toBe(0);
-    });
-  }
-
-  test("one is picked again once Slack tells that no other organization shares it", async () => {
-    await sharedNow(null);
+  test("in a channel where they are off the agent is told so, and the files are kept for the thread's button", async () => {
+    await sharedBefore();
     const at = await work();
-    expect((await send(at, ["out/a.csv"])).refused).toBe(true);
-    slack.shared = false;
-    expect((await send(at, ["out/a.csv"])).refused).toBeUndefined();
+    const { refused, text } = await send(at, ["out/a.csv"]);
+    expect(refused).toBeUndefined();
+    expect(text).toContain("files are not posted in this channel");
     expect(await picked()).toBe(1);
   });
 
-  test("Slack is asked of a channel nothing was heard of yet", async () => {
-    const unheard = () =>
-      client.exec("UPDATE surface_bindings SET external_shared_at = NULL");
+  test("Slack is asked of a channel nothing is known of now, and the agent told what it says", async () => {
+    await sharedNow(null);
     const at = await work();
-    await unheard();
-    expect((await send(at, ["out/a.csv"])).refused).toBeUndefined();
-    await unheard();
-    slack.shared = true;
-    const { text } = await send(at, ["out/b.csv"]);
-    expect(text).toContain("is shared with another organization");
+    const unknown = await send(at, ["out/a.csv"]);
+    expect(unknown.text).toContain("Slack did not say");
+    slack.shared = false;
+    const known = await send(at, ["out/a.csv"]);
+    expect(known.text).toContain("puts them under your answer");
+    // One that joins ends what was going on in the thread.
+    await sharedNow(true);
+    expect((await send(at, ["out/b.csv"])).refused).toBe(true);
+    expect(await picked()).toBe(1);
   });
 
-  test("the word on the thread's channel is the one its MCP servers go by", async () => {
+  test("where an admin turned them on, once Slack says who shares the channel", async () => {
+    await sharedBefore(true);
     const at = await work();
-    // Slack says otherwise, and is not asked while the word is fresh, nor of
-    // a channel known as shared.
-    slack.shared = true;
-    expect((await send(at, ["out/a.csv"])).refused).toBeUndefined();
-    await sharedNow(false);
-    await client.exec("UPDATE surface_bindings SET external_shared = true");
-    expect((await send(at, ["out/b.csv"])).refused).toBe(true);
+    await answered(at, { "out/a.csv": "clear" });
+    await settle();
+    expect(shown()).toHaveLength(1);
+    expect(await kept(at)).toEqual([]);
+
+    const unasked = await work();
+    await answered(unasked, { "out/a.csv": "clear" });
+    slack.shared = null;
+    await settle(8);
+    expect(shown()).toHaveLength(1);
+    expect(posts().at(-1)).toContain("Werft에서 파일 받기");
+    expect(await kept(unasked)).toEqual([
+      { path: "out/a.csv", reason: "shared" },
+    ]);
   });
 
   test("a direct message takes them, whose sharing Slack does not tell of", async () => {
@@ -870,18 +871,29 @@ describe("[보안] files go only where their answer may", () => {
     expect((await send(at, ["out/a.csv"])).refused).toBeUndefined();
   });
 
-  test("not to a channel shared since they were picked, whose bytes Slack never gets", async () => {
+  test("not to a channel where they are off, whose thread has a button to them and Slack no bytes", async () => {
+    await sharedBefore();
     const at = await work();
     await answered(at, { "out/a.csv": "clear" });
-    await sharedNow(true);
     await settle();
     expect(methods()).toEqual(["chat.postMessage", "chat.postMessage"]);
     expect(posts()[1]).toContain("만든 파일이 1개 있어요");
+    expect(posts()[1]).toContain("Werft에서 파일 받기");
     expect(posts()[1]).toContain(`/sessions/${at.sessionId}`);
     expect(await kept(at)).toEqual([{ path: "out/a.csv", reason: "shared" }]);
   });
 
+  test("nor to one shared since they were picked, which is told nothing more", async () => {
+    const at = await work();
+    await answered(at, { "out/a.csv": "clear" });
+    await sharedNow(true);
+    await settle();
+    expect(methods()).toEqual([]);
+    expect(await open()).toBe(0);
+  });
+
   test("which is told only of the files the session has, and the others apart", async () => {
+    await sharedBefore();
     const at = await work();
     await answered(at, {
       "out/a.csv": "clear",
@@ -891,7 +903,6 @@ describe("[보안] files go only where their answer may", () => {
       "out/huge.zip": "too_large",
       "out/never-made.txt": "missing",
     });
-    await sharedNow(true);
     await settle();
     expect(methods()).toEqual(["chat.postMessage", "chat.postMessage"]);
     expect(posts()[1]).toContain("만든 파일이 2개 있어요");
@@ -919,7 +930,7 @@ describe("[보안] files go only where their answer may", () => {
     await settle();
     expect(methods()).toContain("bytes");
     expect(shown()).toEqual([]);
-    expect(posts()).toHaveLength(2);
+    expect(posts()).toHaveLength(1);
     expect(await kept(at)).toEqual([{ path: "out/a.csv", reason: "shared" }]);
   });
 
@@ -1291,11 +1302,17 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
     return done.hiddenId;
   };
   for (const [when, bring] of Object.entries(TIMES)) {
-    for (const [by, hides] of Object.entries({
-      "the cleanup": hide,
-      "an admin": hideByAdmin,
+    for (const [gone, hides] of Object.entries({
+      "its session hidden by the cleanup": hide,
+      "its session hidden by an admin": hideByAdmin,
+      "its agent deleted": () =>
+        client.query(
+          `UPDATE agents SET status = 'archived', deleted_at = now(),
+             deleted_by = $2 WHERE id = $1`,
+          [AGENT, PERSON],
+        ),
     })) {
-      test(`its session hidden by ${by} ${when}`, async () => {
+      test(`${gone} ${when}`, async () => {
         const at = await work();
         await answered(at, FOUND);
         await bring(() => hides(at));

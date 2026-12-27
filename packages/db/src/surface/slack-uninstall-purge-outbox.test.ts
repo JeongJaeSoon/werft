@@ -90,7 +90,8 @@ async function filesOf(appId: string) {
   await client.query(
     `INSERT INTO session_opened_files (session_id, file_id, turn_sequence,
        workspace_id, team_id, channel_id, ts, name)
-     VALUES ($1, 'F1', 1, $2, 'T0ONE', 'C0ONE', '1.1', 'b.csv')`,
+     VALUES ($1, 'F1', 1, $2, 'T0ONE', 'C0ONE', '1.1', 'b.csv'),
+       ($1, 'F2', 1, $2, 'T0OTHER', 'C0ONE', '1.1', 'c.csv')`,
     [session, WORKSPACE],
   );
   await client.query(
@@ -103,7 +104,7 @@ async function filesOf(appId: string) {
   return async () => ({
     opened: (
       await client.query(
-        "SELECT file_id, name FROM session_opened_files WHERE session_id = $1",
+        "SELECT file_id, name FROM session_opened_files WHERE session_id = $1 ORDER BY file_id",
         [session],
       )
     ).rows,
@@ -161,13 +162,15 @@ describe("the body of an outbox row", () => {
     expect(run).toEqual({ finished: 1, waiting: 0, failed: 0 });
     for (const id of mine) expect(await bodyOf(id)).toEqual(EMPTIED);
     for (const id of others) expect(await bodyOf(id)).toEqual(BODY);
-    // Nor the names of files, which a session begun elsewhere keeps.
+    // Nor the names of files, which a session begun elsewhere keeps with those
+    // of another Slack workspace.
+    const elsewhere = { file_id: "F2", name: "c.csv" };
     expect(await myFiles()).toEqual({
-      opened: [{ file_id: "F1", name: null }],
+      opened: [{ file_id: "F1", name: null }, elsewhere],
       sent: [],
     });
     expect(await otherFiles()).toEqual({
-      opened: [{ file_id: "F1", name: "b.csv" }],
+      opened: [{ file_id: "F1", name: "b.csv" }, elsewhere],
       sent: [{ path: "out/c.csv" }],
     });
   });
