@@ -6,6 +6,7 @@ import type {
   WaitTargetKind,
 } from "../waits/wait-words.ts";
 import { budgetReserveNotice } from "./slack-budget-notices.ts";
+import type { SlackNoticeName } from "./slack-notice-kinds.ts";
 import { SLACK_NOTICE_MESSAGES } from "./slack-notices.ts";
 
 /** The wait a line is about, and until when it waits. */
@@ -507,6 +508,30 @@ export function waitOverText(
       ? `${over.turned_off[subject.kind]}${atWork ? workGoesOn : ""}`
       : over.ended[subject.kind];
   return namingTarget(locale, subject, text);
+}
+
+/** The notice the line is. */
+export function waitNoticeName(notice: WaitNotice): SlackNoticeName {
+  switch (notice.is) {
+    case "armed":
+      return "wait.armed";
+    case "held":
+      return notice.reason === "same_failure" &&
+        notice.cause &&
+        notice.cause !== "withheld"
+        ? "wait.refused"
+        : "wait.held";
+    case "resumed":
+      return "wait.resumed";
+    case "expired":
+      return "wait.expired";
+    case "asker_gone":
+    case "channel_shared":
+    case "repository_gone":
+      return "wait.ended";
+    case "needs_person":
+      return "wait.needs_person";
+  }
 }
 
 /** The line's words in one language. */

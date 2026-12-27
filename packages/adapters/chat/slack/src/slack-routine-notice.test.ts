@@ -222,7 +222,7 @@ describe("a run's first line once the run is over", () => {
       ),
     ),
   )(
-    "in %s, %s, keeps its words and says so where [Pause] was",
+    "in %s, %s, keeps its words, opens with how it went and says so where [Pause] was",
     (locale, outcome, line) => {
       const text = routineNoticeText(locale, {
         kind: "run_started",
@@ -235,13 +235,21 @@ describe("a run's first line once the run is over", () => {
         locale,
         routineId: crypto.randomUUID(),
       });
-      const posted = slackOutboxPresentation(claim);
-      if (posted.kind !== "blocks") throw new Error("no blocks");
+      const sign = { ended: "✅", stopped: "🛑", failed: "🚫", skipped: "ℹ️" };
       expect(
         slackRoutineRunOver({ channelId: CHANNEL, body: claim.body, outcome })
           .blocks,
       ).toEqual([
-        posted.blocks[0],
+        {
+          type: "context",
+          elements: [
+            {
+              type: "mrkdwn",
+              text: `${sign[outcome]} ${text}`,
+              verbatim: true,
+            },
+          ],
+        },
         {
           type: "context",
           elements: [{ type: "mrkdwn", text: line, verbatim: true }],

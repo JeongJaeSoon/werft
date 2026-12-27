@@ -1,6 +1,7 @@
 import {
   DEFAULT_USER_LOCALE,
-  SLACK_NOTICE_MESSAGES,
+  type SlackSaid,
+  slackNoticeSaid,
 } from "@werft-ai/contracts";
 import type {
   ChannelReadGate,
@@ -301,7 +302,7 @@ export async function drainSlackOutbox(
   const tellThread = (
     row: SurfaceOutboxLost,
     dedupeKey: string,
-    body: SurfaceOutboxBody,
+    body: Omit<SurfaceOutboxBody, "from" | "tells"> & SlackSaid,
   ) =>
     deps.outbox.enqueue({
       workspaceId: row.workspaceId,
@@ -324,12 +325,12 @@ export async function drainSlackOutbox(
     if (row.kind !== "reply" || row.sessionId === null) return;
     const link_url = sessionUrl(deps.consoleOrigin, row.sessionId);
     const locale = row.body.locale ?? DEFAULT_USER_LOCALE;
-    const text = SLACK_OUTBOX_MESSAGES[locale].uncertain;
-    await tellThread(
-      row,
-      `uncertain:${row.id}`,
-      link_url === undefined ? { text, locale } : { text, locale, link_url },
-    );
+    await tellThread(row, `uncertain:${row.id}`, {
+      tells: "answer.unconfirmed",
+      text: SLACK_OUTBOX_MESSAGES[locale].uncertain,
+      locale,
+      ...(link_url === undefined ? {} : { link_url }),
+    });
   };
   // An answer given up on, to whoever waits for it. A bot that called is not
   // told: it would call again.
@@ -342,8 +343,10 @@ export async function drainSlackOutbox(
       return noticeUncertain(row);
     }
     const locale = row.body.locale ?? DEFAULT_USER_LOCALE;
-    const text = SLACK_NOTICE_MESSAGES[locale].mentionFailed;
-    await tellThread(row, `given_up:${row.id}`, { text, locale });
+    await tellThread(row, `given_up:${row.id}`, {
+      ...slackNoticeSaid(locale, { message: "mentionFailed" }),
+      locale,
+    });
   };
   // An approval wait's direct message whose person's place in the request's
   // private channels the reconciler's cached list could not tell goes only
@@ -485,7 +488,7 @@ export async function drainSlackOutbox(
       surfaceUserId: null,
       sessionId: null,
       sessionLinkId: null,
-      body,
+      body: { ...body, tells: "answer.withheld" },
       dedupeKey: `${reason}:${turnId}`,
     });
     return { kind: "failed", code: reason };
@@ -531,7 +534,7 @@ export async function drainSlackOutbox(
       sessionId: null,
       sessionLinkId: row.sessionLinkId,
       body: {
-        text: SLACK_NOTICE_MESSAGES[locale].continuesOnWeb,
+        ...slackNoticeSaid(locale, { message: "continuesOnWeb" }),
         locale,
         ...(link_url !== undefined && { link_url }),
       },

@@ -566,6 +566,7 @@ export function createPostgresMentionTurnRetries(
           sessionLinkId: null,
           sessionId: null,
           body: asWerftNotice({
+            tells: text,
             text: inBudgetTimeZone(
               slackNoticeText(locale, {
                 ...zeroNotice,

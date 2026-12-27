@@ -792,6 +792,7 @@ describe("tellSlackRequester", () => {
     );
     expect(told).toBe(true);
     const body = {
+      tells: "taskConnect" as const,
       text: SLACK_NOTICE_MESSAGES.en.taskConnect,
       locale: "en" as const,
       link_url,
@@ -804,7 +805,7 @@ describe("tellSlackRequester", () => {
         elements: [
           {
             type: "mrkdwn",
-            text: `ℹ️ ${slackOutboxText(body)}`,
+            text: `👉 ${slackOutboxText(body)}`,
             verbatim: true,
           },
         ],

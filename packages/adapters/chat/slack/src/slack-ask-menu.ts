@@ -3,10 +3,10 @@ import {
   SLACK_ASK_MENU_CALLBACKS,
   SLACK_EMOJI_ASK_VALUES,
   SLACK_FEATURES,
-  SLACK_NOTICE_MESSAGES,
   type SlackMessageActionPayload,
   type SlackNoticeMessage,
   slackAppCan,
+  slackNoticeSaid,
   type UserLocale,
 } from "@werft-ai/contracts";
 import type {
@@ -107,7 +107,7 @@ export function createAskMenuPress(
             // An answer to a press goes out as the app, whatever it asks for.
             ...slackOpenedWith(
               slackWerftNoticeEphemeral(
-                { text: SLACK_NOTICE_MESSAGES[locale][message], locale },
+                { ...slackNoticeSaid(locale, { message }), locale },
                 input.channelId,
               ),
               SLACK_WERFT_UNNAMED[locale],

@@ -10,8 +10,10 @@ import {
   SLACK_QUESTION_VIEW_CALLBACK,
   type SlackInteractionValue,
   type SlackQuestionViewMetadata,
+  type SlackSaid,
   slackCutOffWords,
   THREAD_POST_REQUEST_TOOL,
+  TURN_STORAGE_UNAVAILABLE_REASON,
   type UserLocale,
   writesToAgent,
 } from "@werft-ai/contracts";
@@ -30,6 +32,7 @@ import {
   type SlackPromptResult,
   slackSettledResult,
 } from "./slack-settled-result.ts";
+import { slackWerftSaid } from "./slack-werft-said.ts";
 
 /** A request a session waits on that a person can settle in its thread. */
 export type SlackPrompt =
@@ -439,7 +442,7 @@ export function slackOwnershipLostNotice(input: {
   continued?: boolean;
   gaveUp?: boolean;
   reachedOutside?: boolean;
-}): { text: string; blocks: unknown[] } {
+}): SlackSaid & { blocks: unknown[] } {
   const copy = SLACK_NOTICE_MESSAGES[input.locale];
   const own = slackCutOffWords(input.locale, input.reason);
   const value: SlackInteractionValue = {
@@ -472,10 +475,20 @@ export function slackOwnershipLostNotice(input: {
           input.locale === "ja" ? "" : " ",
         );
   const aside = input.continued ? copy.ownershipLostContinued : note;
+  const tells = input.continued
+    ? "ownershipLostContinued"
+    : input.gaveUp
+      ? "cutTurnGaveUp"
+      : own === undefined
+        ? "ownershipLost"
+        : input.reason === TURN_STORAGE_UNAVAILABLE_REASON
+          ? "storageUnavailable"
+          : "workerGone";
   return {
+    tells,
     text: note === "" ? said : `${said} ${note}`,
     blocks: [
-      { type: "section", text: plain(said) },
+      ...(slackWerftSaid(tells, escapeMrkdwn(said)) ?? []),
       ...(aside === "" ? [] : [{ type: "context", elements: [plain(aside)] }]),
       ...(elements.length === 0 ? [] : [{ type: "actions", elements }]),
     ],

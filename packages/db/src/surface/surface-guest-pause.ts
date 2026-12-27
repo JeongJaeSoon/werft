@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
 import {
   DEFAULT_USER_LOCALE,
-  SLACK_NOTICE_MESSAGES,
+  slackNoticeSaid,
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
-  asWerftNotice,
   type SurfaceBindingRecord,
   type SurfaceGuestPauseChannel,
   type SurfaceGuestPauseStore,
+  surfaceOutboxSaid,
 } from "@werft-ai/platform";
 import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { administers } from "../access-control/index.ts";
@@ -139,16 +139,18 @@ async function enqueueChannelLine(
       agentId: binding.agentId,
       slackAppId: to.slackAppId,
       installationId: binding.installationId,
-      kind: "channel_scope_notice",
+      ...surfaceOutboxSaid({
+        kind: "channel_scope_notice",
+        body: {
+          ...slackNoticeSaid(locale, { message: "agentAccountGuestPaused" }),
+          locale,
+        },
+      }),
       channelId: binding.channelId,
       threadTs: "",
       slackUserId: null,
       sessionId: null,
       sessionLinkId: null,
-      body: asWerftNotice({
-        text: SLACK_NOTICE_MESSAGES[locale].agentAccountGuestPaused,
-        locale,
-      }),
       dedupeKey: `agent-account-paused:${binding.agentId}:${binding.id}:${binding.pausedAt.toISOString()}`,
     })
     .onConflictDoNothing({ target: slackOutbox.dedupeKey });
@@ -213,29 +215,32 @@ async function enqueueAdminDms(
       admins.map((admin) => {
         const locale =
           (admin.locale as UserLocale | null) ?? DEFAULT_USER_LOCALE;
-        const said = SLACK_NOTICE_MESSAGES[locale];
         return {
           id: randomUUID(),
           workspaceId: binding.workspaceId,
           agentId: binding.agentId,
           slackAppId: admin.slackAppId,
           installationId: binding.installationId,
-          kind: "agent_admin_dm" as const,
+          ...surfaceOutboxSaid({
+            kind: "agent_admin_dm",
+            body: {
+              ...slackNoticeSaid(locale, {
+                message:
+                  what === "paused"
+                    ? "agentAccountGuestPausedAdmin"
+                    : "agentAccountGuestsLeftAdmin",
+              }),
+              locale,
+              // The channel's settings say it is paused, not that it need not be.
+              ...(what === "left" && { under_stop: "goes" as const }),
+              channels_agent_id: binding.agentId,
+            },
+          }),
           channelId: admin.slackUserId,
           threadTs: "",
           slackUserId: null,
           sessionId: null,
           sessionLinkId: null,
-          body: {
-            text:
-              what === "paused"
-                ? said.agentAccountGuestPausedAdmin
-                : said.agentAccountGuestsLeftAdmin,
-            locale,
-            // The channel's settings say it is paused, not that it need not be.
-            ...(what === "left" && { under_stop: "goes" as const }),
-            channels_agent_id: binding.agentId,
-          },
           // `agentAdminDmHolds` reads the person from the key's third part.
           dedupeKey: `agent-account-${what}:${binding.agentId}:${admin.userId}:${binding.id}:${binding.pausedAt.toISOString()}`,
         };

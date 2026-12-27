@@ -1,0 +1,25 @@
+import {
+  SLACK_NOTICE_SIGNS,
+  type SlackNoticeName,
+  slackNoticeShown,
+} from "@werft-ai/contracts";
+import { slackContextLine, slackTextSections } from "./slack-sections.ts";
+
+/**
+ * Escaped mrkdwn Werft says, as the notice it is: opened with its sign, in one
+ * grey line, or as a message when it is a person's turn. The guard reads it
+ * again, as the render joined it. The sign is in the blocks alone, for the
+ * post's text is what a screen reader says. A row from before notices had
+ * names is a note.
+ */
+export function slackWerftSaid(
+  tells: SlackNoticeName | undefined,
+  mrkdwn: string,
+  guard: (text: string) => string = (text) => text,
+): unknown[] | null {
+  const shown = tells === undefined ? null : slackNoticeShown(tells);
+  const text = guard(`${SLACK_NOTICE_SIGNS[shown?.sign ?? "note"]} ${mrkdwn}`);
+  const grey = shown?.look === "message" ? null : slackContextLine(text);
+  // Longer than a grey line holds, it goes as a message.
+  return grey === null ? slackTextSections(text) : [grey];
+}

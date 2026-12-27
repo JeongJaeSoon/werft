@@ -107,6 +107,28 @@ test("each writer of outbox rows past the store is one of these", () => {
   });
 });
 
+// `surfaceOutboxSaid` and a `SurfaceOutboxEntry` (`rowOf`) both make the row
+// name its notice; the store's own `enqueue` takes nothing but the latter.
+test("each row written past the store says which notice it is, but for one that says nothing new", () => {
+  const written = uses(/insert\(slackOutbox\)|INSERT INTO slack_outbox\b/g);
+  const said = uses(/\bsurfaceOutboxSaid\(|\browOf\(/g);
+  expect(
+    Object.fromEntries(
+      Object.entries(written)
+        .map(([path, rows]) => [path, rows - (said[path] ?? 0)] as const)
+        .filter(([, rows]) => rows > 0),
+    ),
+  ).toEqual({
+    // Told already, with no words: never sent.
+    [`${db}/channel-stop.ts`]: 3,
+    [`${db}/code-channel-stops.ts`]: 1,
+    [`${db}/silent-attached-turns.ts`]: 1,
+    // A row already written, again as it was.
+    [`${db}/code-channels.ts`]: 1,
+    [`${db}/slack-input-mirrors.ts`]: 1,
+  });
+});
+
 test("each call that writes in Slack is one of these", () => {
   expect(uses(DIRECT_SLACK_WRITE)).toEqual({
     // Alone to the person who wrote or pressed.

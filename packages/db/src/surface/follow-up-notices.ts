@@ -1,5 +1,6 @@
 import {
   DEFAULT_USER_LOCALE,
+  type SlackNoticeMessage,
   slackNoticeText,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -175,7 +176,7 @@ async function tell(
   followUp: Followed,
   line: FollowUpLine,
   said: {
-    message: Parameters<typeof slackNoticeText>[1]["message"];
+    message: SlackNoticeMessage;
     dedupeKey: string;
     /** The Slack user it calls; none when left out. */
     calls?: string | null;
@@ -211,6 +212,7 @@ async function tell(
     sessionLinkId: null,
     sessionId: null,
     body: asWerftNotice({
+      tells: said.message,
       text: said.calls ? `<@${said.calls}> ${text}` : text,
       locale,
       ...(said.calls ? { mention_user_ids: [said.calls] } : {}),

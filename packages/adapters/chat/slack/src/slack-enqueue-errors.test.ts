@@ -215,7 +215,7 @@ describe("a post that throws as it is queued", () => {
       appId: "app-1",
       kind: "failure_notice",
       surfaceUserId: null,
-      body: { text: "queued before" },
+      body: { text: "queued before", tells: "failed" },
       dedupeKey: "queued",
     });
     throwing.add("reply:b:1");

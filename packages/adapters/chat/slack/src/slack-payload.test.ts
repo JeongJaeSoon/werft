@@ -1193,6 +1193,7 @@ describe("Slack payload fixtures: what the drain sends", () => {
           kind: "conversation_reply",
           sessionId: null,
           body: asWerftNotice({
+            tells: "mentionRetrying",
             text: SLACK_NOTICE_MESSAGES.ko.mentionRetrying,
             locale: "ko",
           }),

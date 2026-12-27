@@ -236,6 +236,7 @@ test("a muted thread is told once that no one may answer, that work was not save
     await notices.enqueueNoApproverNotice(db, {
       sessionId: SESSION,
       requestId: "req-1",
+      tells: "noApprover",
       text: "no approver",
       locale: "ko",
     });

@@ -1,0 +1,100 @@
+import type { SlackNoticeName } from "@werft-ai/contracts";
+import type {
+  SURFACE_OUTBOX_KIND_TABLE,
+  SurfaceOutboxBody,
+  SurfaceOutboxKind,
+  SurfaceOutboxRow,
+} from "./surface-outbox-store.ts";
+
+export type SurfaceOutboxFrom = "agent" | "werft" | "person";
+
+type KindLooking<L extends "answer" | "notice"> = {
+  [K in SurfaceOutboxKind]: (typeof SURFACE_OUTBOX_KIND_TABLE)[K]["look"] extends L
+    ? K
+    : never;
+}[SurfaceOutboxKind];
+
+/**
+ * Whose name and face a kind goes out under, for each that looks like an
+ * answer; one that looks like a notice is always Werft's.
+ */
+const ANSWER_FROM = {
+  instruction: "person",
+  reply: "agent",
+  input_notice: "werft",
+  welcome: "agent",
+  input_mirror: "person",
+  progress: "agent",
+  reaction: "agent",
+  conversation_reply: "agent",
+  task_proposal: "agent",
+  routine_proposal: "agent",
+  channel_introduction: "agent",
+  publish_notice: "werft",
+  publish_dm: "werft",
+  look_around_post: "agent",
+  look_around_proposal: "agent",
+  thread_post: "agent",
+  file_post: "agent",
+} as const satisfies Record<KindLooking<"answer">, SurfaceOutboxFrom>;
+
+const answerFrom: Partial<Record<SurfaceOutboxKind, SurfaceOutboxFrom>> =
+  ANSWER_FROM;
+
+/** Whose name and face a row goes out under. */
+export function surfaceOutboxFrom(row: {
+  kind: SurfaceOutboxKind;
+  body: Pick<SurfaceOutboxBody, "look" | "from">;
+}): SurfaceOutboxFrom {
+  if (row.body.from !== undefined) return row.body.from;
+  if (row.body.look === "notice") return "werft";
+  return answerFrom[row.kind] ?? "werft";
+}
+
+/** The kinds that are Werft's unless a row of theirs says otherwise. */
+export type SurfaceOutboxWerftKind =
+  | KindLooking<"notice">
+  | {
+      [K in keyof typeof ANSWER_FROM]: (typeof ANSWER_FROM)[K] extends "werft"
+        ? K
+        : never;
+    }[keyof typeof ANSWER_FROM];
+
+/** The body of a line Werft itself says, shown as a notice whatever its kind. */
+export function asWerftNotice<
+  B extends SurfaceOutboxBody & { tells: SlackNoticeName },
+>(body: B): B & { look: "notice" } {
+  return { ...body, look: "notice" };
+}
+
+/**
+ * What a new row may say: one of Werft's names the notice it is, and so who
+ * sees it and how it looks (`SLACK_NOTICE_KINDS`); one of the agent's or a
+ * person's names none.
+ */
+export type SurfaceOutboxSaid =
+  | {
+      kind: SurfaceOutboxKind;
+      body: SurfaceOutboxBody & { tells: SlackNoticeName; look: "notice" };
+    }
+  | {
+      kind: SurfaceOutboxWerftKind;
+      body: SurfaceOutboxBody &
+        (
+          | { tells: SlackNoticeName; from?: undefined }
+          | { from: "agent"; tells?: undefined }
+        );
+    }
+  | {
+      kind: Exclude<SurfaceOutboxKind, SurfaceOutboxWerftKind>;
+      body: SurfaceOutboxBody & { tells?: undefined; look?: undefined };
+    };
+
+/** The `kind` and `body` of a row written past `enqueue`, held to the same. */
+export const surfaceOutboxSaid = <S extends SurfaceOutboxSaid>(said: S): S =>
+  said;
+
+/** A row to write; one given up on goes nowhere, so it says nothing. */
+export type SurfaceOutboxEntry =
+  | (Omit<SurfaceOutboxRow, "kind" | "body"> & SurfaceOutboxSaid)
+  | (SurfaceOutboxRow & { givenUp: true });

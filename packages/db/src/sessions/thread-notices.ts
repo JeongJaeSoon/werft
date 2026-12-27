@@ -2,6 +2,7 @@ import {
   type ModelCutCause,
   type ReleaseUnappliedReason,
   type ReplacedBase,
+  type SlackNoticeName,
   type StashLeftOut,
   stoppedBackgroundCommands,
   stoppedForSeatHandover,
@@ -49,6 +50,7 @@ export type SessionThreadNotices = {
     input: {
       sessionId: string;
       requestId: string;
+      tells: SlackNoticeName;
       text: string;
       locale: UserLocale;
     },

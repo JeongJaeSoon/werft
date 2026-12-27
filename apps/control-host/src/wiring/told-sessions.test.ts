@@ -475,6 +475,7 @@ describe("[보안] a session told of another channel, in its thread", () => {
       );
       expect(rows.map(({ body }) => body)).toEqual([
         {
+          tells: "continuesOnWeb",
           text: SLACK_NOTICE_MESSAGES[locale].continuesOnWeb,
           locale,
           link_url: `https://werft.example/sessions/${at.session}`,

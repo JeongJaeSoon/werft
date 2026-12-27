@@ -4,7 +4,7 @@
 import { randomUUID } from "node:crypto";
 import {
   DEFAULT_USER_LOCALE,
-  slackNoticeText,
+  slackNoticeSaid,
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
@@ -255,7 +255,7 @@ export async function removeMentionLines(
           sessionId: null,
           body: {
             ...asWerftNotice({
-              text: slackNoticeText(locale ?? DEFAULT_USER_LOCALE, {
+              ...slackNoticeSaid(locale ?? DEFAULT_USER_LOCALE, {
                 message: "mentionExpiredShort",
               }),
               locale: locale ?? DEFAULT_USER_LOCALE,
@@ -351,7 +351,7 @@ export async function closeProgressLines(
           sessionLinkId: null,
           sessionId: null,
           body: asWerftNotice({
-            text: slackNoticeText(locale, { message: "mentionMuted" }),
+            ...slackNoticeSaid(locale, { message: "mentionMuted" }),
             locale,
           }),
           progressKey: line.edits,

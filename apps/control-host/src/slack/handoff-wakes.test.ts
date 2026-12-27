@@ -887,7 +887,7 @@ describe("a stop reaches the work handed on from a thread", () => {
     surfaceUserId: null,
     sessionId: null,
     sessionLinkId: null,
-    body: { text: "Stopped." },
+    body: { tells: "workStopped" as const, text: "Stopped." },
     dedupeKey: onceKey,
   });
 

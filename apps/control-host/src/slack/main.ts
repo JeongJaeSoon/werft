@@ -2,8 +2,8 @@ import {
   type ConversationTurnId,
   DEFAULT_USER_LOCALE,
   formatSurfaceRef,
-  SLACK_NOTICE_MESSAGES,
   type SlackNotice,
+  slackNoticeSaid,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
@@ -644,7 +644,7 @@ export async function tellSlackRequester(
           ? ""
           : task.thread.threadTs,
       ...slackWerftNoticeEphemeral(
-        { text: SLACK_NOTICE_MESSAGES[locale][message], locale, ...link },
+        { ...slackNoticeSaid(locale, { message }), locale, ...link },
         task.thread.channelId,
       ),
     });

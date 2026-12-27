@@ -1358,6 +1358,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
           "failure_notice",
           null,
           {
+            tells: message,
             text: SLACK_NOTICE_MESSAGES[locale][message],
             locale,
             under_stop: "goes",
@@ -3218,9 +3219,13 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         .update(sessionLinks)
         .set({ closedAt: new Date(), closedReason: "completed" });
       // Within the day, the key is a follow-up's alone.
-      expect(await outbox.enqueue({ ...late, kind: "failure_notice" })).toBe(
-        "link_closed",
-      );
+      expect(
+        await outbox.enqueue({
+          ...late,
+          kind: "failure_notice",
+          body: { tells: "outsideStopped", text: "late" },
+        }),
+      ).toBe("link_closed");
       await sayAfterTurn(sessionId, 1, [text("after")]);
       await outboxPass();
       await outboxPass();
@@ -4116,7 +4121,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
               elements: [
                 {
                   type: "mrkdwn",
-                  text: `ℹ️ ${SLACK_NOTICE_MESSAGES.en.connect}\n\n<${CONSOLE}/settings/linked-accounts|${SLACK_OUTBOX_MESSAGES.en.link}>`,
+                  text: `👉 ${SLACK_NOTICE_MESSAGES.en.connect}\n\n<${CONSOLE}/settings/linked-accounts|${SLACK_OUTBOX_MESSAGES.en.link}>`,
                   verbatim: true,
                 },
               ],
@@ -6623,7 +6628,7 @@ describe.each(ENGINES)("closing a closed session's link on %s", (engine) => {
       surfaceUserId: null,
       sessionId,
       sessionLinkId: link.id,
-      body: { text: "late" },
+      body: { tells: "outsideStopped" as const, text: "late" },
     };
     expect(await outbox.enqueue({ ...entry, dedupeKey: "late:1" })).toBe(
       "link_closed",
@@ -9083,14 +9088,15 @@ describe.each(ENGINES)("a DM's thread on %s", (engine) => {
       agentId: fixture.agentId,
       appId: fixture.slackAppId,
       installationId: link.installationId,
-      kind,
       channelId: DM,
       threadTs,
       surfaceUserId: null,
       sessionId,
       sessionLinkId: link.id,
-      body: { text: "x" },
       dedupeKey: `dm-top:${kind}:${threadTs}`,
+      ...(kind === "reply"
+        ? { kind, body: { text: "x" } }
+        : { kind, body: { tells: "outsideStopped" as const, text: "x" } }),
     });
     const outbox = createPostgresSlackOutboxStore(db);
     for (const kind of ["reply", "failure_notice", "notice"] as const) {

@@ -3,6 +3,7 @@ import {
   type SessionId,
   type SlackNotice,
   type SlackNoticeMessage,
+  type SlackNoticePart,
   slackUserKindOf,
   type WorkspaceId,
 } from "@werft-ai/contracts";
@@ -520,7 +521,7 @@ async function restartOf(
     ...item,
     target: item.type === "wait" ? item.target : null,
   }));
-  const more: SlackNotice[] = [];
+  const more: SlackNoticePart[] = [];
   if (went.interrupted) more.push({ message: "restartStoppedTurn" });
   // The line of a task it closed says so of them itself.
   if (went.cancelled > 0 && !went.closed) {

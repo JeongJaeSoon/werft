@@ -1,7 +1,7 @@
 import {
   DEFAULT_USER_LOCALE,
   isChannelThread,
-  slackNoticeText,
+  slackNoticeSaid,
 } from "@werft-ai/contracts";
 import {
   agentNameOf,
@@ -109,7 +109,7 @@ export function wireOwnAccountWork(deps: {
             userId: ask.requesterSlackUserId,
             threadTs: ask.threadTs,
             ...slackWerftNoticeEphemeral(
-              { text: slackNoticeText(locale, { message }), locale },
+              { ...slackNoticeSaid(locale, { message }), locale },
               ask.channelId,
             ),
           },

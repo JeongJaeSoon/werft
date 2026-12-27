@@ -1,11 +1,11 @@
 import {
   SLACK_EMOJI_ASK_NAMES,
   SLACK_INTERACTION_ACTIONS,
-  SLACK_NOTICE_MESSAGES,
   type SlackEmojiAsk,
   type SlackEmojiPickValue,
   type SlackEphemeralBlockActionsPayload,
   slackEmojiPickValueSchema,
+  slackNoticeSaid,
 } from "@werft-ai/contracts";
 import type { SurfaceInboundEventStore } from "@werft-ai/platform";
 import type { SlackBotApi } from "./slack-config-api.ts";
@@ -150,7 +150,7 @@ export function createEmojiPickPress(
       const locale = await host.localeOf(agentId, app, input);
       const pressed = { agentId, ...app, ...input, botToken, locale };
       const tell = (message: "noAgentHere" | "failed") =>
-        host.tell(pressed, SLACK_NOTICE_MESSAGES[locale][message]);
+        host.tell(pressed, slackNoticeSaid(locale, { message }));
       let result = "taken";
       try {
         const chosen = (

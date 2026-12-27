@@ -12,7 +12,7 @@ import {
   type ConversationTurnId,
   TASK_PROPOSAL_OPEN_FOR_MS,
 } from "@werft-ai/contracts";
-import type { SurfaceOutboxEntry } from "@werft-ai/platform";
+import type { SurfaceOutboxEntry, SurfaceOutboxRow } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { insertHiddenConversation } from "../conversations/hidden-conversation-rows.ts";
@@ -736,7 +736,7 @@ describe("a conversation turn's reply decision", () => {
       surfaceUserId: "U0PERSON",
       sessionLinkId: null,
       sessionId: null,
-      body: { text: "Write in a new thread." },
+      body: { tells: "writeInNewThread", text: "Write in a new thread." },
       dedupeKey: lineKey,
     });
     const claimed = await outbox().claim({ limit: 100, leaseMs: 60_000 });
@@ -819,7 +819,7 @@ describe("a conversation turn's reply decision", () => {
       surfaceUserId: "U0PERSON",
       sessionLinkId: null,
       sessionId: null,
-      body: { text: "A line of no turn." },
+      body: { tells: "statusIdle", text: "A line of no turn." },
       dedupeKey: lineKey,
     });
     const [line] = (
@@ -1161,7 +1161,14 @@ describe("the table's conversation_reply rule", () => {
   beforeEach(async () => {
     turnId = await turnOf({ threadTs: nextTs() });
   });
-  const entry = (over: Partial<SurfaceOutboxEntry>): SurfaceOutboxEntry => ({
+  const entry = (
+    over: Pick<
+      Partial<SurfaceOutboxRow>,
+      "threadTs" | "sessionId" | "conversationTurnId"
+    > & {
+      kind?: "conversation_reply" | "reply";
+    },
+  ): SurfaceOutboxEntry => ({
     workspaceId: WORKSPACE,
     agentId: AGENT,
     appId: SLACK_APP,

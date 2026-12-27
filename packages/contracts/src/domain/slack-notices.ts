@@ -15,6 +15,7 @@ import {
 } from "./budget.ts";
 import { AGENT_BUDGET_NOTICE_MESSAGES } from "./slack-budget-notices.ts";
 import { SLACK_CODE_CHANNEL_NOTICES } from "./slack-code-channel-notices.ts";
+import type { SlackNoticeMessage } from "./slack-notice-kinds.ts";
 import { SLACK_THREAD_NOTICES } from "./slack-thread-notices.ts";
 
 // What the person a Slack decision refused sees, only them and once per
@@ -544,10 +545,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "에이전트 계정 쓰기를 멈췄던 채널에서 게스트와 다른 조직 사람이 모두 나갔어요. 다시 켜려면 이 에이전트의 채널 설정에서 에이전트 계정을 켜세요",
 } as const;
 
-export type SlackNoticeMessage = keyof typeof SLACK_NOTICE_MESSAGES_KO;
+export type SlackNoticeWord = keyof typeof SLACK_NOTICE_MESSAGES_KO;
 
 export const SLACK_NOTICE_MESSAGES: Readonly<
-  Record<UserLocale, Readonly<Record<SlackNoticeMessage, string>>>
+  Record<UserLocale, Readonly<Record<SlackNoticeWord, string>>>
 > = {
   ko: SLACK_NOTICE_MESSAGES_KO,
   ja: {
@@ -1397,6 +1398,11 @@ export type SlackNotice = {
   link_url?: string;
 };
 
+/** Words said after a notice's own. */
+export type SlackNoticePart = Omit<SlackNotice, "message"> & {
+  message: SlackNoticeWord;
+};
+
 /**
  * The words of a cut-off turn's notice when its reason has words of its own:
  * what happened, and a note under it. Undefined for a lost lease's.
@@ -1430,10 +1436,7 @@ export function slackDateTime(at: Date): string {
 /** A notice's words in one language, its `{count}`, `{time}`, `{channel}` and `{admins}` filled in. */
 export function slackNoticeText(
   locale: UserLocale,
-  notice: Pick<
-    SlackNotice,
-    "message" | "count" | "time" | "admins" | "channel"
-  >,
+  notice: SlackNoticePart,
 ): string {
   let text = withNamedAdmins(
     SLACK_NOTICE_MESSAGES[locale][notice.message],

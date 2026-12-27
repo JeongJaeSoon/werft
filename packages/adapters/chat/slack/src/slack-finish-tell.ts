@@ -11,8 +11,8 @@ import type {
 import type { SlackChannelMembers } from "./slack-channel-members.ts";
 import type { SlackBotApi } from "./slack-config-api.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
-import { slackWerftNoticeLine } from "./slack-outbox-render.ts";
 import { slackPermalinkOf } from "./slack-permalink.ts";
+import { slackWerftSaid } from "./slack-werft-said.ts";
 
 /** Someone who asked, by an emoji, to be told of the end of a message's work. */
 export type SlackFinishTellDue = {
@@ -84,7 +84,8 @@ export async function sweepSlackFinishTells<
             )) ??
         slackMessageUrl(channelId, result.ts, result.threadTs ?? undefined);
       const words = SLACK_FINISHED_WORDS[locale];
-      const line = slackWerftNoticeLine(
+      const said = slackWerftSaid(
+        "emoji.finished",
         `${words.finished} <${url}|${words.link}>`,
       );
       const queued = await deps.outbox.enqueue({
@@ -105,7 +106,8 @@ export async function sweepSlackFinishTells<
             channel_id: channelId,
             ...(tell.sessionId === null ? {} : { session_id: tell.sessionId }),
           },
-          ...(line === null ? {} : { blocks: [line] }),
+          tells: "emoji.finished",
+          ...(said === null ? {} : { blocks: said }),
         },
         dedupeKey: finishDmKey(tell),
       });

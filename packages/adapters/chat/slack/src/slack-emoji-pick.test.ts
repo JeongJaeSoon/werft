@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import {
-  SLACK_NOTICE_MESSAGES,
   type SlackEphemeralBlockActionsPayload,
+  type SlackSaid,
+  slackNoticeSaid,
 } from "@werft-ai/contracts";
 import {
   createEmojiPickPress,
@@ -32,7 +33,7 @@ type Recorded = Parameters<SlackEmojiPicker["inbox"]["record"]>[0];
 let agents: (typeof candidate)[];
 let recorded: Recorded[];
 let removed: string[];
-let told: string[];
+let told: SlackSaid[];
 let handled: unknown[];
 let work: Promise<void>[];
 let recordError: Error | null;
@@ -52,8 +53,8 @@ const host = {
   defer: (run: () => Promise<void>) => void work.push(run()),
   botToken: () => Promise.resolve("held"),
   localeOf: () => Promise.resolve("en"),
-  tell: (_pressed: unknown, text: string) => {
-    told.push(text);
+  tell: (_pressed: unknown, said: SlackSaid) => {
+    told.push(said);
     return Promise.resolve();
   },
   failed: () => {},
@@ -139,7 +140,7 @@ describe("choosing the agent an emoji is for", () => {
       agents = now();
       await press(VALUE);
       expect(recorded).toEqual([]);
-      expect(told).toEqual([SLACK_NOTICE_MESSAGES.en.noAgentHere]);
+      expect(told).toEqual([slackNoticeSaid("en", { message: "noAgentHere" })]);
       expect(removed).toEqual([ADDRESS]);
       expect(handled).toEqual(["emoji_pick:gone"]);
     },
@@ -148,7 +149,7 @@ describe("choosing the agent an emoji is for", () => {
   test("a choice that was not kept leaves the question to press again", async () => {
     recordError = new Error("storage");
     await press(VALUE);
-    expect(told).toEqual([SLACK_NOTICE_MESSAGES.en.failed]);
+    expect(told).toEqual([slackNoticeSaid("en", { message: "failed" })]);
     expect(removed).toEqual([]);
   });
 

@@ -12,6 +12,7 @@ import type {
   SessionRefusedLimit,
   SlackEmojiAsk,
   SlackMirrorCorrelationId,
+  SlackNoticeName,
   SlackNoticeVersion,
   TaskProposalId,
   TaskProposalState,
@@ -32,6 +33,7 @@ import type {
 import type { SurfaceThreadStatusStore } from "../surface/ports/surface-thread-status-store.ts";
 import type { SurfaceToldPlace } from "../surface/ports/told-place.ts";
 import type { SurfaceCardWait } from "../waits/ports/wait-list-store.ts";
+import type { SurfaceOutboxEntry } from "./surface-outbox-said.ts";
 
 /**
  * What a posted card is redrawn from: its row's language and link, the
@@ -221,176 +223,40 @@ export type SurfaceOutboxKind = (typeof SURFACE_OUTBOX_KIND_VALUES)[number];
  * `notice`, Werft's own line, shown as one small grey line with no AI line;
  * `answer`, shown as the agent's message (a card keeps its own blocks either
  * way). A row's body can turn a single line of an `answer` kind to `notice`
- * (`asWerftNotice`). `from`: whose name and face it goes out under; a line
- * that looks like a notice is always Werft's. A new kind has to say all four.
+ * (`asWerftNotice`). A new kind has to say all three.
  */
 export const SURFACE_OUTBOX_KIND_TABLE = {
-  instruction: {
-    send: "direct",
-    aiLabelled: false,
-    look: "answer",
-    from: "person",
-  },
-  reply: { send: "direct", aiLabelled: true, look: "answer", from: "agent" },
-  notice: { send: "notify", aiLabelled: true, look: "notice", from: "werft" },
-  failure_notice: {
-    send: "notify",
-    aiLabelled: true,
-    look: "notice",
-    from: "werft",
-  },
-  input_notice: {
-    send: "decision",
-    aiLabelled: true,
-    look: "answer",
-    from: "werft",
-  },
-  welcome: { send: "direct", aiLabelled: true, look: "answer", from: "agent" },
-  action_notice: {
-    send: "notify",
-    aiLabelled: true,
-    look: "notice",
-    from: "werft",
-  },
-  model_notice: {
-    send: "notify",
-    aiLabelled: true,
-    look: "notice",
-    from: "werft",
-  },
-  input_mirror: {
-    send: "direct",
-    aiLabelled: false,
-    look: "answer",
-    from: "person",
-  },
-  channel_notice: {
-    send: "direct",
-    aiLabelled: true,
-    look: "notice",
-    from: "werft",
-  },
-  progress: { send: "direct", aiLabelled: true, look: "answer", from: "agent" },
-  reaction: {
-    send: "direct",
-    aiLabelled: false,
-    look: "answer",
-    from: "agent",
-  },
-  conversation_reply: {
-    send: "direct",
-    aiLabelled: true,
-    look: "answer",
-    from: "agent",
-  },
-  emergency_stop_notice: {
-    send: "direct",
-    aiLabelled: true,
-    look: "notice",
-    from: "werft",
-  },
-  approval_dm: {
-    send: "notify",
-    aiLabelled: true,
-    look: "notice",
-    from: "werft",
-  },
-  task_proposal: {
-    send: "direct",
-    aiLabelled: true,
-    look: "answer",
-    from: "agent",
-  },
-  routine_notice: {
-    send: "direct",
-    aiLabelled: false,
-    look: "notice",
-    from: "werft",
-  },
-  routine_proposal: {
-    send: "direct",
-    aiLabelled: true,
-    look: "answer",
-    from: "agent",
-  },
-  channel_introduction: {
-    send: "direct",
-    aiLabelled: true,
-    look: "answer",
-    from: "agent",
-  },
-  publish_notice: {
-    send: "direct",
-    aiLabelled: true,
-    look: "answer",
-    from: "werft",
-  },
-  channel_scope_notice: {
-    send: "direct",
-    aiLabelled: true,
-    look: "notice",
-    from: "werft",
-  },
-  agent_admin_dm: {
-    send: "notify",
-    aiLabelled: false,
-    look: "notice",
-    from: "werft",
-  },
-  listen_change: {
-    send: "direct",
-    aiLabelled: false,
-    look: "notice",
-    from: "werft",
-  },
-  publish_dm: {
-    send: "direct",
-    aiLabelled: true,
-    look: "answer",
-    from: "werft",
-  },
-  look_around_post: {
-    send: "direct",
-    aiLabelled: true,
-    look: "answer",
-    from: "agent",
-  },
-  look_around_proposal: {
-    send: "direct",
-    aiLabelled: true,
-    look: "answer",
-    from: "agent",
-  },
-  budget_notice: {
-    send: "direct",
-    aiLabelled: false,
-    look: "notice",
-    from: "werft",
-  },
-  finish_dm: {
-    send: "direct",
-    aiLabelled: false,
-    look: "notice",
-    from: "werft",
-  },
-  thread_post: {
-    send: "direct",
-    aiLabelled: true,
-    look: "answer",
-    from: "agent",
-  },
-  handoff_line: {
-    send: "direct",
-    aiLabelled: false,
-    look: "notice",
-    from: "werft",
-  },
-  file_post: {
-    send: "direct",
-    aiLabelled: false,
-    look: "answer",
-    from: "agent",
-  },
+  instruction: { send: "direct", aiLabelled: false, look: "answer" },
+  reply: { send: "direct", aiLabelled: true, look: "answer" },
+  notice: { send: "notify", aiLabelled: true, look: "notice" },
+  failure_notice: { send: "notify", aiLabelled: true, look: "notice" },
+  input_notice: { send: "decision", aiLabelled: true, look: "answer" },
+  welcome: { send: "direct", aiLabelled: true, look: "answer" },
+  action_notice: { send: "notify", aiLabelled: true, look: "notice" },
+  model_notice: { send: "notify", aiLabelled: true, look: "notice" },
+  input_mirror: { send: "direct", aiLabelled: false, look: "answer" },
+  channel_notice: { send: "direct", aiLabelled: true, look: "notice" },
+  progress: { send: "direct", aiLabelled: true, look: "answer" },
+  reaction: { send: "direct", aiLabelled: false, look: "answer" },
+  conversation_reply: { send: "direct", aiLabelled: true, look: "answer" },
+  emergency_stop_notice: { send: "direct", aiLabelled: true, look: "notice" },
+  approval_dm: { send: "notify", aiLabelled: true, look: "notice" },
+  task_proposal: { send: "direct", aiLabelled: true, look: "answer" },
+  routine_notice: { send: "direct", aiLabelled: false, look: "notice" },
+  routine_proposal: { send: "direct", aiLabelled: true, look: "answer" },
+  channel_introduction: { send: "direct", aiLabelled: true, look: "answer" },
+  publish_notice: { send: "direct", aiLabelled: true, look: "answer" },
+  channel_scope_notice: { send: "direct", aiLabelled: true, look: "notice" },
+  agent_admin_dm: { send: "notify", aiLabelled: false, look: "notice" },
+  listen_change: { send: "direct", aiLabelled: false, look: "notice" },
+  publish_dm: { send: "direct", aiLabelled: true, look: "answer" },
+  look_around_post: { send: "direct", aiLabelled: true, look: "answer" },
+  look_around_proposal: { send: "direct", aiLabelled: true, look: "answer" },
+  budget_notice: { send: "direct", aiLabelled: false, look: "notice" },
+  finish_dm: { send: "direct", aiLabelled: false, look: "notice" },
+  thread_post: { send: "direct", aiLabelled: true, look: "answer" },
+  handoff_line: { send: "direct", aiLabelled: false, look: "notice" },
+  file_post: { send: "direct", aiLabelled: false, look: "answer" },
 } as const satisfies SurfaceOutboxKindTable;
 
 /** Every kind's row of the table; a kind missing any column does not compile. */
@@ -399,26 +265,11 @@ export type SurfaceOutboxKindTable = Record<
   {
     send: "notify" | "decision" | "direct";
     aiLabelled: boolean;
-  } & (
-    | { look: "notice"; from: "werft" }
-    | { look: "answer"; from: SurfaceOutboxFrom }
-  )
+    look: SurfaceOutboxLook;
+  }
 >;
 
 export type SurfaceOutboxLook = "answer" | "notice";
-
-export type SurfaceOutboxFrom = "agent" | "werft" | "person";
-
-/** Whose name and face a row goes out under. */
-export function surfaceOutboxFrom(row: {
-  kind: SurfaceOutboxKind;
-  body: Pick<SurfaceOutboxBody, "look" | "from">;
-}): SurfaceOutboxFrom {
-  if (row.body.from !== undefined) return row.body.from;
-  return row.body.look === "notice"
-    ? "werft"
-    : SURFACE_OUTBOX_KIND_TABLE[row.kind].from;
-}
 
 /** How a row is shown: its body's mark, else its kind's. */
 export function surfaceOutboxLook(row: {
@@ -426,13 +277,6 @@ export function surfaceOutboxLook(row: {
   body: Pick<SurfaceOutboxBody, "look">;
 }): SurfaceOutboxLook {
   return row.body.look ?? SURFACE_OUTBOX_KIND_TABLE[row.kind].look;
-}
-
-/** The body of a line Werft itself says, shown as a notice whatever its kind. */
-export function asWerftNotice<B extends SurfaceOutboxBody>(
-  body: B,
-): B & { look: "notice" } {
-  return { ...body, look: "notice" };
 }
 
 type SurfaceOutboxSend =
@@ -563,9 +407,11 @@ export type SurfaceOutboxBody = {
   /** Block Kit, shown in place of `text`, which stays the notification. */
   blocks?: unknown[];
   /** A line of Werft's own in a kind that is otherwise the agent's words. */
-  look?: "notice";
+  look?: "notice" | undefined;
   /** The agent's own question, in a kind whose other cards are Werft's. */
-  from?: "agent";
+  from?: "agent" | undefined;
+  /** The notice a row of Werft's is; rows from before it have none. */
+  tells?: SlackNoticeName | undefined;
   /**
    * On a line of Werft's own (`surfaceOutboxLook` `notice`): an emergency stop
    * of its agent or workspace does not end it. `goes`: the one answer to what
@@ -736,7 +582,8 @@ export type SurfaceOutboxBody = {
   };
 };
 
-export type SurfaceOutboxEntry = {
+/** A row as it is read; `SurfaceOutboxEntry` is one to write. */
+export type SurfaceOutboxRow = {
   workspaceId: string;
   agentId: string;
   appId: string;
@@ -804,7 +651,7 @@ export type SurfaceConversationScope = {
   channelId: string | null;
 };
 
-export type SurfaceOutboxClaim = SurfaceOutboxEntry &
+export type SurfaceOutboxClaim = SurfaceOutboxRow &
   SurfaceOutboxFence & {
     /** Null or absent for a session told of its own channel alone. */
     told?: SurfaceToldPlace | null;
@@ -866,7 +713,7 @@ export type SurfaceOutboxBegun = SurfaceOutboxPostedAs & {
 };
 
 /** A row the lease ran out on mid-send, now `uncertain`. */
-export type SurfaceOutboxLost = SurfaceOutboxEntry & { id: string };
+export type SurfaceOutboxLost = SurfaceOutboxRow & { id: string };
 
 /**
  * Where a linked session's turns answer: the link's thread. `locale`: that

@@ -957,6 +957,7 @@ test("the line to call again is the try's one last line, keyed as its answer wou
     {
       dedupe_key: `conversation_reply:${waited}`,
       body: {
+        tells: "mentionExpired",
         text: SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE].mentionExpired,
         locale: DEFAULT_USER_LOCALE,
         look: "notice",

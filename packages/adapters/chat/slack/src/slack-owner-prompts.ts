@@ -11,6 +11,7 @@ import {
   type SlackEnqueueEach,
 } from "./slack-enqueue-each.ts";
 import { sessionUrl, slackOutboxGuard } from "./slack-outbox-render.ts";
+import { slackPromptSays } from "./slack-prompt-said.ts";
 import { slackPromptMessage } from "./slack-prompts.ts";
 import { slackThreadPostCard } from "./slack-thread-post-card.ts";
 
@@ -48,13 +49,14 @@ export function enqueueSlackOwnerPrompts(deps: {
     });
     const prompt = { ...due.prompt, sessionId: due.sessionId };
     const linkUrl = link_url === undefined ? {} : { linkUrl: link_url };
+    const post = slackThreadPostCard(prompt, {
+      locale,
+      hold: due.hold,
+      ...linkUrl,
+      guard,
+    });
     const message =
-      slackThreadPostCard(prompt, {
-        locale,
-        hold: due.hold,
-        ...linkUrl,
-        guard,
-      }) ??
+      post ??
       slackPromptMessage(prompt, {
         locale,
         requesterSlackUserId: due.requesterSlackUserId,
@@ -75,7 +77,7 @@ export function enqueueSlackOwnerPrompts(deps: {
         text: message.text,
         locale,
         blocks: message.blocks,
-        ...(prompt.kind === "question" ? { from: "agent" as const } : {}),
+        ...slackPromptSays(prompt, post === null ? undefined : "account.hold"),
       },
       sources: due.sources,
       sourcesTurn: due.sourcesTurn,

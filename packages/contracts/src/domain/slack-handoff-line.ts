@@ -3,6 +3,7 @@ import type {
   HandoffFailure,
   HandoffMessageKind,
 } from "../handoffs/handoff-words.ts";
+import type { SlackNoticeName } from "./slack-notice-kinds.ts";
 
 /** Whom the work of a line waits for, or how it ended. */
 export type HandoffLineStanding =
@@ -260,6 +261,22 @@ export function handoffStandingText(
     agents: handoffLineAgents(locale, agents),
     person: person ?? words.someone,
   });
+}
+
+/** The notice the line is, by how its work stands. */
+export function handoffLineTells(
+  standing: HandoffLineStanding,
+): SlackNoticeName {
+  switch (standing) {
+    case "done":
+      return "handoff.done";
+    case "failed":
+      return "handoff.not_done";
+    case "stopped":
+      return "handoff.stopped";
+    default:
+      return "handoff.under_way";
+  }
 }
 
 /** The line's first words: how the work stands, and how much was said. */

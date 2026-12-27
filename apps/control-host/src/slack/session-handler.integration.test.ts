@@ -8153,6 +8153,7 @@ describe.each(ENGINES)(
             "D0OWNER",
             "100.000100",
             {
+              tells: "threadMovedOn",
               text: en.threadMovedOn,
               locale: "en",
               under_stop: "goes",
@@ -8186,6 +8187,7 @@ describe.each(ENGINES)(
             "D0OWNER",
             "100.000100",
             {
+              tells: "threadMovedOnAlone",
               text: en.threadMovedOnAlone,
               locale: "en",
               under_stop: "goes",

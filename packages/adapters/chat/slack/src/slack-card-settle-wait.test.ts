@@ -88,11 +88,11 @@ async function settleWith(
 
 describe("the line of a wait in the card settle pass", () => {
   test.each([
-    ["done", "PR #412의 CI 기다리기가 끝났어요."],
-    ["cancelled_by_person", "PR #412의 CI 기다리기를 껐어요."],
+    ["done", "PR #412의 CI 기다리기가 끝났어요.", "ℹ️"],
+    ["cancelled_by_person", "PR #412의 CI 기다리기를 껐어요.", "✅"],
   ] as const)(
     "once the wait ended as %s, the same post says so, with no button",
-    async (endReason, text) => {
+    async (endReason, text, sign) => {
       expect(await settleWith(endReason)).toEqual([
         [
           "updateMessage",
@@ -106,7 +106,7 @@ describe("the line of a wait in the card settle pass", () => {
                 elements: [
                   {
                     type: "mrkdwn",
-                    text: `ℹ️ ${text}`,
+                    text: `${sign} ${text}`,
                     verbatim: true,
                   },
                 ],

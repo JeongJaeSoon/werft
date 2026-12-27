@@ -3,12 +3,9 @@ import {
   listenUndoneText,
   type UserLocale,
 } from "@werft-ai/contracts";
-import {
-  slackOutboxGuard,
-  slackOutboxText,
-  slackWerftNoticeLine,
-} from "./slack-outbox-render.ts";
-import { slackContextLine, slackTextSections } from "./slack-sections.ts";
+import { slackOutboxGuard, slackOutboxText } from "./slack-outbox-render.ts";
+import { slackContextLine } from "./slack-sections.ts";
+import { slackWerftSaid } from "./slack-werft-said.ts";
 
 /**
  * The line a channel's "only when mentioned" change left, once it is changed
@@ -31,7 +28,7 @@ export function slackListenUndone(input: {
     { text: input.line.text, locale, mention_user_ids },
     guard,
   );
-  const said = slackWerftNoticeLine(text, guard);
+  const said = slackWerftSaid("listenChanged", text, guard);
   const undone = slackContextLine(
     slackOutboxText(
       {
@@ -47,9 +44,6 @@ export function slackListenUndone(input: {
   );
   return {
     text,
-    blocks: [
-      ...(said === null ? (slackTextSections(text) ?? []) : [said]),
-      ...(undone === null ? [] : [undone]),
-    ],
+    blocks: [...(said ?? []), ...(undone === null ? [] : [undone])],
   };
 }

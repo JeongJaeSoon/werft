@@ -54,7 +54,7 @@ const press = createWorkPress(
   },
   {
     admit: async () => (refused === null ? { caller } : { refused }),
-    tell: async (to, text) => {
+    tell: async (to, { text }) => {
       told.push({ to: to.userId, text });
     },
     newRequestId: () => `request-${++requests}`,
@@ -151,7 +151,7 @@ describe("[Move to a code channel] on a progress message", () => {
       },
       {
         admit: async () => (refused === null ? { caller } : { refused }),
-        tell: async (to, text) => {
+        tell: async (to, { text }) => {
           told.push({ to: to.userId, text });
         },
         newRequestId: () => "request",

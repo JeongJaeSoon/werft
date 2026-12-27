@@ -209,6 +209,10 @@ export async function postSlackSentFiles(
           // Not the session's words, so it is not held as they are.
           sessionId: null,
           body: {
+            tells:
+              by.unsent + by.unsure > 0
+                ? "answer.files_left_out"
+                : "answer.files_on_web",
             text: (["shared", "unsent", "unsure"] as const)
               .flatMap((as) => (by[as] === 0 ? [] : [says[as](by[as])]))
               .join("\n"),

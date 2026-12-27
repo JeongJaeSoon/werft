@@ -75,7 +75,7 @@
           {
             "elements": [
               {
-                "text": "ℹ️ 지금 답하지 못했어요. 다시 해 볼게요",
+                "text": "⏳ 지금 답하지 못했어요. 다시 해 볼게요",
                 "type": "mrkdwn",
                 "verbatim": true
               }
@@ -580,6 +580,7 @@
         "body": {
           "link_url": "https://console.example/sessions/019a0000-0000-7000-8000-0000000000a5",
           "locale": "en",
+          "tells": "answer.unconfirmed",
           "text": "We couldn't confirm the answer was sent. Check it on the web"
         },
         "channelId": "C0OPS",

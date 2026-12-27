@@ -217,7 +217,7 @@ describe("a row the guard empties by its cap", () => {
         elements: [
           {
             type: "mrkdwn",
-            text: `ℹ️ ${DONE}`,
+            text: `✅ ${DONE}`,
             verbatim: true,
           },
         ],

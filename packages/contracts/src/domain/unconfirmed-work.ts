@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { UserLocale } from "../access-control/auth.ts";
+import type { SlackNoticeName } from "./slack-notice-kinds.ts";
 
 /**
  * Work a session was doing outside Werft as it ended, whose result nobody
@@ -56,6 +57,15 @@ export const ENDING_CAUSE_VALUES = [
   "saves_failing",
 ] as const;
 export type EndingCause = (typeof ENDING_CAUSE_VALUES)[number];
+
+/** The Slack notice each cause's direct message is. */
+export const ENDING_TELLS = {
+  closed: "ending.closed",
+  wait_expired: "ending.expired",
+  cut_off: "ending.cut_off",
+  handed_cut_off: "ending.cut_off",
+  saves_failing: "ending.failing",
+} as const satisfies Record<EndingCause, SlackNoticeName>;
 
 type EndingNotice = {
   cause: EndingCause;

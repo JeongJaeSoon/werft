@@ -2,13 +2,14 @@ import { randomUUID } from "node:crypto";
 import {
   DEFAULT_USER_LOCALE,
   type McpRefusal,
-  slackMcpRefusalText,
+  slackMcpRefusalSaid,
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
   type McpRefusedResult,
   mcpRefusalTold,
   mcpRefusedForAccount,
+  surfaceOutboxSaid,
 } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
 import { takesOwnAccount } from "../extensions/index.ts";
@@ -137,13 +138,15 @@ export function tellMcpRefusal(
         agentId: to.agentId,
         slackAppId: to.slackAppId,
         installationId: to.installationId,
-        kind: direct ? "failure_notice" : "notice",
+        ...surfaceOutboxSaid({
+          kind: direct ? "failure_notice" : "notice",
+          body: { ...slackMcpRefusalSaid(locale, told), locale },
+        }),
         channelId: to.channelId,
         threadTs: to.threadTs,
         slackUserId: direct ? null : to.slackUserId,
         sessionId,
         sessionLinkId: to.linkId,
-        body: { text: slackMcpRefusalText(locale, told), locale },
         dedupeKey: `mcp_refused:${sessionId}:${turn}:${told.server}:${told.reason}`,
       })
       .onConflictDoNothing({ target: slackOutbox.dedupeKey })

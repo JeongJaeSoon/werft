@@ -135,7 +135,7 @@ async function enqueue() {
       surfaceUserId: null,
       sessionId: null,
       sessionLinkId: null,
-      body: { text: String(said(target)) },
+      body: { tells: "budgetAlert80", text: String(said(target)) },
       dedupeKey: `budget-alert:${target.accountId}:${said(target)}`,
     });
   }

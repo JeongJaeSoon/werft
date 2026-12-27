@@ -62,7 +62,7 @@ async function sessionIn(
   return sessionId;
 }
 
-function entryOf(sessionId: string | null): SurfaceOutboxEntry {
+function entryOf(sessionId: string | null) {
   return {
     workspaceId: WORKSPACE,
     agentId: AGENT,
@@ -74,9 +74,9 @@ function entryOf(sessionId: string | null): SurfaceOutboxEntry {
     surfaceUserId: null,
     sessionId,
     sessionLinkId: null,
-    body: { text: "Done." },
+    body: { tells: "session.seat_stopped", text: "Done." },
     dedupeKey: crypto.randomUUID(),
-  };
+  } satisfies SurfaceOutboxEntry;
 }
 
 // A session's row goes to its link's thread: the claim takes it there.
@@ -157,7 +157,7 @@ describe("a card's conversation scope", () => {
         kind: "input_notice",
         channelId: "C0ROOM",
         threadTs: "1.0",
-        body: { text: "card", blocks: [] },
+        body: { tells: "request.permission", text: "card", blocks: [] },
       }),
     ).toBe("enqueued");
     await client.exec(

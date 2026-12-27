@@ -1,8 +1,4 @@
-import {
-  DEFAULT_USER_LOCALE,
-  SLACK_NOTICE_MESSAGES,
-  slackNoticeText,
-} from "@werft-ai/contracts";
+import { DEFAULT_USER_LOCALE, slackNoticeSaid } from "@werft-ai/contracts";
 import {
   agentNameOf,
   createPostgresAgentStore,
@@ -153,7 +149,7 @@ export function slackTaskProposalStarter(
         userId: press.slackUserId,
         threadTs: press.threadTs,
         ...slackWerftNoticeEphemeral(
-          { text: slackNoticeText(locale, notice), locale, ...link },
+          { ...slackNoticeSaid(locale, notice), locale, ...link },
           press.channelId,
         ),
       });
@@ -341,7 +337,9 @@ export function slackTaskProposalStarter(
               threadTs: "",
               ...slackWerftNoticeEphemeral(
                 {
-                  text: SLACK_NOTICE_MESSAGES[locale].lookAroundStartPost,
+                  ...slackNoticeSaid(locale, {
+                    message: "lookAroundStartPost",
+                  }),
                   locale,
                 },
                 proposal.thread.channelId,

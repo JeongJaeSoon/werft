@@ -33,7 +33,6 @@ import {
   sessionUrl,
   slackOutboxFoot,
   slackOutboxGuard,
-  slackWerftNoticeLine,
 } from "./slack-outbox-render.ts";
 import type { SlackPostFootReader } from "./slack-post-foot.ts";
 import { withPromptExpiry } from "./slack-prompt-expiry.ts";
@@ -55,6 +54,7 @@ import {
   slackStartedTaskProposalMessage,
 } from "./slack-task-proposal.ts";
 import { slackWaitArmedBlocks } from "./slack-wait-notice.ts";
+import { slackWerftSaid } from "./slack-werft-said.ts";
 
 /** The cards that are the agent's own words; the others are Werft's. */
 const AGENT_CARD =
@@ -178,7 +178,8 @@ async function drawChoice(
         blocks: slackWaitArmedBlocks({
           locale,
           waitId: claim.body.wait_id,
-          line: slackWerftNoticeLine(text),
+          said:
+            slackWerftSaid(stopped ? "wait.held" : "wait.armed", text) ?? [],
         }),
       };
     }
@@ -186,7 +187,13 @@ async function drawChoice(
     return {
       rendered: "done",
       text,
-      blocks: [slackWerftNoticeLine(text)],
+      blocks:
+        slackWerftSaid(
+          wait.endReason === "cancelled_by_person"
+            ? "wait.turned_off"
+            : "wait.already_ended",
+          text,
+        ) ?? [],
     };
   }
   // A routine draft's card loses its [Start] once its proposal expired or

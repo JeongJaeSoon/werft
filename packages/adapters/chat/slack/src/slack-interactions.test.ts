@@ -1092,7 +1092,7 @@ describe("Slack interactions", () => {
         elements: [
           {
             type: "mrkdwn",
-            text: `ℹ️ ${sent.text}`,
+            text: `👉 ${sent.text}`,
             verbatim: true,
           },
         ],
@@ -3392,16 +3392,25 @@ describe("a press on the MCP account question, as Slack sends it", () => {
         result: "mcp_ask:chosen",
       });
       expect(chosen).toEqual([{ id: askId, choice }]);
+      const text = slackOwnAccountText("en", word, {
+        name: `<@${LINKED}>`,
+        server: "Linear",
+      });
       expect(after).toEqual([
         [
           "https://hooks.slack.com/actions/T0OPS/1/x",
           {
             replace_original: true,
             response_type: "ephemeral",
-            text: slackOwnAccountText("en", word, {
-              name: `<@${LINKED}>`,
-              server: "Linear",
-            }),
+            text,
+            blocks: [
+              {
+                type: "context",
+                elements: [
+                  { type: "mrkdwn", text: `✅ ${text}`, verbatim: true },
+                ],
+              },
+            ],
           },
         ],
         ["carryOut", askId],

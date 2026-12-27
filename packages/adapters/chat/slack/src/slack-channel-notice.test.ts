@@ -75,7 +75,11 @@ describe("channel notice", () => {
         surfaceUserId: null,
         sessionId: null,
         sessionLinkId: null,
-        body: { text: slackChannelNoticeText(), locale: "ko" },
+        body: {
+          tells: "channel.reads",
+          text: slackChannelNoticeText(),
+          locale: "ko",
+        },
         dedupeKey:
           "channel-notice:019a0000-0000-7000-8000-0000000000a1:T0ACME:C0GENERAL:3",
       },

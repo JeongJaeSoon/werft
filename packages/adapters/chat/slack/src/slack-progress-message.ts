@@ -266,7 +266,7 @@ export function slackProgressBody(input: {
   locale: UserLocale;
   linkUrl?: string | undefined;
   nowSeconds: number;
-}): SurfaceOutboxBody {
+}): Omit<SurfaceOutboxBody, "tells" | "look"> {
   const { row, locale } = input;
   const { unreadFiles } = slackProgressState(row.state);
   const unread = slackUnreadFilesNote(unreadFiles, locale);

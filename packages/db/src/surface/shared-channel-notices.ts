@@ -2,9 +2,10 @@ import { randomUUID } from "node:crypto";
 import {
   DEFAULT_USER_LOCALE,
   ENDED_ADMISSION_STATES,
-  slackNoticeText,
+  slackNoticeSaid,
   TURN_EMERGENCY_STOPPED_REASON,
 } from "@werft-ai/contracts";
+import { surfaceOutboxSaid } from "@werft-ai/platform";
 import { and, eq, isNull, notInArray, or, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
@@ -129,13 +130,15 @@ export async function enqueueSharedChannelNotices(
         return {
           ...place,
           id: randomUUID(),
-          kind: "notice" as const,
+          ...surfaceOutboxSaid({
+            kind: "notice",
+            body: {
+              ...slackNoticeSaid(locale, { message: "taskChannelShared" }),
+              locale,
+            },
+          }),
           sessionId: null,
           sessionLinkId: null,
-          body: {
-            text: slackNoticeText(locale, { message: "taskChannelShared" }),
-            locale,
-          },
           dedupeKey: sharedNoticeKey(sql`${linkId}::uuid`),
         };
       }),

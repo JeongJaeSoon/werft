@@ -3,6 +3,7 @@ import { DEFAULT_USER_LOCALE, type UserLocale } from "@werft-ai/contracts";
 import {
   isolationLoweredDmKey,
   isolationLoweredDmText,
+  surfaceOutboxSaid,
 } from "@werft-ai/platform";
 import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import { administers } from "../access-control/index.ts";
@@ -108,17 +109,20 @@ export async function enqueueIsolationLoweredDms(
         agentId: input.agentId,
         slackAppId: admin.slackAppId,
         installationId: admin.installationId,
-        kind: "agent_admin_dm",
+        ...surfaceOutboxSaid({
+          kind: "agent_admin_dm",
+          body: {
+            tells: "isolation.lowered",
+            text: isolationLoweredDmText(locale, agent.name),
+            locale,
+            session_id: input.sessionId,
+          },
+        }),
         channelId: admin.slackUserId,
         threadTs: "",
         slackUserId: null,
         sessionId: null,
         sessionLinkId: null,
-        body: {
-          text: isolationLoweredDmText(locale, agent.name),
-          locale,
-          session_id: input.sessionId,
-        },
         dedupeKey: isolationLoweredDmKey(
           input.agentId,
           admin.userId,

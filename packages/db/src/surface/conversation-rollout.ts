@@ -526,6 +526,7 @@ export async function tellTurnThreads(
           sessionLinkId: null,
           sessionId: null,
           body: asWerftNotice({
+            tells: say.line,
             text: SLACK_NOTICE_MESSAGES[locale][say.line],
             locale,
           }),

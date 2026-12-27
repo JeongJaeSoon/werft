@@ -246,7 +246,9 @@ function guardedRow(
   const empty =
     SLACK_OUTBOX_MESSAGES[row.body.locale ?? DEFAULT_USER_LOCALE].emptyReply;
   const orEmpty = (body: SurfaceOutboxBody, text: string) =>
-    emptied(text) ? asWerftNotice({ ...body, text: empty }) : null;
+    emptied(text)
+      ? asWerftNotice({ ...body, text: empty, tells: "answer.empty" })
+      : null;
   // Cut before the guard: past what a post's blocks can show, nothing more
   // can be shown, and the guard's time grows with what it reads.
   const kept =
