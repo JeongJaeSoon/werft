@@ -622,6 +622,11 @@ export interface SlackBotApi {
     botToken: string,
     input: { channelId: string; ts: string; text: string; blocks: unknown[] },
   ): Promise<void>;
+  /** `chat.delete` of a message the bot posted. */
+  removeMessage?(
+    botToken: string,
+    input: { channelId: string; ts: string },
+  ): Promise<void>;
   /** `views.open` with the `trigger_id` of a press made seconds ago. */
   openView?(
     botToken: string,
@@ -1358,6 +1363,11 @@ export function createSlackBotApi(
         },
         z.object({}),
       );
+    },
+
+    async removeMessage(token, { channelId, ts }) {
+      const body = { channel: channelId, ts };
+      await call("chat.delete", { token, body }, z.object({}));
     },
 
     async openView(botToken, input) {

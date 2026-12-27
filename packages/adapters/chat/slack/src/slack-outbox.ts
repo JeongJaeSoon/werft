@@ -221,7 +221,10 @@ export async function drainSlackOutbox(
       SurfaceOutboxDue &
       SurfaceOutboxWriter &
       Pick<SurfaceOutboxCards, "cards">;
-    slack: Pick<SlackBotApi, "setStatus" | "updateMessage" | "channelPlace"> &
+    slack: Pick<
+      SlackBotApi,
+      "setStatus" | "updateMessage" | "removeMessage" | "channelPlace"
+    > &
       SlackBotSender &
       SlackDirectMessageApi;
     /** Null without a master key: rows wait, unsent. */
@@ -894,12 +897,16 @@ export async function drainSlackOutbox(
       }
     }
     const cards = deps.outbox.cards;
-    const { updateMessage, channelPlace } = deps.slack;
+    const { updateMessage, removeMessage, channelPlace } = deps.slack;
     if (cards === undefined || updateMessage === undefined) return;
     try {
       const settled = await settleSlackCards({
         store: cards,
-        slack: { updateMessage, ...(channelPlace && { channelPlace }) },
+        slack: {
+          updateMessage,
+          ...(removeMessage && { removeMessage }),
+          ...(channelPlace && { channelPlace }),
+        },
         botToken: botTokenOf,
         ...(deps.cardToken === undefined ? {} : { cardToken: deps.cardToken }),
         logger: deps.logger,
