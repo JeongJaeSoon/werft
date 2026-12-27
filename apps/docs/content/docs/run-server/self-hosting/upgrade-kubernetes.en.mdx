@@ -247,7 +247,7 @@ From the release after `v0.6.20`, an agent can hand work to another agent. After
 
 ### Release where a session cut off before its save goes on [#저장하지-못한-채-끊긴-세션이-이어-가는-릴리스]
 
-From the release after `v0.6.20`, a session that was cut off before all of its work was saved goes on from its last checkpoint, and an idle worker whose saves keep failing stops without saving. **Upgrade through `v0.6.20`, and do not roll back from this release to anything before `v0.6.20`.** For the reason and what changes after a rollback, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#저장하지-못한-채-끊긴-세션이-이어-가는-릴리스).
+From the release after `v0.6.20`, a session that was cut off before all of its work was saved goes on from its last checkpoint, and an idle worker whose saves keep failing stops without saving. A session that was never saved does not go on this way: press **Start over** on the screen, and the earlier conversation context is left out. **Upgrade through `v0.6.20`, and do not roll back from this release to anything before `v0.6.20`.** For the reason and what changes after a rollback, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#저장하지-못한-채-끊긴-세션이-이어-가는-릴리스).
 
 ### Release that refuses a workflow run with a masked input [#가려지는-입력이-있는-워크플로-실행을-거절하는-릴리스]
 
