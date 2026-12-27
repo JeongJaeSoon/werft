@@ -2,7 +2,7 @@ import type {
   AgentGitHubSettings,
   AgentGitHubSettingsRow,
   PushAttached,
-  Receipt,
+  ReceiptListItem,
   RepositoryCeiling,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
@@ -150,7 +150,7 @@ export interface AgentGitHubStore {
     agentId: string,
     viewer: SessionViewer,
     limit: number,
-  ): Promise<Receipt[]>;
+  ): Promise<ReceiptListItem[]>;
   /**
    * `owner/repo` per catalog id, rows removed from the catalog included
    * (their ids are never reused). An id no row ever held is left out.
