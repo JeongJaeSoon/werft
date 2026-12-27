@@ -153,6 +153,16 @@ describe("agedReadOf", () => {
       name: "aws-sdk-s3",
       version: "1.2.0",
     });
+    for (const [file, name, version] of [
+      ["demo-3d-1.2.0", "demo-3d", "1.2.0"],
+      ["demo-2-1.2.0.pre1", "demo-2", "1.2.0.pre1"],
+      ["demo-1.2.0-arm64-darwin-20", "demo", "1.2.0-arm64-darwin-20"],
+    ]) {
+      expect(agedReadOf("rubygems", `/gems/${file}.gem`)).toMatchObject({
+        name,
+        version,
+      });
+    }
     for (const other of [
       "/versions",
       "/gems/rack.gem",

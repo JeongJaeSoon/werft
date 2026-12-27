@@ -18,7 +18,7 @@ export const PACKAGE_ECOSYSTEMS = [
 export type PackageEcosystem = (typeof PACKAGE_ECOSYSTEMS)[number];
 
 export const PACKAGE_ADVISORIES_FORMAT = 1;
-/** The list's file, in the release it is published on and in the images. */
+/** The list's file, where it is published and in the images. */
 export const PACKAGE_ADVISORIES_FILE = "package-advisories-v1.gz";
 
 /** The compressed list is a few MiB; one past this is not one. */

@@ -237,9 +237,10 @@ function rubygemsReadOf(path: string): AgedRead | null {
   }
   const file = GEM_PATH.exec(path)?.[1];
   if (file === undefined) return null;
-  // `<name>-<version>[-<platform>]`: a version starts with a digit, and the
-  // compact index keys a line by the same `<version>[-<platform>]`.
-  const at = file.search(/-\d/);
+  // `<name>-<version>[-<platform>]`: a name may hold `-3d` or `-2` of its own,
+  // so the version is the first whole one with a platform or nothing after it.
+  // The compact index keys a line by the same `<version>[-<platform>]`.
+  const at = file.search(/-\d+(?:\.[0-9a-z]+)*(?:-[a-z]|$)/i);
   if (at <= 0) return null;
   return {
     registry: "rubygems",

@@ -79,10 +79,10 @@ export function startPackageAdvisories(deps: {
   let bundledSeen = false;
 
   async function take(
-    packed: Uint8Array,
+    content: Uint8Array,
     from: "image" | "published",
   ): Promise<void> {
-    const next = unpackAdvisoryList(packed);
+    const next = unpackAdvisoryList(content);
     if (next === null) throw new Error("not an advisory list");
     const generatedAt = new Date(next.header.generated_at);
     if (from === "published") {
@@ -104,8 +104,7 @@ export function startPackageAdvisories(deps: {
         }
       }
     }
-    const sha256 = createHash("sha256").update(packed).digest("hex");
-    const content = packed;
+    const sha256 = createHash("sha256").update(content).digest("hex");
     if (await storePackageAdvisoryList(db, { content, sha256, generatedAt })) {
       logger.info("Package advisory list taken", {
         from,
