@@ -345,8 +345,8 @@ describe("the values that follow a secret name", () => {
   });
 
   test("are no reason to refuse a file or a push", () => {
-    const text = `token: see below.\n${word("pushed")}`;
-    expect(findSecrets(text, "answer")).toHaveLength(1);
+    const text = `token: see below.\n\n${word("pushed")}`;
+    expect(findSecrets(text, "answer")).toMatchObject([{ line: 3 }]);
     for (const use of ["shapes", "code"] as const) {
       expect([use, findSecrets(text, use)]).toEqual([use, []]);
     }

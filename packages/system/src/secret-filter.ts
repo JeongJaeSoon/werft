@@ -228,14 +228,23 @@ export function findSecrets(
   );
   if (use !== "answer" && use !== "log") return taken;
   const sorted = byStart(taken);
-  const others = [...valuesAfterNames(text, sorted)].map(
-    (place): Found => ({
+  const others: Found[] = [];
+  let line = 1;
+  let lineEnd = text.indexOf("\n");
+  for (const place of valuesAfterNames(text, sorted)) {
+    while (lineEnd !== -1 && lineEnd < place.start) {
+      line += 1;
+      lineEnd = text.indexOf("\n", lineEnd + 1);
+    }
+    others.push({
       ...place,
       rule: "value-after-name",
+      name: "Random characters behind a secret name",
       class: "assigned",
       origin: "config",
-    }),
-  );
+      line,
+    });
+  }
   return others.length === 0 ? taken : byStart([...sorted, ...others]);
 }
 
