@@ -38,7 +38,6 @@ import {
 } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
 import { releasePolicy } from "../testing/github-fakes.ts";
-import { LIGHT_CHECKPOINTS_OPEN } from "./checkpoint-settings.ts";
 import type {
   ClaimInput,
   EgressAuthorization,
@@ -2529,6 +2528,7 @@ describe("WorkerGateway", () => {
       revision: 4,
       manifest_ref: "sessions/s/checkpoints/0000000004/att_1/manifest.json",
       checkpoint_workspace_limit_bytes: 10 * 1024 ** 3,
+      leave_out_remote: true,
     });
     // The pointer the protocol sees is the one the fenced read returned.
     expect(protocolCalls).toEqual([
@@ -2600,7 +2600,6 @@ describe("WorkerGateway", () => {
 
   const readyToSave = (options: {
     checkpointWorkspaceLimitBytes?: () => Promise<number>;
-    checkpointLightWrite?: () => Promise<boolean>;
   }) => {
     const instance = createWorkerGateway({
       work: work({
@@ -2644,34 +2643,25 @@ describe("WorkerGateway", () => {
       });
   };
 
-  test("no ready checkpoint answer asks for a light one while they are closed", async () => {
-    expect(LIGHT_CHECKPOINTS_OPEN).toBe(false);
+  test("a ready checkpoint answer asks for a light one, by the name the releases before do not listen for", async () => {
     const answer = await readyToSave({})();
-    expect(answer).toMatchObject({ status: "ready" });
+    expect(answer).toMatchObject({ status: "ready", leave_out_remote: true });
     expect(answer).not.toHaveProperty("light_checkpoint");
+    expect(answer).not.toHaveProperty("remote_base");
   });
 
   test("each ready checkpoint answer carries the workspace limit as saved now, not as the claim read it", async () => {
     let workspaceLimit = 10 * 1024 ** 3;
-    let lightWrite = false;
     const ask = readyToSave({
       checkpointWorkspaceLimitBytes: async () => workspaceLimit,
-      checkpointLightWrite: async () => lightWrite,
     });
     expect(await ask()).toMatchObject({
       checkpoint_workspace_limit_bytes: 10 * 1024 ** 3,
     });
-    expect(await ask()).not.toHaveProperty("light_checkpoint");
     workspaceLimit = 20 * 1024 ** 3;
-    lightWrite = true;
-    const light = await ask();
-    expect(light).toMatchObject({
+    expect(await ask()).toMatchObject({
       checkpoint_workspace_limit_bytes: 20 * 1024 ** 3,
-      light_checkpoint: true,
     });
-    // What a worker of the releases before listens for. It would leave out
-    // what the session pushed, so it is told nothing and saves whole.
-    expect(light).not.toHaveProperty("remote_base");
   });
 
   describe("protectedCommits", () => {

@@ -1222,6 +1222,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       ...(this.#bound?.instructions.pin && {
         instructions: this.#bound.instructions.pin,
       }),
+      restored: this.#bound?.history?.restored,
       // The capture marks a repository-less session's new files tracked
       // first, so no limit on untracked files applies to them.
       untracked: this.#bound?.claim.workspace.repository !== null,
@@ -1473,7 +1474,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         ...("reason" in repaired ? { reason: repaired.reason } : {}),
       });
     }
-    const light = request.light_checkpoint === true;
+    const light = request.leave_out_remote === true;
     const previous = await timer.time("chain", () =>
       this.#checkpointBefore(bound, request.revision, light),
     );
@@ -1514,6 +1515,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           ...(bound.instructions.pin === undefined
             ? {}
             : { instructions: bound.instructions.pin }),
+          restored: bound.history?.restored,
           ...(bound.claim.workspace.repository === null
             ? { markNewFiles: true }
             : {}),

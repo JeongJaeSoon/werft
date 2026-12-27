@@ -3144,9 +3144,7 @@ export function createWorkerGateway(
         revision: decision.request.revision,
         manifest_ref: decision.request.manifestRef,
         checkpoint_workspace_limit_bytes: await saving.workspaceLimitBytes(),
-        ...((await saving.lightWrite()) && {
-          light_checkpoint: true as const,
-        }),
+        leave_out_remote: true,
       };
     },
 

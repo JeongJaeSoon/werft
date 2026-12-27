@@ -110,6 +110,8 @@ let limitedOnAsk = 0;
 let claimed: WorkspaceDescriptor | undefined;
 /** The most a chain of bundles may come to, when not the default. */
 let bundleLimit: number | undefined;
+/** What a checkpoint may keep of the workspace, as the server answers it. */
+let workspaceLimit: number | undefined;
 /** Set while no light bundle fits, though a whole one does. */
 let lightOverLimit = false;
 
@@ -165,6 +167,7 @@ beforeEach(async () => {
   limitedOnAsk = 0;
   claimed = undefined;
   bundleLimit = undefined;
+  workspaceLimit = undefined;
   lightOverLimit = false;
   await git(
     scratch,
@@ -217,9 +220,14 @@ class Gateway extends FakeWorkerGateway {
     request: CheckpointRequest,
   ): Promise<CheckpointRequestResponse> {
     const response = await super.requestCheckpoint(request);
-    return response.status === "ready" && this.light
-      ? { ...response, light_checkpoint: true }
-      : response;
+    if (response.status !== "ready") return response;
+    return {
+      ...response,
+      ...(this.light && { leave_out_remote: true }),
+      ...(workspaceLimit !== undefined && {
+        checkpoint_workspace_limit_bytes: workspaceLimit,
+      }),
+    };
   }
 
   override async restorePlan(
@@ -1678,34 +1686,39 @@ describe("a light checkpoint whose base commit is gone", () => {
     expect(existsSync(join(workspace, "theirs.txt"))).toBe(false);
   });
 
-  test("goes on without what it merged and left to the remote for its size, once that is gone", async () => {
-    const from = await session(() =>
-      commit(workspace, { "local.txt": "the session's own\n" }),
-    );
-    const next = await replacement(from);
-    await next.restore();
-    await mergeSomeoneElses({
-      "theirs.txt": crypto
-        .getRandomValues(Buffer.alloc(30_000))
-        .toString("hex"),
-    });
-    const held = await publish(next.port, next.gateway, from.objects, 2);
-    bundleLimit = 20_000;
-    const after = await replacement({ ...held, objects: from.objects });
-    await after.restore();
-    const second = await publish(after.port, after.gateway, from.objects, 3);
-    expect(held.manifest.workspace.bundle.bytes).toBeGreaterThan(bundleLimit);
-    expect(second.manifest.workspace.bundle.bytes).toBeLessThan(bundleLimit);
-    await rewriteRemote(rewritten, ["theirs.txt"]);
+  test.each(["history", "workspace"])(
+    "goes on without what it merged and left to the remote for the %s limit, once that is gone",
+    async (over) => {
+      const limit = 20_000;
+      const from = await session(() =>
+        commit(workspace, { "local.txt": "the session's own\n" }),
+      );
+      const next = await replacement(from);
+      await next.restore();
+      await mergeSomeoneElses({
+        "theirs.txt": crypto
+          .getRandomValues(Buffer.alloc(30_000))
+          .toString("hex"),
+      });
+      const held = await publish(next.port, next.gateway, from.objects, 2);
+      if (over === "history") bundleLimit = limit;
+      else workspaceLimit = limit;
+      const after = await replacement({ ...held, objects: from.objects });
+      await after.restore();
+      const second = await publish(after.port, after.gateway, from.objects, 3);
+      expect(held.manifest.workspace.bundle.bytes).toBeGreaterThan(limit);
+      expect(second.manifest.workspace.bundle.bytes).toBeLessThan(limit);
+      await rewriteRemote(rewritten, ["theirs.txt"]);
 
-    const plan = await (
-      await replacement({ ...second, objects: from.objects })
-    ).restore();
+      const plan = await (
+        await replacement({ ...second, objects: from.objects })
+      ).restore();
 
-    expect(plan.replacedBase?.lost).toEqual({ branches: ["main"], count: 1 });
-    expect(await read("local.txt")).toBe("the session's own\n");
-    expect(existsSync(join(workspace, "theirs.txt"))).toBe(false);
-  });
+      expect(plan.replacedBase?.lost).toEqual({ branches: ["main"], count: 1 });
+      expect(await read("local.txt")).toBe("the session's own\n");
+      expect(existsSync(join(workspace, "theirs.txt"))).toBe(false);
+    },
+  );
 
   // A whole checkpoint does not say which of the branch's commits the session
   // pushed, so nothing is left to the remote after one.
@@ -2184,6 +2197,39 @@ describe("a light checkpoint whose base commit is gone", () => {
 
     expect(plan.replacedBase?.head).toBe("feature");
     expect(plan.replacedBase?.branches).toEqual([]);
+  });
+
+  test("keeps the commit the session moved a submodule on to", async () => {
+    const lib = join(scratch, "lib");
+    await git(scratch, "init", "--quiet", "--initial-branch=main", lib);
+    const given = await commit(lib, { "lib.txt": "given\n" });
+    const newer = await commit(lib, { "lib.txt": "newer\n" });
+    const link = `160000,${given},vendor/lib`;
+    // With its folder there, `git add --all` leaves the submodule be.
+    await mkdir(join(other, "vendor/lib"), { recursive: true });
+    await git(other, "update-index", "--add", "--cacheinfo", link);
+    await commit(other, {
+      ".gitmodules": `[submodule "vendor/lib"]\n\tpath = vendor/lib\n\turl = ${lib}\n`,
+    });
+    await git(other, "push", "--quiet", origin, "main");
+    const from = await session(async () => {
+      await git(
+        workspace,
+        ...["-c", "protocol.file.allow=always", "submodule", "--quiet"],
+        ...["update", "--init"],
+      );
+      const at = join(workspace, "vendor/lib");
+      await git(at, "checkout", "--quiet", newer);
+      await git(workspace, "add", "vendor/lib");
+    });
+    await rewriteRemote(rewritten);
+
+    const plan = await (await replacement(from)).restore();
+
+    expect(plan.replacedBase).toBeDefined();
+    expect(await git(workspace, "ls-files", "--stage", "vendor/lib")).toContain(
+      newer,
+    );
   });
 
   test("keeps what the branch deleted or added under the session's files", async () => {
