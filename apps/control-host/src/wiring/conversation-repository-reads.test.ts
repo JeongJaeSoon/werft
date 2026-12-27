@@ -35,6 +35,7 @@ import {
   type SessionCatalog,
   TASK_REACH_TEXT,
 } from "@werft-ai/platform";
+import { defaultSwitches } from "@werft-ai/platform/testing/session-tools";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -192,7 +193,7 @@ function wired() {
       slack: {
         channelSharing: async (_token, channelId) => {
           asked.push(channelId);
-          return state.slack;
+          return { sharing: state.slack, organizations: [] };
         },
       },
       bindings: {
@@ -202,6 +203,7 @@ function wired() {
         },
       },
     }),
+    switchesOf: defaultSwitches,
     catalog: CATALOG,
     now: () => new Date(NOW),
   });
@@ -652,7 +654,7 @@ describe("wireConversationReads", () => {
     expect(await bytesOf(stage.turnId)).toBe(raised);
   });
 
-  test("the follow-up tool asks Slack whether the turn's channel is shared now, and refuses a shared one", async () => {
+  test("the follow-up tool asks Slack whether the turn's channel is shared now, and refuses one where calls are off", async () => {
     const stage = await proposalPressStage(db);
     const asked: string[] = [];
     const turn = {
@@ -681,12 +683,21 @@ describe("wireConversationReads", () => {
       },
       waking: "on",
     } as unknown as Parameters<typeof wireConversationReads>[0]);
-    expect(
-      await followUpTool.call({
+    const set = () =>
+      followUpTool.call({
         args: { action: "set", after_minutes: 60, note: "look again" },
-      } as unknown as Parameters<typeof followUpTool.call>[0]),
-    ).toEqual({ outcome: "refused", reason: "external_shared_channel" });
-    expect(asked).toEqual(["C1"]);
+      } as unknown as Parameters<typeof followUpTool.call>[0]);
+    const shared = {
+      outcome: "refused",
+      reason: "external_shared_channel",
+    } as const;
+    expect(await set()).not.toEqual(shared);
+    await db
+      .update(schema.workspaces)
+      .set({ settings: { shared_channel_calls: false } })
+      .where(eq(schema.workspaces.id, stage.workspaceId));
+    expect(await set()).toEqual(shared);
+    expect(asked).toEqual(["C1", "C1"]);
   });
 
   test("the follow-up tool's cancel says so in the turn's thread", async () => {

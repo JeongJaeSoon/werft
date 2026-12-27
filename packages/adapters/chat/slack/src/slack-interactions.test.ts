@@ -92,6 +92,7 @@ let role: WorkspaceRole;
 let answerError: Error | null;
 let continueError: Error | null;
 let sessionNow: Parameters<typeof startFreshPressNotice>[0];
+let viewsOnly: boolean;
 // What closing a task answers a press of its progress message's buttons.
 let taskClose: "closed" | "not_permitted" | "already_closed" | "refused" =
   "closed";
@@ -138,6 +139,7 @@ beforeEach(() => {
   answerError = null;
   continueError = null;
   sessionNow = { admission_state: "active" };
+  viewsOnly = false;
   viewUpdateError = null;
   channelLeft = false;
   outcome = { state: "open", kind: "permission" };
@@ -435,6 +437,10 @@ function deps(): SlackInteractionDeps {
         return undefined;
       }) as never,
       getSession: (async () => sessionNow) as never,
+    },
+    boundReplies: {
+      viewsOnly: async (sessionId, userId) =>
+        viewsOnly && sessionId === SESSION && userId === USER,
     },
     tasks: realTaskClose
       ? createTaskClose({
@@ -1834,7 +1840,7 @@ describe("the continue button on the notice of a turn its worker's lost lease en
     expect(called("ephemeral")).toHaveLength(1);
   });
 
-  test("a turn whose message changed since leaves the notice as it is and tells the presser which", async () => {
+  test("a turn whose message changed since, or whose session the presser only views now, leaves the notice as it is and tells them which", async () => {
     for (const [error, result, text] of [
       [
         new SessionServiceError("REQUEST_STALE", "edited", undefined, {
@@ -1848,13 +1854,20 @@ describe("the continue button on the notice of a turn its worker's lost lease en
         "refused:continueDeleted",
         "The original message was deleted",
       ],
+      [
+        new SessionServiceError("FORBIDDEN", "view", undefined, {
+          reason_code: "share_view_only",
+        }),
+        "refused:workViewOnly",
+        "You can only view this thread's work now. Ask in a new thread instead",
+      ],
     ] as const) {
       continueError = error;
       const outcome = await send(pressContinue("3"));
       expect((outcome as { result: string }).result).toBe(result);
       expect(JSON.stringify(called("ephemeral").at(-1))).toContain(text);
     }
-    expect(called("ephemeral")).toHaveLength(2);
+    expect(called("ephemeral")).toHaveLength(3);
     expect(called("update")).toEqual([]);
   });
 });
@@ -1899,6 +1912,35 @@ describe("the start-fresh button on the notice of a turn of unknown outcome with
         JSON.stringify(SLACK_NOTICE_MESSAGES.en[message]).slice(1, -1),
       );
       expect([...called("continue"), ...called("update")]).toEqual([]);
+    },
+  );
+
+  test.each([
+    [
+      { admission_state: "recovery_required", stopped_before_answer: stopped },
+      "workViewOnly",
+    ],
+    [{ admission_state: "recovery_required" }, "workViewOnly"],
+    [{ admission_state: "stopped" }, "workViewOnly"],
+    [{ admission_state: "paused" }, "workViewOnly"],
+    // Nothing for them to carry on, or an answer they may still give.
+    [{ admission_state: "active" }, "startFreshGoneOn"],
+    [{ admission_state: "closed" }, "startFreshEnded"],
+    [
+      { admission_state: "paused", pause_reason: "awaiting_input" },
+      "workPausedAwaitingInput",
+    ],
+  ] as const)(
+    "a press on a session that is %p by someone who may only view it tells them alone %s",
+    async (now, message) => {
+      sessionNow = now;
+      viewsOnly = true;
+      const outcome = await send(pressStartFresh("1"));
+      expect((outcome as { result: string }).result).toBe(`told:${message}`);
+      expect(called("ephemeral")).toHaveLength(1);
+      expect(JSON.stringify(called("ephemeral"))).toContain(
+        JSON.stringify(SLACK_NOTICE_MESSAGES.en[message]).slice(1, -1),
+      );
     },
   );
 

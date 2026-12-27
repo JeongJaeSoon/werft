@@ -28,6 +28,24 @@ describe("continuationMessage, a call auto mode refused", () => {
     );
   });
 
+  test("an allow for a folder below the top names it, quoted; one for the top, for no folder, or for the whole session does not", () => {
+    const allow = { kind: "permission", decision: "allow" };
+    for (const refused of [REFUSED, {}]) {
+      const message = told(allow, { ...refused, folder: 'pay "x"\nments' });
+      expect(message).toContain('the folder "pay \\"x\\"\\nments" of the');
+      expect(told(allow, { ...REFUSED, folder: "api" })).not.toMatch(
+        /allow|permit|approv/i,
+      );
+      for (const folder of [".", null, undefined]) {
+        expect(told(allow, { ...refused, folder })).not.toContain("folder");
+      }
+    }
+    const kept = { folder: "api", remember_offer: [{ tool_name: "Bash" }] };
+    expect(told({ ...allow, remember: "session" }, kept)).not.toContain(
+      "folder",
+    );
+  });
+
   test("a denial and an expiry are told as they are", () => {
     expect(
       told({ kind: "permission", decision: "deny", reason: "not this" }),

@@ -8,11 +8,13 @@ import type {
   DeliveryOutcome,
   HandoffLineChannel,
   HandoffLineStore,
+  SharedChannelUse,
   SurfaceOutboxBody,
   SurfaceOutboxCards,
   SurfaceOutboxClaim,
   SurfaceOutboxDelivery,
   SurfaceOutboxDue,
+  SurfaceOutboxKind,
   SurfaceOutboxLost,
   SurfaceOutboxSettle,
   SurfaceOutboxWriter,
@@ -62,7 +64,7 @@ import { slackHandoffLines } from "./slack-handoff-outbox.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
 import {
   createSlackMayTell,
-  fileSharingOf,
+  placeSharing,
   type SlackMayTellDeps,
 } from "./slack-may-tell.ts";
 import {
@@ -202,6 +204,15 @@ const SLACK_MEMBERS_KNOWN_MS = 250;
 // A channel not told to be read by members alone is not asked about for this
 // long.
 const SLACK_MEMBERS_UNTOLD_HOLD_MS = 60_000;
+
+/** What posting a row is, in a channel others share, where it is not a `call`. */
+const POSTS_AS: Partial<Record<SurfaceOutboxKind, SharedChannelUse>> = {
+  file_post: "files",
+  thread_post: "own_account",
+  budget_notice: "recall",
+  look_around_post: "listen",
+  look_around_proposal: "listen",
+};
 
 /** How far a claimed row came: its send begun, or its row settled. */
 type SendStep = "claimed" | "begun" | "settled";
@@ -408,29 +419,37 @@ export async function drainSlackOutbox(
           code,
           retryAfterMs: slackInboundBackoffMs(input.attempts),
         };
-  // What a look-around proposed, a line on an agent's budget, files and what a
-  // person's own session posts go only to a channel no other organization
-  // shares as of this try; null lets it go.
-  const notInternal = async (
+  // What a channel another organization shares does not take, as of this try;
+  // null lets the row go. A line only the person who called sees always goes.
+  const sharedHeld = async (
     input: RowDeliveryInput,
   ): Promise<DeliveryOutcome | null> => {
-    const sharing =
-      input.row.kind === "file_post"
-        ? await fileSharingOf(deps, input.row)
-        : await deps.sharingOf(input.row);
+    const { kind, surfaceUserId } = input.row;
+    if (kind === "notice" && surfaceUserId !== null) return null;
+    const use = POSTS_AS[kind] ?? "call";
+    const sharing = await placeSharing(deps, input.row, use);
     if (sharing === "internal") return null;
-    if (sharing === "external") {
-      return {
-        kind: "failed",
-        code:
-          input.row.kind === "budget_notice" ||
-          input.row.kind === "file_post" ||
-          input.row.kind === "thread_post"
-            ? CHANNEL_SHARED_CODE
-            : LOOK_AROUND_CHANNEL_SHARED_CODE,
-      };
+    if (sharing === null) {
+      return untold(input, LOOK_AROUND_SHARING_UNCONFIRMED_CODE);
     }
-    return untold(input, LOOK_AROUND_SHARING_UNCONFIRMED_CODE);
+    return {
+      kind: "failed",
+      code:
+        use === "listen"
+          ? LOOK_AROUND_CHANNEL_SHARED_CODE
+          : CHANNEL_SHARED_CODE,
+    };
+  };
+  // A line for one person that Slack refuses goes to the thread only where a
+  // post would.
+  const keptAlone = async (
+    input: RowDeliveryInput,
+  ): Promise<RowDeliveryInput> => {
+    const { thread_if_refused, ...body } = input.row.body;
+    return thread_if_refused === undefined ||
+      (await placeSharing(deps, input.row, "call")) === "internal"
+      ? input
+      : { ...input, row: { ...input.row, body } };
   };
   // What a look-around says of other channels, and a post no person approved,
   // goes only where, as of this try, nobody is a guest or of another
@@ -578,7 +597,7 @@ export async function drainSlackOutbox(
   const channelKey = (row: HandoffLineChannel) =>
     `${row.installationId}/${row.channelId}`;
   const membersAloneNow = (row: HandoffLineChannel) =>
-    Promise.all([deps.sharingOf(row), deps.outsidersIn?.(row)]).then(
+    Promise.all([deps.sharingOf(row, "recall"), deps.outsidersIn?.(row)]).then(
       ([sharing, outsiders]) =>
         sharing === "internal" && outsiders === "absent",
       () => false,
@@ -683,7 +702,10 @@ export async function drainSlackOutbox(
   // The kind table picks the port: a notice goes through Notifiable, a
   // decision request through Approvable, the rest the sender posts itself.
   const deliver = async (input: RowDeliveryInput) => {
-    const held = (await toldHeld(input)) ?? (await codeChannelHeld(input));
+    const held =
+      (await sharedHeld(input)) ??
+      (await toldHeld(input)) ??
+      (await codeChannelHeld(input));
     if (held !== null) return held;
     switch (SURFACE_OUTBOX_KIND_TABLE[input.row.kind].send) {
       case "notify":
@@ -693,7 +715,7 @@ export async function drainSlackOutbox(
             (await notMember(input)) ?? deps.delivery.notifiable.notify(input)
           );
         }
-        return deps.delivery.notifiable.notify(input);
+        return deps.delivery.notifiable.notify(await keptAlone(input));
       case "decision":
         return deps.delivery.approvable.requestDecision(input);
       case "direct":
@@ -706,7 +728,6 @@ export async function drainSlackOutbox(
           input.row.kind === "look_around_proposal"
         ) {
           return (
-            (await notInternal(input)) ??
             (await outsidersHeld(input)) ??
             deps.delivery.direct(await namingPublic(input))
           );

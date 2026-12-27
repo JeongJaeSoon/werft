@@ -56,12 +56,18 @@ export const ROUTINE_STATE_VALUES = [
   "ended",
   "deleted",
 ] as const satisfies readonly RoutineState[];
+/**
+ * What `paused_reason` stores. `channel_shared` is stored as `person` with
+ * `channel_shared_at`: a release before it reads no other word, and may run
+ * beside this one or be rolled back to.
+ */
 export const ROUTINE_PAUSED_REASON_VALUES = [
   "person",
   "misses",
   "ignored",
   "managing_team_changed",
 ] as const satisfies readonly RoutinePausedReason[];
+export type StoredPausedReason = (typeof ROUTINE_PAUSED_REASON_VALUES)[number];
 export const ROUTINE_RUN_STATE_VALUES = [
   "open",
   "ended",
@@ -138,7 +144,10 @@ export const routines = pgTable(
     // A look-around routine's watched places; null on a task routine.
     sources: jsonb().$type<LookAroundSource[]>(),
     state: text().$type<RoutineState>().notNull(),
-    pausedReason: text("paused_reason").$type<RoutinePausedReason>(),
+    pausedReason: text("paused_reason").$type<StoredPausedReason>(),
+    // When a share of its channel last paused it: why it is paused, until it
+    // is turned back on (`resumed_at`).
+    channelSharedAt: timestamp("channel_shared_at", { withTimezone: true }),
     nextRunAt: timestamp("next_run_at", { withTimezone: true }),
     consecutiveMisses: integer("consecutive_misses").notNull().default(0),
     // False on a routine of a release that did not ask for its maker in a

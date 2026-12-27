@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   DEFAULT_USER_LOCALE,
+  type SlackNoticeMessage,
   slackNoticeSaid,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -162,10 +163,34 @@ async function enqueueChannelLine(
  * and `what`. The workspace's managers are not told, and with no such admin
  * no one is: the channel's line and the console say it.
  */
-async function enqueueAdminDms(
+const enqueueAdminDms = (
   tx: Database,
   binding: PausedChannel,
   what: "paused" | "left",
+) =>
+  enqueueChannelAdminDms(tx, binding, {
+    message:
+      what === "paused"
+        ? "agentAccountGuestPausedAdmin"
+        : "agentAccountGuestsLeftAdmin",
+    key: `agent-account-${what}`,
+    at: binding.pausedAt,
+    // The channel's settings say it is paused, not that it need not be.
+    ...(what === "left" && { under_stop: "goes" }),
+  });
+
+/** The same for anything that befell the channel `at` a time, by `key`. */
+export async function enqueueChannelAdminDms(
+  tx: Database,
+  binding: Pick<PausedChannel, "id" | "workspaceId" | "agentId"> & {
+    installationId: string;
+  },
+  notice: {
+    message: SlackNoticeMessage;
+    key: string;
+    at: Date;
+    under_stop?: "goes";
+  },
 ): Promise<void> {
   const admins = await tx
     .select({
@@ -224,15 +249,9 @@ async function enqueueAdminDms(
           ...surfaceOutboxSaid({
             kind: "agent_admin_dm",
             body: {
-              ...slackNoticeSaid(locale, {
-                message:
-                  what === "paused"
-                    ? "agentAccountGuestPausedAdmin"
-                    : "agentAccountGuestsLeftAdmin",
-              }),
+              ...slackNoticeSaid(locale, { message: notice.message }),
               locale,
-              // The channel's settings say it is paused, not that it need not be.
-              ...(what === "left" && { under_stop: "goes" as const }),
+              ...(notice.under_stop && { under_stop: notice.under_stop }),
               channels_agent_id: binding.agentId,
             },
           }),
@@ -242,7 +261,7 @@ async function enqueueAdminDms(
           sessionId: null,
           sessionLinkId: null,
           // `agentAdminDmHolds` reads the person from the key's third part.
-          dedupeKey: `agent-account-${what}:${binding.agentId}:${admin.userId}:${binding.id}:${binding.pausedAt.toISOString()}`,
+          dedupeKey: `${notice.key}:${binding.agentId}:${admin.userId}:${binding.id}:${notice.at.toISOString()}`,
         };
       }),
     )

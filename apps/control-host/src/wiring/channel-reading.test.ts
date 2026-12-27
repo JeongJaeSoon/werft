@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
@@ -11,10 +12,12 @@ import {
 } from "@werft-ai/db";
 import { withGuestUseOpen } from "@werft-ai/db/testing/linked-slack";
 import { StructuredLogger } from "@werft-ai/observability";
+import { SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
+  slackOutboxSharing,
   wireChannelReadAudience,
   wireOutboxReadChecks,
 } from "./channel-reading.ts";
@@ -212,6 +215,59 @@ describe("a line for the company's members alone", () => {
     }
     expect(page).toBeGreaterThan(1);
   }, 30_000);
+});
+
+test("a turn that began before another organization came into the channel posts nothing there", async () => {
+  const at = {
+    workspaceId: crypto.randomUUID(),
+    agentId: crypto.randomUUID(),
+    channelId: "C0SHARED",
+  };
+  const [before, after] = [crypto.randomUUID(), crypto.randomUUID()];
+  // The agent, install and conversation the rows name are not under test.
+  await client.exec("SET session_replication_role = replica");
+  await db.insert(schema.workspaces).values({
+    id: at.workspaceId,
+    slug: `ws-${at.workspaceId}`,
+    name: "ws",
+  });
+  await client.query(
+    `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+       installation_id, external_surface_id, surface_kind, status,
+       external_shared, external_shared_at, shared_since, mode,
+       ceiling_actions, ceiling_disclosure)
+     VALUES (gen_random_uuid(), $1, $2, 'slack', gen_random_uuid(), $3,
+       'public_channel', 'ready', true, now(), now() - interval '1 minute',
+       'on', '{}', 'full')`,
+    [at.workspaceId, at.agentId, at.channelId],
+  );
+  for (const [id, minutes] of [
+    [before, 2],
+    [after, 0],
+  ] as const) {
+    await client.query(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+         conversation_id, topic_id, origin, state, requester_kind,
+         requester_id, created_at)
+       VALUES ($1, $2, $3, gen_random_uuid(), gen_random_uuid(), 'm2',
+         'running', 'slack_user', 'U0ASKER', now() - make_interval(mins => $4))`,
+      [id, at.workspaceId, at.agentId, minutes],
+    );
+  }
+  // Heard just now, so Slack is not asked.
+  const sharingOf = slackOutboxSharing({
+    db,
+    secretKey: SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+    slack: {} as never,
+  });
+  const ofTurn = (conversationTurnId: string | null) =>
+    sharingOf(
+      { ...at, conversationTurnId } as Parameters<typeof sharingOf>[0],
+      "call",
+    );
+  expect(await ofTurn(after)).toBe("internal");
+  expect(await ofTurn(null)).toBe("internal");
+  expect(await ofTurn(before)).toBe("external");
 });
 
 test("[보안] a guest in the channel is seen whether or not the workspace lets guests use its agents", async () => {

@@ -14,6 +14,7 @@ import type {
   CallerLimitDimension,
   CheckpointStateInput,
   FailingSaves,
+  SessionSignalCounts,
 } from "@werft-ai/platform";
 import type { CheckpointSizeRefusal } from "@werft-ai/runtime-core";
 import type { Database } from "../queries.ts";
@@ -103,6 +104,14 @@ export type SessionThreadNotices = {
   enqueueIsolationLoweredDms(
     tx: Database,
     input: { sessionId: string; agentId: string },
+  ): Promise<number>;
+  /**
+   * The admins of the agent hear in a direct message that much was refused or
+   * masked in one session since its window opened (`noteSessionSignals`).
+   */
+  enqueueSignalDms(
+    tx: Database,
+    window: SessionSignalCounts & { sessionId: string; openedAt: Date },
   ): Promise<number>;
   enqueueCheckpointFallbackNotices(
     tx: Database,

@@ -7,6 +7,7 @@
 import {
   agentNameOf,
   createPostgresAgentStore,
+  createPostgresBoundReplyStore,
   createPostgresChannelIntroductionStore,
   createPostgresChannelMemberStore,
   createPostgresCodeChannelStore,
@@ -16,6 +17,7 @@ import {
   createPostgresMemberNoticeStore,
   createPostgresSessionPlaceChannels,
   createPostgresSessionStops,
+  createPostgresSessionToolsStore,
   createPostgresSlackAppStore,
   createPostgresSlackEmojiStore,
   createPostgresSlackFinishTells,
@@ -45,6 +47,7 @@ import {
   type ConversationThreadReader,
   channelNameGate,
   createSessionStop,
+  createSessionToolsGate,
   createSurfaceBindingService,
   createTaskClose,
   createTaskProposalListService,
@@ -59,6 +62,7 @@ import {
   type SessionService,
   SessionServiceError,
   type SessionStartChannels,
+  type SessionToolsGate,
   type SurfaceAppApprovalStore,
   type SurfaceAppStore,
   type SurfaceBindingStore,
@@ -308,8 +312,8 @@ export function wireSettledChannelGuests(
 /**
  * Asks Slack, with the agent's own app, whether another organization shares
  * the channels a session's answers land in: for every turn the session takes
- * and for its MCP calls once that word has grown old; and whether a guest is
- * in them, which `settle` waits for.
+ * and for connected tools (`tools`) once that word has grown old; and whether
+ * a guest is in them, which `settle` waits for.
  */
 export function wireSlackSessionPlace(
   deps: ChannelGuestsDeps & {
@@ -318,8 +322,8 @@ export function wireSlackSessionPlace(
       "recordExternalShared" | "unconfirmExternalShared"
     >;
   },
-): SessionPlaceObserver & SessionPlaceReaders {
-  return createSlackSessionPlaceObserver({
+): SessionPlaceObserver & SessionPlaceReaders & { tools: SessionToolsGate } {
+  const place = createSlackSessionPlaceObserver({
     channels: createPostgresSessionPlaceChannels(deps.db),
     sharing: createSlackChannelSharingReader({
       apps: deps.appStore,
@@ -330,7 +334,30 @@ export function wireSlackSessionPlace(
     bindings: deps.bindings,
     guests: wireSlackChannelGuests(deps),
   });
+  return {
+    ...place,
+    tools: createSessionToolsGate({
+      placeOf: createPostgresSessionToolsStore(deps.db).placeOf,
+      observePlace: place,
+    }),
+  };
 }
+
+/**
+ * Why an attempt may not clone, fetch or read GitHub's packages. One bringing
+ * a session's folder back may clone and fetch, of the repositories the session
+ * holds and may still reach: its channel's switches alone do not count then.
+ */
+export const attemptToolsRefusal =
+  (db: Database, tools: SessionToolsGate) =>
+  async (
+    attempt: { sessionId: string; attemptId: string },
+    asks: "repository" | "packages",
+  ) =>
+    asks === "repository" &&
+    (await createPostgresSessionToolsStore(db).attemptRestores(attempt))
+      ? null
+      : (await tools({ sessionId: attempt.sessionId })).refused;
 
 type ThreadReaderDeps = {
   apiUrl: string;
@@ -785,6 +812,7 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     bindings: deps.bindings,
     pending: deps.pending,
     sessions: deps.sessions,
+    boundReplies: createPostgresBoundReplyStore(deps.db),
     stops: deps.stops,
     tasks: deps.tasks,
     codeChannels: createPostgresCodeChannelStore(deps.db),

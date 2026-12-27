@@ -316,7 +316,8 @@ export type AppendMessageResult =
   | { outcome: "handed_work" }
   /** The handoff no longer waits for the answer. */
   | { outcome: "handoff_ended" }
-  | { outcome: "conflict" | "not_found" }
+  /** `view_only`: the sender may only view the session now (`shareAccess`). */
+  | { outcome: "conflict" | "not_found" | "view_only" }
   /** A continuation of a lost turn that a later turn of the session follows. */
   | { outcome: "superseded" }
   /** A continuation of a turn whose message was edited after the turn took it. */

@@ -4,10 +4,7 @@ import { repositoryAttachFailureSchema } from "../action/github-mcp.ts";
 import { mcpServerIdSchema } from "../agents/agents.ts";
 import { absentWorkspaceMcpShape } from "../agents/session-extensions.ts";
 import { surfaceKindSchema } from "../agents/surfaces.ts";
-import {
-  postSessionAnswerRequestSchema,
-  rememberRuleSchema,
-} from "../api/answer.ts";
+import { postSessionAnswerRequestSchema } from "../api/answer.ts";
 import {
   approvalCheckpointFailureSchema,
   sessionEventVariants,
@@ -15,7 +12,8 @@ import {
 import { MAX_TURN_SECONDS_MAX } from "../api/installation-config.ts";
 import {
   pendingQuestionSchema,
-  permissionClassifierSchema,
+  type permissionClassifierSchema,
+  workingFolderSchema,
 } from "../api/pending.ts";
 import {
   PERMISSION_RULE_MAX_LENGTH,
@@ -38,7 +36,7 @@ import {
   MEMORY_HARVEST_REFUSAL_REASON_VALUES,
   MEMORY_HARVEST_TURN_REFUSAL_VALUES,
   memoryAccessSchema,
-  memoryPathSchema,
+  memoryFolderNameSchema,
 } from "../domain/memory.ts";
 import { AGENT_DESCRIPTION_MAX_LENGTH } from "../shared/agent-card.ts";
 import { workspaceEnforceSchema } from "../shared/execution.ts";
@@ -49,7 +47,6 @@ import {
   opaqueCursorSchema,
   repositoryPinCommitSchema,
   requestIdSchema,
-  requiredUnknownSchema,
   revisionSchema,
   sha256HexSchema,
   timestampSchema,
@@ -72,11 +69,13 @@ import {
   imageRuntimeClaimSchema,
   restorableRuntimesSchema,
 } from "./image-runtime.ts";
+import { memoryFoldersMountSchema } from "./memory-files.ts";
 import { nextInputStops, unsavedTurnSchema } from "./next-input-stops.ts";
 import {
   cancelledRequestSchema,
   controlIntentSchema,
 } from "./pending-control.ts";
+import { permissionRequestSchema } from "./permission-request.ts";
 import {
   replacedBaseSchema,
   stashLeftOutSchema,
@@ -111,6 +110,7 @@ export * from "./claim-git-identity.ts";
 export * from "./claim-session.ts";
 export * from "./image-packages.ts";
 export * from "./image-runtime.ts";
+export * from "./memory-files.ts";
 export * from "./pending-control.ts";
 export * from "./ready-left-out.ts";
 export * from "./repository-pins.ts";
@@ -721,6 +721,10 @@ export const nextInputResponseSchema = z.object({
       // an older API handed out, whose place nobody judged. Absent from a
       // control host that predates it; the worker then keeps the folder closed.
       memory_access: memoryAccessSchema.optional(),
+      // The one folder of `/memory-files`' `folders` a `read_write` turn
+      // writes: the worker opens no other. Absent for any other turn, and
+      // from a control host that predates it, whose folder is one whole.
+      memory_folder: memoryFolderNameSchema.optional(),
       // How long this turn may go with no model request and no tool output
       // before the worker ends it `turn_stalled`, read again every turn so a
       // saved change needs no new launch. Absent from a control host that
@@ -784,6 +788,11 @@ function sourced<V extends (typeof v)[keyof typeof v]>(variant: V) {
   return variant.extend({
     source_sequence: z.number().int().positive().max(INT4_MAX),
     occurred_at: timestampSchema,
+    // How many values shaped like a credential the worker masked out of what
+    // it sends here. Counted for the agent's admins and never part of the
+    // event a client reads. A server older than the field drops it, and an
+    // older worker leaves it out.
+    masked_secrets: z.number().int().positive().max(INT4_MAX).optional(),
   });
 }
 export const workerEventSchema = z.discriminatedUnion("event", [
@@ -822,28 +831,7 @@ export const registerPendingRequestSchema = workerScopeSchema
     request_id: requestIdSchema,
     input_hash: sha256HexSchema,
     request: z.discriminatedUnion("kind", [
-      z
-        .object({
-          kind: z.literal("permission"),
-          tool: z.string().min(1),
-          input: requiredUnknownSchema,
-          // The rules the engine proposed to keep allowing for the session,
-          // already filtered and redacted by the run. Stored with the row for
-          // the card and for checking an answer's `remember`; never part of
-          // what the API lists. An older worker leaves it out, and that
-          // request offers nothing.
-          remember_offer: z.array(rememberRuleSchema).min(1).optional(),
-          // The run hands an allow's `reason` to the model. Without it the
-          // server refuses an allow with a reason rather than drop the text.
-          accepts_note: z.literal(true).optional(),
-          // Auto mode refused the call: `blocked` by its verdict, or
-          // `unavailable` when it gave none. The person may let the same call
-          // through once; never for the session.
-          classifier: permissionClassifierSchema.optional(),
-          // The run's permission policy (`policy_digest` on a grant).
-          policy_digest: sha256HexSchema.optional(),
-        })
-        .strict(),
+      permissionRequestSchema,
       z
         .object({
           kind: z.literal("question"),
@@ -1159,18 +1147,8 @@ export const protectedCommitsResponseSchema = z
   })
   .strict();
 
-// One file of an agent's memory folder as an attempt mounts it: its path
-// under the folder, and the revision its body is.
-export const memoryFolderFileSchema = z.object({
-  path: memoryPathSchema,
-  revision: z.number().int().positive(),
-  body_sha256: sha256HexSchema,
-  body: z.string(),
-});
-// The agent's memory folder as it stands now, for the attempt to lay out
-// before its engine starts; the server keeps which revisions it handed over.
-// Empty while the agent's memory is off. Called only by a worker that
-// announced `agent_memory`, on a claim that carried it.
+// Called only by a worker that announced `agent_memory`, on a claim that
+// carried it.
 export const memoryFilesRequestSchema = workerScopeSchema.strict();
 
 /** How many files a turn hands in without their bodies, at most. */
@@ -1194,8 +1172,7 @@ export const memoryDroppedSchema = z.object({
   paths: z.array(memoryHarvestPathSchema).max(MEMORY_DROPPED_MAX_PATHS),
   more: z.number().int().min(0).max(MEMORY_DROPPED_MORE_MAX),
 });
-export const memoryFilesResponseSchema = z.object({
-  files: z.array(memoryFolderFileSchema),
+export const memoryFilesResponseSchema = memoryFoldersMountSchema.extend({
   dropped: memoryDroppedSchema.optional(),
 });
 // What a turn that ended changed in the agent's memory folder, handed in by
@@ -1325,6 +1302,8 @@ export const allowCheckRequestSchema = workerScopeSchema
     request_id: requestIdSchema,
     tool_call_id: z.string().min(1).max(512),
     input_hash: sha256HexSchema,
+    // Where the call is made, for a grant that named its `folder`.
+    folder: workingFolderSchema.optional(),
   })
   .strict();
 export const allowCheckResponseSchema = z

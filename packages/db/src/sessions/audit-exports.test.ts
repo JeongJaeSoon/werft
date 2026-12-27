@@ -12,6 +12,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { createPostgresDecisionLog } from "../access-control/authz-decisions.ts";
+import { recordEgressDenial } from "../index.ts";
 import * as schema from "../schema.ts";
 import { workerCredentials } from "../schema.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
@@ -28,7 +29,6 @@ import {
   startAuditExport,
 } from "./audit-exports.ts";
 import { recordEgressAccess } from "./egress-accesses.ts";
-import { recordEgressDenial } from "./egress-denials.ts";
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;

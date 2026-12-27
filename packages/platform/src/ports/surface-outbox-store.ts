@@ -143,8 +143,10 @@ export type SurfacePromptCard = {
  * with a link to the session it is about (`body.session_id`; the row has no
  * `sessionId`, see there). No request waits behind it, so it goes while that
  * person is still the agent's admin and nothing more. Keyed once per agent,
- * person and run of lowered launches (`isolationLoweredDmKey`), or once per
- * person and guest pause of a channel's agent account. The one telling a
+ * person and run of lowered launches (`isolationLoweredDmKey`), once per
+ * person and guest pause of a channel's agent account, or once per person and
+ * window of a session (`sessionSignalsDmKey`), which names the session only to
+ * who is sure to be able to open it. The one telling a
  * person that the addresses they asked for were cancelled goes to them as
  * the asker, an admin still or not (`addressRequestsCancelledDmKey`).
  * `look_around_post`: the one post at the top of a look-around routine's
@@ -1081,8 +1083,9 @@ export type SurfaceCardClaim = SurfaceCardFence & {
   /** The session's parent conversation, as the outbox claim reads it. */
   conversationScope?: SurfaceConversationScope | null;
   /**
-   * The thread is its session's no longer: once its request ends, the card
-   * says so and neither what was asked nor the answer.
+   * The thread is its session's no longer, or its channel's calls are turned
+   * off: once its request ends, the card says so and neither what was asked
+   * nor the answer.
    */
   detached?: boolean;
   /** As on `SurfaceOutboxClaim`: held, the card is drawn as a detached one's. */

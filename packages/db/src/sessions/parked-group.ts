@@ -7,6 +7,7 @@ import {
   type PostSessionAnswerRequest,
   quotedText,
   type ReceiptActor,
+  WORKSPACE_ROOT,
   writesToAgent,
 } from "@werft-ai/contracts";
 import {
@@ -51,6 +52,7 @@ import {
   callerLimitedReceiptError,
   carriedTurnRefusal,
 } from "./turn-caller-limit.ts";
+import { allowFolder } from "./unspent-grants.ts";
 
 type SessionRow = typeof sessions.$inferSelect;
 type GroupRow = typeof pendingRequests.$inferSelect;
@@ -720,11 +722,17 @@ export function continuationMessage(rows: GroupRow[], cut = true): string {
               words: answer.reason,
             };
       }
+      // The shell that carries on starts at the top of the workspace.
+      const folder = allowFolder(payload, answer);
+      const there =
+        typeof folder === "string" && folder !== WORKSPACE_ROOT
+          ? ` The call was made in the folder ${JSON.stringify(folder)} of the workspace: go there first, as the answer is for that folder.`
+          : "";
       // Auto mode's check reads this message too, and the answer may no
       // longer count by the time the call is made: it never says allowed.
       return payload.kind === "permission" && payload.classifier !== undefined
-        ? `- Your ${tool} call, which auto mode refused: a person has answered. To go on, make the same call again with exactly the same input; the server checks the answer right before the call would run.`
-        : `- Your ${tool} call: allowed. The allow is used by the next identical call.`;
+        ? `- Your ${tool} call, which auto mode refused: a person has answered. To go on, make the same call again with exactly the same input; the server checks the answer right before the call would run.${there}`
+        : `- Your ${tool} call: allowed. The allow is used by the next identical call.${there}`;
     }
     const questions = payload.kind === "question" ? payload.questions : [];
     return answer.answers.map((item) => {

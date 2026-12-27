@@ -14,6 +14,7 @@ export {
   carryingOnNeedsPerson,
   creditedRequesterKindOf,
   outsideRoutineOfTurn,
+  outsiderBefore,
   requestAskedOnlyBy,
   requesterSlackKindOf,
   turnRequesterKindOf,
@@ -130,14 +131,16 @@ export {
   recordMcpRefusal,
   runningTurnId,
 } from "./mcp-egress.ts";
+export { conversationAudiences, sessionAudiences } from "./memory-audience.ts";
 export {
+  conversationMemory,
   lockSessionUnlessClosed,
-  type MemoryReaders,
   markMemoryMounted,
-  memoryAccessOfNext,
-  memoryAccessSince,
+  memoryOfNext,
   memorySessionOf,
+  memorySince,
   memoryTurnOf,
+  wroteOther,
 } from "./memory-turns.ts";
 export type {
   OutsideStop,

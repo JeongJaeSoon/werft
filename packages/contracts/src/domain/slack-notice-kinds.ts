@@ -56,6 +56,8 @@ type Notice = {
   later?: "result";
   /** Told to one person, this is what everyone in the thread is told of it. */
   everyone?: SlackPublicLine;
+  /** Said in the thread when Slack will not show it to its person alone. */
+  unseen?: "thread";
 };
 
 /**
@@ -180,13 +182,16 @@ export const SLACK_NOTICE_KINDS = {
   guestDisabled: own("not_done"),
   membersOnly: own("not_done"),
   outOfShare: own("not_done"),
-  authorUnconfirmed: own("not_done"),
+  // The one whose person may be unreachable by direct message too.
+  authorUnconfirmed: { ...own("not_done"), unseen: "thread" },
   channelOff: own("not_done"),
   dmOff: own("not_done"),
   channelUnbound: own("not_done"),
   pendingApproval: own("not_done"),
   noActiveRelease: own("not_done"),
   sharedAnswerOnWeb: own("not_done"),
+  sharedChannelOff: own("not_done"),
+  workViewOnly: own("not_done"),
   noteRetired: own("not_done"),
 
   // Why work did not begin.
@@ -213,6 +218,7 @@ export const SLACK_NOTICE_KINDS = {
   taskStopOver: log("stopped"),
   taskChannelShared: own("note"),
   replyUndelivered: ownBeside("not_done", "repliesUndelivered"),
+  returnsUnconfirmed: log("not_done"),
 
   // Work and its thread.
   taskClosingWait: going("waiting"),
@@ -294,6 +300,7 @@ export const SLACK_NOTICE_KINDS = {
   agentAccountGuestPaused: turn("stopped"),
   agentAccountGuestPausedAdmin: dm("log", "stopped"),
   agentAccountGuestsLeftAdmin: dm("turn", "your_turn"),
+  channelSharedAdmin: dm("turn", "stopped"),
   listenMentionOnly: part,
   listenUndo: part,
   listenChanged: log("note"),
@@ -547,6 +554,7 @@ export const SLACK_NOTICE_KINDS = {
   "ending.expired": dm("log", "stopped"),
   "ending.cut_off": dm("log", "stopped"),
   "isolation.lowered": dm("log", "note"),
+  "session.signals": dm("log", "note"),
   "addresses.cancelled": dm("log", "note"),
 
   // What everyone is told where one person is told the rest.
@@ -615,6 +623,12 @@ export type SlackNoticeShown = {
   later: "result" | "gone" | "stays";
   everyone: SlackPublicLine | null;
 };
+
+/** Whether the thread may read it where Slack does not show it to its person. */
+export function slackNoticeMayFallToThread(name: SlackNoticeName): boolean {
+  const said: Notice = SLACK_NOTICE_KINDS[name];
+  return slackNoticeShown(name).to === "everyone" || said.unseen === "thread";
+}
 
 /** The notice as the standard has it, its own exceptions over its kind's. */
 export function slackNoticeShown(name: SlackNoticeName): SlackNoticeShown {

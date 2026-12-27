@@ -398,6 +398,9 @@ export const attempts = pgTable(
     // empty one too. Null for an attempt handed none: its turns hand nothing
     // in.
     memoryMountedAt: timestamp("memory_mounted_at", { withTimezone: true }),
+    // The memory folders (`memory_folders`) it was handed then, as a record.
+    // A turn that reads others is never handed to its worker.
+    memoryFolderIds: uuid("memory_folder_ids").array(),
     // The package list digest this attempt's claim announced: the only list
     // its worker may hand in. Null when the image announced none.
     imagePackagesDigest: text("image_packages_digest"),
@@ -1268,6 +1271,23 @@ export const installationComponentAddresses = pgTable(
   ],
 );
 
+// What the installation's own host names answered the API processes with, and
+// when each address last came. Held off every upstream registered as on the
+// internal network for five minutes after, by every API process: one that just
+// started has not asked before, and what a name answered another a moment ago
+// may still be the installation's (installation-hosts.ts).
+export const installationHostAddresses = pgTable(
+  "installation_host_addresses",
+  {
+    host: text().notNull(),
+    address: text().notNull(),
+    answeredAt: timestamp("answered_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.host, table.address] })],
+);
+
 // Nothing reads or writes it any more. It stays one release so an API from the
 // release before, still beating during a rolling upgrade, finds the table its
 // heartbeat writes; a later migration drops it.
@@ -1399,6 +1419,25 @@ export const noApproverNotices = pgTable(
   },
   (table) => [primaryKey({ columns: [table.sessionId, table.requestId] })],
 );
+
+/**
+ * What the agent's admins are told of when it comes often in one session, as
+ * counted since the session's window opened (signal-windows.ts). One row a
+ * session, started over by the first signal after the window ends. Counts
+ * alone: what was refused or masked is never here.
+ */
+export const sessionSignalWindows = pgTable("session_signal_windows", {
+  sessionId: uuid("session_id")
+    .primaryKey()
+    .references(() => sessions.id),
+  openedAt: timestamp("opened_at", { withTimezone: true }).notNull(),
+  /** Requests the egress proxy or an API connection refused. */
+  egress: integer().notNull(),
+  /** Tool calls refused by the auto mode or for not being permitted. */
+  refused: integer().notNull(),
+  /** Values shaped like a credential masked out of what the engine wrote. */
+  masked: integer().notNull(),
+});
 
 /**
  * The sessions whose event stream says their retired catalog server was left

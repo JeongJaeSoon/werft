@@ -446,6 +446,7 @@ describe("`!restart`", () => {
 
   test.each([
     ["not_permitted", "restartNotPermitted"],
+    ["view_only", "workViewOnly"],
     ["restricted", "restrictedByAdmin"],
     ["closed", "restartClosed"],
     ["recovery_required", "needsPersonRecovery"],
@@ -693,6 +694,12 @@ describe("continueOnMention", () => {
         "continueEdited",
       ],
       [new SessionServiceError("SOURCE_DELETED", "deleted"), "continueDeleted"],
+      [
+        new SessionServiceError("FORBIDDEN", "view", undefined, {
+          reason_code: "share_view_only",
+        }),
+        "workViewOnly",
+      ],
     ] as const) {
       const { seen, done } = await bareMention({ refusal });
       await done;

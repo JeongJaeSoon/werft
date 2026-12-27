@@ -73,6 +73,7 @@ import {
 } from "./action-notices.ts";
 import { enqueueIsolationLoweredDms } from "./isolation-lowered-notices.ts";
 import { redrawParkedCards } from "./parked-card-redraws.ts";
+import { enqueueSignalDms } from "./session-signals-notices.ts";
 
 /**
  * The stream's `MODEL_NOT_ALLOWED` error event and the notice that goes with
@@ -558,6 +559,7 @@ export const slackSessionThreadNotices: SessionThreadNotices = {
   enqueueRuntimeRetiredNotices,
   enqueueReleaseUnappliedNotices,
   enqueueIsolationLoweredDms,
+  enqueueSignalDms,
   enqueueCheckpointFallbackNotices,
   enqueueCheckpointStorageLimitNotices,
   enqueueCheckpointRefusalNotices,

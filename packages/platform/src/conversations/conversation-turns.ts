@@ -21,6 +21,7 @@ import {
   WORKER_HEARTBEAT_INTERVAL_MS,
 } from "@werft-ai/contracts";
 import { dataBlock } from "../data-block.ts";
+import type { MemoryService } from "../memory/index.ts";
 import { delayOrAbort } from "../polling.ts";
 import type {
   ConversationTurnOutcome,
@@ -1119,14 +1120,11 @@ export function createConversationRuntimeTurns(deps: {
   /** Checks a turn's topic session as a runtime takes it, and learns how it ended. */
   topicSessions?: Pick<TopicSessionChecks, "handOut" | "ended">;
   /**
-   * The memory folder of a turn's agent as it stands now, for a new session
-   * of the topic to read; null when the turn may not read it. Absent, no
-   * turn carries one.
+   * The folders of its agent's memory a turn may read, as they stand now, for
+   * a new session of the topic; null when it may read none. Absent, no turn
+   * carries any.
    */
-  memory?: (
-    turnId: ConversationTurnId,
-    scope: ConversationRuntimeTurn["scope"],
-  ) => Promise<readonly { path: string; body: string }[] | null>;
+  memory?: MemoryService["conversationFolders"];
   /**
    * The read tools an earlier try of a turn's input used, by name, for a
    * runtime that takes them to read again first. Absent, no turn carries any.
@@ -1221,19 +1219,26 @@ export function createConversationRuntimeTurns(deps: {
     const takesTasksReadFiles = takes("tasks_read_files");
     const takesInstructionsNotice = takes("instructions_notice");
     const takesInstructionsBytes = takes("instructions_bytes");
-    // A folder that cannot be read is left out: the turn is leased
-    // already, and runs without it rather than not at all. Read first:
+    // Folders that cannot be read are left out: the turn is leased
+    // already, and runs without them rather than not at all. Read first:
     // the topic's session is checked against what the turn carries.
-    const files = await deps
-      .memory?.(leased.turn_id, leased.scope)
-      .catch(() => null);
+    const memory = takes("memory_folders")
+      ? await deps.memory?.(leased.turn_id, leased.scope).catch(() => null)
+      : null;
     const turn: ConversationRuntimeTurn = {
       ...leased,
-      ...(files == null
+      ...(memory == null
         ? {}
         : {
-            memory: {
-              files: files.map(({ path, body }) => ({ path, body })),
+            memory_folders: {
+              key: memory.key,
+              folders: memory.directories,
+              index: memory.index,
+              files: memory.files.map(({ directory, path, body }) => ({
+                folder: directory,
+                path,
+                body,
+              })),
             },
           }),
     };

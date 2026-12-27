@@ -7,7 +7,11 @@ import {
   isRecord,
 } from "@werft-ai/contracts";
 import { z } from "zod";
-import type { AuthorizationPolicy } from "../../access-control/index.ts";
+import type {
+  AuthorizationPolicy,
+  SessionToolsGate,
+  SharedToolsRefusal,
+} from "../../access-control/index.ts";
 import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
 import { refusalOf } from "../refusal.ts";
 import { retiredTool } from "../retired-tools.ts";
@@ -110,6 +114,7 @@ export type JsonRpcResponse = {
 
 export function createGitHubMcpServer(deps: {
   store: GitHubMcpStore;
+  tools: SessionToolsGate;
   services: SessionServices;
   /** The platform's policy, which a person's kept allow is judged on. */
   authorization: AuthorizationPolicy;
@@ -218,8 +223,14 @@ export function createGitHubMcpServer(deps: {
       } catch {}
       return answer(toolAnswer(refused(refusalOf(tool, "internal_error"))));
     };
+    let channelRefusal: SharedToolsRefusal | null = null;
     let state: Awaited<ReturnType<typeof deps.store.sessionState>>;
     try {
+      // First: it may wait for Slack, and who takes part is read as of after.
+      if (askedTool !== null) {
+        const { sessionId } = grant;
+        channelRefusal = (await deps.tools({ sessionId })).refused;
+      }
       state = await deps.store.sessionState(grant.sessionId, grant.attemptId);
     } catch (error) {
       // Other methods have no tool to answer for: the transport reports it.
@@ -277,6 +288,7 @@ export function createGitHubMcpServer(deps: {
             enabled: state.enabled,
             readsOnly: state.readsOnly,
             requesterRefusal: state.requesterRefusal,
+            channelRefusal,
             turnId: state.turnId,
             ...(state.ceiling === undefined ? {} : { ceiling: state.ceiling }),
           },

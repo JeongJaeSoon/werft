@@ -10,16 +10,22 @@ import {
   type SpawnedProcess,
   type SpawnOptions,
 } from "@anthropic-ai/claude-agent-sdk";
-import { WERFT_MCP_SERVER } from "@werft-ai/contracts";
+import {
+  allowCoversFolder,
+  dependsOnFolder,
+  WERFT_MCP_SERVER,
+} from "@werft-ai/contracts";
 import type {
   RuntimeProcessObserver,
   ToolDecisionObserver,
 } from "@werft-ai/runtime-core";
 import {
+  ALLOWED_ELSEWHERE,
   allowedNote,
   CARRIED,
   ClassifierGrants,
   classifierOf,
+  ELSEWHERE,
   heldAsk,
   refusedAtLimit,
   refusedByPeople,
@@ -60,6 +66,7 @@ import {
 import { ToolDecisions } from "./tool-decisions.ts";
 import { TurnLedger } from "./turn-ledger.ts";
 import { WAKEUP_TOOL } from "./wakeups.ts";
+import { workingFolder } from "./working-folder.ts";
 
 const MIN_BUDGET_USD = 0.000001;
 
@@ -414,8 +421,14 @@ export function buildSdkOptions(
   };
   const disallowed = [...(config.disallowedTools ?? [])];
   const notes = new Map<string, string>();
+  // Where each call that has not settled was made. The ask itself does not
+  // say: the engine names it to the hooks alone.
+  const folders = new Map<string, string | null>();
+  const folderOf = (cwd: string | undefined) =>
+    cwd === undefined ? undefined : workingFolder(config.cwd, cwd);
   const settle: HookCallback = async (input) => {
     if (!("tool_use_id" in input)) return {};
+    folders.delete(input.tool_use_id);
     ledger.toolSettled(input.tool_use_id);
     decisions.ran(input.tool_use_id);
     // Only the main thread wakes on its own; a subagent's call is not
@@ -498,7 +511,9 @@ export function buildSdkOptions(
     // The engine holds the refusal until this returns, and the model hears
     // of it only then: until then the call waits on a person.
     ledger.refusalWaiting(input.tool_use_id, input.agent_id);
+    const folder = folderOf(input.cwd);
     const decision = await hooks.onPermission({
+      ...(folder === undefined ? {} : { folder }),
       input: toolInput,
       requestId: `permission-denied:${input.tool_use_id}`,
       signal,
@@ -522,7 +537,11 @@ export function buildSdkOptions(
       grants.refuse(key);
       return {};
     }
-    grants.allow(key, decision.approval);
+    grants.allow(
+      key,
+      decision.approval,
+      dependsOnFolder(tool, toolInput) ? folder : undefined,
+    );
     untold.set(input.tool_use_id, null);
     return {
       hookSpecificOutput: {
@@ -533,6 +552,7 @@ export function buildSdkOptions(
   };
   const settleRefused: HookCallback = async (input, toolUseId, options) => {
     if (!("tool_use_id" in input)) return {};
+    folders.delete(input.tool_use_id);
     if (notes.delete(input.tool_use_id)) {
       hooks.noteSettled?.(input.tool_use_id, false);
     }
@@ -594,7 +614,11 @@ export function buildSdkOptions(
       // refused the same call.
       const key = grants.keyOf(tool, toolInput, options.agentID);
       const granted = grants.take(options.toolUseID, key);
-      if (granted !== undefined && granted !== CARRIED) {
+      if (
+        granted !== undefined &&
+        granted !== CARRIED &&
+        granted !== ELSEWHERE
+      ) {
         decisions.decide({
           toolUseId: options.toolUseID,
           tool,
@@ -618,17 +642,21 @@ export function buildSdkOptions(
         // The engine says a rule would grant more than this ask's own verb.
         // An allow carried for a refused call is for that call alone.
         const suggestedRules =
-          options.suppressAlwaysAllowRule || granted === CARRIED
+          options.suppressAlwaysAllowRule || granted !== undefined
             ? []
             : offerableRules(options.suggestions, permittedTools, {
                 tool,
                 input: toolInput,
               });
         const classifier =
-          config.classifierApproval === true
-            ? refusedAtLimit(options)
-            : undefined;
+          granted === ELSEWHERE
+            ? ALLOWED_ELSEWHERE
+            : config.classifierApproval === true
+              ? refusedAtLimit(options)
+              : undefined;
+        const folder = folders.get(options.toolUseID);
         const decision = await hooks.onPermission({
+          ...(folder === undefined ? {} : { folder }),
           input: toolInput,
           requestId: options.requestId,
           signal: options.signal,
@@ -636,7 +664,9 @@ export function buildSdkOptions(
           toolUseId: options.toolUseID,
           ...(suggestedRules.length === 0 ? {} : { suggestedRules }),
           ...(classifier === undefined ? {} : { classifier }),
-          ...(heldAsk(options) ? { held: true as const } : {}),
+          ...(granted === ELSEWHERE || heldAsk(options)
+            ? { held: true as const }
+            : {}),
           ...(granted === CARRIED ? { refusedBefore: true as const } : {}),
         });
         allowed = decision.behavior === "allow";
@@ -664,6 +694,7 @@ export function buildSdkOptions(
         }
         return { ...engine, toolUseID: options.toolUseID };
       } finally {
+        folders.delete(options.toolUseID);
         ledger.permissionSettled(options.toolUseID);
         if (!allowed) ledger.toolSettled(options.toolUseID);
       }
@@ -770,12 +801,17 @@ export function buildSdkOptions(
               const admission = ledger.toolStarting(input.tool_use_id);
               if (!admission.allowed)
                 return deny(admission.message, "hook_deny");
+              const folder = folderOf(input.cwd);
+              if (folder !== undefined) folders.set(input.tool_use_id, folder);
               // A person allowed this call once after auto mode refused it:
               // asking sends it to canUseTool, which spends the allow, in
               // place of the check that refused it. Rules still come first.
+              // Made in another folder, it is asked of a person there.
               if (
                 grantKey !== null &&
-                grants.reserve(grantKey, input.tool_use_id)
+                grants.reserve(grantKey, input.tool_use_id, (given) =>
+                  allowCoversFolder(toolName, toolInput, given, folder),
+                )
               ) {
                 return {
                   hookSpecificOutput: {

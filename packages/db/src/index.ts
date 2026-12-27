@@ -29,6 +29,7 @@ import { conversationTurnRuns } from "./conversations/handoff-turns.ts";
 import { createPostgresTopicHandoffWakes as createTopicHandoffWakesWith } from "./conversations/handoff-wakes.ts";
 import { rewrapInstallationMasterKeyWith } from "./conversations/master-key-rewrap.ts";
 import { conversationSessionSourceParticipation as sessionSources } from "./conversations/session-source-participation.ts";
+import { sortMemory } from "./conversations/sort-memory.ts";
 import {
   conversationIsDm,
   timelineReplies,
@@ -82,6 +83,7 @@ import {
   tellParkExpired,
 } from "./sessions/approval-reminders.ts";
 import { attemptMayCallProvider } from "./sessions/attempt-may-call.ts";
+import { attemptRestores } from "./sessions/attempt-requesters.ts";
 import { actionsWhileHeld } from "./sessions/available-actions.ts";
 import { createPostgresSessionCleanupAdmin as createSessionCleanupAdminWith } from "./sessions/cleanup-admin.ts";
 import { createPostgresSessionPurge as createSessionPurgeWith } from "./sessions/cleanup-purge.ts";
@@ -94,7 +96,11 @@ import {
   countAddressRequests,
 } from "./sessions/egress-allow-requests.ts";
 import { egressCaKeyRewrap } from "./sessions/egress-ca.ts";
-import { keepEgressDenial } from "./sessions/egress-denials.ts";
+import {
+  type EgressDenialReport,
+  keepOwnRefusal,
+  recordEgressDenial as recordEgressDenialWith,
+} from "./sessions/egress-denials.ts";
 import {
   agentOwnAddresses,
   cutAgentAddresses,
@@ -118,6 +124,7 @@ import {
   tellWaitEnded,
 } from "./sessions/session-endings.ts";
 import { createPostgresSessionFleet as createSessionFleetWith } from "./sessions/session-fleet.ts";
+import type { SignalTelling } from "./sessions/signal-windows.ts";
 import { createPostgresSessionStops as createSessionStopsWith } from "./sessions/stop-control.ts";
 import { createPostgresTaskCloses as createTaskClosesWith } from "./sessions/task-close.ts";
 import {
@@ -131,6 +138,7 @@ import { createPostgresWorkerUnitOfWork as createWorkerUnitOfWorkWith } from "./
 import {
   createPostgresWorkspaceMcpEgressStore as createWorkspaceMcpEgressStoreWith,
   sessionPlaceChannelsOf,
+  sessionToolsPlaceOf,
 } from "./sessions/workspace-mcp-egress.ts";
 import { enqueueAddressRequestsCancelledDms } from "./surface/address-requests-cancelled-notices.ts";
 import { agentLaterWork } from "./surface/agent-later-work.ts";
@@ -152,6 +160,7 @@ import { withLateAnswers } from "./surface/late-answers.ts";
 import { tellMcpRefusal } from "./surface/mcp-refusal-notices.ts";
 import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { slackOutsideStopNotices } from "./surface/outside-stop-notices.ts";
+import { returnsUnconfirmedNotices } from "./surface/returns-unconfirmed-notices.ts";
 import { slackSessionCleanupNotices } from "./surface/session-cleanup-notice.ts";
 import { slackSessionCloseParticipation } from "./surface/session-close-participation.ts";
 import { withUnreadFiles } from "./surface/session-files.ts";
@@ -249,7 +258,6 @@ export {
 } from "./conversations/conversation-turn-queue.ts";
 export { beginConversationTurn } from "./conversations/conversation-turns.ts";
 export { createPostgresDirectMessageReadStore } from "./conversations/direct-message-reads.ts";
-export * from "./conversations/engagements.ts";
 export { followUpChain } from "./conversations/follow-up-chain.ts";
 export { createPostgresFollowUpStore } from "./conversations/follow-ups.ts";
 export { createPostgresConversationHandingStore } from "./conversations/handoff-turns.ts";
@@ -281,7 +289,6 @@ export { createProviderLine } from "./conversations/provider-line-ask.ts";
 export { createPostgresRoutineRunTurns } from "./conversations/routine-run-turns.ts";
 export { createPostgresConversationRuntimeTokenStore } from "./conversations/runtime-tokens.ts";
 export * from "./conversations/session-parents.ts";
-export * from "./conversations/session-work.ts";
 export { takeMentionCarried } from "./conversations/slack-turn-inputs.ts";
 export { syncHandOffClosing } from "./conversations/standalone-tasks.ts";
 export { createPostgresTaskProposalStore } from "./conversations/task-proposals.ts";
@@ -358,6 +365,7 @@ export * from "./memory/access-settings.ts";
 export * from "./memory/deletion-replay.ts";
 export * from "./memory/memory-store.ts";
 export * from "./memory/refusal-list.ts";
+export { createPostgresMemoryUnplacedStore } from "./memory/unplaced-files.ts";
 export * from "./migration-head.ts";
 export {
   type AppliedMigration,
@@ -404,7 +412,6 @@ export {
 } from "./sessions/audit-exports.ts";
 export { SESSION_DEFER_REASON_SQL } from "./sessions/cleanup-sweep.ts";
 export * from "./sessions/commit-attributions.ts";
-export * from "./sessions/component-addresses.ts";
 export * from "./sessions/control-unit-of-work.ts";
 export { markCutTurnRetrySince } from "./sessions/cut-turn-retry-since.ts";
 export * from "./sessions/database-server-addresses.ts";
@@ -423,7 +430,6 @@ export {
   createPostgresEgressDenialRead,
   type EgressDenialOutcome,
   type EgressDenialReport,
-  recordEgressDenial,
 } from "./sessions/egress-denials.ts";
 export {
   allowedEgressAddressesByWorkspace,
@@ -577,8 +583,21 @@ export const createSessionUnitOfWorkWithoutSurface = (
   });
 
 /** The pending store: an approval no one can give tells the thread. */
-export const createPostgresWorkerPendingStore = (db: Database) =>
-  createWorkerPendingStoreWith(db, slackSessionThreadNotices);
+export const createPostgresWorkerPendingStore = (
+  db: Database,
+  logger?: SignalTelling["logger"],
+) => createWorkerPendingStoreWith(db, slackSessionThreadNotices, logger);
+
+/** Keeps a refusal the forward proxy reported, and tells the agent's admins when they come often. */
+export const recordEgressDenial = (
+  db: Database,
+  report: EgressDenialReport,
+  logger?: SignalTelling["logger"],
+) =>
+  recordEgressDenialWith(db, report, {
+    notices: slackSessionThreadNotices,
+    logger,
+  });
 
 export const createPostgresPushTargets = (db: Database) =>
   createPushTargetsWith(db, sessionHeld);
@@ -859,25 +878,27 @@ export const createPostgresWorkspaceMcpEgressStore = (db: Database) =>
     tellMcpRefusal,
   );
 
-/** An API connection's requests, placed as the workspace MCP egress is. */
+/** An API connection's requests. */
 export const createPostgresApiConnectionRequests = (
   db: Database,
   secretKey: () => SecretKey,
+  logger?: SignalTelling["logger"],
 ): ApiConnectionRequestStore => ({
-  ...createPostgresApiConnectionRequestStore(db, {
-    secretKey,
-    participation: slackSessionPlaceParticipation,
-  }),
+  ...createPostgresApiConnectionRequestStore(db, { secretKey }),
   // A refusal goes on the sessions' own list, which only they write.
   async refused({ sessionId, attemptId, turnId }, { method, ...refusal }) {
-    await keepEgressDenial(db, {
-      sessionId,
-      attemptId,
-      turnId,
-      ...refusal,
-      // A method a row cannot hold is left out rather than the refusal.
-      method: egressDenialMethodSchema.safeParse(method).data,
-    });
+    await keepOwnRefusal(
+      db,
+      {
+        sessionId,
+        attemptId,
+        turnId,
+        ...refusal,
+        // A method a row cannot hold is left out rather than the refusal.
+        method: egressDenialMethodSchema.safeParse(method).data,
+      },
+      { notices: slackSessionThreadNotices, logger },
+    );
   },
 });
 
@@ -889,10 +910,27 @@ export const createPostgresMemoryStore = (
 ) =>
   createMemoryStoreWith(db, slackSessionPlaceParticipation, deletions, merge);
 
+/** `sortMemory`, by the same Slack channels. */
+export const sortAgentMemory = (
+  db: Database,
+  slack: Parameters<typeof sortMemory>[2],
+) => sortMemory(db, slackSessionPlaceParticipation, slack);
+
 /** The Slack channels a session's answers land in, to ask Slack about. */
 export const createPostgresSessionPlaceChannels =
   (db: Database) => (of: Parameters<typeof sessionPlaceChannelsOf>[2]) =>
     sessionPlaceChannelsOf(db, slackSessionPlaceParticipation, of);
+
+/**
+ * Whether a session's Slack channels let it use connected tools, and whether
+ * an attempt only brings back what the session already held.
+ */
+export const createPostgresSessionToolsStore = (db: Database) => ({
+  placeOf: (of: Parameters<typeof sessionToolsPlaceOf>[2]) =>
+    sessionToolsPlaceOf(db, slackSessionPlaceParticipation, of),
+  attemptRestores: (attempt: Parameters<typeof attemptRestores>[1]) =>
+    attemptRestores(db, attempt),
+});
 
 /** The home timeline: no event of a session asked for outside a public channel. */
 export const createPostgresTimelineStore = (db: Database) =>
@@ -953,6 +991,7 @@ export const createPostgresHandoffStore = (
     goesOn: sessionHasOpenWait,
     endWaits: endWaitsOfHandedWork,
     placeOf: slackSessionPlaceParticipation.place,
+    tellUnconfirmed: returnsUnconfirmedNotices.tellSession,
     conversationTurnRuns,
     onError,
     onUnread,
@@ -960,7 +999,10 @@ export const createPostgresHandoffStore = (
 
 /** What came back to threads, for the person who asked as Slack knows them now. */
 export const createPostgresTopicHandoffWakes = (db: Database) =>
-  createTopicHandoffWakesWith(db, slackAskerKind);
+  createTopicHandoffWakesWith(db, {
+    ...slackAskerKind,
+    tellUnconfirmed: returnsUnconfirmedNotices.tellTopic,
+  });
 
 /** The work a session was handed and handed on, a deleted source's title withheld. */
 export const createPostgresHandoffReader = (db: Database) =>
@@ -1168,7 +1210,10 @@ export * from "./surface/conversation-replies.ts";
 export * from "./surface/conversation-rollout.ts";
 export * from "./surface/conversation-routes.ts";
 export * from "./surface/conversation-tasks.ts";
-export * from "./surface/follow-up-notices.ts";
+export {
+  createPostgresLateFollowUps,
+  createPostgresToldFollowUps,
+} from "./surface/follow-up-notices.ts";
 export * from "./surface/handoff-lines.ts";
 export * from "./surface/judgment-answers.ts";
 export * from "./surface/judgment-review.ts";
@@ -1191,6 +1236,7 @@ export {
   slackThreadPlace,
 } from "./surface/session-slack-place.ts";
 export * from "./surface/shadow-day-results.ts";
+export { createPostgresSharedChannelReader } from "./surface/shared-channel-use.ts";
 export * from "./surface/slack-app-approvals.ts";
 export * from "./surface/slack-app-close.ts";
 export { createPostgresStarterQuestions } from "./surface/slack-app-questions.ts";

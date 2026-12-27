@@ -14,6 +14,8 @@ const { render } = await setupDom();
 // After setupDom: this loads @werft-ai/ui, whose Radix decides at import time
 // whether a DOM exists, for every later file in the run too.
 const { ApprovalCard } = await import("./approval-card.tsx");
+const { ApprovalRow } = await import("./approval-row.tsx");
+const { InputView } = await import("./input-view.tsx");
 
 const NOW = Date.parse("2026-10-21T01:00:00.000Z");
 
@@ -403,6 +405,68 @@ describe("ApprovalCard", () => {
     // The raw input stays: the target line may have cut a long command short.
     expect(view.container.querySelector("pre")).not.toBeNull();
   });
+
+  test.each([
+    ["payments/", "payments/"],
+    [".", "Top"],
+    [null, "Outside"],
+    [undefined, undefined],
+  ])(
+    "the folder %p is read without opening the input, and once: on a card, on a row and in an input that is always open",
+    (folder, words) => {
+      const request: PermissionRequest = {
+        ...REQUEST,
+        summary: {
+          verb: { key: "action.tool.runCommand" },
+          target: "git push",
+          excerpt: null,
+          ...(folder === undefined ? {} : { folder }),
+          details: [{ name: "reason", value: "Push the fix" }],
+        },
+      };
+      const messages = {
+        ...MESSAGES,
+        inputNames: {
+          ...MESSAGES.inputNames,
+          folder: { label: "Folder", root: "Top", outside: "Outside" },
+        },
+        allowName: () => "Allow",
+        denyName: () => "Deny",
+      };
+      const asked = {
+        request,
+        messages,
+        onAllow: () => {},
+        onDeny: () => {},
+        now: NOW,
+      };
+      for (const drawn of [
+        <ApprovalCard key="card" {...asked} />,
+        <ApprovalRow key="row" {...asked} />,
+        <ApprovalRow key="line" heading="Needs you" {...asked} />,
+      ]) {
+        const view = render(drawn);
+        const line = view.container.querySelector('[data-slot="folder-line"]');
+        expect(line?.textContent).toBe(words && `Folder ${words}`);
+        expect(line?.closest(".hidden") ?? null).toBeNull();
+        expect(view.queryAllByText(/Folder/)).toHaveLength(words ? 1 : 0);
+        view.unmount();
+      }
+      const view = render(
+        <InputView request={request} names={messages.inputNames} />,
+      );
+      const list = view.container.querySelector("dl") as HTMLElement;
+      expect(Array.from(list.children).map((cell) => cell.textContent)).toEqual(
+        [
+          "Tool",
+          "Bash",
+          ...(words === undefined ? [] : ["Folder", words]),
+          "Why",
+          "Push the fix",
+        ],
+      );
+    },
+  );
 
   test("a request without named values keeps the raw input beside its tool", () => {
     const view = render(

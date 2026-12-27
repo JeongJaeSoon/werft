@@ -398,10 +398,15 @@ integration(
         .where(eq(pendingRequests.sessionId, sessionId));
     }
 
-    const DEPLOY = { command: "echo deployed >> marker" };
+    // Named with its folder, as the real engine's adapter names every call.
+    const DEPLOY = {
+      tool: "Bash",
+      input: { command: "echo deployed >> marker" },
+      folder: ".",
+    };
 
     test("an allow resumes the parked turn on a new worker, whose engine is let through for the same call exactly once", async () => {
-      const parked = await parkedOn({ tool: "Bash", input: DEPLOY });
+      const parked = await parkedOn(DEPLOY);
       const answered = await answer(parked.sessionId, {
         request_id: parked.requestId,
         kind: "permission",
@@ -428,8 +433,7 @@ integration(
             type: "permissions",
             requests: [
               {
-                tool: "Bash",
-                input: DEPLOY,
+                ...DEPLOY,
                 requestId: "sdk-again",
                 toolUseId: "toolu_again",
               },
@@ -465,7 +469,7 @@ integration(
     }, 60_000);
 
     test("an allow still being checked lets nothing through once the same call was asked beside it and denied", async () => {
-      const parked = await parkedOn({ tool: "Bash", input: DEPLOY });
+      const parked = await parkedOn(DEPLOY);
       await answer(parked.sessionId, {
         request_id: parked.requestId,
         kind: "permission",
@@ -495,8 +499,7 @@ integration(
             {
               type: "permissions",
               requests: ["again", "beside"].map((id) => ({
-                tool: "Bash",
-                input: DEPLOY,
+                ...DEPLOY,
                 requestId: `sdk-${id}`,
                 toolUseId: `toolu_${id}`,
               })),
@@ -523,27 +526,24 @@ integration(
     test("a request nobody answers parks by the clock, and its allow lets the same call through exactly once", async () => {
       timedPark = { parkAfterMs: 60_000, parkedTtlMs: 604_800_000 };
       try {
-        const parked = await parkedOn(
-          { tool: "Bash", input: DEPLOY },
-          async (requestId) => {
-            const [row] = await flow.db
-              .select()
-              .from(pendingRequests)
-              .where(eq(pendingRequests.requestId, requestId));
-            expect(row?.parkAt).not.toBeNull();
-            // Its park time come, without waiting the minute out.
-            await flow.db
-              .update(pendingRequests)
-              .set({ parkAt: new Date(Date.now() - 1_000) })
-              .where(eq(pendingRequests.requestId, requestId));
-            const opened = await parkDueRequests(flow.db, {
-              limit: 10,
-              dryRun: false,
-              enabled: true,
-            });
-            expect(opened.map(String)).toEqual([String(row?.sessionId)]);
-          },
-        );
+        const parked = await parkedOn(DEPLOY, async (requestId) => {
+          const [row] = await flow.db
+            .select()
+            .from(pendingRequests)
+            .where(eq(pendingRequests.requestId, requestId));
+          expect(row?.parkAt).not.toBeNull();
+          // Its park time come, without waiting the minute out.
+          await flow.db
+            .update(pendingRequests)
+            .set({ parkAt: new Date(Date.now() - 1_000) })
+            .where(eq(pendingRequests.requestId, requestId));
+          const opened = await parkDueRequests(flow.db, {
+            limit: 10,
+            dryRun: false,
+            enabled: true,
+          });
+          expect(opened.map(String)).toEqual([String(row?.sessionId)]);
+        });
         const answered = await answer(parked.sessionId, {
           request_id: parked.requestId,
           kind: "permission",
@@ -560,8 +560,7 @@ integration(
               type: "permissions",
               requests: [
                 {
-                  tool: "Bash",
-                  input: DEPLOY,
+                  ...DEPLOY,
                   requestId: "sdk-again",
                   toolUseId: "toolu_again",
                 },
@@ -588,7 +587,7 @@ integration(
     }, 60_000);
 
     test("a denial resumes with the turn told so, and leaves no grant: the same call is asked again", async () => {
-      const parked = await parkedOn({ tool: "Bash", input: DEPLOY });
+      const parked = await parkedOn(DEPLOY);
       const answered = await answer(parked.sessionId, {
         request_id: parked.requestId,
         kind: "permission",
@@ -619,8 +618,7 @@ integration(
             type: "permissions",
             requests: [
               {
-                tool: "Bash",
-                input: DEPLOY,
+                ...DEPLOY,
                 requestId: "sdk-again",
                 toolUseId: "toolu_again",
               },

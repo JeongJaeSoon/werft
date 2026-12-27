@@ -59,7 +59,22 @@ export function createManagingTeamService(deps: {
       teamId: string,
     ): Promise<ManagingTeamChangePreview> {
       const actor = await adminOf(caller, agentId);
-      const result = accepted(await store.preview({ actor, agentId, teamId }));
+      const seen = await authorization.privateChannelsOf?.(
+        caller.subject,
+        caller.ownerId,
+      );
+      const result = accepted(
+        await store.preview({
+          actor,
+          agentId,
+          teamId,
+          sees: {
+            agentIds: seen?.agentIds ?? [],
+            privateChannels: seen?.conversationIds ?? [],
+            ...(seen?.guest && { guest: seen.guest }),
+          },
+        }),
+      );
       if (result.outcome === "unchanged") {
         throw new SessionServiceError(
           "REVISION_CONFLICT",
