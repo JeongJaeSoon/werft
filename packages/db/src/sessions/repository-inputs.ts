@@ -16,6 +16,7 @@ import {
   sessions,
   unassignedSessions,
 } from "../schema.ts";
+import { wakeScheduler } from "./scheduler-wake.ts";
 
 export const CONFIG_WAIT_MS = 5000;
 
@@ -150,14 +151,19 @@ export async function pendingConfigReads(db: Database, limit: number) {
   return [...pending.values()];
 }
 
-/** The lock, then the freshness check, exclude another API and a just-finished read. */
+/**
+ * The lock, then the freshness check, exclude another API and a just-finished
+ * read. `read` answers whether it checked the repository. If it did, the
+ * scheduler is woken: the pass that the session's own signal started has
+ * already passed it over for want of this read.
+ */
 export async function claimConfigRead(
   db: Database,
   key: WerftConfigKey,
   signaledAt: Date,
-  read: (tx: Database) => Promise<void>,
-) {
-  await db.transaction(async (tx) => {
+  read: (tx: Database) => Promise<boolean>,
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
     const [held] = await tx
       .select({
         acquired: sql<boolean>`pg_try_advisory_xact_lock(hashtextextended(${JSON.stringify(key)},0))`,
@@ -170,7 +176,7 @@ export async function claimConfigRead(
           isNull(catalog.removedAt),
         ),
       );
-    if (!held?.acquired) return;
+    if (!held?.acquired) return false;
     const [row] = await tx
       .select({ checkedAt: configs.checkedAt })
       .from(configs)
@@ -181,7 +187,9 @@ export async function claimConfigRead(
           eq(configs.branch, key.branch),
         ),
       );
-    if (row && row.checkedAt >= signaledAt) return;
-    await read(tx);
+    if (row && row.checkedAt >= signaledAt) return false;
+    const checked = await read(tx);
+    if (checked) await wakeScheduler(tx, "queued");
+    return checked;
   });
 }
