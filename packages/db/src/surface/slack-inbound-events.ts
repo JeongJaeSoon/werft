@@ -111,9 +111,6 @@ const waiting = sql.raw(`((r.claim_token IS NULL OR r.lease_expires_at <= now())
   AND r.next_attempt_at IS NOT NULL
   AND r.next_attempt_at > now())`);
 
-/** A buffered message was edited after its pass read it. */
-class EditedMeanwhile extends Error {}
-
 const placeIn = (
   row: { workspaceId: string; teamId: string },
   message: { channelId: string; ts: string },
@@ -363,6 +360,8 @@ export function createPostgresSlackInboundEventStore(
 
     async complete(fence, input) {
       let taken: EditedPlace | null = null;
+      // A buffered message was edited after its pass read it.
+      let editedMeanwhile = false;
       const completed = db.transaction(async (tx) => {
         // What a person who leaves wrote and still waits is not delivered.
         // Before the leave's own end, which clears its payload.
@@ -444,7 +443,8 @@ export function createPostgresSlackInboundEventStore(
           }
           const { outcome } = await holdBufferedInput(tx, row, input);
           if (outcome === "edited" && editedTexts !== undefined) {
-            throw new EditedMeanwhile();
+            editedMeanwhile = true;
+            tx.rollback();
           }
           if (outcome === "held") taken = placeIn(row, input);
           return true;
@@ -470,7 +470,7 @@ export function createPostgresSlackInboundEventStore(
       try {
         await completed;
       } catch (error) {
-        if (!(error instanceof EditedMeanwhile)) throw error;
+        if (!editedMeanwhile) throw error;
         await giveBackEdited(fence);
         return false;
       }
