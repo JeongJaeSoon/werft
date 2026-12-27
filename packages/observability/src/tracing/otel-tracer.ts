@@ -1,6 +1,7 @@
-// The OpenTelemetry SDK is imported only here and in bounded-exporter.ts, both
-// reachable only through the `./otel` entry. This file implements the `Tracer`
-// port with the official SDK; services never see an SDK type.
+// The OpenTelemetry SDK is imported only here, in bounded-exporter.ts and in
+// otlp/encode.ts, all reachable only through the `./otel` entry. This file
+// implements the `Tracer` port with the official SDK; services never see an
+// SDK type.
 import {
   type Context,
   ROOT_CONTEXT,
@@ -9,7 +10,6 @@ import {
   TraceFlags,
   trace,
 } from "@opentelemetry/api";
-import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto";
 import { resourceFromAttributes } from "@opentelemetry/resources";
 import {
   BatchSpanProcessor,
@@ -19,7 +19,6 @@ import {
   type Sampler,
   SamplingDecision,
   SimpleSpanProcessor,
-  type SpanExporter,
   TracerProvider,
 } from "@opentelemetry/sdk-trace";
 import { sanitizeText } from "@werft-ai/system";
@@ -38,23 +37,19 @@ import {
   type Tracer,
 } from "./tracer.ts";
 
-// Only what the exporter reads: content and ingest settings are the API's and
-// the listener's, not the tracer's.
 export interface OtelTracerConfig
-  extends Pick<
-    TracingSettings,
-    "serviceName" | "sampler" | "headers" | "tenantHeaders"
-  > {
-  readonly endpoint?: string;
+  extends Pick<TracingSettings, "serviceName" | "sampler"> {
   readonly resourceAttributes?: Readonly<Record<string, string | number>>;
-  /** Replaces the OTLP exporter; endpoint and headers are then unused. */
-  readonly exporter?: SpanExporterLike;
+  /** Where finished spans go: no span leaves the process from in here. */
+  readonly exporter: SpanExporterLike;
   /**
    * Hands each finished span straight to `exporter` instead of buffering it in
    * the SDK, whose full queue drops the newest span without counting it. Only
    * for an exporter that bounds and counts its own queue.
    */
   readonly exportOnEnd?: boolean;
+  /** Whether spans go anywhere now, asked at each trace's start; always when absent. */
+  readonly wanted?: () => boolean;
 }
 
 export type OtelTracer = Tracer & {
@@ -63,89 +58,33 @@ export type OtelTracer = Tracer & {
 };
 
 export {
+  encodeLogs,
+  encodeMetrics,
+  encodeSpans,
+  type OtlpBody,
+  rejectedRecords,
+} from "../otlp/encode.ts";
+export type { ReadableSpan };
+export {
   type BoundedExporterOptions,
   type BoundedSpanExporter,
   createBoundedSpanExporter,
   type SpanExporterLike,
 } from "./bounded-exporter.ts";
 
-const WORKSPACE_ATTRIBUTE = "werft.workspace_id";
-
-/**
- * Sends each workspace's spans as their own batch with that workspace's
- * tenant headers. Spans without a workspace go out with the install tenant's.
- */
-class WorkspaceBatchExporter implements SpanExporter {
-  private readonly exporters = new Map<string, SpanExporter>();
-
-  constructor(
-    private readonly createExporter: (
-      headers: Readonly<Record<string, string>>,
-    ) => SpanExporter,
-    private readonly baseHeaders: Readonly<Record<string, string>>,
-    private readonly tenantHeaders: TracingSettings["tenantHeaders"],
-  ) {}
-
-  export(
-    spans: ReadableSpan[],
-    resultCallback: Parameters<SpanExporter["export"]>[1],
-  ): void {
-    const batches = new Map<string | undefined, ReadableSpan[]>();
-    for (const span of spans) {
-      const raw = span.attributes[WORKSPACE_ATTRIBUTE];
-      const workspaceId = typeof raw === "string" ? raw : undefined;
-      const batch = batches.get(workspaceId);
-      if (batch) batch.push(span);
-      else batches.set(workspaceId, [span]);
-    }
-
-    let pending = batches.size;
-    let failure: Parameters<typeof resultCallback>[0] | undefined;
-    if (pending === 0) {
-      resultCallback({ code: 0 });
-      return;
-    }
-    for (const [workspaceId, batch] of batches) {
-      this.exporterFor(workspaceId).export(batch, (result) => {
-        if (result.code !== 0) failure ??= result;
-        pending -= 1;
-        if (pending === 0) resultCallback(failure ?? { code: 0 });
-      });
-    }
-  }
-
-  async forceFlush(): Promise<void> {
-    await Promise.all(
-      [...this.exporters.values()].map((e) => e.forceFlush?.()),
-    );
-  }
-
-  async shutdown(): Promise<void> {
-    await Promise.all([...this.exporters.values()].map((e) => e.shutdown()));
-  }
-
-  private exporterFor(workspaceId: string | undefined): SpanExporter {
-    // Tenant headers win over the shared ones.
-    const headers = { ...this.baseHeaders, ...this.tenantHeaders(workspaceId) };
-    const key = JSON.stringify(Object.entries(headers).sort());
-    let exporter = this.exporters.get(key);
-    if (!exporter) {
-      exporter = this.createExporter(headers);
-      this.exporters.set(key, exporter);
-    }
-    return exporter;
-  }
-}
-
 /** Decides from the trace id alone; the caller's sampled flag is never consulted. */
 class TraceIdSampler implements Sampler {
-  constructor(private readonly ratio: number) {}
+  constructor(
+    private readonly ratio: number,
+    private readonly wanted: () => boolean = () => true,
+  ) {}
 
   shouldSample(_context: Context, traceId: string) {
     return {
-      decision: sampleByTraceId(traceId, this.ratio)
-        ? SamplingDecision.RECORD_AND_SAMPLED
-        : SamplingDecision.NOT_RECORD,
+      decision:
+        this.wanted() && sampleByTraceId(traceId, this.ratio)
+          ? SamplingDecision.RECORD_AND_SAMPLED
+          : SamplingDecision.NOT_RECORD,
     };
   }
 
@@ -185,52 +124,13 @@ function toOtelContext(parent: SpanContext | undefined): Context {
   });
 }
 
-const SDK_HEADER_ENV = [
-  "OTEL_EXPORTER_OTLP_HEADERS",
-  "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
-] as const;
-
-/**
- * The OTLP exporter reads these two variables itself while it is built and
- * merges them case-sensitively with the headers it is given, which can send a
- * stale duplicate or override a tenant header. `parseTracingSettings` already
- * applied them, so the SDK must not see them.
- */
-function buildWithoutSdkHeaderEnv<T>(build: () => T): T {
-  const saved = SDK_HEADER_ENV.map((key) => [key, process.env[key]] as const);
-  for (const key of SDK_HEADER_ENV) delete process.env[key];
-  try {
-    return build();
-  } finally {
-    for (const [key, value] of saved) {
-      if (value !== undefined) process.env[key] = value;
-    }
-  }
-}
-
-function createCollectorExporter(
-  config: Pick<OtelTracerConfig, "endpoint" | "headers" | "tenantHeaders">,
-): WorkspaceBatchExporter {
-  return new WorkspaceBatchExporter(
-    (headers) =>
-      buildWithoutSdkHeaderEnv(
-        () =>
-          new OTLPTraceExporter({
-            ...(config.endpoint === undefined ? {} : { url: config.endpoint }),
-            headers: { ...headers },
-          }),
-      ),
-    config.headers,
-    config.tenantHeaders,
-  );
-}
-
 function hrTime(unixNano: string): [number, number] {
   const n = BigInt(unixNano);
   return [Number(n / 1_000_000_000n), Number(n % 1_000_000_000n)];
 }
 
-function readableSpanOf(span: IngestSpan): ReadableSpan {
+/** A span the ingest listener took, as one the process drew itself. */
+export function readableSpanOf(span: IngestSpan): ReadableSpan {
   const spanContext = {
     traceId: span.traceId,
     spanId: span.spanId,
@@ -292,39 +192,9 @@ function readableSpanOf(span: IngestSpan): ReadableSpan {
   };
 }
 
-export interface OtelSpanSink {
-  send(spans: readonly IngestSpan[]): Promise<void>;
-  shutdown(): Promise<void>;
-}
-
-/**
- * Forwards spans the ingest listener already checked and rewrote, as OTLP to
- * the operator's collector, one batch per workspace with that workspace's
- * tenant headers. Rejects when the collector does not accept the batch.
- */
-export function createOtelSpanSink(
-  config: Pick<TracingSettings, "endpoint" | "headers" | "tenantHeaders">,
-): OtelSpanSink {
-  const exporter = createCollectorExporter(config);
-  return {
-    send: (spans) =>
-      new Promise<void>((resolve, reject) => {
-        exporter.export(spans.map(readableSpanOf), (result) => {
-          if (result.code === 0) resolve();
-          else reject(result.error ?? new Error("collector export failed"));
-        });
-      }),
-    shutdown: () => exporter.shutdown(),
-  };
-}
-
 export function createOtelTracer(config: OtelTracerConfig): OtelTracer {
-  // Without a URL the SDK would quietly post to localhost:4318.
-  if (config.exporter === undefined && config.endpoint === undefined) {
-    throw new Error("createOtelTracer needs an endpoint or an exporter");
-  }
   const idGenerator = new ForcedTraceIdGenerator();
-  const exporter = config.exporter ?? createCollectorExporter(config);
+  const { exporter } = config;
   const provider = new TracerProvider({
     resource: resourceFromAttributes({
       ...config.resourceAttributes,
@@ -333,7 +203,7 @@ export function createOtelTracer(config: OtelTracerConfig): OtelTracer {
       // The version the process's log lines carry.
       "service.version": imageVersion(process.env),
     }),
-    sampler: new TraceIdSampler(config.sampler.ratio),
+    sampler: new TraceIdSampler(config.sampler.ratio, config.wanted),
     idGenerator,
     spanProcessors: [
       config.exportOnEnd === true

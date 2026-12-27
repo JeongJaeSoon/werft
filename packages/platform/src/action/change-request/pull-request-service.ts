@@ -65,6 +65,7 @@ import {
   stripEngineSignatures,
 } from "./pull-request-text.ts";
 import {
+  githubWriteNotTaken,
   mayDecidePush,
   type PushActor,
   receiptBy,
@@ -250,7 +251,7 @@ export function createPullRequestService(
           ? githubRefusalMessage(reason)
           : message;
       const answered = gated ? githubRefusalCode(reason) : code;
-      throw new SessionServiceError(answered, said, undefined, {
+      throw githubWriteNotTaken(answered, said, {
         ...details,
         refusal,
         receipt_id: receiptId,

@@ -14,6 +14,7 @@ import {
   type SurfaceKind,
   TURN_AGENT_DELETED_REASON,
   TURN_CONVERSATION_HIDDEN_REASON,
+  type TurnFileHeld,
 } from "@werft-ai/contracts";
 import type { RuntimeFingerprint } from "@werft-ai/runtime-core";
 import type {
@@ -80,7 +81,9 @@ export type AnswerPost = {
     | { kind: "slack_user"; id: string }
     | { kind: "bot"; id: string | null; userId?: string | undefined }
     | { kind: "unknown" };
-  files?: { id: string; name: string | null }[] | undefined;
+  files?:
+    | { id: string; name: string | null; held?: TurnFileHeld | undefined }[]
+    | undefined;
 };
 
 export type AnswerRequestInput = {

@@ -59,10 +59,27 @@ export function conversationTurnIdentity(
         : {}),
     },
     resource: {
+      "service.name": "werft-conversation-runtime",
+      "service.instance.id": lease.runtimeId.toLowerCase(),
       "werft.conversation_runtime_id": lease.runtimeId.toLowerCase(),
     },
   };
 }
+
+/** What the runtime's log lines are taken under: its bearer, with no turn. */
+export const runtimeLinesGrant = ({ id }: { id: string }): IngestGrant => ({
+  rateKey: `runtime:${id}`,
+  traceIds: async () => new Set(),
+  identity: {
+    span: {},
+    resource: {
+      "service.name": "werft-conversation-runtime",
+      "service.instance.id": id,
+    },
+  },
+  fenced: false,
+  ownProcess: false,
+});
 
 /**
  * The turn's row as it stands now. Refused in this order: no row (404), not
@@ -104,7 +121,7 @@ export function conversationTurnLane(deps: {
       traceIds: async () => traceIds,
       identity: conversationTurnIdentity(lease, hold),
       fenced: false,
-      metadataOnly: true,
+      ownProcess: false,
     };
   };
 }

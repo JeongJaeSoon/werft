@@ -244,6 +244,7 @@ domains:
       - packages/adapters/runtimes/
       - packages/client/
       - packages/storage/
+      - apps/docs/content/docs/run-server/self-hosting/reference/metrics.
       - docs/api/
       - docs/architecture/settings.md
       - docs/openapi.json
@@ -305,6 +306,7 @@ domains:
       - apps/control-host/src/judgment-buffer-disk
       - apps/control-host/src/main
       - apps/control-host/src/metrics/
+      - apps/control-host/src/monitoring/
       - apps/control-host/src/pass-loop/
       - apps/control-host/src/reconciler/
       - apps/control-host/src/role-start
@@ -488,6 +490,8 @@ domains:
       - docs/api/
       - tests/object-route-fixture.
       - tests/until.
+    reads_tree:
+      - apps/egress-proxy/src/unawaited.test.ts
     paths:
       - apps/egress-proxy/
       - packages/adapters/execution/local-docker/src/egress.
@@ -797,11 +801,13 @@ domains:
       - tests/docs-self-hosting-commands.
       - tests/docs-self-hosting-facts.
       - tests/docs-self-hosting-urls.
+      - tests/docs-sent-logs.
       - tests/docs-site-links.
       - tests/docs-words-after-deletion.
       - tests/docs-workspace-policy.
       - tests/egress-ca-sealed-key-readers.
       - tests/env-names.
+      - tests/error-output.
       - tests/github-agent-docs.
       - tests/github-merge-words.
       - tests/github-writes.
@@ -831,7 +837,9 @@ domains:
       - tests/third-party-notices.
       - tests/turn-end-sites.
       - tests/turn-insert-sites.
+      - tests/session-input-ways.
       - tests/turn-post-ways.
       - tests/turn-words-readers.
+      - tests/upgrade-notes.
       - tests/viewing-decisions.
       - tests/wire-values.

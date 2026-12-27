@@ -51,14 +51,14 @@ const handoffStore = (db: Database, logger: PassDeps["logger"]) =>
     (id, error) =>
       logger.warn("Handoff not settled", {
         handoff_id: id,
-        error: String(error),
+        error,
       }),
     (held, error) =>
       logger.warn("Use of a person's own accounts not read", {
         ...("sessionId" in held
           ? { session_id: held.sessionId }
           : { topic_id: held.topicId }),
-        error: String(error),
+        error,
       }),
   );
 
@@ -120,6 +120,7 @@ export function wireHandoffs(
     pass: createHandoffPass({
       store,
       sessions,
+      place,
       endSession: (sessionId) => endHandedSession(db, controls, sessionId),
       readBefore,
       answerTtlMs,

@@ -92,6 +92,8 @@ import {
   completeSlackSystemAppInstallRequestSchema,
   completeSlackSystemAppInstallResponseSchema,
   completeWorkspaceMcpOAuthRequestSchema,
+  connectMonitoringRequestSchema,
+  connectMonitoringResponseSchema,
   connectWorkspaceMcpServerRequestSchema,
   consoleEventSchema,
   conversationAuditReadRequestSchema,
@@ -341,6 +343,7 @@ import {
   memoryHeldRevisionResponseSchema,
   memoryIndexResponseSchema,
   modelCallIdParamsSchema,
+  monitoringResponseSchema,
   myLoginMethodParamsSchema,
   newAgentPackagesRequestSchema,
   newAgentPackagesResponseSchema,
@@ -592,6 +595,7 @@ import {
   teamPublicDetailSchema,
   terminateSessionRequestSchema,
   terminateSessionResponseSchema,
+  testMonitoringResponseSchema,
   testSlackSystemAppResponseSchema,
   timelineQuerySchema,
   timelineResponseSchema,
@@ -813,6 +817,7 @@ const requestComponents = {
   UpdateGitHubWebhookSettingsRequest: updateGitHubWebhookSettingsRequestSchema,
   RetryGitHubWebhookUpdatesRequest: retryGitHubWebhookUpdatesRequestSchema,
   UpdateInstallationConfigRequest: updateInstallationConfigRequestSchema,
+  ConnectMonitoringRequest: connectMonitoringRequestSchema,
   CloseLostCheckpointNoticesRequest: closeLostCheckpointNoticesRequestSchema,
   SetLoginProviderSecretRequest: setLoginProviderSecretRequestSchema,
   AuditRetentionRequest: auditRetentionRequestSchema,
@@ -1045,6 +1050,9 @@ const responseComponents = {
   UpdateGitHubWebhookSettingsResponse:
     updateGitHubWebhookSettingsResponseSchema,
   RetryGitHubWebhookUpdatesResponse: retryGitHubWebhookUpdatesResponseSchema,
+  Monitoring: monitoringResponseSchema,
+  ConnectMonitoringResponse: connectMonitoringResponseSchema,
+  TestMonitoringResponse: testMonitoringResponseSchema,
   InstallationConfig: installationConfigSchema,
   UpdateInstallationConfigResponse: updateInstallationConfigResponseSchema,
   LostCheckpointNotices: lostCheckpointNoticesSchema,
@@ -2368,6 +2376,31 @@ const LOST_CHECKPOINT_NOTICES_EXAMPLE = {
 const SETTINGS_MANAGERS =
   "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes.";
 
+const EXAMPLE_MONITORING_CONNECTION = {
+  target: { destination: "datadog", site: "us5.datadoghq.com" },
+  has_credential: true,
+  state: "partly_failing",
+  last_sent_at: "2026-01-01T00:01:00.000Z",
+  signals: [
+    {
+      signal: "logs",
+      last_sent_at: "2026-01-01T00:01:00.000Z",
+      failure: null,
+    },
+    {
+      signal: "traces",
+      last_sent_at: "2026-01-01T00:00:00.000Z",
+      failure: {
+        reason: "too_many_requests",
+        status: 429,
+        at: "2026-01-01T00:01:00.000Z",
+      },
+    },
+  ],
+  from_environment: false,
+  updated_at: "2026-01-01T00:00:00.000Z",
+};
+
 const EXAMPLE_CONVERSATION_RUNTIME_TOKEN = {
   id: "0d3f6b1a-52c7-4e0a-9b8e-7a1f4c2d9e60",
   seat: "werft-conversation-runtime-7c9d8b6f5-x2k4q",
@@ -2599,6 +2632,7 @@ const EXAMPLE_TURN_SUMMARY = {
   slack_permalink: null,
   slack_channel: null,
   terminal_reason: null,
+  error_code: null,
   checkpoint_revision: 2,
   created_at: "2026-10-11T08:00:00Z",
   started_at: "2026-10-11T08:00:05Z",
@@ -5349,6 +5383,108 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
+    path: "/v1/monitoring",
+    operationId: "getMonitoring",
+    tag: "Installation settings",
+    summary: "Where the server's logs, metrics and traces are sent",
+    description: `${SETTINGS_MANAGERS} \`connection\` is null while nothing is sent. \`has_credential\` says whether a credential is stored; no answer, receipt or log holds it or any part of it. \`state\` is \`connected\`, \`partly_failing\` (the latest try of some signals failed) or \`failing\` (of all). Each signal gives when it last went through and why the latest try did not: \`reason\` is Werft's own word and \`status\` the HTTP status, where the receiver answered. What the receiver wrote is not kept. A signal with nothing to send is not failing. \`from_environment\` is true while the connection is the one carried over from the server's \`OTEL_*\` environment, still to that address, and sends traces alone. The connection is the whole installation's.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "Monitoring",
+      description: "The connection, and how the latest tries went.",
+      example: { connection: EXAMPLE_MONITORING_CONNECTION },
+    },
+    errors: [401, 403, 503],
+  },
+  {
+    method: "put",
+    path: "/v1/monitoring",
+    operationId: "connectMonitoring",
+    tag: "Installation settings",
+    summary:
+      "Test where monitoring data goes, and store it when every test went",
+    description: `${SETTINGS_MANAGERS} Sends one test record of each of \`signals\` to \`target\` over OTLP/HTTP. When all went through the connection is stored in place of the one before, with a \`connect_monitoring\` receipt, and answers \`connected\`. When one did not, nothing is stored, the connection there was goes on, and \`failed\` gives each signal's result. \`refused\` sent nothing: \`field\` is the field to change and \`reason\` why. \`credential\` is the destination's own: an API token (\`grafana_cloud\`), an API key (\`datadog\`), a secret key (\`langfuse\`) or the authorization header (\`custom\`: \`Name: value\`, or the value of \`Authorization\`). Left out, the stored one is kept while the destination and its address stay the same; for another address it is never sent and has to be given again. Null takes it off. The address must be \`https://\` and public, and a credential is required. \`custom\` alone may also be on the internal network, and there alone be \`http://\` or have no credential: the rules are a model connection's, so loopback, link-local and cloud metadata addresses and the installation's own are refused. The address is judged again each time something is sent, and no redirect is followed. \`langfuse\` takes \`traces\` alone.`,
+    auth: "session",
+    body: "ConnectMonitoringRequest",
+    requestExample: {
+      target: { destination: "datadog", site: "us5.datadoghq.com" },
+      signals: ["logs", "traces"],
+      credential: "<API key>",
+    },
+    success: {
+      status: 200,
+      schema: "ConnectMonitoringResponse",
+      description: "Stored, or why not.",
+      example: {
+        outcome: "failed",
+        results: [
+          { signal: "logs", failure: null },
+          {
+            signal: "traces",
+            failure: { reason: "credential_refused", status: 403 },
+          },
+        ],
+      },
+    },
+    errors: [400, 401, 403, 409, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      REVISION_CONFLICT:
+        "The connection was changed or removed while this one was tested (`details.reason_code: monitoring_connection_changed`); nothing was stored.",
+    },
+    idempotent: false,
+  },
+  {
+    method: "delete",
+    path: "/v1/monitoring",
+    operationId: "disconnectMonitoring",
+    tag: "Installation settings",
+    summary: "Stop sending monitoring data and delete the stored credential",
+    description: `${SETTINGS_MANAGERS} Writes a \`disconnect_monitoring\` receipt; with no connection it changes nothing. What was sent stays with the receiver. A collector still named in the server's environment is not connected again.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "Monitoring",
+      description: "No connection.",
+      example: { connection: null },
+    },
+    errors: [401, 403, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/monitoring/test",
+    operationId: "testMonitoring",
+    tag: "Installation settings",
+    summary: "Send a test record through the connection as it is stored",
+    description: `${SETTINGS_MANAGERS} Sends one test record of each signal the connection has, and notes how each went as any other try's. Changes nothing else and writes no receipt.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "TestMonitoringResponse",
+      description: "How each signal went, and the connection after it.",
+      example: {
+        results: [
+          { signal: "logs", failure: null },
+          {
+            signal: "traces",
+            failure: { reason: "too_many_requests", status: 429 },
+          },
+        ],
+        connection: EXAMPLE_MONITORING_CONNECTION,
+      },
+    },
+    errors: [401, 403, 409, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      REVISION_CONFLICT:
+        "There is no connection (`details.reason_code: monitoring_connection_changed`).",
+    },
+    idempotent: false,
+  },
+  {
+    method: "get",
     path: "/v1/installation-config",
     operationId: "getInstallationConfig",
     tag: "Installation settings",
@@ -7107,7 +7243,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Pending requests",
     summary: "Open requests you may answer",
     description:
-      "Lists the open permission and question requests of your workspace that you may answer, oldest first, each with its session's id and title. Who may answer depends on where the session was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), the agent's admins and the workspace's admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. The session need not be shared with you: the list shows its title and the request, nothing else of it. Answer with `POST /v1/sessions/{id}/answers`. `stopped_waits` lists waits you asked for that will not go on by themselves, longest stopped first and at most 100. Its `reason` says why: `same_failure` (woken turns failed the same way three times), `budget` (the agent's monthly budget ran short), `expired` (the end date passed), `asker_gone` (you may no longer give the agent work) or `needs_person` (what it waited for happened, and it goes on once you write in the session). For `same_failure`, `held_cause` is there when the turns were refused the model: `budget` (the agent's monthly budget), `session_limit`, `unknown_price`, `limits` (more than one of them) or `mixed` (some were refused and some failed). Only waits of sessions with no Slack thread are listed, because a thread is told there. A wait leaves the list once you mark it with POST /v1/waits/{wait_id}/seen, once it goes on or is turned off, or once the session waits on the same pull request again after it ended. `session_endings` lists the sessions cut off while they were doing work you had asked for (`asked_as` `requester`), or that an agent you administer was doing on its own or for a person who is no longer a member (`agent_admin`), or was doing so for an agent with no admin when you administer the workspace (`workspace_admin`), whose result nobody could confirm. `cause` says what cut it off: `closed` (a person ended the session; GET /v1/sessions/{id} names the work in `unconfirmed_work`) or `wait_expired` (a request its turn waited on expired with no answer; the session is still open). Only those Slack could not tell you of are listed, and one told to you as an admin only while you still are that admin. `ended_at` is when the session was first asked to end or the turn ended, and `session` is null for one you cannot see now: as an admin you then get the kinds of the work in `work_kinds`, which is empty otherwise, and `session_id` is null. `agent_name` is null for an agent you are not told of by name. One leaves the list once you mark it with POST /v1/session-endings/{id}/seen. Both fields are absent from a server older than them. The call changes nothing.",
+      "Lists the open permission and question requests of your workspace that you may answer, oldest first, each with its session's id and title. Who may answer depends on where the session was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), the agent's admins and the workspace's admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. The session need not be shared with you: the list shows its title and the request, nothing else of it. Answer with `POST /v1/sessions/{id}/answers`. `stopped_waits` lists waits you asked for that will not go on by themselves, longest stopped first and at most 100. Its `reason` says why: `same_failure` (woken turns failed the same way three times), `budget` (the agent's monthly budget ran short), `expired` (the end date passed), `asker_gone` (you may no longer give the agent work) or `needs_person` (what it waited for happened, and it goes on once you write in the session). For `same_failure`, `held_cause` is there when the turns were refused the model: `budget` (the agent's monthly budget), `session_limit`, `unknown_price`, `limits` (more than one of them) or `mixed` (some were refused and some failed). Only waits of sessions with no Slack thread are listed, because a thread is told there. A wait leaves the list once you mark it with POST /v1/waits/{wait_id}/seen, once it goes on or is turned off, or once the session waits on the same pull request again after it ended. `session_endings` lists the sessions cut off while they were doing work you had asked for (`asked_as` `requester`), or that an agent you administer was doing on its own or for a person who is no longer a member (`agent_admin`), or was doing so for an agent with no admin when you administer the workspace (`workspace_admin`), whose result nobody could confirm. `cause` says what cut it off: `closed` (a person ended the session; GET /v1/sessions/{id} names the work in `unconfirmed_work`), `wait_expired` (a request its turn waited on expired with no answer; the session is still open), `cut_off` (its turn was cut off midway; the session is still open, and goes on from its last save once you write in it) or `saves_failing` (nothing was cut off yet: the open session cannot be saved, and its unsaved work is given up if that goes on; `work_kinds` is empty). Only those Slack could not tell you of are listed, and one told to you as an admin only while you still are that admin. `ended_at` is when the session was first asked to end or the turn ended, and `session` is null for one you cannot see now: as an admin you then get the kinds of the work in `work_kinds`, which is empty otherwise, and `session_id` is null. `agent_name` is null for an agent you are not told of by name. One leaves the list once you mark it with POST /v1/session-endings/{id}/seen. Both fields are absent from a server older than them. The call changes nothing.",
     scope: "read",
     auth: "session",
     success: {

@@ -37,7 +37,7 @@ import {
   createPostgresMentionTurnRetries,
   createPostgresMentionTurnStatuses,
   createPostgresRoutinePausedLines,
-  createPostgresRoutineRunDownLines,
+  createPostgresRoutineRunLines,
   createPostgresRoutineRunNotices,
   createPostgresRoutineRunTurns,
   createPostgresRoutineStore,
@@ -80,7 +80,6 @@ import {
   CATALOG_REFRESH_MS,
   type ConversationRouteOutcome,
   type ConversationTaskOutcome,
-  channelSharingNow,
   createCatalogRegistry,
   createConversationCalls,
   createDmRequesterCheck,
@@ -131,6 +130,8 @@ import {
   slackCarriedAuthors,
 } from "../wiring/carried-authors.ts";
 import {
+  slackOutboxSharing,
+  slackSharingNow,
   wireChannelReadGate,
   wireOutboxReadChecks,
 } from "../wiring/channel-reading.ts";
@@ -140,7 +141,6 @@ import {
   createOutboxSlackNoticeSink,
   createSlackAudienceCache,
   createSlackBotApi,
-  createSlackChannelSharingReader,
   createSlackEnqueueErrors,
   drainSlackInbox,
   drainSlackOutbox,
@@ -160,6 +160,7 @@ import {
 } from "../wiring/installation-config.ts";
 import { wireLookAroundRuns } from "../wiring/look-around-watch.ts";
 import { releaseStartRefusalIn } from "../wiring/release-startable.ts";
+import type { RoleTelemetry } from "../wiring/role-telemetry.ts";
 import { wireRoutineRunPlaces } from "../wiring/routine-run-places.ts";
 import {
   slackApiOptions,
@@ -368,7 +369,7 @@ export async function slackRoutineStep(
     return null;
   } catch (error) {
     logger.warn("Slack routine runs pass failed", {
-      error: error instanceof Error ? error.message : "error",
+      error,
     });
     return error instanceof InstallationConfigUnavailableError ? error : null;
   }
@@ -620,9 +621,7 @@ export async function tellSlackRequester(
   notice: SlackNotice,
 ): Promise<boolean> {
   const slackUserId = task.subject?.slackUserId;
-  if (slackUserId === undefined || task.thread.appId === null) {
-    return false;
-  }
+  if (slackUserId === undefined || task.thread.appId === null) return false;
   try {
     const token = await deps.botToken(task.workspaceId, task.thread.appId);
     if (token === null) return false;
@@ -678,8 +677,9 @@ export function slackConversationTasks(deps: {
   route(turnId: ConversationTurnId): Promise<ConversationRouteOutcome>;
 } {
   const { db, logger } = deps;
-  const { authorization, sessions, channelMembers } =
+  const { authorization, sessions, channelMembers, codeChannels } =
     slackSessionServices(deps);
+  const apps = createPostgresSlackAppStore(db, deps.secretKey);
   const shared = {
     links: createPostgresSessionLinkStore(db),
     authorization,
@@ -689,10 +689,7 @@ export function slackConversationTasks(deps: {
       slack: deps.slack,
       botToken: (workspaceId, agentId) =>
         agentSlackBotToken(
-          {
-            apps: createPostgresSlackAppStore(db, deps.secretKey),
-            secrets: createPostgresSecretStore(db, deps.secretKey),
-          },
+          { apps, secrets: createPostgresSecretStore(db, deps.secretKey) },
           workspaceId,
           agentId,
         ),
@@ -721,7 +718,7 @@ export function slackConversationTasks(deps: {
       db,
       apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(deps.environment),
       ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
-      appStore: createPostgresSlackAppStore(db, deps.secretKey),
+      appStore: apps,
       secrets: () => createPostgresSecretStore(db, deps.secretKey),
       logger,
       access: { authorization, channelMembers },
@@ -746,50 +743,20 @@ export function slackConversationTasks(deps: {
         slackUserId,
         reason,
         notice,
+        unasked: true,
         onceKey: `${task.thread.installationId}:${formatSurfaceRef(task.thread.channelId, task.thread.threadTs)}:${slackUserId}`,
       });
     },
   };
   const routes = {
     ...shared,
+    codeChannels: codeChannels.gate,
     store: createPostgresConversationRoutes(db, deps.secretKey),
   };
   return {
     spawn: (turnId) => spawnConversationTask(tasks, turnId),
     route: (turnId) => routeConversationTurn(routes, turnId),
   };
-}
-
-/** Whether another organization shares an agent's channel now. */
-function slackSharingNow(deps: {
-  db: Database;
-  secretKey: SecretKey;
-  slack: Parameters<typeof createSlackChannelSharingReader>[0]["slack"];
-}) {
-  const { db, secretKey, slack } = deps;
-  return channelSharingNow({
-    sharing: createSlackChannelSharingReader({
-      apps: createPostgresSlackAppStore(db, secretKey),
-      secrets: createPostgresSecretStore(db, secretKey),
-      slack,
-      bindings: createPostgresSurfaceBindingStore(db),
-    }),
-  });
-}
-
-/** The same of an outbox row's channel, from its live binding's last word. */
-export function slackOutboxSharing(
-  deps: Parameters<typeof slackSharingNow>[0],
-): Parameters<typeof drainSlackOutbox>[0]["sharingOf"] {
-  const sharingNow = slackSharingNow(deps);
-  const bindings = createPostgresSurfaceBindingStore(deps.db);
-  return async ({ workspaceId, agentId, installationId, channelId }) =>
-    sharingNow({
-      ...(await bindings.findLiveSlackChannel(installationId, channelId)),
-      workspaceId,
-      agentId,
-      channelId,
-    });
 }
 
 /**
@@ -813,7 +780,7 @@ export function slackRoutineRuns(deps: {
   fetch?: typeof fetch;
 }) {
   const { db, logger } = deps;
-  const { authorization, controls, sessions, channelMembers } =
+  const { authorization, controls, sessions, channelMembers, codeChannels } =
     slackSessionServices(deps);
   const store = createPostgresRoutineStore(db);
   const links = createPostgresSessionLinkStore(db);
@@ -848,7 +815,8 @@ export function slackRoutineRuns(deps: {
       }),
     }),
     notice: createPostgresRoutineRunNotices(db, deps.outbox),
-    serverDown: createPostgresRoutineRunDownLines(db, deps.outbox),
+    ...createPostgresRoutineRunLines(db, deps.outbox),
+    codeChannels: codeChannels.gate,
     members: channelMembers,
     pausedMissed: createPostgresRoutinePausedLines(db, deps.outbox),
     postLookAroundProposals: createPostgresLookAroundPosts(db),
@@ -1062,7 +1030,7 @@ function nextStatusesFirst(): boolean {
   statusesFirst = !statusesFirst;
   return statusesFirst;
 }
-// Built once per pass child; each pass sends what it drew before it ends.
+// Built once per pass child, and sends in the background: no pass waits for it.
 let tracerOnce: Promise<OtelTracer | undefined> | undefined;
 
 /** What the pass's Slack calls send through: a CLIENT span each while tracing is on. */
@@ -1080,7 +1048,10 @@ export function slackOutboundDeps(
 }
 
 /** What a pass child opens at its first pass and keeps for the next ones. */
-function openSlackRole(environment: Environment) {
+function openSlackRole(
+  environment: Environment,
+  telemetry: RoleTelemetry | null,
+) {
   const logger = roleLogger(environment);
   const pool = createEnforcedPool(
     queueDatabaseUrl(environment),
@@ -1106,10 +1077,12 @@ function openSlackRole(environment: Environment) {
     db,
     registry,
     catalog: slackCatalog(db, environment, registry),
-    /** Sends the last of what its passes told. */
+    telemetry,
+    /** Sends the last of what its passes told and drew. */
     async close() {
       await pool.end();
       await notices.close();
+      await flushSlackSpans(await tracerOnce?.catch(() => undefined));
     },
   };
 }
@@ -1118,8 +1091,9 @@ type SlackRole = ReturnType<typeof openSlackRole>;
 /** One pass alone: what it opened ends with it. */
 export async function main(
   environment: Environment = process.env,
+  telemetry: RoleTelemetry | null = null,
 ): Promise<SlackInboxDrain> {
-  const role = openSlackRole(environment);
+  const role = openSlackRole(environment, telemetry);
   try {
     return await slackPass(role);
   } finally {
@@ -1135,8 +1109,9 @@ let kept: SlackRole | undefined;
  */
 export async function servedPass(
   environment: Environment = process.env,
+  telemetry: RoleTelemetry | null = null,
 ): Promise<void> {
-  kept ??= openSlackRole(environment);
+  kept ??= openSlackRole(environment, telemetry);
   try {
     await slackPass(kept);
   } catch (error) {
@@ -1147,9 +1122,9 @@ export async function servedPass(
 }
 
 async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
-  const { environment, logger, pool, db, registry, catalog } = role;
+  const { environment, logger, pool, db, registry, catalog, telemetry } = role;
   const settings = slackRoleSettings();
-  tracerOnce ??= slackTracer(environment);
+  tracerOnce ??= slackTracer(environment, telemetry);
   const otel = await tracerOnce;
   const tracer = otel ?? noopTracer;
   const send = slackSend(otel);
@@ -1459,7 +1434,14 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
       limit: settings.batchSize,
     });
     await slackCodeChannelStep(
-      { ...reads, outbox, botToken, consoleOrigin, leaseMs: settings.leaseMs },
+      {
+        ...reads,
+        secretKey,
+        outbox,
+        botToken,
+        consoleOrigin,
+        leaseMs: settings.leaseMs,
+      },
       { limit: settings.batchSize, deadline },
     );
     // A routines' step that fails is logged and leaves the answers their pass.
@@ -1495,6 +1477,5 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
     return drain;
   } finally {
     passOver.abort();
-    await flushSlackSpans(otel);
   }
 }

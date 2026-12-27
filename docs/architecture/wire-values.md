@@ -81,6 +81,7 @@ Werft의 부분들이 서로 주고받는 값의 표입니다. 무엇이라 부�
 | 대화 판단과 요약 token | `conversationCallToken` | `wec_<43자>` | api → proxy | `x-api-key` | 해시만. 2분, 모델 호출 하나에 묶임 | 가림. 내부 |
 | 세션 제목 token | `titleToken` | `wet_<43자>` | api → proxy | `x-api-key` | 해시만. 2분 | 가림. 내부 |
 | 성과 판정 token | `judgmentToken` | `wej_<43자>` | api → proxy | `Bearer` | 해시만. 판정을 맡은 동안 | 가림. 내부 |
+| 관측 자료 token | `telemetrySenderToken` | `wts_<43자>` | Slack 서버, 실행 배정기, reconciler가 DB에서 직접 만듦 → api | 관측 자료를 받는 포트(4319)의 `Bearer`. 다른 요청에는 쓰지 못함 | 해시만. 한 시간이고 반이 지나면 새로 만듦 | 가림. 내부 |
 | 대화 서버 안의 중계 키 | `conversationRelayKey` | `<64자 16진수>` | 대화 서버 → 같은 컨테이너의 엔진 | 컨테이너 안의 요청 | 메모리에만. 엔진 세션마다 하나 | 가림. 내부 |
 
 ## 비밀 키
@@ -93,7 +94,7 @@ Werft의 부분들이 서로 주고받는 값의 표입니다. 무엇이라 부�
 | Kubernetes 서비스 계정 token | Kubernetes가 정함 | Kubernetes → 대화 서버, 실행 배정기 | 파일, `Bearer` | 저장하지 않음. Kubernetes가 바꿈 | 가림. 운영자 |
 | 외부 접속 인증기관(CA)의 개인 키 | PKCS#8 | api가 만들고 api가 서명함. proxy로 가지 않음 | 없음 | 암호화. 730일. 바꾼 뒤 24시간은 옛 인증기관의 공개 인증서도 믿음 | 가림. 없음 |
 | 외부 접속 서버 인증서의 개인 키 | PEM | proxy가 만들고 proxy만 씀. api에는 공개 키만 보냄 | 없음 | proxy 메모리에만. 프로세스마다 하나, 인증서는 24시간 | 가림. 없음 |
-| 외부 서비스의 비밀 값 | 서비스마다 다름 | Slack, GitHub, 모델, MCP, 로그인 서비스 → 관리자가 등록 | 그 서비스로 가는 요청 | 암호화. 관리자가 바꿈. Slack 설정 token과 MCP 로그인은 저절로 갱신 | 가림. 넣을 때만 보이고 뒤에는 끝 네 글자 |
+| 외부 서비스의 비밀 값 | 서비스마다 다름 | Slack, GitHub, 모델, MCP, 로그인 서비스 → 관리자가 등록 | 그 서비스로 가는 요청 | 암호화. 관리자가 바꿈. Slack 설정 token과 MCP 로그인은 저절로 갱신 | 가림. 넣을 때만 보이고 뒤에는 끝 네 글자. 모니터링 연동의 키는 끝 글자도 보이지 않음 |
 | 사용자 비밀번호 | 사용자가 정함 | 사용자 → api | 요청 본문 | Argon2id 해시만 | 가림. 없음 |
 
 ## 오가는 길

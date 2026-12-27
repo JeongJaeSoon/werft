@@ -50,8 +50,7 @@ export {
 } from "./mcp/session-attachments.ts";
 export {
   type InstallationHostsCause,
-  installationHostsRetry,
-  installationHostsUnknown,
+  installationHostsRefusal,
 } from "./ports/installation-hosts.ts";
 export {
   WORKSPACE_MCP_WORKSPACE,

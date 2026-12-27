@@ -161,6 +161,8 @@ import { slackSessionPurgeParticipation } from "./surface/session-purge-particip
 import { slackSessionPlaceParticipation } from "./surface/session-slack-place.ts";
 import { createPostgresChannelMemberStore as createChannelMemberStoreWith } from "./surface/slack-channel-members.ts";
 import { authorsToAsk } from "./surface/slack-post-authors.ts";
+import { withUnsentFiles } from "./surface/slack-sent-files.ts";
+import { withStoppedThreadPosts } from "./surface/stopped-thread-posts.ts";
 import { threadPostsParticipation } from "./surface/thread-post-words.ts";
 import {
   slackIdOfWaitAsker,
@@ -176,6 +178,7 @@ import {
   createPostgresWaitArmStore as createWaitArmStoreWith,
   createPostgresWaitAuthorStore as createWaitAuthorStoreWith,
   createPostgresWaitReadStore as createWaitReadStoreWith,
+  endWaitsOfHandedWork,
   endWaitsOfRestart,
   forgetWaitNotes,
   recheckBudgetHeldWaits,
@@ -360,6 +363,7 @@ export {
   type AppliedMigration,
   appliedMigrationsProblem,
 } from "./migration-journal.ts";
+export * from "./monitoring/index.ts";
 export * from "./queries.ts";
 export {
   createPostgresLookAroundStops,
@@ -635,20 +639,17 @@ export const createPostgresSessionReader = (
     turns: T[],
     readBy: ReadBy | undefined,
   ): Promise<T[]> => {
-    const seen = await withoutUnseenWords(
-      db,
-      sessionId,
-      await withUnreadFiles(
-        db,
-        sessionId,
-        await withLateAnswers(
-          db,
-          sessionId,
-          await withTurnWords(db, sessionId, turns),
-        ),
-      ),
-      readBy,
-    );
+    let found = await withTurnWords(db, sessionId, turns);
+    // What Slack gave them, and what of them it did not take.
+    for (const read of [
+      withLateAnswers,
+      withStoppedThreadPosts,
+      withUnreadFiles,
+      withUnsentFiles,
+    ]) {
+      found = await read(db, sessionId, found);
+    }
+    const seen = await withoutUnseenWords(db, sessionId, found, readBy);
     const messages = seen.map(({ message }) => message);
     const named = await agentsNamedIn(db, sessionId, messages, readBy);
     return withStartingRoutines(
@@ -689,9 +690,12 @@ export const createPostgresSessionReader = (
       // A stop refuses start_fresh whatever the session's state says.
       const held = await emergencyStopHolds(db, session.id);
       const stop = await sessionAgentStopOf(db, session.id);
+      const binding = await emergencyStopBindingOf(db, session.id);
       return {
         ...(held ? actionsWhileHeld(session) : session),
-        emergency_stop_binding_id: await emergencyStopBindingOf(db, session.id),
+        emergency_stop_binding_id: binding?.id ?? null,
+        emergency_stop_channel_only: binding?.only ?? null,
+        stoppedPlace: binding?.place ?? null,
         emergency_stopped: held,
         agent_emergency_stop: stop,
         audience_count: await sessionAudienceCount(db, session.id),
@@ -947,6 +951,7 @@ export const createPostgresHandoffStore = (
 ) =>
   createHandoffStoreWith(db, {
     goesOn: sessionHasOpenWait,
+    endWaits: endWaitsOfHandedWork,
     placeOf: slackSessionPlaceParticipation.place,
     conversationTurnRuns,
     onError,
@@ -1181,7 +1186,10 @@ export * from "./surface/routine-run-notices.ts";
 export * from "./surface/scheduled-work.ts";
 export * from "./surface/session-files.ts";
 export * from "./surface/session-links.ts";
-export { readByMembersOnly } from "./surface/session-slack-place.ts";
+export {
+  readByMembersOnly,
+  slackThreadPlace,
+} from "./surface/session-slack-place.ts";
 export * from "./surface/shadow-day-results.ts";
 export * from "./surface/slack-app-approvals.ts";
 export * from "./surface/slack-app-close.ts";
@@ -1195,7 +1203,10 @@ export * from "./surface/slack-channel-members.ts";
 export * from "./surface/slack-channel-notices.ts";
 export * from "./surface/slack-config-tokens.ts";
 export * from "./surface/slack-emoji-asks.ts";
-export * from "./surface/slack-finish-tells.ts";
+export {
+  createPostgresSlackFinishTells,
+  type SlackFinishTell,
+} from "./surface/slack-finish-tells.ts";
 export { createPostgresSlackHomePlaces } from "./surface/slack-home-places.ts";
 export * from "./surface/slack-inbound-events.ts";
 export * from "./surface/slack-install-states.ts";
@@ -1206,6 +1217,7 @@ export * from "./surface/slack-people-kinds.ts";
 export * from "./surface/slack-post-author-sweep.ts";
 export * from "./surface/slack-post-authors.ts";
 export * from "./surface/slack-request-marks.ts";
+export * from "./surface/slack-sent-files.ts";
 export * from "./surface/slack-settings.ts";
 export * from "./surface/slack-source-marks.ts";
 export * from "./surface/slack-system-app.ts";
@@ -1215,6 +1227,7 @@ export * from "./surface/surface-binding-listen.ts";
 export * from "./surface/surface-bindings.ts";
 export * from "./surface/surface-guest-pause.ts";
 export * from "./surface/task-proposal-messages.ts";
+export * from "./surface/thread-files.ts";
 export { createPostgresThreadPeopleReader } from "./surface/thread-people.ts";
 export * from "./surface/thread-personal-sessions.ts";
 export * from "./surface/thread-posts.ts";

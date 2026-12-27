@@ -83,6 +83,7 @@ import {
   type ModelCallsSearch,
   modelCallsSearch,
 } from "./routes/model-calls-search.ts";
+import { MonitoringScreen } from "./routes/monitoring.tsx";
 import { MoreScreen } from "./routes/more.tsx";
 import { MoreSettingsScreen } from "./routes/more-settings.tsx";
 import {
@@ -560,6 +561,12 @@ const executionLimits = createRoute({
   component: ExecutionLimitsScreen,
 });
 
+const monitoring = createRoute({
+  getParentRoute: () => authed,
+  path: "/settings/workspace/monitoring",
+  component: MonitoringScreen,
+});
+
 const conversationRuntimes = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/conversation-runtimes",
@@ -849,6 +856,7 @@ const routeTree = root.addChildren([
     loginProviders,
     loginProvider,
     executionLimits,
+    monitoring,
     conversationRuntimes,
     runtimePackages,
     auditLog,

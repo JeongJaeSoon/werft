@@ -114,6 +114,7 @@ export {
   forgetFollowUpNotes,
   lockWokenPlace,
   ofSessionThread,
+  sessionLookedBackAt,
   stopUnstartedTry,
   writeWokenTurn,
 } from "./follow-up-wake.ts";

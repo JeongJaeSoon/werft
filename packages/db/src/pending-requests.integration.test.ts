@@ -16,6 +16,7 @@ import {
   WorkerGatewayError,
   type WorkerPrincipal,
 } from "@werft-ai/platform";
+import { approvalInputHash } from "@werft-ai/runtime-core";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -61,7 +62,8 @@ import { sampleAppSessionCatalog } from "./testing/spec-pins.ts";
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
 const LEASE_TTL_MS = 60_000;
-const HASH_A = "a".repeat(64);
+const bashHash = (command: string) => approvalInputHash("Bash", { command });
+const HASH_A = bashHash("ls");
 const HASH_B = "b".repeat(64);
 
 const QUESTION: RegisterPendingRequest["request"] = {
@@ -1000,7 +1002,9 @@ integration("pending requests and answers on PostgreSQL", () => {
       first.response.expires_in_ms,
     );
     expect(
-      await failure(register(worker, permission(), HASH_B, first.requestId)),
+      await failure(
+        register(worker, permission("pwd"), HASH_B, first.requestId),
+      ),
     ).toBe("IDEMPOTENCY_CONFLICT");
     await poll(worker, 0, [
       { request_id: first.requestId, outcome: "cancelled" },
@@ -1135,7 +1139,7 @@ integration("pending requests and answers on PostgreSQL", () => {
 
     const delivered = await poll(worker);
     expect(delivered.answers).toEqual([
-      { sequence: 1, answer: deny, input_hash: HASH_B },
+      { sequence: 1, answer: deny, input_hash: bashHash("rm -rf /") },
       { sequence: 2, answer: allow, input_hash: HASH_A },
     ]);
   });
@@ -1303,7 +1307,7 @@ integration("pending requests and answers on PostgreSQL", () => {
     });
     expect(delivered.answers).toEqual([
       { sequence: 1, answer: body, input_hash: HASH_A },
-      { sequence: 2, answer: alone, input_hash: HASH_B },
+      { sequence: 2, answer: alone, input_hash: bashHash("pwd") },
     ]);
   }
 

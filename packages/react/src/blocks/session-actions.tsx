@@ -53,7 +53,7 @@ import {
 import { useSlowPending } from "../slow-pending.ts";
 import { noteRefusal, reasonCode } from "./note-refusal.ts";
 import { type Outcome, OutcomeLine } from "./outcome-line.tsx";
-import { useBlockText } from "./text.ts";
+import { inputNamesOf, useBlockText } from "./text.ts";
 
 /**
  * What a reader can do to a session from these blocks: `control` is every
@@ -405,6 +405,8 @@ export function RecoveryDecisions({
     session.revision !== decidedOn &&
     // Stopped before its first answer, it goes on from its own notice.
     session.stopped_before_answer == null &&
+    // Cut off after its last save, it goes on with the next message.
+    session.continues_from_save == null &&
     (taken !== undefined || session.admission_state === "recovery_required");
   const restoreGivenUp =
     taken?.includes("retry_restore") ??
@@ -979,13 +981,7 @@ export function PendingAnswers({
                       once: t("session.pending.classifierOnce"),
                     },
                     input: t("session.answer.input"),
-                    inputNames: {
-                      tool: t("session.input.tool"),
-                      change: t("session.input.change"),
-                      reason: t("session.input.reason"),
-                      title: t("session.input.title"),
-                      openedBy: t("session.input.openedBy"),
-                    },
+                    inputNames: inputNamesOf(t),
                     expires: expiresFor(request),
                     expired: expiredFor(request),
                     waited,

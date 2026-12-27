@@ -36,7 +36,7 @@ export function wireBranchHeads(deps: {
         }
         deps.logger.warn("release.instructions.head_read_failed", {
           repository_id: read.repositoryId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
         throw error;
       }
@@ -67,7 +67,7 @@ export function wireReleaseInstructions(deps: {
       const failed = (error: unknown) => {
         deps.logger.warn("release.instructions.read_failed", {
           repository_id: repositoryId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
         return error;
       };

@@ -131,6 +131,7 @@
     {
       "sessionLinkId": "<link: checkpoint retired, a turn since lost its worker>",
       "sessionId": "<session: checkpoint retired, a turn since lost its worker>",
+      "reachedOutside": true,
       "workspaceId": "<workspace>",
       "agentId": "<agent>",
       "slackAppId": "<slack app>",

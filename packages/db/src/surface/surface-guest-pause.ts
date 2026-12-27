@@ -232,6 +232,8 @@ async function enqueueAdminDms(
                 ? said.agentAccountGuestPausedAdmin
                 : said.agentAccountGuestsLeftAdmin,
             locale,
+            // The channel's settings say it is paused, not that it need not be.
+            ...(what === "left" && { under_stop: "goes" as const }),
             channels_agent_id: binding.agentId,
           },
           // `agentAdminDmHolds` reads the person from the key's third part.

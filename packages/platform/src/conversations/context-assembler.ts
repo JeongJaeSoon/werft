@@ -509,6 +509,7 @@ function topicTurnText(
   room: number,
   current: CurrentPost,
   fragments: readonly ContextFragment[],
+  clock?: string,
 ):
   | {
       outcome: "assembled";
@@ -533,6 +534,7 @@ function topicTurnText(
     const text = [
       ...(instructions === "" ? [] : [conversationInstructions(instructions)]),
       ...(earlier === "" ? [] : [earlier]),
+      ...(clock === undefined ? [] : [clock]),
       // Whole: a post's cut is for what others wrote.
       `[now] ${current.body}`,
     ].join("\n\n");
@@ -605,6 +607,8 @@ export function topicTurnContexts(
         threadOnly?: boolean;
         /** What the instructions add to what a turn carries; absent, nothing. */
         room?: number;
+        /** What the turn is told of the time now (`clockNote`). */
+        clock?: string;
         current: CurrentPost;
       },
     ): Promise<TopicTurnContext> {
@@ -625,7 +629,13 @@ export function topicTurnContexts(
               f.kind !== "buffered_message",
           );
       const textWith = (instructions: string, room = 0) =>
-        topicTurnText(instructions, room, input.current, fragments);
+        topicTurnText(
+          instructions,
+          room,
+          input.current,
+          fragments,
+          input.clock,
+        );
       const whole = textWith(input.instructions, input.room);
       if (whole.outcome === "assembled") {
         return { ...whole, instructionsLeftOut: false, internal };

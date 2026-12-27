@@ -12,9 +12,14 @@ import {
   proposalPressStage,
 } from "../testing/proposal-press.ts";
 import { wireAuthorization } from "./authorization.ts";
+import { consoleCallerOf } from "./chat-slack.ts";
+import { consoleScheduledWork } from "./scheduled-work.ts";
 import { wireScheduledWorkTool } from "./scheduled-work-tool.ts";
 import { slackHome } from "./slack-home.ts";
-import { slackRoutinePauser } from "./slack-routine-pause.ts";
+import {
+  slackRoutinePauser,
+  slackRoutineResumedLines,
+} from "./slack-routine-pause.ts";
 
 /**
  * Who stops an agent's work at set times: said in words, pressed in a thread
@@ -41,7 +46,7 @@ const slackUser = (id: string) => ({
 });
 const secrets = () => ({ get: async () => randomUUID() }) as never;
 
-function wired() {
+function wired(resumed?: (routineId: string) => Promise<void>) {
   const { authorization, channelMembers } = wireAuthorization({
     db,
     apiUrl: "https://slack.example/api",
@@ -71,10 +76,17 @@ function wired() {
     db,
     authorization,
     channelMembers,
-    startChannels: { named: async () => null, botName: async () => null },
+    startChannels: {
+      named: async ({ viewerUserId }: { viewerUserId: string | null }) => ({
+        name: viewerUserId === null ? null : `seen-by-${viewerUserId}`,
+        is_private: true,
+      }),
+      botName: async () => null,
+    },
     logger,
     consoleOrigin: "https://console.example",
     followUps: "on" as const,
+    resumed,
   };
   const slack = {
     ...deps,
@@ -94,6 +106,7 @@ function wired() {
       githubOAuth: { client: async () => null },
     }),
     pauser: slackRoutinePauser(slack),
+    routines: consoleScheduledWork(deps),
     toolFor: (turn: ConversationToolTurn, followUps: "on" | "record") =>
       wireScheduledWorkTool({
         ...slack,
@@ -104,6 +117,7 @@ function wired() {
         },
         door: {} as never,
         sharingOf: async () => "internal",
+        timeZoneOf: async () => null,
         appStore: {
           findForAgent: async () =>
             ({ id: stage.slackAppId, appId: stage.appId }) as never,
@@ -117,6 +131,8 @@ async function said(
   person: Person,
   args: { action: "list" } | { action: "stop" | "resume"; id: string },
   followUps: "on" | "record" = "on",
+  /** Said to it in a direct message instead. */
+  dm = false,
 ) {
   await client.query(
     "UPDATE conversation_turns SET slack_subject = $2::jsonb WHERE id = $1",
@@ -133,12 +149,14 @@ async function said(
       ? { kind: "user", id: person.userId }
       : { kind: "slack_user", id: person.slackUserId },
     installationId: stage.installationId,
-    place: {
-      kind: "channel",
-      teamId: TEAM,
-      channelId: CHANNEL,
-      private: false,
-    },
+    place: dm
+      ? { kind: "dm", personUserId: person.userId }
+      : {
+          kind: "channel",
+          teamId: TEAM,
+          channelId: CHANNEL,
+          private: false,
+        },
     thread: { teamId: TEAM, channelId: CHANNEL, ts: THREAD_TS },
   };
   return wired()
@@ -281,11 +299,32 @@ beforeAll(async () => {
     credentialRef: `slack_app:${stage.slackAppId}/slack_bot_token`,
     status: "active",
   });
+  await schema.createPostgresSlackPeopleKindStore(db).rememberRead(
+    stage.installationId,
+    Object.values(people).map((one) => ({
+      slackUserId: one.slackUserId,
+      kind: one === people.guest ? ("guest" as const) : ("member" as const),
+    })),
+    new Date(),
+  );
 }, 60_000);
 
 afterAll(async () => {
   await client.close();
 });
+
+test("a list names a channel as the person who asks may see it, never by its id", async () => {
+  await routine();
+  for (const [who, name] of [
+    ["maker", `#seen-by-${people.maker.userId}`],
+    ["unlinked", null],
+  ] as const) {
+    const answer = await said(people[who], { action: "list" });
+    if (answer.outcome !== "listed") throw new Error(answer.outcome);
+    expect(answer.text).not.toContain(CHANNEL);
+    expect(JSON.parse(answer.text).work[0].channel).toBe(name);
+  }
+}, 30_000);
 
 describe("who stops a routine", () => {
   test.each([
@@ -345,6 +384,7 @@ describe("who stops a routine", () => {
     expect(line?.body).toMatchObject({
       resume_routine_id: id,
       mention_user_ids: [people.maker.slackUserId],
+      under_stop: "goes",
     });
     expect(String(line?.body.text)).toContain(`<@${people.maker.slackUserId}>`);
   }, 30_000);
@@ -392,6 +432,105 @@ describe("turning a routine back on in words", () => {
   }, 30_000);
 });
 
+describe("the line of a paused routine, once it is back on", () => {
+  const edits: { ts: string; text: string; blocks: unknown[] }[] = [];
+  let fails = false;
+  const resumed = slackRoutineResumedLines({
+    get db() {
+      return db;
+    },
+    secrets,
+    botApi: {
+      updateMessage: async (_token, input) => {
+        if (fails) throw new Error("slack is down");
+        edits.push(input as (typeof edits)[number]);
+      },
+    },
+    logger,
+    now: () => new Date("2026-12-27T01:00:00Z"),
+  });
+  /** A routine stopped in words, its line posted. */
+  async function stoppedLine(ts: string) {
+    await lines();
+    const id = await routine();
+    await said(people.maker, { action: "stop", id });
+    await client.query(
+      "UPDATE slack_outbox SET status = 'sent', slack_ts = $2 WHERE body->>'resume_routine_id' = $1",
+      [id, ts],
+    );
+    return id;
+  }
+  /** Edits made since the last look, once nothing more is under way. */
+  const edited = async () => {
+    await Bun.sleep(50);
+    return edits.splice(0);
+  };
+
+  test.each(["thread", "home", "console"] as const)(
+    "says so in place of its button, turned on from the %s",
+    async (from) => {
+      const id = await stoppedLine("1792700001.000100");
+      const { pauser, home, routines } = wired(resumed);
+      if (from === "thread") {
+        expect(await pauser.resume(press(people.team, id))).toBe("resumed");
+      } else {
+        const person = {
+          kind: "confirmed",
+          userId: people.admin.userId,
+          role: "admin",
+        } as const;
+        if (from === "home") {
+          expect(
+            await home.move(person, at(people.admin), {
+              act: "routine_resume",
+              id,
+            }),
+          ).toBe("moved");
+        } else {
+          await routines.move(
+            consoleCallerOf(person, stage.workspaceId),
+            stage.agentId,
+            { act: "routine_resume", id },
+          );
+        }
+      }
+      const [edit, ...more] = await edited();
+      expect(more).toEqual([]);
+      expect(edit?.ts).toBe("1792700001.000100");
+      const drawn = JSON.stringify(edit?.blocks);
+      expect(drawn).toContain("Weekly report");
+      // Who stopped it stays; who turned it on is not named.
+      expect(drawn).toContain(`<@${people.maker.slackUserId}>`);
+      expect(drawn).not.toContain(people.team.slackUserId);
+      expect(drawn).toContain(
+        `<!date^${Date.UTC(2026, 11, 27, 1) / 1000}^{time}|01:00 UTC>`,
+      );
+      expect(drawn).not.toContain('"actions"');
+      // A press that comes after finds nothing left to edit.
+      expect(await pauser.resume(press(people.team, id))).toBe("already_on");
+      expect(await edited()).toEqual([]);
+    },
+    30_000,
+  );
+
+  test("a routine that is not on keeps the button", async () => {
+    const id = await stoppedLine("1792700001.000200");
+    await resumed(id);
+    expect(await edited()).toEqual([]);
+  }, 30_000);
+
+  test("one Slack did not take the edit of is on all the same, and a press of its button edits it", async () => {
+    const id = await stoppedLine("1792700001.000300");
+    const { pauser } = wired(resumed);
+    fails = true;
+    expect(await pauser.resume(press(people.team, id))).toBe("resumed");
+    expect(await edited()).toEqual([]);
+    fails = false;
+    expect(await pauser.resume(press(people.team, id))).toBe("already_on");
+    expect(await edited()).toHaveLength(1);
+  }, 30_000);
+});
+
 describe("a look back", () => {
   test("ends at once for whoever asked for it, and the line says what it was and when", async () => {
     await lines();
@@ -419,9 +558,10 @@ describe("a look back", () => {
         outcome: "asked",
       });
       expect(await stateOf("conversation_follow_ups", id)).toBe("pending");
-      expect(await lines()).toMatchObject([
-        { body: { stop_follow_up_id: id } },
-      ]);
+      const asked = await lines();
+      expect(asked).toMatchObject([{ body: { stop_follow_up_id: id } }]);
+      // It asks: an emergency stop ends it as any line of a turn.
+      expect(asked[0]?.body).not.toHaveProperty("under_stop");
 
       for (const [other, answer] of [
         ["other", "refused"],
@@ -459,6 +599,97 @@ describe("a look back", () => {
     }
     expect(await stateOf("conversation_follow_ups", id)).toBe("pending");
     expect(await lines()).toEqual([]);
+  }, 30_000);
+
+  test("is stopped by its asker in words no more than by the button once the agent is not theirs to use, and they are told why", async () => {
+    await lines();
+    const id = await lookBack();
+    const scope = (to: "private" | "workspace") =>
+      client.query(
+        `INSERT INTO agent_usage (workspace_id, agent_id, scope)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (agent_id) DO UPDATE SET scope = excluded.scope`,
+        [stage.workspaceId, stage.agentId, to],
+      );
+    await scope("private");
+    try {
+      expect(await said(people.maker, { action: "stop", id })).toEqual({
+        outcome: "refused",
+        reason: "out_of_sight",
+      });
+      expect(await wired().pauser.stopLookBack(press(people.maker, id))).toBe(
+        "refused",
+      );
+      expect(await stateOf("conversation_follow_ups", id)).toBe("pending");
+      expect(await lines()).toEqual([]);
+    } finally {
+      await scope("workspace");
+    }
+    expect(await said(people.maker, { action: "stop", id })).toEqual({
+      outcome: "stopped",
+    });
+  }, 30_000);
+
+  test("in a private channel is told in a direct message to who is in it; not to who left; and while Slack does not say, that some may be missing, and one is not stopped", async () => {
+    const kind = (to: "private_channel" | "public_channel") =>
+      client.query(
+        "UPDATE surface_bindings SET surface_kind = $2 WHERE agent_id = $1",
+        [stage.agentId, to],
+      );
+    const present = (members: Person[]) =>
+      schema.createPostgresChannelMemberStore(db).remember(
+        stage.installationId,
+        CHANNEL,
+        members.map(({ slackUserId }) => slackUserId),
+        new Date(),
+      );
+    const told = async () => {
+      const answer = await said(people.maker, { action: "list" }, "on", true);
+      return answer.outcome === "listed" ? JSON.parse(answer.text) : answer;
+    };
+    const stop = () => said(people.maker, { action: "stop", id }, "on", true);
+    const id = await lookBack("In private");
+    await kind("private_channel");
+    try {
+      const unread = await told();
+      expect(unread.may_be_missing).toBe(true);
+      expect(JSON.stringify(unread)).not.toContain(id);
+      // In the channel itself it is told, and who asked learns that Slack did
+      // not say, not that it is out of their sight.
+      expect(await said(people.maker, { action: "stop", id })).toEqual({
+        outcome: "refused",
+        reason: "unavailable",
+      });
+      expect(await stateOf("conversation_follow_ups", id)).toBe("pending");
+
+      await present([people.team]);
+      const out = await told();
+      expect(out).not.toHaveProperty("may_be_missing");
+      expect(JSON.stringify(out)).not.toContain(id);
+      expect(await stop()).toEqual({ outcome: "refused", reason: "not_found" });
+
+      await client.query("DELETE FROM slack_channel_member_cache");
+      await present([people.maker]);
+      const within = await told();
+      expect(within).not.toHaveProperty("may_be_missing");
+      expect(JSON.stringify(within)).toContain(id);
+      expect(await stop()).toEqual({ outcome: "stopped" });
+    } finally {
+      await kind("public_channel");
+      await client.query("DELETE FROM slack_channel_member_cache");
+    }
+  }, 30_000);
+
+  test("asked for by a Slack account linked to nobody is stopped in words by that account", async () => {
+    const id = await lookBack();
+    await client.query(
+      "UPDATE conversation_follow_ups SET asked_by_kind = 'slack_user', asked_by_id = $2 WHERE id = $1",
+      [id, people.unlinked.slackUserId],
+    );
+    expect(await said(people.unlinked, { action: "stop", id })).toEqual({
+      outcome: "stopped",
+    });
+    expect(await stateOf("conversation_follow_ups", id)).toBe("cancelled");
   }, 30_000);
 
   test("tells no other turn or thread the note of a turn that read another channel", async () => {

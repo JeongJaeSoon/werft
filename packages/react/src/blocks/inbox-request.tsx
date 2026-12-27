@@ -24,7 +24,7 @@ import { useWerft } from "../provider.tsx";
 import { useAnswer, useSessionEvents, useSessionTurns } from "../sessions.ts";
 import { type SessionActionProps, useRefusal } from "./session-actions.tsx";
 import { chatItems } from "./session-chat.tsx";
-import { useBlockText } from "./text.ts";
+import { inputNamesOf, useBlockText } from "./text.ts";
 import { instructionOf } from "./turn-words.tsx";
 
 /** The design's small buttons: 10px sides and a 1px edge, the filled one's in its own colour. */
@@ -150,13 +150,7 @@ export function InboxRequest({
           <div className="mt-2">
             <InputView
               request={request}
-              names={{
-                tool: t("session.input.tool"),
-                change: t("session.input.change"),
-                reason: t("session.input.reason"),
-                title: t("session.input.title"),
-                openedBy: t("session.input.openedBy"),
-              }}
+              names={inputNamesOf(t)}
               {...(readWhole(request.tool)
                 ? {}
                 : { rawLabel: t("session.input.raw") })}

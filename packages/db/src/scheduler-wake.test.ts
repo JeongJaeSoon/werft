@@ -3,6 +3,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import {
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
@@ -11,7 +12,12 @@ import {
 import * as schema from "./schema.ts";
 import { enqueueWithin } from "./sessions/enqueue.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
-import { claimedSession, newPartitionedSession } from "./testing/sessions.ts";
+import { confirmExecutionGone } from "./testing/launches.ts";
+import {
+  claimedSession,
+  newPartitionedSession,
+  resumedSession,
+} from "./testing/sessions.ts";
 import { testSessionCatalog } from "./testing/spec-pins.ts";
 
 /**
@@ -79,6 +85,14 @@ async function append(sessionId: string, message: string) {
   expect(appended.outcome).toBe("accepted");
 }
 
+const waiting = async (sessionId: string) =>
+  (
+    await db
+      .select()
+      .from(schema.unassignedSessions)
+      .where(eq(schema.unassignedSessions.sessionId, sessionId))
+  ).length === 1;
+
 describe("the scheduler's wake", () => {
   test("a session's first input puts it in line for a worker and wakes the scheduler", async () => {
     await newPartitionedSession(db, "wake");
@@ -112,5 +126,33 @@ describe("the scheduler's wake", () => {
       reason: "loop ended",
     });
     expect(await heard()).toEqual(["released"]);
+  });
+
+  test("input left by a worker that is gone puts its session back in line and wakes the scheduler", async () => {
+    const claimed = await claimedSession(db, gateway, OWNER);
+    await gateway.nextInput(claimed.principal, claimed.scope);
+    await append(claimed.sessionId, "second input");
+    woken.length = 0;
+    await confirmExecutionGone(db, claimed.executionId);
+    expect(await waiting(claimed.sessionId)).toBe(true);
+    expect(await heard()).toEqual(["queued"]);
+  });
+
+  test("a worker that failed to start leaves its session in line for the next interval", async () => {
+    const claimed = await claimedSession(db, gateway, OWNER);
+    woken.length = 0;
+    await confirmExecutionGone(db, claimed.executionId);
+    expect(await waiting(claimed.sessionId)).toBe(true);
+    expect(await heard()).toEqual([]);
+  });
+
+  test("a resumed session joins the line and wakes the scheduler", async () => {
+    const claimed = await claimedSession(db, gateway, OWNER);
+    await gateway.nextInput(claimed.principal, claimed.scope);
+    await confirmExecutionGone(db, claimed.executionId);
+    woken.length = 0;
+    await resumedSession(db, OWNER, claimed.sessionId);
+    expect(await waiting(claimed.sessionId)).toBe(true);
+    expect(await heard()).toEqual(["queued"]);
   });
 });

@@ -66,6 +66,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   judgment_buffer_overflows: "slack_team_id slack_channel_id",
   judgment_channel_tallies: "slack_team_id slack_channel_id",
   mention_thread_statuses: "team_id channel_id thread_ts",
+  slack_held_files: "team_id channel_id ts file_id -name",
   slack_inbound_events:
     "team_id app_id event_id event_type event_subtype drop_reason -payload author_user_id conversation_key drop_fields trace_context",
   slack_emoji_asks: "team_id channel_id post_ts ts",
@@ -85,7 +86,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   sessions:
     "claude_session_id owner_id repo_url +branch pod_id execution_id repository_id agent_release_id checkpoint_pending_reason checkpoint_pending_attempt_id workspace_reclaim_id workspace_reclaim_workspace_id checkpoint_restore_attempt_id execution_revoked_reason restore_attempt_id -restore_failure_reason partition repository_mode -title model pause_reason permission_wait_override first_worker_image runtime_engine runtime_sdk_version runtime_cli_version runtime_profile_sha256 attached_repository_ids platform_prompt github_policy_start mcp_start extensions legacy_runtime_configs runtime_spec spec_source spec_source_digest spec_digest engine_settings_start usage_basis requester_kind requester_id caller_limit caller_limit_digest workspace_mcp_start -task_request -task_interpretation task_closing task_closed_reason release_unapplied_id release_unapplied_reason execution_revoked_by admin_stop workspace_stamp workspace_away_attempt_id told_channel_ids found_by_search handed_share_scope",
   turns:
-    "-message status -result_json attempt_id -terminal_reason slack_message trace_context usage_basis requester_kind requester_id caller_channel caller_limit_digest requester_auth sources prepend_skip_reason queue_owner queue_source boundary_stop_reason agents_md_digest text_authors sign_in_again",
+    "-message status -result_json attempt_id -terminal_reason error_code slack_message trace_context usage_basis requester_kind requester_id caller_channel caller_limit_digest requester_auth sources prepend_skip_reason queue_owner queue_source boundary_stop_reason agents_md_digest text_authors sign_in_again",
   // One a person denied stays, emptied; the others go.
   pending_requests:
     "request_id attempt_id kind -payload input_hash -answer settled_outcome tool_use_id tool answered_by settled_reason settled_answer_result checkpoint_ref session_allow_subject allow_subject answered_by_kind",
@@ -191,6 +192,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
     "exchange_id attempt_id model speed inference_geo request_model price_version",
   provider_usage_totals: "model priced_by",
   tool_call_days: "scope_key agent_key name",
+  turn_failed_totals: "error_code",
   turn_settled_totals: "status",
 
   // The platform's own work.
@@ -203,11 +205,15 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   installation_component_addresses: "addresses",
   installation_config: "key value",
   isolation_checks: "fingerprint reason_codes details node pod_uid",
+  monitoring_connections: "target signals environment_url",
+  monitoring_metric_turns: "source told",
+  monitoring_signal_states: "source signal failure_reason",
   outcome_refresh_quotas: "quota_key",
   pending_deletion_records: "record_id body",
   repository_docker_notices: "repository_id config_commit",
   slack_outbox_rate_blocks: "scope",
   storage_usage: "scope",
+  telemetry_sender_tokens: "token_hash",
   worker_image_packages: "digest packages",
 
   // Agents and what they may do.

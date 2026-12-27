@@ -56,7 +56,7 @@ import {
   turnIdSchema,
   workspaceIdSchema,
 } from "../shared/index.ts";
-import { claimAgentsMdSchema, turnPrefaceSchema } from "./agents-md.ts";
+import { claimAgentsMdSchema, turnToldFields } from "./agents-md.ts";
 import { answerLanguageFields } from "./answer-language.ts";
 import { permissionGrantSchema, refusedCallSchema } from "./answered-calls.ts";
 import { approvalConfigFields } from "./approval-config.ts";
@@ -90,8 +90,10 @@ import {
 import { claimTelemetrySchema, traceContentModeSchema } from "./telemetry.ts";
 import { toolDecisionsFieldSchema } from "./tool-call-audit.ts";
 import {
+  sentFilesRequestSchema,
+  sentFilesResponseSchema,
   sessionFileAnswerSchema,
-  turnFileIdSchema,
+  sessionFileRequestSchema,
   turnFileSchema,
 } from "./turn-files.ts";
 import {
@@ -729,7 +731,7 @@ export const nextInputResponseSchema = z.object({
         .min(1)
         .max(MAX_TURN_SECONDS_MAX)
         .optional(),
-      preface: turnPrefaceSchema,
+      ...turnToldFields,
       // Calls that stay refused in this turn; none ends every refusal before
       // it. A worker older than the field drops it: auto mode judges them.
       refused_calls: z.array(refusedCallSchema).min(1).optional(),
@@ -1171,12 +1173,6 @@ export const memoryFolderFileSchema = z.object({
 // announced `agent_memory`, on a claim that carried it.
 export const memoryFilesRequestSchema = workerScopeSchema.strict();
 
-/** One file a turn's input named, to be read from the session's objects. */
-export const sessionFileRequestSchema = workerScopeSchema
-  .extend({ file_id: turnFileIdSchema })
-  .strict();
-export type SessionFileRequest = z.infer<typeof sessionFileRequestSchema>;
-
 /** How many files a turn hands in without their bodies, at most. */
 export const MEMORY_HARVEST_UNREAD_MAX_FILES = 1_000;
 /** The longest path a harvest names; a longer one is never handed in. */
@@ -1538,8 +1534,7 @@ export const finalizeRequestSchema = workerScopeSchema
         .max(MAX_TURN_COST_USD)
         .nullable()
         .optional(),
-      // Absent from a worker that predates them; the turn then reads as
-      // having no record of them.
+      // Absent from a worker that predates them; the turn then has no record.
       context: turnContextReportSchema.nullable().optional(),
       phases_ms: turnPhasesReportSchema.optional(),
     }),
@@ -1560,6 +1555,7 @@ export const finalizeResponseSchema = z.object({
   turn_id: turnIdSchema,
   status: terminalTurnStatusSchema,
   checkpoint_revision: revisionSchema.nullable(),
+  error_code: z.string().min(1).optional(), // the failed turn's, as stored
 });
 
 // `pause_control_id` makes the release the drained attempt's answer to that
@@ -1778,6 +1774,10 @@ export const WORKER_PROTOCOL_ROUTES = {
   "/session-file": {
     request: sessionFileRequestSchema,
     response: sessionFileAnswerSchema,
+  },
+  "/sent-files": {
+    request: sentFilesRequestSchema,
+    response: sentFilesResponseSchema,
   },
   "/restore-plan": {
     request: restorePlanRequestSchema,

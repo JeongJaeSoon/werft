@@ -30,6 +30,7 @@ function snapshot(
     recentToolDenials: TOOL_DENIAL_BASES.map((basis) => ({ basis, count: 0 })),
     sessions: [],
     settledTurns: [],
+    failedTurns: [],
     outcomeUnknownTurns: 0,
     waitingForCapacity: 0,
     warmSeats: { starting: 0, ready: 0, failed: 0 },
@@ -191,6 +192,7 @@ const ALLOWED_LABELS: Record<string, string[]> = {
   sessions_open: ["agent", "holding"],
   sessions_by_worker_image: ["image"],
   turns_total: ["status"],
+  turns_failed_total: ["code"],
   turn_duration_seconds: ["status", "le"],
   turns_outcome_unknown: [],
   tool_calls_total: ["tool"],
@@ -366,6 +368,10 @@ describe("exposition", () => {
             le: [0, 0, 0, 0, 1, 1, 1, 1, 1, 1],
           },
         ],
+        failedTurns: [
+          { code: "PROVIDER_BUSY", count: 3 },
+          { code: "none", count: 1 },
+        ],
         outcomeUnknownTurns: 1,
         toolCalls: [
           { name: 'we"ird\\name', outcome: "denied", count: 2, firstAt: at(0) },
@@ -423,6 +429,8 @@ describe("exposition", () => {
       'werft_turn_duration_seconds_sum{status="completed"} 42.5',
     );
     expect(lines).toContain('werft_turns_total{status="completed"} 2');
+    expect(lines).toContain('werft_turns_failed_total{code="PROVIDER_BUSY"} 3');
+    expect(lines).toContain('werft_turns_failed_total{code="none"} 1');
     expect(lines).toContain(
       'werft_tool_calls{tool="we\\"ird\\\\name",outcome="denied"} 2',
     );

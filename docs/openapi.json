@@ -5349,6 +5349,145 @@
         },
         "additionalProperties": false
       },
+      "ConnectMonitoringRequest": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "destination": {
+                    "type": "string",
+                    "const": "grafana_cloud"
+                  },
+                  "endpoint": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "instance_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "pattern": "^[\\x21-\\x39\\x3b-\\x7e]+$"
+                  }
+                },
+                "required": [
+                  "destination",
+                  "endpoint",
+                  "instance_id"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "destination": {
+                    "type": "string",
+                    "const": "datadog"
+                  },
+                  "site": {
+                    "type": "string",
+                    "enum": [
+                      "ap1.datadoghq.com",
+                      "ap2.datadoghq.com",
+                      "datadoghq.com",
+                      "us3.datadoghq.com",
+                      "us5.datadoghq.com",
+                      "datadoghq.eu"
+                    ]
+                  }
+                },
+                "required": [
+                  "destination",
+                  "site"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "destination": {
+                    "type": "string",
+                    "const": "langfuse"
+                  },
+                  "region": {
+                    "type": "string",
+                    "enum": [
+                      "jp",
+                      "us",
+                      "eu"
+                    ]
+                  },
+                  "project_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "pattern": "^[\\x21-\\x39\\x3b-\\x7e]+$"
+                  }
+                },
+                "required": [
+                  "destination",
+                  "region",
+                  "project_id"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "destination": {
+                    "type": "string",
+                    "const": "custom"
+                  },
+                  "endpoint": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  }
+                },
+                "required": [
+                  "destination",
+                  "endpoint"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "signals": {
+            "minItems": 1,
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "logs",
+                "metrics",
+                "traces"
+              ]
+            }
+          },
+          "credential": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "pattern": "^[\\x20-\\x7e]+$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "target",
+          "signals"
+        ],
+        "additionalProperties": false
+      },
       "CloseLostCheckpointNoticesRequest": {
         "type": "object",
         "properties": {
@@ -13067,6 +13206,46 @@
               }
             ]
           },
+          "emergency_stop_channel": {
+            "description": "The Slack channel whose emergency stop holds the session, the one `emergency_stop_binding_id` is of. `name` is told as `slack_channel`'s is: a private channel's only to a caller who is a member of it now, otherwise null with `is_private` true. Null when no channel's stop holds the session. Absent from a server older than the field.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 255
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "is_private": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "is_private"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "emergency_stop_channel_only": {
+            "description": "Whether that channel's emergency stop is all that holds the session, so that lifting it is enough. False while another channel's stop, its agent's or the workspace's holds it too. Null when no channel's stop holds the session. Absent from a server older than the field.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "emergency_stopped": {
             "description": "True while an emergency stop holds the session, of its agent or of its agent in a Slack channel it works in, whatever its `admission_state`: it then takes no message, resume, `start_fresh` or `retry_restore` (403), and `start_fresh_available` is false. Absent from a server older than the field.",
             "type": "boolean"
@@ -13545,6 +13724,102 @@
                   "reason",
                   "turn_id",
                   "outside_unknown"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "continues_from_save": {
+            "description": "Set on a session that was cut off and goes on from its last save, made at `saved_at`: its next turn has the conversation and the files of that time, and no turn since is run again. With `waits` true it starts no turn until a person sends a message, because it could not be confirmed how the work in `unconfirmed_work` ended (`other`: a request to an allowed address); what is already in line runs after that message. Null once a turn started from there, and on any other session. Absent from a server older than the field.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "saved_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  "waits": {
+                    "type": "boolean"
+                  },
+                  "unconfirmed_work": {
+                    "type": "array",
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "push"
+                            },
+                            "repository": {
+                              "type": "string"
+                            },
+                            "branch": {
+                              "type": "string"
+                            },
+                            "url": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "repository",
+                            "branch",
+                            "url"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "tool"
+                            },
+                            "server": {
+                              "type": "string"
+                            },
+                            "tool": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "server",
+                            "tool"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "other"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "saved_at",
+                  "waits",
+                  "unconfirmed_work"
                 ],
                 "additionalProperties": false
               },
@@ -14490,13 +14765,53 @@
                     "unsupported",
                     "external",
                     "deleted",
-                    "failed"
+                    "failed",
+                    "too_many",
+                    "outsider",
+                    "unknown_poster"
                   ],
-                  "description": "`no_permission`: the agent's Slack app may read no files. `unsupported`: neither a picture, a PDF nor text. `external`: kept outside Slack. `failed`: it did not arrive, and is asked for again."
+                  "description": "`no_permission`: the agent's Slack app may read no files. `too_large`: over 64 MB. `too_many`: past the first 20 files of its message. `outsider`: posted by a person of another organization. `unknown_poster`: Slack did not say who posted it. `unsupported`: of a kind read before v0.6.21 refused. `external`: kept outside Slack. `failed`: it did not arrive, and is asked for again."
                 }
               },
               "required": [
                 "name",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "unsent_files": {
+            "description": "The files the agent picked to go under its answer in Slack that are not there. Absent when there are none, for a deleted source, and from a server before the field.",
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Where the agent made it, from the session's workspace."
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "secret",
+                    "unchecked",
+                    "too_large",
+                    "missing",
+                    "shared",
+                    "no_answer",
+                    "withheld",
+                    "no_permission",
+                    "refused",
+                    "unsure",
+                    "stopped"
+                  ],
+                  "description": "`secret`: its name or contents have a value given to the session as a secret. `unchecked`: it could not be opened to be checked. `too_large`: over what the session keeps. `missing`: not there once the turn ended. `shared`: the channel is shared with another organization, or Slack did not say. `no_answer`: the answer it goes under is not in Slack, or its thread takes no more. `withheld`: someone in the channel may not read what the session read. `no_permission`: the agent's Slack app may post no files. `refused`: Slack did not take it. `unsure`: Slack did not confirm it. `stopped`: an emergency stop came first."
+                }
+              },
+              "required": [
+                "path",
                 "reason"
               ],
               "additionalProperties": false
@@ -14511,7 +14826,25 @@
               "minLength": 1
             }
           },
+          "thread_posts_stopped": {
+            "description": "Present when a post this turn made to the Slack thread its session is attached to did not go up, as an emergency stop met it. It is not posted later by itself; the mark goes once the session posts the same text anew. Absent otherwise, for a deleted source, and from a server before the field.",
+            "type": "boolean",
+            "const": true
+          },
           "terminal_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error_code": {
+            "default": null,
+            "description": "The code of the error that ended a `failed` turn; the logs, the metrics and the turn's trace carry the same one. When the model gave no answer: `PROVIDER_BUSY` (its provider turned the call away for its load), `PROVIDER_REFUSED` (it did not take the connection's key, permission or payment), `PROVIDER_UNREACHED` (it could not be reached), `PROVIDER_INTERRUPTED` (its answer was cut off partway) or `PROVIDER_FAILED` (any other error of its). Otherwise one of `BACKEND_UNAVAILABLE`, `BUDGET_EXCEEDED`, `CATALOG_MISMATCH`, `FORBIDDEN`, `LAUNCH_FAILED`, `SESSION_STOPPED`, `SOURCE_DELETED`, `WORKER_OWNERSHIP_LOST` and `WORKSPACE_QUOTA_EXCEEDED`. More may be added. Null for a turn that did not fail, for a failure no code names, when Slack deleted the message the turn's instruction came from, and from a server before the field.",
             "anyOf": [
               {
                 "type": "string",
@@ -14534,6 +14867,10 @@
                 "type": "null"
               }
             ]
+          },
+          "may_have_reached_outside": {
+            "description": "True on a turn that was cut off after its request may have done something outside (a call let out to an allowed address, a push, an accepted MCP tool call), in this turn or in one it went on from. A turn that continues it is told to look first whether that is already done. Absent on any other turn, and from a server before the field.",
+            "type": "boolean"
           },
           "checkpoint_revision": {
             "anyOf": [
@@ -14898,6 +15235,7 @@
           "slack_channel",
           "source_deleted_at",
           "terminal_reason",
+          "error_code",
           "prepended_turn_id",
           "checkpoint_revision",
           "created_at",
@@ -15212,13 +15550,53 @@
                     "unsupported",
                     "external",
                     "deleted",
-                    "failed"
+                    "failed",
+                    "too_many",
+                    "outsider",
+                    "unknown_poster"
                   ],
-                  "description": "`no_permission`: the agent's Slack app may read no files. `unsupported`: neither a picture, a PDF nor text. `external`: kept outside Slack. `failed`: it did not arrive, and is asked for again."
+                  "description": "`no_permission`: the agent's Slack app may read no files. `too_large`: over 64 MB. `too_many`: past the first 20 files of its message. `outsider`: posted by a person of another organization. `unknown_poster`: Slack did not say who posted it. `unsupported`: of a kind read before v0.6.21 refused. `external`: kept outside Slack. `failed`: it did not arrive, and is asked for again."
                 }
               },
               "required": [
                 "name",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "unsent_files": {
+            "description": "The files the agent picked to go under its answer in Slack that are not there. Absent when there are none, for a deleted source, and from a server before the field.",
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Where the agent made it, from the session's workspace."
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "secret",
+                    "unchecked",
+                    "too_large",
+                    "missing",
+                    "shared",
+                    "no_answer",
+                    "withheld",
+                    "no_permission",
+                    "refused",
+                    "unsure",
+                    "stopped"
+                  ],
+                  "description": "`secret`: its name or contents have a value given to the session as a secret. `unchecked`: it could not be opened to be checked. `too_large`: over what the session keeps. `missing`: not there once the turn ended. `shared`: the channel is shared with another organization, or Slack did not say. `no_answer`: the answer it goes under is not in Slack, or its thread takes no more. `withheld`: someone in the channel may not read what the session read. `no_permission`: the agent's Slack app may post no files. `refused`: Slack did not take it. `unsure`: Slack did not confirm it. `stopped`: an emergency stop came first."
+                }
+              },
+              "required": [
+                "path",
                 "reason"
               ],
               "additionalProperties": false
@@ -15233,7 +15611,25 @@
               "minLength": 1
             }
           },
+          "thread_posts_stopped": {
+            "description": "Present when a post this turn made to the Slack thread its session is attached to did not go up, as an emergency stop met it. It is not posted later by itself; the mark goes once the session posts the same text anew. Absent otherwise, for a deleted source, and from a server before the field.",
+            "type": "boolean",
+            "const": true
+          },
           "terminal_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error_code": {
+            "default": null,
+            "description": "The code of the error that ended a `failed` turn; the logs, the metrics and the turn's trace carry the same one. When the model gave no answer: `PROVIDER_BUSY` (its provider turned the call away for its load), `PROVIDER_REFUSED` (it did not take the connection's key, permission or payment), `PROVIDER_UNREACHED` (it could not be reached), `PROVIDER_INTERRUPTED` (its answer was cut off partway) or `PROVIDER_FAILED` (any other error of its). Otherwise one of `BACKEND_UNAVAILABLE`, `BUDGET_EXCEEDED`, `CATALOG_MISMATCH`, `FORBIDDEN`, `LAUNCH_FAILED`, `SESSION_STOPPED`, `SOURCE_DELETED`, `WORKER_OWNERSHIP_LOST` and `WORKSPACE_QUOTA_EXCEEDED`. More may be added. Null for a turn that did not fail, for a failure no code names, when Slack deleted the message the turn's instruction came from, and from a server before the field.",
             "anyOf": [
               {
                 "type": "string",
@@ -15256,6 +15652,10 @@
                 "type": "null"
               }
             ]
+          },
+          "may_have_reached_outside": {
+            "description": "True on a turn that was cut off after its request may have done something outside (a call let out to an allowed address, a push, an accepted MCP tool call), in this turn or in one it went on from. A turn that continues it is told to look first whether that is already done. Absent on any other turn, and from a server before the field.",
+            "type": "boolean"
           },
           "checkpoint_revision": {
             "anyOf": [
@@ -15702,6 +16102,7 @@
           "slack_channel",
           "source_deleted_at",
           "terminal_reason",
+          "error_code",
           "prepended_turn_id",
           "checkpoint_revision",
           "created_at",
@@ -18103,7 +18504,10 @@
                   "type": "string",
                   "enum": [
                     "closed",
-                    "wait_expired"
+                    "wait_expired",
+                    "cut_off",
+                    "handed_cut_off",
+                    "saves_failing"
                   ]
                 },
                 "ended_at": {
@@ -18773,13 +19177,53 @@
                               "unsupported",
                               "external",
                               "deleted",
-                              "failed"
+                              "failed",
+                              "too_many",
+                              "outsider",
+                              "unknown_poster"
                             ],
-                            "description": "`no_permission`: the agent's Slack app may read no files. `unsupported`: neither a picture, a PDF nor text. `external`: kept outside Slack. `failed`: it did not arrive, and is asked for again."
+                            "description": "`no_permission`: the agent's Slack app may read no files. `too_large`: over 64 MB. `too_many`: past the first 20 files of its message. `outsider`: posted by a person of another organization. `unknown_poster`: Slack did not say who posted it. `unsupported`: of a kind read before v0.6.21 refused. `external`: kept outside Slack. `failed`: it did not arrive, and is asked for again."
                           }
                         },
                         "required": [
                           "name",
+                          "reason"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "unsent_files": {
+                      "description": "The files the agent picked to go under its answer in Slack that are not there. Absent when there are none, for a deleted source, and from a server before the field.",
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "path": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "Where the agent made it, from the session's workspace."
+                          },
+                          "reason": {
+                            "type": "string",
+                            "enum": [
+                              "secret",
+                              "unchecked",
+                              "too_large",
+                              "missing",
+                              "shared",
+                              "no_answer",
+                              "withheld",
+                              "no_permission",
+                              "refused",
+                              "unsure",
+                              "stopped"
+                            ],
+                            "description": "`secret`: its name or contents have a value given to the session as a secret. `unchecked`: it could not be opened to be checked. `too_large`: over what the session keeps. `missing`: not there once the turn ended. `shared`: the channel is shared with another organization, or Slack did not say. `no_answer`: the answer it goes under is not in Slack, or its thread takes no more. `withheld`: someone in the channel may not read what the session read. `no_permission`: the agent's Slack app may post no files. `refused`: Slack did not take it. `unsure`: Slack did not confirm it. `stopped`: an emergency stop came first."
+                          }
+                        },
+                        "required": [
+                          "path",
                           "reason"
                         ],
                         "additionalProperties": false
@@ -18794,7 +19238,25 @@
                         "minLength": 1
                       }
                     },
+                    "thread_posts_stopped": {
+                      "description": "Present when a post this turn made to the Slack thread its session is attached to did not go up, as an emergency stop met it. It is not posted later by itself; the mark goes once the session posts the same text anew. Absent otherwise, for a deleted source, and from a server before the field.",
+                      "type": "boolean",
+                      "const": true
+                    },
                     "terminal_reason": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error_code": {
+                      "default": null,
+                      "description": "The code of the error that ended a `failed` turn; the logs, the metrics and the turn's trace carry the same one. When the model gave no answer: `PROVIDER_BUSY` (its provider turned the call away for its load), `PROVIDER_REFUSED` (it did not take the connection's key, permission or payment), `PROVIDER_UNREACHED` (it could not be reached), `PROVIDER_INTERRUPTED` (its answer was cut off partway) or `PROVIDER_FAILED` (any other error of its). Otherwise one of `BACKEND_UNAVAILABLE`, `BUDGET_EXCEEDED`, `CATALOG_MISMATCH`, `FORBIDDEN`, `LAUNCH_FAILED`, `SESSION_STOPPED`, `SOURCE_DELETED`, `WORKER_OWNERSHIP_LOST` and `WORKSPACE_QUOTA_EXCEEDED`. More may be added. Null for a turn that did not fail, for a failure no code names, when Slack deleted the message the turn's instruction came from, and from a server before the field.",
                       "anyOf": [
                         {
                           "type": "string",
@@ -18817,6 +19279,10 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "may_have_reached_outside": {
+                      "description": "True on a turn that was cut off after its request may have done something outside (a call let out to an allowed address, a push, an accepted MCP tool call), in this turn or in one it went on from. A turn that continues it is told to look first whether that is already done. Absent on any other turn, and from a server before the field.",
+                      "type": "boolean"
                     },
                     "checkpoint_revision": {
                       "anyOf": [
@@ -19239,6 +19705,7 @@
                     "slack_channel",
                     "source_deleted_at",
                     "terminal_reason",
+                    "error_code",
                     "prepended_turn_id",
                     "checkpoint_revision",
                     "created_at",
@@ -27078,6 +27545,8 @@
               "update_slack_settings",
               "update_github_webhook_settings",
               "update_installation_config",
+              "connect_monitoring",
+              "disconnect_monitoring",
               "revoke_conversation_runtime_token",
               "delete_conversation_runtime_token",
               "enroll_conversation_runtime_token",
@@ -32445,6 +32914,935 @@
         },
         "required": [
           "updates"
+        ],
+        "additionalProperties": false
+      },
+      "Monitoring": {
+        "type": "object",
+        "properties": {
+          "connection": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "target": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "destination": {
+                            "type": "string",
+                            "const": "grafana_cloud"
+                          },
+                          "endpoint": {
+                            "type": "string"
+                          },
+                          "instance_id": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "destination",
+                          "endpoint",
+                          "instance_id"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "destination": {
+                            "type": "string",
+                            "const": "datadog"
+                          },
+                          "site": {
+                            "type": "string",
+                            "enum": [
+                              "ap1.datadoghq.com",
+                              "ap2.datadoghq.com",
+                              "datadoghq.com",
+                              "us3.datadoghq.com",
+                              "us5.datadoghq.com",
+                              "datadoghq.eu"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "destination",
+                          "site"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "destination": {
+                            "type": "string",
+                            "const": "langfuse"
+                          },
+                          "region": {
+                            "type": "string",
+                            "enum": [
+                              "jp",
+                              "us",
+                              "eu"
+                            ]
+                          },
+                          "project_id": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "destination",
+                          "region",
+                          "project_id"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "destination": {
+                            "type": "string",
+                            "const": "custom"
+                          },
+                          "endpoint": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "destination",
+                          "endpoint"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "has_credential": {
+                    "type": "boolean"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "connected",
+                      "partly_failing",
+                      "failing"
+                    ]
+                  },
+                  "last_sent_at": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "signals": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "signal": {
+                          "type": "string",
+                          "enum": [
+                            "logs",
+                            "metrics",
+                            "traces"
+                          ]
+                        },
+                        "last_sent_at": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "failure": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "reason": {
+                                  "type": "string",
+                                  "enum": [
+                                    "credential_refused",
+                                    "not_found",
+                                    "too_large",
+                                    "too_many_requests",
+                                    "redirected",
+                                    "request_refused",
+                                    "receiver_error",
+                                    "records_refused",
+                                    "unreachable",
+                                    "timed_out",
+                                    "address_not_allowed",
+                                    "https_required",
+                                    "credential_required",
+                                    "addresses_pending",
+                                    "credential_unreadable"
+                                  ]
+                                },
+                                "status": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "at": {
+                                  "type": "string",
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                }
+                              },
+                              "required": [
+                                "reason",
+                                "status",
+                                "at"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "signal",
+                        "last_sent_at",
+                        "failure"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "from_environment": {
+                    "type": "boolean"
+                  },
+                  "updated_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  }
+                },
+                "required": [
+                  "target",
+                  "has_credential",
+                  "state",
+                  "last_sent_at",
+                  "signals",
+                  "from_environment",
+                  "updated_at"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "connection"
+        ],
+        "additionalProperties": false
+      },
+      "ConnectMonitoringResponse": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "type": "string",
+                "const": "connected"
+              },
+              "connection": {
+                "type": "object",
+                "properties": {
+                  "target": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "destination": {
+                            "type": "string",
+                            "const": "grafana_cloud"
+                          },
+                          "endpoint": {
+                            "type": "string"
+                          },
+                          "instance_id": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "destination",
+                          "endpoint",
+                          "instance_id"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "destination": {
+                            "type": "string",
+                            "const": "datadog"
+                          },
+                          "site": {
+                            "type": "string",
+                            "enum": [
+                              "ap1.datadoghq.com",
+                              "ap2.datadoghq.com",
+                              "datadoghq.com",
+                              "us3.datadoghq.com",
+                              "us5.datadoghq.com",
+                              "datadoghq.eu"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "destination",
+                          "site"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "destination": {
+                            "type": "string",
+                            "const": "langfuse"
+                          },
+                          "region": {
+                            "type": "string",
+                            "enum": [
+                              "jp",
+                              "us",
+                              "eu"
+                            ]
+                          },
+                          "project_id": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "destination",
+                          "region",
+                          "project_id"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "destination": {
+                            "type": "string",
+                            "const": "custom"
+                          },
+                          "endpoint": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "destination",
+                          "endpoint"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "has_credential": {
+                    "type": "boolean"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "connected",
+                      "partly_failing",
+                      "failing"
+                    ]
+                  },
+                  "last_sent_at": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "signals": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "signal": {
+                          "type": "string",
+                          "enum": [
+                            "logs",
+                            "metrics",
+                            "traces"
+                          ]
+                        },
+                        "last_sent_at": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "failure": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "reason": {
+                                  "type": "string",
+                                  "enum": [
+                                    "credential_refused",
+                                    "not_found",
+                                    "too_large",
+                                    "too_many_requests",
+                                    "redirected",
+                                    "request_refused",
+                                    "receiver_error",
+                                    "records_refused",
+                                    "unreachable",
+                                    "timed_out",
+                                    "address_not_allowed",
+                                    "https_required",
+                                    "credential_required",
+                                    "addresses_pending",
+                                    "credential_unreadable"
+                                  ]
+                                },
+                                "status": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "at": {
+                                  "type": "string",
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                }
+                              },
+                              "required": [
+                                "reason",
+                                "status",
+                                "at"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "signal",
+                        "last_sent_at",
+                        "failure"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "from_environment": {
+                    "type": "boolean"
+                  },
+                  "updated_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  }
+                },
+                "required": [
+                  "target",
+                  "has_credential",
+                  "state",
+                  "last_sent_at",
+                  "signals",
+                  "from_environment",
+                  "updated_at"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "outcome",
+              "connection"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "type": "string",
+                "const": "failed"
+              },
+              "results": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "signal": {
+                      "type": "string",
+                      "enum": [
+                        "logs",
+                        "metrics",
+                        "traces"
+                      ]
+                    },
+                    "failure": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "reason": {
+                              "type": "string",
+                              "enum": [
+                                "credential_refused",
+                                "not_found",
+                                "too_large",
+                                "too_many_requests",
+                                "redirected",
+                                "request_refused",
+                                "receiver_error",
+                                "records_refused",
+                                "unreachable",
+                                "timed_out",
+                                "address_not_allowed",
+                                "https_required",
+                                "credential_required",
+                                "addresses_pending",
+                                "credential_unreadable"
+                              ]
+                            },
+                            "status": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "reason",
+                            "status"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "signal",
+                    "failure"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "outcome",
+              "results"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "type": "string",
+                "const": "refused"
+              },
+              "field": {
+                "type": "string",
+                "enum": [
+                  "endpoint",
+                  "credential"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "credential_refused",
+                  "not_found",
+                  "too_large",
+                  "too_many_requests",
+                  "redirected",
+                  "request_refused",
+                  "receiver_error",
+                  "records_refused",
+                  "unreachable",
+                  "timed_out",
+                  "address_not_allowed",
+                  "https_required",
+                  "credential_required",
+                  "addresses_pending",
+                  "credential_unreadable"
+                ]
+              }
+            },
+            "required": [
+              "outcome",
+              "field",
+              "reason"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "TestMonitoringResponse": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "signal": {
+                  "type": "string",
+                  "enum": [
+                    "logs",
+                    "metrics",
+                    "traces"
+                  ]
+                },
+                "failure": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "reason": {
+                          "type": "string",
+                          "enum": [
+                            "credential_refused",
+                            "not_found",
+                            "too_large",
+                            "too_many_requests",
+                            "redirected",
+                            "request_refused",
+                            "receiver_error",
+                            "records_refused",
+                            "unreachable",
+                            "timed_out",
+                            "address_not_allowed",
+                            "https_required",
+                            "credential_required",
+                            "addresses_pending",
+                            "credential_unreadable"
+                          ]
+                        },
+                        "status": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "reason",
+                        "status"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "signal",
+                "failure"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "connection": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "destination": {
+                        "type": "string",
+                        "const": "grafana_cloud"
+                      },
+                      "endpoint": {
+                        "type": "string"
+                      },
+                      "instance_id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "destination",
+                      "endpoint",
+                      "instance_id"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "destination": {
+                        "type": "string",
+                        "const": "datadog"
+                      },
+                      "site": {
+                        "type": "string",
+                        "enum": [
+                          "ap1.datadoghq.com",
+                          "ap2.datadoghq.com",
+                          "datadoghq.com",
+                          "us3.datadoghq.com",
+                          "us5.datadoghq.com",
+                          "datadoghq.eu"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "destination",
+                      "site"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "destination": {
+                        "type": "string",
+                        "const": "langfuse"
+                      },
+                      "region": {
+                        "type": "string",
+                        "enum": [
+                          "jp",
+                          "us",
+                          "eu"
+                        ]
+                      },
+                      "project_id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "destination",
+                      "region",
+                      "project_id"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "destination": {
+                        "type": "string",
+                        "const": "custom"
+                      },
+                      "endpoint": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "destination",
+                      "endpoint"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "has_credential": {
+                "type": "boolean"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "connected",
+                  "partly_failing",
+                  "failing"
+                ]
+              },
+              "last_sent_at": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "signals": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "signal": {
+                      "type": "string",
+                      "enum": [
+                        "logs",
+                        "metrics",
+                        "traces"
+                      ]
+                    },
+                    "last_sent_at": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "failure": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "reason": {
+                              "type": "string",
+                              "enum": [
+                                "credential_refused",
+                                "not_found",
+                                "too_large",
+                                "too_many_requests",
+                                "redirected",
+                                "request_refused",
+                                "receiver_error",
+                                "records_refused",
+                                "unreachable",
+                                "timed_out",
+                                "address_not_allowed",
+                                "https_required",
+                                "credential_required",
+                                "addresses_pending",
+                                "credential_unreadable"
+                              ]
+                            },
+                            "status": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "at": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            }
+                          },
+                          "required": [
+                            "reason",
+                            "status",
+                            "at"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "signal",
+                    "last_sent_at",
+                    "failure"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "from_environment": {
+                "type": "boolean"
+              },
+              "updated_at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              }
+            },
+            "required": [
+              "target",
+              "has_credential",
+              "state",
+              "last_sent_at",
+              "signals",
+              "from_environment",
+              "updated_at"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "results",
+          "connection"
         ],
         "additionalProperties": false
       },
@@ -39047,6 +40445,7 @@
                     "reactions",
                     "direct_messages",
                     "files",
+                    "send_files",
                     "quick_asks",
                     "code_channels",
                     "channel_search"
@@ -39455,6 +40854,7 @@
                     "reactions",
                     "direct_messages",
                     "files",
+                    "send_files",
                     "quick_asks",
                     "code_channels",
                     "channel_search"
@@ -40687,6 +42087,7 @@
               "reactions",
               "direct_messages",
               "files",
+              "send_files",
               "quick_asks",
               "code_channels",
               "channel_search"
@@ -40768,6 +42169,7 @@
                           "reactions",
                           "direct_messages",
                           "files",
+                          "send_files",
                           "quick_asks",
                           "code_channels",
                           "channel_search"
@@ -40943,6 +42345,7 @@
                     "reactions",
                     "direct_messages",
                     "files",
+                    "send_files",
                     "quick_asks",
                     "code_channels",
                     "channel_search"
@@ -41030,6 +42433,7 @@
                             "reactions",
                             "direct_messages",
                             "files",
+                            "send_files",
                             "quick_asks",
                             "code_channels",
                             "channel_search"
@@ -79328,8 +80732,9 @@
                         "source_deleted",
                         "agent_stopped",
                         "no_admin",
-                        "channel_unreachable",
                         "asker_gone",
+                        "thread_left",
+                        "channel_unreachable",
                         "channel_shared",
                         "sharing_unconfirmed",
                         "conversation_off",
@@ -79564,8 +80969,9 @@
                       "source_deleted",
                       "agent_stopped",
                       "no_admin",
-                      "channel_unreachable",
                       "asker_gone",
+                      "thread_left",
+                      "channel_unreachable",
                       "channel_shared",
                       "sharing_unconfirmed",
                       "conversation_off",
@@ -79828,8 +81234,9 @@
                                 "source_deleted",
                                 "agent_stopped",
                                 "no_admin",
-                                "channel_unreachable",
                                 "asker_gone",
+                                "thread_left",
+                                "channel_unreachable",
                                 "channel_shared",
                                 "sharing_unconfirmed",
                                 "conversation_off",
@@ -104970,6 +106377,7 @@
                 "reactions",
                 "direct_messages",
                 "files",
+                "send_files",
                 "quick_asks",
                 "code_channels",
                 "channel_search"
@@ -115667,6 +117075,938 @@
           },
           "409": {
             "description": "- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. No address is saved (`details.reason_code: webhook_url_unset`): save one first.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REVISION_CONFLICT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/monitoring": {
+      "get": {
+        "operationId": "getMonitoring",
+        "tags": [
+          "Installation settings"
+        ],
+        "summary": "Where the server's logs, metrics and traces are sent",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. `connection` is null while nothing is sent. `has_credential` says whether a credential is stored; no answer, receipt or log holds it or any part of it. `state` is `connected`, `partly_failing` (the latest try of some signals failed) or `failing` (of all). Each signal gives when it last went through and why the latest try did not: `reason` is Werft's own word and `status` the HTTP status, where the receiver answered. What the receiver wrote is not kept. A signal with nothing to send is not failing. `from_environment` is true while the connection is the one carried over from the server's `OTEL_*` environment, still to that address, and sends traces alone. The connection is the whole installation's.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The connection, and how the latest tries went.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "connection": {
+                    "target": {
+                      "destination": "datadog",
+                      "site": "us5.datadoghq.com"
+                    },
+                    "has_credential": true,
+                    "state": "partly_failing",
+                    "last_sent_at": "2026-01-01T00:01:00.000Z",
+                    "signals": [
+                      {
+                        "signal": "logs",
+                        "last_sent_at": "2026-01-01T00:01:00.000Z",
+                        "failure": null
+                      },
+                      {
+                        "signal": "traces",
+                        "last_sent_at": "2026-01-01T00:00:00.000Z",
+                        "failure": {
+                          "reason": "too_many_requests",
+                          "status": 429,
+                          "at": "2026-01-01T00:01:00.000Z"
+                        }
+                      }
+                    ],
+                    "from_environment": false,
+                    "updated_at": "2026-01-01T00:00:00.000Z"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Monitoring"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "connectMonitoring",
+        "tags": [
+          "Installation settings"
+        ],
+        "summary": "Test where monitoring data goes, and store it when every test went",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Sends one test record of each of `signals` to `target` over OTLP/HTTP. When all went through the connection is stored in place of the one before, with a `connect_monitoring` receipt, and answers `connected`. When one did not, nothing is stored, the connection there was goes on, and `failed` gives each signal's result. `refused` sent nothing: `field` is the field to change and `reason` why. `credential` is the destination's own: an API token (`grafana_cloud`), an API key (`datadog`), a secret key (`langfuse`) or the authorization header (`custom`: `Name: value`, or the value of `Authorization`). Left out, the stored one is kept while the destination and its address stay the same; for another address it is never sent and has to be given again. Null takes it off. The address must be `https://` and public, and a credential is required. `custom` alone may also be on the internal network, and there alone be `http://` or have no credential: the rules are a model connection's, so loopback, link-local and cloud metadata addresses and the installation's own are refused. The address is judged again each time something is sent, and no redirect is followed. `langfuse` takes `traces` alone.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "target": {
+                  "destination": "datadog",
+                  "site": "us5.datadoghq.com"
+                },
+                "signals": [
+                  "logs",
+                  "traces"
+                ],
+                "credential": "<API key>"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/ConnectMonitoringRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Stored, or why not.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "outcome": "failed",
+                  "results": [
+                    {
+                      "signal": "logs",
+                      "failure": null
+                    },
+                    {
+                      "signal": "traces",
+                      "failure": {
+                        "reason": "credential_refused",
+                        "status": 403
+                      }
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectMonitoringResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The connection was changed or removed while this one was tested (`details.reason_code: monitoring_connection_changed`); nothing was stored.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REVISION_CONFLICT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "disconnectMonitoring",
+        "tags": [
+          "Installation settings"
+        ],
+        "summary": "Stop sending monitoring data and delete the stored credential",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Writes a `disconnect_monitoring` receipt; with no connection it changes nothing. What was sent stays with the receiver. A collector still named in the server's environment is not connected again.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "No connection.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "connection": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Monitoring"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/monitoring/test": {
+      "post": {
+        "operationId": "testMonitoring",
+        "tags": [
+          "Installation settings"
+        ],
+        "summary": "Send a test record through the connection as it is stored",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Sends one test record of each signal the connection has, and notes how each went as any other try's. Changes nothing else and writes no receipt.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How each signal went, and the connection after it.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "results": [
+                    {
+                      "signal": "logs",
+                      "failure": null
+                    },
+                    {
+                      "signal": "traces",
+                      "failure": {
+                        "reason": "too_many_requests",
+                        "status": 429
+                      }
+                    }
+                  ],
+                  "connection": {
+                    "target": {
+                      "destination": "datadog",
+                      "site": "us5.datadoghq.com"
+                    },
+                    "has_credential": true,
+                    "state": "partly_failing",
+                    "last_sent_at": "2026-01-01T00:01:00.000Z",
+                    "signals": [
+                      {
+                        "signal": "logs",
+                        "last_sent_at": "2026-01-01T00:01:00.000Z",
+                        "failure": null
+                      },
+                      {
+                        "signal": "traces",
+                        "last_sent_at": "2026-01-01T00:00:00.000Z",
+                        "failure": {
+                          "reason": "too_many_requests",
+                          "status": 429,
+                          "at": "2026-01-01T00:01:00.000Z"
+                        }
+                      }
+                    ],
+                    "from_environment": false,
+                    "updated_at": "2026-01-01T00:00:00.000Z"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/TestMonitoringResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. There is no connection (`details.reason_code: monitoring_connection_changed`).",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -131700,6 +134040,7 @@
                       "slack_permalink": null,
                       "slack_channel": null,
                       "terminal_reason": null,
+                      "error_code": null,
                       "checkpoint_revision": 2,
                       "created_at": "2026-10-11T08:00:00Z",
                       "started_at": "2026-10-11T08:00:05Z",
@@ -131718,6 +134059,7 @@
                       "slack_permalink": null,
                       "slack_channel": null,
                       "terminal_reason": null,
+                      "error_code": null,
                       "checkpoint_revision": null,
                       "created_at": "2026-10-11T08:14:00Z",
                       "started_at": "2026-10-11T08:14:02Z",
@@ -131983,6 +134325,7 @@
                   "slack_permalink": null,
                   "slack_channel": null,
                   "terminal_reason": null,
+                  "error_code": null,
                   "checkpoint_revision": 2,
                   "created_at": "2026-10-11T08:00:00Z",
                   "started_at": "2026-10-11T08:00:05Z",
@@ -133202,7 +135545,7 @@
           "Pending requests"
         ],
         "summary": "Open requests you may answer",
-        "description": "Lists the open permission and question requests of your workspace that you may answer, oldest first, each with its session's id and title. Who may answer depends on where the session was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), the agent's admins and the workspace's admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. The session need not be shared with you: the list shows its title and the request, nothing else of it. Answer with `POST /v1/sessions/{id}/answers`. `stopped_waits` lists waits you asked for that will not go on by themselves, longest stopped first and at most 100. Its `reason` says why: `same_failure` (woken turns failed the same way three times), `budget` (the agent's monthly budget ran short), `expired` (the end date passed), `asker_gone` (you may no longer give the agent work) or `needs_person` (what it waited for happened, and it goes on once you write in the session). For `same_failure`, `held_cause` is there when the turns were refused the model: `budget` (the agent's monthly budget), `session_limit`, `unknown_price`, `limits` (more than one of them) or `mixed` (some were refused and some failed). Only waits of sessions with no Slack thread are listed, because a thread is told there. A wait leaves the list once you mark it with POST /v1/waits/{wait_id}/seen, once it goes on or is turned off, or once the session waits on the same pull request again after it ended. `session_endings` lists the sessions cut off while they were doing work you had asked for (`asked_as` `requester`), or that an agent you administer was doing on its own or for a person who is no longer a member (`agent_admin`), or was doing so for an agent with no admin when you administer the workspace (`workspace_admin`), whose result nobody could confirm. `cause` says what cut it off: `closed` (a person ended the session; GET /v1/sessions/{id} names the work in `unconfirmed_work`) or `wait_expired` (a request its turn waited on expired with no answer; the session is still open). Only those Slack could not tell you of are listed, and one told to you as an admin only while you still are that admin. `ended_at` is when the session was first asked to end or the turn ended, and `session` is null for one you cannot see now: as an admin you then get the kinds of the work in `work_kinds`, which is empty otherwise, and `session_id` is null. `agent_name` is null for an agent you are not told of by name. One leaves the list once you mark it with POST /v1/session-endings/{id}/seen. Both fields are absent from a server older than them. The call changes nothing.\n\n**Auth:** console only (cookie session); not for external callers; scope `sessions:read`.",
+        "description": "Lists the open permission and question requests of your workspace that you may answer, oldest first, each with its session's id and title. Who may answer depends on where the session was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), the agent's admins and the workspace's admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. The session need not be shared with you: the list shows its title and the request, nothing else of it. Answer with `POST /v1/sessions/{id}/answers`. `stopped_waits` lists waits you asked for that will not go on by themselves, longest stopped first and at most 100. Its `reason` says why: `same_failure` (woken turns failed the same way three times), `budget` (the agent's monthly budget ran short), `expired` (the end date passed), `asker_gone` (you may no longer give the agent work) or `needs_person` (what it waited for happened, and it goes on once you write in the session). For `same_failure`, `held_cause` is there when the turns were refused the model: `budget` (the agent's monthly budget), `session_limit`, `unknown_price`, `limits` (more than one of them) or `mixed` (some were refused and some failed). Only waits of sessions with no Slack thread are listed, because a thread is told there. A wait leaves the list once you mark it with POST /v1/waits/{wait_id}/seen, once it goes on or is turned off, or once the session waits on the same pull request again after it ended. `session_endings` lists the sessions cut off while they were doing work you had asked for (`asked_as` `requester`), or that an agent you administer was doing on its own or for a person who is no longer a member (`agent_admin`), or was doing so for an agent with no admin when you administer the workspace (`workspace_admin`), whose result nobody could confirm. `cause` says what cut it off: `closed` (a person ended the session; GET /v1/sessions/{id} names the work in `unconfirmed_work`), `wait_expired` (a request its turn waited on expired with no answer; the session is still open), `cut_off` (its turn was cut off midway; the session is still open, and goes on from its last save once you write in it) or `saves_failing` (nothing was cut off yet: the open session cannot be saved, and its unsaved work is given up if that goes on; `work_kinds` is empty). Only those Slack could not tell you of are listed, and one told to you as an admin only while you still are that admin. `ended_at` is when the session was first asked to end or the turn ended, and `session` is null for one you cannot see now: as an admin you then get the kinds of the work in `work_kinds`, which is empty otherwise, and `session_id` is null. `agent_name` is null for an agent you are not told of by name. One leaves the list once you mark it with POST /v1/session-endings/{id}/seen. Both fields are absent from a server older than them. The call changes nothing.\n\n**Auth:** console only (cookie session); not for external callers; scope `sessions:read`.",
         "x-scope": "sessions:read",
         "security": [
           {
@@ -199640,7 +201983,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "authorize_url": "https://slack.com/oauth/v2/authorize?client_id=1234567890.9876543210&scope=assistant%3Awrite%2Capp_mentions%3Aread%2Cchat%3Awrite%2Cchat%3Awrite.customize%2Cim%3Ahistory%2Cchannels%3Ahistory%2Cgroups%3Ahistory%2Cchannels%3Aread%2Cgroups%3Aread%2Cusers%3Aread%2Cchannels%3Ajoin%2Cgroups%3Awrite%2Creactions%3Awrite%2Cim%3Awrite%2Cfiles%3Aread%2Creactions%3Aread%2Ccommands%2Ccode_channels%3Amanage%2Csearch%3Aread.public&redirect_uri=https%3A%2F%2Fconsole.example.ts.net%2Fagents%2F8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d%2Fslack%2Fcallback&state=<single-use>",
+                  "authorize_url": "https://slack.com/oauth/v2/authorize?client_id=1234567890.9876543210&scope=assistant%3Awrite%2Capp_mentions%3Aread%2Cchat%3Awrite%2Cchat%3Awrite.customize%2Cim%3Ahistory%2Cchannels%3Ahistory%2Cgroups%3Ahistory%2Cchannels%3Aread%2Cgroups%3Aread%2Cusers%3Aread%2Cchannels%3Ajoin%2Cgroups%3Awrite%2Creactions%3Awrite%2Cim%3Awrite%2Cfiles%3Aread%2Cfiles%3Awrite%2Creactions%3Aread%2Ccommands%2Ccode_channels%3Amanage%2Csearch%3Aread.public&redirect_uri=https%3A%2F%2Fconsole.example.ts.net%2Fagents%2F8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d%2Fslack%2Fcallback&state=<single-use>",
                   "expires_at": "2026-10-24T09:10:00Z"
                 },
                 "schema": {
@@ -200312,7 +202655,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "authorize_url": "https://slack.com/oauth/v2/authorize?client_id=1234567890.9876543210&scope=assistant%3Awrite%2Capp_mentions%3Aread%2Cchat%3Awrite%2Cchat%3Awrite.customize%2Cim%3Ahistory%2Cchannels%3Ahistory%2Cgroups%3Ahistory%2Cchannels%3Aread%2Cgroups%3Aread%2Cusers%3Aread%2Cchannels%3Ajoin%2Cgroups%3Awrite%2Creactions%3Awrite%2Cim%3Awrite%2Cfiles%3Aread%2Creactions%3Aread%2Ccommands%2Ccode_channels%3Amanage%2Csearch%3Aread.public&redirect_uri=https%3A%2F%2Fconsole.example.ts.net%2Fagents%2F8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d%2Fslack%2Fcallback&state=<single-use>",
+                  "authorize_url": "https://slack.com/oauth/v2/authorize?client_id=1234567890.9876543210&scope=assistant%3Awrite%2Capp_mentions%3Aread%2Cchat%3Awrite%2Cchat%3Awrite.customize%2Cim%3Ahistory%2Cchannels%3Ahistory%2Cgroups%3Ahistory%2Cchannels%3Aread%2Cgroups%3Aread%2Cusers%3Aread%2Cchannels%3Ajoin%2Cgroups%3Awrite%2Creactions%3Awrite%2Cim%3Awrite%2Cfiles%3Aread%2Cfiles%3Awrite%2Creactions%3Aread%2Ccommands%2Ccode_channels%3Amanage%2Csearch%3Aread.public&redirect_uri=https%3A%2F%2Fconsole.example.ts.net%2Fagents%2F8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d%2Fslack%2Fcallback&state=<single-use>",
                   "expires_at": "2026-10-24T09:10:00Z"
                 },
                 "schema": {

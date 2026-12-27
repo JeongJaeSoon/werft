@@ -17,7 +17,6 @@ import {
   type CodeChannelToTell,
   codeChannelKeys,
   type HandoffLineStore,
-  messageOf,
   type SurfaceOutboxWriter,
 } from "@werft-ai/platform";
 import type { SlackCodeChannelApi } from "./slack-code-channel-api.ts";
@@ -28,6 +27,7 @@ import {
   SlackRateLimitedError,
 } from "./slack-config-api.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
+import { createSlackMayTell, type SlackMayTellDeps } from "./slack-may-tell.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
 import { sessionUrl, slackWerftNoticeLine } from "./slack-outbox-render.ts";
 
@@ -83,22 +83,25 @@ type Row =
  * pull request, and ends a channel whose work is over. Each row is its own: one
  * that fails is looked at again, and leaves the others theirs.
  */
-export function createSlackCodeChannelPass(deps: {
-  store: CodeChannelStore;
-  lines: Pick<HandoffLineStore, "finish">;
-  slack: SlackCodeChannelApi & Pick<SlackBotApi, "channelPlace">;
-  gate: Pick<CodeChannelGate, "ofLink">;
-  outbox: Pick<SurfaceOutboxWriter, "enqueue">;
-  notices: Pick<SlackNoticeSink, "record">;
-  botToken(workspaceId: string, slackAppId: string): Promise<string | null>;
-  consoleOrigin: string | null;
-  logger: Pick<SlackInboxLogger, "info" | "warn">;
-  /** How long a pass keeps a row from the others. */
-  leaseMs: number;
-  now?: () => number;
-}) {
+export function createSlackCodeChannelPass(
+  deps: SlackMayTellDeps & {
+    store: CodeChannelStore;
+    lines: Pick<HandoffLineStore, "finish">;
+    slack: SlackCodeChannelApi & Pick<SlackBotApi, "channelPlace">;
+    codeChannels: Pick<CodeChannelGate, "ofLink">;
+    outbox: Pick<SurfaceOutboxWriter, "enqueue">;
+    notices: Pick<SlackNoticeSink, "record">;
+    botToken(workspaceId: string, slackAppId: string): Promise<string | null>;
+    consoleOrigin: string | null;
+    logger: Pick<SlackInboxLogger, "info" | "warn">;
+    /** How long a pass keeps a row from the others. */
+    leaseMs: number;
+    now?: () => number;
+  },
+) {
   const { store, slack } = deps;
   const now = deps.now ?? Date.now;
+  const mayTell = createSlackMayTell(deps);
 
   /** A line of Werft's own: none of the session's words, so no rule holds it. */
   const line = (
@@ -151,7 +154,7 @@ export function createSlackCodeChannelPass(deps: {
     ...("sessionId" in row && { session_id: row.sessionId }),
     ...(error instanceof SlackApiError
       ? { method: error.method, code: error.code, details: error.details }
-      : { error: messageOf(error) }),
+      : { error }),
   });
 
   async function open(row: CodeChannelToOpen): Promise<void> {
@@ -317,7 +320,8 @@ export function createSlackCodeChannelPass(deps: {
     if (told === "waiting") return store.retry(row.id, END_LOOK_MS);
     if (told === "none") {
       const queued =
-        row.reason === "completed" && (await store.queueResult(row.id));
+        (row.reason === "completed" || row.reason === "ended_on_web") &&
+        (await store.queueResult(row.id));
       if (!queued) {
         await line(
           row,
@@ -397,10 +401,12 @@ export function createSlackCodeChannelPass(deps: {
   }
 
   async function showPullRequest(row: CodeChannelPullRequest): Promise<void> {
-    // The channel of a private one's work shows it to those in both alone.
-    if (row.originPrivate && (await deps.gate.ofLink(row.linkId)) !== "yes") {
-      return store.retry(row.id, PULL_REQUEST_AGAIN_MS);
-    }
+    // It says what the session did, so who reads there is judged as for its
+    // answers, whatever kind of channel the work came from.
+    const may =
+      (await deps.codeChannels.ofLink(row.linkId)) === "yes" &&
+      (row.told === null || (await mayTell(row.told)) === "yes");
+    if (!may) return store.retry(row.id, PULL_REQUEST_AGAIN_MS);
     const token = await deps.botToken(row.workspaceId, row.slackAppId);
     if (token === null) return store.retry(row.id, END_AGAIN_MAX_MS);
     // The link is always there: the tab needs Slack's GitHub app, and each
@@ -478,6 +484,7 @@ export function createSlackCodeChannelPass(deps: {
 
 const ENDED = {
   completed: "codeChannelDone",
+  ended_on_web: "codeChannelEndedOnWeb",
   cancelled: "codeChannelCancelled",
   abandoned: "codeChannelLeftIdle",
   failed: "codeChannelFailed",

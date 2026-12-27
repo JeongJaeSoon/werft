@@ -89,7 +89,7 @@ import {
   leftToBots,
 } from "./slack-post-facts.ts";
 import {
-  filesOfOurs,
+  filesFrom,
   type SlackPostFile,
   withoutFileNames,
 } from "./slack-post-files.ts";
@@ -661,7 +661,7 @@ export function createSlackSessionHandler(
           requester,
           inboundEventId: post.inboundEventId,
           ...(kind === undefined ? {} : { kind }),
-          ...filesOfOurs(post.files, kind),
+          ...filesFrom(post.files, kind),
           raw: post.raw,
         });
       }
@@ -1281,7 +1281,7 @@ export function createSlackSessionHandler(
         });
         if (unheard !== null) break;
         let role: BatchPost["role"] = "context";
-        let files: ReturnType<typeof filesOfOurs> = {};
+        let files: ReturnType<typeof filesFrom> = {};
         if (mentioned) {
           const user = await deps.slack.userInfo(botToken, next.user);
           const decided = await authorizeSlackInput(deps, {
@@ -1313,10 +1313,7 @@ export function createSlackSessionHandler(
             decided.actorUserId !== null
           ) {
             role = "request";
-            files = filesOfOurs(
-              next.files,
-              slackUserKindOf(user, claim.teamId),
-            );
+            files = filesFrom(next.files, slackUserKindOf(user, claim.teamId));
           }
         }
         const post = { ts: next.ts, slackUserId: next.user, text, role };
@@ -2394,7 +2391,7 @@ export function createSlackSessionHandler(
     await unmuteOnRequest(deps, { ...asked, ...by });
     const files = fromBot
       ? {}
-      : filesOfOurs(event.files, slackUserKindOf(user, claim.teamId));
+      : filesFrom(event.files, slackUserKindOf(user, claim.teamId));
     // What the emoji is on, or the request an answer goes on, goes with the
     // ask, as read under its writer.
     const about = slackPostsAbout(event);
@@ -2412,7 +2409,7 @@ export function createSlackSessionHandler(
         { ...own, ...files },
         ...posts.map(({ files, ...post }) => ({
           ...post,
-          ...filesOfOurs(
+          ...filesFrom(
             files,
             standings.find((author) => author.id === post.slackUserId)
               ?.standing,
@@ -2920,7 +2917,7 @@ export function createSlackSessionHandler(
           deps.logger.warn("Slack failed input not told", {
             id: claim.id,
             event_id: claim.eventId,
-            error: told instanceof Error ? told.message : String(told),
+            error: told,
           }),
         );
       }

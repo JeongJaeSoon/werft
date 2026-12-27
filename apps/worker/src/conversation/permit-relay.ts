@@ -1,4 +1,10 @@
 import { mint } from "@werft-ai/system";
+import {
+  type RelayFailed,
+  type RelayWarn,
+  relayedBody,
+  relayFailed,
+} from "../relay-answer.ts";
 
 /** Only the call the relay makes, so a test double need not be a whole fetch. */
 export type RelayFetch = (
@@ -30,20 +36,36 @@ export class PermitRelay {
   private readonly answers = new Map<string, number>();
   private readonly server: ReturnType<typeof Bun.serve>;
   private readonly call: RelayFetch;
+  private readonly failed: RelayFailed;
 
   constructor(
     /** The credential route the permits are good for. */
     private readonly upstream: string,
-    options: { fetch?: RelayFetch } = {},
+    options: { fetch?: RelayFetch; warn?: RelayWarn } = {},
   ) {
     this.call =
       options.fetch ?? ((input, init) => globalThis.fetch(input, init));
+    this.failed = relayFailed("permit", options.warn);
     this.server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
       // A provider call may stream for as long as its turn runs.
       idleTimeout: 0,
-      fetch: (request) => this.relay(request),
+      fetch: (request) =>
+        this.relay(request).catch((error: unknown) => {
+          if (!request.signal.aborted) this.failed("before_answer", error);
+          // No refusal: the engine sends the same call again.
+          return Response.json(
+            {
+              type: "error",
+              error: {
+                type: "api_error",
+                message: "the call could not be passed on; send it again",
+              },
+            },
+            { status: 503 },
+          );
+        }),
     });
   }
 
@@ -133,19 +155,13 @@ export class PermitRelay {
     const answer = new Headers(response.headers);
     answer.delete("content-encoding");
     answer.delete("content-length");
-    const count = new TransformStream<Uint8Array, Uint8Array>({
-      transform: (chunk, out) => {
-        if (this.answers.has(key))
-          this.answers.set(
-            key,
-            (this.answers.get(key) ?? 0) + chunk.byteLength,
-          );
-        out.enqueue(chunk);
-      },
-    });
-    return new Response(response.body?.pipeThrough(count) ?? null, {
-      status: response.status,
-      headers: answer,
-    });
+    const count = (bytes: number) => {
+      const before = this.answers.get(key);
+      if (before !== undefined) this.answers.set(key, before + bytes);
+    };
+    return new Response(
+      relayedBody(response.body, request.signal, this.failed, count),
+      { status: response.status, headers: answer },
+    );
   }
 }

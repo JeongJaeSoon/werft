@@ -42,6 +42,7 @@ const METHODS: Record<
   readTree: "read",
   readBlob: "read",
   findPullRequestForBranch: "read",
+  pullRequestsOpenedFrom: "read",
   isAncestor: "read",
   getPullRequest: "read",
   itemState: "read",

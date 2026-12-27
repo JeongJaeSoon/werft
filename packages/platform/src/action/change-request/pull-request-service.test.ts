@@ -917,6 +917,15 @@ describe("the gate", () => {
       details: { refusal: "forge_failed", receipt_id: receiptId(1) },
     });
   });
+
+  test("a failure of GitHub's is no request to send again", async () => {
+    const world = pullRequestWorld();
+    world.failing = true;
+    await expect(open(world)).rejects.toMatchObject({
+      code: "BACKEND_UNAVAILABLE",
+      retryable: false,
+    });
+  });
 });
 
 const decides = (

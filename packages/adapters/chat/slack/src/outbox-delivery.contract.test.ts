@@ -61,6 +61,7 @@ const bodies: Record<SurfaceOutboxKind, SurfaceOutboxClaim["body"]> = {
     text: "The work asked for is done.",
     finished: { channel_id: "C0OPS" },
   },
+  file_post: { text: "", files: [{ id: "F0REPORT", title: "report.docx" }] },
   task_proposal: {
     text: "The nightly build keeps failing. I can look into it.",
     proposal_id: crypto.randomUUID() as TaskProposalId,

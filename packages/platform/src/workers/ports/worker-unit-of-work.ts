@@ -27,6 +27,7 @@ import type {
   WorkspaceRepository,
 } from "@werft-ai/contracts";
 import { TURN_WORKER_OWNERSHIP_LOST_REASON } from "@werft-ai/contracts";
+import type { ErrorCode } from "@werft-ai/contracts/errors";
 import type {
   ImageRuntime,
   RuntimeFingerprint,
@@ -279,6 +280,8 @@ export type ClaimInput = {
   // It also announced `werft_mcp`, so it can report how their commands went.
   // A worker that cannot is never counted as silent.
   reportsRepositoryCommands?: true;
+  // The worker announced `file_check`: its agent may pick files to send.
+  checksFiles?: true;
   // The fingerprints of the authorities the claim hands the worker
   // (`egress_trust`), kept on the attempt as what it trusts; absent when it
   // hands none.
@@ -665,6 +668,8 @@ export type FinalizeOutcome = {
   turnId: string;
   status: FinalizeRequest["terminal"]["status"];
   checkpointRevision: number | null;
+  /** The code a failed turn was stored with; null or absent when none is. */
+  errorCode?: ErrorCode | null;
 };
 export type FinalizeResult =
   | { outcome: "finalized" | "replayed"; result: FinalizeOutcome }

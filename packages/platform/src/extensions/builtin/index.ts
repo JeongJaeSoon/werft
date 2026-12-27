@@ -39,10 +39,19 @@ export {
   repositoryCommandsPart,
 } from "./parts/repository-commands.ts";
 export {
+  type FileSender,
+  sendFilesPart,
+  WERFT_SEND_FILES_TOOL,
+} from "./parts/send-files.ts";
+export {
   statusPart,
   type WerftStatusFacts,
   type WerftStatusStore,
 } from "./parts/status.ts";
+export {
+  type ThreadFileLister,
+  threadFilesPart,
+} from "./parts/thread-files.ts";
 export {
   type ThreadPeopleReader,
   type ThreadPerson,

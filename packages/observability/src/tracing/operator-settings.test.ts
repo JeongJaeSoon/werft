@@ -10,10 +10,7 @@ import {
   parseTracingSettings,
   type SamplerKind,
 } from "./config.ts";
-import {
-  createTelemetryPolicy,
-  effectiveContentMode,
-} from "./telemetry-policy.ts";
+import { createTelemetryPolicy } from "./telemetry-policy.ts";
 import { sampleByTraceId } from "./tracer.ts";
 
 const ON = {
@@ -22,9 +19,12 @@ const ON = {
   TRACE_INGEST_URL: "http://api.internal:4319",
 };
 
-function settings(extra: Record<string, string> = {}) {
-  const parsed = parseTracingSettings({ ...ON, ...extra });
-  if (parsed === undefined) throw new Error("tracing should be on");
+const settings = (extra: Record<string, string> = {}) =>
+  parseTracingSettings({ ...ON, ...extra });
+
+function collector(extra: Record<string, string> = {}) {
+  const parsed = parseCollectorSettings({ ...ON, ...extra });
+  if (parsed === undefined) throw new Error("a collector should be named");
   return parsed;
 }
 
@@ -106,32 +106,22 @@ const MOVED = {
   TRACE_MAX_BYTES_PER_TRACE: "-1",
 };
 
-const FULL = { mode: "full", maxBytes: 32_768 } as const;
-
 describe("listener keys", () => {
-  test("a bare otlp installation gets the documented defaults", () => {
+  test("an installation that sets none gets the documented defaults, whether or not it names a collector", () => {
     expect(settings().ingest).toEqual({
       url: "http://api.internal:4319",
       port: 4319,
       fencedGraceSec: 300,
     });
-  });
-
-  test("an off installation reads none of them", () => {
-    expect(parseTracingSettings({ TRACE_INGEST_PORT: "-1" })).toBeUndefined();
+    expect(parseTracingSettings({}).ingest).toEqual({
+      url: undefined,
+      port: 4319,
+      fencedGraceSec: 300,
+    });
   });
 
   test("the content and ingest size keys are read here no more, whatever they hold", () => {
-    const { tenantHeaders: _, ...moved } = settings(MOVED);
-    const { tenantHeaders: __, ...bare } = settings();
-    expect(moved).toEqual(bare);
-    expect(Object.keys(moved).sort()).toEqual([
-      "endpoint",
-      "headers",
-      "ingest",
-      "sampler",
-      "serviceName",
-    ]);
+    expect(settings(MOVED)).toEqual(settings());
   });
 
   test("a bad value stops startup and names its key", () => {
@@ -146,111 +136,57 @@ describe("listener keys", () => {
     }
   });
 
-  test("TRACE_INGEST_URL is required once export is on", () => {
-    expect(() =>
-      parseTracingSettings({
-        OTEL_TRACES_EXPORTER: "otlp",
-        OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector:4318",
-      }),
-    ).toThrow("TRACE_INGEST_URL");
-  });
-
   test("a protocol other than http/protobuf is refused", () => {
-    expect(() => settings({ OTEL_EXPORTER_OTLP_PROTOCOL: "grpc" })).toThrow(
+    expect(() => collector({ OTEL_EXPORTER_OTLP_PROTOCOL: "grpc" })).toThrow(
       "OTEL_EXPORTER_OTLP_PROTOCOL",
     );
   });
 });
 
-describe("content mode ceiling", () => {
-  test("a workspace can lower the installation's mode but never raise it", () => {
-    expect(effectiveContentMode("full", undefined)).toBe("full");
-    expect(effectiveContentMode("full", "metadata")).toBe("metadata");
-    expect(effectiveContentMode("metadata", "full")).toBe("metadata");
-    expect(effectiveContentMode("metadata", undefined)).toBe("metadata");
-  });
+describe("claim telemetry", () => {
+  const SAMPLED = {
+    OTEL_TRACES_SAMPLER: "traceidratio",
+    OTEL_TRACES_SAMPLER_ARG: "0.1",
+  };
 
-  test("the installation setting is the ceiling: a workspace's full never raises its metadata, in the claim and nextInput", async () => {
-    const policy = createTelemetryPolicy(settings(), {
-      traceContent: async () => ({ mode: "metadata", maxBytes: 32_768 }),
-    });
-    for (const workspace of ["full", "metadata", undefined] as const) {
-      expect(await policy.claim(workspace)).toMatchObject({
-        enabled: true,
-        content_mode: "metadata",
-      });
-      expect(await policy.contentMode(workspace)).toBe("metadata");
-    }
-  });
+  test("a worker is told to send while logs or traces go somewhere, asked at each claim, and never to send a word", async () => {
+    const wanted = { logs: false, traces: false };
+    const policy = createTelemetryPolicy(
+      settings({ ...SAMPLED, TRACE_CONTENT_MODE: "full" }),
+      (signal) => wanted[signal],
+    );
+    expect(await policy.claim()).toEqual({ enabled: false });
+    expect(await policy.contentMode()).toBeUndefined();
 
-  test("under the installation's full, a workspace's metadata lowers it", async () => {
-    const policy = createTelemetryPolicy(settings(), {
-      traceContent: async () => FULL,
-    });
-    expect(await policy.claim("metadata")).toMatchObject({
-      content_mode: "metadata",
-    });
-    expect(await policy.contentMode("metadata")).toBe("metadata");
-    expect(await policy.contentMode(undefined)).toBe("full");
-  });
-
-  test("a setting that cannot be read sends no content, and the claim still carries tracing", async () => {
-    let reads = 0;
-    const policy = createTelemetryPolicy(settings(), {
-      traceContent: async () => {
-        reads += 1;
-        throw new Error("trace_content_mode is blocked");
-      },
-    });
-    expect(await policy.claim("full")).toEqual({
+    wanted.traces = true;
+    const on = {
       enabled: true,
       ingest_url: "http://api.internal:4319",
       content_mode: "metadata",
       content_max_bytes: 1,
-      sampler: "always_on",
-      sampler_arg: 1,
-    });
-    expect(await policy.contentMode("full")).toBe("metadata");
-    expect(reads).toBe(2);
-  });
-});
-
-describe("claim telemetry from settings", () => {
-  test("an installation with no keys sends enabled: false and no content mode, reading no setting", async () => {
-    let reads = 0;
-    const policy = createTelemetryPolicy(parseTracingSettings({}), {
-      traceContent: async () => {
-        reads += 1;
-        return FULL;
-      },
-    });
-    expect(await policy.claim()).toEqual({ enabled: false });
-    expect(await policy.contentMode("full")).toBeUndefined();
-    expect(reads).toBe(0);
-  });
-
-  test("carries the ingest address, the content settings as they stand at each claim, and the sampler", async () => {
-    let maxBytes = 1000;
-    const policy = createTelemetryPolicy(
-      settings({
-        OTEL_TRACES_SAMPLER: "traceidratio",
-        OTEL_TRACES_SAMPLER_ARG: "0.1",
-        // Read by nothing: the setting decides.
-        TRACE_CONTENT_MAX_BYTES: "5",
-        TRACE_CONTENT_MODE: "metadata",
-      }),
-      { traceContent: async () => ({ mode: "full", maxBytes }) },
-    );
+    } as const;
     expect(await policy.claim()).toEqual({
-      enabled: true,
-      ingest_url: "http://api.internal:4319",
-      content_mode: "full",
-      content_max_bytes: 1000,
+      ...on,
       sampler: "traceidratio",
       sampler_arg: 0.1,
     });
-    maxBytes = 2000;
-    expect(await policy.claim()).toMatchObject({ content_max_bytes: 2000 });
+    expect(await policy.contentMode()).toBe("metadata");
+
+    // Its lines alone are wanted: it draws no span.
+    wanted.traces = false;
+    wanted.logs = true;
+    expect(await policy.claim()).toEqual({
+      ...on,
+      sampler: "always_off",
+      sampler_arg: 0,
+    });
+    expect(await policy.contentMode()).toBe("metadata");
+  });
+
+  test("with no address of the listener a worker has nowhere to send", async () => {
+    const policy = createTelemetryPolicy(parseTracingSettings({}), () => true);
+    expect(await policy.claim()).toEqual({ enabled: false });
+    expect(await policy.contentMode()).toBeUndefined();
   });
 });
 
@@ -261,7 +197,7 @@ describe("tenant headers file", () => {
         "ws-1": { "X-Scope-OrgID": "tenant-from-file", "X-Extra": "1" },
       }),
     );
-    const s = settings({
+    const s = collector({
       TRACE_TENANT_HEADER: "X-Scope-OrgID: {workspace_id}",
       TRACE_TENANT_HEADERS_FILE: file,
     });
@@ -278,7 +214,7 @@ describe("tenant headers file", () => {
       0o644,
     );
     try {
-      settings({ TRACE_TENANT_HEADERS_FILE: file });
+      collector({ TRACE_TENANT_HEADERS_FILE: file });
       throw new Error("expected a throw");
     } catch (error) {
       expect(String(error)).toContain("TRACE_TENANT_HEADERS_FILE");
@@ -297,7 +233,7 @@ describe("tenant headers file", () => {
     [JSON.stringify({ w: { ok: "SECRET\n€" } }), "invalid value for ok"],
   ])("a malformed file never echoes its values (%#)", (content, message) => {
     try {
-      settings({ TRACE_TENANT_HEADERS_FILE: headersFile(content) });
+      collector({ TRACE_TENANT_HEADERS_FILE: headersFile(content) });
       throw new Error("expected a throw");
     } catch (error) {
       expect(String(error)).toContain(message);
@@ -307,7 +243,9 @@ describe("tenant headers file", () => {
 
   test("a missing file is named by key, not by path", () => {
     expect(() =>
-      settings({ TRACE_TENANT_HEADERS_FILE: "/nonexistent/secret-dir/h.json" }),
+      collector({
+        TRACE_TENANT_HEADERS_FILE: "/nonexistent/secret-dir/h.json",
+      }),
     ).toThrow("TRACE_TENANT_HEADERS_FILE cannot be read");
   });
 
@@ -324,7 +262,7 @@ describe("tenant headers file", () => {
     (refusal, file) => {
       let thrown: unknown;
       try {
-        settings({ TRACE_TENANT_HEADERS_FILE: file() });
+        collector({ TRACE_TENANT_HEADERS_FILE: file() });
       } catch (error) {
         thrown = error;
       }
@@ -344,15 +282,16 @@ describe("an address that is not a URL", () => {
     [
       "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
       "The OTLP traces endpoint is not a valid URL",
+      collector,
     ],
-    ["TRACE_INGEST_URL", "TRACE_INGEST_URL is not a valid URL"],
+    ["TRACE_INGEST_URL", "TRACE_INGEST_URL is not a valid URL", settings],
   ])(
     "%s is kept out of the error, its cause and its printout",
-    (key, message) => {
+    (key, message, read) => {
       const secret = `FAKE_SECRET_${randomBytes(8).toString("hex")}`;
       let thrown: unknown;
       try {
-        settings({ [key]: `http://operator:${secret}@collector:99999999` });
+        read({ [key]: `http://operator:${secret}@collector:99999999` });
       } catch (error) {
         thrown = error;
       }
@@ -366,46 +305,38 @@ describe("an address that is not a URL", () => {
   );
 });
 
-describe("the collector's part, as the slack role reads it", () => {
-  test("is off as the API's is", () => {
+describe("the collector the environment names", () => {
+  test("is none while export is off", () => {
     expect(parseCollectorSettings({})).toBeUndefined();
     expect(
       parseCollectorSettings({ OTEL_TRACES_EXPORTER: "none" }),
     ).toBeUndefined();
   });
 
-  test("reads the API's collector, sampler and tenant rule without the listener or content keys", () => {
-    const file = headersFile(
-      JSON.stringify({ "ws-1": { "X-Scope-OrgID": "tenant-from-file" } }),
-    );
-    const shared = {
-      OTEL_TRACES_EXPORTER: "otlp",
-      OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector:4318",
-      OTEL_EXPORTER_OTLP_HEADERS: "x-api-team=werft",
-      OTEL_TRACES_SAMPLER: "traceidratio",
-      OTEL_TRACES_SAMPLER_ARG: "0.25",
-      TRACE_TENANT_HEADER: "X-Scope-OrgID: {workspace_id}",
-      TRACE_TENANT_HEADERS_FILE: file,
-      TRACE_INSTALL_TENANT: "install",
-    };
-    const api = settings(shared);
-    // No TRACE_INGEST_URL.
-    const collector = parseCollectorSettings(shared);
-    if (collector === undefined) throw new Error("tracing should be on");
-    expect(collector.endpoint).toBe(api.endpoint);
-    expect(collector.headers).toEqual(api.headers);
-    expect(collector.sampler).toEqual({ kind: "traceidratio", ratio: 0.25 });
-    for (const workspace of ["ws-1", "ws-2", undefined]) {
-      expect(collector.tenantHeaders(workspace)).toEqual(
-        api.tenantHeaders(workspace),
-      );
-    }
-    expect(collector.tenantHeaders("ws-2")).toEqual({
-      "x-scope-orgid": "ws-2",
+  test("the traces headers win over the shared ones, in any letter case", () => {
+    expect(
+      collector({
+        OTEL_EXPORTER_OTLP_HEADERS: "X-Team=a,x-team=b,x-kept=yes",
+        OTEL_EXPORTER_OTLP_TRACES_HEADERS: "X-TEAM=traces",
+      }).headers,
+    ).toEqual({ "x-team": "traces", "x-kept": "yes" });
+  });
+
+  // The address is stored and shown in the console.
+  test("a user and password in the address leave it for the Authorization header, which one set outright wins", () => {
+    const word = randomBytes(8).toString("hex");
+    const at = `http://operator:${word}%2F@collector:4318`;
+    const named = collector({ OTEL_EXPORTER_OTLP_ENDPOINT: at });
+    expect(named.endpoint).toBe("http://collector:4318/v1/traces");
+    expect(named.headers).toEqual({
+      authorization: `Basic ${btoa(`operator:${word}/`)}`,
     });
-    expect(collector.tenantHeaders(undefined)).toEqual({
-      "x-scope-orgid": "install",
-    });
+    expect(
+      collector({
+        OTEL_EXPORTER_OTLP_ENDPOINT: at,
+        OTEL_EXPORTER_OTLP_HEADERS: "authorization=set",
+      }).headers,
+    ).toEqual({ authorization: "set" });
   });
 
   test("a bad collector value stops it and names its key", () => {
@@ -427,7 +358,7 @@ describe("secrets never reach a log line", () => {
     const sink = new MemoryLogSink();
     const logger = createLogger({ sinks: [sink] });
     try {
-      settings({ OTEL_EXPORTER_OTLP_HEADERS: "SECRET-HEADER-VALUE" });
+      collector({ OTEL_EXPORTER_OTLP_HEADERS: "SECRET-HEADER-VALUE" });
     } catch (error) {
       logger.error("Refusing to start", {
         error: error instanceof Error ? error.message : "error",

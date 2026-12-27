@@ -3,8 +3,8 @@
 // handler and its delivery are wrapped here.
 import {
   formatTraceparent,
-  parseCollectorSettings,
   parseTraceparent,
+  parseTracingSettings,
   SPAN_NAMES,
   type Span,
   type Tracer,
@@ -17,6 +17,7 @@ import {
   SlackInboundDropped,
   type SlackInboundHandler,
 } from "./chat-slack.ts";
+import type { RoleTelemetry } from "./role-telemetry.ts";
 import type { SlackOutbound } from "./slack-worker.ts";
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -24,25 +25,34 @@ type Environment = Readonly<Record<string, string | undefined>>;
 export const SLACK_SERVICE_NAME = "werft-slack";
 
 /**
- * The collector the API exports to, under the same tenant rule, read from the
- * keys the deployment hands the slack role as well. Undefined while tracing
- * is off, so the SDK adapter is never loaded; a bad value throws.
+ * A tracer whose spans go to the api, sampled as the api samples its own.
+ * Undefined where the role has no way to the api, so the SDK adapter is never
+ * loaded; a bad OTEL_TRACES_SAMPLER throws.
  */
 export async function slackTracer(
   environment: Environment,
+  telemetry: Pick<RoleTelemetry, "sendSpans" | "spansWanted"> | null,
 ): Promise<OtelTracer | undefined> {
-  const collector = parseCollectorSettings(environment);
-  if (collector === undefined) return undefined;
-  const { createOtelTracer } = await import("@werft-ai/observability/otel");
-  return createOtelTracer({ ...collector, serviceName: SLACK_SERVICE_NAME });
+  const { sampler } = parseTracingSettings(environment);
+  if (telemetry === null) return undefined;
+  const { createBoundedSpanExporter, createOtelTracer } = await import(
+    "@werft-ai/observability/otel"
+  );
+  return createOtelTracer({
+    serviceName: SLACK_SERVICE_NAME,
+    sampler,
+    exporter: createBoundedSpanExporter({ send: telemetry.sendSpans }),
+    exportOnEnd: true,
+    wanted: telemetry.spansWanted,
+  });
 }
 
-/** How long a pass's end waits for its spans to reach the collector. */
+/** How long the process's end waits for its last spans to reach the api. */
 export const SLACK_FLUSH_WAIT_MS = 2_000;
 
 /**
- * Sends what the pass drew. A collector that is slow or cannot be reached
- * loses those spans, never the pass: the export's own timeout is longer.
+ * Sends what is still held. An api that is slow or cannot be reached loses
+ * those spans, never a pass: the request's own timeout is longer.
  */
 export async function flushSlackSpans(
   tracer: Pick<OtelTracer, "forceFlush"> | undefined,

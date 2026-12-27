@@ -12,6 +12,7 @@ import {
   givingTools,
   type HandingTurn,
   type ShownHandoff,
+  showsOthersWork,
   toldCovers,
 } from "../handoffs/index.ts";
 import type {
@@ -133,20 +134,25 @@ export function createConversationHandoffTools(deps: {
           id,
         );
         const { open, told } = await toldOf(turn.turnId);
+        const wordWithheld =
+          showsOthersWork(given, id) && (await readersOf(turn)) !== "company";
         // This turn keeps no read of a channel an earlier one read there.
         const shown = given.map(
-          (one): ShownHandoff =>
-            one.toldChannels === null ||
-            (open && toldCovers(told, one.toldChannels))
-              ? one
-              : { ...one, withheld: true },
+          (one): ShownHandoff => ({
+            ...one,
+            ...(wordWithheld && { wordWithheld }),
+            ...(one.toldChannels !== null &&
+              !(open && toldCovers(told, one.toldChannels)) && {
+                withheld: true,
+              }),
+          }),
         );
         const read = shown.flatMap((one) =>
           one.withheld
             ? []
             : [
                 ...(one.title === null ? [] : [one.titleSources]),
-                ...(id !== undefined && one.word?.told
+                ...(id !== undefined && !one.wordWithheld && one.word?.told
                   ? [one.word.sources]
                   : []),
               ],

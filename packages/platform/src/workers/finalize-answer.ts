@@ -46,6 +46,7 @@ export function finalizeAnswer(result: FinalizeResult): FinalizeResponse {
         turn_id: result.result.turnId,
         status: result.result.status,
         checkpoint_revision: result.result.checkpointRevision,
+        ...(result.result.errorCode && { error_code: result.result.errorCode }),
       };
     default:
       return rejected(result);

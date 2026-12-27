@@ -1,5 +1,6 @@
 import { STOPPED_SUBAGENT, type TurnEventMessage } from "@werft-ai/contracts";
 import { formatClockTime, type TimestampLocale } from "@werft-ai/ui";
+import type { InputViewNames } from "../components/session/input-view.tsx";
 import type { ModuleMessageKey } from "../messages/index.ts";
 import { useWerft } from "../provider.tsx";
 
@@ -18,6 +19,15 @@ export function useBlockText() {
     turnEventText(t, message, locale);
   return { t, formatMessage, locale };
 }
+
+/** What a request's view calls each part of its tool's input. */
+export const inputNamesOf = (t: BlockText): InputViewNames => ({
+  tool: t("session.input.tool"),
+  change: t("session.input.change"),
+  reason: t("session.input.reason"),
+  title: t("session.input.title"),
+  openedBy: t("session.input.openedBy"),
+});
 
 /**
  * An event's message, a subagent among stopped commands in the reader's words

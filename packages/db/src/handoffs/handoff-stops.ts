@@ -20,6 +20,7 @@ import type { Database } from "../queries.ts";
 import { agentHandoffs } from "../schema.ts";
 import type { HandingSessionParticipation } from "../sessions/index.ts";
 import { SESSION_OVER } from "./handoff-ends.ts";
+import { endUnseenLines } from "./handoff-lines.ts";
 import { takeUp } from "./handoff-looks.ts";
 import { endTold, moveHandoff } from "./handoff-rows.ts";
 
@@ -75,16 +76,21 @@ export const stopsHandedOn: HandingSessionParticipation = {
     ),
 };
 
+/** What those `which` picks had handed on ends, and the lines not up yet. */
+async function stopGivers(tx: Database, which: SQL): Promise<void> {
+  await stopHandoffs(tx, which, "giver_stopped");
+  await endUnseenLines(tx, which);
+}
+
 /** An emergency stop of a channel: what was handed on from there. */
 export const stopChannelHandoffs = (
   tx: Database,
   from: { sessionIds: readonly string[]; conversationIds: SQL },
-): Promise<boolean> =>
-  stopHandoffs(
+): Promise<void> =>
+  stopGivers(
     tx,
     sql`(${uuidIn(sql`${agentHandoffs.giverSessionId}`, from.sessionIds)}
       OR ${agentHandoffs.conversationId} IN (${from.conversationIds}))`,
-    "giver_stopped",
   );
 
 /**
@@ -116,10 +122,9 @@ export async function stopAgentHandoffs(
   }: { workspaceId: string; agentId: string; deleted: boolean },
 ): Promise<void> {
   const inWorkspace = sql`${agentHandoffs.workspaceId} = ${workspaceId}::uuid`;
-  await stopHandoffs(
+  await stopGivers(
     tx,
     sql`${inWorkspace} AND ${agentHandoffs.giverAgentId} = ${agentId}::uuid`,
-    "giver_stopped",
   );
   await stopHandoffs(
     tx,
@@ -131,12 +136,8 @@ export async function stopAgentHandoffs(
 export const stopWorkspaceHandoffs = (
   tx: Database,
   workspaceId: string,
-): Promise<boolean> =>
-  stopHandoffs(
-    tx,
-    sql`${agentHandoffs.workspaceId} = ${workspaceId}::uuid`,
-    "giver_stopped",
-  );
+): Promise<void> =>
+  stopGivers(tx, sql`${agentHandoffs.workspaceId} = ${workspaceId}::uuid`);
 
 /** What sessions that are over handed on, whatever ended them. */
 export const ofEndedGivers = (

@@ -65,6 +65,7 @@ spec:
           args: ["bun", "run", "apps/control-host/src/main.ts", "scheduler"]
           env:
             {{- include "ap.appDatabaseEnv" . | nindent 12 }}
+            {{- include "ap.telemetryIngestEnv" . | nindent 12 }}
             - name: EXECUTION_BACKEND
               value: kubernetes
             # Read back by the next upgrade (ap.workerNamespaces).
@@ -158,6 +159,8 @@ spec:
               value: {{ .Values.config.aws.region | quote }}
             - name: S3_BUCKET
               value: {{ .Values.config.checkpoints.bucket | quote }}
+            - name: LOG_FORMAT
+              value: {{ .Values.config.logFormat | quote }}
             - name: LOG_LEVEL
               value: {{ .Values.config.logLevel | quote }}
             {{- include "ap.extraEnv" .Values.scheduler.extraEnv | nindent 12 }}

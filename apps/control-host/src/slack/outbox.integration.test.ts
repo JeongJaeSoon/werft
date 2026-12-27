@@ -39,6 +39,7 @@ import {
   DEFAULT_SURFACE_CEILING,
   inBudgetTimeZone,
   SESSION_SCOPE_VALUES,
+  SLACK_CUT_TURN_OUTSIDE,
   SLACK_NOTICE_MESSAGES,
   slackMirrorCorrelationIdSchema,
   slackWerftWord,
@@ -1216,7 +1217,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     await outboxPass();
     const sent = posted();
     expect(sent.map((message) => message.text)).toEqual([
-      `${SLACK_NOTICE_MESSAGES.ko.ownershipLost}\n\n<${CONSOLE}/sessions/${sessionId}|${SLACK_OUTBOX_MESSAGES.ko.link}>`,
+      `${SLACK_NOTICE_MESSAGES.ko.ownershipLost} ${SLACK_CUT_TURN_OUTSIDE.ko.alone}\n\n<${CONSOLE}/sessions/${sessionId}|${SLACK_OUTBOX_MESSAGES.ko.link}>`,
     ]);
     // The blocks go to Slack as one JSON field.
     expect(
@@ -1355,7 +1356,11 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         messages.map((message) => [
           "failure_notice",
           null,
-          { text: SLACK_NOTICE_MESSAGES[locale][message], locale },
+          {
+            text: SLACK_NOTICE_MESSAGES[locale][message],
+            locale,
+            under_stop: "goes",
+          },
         ]),
       );
     },
@@ -8470,9 +8475,10 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
       expect(await db.select().from(slackRequestMarks)).toEqual([]);
     });
 
-    test("in a channel an emergency stop is on, the agent moves no emoji", async () => {
+    test("in a channel an emergency stop is on, the agent takes off that it is at work, and puts none on", async () => {
       const { sessionId } = await asked();
       await marksPass();
+      expect(shown()).toEqual(["eyes"]);
       await db.update(surfaceBindings).set({
         emergencyStoppedAt: new Date(),
         emergencyStopReason: "checking",
@@ -8481,7 +8487,9 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
       });
       await endTurn(sessionId, 1, "completed");
       await marksPass();
-      expect(shown()).toEqual(["eyes"]);
+      expect(shown()).toEqual([]);
+      await marksPass();
+      expect(shown()).toEqual([]);
       await db.update(surfaceBindings).set({
         emergencyStoppedAt: null,
         emergencyStopReason: null,

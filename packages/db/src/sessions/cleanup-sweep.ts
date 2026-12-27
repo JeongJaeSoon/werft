@@ -47,6 +47,11 @@ type DeferredReason = (typeof SESSION_CLEANUP_DEFERRED_REASON_VALUES)[number];
  */
 export type SessionCleanupNotices = {
   /**
+   * An emergency stop keeps the session's thread from being told for now: its
+   * notice waits for the stop to end, and so does its deletion.
+   */
+  held(tx: Database, sessionId: string): Promise<boolean>;
+  /**
    * Queues the line for the session's thread in the caller's transaction,
    * keyed by `noticeId`; false for a session with no thread to tell.
    */
@@ -73,13 +78,17 @@ export type SessionCleanupNotices = {
   deleted(tx: Database, sessionId: string): Promise<void>;
   /**
    * What became of the line of the notice `noticeId` names, as SQL: 'sent',
-   * 'failed' once it can no longer go, null while it still may.
+   * 'stopped' once an emergency stop ended it, 'failed' once it can no longer
+   * go for any other reason, null while it still may.
    */
   outcome(noticeId: SQL): SQL;
 };
 
 /** For an installation no surface takes part in: no thread to tell. */
 export const cleanupWithoutSurface: SessionCleanupNotices = {
+  async held() {
+    return false;
+  },
   async tell() {
     return false;
   },
@@ -225,6 +234,7 @@ export function createPostgresSessionCleanup(
       const verdict = cleanupVerdict(facts);
       if (verdict === "wait") return "waiting" as const;
       if (verdict !== "notify") return null;
+      if (await notices.held(tx, sessionId)) return "waiting" as const;
       if (!(await restorable(tx, session))) return "held" as const;
       const noticeId = randomUUID();
       // The last use is copied in SQL, at its full precision: a later read
@@ -513,6 +523,15 @@ export function createPostgresSessionCleanup(
       const idsOf = async (query: SQL) =>
         rowsOf<{ id: string }>(await db.execute(query)).map((row) => row.id);
 
+      // A notice an emergency stop kept from its thread is let go: the session
+      // is told anew, and its days start with that, once the stop is over.
+      applied.released += rowsOf(
+        await db.execute(sql`
+          DELETE FROM session_cleanups c
+          WHERE c.state = 'notified' AND c.slack_notice = 'pending'
+            AND ${notices.outcome(sql`c.notice_id`)} = 'stopped'
+          RETURNING c.session_id`),
+      ).length;
       // A notice's days run from when its line was seen sent or seen not to
       // go, never from when it was queued; set once.
       await db.execute(sql`
@@ -523,7 +542,7 @@ export function createPostgresSessionCleanup(
         FROM (SELECT p.session_id, ${notices.outcome(sql`p.notice_id`)} AS outcome
           FROM session_cleanups p
           WHERE p.state = 'notified' AND p.slack_notice = 'pending') o
-        WHERE c.session_id = o.session_id AND o.outcome IS NOT NULL
+        WHERE c.session_id = o.session_id AND o.outcome IN ('sent', 'failed')
           AND c.state = 'notified' AND c.slack_notice = 'pending'`);
 
       if (on) {

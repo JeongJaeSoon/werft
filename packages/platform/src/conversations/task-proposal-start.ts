@@ -16,6 +16,7 @@ import {
 import type { RepositoryReadLocation } from "@werft-ai/contracts/repository-reads";
 import {
   type AuthorizationPolicy,
+  reasonCodeOf,
   SessionServiceError,
 } from "../access-control/index.ts";
 import { LANGUAGE_NAMES } from "../agents/index.ts";
@@ -35,6 +36,10 @@ import type {
   ChannelReadGate,
 } from "./channel-read-gate.ts";
 import {
+  type CodeChannelJudge,
+  keptFromCodeChannel,
+} from "./code-channel-work.ts";
+import {
   type AgentRepositoriesOf,
   type ConversationTaskStore,
   callerOf,
@@ -43,7 +48,6 @@ import {
   fitsSessionMessage,
   openThreadTask,
   RETRYABLE_SESSION_CODES,
-  reasonCodeOf,
   taskRefusalNotice,
   taskTerms,
   type UnopenedThreadTask,
@@ -288,6 +292,8 @@ export type ProposalPressPlace = Pick<
   emergencyStopped: boolean;
 };
 
+const CODE_CHANNEL_LINE: SlackNotice = { message: "codeChannelInputHeld" };
+
 const TARGET_LINES: Record<LookAroundWithdrawnReason, SlackNotice> = {
   target_gone: { message: "proposalTargetGone" },
   target_closed: { message: "proposalTargetClosed" },
@@ -398,6 +404,7 @@ export async function startTaskProposal(
       ThreadSessionRouter,
       "reserveLink" | "made" | "open" | "append" | "topicOf"
     >;
+    codeChannels: CodeChannelJudge;
     tasks: Pick<ConversationTaskStore, "dropUnopenedLink">;
     authorization: Pick<AuthorizationPolicy, "authorize">;
     repositoriesOf: AgentRepositoriesOf;
@@ -698,6 +705,14 @@ export async function startTaskProposal(
       ...(url === undefined ? {} : { link_url: url }),
     };
   };
+  // Asked before the start, which then changes nothing, and once more before
+  // the message goes in.
+  const keptFrom = (held: SessionLinkRecord) =>
+    keptFromCodeChannel(
+      deps.codeChannels,
+      { linkId: held.id, channelId: held.channelId, threadTs: held.threadId },
+      thread,
+    );
   if (proposal.state !== "started") {
     // Another message opened the thread's work since it was proposed.
     const held = listed
@@ -708,6 +723,9 @@ export async function startTaskProposal(
         );
     if (held !== null && held.openedByTs !== proposal.sourceTs) {
       return heldBack(await threadTaken(held), "thread_taken");
+    }
+    if (held !== null && (await keptFrom(held))) {
+      return heldBack(CODE_CHANNEL_LINE, "code_channel_audience");
     }
     const started = await deps.store.startAtomic({
       ...key,
@@ -954,6 +972,9 @@ export async function startTaskProposal(
     proposal.siblingSessionId === sessionId ||
     (!openedHere && proposal.state !== "started")
   ) {
+    if (await keptFrom(link)) {
+      return reopened(CODE_CHANNEL_LINE, "code_channel_audience");
+    }
     try {
       await deps.threads.append(caller, sessionId, {
         idempotencyKey: `proposal_start:${proposal.proposalId}`,
@@ -1006,7 +1027,7 @@ export async function startTaskProposal(
     .catch((error: unknown) => {
       deps.logger.warn("Started task proposal's post not closed", {
         ...ids,
-        error: error instanceof Error ? error.message : "error",
+        error,
       });
     });
   return "started";

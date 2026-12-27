@@ -48,7 +48,7 @@ export function createSlackWelcomeSweep(deps: {
     } catch (error) {
       deps.logger.warn("Deployment welcome sweep failed", {
         agent_id: target.agentId,
-        error: error instanceof Error ? error.message : "error",
+        error,
       });
       return null;
     }

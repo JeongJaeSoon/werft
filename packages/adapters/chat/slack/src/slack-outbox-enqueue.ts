@@ -25,6 +25,7 @@ import {
 import type {
   SurfaceAfterTurnReply,
   SurfaceCapacityWait,
+  SurfaceOutboxBody,
   SurfaceOutboxDue,
   SurfaceOutboxEntry,
   SurfaceOutboxWriter,
@@ -35,7 +36,7 @@ import type {
   SurfaceWorkReportDue,
   UnmirroredWebInput,
 } from "@werft-ai/platform";
-import { askAgainAfter } from "@werft-ai/platform";
+import { askAgainAfter, wentOnFromSaveText } from "@werft-ai/platform";
 import {
   SlackApiError,
   type SlackDirectMessageApi,
@@ -339,6 +340,23 @@ const noticeLines = (
   { notice, more = [] }: Pick<SlackThreadNoticeRecord, "notice" | "more">,
 ) => [notice, ...more].map((line) => slackNoticeText(locale, line)).join(" ");
 
+/** The lines that say the agent is stopped, no longer true once it is not. */
+const SAYS_STOPPED: readonly SlackNoticeMessage[] = [
+  "agentInactive",
+  "workspaceStopped",
+];
+
+const underStop = ({
+  notice,
+  unasked,
+}: Pick<SlackThreadNoticeRecord, "notice" | "unasked">): Pick<
+  SurfaceOutboxBody,
+  "under_stop"
+> =>
+  unasked
+    ? {}
+    : { under_stop: SAYS_STOPPED.includes(notice.message) ? "only" : "goes" };
+
 /**
  * Refusal notices become ephemeral outbox rows, one per onceKey, in the
  * language of the user the reader's Slack account is linked to, else the
@@ -397,6 +415,7 @@ export function createOutboxSlackNoticeSink(
         body: {
           text: noticeLines(locale, notice),
           locale,
+          ...underStop(notice),
           ...link,
           ...(hideBlocks === undefined ? {} : { blocks: hideBlocks }),
           ...(notice.threadIfRefused ? { thread_if_refused: true } : {}),
@@ -462,6 +481,7 @@ export function slackThreadNoticeEntry(
     body: {
       text,
       locale,
+      ...underStop(notice),
       ...link,
       ...(card === null ? {} : { blocks: card }),
       ...(notice.held === undefined
@@ -837,6 +857,7 @@ export async function enqueueSlackTurnAnswers(deps: {
               turnId: turn.turnId,
               reason: turn.terminalReason,
               ...(turn.cutTurnRetry === "gave_up" ? { gaveUp: true } : {}),
+              ...(turn.reachedOutside ? { reachedOutside: true } : {}),
               ...(link_url === undefined ? {} : { linkUrl: link_url }),
             }),
             locale,
@@ -948,10 +969,13 @@ export async function enqueueSlackTurnAnswers(deps: {
     const below = [...(direct ? unused : []), denied].filter(
       (line) => line !== null,
     );
-    // The first answer after an attempt that gave none says so once, first.
+    // The first answer after an attempt that gave none, or after the session
+    // went back to its last save, says so once, first.
     const above =
       turn.state !== "completed" || turn.startedOver == null
-        ? []
+        ? turn.state === "completed" && turn.wentOnFrom !== undefined
+          ? [wentOnFromSaveText(locale, turn.wentOnFrom)]
+          : []
         : [
             [
               SLACK_NOTICE_MESSAGES[locale].startedFresh,
