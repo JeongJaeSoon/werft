@@ -1876,7 +1876,6 @@ const packageSecurity = wirePackageSecurity({
   gate: github,
   minReleaseAgeDays: packagesMinReleaseAgeDaysOf(installationConfig),
   blocked: counters.packagesBlocked.add,
-  environment: process.env,
 });
 const monitoring = connectMonitoring({
   db,

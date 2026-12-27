@@ -42,7 +42,6 @@ import {
 } from "@werft-ai/platform";
 import { branchReadsOf } from "./branch-reads.ts";
 import { ciReadsOf } from "./ci-reads.ts";
-import { historyReadsOf } from "./history-reads.ts";
 import { createInstallationCredentials } from "./installation-credentials.ts";
 import { itemReadsOf } from "./item-reads.ts";
 import { mergeAsyncOf, mergedOf } from "./merge-async.ts";
@@ -340,7 +339,6 @@ export function createGitHubConnection(
           ...mergeMethodsOf(data),
         };
       },
-      history: historyReadsOf(client, target, headers, quiet),
       ...branchReadsOf(client, target, headers, quiet),
       async readTree(treeSha) {
         const { data } = await quiet("tree read", () =>

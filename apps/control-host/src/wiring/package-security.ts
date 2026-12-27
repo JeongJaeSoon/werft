@@ -62,14 +62,12 @@ export async function defaultBranchVersionsOfToken(
 }
 
 /** What the server does for the checks and records of public packages. */
-export function wirePackageSecurity(
-  deps: Deps & { blocked(): void; environment: NodeJS.ProcessEnv },
-) {
+export function wirePackageSecurity(deps: Deps & { blocked(): void }) {
   const { db, logger } = deps;
   const advisories = startPackageAdvisories({
     db,
     logger,
-    url: packageAdvisoriesUrlFromEnv(deps.environment),
+    url: packageAdvisoriesUrlFromEnv(process.env),
   });
   return {
     /** The authorizer's listener with the proxy's package reports in front. */
