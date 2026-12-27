@@ -28,6 +28,9 @@ interface Messages {
   homeLead: string;
   untranslated: string;
   moved: string;
+  notFoundTitle: string;
+  notFoundLead: string;
+  notFoundHome: string;
 }
 
 export const messages: Record<Locale, Messages> = {
@@ -38,6 +41,10 @@ export const messages: Record<Locale, Messages> = {
       "Werft는 회사가 스스로 일하는 AI 에이전트를 쉽게 만들고 관리하고 운영하는 셀프 호스팅 플랫폼입니다. 세션의 시작·이벤트·승인·제어를 HTTP API로 다룹니다.",
     untranslated: "",
     moved: "이 페이지는 옮겼습니다. 새 위치로 이동합니다.",
+    notFoundTitle: "페이지를 찾을 수 없습니다",
+    notFoundLead:
+      "이 주소에는 페이지가 없습니다. 주소를 확인하거나 문서 첫 화면에서 찾아 주세요.",
+    notFoundHome: "문서 첫 화면으로",
   },
   ja: {
     siteTitle: "Werft ドキュメント",
@@ -47,6 +54,10 @@ export const messages: Record<Locale, Messages> = {
     untranslated:
       "このページはまだ日本語に翻訳されていません。韓国語の原文を表示しています。",
     moved: "このページは移動しました。新しい場所へ移ります。",
+    notFoundTitle: "ページが見つかりません",
+    notFoundLead:
+      "このアドレスにはページがありません。アドレスを確認するか、ドキュメントのトップページからお探しください。",
+    notFoundHome: "ドキュメントのトップへ",
   },
   en: {
     siteTitle: "Werft Docs",
@@ -56,6 +67,10 @@ export const messages: Record<Locale, Messages> = {
     untranslated:
       "This page has not been translated into English yet. It is shown in the original Korean.",
     moved: "This page has moved. Taking you to its new place.",
+    notFoundTitle: "Page not found",
+    notFoundLead:
+      "There is no page at this address. Check the address, or start from the documentation home.",
+    notFoundHome: "Go to the documentation home",
   },
 };
 

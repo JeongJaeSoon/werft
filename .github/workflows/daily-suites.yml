@@ -2,8 +2,10 @@ name: daily suites
 
 # The conformance suite runs on a release commit and by hand (ci.yml
 # only=conformance), and e2e, the two executable guides and workspace-quota
-# are meant to leave the pull request checks for the same place, so a change
-# that breaks one can sit on main unseen until a release stops on it. Once a
+# are meant to leave the pull request checks for the same place. web-e2e and
+# web-snapshots run on a pull request only when it changes the screens' own
+# files (ci-plan.sh is_web_path). So a change that breaks one can sit on main
+# unseen until a release stops on it. Once a
 # day this starts, for each suite, ci.yml's manual run of it on main's head,
 # unless a push or manual ci.yml run of that commit already passed it (the
 # checks a release makes: release-auto.sh conformance and suite). It is no
@@ -42,7 +44,7 @@ jobs:
         run: |
           sha=$(gh api "repos/${GH_REPO}/commits/main" --jq .sha)
           refused=""
-          for only in conformance e2e quickstart workspace-quota; do
+          for only in conformance e2e quickstart workspace-quota web-e2e web-snapshots; do
             check=(suite "$only")
             [ "$only" != conformance ] || check=(conformance)
             if out=$(GITHUB_SHA=$sha bash .github/scripts/release-auto.sh "${check[@]}" 2>&1); then
@@ -85,7 +87,7 @@ jobs:
         run: |
           {
             echo "<!-- ci-conformance-daily-failure -->"
-            echo "The daily suites dispatch job ended \`${RESULT}\` ([run ${GITHUB_RUN_ID}](${RUN_URL})), so conformance, e2e, quickstart or workspace-quota may not have run on main today. Check that run, or start one by hand with \`gh workflow run ci.yml --ref main -f only=<suite>\`."
+            echo "The daily suites dispatch job ended \`${RESULT}\` ([run ${GITHUB_RUN_ID}](${RUN_URL})), so conformance, e2e, quickstart, workspace-quota, web-e2e or web-snapshots may not have run on main today. Check that run, or start one by hand with \`gh workflow run ci.yml --ref main -f only=<suite>\`."
           } >body.md
           .github/scripts/upsert-ci-issue.sh ci-conformance-daily-failure \
             "CI: a daily suite failed on main" body.md
