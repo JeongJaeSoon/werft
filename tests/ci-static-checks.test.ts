@@ -17,6 +17,7 @@ type Step = {
   id?: string;
   if?: string;
   run?: string;
+  name?: string;
   uses?: string;
   env?: Record<string, string>;
   with?: Record<string, string>;
@@ -205,7 +206,10 @@ test("the baseline ratchet gates pull requests in a job of its own, and both job
   // The release check runs main's files, so nothing of the pull request runs
   // before it: a local action or script is main's from the second step on.
   expect(
-    ratchet?.steps.map((step) => [step.name ?? step.uses ?? step.run, step.if]),
+    ratchet?.steps.map((step): unknown[] => [
+      step.name ?? step.uses ?? step.run,
+      step.if,
+    ]),
   ).toEqual([
     [expect.stringContaining("actions/checkout@"), undefined],
     ["The main this merge is onto", undefined],
