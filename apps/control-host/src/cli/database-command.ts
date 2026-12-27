@@ -1,4 +1,4 @@
-import type { Database } from "@werft-ai/db";
+import type { Database, PassLockClient } from "@werft-ai/db";
 import {
   createLogger,
   printError,
@@ -14,9 +14,12 @@ export type DatabaseCommandIo = {
   env: Record<string, string | undefined>;
   out: (line: string) => void;
   err: (line: string) => void;
-  openDatabase: (
-    databaseUrl: string,
-  ) => Promise<{ db: Database; close(): Promise<void> }>;
+  openDatabase: (databaseUrl: string) => Promise<{
+    db: Database;
+    close(): Promise<void>;
+    /** A connection of its own, for a lock held as long as the command runs. */
+    connect?: (() => Promise<PassLockClient>) | undefined;
+  }>;
 };
 
 /**
@@ -31,7 +34,11 @@ export async function runDatabaseCommand<C>(
     name: string;
     exit: { usage: number; unexpected: number };
     parse: (argv: string[]) => C;
-    run: (command: C, db: Database) => Promise<{ exit: number; line: unknown }>;
+    run: (
+      command: C,
+      db: Database,
+      connect?: () => Promise<PassLockClient>,
+    ) => Promise<{ exit: number; line: unknown }>;
   },
 ): Promise<number> {
   const fail = (code: number, message: string) => {
@@ -46,7 +53,11 @@ export async function runDatabaseCommand<C>(
     }
     const database = await io.openDatabase(databaseUrl);
     try {
-      const { exit, line } = await command.run(parsed, database.db);
+      const { exit, line } = await command.run(
+        parsed,
+        database.db,
+        database.connect,
+      );
       io.out(JSON.stringify(line));
       return exit;
     } finally {
@@ -79,12 +90,12 @@ export async function runIoCommand<E extends object = object>(
       out: (line) => console.log(line),
       err: printError,
       async openDatabase(databaseUrl) {
-        const { db, close } = openJobDatabase(
+        const { db, pool, close } = openJobDatabase(
           name,
           databaseUrl,
           createLogger(),
         );
-        return { db, close };
+        return { db, close, connect: () => pool.connect() };
       },
       ...(extra as E),
     });

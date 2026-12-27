@@ -24,6 +24,8 @@ import { agentListItem } from "../test-support/fake-agents.ts";
 import {
   apiError,
   json,
+  KEY_SERVICE_SAID,
+  keyServiceError,
   keys,
   me,
   memberMe,
@@ -1730,6 +1732,21 @@ describe("웹 DM 입력창", () => {
     expect(again).toEqual(first as Record<string, unknown>);
     expect(edited?.body).toBe("고친 글");
     expect(edited?.client_message_id).not.toBe(first?.client_message_id);
+  });
+
+  test("키 서비스를 쓸 수 없어 보내지 못한 글은 그 까닭을 보인다", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    const id = crypto.randomUUID();
+    renderAt(
+      `/dm/${reviewer.id}?topic=${id}`,
+      composerServer(reviewer, id, () => keyServiceError()),
+    );
+    const messages = await pane("글");
+    write(
+      await within(messages).findByRole("textbox", { name: FIELD }),
+      "첫 글",
+    );
+    expect(await within(messages).findByText(KEY_SERVICE_SAID)).toBeDefined();
   });
 
   test("409 dm_off, 400, 409 IDEMPOTENCY_CONFLICT는 까닭을 보이고 다시 보내기를 두지 않는다", async () => {

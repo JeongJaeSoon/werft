@@ -5,9 +5,15 @@ import type { Client } from "pg";
 import {
   PostgresSessionNotifier,
   SESSION_EVENTS_CHANNEL,
+  SESSION_EVENTS_PROOF_CHANNEL,
 } from "./session-notifier.ts";
 
-// Enough of pg.Client for LISTEN: connect, one query, events, end.
+const LISTENS = [
+  `LISTEN ${SESSION_EVENTS_CHANNEL}`,
+  `LISTEN ${SESSION_EVENTS_PROOF_CHANNEL}`,
+];
+
+// Enough of pg.Client for LISTEN: connect, queries, events, end.
 class FakeClient extends EventEmitter {
   queries: string[] = [];
   ended = false;
@@ -29,7 +35,15 @@ class FakeClient extends EventEmitter {
   }
 }
 
-function notifier(clients: FakeClient[], reconnectDelayMs = 10) {
+/**
+ * A notifier over the given clients, one a connect. `carries` is whether a
+ * notice told on another connection reaches the listening one: false is a
+ * pooler in transaction mode.
+ */
+function notifier(
+  clients: FakeClient[],
+  { reconnectDelayMs = 10, carries = true } = {},
+) {
   let index = 0;
   const sink = new MemoryLogSink();
   const instance = new PostgresSessionNotifier(
@@ -37,6 +51,11 @@ function notifier(clients: FakeClient[], reconnectDelayMs = 10) {
     createLogger({ sinks: [sink], level: "debug" }),
     {
       reconnectDelayMs,
+      proofTimeoutMs: 20,
+      tell: async (payload) => {
+        if (carries)
+          clients[index - 1]?.notify(payload, SESSION_EVENTS_PROOF_CHANNEL);
+      },
       connect: () => {
         const client = clients[index] ?? clients[clients.length - 1];
         index += 1;
@@ -61,7 +80,7 @@ describe("PostgresSessionNotifier", () => {
     const client = new FakeClient();
     const { instance } = notifier([client]);
     await instance.start();
-    expect(client.queries).toEqual([`LISTEN ${SESSION_EVENTS_CHANNEL}`]);
+    expect(client.queries).toEqual(LISTENS);
     expect(instance.listening).toBe(true);
 
     const a = instance.wait("session-a", new AbortController().signal);
@@ -74,6 +93,37 @@ describe("PostgresSessionNotifier", () => {
     await instance.close();
     expect(await settled(b)).toBe(true);
     expect(client.ended).toBe(true);
+  });
+
+  test("notices that never arrive, as through a pooler in transaction mode, leave it not listening and say so once", async () => {
+    const client = new FakeClient();
+    const { instance, sink } = notifier([client], { carries: false });
+    const heard: (string | null)[] = [];
+    instance.listen((id) => heard.push(id));
+    await instance.start();
+    await Bun.sleep(60);
+    expect(instance.listening).toBe(false);
+    // Streams still read again what a gap may have hidden.
+    expect(heard).toEqual([null]);
+    expect(
+      sink.records.filter((record) =>
+        record.message.includes("Session event notices do not arrive"),
+      ),
+    ).toHaveLength(1);
+    await instance.close();
+  });
+
+  test("the proving notice is told to no listener as an id", async () => {
+    const client = new FakeClient();
+    const { instance } = notifier([client]);
+    const heard: (string | null)[] = [];
+    instance.listen((id) => heard.push(id));
+    await instance.start();
+    expect(instance.listening).toBe(true);
+    // Another api's proof.
+    client.notify(`proof:${crypto.randomUUID()}`, SESSION_EVENTS_PROOF_CHANNEL);
+    expect(heard).toEqual([null]);
+    await instance.close();
   });
 
   test("an aborted wait leaves no waiter behind", async () => {
@@ -104,7 +154,7 @@ describe("PostgresSessionNotifier", () => {
     for (let i = 0; i < 50 && !instance.listening; i += 1) await Bun.sleep(5);
     expect(instance.listening).toBe(true);
     expect(await settled(waiting)).toBe(true);
-    expect(second.queries).toEqual([`LISTEN ${SESSION_EVENTS_CHANNEL}`]);
+    expect(second.queries).toEqual(LISTENS);
     expect(first.ended).toBe(true);
     expect(
       sink.records.some((record) =>
@@ -187,7 +237,7 @@ describe("PostgresSessionNotifier", () => {
 
   test("close stops the reconnect loop", async () => {
     const failing = new FakeClient(true);
-    const { instance } = notifier([failing], 5);
+    const { instance } = notifier([failing], { reconnectDelayMs: 5 });
     await instance.start();
     await instance.close();
     await Bun.sleep(30);

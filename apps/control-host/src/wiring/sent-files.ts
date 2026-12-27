@@ -5,7 +5,7 @@ import {
 import {
   createWorkerSentFiles,
   type FileSender,
-  type SecretKey,
+  type SecretBox,
   type SessionOutputSource,
   startPolling,
   type WorkerSentFiles,
@@ -27,7 +27,7 @@ import { slackApiOptions } from "./slack-api.ts";
 
 type SentFilesDeps = Parameters<typeof wireChannelReadAudience>[0] & {
   consoleOrigin: string | null;
-  secretKey: SecretKey;
+  secretKey: SecretBox;
 };
 type SentFileObjects = Pick<
   ReturnType<typeof createCheckpointObjectStore>,

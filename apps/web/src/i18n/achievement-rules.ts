@@ -26,7 +26,7 @@ export const achievementRulesKo = {
   "achievementRules.judge.unavailable": "{id} · 쓸 수 없음",
   "achievementRules.judge.onEvidence": "근거가 생기거나 바뀔 때 판정",
   "achievementRules.judge.onEvidenceHint":
-    "PR 열림·머지, 리뷰 제출, 결과 파일. 근거가 없는 세션은 판정하지 않습니다.",
+    "PR 열림·병합, 리뷰 제출, 결과 파일. 근거가 없는 세션은 판정하지 않습니다.",
   "achievementRules.judge.turns": "주고받기 횟수",
   "achievementRules.judge.everyTurns": "주고받기 몇 번마다 판정",
   "achievementRules.judge.onIdle": "세션이 멈출 때 판정",
@@ -79,7 +79,7 @@ export const achievementRulesKo = {
   "achievementRules.evidence.out_file": "결과 파일",
   "achievementRules.evidence.conversation": "대화",
   "achievementRules.fields.pull_request":
-    "공통 + 저장소·번호·상태·머지 시각·바뀐 줄 수",
+    "공통 + 저장소·번호·상태·병합 시각·바뀐 줄 수",
   "achievementRules.fields.code_review": "공통 + 저장소·번호·리뷰 결과·커밋",
   "achievementRules.fields.document": "공통 + 경로·크기",
   "achievementRules.fields.custom": "공통 (제목·링크·근거)",
@@ -108,7 +108,7 @@ export const achievementRulesKo = {
   "achievementRules.edit.definition": "성과 정의",
   "achievementRules.edit.length": "{count} / {max}자",
   "achievementRules.edit.prDefinitionHint":
-    'AI는 PR 제목·저장소·상태·변경 규모만 봅니다. PR 본문과 대화는 보내지 않습니다. "머지된 PR만"처럼 상태 조건도 여기에 씁니다.',
+    'AI는 PR 제목·저장소·상태·변경 규모만 봅니다. PR 본문과 대화는 보내지 않습니다. "병합된 PR만"처럼 상태 조건도 여기에 씁니다.',
   "achievementRules.edit.judge": "인정 방식",
   "achievementRules.edit.always":
     "바로 인정 — 근거가 생기면 조건 없이 셉니다. 비용 없음",

@@ -590,7 +590,6 @@ describe("GET /v1/usable-agents", () => {
       "/v1/usable-agents",
     );
     expect(response.status).toBe(200);
-    // A client written against the last release still reads the former name.
     expect(await response.json()).toEqual({
       items: [
         {
@@ -600,7 +599,6 @@ describe("GET /v1/usable-agents", () => {
           description: usable.description,
           managing_team_name: usable.managing_team_name,
           active_settings_id: usable.active_settings_id,
-          active_release_id: usable.active_settings_id,
         },
       ],
     });
@@ -1448,27 +1446,6 @@ describe("POST /v1/agents/{id}/settings", () => {
     expect((await send(app(), "POST", path, oversized)).status).toBe(413);
     expect((await send(keyOnly(), "POST", path, body)).status).toBe(403);
   });
-
-  test("a console tab opened on the last release still saves at /releases and reads the former names, held to the same checks", async () => {
-    const former = `/v1/agents/${AGENT}/releases`;
-    const response = await send(app(), "POST", former, body);
-    expect(response.status).toBe(200);
-    const saved = await response.json();
-    expect(saved.settings.id).toMatch(/^sha256:[0-9a-f]{64}$/);
-    expect(saved.release).toEqual(saved.settings);
-    expect((await send(keyOnly(), "POST", former, body)).status).toBe(403);
-    expect((await send(app(), "POST", former, oversized)).status).toBe(413);
-    expect(
-      (
-        await send(
-          app(store({ findVersion: async () => null })),
-          "POST",
-          former,
-          body,
-        )
-      ).status,
-    ).toBe(404);
-  });
 });
 
 describe("POST /v1/agents/{id}/activate", () => {
@@ -1477,23 +1454,6 @@ describe("POST /v1/agents/{id}/activate", () => {
 
   test.each([["text"], [null]])("a body of %p is 400", async (junk) => {
     expect((await send(app(), "POST", path, junk)).status).toBe(400);
-  });
-
-  test("takes the former release_id a console tab opened on the last release sends", async () => {
-    const response = await send(app(), "POST", path, {
-      release_id: body.settings_id,
-      expected_revision: -1,
-    });
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
-      active_settings_id: body.settings_id,
-      active_release_id: body.settings_id,
-    });
-    const both = (release_id: string) =>
-      send(app(), "POST", path, { ...body, release_id });
-    expect((await both(body.settings_id)).status).toBe(200);
-    // Two names for two settings: it does not pick one.
-    expect((await both(`sha256:${"0".repeat(64)}`)).status).toBe(400);
   });
 
   test("moves the pointer and names the receipt", async () => {

@@ -252,6 +252,15 @@ export function apiError(
   });
 }
 
+/** The server's answer while the key service that opens stored credentials
+ * cannot be used, and what every screen says of it. */
+export const keyServiceError = (retryable = false) =>
+  apiError(503, "BACKEND_UNAVAILABLE", "internal description", retryable, {
+    reason_code: "key_service",
+  });
+export const KEY_SERVICE_SAID =
+  "저장한 비밀 값을 여는 키 서비스(AWS KMS)를 쓸 수 없어 처리하지 못했습니다. 이유는 어드민이 AI 모델 화면에서 볼 수 있습니다.";
+
 export const WORKSPACE_ID = "6d4c1f5e-4c39-4d7a-9a51-0f4f3c7a2b10";
 export const USER_ID = "0b1d0c7e-1f27-4a3e-8a8e-9c1b2d3e4f50";
 export const RECEIPT_ID = "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c";

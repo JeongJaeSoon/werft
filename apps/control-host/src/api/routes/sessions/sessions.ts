@@ -1,8 +1,6 @@
 import {
-  agentReleaseIdSchema,
   countSessionsQuerySchema,
   countSessionsResponseSchema,
-  createSessionFieldsSchema,
   createSessionRequestSchema,
   createSessionResponseSchema,
   getSessionResponseSchema,
@@ -11,7 +9,6 @@ import {
   listSessionsResponseSchema,
   listTurnsQuerySchema,
   listTurnsResponseSchema,
-  messageInputSchema,
   postSessionMessageRequestSchema,
   postSessionMessageResponseSchema,
   recoveryDecisionRequestSchema,
@@ -27,7 +24,6 @@ import {
 import { currentSpanContext, formatTraceparent } from "@werft-ai/observability";
 import type { SessionService, SessionStartRequest } from "@werft-ai/platform";
 import type { Context } from "hono";
-import { z } from "zod";
 import {
   type ApiEnvironment,
   ApiHttpError,
@@ -51,24 +47,9 @@ function requestTraceContext(): { traceContext?: string } {
   return span === undefined ? {} : { traceContext: formatTraceparent(span) };
 }
 
-// What a console tab opened on the last release still sends: the agent, or a
-// preview's settings, by a settings id. Taken for one release, and from a
-// signed-in console alone.
-const formerConsoleStartSchema = createSessionFieldsSchema
-  .omit({ agent_id: true, settings_id: true, file_ids: true })
-  .extend({
-    agent_release_id: agentReleaseIdSchema,
-    message: messageInputSchema,
-  });
-
 async function startOf(
   context: Context<ApiEnvironment>,
 ): Promise<SessionStartRequest> {
-  if (context.get("caller").actor?.webSessionId !== undefined) {
-    const sent = await parseJsonBody(context, z.unknown());
-    if (typeof sent === "object" && sent !== null && "agent_release_id" in sent)
-      return parseJsonBody(context, formerConsoleStartSchema);
-  }
   const { settings_id: settingsId, ...body } = await parseJsonBody(
     context,
     createSessionRequestSchema,

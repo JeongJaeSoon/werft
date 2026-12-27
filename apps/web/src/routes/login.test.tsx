@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { loginMethodsResponseSchema } from "@werft-ai/contracts";
 import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
-import { apiError, json, me, memberPage } from "../test-support/fake-api.ts";
+import {
+  apiError,
+  json,
+  KEY_SERVICE_SAID,
+  keyServiceError,
+  me,
+  memberPage,
+} from "../test-support/fake-api.ts";
 import { appHarness, comeBack } from "../test-support/render-app.tsx";
 
 const { act, renderAt, screen, waitFor } = await appHarness();
@@ -216,6 +223,21 @@ describe("로그인 수단 선택", () => {
     expect(starts.map((c) => c.path)).toEqual([START]);
     expect(starts[0]?.headers.get("x-requested-with")).toBe("werft-web");
     expect(sessionStorage.getItem("ap.postLoginPath")).toBe("/members");
+  });
+
+  test("키 서비스를 쓸 수 없어 시작하지 못하면 그 까닭을 말한다", async () => {
+    const { left } = renderAt("/login", {
+      ...methods(GOOGLE),
+      [`POST ${START}`]: () => keyServiceError(),
+    });
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "Google 계정으로 로그인" }),
+    );
+    expect(
+      await screen.findByText((text) => text.includes(KEY_SERVICE_SAID)),
+    ).toBeDefined();
+    expect(left).toEqual([]);
   });
 
   test("버튼이 잡힌 것으로 다시 그려지기 전에 또 눌려도 시작은 한 번이다", async () => {

@@ -4,7 +4,10 @@ export {
 } from "./achievement-judgments.ts";
 export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
 export { hideSessions, unhideSessions } from "./admin-hidden.ts";
-export type { ApprovalWaitNotice } from "./approval-reminders.ts";
+export type {
+  ApprovalWaitNotice,
+  ApprovalWaitNotices,
+} from "./approval-reminders.ts";
 export { spendCallApproval } from "./approval-spends.ts";
 export {
   askedSlackScopes,
@@ -127,6 +130,7 @@ export { launchable, launchRefusal, withinBudget } from "./launch-gate.ts";
 export { earlierConfigs } from "./legacy-configs.ts";
 export { awaitingLaunch, readLineFacts } from "./line-facts.ts";
 export { lineCounts } from "./line-waits.ts";
+export { sessionEventArchiveColumns } from "./live-columns.ts";
 export {
   CHECKPOINT_OBJECTS_LOST_REASON,
   holdForLostCheckpoints,
@@ -168,6 +172,7 @@ export {
   actionableNow,
   actionableOfSession,
   actionableOfTurn,
+  answerableInParkedTurn,
   answerableRequest,
   awaitingInputAt,
   sessionNeedsInput,

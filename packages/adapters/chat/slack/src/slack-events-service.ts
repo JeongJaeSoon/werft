@@ -343,10 +343,10 @@ function redactedEvent(
  * event's own sealed beside it, for the turn the event may become. Whoever
  * holds one searches the workspace as the person who wrote.
  */
-function withSealedPass<T extends Pick<SlackEventCallback, "event">>(
+async function withSealedPass<T extends Pick<SlackEventCallback, "event">>(
   callback: T,
-  seal: (pass: string) => string,
-): T & { [SLACK_SEARCH_PASS_FIELD]?: string } {
+  seal: (pass: string) => Promise<string>,
+): Promise<T & { [SLACK_SEARCH_PASS_FIELD]?: string }> {
   const { action_token: pass } = callback.event;
   const kept = JSON.parse(
     JSON.stringify(callback, (key, value) =>
@@ -354,7 +354,7 @@ function withSealedPass<T extends Pick<SlackEventCallback, "event">>(
     ),
   ) as T;
   return typeof pass === "string"
-    ? { ...kept, [SLACK_SEARCH_PASS_FIELD]: seal(pass) }
+    ? { ...kept, [SLACK_SEARCH_PASS_FIELD]: await seal(pass) }
     : kept;
 }
 
@@ -1082,7 +1082,7 @@ export function createSlackEventsService(deps: {
           : new Date(envelope.event_time * 1000),
     };
     const { token: _token, ...unredacted } = envelope;
-    const payload = withSealedPass(
+    const payload = await withSealedPass(
       classified.status !== "dropped" &&
         "redact" in classified &&
         classified.redact !== undefined

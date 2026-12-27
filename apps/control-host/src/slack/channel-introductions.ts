@@ -35,7 +35,7 @@ import {
   connectionOf,
   createConversationCalls,
   runChannelIntroductionPass,
-  type SecretKey,
+  type SecretBox,
   type SessionCatalog,
   storedRuntimeRuns,
 } from "@werft-ai/platform";
@@ -312,7 +312,7 @@ export function introductionChannelReader(deps: {
  */
 export function slackChannelIntroductions(deps: {
   db: Database;
-  secretKey: SecretKey;
+  secretKey: SecretBox;
   catalog: Pick<SessionCatalog, "connections">;
   members: Pick<SlackChannelMembers, "fill">;
   apiUrl: string;

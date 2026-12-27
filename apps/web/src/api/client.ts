@@ -5,7 +5,6 @@ import {
   fetchUpload,
 } from "@werft-ai/client";
 import { contractValidators, warnOncePerIssue } from "@werft-ai/core/schemas";
-import { readsFormerNames } from "./renamed-fields.ts";
 import { retryingFetch } from "./retry.ts";
 import { xhrUpload } from "./upload.ts";
 
@@ -23,7 +22,7 @@ export function createApiClient(options: WebClientOptions = {}): ApiClient {
   // Read at call time: a fetch replaced after the client is made still answers.
   const fetch =
     options.fetch ?? ((request: Request) => globalThis.fetch(request));
-  const client = createContractClient({
+  return createContractClient({
     validators: contractValidators,
     onContractMismatch: warnOncePerIssue(),
     // A caller's own fetch carries the uploads too.
@@ -31,7 +30,4 @@ export function createApiClient(options: WebClientOptions = {}): ApiClient {
     ...rest,
     fetch: retryingFetch(fetch, readRetryDelaysMs),
   });
-  // The last added sees an answer first, so the contract check reads it filled.
-  client.use(readsFormerNames);
-  return client;
 }

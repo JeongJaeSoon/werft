@@ -396,7 +396,7 @@ describe("sealing the database again under a new master key", () => {
     });
   }, 60_000);
 
-  test("[보안] the authority's row handle gives out opens and reseal alone, never the plain key", async () => {
+  test("[보안] the authority's row handle gives out opens, reseal and the sealed bytes alone, never the plain key", async () => {
     await signedBy(oldKey);
     const [ca] = await db.select().from(egressCas);
     const handle = await db.transaction((tx) =>
@@ -409,7 +409,13 @@ describe("sealing the database again under a new master key", () => {
       Reflect.ownKeys(handle as object)
         .map(String)
         .sort(),
-    ).toEqual(["opens", "reseal"]);
+    ).toEqual(["opens", "reseal", "stamp"]);
+    expect(handle?.stamp).toBe(
+      Buffer.concat([
+        ca?.keyNonce as Uint8Array,
+        ca?.keyCiphertext as Uint8Array,
+      ]).toString("base64"),
+    );
     expect(Object.getPrototypeOf(handle)).toBe(Object.prototype);
   }, 60_000);
 });

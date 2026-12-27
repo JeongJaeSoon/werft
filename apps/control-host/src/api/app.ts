@@ -46,6 +46,8 @@ import {
   type IdentityStore,
   InstallationConfigUnavailableError,
   InvalidCursorError,
+  isKeyServiceAway,
+  KeyServiceError,
   type ResolvedWebSession,
   reasonCodeOf,
   roleHolds,
@@ -294,6 +296,10 @@ export class ApiHttpError extends CodedError<ApiErrorCode> {
 export function isStorageUnavailable(error: unknown): boolean {
   return storageFailure(error) !== null;
 }
+
+/** What a start that opens the installation's key waits out. */
+export const isKeyAway = (error: unknown): boolean =>
+  isKeyServiceAway(error) || isStorageUnavailable(error);
 
 export type StorageFailureCause =
   | "request_deadline"
@@ -754,6 +760,23 @@ function useErrorHandlers(
     // too long: what it sets is refused, never run on a default.
     if (error instanceof InstallationConfigUnavailableError) {
       return errorResponse(context, 503, "BACKEND_UNAVAILABLE", error.message);
+    }
+    if (error instanceof KeyServiceError) {
+      logger.warn("The key service was not usable during an API request", {
+        error,
+        method: context.req.method,
+        path: context.req.path,
+      });
+      // Whoever asked reads this; why the key service is not usable is for
+      // admins, in the installation's status.
+      return errorResponse(
+        context,
+        503,
+        "BACKEND_UNAVAILABLE",
+        "A stored credential could not be opened or kept: the key service cannot be used",
+        { reason_code: "key_service" },
+        error.retryable,
+      );
     }
     // The key lookup in the auth middleware runs before any route, so a
     // database outage must map to 503 here, not only inside the handlers.

@@ -1168,7 +1168,7 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     );
   });
 
-  test("the Slack waits, the package age and the trace sizes reach migrate alone, to be carried in or named as ignored", () => {
+  test("the Slack waits, the package age and the trace sizes reach migrate alone, to be named as ignored", () => {
     const services = layeredServices<ComposeService>(LOCAL_LAYERS);
     for (const [role, key] of [
       ["slack", "SLACK_ROLE_INPUT_HOLD_SEC"],
@@ -5769,11 +5769,33 @@ describe("compose layers", () => {
     COMPOSE_RENDER_TIMEOUT_MS,
   );
 
-  // A restored database's unsent messages are deleted again by then.
-  test("the slack role starts after the API is ready, and still renders alone in its profile", () => {
+  test("every service the API waits on before it is ready starts without waiting for a ready API", () => {
+    const services = core as Record<
+      string,
+      {
+        environment?: Record<string, unknown>;
+        depends_on?: Record<string, { condition?: string }>;
+      }
+    >;
+    const names = String(
+      services.api?.environment?.INSTALLATION_COMPONENT_HOSTS,
+    )
+      .split(",")
+      // `?` marks one the API does not wait on.
+      .filter((name) => !name.endsWith("?") && name !== "api");
+    expect(names).toEqual(
+      expect.arrayContaining(["scheduler", "reconciler", "slack"]),
+    );
+    for (const name of names) {
+      const condition = services[name]?.depends_on?.api?.condition;
+      expect([name, condition]).not.toEqual([name, "service_healthy"]);
+    }
+  });
+
+  test("the slack role still renders alone in its profile", () => {
     // Compose refuses a required dependency on a service of another profile.
     expect(core.slack).toMatchObject({
-      depends_on: { api: { condition: "service_healthy", required: false } },
+      depends_on: { api: { condition: "service_started", required: false } },
     });
   });
 });

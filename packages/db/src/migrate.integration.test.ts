@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -14,7 +14,12 @@ import {
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
 import { Pool } from "pg";
-import { main, migrateDatabase, NO_TRANSACTION_MARKER } from "./migrate.ts";
+import {
+  COMPOSE_DEFAULT_OWNER_PASSWORD,
+  main,
+  migrateDatabase,
+  NO_TRANSACTION_MARKER,
+} from "./migrate.ts";
 import { expectedMigrations } from "./migration-head.ts";
 import { addMigration, migrationsWhere } from "./testing/migrations-through.ts";
 
@@ -55,6 +60,74 @@ integrationTest(
     }
   },
   60_000,
+);
+
+integrationTest(
+  "an installation on the default owner password changes it in the database first, then in the setting, and keeps its data",
+  async () => {
+    const database = await createTempDatabase({
+      migrate: false,
+      prefix: "owner_password",
+    });
+    const owner = `owner_${randomBytes(6).toString("hex")}`;
+    const admin = new Pool({ connectionString: database.url, max: 1 });
+    // Compose's owner is the superuser; ALTER ROLE is what \password sends.
+    const setPassword = (verb: "CREATE" | "ALTER", password: string) =>
+      admin.query(
+        `${verb} ROLE ${owner} WITH LOGIN SUPERUSER PASSWORD '${password}'`,
+      );
+    const start = (password: string, profile = "") => {
+      const url = new URL(database.url);
+      url.username = owner;
+      url.password = password;
+      return main({
+        DATABASE_URL: url.toString(),
+        POSTGRES_APP_PASSWORD: randomBytes(16).toString("hex"),
+        INSTALLATION_PROFILE: profile,
+      });
+    };
+    const tables = async () => {
+      const { rows } = await admin.query<{ count: number }>(
+        "SELECT count(*)::int AS count FROM information_schema.tables WHERE table_schema IN ('public', 'drizzle')",
+      );
+      return rows[0]?.count;
+    };
+    const own = randomBytes(16).toString("hex");
+    try {
+      await setPassword("CREATE", COMPOSE_DEFAULT_OWNER_PASSWORD);
+      const before = await tables();
+      await expect(start(COMPOSE_DEFAULT_OWNER_PASSWORD)).rejects.toThrow(
+        "Refusing to migrate, nothing was changed",
+      );
+      expect(await tables()).toBe(before);
+
+      // Data from when it ran on the default.
+      await start(COMPOSE_DEFAULT_OWNER_PASSWORD, "test");
+      await admin.query(
+        "INSERT INTO workspaces (id, slug, name) VALUES ($1, 'kept', 'kept')",
+        [randomUUID()],
+      );
+
+      // The setting alone: the database still has the old one.
+      await expect(start(own)).rejects.toThrow("password authentication");
+
+      await setPassword("ALTER", own);
+      await start(own);
+      const { rows } = await admin.query(
+        "SELECT 1 FROM workspaces WHERE slug = 'kept'",
+      );
+      expect(rows).toHaveLength(1);
+    } finally {
+      setLogIdentity(undefined);
+      await admin
+        .query(`REASSIGN OWNED BY ${owner} TO CURRENT_USER`)
+        .catch(() => {});
+      await admin.query(`DROP ROLE IF EXISTS ${owner}`).catch(() => {});
+      await admin.end();
+      await database.drop();
+    }
+  },
+  120_000,
 );
 
 integrationTest(

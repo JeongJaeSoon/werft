@@ -49,7 +49,7 @@ function egress(current: Partial<GitHubMcpSessionState> | null = {}) {
       sessionState: async () =>
         current === null ? null : { ...state, ...current },
     },
-    grantKey: KEY,
+    grantKey: async () => KEY,
     now: () => NOW,
   });
 }

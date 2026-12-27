@@ -256,9 +256,9 @@ export const githubKo = {
   "github.feature.review": "PR 리뷰 승인",
   "github.feature.reviewHint":
     "PR에 코멘트·변경 요청·승인 리뷰를 남깁니다. 리뷰 승인용 App이 있어야 켤 수 있습니다.",
-  "github.feature.merge": "자기 PR 머지",
+  "github.feature.merge": "자기 PR 병합",
   "github.feature.mergeHint":
-    "사용자가 머지하라고 지시하면 에이전트가 자기 세션이 연 PR을 저장소가 허용한 방식으로 머지합니다. 필수 check와 리뷰는 GitHub가 판단하고 브랜치 보호는 우회하지 않습니다. 기본값은 꺼짐이고, 에이전트의 GitHub 탭에서도 켜야 머지합니다.",
+    "사용자가 병합하라고 지시하면 에이전트가 자기 세션이 연 PR을 저장소가 허용한 방식으로 병합합니다. 필수 check와 리뷰는 GitHub가 판단하고 브랜치 보호는 우회하지 않습니다. 기본값은 꺼짐이고, 에이전트의 GitHub 탭에서도 켜야 병합합니다.",
   "github.ceiling.title": "에이전트가 쓸 수 있는 기능",
   "github.ceiling.hint":
     "워크스페이스 전체의 상한입니다. 에이전트마다 켜는 것은 에이전트의 GitHub 탭에서 합니다. 스위치를 바꾸면 바로 저장되고, 앞 설정으로 도는 세션도 다음 GitHub 요청부터 따릅니다.",
@@ -276,7 +276,7 @@ export const githubKo = {
   "github.ceiling.lowerBody":
     "{feature} 기능을 끕니다(지금 설정에서 켠 에이전트 {count}개). 앞 설정으로 도는 세션도 다음 GitHub 요청부터 거절됩니다.",
   "github.ceiling.lowerBodyNoCount":
-    "{feature} 기능을 끕니다. 앞 설정으로 도는 세션도 다음 GitHub 요청부터 머지가 거절됩니다.",
+    "{feature} 기능을 끕니다. 앞 설정으로 도는 세션도 다음 GitHub 요청부터 병합이 거절됩니다.",
   "github.ceiling.lowerConfirm": "끄기",
   "github.permissions.level.read": "읽기",
   "github.permissions.level.write": "쓰기",

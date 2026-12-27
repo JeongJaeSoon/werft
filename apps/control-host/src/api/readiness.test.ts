@@ -92,6 +92,22 @@ describe("readiness probe", () => {
     });
   }, 30_000);
 
+  test("a ready answer says what outbound requests still wait on, while they do", async () => {
+    let pending: "installation_hosts" | null = "installation_hosts";
+    const probe = createReadinessProbe({
+      db: await database(true),
+      requiredEnv,
+      environment,
+      authorizationPending: () => pending,
+    });
+    expect(await probe()).toEqual({
+      ready: true,
+      detail: { authorization_pending: "installation_hosts" },
+    });
+    pending = null;
+    expect(await probe()).toEqual({ ready: true });
+  }, 30_000);
+
   test("fails the database check when the query errors or hangs", async () => {
     const down: QueryRunner = {
       query: async () => {

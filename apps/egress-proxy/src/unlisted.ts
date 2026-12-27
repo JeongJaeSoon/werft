@@ -15,8 +15,10 @@ import {
   decideEgress,
   type EgressDecision,
   type EgressResolver,
+  NOT_ALLOWLISTED,
 } from "./policy.ts";
-import { describe, loggedHost } from "./proxy-words.ts";
+import type { Inspected } from "./proxy-state.ts";
+import { describe, loggedHost, refusalWords } from "./proxy-words.ts";
 import type { ProxyAuthorization } from "./request.ts";
 
 /**
@@ -34,6 +36,8 @@ export type UnlistedReply = {
   message: string;
   /** Header lines to add, each ending in CRLF. */
   head?: string;
+  /** No verdict, as the authorizer gave no answer: worth asking again. */
+  unanswered?: true;
 };
 
 const EVERY_REQUEST: readonly EntryRule[] = [
@@ -91,6 +95,32 @@ export type Unlisted = (
   left: () => number,
 ) => Promise<UnlistedReply | UnlistedOpen>;
 
+/**
+ * An inspected connection judged as its CONNECT was, for a request inside it
+ * that waited: what it is sent by is as allowed now, or it is not sent.
+ */
+export async function judgeAgain(
+  judge: Unlisted,
+  inspect: Inspected,
+  client: string,
+  left: () => number,
+): Promise<UnlistedReply | null> {
+  const { host, port, proxyAuthorization, token } = inspect;
+  const verdict = await judge(
+    { kind: "connect", host, port, proxyAuthorization },
+    { allowed: false, failure: "denied", reason: NOT_ALLOWLISTED },
+    token,
+    refusalWords({ host, port }, NOT_ALLOWLISTED, true),
+    client,
+    left,
+  );
+  if (verdict.kind === "reply") return verdict;
+  inspect.opened = verdict;
+  inspect.decision = verdict.decision;
+  inspect.rules = verdict.rules ?? EVERY_REQUEST;
+  return null;
+}
+
 export function createUnlisted(options: {
   logger: ProxyLogger;
   resolve: EgressResolver;
@@ -106,6 +136,7 @@ export function createUnlisted(options: {
     message: UNREAD,
     head: "retry-after: 1\r\n",
   };
+  const unanswered: UnlistedReply = { ...unread, unanswered: true };
 
   /**
    * The lists' refusal, told to the authorizer's old denial path when no
@@ -166,7 +197,7 @@ export function createUnlisted(options: {
       reason,
       list: "workspace",
     });
-    if (reason === UNREAD) return unread;
+    if (reason === UNREAD) return unanswered;
     // The reason names addresses inside the installation: logged, not said.
     return {
       kind: "reply",
@@ -308,7 +339,7 @@ export function createUnlisted(options: {
         reason: "the authorizer's addresses are unknown",
         list: "workspace",
       });
-      return unread;
+      return unanswered;
     }
     for (const address of decision.addresses) {
       const refusal = judge(address);
@@ -400,7 +431,7 @@ export function createUnlisted(options: {
         "asking timed out",
       );
     } catch (error) {
-      answer = { kind: "unread", reason: messageOf(error) };
+      answer = { kind: "unanswered", reason: messageOf(error) };
     }
     if (answer.kind === "older") {
       return refuse(request, refused, words, "older", token);
@@ -410,6 +441,7 @@ export function createUnlisted(options: {
     }
     // Not a verdict on the destination: the client may ask again.
     if (answer.kind === "unread") return unread;
+    if (answer.kind === "unanswered") return unanswered;
     return open(forwardAllow, request, question, answer.grant, left);
   };
 }

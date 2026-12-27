@@ -278,8 +278,10 @@ domains:
       - tests/drain-park-flow.
       - tests/feature-gate-flow.
       - tests/interrupt-flow.
+      - tests/key-custody.
       - tests/lease-clock.
       - tests/park-resume-flow.
+      - tests/session-turn-clock.
       - tests/tool-call-audit.
       - tests/turn-trace-context.
   # Slack and the contracts, clients and web apps that consume the API.
@@ -783,6 +785,7 @@ domains:
       - tests/docs-self-hosting-urls.
       - tests/docs-sent-logs.
       - tests/docs-site-links.
+      - tests/docs-unpublished.
       - tests/docs-words-after-deletion.
       - tests/docs-workspace-policy.
       - tests/egress-ca-sealed-key-readers.
@@ -805,6 +808,7 @@ domains:
       - tests/receipt-writes.
       - tests/routine-instruction-writes.
       - tests/schema-descriptions.
+      - tests/secret-places.
       - tests/server-auth-wiring.
       - tests/server-file-read.
       - tests/server-heartbeat-wiring.

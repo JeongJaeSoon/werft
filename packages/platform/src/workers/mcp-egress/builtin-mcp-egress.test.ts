@@ -10,7 +10,7 @@ import type { BuiltinMcpAudit } from "./builtin-mcp-egress.ts";
 import { createGitHubMcpEgress } from "./github-mcp-egress.ts";
 import { createWerftMcpEgress } from "./werft-mcp-egress.ts";
 
-const KEY = new Uint8Array(32).fill(7);
+const KEY = async () => new Uint8Array(32).fill(7);
 const fenced = { sessionId: "sess-1", attemptId: "att-1" };
 const subject: McpSessionState = {
   ownerId: "owner-a",

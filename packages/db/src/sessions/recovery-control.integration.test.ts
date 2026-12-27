@@ -658,6 +658,7 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
         decision: "confirm_completed",
         evidence_ref: "s3://audit/session/turn-1/verified.json",
         reason: "commit and checkpoint verified by hand",
+        decided_at: expect.any(String),
       },
     });
     expect(await queueRows(session.session_id)).toEqual([]);
@@ -1760,6 +1761,7 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
         decision: "abandon",
         evidence_ref: null,
         reason: "mirror failed, output discarded",
+        decided_at: expect.any(String),
       },
     });
     // The old attempt is fenced out; a replay from it is a plain 409, and

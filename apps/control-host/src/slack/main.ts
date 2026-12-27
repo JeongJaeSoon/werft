@@ -92,22 +92,19 @@ import {
   type PendingConversationTask,
   type RoutinePassResult,
   registryCatalog,
-  repositoryView,
   routeConversationTurn,
   runRoutinePass,
-  type SecretKey,
+  type SecretBox,
   type SurfaceInboundEventStore,
   type SurfaceOutboxWriter,
   settingsView,
   spawnConversationTask,
   spawnWebTask,
-  withConsoleRepositories,
 } from "@werft-ai/platform";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 import {
   installedRuntimeKinds,
-  loadSecretKey,
   runtimeVersionsFromEnv,
 } from "../api/catalog-config.ts";
 import {
@@ -165,6 +162,11 @@ import { releaseStartRefusalIn } from "../wiring/release-startable.ts";
 import type { RoleTelemetry } from "../wiring/role-telemetry.ts";
 import { wireRoutineRunPlaces } from "../wiring/routine-run-places.ts";
 import {
+  type ConfiguredKey,
+  loadSecretKey,
+  openSecretBox,
+} from "../wiring/secret-box.ts";
+import {
   slackApiOptions,
   wireSlackChannelMembers,
   wireSlackRoutineThreadFinder,
@@ -210,6 +212,7 @@ import {
   slackPublishNoticeStep,
   slackPublishNotices,
 } from "./publish-notices.ts";
+import { slackRepositoryViews } from "./repository-views.ts";
 import {
   slackFinishTellsStep,
   slackRequestMarksStep,
@@ -401,11 +404,13 @@ export function slackInbox(
   return createPostgresSlackInboundEventStore(db, { logger });
 }
 
-export function slackRoleStartup(environment: Environment): {
-  secretKey: SecretKey;
-} {
+type OpenedBox = {
+  secretKey: SecretBox;
+};
+
+export function slackRoleStartup(environment: Environment): ConfiguredKey {
   queueDatabaseUrl(environment);
-  return { secretKey: loadSecretKey(environment) };
+  return loadSecretKey(environment);
 }
 
 const slackCatalogRegistry = (db: Database) =>
@@ -441,17 +446,6 @@ export function slackCatalog(
   );
 }
 
-export function slackRepositoryViews(
-  ...args: Parameters<typeof withConsoleRepositories>
-) {
-  return Object.fromEntries(
-    Object.entries(withConsoleRepositories(...args)).map(([id, repository]) => [
-      id,
-      repositoryView(repository),
-    ]),
-  );
-}
-
 // Stands in for every credential in the slack role's settings: never sent.
 const SLACK_ROLE_CREDENTIAL = "slack-role-holds-no-credential";
 
@@ -460,7 +454,7 @@ export function slackSessionHandler(deps: {
   pool: Pick<Pool, "connect">;
   environment: Environment;
   logger: StructuredLogger;
-  secretKey: SecretKey;
+  secretKey: SecretBox;
   leaseMs: number;
   notices: SlackNoticeSink;
   slackApiUrl?: string;
@@ -667,7 +661,7 @@ export function slackConversationTasks(deps: {
   pool: Pick<Pool, "connect">;
   environment: Environment;
   logger: StructuredLogger;
-  secretKey: SecretKey;
+  secretKey: SecretBox;
   catalog: ReturnType<typeof slackCatalog>;
   slack: Pick<SlackOutbound["api"], "postEphemeral"> & SlackAuthorApi;
   botToken: SlackOutbound["botToken"];
@@ -782,7 +776,7 @@ export function slackRoutineRuns(deps: {
   pool: Pick<Pool, "connect">;
   environment: Environment;
   logger: StructuredLogger;
-  secretKey: SecretKey;
+  secretKey: SecretBox;
   catalog: ReturnType<typeof slackCatalog>;
   outbox: Pick<SurfaceOutboxWriter, "enqueue">;
   /** How long one pass may run, past which its claims are taken over. */
@@ -893,7 +887,7 @@ export const taskProposalOpenForMs =
  */
 export function slackMentionTurnEndings(deps: {
   db: Database;
-  secretKey: SecretKey;
+  secretKey: SecretBox;
   catalog: Parameters<typeof createConversationCalls>[0]["catalog"];
   slack: Parameters<typeof setMentionThreadStatus>[0]["slack"] &
     Parameters<typeof createMentionRequesterCheck>[0]["slack"];
@@ -1081,8 +1075,13 @@ function openSlackRole(
   );
   const db = sendNoticesAfterCommit(drizzle(pool, { schema }), notices);
   const registry = slackCatalogRegistry(db);
+  let opened: ReturnType<typeof openSecretBox> | undefined;
   return {
     environment,
+    async openedBox(): Promise<OpenedBox> {
+      opened ??= openSecretBox(db, slackRoleStartup(environment));
+      return { secretKey: (await opened).box };
+    },
     logger,
     pool,
     db,
@@ -1145,7 +1144,7 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
     // so a steady stream of mentions cannot starve the answers.
     const started = Date.now();
     const deadline = started + settings.passBudgetMs;
-    const { secretKey } = slackRoleStartup(environment);
+    const { secretKey } = await role.openedBox();
     const calling = hearingPrivateChannels({
       db,
       secretKey,
