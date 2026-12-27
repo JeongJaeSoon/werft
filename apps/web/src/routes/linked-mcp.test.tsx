@@ -56,7 +56,7 @@ const writes = <C extends { readonly method: string }>(calls: readonly C[]) =>
   calls.filter((call) => call.method !== "GET");
 
 const CONSENT = [
-  "내 계정은 DM과 나만 보기 세션에서만 씁니다.",
+  "내 계정은 DM과 나만 보기 세션에서 쓰고, 채널에서는 나에게 먼저 물은 뒤에만 씁니다. 채널의 답은 내가 올리기를 눌러야 스레드에 올라갑니다.",
   "프라이머리 오너는 사유를 적고 감사 보기로 이 세션들의 대화를 읽을 수 있습니다.",
   "내 계정으로 도구가 가져온 내용은 감사 보기에서도 보이지 않습니다. 다만 에이전트가 답이나 도구 입력에 옮겨 적은 내용은 보입니다.",
   "내가 워크스페이스에서 나가면 내 연결은 지워집니다.",
@@ -108,6 +108,18 @@ describe("내 계정 연결의 MCP 서버", () => {
       [
         signedIn({ name: "layer-off", unusable: "layer_off" }),
         ["지금 쓸 수 없음", "이 서버의 개인 계정을 껐습니다"],
+        ["연결 해제"],
+      ],
+      [
+        server(
+          { name: "expired-and-gone", unusable: "no_agent" },
+          {
+            state: "needs_reauth",
+            auth_kind: "oauth",
+            reauth_reason: "invalid_grant",
+          },
+        ),
+        ["지금 쓸 수 없음"],
         ["연결 해제"],
       ],
     ];
