@@ -6,7 +6,7 @@ import {
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import { roleHolds } from "@werft-ai/platform";
-import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { administers } from "../access-control/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -16,7 +16,6 @@ import {
   memberships,
   slackApps,
   slackInstallations,
-  users,
 } from "../schema.ts";
 import { createPostgresSlackAppApprovalStore } from "./slack-app-approvals.ts";
 
@@ -101,6 +100,7 @@ async function agentsLacking(
 /**
  * Whom to tell that apps wait for their approval of `scopes`: in each
  * workspace whose own Slack app is installed, those who may approve one.
+ * Whether each is still a live member is the queue's to judge.
  */
 export async function approversOfNewScopes(
   db: Database,
@@ -136,12 +136,9 @@ export async function approversOfNewScopes(
           userId: memberships.userId,
         })
         .from(memberships)
-        .innerJoin(users, eq(users.id, memberships.userId))
         .where(
           and(
             eq(memberships.workspaceId, workspaceId),
-            isNull(memberships.disabledAt),
-            isNull(users.disabledAt),
             or(
               inArray(memberships.role, APPROVING_ROLES),
               sql`EXISTS (${db

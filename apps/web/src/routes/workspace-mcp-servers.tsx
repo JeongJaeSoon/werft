@@ -936,9 +936,8 @@ function RegisterServer({
           value={url}
           onChange={(event) => {
             setUrl(event.target.value);
-            // A changed URL has not been discovered, nor confirmed.
+            // A changed URL has not been discovered.
             setFound(null);
-            setConfirmed(null);
           }}
         />
         <FieldDescription>
