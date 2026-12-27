@@ -101,7 +101,7 @@ export function CallGraph(props: CallGraphProps): JSX.Element {
       <div className="mb-2 flex min-h-7 flex-wrap items-center gap-2">
         <h2
           id={titleId}
-          className="m-0 min-w-0 flex-1 truncate font-medium text-control leading-5"
+          className="m-0 min-w-0 flex-1 truncate font-semibold text-control leading-5"
         >
           {m.graph}
         </h2>

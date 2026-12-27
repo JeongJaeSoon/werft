@@ -65,13 +65,14 @@ export interface ModelCallsMessages {
   readonly successRate: string;
   readonly seeInGraph: string;
   readonly seeFailed: (count: string) => string;
-  readonly seeSlow: (count: string) => string;
+  /** Opens and folds what the three figures are made of. */
+  readonly more: string;
+  readonly less: string;
   readonly tokens: (count: string) => string;
   readonly connections: string;
   readonly connectionsHelp: string;
   readonly firstResponseOf: (time: string) => string;
   readonly failedOf: (all: string, failed: string) => string;
-  readonly allSucceeded: (count: string) => string;
   readonly picked: (count: number) => string;
   readonly moreProblems: (count: number) => string;
   readonly normal: (count: number) => string;
@@ -149,8 +150,8 @@ export interface ModelCallsMessages {
   readonly inLog: string;
   readonly checkConnection: string;
   readonly busyWhy: string;
-  readonly refusedWhy: (status: number) => string;
-  readonly errorWhy: (status: number) => string;
+  readonly refusedWhy: string;
+  readonly errorWhy: string;
   readonly unreachedWhy: string;
   readonly interruptedWhy: string;
   readonly stoppedWhy: string;
@@ -287,13 +288,13 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     successRate: "성공한 호출",
     seeInGraph: "그래프에서 보기",
     seeFailed: (count) => `실패 ${count}개 보기`,
-    seeSlow: (count) => `10초 넘게 걸린 ${count}개 보기`,
+    more: "자세히",
+    less: "간단히",
     tokens: (count) => `토큰 ${count}`,
     connections: "연결 상태",
     connectionsHelp: "연결 상태 설명",
     firstResponseOf: (time) => `첫 응답 ${time}`,
     failedOf: (all, failed) => `${all}개 중 ${failed}개 실패`,
-    allSucceeded: (count) => `${count}개 모두 성공`,
     picked: (count) => `${count}개 고름`,
     moreProblems: (count) => `문제 ${count}개 더`,
     normal: (count) => `정상 ${count}개`,
@@ -376,10 +377,9 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     checkConnection: "연결 확인",
     busyWhy:
       "모델 회사가 요청을 더 받지 않았습니다. 잠시 뒤 자동으로 다시 보냅니다. 오래 이어지면 다른 모델로 바꾸세요.",
-    refusedWhy: (status) =>
-      `모델 회사가 이 연결의 키를 받지 않았습니다 (${status}). 연결의 키를 확인하세요.`,
-    errorWhy: (status) =>
-      `모델 회사가 오류로 답했습니다 (${status}). 첫 응답을 받기 전에 끝났습니다.`,
+    refusedWhy:
+      "모델 회사가 이 연결의 키를 받지 않았습니다. 연결의 키를 확인하세요.",
+    errorWhy: "모델 회사가 오류로 답했습니다. 첫 응답을 받기 전에 끝났습니다.",
     unreachedWhy:
       "모델 회사에서 아무 답도 받지 못했습니다. 연결의 주소와 네트워크를 확인하세요.",
     interruptedWhy:
@@ -520,13 +520,13 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     successRate: "Successful calls",
     seeInGraph: "See it in the graph",
     seeFailed: (count) => `${count} failed`,
-    seeSlow: (count) => `${count} over 10 s`,
+    more: "Details",
+    less: "Less",
     tokens: (count) => `${count} tokens`,
     connections: "Connections",
     connectionsHelp: "What the connection states mean",
     firstResponseOf: (time) => `first response ${time}`,
     failedOf: (all, failed) => `${failed} of ${all} failed`,
-    allSucceeded: (count) => `all ${count} succeeded`,
     picked: (count) => `${count} picked`,
     moreProblems: (count) => `${count} more with problems`,
     normal: (count) => `${count} normal`,
@@ -612,10 +612,10 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     checkConnection: "Check the connection",
     busyWhy:
       "The provider took no more requests. It is sent again automatically after a moment. If this goes on, switch the model.",
-    refusedWhy: (status) =>
-      `The provider did not accept this connection's key (${status}). Check the connection's key.`,
-    errorWhy: (status) =>
-      `The provider answered with an error (${status}). The call ended before the first response.`,
+    refusedWhy:
+      "The provider did not accept this connection's key. Check the connection's key.",
+    errorWhy:
+      "The provider answered with an error. The call ended before the first response.",
     unreachedWhy:
       "No answer came from the provider. Check the connection's address and the network.",
     interruptedWhy:
@@ -757,13 +757,13 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     successRate: "成功した呼び出し",
     seeInGraph: "グラフで見る",
     seeFailed: (count) => `失敗 ${count}件`,
-    seeSlow: (count) => `10秒超 ${count}件`,
+    more: "詳しく",
+    less: "簡単に",
     tokens: (count) => `トークン ${count}`,
     connections: "接続の状態",
     connectionsHelp: "接続の状態の説明",
     firstResponseOf: (time) => `初回応答 ${time}`,
     failedOf: (all, failed) => `${all}件中${failed}件失敗`,
-    allSucceeded: (count) => `${count}件すべて成功`,
     picked: (count) => `${count}件選択`,
     moreProblems: (count) => `問題あり ほか${count}件`,
     normal: (count) => `正常 ${count}件`,
@@ -848,10 +848,10 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     checkConnection: "接続を確認",
     busyWhy:
       "モデル提供会社がこれ以上リクエストを受け付けませんでした。少し後に自動で再送します。長く続く場合は別のモデルに変えてください。",
-    refusedWhy: (status) =>
-      `モデル提供会社がこの接続のキーを受け付けませんでした (${status})。接続のキーを確認してください。`,
-    errorWhy: (status) =>
-      `モデル提供会社がエラーを返しました (${status})。初回応答を受け取る前に終わりました。`,
+    refusedWhy:
+      "モデル提供会社がこの接続のキーを受け付けませんでした。接続のキーを確認してください。",
+    errorWhy:
+      "モデル提供会社がエラーを返しました。初回応答を受け取る前に終わりました。",
     unreachedWhy:
       "モデル提供会社から何も応答がありませんでした。接続のアドレスとネットワークを確認してください。",
     interruptedWhy:

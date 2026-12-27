@@ -63,6 +63,7 @@ import {
 import { Download, Lock } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useHasPermission } from "../auth/guard.tsx";
+import { useFiguresDetailed } from "../components/figures-detailed.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { useOpened } from "../components/window-steps.tsx";
 import { INSTALLATION_READ } from "./execution-now.tsx";
@@ -100,7 +101,7 @@ function fileAddress(query: Record<string, string | readonly string[]>) {
 }
 
 /** The pages under one figure each: what is shown, asked for on its own. */
-function useCalls(search: ModelCallsSearch, all: boolean) {
+function useCalls(search: ModelCallsSearch, all: boolean, detailed: boolean) {
   const { client } = useWerft();
   const { period = DEFAULT_PERIOD, view = "calls", sort = "recent" } = search;
   const picks = picksOf(search);
@@ -160,7 +161,7 @@ function useCalls(search: ModelCallsSearch, all: boolean) {
           params: { query: picked },
         }),
       ) as Promise<ModelCallDurationResponse>,
-    enabled: view === "speed",
+    enabled: view === "speed" || detailed,
   });
   const stateQuery = { period, ...rangeQuery(range) };
   const connections = useQuery({
@@ -249,7 +250,8 @@ export function OperationsModelCallsScreen() {
   // The router keeps the raw value of a key the validator left out.
   const search = modelCallsSearch(useSearch({ strict: false }));
   const scope = search.scope ?? (admin ? "installation" : "me");
-  const reads = useCalls(search, scope === "installation");
+  const [detailed, setDetailed] = useFiguresDetailed();
+  const reads = useCalls(search, scope === "installation", detailed);
   const { period, picks, pasted, whole, shown, connections, busy } = reads;
   const { range } = picks;
   const roomy = useMediaQuery(APP_NAV_ROOMY, true);
@@ -459,7 +461,7 @@ export function OperationsModelCallsScreen() {
                   href={fileAddress({ ...reads.query, language: locale })}
                   download
                   title={m.csvOf(wholeNumber(total))}
-                  className="hover:no-underline"
+                  className="text-foreground hover:no-underline"
                 >
                   <Download aria-hidden="true" />
                   {m.csv}
@@ -471,16 +473,18 @@ export function OperationsModelCallsScreen() {
       </div>
       <CallSummary
         shown={figures}
-        slowCount={filters?.slow ?? 0}
+        tookP50Ms={
+          // One that cannot be read leaves its place empty, as "—".
+          reads.duration.error ? null : reads.duration.data?.p50_ms
+        }
+        detailed={detailed}
+        onDetailedChange={setDetailed}
         results={shown.isPlaceholderData ? {} : (filters?.results ?? {})}
         onView={(view) => go({ view })}
         onFailed={
           quickOf(picks.result) === "failed"
             ? undefined
             : () => setPicks({ ...picks, result: QUICK_RESULTS.failed })
-        }
-        onSlow={
-          picks.slow ? undefined : () => setPicks({ ...picks, slow: true })
         }
         error={
           shown.error ? (
@@ -505,7 +509,7 @@ export function OperationsModelCallsScreen() {
         now={now}
       />
       <section aria-label={m.list} className={CALL_CARD}>
-        <h2 className="m-0 mb-3 font-medium text-control leading-5">
+        <h2 className="m-0 mb-3 font-semibold text-control leading-5">
           {m.list}
         </h2>
         <CallTools

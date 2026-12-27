@@ -9,6 +9,7 @@ import {
   DialogTitle,
   LINK_TOUCH_CLASS,
   Skeleton,
+  StatValue,
 } from "@werft-ai/ui";
 import { ChevronDown, ChevronUp, TriangleAlert, X } from "lucide-react";
 import { type JSX, type ReactNode, useEffect, useRef } from "react";
@@ -205,9 +206,9 @@ function whyOf(
     case "busy":
       return m.busyWhy;
     case "refused":
-      return m.refusedWhy(status ?? 401);
+      return m.refusedWhy;
     case "model_error":
-      return status === null ? m.unreachedWhy : m.errorWhy(status);
+      return status === null ? m.unreachedWhy : m.errorWhy;
     case "interrupted":
       return m.interruptedWhy;
     case "stopped":
@@ -295,6 +296,10 @@ function Detail({
           <ModelName whole model={call.model} />
         </span>
         <ResultText result={call.result} />
+        {/* The provider's own code, the first thing to look up or report. */}
+        {detail.http_status !== null && detail.http_status >= 400 ? (
+          <span className="tabular-nums">HTTP {detail.http_status}</span>
+        ) : null}
         <span className="text-subtle-foreground">
           {call.connection_id ?? m.noConnection}
         </span>
@@ -479,8 +484,8 @@ function Timing({
               {color === undefined ? null : <Swatch color={color} />}
               {name}
             </dt>
-            <dd className="m-0 mt-1 font-medium font-mono text-title">
-              {value}
+            <dd className="m-0 mt-1">
+              <StatValue>{value}</StatValue>
             </dd>
           </div>
         ))}

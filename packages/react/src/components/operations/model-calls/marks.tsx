@@ -170,7 +170,7 @@ export function Marked({
         className={cn(
           "min-w-0",
           twoLines
-            ? "line-clamp-2 whitespace-normal [overflow-wrap:anywhere]"
+            ? "line-clamp-2 whitespace-normal [overflow-wrap:anywhere] one-line:block one-line:truncate"
             : "truncate",
         )}
       >
@@ -214,7 +214,7 @@ export function Swatch({
 }
 
 export const CARD =
-  "min-w-0 rounded-card border bg-card p-4 text-card-foreground";
+  "min-w-0 rounded-card bg-card p-4 text-card-foreground shadow-card";
 
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2";

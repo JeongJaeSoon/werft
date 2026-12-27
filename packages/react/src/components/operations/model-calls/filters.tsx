@@ -86,21 +86,31 @@ export function CallFacets({
     connection: m.connection,
     work: m.work,
   };
+  const named: Partial<Record<CallField, readonly unknown[]>> = {
+    model: filters.models,
+    agent: filters.agents,
+    connection: filters.connections,
+  };
   return (
     <div className="[&>*+*]:mt-3 [&>*+*]:border-t [&>*+*]:pt-3">
-      {CALL_FIELDS.map((field) => (
-        <Facet
-          key={field}
-          field={field}
-          title={titles[field]}
-          options={optionsOf(field, filters, connections, m)}
-          connections={connections}
-          picked={picks[field]}
-          onToggle={(value) =>
-            onPicksChange(toggled(picks, field, value as never))
-          }
-        />
-      ))}
+      {CALL_FIELDS.map((field) => {
+        const options = optionsOf(field, filters, connections, m);
+        return (
+          <Facet
+            key={field}
+            field={field}
+            title={titles[field]}
+            options={options}
+            // Calls of no known value are a second one, though none to pick.
+            alone={options.length < 2 && (named[field]?.length ?? 0) < 2}
+            connections={connections}
+            picked={picks[field]}
+            onToggle={(value) =>
+              onPicksChange(toggled(picks, field, value as never))
+            }
+          />
+        );
+      })}
     </div>
   );
 }
@@ -128,6 +138,7 @@ function Facet({
   field,
   title,
   options,
+  alone,
   connections,
   picked,
   onToggle,
@@ -135,6 +146,8 @@ function Facet({
   readonly field: CallField;
   readonly title: string;
   readonly options: readonly CallOption[];
+  /** Every call has the one value there is, so picking it narrows nothing. */
+  readonly alone: boolean;
   readonly connections: readonly CallConnection[];
   readonly picked: readonly string[];
   readonly onToggle: (value: string) => void;
@@ -142,7 +155,8 @@ function Facet({
   const { m } = useCallsMessages();
   const [all, setAll] = useState(false);
   const [name, setName] = useState("");
-  if (options.length === 0) return null;
+  // One picked stays, to be let go again.
+  if (options.length === 0 || (alone && picked.length === 0)) return null;
   const wanted = name.trim().toLowerCase();
   const long = options.length > TOP + 1;
   const shown = options.filter(({ value, label }, index) =>
@@ -382,7 +396,7 @@ export function CallTools({
   return (
     <div className="mb-3 flex flex-wrap items-center gap-2">
       {/* As wide as the filters under it, so the search starts where the list does. */}
-      <div className="max-md:w-full xl:mr-4 xl:w-52">
+      <div className={cn("max-md:w-full", filtersOpen && "xl:mr-4 xl:w-52")}>
         <Button
           type="button"
           variant="outline"

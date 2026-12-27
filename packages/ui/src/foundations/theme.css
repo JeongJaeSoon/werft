@@ -18,6 +18,10 @@
 /* biome-ignore lint/suspicious/noUnknownAtRules: a Tailwind 4 directive */
 @custom-variant beside (@container (width >= 70rem));
 
+/* The width from which a list of eight columns has each row on one line. */
+/* biome-ignore lint/suspicious/noUnknownAtRules: a Tailwind 4 directive */
+@custom-variant one-line (@container (width >= 63.75rem));
+
 /* biome-ignore lint/suspicious/noUnknownAtRules: a Tailwind 4 directive */
 @theme inline {
   /* The line under each text size, by Tailwind's step for its height on a PC:
