@@ -31,7 +31,7 @@ import type { SettingsKind } from "./settings-document.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const USERS = {
-  admin: "019a0000-0000-7000-8000-0000000000c2",
+  owner: "019a0000-0000-7000-8000-0000000000c2",
   member: "019a0000-0000-7000-8000-0000000000c3",
 } as const;
 const RECEIPT = "019a0000-0000-7000-8000-0000000000e1";
@@ -50,7 +50,7 @@ const apiKey = callerFor(
     id: "key-1",
     owner_id: WORKSPACE,
     workspace_id: WORKSPACE,
-    scopes: [...scopesForRole("admin")],
+    scopes: [...scopesForRole("owner")],
   } as Principal,
   { kind: "api" },
   crypto.randomUUID(),
@@ -233,7 +233,7 @@ describe("settings console service", () => {
 
   test("a connection is made stored under its own id, with the typed value, then the settings are read again", async () => {
     const { settings, writes, rereads } = service();
-    const made = await settings.createConnection(caller("admin"), {
+    const made = await settings.createConnection(caller("owner"), {
       ...NEW_CONNECTION,
       billing: "none",
     });
@@ -261,7 +261,7 @@ describe("settings console service", () => {
     for (const endpoint of [undefined, "", "  "]) {
       const { settings, writes } = service();
       const { endpoint: _named, ...open } = NEW_CONNECTION;
-      await settings.createConnection(caller("admin"), {
+      await settings.createConnection(caller("owner"), {
         ...open,
         ...(endpoint === undefined ? {} : { endpoint }),
       });
@@ -273,7 +273,7 @@ describe("settings console service", () => {
     const { endpoint: _named, ...open } = NEW_CONNECTION;
     for (const endpoint of [undefined, "", "  "]) {
       const litellm = await refusal(
-        settings.createConnection(caller("admin"), {
+        settings.createConnection(caller("owner"), {
           ...open,
           ...(endpoint === undefined ? {} : { endpoint }),
           kind: "litellm",
@@ -286,7 +286,7 @@ describe("settings console service", () => {
       expect(litellm.message).not.toContain("Invalid input");
     }
     const paid = await refusal(
-      settings.createConnection(caller("admin"), {
+      settings.createConnection(caller("owner"), {
         ...open,
         billing: "none",
       }),
@@ -298,7 +298,7 @@ describe("settings console service", () => {
   test("the list names each kind's default endpoint", async () => {
     const { settings } = service();
     expect(
-      (await settings.listConnections(caller("admin"))).endpoint_defaults,
+      (await settings.listConnections(caller("owner"))).endpoint_defaults,
     ).toEqual({
       anthropic: "https://api.anthropic.com",
       openai_decisions: "https://api.openai.com",
@@ -308,7 +308,7 @@ describe("settings console service", () => {
   test("an openai_decisions connection takes OpenAI's address and an API key, and is always priced", async () => {
     const { settings, writes } = service();
     const { endpoint: _named, ...open } = NEW_CONNECTION;
-    await settings.createConnection(caller("admin"), {
+    await settings.createConnection(caller("owner"), {
       ...open,
       kind: "openai_decisions",
       billing: "per_token",
@@ -326,7 +326,7 @@ describe("settings console service", () => {
     ]) {
       const { settings: again, writes: none } = service();
       const answer = await refusal(
-        again.createConnection(caller("admin"), {
+        again.createConnection(caller("owner"), {
           ...open,
           kind: "openai_decisions",
           ...refused,
@@ -342,7 +342,7 @@ describe("settings console service", () => {
   test("an entry the catalog refuses and a closed secret store are refused before the store", async () => {
     const { settings, writes } = service();
     const bad = await refusal(
-      settings.createConnection(caller("admin"), {
+      settings.createConnection(caller("owner"), {
         ...NEW_CONNECTION,
         endpoint: "ftp://models.invalid",
       }),
@@ -353,7 +353,7 @@ describe("settings console service", () => {
     expect(
       (
         await refusal(
-          settings.createConnection(caller("admin"), {
+          settings.createConnection(caller("owner"), {
             ...NEW_CONNECTION,
             auth_kind: "bearer",
           }),
@@ -366,7 +366,7 @@ describe("settings console service", () => {
     expect(
       (
         await refusal(
-          closed.settings.createConnection(caller("admin"), NEW_CONNECTION),
+          closed.settings.createConnection(caller("owner"), NEW_CONNECTION),
         )
       ).code,
     ).toBe("BACKEND_UNAVAILABLE");
@@ -374,7 +374,7 @@ describe("settings console service", () => {
       (
         await refusal(
           closed.settings.setCredential(
-            caller("admin"),
+            caller("owner"),
             "connection",
             "main",
             "v",
@@ -390,19 +390,19 @@ describe("settings console service", () => {
     const short = "1234567";
     for (const [refused, path] of [
       [
-        settings.createConnection(caller("admin"), {
+        settings.createConnection(caller("owner"), {
           ...NEW_CONNECTION,
           value: short,
         }),
         "connections.console.auth",
       ],
       [
-        settings.setCredential(caller("admin"), "connection", "main", short),
+        settings.setCredential(caller("owner"), "connection", "main", short),
         "connections.main.auth",
       ],
       [
         settings.setCredential(
-          caller("admin"),
+          caller("owner"),
           "connection",
           "main",
           "example-key-1234\n",
@@ -421,7 +421,7 @@ describe("settings console service", () => {
       (
         await refusal(
           settings.setCredential(
-            caller("admin"),
+            caller("owner"),
             "connection",
             "main",
             "ééééééé",
@@ -432,7 +432,7 @@ describe("settings console service", () => {
     expect(writes).toEqual([]);
     expect(rereads()).toBe(0);
     await settings.setCredential(
-      caller("admin"),
+      caller("owner"),
       "connection",
       "main",
       "12345678",
@@ -464,7 +464,7 @@ describe("settings console service", () => {
         ],
       },
     });
-    const listed = await settings.listConnections(caller("admin"));
+    const listed = await settings.listConnections(caller("owner"));
     expect(listed.items.map((item) => item.id)).toEqual(["a"]);
     expect(
       listSettingsConnectionsResponseSchema.safeParse(listed).success,
@@ -491,7 +491,7 @@ describe("settings console service", () => {
         ],
       },
     });
-    const listed = await settings.listConnections(caller("admin"));
+    const listed = await settings.listConnections(caller("owner"));
     expect(listed.items.map((item) => item.id)).toEqual(["a"]);
     expect("auto_mode" in (listed.items[0] ?? {})).toBe(false);
     expect("setConnectionAutoMode" in settings).toBe(false);
@@ -519,7 +519,7 @@ describe("settings console service", () => {
     ] as const) {
       const { settings, rereads } = service({ result });
       const refused = await refusal(
-        settings.disable(caller("admin"), "connection", "console"),
+        settings.disable(caller("owner"), "connection", "console"),
       );
       expect(refused.code).toBe(code);
       if (reason !== undefined) {
@@ -540,7 +540,7 @@ describe("settings console service", () => {
       }
       expect(writes).toEqual([]);
       expect(rereads()).toBe(0);
-      expect(await settings[act](caller("admin"), "console")).toEqual({
+      expect(await settings[act](caller("owner"), "console")).toEqual({
         id: "console",
         receipt_id: RECEIPT,
       });
@@ -574,7 +574,7 @@ describe("settings console service", () => {
     ] as const) {
       const { settings, rereads } = service({ result });
       const refused = await refusal(
-        settings.enableConnection(caller("admin"), "console"),
+        settings.enableConnection(caller("owner"), "console"),
       );
       expect(refused.code).toBe(code);
       if (reason !== undefined) {
@@ -586,7 +586,7 @@ describe("settings console service", () => {
   });
 
   test("a stored connection of a removed kind the store refuses takes no key, models or enabling", async () => {
-    const owner = caller("admin");
+    const owner = caller("owner");
     for (const write of [
       (settings: ReturnType<typeof service>["settings"]) =>
         settings.setCredential(
@@ -626,7 +626,7 @@ describe("settings console service", () => {
       },
       leftOut: ["connection:broken"],
     });
-    const listed = await settings.listConnections(caller("admin"));
+    const listed = await settings.listConnections(caller("owner"));
     // No operator's list opens a connection: the field stays, always null.
     expect(listed.credential_hosts).toBeNull();
     expect(
@@ -651,15 +651,15 @@ describe("the connection kinds", () => {
 
   test("anthropic, litellm and openai_decisions connections are made", async () => {
     const { settings, writes } = service();
-    await settings.createConnection(caller("admin"), { ...open, id: "a" });
-    await settings.createConnection(caller("admin"), {
+    await settings.createConnection(caller("owner"), { ...open, id: "a" });
+    await settings.createConnection(caller("owner"), {
       ...open,
       id: "l",
       kind: "litellm",
       endpoint: "https://litellm.example.invalid",
       auth_kind: "bearer",
     });
-    await settings.createConnection(caller("admin"), {
+    await settings.createConnection(caller("owner"), {
       ...open,
       id: "d",
       kind: "openai_decisions",
@@ -688,7 +688,7 @@ describe("what disabling a connection would leave without a model", () => {
   test("an id the console does not hold is not found, and nothing is counted", async () => {
     const { settings, uses } = service({ rows });
     expect(
-      (await refusal(settings.connectionImpact(caller("admin"), "other"))).code,
+      (await refusal(settings.connectionImpact(caller("owner"), "other"))).code,
     ).toBe("NOT_FOUND");
     expect(uses).toEqual([]);
   });
@@ -698,7 +698,7 @@ describe("what disabling a connection would leave without a model", () => {
       rows,
       use: { agents: 3, sessions: 2, judgeNamed: true },
     });
-    const impact = await settings.connectionImpact(caller("admin"), "console");
+    const impact = await settings.connectionImpact(caller("owner"), "console");
     expect(impact).toEqual({
       id: "console",
       agent_count: 3,
@@ -733,14 +733,14 @@ describe("a connection's models", () => {
     expect(
       (
         await refusal(
-          settings.setConnectionModels(caller("admin"), "console", {
+          settings.setConnectionModels(caller("owner"), "console", {
             models: ["a", "a"],
           }),
         )
       ).code,
     ).toBe("BAD_REQUEST");
     expect(writes).toEqual([]);
-    await settings.setConnectionModels(caller("admin"), "console", {
+    await settings.setConnectionModels(caller("owner"), "console", {
       models: ["a", "b"],
     });
     expect(writes).toEqual([
@@ -757,7 +757,7 @@ describe("a connection's models", () => {
         ],
       },
     });
-    const listed = await settings.listConnections(caller("admin"));
+    const listed = await settings.listConnections(caller("owner"));
     expect(
       listed.items.map((item) => [item.id, item.models, item.model_families]),
     ).toEqual([
@@ -822,7 +822,7 @@ describe("reading a connection's models from its provider", () => {
       http: listing,
     });
     const answered = await settings.discoverConnectionModels(
-      caller("admin"),
+      caller("owner"),
       "console",
     );
     expect(answered).toEqual({
@@ -878,7 +878,7 @@ describe("reading a connection's models from its provider", () => {
       },
       http: listing,
     });
-    await settings.discoverConnectionModels(caller("admin"), "console");
+    await settings.discoverConnectionModels(caller("owner"), "console");
     expect(sent.map((request) => request.headers)).toEqual([
       expect.objectContaining({ "x-api-key": "rotated-model-key" }),
     ]);
@@ -886,7 +886,7 @@ describe("reading a connection's models from its provider", () => {
     current = false;
     expect(
       await refusal(
-        settings.discoverConnectionModels(caller("admin"), "console"),
+        settings.discoverConnectionModels(caller("owner"), "console"),
       ).catch((error: unknown) => error),
     ).toBe(down);
     expect(sent).toHaveLength(1);
@@ -955,7 +955,7 @@ describe("reading a connection's models from its provider", () => {
         http: listing,
       });
       const refused = await refusal(
-        settings.discoverConnectionModels(caller("admin"), "console"),
+        settings.discoverConnectionModels(caller("owner"), "console"),
       );
       expect([
         refused.code,
@@ -978,7 +978,7 @@ describe("reading a connection's models from its provider", () => {
       http: listing,
     });
     const answered = await settings.discoverConnectionModels(
-      caller("admin"),
+      caller("owner"),
       "console",
     );
     expect(answered.models).toHaveLength(2);
@@ -994,7 +994,7 @@ describe("reading a connection's models from its provider", () => {
         http: listing,
       });
       const refused = await refusal(
-        settings.discoverConnectionModels(caller("admin"), "console"),
+        settings.discoverConnectionModels(caller("owner"), "console"),
       );
       expect(refused.code).toBe("BAD_REQUEST");
       expect(refused.details).toEqual({ reason_code: problem });
@@ -1056,7 +1056,7 @@ describe("reading a connection's models from its provider", () => {
         http,
       });
       const refused = await refusal(
-        settings.discoverConnectionModels(caller("admin"), "console"),
+        settings.discoverConnectionModels(caller("owner"), "console"),
       );
       expect<string>(refused.code).toBe(code);
       expect(refused.details).toEqual({
@@ -1108,7 +1108,7 @@ describe("a repository's own GitHub App key", () => {
   test("an admin replaces it with an RSA private key, which reaches the store and not the answer", async () => {
     const { settings, writes } = service({ rows });
     const changed = await settings.setCredential(
-      caller("admin"),
+      caller("owner"),
       "repository",
       "platform-app",
       pem.replace(/\n/g, "\r\n"),
@@ -1138,7 +1138,7 @@ describe("a repository's own GitHub App key", () => {
     const value = "example-not-a-key-1234";
     const refused = await refusal(
       settings.setCredential(
-        caller("admin"),
+        caller("owner"),
         "repository",
         "platform-app",
         value,
@@ -1156,7 +1156,7 @@ describe("a repository's own GitHub App key", () => {
       expect(
         (
           await refusal(
-            settings.setCredential(caller("admin"), "repository", id, pem),
+            settings.setCredential(caller("owner"), "repository", id, pem),
           )
         ).code,
       ).toBe("NOT_FOUND");
@@ -1198,7 +1198,7 @@ describe("a new connection's network", () => {
     expect(
       (
         await refusal(
-          settings.createConnection(caller("admin"), {
+          settings.createConnection(caller("owner"), {
             ...INSIDE,
             endpoint: "ftp://llm.corp",
             acknowledge_private: true,
@@ -1216,7 +1216,7 @@ describe("a new connection's network", () => {
     );
     for (const acknowledge_private of [undefined, false]) {
       const unacknowledged = await refusal(
-        settings.createConnection(caller("admin"), {
+        settings.createConnection(caller("owner"), {
           ...INSIDE,
           ...(acknowledge_private === undefined ? {} : { acknowledge_private }),
         }),
@@ -1230,7 +1230,7 @@ describe("a new connection's network", () => {
       expect(unacknowledged.message).toContain("acknowledge_private");
     }
     expect(writes).toEqual([]);
-    const made = await settings.createConnection(caller("admin"), {
+    const made = await settings.createConnection(caller("owner"), {
       ...INSIDE,
       billing: "none",
       acknowledge_private: true,
@@ -1251,7 +1251,7 @@ describe("a new connection's network", () => {
       judging({ problem: "address_not_allowed" }),
     );
     const never = await refusal(
-      settings.createConnection(caller("admin"), {
+      settings.createConnection(caller("owner"), {
         ...INSIDE,
         acknowledge_private: true,
       }),
@@ -1266,7 +1266,7 @@ describe("a new connection's network", () => {
       judging({ network: "public" }),
     );
     // An acknowledgement nobody needed is not recorded as one.
-    await settings.createConnection(caller("admin"), {
+    await settings.createConnection(caller("owner"), {
       ...NEW_CONNECTION,
       acknowledge_private: true,
     });
@@ -1274,7 +1274,7 @@ describe("a new connection's network", () => {
       { network: "public", acknowledgedPrivate: false },
     ]);
     const plain = await refusal(
-      settings.createConnection(caller("admin"), {
+      settings.createConnection(caller("owner"), {
         ...INSIDE,
         id: "plain",
         acknowledge_private: true,
@@ -1282,7 +1282,7 @@ describe("a new connection's network", () => {
     );
     expect(plain.details).toEqual({ reason_code: "url_insecure" });
     const unbilled = await refusal(
-      settings.createConnection(caller("admin"), {
+      settings.createConnection(caller("owner"), {
         ...NEW_CONNECTION,
         id: "unbilled",
         billing: "none",
@@ -1301,7 +1301,7 @@ describe("a new connection's network", () => {
     ] as const) {
       const { settings, writes } = service(judging({ problem }));
       const failed = await refusal(
-        settings.createConnection(caller("admin"), {
+        settings.createConnection(caller("owner"), {
           ...INSIDE,
           acknowledge_private: true,
         }),
@@ -1331,7 +1331,7 @@ describe("a new connection's network", () => {
         }),
       );
       const thrown = await settings
-        .createConnection(caller("admin"), {
+        .createConnection(caller("owner"), {
           ...INSIDE,
           acknowledge_private: true,
         })
@@ -1396,7 +1396,7 @@ describe("a new connection's network", () => {
       privateHttp: answer,
     });
     const listed = await inside.settings.discoverConnectionModels(
-      caller("admin"),
+      caller("owner"),
       "console",
     );
     expect(listed.models.map((model) => model.id)).toEqual(["model-a"]);
@@ -1412,7 +1412,7 @@ describe("a new connection's network", () => {
     expect(
       (
         await refusal(
-          before.settings.discoverConnectionModels(caller("admin"), "console"),
+          before.settings.discoverConnectionModels(caller("owner"), "console"),
         )
       ).details,
     ).toEqual({ reason_code: "url_insecure" });
@@ -1457,7 +1457,7 @@ describe("a new connection's network", () => {
         publicHttp: refusedFor(reason),
       });
       const refused = await refusal(
-        settings.discoverConnectionModels(caller("admin"), "console"),
+        settings.discoverConnectionModels(caller("owner"), "console"),
       );
       expect([refused.code, refused.details]).toEqual([
         status,
@@ -1478,7 +1478,7 @@ describe("a new connection's network", () => {
         text: JSON.stringify({ data: [{ id: "model-a" }] }),
       }),
     });
-    await before.settings.discoverConnectionModels(caller("admin"), "console");
+    await before.settings.discoverConnectionModels(caller("owner"), "console");
     expect(before.sent).toHaveLength(1);
   });
 });

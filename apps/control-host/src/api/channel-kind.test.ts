@@ -67,7 +67,7 @@ const policy = () =>
   });
 
 const caller = (who: Who) => {
-  const role = who === "admin" ? "admin" : "member";
+  const role = who === "admin" ? "owner" : "member";
   return callerFor(
     {
       kind: "user",
@@ -197,7 +197,7 @@ beforeAll(async () => {
     );
     await client.query(
       "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, $3)",
-      [ws, users[who], who === "admin" ? "admin" : "member"],
+      [ws, users[who], who === "admin" ? "owner" : "member"],
     );
   }
   await joinFixtureTeam(db, ws, users.teammate);

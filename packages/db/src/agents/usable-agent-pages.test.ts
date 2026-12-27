@@ -39,7 +39,7 @@ describe("usable agents read on in pages", () => {
     await db
       .insert(workspaces)
       .values({ id: ws, slug: `ws-${ws.slice(0, 8)}`, name: "ws" });
-    const admin = await person(db, ws, "admin");
+    const admin = await person(db, ws, "owner");
     const at = [
       "2026-12-01 00:00:00.000001+00",
       "2026-12-01 00:00:00.000002+00",
@@ -132,7 +132,7 @@ describe("usable agents read on in pages", () => {
     await db
       .insert(workspaces)
       .values({ id: ws, slug: `ws-${ws.slice(0, 8)}`, name: "ws" });
-    const admin = await person(db, ws, "admin");
+    const admin = await person(db, ws, "owner");
     const member = await person(db, ws, "member");
     await joinFixtureTeam(db, ws, idOf(member));
     const outside = randomUUID();
@@ -145,7 +145,7 @@ describe("usable agents read on in pages", () => {
       workspaceId: ws,
       teamId: outside,
       userId: idOf(admin),
-      role: "lead",
+      role: "manager",
     });
     // Page one (size two) is all usable for the member; the outside agents
     // sit on pages two and three, read only with a cursor.

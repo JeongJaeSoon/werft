@@ -152,7 +152,7 @@ describe("reminderRecipients, every place and stage", () => {
   const approvers = [
     person(REQUESTER, false),
     person(ADMIN, true),
-    person(MANAGER, false, "admin"),
+    person(MANAGER, false, "owner"),
   ];
   const told = (place: ApprovalPlace, stage: ApprovalReminderStage) =>
     reminderRecipients(stage, { place, requesterUserId: REQUESTER, approvers })
@@ -220,7 +220,7 @@ describe("approversOf", () => {
   const candidates = [
     person(REQUESTER, false),
     person(ADMIN, true),
-    person(MANAGER, false, "admin"),
+    person(MANAGER, false, "owner"),
     person("019a0000-0000-7000-8000-0000000000c9", false),
   ];
   const privateAt: RequestPlace = {

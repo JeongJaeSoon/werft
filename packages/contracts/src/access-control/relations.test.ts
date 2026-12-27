@@ -26,8 +26,8 @@ const heldBy = (kind: RelationKind) =>
 describe("relationHolds", () => {
   test("a relation holds itself and what it is written to hold, all the way down", () => {
     expect(heldBy("workspace")).toEqual({
-      primary_owner: ["primary_owner", "admin", "member"],
-      admin: ["admin", "member"],
+      primary_owner: ["primary_owner", "owner", "member"],
+      owner: ["owner", "member"],
       member: ["member"],
     });
     expect(heldBy("team")).toEqual({
@@ -47,8 +47,9 @@ describe("relationHolds", () => {
       null,
       undefined,
       "",
+      "admin",
       "lead",
-      "Admin",
+      "Owner",
       "root",
       "toString",
       "__proto__",

@@ -90,8 +90,8 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       kind: "user",
       id: USER,
       workspace_id: WORKSPACE,
-      role: "admin",
-      scopes: [...scopesForRole("admin")],
+      role: "owner",
+      scopes: [...scopesForRole("owner")],
     },
     { kind: "web" },
     crypto.randomUUID(),
@@ -291,9 +291,9 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       { outcome: "team_empty", agentIds: [] },
       error(
         "LAST_AGENT_ADMIN",
-        "The managing team has no active member; add one first",
+        "Nobody manages that team; name a team manager first",
         409,
-        { agent_ids: [] },
+        { reason_code: "team_without_manager", agent_ids: [] },
       ),
     ],
     [
@@ -303,9 +303,9 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       { outcome: "team_empty", agentIds: AGENT_IDS },
       error(
         "LAST_AGENT_ADMIN",
-        "No active member would be left in the managing team of these agents; add one first",
+        "Nobody manages that team; name a team manager first",
         409,
-        { agent_ids: AGENT_IDS },
+        { reason_code: "team_without_manager", agent_ids: AGENT_IDS },
       ),
     ],
     [
@@ -333,7 +333,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       { agent: AGENT_ROW, admins: ADMINS_VIEW, receipt_id: RECEIPT },
     ],
     ...(
-      ["user_disabled", "team_archived", "team_no_active_member"] as const
+      ["user_disabled", "team_archived", "team_without_manager"] as const
     ).map(
       (reason): Row => [
         `assignOwnerless users → subject_inactive (${reason})`,
@@ -342,7 +342,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
         { outcome: "subject_inactive", reason },
         error(
           "ADMIN_SUBJECT_INACTIVE",
-          "That person or team has no active member to administer the agent",
+          "That person is disabled, or nobody active manages that team",
           409,
           { reason_code: reason },
         ),

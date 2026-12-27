@@ -41,7 +41,7 @@ import { registerMemberRoutes } from "./routes/access-control/members.ts";
 const integration = process.env.QUEUE_DATABASE_URL ? describe : describe.skip;
 
 const PASSWORD = "verdicts-password-1";
-const ROLES: readonly WorkspaceRole[] = ["admin", "member"];
+const ROLES: readonly WorkspaceRole[] = ["owner", "member"];
 const STATES = {
   live: { membership: false, account: false },
   "membership off": { membership: true, account: false },
@@ -160,7 +160,7 @@ integration("the member list offers what the writes accept", () => {
       return { id, email };
     };
     const actor = await add(actorRole, 0);
-    await add("admin", 1);
+    await add("owner", 1);
     await add("member", 2);
     const subject =
       target === "self"
@@ -257,14 +257,14 @@ integration("the member list offers what the writes accept", () => {
   }
 
   const cases: readonly {
-    actorRole: "admin";
+    actorRole: "owner";
     target: { role: WorkspaceRole; state: State } | "self";
   }[] = [
-    { actorRole: "admin", target: "self" },
-    { actorRole: "admin", target: { role: "admin", state: "live" } },
-    { actorRole: "admin", target: { role: "member", state: "live" } },
-    { actorRole: "admin", target: { role: "member", state: "membership off" } },
-    { actorRole: "admin", target: { role: "member", state: "account off" } },
+    { actorRole: "owner", target: "self" },
+    { actorRole: "owner", target: { role: "owner", state: "live" } },
+    { actorRole: "owner", target: { role: "member", state: "live" } },
+    { actorRole: "owner", target: { role: "member", state: "membership off" } },
+    { actorRole: "owner", target: { role: "member", state: "account off" } },
   ];
 
   for (const { actorRole, target } of cases) {
@@ -315,7 +315,7 @@ integration("the member list offers what the writes accept", () => {
 
   // The roles the list says an invite may carry are the ones POST /v1/invites
   // takes: every role, each stored once.
-  for (const actorRole of ["admin"] as const) {
+  for (const actorRole of ["owner"] as const) {
     test(`${actorRole}: assignable_roles is what an invite accepts`, async () => {
       const { workspaceId, actor, subject } = await workspaceWith(actorRole, {
         role: "member",
@@ -328,7 +328,7 @@ integration("the member list offers what the writes accept", () => {
       ].map((body) => listMembersResponseSchema.parse(body));
       const assignable = pages[0]?.assignable_roles ?? [];
       expect(pages[1]?.assignable_roles).toEqual(assignable);
-      expect(assignable).toEqual(["admin", "member"]);
+      expect(assignable).toEqual(["owner", "member"]);
       for (const role of ROLES) {
         const response = await app.request("/v1/invites", {
           method: "POST",

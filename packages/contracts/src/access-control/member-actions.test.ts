@@ -5,27 +5,27 @@ import {
 } from "./workspaces.ts";
 
 const open = { allowed: true } as const;
-const actions = (owner?: unknown) => ({
+const actions = (admin?: unknown) => ({
   change_role: {
-    admin: open,
+    owner: open,
     member: open,
-    ...(owner === undefined ? {} : { owner }),
+    ...(admin === undefined ? {} : { admin }),
   },
   disable: open,
   enable: open,
 });
 
-describe("the removed owner role in member actions", () => {
+describe("the removed admin role in member actions", () => {
   test("has no verdict, not even a refused one", () => {
-    const parses = (owner?: unknown) =>
-      memberActionsSchema.safeParse(actions(owner)).success;
+    const parses = (admin?: unknown) =>
+      memberActionsSchema.safeParse(actions(admin)).success;
     expect(parses()).toBe(true);
-    expect(parses({ allowed: false, reason: "owner_protected" })).toBe(false);
+    expect(parses({ allowed: false, reason: "self_protected" })).toBe(false);
     expect(parses(open)).toBe(false);
   });
 
   test("cannot be asked for in a role change", () => {
-    expect(updateMemberRequestSchema.safeParse({ role: "owner" }).success).toBe(
+    expect(updateMemberRequestSchema.safeParse({ role: "admin" }).success).toBe(
       false,
     );
   });

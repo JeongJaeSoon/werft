@@ -34,7 +34,7 @@ async function admin(workspaceId: string) {
   });
   await db
     .insert(schema.memberships)
-    .values({ workspaceId, userId: id, role: "admin" });
+    .values({ workspaceId, userId: id, role: "owner" });
   return id;
 }
 
@@ -466,7 +466,7 @@ test("audit reads hide Slack text only once the primary owner turns it on, with 
       workspaceId,
       actorUserId: userId,
       principal: callerFor(
-        userPrincipal(userId, workspaceId, "admin"),
+        userPrincipal(userId, workspaceId, "owner"),
         { kind: "web" },
         randomUUID(),
       ),

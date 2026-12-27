@@ -1472,7 +1472,7 @@ describe("GET /v1/sessions/{id}/events", () => {
         displayName,
         locale: null,
         workspaceId,
-        role: "admin",
+        role: "owner",
         expiresAt: new Date(Date.now() + 60 * 60 * 1000),
       });
       return `${WEB_SESSION_COOKIE_NAME}=${token}`;
@@ -1912,7 +1912,7 @@ describe("GET /v1/sessions/{id}/events on a sign-in cookie", () => {
       displayName: "Ada",
       locale: null,
       workspaceId: crypto.randomUUID(),
-      role: "admin",
+      role: "owner",
       expiresAt: new Date(Date.now() + 60 * 60 * 1000),
     };
     const answers: Array<(live: boolean) => void> = [];
@@ -2044,7 +2044,7 @@ describe("personOf", () => {
           kind: "user",
           id,
           workspace_id: workspaceId,
-          role: "admin",
+          role: "owner",
           scopes: ["sessions:read"],
         },
         { kind: "web" },

@@ -15,7 +15,7 @@ const admin = {
   kind: "user",
   id: crypto.randomUUID(),
   workspace_id: workspace,
-  role: "admin",
+  role: "owner",
   scopes: [],
 } as const;
 const member = { ...admin, id: crypto.randomUUID(), role: "member" } as const;

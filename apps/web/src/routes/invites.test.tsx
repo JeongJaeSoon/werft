@@ -30,14 +30,14 @@ const invite = (over: Partial<Invite>): Invite =>
   });
 
 const waiting = invite({});
-const adminWaiting = invite({ email: "boss@example.com", role: "admin" });
+const adminWaiting = invite({ email: "boss@example.com", role: "owner" });
 const expired = invite({ email: "old@example.com", status: "expired" });
 
 const owner = {
   user_id: USER_ID,
   email: "owner@example.com",
   display_name: "Owner",
-  role: "admin" as const,
+  role: "owner" as const,
   disabled_at: null,
   created_at: "2026-10-01T00:00:00.000Z",
 };

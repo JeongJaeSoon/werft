@@ -72,7 +72,7 @@ function app(
           status: "ok",
           principal,
           ...(principal.id === "key-csp_approver" && {
-            keyCreator: { userId: ADMIN, role: "admin" },
+            keyCreator: { userId: ADMIN, role: "owner" },
           }),
         }),
       },
@@ -110,7 +110,7 @@ function app(
           kind: agent ? ("agent" as const) : ("personal" as const),
           agentId: agent ? AGENT : null,
           ...(key === "csp_approver"
-            ? { createdByUserId: ADMIN, creatorRole: "admin" as const }
+            ? { createdByUserId: ADMIN, creatorRole: "owner" as const }
             : { createdByUserId: null, creatorRole: null }),
           scopes: [...(KEYS[key] ?? [])],
         };

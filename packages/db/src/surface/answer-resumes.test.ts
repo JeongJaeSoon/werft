@@ -888,7 +888,7 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
       [target.workspaceId, `ws-${target.workspaceId.slice(0, 8)}`],
     );
     const made = STOPS[of]?.(
-      await person(db, target.workspaceId, "admin"),
+      await person(db, target.workspaceId, "owner"),
       target,
     );
     if (made === undefined) throw new Error("no such stop");

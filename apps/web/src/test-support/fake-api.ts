@@ -293,7 +293,7 @@ const ADMIN_PERMISSIONS: AuthMeResponse["permissions"] = [
 export const PERMISSIONS: Record<WorkspaceRole, AuthMeResponse["permissions"]> =
   {
     member: MEMBER_PERMISSIONS,
-    admin: [
+    owner: [
       ...ADMIN_PERMISSIONS,
       "audit_retention.manage",
       "login_method.manage",
@@ -320,10 +320,10 @@ export function coAdminMe(): AuthMeResponse {
 
 export function me(
   scopes?: AuthMeResponse["scopes"],
-  role: WorkspaceRole = "admin",
+  role: WorkspaceRole = "owner",
 ): AuthMeResponse {
   scopes ??=
-    role === "admin"
+    role === "owner"
       ? ADMIN_SCOPES
       : ADMIN_SCOPES.filter((scope) => scope !== "sessions:recover");
   return {
@@ -569,7 +569,7 @@ export const keys = queryKeysOf(scopedClient);
 export function refusedActions(reason: MemberRefusal): MemberActions {
   const refused = { allowed: false, reason } as const;
   return {
-    change_role: { admin: refused, member: refused },
+    change_role: { owner: refused, member: refused },
     disable: refused,
     enable: refused,
   };
@@ -587,7 +587,7 @@ export function openActions(view: MemberView): MemberActions {
   const off = view.disabled_at !== null;
   return {
     change_role: {
-      admin: verdict(view.role !== "admin"),
+      owner: verdict(view.role !== "owner"),
       member: verdict(view.role !== "member"),
     },
     disable: verdict(!off),
@@ -609,7 +609,7 @@ export function memberPage(page: {
 }) {
   return {
     ...page,
-    assignable_roles: page.assignable_roles ?? ["admin", "member"],
+    assignable_roles: page.assignable_roles ?? ["owner", "member"],
     items: page.items.map(
       (item): MemberRow => ({
         administered_agents: [],

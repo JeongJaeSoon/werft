@@ -202,8 +202,8 @@ async function stage(options: { checkpoint?: boolean } = {}) {
   await db
     .insert(workspaces)
     .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "ws" });
-  const owner = await person(workspaceId, "admin");
-  const admin = await person(workspaceId, "admin");
+  const owner = await person(workspaceId, "owner");
+  const admin = await person(workspaceId, "owner");
   const member = await person(workspaceId, "member");
   const agentId = randomUUID();
   await fixtureAgent(db, {
@@ -450,7 +450,7 @@ describe("an emergency stop of a channel", () => {
       binding: {
         mode: "off",
         emergencyStop: {
-          stoppedBy: { userId: s.admin.userId, name: "the admin" },
+          stoppedBy: { userId: s.admin.userId, name: "the owner" },
           reason: "a leak suspected",
         },
       },

@@ -139,7 +139,7 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
     return (response.headers.get("Set-Cookie") ?? "").split(";")[0] ?? "";
   }
 
-  async function addUser(email: string, role: "member" | "admin") {
+  async function addUser(email: string, role: "member" | "owner") {
     const [user] = await db
       .insert(users)
       .values({
@@ -194,7 +194,7 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
     workspaceId = bootstrapped.workspace.id;
     ownerId = bootstrapped.user_id;
     owner = await login("owner@example.com");
-    await addUser("admin@example.com", "admin");
+    await addUser("admin@example.com", "owner");
     memberId = await addUser("member@example.com", "member");
     admin = await login("admin@example.com");
     member = await login("member@example.com");
@@ -566,10 +566,10 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
     const staffed = await made("leads view");
     const leaderless = await made("leads none");
     for (const [id, role] of [
-      [first, "lead"],
-      [second, "lead"],
+      [first, "manager"],
+      [second, "manager"],
       [plain, "member"],
-      [off, "lead"],
+      [off, "manager"],
     ] as const) {
       expect(
         (
@@ -578,7 +578,7 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
           })
         ).status,
       ).toBe(200);
-      if (role === "lead") {
+      if (role === "manager") {
         expect(
           (
             await send("PATCH", `/v1/teams/${staffed}/members/${id}`, owner, {

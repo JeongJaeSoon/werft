@@ -261,7 +261,7 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
         .values({ id: ws[key], slug: `ws-${key}`, name: key });
       agentOf[key] = await agentIn(ws[key]);
     }
-    people.admin = (await person(ws.a, "admin")).caller;
+    people.admin = (await person(ws.a, "owner")).caller;
     people.member = (await person(ws.a, "member")).caller;
     const agentAdmin = await person(ws.a, "member");
     people.agentAdmin = agentAdmin.caller;
@@ -332,7 +332,7 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
         id: crypto.randomUUID(),
         owner_id: ws.a,
         workspace_id: ws.a,
-        scopes: [...scopesForRole("admin")],
+        scopes: [...scopesForRole("owner")],
       },
       { kind: "api" },
       crypto.randomUUID(),
@@ -512,7 +512,7 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
     ).toEqual([]);
 
   test("the store reads the right again: an admin demoted since is outranked", async () => {
-    const demoted = await person(ws.a, "admin");
+    const demoted = await person(ws.a, "owner");
     await pool.query(
       "UPDATE memberships SET role = 'member' WHERE workspace_id = $1 AND user_id = $2",
       [ws.a, demoted.id],
@@ -522,7 +522,7 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
   });
 
   test("the store reads the right again: a disabled admin or a service key is actor_inactive", async () => {
-    const disabled = await person(ws.a, "admin");
+    const disabled = await person(ws.a, "owner");
     await pool.query("UPDATE users SET disabled_at = now() WHERE id = $1", [
       disabled.id,
     ]);

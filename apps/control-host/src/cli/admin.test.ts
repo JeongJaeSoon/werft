@@ -354,7 +354,7 @@ describe("runAdmin set-primary-owner", () => {
       [owner, next].map((userId) => ({
         workspaceId,
         userId,
-        role: "admin" as const,
+        role: "owner" as const,
       })),
     );
     await db.update(schema.workspaces).set({ primaryOwnerUserId: owner });

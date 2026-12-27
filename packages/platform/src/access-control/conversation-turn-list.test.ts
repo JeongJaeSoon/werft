@@ -172,11 +172,11 @@ const USERS = {
 } as const;
 type Who = keyof typeof USERS;
 const ROLES: Record<Who, WorkspaceRole> = {
-  admin: "admin",
+  admin: "owner",
   agentAdmin: "member",
   team: "member",
   channelMember: "member",
-  self: "admin",
+  self: "owner",
   other: "member",
 };
 

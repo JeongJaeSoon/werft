@@ -287,8 +287,8 @@ test("an agent with no budget tells whoever asked, alone, what they are to it: w
   } as const;
   const named = { admins: ["Ada", "<!here>"], more_admins: 2 };
   const rows = await rowsFor([
-    turn(1, { ...zero, budgetZeroReader: { ...named, role: "admin" } }),
-    turn(2, { ...zero, budgetZeroReader: { ...named, role: "agent_admin" } }),
+    turn(1, { ...zero, budgetZeroReader: { ...named, role: "owner" } }),
+    turn(2, { ...zero, budgetZeroReader: { ...named, role: "agent_manager" } }),
     turn(3, { ...zero, budgetZeroReader: { ...named, role: "member" } }),
     turn(4, {
       ...zero,
@@ -399,7 +399,7 @@ test("a failed turn no budget account refused keeps its notice", async () => {
 
 test("the budget page's link is given to a workspace admin alone, on a line no one else reads", async () => {
   const page = "https://console.example/agents/agent-1?tab=settings";
-  const reader = (role: "admin" | "agent_admin" | "member") => ({
+  const reader = (role: "owner" | "agent_manager" | "member") => ({
     role,
     admins: ["Admin"],
     more_admins: 0,
@@ -424,11 +424,11 @@ test("the budget page's link is given to a workspace admin alone, on a line no o
   };
   const zero = {
     budgetRefusal: { owner: "agent", first: false, zero: true },
-    budgetZeroReader: reader("admin"),
+    budgetZeroReader: reader("owner"),
   } as const;
   const spent = {
     budgetRefusal: { owner: "agent", first: true },
-    budgetZeroReader: reader("admin"),
+    budgetZeroReader: reader("owner"),
   } as const;
 
   expect(await linkOf(zero)).toBe(true);
@@ -448,7 +448,7 @@ test("the budget page's link is given to a workspace admin alone, on a line no o
   }
   // The first refusal of a channel thread is read by others.
   expect(await linkOf(spent)).toBe(false);
-  for (const role of ["agent_admin", "member"] as const) {
+  for (const role of ["agent_manager", "member"] as const) {
     expect(await linkOf({ ...zero, budgetZeroReader: reader(role) })).toBe(
       false,
     );

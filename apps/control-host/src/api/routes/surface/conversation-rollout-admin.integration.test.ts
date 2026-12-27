@@ -105,8 +105,8 @@ integration("Slack notice service on PostgreSQL", () => {
       slug: `ws-${workspaceId.slice(0, 8)}`,
       name: "Acme",
     });
-    const owner = await person(workspaceId, "admin");
-    const admin = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
+    const admin = await person(workspaceId, "owner");
     const agentAdmin = await person(workspaceId, "member");
     const agentId = randomUUID();
     await fixtureAgent(
@@ -267,7 +267,7 @@ integration("Slack notice service on PostgreSQL", () => {
     ]) {
       expect((await refusal(work())).code).toBe("NOT_FOUND");
     }
-    const viaKey = await person(ws.workspaceId, "admin", "api");
+    const viaKey = await person(ws.workspaceId, "owner", "api");
     for (const work of [
       () => notices.read(viaKey.caller, ws.agentId),
       () =>

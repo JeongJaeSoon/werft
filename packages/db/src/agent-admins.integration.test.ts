@@ -156,7 +156,7 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
 
   test("a member who creates an agent administers it and no other", async () => {
     const workspaceId = await workspace();
-    const owner = await person(db, workspaceId, "admin");
+    const owner = await person(db, workspaceId, "owner");
     const member = await person(db, workspaceId, "member");
     const other = await person(db, workspaceId, "member");
     const service = agentsService();
@@ -203,7 +203,7 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
 
   test("an agent of the holding team keeps its last admin row: the service says LAST_AGENT_ADMIN and the database refuses at commit", async () => {
     const workspaceId = await workspace();
-    const owner = await person(db, workspaceId, "admin");
+    const owner = await person(db, workspaceId, "owner");
     const member = await person(db, workspaceId, "member");
     const memberId = member.actor?.userId ?? "";
     const managing = await team(workspaceId, member);
@@ -340,7 +340,7 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
 
   test("a team archive that commits while a removal is past its count leaves the removal last_admin, not a server error", async () => {
     const workspaceId = await workspace();
-    const owner = await person(db, workspaceId, "admin");
+    const owner = await person(db, workspaceId, "owner");
     const member = await person(db, workspaceId, "member");
     const ownerId = owner.actor?.userId ?? "";
     const memberId = member.actor?.userId ?? "";
@@ -412,8 +412,8 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
 
   test("an admin changes another admin's role and invites an admin", async () => {
     const workspaceId = await workspace();
-    const other = await person(db, workspaceId, "admin");
-    const admin = await person(db, workspaceId, "admin");
+    const other = await person(db, workspaceId, "owner");
+    const admin = await person(db, workspaceId, "owner");
     const member = await person(db, workspaceId, "member");
     const store = createPostgresInviteStore(db);
     const change = (by: Caller, target: Caller, role: WorkspaceRole) =>
@@ -425,9 +425,9 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
         receiptId: randomUUID(),
       });
 
-    expect(await change(admin, member, "admin")).toMatchObject({
+    expect(await change(admin, member, "owner")).toMatchObject({
       outcome: "changed",
-      member: { role: "admin" },
+      member: { role: "owner" },
     });
     expect(await change(admin, other, "member")).toMatchObject({
       outcome: "changed",
@@ -439,7 +439,7 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
         id: randomUUID(),
         actor: acting(admin),
         email: "new-admin@example.invalid",
-        role: "admin",
+        role: "owner",
         tokenHash: new Uint8Array(32).fill(7),
         ttlMs: 60_000,
         receiptId: randomUUID(),
@@ -450,8 +450,8 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
   test("an agent key is a service key of its own workspace's agent", async () => {
     const workspaceId = await workspace();
     const elsewhere = await workspace();
-    const owner = await person(db, workspaceId, "admin");
-    const foreignOwner = await person(db, elsewhere, "admin");
+    const owner = await person(db, workspaceId, "owner");
+    const foreignOwner = await person(db, elsewhere, "owner");
     const agent = await agentsService().createAgent(owner, {
       slug: "bot",
       name: "bot",
@@ -511,7 +511,7 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
 
   test("keys issued, listed and revoked leave receipts and reach only their agent", async () => {
     const workspaceId = await workspace();
-    const owner = await person(db, workspaceId, "admin");
+    const owner = await person(db, workspaceId, "owner");
     const member = await person(db, workspaceId, "member");
     const agent = await agentsService().createAgent(member, {
       slug: "bot",
@@ -725,8 +725,8 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
 
   test("a role lowered after the decision stops the key and narrows the list", async () => {
     const workspaceId = await workspace();
-    const owner = await person(db, workspaceId, "admin");
-    const demoted = await person(db, workspaceId, "admin");
+    const owner = await person(db, workspaceId, "owner");
+    const demoted = await person(db, workspaceId, "owner");
     const userId = demoted.actor?.userId ?? "";
     const agent = await agentsService().createAgent(owner, {
       slug: "bot",

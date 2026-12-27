@@ -33,7 +33,7 @@ const sessionId = randomUUID();
 const COST = "2.738322";
 const LEFT = "0.991000";
 const WHO = {
-  admin: { role: "admin", sees: true },
+  admin: { role: "owner", sees: true },
   agentAdmin: { role: "member", sees: true },
   teammate: { role: "member", sees: false },
   member: { role: "member", sees: false },

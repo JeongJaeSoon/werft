@@ -33,7 +33,7 @@ export async function hidingWorld(
   const workspaceId = randomUUID();
   const releaseId = await makeFixtureRelease(db, { workspaceId });
   const { agentId } = await releaseAgent(db, releaseId);
-  const primaryOwner = await person(db, workspaceId, "admin");
+  const primaryOwner = await person(db, workspaceId, "owner");
   await db.execute(sql`
     UPDATE workspaces SET primary_owner_user_id = ${idOf(primaryOwner)}::uuid
     WHERE id = ${workspaceId}::uuid`);
@@ -44,7 +44,7 @@ export async function hidingWorld(
     agentId,
     ...place,
     member: await person(db, workspaceId, "member"),
-    admin: await person(db, workspaceId, "admin"),
+    admin: await person(db, workspaceId, "owner"),
     primaryOwner,
   };
 }

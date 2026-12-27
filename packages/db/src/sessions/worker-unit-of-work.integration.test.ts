@@ -477,7 +477,7 @@ integration("worker gateway on PostgreSQL", () => {
       await db
         .insert(workspaces)
         .values({ id: workspace, slug: workspace, name: "Disable requester" });
-      const admin = await person(db, workspace, "admin");
+      const admin = await person(db, workspace, "owner");
       const member = await person(db, workspace, "member");
       const own = await claimAndDeliver(
         partitionFor("disabled-requester"),

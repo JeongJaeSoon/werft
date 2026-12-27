@@ -411,7 +411,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
       receiptId: randomUUID(),
     });
 
-  const setRole = (by: Caller, who: Caller, role: "admin" | "member") =>
+  const setRole = (by: Caller, who: Caller, role: "owner" | "member") =>
     invites().changeMemberRole({
       decision: allowFor(acting(by)),
       actor: acting(by),
@@ -487,7 +487,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
   describe("the requester", () => {
     test("an agent key revoked after the decision creates and appends nothing", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "admin");
+      const owner = await person(ws, "owner");
       const live = await key(ws, {});
       const sessionId = await session(live.caller, live.releaseId);
       expect(await revokeKey(owner, live.id)).toMatchObject({
@@ -503,7 +503,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
 
     test("a personal key revoked after the decision creates and appends nothing", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "admin");
+      const owner = await person(ws, "owner");
       const holder = await person(ws);
       const personal = await key(ws, { personalOf: holder });
       const sessionId = await session(personal.caller);
@@ -532,7 +532,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
 
     test("a key bound to an agent creates nothing on another agent's release", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "admin");
+      const owner = await person(ws, "owner");
       const mine = await agentRelease(ws, owner);
       const other = await agentRelease(ws, owner);
       const bound = await key(ws, { agentId: mine.agentId });
@@ -600,7 +600,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
 
     test("an input after leaving the share's team, or the team's archive, is not found", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "admin");
+      const owner = await person(ws, "owner");
       const creator = await person(ws);
       const leaver = await person(ws);
       const stayer = await person(ws);
@@ -629,7 +629,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
 
     test("a key's own session stays its own under any share", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "admin");
+      const owner = await person(ws, "owner");
       const service = await key(ws, {});
       const sessionId = await session(service.caller, service.releaseId);
       await db.insert(schema.sessionShares).values({
@@ -663,7 +663,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
 
     test("a retry of a create accepted before the key was revoked replays; a new one is refused", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "admin");
+      const owner = await person(ws, "owner");
       const live = await key(ws, {});
       expect(
         await create(live.caller, live.releaseId, "create-key"),
@@ -717,7 +717,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
   describe("the answer", () => {
     async function answerable() {
       const ws = await workspace();
-      const owner = await person(ws, "admin");
+      const owner = await person(ws, "owner");
       const creator = await person(ws);
       const { agentId, releaseId } = await agentRelease(ws, owner);
       const sessionId = await session(creator, releaseId);
@@ -863,7 +863,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
 
     test("a workspace admin demoted after the decision answers nothing", async () => {
       const { ws, owner, sessionId, requestId } = await answerable();
-      const manager = await person(ws, "admin");
+      const manager = await person(ws, "owner");
       expect(await setRole(owner, manager, "member")).toMatchObject({
         outcome: "changed",
       });
@@ -899,7 +899,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
 
     test("a retry of an answer accepted before the demotion replays", async () => {
       const { ws, owner, sessionId, requestId } = await answerable();
-      const manager = await person(ws, "admin");
+      const manager = await person(ws, "owner");
       expect(
         await answer(manager, sessionId, requestId, "answer-key"),
       ).toMatchObject({ outcome: "accepted" });
@@ -965,7 +965,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
 
     test("a key revoke and a Slack unlink wait for an input", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "admin");
+      const owner = await person(ws, "owner");
       const speaker = await person(ws);
       const live = await key(ws, {});
       const keySession = await session(live.caller, live.releaseId);
@@ -985,7 +985,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
     // input that holds its row; recording the use skips the row instead.
     test("a key's auth and last-use touch neither wait for nor deadlock with an input holding the key", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "admin");
+      const owner = await person(ws, "owner");
       for (let round = 0; round < 10; round++) {
         const live =
           round % 2 === 0
@@ -1030,7 +1030,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
 
     test("a share change, a team member's removal and a team's archive wait for an input", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "admin");
+      const owner = await person(ws, "owner");
       const creator = await person(ws);
       const viewer = await person(ws);
       const teamId = await team(owner, [viewer]);
@@ -1055,11 +1055,11 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
 
     test("an admin's removal, a demotion and a disable wait for an answer", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "admin");
+      const owner = await person(ws, "owner");
       const creator = await person(ws);
       const helper = await person(ws);
       const viaTeam = await person(ws);
-      const manager = await person(ws, "admin");
+      const manager = await person(ws, "owner");
       const { agentId, releaseId } = await agentRelease(ws, owner);
       const sessionId = await session(creator, releaseId);
       await admin(owner, agentId, { kind: "user", id: idOf(helper) });
@@ -1249,7 +1249,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
   // a cycle among them would end one with a deadlock (40P01).
   test("inputs, answers and every revocation they race run together without deadlock", async () => {
     const ws = await workspace();
-    const owner = await person(ws, "admin");
+    const owner = await person(ws, "owner");
     const creator = await person(ws);
     const helper = await person(ws);
     const viewer = await person(ws);
@@ -1289,7 +1289,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
         touchApiKey(db, service.id),
         touchApiKey(db, personal.id),
         unlink(viewer, slack.id),
-        setRole(owner, helper, flip ? "admin" : "member"),
+        setRole(owner, helper, flip ? "owner" : "member"),
         setDisabled(owner, viewer, flip),
       ]);
       for (const result of results) {

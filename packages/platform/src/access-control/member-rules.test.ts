@@ -28,18 +28,18 @@ function target(
 
 describe("memberVerdict", () => {
   test("the managers are the policy's member.manage roles", () => {
-    expect(["admin", "member"].filter(managesMembers)).toEqual(["admin"]);
+    expect(["owner", "member"].filter(managesMembers)).toEqual(["owner"]);
   });
 
   test("an admin grants every role", () => {
-    expect(assignableRoles()).toEqual(["admin", "member"]);
+    expect(assignableRoles()).toEqual(["owner", "member"]);
   });
 
   test("yourself comes first, whatever the action", () => {
-    const self = { ...target("admin"), userId: ACTOR };
-    expect(memberActions({ userId: ACTOR, role: "admin" }, self)).toEqual({
+    const self = { ...target("owner"), userId: ACTOR };
+    expect(memberActions({ userId: ACTOR, role: "owner" }, self)).toEqual({
       change_role: {
-        admin: { allowed: false, reason: "self_protected" },
+        owner: { allowed: false, reason: "self_protected" },
         member: { allowed: false, reason: "self_protected" },
       },
       disable: { allowed: false, reason: "self_protected" },
@@ -48,27 +48,27 @@ describe("memberVerdict", () => {
   });
 
   test("an admin changes and disables another admin like a member", () => {
-    const admin = { userId: ACTOR, role: "admin" } as const;
-    expect(memberActions(admin, target("admin"))).toEqual({
+    const admin = { userId: ACTOR, role: "owner" } as const;
+    expect(memberActions(admin, target("owner"))).toEqual({
       change_role: {
-        admin: { allowed: false, reason: "unchanged" },
+        owner: { allowed: false, reason: "unchanged" },
         member: { allowed: true },
       },
       disable: { allowed: true },
       enable: { allowed: false, reason: "unchanged" },
     });
     expect(memberActions(admin, target("member")).change_role).toEqual({
-      admin: { allowed: true },
+      owner: { allowed: true },
       member: { allowed: false, reason: "unchanged" },
     });
   });
 
   test("the primary owner is neither demoted nor disabled", () => {
-    const admin = { userId: ACTOR, role: "admin" } as const;
-    const owner = { ...target("admin"), primaryOwner: true };
+    const admin = { userId: ACTOR, role: "owner" } as const;
+    const owner = { ...target("owner"), primaryOwner: true };
     expect(memberActions(admin, owner)).toEqual({
       change_role: {
-        admin: { allowed: false, reason: "unchanged" },
+        owner: { allowed: false, reason: "unchanged" },
         member: { allowed: false, reason: "primary_owner" },
       },
       disable: { allowed: false, reason: "primary_owner" },
@@ -82,7 +82,7 @@ describe("memberVerdict", () => {
 
   test("an admin may demote another admin: no count of admins is asked", () => {
     expect(
-      memberVerdict({ userId: ACTOR, role: "admin" }, target("admin"), {
+      memberVerdict({ userId: ACTOR, role: "owner" }, target("owner"), {
         kind: "change_role",
         role: "member",
       }),
@@ -113,10 +113,10 @@ describe("memberVerdict", () => {
     ],
   ] as const)("%s", (_name, off, roleReason, disable, enable) => {
     const actions = memberActions(
-      { userId: ACTOR, role: "admin" },
+      { userId: ACTOR, role: "owner" },
       target("member", off),
     );
-    expect(actions.change_role.admin).toEqual({
+    expect(actions.change_role.owner).toEqual({
       allowed: false,
       reason: roleReason,
     });

@@ -85,7 +85,7 @@ function service(kept: KeptImagePackages[]) {
 
 describe("createImagePackagesReadService.list", () => {
   test("an admin and a member read every list, in the store's order, times as ISO", async () => {
-    for (const role of ["admin", "member"] as const) {
+    for (const role of ["owner", "member"] as const) {
       const { read } = service([NEWER, OLDER]);
       const list = imagePackageListSchema.parse(await read.list(person(role)));
       expect({ role, list }).toEqual({

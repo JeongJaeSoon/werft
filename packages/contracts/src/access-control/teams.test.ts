@@ -79,7 +79,7 @@ describe("what every member reads of a team carries no email", () => {
     expect(read(undefined)).toBe(true);
     for (const extra of [
       { email: base.email },
-      { role: "lead" },
+      { role: "manager" },
       { added_by: null },
       { added_at: base.added_at },
     ]) {
@@ -91,7 +91,7 @@ describe("what every member reads of a team carries no email", () => {
     const one = {
       user_id: crypto.randomUUID(),
       display_name: null,
-      role: "lead",
+      role: "manager",
     };
     expect(teamMemberPublicViewSchema.safeParse(one).success).toBe(true);
     for (const extra of [

@@ -158,8 +158,8 @@ async function viewers() {
   await db
     .insert(workspaces)
     .values({ id: workspaceId, slug: "ws", name: "ws" });
-  const owner = await person("admin");
-  const adm = await person("admin");
+  const owner = await person("owner");
+  const adm = await person("owner");
   const dadm = await person("member");
   const oadm = await person("member");
   const plain = await person("member");
@@ -171,6 +171,7 @@ async function viewers() {
   await db.insert(memberTeamMembers).values({
     id: randomUUID(),
     workspaceId,
+    role: "manager",
     teamId,
     userId: oadm.userId,
   });

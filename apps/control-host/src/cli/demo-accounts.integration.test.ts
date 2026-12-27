@@ -161,7 +161,7 @@ integration("seedDemoAccounts on PostgreSQL", () => {
       displayName: "Someone",
       disabledAt: new Date(),
     });
-    await db.insert(memberships).values({ workspaceId, userId, role: "admin" });
+    await db.insert(memberships).values({ workspaceId, userId, role: "owner" });
     await expect(seedDemoAccounts(db)).rejects.toThrow(
       "the installation has users but no live admin",
     );

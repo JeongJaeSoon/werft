@@ -86,7 +86,7 @@ beforeEach(async () => {
     .update(agents)
     .set({ activeReleaseId: releaseId, activationRevision: 0 })
     .where(eq(agents.id, agentId));
-  admin = await person(db, workspaceId, "admin");
+  admin = await person(db, workspaceId, "owner");
   member = await person(db, workspaceId, "member");
   // An agent keeps an admin: one stays in its team when the others leave.
   const keeper = await person(db, workspaceId, "member");
@@ -594,8 +594,8 @@ type Taking = {
 const takings: Record<string, () => Promise<Taking>> = {
   "a role lowered to member": async () => {
     const [bare, staffed] = [
-      await person(db, workspaceId, "admin"),
-      await person(db, workspaceId, "admin"),
+      await person(db, workspaceId, "owner"),
+      await person(db, workspaceId, "owner"),
     ];
     const [lost, kept] = [await running(bare), await running(staffed)];
     await inTeam(staffed);

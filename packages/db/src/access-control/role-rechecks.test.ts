@@ -99,7 +99,7 @@ test.each(Object.keys(RECHECKS))(
         roleHolds(role, "agent.manage"),
       ]);
     }
-    expect(held).toEqual({ admin: true, member: false, null: false });
+    expect(held).toEqual({ owner: true, member: false, null: false });
   },
 );
 
@@ -113,10 +113,10 @@ test("[보안] the managers a query finds are those the shared judgment names, a
   for (const role of WORKSPACE_ROLE_VALUES) {
     expect([role, await manages(await person(db, workspaceId, role))]).toEqual([
       role,
-      role === "admin",
+      role === "owner",
     ]);
   }
-  const demoted = await person(db, workspaceId, "admin");
+  const demoted = await person(db, workspaceId, "owner");
   await db
     .update(schema.memberships)
     .set({ role: "member" })

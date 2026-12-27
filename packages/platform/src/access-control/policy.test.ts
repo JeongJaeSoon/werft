@@ -532,7 +532,7 @@ const owner: Principal = {
   kind: "user",
   id: OWNER_USER,
   workspace_id: WORKSPACE_A,
-  role: "admin",
+  role: "owner",
   scopes: [...SESSION_SCOPE_VALUES],
 };
 
@@ -547,7 +547,7 @@ function workspaceKey(scopes: readonly SessionScope[]): Principal {
 }
 
 function personalKeyReader(
-  role: "admin" | "member",
+  role: "owner" | "member",
   status: "ok" | "disabled" = "ok",
 ): IdentityReader {
   return {
@@ -625,7 +625,7 @@ describe("management actions", () => {
       expect(
         await decide(
           onWorkspace(personal, action),
-          createAuthorizationPolicy({ identity: personalKeyReader("admin") }),
+          createAuthorizationPolicy({ identity: personalKeyReader("owner") }),
         ),
       ).toMatchObject({ outcome: "deny", reason_code: "role" });
     }
@@ -677,7 +677,7 @@ describe("personal and service keys", () => {
       outcome: "allow",
     });
     const asOwner = createAuthorizationPolicy({
-      identity: personalKeyReader("admin"),
+      identity: personalKeyReader("owner"),
     });
     expect(
       await decide(request(personal, { action: "session.recover" }), asOwner),
@@ -702,7 +702,7 @@ describe("personal and service keys", () => {
       await decide(
         request(personal),
         createAuthorizationPolicy({
-          identity: personalKeyReader("admin", "disabled"),
+          identity: personalKeyReader("owner", "disabled"),
         }),
       ),
     ).toMatchObject({ outcome: "deny", reason_code: "disabled" });
@@ -736,7 +736,7 @@ describe("personal and service keys", () => {
         reread: async (subject) => ({
           status: "ok",
           principal: subject.principal,
-          keyCreator: { userId: OWNER_USER, role: "admin" },
+          keyCreator: { userId: OWNER_USER, role: "owner" },
         }),
       },
     });
@@ -1340,8 +1340,8 @@ describe("authorize, for any caller, action and store failure", () => {
     "sessions:control",
     "sessions:recover",
   ];
-  const CEILING: Record<"admin" | "member", SessionScope[]> = {
-    admin: ALL,
+  const CEILING: Record<"owner" | "member", SessionScope[]> = {
+    owner: ALL,
     member: [
       "sessions:read",
       "sessions:write",
@@ -1359,17 +1359,17 @@ describe("authorize, for any caller, action and store failure", () => {
   const MANAGES: Partial<
     Record<
       AuthorizationAction,
-      { roles: ("admin" | "member")[]; agentAdmin: boolean }
+      { roles: ("owner" | "member")[]; agentAdmin: boolean }
     >
   > = {
-    "workspace.manage": { roles: ["admin"], agentAdmin: false },
-    "member.manage": { roles: ["admin"], agentAdmin: false },
-    "api_key.manage_own": { roles: ["admin", "member"], agentAdmin: false },
-    "agent.manage": { roles: ["admin"], agentAdmin: true },
-    "binding.manage": { roles: ["admin"], agentAdmin: true },
+    "workspace.manage": { roles: ["owner"], agentAdmin: false },
+    "member.manage": { roles: ["owner"], agentAdmin: false },
+    "api_key.manage_own": { roles: ["owner", "member"], agentAdmin: false },
+    "agent.manage": { roles: ["owner"], agentAdmin: true },
+    "binding.manage": { roles: ["owner"], agentAdmin: true },
     "binding.approve": { roles: [], agentAdmin: true },
-    "routine.manage": { roles: ["admin"], agentAdmin: true },
-    "routine.resume": { roles: ["admin"], agentAdmin: true },
+    "routine.manage": { roles: ["owner"], agentAdmin: true },
+    "routine.resume": { roles: ["owner"], agentAdmin: true },
   };
   const ON_WORKSPACE = [
     "workspace.manage",
@@ -1383,7 +1383,7 @@ describe("authorize, for any caller, action and store failure", () => {
   type Asker = {
     kind: "user" | "service_key" | "personal_key";
     // The user's role, or a personal key's creator's.
-    role: "admin" | "member";
+    role: "owner" | "member";
     scopes: SessionScope[];
     agentAdmin: boolean;
     // Asked for the turn whose card is answered.
@@ -1391,7 +1391,7 @@ describe("authorize, for any caller, action and store failure", () => {
   };
   const askerArb: fc.Arbitrary<Asker> = fc.record({
     kind: fc.constantFrom("user", "service_key", "personal_key"),
-    role: fc.constantFrom("admin", "member"),
+    role: fc.constantFrom("owner", "member"),
     scopes: fc.subarray(ALL),
     agentAdmin: fc.boolean(),
     requester: fc.boolean(),
@@ -1468,7 +1468,7 @@ describe("authorize, for any caller, action and store failure", () => {
         return {
           allow:
             a.kind === "user" &&
-            (a.requester || a.role === "admin" || a.agentAdmin),
+            (a.requester || a.role === "owner" || a.agentAdmin),
           held,
         };
       }
@@ -1625,19 +1625,19 @@ describe("authorize, for any caller, action and store failure", () => {
           ],
           // No key answers a card, whatever its scopes and creator.
           [
-            asker({ kind: "personal_key", role: "admin", scopes: ALL }),
+            asker({ kind: "personal_key", role: "owner", scopes: ALL }),
             "session.approve",
             { outcome: "deny", reason_code: "role" },
           ],
           [
-            asker({ role: "admin", scopes: ALL }),
+            asker({ role: "owner", scopes: ALL }),
             "session.approve",
             { outcome: "allow", reason_code: "ok" },
           ],
           // Only the agent's admins approve a binding, a workspace admin
           // included only as one.
           [
-            asker({ role: "admin", scopes: ALL }),
+            asker({ role: "owner", scopes: ALL }),
             "binding.approve",
             { outcome: "deny", reason_code: "role" },
           ],
@@ -1717,14 +1717,14 @@ describe("authorize, for any caller, action and store failure", () => {
           [asker({}), "session.read", "identity", false, "deny"],
           // An allow whose record cannot be written is undecided.
           [
-            asker({ role: "admin", scopes: ALL }),
+            asker({ role: "owner", scopes: ALL }),
             "session.approve",
             "record",
             true,
             "undecided",
           ],
           [
-            asker({ role: "admin", scopes: ALL }),
+            asker({ role: "owner", scopes: ALL }),
             "session.approve",
             "record",
             false,

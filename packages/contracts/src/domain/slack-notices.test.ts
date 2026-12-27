@@ -896,15 +896,15 @@ describe("the listen change lines", () => {
 
 test("the budget page's link is in a workspace admin's line alone", () => {
   const url = agentBudgetUrl("https://console.example", "agent-1");
-  const linkOf = (role: "admin" | "agent_admin" | "member" | null) =>
+  const linkOf = (role: "owner" | "agent_manager" | "member" | null) =>
     budgetZeroNotice(
       role === null ? null : { role, admins: ["Admin"], more_admins: 0 },
       url,
     ).link_url;
-  expect(linkOf("admin")).toBe(
+  expect(linkOf("owner")).toBe(
     "https://console.example/agents/agent-1?tab=settings",
   );
-  expect([linkOf("agent_admin"), linkOf("member"), linkOf(null)]).toEqual([
+  expect([linkOf("agent_manager"), linkOf("member"), linkOf(null)]).toEqual([
     undefined,
     undefined,
     undefined,

@@ -52,7 +52,7 @@ const newWorkspace = async () => {
 };
 beforeEach(async () => {
   workspaceId = await newWorkspace();
-  admin = await person(db, workspaceId, "admin");
+  admin = await person(db, workspaceId, "owner");
 });
 
 const approvals = () => createPostgresSlackAppApprovalStore(db);
@@ -222,7 +222,7 @@ test("an app comes with its team, its last turn a person called and who approved
     botScopes: ["chat:write"],
     featureSettings: ["channel_search"],
     lastUsedAt: null,
-    lastStarted: { at, by: { userId: idOf(admin), displayName: "admin" } },
+    lastStarted: { at, by: { userId: idOf(admin), displayName: "owner" } },
     lastApproved: { at, by: null },
   });
 
@@ -326,7 +326,7 @@ test("a start keeps the link's state, marks the app and writes a receipt with th
 });
 
 test("two people storing a token for the same app both count, and the later one is the approver", async () => {
-  const second = await person(db, workspaceId, "admin");
+  const second = await person(db, workspaceId, "owner");
   const app = await agentApp("notes");
   for (const by of [admin, second]) {
     expect(await apps().storeBotToken(tokenInput(app, by))).toMatchObject({

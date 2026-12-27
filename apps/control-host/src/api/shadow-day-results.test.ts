@@ -63,7 +63,7 @@ const adminKey = (): Caller =>
       id: randomUUID(),
       owner_id: workspaceId,
       workspace_id: workspaceId,
-      scopes: [...scopesForRole("admin")],
+      scopes: [...scopesForRole("owner")],
     },
     { kind: "api" },
     randomUUID(),
@@ -166,14 +166,14 @@ beforeAll(async () => {
     "INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, 'ws')",
     [workspaceId, `ws-${workspaceId.slice(0, 8)}`],
   );
-  await person(people.admin, "admin");
+  await person(people.admin, "owner");
   await person(people.adminOfA, "member");
   await person(people.teamMember, "member");
   await person(people.holdingMember, "member");
   await person(people.stranger, "member");
   const team = await fixtureTeam(db, workspaceId);
   await client.query(
-    "INSERT INTO member_team_members (id, workspace_id, team_id, user_id) VALUES ($1, $2, $3, $4)",
+    "INSERT INTO member_team_members (id, workspace_id, team_id, user_id, role) VALUES ($1, $2, $3, $4, 'manager')",
     [randomUUID(), workspaceId, team, people.teamMember],
   );
   const holding = randomUUID();
@@ -182,7 +182,7 @@ beforeAll(async () => {
     [holding, workspaceId],
   );
   await client.query(
-    "INSERT INTO member_team_members (id, workspace_id, team_id, user_id) VALUES ($1, $2, $3, $4)",
+    "INSERT INTO member_team_members (id, workspace_id, team_id, user_id, role) VALUES ($1, $2, $3, $4, 'member')",
     [randomUUID(), workspaceId, holding, people.holdingMember],
   );
   // Agent A is administered by `adminOfA` and managed by the fixture team;
@@ -247,7 +247,7 @@ describe("whose first-day results a person reads", () => {
     await dayOf(agentIds.b, 2_000, "", "B");
     await dayOf(agentIds.held, 3_000, "", "Held");
 
-    expect(await namesFor(web(people.admin, "admin"))).toEqual([
+    expect(await namesFor(web(people.admin, "owner"))).toEqual([
       "A",
       "B",
       "Held",
@@ -278,7 +278,7 @@ describe("whose first-day results a person reads", () => {
       "UPDATE agents SET proactive_enabled = false WHERE id = $1",
       [agentIds.a],
     );
-    expect(await namesFor(web(people.admin, "admin"))).toEqual(["B", "Held"]);
+    expect(await namesFor(web(people.admin, "owner"))).toEqual(["B", "Held"]);
   });
 
   test("four agents with a result list three, the latest end first", async () => {
@@ -293,7 +293,7 @@ describe("whose first-day results a person reads", () => {
     await dayOf(agentIds.b, 1_000, "", "B");
     await dayOf(agentIds.held, 3_000, "", "Held");
     await dayOf(extra, 2_000, "", "Extra");
-    expect(await namesFor(web(people.admin, "admin"))).toEqual([
+    expect(await namesFor(web(people.admin, "owner"))).toEqual([
       "B",
       "Extra",
       "Held",
@@ -344,7 +344,7 @@ describe("what a result says", () => {
     await speak(agentIds.a, "C0UNBOUND", "1766380380.000100", 2);
     await speak(agentIds.a, "C0OPEN", "1766380440.000100", 3);
     const shown = async () => {
-      const { items } = await service.list(web(people.admin, "admin"));
+      const { items } = await service.list(web(people.admin, "owner"));
       const item = items.find((each) => each.agent_id === agentIds.a);
       return [item?.judged, item?.examples.map((e) => e.channel_id)];
     };

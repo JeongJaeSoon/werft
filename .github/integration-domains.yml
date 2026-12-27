@@ -91,6 +91,7 @@ domains:
       - infra/datadog/conf.d/postgres.d/conf.yaml
       - scripts/regen-only-check.ts
       - tests/fixtures/golden/db/
+      - tests/fixtures/golden/decisions/
     # Sized by .github/scripts/shard-weights.ts --target 480 from median file
     # times of nine PR runs, so each shard's tests take about eight
     # minutes at most: ~3170s of tests over seven shards.
@@ -809,7 +810,7 @@ domains:
       - tests/message-keys.
       - tests/module-load.
       - tests/module-map.
-      - tests/no-owner-role.
+      - tests/no-former-role-names.
       - tests/old-menu-names.
       - tests/package-tests-stay-in-package.
       - tests/permission-results.

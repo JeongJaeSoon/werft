@@ -74,7 +74,7 @@ afterEach(async () => {
   await client.close();
 });
 
-const setRole = (role: "member" | "admin") =>
+const setRole = (role: "member" | "owner") =>
   db
     .update(memberships)
     .set({ role })
@@ -225,7 +225,7 @@ const EXEMPT: Case[] = (["an admin", "no install left"] as const).flatMap(
 async function becomes({ now, guests, who }: Case) {
   if (now !== "never told") await slackSays(now);
   await admitGuests(guests === "on");
-  if (who === "an admin") await setRole("admin");
+  if (who === "an admin") await setRole("owner");
   if (who === "no install left") await uninstall();
 }
 
@@ -434,7 +434,7 @@ describe("whose word on them counts", () => {
     await db.insert(memberships).values({
       workspaceId: id,
       userId: idOf(world.asker),
-      role: "admin",
+      role: "owner",
     });
     await admitGuests(true);
     const wait = await happened("never told");

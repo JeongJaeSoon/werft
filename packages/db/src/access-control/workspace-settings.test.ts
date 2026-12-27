@@ -67,7 +67,7 @@ test("the Slack guest setting reads as off whatever is stored, and turning it of
   expect(
     await setting.setSlackGuestEnabled({
       ...off,
-      actorUserId: await joined(never, "admin"),
+      actorUserId: await joined(never, "owner"),
     }),
   ).toBe(true);
   expect(await stored(never)).toEqual({ audit_retention_days: 45 });
@@ -119,7 +119,7 @@ test("only an active admin sets how Slack channels are read, beside the other se
 
   expect(await set(await joined(workspaceId, "member"), 14, 20)).toBeNull();
   expect(await stored()).toEqual({ slack_guest_enabled: true });
-  const admin = await joined(workspaceId, "admin");
+  const admin = await joined(workspaceId, "owner");
   const receiptId = await set(admin, 14, 20);
   expect(await stored()).toEqual({
     slack_guest_enabled: true,
@@ -175,11 +175,11 @@ test("only an active admin turns the review on and off, beside the other setting
   };
 
   expect(await set(await joined(workspaceId, "member"), true)).toBeNull();
-  expect(await set(await joined(workspaceId, "admin", true), true)).toBeNull();
+  expect(await set(await joined(workspaceId, "owner", true), true)).toBeNull();
   expect(await stored()).toEqual({ slack_guest_enabled: true });
   expect(await db.select().from(receipts)).toEqual([]);
 
-  const admin = await joined(workspaceId, "admin");
+  const admin = await joined(workspaceId, "owner");
   const receiptId = await set(admin, true);
   expect(receiptId).toEqual(expect.any(String));
   expect(await stored()).toEqual({
@@ -224,7 +224,7 @@ test("only an active admin turns the review on and off, beside the other setting
 
 test("only an active admin renames the workspace, from the name they read, and only the name changes", async () => {
   const workspaceId = await workspace({ slack_guest_enabled: true });
-  const admin = await joined(workspaceId, "admin");
+  const admin = await joined(workspaceId, "owner");
   const rename = (
     actorUserId: string,
     name: string,
@@ -256,7 +256,7 @@ test("only an active admin renames the workspace, from the name they read, and o
     await rename(await joined(workspaceId, "member"), "New", "Acme"),
   ).toEqual(refused);
   expect(
-    await rename(await joined(workspaceId, "admin", true), "New", "Acme"),
+    await rename(await joined(workspaceId, "owner", true), "New", "Acme"),
   ).toEqual(refused);
   expect(await rename(admin, "New", "Acme", other)).toEqual(refused);
   expect(await rename(admin, "New", "Old")).toEqual({ outcome: "stale" });

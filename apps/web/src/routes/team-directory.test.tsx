@@ -37,7 +37,7 @@ const platform = team("플랫폼 팀", 4);
 const ALL = [support, docs, platform];
 const MINE = [
   { id: support.id, name: support.name, role: "member" as const },
-  { id: platform.id, name: platform.name, role: "lead" as const },
+  { id: platform.id, name: platform.name, role: "manager" as const },
 ];
 
 describe("teamDirectorySearch", () => {
@@ -154,7 +154,7 @@ describe("the team page", () => {
       channels: [],
     },
   });
-  const full = (userId: string, name: string, role: "lead" | "member") => ({
+  const full = (userId: string, name: string, role: "manager" | "member") => ({
     user_id: userId,
     email: `${name}@example.com`,
     display_name: name,
@@ -169,8 +169,8 @@ describe("the team page", () => {
       // By name from the server, so a member can come before a lead.
       members: [
         full(OTHER, "이서준", "member"),
-        { ...full(LEAD, "박하린", "lead"), photo_url: "/photo?v=1" },
-        full(USER_ID, "김도현", "lead"),
+        { ...full(LEAD, "박하린", "manager"), photo_url: "/photo?v=1" },
+        full(USER_ID, "김도현", "manager"),
         full(crypto.randomUUID(), "최유나", "member"),
       ],
     },

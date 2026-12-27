@@ -365,7 +365,7 @@ describe("a person's photo", () => {
 
   test("the member list and a team name each person's own version, and none for a person without a photo", async () => {
     const workspaceId = await newWorkspace();
-    const admin = await person(db, workspaceId, "admin");
+    const admin = await person(db, workspaceId, "owner");
     const other = await person(db, workspaceId, "member");
     const without = await person(db, workspaceId, "member");
     for (const who of [admin, other]) {

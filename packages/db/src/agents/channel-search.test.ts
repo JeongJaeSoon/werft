@@ -42,7 +42,7 @@ beforeEach(async () => {
       .values({ id, email: `${id}@example.com`, displayName: "admin" });
     await db
       .insert(memberships)
-      .values({ workspaceId: ws, userId: id, role: "admin" });
+      .values({ workspaceId: ws, userId: id, role: "owner" });
   }
   await fixtureAgent(db, {
     id: agentId,
@@ -65,8 +65,8 @@ const set = (off: boolean, workspaceId = ws) =>
         kind: "user",
         id: adminId,
         workspace_id: ws,
-        role: "admin",
-        scopes: [...scopesForRole("admin")],
+        role: "owner",
+        scopes: [...scopesForRole("owner")],
       },
       { kind: "web" },
       crypto.randomUUID(),
@@ -149,7 +149,7 @@ test("[보안] another workspace's agent is none, and an admin who left the admi
   expect(await store().read(other, agentId)).toBeNull();
   await db
     .insert(memberships)
-    .values({ workspaceId: other, userId: adminId, role: "admin" });
+    .values({ workspaceId: other, userId: adminId, role: "owner" });
   expect(await set(true, other)).toEqual({ outcome: "not_found" });
   await db
     .update(memberships)

@@ -305,7 +305,7 @@ describe("로그인", () => {
         return json(200, {
           user_id: me().user?.id,
           workspace_id: me().workspace?.id,
-          role: "admin",
+          role: "owner",
           scopes: me().scopes,
           expires_at: "2026-10-12T00:00:00.000Z",
         });
@@ -745,7 +745,7 @@ describe("i18n·반응형·키보드", () => {
         return json(200, {
           user_id: me().user?.id,
           workspace_id: me().workspace?.id,
-          role: "admin",
+          role: "owner",
           scopes: me().scopes,
           expires_at: "2026-10-12T00:00:00.000Z",
         });
@@ -781,7 +781,7 @@ describe("i18n·반응형·키보드", () => {
           return json(200, {
             user_id: me().user?.id,
             workspace_id: me().workspace?.id,
-            role: "admin",
+            role: "owner",
             scopes: me().scopes,
             expires_at: "2026-10-12T00:00:00.000Z",
           });

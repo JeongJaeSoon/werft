@@ -41,8 +41,8 @@ function user(id: string, role: WorkspaceRole): Caller {
     crypto.randomUUID(),
   );
 }
-const owner = user(OWNER, "admin");
-const admin = user(ADMIN, "admin");
+const owner = user(OWNER, "owner");
+const admin = user(ADMIN, "owner");
 const member = user(MEMBER, "member");
 const keyOf = (creatorId: string, role: WorkspaceRole) =>
   callerFor(
@@ -57,7 +57,7 @@ const keyOf = (creatorId: string, role: WorkspaceRole) =>
     crypto.randomUUID(),
     { creatorId },
   );
-const ownerKey = keyOf(OWNER, "admin");
+const ownerKey = keyOf(OWNER, "owner");
 const memberKey = keyOf(MEMBER, "member");
 
 function setup(
@@ -237,7 +237,7 @@ describe("who may change workspace MCP servers", () => {
       context.service.disconnectAgent(caller, agent, KEY),
     ];
     const ownerOverApi = callerFor(
-      userPrincipal(OWNER, WORKSPACE, "admin"),
+      userPrincipal(OWNER, WORKSPACE, "owner"),
       { kind: "api" },
       crypto.randomUUID(),
     );

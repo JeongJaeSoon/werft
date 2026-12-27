@@ -45,7 +45,7 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
     await db
       .insert(workspaces)
       .values({ id: ws, slug: `ws-${ws.slice(0, 8)}`, name: "ws" });
-    const owner = await person(db, ws, "admin");
+    const owner = await person(db, ws, "owner");
     return { ws, owner };
   }
 
@@ -144,7 +144,7 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
       .select({ id: agents.managingTeamId })
       .from(agents)
       .where(eq(agents.id, byLead));
-    await joinTeam(db, w.owner, managing?.id ?? "", live, "lead");
+    await joinTeam(db, w.owner, managing?.id ?? "", live, "manager");
 
     expect((await disable(w.owner, gone)).outcome).toBe("changed");
     expect((await disable(w.owner, goneInTeam)).outcome).toBe("changed");
@@ -272,7 +272,7 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
     // Read for real, the team has no one live: the other answer.
     expect(await assign(w.owner, agentId, subject)).toEqual({
       outcome: "subject_inactive",
-      reason: "team_no_active_member",
+      reason: "team_without_manager",
     });
   }, 30_000);
 
@@ -426,13 +426,13 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
         w.owner,
         agentId,
         { kind: "team", id: emptyTeam },
-        { outcome: "subject_inactive", reason: "team_no_active_member" },
+        { outcome: "subject_inactive", reason: "team_without_manager" },
       ],
       [
         w.owner,
         agentId,
         { kind: "team", id: disabledOnly },
-        { outcome: "subject_inactive", reason: "team_no_active_member" },
+        { outcome: "subject_inactive", reason: "team_without_manager" },
       ],
       [
         w.owner,
@@ -509,7 +509,7 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
 
   test("an admin of the workspace assigns too; a member's disabled membership stops the actor", async () => {
     const w = await world();
-    const admin = await person(db, w.ws, "admin");
+    const admin = await person(db, w.ws, "owner");
     const gone = await person(db, w.ws, "member");
     const agentId = await agentIn(w, { userId: idOf(gone) });
     await disable(w.owner, gone);

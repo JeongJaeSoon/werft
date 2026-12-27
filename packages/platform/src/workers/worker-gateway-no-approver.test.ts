@@ -141,7 +141,7 @@ describe("a private channel request, judged by the approver table", () => {
             approverCandidatePages: async function* () {
               yield [
                 { userId: REQUESTER, role: "member", agentRelation: null },
-                { userId: ADMIN, role: "admin", agentRelation: null },
+                { userId: ADMIN, role: "owner", agentRelation: null },
               ];
             },
           },

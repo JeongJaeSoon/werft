@@ -77,7 +77,7 @@ describe("how a workspace MCP connection signs in", () => {
     await db
       .insert(workspaces)
       .values({ id: ws, slug: `ws-${ws.slice(0, 8)}`, name: "ws" });
-    return { ws, admin: await person(db, ws, "admin") };
+    return { ws, admin: await person(db, ws, "owner") };
   }
   const by = (admin: Caller, ws: string) => ({
     actorUserId: idOf(admin),
@@ -807,7 +807,7 @@ describe("how a workspace MCP connection signs in", () => {
     const before = await connectionsOf(serverId);
     const generation = await workspaceGenerationOf(serverId);
     // The workspace keeps a live admin, as a demotion requires.
-    await person(db, ws, "admin");
+    await person(db, ws, "owner");
     await db
       .update(memberships)
       .set({ role: "member" })

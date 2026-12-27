@@ -44,7 +44,7 @@ const members = () =>
     200,
     memberPage({
       items: [
-        person(USER_ID, "Owner", { role: "admin", primary_owner: true }),
+        person(USER_ID, "Owner", { role: "owner", primary_owner: true }),
         person(MATE, "Mate"),
       ],
       next_cursor: null,

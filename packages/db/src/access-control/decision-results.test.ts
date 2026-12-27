@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import {
@@ -11,6 +11,7 @@ import {
   type Principal,
   SESSION_SCOPE_VALUES,
   scopesForRole,
+  type TeamMemberRole,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import {
@@ -35,8 +36,9 @@ import { createPostgresSessionShareStore } from "./session-shares.ts";
 
 /**
  * What the policy, on stored people, answers each of them for every action in
- * every place, held to a record of the answers: a change of who may do what
- * shows here as the lines it changes and no others.
+ * every place, held to a record of the answers before a team's managers were
+ * told from its members (`people.json`): each answer is the recorded one, but
+ * for the changes written here by hand.
  */
 
 const GOLDEN = join(
@@ -44,8 +46,8 @@ const GOLDEN = join(
   "../../../../tests/fixtures/golden/decisions/people.json",
 );
 
-const OWNER: WorkspaceRole = "admin";
-const TEAM_MANAGER = "lead";
+const OWNER: WorkspaceRole = "owner";
+const TEAM_MANAGER: TeamMemberRole = "manager";
 
 /** Everyone but the first two is a member of the workspace. */
 const PEOPLE = [
@@ -99,6 +101,7 @@ let client: PGlite;
 let db: Database;
 const workspaceId = randomUUID();
 const ids = {} as Record<Person, string>;
+const teamIds = {} as Record<"managing" | "additional", string>;
 const agentIds = {} as Record<Agent, string>;
 const sessionIds = {} as Record<
   Agent,
@@ -149,6 +152,7 @@ beforeAll(async () => {
     true,
   );
   const using = await team("using", { agent_member: TEAM_MANAGER });
+  Object.assign(teamIds, { managing, additional });
   for (const name of AGENTS) {
     const releaseId = await makeFixtureRelease(db, { workspaceId });
     const [release] = await db
@@ -361,6 +365,15 @@ async function results(): Promise<Record<string, Answers>> {
       { agent: "assigned" },
     );
   }
+  for (const [name, teamId] of Object.entries(teamIds)) {
+    for (const action of applying("team")) {
+      all[`${name} team: ${action}`] = await answers(
+        action,
+        { kind: "team", id: teamId },
+        { agent: "assigned" },
+      );
+    }
+  }
   for (const agent of AGENTS) {
     for (const action of applying("agent")) {
       all[`${agent} agent: ${action}`] = await answers(
@@ -433,11 +446,108 @@ async function results(): Promise<Record<string, Answers>> {
   return all;
 }
 
-test("every person is answered as recorded, for every action in every place", async () => {
-  const got = await results();
-  if (!existsSync(GOLDEN)) {
-    writeFileSync(GOLDEN, `${JSON.stringify(got, null, 2)}\n`);
-    throw new Error(`${GOLDEN} was missing and is written now: read it`);
+/** `place: action` → who is answered → the reason. */
+type Cells = Record<string, Partial<Record<Asker, string>>>;
+const cellsOf = (all: Record<string, Answers>): Cells =>
+  Object.fromEntries(
+    Object.entries(all).map(([at, told]) => [
+      at,
+      Object.fromEntries(
+        Object.entries(told).flatMap(([code, who]) =>
+          who.split(" ").map((one) => [one, code]),
+        ),
+      ),
+    ]),
+  );
+
+// An action split off another one was answered as that one was.
+const SPLIT: Partial<Record<AuthorizationAction, AuthorizationAction>> = {
+  "agent.emergency_resume": "agent.emergency_stop",
+  "routine.pause": "routine.manage",
+};
+const MEMBERS = ["managing_team_member", "additional_team_member"] as const;
+/** What a member of an agent's team who does not manage it does no more. */
+const MEMBERS_LOSE = [
+  "agent.manage",
+  "agent.admin.manage",
+  "agent.usage.manage",
+  "agent.emergency_resume",
+  "binding.manage",
+  "binding.approve",
+  "api_key.manage",
+  "egress_request.create",
+  "routine.manage",
+  "routine.resume",
+] as const satisfies readonly AuthorizationAction[];
+
+/** The recorded answers, with what changed since written into them. */
+function expected(recorded: Cells): Cells {
+  const cells = structuredClone(recorded);
+  for (const agent of AGENTS) {
+    for (const [action, was] of Object.entries(SPLIT)) {
+      cells[`${agent} agent: ${action}`] = structuredClone(
+        cells[`${agent} agent: ${was}`] ?? {},
+      );
+    }
   }
-  expect(got).toEqual(JSON.parse(readFileSync(GOLDEN, "utf8")));
+  // Every team was its workspace's owners' to change, and everyone in it
+  // named its channel.
+  const ofOwners = cells["workspace: team.manage"] ?? {};
+  for (const team of ["managing", "additional"] as const) {
+    cells[`${team} team: team.members.manage`] = { ...ofOwners };
+    cells[`${team} team: team.channel.manage`] = {
+      ...ofOwners,
+      [`${team}_team_manager`]: "ok",
+      [`${team}_team_member`]: "ok",
+    };
+  }
+  return cells;
+}
+
+function change(
+  cells: Cells,
+  at: string,
+  who: Asker,
+  from: string,
+  to: string,
+) {
+  expect([at, who, cells[at]?.[who]]).toEqual([at, who, from]);
+  cells[at] = { ...cells[at], [who]: to };
+}
+
+test("every person is answered as recorded, but for what is written here, for every action in every place", async () => {
+  const before = expected(cellsOf(JSON.parse(readFileSync(GOLDEN, "utf8"))));
+  const after = structuredClone(before);
+  for (const agent of ["assigned", "unpublished"] as const) {
+    for (const who of MEMBERS) {
+      for (const action of MEMBERS_LOSE) {
+        change(after, `${agent} agent: ${action}`, who, "ok", "role");
+      }
+      for (const action of ["binding.manage", "binding.approve"] as const) {
+        change(after, `${agent} agent's channel: ${action}`, who, "ok", "role");
+      }
+    }
+  }
+  for (const team of ["managing", "additional"] as const) {
+    change(
+      after,
+      `${team} team: team.members.manage`,
+      `${team}_team_manager`,
+      "role",
+      "ok",
+    );
+  }
+  const got = cellsOf(await results());
+  expect(got).toEqual(after);
+
+  // Nobody else may do more than before.
+  const wider = Object.entries(got).flatMap(([at, told]) =>
+    ASKERS.filter(
+      (who) => told[who] === "ok" && before[at]?.[who] !== "ok",
+    ).map((who) => `${at}: ${who}`),
+  );
+  expect(wider).toEqual([
+    "managing team: team.members.manage: managing_team_manager",
+    "additional team: team.members.manage: additional_team_manager",
+  ]);
 }, 600_000);

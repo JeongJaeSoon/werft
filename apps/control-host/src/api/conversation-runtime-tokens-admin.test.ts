@@ -26,14 +26,14 @@ import { createConversationRuntimeTokensAdmin } from "./conversation-runtime-tok
 const WORKSPACE = crypto.randomUUID();
 const NOW = new Date("2026-12-16T09:00:00.000Z");
 
-const principal = (role: "admin" | "member"): Principal => ({
+const principal = (role: "owner" | "member"): Principal => ({
   kind: "user",
   id: crypto.randomUUID(),
   workspace_id: WORKSPACE,
   role,
   scopes: [...scopesForRole(role)],
 });
-const signedIn = (role: "admin" | "member" = "admin") =>
+const signedIn = (role: "owner" | "member" = "owner") =>
   callerFor(principal(role), { kind: "web" }, crypto.randomUUID());
 // The admin's own key, with every scope the admin has.
 const apiKey = () =>
@@ -42,7 +42,7 @@ const apiKey = () =>
       kind: "api_key",
       id: crypto.randomUUID(),
       workspace_id: WORKSPACE,
-      scopes: [...scopesForRole("admin")],
+      scopes: [...scopesForRole("owner")],
     } as Principal,
     { kind: "api" },
     crypto.randomUUID(),

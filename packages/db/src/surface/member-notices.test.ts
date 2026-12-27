@@ -91,7 +91,7 @@ type Person = { caller: Caller; id: string; slackUserId: string };
 
 async function someone(
   options: {
-    role?: "admin" | "member";
+    role?: "owner" | "member";
     name?: string;
     locale?: UserLocale;
     /** The Slack team of their linked account; null for none. */
@@ -214,8 +214,8 @@ const about = (to: Person, sourceKey = "test:1"): MemberNoticeInput => ({
 
 test("each event is told to its people once, and not again", async () => {
   await ownApp();
-  const admin = await someone({ role: "admin", name: "Park" });
-  const next = await someone({ role: "admin", name: "Kim" });
+  const admin = await someone({ role: "owner", name: "Park" });
+  const next = await someone({ role: "owner", name: "Kim" });
   const member = await someone();
   await makePrimary(admin);
   await revokeKey(admin, member);
@@ -241,8 +241,8 @@ test("each event is told to its people once, and not again", async () => {
 
 test("an owner the operator set is told, and the one before them; an upgrade tells no one", async () => {
   await ownApp();
-  const before = await someone({ role: "admin", name: "Park" });
-  const after = await someone({ role: "admin", name: "Kim" });
+  const before = await someone({ role: "owner", name: "Park" });
+  const after = await someone({ role: "owner", name: "Kim" });
   await makePrimary(before);
   await db.insert(receipts).values({
     id: randomUUID(),
@@ -280,7 +280,7 @@ test("an owner the operator set is told, and the one before them; an upgrade tel
 test("a way to sign in connected or removed is told to the person whose account it is", async () => {
   await ownApp();
   const to = await someone();
-  await someone({ role: "admin" });
+  await someone({ role: "owner" });
   const methods = createPostgresLoginMethodStore(db);
   const passwordMethodId = randomUUID();
   await db
@@ -378,7 +378,7 @@ test("a way to sign in connected or removed is told to the person whose account 
 
 test("a key revoked by its owner is told to no one, whichever way they did it", async () => {
   await ownApp();
-  const admin = await someone({ role: "admin" });
+  const admin = await someone({ role: "owner" });
   await revokeKey(admin, admin, { byAdmin: false });
   await revokeKey(admin, admin);
   expect(await sendAll()).toEqual([]);
@@ -386,7 +386,7 @@ test("a key revoked by its owner is told to no one, whichever way they did it", 
 });
 
 test("nothing from before the app was installed, or while it was disconnected, is told", async () => {
-  const admin = await someone({ role: "admin" });
+  const admin = await someone({ role: "owner" });
   const member = await someone();
   await revokeKey(admin, member);
   expect(await sendAll()).toEqual([]);
@@ -407,7 +407,7 @@ test("nothing from before the app was installed, or while it was disconnected, i
 
 test("a person with no linked account is skipped, and not told once they link one", async () => {
   await ownApp();
-  const admin = await someone({ role: "admin" });
+  const admin = await someone({ role: "owner" });
   const member = await someone({ linkedIn: null });
   await revokeKey(admin, member);
   expect(await sendAll()).toEqual([]);

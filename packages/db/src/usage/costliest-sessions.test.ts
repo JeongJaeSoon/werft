@@ -52,7 +52,7 @@ beforeAll(async () => {
   await db
     .insert(memberTeams)
     .values({ id: teamId, workspaceId: ws, name: "Search" });
-  const manager = await person(db, ws, "admin");
+  const manager = await person(db, ws, "owner");
   const teammate = await person(db, ws, "member");
   await joinTeam(db, manager, teamId, manager);
   await joinTeam(db, manager, teamId, teammate);

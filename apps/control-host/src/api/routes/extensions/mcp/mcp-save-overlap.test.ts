@@ -60,7 +60,7 @@ beforeAll(async () => {
     await db.insert(schema.users).values({ id, email, displayName: who });
     await db
       .insert(schema.memberships)
-      .values({ workspaceId: WORKSPACE, userId: id, role: "admin" });
+      .values({ workspaceId: WORKSPACE, userId: id, role: "owner" });
     const token = generateWebSessionToken();
     cookies[who] = `${WEB_SESSION_COOKIE_NAME}=${token}`;
     signedIn.set(Buffer.from(hashWebSessionToken(token)).toString("hex"), {
@@ -70,7 +70,7 @@ beforeAll(async () => {
       displayName: who,
       locale: null,
       workspaceId: WORKSPACE,
-      role: "admin",
+      role: "owner",
       expiresAt: new Date(Date.now() + 600_000),
     });
   }

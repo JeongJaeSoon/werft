@@ -202,14 +202,14 @@ async function connected(sessionId: string, secretKey: SecretKey) {
   });
   await db
     .insert(memberships)
-    .values({ workspaceId: TEST_OWNER, userId, role: "admin" });
+    .values({ workspaceId: TEST_OWNER, userId, role: "owner" });
   const admin = callerFor(
     {
       kind: "user",
       id: userId,
       workspace_id: TEST_OWNER,
-      role: "admin",
-      scopes: [...scopesForRole("admin")],
+      role: "owner",
+      scopes: [...scopesForRole("owner")],
     },
     { kind: "web" },
     crypto.randomUUID(),

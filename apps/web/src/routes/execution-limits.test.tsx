@@ -99,7 +99,7 @@ function open(
   const app = renderAt(
     PAGE,
     {
-      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
+      "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
       [`GET ${API}`]: () => json(200, current),
       [`PATCH ${API}`]: async (request) => {
         const saved = Object.entries(
@@ -311,7 +311,7 @@ describe("the page", () => {
   });
 
   test("links to what is running, to the cleaned up sessions and to the programs, for whom may read them", async () => {
-    const self = me(undefined, "admin");
+    const self = me(undefined, "owner");
     open(DEFAULTS, {
       "GET /v1/auth/me": () =>
         json(200, {
@@ -338,7 +338,7 @@ describe("the page", () => {
   });
 
   test("without those rights the two links are not there, and the use is never asked for", async () => {
-    const self = me(undefined, "admin");
+    const self = me(undefined, "owner");
     const { api } = open(DEFAULTS, {
       "GET /v1/auth/me": () =>
         json(200, {

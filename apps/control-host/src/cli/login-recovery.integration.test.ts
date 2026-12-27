@@ -150,7 +150,7 @@ integration("login-recovery on PostgreSQL", () => {
     await db
       .insert(workspaces)
       .values({ id: workspaceId, slug: "recovery", name: "Recovery" });
-    admin = await person("admin");
+    admin = await person("owner");
   }, 60_000);
 
   beforeEach(async () => {
@@ -198,7 +198,7 @@ integration("login-recovery on PostgreSQL", () => {
 
     await close();
     // Another live admin keeps the workspace managed while this one is off.
-    await person("admin", false);
+    await person("owner", false);
     await db
       .update(memberships)
       .set({ disabledAt: sql`clock_timestamp()` })
@@ -377,7 +377,7 @@ integration("login-recovery on PostgreSQL", () => {
     await provider("Broken");
     await close();
     // An owner who only ever came in through the provider.
-    const owner = await person("admin", false);
+    const owner = await person("owner", false);
 
     const { code, line } = await run([
       "reset-password",

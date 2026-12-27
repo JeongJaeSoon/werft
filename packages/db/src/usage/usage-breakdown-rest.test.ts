@@ -94,7 +94,7 @@ describe("usage breakdown by person and team, its first rows and the rest", () =
   async function breakdown(
     by: UsageBreakdownBy,
     extra: { limit?: string; q?: string } = {},
-    caller = person(userIds[0] as string, ws, "admin"),
+    caller = person(userIds[0] as string, ws, "owner"),
     scope: "installation" | "me" = "installation",
   ): Promise<UsageBreakdownResponse> {
     return usageBreakdownResponseSchema.parse(

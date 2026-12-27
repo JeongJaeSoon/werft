@@ -1114,14 +1114,14 @@ describe("a repository the API's import adds, judged as it is added", () => {
       .values({ id: userId, email: "admin@example.com", displayName: "A" });
     await db
       .insert(schema.memberships)
-      .values({ workspaceId, userId, role: "admin" });
+      .values({ workspaceId, userId, role: "owner" });
     admin = callerFor(
       {
         kind: "user",
         id: userId,
         workspace_id: workspaceId,
-        role: "admin",
-        scopes: [...scopesForRole("admin")],
+        role: "owner",
+        scopes: [...scopesForRole("owner")],
       },
       { kind: "web" },
       crypto.randomUUID(),

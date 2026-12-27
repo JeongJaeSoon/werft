@@ -37,9 +37,9 @@ beforeEach(async () => {
   await db
     .insert(workspaces)
     .values({ id: workspaceId, slug: "ws", name: "ws" });
-  issuer = idOf(await person(db, workspaceId, "admin"));
+  issuer = idOf(await person(db, workspaceId, "owner"));
   targets = [];
-  for (const role of ["admin", "admin", "member"] as const) {
+  for (const role of ["owner", "owner", "member"] as const) {
     targets.push(idOf(await person(db, workspaceId, role)));
   }
   password = randomUUID();

@@ -275,7 +275,7 @@ describe("GET /v1/teams/{team_id}", () => {
             user_id: person,
             email: "lead@example.com",
             display_name: "Lead",
-            role: "lead" as const,
+            role: "manager" as const,
             added_by: null,
             added_at: "2026-10-12T00:00:00.000Z",
             disabled_at: null,
@@ -285,7 +285,7 @@ describe("GET /v1/teams/{team_id}", () => {
       {
         ...TEAM_VIEW,
         members: [
-          { user_id: person, display_name: "Lead", role: "lead" as const },
+          { user_id: person, display_name: "Lead", role: "manager" as const },
         ],
       },
     ]) {
@@ -562,15 +562,16 @@ describe("PATCH /v1/teams/{team_id}/members/{user_id}", () => {
       }),
       "PATCH",
       path,
-      { role: "lead" },
+      { role: "manager" },
     );
     expect(changed.status).toBe(200);
-    expect(asked).toEqual([TEAM, USER, { role: "lead" }]);
-    expect((await call(app({}), "PATCH", path, { role: "admin" })).status).toBe(
+    expect(asked).toEqual([TEAM, USER, { role: "manager" }]);
+    expect((await call(app({}), "PATCH", path, { role: "owner" })).status).toBe(
       400,
     );
     expect(
-      (await call(app({}), "PATCH", path, { role: "lead", pad: PAD })).status,
+      (await call(app({}), "PATCH", path, { role: "manager", pad: PAD }))
+        .status,
     ).toBe(413);
     for (const [fail, status] of [
       [forbidden, 403],
@@ -824,8 +825,8 @@ describe("POST /v1/teams/{team_id}/members", () => {
     let asked: unknown;
     const added = await call(
       app({
-        addTeamMember: async (_caller, teamId, userId) => {
-          asked = [teamId, userId];
+        addTeamMember: async (_caller, teamId, member) => {
+          asked = [teamId, member];
           return { team: TEAM_VIEW, receipt_id: RECEIPT };
         },
       }),
@@ -834,7 +835,7 @@ describe("POST /v1/teams/{team_id}/members", () => {
       { user_id: USER },
     );
     expect(added.status).toBe(200);
-    expect(asked).toEqual([TEAM, USER]);
+    expect(asked).toEqual([TEAM, { user_id: USER }]);
     expect(
       (await call(app({}), "POST", path, { user_id: "someone" })).status,
     ).toBe(400);
@@ -1125,7 +1126,7 @@ describe("POST /v1/ownerless-agents/{id}/admins", () => {
         "inactive",
         undefined,
         {
-          reason_code: "team_no_active_member",
+          reason_code: "team_without_manager",
         },
       );
     };

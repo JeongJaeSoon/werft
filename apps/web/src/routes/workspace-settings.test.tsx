@@ -107,7 +107,7 @@ const LINK_APP = {
   },
   agent: null,
 };
-const adminMe = () => me(undefined, "admin");
+const adminMe = () => me(undefined, "owner");
 const withPreflight = (enabled: boolean) => {
   const body = adminMe();
   return {

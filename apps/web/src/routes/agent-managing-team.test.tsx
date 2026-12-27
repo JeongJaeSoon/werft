@@ -39,7 +39,7 @@ const adminsOf = (over: Partial<AgentAdminsView> = {}): AgentAdminsView => ({
   teams: [],
   ...over,
 });
-const myTeams = (role: "lead" | "member" | null) =>
+const myTeams = (role: "manager" | "member" | null) =>
   json(200, {
     items: role === null ? [] : [{ id: TEAM_ID, name: TEAM.name, role }],
     next_cursor: null,
@@ -49,7 +49,7 @@ const myTeams = (role: "lead" | "member" | null) =>
 const leadOfBoth = () =>
   json(200, {
     items: [
-      { id: TEAM_ID, name: TEAM.name, role: "lead" },
+      { id: TEAM_ID, name: TEAM.name, role: "manager" },
       { id: OTHER_TEAM.id, name: OTHER_TEAM.name, role: "member" },
     ],
     next_cursor: null,
@@ -103,7 +103,7 @@ describe("관리자 탭의 담당 팀", () => {
       "GET /v1/my-teams": () =>
         json(200, {
           items: [
-            { id: TEAM_ID, name: TEAM.name, role: "lead" },
+            { id: TEAM_ID, name: TEAM.name, role: "manager" },
             { id: OTHER_TEAM.id, name: OTHER_TEAM.name, role: "member" },
           ],
           next_cursor: null,
@@ -410,7 +410,7 @@ describe("담당 팀 구성원과 바깥 구성원", () => {
     expect(api.calls.filter((c) => c.method !== "GET")).toEqual([]);
   });
 
-  for (const role of ["lead", "member"] as const) {
+  for (const role of ["manager", "member"] as const) {
     test(`담당 팀 구성원은 역할(${role})과 상관없이 같은 화면에서 설정을 고칠 수 있다`, async () => {
       const server = await managedServer();
       renderAt(`${DETAIL}?tab=card`, {

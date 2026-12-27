@@ -348,7 +348,7 @@ describe("POST /v1/sessions validation", () => {
       displayName: "Ada",
       locale: null,
       workspaceId: crypto.randomUUID(),
-      role: "admin",
+      role: "owner",
       expiresAt: new Date(Date.now() + 60_000),
     };
     const identity = {

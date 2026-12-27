@@ -243,7 +243,7 @@ function app(
     blocked?: boolean;
     deleted?: (workspaceId: string, agentId: string) => Promise<boolean>;
     /** Signed in to the console with this role, the cookie path's caller. */
-    console?: "admin" | "member";
+    console?: "owner" | "member";
     /** A route that reads the raw body, so only the ingest limit can refuse it. */
     rawProbe?: string;
   } = {},
@@ -1581,7 +1581,7 @@ describe("an agent save's body carries agents_md up to 256 KiB", () => {
           return { outcome: "created", detail };
         },
       }),
-      { console: "admin" },
+      { console: "owner" },
     );
     const response = await send(
       api,
@@ -1606,7 +1606,7 @@ describe("an agent save's body carries agents_md up to 256 KiB", () => {
           return { outcome: "updated", detail, saved: null };
         },
       }),
-      { console: "admin" },
+      { console: "owner" },
     );
     const full = "a".repeat(REPOSITORY_INSTRUCTIONS_MAX_BYTES);
     const saved = await send(
@@ -1651,7 +1651,7 @@ describe("an agent save's body carries agents_md up to 256 KiB", () => {
         )
       ).status,
     ).toBe(413);
-    const admin = app(store(), { console: "admin" });
+    const admin = app(store(), { console: "owner" });
     for (const other of [`${path}/settings`, `${path}/activate`]) {
       expect(
         (await send(admin, "POST", other, oversized, consoleHeaders)).status,
@@ -1663,7 +1663,7 @@ describe("an agent save's body carries agents_md up to 256 KiB", () => {
     // A handler that reads the raw body answers 200 if ingest let it through,
     // so only the ingest limit can produce the 413 here.
     const probe = "/agents/probe/sub";
-    const admin = app(store(), { console: "admin", rawProbe: probe });
+    const admin = app(store(), { console: "owner", rawProbe: probe });
     for (const method of ["POST", "PATCH"]) {
       const refused = await send(
         admin,

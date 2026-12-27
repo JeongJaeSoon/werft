@@ -88,7 +88,7 @@ async function earlier(): Promise<string> {
 }
 
 async function adminOf(workspaceId: string) {
-  const admin = await person(db, workspaceId, "admin");
+  const admin = await person(db, workspaceId, "owner");
   const team = await newTeam(db, admin);
   await joinTeam(db, admin, team, admin);
   return { admin, team };
@@ -183,7 +183,7 @@ test("[보안] an upgraded installation stays off when a new setup link brings i
   await db.insert(memberships).values({
     workspaceId,
     userId: lost,
-    role: "admin",
+    role: "owner",
     disabledAt: new Date(),
   });
   expect(await setUp()).toBe(workspaceId);
@@ -197,9 +197,9 @@ test("[보안] only an active admin of the workspace changes it", async () => {
     .insert(workspaces)
     .values({ id: elsewhere, slug: "elsewhere", name: "elsewhere" });
   const member = await person(db, workspaceId, "member");
-  const stranger = await person(db, elsewhere, "admin");
-  const left = await person(db, workspaceId, "admin");
-  await person(db, workspaceId, "admin");
+  const stranger = await person(db, elsewhere, "owner");
+  const left = await person(db, workspaceId, "owner");
+  await person(db, workspaceId, "owner");
   await db
     .update(users)
     .set({ disabledAt: new Date() })

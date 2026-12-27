@@ -164,10 +164,10 @@ beforeEach(async () => {
   const signedIn = new Map<string, ResolvedWebSession>();
   const ids = {} as Record<keyof typeof cookies, string>;
   for (const [who, workspaceId, role] of [
-    ["admin", ws.a, "admin"],
+    ["admin", ws.a, "owner"],
     ["agentAdmin", ws.a, "member"],
     ["member", ws.a, "member"],
-    ["adminB", ws.b, "admin"],
+    ["adminB", ws.b, "owner"],
   ] as const) {
     const userId = crypto.randomUUID();
     ids[who] = userId;

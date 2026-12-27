@@ -428,7 +428,7 @@ test("a requester is held by what is stored of the person behind them", async ()
   expect(await held()).toEqual(["unconfirmed", "unconfirmed"]);
   await told(id, "guest");
   expect(await held()).toEqual(["guest", "guest"]);
-  await db.update(schema.memberships).set({ role: "admin" });
+  await db.update(schema.memberships).set({ role: "owner" });
   expect(await held()).toEqual(["guest", "guest"]);
   for (const requester of [
     { kind: "agent", id: userId },
@@ -476,7 +476,7 @@ test("a person of another organization is told apart from a guest, and an admin 
   expect(await held()).toBe("guest");
   await db
     .insert(schema.memberships)
-    .values({ workspaceId: ws, userId, role: "admin" });
+    .values({ workspaceId: ws, userId, role: "owner" });
   expect(await held()).toBe("guest");
   await db.update(slackPeopleKinds).set({ kind: "external" });
   expect(await held()).toBeNull();

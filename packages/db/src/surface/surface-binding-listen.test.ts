@@ -171,7 +171,7 @@ function inputOf(
         kind: "user",
         id: userId,
         workspace_id: workspaceId,
-        role: "admin",
+        role: "owner",
         scopes: [],
       },
       { kind: "web" },

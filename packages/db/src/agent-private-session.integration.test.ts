@@ -313,8 +313,8 @@ integration("private agents on PostgreSQL", () => {
   // one other person.
   async function world() {
     const ws = await workspace();
-    const owner = await person(ws, "admin");
-    const wsAdmin = await person(ws, "admin");
+    const owner = await person(ws, "owner");
+    const wsAdmin = await person(ws, "owner");
     const insider = await person(ws);
     const outsider = await person(ws);
     const { agentId, releaseId, managingTeamId } = await agentRelease(ws);

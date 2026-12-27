@@ -65,10 +65,10 @@ function caller(
     crypto.randomUUID(),
   );
 }
-const admin = () => caller(ws.a, people.admin, "admin");
+const admin = () => caller(ws.a, people.admin, "owner");
 const agentAdmin = () => caller(ws.a, people.agentAdmin, "member");
 const member = () => caller(ws.a, people.member, "member");
-const adminB = () => caller(ws.b, people.adminB, "admin");
+const adminB = () => caller(ws.b, people.adminB, "owner");
 const adminKey = () =>
   callerFor(
     {
@@ -76,7 +76,7 @@ const adminKey = () =>
       id: crypto.randomUUID(),
       owner_id: ws.a,
       workspace_id: ws.a,
-      scopes: [...scopesForRole("admin")],
+      scopes: [...scopesForRole("owner")],
     },
     { kind: "api" },
     crypto.randomUUID(),
@@ -196,10 +196,10 @@ beforeEach(async () => {
   agentsOf.a2 = a2.agentId;
   agentsOf.b1 = b1.agentId;
   for (const [who, workspaceId, role] of [
-    ["admin", ws.a, "admin"],
+    ["admin", ws.a, "owner"],
     ["agentAdmin", ws.a, "member"],
     ["member", ws.a, "member"],
-    ["adminB", ws.b, "admin"],
+    ["adminB", ws.b, "owner"],
   ] as const) {
     people[who] = crypto.randomUUID();
     await db.insert(users).values({

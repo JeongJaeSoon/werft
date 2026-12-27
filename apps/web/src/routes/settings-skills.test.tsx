@@ -246,7 +246,7 @@ describe("승인 대기 표시", () => {
 
   test("관리자에게는 설정 메뉴의 스킬 라이브러리 줄에 승인 대기 수가 보인다", async () => {
     renderAt("/settings/workspace", {
-      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
+      "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
       ...pendingList,
     });
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
@@ -259,7 +259,7 @@ describe("승인 대기 표시", () => {
 
   test("관리자의 홈 할 일에 승인 대기가 보이고 라이브러리로 간다", async () => {
     renderAt("/", {
-      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
+      "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
       ...pendingList,
     });
     const todo = await screen.findByRole("region", { name: /^할 일/ });

@@ -32,10 +32,10 @@ type Row = readonly [
 // The actor is an admin. Columns are change to admin/member, disable, enable.
 const rows = [
   ["self", "live", S, S, S, S],
-  ["admin", "live", U, A, A, U],
-  ["admin", "membership off", M, M, U, A],
-  ["admin", "account off", C, C, A, C],
-  ["admin", "both off", C, C, U, C],
+  ["owner", "live", U, A, A, U],
+  ["owner", "membership off", M, M, U, A],
+  ["owner", "account off", C, C, A, C],
+  ["owner", "both off", C, C, U, C],
   ["member", "live", A, U, A, U],
   ["member", "membership off", M, M, U, A],
   ["member", "account off", C, C, A, C],
@@ -43,7 +43,7 @@ const rows = [
 ] as const satisfies readonly Row[];
 
 const actions: readonly MemberAction[] = [
-  { kind: "change_role", role: "admin" },
+  { kind: "change_role", role: "owner" },
   { kind: "change_role", role: "member" },
   { kind: "disable" },
   { kind: "enable" },
@@ -53,15 +53,15 @@ describe("member policy truth table", () => {
   for (const [subject, state, ...expected] of rows) {
     const name = subject === "self" ? "self" : `${subject} (${state})`;
     test(`admin → ${name}`, () => {
-      const actor = { userId: "actor", role: "admin" } as const;
+      const actor = { userId: "actor", role: "owner" } as const;
       const target = {
         userId: subject === "self" ? "actor" : "target",
         role: subject === "self" ? actor.role : subject,
         ...states[state],
       };
-      const [admin, member, disable, enable] = expected;
+      const [owner, member, disable, enable] = expected;
       expect(memberActions(actor, target)).toEqual({
-        change_role: { admin, member },
+        change_role: { owner, member },
         disable,
         enable,
       });
@@ -72,6 +72,6 @@ describe("member policy truth table", () => {
   }
 
   test("an admin may assign every role", () => {
-    expect(assignableRoles()).toEqual(["admin", "member"]);
+    expect(assignableRoles()).toEqual(["owner", "member"]);
   });
 });

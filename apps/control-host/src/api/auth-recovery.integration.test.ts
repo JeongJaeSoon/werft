@@ -331,7 +331,7 @@ integration("account recovery on PostgreSQL", () => {
         .select()
         .from(memberships)
         .where(eq(memberships.userId, ownerId));
-      expect(membership).toMatchObject({ role: "admin", disabledAt: null });
+      expect(membership).toMatchObject({ role: "owner", disabledAt: null });
       expect(await db.$count(webSessions, isNull(webSessions.revokedAt))).toBe(
         0,
       );
@@ -503,7 +503,7 @@ integration("account recovery on PostgreSQL", () => {
       } else {
         await db
           .update(memberships)
-          .set({ role: "admin" })
+          .set({ role: "owner" })
           .where(eq(memberships.userId, memberId));
       }
       expect((await check()).status).toBe(401);
@@ -798,7 +798,7 @@ integration("account recovery on PostgreSQL", () => {
       .where(eq(memberships.userId, body.user_id));
     expect(membership).toMatchObject({
       workspaceId: workspace.id,
-      role: "admin",
+      role: "owner",
     });
     // The disabled admin stays disabled; recovery does not resurrect it.
     const [old] = await db.select().from(users).where(eq(users.id, ownerId));
@@ -822,7 +822,7 @@ integration("account recovery on PostgreSQL", () => {
 
     await db
       .update(memberships)
-      .set({ role: "admin" })
+      .set({ role: "owner" })
       .where(eq(memberships.userId, memberId));
     expect(
       (await first.issue(ownerCookie, workspace.id, memberId)).status,
@@ -835,7 +835,7 @@ integration("account recovery on PostgreSQL", () => {
       ownerId: workspace.id,
       targetRef: { user_id: memberId, workspace_id: workspace.id },
       status: "succeeded",
-      result: { target_role: "admin" },
+      result: { target_role: "owner" },
       actor: {
         principal: { kind: "user", id: ownerId },
         actor_user_id: ownerId,
@@ -853,7 +853,7 @@ integration("account recovery on PostgreSQL", () => {
       .values({ id: elsewhere, slug: "elsewhere", name: "Elsewhere" });
     await db
       .insert(memberships)
-      .values({ workspaceId: elsewhere, userId: memberId, role: "admin" });
+      .values({ workspaceId: elsewhere, userId: memberId, role: "owner" });
     expect(
       (await first.issue(ownerCookie, workspace.id, memberId)).status,
     ).toBe(403);
@@ -911,7 +911,7 @@ integration("account recovery on PostgreSQL", () => {
         if (loss === "is demoted") {
           await db
             .update(memberships)
-            .set({ role: live ? "admin" : "member" })
+            .set({ role: live ? "owner" : "member" })
             .where(eq(memberships.userId, ownerId));
         } else if (loss === "has the membership disabled") {
           await db
@@ -971,7 +971,7 @@ integration("account recovery on PostgreSQL", () => {
       .values({ id: elsewhere, slug: "elsewhere", name: "Elsewhere" });
     await db
       .insert(memberships)
-      .values({ workspaceId: elsewhere, userId: memberId, role: "admin" });
+      .values({ workspaceId: elsewhere, userId: memberId, role: "owner" });
     const refused = await first.json("/v1/auth/password-reset", {
       token,
       password: NEW_PASSWORD,
@@ -992,7 +992,7 @@ integration("account recovery on PostgreSQL", () => {
     );
     await db
       .update(memberships)
-      .set({ role: "admin" })
+      .set({ role: "owner" })
       .where(eq(memberships.userId, memberId));
     const reset = await first.json("/v1/auth/password-reset", {
       token,

@@ -418,9 +418,9 @@ describe("an account that cannot be told", () => {
       expect(await member.policy.slackAccountOf?.(member.subject())).toBe(
         kind === "member" ? null : kind,
       );
-      const admin = world({ kind, role: "admin" });
+      const admin = world({ kind, role: "owner" });
       expect(await admin.start()).toBe("ok");
-      expect(await open({ kind, role: "admin" })).toEqual(EVERY);
+      expect(await open({ kind, role: "owner" })).toEqual(EVERY);
       expect(await admin.policy.slackAccountOf?.(admin.subject())).toBeNull();
     }
   });
@@ -434,7 +434,7 @@ describe("an account that cannot be told", () => {
   });
 
   test("an admin known to be a guest is held as one, and is told no account failed", async () => {
-    const admin = world({ role: "admin" });
+    const admin = world({ role: "owner" });
     expect(await admin.start()).toBe("guest_disabled");
     expect(await admin.policy.slackAccountOf?.(admin.subject())).toBeNull();
   });
@@ -450,7 +450,7 @@ describe("an account of another organization", () => {
         enabled ? ["joined", "private", "dm"] : [],
       );
       expect(await member.policy.slackAccountOf?.(member.subject())).toBeNull();
-      const role = "admin";
+      const role = "owner";
       expect(await world({ kind, enabled, role }).start()).toBe("ok");
       expect(await open({ kind, enabled, role })).toEqual(EVERY);
     }
@@ -570,7 +570,7 @@ describe("an approval, by whose work the session is", () => {
     );
 
   test("is refused ahead of the presser's rights, on the web and on Slack alike", async () => {
-    for (const role of ["member", "admin"] as const) {
+    for (const role of ["member", "owner"] as const) {
       const others = { role, alone: false };
       expect(await press(others)).toBe("member_approval_only");
       expect(await press(others, card, slack("guest", "C0JOINED"))).toBe(
@@ -601,7 +601,7 @@ describe("an approval, by whose work the session is", () => {
 
   test("is refused by what the presser's linked account says, whatever their role", async () => {
     for (const told of outside) {
-      for (const role of ["member", "admin"] as const) {
+      for (const role of ["member", "owner"] as const) {
         const others = { ...told, role, alone: false };
         expect(await press(others)).toBe("member_approval_only");
         expect(await press(others, {})).toBe("member_approval_only");
@@ -623,7 +623,7 @@ describe("an approval, by whose work the session is", () => {
           lasting,
           requestId: "r",
         });
-      for (const role of ["member", "admin"] as const) {
+      for (const role of ["member", "owner"] as const) {
         for (const kind of ["member", "unconfirmed"] as const) {
           expect(await again({ kind, role }, true)).toBe("allowed");
         }
@@ -638,7 +638,7 @@ describe("an approval, by whose work the session is", () => {
 
   test("an event of now is judged alike in a channel and a direct message, by what it says", async () => {
     for (const told of [{ kind: "guest" }, ...outside] as const) {
-      for (const role of ["member", "admin"] as const) {
+      for (const role of ["member", "owner"] as const) {
         for (const enabled of [false, true]) {
           for (const at of [JOINED, DM]) {
             const judged = async (
@@ -675,7 +675,7 @@ describe("an approval, by whose work the session is", () => {
   });
 
   test("the list offers no request it would refuse", async () => {
-    const { policy, subject } = world({ ...outside[0], role: "admin" });
+    const { policy, subject } = world({ ...outside[0], role: "owner" });
     // Asked one at a time, by the same decision a press gets.
     expect(
       await policy.answerableAmong?.(subject(), WORKSPACE, [
@@ -686,7 +686,7 @@ describe("an approval, by whose work the session is", () => {
 
   test("a question is answered on the web by who asked for all of the work", async () => {
     for (const told of outside) {
-      for (const role of ["member", "admin"] as const) {
+      for (const role of ["member", "owner"] as const) {
         const asked = { ...told, role, asks: "question" } as const;
         expect(await press({ ...asked, mine: true })).toBe("ok");
         expect(await press({ ...asked, mine: false })).toBe("role");
@@ -728,10 +728,10 @@ describe("an approval, by whose work the session is", () => {
   });
 
   test("is judged so with no card too, as for a pull request", async () => {
-    expect(await press({ role: "admin", alone: false }, {})).toBe(
+    expect(await press({ role: "owner", alone: false }, {})).toBe(
       "member_approval_only",
     );
-    expect(await press({ role: "admin" }, {})).toBe("ok");
+    expect(await press({ role: "owner" }, {})).toBe("ok");
   });
 
   test("what is written to GitHub is judged so too, by key and signed in alike", async () => {
@@ -744,7 +744,7 @@ describe("an approval, by whose work the session is", () => {
       );
     const write = { github_write: true } as const;
     for (const key of [true, false]) {
-      for (const role of ["member", "admin"] as const) {
+      for (const role of ["member", "owner"] as const) {
         for (const told of [{ kind: "guest" }, ...outside] as const) {
           const others = { ...told, key, role, alone: false };
           expect(await submit(others, write)).toBe("member_approval_only");
@@ -803,7 +803,7 @@ describe("an answer to a public channel's work in a code channel", () => {
   const [IN, OUT, UNTOLD] = ["C0PRIVATE", "C0ELSEWHERE", "C0UNKNOWN"];
 
   test("is a member's to give from anywhere", async () => {
-    for (const role of ["member", "admin"] as const) {
+    for (const role of ["member", "owner"] as const) {
       for (const moved of [IN, OUT, UNTOLD]) {
         for (const from of PUBLICS) {
           expect(await answer({ kind: "member", role, moved }, from)).toBe(
@@ -823,7 +823,7 @@ describe("an answer to a public channel's work in a code channel", () => {
 
   test("is anyone else's only while known to be in both channels", async () => {
     for (const told of others) {
-      for (const role of ["member", "admin"] as const) {
+      for (const role of ["member", "owner"] as const) {
         const by = { ...told, role };
         expect(await answer({ ...by, moved: IN })).toBe("ok");
         for (const moved of [OUT, UNTOLD]) {
@@ -848,7 +848,7 @@ describe("an answer to a public channel's work in a code channel", () => {
     for (const told of others) {
       const { policy, subject } = world({
         ...told,
-        role: "admin",
+        role: "owner",
         enabled: true,
         moved: OUT,
       });

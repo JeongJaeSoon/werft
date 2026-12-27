@@ -530,7 +530,7 @@ describe("the banner for a Slack app that cannot tell who is in its channels", (
 describe("the banner for checkpoints a test installation gave up at start", () => {
   for (const [role, signedInAs] of [
     ["owner", me()],
-    ["admin", me(undefined, "admin")],
+    ["admin", me(undefined, "owner")],
   ] as const) {
     for (const path of ["/", "/agents", "/account"]) {
       test(`an ${role} sees it at the top of ${path}, counting the sessions of every start`, async () => {
@@ -755,7 +755,7 @@ describe("the note for an installation without a disk quota", () => {
 
   for (const [role, signedInAs] of [
     ["owner", me()],
-    ["admin", me(undefined, "admin")],
+    ["admin", me(undefined, "owner")],
   ] as const) {
     for (const [profile, text] of [
       ["test", TEST_MODE],

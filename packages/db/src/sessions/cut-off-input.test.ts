@@ -592,7 +592,7 @@ describe("a cut-off routine's run", () => {
   async function memberSends(sessionId: string, message: string) {
     const workspaceId = await workspaceOf(sessionId);
     const member = {
-      ...(await person(db, workspaceId, "admin")),
+      ...(await person(db, workspaceId, "owner")),
       ownerId: OWNER.ownerId,
     };
     await send(sessionId, message, member);
@@ -764,7 +764,7 @@ describe("a cut-off input whose message was edited", () => {
       .set({ workspaceId })
       .where(eq(sessions.id, sessionId));
     asker = {
-      ...(await person(db, workspaceId, "admin")),
+      ...(await person(db, workspaceId, "owner")),
       ownerId: OWNER.ownerId,
     };
     await sourceOfFirstTurn(sessionId, PLACE);

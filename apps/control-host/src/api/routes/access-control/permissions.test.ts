@@ -75,7 +75,7 @@ const readExport = `${path}/export?format=yaml`;
 function request(
   url: string,
   body?: unknown,
-  role: "admin" | "member" = "admin",
+  role: "owner" | "member" = "owner",
 ) {
   return app.request(url, {
     method: body === undefined ? "GET" : url === preview ? "POST" : "PUT",

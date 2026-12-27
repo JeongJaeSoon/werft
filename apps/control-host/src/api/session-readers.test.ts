@@ -45,7 +45,7 @@ const unstarted = randomUUID();
 const COST = "5.125000";
 const JUDGE_COST = 0.000321;
 const WHO = {
-  admin: { role: "admin", told: true },
+  admin: { role: "owner", told: true },
   agentAdmin: { role: "member", told: true },
   teammate: { role: "member", told: true },
   starter: { role: "member", told: true },

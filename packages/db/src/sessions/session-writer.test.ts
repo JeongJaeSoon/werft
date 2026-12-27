@@ -79,7 +79,7 @@ afterAll(async () => {
 beforeEach(async () => {
   workspaceId = randomUUID();
   releaseId = await fixtureRelease(db, workspaceId);
-  admin = await person(db, workspaceId, "admin");
+  admin = await person(db, workspaceId, "owner");
   starter = await person(db, workspaceId, "member");
   await joinFixtureTeam(db, workspaceId, idOf(starter));
   member = await person(db, workspaceId, "member");
@@ -226,7 +226,7 @@ const unshare = (scope = "private") =>
     .where(eq(sessionShares.sessionId, sessionId));
 async function demote(who: Caller) {
   // A workspace keeps one administrator.
-  await person(db, workspaceId, "admin");
+  await person(db, workspaceId, "owner");
   await db
     .update(memberships)
     .set({ role: "member" })

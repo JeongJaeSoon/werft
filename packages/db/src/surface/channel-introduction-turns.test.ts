@@ -415,7 +415,7 @@ describe("an introduction's turn and post", () => {
       const w = await world();
       const { placed, turn } = await woken(w);
       await decided(turn.turnId, placed.topicId, "introduce");
-      const principal = await person(db, w.workspaceId, "admin");
+      const principal = await person(db, w.workspaceId, "owner");
       const by = { principal, workspaceId: w.workspaceId, reason: "a leak" };
       if (kind === "agent") {
         const stops = createPostgresAgentEmergencyStopStore(db);

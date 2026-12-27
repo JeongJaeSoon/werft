@@ -145,7 +145,7 @@ beforeAll(async () => {
     { id: ours, workspaceId: ws, name: "Ours" },
     { id: theirs, workspaceId: ws, name: "Theirs" },
   ]);
-  const manager = await person(db, ws, "admin");
+  const manager = await person(db, ws, "owner");
   const mine = await person(db, ws, "member");
   await joinTeam(db, manager, ours, manager);
   await joinTeam(db, manager, theirs, manager);

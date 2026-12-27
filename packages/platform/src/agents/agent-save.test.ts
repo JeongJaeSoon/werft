@@ -256,7 +256,7 @@ const caller = callerFor(
     kind: "user",
     id: OWNER,
     workspace_id: WORKSPACE,
-    role: "admin",
+    role: "owner",
     scopes: ["sessions:read", "sessions:write"],
   },
   { kind: "api" },

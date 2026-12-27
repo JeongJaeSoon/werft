@@ -207,7 +207,7 @@ describe("a giver that is over", () => {
 
 describe("an emergency stop", () => {
   const stopAgent = async (agentId: string) => {
-    const admin = await person(db, world.workspaceId, "admin");
+    const admin = await person(db, world.workspaceId, "owner");
     return createPostgresAgentEmergencyStopStore(db).stop({
       principal: admin,
       workspaceId: world.workspaceId,
@@ -254,7 +254,7 @@ describe("an emergency stop", () => {
     const elsewhere = await working();
     world = await handoffWorld(db);
     const { id, sessionId } = await working();
-    const admin = await person(db, world.workspaceId, "admin");
+    const admin = await person(db, world.workspaceId, "owner");
     await createPostgresWorkspaceEmergencyStopStore(db).stop({
       principal: admin,
       workspaceId: world.workspaceId,
@@ -270,7 +270,7 @@ describe("an emergency stop", () => {
 
 describe("a deleted agent", () => {
   const remove = async (agentId: string) => {
-    const admin = await person(db, world.workspaceId, "admin");
+    const admin = await person(db, world.workspaceId, "owner");
     const { outcome } = await createPostgresAgentStore(db).archive({
       principal: admin,
       workspaceId: world.workspaceId,

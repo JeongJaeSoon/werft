@@ -471,7 +471,7 @@ describe(`the memory access a turn is handed out with (${ENGINE})`, () => {
     await db.insert(schema.memberships).values({
       workspaceId: worker.workspaceId,
       userId: adminId,
-      role: "admin",
+      role: "owner",
     });
     const setCeiling = (access: MemoryAccess) =>
       createPostgresMemoryAccessStore(db).setCeiling({

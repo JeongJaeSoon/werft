@@ -256,7 +256,7 @@ integration("secret values on PostgreSQL", () => {
     const store = createPostgresSecretStore(db, key);
     const workspaceId = await workspace();
     const slot = configToken(workspaceId);
-    const owner = await person(workspaceId, "admin");
+    const owner = await person(workspaceId, "owner");
     const value = fakeToken();
     const put = await store.put(slot, value, { audit: owner.audit });
     expect(put).toMatchObject({
@@ -265,7 +265,7 @@ integration("secret values on PostgreSQL", () => {
         updatedBy: { userId: owner.userId, displayName: "admin person" },
       },
     });
-    const admin = await person(workspaceId, "admin");
+    const admin = await person(workspaceId, "owner");
     expect(await store.delete(slot, { audit: admin.audit })).toEqual({
       outcome: "deleted",
       last4: value.slice(-4),
@@ -319,9 +319,9 @@ integration("secret values on PostgreSQL", () => {
     expect(await store.put(slot, fakeToken(), { audit: member.audit })).toEqual(
       { outcome: "outranked" },
     );
-    const disabled = await person(workspaceId, "admin");
+    const disabled = await person(workspaceId, "owner");
     // Keeps the workspace with a live admin once `disabled` is disabled.
-    await person(workspaceId, "admin");
+    await person(workspaceId, "owner");
     await db
       .update(memberships)
       .set({ disabledAt: new Date() })

@@ -270,7 +270,7 @@ function documentedFields(): string[] {
 
 const sink = new MemoryLogSink();
 const web = fakeWebSessions(id());
-const cookie = web.cookieFor("admin");
+const cookie = web.cookieFor("owner");
 const conversationReads: unknown[] = [];
 const app = createApiApp({
   identity: web.identity,

@@ -66,7 +66,7 @@ const adminKey = (): Caller =>
       id: randomUUID(),
       owner_id: workspaceId,
       workspace_id: workspaceId,
-      scopes: [...scopesForRole("admin")],
+      scopes: [...scopesForRole("owner")],
     },
     { kind: "api" },
     randomUUID(),
@@ -80,11 +80,11 @@ beforeAll(async () => {
     "INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, 'ws')",
     [workspaceId, `ws-${workspaceId.slice(0, 8)}`],
   );
-  await person(people.admin, "admin");
+  await person(people.admin, "owner");
   await person(people.agentAdmin, "member");
   await person(people.teamMember, "member");
   await person(people.otherTeamMember, "member");
-  await person(people.disabled, "admin", true);
+  await person(people.disabled, "owner", true);
   agentId = await fixtureAgent(
     db,
     {
@@ -103,7 +103,7 @@ beforeAll(async () => {
     [otherTeam, workspaceId],
   );
   await client.query(
-    "INSERT INTO member_team_members (id, workspace_id, team_id, user_id) VALUES ($1, $2, $3, $4)",
+    "INSERT INTO member_team_members (id, workspace_id, team_id, user_id, role) VALUES ($1, $2, $3, $4, 'manager')",
     [randomUUID(), workspaceId, otherTeam, people.otherTeamMember],
   );
   await client.query(
@@ -147,7 +147,7 @@ async function refusal(work: Promise<unknown>) {
 
 describe("who reads and changes an agent's speaking first", () => {
   const ALLOWED = {
-    "a workspace admin": web(people.admin, "admin"),
+    "a workspace admin": web(people.admin, "owner"),
     "an admin of the agent": web(people.agentAdmin, "member"),
     "a member of the managing team": web(people.teamMember, "member"),
   };
@@ -158,7 +158,7 @@ describe("who reads and changes an agent's speaking first", () => {
       web(people.otherTeamMember, "member"),
       "NOT_FOUND",
     ],
-    ["a disabled account", web(people.disabled, "admin"), "FORBIDDEN"],
+    ["a disabled account", web(people.disabled, "owner"), "FORBIDDEN"],
     ["an API key", adminKey(), "FORBIDDEN"],
   ];
 
@@ -200,7 +200,7 @@ describe("who reads and changes an agent's speaking first", () => {
 
   test("an agent of another workspace is not found", async () => {
     expect(
-      await refusal(service.read(web(people.admin, "admin"), randomUUID())),
+      await refusal(service.read(web(people.admin, "owner"), randomUUID())),
     ).toMatchObject({ code: "NOT_FOUND" });
   });
 });
@@ -212,7 +212,7 @@ describe("what a reader is told", () => {
       [agentId],
     );
     await client.query("DELETE FROM conversation_runtime_reports");
-    const admin = web(people.admin, "admin");
+    const admin = web(people.admin, "owner");
 
     expect(await service.read(admin, agentId)).toEqual({
       state: "off",
@@ -234,7 +234,7 @@ describe("what a reader is told", () => {
       [agentId],
     );
     expect(
-      await service.read(web(people.admin, "admin"), agentId),
+      await service.read(web(people.admin, "owner"), agentId),
     ).toMatchObject({
       state: "listening",
       listening_until: "2026-12-23T05:10:00.000Z",

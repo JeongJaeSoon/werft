@@ -304,7 +304,7 @@ async function seeded(
   });
   await db
     .insert(schema.memberships)
-    .values({ workspaceId, userId, role: "admin" });
+    .values({ workspaceId, userId, role: "owner" });
   const agentId = randomUUID();
   await fixtureAgent(db, {
     id: agentId,
@@ -749,7 +749,7 @@ describe("the built-in github MCP server on stored rows", () => {
             kind: "user",
             id: giver,
             workspace_id: owner?.ownerId,
-            role: "admin",
+            role: "owner",
             scopes: [...SESSION_SCOPE_VALUES],
           },
           actor_user_id: giver,
@@ -922,7 +922,7 @@ describe("the built-in github MCP server on stored rows", () => {
       await db.insert(schema.memberships).values({
         workspaceId: left?.workspaceId ?? "",
         userId: stays,
-        role: "admin",
+        role: "owner",
       });
       await db
         .delete(schema.memberships)
@@ -1069,7 +1069,7 @@ describe("the built-in github MCP server on stored rows", () => {
       });
       await db
         .insert(schema.memberships)
-        .values({ workspaceId, userId: giver, role: "admin" });
+        .values({ workspaceId, userId: giver, role: "owner" });
       return { workspaceId, giver };
     };
     for (const [what, change] of gone) {
@@ -2628,7 +2628,7 @@ describe("a session's pull requests, on stored rows and a fake GitHub", () => {
     await db.insert(schema.memberships).values({
       workspaceId: member.workspaceId,
       userId: otherAdmin,
-      role: "admin",
+      role: "owner",
     });
     const [app] = Object.values(catalog.repositories);
     if (app === undefined) throw new Error("no repository");

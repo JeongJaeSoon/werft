@@ -68,7 +68,7 @@ async function world() {
 
   /** A live member of the workspace with `role`, on the managing team when `team`. */
   async function person(
-    role: "member" | "admin" = "member",
+    role: "member" | "owner" = "member",
     team = false,
   ): Promise<string> {
     const userId = randomUUID();
@@ -230,7 +230,7 @@ describe("open task proposals across agents", () => {
   test("a workspace admin off the managing team lists it", async () => {
     const w = await world();
     const { proposalId } = await w.propose();
-    const admin = await w.person("admin");
+    const admin = await w.person("owner");
 
     expect(ids(await w.list(admin))).toEqual([proposalId]);
   });
@@ -270,7 +270,7 @@ describe("open task proposals across agents", () => {
   test("one in a channel the reader may not see is no line of the list nor theirs to skip, their agent's admin or not; its agent is still asked about", async () => {
     const w = await world();
     const { proposalId } = await w.propose();
-    const admin = await w.person("admin");
+    const admin = await w.person("owner");
     const member = await w.person("member", true);
     for (const userId of [admin, member]) {
       const away = w.viewerOf(userId, []);
@@ -292,7 +292,7 @@ describe("open task proposals across agents", () => {
       }),
     ).toEqual([]);
     // An owner from before workspaces has no id of that shape.
-    const userId = await w.person("admin");
+    const userId = await w.person("owner");
     expect(
       await store().openAgentIds({ workspaceId: "local", userId }),
     ).toEqual([]);
@@ -309,7 +309,7 @@ describe("open task proposals across agents", () => {
     const there = await world();
     const mine = await here.propose();
     await there.propose();
-    const admin = await here.person("admin");
+    const admin = await here.person("owner");
 
     expect(ids(await here.list(admin))).toEqual([mine.proposalId]);
     expect(
@@ -353,7 +353,7 @@ describe("open task proposals across agents", () => {
     const w = await world();
     await w.propose();
     const member = await w.person("member", true);
-    const admin = await w.person("admin");
+    const admin = await w.person("owner");
     await db.execute(sql`
       UPDATE agents SET status = 'archived', deleted_at = now(),
         deleted_by = ${admin}::uuid
@@ -390,7 +390,7 @@ describe("open task proposals across agents", () => {
   test("narrowed to one agent, it lists that agent's proposals and none of another's", async () => {
     const w = await world();
     const { proposalId } = await w.propose();
-    const admin = await w.person("admin");
+    const admin = await w.person("owner");
     const page = (agentId: string) =>
       store().openPage({
         workspaceId: w.workspaceId,
@@ -458,7 +458,7 @@ describe("skipping an open task proposal in one's own list", () => {
       agentId: w.agentId,
       userId: own,
     });
-    const admin = await w.person("admin");
+    const admin = await w.person("owner");
 
     expect(await w.skip(own, proposalId)).toBe(true);
     expect(await w.skip(admin, proposalId)).toBe(true);
@@ -530,7 +530,7 @@ describe("skipping an open task proposal in one's own list", () => {
     const here = await world();
     const there = await world();
     const theirs = await there.propose();
-    const admin = await here.person("admin");
+    const admin = await here.person("owner");
 
     expect(await here.skip(admin, theirs.proposalId)).toBe(false);
     expect(await skipRows({ workspaceId: here.workspaceId })).toEqual([]);

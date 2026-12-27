@@ -37,7 +37,7 @@ describe("how agents read Slack channels", () => {
     const { api } = renderAt(SLACK, {
       ...reads,
       "GET /v1/auth/me": () => {
-        const admin = me(undefined, "admin");
+        const admin = me(undefined, "owner");
         return json(200, {
           ...admin,
           workspace: admin.workspace && {
@@ -82,7 +82,7 @@ describe("how agents read Slack channels", () => {
   test("a number out of bounds is said at its field and not sent", async () => {
     const { api } = renderAt(SLACK, {
       ...reads,
-      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
+      "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
     });
     const user = await setupUser();
     const within_ = await section();
@@ -115,7 +115,7 @@ describe("how agents read Slack channels", () => {
     const { api } = renderAt(SLACK, {
       ...reads,
       "GET /v1/auth/me": () => {
-        const admin = me(undefined, "admin");
+        const admin = me(undefined, "owner");
         return json(200, {
           ...admin,
           workspace: admin.workspace && {

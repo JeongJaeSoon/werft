@@ -39,7 +39,7 @@ import {
 import { reauthMethod } from "./reauth.ts";
 
 type Person = {
-  role?: "admin" | "member";
+  role?: "owner" | "admin" | "member";
   membershipOff?: boolean;
   accountOff?: boolean;
   joinedDaysAgo?: number;
@@ -60,7 +60,7 @@ async function newPerson(
     [
       workspaceId,
       id,
-      person.role ?? "admin",
+      person.role ?? "owner",
       person.membershipOff ? new Date() : null,
       person.joinedDaysAgo ?? 0,
     ],
@@ -109,7 +109,7 @@ describe("the primary owner column", () => {
     ];
     for (const write of writes) {
       await expect(client.query(write, [owner])).rejects.toThrow(
-        /primary owner would no longer be a live admin/,
+        /primary owner would no longer be a live owner/,
       );
     }
     for (const person of [
@@ -119,7 +119,7 @@ describe("the primary owner column", () => {
     ]) {
       const other = await newPerson(client, workspaceId, person);
       await expect(name(client, workspaceId, other)).rejects.toThrow(
-        /primary owner would no longer be a live admin/,
+        /primary owner would no longer be a live owner/,
       );
     }
     // Checked at commit: the name moves and the old owner steps down at once.
@@ -189,20 +189,31 @@ describe("the upgrade that adds the primary owner", () => {
   test("start value picks the bootstrap admin, else the oldest live admin, else none", async () => {
     // The last recovery's account, over the older bootstrap and join dates.
     const recovered = await newWorkspace(client);
-    const first = await newPerson(client, recovered, { joinedDaysAgo: 9 });
-    const last = await newPerson(client, recovered);
+    const first = await newPerson(client, recovered, {
+      role: "admin",
+      joinedDaysAgo: 9,
+    });
+    const last = await newPerson(client, recovered, { role: "admin" });
     await receipt(recovered, "bootstrap_owner", first, 9);
     await receipt(recovered, "recover_admin", last, 1);
     // That account is off: the oldest live admin.
     const gone = await newWorkspace(client);
     const booted = await newPerson(client, gone, {
+      role: "admin",
       accountOff: true,
       joinedDaysAgo: 9,
     });
-    await newPerson(client, gone, { membershipOff: true, joinedDaysAgo: 8 });
+    await newPerson(client, gone, {
+      role: "admin",
+      membershipOff: true,
+      joinedDaysAgo: 8,
+    });
     await newPerson(client, gone, { role: "member", joinedDaysAgo: 7 });
-    const oldest = await newPerson(client, gone, { joinedDaysAgo: 5 });
-    await newPerson(client, gone);
+    const oldest = await newPerson(client, gone, {
+      role: "admin",
+      joinedDaysAgo: 5,
+    });
+    await newPerson(client, gone, { role: "admin" });
     await receipt(gone, "bootstrap_admin", booted, 9);
     // No live admin at all.
     const nobody = await newWorkspace(client);
@@ -239,8 +250,8 @@ describe("member writes on the primary owner", () => {
     await db
       .insert(workspaces)
       .values({ id: workspaceId, slug: "ws", name: "ws" });
-    const owner = await person(db, workspaceId, "admin");
-    const admin = await person(db, workspaceId, "admin");
+    const owner = await person(db, workspaceId, "owner");
+    const admin = await person(db, workspaceId, "owner");
     await name(client, workspaceId, idOf(owner));
     const actor = acting(admin);
     const members = createPostgresMemberStore(db);
@@ -294,8 +305,8 @@ describe("member writes on the primary owner", () => {
     await db
       .insert(workspaces)
       .values({ id: workspaceId, slug: "ws", name: "ws" });
-    const admin = idOf(await person(db, workspaceId, "admin"));
-    const owner = idOf(await person(db, workspaceId, "admin"));
+    const admin = idOf(await person(db, workspaceId, "owner"));
+    const owner = idOf(await person(db, workspaceId, "owner"));
     const issuerPasswordHash = randomUUID();
     await client.query(
       "UPDATE users SET password_hash = $1 WHERE id IN ($2, $3)",
@@ -349,8 +360,8 @@ describe("member writes on the primary owner", () => {
     await db
       .insert(workspaces)
       .values({ id: workspaceId, slug: "ws", name: "ws" });
-    const owner = await person(db, workspaceId, "admin");
-    const admin = await person(db, workspaceId, "admin");
+    const owner = await person(db, workspaceId, "owner");
+    const admin = await person(db, workspaceId, "owner");
     await name(client, workspaceId, idOf(owner));
 
     const reader = createDatabaseIdentityReader(db);
@@ -487,7 +498,7 @@ describe("transfer", () => {
       "SELECT role FROM memberships WHERE user_id = $1 AND disabled_at IS NULL",
       [owner],
     );
-    expect(roles.rows).toEqual([{ role: "admin" }]);
+    expect(roles.rows).toEqual([{ role: "owner" }]);
     const [receipt] = await db
       .select({ ownerId: receipts.ownerId, result: receipts.result })
       .from(receipts)
@@ -722,7 +733,7 @@ describe("audit retention", () => {
             kind: "user",
             id: userId,
             workspace_id: workspaceId,
-            role: "admin",
+            role: "owner",
             scopes: [],
           },
           { kind: "web" },
@@ -747,21 +758,21 @@ describe("reset link verdict", () => {
     const verdict = (roles: ReturnType<typeof row>[]) =>
       resetVerdictOn(roles, "issuer", { userId: "target", workspaceId }, false);
     expect(
-      verdict([row("issuer", "admin"), row("target", "admin")]),
+      verdict([row("issuer", "owner"), row("target", "owner")]),
     ).toBeNull();
     // Another person's role, or the issuer's elsewhere, lends nothing.
     expect(
       verdict([
-        row("target", "admin"),
-        row("issuer", "admin", "there"),
-        row("other", "admin"),
+        row("target", "owner"),
+        row("issuer", "owner", "there"),
+        row("other", "owner"),
       ]),
     ).toBe("issuer");
     expect(
-      verdict([row("issuer", "admin"), row("target", "admin", "there")]),
+      verdict([row("issuer", "owner"), row("target", "owner", "there")]),
     ).toBe("target");
     expect(
-      verdict([row("issuer", "admin"), row("other", "admin", "there")]),
+      verdict([row("issuer", "owner"), row("other", "owner", "there")]),
     ).toBeNull();
   });
 });

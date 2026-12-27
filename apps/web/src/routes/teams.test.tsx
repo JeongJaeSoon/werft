@@ -71,7 +71,7 @@ const owner: MemberView = {
   user_id: USER_ID,
   email: "owner@example.com",
   display_name: "Owner",
-  role: "admin",
+  role: "owner",
 };
 
 const people = new Map([owner, mate].map((m) => [m.user_id, m]));
@@ -1081,7 +1081,7 @@ describe("팀 화면", () => {
         apiError(403, "FORBIDDEN", "This principal does not hold team.manage"),
       "GET /v1/my-teams?limit=100": () =>
         json(200, {
-          items: [{ id: TEAM_ID, name: "결제팀", role: "lead" }],
+          items: [{ id: TEAM_ID, name: "결제팀", role: "manager" }],
           next_cursor: "c2",
         }),
       "GET /v1/my-teams?cursor=c2&limit=100": () =>
@@ -1532,15 +1532,15 @@ describe("팀 화면", () => {
         "Mate님의 팀 역할을 바꿨습니다. 지금 역할은 리드입니다.",
       ),
     );
-    expect(rolePatches(api).map((c) => c.body)).toEqual([{ role: "lead" }]);
+    expect(rolePatches(api).map((c) => c.body)).toEqual([{ role: "manager" }]);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(server.team?.members[0]?.role).toBe("lead");
+    expect(server.team?.members[0]?.role).toBe("manager");
     await waitFor(async () => expect(await roleBadge()).toBe("리드"));
   });
 
   test("리드를 구성원으로 내리는 일은 확인 없이 바로 적용된다", async () => {
     const server = teamServer({
-      members: [{ ...mateMember, role: "lead" }],
+      members: [{ ...mateMember, role: "manager" }],
     });
     const { api } = renderAt(`/members/teams/${TEAM_ID}`, server.routes);
     const user = await setupUser();
@@ -1590,7 +1590,7 @@ describe("팀 화면", () => {
   test("한 행의 역할을 바꾸는 동안 다른 행의 ⋯ 메뉴도 잠긴다", async () => {
     const server = teamServer({
       members: [
-        { ...mateMember, role: "lead" },
+        { ...mateMember, role: "manager" },
         {
           ...mateMember,
           user_id: USER_ID,
@@ -1967,7 +1967,7 @@ describe("팀 화면", () => {
         apiError(403, "FORBIDDEN", "This principal does not hold team.manage"),
       "GET /v1/my-teams": () =>
         json(200, {
-          items: [{ id: TEAM_ID, name: "결제팀", role: "lead" }],
+          items: [{ id: TEAM_ID, name: "결제팀", role: "manager" }],
           next_cursor: null,
         }),
     });
@@ -3101,7 +3101,7 @@ describe("에이전트 관리자", () => {
     await user.click(within(dialog).getByRole("button", { name: "빼기" }));
     expect(
       await screen.findByText(
-        "이 변경으로 관리자가 없는 에이전트가 생깁니다 — 담당 팀에 활성 구성원을 남기거나 먼저 추가하세요.",
+        "이 변경으로 관리자가 없는 에이전트가 생깁니다 — 담당 팀에 활성 팀 관리자를 먼저 두세요.",
       ),
     ).toBeDefined();
     // The list is read again, as it stands after the other change.

@@ -47,7 +47,7 @@ async function user(role: string) {
 
 const store = () => createPostgresSurfaceBindingStore(db);
 
-const as = (userId: string, role: "admin" | "member") =>
+const as = (userId: string, role: "owner" | "member") =>
   callerFor(
     { kind: "user", id: userId, workspace_id: workspaceId, role, scopes: [] },
     { kind: "web" },
@@ -55,10 +55,10 @@ const as = (userId: string, role: "admin" | "member") =>
   );
 
 const remove = (
-  over: { userId?: string; role?: "admin" | "member"; agentId?: string } = {},
+  over: { userId?: string; role?: "owner" | "member"; agentId?: string } = {},
 ) =>
   store().removeGone({
-    principal: as(over.userId ?? admin, over.role ?? "admin"),
+    principal: as(over.userId ?? admin, over.role ?? "owner"),
     workspaceId,
     agentId: over.agentId ?? agentId,
     bindingId,
@@ -166,7 +166,7 @@ beforeEach(async () => {
   installationId = made.installation;
   slackAppId = made.appRow;
   const set = await store().set({
-    principal: as(admin, "admin"),
+    principal: as(admin, "owner"),
     workspaceId,
     agentId,
     channelId: CHANNEL,
@@ -229,7 +229,7 @@ describe("what waits for a channel an admin gives up", () => {
         );
         return () =>
           store().reject({
-            principal: as(admin, "admin"),
+            principal: as(admin, "owner"),
             workspaceId,
             agentId,
             bindingId,

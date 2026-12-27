@@ -88,7 +88,7 @@ const usageTools = (since = DAY, until = "2026-10-21") =>
     limits: () => Promise.reject(new Error("tools read no setting")),
   }).getUsageTools(
     callerFor(
-      userPrincipal(crypto.randomUUID(), WORKSPACE, "admin"),
+      userPrincipal(crypto.randomUUID(), WORKSPACE, "owner"),
       { kind: "web" },
       crypto.randomUUID(),
     ),

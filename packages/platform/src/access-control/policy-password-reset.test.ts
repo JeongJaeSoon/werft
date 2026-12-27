@@ -6,8 +6,8 @@ import {
 
 describe("password reset issue policy truth table", () => {
   test.each([
-    ["admin", "target", null],
-    ["admin", "actor", "self_protected"],
+    ["owner", "target", null],
+    ["owner", "actor", "self_protected"],
     ["member", "target", "admin_required"],
     ["member", "actor", "admin_required"],
   ] as const)("%s → %s", (role, targetUserId, expected) => {
@@ -24,9 +24,9 @@ describe("password reset issue policy truth table", () => {
 // reset.
 describe("password reset link verdict truth table", () => {
   test.each([
-    ["admin", false, false, null],
-    ["admin", true, false, "target"],
-    ["admin", false, true, "primary_owner"],
+    ["owner", false, false, null],
+    ["owner", true, false, "target"],
+    ["owner", false, true, "primary_owner"],
     // The issuer demoted, or no longer a live member of the workspace.
     ["member", false, false, "issuer"],
     [null, false, false, "issuer"],

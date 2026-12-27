@@ -578,7 +578,7 @@ describe("decimalUsd", () => {
 
 describe("usage service", () => {
   test("a limit finer than the column survives into the contract", async () => {
-    const body = await service().getInstallationLimits(user("admin"));
+    const body = await service().getInstallationLimits(user("owner"));
     expect(installationLimitsResponseSchema.parse(body).limits).toMatchObject({
       session_cost_limit_usd: "0.0000005",
       execution_slot_limit: 0,
@@ -613,7 +613,7 @@ describe("usage service", () => {
           counted: { idle: counted, failed: 0, stopped: 0, total: counted },
           sampled: { idle: sampled, failed: 0, stopped: 0, total: sampled },
         };
-        const body = await service().getInstallationLimits(user("admin"));
+        const body = await service().getInstallationLimits(user("owner"));
         expect(
           installationLimitsResponseSchema.parse(body).usage.sessions,
         ).toEqual({
@@ -744,7 +744,7 @@ describe("usage service", () => {
   });
 
   test("a signed-in member reads the per-session limits alone; a key reads none", async () => {
-    for (const role of ["member", "admin"] as const) {
+    for (const role of ["member", "owner"] as const) {
       const body = memberLimitsResponseSchema.parse(
         await service().getMemberLimits(user(role)),
       );
@@ -794,8 +794,8 @@ describe("usage service", () => {
       expect(seatsAsked).toEqual([]);
     }
     asked.length = 0;
-    await service().getUsageSummary(user("admin"), query("installation"));
-    await service().getUsageTools(user("admin"), toolsQuery("installation"));
+    await service().getUsageSummary(user("owner"), query("installation"));
+    await service().getUsageTools(user("owner"), toolsQuery("installation"));
     // The tools read asks twice: the listed tools and the findings.
     expect(asked).toEqual(Array(3).fill({ kind: "installation" }));
   });
@@ -821,7 +821,7 @@ describe("usage service", () => {
       ],
     ] as const) {
       queueFlow = { readAt, ...record, history: queueHistory, agents: [] };
-      const body = await service().getExecutionQueueFlow(user("admin"));
+      const body = await service().getExecutionQueueFlow(user("owner"));
       expect(executionQueueFlowSchema.parse(body)).toMatchObject({
         window_sec: EXECUTION_QUEUE_WINDOW_SEC,
         refreshed_at: readAt.toISOString(),
@@ -840,7 +840,7 @@ describe("usage service", () => {
       history: queueHistory,
       agents: [],
     };
-    const body = await service().getExecutionQueueFlow(user("admin"));
+    const body = await service().getExecutionQueueFlow(user("owner"));
     expect(executionQueueFlowSchema.parse(body).history).toEqual({
       from: "2026-10-01T23:57:00.000Z",
       minute_sec: 60,
@@ -870,7 +870,7 @@ describe("usage service", () => {
     };
     heldSeats = [session, bare];
     const body = await service(record, 0, behindDoors).getExecutionQueueFlow(
-      user("admin"),
+      user("owner"),
     );
     heldSeats = [];
     expect(executionQueueFlowSchema.parse(body).seat_sessions).toEqual([
@@ -924,7 +924,7 @@ describe("usage service", () => {
         },
       ],
     };
-    const body = await service().getExecutionQueueFlow(user("admin"));
+    const body = await service().getExecutionQueueFlow(user("owner"));
     expect(executionQueueFlowSchema.parse(body).agents).toEqual([
       {
         agent,
@@ -997,7 +997,7 @@ describe("usage service", () => {
       });
     askedDays.length = 0;
     const longer = await service().getUsageTools(
-      user("admin"),
+      user("owner"),
       period(USAGE_PERIOD_MAX_DAYS + 1),
     );
     expect(askedDays).toEqual([]);
@@ -1005,7 +1005,7 @@ describe("usage service", () => {
       "per_day",
     );
     const bounded = await service().getUsageTools(
-      user("admin"),
+      user("owner"),
       period(USAGE_PERIOD_MAX_DAYS),
     );
     expect(askedDays).toHaveLength(1);
@@ -1138,7 +1138,7 @@ describe("usage service", () => {
     asked.length = 0;
     for (const [caller, agentId, code] of [
       [user("member"), crypto.randomUUID(), "NOT_FOUND"],
-      [user("admin"), crypto.randomUUID(), "NOT_FOUND"],
+      [user("owner"), crypto.randomUUID(), "NOT_FOUND"],
       [user("member"), AGENT, "FORBIDDEN"],
       [serviceKey(), AGENT, "FORBIDDEN"],
     ] as const) {
@@ -1150,7 +1150,7 @@ describe("usage service", () => {
     expect(asked).toEqual([]);
 
     const body = await service().getUsageSummary(
-      user("admin"),
+      user("owner"),
       agentQuery(AGENT),
     );
     expect(usageSummaryResponseSchema.parse(body)).toMatchObject({
@@ -1203,7 +1203,7 @@ describe("usage service", () => {
         { ...all, spans: [before] },
       ]);
       expect(await read(user("member"), [ALL_ALONG], managing)).toEqual([all]);
-      expect(await read(user("admin"), [])).toEqual([all]);
+      expect(await read(user("owner"), [])).toEqual([all]);
     } finally {
       agentSpans = [ALL_ALONG];
     }
@@ -1249,7 +1249,7 @@ describe("usage service", () => {
       usageSeriesQuerySchema.parse({ scope: "me", team_id: team, since }),
     );
     await service().getUsageBreakdown(
-      user("admin"),
+      user("owner"),
       usageBreakdownQuerySchema.parse({
         scope: "installation",
         by: "agent",
@@ -1264,7 +1264,7 @@ describe("usage service", () => {
     );
     // With scope=agent, agent_id is the scope and team_id narrows it.
     await service().getUsageSummary(
-      user("admin"),
+      user("owner"),
       usageSummaryQuerySchema.parse({
         scope: "agent",
         agent_id: AGENT,
@@ -1304,7 +1304,7 @@ describe("usage service", () => {
     ]);
     // A team id the workspace may not have is the reader's to find empty.
     await service().getUsagePeople(
-      user("admin"),
+      user("owner"),
       usagePeopleQuerySchema.parse({ team_id: team, since }),
     );
     expect(peopleAsked).toEqual([{ ownerId: WORKSPACE, teamId: team }]);
@@ -1535,14 +1535,14 @@ describe("usage service", () => {
       expect(summary.cost_complete).toBe(false);
       return summary.groups?.map((group) => group.name);
     };
-    expect(await names(user("admin"), "installation", "user")).toEqual([
+    expect(await names(user("owner"), "installation", "user")).toEqual([
       "나",
       "남",
     ]);
     expect(await names(user("member"), "me", "user")).toEqual(["나", null]);
     expect(await names(user("member"), "me", "agent")).toEqual(["나", "남"]);
     const [mine, theirs] =
-      (await service().getUsageSummary(user("admin"), grouped("me", "user")))
+      (await service().getUsageSummary(user("owner"), grouped("me", "user")))
         .groups ?? [];
     expect(mine).toEqual({
       id: USER,
@@ -1577,7 +1577,7 @@ describe("usage service", () => {
     }
     const response = usageBreakdownResponseSchema.parse(
       await service().getUsageBreakdown(
-        user("admin"),
+        user("owner"),
         breakdownQuery("installation"),
       ),
     );
@@ -1603,7 +1603,7 @@ describe("usage service", () => {
     expect(response.totals.conversation).toBeUndefined();
     const paged = usageBreakdownResponseSchema.parse(
       await service().getUsageBreakdown(
-        user("admin"),
+        user("owner"),
         usageBreakdownQuerySchema.parse({
           scope: "installation",
           since: "2026-10-01",
@@ -1647,12 +1647,12 @@ describe("usage service", () => {
   test("the summary and the breakdown totals carry the sessions' split by requester, and only when the reader gives it", async () => {
     const split = { person_usd: "1.000000", agent_usd: "0.250000" };
     const summary = usageSummaryResponseSchema.parse(
-      await service().getUsageSummary(user("admin"), query("installation")),
+      await service().getUsageSummary(user("owner"), query("installation")),
     );
     expect(summary.session_by_requester).toEqual(split);
     const grouped = usageSummaryResponseSchema.parse(
       await service().getUsageSummary(
-        user("admin"),
+        user("owner"),
         usageSummaryQuerySchema.parse({
           scope: "installation",
           since: "2026-10-01",
@@ -1663,7 +1663,7 @@ describe("usage service", () => {
     expect(grouped.session_by_requester).toBeUndefined();
     const breakdown = usageBreakdownResponseSchema.parse(
       await service().getUsageBreakdown(
-        user("admin"),
+        user("owner"),
         usageBreakdownQuerySchema.parse({
           scope: "installation",
           since: "2026-10-01",
@@ -1764,7 +1764,7 @@ describe("usage service", () => {
     });
     const response = usageBreakdownResponseSchema.parse(
       await bound.getUsageBreakdown(
-        user("admin"),
+        user("owner"),
         usageBreakdownQuerySchema.parse({
           scope: "installation",
           since: "2026-10-01",
@@ -1862,7 +1862,7 @@ describe("usage service", () => {
             usageAchievements: notRead,
           },
         }).getUsageBreakdown(
-          user("admin"),
+          user("owner"),
           usageBreakdownQuerySchema.parse({
             scope: "installation",
             since: "2026-10-01",
@@ -2012,7 +2012,7 @@ describe("usage service", () => {
     });
     const response = usageBreakdownResponseSchema.parse(
       await bound.getUsageBreakdown(
-        user("admin"),
+        user("owner"),
         usageBreakdownQuerySchema.parse({
           scope: "installation",
           since: "2026-10-01",
@@ -2083,7 +2083,7 @@ describe("usage service", () => {
       [user("member"), undefined, "FORBIDDEN"],
       [serviceKey(), undefined, "FORBIDDEN"],
       [user("member"), AGENT, "FORBIDDEN"],
-      [user("admin"), crypto.randomUUID(), "NOT_FOUND"],
+      [user("owner"), crypto.randomUUID(), "NOT_FOUND"],
     ] as const) {
       const error = await service()
         .getUsagePeople(caller, peopleQuery(agentId))
@@ -2093,7 +2093,7 @@ describe("usage service", () => {
     expect(peopleAsked).toEqual([]);
 
     const body = usagePeopleResponseSchema.parse(
-      await service().getUsagePeople(user("admin"), peopleQuery()),
+      await service().getUsagePeople(user("owner"), peopleQuery()),
     );
     expect(body).toEqual({
       period: {
@@ -2120,7 +2120,7 @@ describe("usage service", () => {
       ],
       totals: { call_count: 3, cost_usd: "0.060000", cost_complete: false },
     });
-    await service().getUsagePeople(user("admin"), peopleQuery(AGENT));
+    await service().getUsagePeople(user("owner"), peopleQuery(AGENT));
     expect(peopleAsked).toEqual([
       { ownerId: WORKSPACE },
       { ownerId: WORKSPACE, agentId: AGENT },
@@ -2149,7 +2149,7 @@ describe("usage service", () => {
 
     const row = { team: null, agent_count: 1, seat_seconds: 60 };
     expect(
-      usageSeatTimeResponseSchema.parse(await read(user("admin"))),
+      usageSeatTimeResponseSchema.parse(await read(user("owner"))),
     ).toEqual({
       period: {
         since: "2026-10-01T00:00:00.000Z",
@@ -2162,7 +2162,7 @@ describe("usage service", () => {
         { ...row, isolation_level: "reduced" },
       ],
     });
-    await read(user("admin"), { agent_id: AGENT, team_id: TEAM });
+    await read(user("owner"), { agent_id: AGENT, team_id: TEAM });
     expect(seatTimeAsked).toEqual([
       { ownerId: WORKSPACE },
       { ownerId: WORKSPACE, agentId: AGENT, teamId: TEAM },
@@ -2207,7 +2207,7 @@ describe("usage service", () => {
         },
       ],
     });
-    await read(user("admin"), { scope: "installation", until: "2026-10-08" });
+    await read(user("owner"), { scope: "installation", until: "2026-10-08" });
     const since = new Date("2026-10-01T00:00:00.000Z");
     const options = {
       period: { since },
@@ -2247,7 +2247,7 @@ describe("usage service", () => {
     unknownPrice = { callCount: 2, tokens: 900 };
     const response = usageSeriesResponseSchema.parse(
       await service(record, 1)
-        .getUsageSeries(user("admin"), seriesQuery("me"))
+        .getUsageSeries(user("owner"), seriesQuery("me"))
         .finally(() => {
           unknownPrice = { callCount: 0, tokens: 0 };
         }),
@@ -2302,7 +2302,7 @@ describe("usage service", () => {
     const read = async (bucket: string, ms?: number) =>
       (
         await service().getUsageSeries(
-          user("admin"),
+          user("owner"),
           usageSeriesQuerySchema.parse({
             scope: "me",
             since: since.toISOString(),
@@ -2418,7 +2418,7 @@ describe("usage service", () => {
     });
     const body = usageAchievementsResponseSchema.parse(
       await bound.getUsageAchievements(
-        user("admin"),
+        user("owner"),
         usageAchievementsQuerySchema.parse({
           scope: "installation",
           since: "2026-10-01",
@@ -2478,7 +2478,7 @@ describe("agent costs", () => {
 
   test("a workspace admin reads every agent the reader found, in the order asked, over thirty UTC days with today the last", async () => {
     const unknown = crypto.randomUUID();
-    const costs = await read(user("admin"), [THEIRS, unknown, IDLE, MINE]);
+    const costs = await read(user("owner"), [THEIRS, unknown, IDLE, MINE]);
     expect(usageAgentCostsResponseSchema.parse(costs)).toEqual({
       since: "2026-11-19T00:00:00.000Z",
       items: [
@@ -2515,17 +2515,17 @@ describe("agent costs", () => {
   });
 
   test("an id given twice, or in capitals, is asked for once", async () => {
-    await read(user("admin"), [MINE.toUpperCase(), MINE, THEIRS]);
+    await read(user("owner"), [MINE.toUpperCase(), MINE, THEIRS]);
     expect(costsAsked.map((asked) => asked.agentIds)).toEqual([[MINE, THEIRS]]);
   });
 
   test("the window starts at 00:00 UTC, whatever the hour of the read", async () => {
     setSystemTime(new Date("2026-12-18T00:00:00.000Z"));
-    expect((await read(user("admin"), [MINE])).since).toBe(
+    expect((await read(user("owner"), [MINE])).since).toBe(
       "2026-11-19T00:00:00.000Z",
     );
     setSystemTime(new Date("2026-12-18T23:59:59.999Z"));
-    expect((await read(user("admin"), [MINE])).since).toBe(
+    expect((await read(user("owner"), [MINE])).since).toBe(
       "2026-11-19T00:00:00.000Z",
     );
   });

@@ -44,7 +44,7 @@ test("a list names every key's issuer in one statement, departed ones included",
     await db.insert(memberships).values({
       workspaceId,
       userId: id,
-      role: "admin",
+      role: "owner",
       disabledAt: gone.membership ? new Date() : null,
     });
     return id;

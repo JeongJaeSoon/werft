@@ -24,7 +24,7 @@ const PROVIDER = crypto.randomUUID();
 const FLOW_KEY = "ap.primaryOwnerTransfer";
 
 const signedIn = (stopped: boolean, owner = false): AuthMeResponse => {
-  const body = me(undefined, "admin");
+  const body = me(undefined, "owner");
   return {
     ...body,
     user: body.user && { ...body.user, primary_owner: owner },
@@ -125,7 +125,7 @@ describe("모든 에이전트 긴급 정지", () => {
 describe("프라이머리 오너 넘기기", () => {
   const person = (
     name: string,
-    role: "admin" | "member",
+    role: "owner" | "member",
     disabled_at: string | null = null,
   ) => ({
     user_id: crypto.randomUUID(),
@@ -135,16 +135,16 @@ describe("프라이머리 오너 넘기기", () => {
     disabled_at,
     created_at: "2026-10-01T00:00:00.000Z",
   });
-  const bora = person("Bora", "admin");
+  const bora = person("Bora", "owner");
   const members = () =>
     json(
       200,
       memberPage({
         items: [
-          { ...person("Me", "admin"), user_id: USER_ID },
+          { ...person("Me", "owner"), user_id: USER_ID },
           bora,
           person("Chan", "member"),
-          person("Dana", "admin", "2026-12-01T00:00:00.000Z"),
+          person("Dana", "owner", "2026-12-01T00:00:00.000Z"),
         ],
         next_cursor: null,
       }),

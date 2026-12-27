@@ -30,7 +30,7 @@ const PEOPLE = {
 type Who = keyof typeof PEOPLE;
 const ROLES: Record<Who, WorkspaceRole> = {
   requester: "member",
-  manager: "admin",
+  manager: "owner",
   agentAdmin: "member",
   other: "member",
 };
@@ -515,7 +515,7 @@ describe("whether anyone may answer, before the turn waits", () => {
   test("an unknown settles it: Slack is not asked about the batches after", async () => {
     const many = Array.from({ length: 20 }, (_, i) => ({
       userId: `019a0000-0000-7000-8000-0000000002${String(i).padStart(2, "0")}`,
-      role: "admin" as const,
+      role: "owner" as const,
       agentRelation: null,
     }));
     const asked: string[] = [];
@@ -535,7 +535,7 @@ describe("whether anyone may answer, before the turn waits", () => {
   test("more than one batch: an unknown early and nothing after still waits; a yes late is found", async () => {
     const many = Array.from({ length: 20 }, (_, i) => ({
       userId: `019a0000-0000-7000-8000-0000000001${String(i).padStart(2, "0")}`,
-      role: "admin" as const,
+      role: "owner" as const,
       agentRelation: null,
     }));
     const first = many[0]?.userId;

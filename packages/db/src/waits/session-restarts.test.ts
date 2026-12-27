@@ -69,7 +69,7 @@ beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
   world = await waitWorld(db);
-  const caller = await person(db, world.workspaceId, "admin");
+  const caller = await person(db, world.workspaceId, "owner");
   if (caller.actor === undefined) throw new Error("the presser has no actor");
   const webSessionId = randomUUID() as WebSessionId;
   presser = { ...caller, actor: { ...caller.actor, webSessionId } };
@@ -212,7 +212,7 @@ describe("a restart", () => {
     expect(await restarts()).toMatchObject([
       {
         at: stop?.createdAt,
-        by: { userId: idOf(presser), name: "admin" },
+        by: { userId: idOf(presser), name: "owner" },
         throughTurn: 1,
         stoppedTurn: false,
         requestsCancelled: 0,

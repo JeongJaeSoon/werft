@@ -126,14 +126,14 @@ integration("a card save releases on PostgreSQL", () => {
       passwordHash: "argon2id$placeholder",
       displayName: "owner",
     });
-    await db.insert(memberships).values({ workspaceId, userId, role: "admin" });
+    await db.insert(memberships).values({ workspaceId, userId, role: "owner" });
     return callerFor(
       {
         kind: "user",
         id: userId,
         workspace_id: workspaceId,
-        role: "admin",
-        scopes: [...scopesForRole("admin")],
+        role: "owner",
+        scopes: [...scopesForRole("owner")],
       },
       { kind: "web" },
       randomUUID(),
@@ -157,6 +157,7 @@ integration("a card save releases on PostgreSQL", () => {
     await db.insert(memberTeamMembers).values({
       id: randomUUID(),
       workspaceId: caller.ownerId,
+      role: "manager",
       teamId,
       userId: caller.actor?.userId ?? "",
     });

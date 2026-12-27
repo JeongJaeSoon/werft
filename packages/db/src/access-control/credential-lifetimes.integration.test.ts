@@ -46,7 +46,7 @@ integration("an admin's apply of the key lifetimes on PostgreSQL", () => {
     await db
       .insert(workspaces)
       .values({ id: workspaceId, slug: workspaceId, name: "Acme" });
-    adminId = idOf(await person(db, workspaceId, "admin"));
+    adminId = idOf(await person(db, workspaceId, "owner"));
     await db
       .update(loginSettings)
       .set({ personalKeyMaxDays: 365, agentKeyMaxDays: 365 });

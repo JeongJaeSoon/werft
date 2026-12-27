@@ -370,7 +370,7 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
         name: "team member role",
         method: "PATCH",
         path: `/v1/teams/${teamId}/members/${teamVictim}`,
-        body: { role: "lead" },
+        body: { role: "manager" },
       },
       {
         name: "remove team member",

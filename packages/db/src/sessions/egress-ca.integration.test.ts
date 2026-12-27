@@ -65,7 +65,7 @@ integration(
       });
       await db
         .insert(memberships)
-        .values({ workspaceId: ws, userId: adminId, role: "admin" });
+        .values({ workspaceId: ws, userId: adminId, role: "owner" });
     });
 
     afterAll(async () => {
@@ -95,8 +95,8 @@ integration(
             kind: "user",
             id: adminId,
             workspace_id: ws,
-            role: "admin",
-            scopes: [...scopesForRole("admin")],
+            role: "owner",
+            scopes: [...scopesForRole("owner")],
           },
           { kind: "web" },
           crypto.randomUUID(),

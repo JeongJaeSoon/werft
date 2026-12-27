@@ -146,7 +146,7 @@ async function askingSession(timedPark?: TimedParkSettings) {
     .insert(agentUsage)
     .values({ agentId: release.agentId, workspaceId })
     .onConflictDoNothing();
-  const by: Caller = await person(db, workspaceId, "admin");
+  const by: Caller = await person(db, workspaceId, "owner");
   await joinFixtureTeam(db, workspaceId, by.actor?.userId ?? "");
   const accepted = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
     limits: LIMITS,

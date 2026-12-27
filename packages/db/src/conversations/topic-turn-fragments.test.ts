@@ -176,7 +176,7 @@ describe("topic turn fragments", () => {
         [id, `${id}@example.invalid`],
       );
       await client.query(
-        "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+        "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
         [workspaceId, id],
       );
     }

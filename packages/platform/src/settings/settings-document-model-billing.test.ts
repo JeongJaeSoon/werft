@@ -21,7 +21,7 @@ import { createSettingsDocumentService } from "./settings-document-service.ts";
 const UNLISTED = "werft-test-model-nothing-prices";
 const WORKSPACE = crypto.randomUUID();
 const admin = callerFor(
-  userPrincipal(crypto.randomUUID(), WORKSPACE, "admin"),
+  userPrincipal(crypto.randomUUID(), WORKSPACE, "owner"),
   { kind: "web" },
   crypto.randomUUID(),
 );

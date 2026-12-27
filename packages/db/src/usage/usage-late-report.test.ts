@@ -91,7 +91,7 @@ describe("the breakdown's conversation cost against the budget ledger", () => {
       [userId],
     );
     await client.query(
-      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
       [workspaceId, userId],
     );
     await client.query(

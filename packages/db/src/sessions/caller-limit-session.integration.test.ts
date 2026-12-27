@@ -311,7 +311,7 @@ integration("caller limits on session create and input", () => {
   describe("create", () => {
     test("a repository outside a team rule is refused and logged; inside it the limit is pinned", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "admin");
+      const owner = await person(ws, "owner");
       const member = await person(ws);
       const { agentId, releaseId } = await agentRelease(ws);
       const repoA = await repository();
@@ -358,7 +358,7 @@ integration("caller limits on session create and input", () => {
 
     test("a tool the release loads and the caller's limit denies is refused and logged; one the release lacks is not", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "admin");
+      const owner = await person(ws, "owner");
       const member = await person(ws);
       const { agentId, releaseId } = await agentRelease(ws, {
         tools: ["Bash", "Read"],
@@ -379,7 +379,7 @@ integration("caller limits on session create and input", () => {
 
     test("an MCP server outside the caller's limit is refused", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "admin");
+      const owner = await person(ws, "owner");
       const member = await person(ws);
       const { agentId, releaseId } = await agentRelease(ws);
       await setRules(owner, agentId, [
@@ -395,7 +395,7 @@ integration("caller limits on session create and input", () => {
 
     test("a repository the catalog lost is no allowance", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "admin");
+      const owner = await person(ws, "owner");
       const member = await person(ws);
       const { agentId, releaseId } = await agentRelease(ws);
       const repo = await repository();
@@ -414,7 +414,7 @@ integration("caller limits on session create and input", () => {
 
     test("the store's answer wins when a rule appears after the service looked", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "admin");
+      const owner = await person(ws, "owner");
       const member = await person(ws);
       const { agentId, releaseId } = await agentRelease(ws);
       const repo = await repository();
@@ -430,7 +430,7 @@ integration("caller limits on session create and input", () => {
 
     test("a start the service refused still replays an earlier acceptance of its key", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "admin");
+      const owner = await person(ws, "owner");
       const member = await person(ws);
       const { agentId, releaseId } = await agentRelease(ws);
       const key = randomUUID();
@@ -463,7 +463,7 @@ integration("caller limits on session create and input", () => {
 
     test("a rule denying a tool the session loads refuses; one denying a tool it lacks does not", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "admin");
+      const owner = await person(ws, "owner");
       const member = await person(ws);
       const { agentId, releaseId } = await agentRelease(ws, {
         tools: ["Bash", "Read"],
@@ -489,7 +489,7 @@ integration("caller limits on session create and input", () => {
 
     test("a tool the creator's own limit already took away is not asked of them again", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "admin");
+      const owner = await person(ws, "owner");
       const member = await person(ws);
       const { agentId, releaseId } = await agentRelease(ws, {
         tools: ["Bash"],
@@ -513,14 +513,14 @@ integration("caller limits on session create and input", () => {
         rule({ kind: "workspace" }, { tools_deny: ["Bash"] }),
       ]);
       expect((await append(member, id)).outcome).toBe("accepted");
-      const channelSender = await person(ws, "admin");
+      const channelSender = await person(ws, "owner");
       expect((await append(channelSender, id)).outcome).toBe("accepted");
     });
 
     test("a narrower sender cannot move a session made wider; the session's repository and MCP server count", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "admin");
-      const creator = await person(ws, "admin");
+      const owner = await person(ws, "owner");
+      const creator = await person(ws, "owner");
       const narrow = await person(ws);
       const repo = await repository();
       const { agentId, releaseId } = await agentRelease(ws);
@@ -563,7 +563,7 @@ integration("caller limits on session create and input", () => {
 
     test("the built-in github server and its tools count", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "admin");
+      const owner = await person(ws, "owner");
       const member = await person(ws);
       const { agentId, releaseId } = await agentRelease(ws);
       const githubTool = githubMcpToolNames(GITHUB_MCP_FIXED_TOOLS)[0] ?? "";
@@ -584,8 +584,8 @@ integration("caller limits on session create and input", () => {
 
     test("a session with no attached list may attach any repository its policy lists", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "admin");
-      const creator = await person(ws, "admin");
+      const owner = await person(ws, "owner");
+      const creator = await person(ws, "owner");
       const narrow = await person(ws);
       const repoA = await repository();
       const repoB = await repository();
@@ -625,8 +625,8 @@ integration("caller limits on session create and input", () => {
   describe("a release session without a GitHub pin", () => {
     test("the agent's saved list narrows its own repository only, so a sender limited to that repository still gets in", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "admin");
-      const creator = await person(ws, "admin");
+      const owner = await person(ws, "owner");
+      const creator = await person(ws, "owner");
       const narrow = await person(ws);
       const repoA = await repository();
       const repoB = await repository();
@@ -658,7 +658,7 @@ integration("caller limits on session create and input", () => {
   describe("concurrency", () => {
     test("create, input, a rule edit, a team archive and a member removal settle without a deadlock", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "admin");
+      const owner = await person(ws, "owner");
       const members = await Promise.all(
         Array.from({ length: 6 }, () => person(ws)),
       );

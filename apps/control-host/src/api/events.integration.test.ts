@@ -650,7 +650,7 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
     });
     await db
       .insert(schema.memberships)
-      .values({ workspaceId: owner, userId, role: "admin" });
+      .values({ workspaceId: owner, userId, role: "owner" });
     const { keyId, plaintext } = await issuePersonalKey(db, {
       workspaceId: owner,
       userId,

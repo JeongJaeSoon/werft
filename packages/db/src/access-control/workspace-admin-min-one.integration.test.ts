@@ -57,7 +57,7 @@ integration(
       );
       for (const workspaceId of workspaceIds) {
         await pool.query(
-          "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+          "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
           [workspaceId, id],
         );
       }
@@ -68,7 +68,7 @@ integration(
       Number(
         (
           await pool.query<{ n: string }>(
-            "SELECT count(*) AS n FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = $1 AND m.role = 'admin' AND m.disabled_at IS NULL AND u.disabled_at IS NULL",
+            "SELECT count(*) AS n FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = $1 AND m.role = 'owner' AND m.disabled_at IS NULL AND u.disabled_at IS NULL",
             [workspaceId],
           )
         ).rows[0]?.n,
@@ -158,7 +158,7 @@ integration(
         [
           demote(ws, b),
           [
-            "UPDATE memberships SET role = 'admin' WHERE workspace_id = $1 AND user_id = $2",
+            "UPDATE memberships SET role = 'owner' WHERE workspace_id = $1 AND user_id = $2",
             [ws, member],
           ],
         ],
@@ -190,7 +190,7 @@ integration(
         "inserted as an admin",
         (ws, userId) => [
           [
-            "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+            "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
             [ws, userId],
           ],
         ],
@@ -203,7 +203,7 @@ integration(
             [ws, userId],
           ],
           [
-            "UPDATE memberships SET role = 'admin' WHERE workspace_id = $1 AND user_id = $2",
+            "UPDATE memberships SET role = 'owner' WHERE workspace_id = $1 AND user_id = $2",
             [ws, userId],
           ],
         ],
@@ -212,7 +212,7 @@ integration(
         "inserted off, then enabled",
         (ws, userId) => [
           [
-            "INSERT INTO memberships (workspace_id, user_id, role, disabled_at) VALUES ($1, $2, 'admin', now())",
+            "INSERT INTO memberships (workspace_id, user_id, role, disabled_at) VALUES ($1, $2, 'owner', now())",
             [ws, userId],
           ],
           [
@@ -225,7 +225,7 @@ integration(
         "a committed member, promoted",
         (ws, userId) => [
           [
-            "UPDATE memberships SET role = 'admin' WHERE workspace_id = $1 AND user_id = $2",
+            "UPDATE memberships SET role = 'owner' WHERE workspace_id = $1 AND user_id = $2",
             [ws, userId],
           ],
         ],

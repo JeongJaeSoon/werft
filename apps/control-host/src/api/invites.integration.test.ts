@@ -181,7 +181,7 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
       .where(
         and(
           eq(memberships.workspaceId, workspaceId),
-          eq(memberships.role, "admin"),
+          eq(memberships.role, "owner"),
         ),
       );
     return rows.length;
@@ -452,7 +452,7 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
       ),
       send("GET", "/v1/invites", undefined, headers),
       send("GET", "/v1/members", undefined, headers),
-      send("PATCH", `/v1/members/${memberId}`, { role: "admin" }, headers),
+      send("PATCH", `/v1/members/${memberId}`, { role: "owner" }, headers),
       send("DELETE", `/v1/invites/${crypto.randomUUID()}`, undefined, headers),
     ]);
     expect(refused.map((response) => response.status)).toEqual([
@@ -569,11 +569,11 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
     const promoted = await send(
       "PATCH",
       `/v1/members/${memberId}`,
-      { role: "admin" },
+      { role: "owner" },
       as(ownerCookie),
     );
     expect(promoted.status).toBe(200);
-    expect((await promoted.json()).role).toBe("admin");
+    expect((await promoted.json()).role).toBe("owner");
     const [receipt] = await receiptsOf("change_member_role");
     expect(receipt?.status).toBe("succeeded");
     expect(receipt?.targetRef).toEqual({
@@ -583,7 +583,7 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
     expect(receipt?.actor).toMatchObject({ actor_user_id: ownerId });
     expect(receipt?.result).toEqual({
       from: "member",
-      to: "admin",
+      to: "owner",
       new_admin: { user_id: memberId, by_user_id: ownerId },
     });
 
@@ -645,7 +645,7 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
     const restored = await send(
       "PATCH",
       `/v1/members/${memberId}`,
-      { role: "admin" },
+      { role: "owner" },
       as(ownerCookie),
     );
     expect(restored.status).toBe(200);
@@ -745,7 +745,7 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
     });
 
     test("two admins demoting each other or themselves: an admin remains", async () => {
-      const issued = await invite(ownerCookie, "co-admin@example.com", "admin");
+      const issued = await invite(ownerCookie, "co-admin@example.com", "owner");
       const joined = await accept(issued.invite_token);
       expect(joined.status).toBe(200);
       const coOwnerCookie = cookieOf(joined);
@@ -781,7 +781,7 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
         passwordHash: await hashPassword(PASSWORD),
         displayName: "Owner elsewhere",
       });
-      await db.insert(memberships).values({ ...elsewhere, role: "admin" });
+      await db.insert(memberships).values({ ...elsewhere, role: "owner" });
       await db
         .update(workspaces)
         .set({ primaryOwnerUserId: elsewhere.userId })
@@ -820,7 +820,7 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
       const promoteBoth = () =>
         db
           .update(memberships)
-          .set({ role: "admin" })
+          .set({ role: "owner" })
           .where(sql`${memberships.userId} IN (${ownerId}, ${coOwnerId})`);
 
       // The first admin is the primary owner, so demoting the co-admin goes

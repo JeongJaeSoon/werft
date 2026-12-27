@@ -329,7 +329,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     if (!adminUser) throw new Error("no user");
     await db
       .insert(memberships)
-      .values({ workspaceId, userId: adminUser.id, role: "admin" });
+      .values({ workspaceId, userId: adminUser.id, role: "owner" });
     const adminLogin = await post(
       "/v1/auth/login",
       { email: adminEmail, password: adminPassword },
@@ -406,7 +406,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
         name: "member to admin",
         method: "PATCH",
         path: `/v1/members/${roleVictim}`,
-        body: { role: "admin" },
+        body: { role: "owner" },
       },
       {
         name: "disable member",
@@ -514,12 +514,12 @@ integration("members and actors over HTTP on PostgreSQL", () => {
   test("a personal key stops when its creator is disabled; another member's does not", async () => {
     const creatorId = await addMember("creator@example.com");
     // Issued while an admin, so the key holds more than a member does.
-    const roleIs = (role: "admin" | "member") =>
+    const roleIs = (role: "owner" | "member") =>
       db
         .update(memberships)
         .set({ role })
         .where(eq(memberships.userId, creatorId));
-    await roleIs("admin");
+    await roleIs("owner");
     const personal = await issuePersonalKey(db, {
       workspaceId,
       scopes: ALL,
@@ -868,7 +868,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     const adminId = await addMember("admin@example.com");
     await db
       .update(memberships)
-      .set({ role: "admin" })
+      .set({ role: "owner" })
       .where(sql`workspace_id = ${workspaceId} AND user_id = ${adminId}`);
     const adminCookie = await login("admin@example.com");
 
@@ -889,7 +889,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     const userId = await addMember(email);
     await db
       .update(memberships)
-      .set({ role: "admin" })
+      .set({ role: "owner" })
       .where(sql`workspace_id = ${workspaceId} AND user_id = ${userId}`);
     return userId;
   }
@@ -997,7 +997,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
       .select({ role: memberships.role })
       .from(memberships)
       .where(sql`workspace_id = ${workspaceId} AND user_id = ${ownerId}`);
-    expect(kept?.role).toBe("admin");
+    expect(kept?.role).toBe("owner");
   });
 
   const managing = (
@@ -1016,7 +1016,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     const adminId = await addMember("role-admin@example.com");
     await db
       .update(memberships)
-      .set({ role: "admin" })
+      .set({ role: "owner" })
       .where(sql`workspace_id = ${workspaceId} AND user_id = ${adminId}`);
     const adminCookie = await login("role-admin@example.com");
     await anotherAdmin("role-other-admin@example.com");

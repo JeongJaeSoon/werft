@@ -16,7 +16,7 @@ const pressed = (choices: HTMLElement) =>
     .getAllByRole("button")
     .filter((one) => one.getAttribute("aria-pressed") === "true")
     .map((one) => one.textContent);
-const admin = () => json(200, me(undefined, "admin"));
+const admin = () => json(200, me(undefined, "owner"));
 
 describe("워크스페이스 설정의 에이전트 기억", () => {
   test("고르면 바로 저장하고, 저장하는 동안 고른 것과 같은 값은 다시 보내지 않는다", async () => {

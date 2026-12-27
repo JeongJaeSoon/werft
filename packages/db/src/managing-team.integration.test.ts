@@ -113,7 +113,7 @@ integration("team roles and the managing team, expand", () => {
         [team, ws],
       );
       await pool.query(
-        "INSERT INTO member_team_members (id, workspace_id, team_id, user_id) VALUES ($1, $2, $3, $4)",
+        "INSERT INTO member_team_members (id, workspace_id, team_id, user_id, role) VALUES ($1, $2, $3, $4, 'manager')",
         [randomUUID(), ws, team, user],
       );
       await pool.query(
@@ -136,7 +136,7 @@ integration("team roles and the managing team, expand", () => {
 
       // The previous image names neither column.
       await pool.query(
-        "INSERT INTO member_team_members (id, workspace_id, team_id, user_id, removed_at) VALUES ($1, $2, $3, $4, now())",
+        "INSERT INTO member_team_members (id, workspace_id, team_id, user_id, removed_at, role) VALUES ($1, $2, $3, $4, now(), 'manager')",
         [randomUUID(), ws, team, user],
       );
       expect(
@@ -334,7 +334,7 @@ integration("the managing team on PostgreSQL", () => {
     by: Caller,
     teamId: string,
     who: Caller,
-    role: "lead" | "member",
+    role: "manager" | "member",
   ) =>
     teams().setMemberRole({
       actor: acting(by),
@@ -363,12 +363,12 @@ integration("the managing team on PostgreSQL", () => {
       slug: `ws-${workspaceId.slice(0, 8)}`,
       name: "ws",
     });
-    const owner = await person(db, workspaceId, "admin");
+    const owner = await person(db, workspaceId, "owner");
     const lead = await person(db, workspaceId, "member");
     const member = await person(db, workspaceId, "member");
     const outsider = await person(db, workspaceId, "member");
     const teamId = await newTeam(db, owner);
-    await joinTeam(db, owner, teamId, lead, "lead");
+    await joinTeam(db, owner, teamId, lead, "manager");
     await joinTeam(db, owner, teamId, member);
     const created = await service().createAgent(owner, {
       slug: `agent-${randomUUID().slice(0, 8)}`,
@@ -489,7 +489,7 @@ integration("the managing team on PostgreSQL", () => {
     });
     expect(await relationTo(workspaceId, agentId, lead)).toBe("manager");
     expect(await inside(workspaceId, agentId, lead)).toBe(true);
-    expect(await setRole(owner, teamId, lead, "lead")).toMatchObject({
+    expect(await setRole(owner, teamId, lead, "manager")).toMatchObject({
       outcome: "changed",
     });
     await teams().removeMember({
@@ -511,10 +511,10 @@ integration("the managing team on PostgreSQL", () => {
     ).toEqual({ outcome: "managing_team_emptied", agentIds: [agentId] });
     expect(await relationTo(workspaceId, agentId, member)).toBe("manager");
     // Only a team manager sets roles, and only of a member.
-    expect(await setRole(member, teamId, member, "lead")).toEqual({
+    expect(await setRole(member, teamId, member, "manager")).toEqual({
       outcome: "actor_inactive",
     });
-    expect(await setRole(owner, teamId, lead, "lead")).toEqual({
+    expect(await setRole(owner, teamId, lead, "manager")).toEqual({
       outcome: "not_found",
     });
 
@@ -726,7 +726,7 @@ integration("the managing team on PostgreSQL", () => {
       (await teams().listJoined(workspaceId, idOf(who), { limit: 10 })).items
         .filter((team) => team.id === teamId)
         .map((team) => team.role);
-    expect(await roleIn(lead)).toEqual(["lead"]);
+    expect(await roleIn(lead)).toEqual(["manager"]);
     expect(await roleIn(member)).toEqual(["member"]);
   });
 
@@ -792,20 +792,20 @@ integration("the managing team on PostgreSQL", () => {
     });
     await db
       .insert(schema.memberships)
-      .values({ workspaceId: elsewhere, userId: idOf(member), role: "admin" });
+      .values({ workspaceId: elsewhere, userId: idOf(member), role: "owner" });
     const foreignOwner = callerFor(
       {
         kind: "user",
         id: idOf(member),
         workspace_id: elsewhere,
-        role: "admin",
-        scopes: [...scopesForRole("admin")],
+        role: "owner",
+        scopes: [...scopesForRole("owner")],
       },
       { kind: "web" },
       randomUUID(),
     );
     const foreignTeam = await newTeam(db, foreignOwner);
-    await joinTeam(db, foreignOwner, foreignTeam, foreignOwner, "lead");
+    await joinTeam(db, foreignOwner, foreignTeam, foreignOwner, "manager");
     expect(await create(member, foreignTeam)).toBe(
       "FORBIDDEN:team_not_allowed",
     );
@@ -1001,7 +1001,7 @@ integration("the managing team on PostgreSQL", () => {
       });
 
     expect(await add(direct, extra)).toEqual({ outcome: "team_not_allowed" });
-    await setRole(owner, extra, direct, "lead");
+    await setRole(owner, extra, direct, "manager");
     expect(await add(direct, extra)).toEqual({ outcome: "team_not_allowed" });
     // An owner adds a team, led or not.
     const plain = await newTeam(db, owner);
@@ -1151,7 +1151,7 @@ integration("the managing team on PostgreSQL", () => {
     expect(await reach(lead)).toBe("role");
     expect(await reach(member)).toBe("ok");
     // In the holding team, as before: its lead answers, a member does not.
-    await joinTeam(db, owner, teamId, lead, "lead");
+    await joinTeam(db, owner, teamId, lead, "manager");
     await hold(teamId);
     expect(await reach(lead)).toBe("ok");
     expect(await reach(member)).toBe("role");

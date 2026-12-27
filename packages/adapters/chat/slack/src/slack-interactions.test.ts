@@ -135,7 +135,7 @@ let homeAsks: AskedRequest | null;
 
 beforeEach(() => {
   calls = [];
-  role = "admin";
+  role = "owner";
   answerError = null;
   continueError = null;
   sessionNow = { admission_state: "active" };

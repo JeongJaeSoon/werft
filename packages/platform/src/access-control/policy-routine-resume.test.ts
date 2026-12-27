@@ -99,14 +99,14 @@ async function reason(
 
 describe("routine.resume on Slack", () => {
   test("a workspace manager and the agent's admin pass; any other member is refused for role", async () => {
-    expect(await reason("admin", false, slack())).toBe("ok");
+    expect(await reason("owner", false, slack())).toBe("ok");
     expect(await reason("member", true, slack())).toBe("ok");
     expect(await reason("member", false, slack())).toBe("role");
   });
 
   test("an installation without sessions:write refuses even a manager", async () => {
     const subject = slack({ scopes: ["sessions:read", "sessions:control"] });
-    expect(await reason("admin", false, subject)).toBe("surface_ceiling");
+    expect(await reason("owner", false, subject)).toBe("surface_ceiling");
     expect(await reason("member", true, subject)).toBe("surface_ceiling");
   });
 
@@ -117,18 +117,18 @@ describe("routine.resume on Slack", () => {
         disclosure: "full",
       },
     });
-    expect(await reason("admin", false, subject)).toBe("surface_ceiling");
+    expect(await reason("owner", false, subject)).toBe("surface_ceiling");
     expect(await reason("member", true, subject)).toBe("surface_ceiling");
   });
 
   test("another agent's app reaches none", async () => {
-    expect(await reason("admin", false, slack({ agentId: OTHER_AGENT }))).toBe(
+    expect(await reason("owner", false, slack({ agentId: OTHER_AGENT }))).toBe(
       "agent_ceiling",
     );
   });
 
   test("routine.manage stays outside Slack's ceiling, for a manager too", async () => {
-    expect(await reason("admin", false, slack(), "routine.manage")).toBe(
+    expect(await reason("owner", false, slack(), "routine.manage")).toBe(
       "surface_ceiling",
     );
     expect(await reason("member", true, slack(), "routine.manage")).toBe(
@@ -140,8 +140,8 @@ describe("routine.resume on Slack", () => {
 describe("routine.resume on the web", () => {
   test("allows whom routine.manage allows, for each role and agent admin", async () => {
     const table: [WorkspaceRole, boolean][] = [
-      ["admin", false],
-      ["admin", true],
+      ["owner", false],
+      ["owner", true],
       ["member", true],
       ["member", false],
     ];

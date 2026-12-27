@@ -98,7 +98,7 @@ function keyRecord(
     scopes,
     kind,
     createdByUserId: kind === "personal" ? crypto.randomUUID() : null,
-    creatorRole: kind === "personal" ? "admin" : null,
+    creatorRole: kind === "personal" ? "owner" : null,
     agentId: kind === "agent" ? crypto.randomUUID() : null,
   };
 }
@@ -314,7 +314,7 @@ describe("a signed-in person on the routes keys no longer reach", () => {
       expect(declaration).toBeDefined();
       expect(
         await world.passes(
-          { cookie: world.web.cookieFor("admin") },
+          { cookie: world.web.cookieFor("owner") },
           declaration as Declaration,
         ),
       ).toBe(true);
@@ -333,7 +333,7 @@ describe("a signed-in person on the routes keys no longer reach", () => {
       const label = `${declaration.method} ${declaration.path}`;
       expect(
         await world.passes(
-          { cookie: world.web.cookieFor("admin") },
+          { cookie: world.web.cookieFor("owner") },
           declaration,
         ),
         label,
@@ -455,7 +455,7 @@ describe("a turn's tool calls and a session's checkpoints take no key", () => {
     }
     test(`${route.operationId}: a signed-in admin's cookie passes the middleware`, async () => {
       expect(
-        await world.passes({ cookie: world.web.cookieFor("admin") }, route),
+        await world.passes({ cookie: world.web.cookieFor("owner") }, route),
       ).toBe(true);
     });
   }
@@ -474,7 +474,7 @@ function identityOf(kind: ApiKeyKind, record: ApiKeyRecord): IdentityReader {
         return {
           status: "ok",
           principal,
-          keyCreator: { userId: record.createdByUserId ?? "", role: "admin" },
+          keyCreator: { userId: record.createdByUserId ?? "", role: "owner" },
         };
       }
       if (kind === "agent") {

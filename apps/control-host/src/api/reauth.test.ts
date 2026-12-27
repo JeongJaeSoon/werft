@@ -210,7 +210,7 @@ async function inviteAdmin(email: string) {
     id: randomUUID(),
     workspaceId,
     email,
-    role: "admin",
+    role: "owner",
     tokenHash: hashWebSessionToken(token),
     invitedBy: pat.id,
     expiresAt: new Date(Date.now() + 60_000),
@@ -1002,7 +1002,7 @@ describe("connecting one more way to sign in", () => {
       });
       await db
         .insert(schema.memberships)
-        .values({ workspaceId, userId: xan.id, role: "admin" });
+        .values({ workspaceId, userId: xan.id, role: "owner" });
       await db
         .insert(schema.loginMethods)
         .values({ id: randomUUID(), userId: xan.id, kind: "password" });

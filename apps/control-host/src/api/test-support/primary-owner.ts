@@ -6,7 +6,7 @@ const reader = (holds: (id: string) => boolean): IdentityReader => ({
       status: "ok",
       principal,
       ...(principal.kind === "user" &&
-        principal.role === "admin" &&
+        principal.role === "owner" &&
         holds(principal.id) && { primaryOwner: true as const }),
     };
   },

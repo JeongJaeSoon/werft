@@ -87,6 +87,7 @@ beforeAll(async () => {
   await db.insert(memberTeamMembers).values({
     id: randomUUID(),
     workspaceId,
+    role: "manager",
     teamId: agent?.team as string,
     userId: person,
   });

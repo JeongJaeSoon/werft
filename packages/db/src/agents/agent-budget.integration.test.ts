@@ -62,8 +62,8 @@ integration("agent budget limit writes racing on PostgreSQL", () => {
     // No budget yet, in place of the one every test's agent is given.
     await db.delete(budgetLimits).where(eq(budgetLimits.subjectId, agentId));
     const admins = [
-      await person(db, workspaceId, "admin"),
-      await person(db, workspaceId, "admin"),
+      await person(db, workspaceId, "owner"),
+      await person(db, workspaceId, "owner"),
     ] as const;
     const store = createPostgresAgentBudgetStore(db, {
       budgetOpen: async () => {},

@@ -808,7 +808,7 @@ describe("에이전트 상세 탭", () => {
       renderAt(
         DETAIL,
         {
-          "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
+          "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
           ...agentServer().routes,
           ...costed(Number(answer.cost_usd) * 1_000_000, answer),
         },

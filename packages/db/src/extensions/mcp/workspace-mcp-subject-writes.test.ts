@@ -91,7 +91,7 @@ describe("writing a person's workspace MCP connection", () => {
     await db
       .insert(workspaces)
       .values({ id: ws, slug: `ws-${ws.slice(0, 8)}`, name: "ws" });
-    const admin = await person(db, ws, "admin");
+    const admin = await person(db, ws, "owner");
     const member = await person(db, ws, "member");
     return { ws, admin, member };
   }

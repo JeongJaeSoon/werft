@@ -142,7 +142,7 @@ describe("에이전트 상세의 대화 목록", () => {
     test.each([
       ["a member", "member", false],
       ["one of the team the agent belongs to", "member", true],
-      ["an admin", "admin", false],
+      ["an admin", "owner", false],
     ] as const)(
       "%s sees each requester's name as the list gives it, and the member list is not read",
       async (_, role, ofTeam) => {

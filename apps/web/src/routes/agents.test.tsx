@@ -3624,7 +3624,7 @@ describe("게시 전 에이전트", () => {
                 user_id: USER_ID,
                 email: "owner@example.com",
                 display_name: "Owner",
-                role: "lead",
+                role: "manager",
                 added_by: USER_ID,
                 added_at: "2026-10-01T00:00:00.000Z",
                 disabled_at: null,

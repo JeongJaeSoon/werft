@@ -118,7 +118,7 @@ async function world(input: {
   for (const [userId, role] of [
     [requester, "member"],
     [admin, "member"],
-    [owner, "admin"],
+    [owner, "owner"],
     [other, "member"],
   ] as const) {
     await db.insert(users).values({
@@ -495,6 +495,7 @@ describe("an agent whose managing team has 501 members", () => {
       team.map((userId) => ({
         id: crypto.randomUUID(),
         workspaceId: w.workspaceId,
+        role: "manager",
         teamId,
         userId,
       })),

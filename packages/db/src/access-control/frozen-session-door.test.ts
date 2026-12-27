@@ -104,7 +104,7 @@ beforeAll(async () => {
     .update(schema.agents)
     .set({ managingTeamId: teamId, activeReleaseId: releaseId })
     .where(eq(schema.agents.id, agentId));
-  await newMember(admin, "admin");
+  await newMember(admin, "owner");
   await newMember(member);
   const installationId = randomUUID();
   await db.insert(schema.slackInstallations).values({
@@ -173,7 +173,7 @@ async function session(
 }
 
 function callerOf(userId: string) {
-  const role: WorkspaceRole = userId === admin ? "admin" : "member";
+  const role: WorkspaceRole = userId === admin ? "owner" : "member";
   const principal: Principal = {
     kind: "user",
     id: userId,

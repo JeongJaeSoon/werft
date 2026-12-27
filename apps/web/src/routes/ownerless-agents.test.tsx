@@ -79,7 +79,7 @@ function server(refusal?: (drop: () => void) => Response) {
           person("0b1d0c7e-1f27-4a3e-8a8e-9c1b2d3e4f59", "Gone", true),
         ].filter((m) => matches(request, m.display_name, m.email)),
         next_cursor: null,
-        assignable_roles: ["admin", "member"],
+        assignable_roles: ["owner", "member"],
       }),
     "GET /v1/teams": (request: Request) =>
       json(200, {
@@ -184,7 +184,7 @@ describe("설정 › 관리자 없는 에이전트", () => {
       "GET /v1/auth/me": () => json(200, me()),
       ...server(() =>
         apiError(409, "ADMIN_SUBJECT_INACTIVE", "inactive", false, {
-          reason_code: "team_no_active_member",
+          reason_code: "team_without_manager",
         }),
       ),
     });
@@ -199,7 +199,7 @@ describe("설정 › 관리자 없는 에이전트", () => {
     );
     expect(
       await within(dialog).findByText(
-        /활성 구성원이 없는 팀은 관리자로 정할 수 없습니다/,
+        /활성 팀 관리자가 없는 팀은 관리자로 정할 수 없습니다/,
       ),
     ).toBeDefined();
     // Behind the open dialog, still listed.

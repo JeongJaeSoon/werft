@@ -30,13 +30,14 @@ const TEAM_ID = uuid();
 type Row = WorkspacePermissions["matrix"][number];
 const row = (over: Partial<Row>): Row => ({
   action: "session.submit",
-  roles: ["admin", "member"],
+  roles: ["owner", "member"],
   scope: null,
   check: "role",
   assignable: false,
   primary_owner: false,
   outside_share: false,
-  agent_admin: false,
+  agent_manager: false,
+  team_member: false,
   ...over,
 });
 const empty: PermissionPolicy = {
@@ -52,7 +53,7 @@ const current: WorkspacePermissions = {
   matrix: [
     row({ scope: "sessions:write", check: "scope", assignable: true }),
     row({ action: "agent.create", assignable: true }),
-    row({ action: "member.manage", roles: ["admin"] }),
+    row({ action: "member.manage", roles: ["owner"] }),
   ],
   users: [
     { id: USER_ID, name: "Ada", email: "ada@example.com", role: "member" },
@@ -60,7 +61,7 @@ const current: WorkspacePermissions = {
       id: OWNER_ID,
       name: "Olive",
       email: "olive@example.com",
-      role: "admin",
+      role: "owner",
       primary_owner: true,
     },
   ],
@@ -197,8 +198,9 @@ test("what a team member may do inside their agent is conditional in the table, 
   const read = (action: "usage.agent_read" | "usage.people_read") =>
     row({
       action,
-      roles: ["admin"],
-      agent_inside: action === "usage.agent_read",
+      roles: ["owner"],
+      agent_manager: action === "usage.agent_read",
+      team_member: action === "usage.agent_read",
     });
   renderAt(
     page,
@@ -229,7 +231,7 @@ test("the matrix says what each role starts with, quietly where it has nothing, 
     [row({ action: "session.read", check: "resource" }), "그때 확인", false],
     [row({ action: "workspace.read", check: "resource" }), "허용", false],
     [row({ action: "mcp.use", check: "unavailable" }), "사용 불가", true],
-    [row({ action: "member.manage", roles: ["admin"] }), "권한 없음", true],
+    [row({ action: "member.manage", roles: ["owner"] }), "권한 없음", true],
   ] as const;
   renderAt(page, serve({ matrix: rows.map(([entry]) => entry) }));
   const table = await screen.findByRole("table", { name: "기본 권한" });
@@ -845,7 +847,7 @@ test("the primary owner's access names the denials that do not apply and why", a
             200,
             effective({
               user_id: OWNER_ID,
-              role: "admin",
+              role: "owner",
               permissions: [
                 {
                   action: "session.submit",

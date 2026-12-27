@@ -101,7 +101,7 @@ test("absence keeps the base role, a team grants via a role and group, and a per
   const absent = permissionSources(policy, other, new Set(), false);
   expect(permissionEffect(allow.action, absent)).toBeNull();
   expect(holdsWorkspacePermission("member", allow.action, absent)).toBe(false);
-  expect(holdsWorkspacePermission("admin", allow.action, absent)).toBe(true);
+  expect(holdsWorkspacePermission("owner", allow.action, absent)).toBe(true);
   const inherited = permissionSources(policy, other, new Set([team]), false);
   expect(inherited).toEqual([
     {
@@ -116,7 +116,7 @@ test("absence keeps the base role, a team grants via a role and group, and a per
   );
   const both = permissionSources(policy, user, new Set([team]), false);
   expect(permissionEffect(allow.action, both)).toBe("deny");
-  expect(holdsWorkspacePermission("admin", allow.action, both.reverse())).toBe(
+  expect(holdsWorkspacePermission("owner", allow.action, both.reverse())).toBe(
     false,
   );
   expect(holdsWorkspacePermission("member", "member.manage", both)).toBe(false);

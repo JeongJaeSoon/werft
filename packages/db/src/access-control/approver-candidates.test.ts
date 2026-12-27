@@ -51,7 +51,7 @@ async function members(workspaceId: string, count: number, role = "member") {
     ids.map((userId) => ({
       workspaceId,
       userId,
-      role: role as "member" | "admin",
+      role: role as "member" | "owner",
     })),
   );
   return ids;
@@ -67,14 +67,18 @@ async function world(size: number) {
   await db
     .insert(workspaces)
     .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "ws" });
-  const [owner = ""] = await members(workspaceId, 1, "admin");
+  const [owner = ""] = await members(workspaceId, 1, "owner");
   const team = (await members(workspaceId, size)).sort();
   const teamId = await fixtureTeam(db, workspaceId);
-  await db
-    .insert(memberTeamMembers)
-    .values(
-      team.map((userId) => ({ id: randomUUID(), workspaceId, teamId, userId })),
-    );
+  await db.insert(memberTeamMembers).values(
+    team.map((userId) => ({
+      id: randomUUID(),
+      workspaceId,
+      role: "manager",
+      teamId,
+      userId,
+    })),
+  );
   const id = randomUUID();
   const agentId = await fixtureAgent(db, {
     id,

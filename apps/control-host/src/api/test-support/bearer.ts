@@ -82,7 +82,7 @@ function cookieOf(ownerId: string): string {
       displayName: "admin",
       locale: null,
       workspaceId: ownerId,
-      role: "admin",
+      role: "owner",
       expiresAt: new Date(Date.now() + 3_600_000),
     });
   }

@@ -133,8 +133,8 @@ type Who =
   | "creators_key";
 
 const ROLES: Record<keyof typeof USERS, WorkspaceRole> = {
-  other_admin: "admin",
-  admin: "admin",
+  other_admin: "owner",
+  admin: "owner",
   creator: "member",
   member: "member",
   agent_admin: "member",

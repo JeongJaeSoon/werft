@@ -128,7 +128,7 @@ describe("listAuditTargets: the primary owner's alone", () => {
         },
       } as unknown as SessionShareStore,
     });
-    const caller = (role: "admin" | "member", id: string) =>
+    const caller = (role: "owner" | "member", id: string) =>
       callerFor(
         {
           kind: "user",
@@ -146,14 +146,14 @@ describe("listAuditTargets: the primary owner's alone", () => {
         id: crypto.randomUUID(),
         owner_id: workspace,
         workspace_id: workspace,
-        scopes: [...scopesForRole("admin")],
+        scopes: [...scopesForRole("owner")],
       },
       { kind: "api" },
       crypto.randomUUID(),
     );
     const query = { user_id: person, limit: 50 };
     for (const refused of [
-      caller("admin", crypto.randomUUID()),
+      caller("owner", crypto.randomUUID()),
       caller("member", crypto.randomUUID()),
       key,
     ]) {
@@ -169,7 +169,7 @@ describe("listAuditTargets: the primary owner's alone", () => {
       `api_key deny ${looked}`,
     ]);
 
-    await service.listAuditTargets(caller("admin", primary), query);
+    await service.listAuditTargets(caller("owner", primary), query);
     // Told what the reader may use, and no private channel they are in.
     expect(read).toMatchObject([
       {

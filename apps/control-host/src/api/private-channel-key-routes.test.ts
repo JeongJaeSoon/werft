@@ -126,7 +126,7 @@ const identity: IdentityReader = {
       : {
           status: "ok",
           principal,
-          keyCreator: { userId: MEMBER, role: "admin" },
+          keyCreator: { userId: MEMBER, role: "owner" },
         };
   },
 };
@@ -190,7 +190,7 @@ function app(reached: Record<string, unknown> = {}) {
           kind,
           agentId: kind === "agent" ? AGENT : null,
           createdByUserId: kind === "personal" ? MEMBER : null,
-          creatorRole: kind === "personal" ? ("admin" as const) : null,
+          creatorRole: kind === "personal" ? ("owner" as const) : null,
           scopes: [...SESSION_SCOPE_VALUES],
         };
       },

@@ -97,7 +97,7 @@ export function flowHarness(options: FlowHarnessOptions): FlowHarness {
     });
     await db
       .insert(schema.memberships)
-      .values({ workspaceId: owner, userId: owner, role: "admin" });
+      .values({ workspaceId: owner, userId: owner, role: "owner" });
     await allowRepositories(db, owner, ["sample-app"]);
     // A person answers, and who may is read from where the request was asked.
     const approving = createAuthorizationPolicy({

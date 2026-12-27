@@ -420,7 +420,7 @@ test("[보안] what is kept of an input holds the agent's id and never its name"
 
 test("an audit read, whose reader is told of every agent, names them", async () => {
   const { sessionId } = await working();
-  const owner = await person(db, world.workspaceId, "admin");
+  const owner = await person(db, world.workspaceId, "owner");
   await db
     .update(schema.workspaces)
     .set({ primaryOwnerUserId: idOf(owner) })

@@ -67,7 +67,7 @@ describe("agent list by managing team", () => {
       .where(eq(agents.id, made[1] as string));
     await client.exec("SET session_replication_role = origin");
     teamOf.set(made[1] as string, support);
-    reader = { userId: idOf(await person(db, ws, "admin")), keyAgentId: null };
+    reader = { userId: idOf(await person(db, ws, "owner")), keyAgentId: null };
     foreign = await agentWithTeam(elsewhere);
   });
   afterAll(async () => {

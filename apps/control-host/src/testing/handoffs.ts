@@ -131,7 +131,7 @@ export async function makeReceiverPrivate(
     workspaceId,
     teamId,
     userId: idOf(await person(db, workspaceId, "member")),
-    role: "lead",
+    role: "manager",
   });
   await db
     .update(agents)
@@ -204,6 +204,7 @@ export async function joinTeamOf(
   await db.insert(memberTeamMembers).values({
     id: randomUUID(),
     workspaceId,
+    role: "manager",
     teamId: agent.teamId,
     userId: idOf(caller),
   });

@@ -41,7 +41,7 @@ const admin = callerFor(
     kind: "user",
     id: randomUUID(),
     workspace_id: workspaceId,
-    role: "admin",
+    role: "owner",
     scopes: [],
   },
   { kind: "web" },

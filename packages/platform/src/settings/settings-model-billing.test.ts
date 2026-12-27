@@ -30,9 +30,9 @@ const RECEIPT = crypto.randomUUID();
 const UNLISTED = "werft-test-model-nothing-prices";
 const AT = new Date("2026-11-04T03:00:00.000Z");
 
-const caller = (id: string, role: "admin" | "member"): Caller =>
+const caller = (id: string, role: "owner" | "member"): Caller =>
   callerFor(userPrincipal(id, WORKSPACE, role), { kind: "web" }, ADMIN);
-const admin = caller(ADMIN, "admin");
+const admin = caller(ADMIN, "owner");
 
 const row = (
   id: string,
@@ -134,7 +134,7 @@ describe("an operator sets one model's charge", () => {
         id: "key-1",
         owner_id: WORKSPACE,
         workspace_id: WORKSPACE,
-        scopes: [...scopesForRole("admin")],
+        scopes: [...scopesForRole("owner")],
       } as Principal,
       { kind: "api" },
       ADMIN,
@@ -384,7 +384,7 @@ describe("an operator gives a model no price table names its own rates", () => {
         id: "key-1",
         owner_id: WORKSPACE,
         workspace_id: WORKSPACE,
-        scopes: [...scopesForRole("admin")],
+        scopes: [...scopesForRole("owner")],
       } as Principal,
       { kind: "api" },
       ADMIN,

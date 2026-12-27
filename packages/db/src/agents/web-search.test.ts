@@ -25,7 +25,7 @@ const adminId = crypto.randomUUID();
 let agentId: string;
 let otherAgentId: string;
 
-const principal = (role: WorkspaceRole = "admin") =>
+const principal = (role: WorkspaceRole = "owner") =>
   callerFor(
     {
       kind: "user",
@@ -86,8 +86,8 @@ beforeEach(async () => {
     { id: keeperId, email: "keeper@example.com", displayName: "keeper" },
   ]);
   await db.insert(memberships).values([
-    { workspaceId: ws, userId: adminId, role: "admin" },
-    { workspaceId: ws, userId: keeperId, role: "admin" },
+    { workspaceId: ws, userId: adminId, role: "owner" },
+    { workspaceId: ws, userId: keeperId, role: "owner" },
   ]);
   agentId = await newAgent(ws);
   otherAgentId = await newAgent(other);

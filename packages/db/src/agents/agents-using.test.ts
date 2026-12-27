@@ -59,9 +59,9 @@ beforeAll(async () => {
     { id: elsewhere.workspaceId, slug: "other", name: "Other" },
   ]);
   for (const [userId, role, workspace] of [
-    [manager, "admin", workspaceId],
+    [manager, "owner", workspaceId],
     [member, "member", workspaceId],
-    [elsewhere.manager, "admin", elsewhere.workspaceId],
+    [elsewhere.manager, "owner", elsewhere.workspaceId],
   ] as [string, WorkspaceRole, string][]) {
     await db.insert(users).values({
       id: userId,

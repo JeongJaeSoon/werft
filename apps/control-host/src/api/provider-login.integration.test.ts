@@ -284,7 +284,7 @@ integration("provider sign-in first-entry rules on PostgreSQL", () => {
   });
 
   test("rule 2: a live invite creates a passwordless account, accepts the invite and signs in", async () => {
-    const inviteId = await invite("bob@example.com", "admin");
+    const inviteId = await invite("bob@example.com", "owner");
     const { app, signIn } = await google();
     const response = await signIn({
       sub: "sub-bob",
@@ -294,7 +294,7 @@ integration("provider sign-in first-entry rules on PostgreSQL", () => {
     });
     expect(response.status).toBe(200);
     const body = await signedInBody(response);
-    expect(body).toMatchObject({ workspace_id: workspaceId, role: "admin" });
+    expect(body).toMatchObject({ workspace_id: workspaceId, role: "owner" });
     const bob = await userByEmail("bob@example.com");
     expect(bob).toMatchObject({
       id: body.user_id,
@@ -444,7 +444,7 @@ integration("provider sign-in first-entry rules on PostgreSQL", () => {
     expect(await signedInBody(response)).toMatchObject({
       user_id: ownerId,
       workspace_id: workspaceId,
-      role: "admin",
+      role: "owner",
     });
     expect(sessionCookie(response)).not.toBe("");
     expect(await db.$count(webSessions)).toBe(sessionsBefore + 1);
@@ -642,14 +642,14 @@ integration("provider sign-in first-entry rules on PostgreSQL", () => {
   });
 
   test("any other provider: a verified address takes an invite or joins by JIT, with no hosted domain", async () => {
-    await invite("hana@corp.example", "admin");
+    await invite("hana@corp.example", "owner");
     const invited = await (await other()).signIn({
       sub: "kc-hana",
       email: "hana@corp.example",
       name: "Hana",
     });
     expect(invited.status).toBe(200);
-    expect(await signedInBody(invited)).toMatchObject({ role: "admin" });
+    expect(await signedInBody(invited)).toMatchObject({ role: "owner" });
     expect(
       await methodsOf((await userByEmail("hana@corp.example"))?.id as string),
     ).toMatchObject([

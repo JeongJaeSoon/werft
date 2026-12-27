@@ -53,7 +53,7 @@ const ROLES = {
   b: "member",
   // Named on the agent, in neither team.
   named: "member",
-  owner: "admin",
+  owner: "owner",
   outsider: "member",
 } as const satisfies Record<string, WorkspaceRole>;
 type Who = keyof typeof ROLES;
@@ -333,8 +333,8 @@ describe("a session shared with the team, as its agent changes teams", () => {
     const w = await world();
     await w.moveTo("a");
     const row = await w.session();
-    // Someone stays, so the team keeps an admin.
-    await joinTeam(db, w.people.owner, w.teams.a, w.people.outsider);
+    // Someone stays, so the team keeps a manager.
+    await joinTeam(db, w.people.owner, w.teams.a, w.people.outsider, "manager");
     await w.moveTo("b");
     // For the teams named, and none is.
     await db

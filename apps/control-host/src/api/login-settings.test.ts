@@ -23,7 +23,7 @@ import { primaryOwnerIs } from "./test-support/primary-owner.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const USERS = {
-  admin: "019a0000-0000-7000-8000-0000000000c1",
+  owner: "019a0000-0000-7000-8000-0000000000c1",
   member: "019a0000-0000-7000-8000-0000000000c3",
 } as const;
 const UUID =
@@ -38,7 +38,7 @@ function caller(who: keyof typeof USERS): Caller {
 }
 
 const otherAdmin = callerFor(
-  userPrincipal("019a0000-0000-7000-8000-0000000000c2", WORKSPACE, "admin"),
+  userPrincipal("019a0000-0000-7000-8000-0000000000c2", WORKSPACE, "owner"),
   { kind: "web" },
   crypto.randomUUID(),
 );
@@ -49,7 +49,7 @@ const apiKey = callerFor(
     id: "key-1",
     owner_id: WORKSPACE,
     workspace_id: WORKSPACE,
-    scopes: [...scopesForRole("admin")],
+    scopes: [...scopesForRole("owner")],
   } as Principal,
   { kind: "api" },
   crypto.randomUUID(),
@@ -58,7 +58,7 @@ const apiKey = callerFor(
 const RECORD: LoginSettingsRecord = {
   passwordLogin: "on",
   emergencyAdmin: {
-    userId: USERS.admin,
+    userId: USERS.owner,
     email: "admin@example.com",
     displayName: "Admin",
     eligible: true,
@@ -68,7 +68,7 @@ const RECORD: LoginSettingsRecord = {
 const VIEW: LoginSettingsView = {
   password_login: "on",
   emergency_admin: {
-    user_id: USERS.admin,
+    user_id: USERS.owner,
     email: "admin@example.com",
     display_name: "Admin",
     eligible: true,
@@ -126,7 +126,7 @@ function service(answers: Partial<Record<StoreMethod, unknown>> = {}) {
   } as unknown as LoginSettingsStore;
   const admin = createLoginSettingsAdmin({
     authorization: createAuthorizationPolicy({
-      identity: primaryOwnerIs(USERS.admin),
+      identity: primaryOwnerIs(USERS.owner),
       agents: { agentOf: async () => null, relationTo: async () => null },
       decisions: { record: async () => {} },
     }),
@@ -142,7 +142,7 @@ describe("sign-in settings service", () => {
       for (const attempt of [
         admin.read(who),
         admin.change(who, { password_login: "emergency_only" }),
-        admin.change(who, { emergency_admin_user_id: USERS.admin }),
+        admin.change(who, { emergency_admin_user_id: USERS.owner }),
         admin.readLifetimes(who),
         admin.changeLifetimes(who, { web_session_max_days: 30 }),
         admin.previewLifetimeApply(who),
@@ -158,7 +158,7 @@ describe("sign-in settings service", () => {
     const { admin, asked } = service();
     for (const change of [
       { password_login: "emergency_only" as const },
-      { emergency_admin_user_id: USERS.admin },
+      { emergency_admin_user_id: USERS.owner },
     ]) {
       expect((await refusal(admin.change(otherAdmin, change))).code).toBe(
         "FORBIDDEN",
@@ -170,9 +170,9 @@ describe("sign-in settings service", () => {
   test("a change the store refuses after a handover is recorded as a denial", async () => {
     for (const change of [
       { password_login: "emergency_only" as const },
-      { emergency_admin_user_id: USERS.admin },
+      { emergency_admin_user_id: USERS.owner },
     ]) {
-      let owner: string = USERS.admin;
+      let owner: string = USERS.owner;
       const denied: string[] = [];
       const handOver = async () => {
         owner = "";
@@ -196,7 +196,7 @@ describe("sign-in settings service", () => {
           setEmergencyAdmin: handOver,
         } as unknown as LoginSettingsStore,
       });
-      expect((await refusal(admin.change(caller("admin"), change))).code).toBe(
+      expect((await refusal(admin.change(caller("owner"), change))).code).toBe(
         "FORBIDDEN",
       );
       expect(denied).toEqual(["login_method.manage"]);
@@ -205,16 +205,16 @@ describe("sign-in settings service", () => {
 
   test("an admin's preview reads their workspace, and their apply goes to the store as theirs", async () => {
     const { admin, asked } = service();
-    expect(await admin.previewLifetimeApply(caller("admin"))).toEqual(PREVIEW);
+    expect(await admin.previewLifetimeApply(caller("owner"))).toEqual(PREVIEW);
 
-    const by = caller("admin");
+    const by = caller("owner");
     expect(await admin.applyLifetimes(by)).toEqual(APPLIED);
     expect(asked).toEqual([
       { method: "previewCredentialLifetimeApply", input: WORKSPACE },
       {
         method: "applyCredentialLifetimes",
         input: {
-          userId: USERS.admin,
+          userId: USERS.owner,
           workspaceId: WORKSPACE,
           receiptId: expect.stringMatching(UUID),
           requestId: by.requestId,
@@ -225,11 +225,11 @@ describe("sign-in settings service", () => {
 
   test("an admin reads the credential lifetimes, and a change goes to the store as the admin's and answers its receipt", async () => {
     const { admin, asked } = service();
-    expect(await admin.readLifetimes(caller("admin"))).toEqual({
+    expect(await admin.readLifetimes(caller("owner"))).toEqual({
       lifetimes: LIFETIMES,
     });
 
-    const by = caller("admin");
+    const by = caller("owner");
     const change = { web_session_max_days: 30, agent_key_max_days: null };
     const changed = await admin.changeLifetimes(by, change);
     expect(asked).toEqual([
@@ -239,7 +239,7 @@ describe("sign-in settings service", () => {
         input: {
           change,
           audit: {
-            userId: USERS.admin,
+            userId: USERS.owner,
             workspaceId: WORKSPACE,
             receiptId: expect.stringMatching(UUID),
             requestId: by.requestId,
@@ -258,13 +258,13 @@ describe("sign-in settings service", () => {
   test("an admin reads the settings with who can be named, and one with no emergency admin", async () => {
     const { admin, asked } = service({
       emergencyAdminCandidates: [
-        { userId: USERS.admin, email: "admin@example.com", displayName: "A" },
+        { userId: USERS.owner, email: "admin@example.com", displayName: "A" },
       ],
     });
-    expect(await admin.read(caller("admin"))).toEqual({
+    expect(await admin.read(caller("owner"))).toEqual({
       settings: VIEW,
       emergency_admin_candidates: [
-        { user_id: USERS.admin, email: "admin@example.com", display_name: "A" },
+        { user_id: USERS.owner, email: "admin@example.com", display_name: "A" },
       ],
       caller_has_provider_account: true,
     });
@@ -272,13 +272,13 @@ describe("sign-in settings service", () => {
     // provider account, nobody else's.
     expect(asked.slice(-2)).toEqual([
       { method: "emergencyAdminCandidates", input: WORKSPACE },
-      { method: "hasProviderAccount", input: USERS.admin },
+      { method: "hasProviderAccount", input: USERS.owner },
     ]);
     expect(
       await service({
         read: { ...RECORD, emergencyAdmin: null, enabledProviders: 0 },
         hasProviderAccount: false,
-      }).admin.read(caller("admin")),
+      }).admin.read(caller("owner")),
     ).toEqual({
       settings: { ...VIEW, emergency_admin: null, enabled_providers: 0 },
       emergency_admin_candidates: [],
@@ -300,8 +300,8 @@ describe("sign-in settings service", () => {
         sessionsRevoked: 1,
       },
     });
-    const first = caller("admin");
-    const second = caller("admin");
+    const first = caller("owner");
+    const second = caller("owner");
     expect(
       await admin.change(first, { password_login: "emergency_only" }),
     ).toEqual({
@@ -309,12 +309,12 @@ describe("sign-in settings service", () => {
       sessions_revoked: 4,
     });
     expect(
-      await admin.change(second, { emergency_admin_user_id: USERS.admin }),
+      await admin.change(second, { emergency_admin_user_id: USERS.owner }),
     ).toEqual({ settings: VIEW, sessions_revoked: 1 });
 
     // Each change's receipt names the request that made it.
     const audit = (requestId: string) => ({
-      userId: USERS.admin,
+      userId: USERS.owner,
       workspaceId: WORKSPACE,
       receiptId: expect.stringMatching(UUID),
       requestId,
@@ -326,7 +326,7 @@ describe("sign-in settings service", () => {
       },
       {
         method: "setEmergencyAdmin",
-        input: { userId: USERS.admin, audit: audit(second.requestId) },
+        input: { userId: USERS.owner, audit: audit(second.requestId) },
       },
     ]);
     const receiptIds = asked.map(
@@ -339,11 +339,11 @@ describe("sign-in settings service", () => {
   test("a value that was already set answers the settings and no sessions ended", async () => {
     const { admin } = service();
     expect(
-      await admin.change(caller("admin"), { password_login: "on" }),
+      await admin.change(caller("owner"), { password_login: "on" }),
     ).toEqual({ settings: VIEW, sessions_revoked: 0 });
     expect(
-      await admin.change(caller("admin"), {
-        emergency_admin_user_id: USERS.admin,
+      await admin.change(caller("owner"), {
+        emergency_admin_user_id: USERS.owner,
       }),
     ).toEqual({ settings: VIEW, sessions_revoked: 0 });
   });
@@ -357,13 +357,13 @@ describe("sign-in settings service", () => {
       ],
       [
         "setEmergencyAdmin",
-        { emergency_admin_user_id: USERS.admin },
+        { emergency_admin_user_id: USERS.owner },
         ["not_eligible", "locks_out_actor"],
       ],
     ] as const) {
       for (const reason of reasons) {
         const { admin } = service({ [method]: { outcome: reason } });
-        expect(await refusal(admin.change(caller("admin"), change))).toEqual({
+        expect(await refusal(admin.change(caller("owner"), change))).toEqual({
           code: "REVISION_CONFLICT",
           details: { reason_code: reason },
         });
@@ -375,9 +375,9 @@ describe("sign-in settings service", () => {
     const { admin, asked } = service();
     for (const change of [
       {},
-      { password_login: "on" as const, emergency_admin_user_id: USERS.admin },
+      { password_login: "on" as const, emergency_admin_user_id: USERS.owner },
     ]) {
-      expect((await refusal(admin.change(caller("admin"), change))).code).toBe(
+      expect((await refusal(admin.change(caller("owner"), change))).code).toBe(
         "BAD_REQUEST",
       );
     }

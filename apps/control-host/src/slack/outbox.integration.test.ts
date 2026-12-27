@@ -249,13 +249,13 @@ async function agentInSlack({
   });
   await db
     .insert(memberships)
-    .values({ workspaceId, userId: ownerId, role: "admin" });
+    .values({ workspaceId, userId: ownerId, role: "owner" });
   const owner: Caller = callerFor(
     {
       kind: "user",
       id: ownerId,
       workspace_id: workspaceId,
-      role: "admin",
+      role: "owner",
       scopes: [...SESSION_SCOPE_VALUES],
     },
     { kind: "web" },
@@ -2594,7 +2594,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         await db.insert(memberships).values({
           workspaceId: fixture.workspaceId,
           userId: keeper,
-          role: "admin",
+          role: "owner",
         });
         await db.execute(
           sql`UPDATE users SET disabled_at = now() WHERE id = ${owner}::uuid`,

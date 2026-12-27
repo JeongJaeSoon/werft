@@ -259,7 +259,7 @@ beforeAll(async () => {
     guest: await stage.member(null),
   };
   await client.query(
-    "UPDATE memberships SET role = 'admin' WHERE user_id = $1",
+    "UPDATE memberships SET role = 'owner' WHERE user_id = $1",
     [people.admin.userId],
   );
   // The agent's managing team is a team of its own, and `other` is not on it.
@@ -324,7 +324,7 @@ describe("who stops a routine", () => {
           {
             kind: "confirmed",
             userId: person.userId,
-            role: who === "admin" ? "admin" : "member",
+            role: who === "admin" ? "owner" : "member",
           },
           at(person),
           { act: "routine_pause", id: onTab },
@@ -371,7 +371,11 @@ describe("a button pressed away from the routine's channel", () => {
     expect(await pauser.resume(press(people.other, id, "D0ELSE"))).toBe(
       "refused",
     );
+    // The team's member stops it, and only its managers turn it on again.
     expect(await pauser.resume(press(people.team, id, "D0ELSE"))).toBe(
+      "refused",
+    );
+    expect(await pauser.resume(press(people.admin, id, "D0ELSE"))).toBe(
       "resumed",
     );
   }, 30_000);
@@ -388,7 +392,8 @@ describe("turning a routine back on in words", () => {
     expect(await stateOf("routines", id)).toBe("paused");
     expect(await lines()).toMatchObject([{ body: { resume_routine_id: id } }]);
     expect(await pauser.resume(press(people.other, id))).toBe("refused");
-    expect(await pauser.resume(press(people.team, id))).toBe("resumed");
+    expect(await pauser.resume(press(people.team, id))).toBe("refused");
+    expect(await pauser.resume(press(people.admin, id))).toBe("resumed");
   }, 30_000);
 });
 

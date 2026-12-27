@@ -86,7 +86,7 @@ async function setup(
   if (options.register !== false) {
     for (const workspace of [WORKSPACE, OTHER_WORKSPACE]) {
       await tokens.register(workspace, slack.issueRefresh(), {
-        principal: user("admin", { workspace }),
+        principal: user("owner", { workspace }),
         receiptId: crypto.randomUUID(),
       });
     }
@@ -148,7 +148,7 @@ describe("a start with no link app", () => {
     const { service, creates } = await setup();
     const [first, second] = await Promise.all([
       service.clientForStart(user("member")),
-      service.clientForStart(user("admin")),
+      service.clientForStart(user("owner")),
     ]);
     const third = await service.clientForStart(user("member"));
     expect(creates()).toBe(1);
@@ -251,7 +251,7 @@ describe("a start with no link app", () => {
 describe("which client a workspace links with", () => {
   test("a created link app is the client for the start and the callback", async () => {
     const { service, creates } = await setup();
-    await service.createLinkApp(user("admin"), { replace_uncertain: false });
+    await service.createLinkApp(user("owner"), { replace_uncertain: false });
     const start = await service.clientForStart(user("member"));
     const callback = await service.clientFor(WORKSPACE);
     expect(callback).toEqual(start);
@@ -269,10 +269,10 @@ describe("which client a workspace links with", () => {
 describe("making the link app on purpose", () => {
   test("an admin makes it once; asking again returns it", async () => {
     const { service, creates } = await setup();
-    const first = await service.createLinkApp(user("admin"), {
+    const first = await service.createLinkApp(user("owner"), {
       replace_uncertain: false,
     });
-    const again = await service.createLinkApp(user("admin"), {
+    const again = await service.createLinkApp(user("owner"), {
       replace_uncertain: false,
     });
     expect(first.created).toBe(true);
@@ -305,7 +305,7 @@ describe("making the link app on purpose", () => {
     ).toBe("FORBIDDEN");
     expect(
       await refusal(
-        service.createLinkApp(user("admin", { surface: "api" }), {
+        service.createLinkApp(user("owner", { surface: "api" }), {
           replace_uncertain: false,
         }),
       ),
@@ -321,7 +321,7 @@ describe("making the link app on purpose", () => {
     expect(
       (
         await refusal(
-          service.createLinkApp(user("admin"), { replace_uncertain: false }),
+          service.createLinkApp(user("owner"), { replace_uncertain: false }),
         )
       ).code,
     ).toBe("CONFIG_TOKEN_INVALID");
@@ -333,7 +333,7 @@ describe("making the link app on purpose", () => {
       (
         await refusal(
           service.createLinkApp(
-            user("admin", { workspace: crypto.randomUUID() }),
+            user("owner", { workspace: crypto.randomUUID() }),
             { replace_uncertain: false },
           ),
         )
@@ -344,7 +344,7 @@ describe("making the link app on purpose", () => {
   test("an uncertain creation is replaced only when asked", async () => {
     const { service, slack, apps, advance, creates } = await setup();
     const make = (replace_uncertain: boolean) =>
-      service.createLinkApp(user("admin"), { replace_uncertain });
+      service.createLinkApp(user("owner"), { replace_uncertain });
     slack.state.next.create = async () => {
       throw new SlackApiError("apps.manifest.create", "timeout", false);
     };

@@ -62,7 +62,7 @@ describe("what was deleted since the backup a database is restored from", () => 
       [admin, ADMIN],
     );
     await q(
-      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
       [WORKSPACE, admin],
     );
     await registerSlackInstallation(db, KEY);

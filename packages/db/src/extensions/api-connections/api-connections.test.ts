@@ -133,7 +133,7 @@ describe("API connections as stored", () => {
       .insert(workspaces)
       .values({ id, slug: `ws-${id.slice(0, 8)}`, name: "ws" });
     const ws = parseWorkspaceId(id);
-    const admin = await person(db, ws, "admin");
+    const admin = await person(db, ws, "owner");
     return { ws, admin };
   }
 
@@ -483,7 +483,7 @@ describe("API connections as stored", () => {
     const { id } = await api.create(admin, null, registration());
     const adminOfAgent = await person(db, ws, "member");
     const managingTeamId = await newTeam(db, admin);
-    await joinTeam(db, admin, managingTeamId, adminOfAgent, "lead");
+    await joinTeam(db, admin, managingTeamId, adminOfAgent, "manager");
     const agentId = await fixtureAgent(
       db,
       {
@@ -590,7 +590,7 @@ describe("API connections as stored", () => {
       admin,
       managingTeamId,
       await person(db, ws, "member"),
-      "lead",
+      "manager",
     );
     const removed = await createPostgresTeamStore(db).removeMember({
       actor: acting(admin),
@@ -617,7 +617,7 @@ describe("API connections as stored", () => {
     const { ws, admin } = await world();
     const lead = await person(db, ws, "member");
     const managingTeamId = await newTeam(db, admin);
-    await joinTeam(db, admin, managingTeamId, lead, "lead");
+    await joinTeam(db, admin, managingTeamId, lead, "manager");
     const agentId = await fixtureAgent(
       db,
       {
@@ -733,7 +733,7 @@ describe("API connections as stored", () => {
 
   test("rechecks the administrator role inside the write transaction", async () => {
     const { ws, admin } = await world();
-    await person(db, ws, "admin");
+    await person(db, ws, "owner");
     const actor = idOf(admin);
     const store = createPostgresApiConnectionStore(db, key);
     const rules = { methods: null, pathPatterns: [], followsAllowed: false };

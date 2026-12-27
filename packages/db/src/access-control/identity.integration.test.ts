@@ -252,7 +252,7 @@ async function seedWorkspace(
     [userId, `${slug}@example.invalid`],
   );
   await pool.query(
-    `INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')`,
+    `INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')`,
     [workspaceId, userId],
   );
   return { workspaceId, userId };

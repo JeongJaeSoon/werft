@@ -1044,7 +1044,7 @@ describe("who is told", () => {
   test("the agent's admins, for what a routine of it was doing", async () => {
     const w = await world();
     // A workspace's admin who does not administer the agent is not told.
-    const manager = await person(db, w.workspaceId, "admin");
+    const manager = await person(db, w.workspaceId, "owner");
     for (const one of [w.requester, w.admin, manager]) await linkSlack(w, one);
     const s = await working(w);
     await db
@@ -1107,7 +1107,7 @@ describe("who is told", () => {
 
   test("the workspace's admins in the inbox alone, when the agent has no admin either", async () => {
     const w = await world();
-    const manager = await person(db, w.workspaceId, "admin");
+    const manager = await person(db, w.workspaceId, "owner");
     await linkSlack(w, manager);
     const s = await working(w);
     await narrow(s);
@@ -1129,7 +1129,7 @@ describe("who is told", () => {
       },
     ]);
     // A workspace keeps an admin: another, so this one can stop being one.
-    await person(db, w.workspaceId, "admin");
+    await person(db, w.workspaceId, "owner");
     await db
       .update(memberships)
       .set({ role: "member" })
@@ -1817,7 +1817,7 @@ describe("a turn its worker ended on a request that expired", () => {
 
   test("the workspace's admins are told in the inbox alone when the agent has no admin either", async () => {
     const w = await world();
-    const manager = await person(db, w.workspaceId, "admin");
+    const manager = await person(db, w.workspaceId, "owner");
     await linkSlack(w, manager);
     const s = await working(w);
     await calling(s);

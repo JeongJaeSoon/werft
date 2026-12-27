@@ -50,7 +50,7 @@ let db: schema.Database;
 let key: SecretKey;
 let authorization: AuthorizationPolicy;
 let ws: string;
-const people = { admin: "", member: "" };
+const people = { owner: "", member: "" };
 
 const noKey = (): SecretKey => {
   throw new MasterKeyError("master_key_missing", "the master key is required");
@@ -60,7 +60,7 @@ function caller(role: WorkspaceRole, surface: "web" | "api" = "web"): Caller {
   return callerFor(
     {
       kind: "user",
-      id: role === "member" ? people.member : people.admin,
+      id: role === "member" ? people.member : people.owner,
       workspace_id: ws,
       role,
       scopes: [...scopesForRole(role)],
@@ -109,12 +109,12 @@ beforeEach(async () => {
   db = drizzle(pool, { schema }) as unknown as schema.Database;
   key = SecretKey.fromHex(randomBytes(32).toString("hex"), "test");
   ws = crypto.randomUUID();
-  people.admin = crypto.randomUUID();
+  people.owner = crypto.randomUUID();
   people.member = crypto.randomUUID();
   await db
     .insert(workspaces)
     .values({ id: ws, slug: "egress", name: "egress" });
-  for (const role of ["admin", "member"] as const) {
+  for (const role of ["owner", "member"] as const) {
     await db.insert(users).values({
       id: people[role],
       email: `${role}@example.com`,
@@ -154,7 +154,7 @@ describe("the master key behind the authority", () => {
     for (const mode of ["staged", "now"] as const) {
       expect(
         await service
-          .rotate(caller("admin"), { mode })
+          .rotate(caller("owner"), { mode })
           .catch((error: unknown) => error),
       ).toBeInstanceOf(MasterKeyError);
     }
@@ -219,7 +219,7 @@ describe("the master key behind the authority", () => {
       });
     }
     await createEgressCaService({ authorization, store: console_ }).rotate(
-      caller("admin"),
+      caller("owner"),
       { mode: "now" },
     );
     await proxy.signLeaf({
@@ -254,7 +254,7 @@ describe("who reads and rotates the authority", () => {
       // The policy's own refusal, then the service's: the policy allows an
       // admin on any surface, so only the console check stands in the way.
       [caller("member"), "role"],
-      [caller("admin", "api"), "web_session_required"],
+      [caller("owner", "api"), "web_session_required"],
     ] as const) {
       expect(await refusal(service().status(who))).toEqual({
         code: "FORBIDDEN",
@@ -271,7 +271,7 @@ describe("who reads and rotates the authority", () => {
   });
 
   test("an admin reads an empty status before the first authority, and reading makes none", async () => {
-    expect(await service().status(caller("admin"))).toEqual({
+    expect(await service().status(caller("owner"))).toEqual({
       items: [],
       waiting: false,
     });
@@ -279,8 +279,8 @@ describe("who reads and rotates the authority", () => {
   });
 
   test("[보안] the status holds public certificates only: nothing of it opens as a private key", async () => {
-    const rotated = await service().rotate(caller("admin"), { mode: "staged" });
-    const status = await service().status(caller("admin"));
+    const rotated = await service().rotate(caller("owner"), { mode: "staged" });
+    const status = await service().status(caller("owner"));
     expect(status.items.map((item) => item.state)).toEqual(["current"]);
     const [item] = status.items;
     if (!item) throw new Error("no authority");
@@ -315,11 +315,11 @@ describe("who reads and rotates the authority", () => {
   });
 
   test("a staged rotation, then the status read with no run open: the new authority is in place and the old one retired", async () => {
-    await service().rotate(caller("admin"), { mode: "staged" });
-    const staged = await service().rotate(caller("admin"), { mode: "staged" });
+    await service().rotate(caller("owner"), { mode: "staged" });
+    const staged = await service().rotate(caller("owner"), { mode: "staged" });
     expect(staged.items.map((item) => item.state)).toEqual(["current", "next"]);
     expect(staged.waiting).toBe(false);
-    const status = await service().status(caller("admin"));
+    const status = await service().status(caller("owner"));
     expect(
       status.items.map((item) => [item.state, item.trusted_until !== null]),
     ).toEqual([
@@ -343,7 +343,7 @@ describe("who reads and rotates the authority", () => {
         store: { ...store, rotate: async () => ({ outcome }) },
       });
       expect(
-        await refusal(refusing.rotate(caller("admin"), { mode: "staged" })),
+        await refusal(refusing.rotate(caller("owner"), { mode: "staged" })),
       ).toEqual(expected);
     }
   });
@@ -374,7 +374,7 @@ describe("the routes as the server registers them", () => {
   test("an admin's console session rotates and reads; a member's and an API key's are 403", async () => {
     const { web, api } = app();
     const asAdmin = {
-      Cookie: web.cookieFor("admin", { userId: people.admin }),
+      Cookie: web.cookieFor("owner", { userId: people.owner }),
       [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
       "Content-Type": "application/json",
     };

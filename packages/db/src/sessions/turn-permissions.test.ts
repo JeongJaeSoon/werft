@@ -38,7 +38,7 @@ test("a team denial interrupts only its requester's running turn once, even afte
     await db
       .insert(schema.workspaces)
       .values({ id: workspaceId, slug: "test", name: "Test" });
-    const admin = await person(db, workspaceId, "admin");
+    const admin = await person(db, workspaceId, "owner");
     const member = await person(db, workspaceId, "member");
     const operators = await fixtureTeam(db, workspaceId);
     for (const caller of [member, admin])
@@ -190,12 +190,12 @@ test("the guest setting is read again as a queued console turn is handed out, fo
       .from(schema.agentReleases)
       .where(eq(schema.agentReleases.id, agentReleaseId));
     const agentId = release?.agentId as string;
-    const admin = await person(db, workspaceId, "admin");
+    const admin = await person(db, workspaceId, "owner");
     const teamId = await fixtureTeam(db, workspaceId);
     const handedOut = async (
       kind: Parameters<typeof linkSlackAccount>[1]["kind"],
       enabled: boolean,
-      role: "member" | "admin" = "member",
+      role: "member" | "owner" = "member",
       as?: (
         userId: string,
         link: { id: string; revision: number },
@@ -232,7 +232,7 @@ test("the guest setting is read again as a queued console turn is handed out, fo
     // As shipped, a stored true counts for nothing.
     expect(await handedOut("guest", true)).toBe(false);
     expect(await handedOut("external", true)).toBe(false);
-    expect(await handedOut("external", false, "admin")).toBe(true);
+    expect(await handedOut("external", false, "owner")).toBe(true);
     expect(await handedOut("member", false)).toBe(true);
     // Not a word on them yet: not dropped for it.
     expect(await handedOut("untold", false)).toBe(true);
@@ -268,7 +268,7 @@ test("the guest setting is read again as a queued console turn is handed out, fo
       const as = carrying(method);
       expect(await handedOut("guest", true, "member", as)).toBe(false);
       expect(await handedOut("external", true, "member", as)).toBe(false);
-      expect(await handedOut("external", true, "admin", as)).toBe(true);
+      expect(await handedOut("external", true, "owner", as)).toBe(true);
       expect(await handedOut("member", true, "member", as)).toBe(true);
       expect(await handedOut("untold", true, "member", as)).toBe(true);
       expect(
@@ -320,7 +320,7 @@ test.each(["submission permission", "session share"])(
       await db
         .insert(schema.workspaces)
         .values({ id: workspaceId, slug: "test", name: "Test" });
-      const admin = await person(db, workspaceId, "admin");
+      const admin = await person(db, workspaceId, "owner");
       const first = await person(db, workspaceId, "member");
       const second = await person(db, workspaceId, "member");
       const teamId = await fixtureTeam(db, workspaceId);

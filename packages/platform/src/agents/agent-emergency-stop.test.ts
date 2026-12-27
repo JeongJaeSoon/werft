@@ -28,10 +28,10 @@ const user = (id: string, role: WorkspaceRole, workspaceId = WORKSPACE) =>
     crypto.randomUUID(),
   );
 const agentAdmin = user(AGENT_ADMIN, "member");
-const workspaceAdmin = user(WORKSPACE_ADMIN, "admin");
+const workspaceAdmin = user(WORKSPACE_ADMIN, "owner");
 const member = user(MEMBER, "member");
 // The admin of another workspace, whose own agent shares nothing with this one.
-const stranger = user(STRANGER, "admin", ELSEWHERE);
+const stranger = user(STRANGER, "owner", ELSEWHERE);
 // A key the agent's admin made, holding every scope a member has.
 const adminKey = callerFor(
   {

@@ -60,8 +60,8 @@ integration("a workspace's emergency stop on PostgreSQL", () => {
     const workspaceId = randomUUID();
     await makeFixtureRelease(db, { workspaceId });
     const admins = [
-      await person(db, workspaceId, "admin"),
-      await person(db, workspaceId, "admin"),
+      await person(db, workspaceId, "owner"),
+      await person(db, workspaceId, "owner"),
     ] as const;
     return { workspaceId, admins };
   }
@@ -162,7 +162,7 @@ integration("a workspace's emergency stop on PostgreSQL", () => {
     async (asker) => {
       const stage = await slackAcceptanceStage(db);
       const { workspaceId, agentId } = stage;
-      const admin = await person(db, workspaceId, "admin");
+      const admin = await person(db, workspaceId, "owner");
       const caller = await START_ASKERS[asker](db, stage);
       let attempts = 0;
       const counted = new Proxy(db, {

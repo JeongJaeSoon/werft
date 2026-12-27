@@ -24,8 +24,8 @@ test.skipIf(!testDatabaseUrl())(
         .insert(schema.workspaces)
         .values({ id: workspaceId, slug: "test", name: "Test" });
       const editors = [
-        await person(db, workspaceId, "admin"),
-        await person(db, workspaceId, "admin"),
+        await person(db, workspaceId, "owner"),
+        await person(db, workspaceId, "owner"),
       ];
       const writes = await Promise.allSettled(
         editors.map((editor, i) =>

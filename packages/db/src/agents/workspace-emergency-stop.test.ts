@@ -119,7 +119,7 @@ async function workspace() {
     .from(agentReleases)
     .where(eq(agentReleases.id, releaseId));
   if (!release) throw new Error("no release");
-  const admin = await person(db, workspaceId, "admin");
+  const admin = await person(db, workspaceId, "owner");
   const member = await person(db, workspaceId, "member");
   await joinFixtureTeam(db, workspaceId, idOf(member));
   return { workspaceId, releaseId, agentId: release.agentId, admin, member };

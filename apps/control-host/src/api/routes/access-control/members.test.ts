@@ -110,7 +110,7 @@ function asPerson(caller: Caller): Caller {
         kind: "user",
         id: OWNER_USER,
         workspace_id: caller.ownerId,
-        role: "admin",
+        role: "owner",
         scopes: [],
       },
     },
@@ -368,7 +368,7 @@ describe("GET /v1/members", () => {
           created_at: "2026-10-11T00:00:00.000Z",
           actions: {
             change_role: {
-              admin: { allowed: true },
+              owner: { allowed: true },
               member: { allowed: false, reason: "unchanged" },
             },
             disable: { allowed: true },
@@ -390,7 +390,7 @@ describe("GET /v1/members", () => {
         },
       ],
       next_cursor: null,
-      assignable_roles: ["admin", "member"],
+      assignable_roles: ["owner", "member"],
     });
   });
 
@@ -504,7 +504,7 @@ describe("GET /v1/members", () => {
 describe("PATCH /v1/members/{user_id}", () => {
   const patch = (
     api: ReturnType<typeof app>,
-    body: unknown = { role: "admin" },
+    body: unknown = { role: "owner" },
     id = DEPARTED,
     caller: Record<string, string> = owner,
   ) =>
@@ -535,11 +535,11 @@ describe("PATCH /v1/members/{user_id}", () => {
     );
     expect(response.status).toBe(200);
     expect(updateMemberResponseSchema.parse(await response.json()).role).toBe(
-      "admin",
+      "owner",
     );
     expect(asked).toEqual({
       userId: DEPARTED,
-      role: "admin",
+      role: "owner",
       actor: OWNER_USER,
     });
   });
@@ -612,13 +612,13 @@ describe("PATCH /v1/members/{user_id}", () => {
       }),
     );
     expect(missing.status).toBe(404);
-    expect((await patch(app(), { role: "admin" }, "nope")).status).toBe(404);
+    expect((await patch(app(), { role: "owner" }, "nope")).status).toBe(404);
   });
 
   test("a body that is not a role patch is refused", async () => {
     expect((await patch(app(), { role: "guest" })).status).toBe(400);
     expect((await patch(app(), { disabled: true })).status).toBe(400);
-    const huge = JSON.stringify({ role: "admin", pad: "x".repeat(2_000_000) });
+    const huge = JSON.stringify({ role: "owner", pad: "x".repeat(2_000_000) });
     expect((await patch(app(), huge)).status).toBe(413);
   });
 
@@ -639,7 +639,7 @@ describe("PATCH /v1/members/{user_id}", () => {
         authorization: createAuthorizationPolicy(),
         person: false,
       }),
-      { role: "admin" },
+      { role: "owner" },
       DEPARTED,
       key,
     );
@@ -726,7 +726,7 @@ describe.each([
   });
 
   test("a body that is not an access change is refused; a reason over 1 KiB is too large", async () => {
-    expect((await post(app(), { role: "admin" })).status).toBe(400);
+    expect((await post(app(), { role: "owner" })).status).toBe(400);
     expect((await post(app(), "not json")).status).toBe(400);
     expect((await post(app(), { reason: "é".repeat(513) })).status).toBe(413);
   });

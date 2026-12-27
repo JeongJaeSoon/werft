@@ -166,7 +166,7 @@ describe("an agent's memory refusals over the real policy and store", () => {
       await db.insert(memberships).values({
         workspaceId,
         userId: id,
-        role: who === "admin" ? "admin" : "member",
+        role: who === "admin" ? "owner" : "member",
       });
     }
     const managingTeamId = await fixtureTeam(db, workspaceId);
@@ -257,7 +257,7 @@ describe("an agent's memory refusals over the real policy and store", () => {
   });
 
   test("an admin and the agent's admin read its rows, newest first, and no other agent's", async () => {
-    for (const caller of [user("admin", "admin"), user("adminOfA", "member")]) {
+    for (const caller of [user("admin", "owner"), user("adminOfA", "member")]) {
       expect(
         await refusals.listMemoryHarvestRefusals(caller, agents.a, {
           limit: 50,
@@ -299,7 +299,7 @@ describe("an agent's memory refusals over the real policy and store", () => {
   });
 
   test("pages follow the cursor to the end, and a forged cursor is refused", async () => {
-    const admin = user("admin", "admin");
+    const admin = user("admin", "owner");
     const first = await refusals.listMemoryHarvestRefusals(admin, agents.a, {
       limit: 2,
     });
@@ -345,12 +345,12 @@ describe("an agent's memory refusals over the real policy and store", () => {
       erased_at: null,
       erased_by: null,
     };
-    for (const caller of [user("admin", "admin"), user("adminOfA", "member")]) {
+    for (const caller of [user("admin", "owner"), user("adminOfA", "member")]) {
       expect(
         await refusals.listMemoryHeldRevisions(caller, agents.a, { limit: 50 }),
       ).toEqual({ items: [plan, held], next_cursor: null });
     }
-    const admin = user("admin", "admin");
+    const admin = user("admin", "owner");
     const first = await refusals.listMemoryHeldRevisions(admin, agents.a, {
       limit: 1,
     });
@@ -373,7 +373,7 @@ describe("an agent's memory refusals over the real policy and store", () => {
   });
 
   test("one held revision is read with its body; the folder's own revision, another agent's or none is NOT_FOUND", async () => {
-    const admin = user("admin", "admin");
+    const admin = user("admin", "owner");
     expect(
       await refusals.getMemoryHeldRevision(admin, agents.a, ids2.plan, 2),
     ).toEqual({
@@ -407,7 +407,7 @@ describe("an agent's memory refusals over the real policy and store", () => {
     );
     try {
       for (const caller of [
-        user("admin", "admin"),
+        user("admin", "owner"),
         user("adminOfA", "member"),
       ]) {
         const { items } = await refusals.listMemoryHeldRevisions(
@@ -431,7 +431,7 @@ describe("an agent's memory refusals over the real policy and store", () => {
   });
 
   test("the index file's size is read against what a session loads, never its body; a folder without one reads null", async () => {
-    const admin = user("admin", "admin");
+    const admin = user("admin", "owner");
     expect(await refusals.getMemoryIndex(admin, agents.a)).toEqual({
       index: { bytes: 1096, length: 1095, lines: 201, over: true },
     });
@@ -461,7 +461,7 @@ describe("an agent's memory refusals over the real policy and store", () => {
   });
 
   test("an agent this workspace does not have is NOT_FOUND, even for an admin", async () => {
-    const admin = user("admin", "admin");
+    const admin = user("admin", "owner");
     const none = crypto.randomUUID();
     for (const read of [
       () => refusals.listMemoryHarvestRefusals(admin, none, { limit: 50 }),

@@ -179,7 +179,7 @@ const OWNER = {
     user_id: USER_ID,
     email: "owner@example.com",
     display_name: "김지민",
-    role: "admin" as const,
+    role: "owner" as const,
     disabled_at: null,
     created_at: AT,
   },
@@ -423,7 +423,7 @@ describe("성과 규칙", () => {
     [
       "설치 전체 사용량 권한이 없는 사람",
       () => {
-        const admin = me(undefined, "admin");
+        const admin = me(undefined, "owner");
         return {
           who: {
             ...admin,

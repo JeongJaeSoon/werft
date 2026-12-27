@@ -67,7 +67,7 @@ const agentAuthority: AgentAuthority = {
     userId === agentAdmin.subject.principal?.id ? "manager" : null,
 };
 
-const admin = user("admin");
+const admin = user("owner");
 const agentAdmin = user("member");
 const query = (
   q: string,
@@ -860,8 +860,8 @@ describe("searching an agent's Slack channels", () => {
   });
 
   describe("the names of channels asked by id", () => {
-    const inside = user("admin");
-    const outside = user("admin");
+    const inside = user("owner");
+    const outside = user("owner");
     const userIdOf = (caller: Caller) => caller.subject.principal?.id ?? "";
 
     test("a private channel's name is told only to who is in it now, whoever asked first; a public one's to both", async () => {

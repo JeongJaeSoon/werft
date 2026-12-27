@@ -30,7 +30,7 @@ const OWN_BOT = "U0NOTES";
 const WERFT_BOT = "U0WRITER";
 const NOW = new Date("2026-11-22T00:00:00.000Z");
 
-function admin(role: WorkspaceRole = "admin"): Caller {
+function admin(role: WorkspaceRole = "owner"): Caller {
   return callerFor(
     {
       kind: "user",

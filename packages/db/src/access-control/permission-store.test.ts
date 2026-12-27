@@ -48,7 +48,7 @@ const manager = callerFor(
     kind: "user",
     id: managerId,
     workspace_id: workspaceId,
-    role: "admin",
+    role: "owner",
     scopes: [],
   },
   { kind: "web" },
@@ -107,7 +107,7 @@ beforeEach(async () => {
     .values({ workspaceId, id: teamId, name: "Auditors" });
   await db
     .insert(memberTeamMembers)
-    .values({ workspaceId, teamId, userId, id: id() });
+    .values({ workspaceId, role: "manager", teamId, userId, id: id() });
 }, 60000);
 
 afterEach(async () => {

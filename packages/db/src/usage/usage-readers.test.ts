@@ -110,7 +110,7 @@ describe("who reads an agent's usage", () => {
       name: "ws",
     });
     const member = () => person(db, workspaceId, "member");
-    const admin = await person(db, workspaceId, "admin");
+    const admin = await person(db, workspaceId, "owner");
     const teamOf = async (who: Caller) => {
       const team = await newTeam(db, admin);
       await joinTeam(db, admin, team, who);

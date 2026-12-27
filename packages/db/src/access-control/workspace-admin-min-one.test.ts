@@ -7,7 +7,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { MIGRATIONS_FOLDER } from "../migration-journal.ts";
 import { leftWithoutAdmin } from "./people-locks.ts";
 
-const REFUSED = /would be left with no live admin/;
+const REFUSED = /would be left with no live owner/;
 
 type PgError = { code?: string; constraint?: string; message?: string };
 const refusal = (write: Promise<unknown>): Promise<PgError | null> =>
@@ -158,7 +158,7 @@ describe("every workspace keeps a live admin", () => {
 
   async function person(
     workspaceId: string,
-    role: "admin" | "member",
+    role: "owner" | "member",
     state: { membershipOff?: boolean; suspended?: boolean } = {},
   ): Promise<string> {
     const userId = await newPerson(client);
@@ -178,7 +178,7 @@ describe("every workspace keeps a live admin", () => {
   const liveAdmins = async (workspaceId: string) =>
     (
       await client.query<{ user_id: string }>(
-        "SELECT m.user_id FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = $1 AND m.role = 'admin' AND m.disabled_at IS NULL AND u.disabled_at IS NULL ORDER BY m.user_id",
+        "SELECT m.user_id FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = $1 AND m.role = 'owner' AND m.disabled_at IS NULL AND u.disabled_at IS NULL ORDER BY m.user_id",
         [workspaceId],
       )
     ).rows.map((row) => row.user_id);
@@ -220,11 +220,11 @@ describe("every workspace keeps a live admin", () => {
   for (const [what, write, constraint] of takeAway) {
     test(`${what} of the last live admin is refused at commit, and ${what} of one of two is not`, async () => {
       const ws = await newWorkspace(client);
-      const last = await person(ws, "admin");
+      const last = await person(ws, "owner");
       await person(ws, "member");
       // Neither counts: a membership that is off, a suspended account.
-      await person(ws, "admin", { membershipOff: true });
-      await person(ws, "admin", { suspended: true });
+      await person(ws, "owner", { membershipOff: true });
+      await person(ws, "owner", { suspended: true });
       const refused = await refusal(client.query(write(ws, last), [ws, last]));
       expect(refused?.code).toBe("23514");
       expect(refused?.constraint).toBe(constraint);
@@ -233,7 +233,7 @@ describe("every workspace keeps a live admin", () => {
       expect(leftWithoutAdmin(refused)).toBe(true);
       expect(await liveAdmins(ws)).toEqual([last]);
 
-      const other = await person(ws, "admin");
+      const other = await person(ws, "owner");
       await client.query(write(ws, last), [ws, last]);
       expect(await liveAdmins(ws)).toEqual([other]);
     });
@@ -241,7 +241,7 @@ describe("every workspace keeps a live admin", () => {
 
   test("one transaction may hand the last admin's place to another", async () => {
     const ws = await newWorkspace(client);
-    const last = await person(ws, "admin");
+    const last = await person(ws, "owner");
     const next = await person(ws, "member");
     await client.transaction(async (tx) => {
       await tx.query(
@@ -249,7 +249,7 @@ describe("every workspace keeps a live admin", () => {
         [ws, last],
       );
       await tx.query(
-        "UPDATE memberships SET role = 'admin' WHERE workspace_id = $1 AND user_id = $2",
+        "UPDATE memberships SET role = 'owner' WHERE workspace_id = $1 AND user_id = $2",
         [ws, next],
       );
     });
@@ -259,13 +259,13 @@ describe("every workspace keeps a live admin", () => {
   test("a write that brings a workspace from no live admin to one is never refused", async () => {
     const ws = await newWorkspace(client);
     const member = await person(ws, "member");
-    const off = await person(ws, "admin", { membershipOff: true });
-    const suspended = await person(ws, "admin", { suspended: true });
+    const off = await person(ws, "owner", { membershipOff: true });
+    const suspended = await person(ws, "owner", { suspended: true });
     expect(await liveAdmins(ws)).toEqual([]);
     for (const [sql, userId] of [
       // Recovery promotes, turns a membership back on, or lifts a suspension.
       [
-        "UPDATE memberships SET role = 'admin' WHERE workspace_id = $1 AND user_id = $2",
+        "UPDATE memberships SET role = 'owner' WHERE workspace_id = $1 AND user_id = $2",
         member,
       ],
       [
@@ -285,17 +285,17 @@ describe("every workspace keeps a live admin", () => {
     // Bootstrap inserts the first admin of a new workspace.
     const fresh = await newWorkspace(client);
     expect(await liveAdmins(fresh)).toEqual([]);
-    const first = await person(fresh, "admin");
+    const first = await person(fresh, "owner");
     expect(await liveAdmins(fresh)).toEqual([first]);
   });
 
   test("a suspension counts every workspace the account is a live admin of", async () => {
     const kept = await newWorkspace(client);
     const alone = await newWorkspace(client);
-    const both = await person(kept, "admin");
-    await person(kept, "admin");
+    const both = await person(kept, "owner");
+    await person(kept, "owner");
     await client.query(
-      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
       [alone, both],
     );
     const suspend = () =>
@@ -305,7 +305,7 @@ describe("every workspace keeps a live admin", () => {
     const refused = await refusal(suspend());
     expect(refused?.constraint).toBe("users_keep_admin");
     expect(refused?.message).toContain(alone);
-    await person(alone, "admin");
+    await person(alone, "owner");
     await suspend();
     expect(await liveAdmins(alone)).not.toContain(both);
   });
@@ -313,10 +313,10 @@ describe("every workspace keeps a live admin", () => {
   test("a suspension is not stopped where the account is no admin, even if nobody is", async () => {
     const kept = await newWorkspace(client);
     const empty = await newWorkspace(client);
-    await person(kept, "admin");
+    await person(kept, "owner");
     const member = await person(kept, "member");
     // Its only admin was suspended before the trigger could refuse that.
-    await person(empty, "admin", { suspended: true });
+    await person(empty, "owner", { suspended: true });
     await client.query(
       "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
       [empty, member],
@@ -332,8 +332,8 @@ describe("every workspace keeps a live admin", () => {
     // writer it waited for committed.
     for (const level of ["REPEATABLE READ", "SERIALIZABLE"]) {
       const ws = await newWorkspace(client);
-      const one = await person(ws, "admin");
-      await person(ws, "admin");
+      const one = await person(ws, "owner");
+      await person(ws, "owner");
       const refused = await refusal(
         client.transaction(async (tx) => {
           await tx.query(`SET TRANSACTION ISOLATION LEVEL ${level}`);
@@ -358,7 +358,7 @@ describe("every workspace keeps a live admin", () => {
 
   test("a workspace deleted in the same transaction is not counted", async () => {
     const ws = await newWorkspace(client);
-    await person(ws, "admin");
+    await person(ws, "owner");
     await person(ws, "member");
     await client.transaction(async (tx) => {
       await tx.query("DELETE FROM memberships WHERE workspace_id = $1", [ws]);

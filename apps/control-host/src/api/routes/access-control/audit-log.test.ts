@@ -84,7 +84,7 @@ const keyStore = {
       kind: "personal" as const,
       agentId: null,
       createdByUserId: crypto.randomUUID(),
-      creatorRole: "admin" as const,
+      creatorRole: "owner" as const,
       scopes: ["sessions:read" as const, "sessions:write" as const],
     };
   },
@@ -290,7 +290,7 @@ afterEach(() => {
 
 test("an owner reads a page, and the read is on record as an allow", async () => {
   const { app } = appWith({ rows: 3 });
-  const response = await get(app, signIn("admin"), "?limit=2");
+  const response = await get(app, signIn("owner"), "?limit=2");
   expect(response.status).toBe(200);
   const page = listAuditEventsResponseSchema.parse(await response.json());
   expect(page.items).toHaveLength(2);
@@ -344,7 +344,7 @@ test("a target has its name, and one with none to give answers null", async () =
   const targets = async (names: Record<string, string>) => {
     const { app } = appWith({ rows: 1, names });
     const page = listAuditEventsResponseSchema.parse(
-      await (await get(app, signIn("admin"))).json(),
+      await (await get(app, signIn("owner"))).json(),
     );
     return page.items.map((item) => item.target);
   };
@@ -360,11 +360,11 @@ test("a target of an agent the caller is not told of has its kind alone, in an e
   const { app } = appWith({ rows: 1, hidden: true });
   const target = { kind: "workspace", id: null, name: null };
   const page = listAuditEventsResponseSchema.parse(
-    await (await get(app, signIn("admin"))).json(),
+    await (await get(app, signIn("owner"))).json(),
   );
   expect(page.items.map((item) => item.target)).toEqual([target]);
   expect(
-    await lines(await get(app, signIn("admin"), "", AUDIT_EXPORT_MEDIA_TYPE)),
+    await lines(await get(app, signIn("owner"), "", AUDIT_EXPORT_MEDIA_TYPE)),
   ).toContainEqual(expect.objectContaining({ target }));
 });
 
@@ -374,7 +374,7 @@ test("a secret in a target's name is masked", async () => {
     rows: 1,
     names: { [WORKSPACE]: `fix ${secret}` },
   });
-  const body = await (await get(app, signIn("admin"))).text();
+  const body = await (await get(app, signIn("owner"))).text();
   expect(body).toContain('"name":"fix ');
   expect(body.includes(secret)).toBe(false);
 });
@@ -454,7 +454,7 @@ test("an API key is refused whatever its scopes, and the refusal is on record", 
 test("no credential is 401, a bad query or cursor 400, a storage outage 503", async () => {
   const { app } = appWith();
   expect((await get(app, {})).status).toBe(401);
-  const owner = signIn("admin");
+  const owner = signIn("owner");
   for (const query of [
     "?limit=0",
     "?limit=201",
@@ -479,7 +479,7 @@ test("an export streams every row with its cursor, then the end line, recorded o
   const { app, reader } = appWith({ rows: 7 }, { pageRows: 3 });
   const response = await get(
     app,
-    signIn("admin"),
+    signIn("owner"),
     "?limit=1",
     AUDIT_EXPORT_MEDIA_TYPE,
   );
@@ -500,7 +500,7 @@ test("an export streams every row with its cursor, then the end line, recorded o
 test("an export of 100,001 rows streams every one in 1,000-row pages and ends with rows 100001", async () => {
   const { app, reader } = appWith({ rows: 100_001 }, { pageRows: 1000 });
   const body = await lines(
-    await get(app, signIn("admin"), "", AUDIT_EXPORT_MEDIA_TYPE),
+    await get(app, signIn("owner"), "", AUDIT_EXPORT_MEDIA_TYPE),
   );
   expect(body).toHaveLength(100_002);
   const cursors = body
@@ -575,7 +575,7 @@ function holdRunning() {
 test("a second export waits its turn instead of 429: waiting lines say how many are ahead, then it ends with every row", async () => {
   const gate = holdRunning();
   const { app } = appWith({ rows: 4, onPage: gate.onPage }, { pageRows: 2 });
-  const owner = signIn("admin");
+  const owner = signIn("owner");
   const first = follow(await get(app, owner, "", AUDIT_EXPORT_MEDIA_TYPE));
   const secondResponse = await get(app, owner, "", AUDIT_EXPORT_MEDIA_TYPE);
   expect(secondResponse.status).toBe(200);
@@ -614,7 +614,7 @@ test("a second export waits its turn instead of 429: waiting lines say how many 
 test("a waiting export whose client leaves drops out of the line: the one behind it moves up", async () => {
   const gate = holdRunning();
   const { app } = appWith({ rows: 4, onPage: gate.onPage }, { pageRows: 2 });
-  const owner = signIn("admin");
+  const owner = signIn("owner");
   const first = follow(await get(app, owner, "", AUDIT_EXPORT_MEDIA_TYPE));
   const second = follow(await get(app, owner, "", AUDIT_EXPORT_MEDIA_TYPE));
   const third = follow(await get(app, owner, "", AUDIT_EXPORT_MEDIA_TYPE));
@@ -633,9 +633,9 @@ test("a waiting export whose admin signs out ends without rows and leaves the li
     { rows: 4, onPage: gate.onPage },
     { pageRows: 2, checkMs: 40 },
   );
-  const running = signIn("admin");
-  const leaving = signIn("admin");
-  const behind = signIn("admin");
+  const running = signIn("owner");
+  const leaving = signIn("owner");
+  const behind = signIn("owner");
   const first = follow(await get(app, running, "", AUDIT_EXPORT_MEDIA_TYPE));
   const second = follow(await get(app, leaving, "", AUDIT_EXPORT_MEDIA_TYPE));
   const third = follow(await get(app, behind, "", AUDIT_EXPORT_MEDIA_TYPE));
@@ -665,7 +665,7 @@ test("an export demoted while it waits reads no page once its turn comes", async
     { pageRows: 2 },
     authorization,
   );
-  const owner = signIn("admin");
+  const owner = signIn("owner");
   const first = follow(await get(app, owner, "", AUDIT_EXPORT_MEDIA_TYPE));
   const second = follow(await get(app, owner, "", AUDIT_EXPORT_MEDIA_TYPE));
   await second.until(() => second.waits().includes(1));
@@ -679,7 +679,7 @@ test("an export demoted while it waits reads no page once its turn comes", async
 test("an export alone writes no waiting line", async () => {
   const { app } = appWith({ rows: 3 }, { pageRows: 2 });
   const body = await lines(
-    await get(app, signIn("admin"), "", AUDIT_EXPORT_MEDIA_TYPE),
+    await get(app, signIn("owner"), "", AUDIT_EXPORT_MEDIA_TYPE),
   );
   expect(
     body.filter((line) => (line as { kind?: string }).kind === "waiting"),
@@ -706,7 +706,7 @@ async function expectNextExportRunsAtOnce(
 
 test("an export refused for a forged cursor leaves the line: the next export ends within a second", async () => {
   const { app } = appWith({ rows: 3 });
-  const owner = signIn("admin");
+  const owner = signIn("owner");
   const refused = await get(
     app,
     owner,
@@ -725,7 +725,7 @@ test("an export that fails on a storage outage leaves the line: the next export 
     }),
   };
   const { app } = appWith(hooks);
-  const owner = signIn("admin");
+  const owner = signIn("owner");
   const failed = await get(app, owner, "", AUDIT_EXPORT_MEDIA_TYPE);
   expect(failed.status).toBe(503);
   hooks.fail = undefined;
@@ -753,7 +753,7 @@ test("an owner demoted mid-export gets no more rows and no end line", async () =
     authorization,
   );
   const body = await lines(
-    await get(app, signIn("admin"), "", AUDIT_EXPORT_MEDIA_TYPE),
+    await get(app, signIn("owner"), "", AUDIT_EXPORT_MEDIA_TYPE),
   );
   expect(body).toHaveLength(2);
   expect(body.some((line) => (line as { kind: string }).kind === "end")).toBe(
@@ -763,7 +763,7 @@ test("an owner demoted mid-export gets no more rows and no end line", async () =
 
 test("signing out or losing the role mid-export ends it without the end line", async () => {
   for (const change of ["sign_out", "role"] as const) {
-    const owner = signIn("admin");
+    const owner = signIn("owner");
     const { app } = appWith(
       {
         rows: 6,
@@ -803,7 +803,7 @@ test("an owner counts each kind for the list's filters, and the count is on reco
   const { app, reader } = appWith({ rowsPerKind: { decision: 7, receipt: 3 } });
   const response = await counts(
     app,
-    signIn("admin"),
+    signIn("owner"),
     "?from=2026-11-01T00:00:00.000Z&actor_user_id=019a0000-0000-7000-8000-0000000000e1",
   );
   expect(response.status).toBe(200);
@@ -831,7 +831,7 @@ test("an owner counts each kind for the list's filters, and the count is on reco
 });
 
 test("a count stops at 1000: exactly 1000 is not more, 1001 is, and so is a sum past it", async () => {
-  const owner = signIn("admin");
+  const owner = signIn("owner");
   const read = async (decision: number, receipt: number) => {
     const { app } = appWith({ rowsPerKind: { decision, receipt } });
     return countAuditEventsResponseSchema.parse(
@@ -875,7 +875,7 @@ test("an API key is refused a count, and a bad query is 400", async () => {
   expect((await counts(app, { key: KEY })).status).toBe(403);
   expect(reader.calls).toBe(0);
   expect((await counts(app, {})).status).toBe(401);
-  const owner = signIn("admin");
+  const owner = signIn("owner");
   for (const query of ["?kind=other", "?limit=5", "?cursor=x"]) {
     expect((await counts(app, owner, query)).status, query).toBe(400);
   }
@@ -884,7 +884,7 @@ test("an API key is refused a count, and a bad query is 400", async () => {
 test("agent_id reaches the reader for a page, an export and a count; one that is no id is 400", async () => {
   const agentId = crypto.randomUUID();
   const { app, reader } = appWith({ rows: 1 });
-  const owner = signIn("admin");
+  const owner = signIn("owner");
   const query = `?agent_id=${agentId}`;
   expect((await get(app, owner, query)).status).toBe(200);
   const exported = await get(app, owner, query, AUDIT_EXPORT_MEDIA_TYPE);
@@ -904,16 +904,16 @@ test("how many reads a row stands for, and when the last was, reach an admin in 
   const counted = { count: 7, last_at: "2026-11-20T00:59:59.123456Z" };
   const { app } = appWith({ rows: 1, counted });
   const page = listAuditEventsResponseSchema.parse(
-    await (await get(app, signIn("admin"))).json(),
+    await (await get(app, signIn("owner"))).json(),
   );
   expect(page.items.map((item) => item.counted)).toEqual([counted]);
   const exported = await lines(
-    await get(app, signIn("admin"), "", AUDIT_EXPORT_MEDIA_TYPE),
+    await get(app, signIn("owner"), "", AUDIT_EXPORT_MEDIA_TYPE),
   );
   expect(auditExportRowSchema.parse(exported[0]).counted).toEqual(counted);
 
   const plain = (await (
-    await get(appWith({ rows: 1 }).app, signIn("admin"))
+    await get(appWith({ rows: 1 }).app, signIn("owner"))
   ).json()) as { items: object[] };
   expect(plain.items.map((item) => "counted" in item)).toEqual([false]);
 });
@@ -925,7 +925,7 @@ test("a decision's justification reaches the list and the export, and the catego
     justification_reference: "SEC-12",
   };
   const { app, reader } = appWith({ rows: 1, justified });
-  const admin = signIn("admin");
+  const admin = signIn("owner");
   const query = "?justification_category=security_incident";
   const page = listAuditEventsResponseSchema.parse(
     await (await get(app, admin, query)).json(),
@@ -960,7 +960,7 @@ test("a key left in a stored reason is masked in the list", async () => {
   const { justified, shown } = pastedReason();
   const { app } = appWith({ rows: 1, justified });
   const page = listAuditEventsResponseSchema.parse(
-    await (await get(app, signIn("admin"))).json(),
+    await (await get(app, signIn("owner"))).json(),
   );
   expect(page.items[0]).toMatchObject(shown);
 });
@@ -969,7 +969,7 @@ test("a key left in a stored reason is masked in the export", async () => {
   const { justified, shown } = pastedReason();
   const { app } = appWith({ rows: 1, justified });
   const exported = await lines(
-    await get(app, signIn("admin"), "", AUDIT_EXPORT_MEDIA_TYPE),
+    await get(app, signIn("owner"), "", AUDIT_EXPORT_MEDIA_TYPE),
   );
   expect(auditExportRowSchema.parse(exported[0])).toMatchObject(shown);
 });
@@ -985,12 +985,12 @@ test("an MCP call's server, tool and agent reach an admin, and nobody else: a me
   });
 
   const page = listAuditEventsResponseSchema.parse(
-    await (await get(app, signIn("admin"))).json(),
+    await (await get(app, signIn("owner"))).json(),
   );
   expect(page.items.map((item) => item.mcp)).toEqual([{ server, tool }]);
   expect(page.items.map((item) => item.actor.agent_id)).toEqual([agentId]);
   const exported = await lines(
-    await get(app, signIn("admin"), "", AUDIT_EXPORT_MEDIA_TYPE),
+    await get(app, signIn("owner"), "", AUDIT_EXPORT_MEDIA_TYPE),
   );
   expect(auditExportRowSchema.parse(exported[0]).mcp).toEqual({ server, tool });
 

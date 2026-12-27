@@ -131,14 +131,14 @@ integration("an agent's emergency stop on PostgreSQL", () => {
     });
     await db
       .insert(memberships)
-      .values({ workspaceId, userId: adminId, role: "admin" });
+      .values({ workspaceId, userId: adminId, role: "owner" });
     const admin = callerFor(
       {
         kind: "user",
         id: adminId,
         workspace_id: workspaceId,
-        role: "admin",
-        scopes: [...scopesForRole("admin")],
+        role: "owner",
+        scopes: [...scopesForRole("owner")],
       },
       { kind: "web" },
       randomUUID(),

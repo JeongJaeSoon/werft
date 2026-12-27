@@ -205,7 +205,7 @@ describe("DELETE /v1/agents/{id} of an emergency-stopped agent, over the real po
       });
       await db
         .insert(memberships)
-        .values({ workspaceId: WORKSPACE, userId: adminId, role: "admin" });
+        .values({ workspaceId: WORKSPACE, userId: adminId, role: "owner" });
       await fixtureAgent(db, {
         id: AGENT,
         workspaceId: WORKSPACE,
@@ -219,8 +219,8 @@ describe("DELETE /v1/agents/{id} of an emergency-stopped agent, over the real po
           kind: "user",
           id: adminId,
           workspace_id: WORKSPACE,
-          role: "admin",
-          scopes: [...scopesForRole("admin")],
+          role: "owner",
+          scopes: [...scopesForRole("owner")],
         },
         { kind: "web" },
         crypto.randomUUID(),
@@ -300,7 +300,7 @@ describe("GET /v1/agents/{id} of an emergency-stopped agent, over the real polic
       await db
         .insert(workspaces)
         .values({ id: workspace, slug: "agent-read", name: "Agent read" });
-      const person = async (role: "admin" | "member", name: string) => {
+      const person = async (role: "owner" | "member", name: string) => {
         const id = crypto.randomUUID();
         await db.insert(users).values({
           id,
@@ -323,7 +323,7 @@ describe("GET /v1/agents/{id} of an emergency-stopped agent, over the real polic
         );
         return Object.assign(caller, { userId: id });
       };
-      const admin = await person("admin", "the admin");
+      const admin = await person("owner", "the admin");
       const member = await person("member", "a member");
       await fixtureAgent(db, {
         id: agentId,

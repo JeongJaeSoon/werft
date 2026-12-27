@@ -55,7 +55,7 @@ const startPath = (agentId: string) =>
   `/v1/agents/${agentId}/slack/app/approval/start`;
 
 const { cookieFor, identity, keyStore, key } = fakeWebSessions(WORKSPACE);
-const owner = cookieFor("admin", { userId: OWNER });
+const owner = cookieFor("owner", { userId: OWNER });
 const agentAdmin = cookieFor("member", { userId: AGENT_ADMIN });
 
 const agentAuthority: AgentAuthority = {
@@ -130,7 +130,7 @@ async function world() {
     eventsPublicUrl: async () => eventsUrl.base,
   });
   const ownerCaller = callerFor(
-    userPrincipal(OWNER, WORKSPACE, "admin"),
+    userPrincipal(OWNER, WORKSPACE, "owner"),
     { kind: "web" },
     crypto.randomUUID(),
   );

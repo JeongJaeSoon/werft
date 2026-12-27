@@ -1004,7 +1004,7 @@ const ASKERS: Asker[] = [
     name: "an administrator denied submission after the first delivery",
     async ask(sessionId) {
       const { workspaceId } = await agentOfSession(sessionId);
-      const caller = await person(db, workspaceId, "admin");
+      const caller = await person(db, workspaceId, "owner");
       const userId = caller.actor?.userId ?? "";
       await askedBy(sessionId, { requesterKind: "user", requesterId: userId });
       return () =>
@@ -1030,7 +1030,7 @@ const ASKERS: Asker[] = [
     name: "a person (user and membership)",
     async ask(sessionId) {
       const { workspaceId } = await agentOfSession(sessionId);
-      const caller = await person(db, workspaceId, "admin");
+      const caller = await person(db, workspaceId, "owner");
       const userId = caller.actor?.userId ?? "";
       await askedBy(sessionId, {
         actorId: userId,
@@ -1048,7 +1048,7 @@ const ASKERS: Asker[] = [
     name: "a person whose user is disabled",
     async ask(sessionId) {
       const { workspaceId } = await agentOfSession(sessionId);
-      const caller = await person(db, workspaceId, "admin");
+      const caller = await person(db, workspaceId, "owner");
       const userId = caller.actor?.userId ?? "";
       await askedBy(sessionId, {
         actorId: userId,
@@ -1091,7 +1091,7 @@ const ASKERS: Asker[] = [
     name: "a person's recorded key that loses its write scope",
     async ask(sessionId) {
       const { workspaceId } = await agentOfSession(sessionId);
-      const maker = await person(db, workspaceId, "admin");
+      const maker = await person(db, workspaceId, "owner");
       const userId = maker.actor?.userId ?? "";
       const keyId = randomUUID();
       await db.insert(apiKeys).values({
@@ -1119,7 +1119,7 @@ const ASKERS: Asker[] = [
     name: "a personal key whose maker's membership is disabled",
     async ask(sessionId) {
       const { workspaceId } = await agentOfSession(sessionId);
-      const maker = await person(db, workspaceId, "admin");
+      const maker = await person(db, workspaceId, "owner");
       const userId = maker.actor?.userId ?? "";
       const keyId = randomUUID();
       await db.insert(apiKeys).values({
@@ -1261,7 +1261,7 @@ describe("whoever the cut-off turn ran for", () => {
       set: Partial<typeof turns.$inferInsert>,
     ): Promise<number> => {
       const sequence = (await turnsOf(sessionId)).length + 1;
-      const sender = await person(db, workspaceId, "admin");
+      const sender = await person(db, workspaceId, "owner");
       await sendInput(
         db,
         { ...sender, ownerId: owner.ownerId },
@@ -1306,7 +1306,7 @@ describe("whoever the cut-off turn ran for", () => {
       expect(next.input).toBeNull();
       expect(await statusOf(sequence)).toBe("cancelled");
     }
-    const member = await person(db, workspaceId, "admin");
+    const member = await person(db, workspaceId, "owner");
     const own = await waiting({
       requesterKind: "user",
       requesterId: member.actor?.userId ?? "",
@@ -1350,7 +1350,7 @@ describe("whoever the cut-off turn ran for", () => {
       await callMcpAccepted(sessionId, run.turnId);
       await cutOff(run);
 
-      const member = await person(db, workspaceId, "admin");
+      const member = await person(db, workspaceId, "owner");
       const outside = { name, by: "unconfirmed" } as const;
       const guest = { name, by: "guest" } as const;
       const goesOn = {

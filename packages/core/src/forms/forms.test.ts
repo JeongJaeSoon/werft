@@ -183,7 +183,7 @@ test("the steps join into requests the contract accepts", () => {
       card: agentCardStep().parse(DRAFT),
     }).success,
   ).toBe(true);
-  const invite = inviteStep.parse({ email: "a@example.com ", role: "admin" });
+  const invite = inviteStep.parse({ email: "a@example.com ", role: "owner" });
   expect(createInviteRequestSchema.safeParse(invite).success).toBe(true);
   const accept = acceptInviteStep.parse({
     password: " correct horse ",

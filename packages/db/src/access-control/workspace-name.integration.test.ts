@@ -46,7 +46,7 @@ integration("workspace renames on PostgreSQL", () => {
     );
     await db
       .insert(memberships)
-      .values(admins.map((userId) => ({ workspaceId, userId, role: "admin" })));
+      .values(admins.map((userId) => ({ workspaceId, userId, role: "owner" })));
 
     const answers = await Promise.all(
       admins.map((userId, index) =>

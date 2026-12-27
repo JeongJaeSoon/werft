@@ -99,7 +99,7 @@ async function running() {
         eq(workerCredentials.purpose, "egress_report"),
       ),
     );
-  const admin = await person(db, workspaceId, "admin");
+  const admin = await person(db, workspaceId, "owner");
   const agentAdmin = await person(db, workspaceId, "member");
   await joinFixtureTeam(db, workspaceId, idOf(agentAdmin));
   return { sessionId, workspaceId, agentId, admin, agentAdmin };

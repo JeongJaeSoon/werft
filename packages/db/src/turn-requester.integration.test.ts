@@ -79,7 +79,7 @@ integration("turn requester credential on PostgreSQL", () => {
     });
     await db
       .insert(memberships)
-      .values({ workspaceId: ws, userId, role: "admin" });
+      .values({ workspaceId: ws, userId, role: "owner" });
     const agentId = randomUUID();
     await fixtureAgent(db, {
       id: agentId,
@@ -118,8 +118,8 @@ integration("turn requester credential on PostgreSQL", () => {
     kind: "user" as const,
     id: userId,
     workspace_id: ws,
-    role: "admin" as const,
-    scopes: [...scopesForRole("admin")],
+    role: "owner" as const,
+    scopes: [...scopesForRole("owner")],
   });
 
   async function key(

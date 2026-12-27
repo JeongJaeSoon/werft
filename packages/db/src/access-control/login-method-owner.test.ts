@@ -31,7 +31,7 @@ async function admin(workspaceId: string) {
   });
   await db
     .insert(schema.memberships)
-    .values({ workspaceId, userId: id, role: "admin" });
+    .values({ workspaceId, userId: id, role: "owner" });
   return id;
 }
 

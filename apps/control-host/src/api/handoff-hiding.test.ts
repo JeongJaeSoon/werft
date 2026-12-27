@@ -46,7 +46,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   world = await handoffWorld(db);
-  const admin = await person(db, world.workspaceId, "admin");
+  const admin = await person(db, world.workspaceId, "owner");
   hiding = hidingBy(db, world.workspaceId, admin);
 }, 60_000);
 

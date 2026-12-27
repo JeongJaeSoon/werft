@@ -26,7 +26,7 @@ import {
  */
 
 const NEEDS = ["manager", "team_member", "team_viewer"] as const;
-const LEAD = "lead";
+const MANAGER = "manager";
 
 type Team = {
   as: "managing" | "holding" | "added";
@@ -50,34 +50,39 @@ const SCENES: Record<string, Scene> = {
     unpublished: true,
     relation: "manager",
   },
-  "leads its managing team": {
-    teams: [{ as: "managing", role: LEAD }],
+  "manages its managing team": {
+    teams: [{ as: "managing", role: MANAGER }],
     relation: "manager",
   },
   "in its managing team": {
     teams: [{ as: "managing", role: "member" }],
-    relation: "manager",
+    relation: "team_member",
   },
   "in the managing team of an unpublished one": {
     teams: [{ as: "managing", role: "member" }],
     unpublished: true,
-    relation: "manager",
+    relation: "team_member",
   },
   "left its managing team": {
-    teams: [{ as: "managing", role: LEAD, left: true }],
+    teams: [{ as: "managing", role: MANAGER, left: true }],
     relation: null,
   },
   "its managing team is archived": {
-    teams: [{ as: "managing", role: LEAD, archived: true }],
+    teams: [{ as: "managing", role: MANAGER, archived: true }],
     relation: null,
   },
-  "leads an added team": {
-    teams: [{ as: "added", role: LEAD }],
+  "manages an added team": {
+    teams: [{ as: "added", role: MANAGER }],
     relation: "manager",
   },
   "in an added team": {
     teams: [{ as: "added", role: "member" }],
-    relation: "manager",
+    relation: "team_member",
+  },
+  "in an added team of an unpublished one": {
+    teams: [{ as: "added", role: "member" }],
+    unpublished: true,
+    relation: "team_member",
   },
   "left an added team": {
     teams: [{ as: "added", role: "member", left: true }],
@@ -87,12 +92,12 @@ const SCENES: Record<string, Scene> = {
     teams: [{ as: "added", role: "member", archived: true }],
     relation: null,
   },
-  "leads the holding team": {
-    teams: [{ as: "holding", role: LEAD }],
+  "manages the holding team": {
+    teams: [{ as: "holding", role: MANAGER }],
     relation: "manager",
   },
-  "leads the holding team of an unpublished one": {
-    teams: [{ as: "holding", role: LEAD }],
+  "manages the holding team of an unpublished one": {
+    teams: [{ as: "holding", role: MANAGER }],
     unpublished: true,
     relation: "manager",
   },
@@ -105,17 +110,17 @@ const SCENES: Record<string, Scene> = {
     unpublished: true,
     relation: null,
   },
-  "in the holding team, and leads an added one": {
+  "in the holding team, and manages an added one": {
     teams: [
       { as: "holding", role: "member" },
-      { as: "added", role: LEAD },
+      { as: "added", role: MANAGER },
     ],
     relation: "manager",
   },
   "in the holding team, and the added one is archived": {
     teams: [
       { as: "holding", role: "member" },
-      { as: "added", role: LEAD, archived: true },
+      { as: "added", role: MANAGER, archived: true },
     ],
     relation: "team_viewer",
   },
@@ -124,8 +129,8 @@ const SCENES: Record<string, Scene> = {
     disabled: "member",
     relation: "manager",
   },
-  "leads its managing team, but the account is disabled": {
-    teams: [{ as: "managing", role: LEAD }],
+  "manages its managing team, but the account is disabled": {
+    teams: [{ as: "managing", role: MANAGER }],
     disabled: "user",
     relation: "manager",
   },

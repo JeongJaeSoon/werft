@@ -186,8 +186,8 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
 
   async function world() {
     const ws = await workspace();
-    const owner = await person(ws, "admin");
-    const wsAdmin = await person(ws, "admin");
+    const owner = await person(ws, "owner");
+    const wsAdmin = await person(ws, "owner");
     const directAdmin = await person(ws);
     const lead = await person(ws);
     const managingMember = await person(ws);
@@ -196,7 +196,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
     const managingTeamId = await team(owner, [lead, managingMember]);
     await db
       .update(memberTeamMembers)
-      .set({ role: "lead" })
+      .set({ role: "manager" })
       .where(
         and(
           eq(memberTeamMembers.teamId, managingTeamId),

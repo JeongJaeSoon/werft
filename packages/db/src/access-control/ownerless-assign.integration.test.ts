@@ -85,7 +85,7 @@ integration(
       await db
         .insert(workspaces)
         .values({ id: ws, slug: `ws-${ws.slice(0, 8)}`, name: "ws" });
-      const owner = await person(db, ws, "admin");
+      const owner = await person(db, ws, "owner");
       const gone = await person(db, ws, "member");
       const agentId = randomUUID();
       await fixtureAgent(
@@ -237,7 +237,7 @@ integration(
           expect(queued).toBe(true);
           expect(await naming).toEqual({
             outcome: "subject_inactive",
-            reason: "team_no_active_member",
+            reason: "team_without_manager",
           });
           expect(await receiptCount(receiptId)).toBe(0);
           expect(await liveTeamRows(r.agentId)).toBe(0);
@@ -309,7 +309,7 @@ integration(
           [r.teamId],
         );
         await held.query(
-          "INSERT INTO member_team_members (id, workspace_id, team_id, user_id) VALUES ($1, $2, $3, $4)",
+          "INSERT INTO member_team_members (id, workspace_id, team_id, user_id, role) VALUES ($1, $2, $3, $4, 'manager')",
           [randomUUID(), r.ws, r.teamId, r.memberId],
         );
         const receiptId = randomUUID();

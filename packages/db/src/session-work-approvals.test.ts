@@ -169,7 +169,7 @@ test("a presser who changed between the judgement and the write is refused, for 
 });
 
 test("who may not approve may not on the web or on Slack, an admin too, and each refusal is on record", async () => {
-  for (const role of ["member", "admin"] as const) {
+  for (const role of ["member", "owner"] as const) {
     const by = await toldPerson(db, world, "external", role);
     // Not in work of their own either.
     for (const asker of [member, by]) {

@@ -121,8 +121,8 @@ describe("linking an agent to its Slack app", () => {
   test("owner, admin and the agent's admin link; another member and a key cannot", async () => {
     const stranger = "019a0000-0000-7000-8000-0000000000a2";
     for (const caller of [
-      asPerson("admin", stranger),
-      asPerson("admin", stranger),
+      asPerson("owner", stranger),
+      asPerson("owner", stranger),
       asPerson("member"),
     ]) {
       const { service } = serviceWith();
@@ -146,7 +146,7 @@ describe("linking an agent to its Slack app", () => {
   test("hands the store the caller's workspace, the request and the roles it re-reads", async () => {
     const { service, calls } = serviceWith();
     expect(
-      await service.linkAgentIdentity(asPerson("admin"), AGENT, REQUEST),
+      await service.linkAgentIdentity(asPerson("owner"), AGENT, REQUEST),
     ).toEqual({
       agent_identity: {
         id: IDENTITY,
@@ -195,7 +195,7 @@ describe("linking an agent to its Slack app", () => {
     for (const [result, code, message] of cases) {
       const { service } = serviceWith({ link: async () => result });
       const refusal = service.linkAgentIdentity(
-        asPerson("admin"),
+        asPerson("owner"),
         AGENT,
         REQUEST,
       );
@@ -222,7 +222,7 @@ describe("listing and revoking", () => {
   test("revokes once with a receipt, then answers a null receipt", async () => {
     const { service } = serviceWith();
     const revoked = await service.revokeAgentIdentity(
-      asPerson("admin"),
+      asPerson("owner"),
       AGENT,
       IDENTITY,
     );
@@ -234,7 +234,7 @@ describe("listing and revoking", () => {
       revoke: async () => ({ outcome: "already_revoked", identity: record }),
     });
     expect(
-      await again.revokeAgentIdentity(asPerson("admin"), AGENT, IDENTITY),
+      await again.revokeAgentIdentity(asPerson("owner"), AGENT, IDENTITY),
     ).toMatchObject({ receipt_id: null });
     const refusals: [RevokeAgentIdentityResult, string][] = [
       [{ outcome: "not_found" }, "NOT_FOUND"],
@@ -244,7 +244,7 @@ describe("listing and revoking", () => {
     for (const [result, code] of refusals) {
       const { service: refused } = serviceWith({ revoke: async () => result });
       await expect(
-        refused.revokeAgentIdentity(asPerson("admin"), AGENT, IDENTITY),
+        refused.revokeAgentIdentity(asPerson("owner"), AGENT, IDENTITY),
       ).rejects.toMatchObject({ code });
     }
   });
@@ -354,9 +354,9 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       try {
         const answer =
           method === "link"
-            ? await service.linkAgentIdentity(asPerson("admin"), AGENT, REQUEST)
+            ? await service.linkAgentIdentity(asPerson("owner"), AGENT, REQUEST)
             : await service.revokeAgentIdentity(
-                asPerson("admin"),
+                asPerson("owner"),
                 AGENT,
                 IDENTITY,
               );

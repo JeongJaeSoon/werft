@@ -213,7 +213,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     return (response.headers.get("Set-Cookie") ?? "").split(";")[0] ?? "";
   }
 
-  async function addMember(who: Who, role: "admin" | "member") {
+  async function addMember(who: Who, role: "owner" | "member") {
     const email = `${who}@example.com`;
     const [user] = await db
       .insert(users)
@@ -440,7 +440,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     cookies.owner = await login("owner@example.com");
     releaseId = await releaseIn(db, workspaceId);
     await allowRepositories(db, workspaceId, ["sample-app"]);
-    await addMember("admin", "admin");
+    await addMember("admin", "owner");
     await addMember("creator", "member");
     await addMember("teammate", "member");
     await addMember("outsider", "member");
@@ -453,6 +453,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       await db.insert(memberTeamMembers).values({
         id: crypto.randomUUID(),
         workspaceId,
+        role: "manager",
         teamId: managingTeamId,
         userId: ids[who],
       });
@@ -464,6 +465,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     await db.insert(memberTeamMembers).values({
       id: crypto.randomUUID(),
       workspaceId,
+      role: "manager",
       teamId,
       userId: ids.teammate,
     });

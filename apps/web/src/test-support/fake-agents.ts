@@ -296,7 +296,7 @@ export function agentServer({
             user_id: USER_ID,
             email: "owner@example.com",
             display_name: "Owner",
-            role: "lead",
+            role: "manager",
             added_by: USER_ID,
             added_at: "2026-10-01T00:00:00.000Z",
             disabled_at: null,
@@ -305,7 +305,7 @@ export function agentServer({
       }),
     "GET /v1/my-teams": () =>
       json(200, {
-        items: [{ id: TEAM.id, name: TEAM.name, role: "lead" }],
+        items: [{ id: TEAM.id, name: TEAM.name, role: "manager" }],
         next_cursor: null,
       }),
     // Creating the agent makes its first version from the card sent.

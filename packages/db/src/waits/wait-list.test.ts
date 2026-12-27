@@ -220,7 +220,7 @@ describe("the waits a scope lists", () => {
     async function others() {
       const inTeam = await person(db, world.workspaceId, "member");
       await joinFixtureTeam(db, world.workspaceId, idOf(inTeam));
-      const admin = await person(db, world.workspaceId, "admin");
+      const admin = await person(db, world.workspaceId, "owner");
       const member = await person(db, world.workspaceId, "member");
       return { inTeam, admin, member };
     }

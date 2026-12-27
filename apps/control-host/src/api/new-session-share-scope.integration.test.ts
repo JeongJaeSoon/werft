@@ -186,7 +186,7 @@ for (const engine of ENGINES) {
     };
 
     /** A member (or admin) of the workspace, inside the agent, signed in. */
-    async function person(role: "member" | "admin" = "member") {
+    async function person(role: "member" | "owner" = "member") {
       const userId = randomUUID();
       await db.insert(users).values({
         id: userId,
@@ -197,6 +197,7 @@ for (const engine of ENGINES) {
       await db.insert(memberTeamMembers).values({
         id: randomUUID(),
         workspaceId,
+        role: "manager",
         teamId: await fixtureTeam(db, workspaceId),
         userId,
       });
@@ -324,7 +325,7 @@ for (const engine of ENGINES) {
     });
 
     test("pages and counts the ended union and withholds routine provenance outside its agent", async () => {
-      const opener = await person("admin");
+      const opener = await person("owner");
       const viewer = await person();
       await db
         .delete(memberTeamMembers)
@@ -446,7 +447,7 @@ for (const engine of ENGINES) {
     test("opened as private: only its creator sees it, another member and an admin get not_found; the creator's next /v1/auth/me says private", async () => {
       const ada = await person();
       const bob = await person();
-      const admin = await person("admin");
+      const admin = await person("owner");
       const sessionId = await started(await start(ada.web, "private"));
       expect((await shareOf(ada, sessionId)).scope).toBe("private");
       expect(await sees(ada, sessionId)).toEqual({ detail: 200, listed: true });
@@ -531,7 +532,7 @@ for (const engine of ENGINES) {
       expect(await count()).toBe(before);
 
       const sessionId = await started(await start(key, "workspace"));
-      const admin = await person("admin");
+      const admin = await person("owner");
       expect(
         await reason(
           await send("POST", `/v1/sessions/${sessionId}/share`, admin.web, {
@@ -583,7 +584,7 @@ for (const engine of ENGINES) {
     });
 
     test("a preview stays private and changes no kept choice, whatever it sends", async () => {
-      const admin = await person("admin");
+      const admin = await person("owner");
       const [release] = await db
         .select({ agentId: agentReleases.agentId })
         .from(agentReleases)
@@ -704,6 +705,7 @@ for (const engine of ENGINES) {
       await db.insert(memberTeamMembers).values({
         id: randomUUID(),
         workspaceId,
+        role: "manager",
         teamId,
         userId: (await person()).userId,
       });

@@ -38,7 +38,7 @@ export async function checkPermissionMigration(db: Database) {
       { key: "session_cleanup_after_days", value: 30 },
       { key: "slack_channel_kind_check_interval_hours", value: 6 },
     ]);
-    const admin = await person(db, workspaceId, "admin");
+    const admin = await person(db, workspaceId, "owner");
     const member = await person(db, workspaceId, "member");
     const team = await newTeam(db, admin);
     await joinTeam(db, admin, team, member);

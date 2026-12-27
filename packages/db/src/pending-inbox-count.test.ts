@@ -81,7 +81,7 @@ type Person = "requester" | "other" | "admin" | "agentAdmin";
 const ROLES: Record<Person, WorkspaceRole> = {
   requester: "member",
   other: "member",
-  admin: "admin",
+  admin: "owner",
   agentAdmin: "member",
 };
 

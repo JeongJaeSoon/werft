@@ -36,7 +36,7 @@ const MEMBER_ROW: MemberRecord = {
   userId: MEMBER,
   email: "member@example.com",
   displayName: "Member",
-  role: "admin",
+  role: "owner",
   disabledAt: null,
   createdAt: new Date("2026-10-11T00:00:00.000Z"),
 };
@@ -93,7 +93,7 @@ const EVERY_ENTRY = {
   listMembers: (s: ReturnType<typeof service>, c: Caller) =>
     s.listMembers(c, { limit: 50 }),
   changeMemberRole: (s: ReturnType<typeof service>, c: Caller) =>
-    s.changeMemberRole(c, MEMBER, "admin"),
+    s.changeMemberRole(c, MEMBER, "owner"),
 };
 
 describe("invite service", () => {
@@ -118,7 +118,7 @@ describe("invite service", () => {
       },
     });
     await expect(
-      EVERY_ENTRY.issueInvite(s, user(ADMIN, "admin")),
+      EVERY_ENTRY.issueInvite(s, user(ADMIN, "owner")),
     ).resolves.toEqual(INVITE);
     expect(INVITE_TTL_MS).toBe(7 * 24 * 60 * 60 * 1000);
     expect(asked?.ttlMs).toBe(INVITE_TTL_MS);
@@ -183,7 +183,7 @@ describe("invite service", () => {
   });
 
   test("store outcomes become the API's error codes", async () => {
-    const admin = user(ADMIN, "admin");
+    const admin = user(ADMIN, "owner");
     await expect(
       EVERY_ENTRY.issueInvite(
         service({ createInvite: async () => ({ outcome: "already_member" }) }),
@@ -263,7 +263,7 @@ describe("invite service", () => {
         }),
         admin,
       ),
-    ).resolves.toMatchObject({ user_id: MEMBER, role: "admin" });
+    ).resolves.toMatchObject({ user_id: MEMBER, role: "owner" });
   });
 
   test("lists read the caller's workspace and render API views", async () => {
@@ -289,7 +289,7 @@ describe("invite service", () => {
         next_cursor: "next",
       }),
     });
-    const admin = user(ADMIN, "admin");
+    const admin = user(ADMIN, "owner");
     expect(await s.listInvites(admin)).toEqual([
       expect.objectContaining({
         id: INVITE.id,
@@ -310,7 +310,7 @@ describe("invite service", () => {
         }),
       ],
       next_cursor: "next",
-      assignable_roles: ["admin", "member"],
+      assignable_roles: ["owner", "member"],
     });
   });
 });
@@ -338,7 +338,7 @@ describe("each store outcome keeps its code, words, status and answer byte for b
     user_id: MEMBER,
     email: "member@example.com",
     display_name: "Member",
-    role: "admin",
+    role: "owner",
     disabled_at: null,
     created_at: "2026-10-11T00:00:00.000Z",
   };
@@ -440,7 +440,7 @@ describe("each store outcome keeps its code, words, status and answer byte for b
           service({
             [storeMethod]: async () => result,
           } as Partial<InviteStore>),
-          user(ADMIN, "admin"),
+          user(ADMIN, "owner"),
         );
       } catch (thrown) {
         seen =

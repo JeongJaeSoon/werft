@@ -840,9 +840,9 @@ describe("the gate", () => {
       "a person in the console",
       {
         ownerId: WORKSPACE,
-        principal: userPrincipal("user-1", WORKSPACE, "admin"),
+        principal: userPrincipal("user-1", WORKSPACE, "owner"),
         caller: callerFor(
-          userPrincipal("user-1", WORKSPACE, "admin"),
+          userPrincipal("user-1", WORKSPACE, "owner"),
           { kind: "web" },
           "request-1",
         ),
@@ -1056,7 +1056,7 @@ describe("who may write a pull request", () => {
           reread: async ({ principal }) => ({
             status: "ok",
             principal,
-            keyCreator: { userId: issuer, role: "admin" },
+            keyCreator: { userId: issuer, role: "owner" },
           }),
         },
         sessions: UNTRACED_SESSIONS,
@@ -1405,7 +1405,7 @@ describe("an admin's close of a frozen session", () => {
       kind: "user",
       id: "user-1",
       workspace_id: "ws-1",
-      role: "admin",
+      role: "owner",
       scopes: [],
     };
     for (const [principal, surface, own] of [

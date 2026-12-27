@@ -66,7 +66,7 @@ afterEach(async () => {
 });
 
 async function summaryOf(agentId = world.agentId) {
-  const viewer = await person(db, world.workspaceId, "admin");
+  const viewer = await person(db, world.workspaceId, "owner");
   const summaries = await agentSummaries(db, world.workspaceId, [agentId], {
     userId: viewer.actor?.userId ?? "",
     apiKeyId: null,

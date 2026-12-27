@@ -244,7 +244,7 @@ function branchAt(state: {
   };
 }
 
-const person = (role: "admin" | "member") =>
+const person = (role: "owner" | "member") =>
   callerFor(
     {
       kind: "user",
@@ -257,7 +257,7 @@ const person = (role: "admin" | "member") =>
     crypto.randomUUID(),
   );
 
-const owner = person("admin");
+const owner = person("owner");
 
 async function codeOf(promise: Promise<unknown>): Promise<string> {
   try {
@@ -2114,9 +2114,9 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       answers("create", { outcome: "team_empty" }),
       error(
         "LAST_AGENT_ADMIN",
-        "The managing team has no active member; add one first",
+        "Nobody manages that team; name a team manager first",
         409,
-        { agent_ids: [] },
+        { reason_code: "team_without_manager", agent_ids: [] },
       ),
     ],
     [

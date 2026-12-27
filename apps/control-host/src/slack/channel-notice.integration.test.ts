@@ -98,7 +98,7 @@ describe(`channel notice sweep on ${ENGINE}`, () => {
     });
     await db
       .insert(memberships)
-      .values({ workspaceId, userId: admin, role: "admin" });
+      .values({ workspaceId, userId: admin, role: "owner" });
     const teamId = randomUUID();
     await db
       .insert(schema.memberTeams)

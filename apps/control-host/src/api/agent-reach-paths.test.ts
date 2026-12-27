@@ -330,7 +330,7 @@ beforeAll(async () => {
   }
   const join = (teamId: string, userId: string) =>
     client.query(
-      "INSERT INTO member_team_members (id, workspace_id, team_id, user_id) VALUES ($1, $2, $3, $4)",
+      "INSERT INTO member_team_members (id, workspace_id, team_id, user_id, role) VALUES ($1, $2, $3, $4, 'manager')",
       [randomUUID(), ws, teamId, userId],
     );
   const managingTeam = await fixtureTeam(db, ws);
@@ -695,12 +695,17 @@ describe("who reaches an agent, path by path", () => {
       [agentId],
     );
     expect(await relations()).toEqual(["manager", null, null]);
-    // Of the holding team, only a lead is its admin.
-    const setHolding = (holds: boolean) =>
-      client.query(
+    // A member of the holding team is no one to an agent not published yet.
+    const setHolding = async (holds: boolean) => {
+      await client.query(
         "UPDATE member_teams SET holds_unassigned = $2 WHERE id = (SELECT managing_team_id FROM agents WHERE id = $1)",
         [agentId, holds],
       );
+      await client.query(
+        "UPDATE member_team_members SET role = $2 WHERE team_id = (SELECT managing_team_id FROM agents WHERE id = $1)",
+        [agentId, holds ? "member" : "manager"],
+      );
+    };
     await setHolding(true);
     expect(await relations()).toEqual([null, null, null]);
     await setHolding(false);

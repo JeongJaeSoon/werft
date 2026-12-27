@@ -34,7 +34,7 @@ function person(role: WorkspaceRole): Caller {
 
 const creator = person("member");
 const stranger = person("member");
-const admin = person("admin");
+const admin = person("owner");
 
 function policy(cleanedUp: Date | null) {
   return createAuthorizationPolicy({

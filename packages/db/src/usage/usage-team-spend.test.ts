@@ -100,7 +100,7 @@ beforeAll(async () => {
   const otherRelease = await makeFixtureRelease(db, { workspaceId: ws });
   agentId = await agentOf(release);
   for (const who of ["a", "b", "admin", "starter"] as const) {
-    people[who] = await person(db, ws, who === "admin" ? "admin" : "member");
+    people[who] = await person(db, ws, who === "admin" ? "owner" : "member");
   }
   for (const team of ["a", "b"] as const) {
     teams[team] = await newTeam(db, people.admin);

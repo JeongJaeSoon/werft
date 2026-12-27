@@ -43,7 +43,7 @@ beforeEach(async () => {
   await db
     .insert(workspaces)
     .values({ id: workspaceId, slug: "acme", name: "Acme" });
-  admin = await person(db, workspaceId, "admin");
+  admin = await person(db, workspaceId, "owner");
 });
 
 afterEach(async () => {

@@ -132,6 +132,7 @@ integration("session list relations, search and counts on PostgreSQL", () => {
         await db.insert(memberTeamMembers).values({
           id: randomUUID(),
           workspaceId,
+          role: "manager",
           teamId: id,
           userId: people[who].id,
           ...(removed ? { removedAt: new Date() } : {}),
@@ -616,7 +617,7 @@ integration("who started a session on PostgreSQL", () => {
       });
       await db
         .insert(memberships)
-        .values({ workspaceId, userId: id, role: "admin" });
+        .values({ workspaceId, userId: id, role: "owner" });
     }
     let at = Date.parse("2026-10-24T00:00:00Z");
     const session = async (

@@ -81,13 +81,13 @@ const doHyun = found;
 const MEMBER_PATH = `/v1/members/${doHyun.user_id}`;
 const madeAdmin = membersEn["members.roleChanged"]
   .replace("{name}", doHyun.display_name)
-  .replace("{role}", commonEn["role.admin"]);
+  .replace("{role}", commonEn["role.owner"]);
 
 const changed = (route: Route) =>
   route.fulfill({
     status: 200,
     contentType: "application/json",
-    body: JSON.stringify({ ...doHyun, role: "admin" }),
+    body: JSON.stringify({ ...doHyun, role: "owner" }),
   });
 
 /** Opens /members, asks to make 김도현 an admin and returns the confirm button. */

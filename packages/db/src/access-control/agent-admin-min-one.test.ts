@@ -279,7 +279,7 @@ describe("an agent of the holding team keeps an admin row", () => {
   });
 
   test("the store answers last_admin before the database would, for a person and for a team", async () => {
-    const owner = await person("admin");
+    const owner = await person("owner");
     const store = createPostgresAgentAdminStore(db);
     const remove = (agentId: string, kind: "user" | "team", id: string) =>
       store.remove({
@@ -324,7 +324,7 @@ describe("an agent of the holding team keeps an admin row", () => {
   });
 
   test("any other agent's admin rows may all go, in the database and through the store", async () => {
-    const owner = await person("admin");
+    const owner = await person("owner");
     const only = await person();
     const bySql = await agent({ users: [only] }, null, false);
     await client.query("DELETE FROM agent_admins WHERE agent_id = $1", [bySql]);
@@ -354,7 +354,7 @@ describe("an agent of the holding team keeps an admin row", () => {
   });
 
   test("the store refuses the last admin on its own, with the database trigger off", async () => {
-    const owner = await person("admin");
+    const owner = await person("owner");
     const only = await person();
     const agentId = await agent({ users: [only] });
     await client.exec(

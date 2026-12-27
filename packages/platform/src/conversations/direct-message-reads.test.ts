@@ -48,7 +48,7 @@ const USERS: Record<Who, string> = {
   other: randomUUID(),
 };
 const ROLES: Record<Who, WorkspaceRole> = {
-  admin: "admin",
+  admin: "owner",
   agent_admin: "member",
   member: "member",
   other: "member",
@@ -291,7 +291,7 @@ function world(
             ? "team_viewer"
             : null,
       async usageOf(_workspaceId, agentId, who) {
-        const allowed = agentId !== PRIVATE_AGENT || who.role === "admin";
+        const allowed = agentId !== PRIVATE_AGENT || who.role === "owner";
         return allowed
           ? { allowed, basis: "public", teamId: null }
           : { allowed: false };

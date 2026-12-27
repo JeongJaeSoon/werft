@@ -89,7 +89,7 @@ async function stage() {
     .update(sessions)
     .set({ workspaceId })
     .where(eq(sessions.id, sessionId));
-  const role: WorkspaceRole = "admin";
+  const role: WorkspaceRole = "owner";
   const userId = randomUUID();
   await db.insert(users).values({
     id: userId,

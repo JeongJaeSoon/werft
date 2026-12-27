@@ -195,6 +195,7 @@ describe("[보안] before whom the work's own accounts are used", () => {
       await db.insert(memberTeamMembers).values({
         id: randomUUID(),
         workspaceId: world.workspaceId,
+        role: "manager",
         teamId: await teamOf(world.receiver.agentId),
         userId,
       });

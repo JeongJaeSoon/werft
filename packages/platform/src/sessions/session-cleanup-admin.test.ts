@@ -108,7 +108,7 @@ describe("the admin's list of the unused-session cleanup", () => {
   test("is an admin's alone, and answers the contract's shape", async () => {
     const { cleanups, viewers } = service({ outcome: "not_found" });
     const query = { state: "deleted", limit: 50 } as const;
-    const admin = person("admin");
+    const admin = person("owner");
     const listed = await cleanups.list(admin, query);
     // Read as that admin, whose role opens no title.
     expect(viewers).toEqual([admin.actor?.userId as string]);
@@ -131,7 +131,7 @@ describe("the restore of a session the cleanup hid", () => {
   test("is a signed-in admin's, who is named with the receipt", async () => {
     const restoredAt = new Date("2026-11-10T09:00:00.000Z");
     const { cleanups, asked } = service({ outcome: "restored", restoredAt });
-    const admin = person("admin");
+    const admin = person("owner");
     expect(await cleanups.restore(admin, SESSION.toUpperCase())).toEqual({
       session_id: SESSION,
       state: "restored",
@@ -157,7 +157,7 @@ describe("the restore of a session the cleanup hid", () => {
 
   test("answers not found for a session the workspace does not have", async () => {
     const { cleanups } = service({ outcome: "not_found" });
-    expect(await codeOf(cleanups.restore(person("admin"), SESSION))).toBe(
+    expect(await codeOf(cleanups.restore(person("owner"), SESSION))).toBe(
       "NOT_FOUND",
     );
   });
@@ -166,7 +166,7 @@ describe("the restore of a session the cleanup hid", () => {
     for (const state of ["purging", "purged", "notified", "deleted", null]) {
       const { cleanups } = service({ outcome: "not_restorable", state });
       const refused = await cleanups
-        .restore(person("admin"), SESSION)
+        .restore(person("owner"), SESSION)
         .catch((error) => error);
       expect(refused).toMatchObject({
         code: "REQUEST_STALE",

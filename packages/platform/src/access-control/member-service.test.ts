@@ -48,7 +48,7 @@ function asAdmin() {
       kind: "user",
       id: ADMIN,
       workspace_id: WORKSPACE,
-      role: "admin",
+      role: "owner",
       scopes: ["sessions:read"],
     },
     { kind: "api" },

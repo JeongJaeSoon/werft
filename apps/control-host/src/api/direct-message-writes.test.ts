@@ -103,8 +103,8 @@ async function agent(
 
 async function joinManagingTeam(agentId: string, userId: string) {
   await client.query(
-    `INSERT INTO member_team_members (id, workspace_id, team_id, user_id)
-     SELECT $1, workspace_id, managing_team_id, $3 FROM agents WHERE id = $2`,
+    `INSERT INTO member_team_members (id, workspace_id, team_id, user_id, role)
+     SELECT $1, workspace_id, managing_team_id, $3, 'manager' FROM agents WHERE id = $2`,
     [randomUUID(), agentId, userId],
   );
 }

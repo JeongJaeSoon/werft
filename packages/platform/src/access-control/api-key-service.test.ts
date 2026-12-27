@@ -138,13 +138,13 @@ describe("issuing a key", () => {
 
   test("an admin issues any agent's key", async () => {
     const { keys } = service();
-    const created = await keys.issue(user(ADMIN, "admin"), agentKey(AGENT_B));
+    const created = await keys.issue(user(ADMIN, "owner"), agentKey(AGENT_B));
     expect(created.key).toMatchObject({ kind: "agent", agent_id: AGENT_B });
   });
 
   test("the name the issuer gives is kept, and none is null", async () => {
     const { keys, issued } = service();
-    const caller = user(ADMIN, "admin");
+    const caller = user(ADMIN, "owner");
     const named = await keys.issue(caller, { ...personal, name: "laptop" });
     expect(named.key.name).toBe("laptop");
     expect(issued[0]?.name).toBe("laptop");
@@ -175,7 +175,7 @@ describe("issuing a key", () => {
     // An admin holds recover, so the same key is theirs to make.
     expect(
       (
-        await keys.issue(user(ADMIN, "admin"), {
+        await keys.issue(user(ADMIN, "owner"), {
           kind: "personal",
           scopes: [...SESSION_SCOPE_VALUES],
         })
@@ -185,7 +185,7 @@ describe("issuing a key", () => {
 
   test("an agent key takes any scope its issuer holds, sessions:approve included (GA-8)", async () => {
     const { keys } = service();
-    const issued = await keys.issue(user(ADMIN, "admin"), {
+    const issued = await keys.issue(user(ADMIN, "owner"), {
       ...agentKey(AGENT_A),
       scopes: [...SESSION_SCOPE_VALUES],
     });
@@ -233,7 +233,7 @@ describe("issuing a key", () => {
       };
       const { keys } = service(fake);
       expect(
-        (await refusal(keys.issue(user(ADMIN, "admin"), agentKey(AGENT_B))))
+        (await refusal(keys.issue(user(ADMIN, "owner"), agentKey(AGENT_B))))
           .code,
       ).toBe(code);
     }
@@ -312,7 +312,7 @@ describe("revoking a key", () => {
     const { keys } = service();
     const { key } = await keys.issue(user(MEMBER, "member"), personal);
     expect(
-      (await refusal(keys.revoke(user(ADMIN, "admin"), key.id))).code,
+      (await refusal(keys.revoke(user(ADMIN, "owner"), key.id))).code,
     ).toBe("NOT_FOUND");
     const revoked = await keys.revoke(user(MEMBER, "member"), key.id);
     expect(revoked.key.revoked_at).not.toBeNull();
@@ -325,7 +325,7 @@ describe("revoking a key", () => {
 
   test("an agent's key falls to that agent's admin, another agent's does not", async () => {
     const { keys } = service();
-    const admin = user(ADMIN, "admin");
+    const admin = user(ADMIN, "owner");
     const bound = (await keys.issue(admin, agentKey(AGENT_A))).key;
     const plain = (await keys.issue(admin, agentKey(AGENT_B))).key;
     const caller = user(AGENT_ADMIN, "member");
@@ -369,9 +369,9 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     });
   const RUN = {
     issue: (s: ReturnType<typeof keysAnswering>) =>
-      s.issue(user(ADMIN, "admin"), personal),
+      s.issue(user(ADMIN, "owner"), personal),
     revoke: (s: ReturnType<typeof keysAnswering>) =>
-      s.revoke(user(ADMIN, "admin"), KEY.id),
+      s.revoke(user(ADMIN, "owner"), KEY.id),
   };
 
   const error = (

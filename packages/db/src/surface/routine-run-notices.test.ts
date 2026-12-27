@@ -73,8 +73,8 @@ describe("a routine's pause line", () => {
     );
   const inManagingTeam = async (userId: string, removed = false) => {
     await client.query(
-      `INSERT INTO member_team_members (id, workspace_id, team_id, user_id, removed_at)
-       SELECT $1, $2, a.managing_team_id, $3, CASE WHEN $4 THEN now() END
+      `INSERT INTO member_team_members (id, workspace_id, team_id, user_id, removed_at, role)
+       SELECT $1, $2, a.managing_team_id, $3, CASE WHEN $4 THEN now() END, 'manager'
        FROM agents a WHERE a.id = $5`,
       [randomUUID(), world.workspaceId, userId, removed, world.agentId],
     );

@@ -269,8 +269,8 @@ integration("agent_usable on PostgreSQL", () => {
   // a direct admin, a lent admin team, the managing team's members.
   async function world() {
     const ws = await workspace();
-    const owner = await person(ws, "admin");
-    const wsAdmin = await person(ws, "admin");
+    const owner = await person(ws, "owner");
+    const wsAdmin = await person(ws, "owner");
     const insider = await person(ws);
     const outsider = await person(ws);
     const directAdmin = await person(ws);
