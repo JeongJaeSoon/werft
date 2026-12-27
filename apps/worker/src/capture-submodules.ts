@@ -2,7 +2,8 @@ import type { Dirent } from "node:fs";
 import { lstat, readdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { required } from "./capture-checks.ts";
-import { type Git, runGit, splitSecret } from "./workspace.ts";
+import { askedAt, type RemoteAnswers } from "./capture-submodule-remotes.ts";
+import type { Git, GitResult } from "./workspace.ts";
 
 /** A submodule's path and the commit the index names for it. */
 type Gitlinks = ReadonlyMap<string, string>;
@@ -12,15 +13,23 @@ type Submodules =
   /** `filled` are those with files in their folder, which come back empty. */
   | { status: "kept"; filled: string[] };
 
+/**
+ * Git over a submodule. `input` goes to its stdin, and `objects` is one more
+ * directory it finds objects in.
+ */
+export type SubmoduleGit = (
+  args: string[],
+  options?: Parameters<Git>[1] & { input?: string; objects?: string },
+) => Promise<GitResult>;
+
 /** How a capture reaches a submodule's repository, and its remote. */
 type Reach = {
   /**
    * A git over the checkout at `root`, run with that repository's own
    * filters, hooks and helpers off.
    */
-  gitIn(root: string, gitDirectory: string): Promise<Git>;
-  signal: AbortSignal;
-  egressTraceId: string | undefined;
+  gitIn(root: string, gitDirectory: string): Promise<SubmoduleGit>;
+  remotes: RemoteAnswers;
 };
 
 /** Commits of submodules, whichever of them each one is of. */
@@ -36,8 +45,8 @@ const refused = (reason: string) => ({ status: "refused" as const, reason });
 const UNREAD = "that git cannot read";
 const OWN_COMMITS =
   "with commits or stashes in it that its remote does not have";
-const TAGS_UNASKED =
-  "with commits in it on no branch of its remote, which did not answer what tags it has";
+const UNASKED =
+  "with commits in it that its remote, which did not answer, may not have";
 
 /** The submodules `git ls-files --stage -z` or `git ls-tree -z` listed. */
 function gitlinksIn(listed: string): Gitlinks {
@@ -159,100 +168,76 @@ async function submoduleCommits(
 const linesOf = (listed: string) =>
   listed.split("\n").filter((line) => line !== "");
 
-/** An address on another machine, and no path of this one. */
-const ELSEWHERE = /^(?:(?:https?|ssh|git):\/\/|[^/:]+:(?!:|\/\/))/i;
-
 /**
- * The remotes of `git`'s repository that are on another machine, with the
- * addresses each is fetched from. A push moves the tracking branches too, so
- * one that pushes to a path here is not among them.
+ * Why a checkpoint cannot leave out what a submodule's repository holds;
+ * undefined when it can. The one place that is decided, on two grounds: a
+ * commit came with the repository, or a remote says during this capture that
+ * a branch or tag of its has it. What git recorded of a remote earlier is no
+ * ground, since its address and what it has may both have changed; it only
+ * says when more is worth asking. A commit on neither ground refuses the
+ * capture.
  */
-async function remotesElsewhere(
-  git: Git,
-): Promise<ReadonlyMap<string, string[]>> {
-  const remotes = new Map<string, string[]>();
-  const here = new Set<string>();
-  const listed = await required(git(["remote", "-v"]), "remote");
-  for (const line of linesOf(listed)) {
-    const [, name = "", url = "", way] =
-      /^([^\t]*)\t(.*) \((fetch|push)\)/.exec(line) ?? [];
-    if (!ELSEWHERE.test(url)) here.add(name);
-    else if (way === "fetch") {
-      remotes.set(name, [...(remotes.get(name) ?? []), url]);
+async function ownCommits(
+  git: SubmoduleGit,
+  { given, named }: SubmoduleCommits,
+  { remotes }: Reach,
+): Promise<string | undefined> {
+  const held = [...given];
+  /** A commit not among `held`, "" for none, undefined when git cannot say. */
+  const missing = async (
+    more: { unless?: string[]; objects?: string } = {},
+  ) => {
+    const listed = await git(
+      [
+        ...["rev-list", "--max-count=1", "--ignore-missing", "--stdin"],
+        ...["HEAD", "refs/stash", "--branches", "--tags"],
+        ...(more.unless ?? []),
+      ],
+      {
+        // A remote may have more tags than a command line has room for.
+        input: [...named, ...held.map((oid) => `^${oid}`), ""].join("\n"),
+        ...(more.objects && { objects: more.objects }),
+      },
+    );
+    return listed.code === 0 ? listed.stdout.trim() : undefined;
+  };
+  let left = await missing();
+  let answered = true;
+  if (left) {
+    const listed = await required(git(["remote", "-v"]), "remote");
+    const addresses = linesOf(listed).flatMap(
+      (line) => askedAt(/^[^\t]*\t(.*) \(fetch\)/.exec(line)?.[1] ?? "") ?? [],
+    );
+    const tips = await Promise.all(addresses.map((at) => remotes.tips(at)));
+    answered = !tips.includes(undefined);
+    for (const oids of tips) held.push(...(oids ?? []));
+    left = await missing();
+    // A branch of the remote may have moved on from the commit fetched of it.
+    if (left && (await missing({ unless: ["--not", "--remotes"] })) === "") {
+      const path = async (name: string) => {
+        const args = ["rev-parse", "--path-format=absolute", "--git-path"];
+        return (await required(git([...args, name]), "rev-parse")).trimEnd();
+      };
+      const tracked = git([
+        ...["for-each-ref", "--format=%(objectname)", "refs/remotes"],
+      ]);
+      left = await remotes.withHistory(
+        addresses.filter((_, at) => tips[at] !== undefined),
+        {
+          objects: await path("objects"),
+          shallow: await path("shallow"),
+          commits: linesOf(await required(tracked, "for-each-ref")),
+        },
+        (objects, whole) => {
+          answered &&= whole;
+          return missing({ objects });
+        },
+      );
     }
   }
-  for (const name of here) remotes.delete(name);
-  return remotes;
-}
-
-/** The tags, each by its address and object, that a remote said it has. */
-const tagsFound = new Set<string>();
-const TAGS_DEADLINE_MS = 30_000;
-const TAGS_BYTES = 32 * 1024 * 1024;
-
-/**
- * Asks the remote at `url` for its tags, and false when it does not say. Git
- * keeps no word of a tag's having been fetched or pushed. Run outside every
- * repository, so nothing a submodule configures has a part in it.
- */
-async function tagsAt(
-  url: string,
-  { signal, egressTraceId }: Reach,
-): Promise<boolean> {
-  const remote = splitSecret(url);
-  if (!/^https?$/.test(remote.protocol)) return false;
-  const listed = await runGit(["ls-remote", "--tags", "--", remote.url], {
-    cwd: "/",
-    deadlineMs: TAGS_DEADLINE_MS,
-    egressTraceId,
-    maxStdoutBytes: TAGS_BYTES,
-    network: remote,
-    overrides: [],
-    redact: (text) => text,
-    signal,
-  }).catch(() => undefined);
-  signal.throwIfAborted();
-  if (listed?.code !== 0) return false;
-  for (const line of linesOf(listed.stdout)) {
-    tagsFound.add(`${url} ${line.split("\t")[0]}`);
-  }
-  return true;
-}
-
-/** Why a submodule's repository holds more than its remote; undefined if not. */
-async function ownCommits(
-  git: Git,
-  { given, named }: SubmoduleCommits,
-  reach: Reach,
-): Promise<string | undefined> {
-  const remotes = await remotesElsewhere(git);
-  const urls = [...remotes.values()].flat();
-  const tags = await git([
-    ...["for-each-ref", "--format=%(objectname)", "refs/tags"],
-  ]);
-  const head = await git(["rev-parse", "--verify", "--quiet", "HEAD"]);
-  // A shallow clone has no tag of its own for the commit it was given.
-  const tips = [...linesOf(tags.stdout), ...linesOf(head.stdout), ...named];
-  // A commit the repository came with may be on no branch of its remote.
-  const own = () =>
-    git([
-      ...["rev-list", "--max-count=1", "--ignore-missing", "HEAD"],
-      ...["refs/stash", ...named, "--branches", "--tags", "--not"],
-      ...[...remotes.keys()].map((name) => `--remotes=${name}`),
-      ...given,
-      ...tips.filter((oid) =>
-        urls.some((url) => tagsFound.has(`${url} ${oid}`)),
-      ),
-    ]);
-  let left = await own();
-  let answered = true;
-  if (left.code === 0 && left.stdout !== "") {
-    for (const url of urls) answered = (await tagsAt(url, reach)) && answered;
-    left = await own();
-  }
-  if (left.code !== 0) return UNREAD;
-  if (left.stdout === "") return undefined;
-  return answered ? OWN_COMMITS : TAGS_UNASKED;
+  if (left === undefined) return UNREAD;
+  if (left === "") return undefined;
+  return answered ? OWN_COMMITS : UNASKED;
 }
 
 /**
@@ -305,10 +290,9 @@ async function checkKeptModules(
 
 /**
  * Whether a checkpoint can go without what is in the folders of the
- * submodules in `links`: it holds the commit of each and nothing else, and
- * asks where one comes from only for its tags (`tagsAt`). So a folder may be
- * missing, empty, or just as its remote has it; anything the session did in
- * one refuses the capture.
+ * submodules in `links`: it holds the commit of each and nothing else. So a
+ * folder may be missing, empty, or just as its remote has it (`ownCommits`);
+ * anything the session did in one refuses the capture.
  */
 async function checkSubmodules(input: {
   root: string;

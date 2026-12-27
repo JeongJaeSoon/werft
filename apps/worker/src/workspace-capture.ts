@@ -36,7 +36,14 @@ import {
   originUpstream,
   type SessionHistory,
 } from "./capture-history.ts";
-import { workspaceSubmodules } from "./capture-submodules.ts";
+import {
+  RemoteAnswers,
+  type SubmoduleAccess,
+} from "./capture-submodule-remotes.ts";
+import {
+  type SubmoduleGit,
+  workspaceSubmodules,
+} from "./capture-submodules.ts";
 import { readStashes } from "./checkpoint-stash.ts";
 import { digestFile, hashParts } from "./file-digests.ts";
 import type { GitExtras } from "./git-environment.ts";
@@ -377,8 +384,7 @@ type WorkspaceCaptureInput = {
    * missing from the submodule's own remote.
    */
   began?: ReadonlyArray<string | null | undefined>;
-  /** For asking a submodule's remote for its tags (`GitRunOptions`). */
-  egressTraceId?: (() => string | undefined) | undefined;
+  submodules?: SubmoduleAccess | undefined;
   base?: BundleBase;
   /**
    * For a session without a repository: first marks every new file in the
@@ -1216,8 +1222,8 @@ async function beforeStaging(
   {
     instructions: pin,
     began = [],
-    egressTraceId,
-  }: Pick<WorkspaceCaptureInput, "instructions" | "began" | "egressTraceId">,
+    submodules,
+  }: Pick<WorkspaceCaptureInput, "instructions" | "began" | "submodules">,
 ): Promise<{ headCommit: string; submodules: string[] } | CaptureRefused> {
   const gitDirectory = join(root, ".git");
   const refused = (reason: string, overLimit = false): CaptureRefused =>
@@ -1245,9 +1251,10 @@ async function beforeStaging(
   if (staged !== undefined) return refused(staged.reason, staged.overLimit);
   const headCommit = new TextDecoder().decode(head.stdout).trim();
   const text =
-    (run: CaptureGit, env: Record<string, string>): Git =>
-    async (args) => {
-      const result = await run(args, env);
+    (run: CaptureGit, env: Record<string, string>): SubmoduleGit =>
+    async (args, { input, objects } = {}) => {
+      const more = objects && { GIT_ALTERNATE_OBJECT_DIRECTORIES: objects };
+      const result = await run(args, { ...env, ...more }, undefined, input);
       return { ...result, stdout: new TextDecoder().decode(result.stdout) };
     };
   const checked = await workspaceSubmodules({
@@ -1272,8 +1279,7 @@ async function beforeStaging(
         filters.push(...(await filterOverrides(git)));
         return git;
       },
-      signal,
-      egressTraceId: egressTraceId?.(),
+      remotes: new RemoteAnswers(submodules, signal),
     },
   });
   return checked.status === "refused"
@@ -1355,7 +1361,7 @@ export async function workspaceRefusal(input: {
   limits?: WorkspaceCaptureLimits;
   instructions?: InstructionsPin | undefined;
   began?: NonNullable<WorkspaceCaptureInput["began"]>;
-  egressTraceId?: WorkspaceCaptureInput["egressTraceId"];
+  submodules?: WorkspaceCaptureInput["submodules"];
   /** False skips the untracked files, for a capture that marks them first. */
   untracked?: boolean;
 }): Promise<string | undefined> {
