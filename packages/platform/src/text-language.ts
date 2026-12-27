@@ -1,9 +1,9 @@
 import type { UserLocale } from "@werft-ai/contracts";
 
-// What says nothing of the language around it: code, a link, a Slack control,
-// and a name with a path, a dot, a number or an underscore in it.
+// What says nothing of the language around it: a quoted line, code, a link, a
+// Slack control, and a name with a path, a dot, a number or an underscore in it.
 const NOT_PROSE =
-  /```[\s\S]*?```|`[^`]*`|<[^<>\n]*>|https?:\/\/\S+|[\w.#@/-]*[\d_./#@][\w.#@/-]*/g;
+  /^>.*$|```[\s\S]*?```|`[^`]*`|<[^<>\n]*>|https?:\/\/\S+|[\w.#@/-]*[\d_./#@][\w.#@/-]*/gm;
 const HANGUL = /\p{Script=Hangul}+/gu;
 const JAPANESE = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}ー]+/gu;
 const LATIN = /[A-Za-z][A-Za-z'’-]*/g;

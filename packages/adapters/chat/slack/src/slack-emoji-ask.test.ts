@@ -5,8 +5,9 @@ import {
   SLACK_EMOJI_ASK_WORDS,
   SLACK_EMOJI_PICK_QUESTION,
   slackEmojiMeaning,
+  USER_LOCALE_VALUES,
 } from "@werft-ai/contracts";
-import type { SurfaceInboundClaim } from "@werft-ai/platform";
+import { type SurfaceInboundClaim, textLanguage } from "@werft-ai/platform";
 import {
   createSlackReactionHandler,
   type SlackEmojiCandidate,
@@ -197,6 +198,7 @@ describe("an emoji put on a message", () => {
             threaded: false,
             user: WRITER,
             text: "The build is red.",
+            locale: "ko",
           },
         },
       ]);
@@ -469,19 +471,35 @@ describe("what the agent is told", () => {
     ]);
   });
 
-  test("whose answer its thread holds is said before the quote, and not to be written again", () => {
-    const text = "Is the build red?";
+  test("whose answer its thread holds is said last, and not to be written again", () => {
+    const text = "Is the build red?".repeat(CONVERSATION_TURN_TEXT_MAX);
     const said = (answered_by?: "self" | "other") =>
       slackReactedMessage("Please take this on.", {
         ...reacted,
         text,
         ...(answered_by === undefined ? {} : { answered_by }),
-      }).split("\n");
-    expect(said("self")[2]).toContain("You have already answered");
-    expect(said("other")[2]).toContain("Another agent has already answered");
-    expect(said("other")[2]).toContain("Do not write that answer again");
-    expect(said()[2]).not.toContain("answered");
-    expect(said("self").at(-1)).toBe(`> ${text}`);
+      });
+    expect(said("self").split("\n").at(-1)).toContain("you already answered");
+    const other = said("other").split("\n").at(-1);
+    expect(other).toContain("another agent already answered");
+    expect(other).toContain("do not write it again");
+    expect(said().split("\n").at(-1)).toBe("> …");
+    expect(said("self").length).toBeLessThanOrEqual(CONVERSATION_TURN_TEXT_MAX);
+  });
+
+  test("all of it but the quote is in the language of who asked", () => {
+    for (const locale of USER_LOCALE_VALUES) {
+      const said = slackReactedMessage(SLACK_EMOJI_ASK_WORDS[locale].take, {
+        ...reacted,
+        locale,
+        answered_by: "self",
+        text:
+          locale === "en" ? "배포가 또 실패했어요" : "The deploy failed again",
+      });
+      expect(textLanguage(said)).toBe(locale);
+      expect(said).toContain(`<@${WRITER}>`);
+      expect(said).not.toMatch(/\{\w+\}/);
+    }
   });
 
   test("a message too long for a turn is cut, not refused, with no character cut in two", () => {
