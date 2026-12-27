@@ -420,10 +420,14 @@ if [ -n "$FROM_RELEASE" ]; then
   # A forward to a Pod replaced since it was opened answers nothing.
   open_api
   kind_dm_agent "$API_PORT"
-  # Public package downloads stay off for the checks' agent and are turned on
-  # for the one with no repository: the upgrade is to keep both.
+  # Public package downloads, on in a new installation, are turned off for the
+  # checks' agent and for agents to come, and stay on for the one with no
+  # repository: the upgrade is to keep all three.
   downloads="$(console GET /v1/agents | jq -c '[.items[] | select(.slug | endswith("-norepo"))][0]')"
   console PATCH "/v1/agents/$(jq -r .id <<<"$downloads")" '{"packages_enabled":true}' >/dev/null
+  checked="$(console GET /v1/agents | jq -r '[.items[] | select(.slug | endswith("-norepo") | not)][0].id')"
+  console PATCH "/v1/agents/${checked}" '{"packages_enabled":false}' >/dev/null
+  console POST "/v1/workspaces/$(jq -r .workspace_id <<<"$downloads")/new-agent-packages" '{"new_agent_packages":false}' >/dev/null
   packages_before="$(agent_packages)"
   echo "public package downloads on ${FROM_RELEASE}: ${packages_before}"
   jq -e '[.[]] | sort == [false, true]' <<<"$packages_before" >/dev/null || fail "not one agent with downloads off and one with them on"
