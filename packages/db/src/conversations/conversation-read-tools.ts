@@ -34,6 +34,7 @@ import {
   firstTurnSources,
   fromSessions,
   newestEventsCursor,
+  routineTitleWithheld,
   sessionAlias,
   sessionCleanedUp,
   shareScopeOf,
@@ -158,10 +159,22 @@ const threadSessionOf = async (
 
 /**
  * A task's title as a turn may say it on in the channel: none of one told of
- * other channels, which may name what was read there.
+ * other channels, which may name what was read there, and none that `viewer`
+ * or one of the `askers` is not told.
  */
-const taskTitle = (s: SQL) =>
-  sql`CASE WHEN NOT (${toldSession(s)}) THEN ${servedTitle("sessions")} END`;
+const taskTitle = (
+  db: Database,
+  s: SQL,
+  viewer: SessionViewer | null,
+  askers: readonly SessionViewer[] = [],
+) =>
+  sql`CASE WHEN NOT (${sql.join(
+    [toldSession(s), ...askers.map((asker) => routineTitleWithheld(db, asker))],
+    sql` OR `,
+  )}) THEN ${servedTitle("sessions", {
+    db,
+    viewer: viewer ?? { userId: null, apiKeyId: null },
+  })} END`;
 
 /** The task's open thread in a conversation's channel or DM. */
 const threadHere = (
@@ -675,7 +688,7 @@ export function createPostgresConversationReadToolStore(
         pull_request: GitHubPullRequestOutcomeState | null;
       }>(
         await db.execute(sql`
-          SELECT ${s}.id, ${taskTitle(s)} AS title,
+          SELECT ${s}.id, ${taskTitle(db, s, viewer, askers)} AS title,
             CASE WHEN ${s}.title_source IN ('derived', 'generated') THEN (
               ${firstTurnSources("sessions")}
             ) END AS title_sources,
@@ -725,7 +738,7 @@ export function createPostgresConversationReadToolStore(
         ended: boolean;
       }>(
         await db.execute(sql`
-          SELECT ${s}.id, ${s}.owner_id, ${taskTitle(s)} AS title,
+          SELECT ${s}.id, ${s}.owner_id, ${taskTitle(db, s, viewer, askers)} AS title,
             (${toldSession(s)}) AS told,
             ${s}.admission_state IN (${sqlLiterals(ENDED_ADMISSION_STATES)}) AS ended,
             CASE WHEN ${s}.title_source IN ('derived', 'generated') THEN (

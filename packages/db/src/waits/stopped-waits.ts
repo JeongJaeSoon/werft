@@ -50,7 +50,7 @@ export function createPostgresStoppedWaitStore(
       const rows = rowsOf<StoppedRow>(
         await db.execute(sql`
           SELECT w.id, w.session_id, w.agent_id,
-            ${parts.servedTitle("sessions")} AS session_title,
+            ${parts.servedTitle("sessions", { db, viewer })} AS session_title,
             ${agentNameOfRelease(sql`${sessions}.agent_release_id`)} AS agent_name,
             coalesce(w.end_reason, w.held_reason) AS reason,
             ${heldCauseOfWait} AS held_cause,

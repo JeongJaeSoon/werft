@@ -2520,7 +2520,7 @@ export function createPostgresSlackOutboxStore(
             SELECT json_build_object(
               'agentName', a.name,
               'taskTitle', (
-                SELECT ${servedTitle("s")} ${fromSessions("s")}
+                SELECT ${servedTitle("s", "posted")} ${fromSessions("s")}
                 WHERE s.id = ${row.sessionId}::uuid AND (
                   ${row.sessionLinkId}::uuid IS NOT NULL OR EXISTS (
                     SELECT 1 FROM session_links l

@@ -1224,6 +1224,35 @@ describe("who is told", () => {
     );
   });
 
+  test("[보안] whoever asked, with a routine's name as the session's title only inside its agent", async () => {
+    const textOf = async (leavesTeam: boolean) => {
+      const w = await world();
+      await linkSlack(w, w.requester);
+      const s = await working(w);
+      await db
+        .update(sessions)
+        .set({ requesterKind: "routine", requesterId: randomUUID() })
+        .where(eq(sessions.id, s.sessionId));
+      if (leavesTeam) {
+        await joinFixtureTeam(db, w.workspaceId, idOf(w.admin));
+        await db
+          .update(memberTeams)
+          .set({ holdsUnassigned: false })
+          .where(eq(memberTeams.workspaceId, w.workspaceId));
+        await db
+          .delete(memberTeamMembers)
+          .where(eq(memberTeamMembers.userId, idOf(w.requester)));
+      }
+      await called(s, await trackerServer(w), "create_issue");
+      await end(s, "terminate");
+      await pass();
+      const [dm] = await dmsOf(w);
+      return (dm?.body as { text: string }).text.split("\n")[0];
+    };
+    expect(await textOf(false)).toContain("Fix the build");
+    expect(await textOf(true)).not.toContain("Fix the build");
+  });
+
   test.each([
     ["is still a member who sees the session", null],
     ["is no longer a member", leaves],

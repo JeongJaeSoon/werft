@@ -26,6 +26,7 @@ import type { Database } from "../queries.ts";
 import { pendingRequests, sessions, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
+import type { SessionSourceParticipation } from "./source-participation.ts";
 
 type EventRow = {
   kind: TimelineEventKind;
@@ -44,8 +45,7 @@ export type TimelinePlaces = {
   /** True where the session is linked to a Slack place other than a public channel. */
   linkedOutsidePublicChannel: (sessionId: SQL) => SQL;
   conversationIsDm: (conversationId: SQL) => SQL;
-  /** The session's title as a reader is served it: none once withheld. */
-  servedTitle: (session: "s") => SQL;
+  servedTitle: SessionSourceParticipation["servedTitle"];
   replies: (
     db: Database,
     window: Parameters<TimelineStore["conversationReplies"]>[0],
@@ -147,7 +147,7 @@ async function timelineSessionEvents(
         ${agentIdOfRelease(sql`e.release_id`)}::text AS agent_id,
         ${agentNameOfRelease(sql`e.release_id`)} AS agent_name,
         e.outcome, e.request_kind,
-        (SELECT ${places.servedTitle("s")} FROM sessions s WHERE s.id = e.session_id) AS session_title
+        (SELECT ${places.servedTitle("s", { db, viewer: window.viewer })} FROM sessions s WHERE s.id = e.session_id) AS session_title
       FROM (${sql.join(branches(db, places, window, cursor), sql` UNION ALL `)}) e
       ORDER BY e.at DESC, e.kind COLLATE "C" DESC, e.id COLLATE "C" DESC
       LIMIT ${window.limit}`)

@@ -235,6 +235,7 @@ export {
   returnSlotAfterRoomWait,
   waitedSinceCapacityWait,
 } from "./room-wait.ts";
+export { routineTitleWithheld, type TitleReader } from "./routine-titles.ts";
 export {
   readSchedulerPassTotals,
   recordSchedulerPass,

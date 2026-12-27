@@ -676,7 +676,6 @@ async function tell(
   if (people.size === 0 || workspaceId === null) return false;
   const [facts] = await tx
     .select({
-      title: sql<string | null>`${parts.servedTitle("sessions")}`,
       agentName: agentNameOfRelease(sql`${sessions}.agent_release_id`),
       agentId: sql<
         string | null
@@ -726,6 +725,15 @@ async function tell(
       agentId === null || as === "workspace_admin"
         ? null
         : await subjects({ workspaceId, agentId, userId });
+    const [told] = await tx
+      .select({
+        title: sql<string | null>`${parts.servedTitle("sessions", {
+          db: tx,
+          viewer: { userId, apiKeyId: null },
+        })}`,
+      })
+      .from(sessions)
+      .where(eq(sessions.id, session.id));
     const sent =
       agentId === null || as === "workspace_admin" || subject === null
         ? "no_app"
@@ -743,7 +751,7 @@ async function tell(
                 cause: causeOf(ending),
                 as,
                 agentName: facts?.agentName ?? "",
-                session: sees ? { title: facts?.title ?? null } : null,
+                session: sees ? { title: told?.title ?? null } : null,
                 sessionId: session.id,
                 endedAt: slackDateTime(ending.createdAt),
                 kinds: kindsOf(left),

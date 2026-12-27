@@ -334,7 +334,9 @@ export function createPostgresSessionFleet(
           .selectDistinctOn([agent], {
             agentId: agent,
             id: sessions.id,
-            title: sql<string | null>`${sources.servedTitle("sessions")}`,
+            title: sql<
+              string | null
+            >`${sources.servedTitle("sessions", { db, viewer })}`,
           })
           .from(sessions)
           .where(and(seen, inArray(sessions.status, IN_FLIGHT_STATUSES)))

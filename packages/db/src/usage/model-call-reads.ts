@@ -105,12 +105,13 @@ const keptByOthers = (reader: ModelCallReader, filter: ModelCallFilter): SQL =>
 
 /** The calls `c` the filters keep. */
 export const keptBy = (
+  db: Database,
   reader: ModelCallReader,
   filter: ModelCallFilter,
 ): SQL =>
   filter.text === undefined
     ? keptByOthers(reader, filter)
-    : sql`${keptByOthers(reader, filter)} AND ${named(reader, filter.text)}`;
+    : sql`${keptByOthers(reader, filter)} AND ${named(db, reader, filter.text)}`;
 
 // To ten milliseconds, so that a period's calls share few enough waits to be
 // counted by them: sorting each call's own takes longer than all the rest.
@@ -628,7 +629,7 @@ export async function modelCallPage(
         ? sql`true`
         : sql`${by} <= ${from} AND (${by}, c.exchange_id) < (${from}, ${last.exchangeId})`
     }`;
-  const read = readOf(keptBy(reader, filter));
+  const read = readOf(keptBy(db, reader, filter));
   const first = (rows: number) =>
     sql`ORDER BY ${by} DESC, c.exchange_id DESC LIMIT ${rows}`;
   const pageOf = async (calls: SQL, shared: boolean) =>

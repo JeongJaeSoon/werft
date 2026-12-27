@@ -337,7 +337,7 @@ export function createModelCallService(deps: {
     reader: ModelCallReader,
     rows: readonly ModelCallRow[],
   ) => {
-    const names = await store.names(rows);
+    const names = await store.names(reader, rows);
     return rows.map((row) => callOf(reader, row, names.get(row.exchangeId)));
   };
 
@@ -523,7 +523,7 @@ export function createModelCallService(deps: {
           limit: FILE_CHUNK,
           ...(after !== undefined && { after }),
         });
-        const names = await store.names(rows);
+        const names = await store.names(reader, rows);
         yield rows.map((row) => {
           const own = names.get(row.exchangeId);
           return {
@@ -575,7 +575,7 @@ export function createModelCallService(deps: {
         store.near(reader, row, NEAR),
         store.tools(row),
       ]);
-      const names = await store.names([row, ...near.rows]);
+      const names = await store.names(reader, [row, ...near.rows]);
       const own = names.get(row.exchangeId);
       const turnId = own?.conversationTurnId ?? null;
       const { traceIds } = deps;

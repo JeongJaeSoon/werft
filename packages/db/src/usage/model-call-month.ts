@@ -90,14 +90,18 @@ const agentsNamed = ({ hiddenAgentIds }: ModelCallReader, text: string) =>
  * `text` in the title a session `s` is served with. The one it has is looked
  * through first: that is cheap, and it has all the served one does.
  */
-const titled = (text: string) =>
-  sql`${hasText(sql`s.title`, text)} AND ${hasText(servedTitle("s"), text)}`;
+const titled = (db: Database, { viewer }: ModelCallReader, text: string) =>
+  sql`${hasText(sql`s.title`, text)} AND ${hasText(servedTitle("s", { db, viewer }), text)}`;
 
 /** `text` in one of a call's names as the reader is told them, in any case. */
-export function named(reader: ModelCallReader, text: string): SQL {
+export function named(
+  db: Database,
+  reader: ModelCallReader,
+  text: string,
+): SQL {
   return sql`(${hasText(sql`c.model`, text)} OR ${hasText(sql`c.connection_id`, text)}
     OR c.agent_id IN (${agentsNamed(reader, text)})
-    OR c.session_id IN (SELECT s.id FROM ${sessions} s WHERE ${titled(text)})
+    OR c.session_id IN (SELECT s.id FROM ${sessions} s WHERE ${titled(db, reader, text)})
     OR c.conversation_id IN (SELECT id FROM ${conversations}
       WHERE ${hasText(sql`channel_name`, text)}))`;
 }
@@ -139,7 +143,7 @@ export function readPeriod<Row>(
       onUnlike?.();
     }
     const where = sql`${await inReach(tx, reader)} AND ${inPeriod(period)}
-      AND ${and(text === undefined ? undefined : named(reader, text), inPlace) ?? sql`true`}`;
+      AND ${and(text === undefined ? undefined : named(tx, reader, text), inPlace) ?? sql`true`}`;
     const calls = {
       from: sql`${modelCalls} c`,
       where: await seenOnly(tx, reader, where),
@@ -330,7 +334,7 @@ async function namesIn(
         WHERE ${has(sql`connection_id`)}
       UNION ALL SELECT 'agent', id::text FROM (${agentsNamed(reader, text)}) a
       UNION ALL SELECT 'place', s.id::text FROM ${sessions} s
-        WHERE s.id = ANY(${listedOf("session")}) AND ${titled(text)}
+        WHERE s.id = ANY(${listedOf("session")}) AND ${titled(db, reader, text)}
       UNION ALL SELECT 'place', id::text FROM ${conversations}
         WHERE id = ANY(${listedOf("conversation")}) AND ${has(sql`channel_name`)}`,
   );

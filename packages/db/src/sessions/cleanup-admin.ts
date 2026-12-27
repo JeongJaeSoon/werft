@@ -122,7 +122,7 @@ export function createPostgresSessionCleanupAdmin(
               (c.state = 'deleted' AND c.purge_after > now()) AS restorable,
               c.deferred_at, c.deferred_reason,
               CASE WHEN ${visible}
-                THEN ${parts.servedTitle("sessions")} END AS title,
+                THEN ${parts.servedTitle("sessions", { db, viewer })} END AS title,
               ${agentIdOfRelease(sql`${sessions}.agent_release_id`)} AS agent_id,
               ${sessions}.created_by_user_id AS requested_by_user_id,
               CASE WHEN ${visible} THEN (

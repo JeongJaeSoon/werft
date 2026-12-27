@@ -323,7 +323,7 @@ export function createPostgresEndingNoticeStore(
           visible: sql<boolean>`${visible}`,
           title: sql<
             string | null
-          >`CASE WHEN ${visible} THEN ${parts.servedTitle("sessions")} END`,
+          >`CASE WHEN ${visible} THEN ${parts.servedTitle("sessions", { db, viewer: input.viewer })} END`,
           endedAt: sessionEndings.createdAt,
           goneAt: sessionEndings.goneAt,
           work: sessionEndings.work,

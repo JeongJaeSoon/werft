@@ -7,10 +7,12 @@ import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   fromFirstSourcedTurn,
+  routineTitleWithheld,
   type SessionRowName,
   sourcedTurnsOf,
   sourcesColumn,
   sourcesThroughTurn,
+  type TitleReader,
   workspaceOfSession,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -528,7 +530,11 @@ export function titleDeletedAt(session: SessionRowName): SQL {
     THEN ${firstTurnDeletedAt(session)} END)`;
 }
 
-/** The session's title as a reader is served it: none once withheld. */
-export function servedTitle(session: SessionRowName): SQL {
-  return sql`(CASE WHEN ${titleDeletedAt(session)} IS NULL THEN ${sql.raw(session)}.title END)`;
+/** The session's title as `reader` is served it: none once withheld. */
+export function servedTitle(session: SessionRowName, reader: TitleReader): SQL {
+  const told =
+    reader === "posted"
+      ? sql``
+      : sql` AND NOT ${routineTitleWithheld(reader.db, reader.viewer, session)}`;
+  return sql`(CASE WHEN ${titleDeletedAt(session)} IS NULL${told} THEN ${sql.raw(session)}.title END)`;
 }

@@ -101,7 +101,7 @@ export async function modelCallBusy(
     sql`${await inReach(db, reader)}
       AND ${inPeriod({ since: new Date(Math.min(...starts)), until })}
       AND c.connection_id = ANY(${sql.param(connections)}::text[])
-      AND ${keptBy(reader, filter)}`,
+      AND ${keptBy(db, reader, filter)}`,
   );
   const listed = sql.join(
     spells.map(
@@ -175,7 +175,7 @@ export async function modelCallChunk(
     sql`SELECT c.exchange_id AS id, c.ended_at::text AS at,
         c.session_id AS session, c.conversation_id AS conversation
       FROM ${modelCalls} c
-      WHERE ${await inReach(db, reader)} AND ${inPeriod(period)} AND ${keptBy(reader, filter)}
+      WHERE ${await inReach(db, reader)} AND ${inPeriod(period)} AND ${keptBy(db, reader, filter)}
         AND ${
           after === undefined
             ? sql`true`
@@ -244,13 +244,14 @@ export async function modelCallsNear(
 /** What each call's own row does not hold, by its number. */
 export async function modelCallNames(
   db: Database,
+  { viewer }: Pick<ModelCallReader, "viewer">,
   rows: readonly ModelCallRow[],
 ): Promise<Map<string, ModelCallNames>> {
   if (rows.length === 0) return new Map();
   const ids = sql.param(rows.map(({ exchangeId }) => exchangeId));
   const names = rowsOf<ModelCallNames & { id: string }>(
     await db.execute(sql`SELECT c.exchange_id AS id, a.name AS "agentName",
-        ${servedTitle("s")} AS "sessionTitle", v.channel_name AS "channelName",
+        ${servedTitle("s", { db, viewer })} AS "sessionTitle", v.channel_name AS "channelName",
         v.kind AS "conversationKind", t.execution_id AS "executionId",
         conversation_calls.conversation_turn_id AS "conversationTurnId",
         (CASE WHEN COALESCE(u.priced_by, conversation_calls.priced_by) = 'unknown' THEN NULL
@@ -342,6 +343,6 @@ export function createPostgresModelCallStore(
     near: (reader, row, limit) => modelCallsNear(db, reader, row, limit),
     tools: (row) => toolsOfModelCall(db, row),
     ofTools: (reader, ids) => modelCallsOfTools(db, reader, ids),
-    names: (rows) => modelCallNames(db, rows),
+    names: (reader, rows) => modelCallNames(db, reader, rows),
   };
 }

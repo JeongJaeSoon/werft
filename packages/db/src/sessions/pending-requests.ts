@@ -20,6 +20,7 @@ import type {
   PendingRequestDisplayReader,
   PendingRequestStore,
   RequestPlace,
+  SessionViewer,
 } from "@werft-ai/platform";
 import {
   isRequestStopReason,
@@ -581,6 +582,7 @@ const OLDEST_FIRST = [
 function openRows(
   db: Database,
   sources: PendingRequestSources,
+  viewer: SessionViewer | null,
   where: SQL | undefined,
   limit?: number,
 ) {
@@ -588,9 +590,12 @@ function openRows(
     db
       .select({
         sessionId: pendingRequests.sessionId,
-        // As the session's own reads serve it: withheld once Slack deleted
-        // the message it was made from.
-        sessionTitle: sql<string | null>`${sources.servedTitle("sessions")}`,
+        // As the session's own reads serve it; read only for a viewer.
+        sessionTitle: sql<string | null>`${
+          viewer === null
+            ? sql`NULL::text`
+            : sources.servedTitle("sessions", { db, viewer })
+        }`,
         agentId: agentIdOfRelease(sessions.agentReleaseId),
         agentName: agentNameOfRelease(sessions.agentReleaseId),
         requestId: pendingRequests.requestId,
@@ -935,6 +940,7 @@ export function createPostgresPendingRequests(
       const rows = await openRows(
         db,
         sources,
+        null,
         and(eq(pendingRequests.sessionId, sessionId), answerable(DB_NOW)),
       );
       return Promise.all(rows.map((row) => listedRequest(db, row)));
@@ -947,6 +953,7 @@ export function createPostgresPendingRequests(
         const rows = await openRows(
           db,
           sources,
+          null,
           and(
             eq(pendingRequests.sessionId, sessionId),
             eq(sessions.ownerId, ownerId),
@@ -967,6 +974,7 @@ export function createPostgresPendingRequests(
       const rows = await openRows(
         db,
         sources,
+        viewer,
         and(
           eq(sessions.ownerId, ownerId),
           answerable(DB_NOW),
