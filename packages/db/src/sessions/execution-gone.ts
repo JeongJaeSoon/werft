@@ -1382,7 +1382,10 @@ export async function settleKillReceipts(
 /**
  * Re-signal only when nothing is left unresolved: an unknown turn must not
  * be re-run by the next claim. In line from its oldest input, so a worker
- * asked to give its slot up costs its session no place.
+ * asked to give its slot up costs its session no place. The scheduler plans
+ * before it sees a worker gone, so it is woken for one more pass, unless this
+ * worker failed to start: the next try then waits for the interval, or a short
+ * fault would spend every try within seconds.
  */
 export async function signalNextWorker(
   tx: Database,
@@ -1411,5 +1414,11 @@ export async function signalNextWorker(
         partition: session.partition,
       })
       .onConflictDoNothing({ target: unassignedSessions.sessionId });
+    if (
+      settlement.failedStartup === null &&
+      session.admissionState !== "resuming"
+    ) {
+      await wakeScheduler(tx, "queued");
+    }
   }
 }
