@@ -1,12 +1,12 @@
 # 릴리스 조각
 
-여러 PR이 한 파일의 같은 자리에 줄을 더하면 main을 받을 때마다 충돌한다. 그래서 다음 릴리스에 붙는 글은 PR마다 자기 파일에 쓴다. 릴리스 때 script가 모은다.
+여러 PR이 한 파일의 같은 자리에 줄을 더하면 main을 받을 때마다 충돌한다. 그래서 다음 릴리스에 붙는 글은 PR마다 자기 파일에 쓴다. [릴리스 PR](#릴리스-내는-법)이 모으고 지운다.
 
-| 무엇 | PR이 더하는 것 | 모으거나 지우는 명령 |
+| 무엇 | PR이 더하는 것 | 릴리스 PR이 하는 것 |
 | --- | --- | --- |
-| 변경 기록 | `changelog.d/<티켓>.md` ([쓰는 법](../../changelog.d/README.md)) | `bun .github/scripts/changelog-release.ts vX.Y.Z` |
-| 업그레이드 문서의 할 일 | `apps/docs/content/upgrade.d/<티켓>/` 폴더 | 같은 명령 |
-| worker 규약 예외 | `scripts/lib/worker-protocol-accepted/<티켓>.ts` | `bun scripts/worker-protocol-baseline.ts --ref vX.Y.Z` |
+| 변경 기록 | `changelog.d/<티켓>.md` ([쓰는 법](../../changelog.d/README.md)) | `CHANGELOG.md`의 새 절로 모으고 지운다 |
+| 업그레이드 문서의 할 일 | `apps/docs/content/upgrade.d/<티켓>/` 폴더 | 두 문서로 모으고 지운다 |
+| worker 규약 예외 | `scripts/lib/worker-protocol-accepted/<티켓>.ts` | 직전 릴리스에 이미 든 것을 지운다 |
 
 ## 업그레이드 문서의 할 일
 
@@ -59,15 +59,33 @@ export default [
 - `the closest one refuses:`로 끝나는 줄은 적지 않는다. 그 아래의 줄을 모두 적으면 함께 풀린다.
 - `proof`는 그 차이가 직전 판의 worker에 가지 않는 것을 보이는 시험의 경로다.
 
-기준을 새 태그로 옮기는 명령이 그 판에 들어간 예외 파일을 지운다.
+시험은 가장 새 릴리스 태그의 규약과 견준다. 이미 나간 예외 파일은 시험이 읽지 않고, 다음 릴리스 PR이 지운다.
 
-## 릴리스 PR
+## 릴리스 내는 법
 
-`changelog-release.ts vX.Y.Z` 한 번이 변경 기록과 업그레이드 문서를 함께 만들고 조각을 지운다. 틀린 조각이 하나라도 있으면 아무것도 바꾸지 않고 실패한다. 만들어진 글은 전처럼 그 PR에서 다듬는다.
+`release-pr.yml`이 main이 바뀔 때마다 릴리스 PR(`release/next`) 하나를 다시 맞춘다. 변경 기록, 업그레이드 문서, 다음 번호, 번들 크기가 거기에 있다. 이 PR을 병합하면 이미지, 태그, GitHub Release, 문서 사이트가 저절로 나간다. 파일은 직접 고치지 않는다. 글이 틀렸으면 조각을 고치는 PR을 병합한다.
 
-문서를 쓰는 도중에 실패했으면 `git checkout -- CHANGELOG.md changelog.d apps/docs/content`로 되돌린 뒤 다시 돌린다. 그냥 다시 돌리면 먼저 써진 문서에 같은 글이 두 번 적힌다. 이 명령은 commit하지 않은 고침도 되돌리므로, 손으로 고친 것은 script를 돌리기 전에 commit해 둔다.
+1. PR 본문의 "사람의 확인"을 표시한다. 번호를 올리려면 "번호"와 "까닭"을 적는다. 둘 다 PR이 다시 맞춰져도 남는다.
+2. **Enable auto-merge**를 누른다. 그때 검사가 시작되고, 모두 초록이면 병합된다. 검사가 시작되지 않으면 **Approve workflows to run**을 누른다.
+3. 병합한 push의 Images run을 끝까지 본다.
 
-릴리스 PR이 열린 동안 main에서 새 조각이 들어왔으면, 변경 기록의 조각은 [전처럼 손으로 옮기고](../../CHANGELOG.md#쓰는-방식) 같은 명령을 다시 돌린다. 업그레이드 조각이 이미 만든 절에 더해진다. 조각이 남은 채 병합하면 릴리스가 시작되지 않는다.
+번호는 조각의 [종류](../../changelog.d/README.md#종류)가 정한다. 첫 숫자는 저절로 오르지 않는다.
+
+다른 병합을 멈추지 않아도 된다. 그 사이 조각이 들어온 main에서는 릴리스 PR의 검사가 실패하고, PR이 다시 맞춰지면 1번의 표시를 다시 보고 2번을 다시 한다. 보통 PR도 릴리스 제목을 더하면서 조각을 남기면 `check`가 실패한다.
+
+### 릴리스가 멈췄을 때
+
+태그는 검사와 준비가 모두 끝난 뒤 `release-tag` job이 만든다. GitHub Release는 이미지와 chart가 모두 올라간 뒤 공개된다.
+
+| 멈춘 곳 | 남은 것 | 다시 내는 법 |
+| --- | --- | --- |
+| `release-tag` 전(실패, 취소) | 태그도 Release도 없다 | 까닭이 바깥에 있었으면 "Re-run failed jobs". 고친 PR을 병합했으면 `gh workflow run images.yml --ref main`. 고친 PR에 조각이 있으면 릴리스 PR이 같은 판을 다시 모으므로 그것을 병합한다 |
+| `release-tag` 뒤 | 태그가 있고, Release는 공개되지 않았거나 붙은 것이 모자란다 | 그 run의 "Re-run failed jobs". 같은 태그와 같은 이미지로 이어서 끝낸다 |
+| 다시 돌려도 끝나지 않을 때 | 위와 같다 | 그 판을 버린다. 공개하지 않은 Release와 태그를 지우고, 고친 PR에 조각을 더해 병합하고, 릴리스 PR에서 번호를 그다음으로 올리고 까닭을 적는다. 버린 판의 항목은 새 번호의 절로 옮겨진다 |
+
+- 손으로 여는 run은 맨 위 `## vX.Y.Z`의 태그와 Release가 둘 다 없고 조각도 남지 않았을 때만 그 판을 낸다. 그때의 main head를 내고, 거치는 검사는 병합으로 연 릴리스와 같다.
+- 그 head의 `ci.yml`이 `conformance`나 `k8s-smoke` 같은 묶음을 돌리지 않았으면 실패 글이 이름을 말한다. `gh workflow run ci.yml --ref main -f only=<이름>`을 통과시킨 뒤 잇는다.
+- 릴리스 run이 도는 동안에는 릴리스 PR이 바뀌지 않는다.
 
 ## 이미 절을 써 둔 브랜치가 옮기는 법
 
@@ -101,4 +119,4 @@ export default [
    git commit --no-edit
    ```
 
-예외가 더는 필요 없다고 시험이 말하면(`toContain` 실패) 그 항목을 지운다. 기준이 새 태그로 옮겨져 차이가 없어진 것이다.
+내가 더한 예외가 더는 필요 없다고 시험이 말하면(`toContain` 실패) 그 항목을 지운다.
