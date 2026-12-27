@@ -61,6 +61,7 @@ export const ROUTINE_PAUSED_REASON_VALUES = [
   "misses",
   "ignored",
   "managing_team_changed",
+  "channel_shared",
 ] as const satisfies readonly RoutinePausedReason[];
 export const ROUTINE_RUN_STATE_VALUES = [
   "open",

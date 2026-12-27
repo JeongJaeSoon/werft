@@ -1,0 +1,6 @@
+ALTER TABLE "routines" DROP CONSTRAINT "routines_state_check";--> statement-breakpoint
+ALTER TABLE "surface_bindings" ADD COLUMN "shared_organizations" text[];--> statement-breakpoint
+ALTER TABLE "surface_bindings" ADD COLUMN "shared_since" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "surface_bindings" ADD COLUMN "shared_tools" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "surface_bindings" ADD COLUMN "shared_files" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "routines" ADD CONSTRAINT "routines_state_check" CHECK ("routines"."state" IN ('on','paused','ended','deleted') AND ("routines"."state" = 'paused') = ("routines"."paused_reason" IS NOT NULL) AND ("routines"."paused_reason" IS NULL OR "routines"."paused_reason" IN ('person','misses','ignored','managing_team_changed','channel_shared')) AND ("routines"."paused_reason" IS DISTINCT FROM 'ignored' OR "routines"."kind" = 'look_around') AND ("routines"."state" = 'deleted') = ("routines"."deleted_at" IS NOT NULL));
