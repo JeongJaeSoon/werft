@@ -209,7 +209,7 @@ describe("an installation from the release before", () => {
   test("[보안] starts on the key it had with nothing changed, and its values open", async () => {
     const pool = new PGlite();
     const db = overPool(pool);
-    const before = migrationsThrough("20261226204833_key_custody", {
+    const before = migrationsThrough("20261227202848_key_custody", {
       exclusive: true,
     });
     try {
