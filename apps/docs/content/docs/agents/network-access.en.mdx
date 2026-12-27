@@ -101,22 +101,17 @@ Common addresses can be brought into the table together with **Import a set**. S
 4. Click **Save** to save the remaining entries one by one as ordinary allowed addresses. An entry that cannot be saved (a metadata or installation address and the like) stays with its reason, without stopping the others. Leaving the page without saving drops the unsaved entries and opens nothing.
 
 - A saved entry is the same as one typed in. It keeps no link to its set, so a later release that changes the set leaves saved entries as they are.
-- Each entry leaves an `allow_egress_destination` receipt whose result names the set's id in `preset` (`npm`, `pypi` and so on). The API takes `preset` in the body too.
+- Each entry leaves an `allow_egress_destination` receipt whose result names the set's id in `preset` (`github_content`). The API takes `preset` in the body too.
 - An address Werft already opens, such as a public package registry, is saved and shows the "already open" notice above.
 - Only workspace admins import and save. Agent managers get no button.
 
-The first release's sets (all on port `443`, read only):
+The sets (port `443`, read only):
 
 | Set | Addresses |
 | --- | --- |
-| npm | `registry.npmjs.org` |
-| PyPI | `pypi.org`, `files.pythonhosted.org` |
-| Go modules | `proxy.golang.org`, `sum.golang.org` |
-| crates.io | `index.crates.io`, `static.crates.io` |
-| Maven Central | `repo.maven.apache.org`, `repo1.maven.org` |
 | GitHub downloads | `codeload.github.com`, `*.githubusercontent.com` |
 
-The [wait before using a new package version](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도) applies to the [public package registries](#package-registries), npm, PyPI, RubyGems and Go, and still applies when their addresses are in the table, from a set or typed in. It does not apply to the crates.io, Maven Central and GitHub downloads sets or to any other allowed address.
+Packages from npm, PyPI, RubyGems, Go, crates.io and Maven Central come only through [public package downloads](#package-registries), not through allowed addresses. Adding their addresses to the table does not open a direct connection.
 
 ## Narrow by method and path [#methods-and-paths]
 
@@ -304,7 +299,9 @@ A request other than GET, HEAD or OPTIONS is listed under [refused addresses](#c
 
 ## Public package registries [#package-registries]
 
-The sessions of an agent with this on fetch packages from the public npm, RubyGems, Go and PyPI registries. It is apart from the allowed address table and opens no other address. Packages are only fetched; publishing is refused. A newly released version is fetched once [the set period](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도) has passed.
+The sessions of an agent with this on fetch packages from the public npm, RubyGems, Go, PyPI, crates.io and Maven Central registries. It is apart from the allowed address table and opens no other address. Packages are only fetched; publishing is refused. The session's package tools are set up to go this way, and a direct connection to a registry's address is refused ([settings by tool, and tools that do not work](/run-server/self-hosting/explanation/isolation#github-packages사설-npmgem)).
+
+A newly released version is fetched once [the set period](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도) has passed. A version that fixes a serious vulnerability, or one the team's default branch already uses, [does not wait](/run-server/self-hosting/explanation/isolation#새-버전-대기-기간과-lockfile-보호). A [version known to be malicious](/run-server/self-hosting/explanation/isolation#malicious-packages) is always refused.
 
 | Scope | Where to change it | Who | API |
 | --- | --- | --- | --- |

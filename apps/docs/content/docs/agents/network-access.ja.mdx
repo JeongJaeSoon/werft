@@ -101,22 +101,17 @@ Werft のセッションは既定で運用者の許可リスト外の外部接�
 4. **保存** を押すと、残った行が 1 行ずつ通常の許可アドレスとして保存される。保存できない行（メタデータ・インストール自体のアドレスなど）は理由とともに残り、ほかの行の保存は止めない。保存せずに画面を離れると未保存の行は消え、何も開かない。
 
 - 保存した行は手で入れた行と同じである。セットとはつながらないため、次のリリースでセットが変わっても保存済みの行は変わらない。
-- 行ごとに `allow_egress_destination` receipt が残り、結果の `preset` にセットの id（`npm`、`pypi` など）が記録される。API でも本文に `preset` を含められる。
+- 行ごとに `allow_egress_destination` receipt が残り、結果の `preset` にセットの id（`github_content`）が記録される。API でも本文に `preset` を含められる。
 - 公開パッケージレジストリのように Werft がすでに開いているアドレスは保存され、上の「すでに開いている」案内がその行に表示される。
 - 取り込みと保存はワークスペース admin だけが行う。エージェント管理者にはボタンが表示されない。
 
-最初のリリースのセット（すべてポート `443`、読み取りのみ）:
+セット（ポート `443`、読み取りのみ）:
 
 | セット | アドレス |
 | --- | --- |
-| npm | `registry.npmjs.org` |
-| PyPI | `pypi.org`, `files.pythonhosted.org` |
-| Go modules | `proxy.golang.org`, `sum.golang.org` |
-| crates.io | `index.crates.io`, `static.crates.io` |
-| Maven Central | `repo.maven.apache.org`, `repo1.maven.org` |
 | GitHub downloads | `codeload.github.com`, `*.githubusercontent.com` |
 
-[新しいパッケージ版を待つ期間](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)は[公開パッケージレジストリ](#package-registries)の npm、PyPI、RubyGems、Go に適用され、そのアドレスをセットや手入力で表に入れてもそのまま適用される。crates.io、Maven Central、GitHub downloads のセットとそのほかの許可アドレスには適用されない。
+npm、PyPI、RubyGems、Go、crates.io、Maven Central のパッケージは、許可アドレスではなく[公開パッケージの取得](#package-registries)でだけ受け取る。そのアドレスを表に入れても、直接の接続は開かない。
 
 ## メソッドとパスで絞る [#methods-and-paths]
 
@@ -304,7 +299,9 @@ GET・HEAD・OPTIONS 以外のリクエストは、理由 `method` として[拒
 
 ## 公開パッケージレジストリ [#package-registries]
 
-オンのエージェントのセッションは、公開の npm・RubyGems・Go・PyPI レジストリからパッケージを取得します。許可アドレスの表とは別で、オンにしてもほかのアドレスは開きません。取得だけができ、公開（アップロード）は拒否します。公開されたばかりの版は[決めた期間](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)が過ぎてから取得できます。
+オンのエージェントのセッションは、公開の npm・RubyGems・Go・PyPI・crates.io・Maven Central レジストリからパッケージを取得します。許可アドレスの表とは別で、オンにしてもほかのアドレスは開きません。取得だけができ、公開（アップロード）は拒否します。セッションのパッケージツールはこの経路を使うように設定されていて、レジストリのアドレスへの直接の接続は拒否します（[ツールごとの設定と使えないツール](/run-server/self-hosting/explanation/isolation#github-packages사설-npmgem)）。
+
+公開されたばかりの版は[決めた期間](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)が過ぎてから取得できます。深刻な脆弱性を直した版と、チームの既定ブランチがすでに使っている版は[待ちません](/run-server/self-hosting/explanation/isolation#새-버전-대기-기간과-lockfile-보호)。[悪意があると知られている版](/run-server/self-hosting/explanation/isolation#malicious-packages)はいつでも拒否します。
 
 | 範囲 | 変更する場所 | 変更する人 | API |
 | --- | --- | --- | --- |

@@ -39,6 +39,7 @@ Unset variables use their defaults; invalid or empty values never fall back to d
 | `GITHUB_PACKAGES_API_URL` | `https://api.github.com` | `http(s)` URL | Endpoint to verify GitHub Packages token scopes (`GET /user`) |
 | `GITHUB_PACKAGES_NPM_URL` | `https://npm.pkg.github.com` | `http(s)` URL | Upstream for `github-npm` route |
 | `GITHUB_PACKAGES_RUBYGEMS_URL` | `https://rubygems.pkg.github.com` | `http(s)` URL | Upstream for `github-rubygems` route |
+| `PACKAGE_ADVISORIES_URL` | The file on the `package-security-data` branch of the Werft repository | `https` URL | Where to fetch the list of packages known to be malicious. Set it to an internal address that serves that file as it is. Empty means the default; no value turns it off ([versions known to be malicious](/run-server/self-hosting/explanation/isolation#malicious-packages)) |
 
 - **Heartbeats and streams**: workers release leases `10`s before expiry and send heartbeats every `2`s (`403` exits immediately; `404` retries until lease release). `SSE_MAX_STREAMS` and `SSE_MAX_STREAMS_PER_OWNER` are ignored; active streams are fixed at `8` per user.
 - **Login lockouts**: all API replicas share HMAC-hashed email and IP counters in PostgreSQL. Lockouts write one `lock_login` receipt per workspace; private/loopback peer addresses skip the network window (only the last entry in `CLIENT_IP_HEADER` is trusted).
@@ -93,7 +94,7 @@ Admins configure these under **Settings > System > Session rules**. Values apply
 | Traces: largest whole trace (`TRACE_MAX_BYTES_PER_TRACE`) | `20971520` (`20` MiB) | `1`–`1073741824` bytes | Drops content from subsequent spans in that trace |
 | Wait for a web message to appear in Slack (`SLACK_ROLE_INPUT_HOLD_SEC`) | `3600` (`1`h) | `1`–`86400`s | Closes held rows as `failed(input_unplaced)` |
 | Time to route a reply during work (`SLACK_ROLE_TASK_REPLY_WAIT_SEC`) | `30` | `0`–`3600`s | Forwards reply straight to active task session |
-| Wait before using a new package version (`PACKAGES_MIN_RELEASE_AGE_DAYS`) | `7` | `0`–`3650` days | Applies to npm, PyPI, RubyGems and Go. Hides newer versions and denies downloads with `403` ([Execution isolation](/run-server/self-hosting/explanation/isolation)). Does not apply to downloads from anywhere else, such as crates.io, Maven or GitHub |
+| Wait before using a new package version (`PACKAGES_MIN_RELEASE_AGE_DAYS`) | `7` | `0`–`3650` days | Applies to npm, PyPI, RubyGems, Go, crates.io and Maven Central. Hides newer versions and denies downloads with `403` (except [versions that do not wait](/run-server/self-hosting/explanation/isolation#새-버전-대기-기간과-lockfile-보호)). Even at `0`, versions known to be malicious are refused and installs are recorded. Does not apply to downloads from anywhere else, such as GitHub |
 | Park wait (`pending_request_park_after_sec`, API only) | `300` | `1`–`604800`s | Parks unanswered turn and releases slot |
 | Parked lifetime (`parked_request_ttl_sec`, API only) | `604800` (`7`d) | `1`–`604800`s | Expires parked request, leaving session `paused` |
 | Slack events, all (`slack_events_global_per_minute`, API only) | `1000` | `1`–`100000`/min | `429 RATE_LIMITED` + `Retry-After` |

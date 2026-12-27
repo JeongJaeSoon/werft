@@ -86,7 +86,7 @@ worker イメージを脆弱性スキャナーで調べると、npm に含まれ
 `pnpm`・`yarn`・Ruby・Bundler は入っていません。セッション内でこうしたツールから依存関係をインストールするには、出荷 worker イメージから派生イメージを作成して `WORKER_IMAGE` に指定します。派生イメージ作成時は次の規則を守ります。
 
 - `/workspace` 以外の `VOLUME` を宣言せず、engine・SDK・CLI の組み合わせを変更しません。
-- レジストリへのアクセスはイメージに関係なく egress proxy の `packages` route のみを通ります（[実行基盤と隔離](/run-server/self-hosting/explanation/isolation)）。worker が claim 時に `HOME` へ npm・Bundler・Go・pip のユーザー設定を書き出すため、派生イメージにレジストリ設定を入れる必要はありません。
+- レジストリへのアクセスはイメージに関係なく egress proxy の `packages` route のみを通ります（[実行基盤と隔離](/run-server/self-hosting/explanation/isolation)）。worker が claim 時に `HOME` へ[パッケージツールのユーザー設定](/run-server/self-hosting/explanation/isolation#github-packages사설-npmgem)を書き出すため、派生イメージにレジストリ設定を入れる必要はありません。
 - Werft の worker では Claude Code の mod を使えません。イメージの `/etc/claude-code/managed-settings.json` は組織が管理する mod だけを許可し、Werft はそのような mod を置きません。派生イメージで `/etc/claude-code` を変更したり削除したりしないでください。
 - skill ファイルは読み取り専用で配置されます。Python の `shutil` で skill フォルダ外に作ったコピーには所有者書き込み権限が付きますが、シェルの `cp` や Node の `copyFile` で作ったコピーは読み取り専用のままなので編集前に `chmod u+w` が必要です。
 
@@ -110,7 +110,7 @@ worker が書き出す `.npmrc` はユーザー単位の設定のため、リポ
 <a id="go-툴체인-추가와-tmpfs-noexec-대응" />
 #### 取得したパッケージの置き場所と `/tmp` の `noexec` [#package-directories]
 
-`npm`・`pip`・Go の cache と、`pip install` がユーザーの場所に入れたもの（`~/.npm`、`~/.cache`、`~/.local`、`~/go`）は、worker のメモリではなくワークスペースのボリュームに置かれます。checkpoint には入らないため、別の worker が引き継いだセッションでは取得し直します。リポジトリのフォルダ内の `node_modules` や `.venv` は、そのリポジトリの `.gitignore` に従います。
+パッケージツールの cache と、`pip install` がユーザーの場所に入れたもの（`~/.npm`、`~/.yarn`、`~/.cache`、`~/.local`、`~/go`、そして `~/.cargo`・`~/.m2`・`~/.gradle` のうち設定を除いたフォルダ）は、worker のメモリではなくワークスペースのボリュームに置かれます。checkpoint には入らないため、別の worker が引き継いだセッションでは取得し直します。リポジトリのフォルダ内の `node_modules` や `.venv` は、そのリポジトリの `.gitignore` に従います。
 
 `local-docker` 実行基盤は、`/tmp` からプログラムを実行できないようにマウントします（`noexec`）。Kubernetes の worker にこの制限はありません。
 

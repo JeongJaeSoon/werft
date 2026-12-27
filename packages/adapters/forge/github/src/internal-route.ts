@@ -7,7 +7,7 @@ import { MAX_PUSH_REFUSAL_FILES } from "@werft-ai/contracts";
  * installation.
  */
 const ROUTES =
-  "(npm|github-npm|rubygems|github-rubygems|go|gosum|pypi|pypi-files)";
+  "(npm|github-npm|rubygems|github-rubygems|go|gosum|pypi|pypi-files|crates|crates-files|maven)";
 
 /** For `git diff -G` (POSIX extended): narrows the diff to the files that matter. */
 export const INTERNAL_ROUTE_PICKAXE = `/packages/${ROUTES}/`;
