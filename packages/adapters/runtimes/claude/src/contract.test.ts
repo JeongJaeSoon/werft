@@ -17,7 +17,11 @@ import {
   type RuntimeEvent,
   type TurnEnded,
 } from "@werft-ai/runtime-core";
-import { fakeSecret, fakeSecrets } from "@werft-ai/testkit/secret-shapes";
+import {
+  fakeSecret,
+  fakeSecrets,
+  workFor,
+} from "@werft-ai/testkit/secret-shapes";
 
 import {
   ClaudeAgentRuntime,
@@ -1017,6 +1021,33 @@ describe("claudeContractRun", () => {
 });
 
 describe("claudeContractRun events", () => {
+  test("lets timers run between frames that each take long to map", async () => {
+    const script = scriptedDriver();
+    const run = claudeContractRun((hooks) => ({
+      ...script.start(hooks),
+      async *events() {
+        for (const id of ["one", "two", "three", "four"]) {
+          workFor(120);
+          yield toolUseFrame(id);
+        }
+      },
+    }));
+    let beats = 0;
+    const beating = setInterval(() => {
+      beats += 1;
+    }, 10);
+    try {
+      let seen = 0;
+      for await (const event of run.events()) {
+        if (event.type === "tool.called") seen += 1;
+      }
+      expect(seen).toBe(4);
+      expect(beats).toBeGreaterThanOrEqual(3);
+    } finally {
+      clearInterval(beating);
+    }
+  });
+
   function frame(message: NativeSdkMessage, inputs?: string[]): AgentFrame {
     const built = frameFromNativeMessage(message, "c", "cursor");
     return inputs === undefined ? built : { ...built, inputs };

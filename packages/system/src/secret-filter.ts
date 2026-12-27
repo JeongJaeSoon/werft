@@ -13,6 +13,7 @@ import {
   SecretFilterError,
 } from "@94soon/secret-filter";
 import { WERFT_RULES } from "./secret-rules.ts";
+import { valuesAfterNames } from "./values-after-names.ts";
 
 export { type Found, SecretFilterError };
 export type SecretFilterErrorCode = SecretFilterError["code"];
@@ -22,8 +23,9 @@ export type SecretFilterErrorCode = SecretFilterError["code"];
  *
  * - `shapes`: a value that its shape alone gives away. For what an agent
  *   reads, where `password: ...` in a document is prose.
- * - `answer`: also the value of a setting with a telling name. For what a
- *   person reads: the rest of the text stays as it was written.
+ * - `answer`: also the value of a setting with a telling name, and the random
+ *   ones that follow it. For what a person reads: the rest of the text stays
+ *   as it was written.
  * - `log`: also what may be the login of an address or follow `Bearer`.
  * - `code`: every shape, and whatever a rule of gitleaks finds. For what goes
  *   to a repository or comes from one and is refused whole: a push, a pull
@@ -221,7 +223,20 @@ export function findSecrets(
       : search(filterOfWerft(), text, { ...where, timeLimitMs })
   ).map(asOfGitleaks);
   const tokens = byStart(found.filter(({ rule }) => NARROWER[rule]));
-  return found.filter((item) => USES[use](item) && !echoes(item, tokens));
+  const taken = found.filter(
+    (item) => USES[use](item) && !echoes(item, tokens),
+  );
+  if (use !== "answer" && use !== "log") return taken;
+  const sorted = byStart(taken);
+  const others = [...valuesAfterNames(text, sorted)].map(
+    (place): Found => ({
+      ...place,
+      rule: "value-after-name",
+      class: "assigned",
+      origin: "config",
+    }),
+  );
+  return others.length === 0 ? taken : byStart([...sorted, ...others]);
 }
 
 export const byStart = (found: readonly Found[]): Found[] =>

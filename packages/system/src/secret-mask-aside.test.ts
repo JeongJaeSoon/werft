@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import {
   fakeSecret,
   slowToSearch,
@@ -12,6 +12,7 @@ import {
   checkedAside,
   maskSecretShapesAside,
   type SearchThread,
+  TURN_LIMIT_MS,
 } from "./secret-mask-aside.ts";
 
 const pat = fakeSecret("github-pat");
@@ -69,6 +70,45 @@ test("a text that cannot be checked on the thread either is thrown", async () =>
   await expect(maskSecretShapesAside([tooLong])).rejects.toMatchObject({
     code: "INPUT_TOO_LARGE",
   });
+});
+
+test("what the thread itself could not check is thrown, and the next is checked", async () => {
+  const tooLong = "a ".repeat(9 * 1024 * 1024);
+  await whileChecksFail(async () => {
+    // The first text sends both to the thread, which refuses the second.
+    await expect(
+      maskSecretShapesAside([`${prose}${pat}`, tooLong]),
+    ).rejects.toMatchObject({ code: "INPUT_TOO_LARGE" });
+    const [shown] = await maskSecretShapesAside([`${prose}${pat}`]);
+    expect(unsaid(shown ?? "", pat)).toBe(`${prose}[REDACTED]`);
+  });
+});
+
+test("a text that waited too long for its turn is thrown, not kept in line", async () => {
+  let now = 0;
+  const clock = spyOn(performance, "now").mockImplementation(() => now);
+  let runs = 0;
+  const thread: SearchThread = {
+    run: async ({ queries }) => {
+      runs += 1;
+      now += TURN_LIMIT_MS + 1;
+      return { answer: { found: queries.map(() => []) } };
+    },
+  };
+  try {
+    const [first, second] = await whileChecksFail(() =>
+      Promise.allSettled(
+        ["a", "b"].map((name) =>
+          checkedAside(() => maskForReader(`${prose}${name}`), thread),
+        ),
+      ),
+    );
+    expect(first).toEqual({ status: "fulfilled", value: `${prose}a` });
+    expect(second).toMatchObject({ reason: { code: "TIME_LIMIT" } });
+    expect(runs).toBe(1);
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 const prose = "An ordinary line of an answer.\n".repeat(200);

@@ -20,7 +20,7 @@ const START_IN_ADDRESS = "(?:^|[^0-9A-Za-z]|%(?:25)?[0-9A-Fa-f]{2})";
 
 // ASCII without spaces, quotes and what stands around a value.
 const WORD_CHARACTER = "[!#-&(-;=?-\\[\\]-_a-~]";
-const SECRET_NAME =
+export const SECRET_NAME =
   "(?:token|secret|password|credential|(?:api|access|private)[ _-]?key)";
 // What a document puts around a name and its colon, and before a value: a
 // quote, bold, code, the edge of a table's cell, or a marker in brackets.
@@ -44,7 +44,7 @@ const NAME = "[A-Za-z_$][0-9A-Za-z_$]*";
 const PATH = `${NAME}(?:\\??\\.${NAME})*(?:\\((?:${NAME}(?:\\.${NAME})*)?\\))?`;
 const REFERENCE = `(?:\\$\\{(?:${PATH}\\}|await$)|\\{\\{ ?${PATH} ?\\}\\}|\\$${NAME}|<[A-Za-z][A-Za-z _-]{0,30}>)[^0-9A-Za-z]*$`;
 
-const ADDRESS = "^[^0-9A-Za-z]*[a-z][a-z0-9+.-]{0,31}://[^@]*$";
+export const ADDRESS = "^[^0-9A-Za-z]*[a-z][a-z0-9+.-]{0,31}://[^@]*$";
 
 // What stands behind a name in a sentence or in code and is no value: a word,
 // several also with a number at their end (`sha256-hashed`), what code is named
@@ -201,7 +201,7 @@ const RULES: readonly Rule[] = [
     regex: `(?i)${SECRET_NAME}${NAMES}${OPENS}(${WORD_CHARACTER}{6,})`,
     except: IN_PROSE,
     // The query of an address: the package's rule ends the value at its `&`.
-    exceptAround: "^[\\w -]+=[^&=]*(?:&[\\w.-]+=[^&=]*)+$",
+    exceptAround: "^[\\w-]+=[^&=]*(?:&[\\w.-]+=[^&=]*)+$",
   },
   {
     id: "inline-header",

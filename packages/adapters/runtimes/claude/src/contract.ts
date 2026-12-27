@@ -48,6 +48,7 @@ import {
   type ToolDecisionObserver,
 } from "@werft-ai/runtime-core";
 import {
+  breathe,
   holdsUnseen,
   maskOrWithhold,
   SecretFilterError,
@@ -88,6 +89,8 @@ import { namedInputs, turnEndedOf } from "./turn-ended.ts";
 import { PendingWakeups } from "./wakeups.ts";
 
 const TOOL_CALL_WAIT_MS = 10_000;
+/** The longest frames follow each other with no timer run between two. */
+const REST_AFTER_MS = 100;
 const TOOL_CALLS_REMEMBERED = 1_000;
 const MODEL_ACTIVITY: readonly RuntimeEvent[] = [{ type: "model.activity" }];
 
@@ -564,6 +567,7 @@ class ClaudeContractRun implements AgentRun {
     this.consumed = true;
     const frames = this.driver.events()[Symbol.asyncIterator]();
     let next: Promise<IteratorResult<AgentFrame>> | undefined;
+    let rested = performance.now();
     try {
       for (;;) {
         const queued = this.outbox.shift();
@@ -599,6 +603,12 @@ class ClaudeContractRun implements AgentRun {
             ? await this.driver.compaction?.()
             : undefined;
         yield* this.eventsOf(frame.value, compaction);
+        // Frames that wait already come without a turn of the event loop, and
+        // the lease is renewed by a timer.
+        if (performance.now() - rested >= REST_AFTER_MS) {
+          await breathe();
+          rested = performance.now();
+        }
       }
     } finally {
       this.refuseAwaitingCall();

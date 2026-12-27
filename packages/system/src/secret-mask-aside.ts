@@ -11,6 +11,8 @@ import {
 import type { SearchAnswer, SearchRequest } from "./secret-mask-thread.ts";
 
 const LIMIT_MS = 4_000;
+/** How long a list waits for those before it. Past it, it is not checked. */
+export const TURN_LIMIT_MS = 30_000;
 /**
  * A text masked, cut and masked again asks for a second search that only the
  * first one's answer tells. No caller goes deeper than this.
@@ -29,7 +31,11 @@ async function searchedBy(
   thread: SearchThread | undefined,
   queries: readonly SecretQuery[],
 ): Promise<SearchAnswer> {
+  const asked = performance.now();
   const run = turn.then(() => {
+    if (performance.now() - asked > TURN_LIMIT_MS) {
+      return { unanswered: "timeout" } as const;
+    }
     own ??= asideThread<SearchRequest, SearchAnswer>(
       new URL("./secret-mask-thread.ts", import.meta.url),
     );

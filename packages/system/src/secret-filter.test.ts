@@ -288,6 +288,71 @@ describe("a setting in what a person or an agent writes", () => {
   });
 });
 
+describe("the values that follow a secret name", () => {
+  const forms: Record<string, (name: string, values: string[]) => string> = {
+    "a list": (name, values) => `${name}:\n- ${values.join("\n- ")}`,
+    "a numbered list": (name, values) =>
+      `${name}:\n${values.map((value, at) => `${at + 1}. ${value}`).join("\n")}`,
+    "a numbered list with brackets": (name, values) =>
+      `${name}:\n${values.map((value, at) => `${at + 1}) \`${value}\``).join("\n")}`,
+    "a block of code": (name, values) =>
+      `${name}:\n\`\`\`\n${values.join("\n")}\n\`\`\`\nKeep them.`,
+    commas: (name, values) => `${name}: ${values.join(", ")}`,
+    "commas alone": (name, values) => `${name}: ${values.join(",")}`,
+    "a word between": (name, values) => `${name}: ${values.join(" or ")}`,
+    "a sentence first": (name, values) =>
+      `${name}: see below.\n\`\`\`\n${values.join("\n")}\n\`\`\``,
+    "a word on a line of its own first": (name, values) =>
+      `${name}:\nstaging\n${values.join("\n")}`,
+    "a name for each": (name, values) =>
+      `${name}:\n${values.map((value, at) => `- region${at}: ${value}`).join("\n")}`,
+    "Korean first": (name, values) =>
+      `${name}: 아래와 같습니다.\n\n${values.join(" 그리고 ")}`,
+    "fields of a form": (name, values) =>
+      `${name}=${values.join("&next=")}&region=tokyo`,
+  };
+
+  test.each(Object.entries(forms))("are each hidden: %s", (what, form) => {
+    for (const name of ["API key", "Secret access key", "token", "password"]) {
+      const values = ["one", "two", "three"].map((nth) =>
+        fakeBytes(`${what} ${name} ${nth}`, 16).toString("hex"),
+      );
+      const text = form(name, values);
+      for (const use of ["answer", "log"] as const) {
+        const found = findSecrets(text, use);
+        const hidden = values.map((value) => {
+          const start = text.indexOf(value);
+          return covers(found, start, start + value.length);
+        });
+        expect([name, use, hidden]).toEqual([name, use, [true, true, true]]);
+      }
+    }
+  });
+
+  test("are left when they are no random characters, or stand far behind", () => {
+    const far = `${"An ordinary line.\n".repeat(80)}${word("far")}`;
+    for (const rest of [
+      "see example-org/example-repository#1234 and docs/setup/first-steps.md",
+      "- made on 2026-12-27T10:00:00Z by release-2.14.0",
+      "read https://example.com/docs/keys?page=2 first",
+      "call session.updatedAt.toISOString() or sha256HashOf(input)",
+      "set WERFT_PUBLIC_BASE_URL and MAX_TURN_COST_USD",
+      far,
+    ]) {
+      const text = `API key: ask the team for one.\n\n${rest}`;
+      expect([rest, findSecrets(text, "answer")]).toEqual([rest, []]);
+    }
+  });
+
+  test("are no reason to refuse a file or a push", () => {
+    const text = `token: see below.\n${word("pushed")}`;
+    expect(findSecrets(text, "answer")).toHaveLength(1);
+    for (const use of ["shapes", "code"] as const) {
+      expect([use, findSecrets(text, use)]).toEqual([use, []]);
+    }
+  });
+});
+
 describe("the parts of the generic rule of gitleaks", () => {
   const texts = [
     ...PACKAGE_RULES.filter(({ name }) => name.startsWith("generic-joined-")),
