@@ -14,12 +14,13 @@ import type {
   WorkspaceId,
 } from "@werft-ai/contracts";
 import { WAIT_STATE_VALUES } from "@werft-ai/contracts";
-import { waitMoveAllowed } from "@werft-ai/platform";
+import { type PullRequestWaitKind, waitMoveAllowed } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { createPostgresInboundEventStore } from "../inbound/index.ts";
 import type { Database } from "../queries.ts";
 import { textArrayLiteral } from "../schema-shared.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { TIME_WAIT_NAMES } from "./schema.ts";
 
 /** A push an earlier version's wait hangs on, and the branch it goes to. */
 type WaitPush = { intentId: string; branch: string };
@@ -37,19 +38,27 @@ export type WaitPlace = SessionPlace | TopicPlace;
 
 /**
  * A commit whose checks are waited for has the number of its pull request
- * beside it, null for none; a review or a merge is of a number alone, and a
- * thread is named by its key. `push` is an earlier version's.
+ * beside it, null for none; a review or a merge is of a number alone, a
+ * thread is named by its key, and a time by itself. `push` is an earlier
+ * version's.
  */
 export type WaitTarget =
-  | ({
-      kind: Exclude<WaitTargetKind, "slack_reply">;
-      repositoryId: string;
-    } & (
-      | { pullRequestNumber: number; commitSha?: null; push?: null }
-      | { pullRequestNumber: number | null; commitSha: string; push?: null }
-      | { pullRequestNumber: number | null; commitSha?: null; push: WaitPush }
-    ))
-  | { kind: "slack_reply"; slackThreadKey: string };
+  | PullRequestTarget
+  | { kind: "slack_reply"; slackThreadKey: string }
+  | { kind: "time"; dueAt: Date };
+
+type PullRequestTarget = {
+  kind: PullRequestWaitKind;
+  repositoryId: string;
+} & (
+  | { pullRequestNumber: number; commitSha?: null; push?: null }
+  | { pullRequestNumber: number | null; commitSha: string; push?: null }
+  | { pullRequestNumber: number | null; commitSha?: null; push: WaitPush }
+);
+
+/** What of the target is a pull request or a commit; null for any other. */
+export const pullRequestOf = (target: WaitTarget): PullRequestTarget | null =>
+  target.kind === "slack_reply" || target.kind === "time" ? null : target;
 
 export type WaitAsker = { kind: "user" | "slack_user"; id: string };
 
@@ -72,6 +81,7 @@ export type WaitRecord = {
   expiresAt: Date;
   wakeCount: number;
   wokenAt: Date | null;
+  /** When it is looked at next; null once what it waits for happened. */
   nextCheckAt: Date | null;
   authorCheckAt: Date | null;
   authorChecks: number;
@@ -84,20 +94,23 @@ export type WaitRecord = {
   askerRoot: PushRoot | null;
 };
 
-/** One armed in a session, on a pull request. */
+/** One armed in a session, on a pull request or for a time. */
 export type SessionWait = Omit<WaitRecord, "target"> & {
   place: SessionPlace;
   target: Exclude<WaitTarget, { kind: "slack_reply" }>;
 };
 
 /** One armed in a conversation's thread. */
-export type TopicWait = WaitRecord & { place: TopicPlace };
+export type TopicWait = Omit<WaitRecord, "target"> & {
+  place: TopicPlace;
+  target: Exclude<WaitTarget, { kind: "time" }>;
+};
 
 export const isSessionWait = (wait: WaitRecord): wait is SessionWait =>
   "sessionId" in wait.place && wait.target.kind !== "slack_reply";
 
 export const isTopicWait = (wait: WaitRecord): wait is TopicWait =>
-  "topicId" in wait.place;
+  "topicId" in wait.place && wait.target.kind !== "time";
 
 /** Whether no person asked for what the wait waits for now. */
 export const isUnasked = (
@@ -131,6 +144,8 @@ export type WaitRow = {
   push_intent_id: string | null;
   push_branch: string | null;
   slack_thread_key: string | null;
+  due_at: Date | string | null;
+  due_check_at: Date | string | null;
   baseline: Record<string, number>;
   note: string | null;
   follows_reviews: boolean;
@@ -180,6 +195,10 @@ function targetOf(row: WaitRow): WaitTarget {
     }
     return { kind: "slack_reply", slackThreadKey: row.slack_thread_key };
   }
+  if (row.target_kind === "time") {
+    if (row.due_at === null) throw new Error(`wait ${row.id} has no time`);
+    return { kind: "time", dueAt: at(row.due_at) };
+  }
   const { repository_id: repositoryId, commit_sha: commitSha } = row;
   // 0 is a commit with no pull request (schema.ts).
   const number = row.pull_request_number || null;
@@ -219,7 +238,12 @@ export function recordOf(row: WaitRow): WaitRecord {
     expiresAt: at(row.expires_at),
     wakeCount: row.wake_count,
     wokenAt: atOrNull(row.woken_at),
-    nextCheckAt: atOrNull(row.next_check_at),
+    // Held, one for a time is looked at again as any other (schema.ts).
+    nextCheckAt: atOrNull(
+      row.state === "waiting" && row.next_check_at !== null
+        ? (row.due_check_at ?? row.next_check_at)
+        : row.next_check_at,
+    ),
     authorCheckAt: atOrNull(row.author_check_at),
     authorChecks: row.author_checks,
     createdAt: at(row.created_at),
@@ -234,6 +258,18 @@ export const timestamp = (value: Date) =>
   sql`${value.toISOString()}::timestamptz`;
 const timestampOrNull = (value: Date | null) =>
   value === null ? sql`NULL::timestamptz` : timestamp(value);
+
+/**
+ * When a waiting wait is looked at next, in the columns its kind keeps it in:
+ * one for a time never before that time.
+ */
+export const nextLookColumns = (nextCheckAt: Date | null) =>
+  nextCheckAt === null
+    ? sql`next_check_at = NULL, due_check_at = NULL`
+    : sql`next_check_at = CASE WHEN due_at IS NULL
+        THEN ${timestamp(nextCheckAt)} ELSE expires_at END,
+      due_check_at = CASE WHEN due_at IS NOT NULL
+        THEN greatest(due_at, ${timestamp(nextCheckAt)}) END`;
 
 export type WaitArmInput = {
   id: WaitId;
@@ -255,6 +291,7 @@ export type WaitArmInput = {
   byWokenTurn: boolean;
   /** What a new row starts with; one armed again keeps its own. */
   failureShapes?: readonly string[];
+  /** One for a time is looked at then, whatever this says. */
   nextCheckAt: Date | null;
   now: Date;
   /** Given by a person arming again a wait a restart ended. */
@@ -299,13 +336,24 @@ export async function armWait(
   const session = "sessionId" in place ? place.sessionId : null;
   const sequence = "sessionId" in place ? place.armedTurnSequence : null;
   const topic = "topicId" in place ? place : null;
-  const pullRequest = target.kind === "slack_reply" ? null : target;
+  const pullRequest = pullRequestOf(target);
   const thread = target.kind === "slack_reply" ? target.slackThreadKey : null;
+  const dueAt = target.kind === "time" ? target.dueAt : null;
   // 0 for a commit with no pull request (schema.ts).
-  const number =
-    pullRequest?.pullRequestNumber ?? (pullRequest?.commitSha ? 0 : null);
+  const { repositoryId, number } =
+    dueAt === null
+      ? {
+          repositoryId: pullRequest?.repositoryId ?? null,
+          number:
+            pullRequest?.pullRequestNumber ??
+            (pullRequest?.commitSha ? 0 : null),
+        }
+      : {
+          repositoryId: TIME_WAIT_NAMES.repositoryId,
+          number: TIME_WAIT_NAMES.pullRequestNumber,
+        };
   const conflict =
-    pullRequest === null
+    repositoryId === null
       ? sql`(coalesce(session_id, topic_id), slack_thread_key)
           WHERE state <> 'ended' AND slack_thread_key IS NOT NULL`
       : number === null
@@ -321,18 +369,20 @@ export async function armWait(
         pull_request_number, commit_sha, push_intent_id, push_branch, slack_thread_key,
         baseline, note, follows_reviews, state,
         asked_by_kind, asked_by_id, failure_shapes, expires_at, next_check_at,
-        created_at, rearmed_from, asker_root)
+        due_at, due_check_at, created_at, rearmed_from, asker_root)
       VALUES (${input.id}::uuid, ${input.workspaceId}::uuid,
         ${input.agentId}::uuid, ${session}::uuid, ${sequence}::integer,
         ${topic?.topicId ?? null}::uuid, ${topic?.armedTurnId ?? null}::uuid,
-        ${topic?.sourceTs ?? null}, ${target.kind}, ${pullRequest?.repositoryId ?? null},
+        ${topic?.sourceTs ?? null}, ${target.kind}, ${repositoryId},
         ${number}::integer, ${pullRequest?.commitSha ?? null},
         ${pullRequest?.push?.intentId ?? null}::uuid,
         ${pullRequest?.push?.branch ?? null}, ${thread},
         ${JSON.stringify(input.baseline)}::jsonb, ${input.note}, ${input.followsReviews ?? false}, 'waiting',
         ${input.askedBy.kind}, ${input.askedBy.id},
         ${textArrayLiteral(input.failureShapes ?? [])}, ${timestamp(input.expiresAt)},
-        ${timestampOrNull(input.nextCheckAt)}, ${timestamp(input.now)},
+        ${timestampOrNull(dueAt === null ? input.nextCheckAt : input.expiresAt)},
+        ${timestampOrNull(dueAt)}, ${timestampOrNull(dueAt)},
+        ${timestamp(input.now)},
         ${input.rearmed?.from ?? null}::uuid,
         ${input.rearmed ? JSON.stringify(input.rearmed.askerRoot) : null}::jsonb)
       ON CONFLICT ${conflict}
@@ -352,6 +402,8 @@ export async function armWait(
         asked_by_id = CASE WHEN ${input.byWokenTurn} THEN agent_waits.asked_by_id ELSE EXCLUDED.asked_by_id END,
         expires_at = CASE WHEN ${input.byWokenTurn} THEN agent_waits.expires_at ELSE EXCLUDED.expires_at END,
         next_check_at = EXCLUDED.next_check_at,
+        due_at = EXCLUDED.due_at,
+        due_check_at = EXCLUDED.due_check_at,
         author_check_at = NULL,
         author_checks = 0,
         asker_root = EXCLUDED.asker_root
@@ -420,11 +472,11 @@ function moveColumns(move: WaitMove): SQL {
   switch (move.to) {
     case "waking":
       return sql`state = 'waking', wake_count = wake_count + 1,
-        woken_at = ${timestamp(move.now)}, next_check_at = NULL,
+        woken_at = ${timestamp(move.now)}, ${nextLookColumns(null)},
         author_check_at = NULL, author_checks = 0`;
     case "waiting":
       return sql`state = 'waiting', ${LEAVES_STOP},
-        next_check_at = ${timestampOrNull(move.nextCheckAt)}
+        ${nextLookColumns(move.nextCheckAt)}
         ${
           // What a person asked of that review is done with it.
           move.dealtWith
@@ -434,12 +486,12 @@ function moveColumns(move: WaitMove): SQL {
     case "held":
       return sql`state = 'held', held_reason = ${move.reason},
         held_at = ${timestamp(move.now)},
-        next_check_at = ${timestampOrNull(move.nextCheckAt)}`;
+        next_check_at = ${timestampOrNull(move.nextCheckAt)}, due_check_at = NULL`;
     case "ended":
       // The note is the agent's words and lasts while the wait is open; one a
       // restart ended keeps it for whoever arms it again.
       return sql`state = 'ended', end_reason = ${move.reason},
-        ended_at = ${timestamp(move.now)}, next_check_at = NULL,
+        ended_at = ${timestamp(move.now)}, ${nextLookColumns(null)},
         author_check_at = NULL
         ${move.reason === "restarted" ? sql`` : sql`, note = NULL`}`;
   }

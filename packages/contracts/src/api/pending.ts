@@ -174,11 +174,14 @@ export const stoppedWaitItemSchema = z.object({
   agent_name: z.string().nullable(),
   reason: z.string(),
   held_cause: z.string().optional(),
+  // Empty for one that waited for a time.
   repository: z.string(),
   // Null where the commit has none, or it was never opened.
   pull_request_number: z.number().int().positive().nullable(),
   // The commit whose checks it waited for; absent from an older server.
   commit_sha: z.string().nullable().optional(),
+  // The time it waited for; absent for any other.
+  due_at: timestampSchema.optional(),
   stopped_at: timestampSchema,
 });
 export const endingNoticeItemSchema = z.object({

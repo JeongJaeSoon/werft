@@ -873,6 +873,31 @@ describe("a wait armed", () => {
     expect(await lines()).toEqual([]);
   });
 
+  test("for a time, says that time once for each, and names its own row for [Turn off]", async () => {
+    const attemptId = randomUUID();
+    await db.update(turns).set({ status: "running", attemptId });
+    const call = { sessionId: world.sessionId, attemptId };
+    const ids = [randomUUID(), randomUUID()] as WaitId[];
+    for (const id of ids) {
+      const outcome = await createPostgresWaitArmStore(db).armTime(
+        call,
+        { id, at: { afterMinutes: 180 }, note: "look again" },
+        async () => "Asia/Seoul",
+      );
+      expect(outcome.outcome).toBe("armed");
+    }
+    const told = await db
+      .select()
+      .from(slackOutbox)
+      .orderBy(asc(slackOutbox.createdAt));
+    expect(
+      told.map(({ body }) => (body as { wait_id?: string }).wait_id),
+    ).toEqual(ids);
+    for (const { text } of await lines()) {
+      expect(text).toMatch(/^I'll look at this again on <!date\^/);
+    }
+  });
+
   /** Moves the armed wait along. */
   const move = async (to: WaitMove) => {
     const [wait] = await db.select().from(schema.agentWaits);

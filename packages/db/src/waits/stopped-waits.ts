@@ -21,7 +21,8 @@ import {
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { heldCauseOfWait } from "./held-cause.ts";
-import { timestamp } from "./wait-store.ts";
+import { targetNames } from "./wait-list.ts";
+import { timestamp, type WaitRow } from "./wait-store.ts";
 
 type StoppedRow = {
   id: WaitId;
@@ -32,10 +33,11 @@ type StoppedRow = {
   reason: WaitStopReason;
   held_cause: WaitHeldCause | null;
   repository: string;
-  pull_request_number: number | null;
-  commit_sha: string | null;
   stopped_at: Date | string;
-};
+} & Pick<
+  WaitRow,
+  "commit_sha" | "due_at" | "pull_request_number" | "repository_id"
+>;
 
 const STOPPED_AT = sql`coalesce(w.ended_at, w.held_at)`;
 
@@ -53,7 +55,8 @@ export function createPostgresStoppedWaitStore(
             coalesce(w.end_reason, w.held_reason) AS reason,
             ${heldCauseOfWait} AS held_cause,
             coalesce(r.owner || '/' || r.name, w.repository_id) AS repository,
-            w.pull_request_number, w.commit_sha, ${STOPPED_AT} AS stopped_at
+            w.repository_id, w.pull_request_number, w.commit_sha, w.due_at,
+            ${STOPPED_AT} AS stopped_at
           FROM agent_waits w
           JOIN ${sessions} ON ${sessions}.id = w.session_id
           LEFT JOIN catalog_repositories r ON r.id = w.repository_id
@@ -96,10 +99,9 @@ export function createPostgresStoppedWaitStore(
         agentName: named.has(row.agent_id) ? row.agent_name : null,
         reason: row.reason,
         heldCause: row.held_cause,
-        repository: row.repository,
-        // 0 is a commit with no pull request (schema.ts).
-        pullRequestNumber: row.pull_request_number || null,
+        ...targetNames(row),
         commitSha: row.commit_sha,
+        dueAt: row.due_at === null ? null : new Date(row.due_at),
         stoppedAt: new Date(row.stopped_at),
       }));
     },

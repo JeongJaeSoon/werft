@@ -22,11 +22,12 @@ import {
   threadPostPart,
   WAITS,
   type WaitArmStore,
-  type WaitEndText,
+  type WaitAskerTimeZone,
   type WaitGitHubReader,
   type WerftMcpPart,
   type WerftMcpPartContext,
   type WerftStatusStore,
+  waitEndTextIn,
   waitPart,
 } from "@werft-ai/platform";
 import { installedWerftDocs } from "../../../werft-docs.ts";
@@ -46,7 +47,7 @@ export type WerftMcpPartDeps = {
   lookAroundChanges: LookAroundChangeReader;
   waitArms: WaitArmStore;
   waitReader: Pick<WaitGitHubReader, "readToArm">;
-  waitEndTextOf: WaitEndText;
+  waitTimeZoneOf: WaitAskerTimeZone;
   waits?: typeof WAITS;
   accountNeeds: AccountNeedStore;
   threadPosts: ThreadPostStore;
@@ -94,14 +95,15 @@ export function werftMcpParts(
       logger: deps.logger,
     }),
 
-    // Waiting for a pull request, once waits are on.
+    // Waiting for a pull request or a time, once waits are on.
     ...((deps.waits ?? WAITS) === "off"
       ? []
       : [
           waitPart({
             store: deps.waitArms,
             reader: deps.waitReader,
-            endTextOf: deps.waitEndTextOf,
+            endTextOf: waitEndTextIn(deps.waitTimeZoneOf),
+            timeZoneOf: deps.waitTimeZoneOf,
           }),
         ]),
 

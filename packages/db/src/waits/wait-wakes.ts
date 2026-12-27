@@ -98,6 +98,8 @@ import {
   isTopicWait,
   isUnasked,
   moveWait,
+  nextLookColumns,
+  pullRequestOf,
   recordOf,
   type SessionWait,
   type TopicWait,
@@ -293,6 +295,7 @@ async function refusedCause(
 /** What came for the wait, as its line says it. */
 function seenOf({ kind, facts }: InboundEvent): WaitSeen {
   if ("push_failure" in facts) return "push_failed";
+  if (kind === "time") return "time";
   if (kind === "pr_checks") return "checks";
   if (kind === "pr_review") return "review";
   return facts.merged === true ? "merged" : "closed";
@@ -320,11 +323,11 @@ async function expiredNotice(
       (await callRefusedNow(tx, wait.place.sessionId));
     return { is: "expired", while: refused ? "connection" : "unfinished" };
   }
-  const { target } = wait;
+  const pullRequest = pullRequestOf(wait.target);
   const opened =
-    target.kind === "slack_reply" ||
-    target.pullRequestNumber !== null ||
-    target.commitSha != null;
+    pullRequest === null ||
+    pullRequest.pullRequestNumber !== null ||
+    pullRequest.commitSha != null;
   return { is: "expired", while: opened ? "waiting" : "not_opened" };
 }
 
@@ -397,20 +400,23 @@ export function createPostgresWaitReadStore(
         await tx.execute(sql`
           SELECT w.id FROM agent_waits w
           JOIN agents a ON a.id = w.agent_id
-          WHERE w.state = 'waiting' AND w.next_check_at <= ${timestamp(now)}
+          WHERE w.state = 'waiting'
+            AND (w.next_check_at <= ${timestamp(now)}
+              OR (w.due_at IS NOT NULL AND w.next_check_at IS NOT NULL
+                AND w.due_check_at <= ${timestamp(now)}))
             -- A reply is no reading of GitHub's (topic-wakes.ts).
             AND w.target_kind <> 'slack_reply'
             AND w.expires_at > ${timestamp(now)}
             AND a.status = 'active'
             AND NOT ${workspaceStoppedOf(sql`w.workspace_id`)}
-          ORDER BY w.next_check_at
+          ORDER BY coalesce(w.due_check_at, w.next_check_at)
           LIMIT ${limit}
           FOR UPDATE OF w SKIP LOCKED`),
       );
       if (due.length === 0) return { waits: [], leasedUntil };
       const leased = rowsOf<WaitRow>(
         await tx.execute(sql`
-          UPDATE agent_waits SET next_check_at = ${timestamp(leasedUntil)}
+          UPDATE agent_waits SET ${nextLookColumns(leasedUntil)}
           WHERE id IN (${sql.join(
             due.map(({ id }) => sql`${id}::uuid`),
             sql`, `,
@@ -460,17 +466,22 @@ export function createPostgresWaitReadStore(
    * another open one for it, the one armed later stays and the other ends
    * with no word. False when this one is not open under the lease any more.
    */
-  const numbered = (due: Leased, number: number) =>
+  const numbered = (
+    due: Leased,
+    named: { kind: string; repositoryId: string },
+    number: number,
+  ) =>
     db.transaction(async (tx) => {
       await lockSession(tx, due.sessionId);
       const wait = await lockLeased(tx, due);
       if (wait === null || !isSessionWait(wait)) return false;
+      const { kind, repositoryId } = named;
       const [row] = rowsOf<WaitRow>(
         await tx.execute(sql`
           SELECT * FROM agent_waits
           WHERE session_id = ${due.sessionId}::uuid AND state <> 'ended'
-            AND target_kind = ${wait.target.kind}
-            AND repository_id = ${wait.target.repositoryId}
+            AND target_kind = ${kind}
+            AND repository_id = ${repositoryId}
             AND pull_request_number = ${number}
           FOR UPDATE`),
       );
@@ -500,6 +511,9 @@ export function createPostgresWaitReadStore(
     wait: SessionWait,
   ): Promise<DueWait["look"] | null> {
     const { target, baseline } = wait;
+    if (target.kind === "time") {
+      return { at: "time", reading: { kind: "due", dueAt: target.dueAt } };
+    }
     const { kind, repositoryId } = target;
     const readAt = (subject: WaitSubject) => ({
       at: "github" as const,
@@ -547,7 +561,7 @@ export function createPostgresWaitReadStore(
         };
       case "read":
         return target.pullRequestNumber !== null ||
-          (await numbered(due, stands.pullRequestNumber))
+          (await numbered(due, target, stands.pullRequestNumber))
           ? readOf(stands.pullRequestNumber)
           : null;
     }
@@ -648,7 +662,7 @@ export function createPostgresWaitReadStore(
         const next = async (nextCheckAt: Date | null, baseline?: object) => {
           await tx.execute(sql`
             UPDATE agent_waits
-            SET next_check_at = ${nextCheckAt === null ? null : timestamp(nextCheckAt)},
+            SET ${nextLookColumns(nextCheckAt)},
               baseline = ${JSON.stringify(baseline ?? wait.baseline)}::jsonb
             WHERE id = ${wait.id}::uuid`);
         };
@@ -684,6 +698,17 @@ export function createPostgresWaitReadStore(
           if (event === null) throw new Error(`wait ${wait.id}: event refused`);
           return event;
         };
+        if (reading.kind === "due") {
+          const { dueAt } = reading;
+          // Held and let go on: the same time is the same event, going on.
+          if (open === null) {
+            await record(
+              { source: "werft_clock", armNumber: ended, dueAt },
+              { due_at: dueAt.toISOString() },
+            );
+          }
+          return next(null);
+        }
         const ignored = reading.kind === "push_failed" ? [] : reading.ignored;
         for (const { reviewId, reason, facts } of ignored) {
           const event = await record(
@@ -859,7 +884,7 @@ async function queueWokenTurn(
   };
   const message = waitTurnInput(
     {
-      ...wait.target,
+      repositoryId: pullRequestOf(wait.target)?.repositoryId ?? null,
       note: wait.note,
       unasked: isUnasked(wait),
       createdAt: wait.createdAt,

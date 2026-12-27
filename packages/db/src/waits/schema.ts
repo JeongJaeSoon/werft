@@ -37,6 +37,9 @@ import {
 } from "../schema.ts";
 import { sqlList } from "../schema-shared.ts";
 
+/** What a `time` wait's row has in place of a pull request (`dueAt`). */
+export const TIME_WAIT_NAMES = { repositoryId: "-", pullRequestNumber: -1 };
+
 /**
  * What an agent hangs on to carry on once something outside happens: one row
  * from arming to its end. A woken turn that arms again puts the same row back
@@ -76,6 +79,13 @@ export const agentWaits = pgTable(
     pushIntentId: uuid("push_intent_id"),
     pushBranch: text("push_branch"),
     slackThreadKey: text("slack_thread_key"),
+    // The time a `time` wait was set for, and when it is looked at next while
+    // it waits: null once its time was seen to come. Till then its
+    // `next_check_at` is its end date, so the version before this one never
+    // asks GitHub for it. That version also stops at a row that names no pull
+    // request, so this one names a repository and a number that are none.
+    dueAt: timestamp("due_at", { withTimezone: true }),
+    dueCheckAt: timestamp("due_check_at", { withTimezone: true }),
     baseline: jsonb().$type<Record<string, number>>().notNull().default({}),
     note: text(),
     // Armed by the server on a pull request the session opened: it goes on
@@ -136,7 +146,8 @@ export const agentWaits = pgTable(
       foreignColumns: [conversationTurns.id],
     }).onDelete("cascade"),
     // One open row for a place and a target, by the kind of target: a pull
-    // request is named by its repository and number, a thread by its key.
+    // request is named by its repository and number, a thread by its key. The
+    // times all have one name, so a session has one of them open.
     uniqueIndex("agent_waits_open_pull_request_uniq")
       .on(
         sql`coalesce(${table.sessionId}, ${table.topicId})`,
@@ -166,6 +177,9 @@ export const agentWaits = pgTable(
       .where(
         sql`${table.state} <> 'ended' AND ${table.slackThreadKey} IS NOT NULL`,
       ),
+    index("agent_waits_due_check_idx")
+      .on(table.dueCheckAt)
+      .where(sql`${table.state} = 'waiting' AND ${table.dueAt} IS NOT NULL`),
     index("agent_waits_next_check_idx")
       .on(table.nextCheckAt)
       .where(sql`${table.state} <> 'ended'`),
@@ -220,7 +234,16 @@ export const agentWaits = pgTable(
         WHEN ${table.targetKind} = 'slack_reply'
           THEN ${table.slackThreadKey} IS NOT NULL AND char_length(${table.slackThreadKey}) BETWEEN 1 AND 256
             AND ${table.repositoryId} IS NULL AND ${table.pullRequestNumber} IS NULL
+        WHEN ${table.targetKind} = 'time'
+          THEN ${table.dueAt} IS NOT NULL AND ${table.sessionId} IS NOT NULL
+            AND coalesce(${table.repositoryId} = ${sql.raw(`'${TIME_WAIT_NAMES.repositoryId}'`)} AND ${table.pullRequestNumber} = ${sql.raw(String(TIME_WAIT_NAMES.pullRequestNumber))}, false)
+            AND ${table.slackThreadKey} IS NULL
       END`,
+    ),
+    check(
+      "agent_waits_due_check",
+      sql`(${table.dueAt} IS NULL OR ${table.targetKind} = 'time')
+        AND (${table.dueCheckAt} IS NULL OR ${table.dueAt} IS NOT NULL)`,
     ),
     check(
       "agent_waits_push_check",

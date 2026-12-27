@@ -437,7 +437,12 @@ test("a commit is shown by its sha, with its pull request's link once there is o
     });
     return (await page()).map(({ row }) => row.target);
   };
-  const target = { kind: "pr_checks", repository: "Acme/web", branch: null };
+  const target = {
+    kind: "pr_checks",
+    dueAt: null,
+    repository: "Acme/web",
+    branch: null,
+  };
   const alone = {
     ...target,
     commitSha,
@@ -475,6 +480,7 @@ test("a pull request an earlier version had not opened yet is shown by its branc
   });
   const repository = {
     kind,
+    dueAt: null,
     repository: "Acme/api",
     commitSha: null,
     branch: "agent/x",

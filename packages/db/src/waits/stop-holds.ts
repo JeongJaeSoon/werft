@@ -16,6 +16,7 @@ import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { wokenTurnCause } from "./held-cause.ts";
 import {
+  nextLookColumns,
   reviewDealtWith,
   type SessionWait,
   type TopicWait,
@@ -58,7 +59,7 @@ const wokenTurnDone = sql`(w.state = 'waking' AND coalesce(
 /** Held from now; once it goes on, its writers are asked of anew too. */
 const HOLD_FOR_STOP = sql`state = 'held',
   held_reason = 'emergency_stopped', held_at = clock_timestamp(),
-  next_check_at = NULL, author_check_at = NULL, author_checks = 0`;
+  ${nextLookColumns(null)}, author_check_at = NULL, author_checks = 0`;
 
 /**
  * Holds the open waits that `which` (SQL over `w`) names for an emergency

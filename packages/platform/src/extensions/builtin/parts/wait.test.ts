@@ -9,6 +9,8 @@ import type { WaitGitHubReader } from "../../../waits/index.ts";
 import type {
   WaitArmOutcome,
   WaitArmStore,
+  WaitAskerOfAgent,
+  WaitTimeOutcome,
 } from "../../../waits/ports/wait-arm-store.ts";
 import { waitEndTextIn } from "../../../waits/wait-end.ts";
 import type { WerftMcpCall } from "../part.ts";
@@ -30,6 +32,12 @@ const ASKER = {
   agentId: "agent-1",
   askedBy: { kind: "user" as const, id: "ada" },
 };
+const SET = {
+  outcome: "armed" as const,
+  dueAt: new Date("2026-12-28T00:00:00Z"),
+  timeZone: "Asia/Seoul",
+  replaced: null,
+};
 const COMMIT = "a".repeat(40);
 type Read = Awaited<ReturnType<WaitGitHubReader["readToArm"]>>;
 
@@ -39,14 +47,27 @@ function world(
     outcome?: WaitArmOutcome;
     ended?: number;
     outsider?: true;
+    time?: WaitTimeOutcome;
+    timeEnded?: Date | null;
   } = {},
 ) {
+  const times: unknown[] = [];
   const reads: unknown[] = [];
   const armed: Parameters<WaitArmStore["arm"]>[] = [];
   const takenBack: unknown[] = [];
-  const [tool] =
+  const timeZoneOf = async (asker: WaitAskerOfAgent) =>
+    asker === ASKER ? "Asia/Seoul" : null;
+  const [tool, timeTool] =
     waitPart({
       store: {
+        armTime: async (call, request, zoneOf) => {
+          times.push([call, request, await zoneOf(ASKER)]);
+          return options.time ?? SET;
+        },
+        takeBackTime: async (call) => {
+          times.push([call, "cancel"]);
+          return options.timeEnded ?? null;
+        },
         readRefused: async (call) =>
           options.outsider && call === CALL ? "outsider" : null,
         arm: async (...asked) => {
@@ -74,11 +95,17 @@ function world(
           return { repositoryId: "repo-7", answer: options.read ?? NOT_YET };
         },
       },
-      endTextOf: waitEndTextIn(async (asker) =>
-        asker === ASKER ? "Asia/Seoul" : null,
-      ),
+      endTextOf: waitEndTextIn(timeZoneOf),
+      timeZoneOf,
     }).tools ?? [];
-  if (tool === undefined) throw new Error("no tool");
+  if (tool === undefined || timeTool === undefined) throw new Error("no tool");
+  const askTime = async (args: object) => {
+    const result = await timeTool.call({ note: "look again", ...args }, CALL);
+    return {
+      isError: result.isError ?? false,
+      text: result.content.map(({ text }) => text).join("\n"),
+    };
+  };
   const ask = async (args: object) => {
     const result = await tool.call(
       { for: "pr_checks", commit_sha: COMMIT, note: "fix it", ...args },
@@ -89,7 +116,7 @@ function world(
       text: result.content.map(({ text }) => text).join("\n"),
     };
   };
-  return { tool, ask, reads, armed, takenBack };
+  return { tool, ask, reads, armed, takenBack, timeTool, askTime, times };
 }
 
 /** A wait on pull request #412 in place of the commit's checks. */
@@ -326,5 +353,73 @@ describe("wait_for", () => {
       "Only reviews by people who may write to the repository count",
     );
     expect(description).not.toContain("Slack");
+  });
+});
+
+describe("set_follow_up", () => {
+  test("sets a time from now or on the person's clock, and answers with the day and hour there", async () => {
+    const { timeTool, askTime, times } = world();
+    expect(timeTool).toMatchObject({ name: "set_follow_up", writes: true });
+    const answer = await askTime({ after_minutes: 180 });
+    expect(answer.isError).toBe(false);
+    expect(answer.text).toContain("Monday 2026-12-28 09:00 (Asia/Seoul)");
+    expect(answer.text).not.toContain("took the place");
+    await askTime({ in_days: 1, time: "09:30" });
+    const request = { id: expect.any(String), note: "look again" };
+    expect(times).toEqual([
+      [CALL, { ...request, at: { afterMinutes: 180 } }, "Asia/Seoul"],
+      [
+        CALL,
+        { ...request, at: { inDays: 1, hour: 9, minute: 30 } },
+        "Asia/Seoul",
+      ],
+    ]);
+  });
+
+  test("the time it dropped is named, and so is a zone that is not known", async () => {
+    const { text } = await world({
+      time: {
+        ...SET,
+        timeZone: null,
+        replaced: new Date("2026-12-27T21:00:00Z"),
+      },
+    }).askTime({ after_minutes: 5 });
+    expect(text).toContain("Monday 2026-12-28 00:00");
+    expect(text).toContain("Sunday 2026-12-27 21:00");
+    expect(text).toContain("in UTC");
+  });
+
+  test("a refusal says why, and cancelling needs no note and says whether there was one", async () => {
+    const over = { outcome: "refused", reason: "chain_over" } as const;
+    expect(await world({ time: over }).askTime({ after_minutes: 5 })).toEqual({
+      isError: true,
+      text: expect.stringContaining("without a person in between"),
+    });
+    const cancel = { cancel: true, note: undefined };
+    expect((await world().askTime(cancel)).text).toContain("Nothing was set");
+    const { askTime, times } = world({ timeEnded: SET.dueAt });
+    expect((await askTime(cancel)).text).toContain("Cancelled");
+    expect(times).toEqual([[CALL, "cancel"]]);
+  });
+
+  test("no time, two times or half of one, and no note are not read as one", async () => {
+    for (const args of [
+      {},
+      { after_minutes: 5, in_days: 1, time: "09:00" },
+      { after_minutes: 5, time: "09:00" },
+      { in_days: 1 },
+      { time: "09:00" },
+      { in_days: 1, time: "9am" },
+      { in_days: -1, time: "09:00" },
+      { after_minutes: 5, note: " " },
+      { after_minutes: 5, session_id: "session-2" },
+    ]) {
+      const { askTime, times } = world();
+      expect(await askTime(args)).toMatchObject({
+        isError: true,
+        text: expect.stringContaining("Invalid arguments"),
+      });
+      expect(times).toEqual([]);
+    }
   });
 });

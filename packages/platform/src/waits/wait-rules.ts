@@ -9,7 +9,7 @@ import type {
   WaitTargetKind,
 } from "@werft-ai/contracts";
 import type { AskedPush } from "../action/ports/asked-push.ts";
-import { REPEAT_RUN_STOP_TIMES, repeatRunTimes } from "../repeat-run.ts";
+import { plain, REPEAT_RUN_STOP_TIMES, repeatRunTimes } from "../repeat-run.ts";
 
 /**
  * The moves a wait's state may make, and only these. `waking` goes back to
@@ -50,6 +50,46 @@ export function expiresAtOnArm(input: {
 }): Date {
   if (input.current !== null && input.byWokenTurn) return input.current;
   return input.asked ?? new Date(input.now.getTime() + WAIT_DEFAULT_LIFE_MS);
+}
+
+/**
+ * How long after its time a wait for one may still wake, when nothing could
+ * then: the session was at work, the agent paused, the server down. Past it
+ * the wait ends and the person who asked is told.
+ */
+export const WAIT_TIME_GRACE_MS = 86_400_000;
+
+/** How long a session goes with no person's turn before a chain stops. */
+export const WAIT_CHAIN_QUIET_MS = 7 * 86_400_000;
+
+/** How many woken turns in a row say the same before a chain stops. */
+export const WAIT_CHAIN_SAME_ANSWERS = REPEAT_RUN_STOP_TIMES;
+
+/**
+ * Whether turns that waits woke may not set the next time by themselves: no
+ * person had a turn for a week, or the last three woken turns since one did
+ * (`answers`, oldest first) said the same. One a person's turn sets is never
+ * refused so, however far ahead it is.
+ */
+export function timeChainOver(input: {
+  now: Date;
+  lastPersonAt: Date | null;
+  answers: readonly (string | null)[];
+}): boolean {
+  const { now, lastPersonAt, answers } = input;
+  if (
+    lastPersonAt === null ||
+    now.getTime() - lastPersonAt.getTime() >= WAIT_CHAIN_QUIET_MS
+  ) {
+    return true;
+  }
+  const last = answers
+    .slice(-WAIT_CHAIN_SAME_ANSWERS)
+    .map((answer) => answer && plain(answer));
+  return (
+    last.length === WAIT_CHAIN_SAME_ANSWERS &&
+    last.every((answer) => answer && answer === last[0])
+  );
 }
 
 /** Whether a wait's end date has come. */
@@ -145,7 +185,7 @@ export type WaitOutcomeSeen =
   | { kind: "turn_done" }
   // A person wrote in the session or thread: so do they.
   | { kind: "person_wrote" }
-  // A review, a merge or a reply: no failure, and nothing starts over.
+  // A review, a merge, a reply or a time: no failure, and nothing starts over.
   | { kind: "happened" };
 
 /**
@@ -377,6 +417,8 @@ export type InboundSeen =
     }
   /** The push the wait waits on first did not go through. */
   | { source: "werft_push"; armNumber: number; pushIntentId: string }
+  /** The time the wait was set for came. */
+  | { source: "werft_clock"; armNumber: number; dueAt: Date }
   | { source: "slack"; armNumber: number; appId: string; eventId: string };
 
 /**
@@ -392,6 +434,10 @@ export function inboundDedupeKey(event: InboundSeen): string {
   }
   if (event.source === "werft_push") {
     return JSON.stringify(["werft_push", event.armNumber, event.pushIntentId]);
+  }
+  if (event.source === "werft_clock") {
+    const { armNumber, dueAt } = event;
+    return JSON.stringify(["werft_clock", armNumber, dueAt.toISOString()]);
   }
   const { seen } = event;
   const what =

@@ -282,6 +282,7 @@ export * from "./waits/wait-end.ts";
 export * from "./waits/wait-github-read.ts";
 export * from "./waits/wait-pass.ts";
 export * from "./waits/wait-rules.ts";
+export * from "./waits/wait-time.ts";
 export * from "./conversations/ports/conversation-proposal-store.ts";
 export * from "./checkpoints/ports/checkpoint-collection.ts";
 export * from "./checkpoints/ports/checkpoint-store.ts";

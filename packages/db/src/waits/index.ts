@@ -30,6 +30,7 @@ export {
   isSessionWait,
   listOpenWaitsOfPlace,
   moveWait,
+  pullRequestOf,
   type SessionWait,
   type WaitArmInput,
   type WaitAsker,

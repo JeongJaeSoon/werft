@@ -13642,6 +13642,8 @@ export interface components {
                 pull_request_number: number | null;
                 commit_sha?: string | null;
                 /** Format: date-time */
+                due_at?: string;
+                /** Format: date-time */
                 stopped_at: string;
             }[];
             session_endings?: {
@@ -25617,7 +25619,9 @@ export interface components {
                     end_reason: string | null;
                     target: {
                         /** @enum {string} */
-                        kind: "pr_checks" | "pr_review" | "pr_merged" | "slack_reply";
+                        kind: "pr_checks" | "pr_review" | "pr_merged" | "slack_reply" | "time";
+                        /** Format: date-time */
+                        due_at?: string;
                         repository: string | null;
                         pull_request_number: number | null;
                         commit_sha?: string | null;
@@ -25651,7 +25655,7 @@ export interface components {
                         /** Format: uuid */
                         id: string;
                         /** @enum {string} */
-                        kind: "pr_checks" | "pr_review" | "pr_merged" | "slack_reply";
+                        kind: "pr_checks" | "pr_review" | "pr_merged" | "slack_reply" | "time";
                         /** Format: date-time */
                         received_at: string;
                         /** @enum {string} */
@@ -25689,7 +25693,9 @@ export interface components {
                 end_reason: string | null;
                 target: {
                     /** @enum {string} */
-                    kind: "pr_checks" | "pr_review" | "pr_merged" | "slack_reply";
+                    kind: "pr_checks" | "pr_review" | "pr_merged" | "slack_reply" | "time";
+                    /** Format: date-time */
+                    due_at?: string;
                     repository: string | null;
                     pull_request_number: number | null;
                     commit_sha?: string | null;
@@ -25723,7 +25729,7 @@ export interface components {
                     /** Format: uuid */
                     id: string;
                     /** @enum {string} */
-                    kind: "pr_checks" | "pr_review" | "pr_merged" | "slack_reply";
+                    kind: "pr_checks" | "pr_review" | "pr_merged" | "slack_reply" | "time";
                     /** Format: date-time */
                     received_at: string;
                     /** @enum {string} */
@@ -25769,7 +25775,9 @@ export interface components {
                     type: "wait";
                     target: {
                         /** @enum {string} */
-                        kind: "pr_checks" | "pr_review" | "pr_merged" | "slack_reply";
+                        kind: "pr_checks" | "pr_review" | "pr_merged" | "slack_reply" | "time";
+                        /** Format: date-time */
+                        due_at?: string;
                         repository: string | null;
                         pull_request_number: number | null;
                         commit_sha?: string | null;

@@ -280,6 +280,35 @@ test("a wait for a reply is told as one, naming no pull request, in every langua
   }
 });
 
+test("a time to look again is told by that time, naming no pull request and no end date, in every language", () => {
+  const at = Date.parse("2026-10-09T03:00:00Z") / 1000;
+  const subject = {
+    kind: "time" as const,
+    pullRequestNumber: null,
+    dueAt: new Date(at * 1000),
+    expiresAt: day("2026-10-10"),
+  };
+  const armed = waitNoticeText("ko", subject, { is: "armed" });
+  expect(armed).toStartWith(`<!date^${at}^`);
+  expect(armed).toEndWith(">에 다시 볼게요.");
+  const stopped = { is: "held", reason: "same_failure" } as const;
+  expect(waitNoticeText("ko", subject, stopped)).toStartWith(
+    "같은 실패가 세 번 이어져 다시 보기로 한 일을 멈췄어요.",
+  );
+  for (const locale of USER_LOCALE_VALUES) {
+    for (const said of [
+      waitNoticeText(locale, subject, { is: "armed" }),
+      waitNoticeText(locale, subject, { is: "expired", while: "waiting" }),
+      waitNoticeText(locale, subject, { is: "needs_person", seen: "time" }),
+      waitNoticeText(locale, subject, { is: "asker_gone" }),
+      waitOverText(locale, subject, "done"),
+      waitOverText(locale, subject, "cancelled_by_person", true),
+    ]) {
+      expect(said).not.toMatch(/PR|pull request|\{(pr|until|due)\}|2026-10-10/);
+    }
+  }
+});
+
 test("a pull request not opened yet is named as the new one, and past the end date the line says it was not opened", () => {
   const subject = {
     kind: "pr_checks" as const,

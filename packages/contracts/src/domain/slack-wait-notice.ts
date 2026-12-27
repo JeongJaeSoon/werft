@@ -13,11 +13,13 @@ export type WaitNoticeSubject = {
   kind: WaitTargetKind;
   /**
    * Null where the commit has none, or it is still to be opened, and for a
-   * reply.
+   * reply and a time.
    */
   pullRequestNumber: number | null;
   /** The commit whose checks it waits for. */
   commitSha?: string | null | undefined;
+  /** The time it was set for; only for `time`. */
+  dueAt?: Date | undefined;
   expiresAt: Date;
 };
 
@@ -58,7 +60,8 @@ export type WaitSeen =
   | "review"
   | "merged"
   | "closed"
-  | "push_failed";
+  | "push_failed"
+  | "time";
 
 /**
  * What came of a press of [Turn off]; `turned_off_at_work`: a turn the wait
@@ -87,6 +90,8 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       newPullRequest: string;
       /** For a wait for a reply, where the others name a pull request. */
       reply: string;
+      /** The same for one for a time. */
+      time: string;
       expired: {
         waiting: ByTarget;
         not_opened: string;
@@ -116,6 +121,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       pr_merged: "{pr}의 머지가 끝나면 이어서 할게요. {until}까지 기다려요.",
       slack_reply:
         "이 스레드에 답글이 오면 이어서 할게요. {until}까지 기다려요.",
+      time: "{due}에 다시 볼게요.",
     },
     held: {
       same_failure:
@@ -143,6 +149,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
     },
     newPullRequest: "새 PR",
     reply: "답글 뒤의",
+    time: "다시 보기로 한",
     resumed: {
       budget: "{held} 예산 부족으로 멈췄다가 {now} 예산이 열려 이어서 해요.",
       session_limit:
@@ -158,6 +165,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
           "{until}까지 {pr}의 머지가 없어서 그만 기다려요. 더 기다리려면 말해 주세요.",
         slack_reply:
           "{until}까지 이 스레드에 답글이 없어서 그만 기다려요. 더 기다리려면 말해 주세요.",
+        time: "{due}에 다시 보기로 했는데 보지 못했어요. 지금 보려면 말해 주세요.",
       },
       not_opened:
         "{until}까지 PR이 열리지 않아 그만 기다려요. 더 기다리려면 말해 주세요.",
@@ -183,6 +191,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       closed: "{pr}: 머지하지 않고 닫혔어요. 여기에 글을 쓰면 이어서 해요.",
       push_failed:
         "{pr} 일의 push가 되지 않았어요. 여기에 글을 쓰면 이어서 해요.",
+      time: "다시 보기로 한 때가 됐어요. 여기에 글을 쓰면 이어서 해요.",
     },
     turnOff: "끄기",
     over: {
@@ -191,12 +200,14 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         pr_review: "{pr}의 리뷰 기다리기가 끝났어요.",
         pr_merged: "{pr}의 머지 기다리기가 끝났어요.",
         slack_reply: "답글 기다리기가 끝났어요.",
+        time: "한 번 다시 보기가 끝났어요.",
       },
       turned_off: {
         pr_checks: "{pr}의 CI 기다리기를 껐어요.",
         pr_review: "{pr}의 리뷰 기다리기를 껐어요.",
         pr_merged: "{pr}의 머지 기다리기를 껐어요.",
         slack_reply: "답글 기다리기를 껐어요.",
+        time: "한 번 다시 보기를 껐어요.",
       },
     },
     workGoesOn: " 하던 일은 끝까지 해요.",
@@ -218,6 +229,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       pr_review: "{pr} のレビューが届いたら続けます。{until} まで待ちます。",
       pr_merged: "{pr} のマージが終わったら続けます。{until} まで待ちます。",
       slack_reply: "このスレッドに返信が来たら続けます。{until} まで待ちます。",
+      time: "{due} にもう一度確認します。",
     },
     held: {
       same_failure:
@@ -245,6 +257,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
     },
     newPullRequest: "新しい PR",
     reply: "返信",
+    time: "一度だけの見直し",
     resumed: {
       budget:
         "{held} に予算不足で止まりましたが、{now} に予算が使えるようになったため続けます。",
@@ -261,6 +274,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
           "{until} までに {pr} がマージされなかったため、待つのをやめます。さらに待つ場合は知らせてください。",
         slack_reply:
           "{until} までにこのスレッドに返信がなかったため、待つのをやめます。さらに待つ場合は知らせてください。",
+        time: "{due} にもう一度確認する予定でしたが、できませんでした。今確認する場合は知らせてください。",
       },
       not_opened:
         "{until} までに PR が作成されなかったため、待つのをやめます。さらに待つ場合は知らせてください。",
@@ -286,6 +300,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       closed: "{pr} はマージされずに閉じられました。ここに書き込むと続けます。",
       push_failed:
         "{pr} のプッシュができませんでした。ここに書き込むと続けます。",
+      time: "もう一度確認する時刻になりました。ここに書き込むと続けます。",
     },
     turnOff: "オフにする",
     over: {
@@ -294,12 +309,14 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         pr_review: "{pr} のレビュー待ちは終わりました。",
         pr_merged: "{pr} のマージ待ちは終わりました。",
         slack_reply: "返信待ちは終わりました。",
+        time: "一度だけの見直しは終わりました。",
       },
       turned_off: {
         pr_checks: "{pr} の CI 待ちをオフにしました。",
         pr_review: "{pr} のレビュー待ちをオフにしました。",
         pr_merged: "{pr} のマージ待ちをオフにしました。",
         slack_reply: "返信待ちをオフにしました。",
+        time: "一度だけの見直しをオフにしました。",
       },
     },
     workGoesOn: "進行中だった作業は最後まで行います。",
@@ -325,6 +342,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       pr_merged: "I'll carry on once {pr} is merged. I'll wait until {until}.",
       slack_reply:
         "I'll carry on once someone replies in this thread. I'll wait until {until}.",
+      time: "I'll look at this again on {due}.",
     },
     held: {
       same_failure:
@@ -352,6 +370,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
     },
     newPullRequest: "the new PR",
     reply: "the reply",
+    time: "the follow-up",
     resumed: {
       budget:
         "This stopped on {held} for lack of budget. The budget opened again on {now}, so work carries on.",
@@ -368,6 +387,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
           "{pr} was not merged by {until}, so I've stopped waiting. Tell me if I should wait longer.",
         slack_reply:
           "No one replied in this thread by {until}, so I've stopped waiting. Tell me if I should wait longer.",
+        time: "I was to look at this again on {due}, but could not. Tell me if I should look now.",
       },
       not_opened:
         "The pull request was not opened by {until}, so I've stopped waiting. Tell me if I should wait longer.",
@@ -394,6 +414,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "{pr} was closed without being merged. Write here and I'll carry on.",
       push_failed:
         "The push for {pr} did not go through. Write here and I'll carry on.",
+      time: "It's time to look at this again. Write here and I'll carry on.",
     },
     turnOff: "Turn off",
     over: {
@@ -402,12 +423,14 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         pr_review: "The wait for a review of {pr} is over.",
         pr_merged: "The wait for {pr} to be merged is over.",
         slack_reply: "The wait for a reply is over.",
+        time: "The one-time follow-up is over.",
       },
       turned_off: {
         pr_checks: "The wait for CI on {pr} was turned off.",
         pr_review: "The wait for a review of {pr} was turned off.",
         pr_merged: "The wait for {pr} to be merged was turned off.",
         slack_reply: "The wait for a reply was turned off.",
+        time: "The one-time follow-up was turned off.",
       },
     },
     workGoesOn: " Work already under way goes on to its end.",
@@ -477,10 +500,13 @@ export function namingTarget(
   { kind, pullRequestNumber, commitSha }: Omit<WaitNoticeSubject, "expiresAt">,
   text: string,
 ): string {
-  const { reply, newPullRequest } = SLACK_WAIT_MESSAGES[locale];
-  if (kind === "slack_reply") {
+  const { reply, time, newPullRequest } = SLACK_WAIT_MESSAGES[locale];
+  if (kind === "slack_reply" || kind === "time") {
     // Japanese spaces off a Latin name alone.
-    return text.replaceAll(locale === "ja" ? "{pr} " : "{pr}", reply);
+    return text.replaceAll(
+      locale === "ja" ? "{pr} " : "{pr}",
+      kind === "time" ? time : reply,
+    );
   }
   const named =
     pullRequestNumber !== null
@@ -520,6 +546,9 @@ export function waitNoticeText(
     text = text.replaceAll("{held}", slackDate(notice.heldAt));
   }
   if ("now" in notice) text = text.replaceAll("{now}", slackDate(notice.now));
+  if (subject.dueAt) {
+    text = text.replaceAll("{due}", slackDate(subject.dueAt, "time"));
+  }
   return namingTarget(locale, subject, text).replaceAll(
     "{until}",
     slackDate(subject.expiresAt),

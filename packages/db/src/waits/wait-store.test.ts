@@ -29,6 +29,7 @@ import {
   followUpWorld,
 } from "../testing/follow-ups.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
+import { TIME_WAIT_NAMES } from "./schema.ts";
 import {
   armWait,
   cancelWait,
@@ -669,6 +670,7 @@ describe("agent waits", () => {
       outcome(db.insert(schema.agentWaits).values(row(overrides) as never));
 
     const push = { pushIntentId: randomUUID(), pushBranch: "agent/x" };
+    const time = { ...TIME_WAIT_NAMES, targetKind: "time", dueAt: NOW };
 
     test("a row of the plain shape is accepted, so each refusal below is its own value", async () => {
       expect(await insert()).toBe("accepted");
@@ -897,6 +899,36 @@ describe("agent waits", () => {
         () => ({ targetKind: "slack_reply", slackThreadKey: "A1:C1:1.1" }),
       ],
       [
+        "agent_waits_target_check",
+        "a time without when",
+        () => ({ ...time, dueAt: null }),
+      ],
+      [
+        "agent_waits_target_check",
+        "a time that names a pull request",
+        () => ({ ...time, repositoryId: "acme/web", pullRequestNumber: 1 }),
+      ],
+      [
+        "agent_waits_target_check",
+        "a topic's wait for a time",
+        () => ({
+          ...time,
+          sessionId: null,
+          armedTurnSequence: null,
+          ...topicPlace(),
+        }),
+      ],
+      [
+        "agent_waits_due_check",
+        "a pull request with a time",
+        () => ({ dueAt: NOW }),
+      ],
+      [
+        "agent_waits_due_check",
+        "a next look at a time with no time",
+        () => ({ dueCheckAt: NOW }),
+      ],
+      [
         "agent_waits_baseline_check",
         "a baseline that is not an object",
         () => ({ baseline: [] }),
@@ -1082,7 +1114,9 @@ describe("agent waits", () => {
                   pullRequestNumber: null,
                   slackThreadKey: "A1:C1:2.2",
                 }
-              : { targetKind: kind, pullRequestNumber: ++number },
+              : kind === "time"
+                ? time
+                : { targetKind: kind, pullRequestNumber: ++number },
           ),
         );
       }

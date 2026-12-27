@@ -214,7 +214,7 @@ beforeEach(async () => {
           throw new Error("not used");
         },
       },
-      waitEndTextOf: async (_asker, at) => at.toISOString(),
+      waitTimeZoneOf: async () => null,
       logger: { warn() {} },
       channels: {
         sharing: { sharingOf: async () => null },

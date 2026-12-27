@@ -119,6 +119,20 @@ function inScope(db: Database, scope: WaitListScope): SQL {
   );
 }
 
+/** The repository and the number a wait's row names, or null for none. */
+export const targetNames = (
+  row: Pick<WaitRow, "due_at" | "pull_request_number" | "repository_id"> & {
+    repository: string | null;
+  },
+) =>
+  row.due_at === null
+    ? {
+        repository: row.repository ?? row.repository_id,
+        // 0 is a commit with no pull request (schema.ts).
+        pullRequestNumber: row.pull_request_number || null,
+      }
+    : { repository: null, pullRequestNumber: null };
+
 function targetUrl(row: ListedRow): string | null {
   const page = row.pull_request_number
     ? `pull/${row.pull_request_number}`
@@ -155,9 +169,8 @@ async function listedOf(
       heldCause: row.held_cause,
       target: {
         kind: row.target_kind,
-        repository: row.repository ?? row.repository_id,
-        // 0 is a commit with no pull request (schema.ts).
-        pullRequestNumber: row.pull_request_number || null,
+        ...targetNames(row),
+        dueAt: row.due_at === null ? null : new Date(row.due_at),
         commitSha: row.commit_sha,
         branch: row.push_branch,
         url: targetUrl(row),

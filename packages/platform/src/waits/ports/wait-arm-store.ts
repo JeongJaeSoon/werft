@@ -4,6 +4,7 @@ import type {
   WaitReading,
   WaitSubject,
 } from "../wait-github-read.ts";
+import type { WaitTimeAsked } from "../wait-time.ts";
 
 /** The session and attempt a tool call's grant names. */
 export type WaitCall = { sessionId: string; attemptId: string };
@@ -65,6 +66,30 @@ export type WaitArmOutcome =
   | { outcome: "armed"; expiresAt: Date; asker: WaitAskerOfAgent }
   | { outcome: "refused"; reason: WaitArmRefusal };
 
+/** What a session sets to look at again at a time. */
+export type WaitTimeRequest = { id: WaitId; at: WaitTimeAsked; note: string };
+
+export type WaitTimeOutcome =
+  | {
+      outcome: "armed";
+      dueAt: Date;
+      /** The zone of the person it is for; null when it is not known. */
+      timeZone: string | null;
+      /** The time of one it took the place of that had woken no turn; or null. */
+      replaced: Date | null;
+    }
+  | {
+      outcome: "refused";
+      reason:
+        | WaitArmRefusal
+        /** Turns waits woke set it, and a person has to ask for more. */
+        | "chain_over"
+        /** More than a year ahead. */
+        | "too_far"
+        /** A time on the person's clock, whose zone is not known. */
+        | "no_time_zone";
+    };
+
 /**
  * Waits as the session that arms them has them. The session, its agent and
  * workspace and who asked come from the call's grant and the turn it is
@@ -79,6 +104,17 @@ export interface WaitArmStore {
     call: WaitCall,
   ): Promise<Extract<WaitArmRefusal, "no_turn" | "outsider"> | null>;
   arm(call: WaitCall, request: WaitArmRequest): Promise<WaitArmOutcome>;
+  /**
+   * Sets the session's one time to look again, in place of the one it has.
+   * `timeZoneOf` is asked with nothing locked.
+   */
+  armTime(
+    call: WaitCall,
+    request: WaitTimeRequest,
+    timeZoneOf: WaitAskerTimeZone,
+  ): Promise<WaitTimeOutcome>;
+  /** Ends the session's time to look again; when it was for, null for none. */
+  takeBackTime(call: WaitCall): Promise<Date | null>;
   /**
    * Goes on with each review of a pull request the running turn just opened,
    * with no one asking for it. Nothing, and no word of it, where `arm` would
