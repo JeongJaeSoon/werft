@@ -1693,7 +1693,7 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
       "utf8",
     ),
   ) as {
-    on: { workflow_run: Record<string, string[]> };
+    on: Record<string, unknown>;
     permissions: Record<string, string>;
     concurrency?: unknown;
     jobs: Record<string, Job>;
@@ -1715,6 +1715,8 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
       types: ["completed"],
       branches: ["main"],
     },
+    schedule: [{ cron: "47 */4 * * *" }],
+    workflow_dispatch: null,
   });
   expect(permissions).toEqual({ contents: "read" });
   expect(Object.keys(jobs)).toEqual(["report", "daily-suites"]);
@@ -1780,102 +1782,14 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
   expect(report3(1).code).toBe(1);
   expect(report3(2).code).toBe(2);
 
-  // The daily suite runs: manual CI runs the bot started, their own issue.
+  // The end of a run GITHUB_TOKEN started fires no workflow_run, so the daily
+  // suite runs are read on the clock.
   const daily = jobs["daily-suites"];
-  expect(daily?.if).toBe(
-    [
-      "github.event.workflow_run.name == 'CI'",
-      "&& github.event.workflow_run.event == 'workflow_dispatch'",
-      "&& github.event.workflow_run.actor.login == 'github-actions[bot]'",
-      `&& contains(fromJSON('["failure","timed_out","startup_failure"]'), github.event.workflow_run.conclusion)`,
-    ].join(" "),
+  expect(daily?.if).toBe("github.event_name != 'workflow_run'");
+  expect(daily?.permissions).toEqual(report?.permissions ?? {});
+  expect(daily?.steps.at(-1)?.run).toBe(
+    ".github/scripts/daily-suite-failures.sh",
   );
-  // No checks scope: its `if` takes no cancelled run, the only kind whose
-  // annotations main-failure-body.sh reads.
-  expect(daily?.permissions).toEqual({
-    actions: "read",
-    contents: "read",
-    issues: "write",
-    "pull-requests": "read",
-  });
-  const dailyStep = daily?.steps.at(-1);
-  const { EVENT, ...commonEnv } = step?.env ?? {};
-  expect(EVENT).toBe(`\${{ github.event.workflow_run.event }}`);
-  expect(dailyStep?.env).toEqual(commonEnv);
-  expect(dailyStep?.run).not.toContain("${{");
-  expect(dailyStep?.run).toContain(
-    'main-failure-body.sh "$RUN_ID" "$RUN_ATTEMPT" >main.md',
-  );
-  expect(dailyStep?.run).toContain(
-    'upsert-ci-issue.sh ci-conformance-daily-failure \\\n  "CI: a daily suite failed on main" body.md',
-  );
-  // One line per failed suite, read from the failed job lines.
-  const dailyBody = (failed: string[]) => {
-    const dir = mkdtempSync(join(tmpdir(), "daily-suites-issue-"));
-    try {
-      mkdirSync(join(dir, ".github/scripts"), { recursive: true });
-      const lines = failed.map((name) => `echo '- [${name}](https://x/1)'`);
-      for (const [name, script] of [
-        [
-          "main-failure-body.sh",
-          [
-            "echo '<!-- ci-main-failure -->'",
-            "echo 'Failed jobs:'",
-            ...lines,
-          ].join("\n"),
-        ],
-        ["upsert-ci-issue.sh", 'cat "$3"'],
-      ] as const) {
-        writeFileSync(join(dir, ".github/scripts", name), script, {
-          mode: 0o755,
-        });
-      }
-      const out = Bun.spawnSync(["bash", "-e", "-c", dailyStep?.run ?? ""], {
-        cwd: dir,
-      });
-      expect(out.exitCode).toBe(0);
-      return out.stdout
-        .toString()
-        .split("\n")
-        .filter((l) => l.startsWith("- failed:"));
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  };
-  expect(
-    dailyBody([
-      "e2e (scenario 2/3)",
-      "e2e",
-      "quickstart (docs/quickstart.md)",
-      "workspace-quota",
-      "web-snapshots",
-      "web-e2e",
-      "k8s-smoke-levels",
-      "k8s-smoke",
-      "compose-scenes",
-      "otel-ingest",
-      "conformance (claude_agent_sdk)",
-      "e2e-like x",
-    ]),
-  ).toEqual(
-    [
-      "compose-scenes",
-      "conformance",
-      "e2e",
-      "k8s-smoke",
-      "otel-ingest",
-      "quickstart",
-      "web-e2e",
-      "web-snapshots",
-      "workspace-quota",
-    ].map(
-      (s) =>
-        `- failed: \`${s}\`; reproduce with \`gh workflow run ci.yml --ref main -f only=${s}\``,
-    ),
-  );
-  expect(dailyBody(["changes"])).toEqual([
-    "- failed: no suite job listed; see the failed jobs below",
-  ]);
 });
 
 describe("the daily suite runs", () => {
