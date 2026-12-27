@@ -145,10 +145,8 @@ integration(`migrations since ${data.release} on its rows`, () => {
     }
   }, 300_000);
 
-  test.skipIf(cut === undefined)(
-    "a migration cut off halfway, as by a crash, is rolled back, and the next run finishes on the same rows",
-    async () => {
-      if (!cut) return;
+  if (cut) {
+    test("a migration cut off halfway, as by a crash, is rolled back, and the next run finishes on the same rows", async () => {
       const { url, pool } = await atRelease();
       const halfway = migrationsWhere(
         (entry) => shipped(entry) || entry.idx < cut.idx,
@@ -179,7 +177,6 @@ integration(`migrations since ${data.release} on its rows`, () => {
         rmSync(halfway, { recursive: true, force: true });
         await pool.end();
       }
-    },
-    300_000,
-  );
+    }, 300_000);
+  }
 });
