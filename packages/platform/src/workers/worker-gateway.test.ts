@@ -9,6 +9,7 @@ import {
   WORKER_HEARTBEAT_INTERVAL_MS,
   WORKER_LEASE_SAFETY_MARGIN_MS,
 } from "@werft-ai/contracts";
+import { ForgeCredentialError } from "../action/ports/forge.ts";
 import type { SessionAttributionRecord } from "../action/ports/session-attribution.ts";
 import { repositoryBinding } from "../catalog/bindings.ts";
 import type { CatalogRepository, SessionCatalog } from "../catalog/catalog.ts";
@@ -4751,6 +4752,7 @@ describe("egress and claim through the real GitHub gate", () => {
   function wired({
     repositoryless = false,
     attached = ["docs"] as string[] | null,
+    failure = undefined as Error | undefined,
   } = {}) {
     const own = repositoryless
       ? { repository: null }
@@ -4778,6 +4780,9 @@ describe("egress and claim through the real GitHub gate", () => {
       }),
       api: () => ({}) as GitHubGrant["api"],
     };
+    if (failure !== undefined) {
+      connection.credential = () => Promise.reject(failure);
+    }
     const gate = createGitHubGate({
       catalog,
       connections: (_id, role) =>
@@ -4866,6 +4871,24 @@ describe("egress and claim through the real GitHub gate", () => {
     };
     return { gateway, receipts, claim, hold };
   }
+
+  test.each(["app", "docs"])(
+    "git of %s is refused once no App may read it, and only asked again when GitHub did not answer",
+    async (repository_id) => {
+      const refusal = (failure: Error) =>
+        wired({ failure }).gateway.authorizeEgress({
+          token: "tok",
+          purpose: "repository",
+          repository_id,
+        });
+      await expect(
+        refusal(new ForgeCredentialError("not installed", null, true)),
+      ).rejects.toMatchObject({ status: 403, code: "GITHUB_REFUSED" });
+      await expect(
+        refusal(new ForgeCredentialError("GitHub did not answer")),
+      ).rejects.toMatchObject({ status: 503, code: "BACKEND_UNAVAILABLE" });
+    },
+  );
 
   test("a repository the release lists but the session did not attach is refused with its receipt", async () => {
     const { gateway, receipts } = wired();

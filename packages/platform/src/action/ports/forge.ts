@@ -69,10 +69,13 @@ export type ForgeComment = {
 export class ForgeCredentialError extends OutsideError {
   override readonly name = "ForgeCredentialError";
 
-  /** The gate's failed receipt, when the gate left one. */
   constructor(
     message: string,
+    /** The gate's failed receipt, when the gate left one. */
     readonly receiptId: string | null = null,
+    /** GitHub answered that no App may read the repository: asking again
+     * changes nothing until a person gives the access back. */
+    readonly noAccess = false,
   ) {
     super("github", message);
   }

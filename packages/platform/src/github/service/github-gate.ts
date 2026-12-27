@@ -590,7 +590,11 @@ export function createGitHubGate(deps: {
         // The author's work keeps the not-installed answer it had with one
         // App (forge_failed, push_failed); a review has its own.
         if (work.purpose !== "review") {
-          throw new ForgeCredentialError(message, receiptId);
+          throw new ForgeCredentialError(
+            message,
+            receiptId,
+            choice.pinState === "none_unreachable",
+          );
         }
         throw new GitHubUnavailableError(message, receiptId);
       }
@@ -656,7 +660,11 @@ export function createGitHubGate(deps: {
             operation,
           );
           if (work.purpose !== "review") {
-            throw new ForgeCredentialError(error.message, receiptId);
+            throw new ForgeCredentialError(
+              error.message,
+              receiptId,
+              error.noAccess,
+            );
           }
           throw new GitHubUnavailableError(error.message, receiptId);
         }

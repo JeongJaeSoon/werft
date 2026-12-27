@@ -3200,6 +3200,10 @@ describe("registered connections", () => {
       expect((error as ForgeCredentialError).receiptId).toBe(
         `receipt-${receipts.length}`,
       );
+      // Only what GitHub did answer says the access is gone.
+      expect((error as ForgeCredentialError).noAccess).toBe(
+        pinState === "none_unreachable",
+      );
       expect(rows.size).toBe(0);
     }
   });

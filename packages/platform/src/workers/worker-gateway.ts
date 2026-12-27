@@ -172,7 +172,7 @@ import {
   standingAnswers,
   withdrawAllow,
 } from "./answer-recheck.ts";
-import { forgeUnavailable, moved } from "./catalog-refusals.ts";
+import { forgeFailed, forgeUnavailable, moved } from "./catalog-refusals.ts";
 import {
   type CheckpointSettingOptions,
   checkpointSettingsOf,
@@ -1255,7 +1255,7 @@ export function createWorkerGateway(
       });
     } catch (error) {
       if (error instanceof GitHubGateError) githubRefused(error);
-      forgeUnavailable();
+      forgeFailed(error);
     }
     const entry = own(catalog.repositories, repositoryId);
     if (issued === null || entry === undefined) forgeUnavailable();
@@ -2299,7 +2299,7 @@ export function createWorkerGateway(
         // gate's) carries the reason for the person reading the session.
         if (error instanceof GitHubGateError) githubRefused(error);
         // The adapter logs why; nothing of its error reaches the proxy.
-        forgeUnavailable();
+        forgeFailed(error);
       }
       if (issued === null) {
         forgeUnavailable();

@@ -50,7 +50,11 @@ export function createInstallationCredentials(deps: {
       throw new ForgeCredentialError("GitHub installation access changed");
     }
     if (found.suspended) {
-      throw new ForgeCredentialError("GitHub installation is suspended");
+      throw new ForgeCredentialError(
+        "GitHub installation is suspended",
+        null,
+        true,
+      );
     }
     return found.id;
   }
@@ -77,6 +81,8 @@ export function createInstallationCredentials(deps: {
         if (found === null) {
           throw new ForgeCredentialError(
             `GitHub App is not installed on ${repo.owner}/${repo.name}`,
+            null,
+            true,
           );
         }
         return found;
