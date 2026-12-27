@@ -652,6 +652,18 @@ describe("an agent's memory refusals over the real policy and store", () => {
         ),
       ).toMatchObject({ code: "BAD_REQUEST", details: { reason_code } });
     }
+    await pool.query(
+      "UPDATE memberships SET disabled_at = now() WHERE user_id = $1",
+      [ids.member],
+    );
+    // Not their own either, once they are out of the workspace.
+    expect(
+      await said(memory.getMemoryFile(member, agents.a, mine)),
+    ).toMatchObject({ code: "FORBIDDEN" });
+    await pool.query(
+      "UPDATE memberships SET disabled_at = NULL WHERE user_id = $1",
+      [ids.member],
+    );
   });
 
   test("an admin and the agent's admin are told of its files in no folder", async () => {
@@ -672,6 +684,7 @@ describe("an agent's memory refusals over the real policy and store", () => {
       () => refusals.listMemoryHeldRevisions(admin, none, { limit: 50 }),
       () => refusals.getMemoryHeldRevision(admin, none, ids2.plan, 2),
       () => refusals.getMemoryIndex(admin, none),
+      () => memory.listMemoryFiles(admin, none, {}),
     ]) {
       const missing = await read().catch((error: unknown) => error);
       expect((missing as SessionServiceError).code).toBe("NOT_FOUND");
