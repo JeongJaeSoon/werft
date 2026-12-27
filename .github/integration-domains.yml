@@ -454,6 +454,8 @@ domains:
       - docs/api/
       - tests/object-route-fixture.
       - tests/until.
+    reads_tree:
+      - apps/egress-proxy/src/unawaited.test.ts
     paths:
       - apps/egress-proxy/
       - packages/adapters/execution/local-docker/src/egress.
