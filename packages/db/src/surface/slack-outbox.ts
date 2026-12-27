@@ -188,6 +188,7 @@ import { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
 import { markFeetDue, postFootOf } from "./post-foot.ts";
 import { progressDue } from "./progress-due.ts";
 import { goOnCard } from "./reasked-cards.ts";
+import { asTheyGoOut } from "./session-signals-notices.ts";
 import {
   slackTurnNoteColumns,
   turnRequesterId,
@@ -2190,16 +2191,15 @@ export function createPostgresSlackOutboxStore(
                WHERE ct.id = ${t.conversationTurnId}))
           )`,
         });
-      return rows
-        .sort((a, b) => a.seq - b.seq)
-        .map(({ seq: _, claimToken, attempts, ...row }) => ({
-          ...row,
-          // Counted once this attempt is decided: beginSend, or a settle
-          // that never began, so a claim whose lease lapses unsent is free.
-          attempts: attempts + 1,
-          // Set by this very update.
-          claimToken: claimToken as string,
-        }));
+      const going = await asTheyGoOut(db, rows);
+      return going.map(({ seq: _, claimToken, attempts, ...row }) => ({
+        ...row,
+        // Counted once this attempt is decided: beginSend, or a settle
+        // that never began, so a claim whose lease lapses unsent is free.
+        attempts: attempts + 1,
+        // Set by this very update.
+        claimToken: claimToken as string,
+      }));
     },
 
     beginSend(fence) {

@@ -83,16 +83,18 @@ const WRITES_FILE = ["action.tool.editFile", "action.tool.writeFile"];
 
 /**
  * Whether the sentence alone cannot carry the decision: a command, what a
- * file is changed to, a text that leaves under the reader's allow, or a call
- * auto mode refused. Such a request opens by itself, and a list offers to
- * open it instead of an allow.
+ * file is changed to, a text that leaves under the reader's allow, a call
+ * whose effect depends on the folder it is made in, or one auto mode refused.
+ * Such a request opens by itself, and a list offers to open it instead of an
+ * allow.
  */
 export const isReadFirst = (request: PermissionRequest): boolean =>
   commandOf(request.input) !== null ||
   readWhole(request.tool) ||
   request.classifier !== undefined ||
   (request.summary !== undefined &&
-    WRITES_FILE.includes(request.summary.verb.key));
+    (request.summary.folder !== undefined ||
+      WRITES_FILE.includes(request.summary.verb.key)));
 
 /** How long a request has waited, in whole minutes, as its line says it. */
 export function waitedWords(t: BlockText, minutes: number): string {

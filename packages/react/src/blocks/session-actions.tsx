@@ -52,7 +52,7 @@ import { type Outcome, OutcomeLine } from "./outcome-line.tsx";
 import { PermissionRow, QuestionRow } from "./request-row.tsx";
 import { waitedWords } from "./request-words.tsx";
 import { SummaryQuestion } from "./summary-question.tsx";
-import { useBlockText } from "./text.ts";
+import { inputNamesOf, useBlockText } from "./text.ts";
 
 /**
  * What a reader can do to a session from these blocks: `control` is every
@@ -884,11 +884,7 @@ export function PendingAnswers({
                       once: t("session.pending.classifierOnce"),
                     },
                     input: t("session.answer.input"),
-                    inputNames: {
-                      tool: t("session.input.tool"),
-                      change: t("session.input.change"),
-                      reason: t("session.input.reason"),
-                    },
+                    inputNames: inputNamesOf(t),
                     expires: expiresFor(request),
                     expired: expiredFor(request),
                     waited,

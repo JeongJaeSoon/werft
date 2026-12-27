@@ -21,6 +21,7 @@ import { Busy } from "../components/session/busy.tsx";
 import { CallView } from "../components/session/call-view.tsx";
 import { ClassifierNote } from "../components/session/classifier-note.tsx";
 import { useExpired, useExpiryFocus } from "../components/session/expiry.ts";
+import { folderText } from "../components/session/input-view.tsx";
 import {
   type QuestionAnswer,
   QuestionCard,
@@ -28,7 +29,7 @@ import {
 } from "../components/session/question-card.tsx";
 import { ToAgentNote } from "../components/session/to-agent-note.tsx";
 import { isReadFirst, requestTitle, waitedWords } from "./request-words.tsx";
-import { useBlockText } from "./text.ts";
+import { inputNamesOf, useBlockText } from "./text.ts";
 
 const MINUTE = 60_000;
 /** A request waiting longer than this has its wait in the attention colour. */
@@ -133,6 +134,8 @@ export function RequestCall({
   readonly request: PermissionRequest;
 }) {
   const { t } = useBlockText();
+  const place = request.summary?.folder;
+  const { folder } = inputNamesOf(t);
   return (
     <>
       <ClassifierNote
@@ -150,6 +153,21 @@ export function RequestCall({
         input={request.input}
         whole={true}
         described={true}
+        facts={
+          place === undefined || folder === undefined
+            ? []
+            : [
+                {
+                  id: "call-folder",
+                  label: folder.label,
+                  value: (
+                    <span className="wrap-anywhere">
+                      {folderText(place, folder)}
+                    </span>
+                  ),
+                },
+              ]
+        }
       />
       <ToAgentNote tool={request.tool} note={t("session.pending.toAgent")} />
     </>

@@ -1,9 +1,11 @@
 import {
+  dependsOnFolder,
   type PendingRememberRule,
   type PermissionGrant,
   rememberRuleSchema,
   sha256HexSchema,
   UNFINISHED_TURN_STATUSES,
+  workingFolderSchema,
 } from "@werft-ai/contracts";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
@@ -59,6 +61,7 @@ export async function unspentGrants(
       policy_digest?: unknown;
     };
     const offer = rememberedOffer(row.payload, row.answer);
+    const folder = allowFolder(row.payload, row.answer);
     const digest = sha256HexSchema.safeParse(payload.policy_digest).data;
     return {
       request_id: row.requestId,
@@ -72,8 +75,28 @@ export async function unspentGrants(
       ...(payload.classifier === undefined
         ? {}
         : { refused_call: true as const }),
+      ...(folder === undefined ? {} : { folder }),
     };
   });
+}
+
+/**
+ * The folder an allow is for, as the person was shown it: undefined for a
+ * call no folder changes, for one allowed for the session, whose rules name
+ * no folder, and when the worker that asked did not say.
+ */
+export function allowFolder(
+  payload: unknown,
+  answer: unknown,
+): string | null | undefined {
+  const asked = payload as { tool?: string; input?: unknown; folder?: unknown };
+  if (
+    !dependsOnFolder(asked.tool ?? "", asked.input) ||
+    rememberedOffer(payload, answer) !== undefined
+  ) {
+    return undefined;
+  }
+  return workingFolderSchema.safeParse(asked.folder).data;
 }
 
 // The rules a person agreed to keep for the session: the offer the row was

@@ -258,7 +258,7 @@ import { standingRefusals } from "./standing-refusals.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
 import { type SessionThreadNotices, tellSeatStop } from "./thread-notices.ts";
 import { pauseForTokensIfDue as pauseForTokens } from "./token-pause.ts";
-import { insertToolCallAudits } from "./tool-call-audit.ts";
+import { keepToolAudits } from "./tool-call-audit.ts";
 import { handsSlotBack, newTurnHeld } from "./turn-end-return.ts";
 import { prepareTurnHandoff } from "./turn-handoff.ts";
 import {
@@ -2428,19 +2428,15 @@ export function createPostgresWorkerUnitOfWork(
         }
         // Written here, not after the commit: a failure of this insert rolls
         // the events back too and the worker resends the same batch.
-        const toolAudit =
-          input.toolAudits !== undefined &&
-          input.toolAudits.length > 0 &&
-          turnRowId !== null &&
-          turnSequence !== null
-            ? await insertToolCallAudits(tx, {
-                session: fenced.session,
-                attemptId: fence.attemptId,
-                turn: { id: turnRowId, sequence: turnSequence },
-                now: fenced.at,
-                reports: input.toolAudits,
-              })
-            : undefined;
+        const telling = { notices, logger: options.logger };
+        const toolAudit = await keepToolAudits(tx, telling, {
+          session: fenced.session,
+          attemptId: fence.attemptId,
+          turn: { id: turnRowId, sequence: turnSequence },
+          now: fenced.at,
+          reports: input.toolAudits,
+          fresh,
+        });
         // A replay wrote nothing, and every writer of this stream holds the
         // session lock this transaction has: what was read above still stands.
         const written =

@@ -128,6 +128,47 @@ describe("a request to run a command", () => {
   });
 });
 
+/** A request whose call was made in `folder`. */
+const madeIn = (request: Permission, folder: string | null): Permission => ({
+  ...request,
+  summary: { ...(request.summary as Summary), folder },
+});
+
+test.each([
+  ["payments/", "payments/"],
+  [".", "Top folder of the workspace"],
+  [null, "Outside the workspace"],
+])("a call made in %p says so without a press", (folder, words) => {
+  const { view, title } = row(
+    madeIn(
+      asked(
+        "Grep",
+        { pattern: "retry" },
+        { key: "action.tool.searchContents", target: "retry" },
+      ),
+      folder,
+    ),
+  );
+  expect(title.getAttribute("aria-expanded")).toBe("true");
+  expect(
+    [...view.container.querySelectorAll("dt")].map((name) => [
+      name.textContent,
+      name.nextElementSibling?.textContent,
+    ]),
+  ).toEqual([
+    ["Folder", words],
+    ["pattern", "retry"],
+    ["Tool", "Grep"],
+  ]);
+});
+
+test("a request that names no folder has no such row", () => {
+  const { view } = row(
+    asked("Bash", { command: "ls" }, { key: RUN, target: "ls" }),
+  );
+  expect(view.queryByText("Folder")).toBeNull();
+});
+
 test("another call is a sentence, closed until it is opened", () => {
   const { title } = row(
     asked(
@@ -178,6 +219,17 @@ describe("the end of a request's row in a list", () => {
         "Write",
         { file_path: "a.ts", content: "x" },
         { key: "action.tool.writeFile", target: "a.ts" },
+      ),
+    ],
+    [
+      "a call that depends on its folder",
+      madeIn(
+        asked(
+          "Grep",
+          { pattern: "retry" },
+          { key: "action.tool.searchContents", target: "retry" },
+        ),
+        "payments/",
       ),
     ],
     [

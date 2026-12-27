@@ -38,6 +38,7 @@ export {
   isAgentPrivate,
   permitted,
   readsPresentTeamOnly,
+  refusalReasonOf,
   refusedUnlessUndecided,
   requireAllowed,
   requirePermitted,

@@ -171,7 +171,7 @@ test("a receipt on an agent's settings is read by those inside it", async () => 
   expect(await readers(onBinding)).toEqual(inside);
 });
 
-test("an admin's personal key reads no receipt on an agent's settings", async () => {
+test("an admin's personal key finds no receipt on an agent's settings", async () => {
   const caller = callerFor(
     {
       kind: "api_key",
@@ -187,10 +187,7 @@ test("an admin's personal key reads no receipt on an agent's settings", async ()
   for (const stored of [onAgent, onBinding]) {
     await expect(
       service(stored).getReceipt(caller, stored.id),
-    ).rejects.toMatchObject({
-      code: "FORBIDDEN",
-      details: { reason_code: "role" },
-    });
+    ).rejects.toMatchObject({ code: "NOT_FOUND", details: null });
   }
 });
 
