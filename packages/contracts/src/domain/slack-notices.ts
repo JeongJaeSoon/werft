@@ -5,10 +5,6 @@ import type {
 } from "../access-control/authorization-requests.ts";
 import type { SlackSurfaceAction } from "../agents/surfaces.ts";
 import {
-  TURN_STORAGE_UNAVAILABLE_REASON,
-  TURN_WORKER_GONE_REASON,
-} from "../worker-protocol/turn-reasons.ts";
-import {
   type NamedAdmins,
   namedAdminsText,
   withNamedAdmins,
@@ -1403,24 +1399,6 @@ export type SlackNotice = {
   /** A console page the line points to: where the person links their Slack account, or the agent list. */
   link_url?: string;
 };
-
-/**
- * The words of a cut-off turn's notice when its reason has words of its own:
- * what happened, and a note under it. Undefined for a lost lease's.
- */
-export function slackCutOffWords(
-  locale: UserLocale,
-  reason: string | null | undefined,
-): { said: string; note: string } | undefined {
-  const copy = SLACK_NOTICE_MESSAGES[locale];
-  if (reason === TURN_WORKER_GONE_REASON) {
-    return { said: copy.workerGone, note: copy.workerGoneNote };
-  }
-  if (reason === TURN_STORAGE_UNAVAILABLE_REASON) {
-    return { said: copy.storageUnavailable, note: "" };
-  }
-  return undefined;
-}
 
 // A name is written by its owner: as Slack text it must not read as a mention
 // or a link.

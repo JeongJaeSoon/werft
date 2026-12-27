@@ -66,6 +66,7 @@ export {
 } from "./conversation-visibility.ts";
 export { dmTopicLinkedSince } from "./dm-topic-links.ts";
 export { guestsAlone } from "./guest-work.ts";
+export { handedScope } from "./handed-scope.ts";
 export { agentOfRoutine, routineRunsNow } from "./identity-reader.ts";
 export {
   guestTurnClosed,
@@ -132,7 +133,6 @@ export {
   channelsToAnswer,
   conversationVisibleTo,
   createPostgresSessionShareStore,
-  handedScope,
   inPublicChannel,
   ownerPrivateChannels,
   placeMostlySeen,

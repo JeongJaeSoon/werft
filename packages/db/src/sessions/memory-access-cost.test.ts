@@ -110,14 +110,19 @@ beforeAll(async () => {
       conversation_kind, slack_team_id, slack_channel_id, slack_thread_ts)
     VALUES (${scope.topic_id}, ${workspaceId}, ${agentId}, ${scope.conversation_id},
       'channel', 'T1', 'C1', '1.000001')`);
+  const [everyone] = await memoryFoldersOf(db, { workspaceId, agentId }, [
+    { kind: "everyone" },
+  ]);
+  if (everyone === undefined) throw new Error("no folder");
   // Three posts a turn before, and one that answers as many as there are people.
   await db.execute(sql`
     INSERT INTO turns (session_id, sequence, message, status, attempt_id, started_at,
-      requester_kind, requester_id, memory_access, sources)
+      requester_kind, requester_id, memory_access, memory_folder_ids,
+      memory_write_folder_id, sources)
     SELECT ${sessionId}, n, 'hi', CASE n WHEN ${NEXT}::int THEN 'queued' ELSE 'completed' END,
       CASE n WHEN ${NEXT}::int THEN NULL ELSE gen_random_uuid()::text END,
       CASE n WHEN ${NEXT}::int THEN NULL ELSE now() END,
-      'user', ${userId}, 'read_write',
+      'user', ${userId}, 'read_write', ARRAY[${everyone.id}::uuid], ${everyone.id}::uuid,
       jsonb_build_object('inherited', '[]'::jsonb, 'direct', (
         SELECT jsonb_agg(jsonb_build_object(
           'team_id', 'T1', 'channel_id', 'C1', 'ts', n || '.' || lpad(p::text, 6, '0')))
@@ -126,18 +131,9 @@ beforeAll(async () => {
     ON CONFLICT (session_id, sequence) DO UPDATE SET sources = excluded.sources,
       status = excluded.status, attempt_id = excluded.attempt_id,
       started_at = excluded.started_at, memory_access = excluded.memory_access,
+      memory_folder_ids = excluded.memory_folder_ids,
+      memory_write_folder_id = excluded.memory_write_folder_id,
       requester_kind = excluded.requester_kind, requester_id = excluded.requester_id`);
-  const [everyone] = await memoryFoldersOf(db, { workspaceId, agentId }, [
-    { kind: "everyone" },
-  ]);
-  if (everyone === undefined) throw new Error("no folder");
-  await db
-    .update(schema.turns)
-    .set({
-      memoryFolderIds: [everyone.id],
-      memoryWriteFolderId: everyone.id,
-    })
-    .where(eq(schema.turns.sessionId, sessionId));
   await db.execute(sql`
     INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id, seq,
       slack_team_id, slack_channel_id, slack_ts, requester_kind, requester_id, turn_id)

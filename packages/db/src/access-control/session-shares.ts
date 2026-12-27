@@ -110,19 +110,6 @@ export function readScope(session: SQL, among: SQL = sql``): SQL {
   return sql`coalesce(${session}.handed_share_scope, (SELECT osh.scope FROM session_shares osh WHERE osh.session_id = ${session}.id${among}), 'workspace')`;
 }
 
-/**
- * The share of work handed on: the one it is started with, a private
- * channel's staying its members' however public the channel is later. With
- * none, its person's alone in a direct message, else the workspace's, which
- * who sees the session it came from narrows (`sessionVisibleTo`).
- */
-export const handedScope = (start: {
-  shareScope?: "private" | "private_channel";
-  parentConversationId?: string;
-}) =>
-  start.shareScope ??
-  sql`CASE WHEN EXISTS (SELECT 1 FROM ${conversations} hdm WHERE hdm.id = ${start.parentConversationId ?? null}::uuid AND hdm.kind = 'dm') THEN 'private' ELSE 'workspace' END`;
-
 // The share of the session the enclosing query reads from `sessions`.
 export const shareScope = readScope(sql`${sessions}`);
 
@@ -379,8 +366,7 @@ const presentIn = (viewer: SessionViewer): readonly string[] =>
  * cannot be queried under the session lock, so a person's door is the
  * policy's call, and whether they may use the agent the caller's. A key never
  * passes a private channel's, including when the channel became private later.
- * One told of other channels goes on for no one known to be a guest by now, and
- * one its memory lets them only view (`sessionsOnlyViewedBy`) not at all.
+ * One told of other channels goes on for no one known to be a guest by now.
  */
 export async function submittedSessionsInShare(
   db: Database,

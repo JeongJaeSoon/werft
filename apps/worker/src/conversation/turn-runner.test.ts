@@ -138,6 +138,7 @@ describe("what a turn is told of a later time", () => {
             ...(follow_up_tools?.includes(FOLLOW_UP_TOOL)
               ? []
               : [told(...decisions, ...(wait_tools ?? []))]),
+            NO_MEMORY_INSTRUCTIONS,
           ]);
         }
       }

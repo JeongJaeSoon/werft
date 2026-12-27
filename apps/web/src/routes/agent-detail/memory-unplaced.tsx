@@ -122,7 +122,7 @@ export function UnplacedMemory({
         />
       )}
       {files.length === 0 ? null : (
-        <div className="grid min-w-0 items-start gap-x-10 gap-y-6 md:grid-cols-[16.5rem_minmax(0,1fr)] xl:grid-cols-[16.5rem_minmax(0,1fr)_14rem]">
+        <div className="grid min-w-0 items-start gap-x-10 gap-y-6 md:grid-cols-[--spacing(66)_minmax(0,1fr)] xl:grid-cols-[--spacing(66)_minmax(0,1fr)_--spacing(56)]">
           <div
             className={cn(
               "flex min-w-0 flex-col gap-2",
