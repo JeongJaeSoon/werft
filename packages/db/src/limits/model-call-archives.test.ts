@@ -1,16 +1,21 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import type { ConversationCallId } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
+  achievementJudgmentExchanges,
+  budgetReservations,
+  conversationCalls,
   modelCallAddedDays,
   modelCallArchives,
   modelCallDaySums,
   modelCalls,
+  providerExchanges,
   workspaces,
 } from "../schema.ts";
 import { readArchiveLines } from "../sessions/archive-objects.ts";
@@ -52,7 +57,7 @@ async function workspace() {
   return id;
 }
 
-async function call(workspaceId: string | null, endedAt: Date) {
+async function call(workspaceId: string, endedAt: Date) {
   const exchangeId = randomUUID();
   await db.insert(modelCalls).values({
     exchangeId,
@@ -293,13 +298,79 @@ describe("what is not moved", () => {
     );
   });
 
-  test("a call of no workspace, which nobody reads", async () => {
-    await call(null, on(40));
-    await call(await workspace(), on(40));
+  test("a call that may still be written to or charged, whatever holds it, until it is settled", async () => {
+    const workspaceId = await workspace();
+    const [session, judgment, charged, asking, late] = [
+      await call(workspaceId, on(40)),
+      await call(workspaceId, on(40)),
+      await call(workspaceId, on(40)),
+      await call(workspaceId, on(40)),
+      await call(workspaceId, on(40)),
+    ];
+    await call(workspaceId, on(40));
+    const [at, unknown] = [on(40), { model: "model-a" } as never];
+    const open = { reserve: unknown, openedAt: at, leaseExpiresAt: at };
+    await db.insert(providerExchanges).values({
+      ...open,
+      exchangeId: session,
+      sessionId: randomUUID(),
+      attemptId: "att-1",
+    });
+    await db.insert(achievementJudgmentExchanges).values({
+      ...open,
+      exchangeId: judgment,
+      judgmentId: randomUUID(),
+      connectionId: "conn-a",
+    });
+    const talk = (exchangeId: string, state: "in_flight" | "timed_out") => ({
+      id: randomUUID() as ConversationCallId,
+      workspaceId,
+      agentId: randomUUID(),
+      tokenHash: randomBytes(32),
+      rootKind: "none" as const,
+      connectionId: "conn-a",
+      path: "/v1/messages",
+      model: "model-a",
+      maxTokens: 1,
+      maxRequestBytes: 1,
+      state,
+      exchangeId,
+      expiresAt: at,
+      startedAt: at,
+      endedAt: state === "in_flight" ? null : at,
+      unknownAt: state === "in_flight" ? null : at,
+    });
+    const reported = talk(late, "timed_out");
+    await db
+      .insert(conversationCalls)
+      .values([talk(asking, "in_flight"), reported]);
+    await db.insert(budgetReservations).values(
+      [charged, reported.id].map((callId) => ({
+        callId,
+        workspaceId,
+        rootKind: "none" as const,
+        unmetered: false,
+        costUsd: 0.01,
+        tokens: 1,
+      })),
+    );
     await checkDays();
-    expect(await move()).toMatchObject({ calls: 1 });
-    const [kept] = await db.select().from(modelCalls);
-    expect(kept?.workspaceId).toBeNull();
+    const kept = async () =>
+      new Set(
+        (await db.select().from(modelCalls)).map(
+          ({ exchangeId }) => exchangeId,
+        ),
+      );
+    expect(await move()).toMatchObject({ calls: 1, failed: 0 });
+    expect(await kept()).toEqual(
+      new Set([session, judgment, charged, asking, late]),
+    );
+
+    await db.update(providerExchanges).set({ releasedAt: at });
+    await db.update(achievementJudgmentExchanges).set({ releasedAt: at });
+    await db.update(budgetReservations).set({ state: "released", endedAt: at });
+    await db.update(conversationCalls).set({ state: "resolved", endedAt: at });
+    expect(await move()).toMatchObject({ calls: 5, failed: 0 });
   });
 
   test("anything in a dry run, which counts what would be", async () => {
