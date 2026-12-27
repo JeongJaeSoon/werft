@@ -251,7 +251,7 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 | slack | `bun run apps/control-host/src/main.ts slack --health` | `--health`、失敗したら `--alive` | `10` 秒 × `10` |
 | egress-proxy | `bun run /app/src/healthcheck.ts` | 同一 | なし |
 
-`/healthz` は HTTP 応答のみ確認し `/readyz` は DB・schema・設定を確認するため、DB の一時障害では `api` Pod を再起動せずトラフィックからのみ外します。
+`/healthz` は HTTP 応答のみ確認し `/readyz` は DB・schema・設定を確認するため、DB の一時障害では `api` Pod を再起動せずトラフィックからのみ外します。起動した直後の api は、外部へのリクエストを判定できるようになるまで、長くて 20 秒のあいだ `/readyz` に 503（`config`）を答えます（[詳しい動作](/run-server/self-hosting/upgrade-compose#3-upgrade와-영향-세션)）。
 
 `--alive` は `--health` と同じですが、API が[記録された削除を適用し直す](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)のを待っている間も通ります。startup も liveness と同じコマンドを使います。そのため、待っている Pod は `Ready` にならないだけで、再起動しません。
 
