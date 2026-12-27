@@ -8,6 +8,7 @@ import {
 import type { SessionShareStore } from "@werft-ai/platform";
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { approvalDmRecipientHolds } from "../access-control/index.ts";
+import { hastenLinesOfSession } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
 import {
   sessionLinks,
@@ -24,6 +25,7 @@ import {
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { codeChannelMayTake } from "./code-channel-audience.ts";
 import {
   AFTER_TURN_CLOSED_LINK_GRACE,
   closingReportMode,
@@ -93,7 +95,7 @@ export const toldPlaceOf = (name: OutboxRowName) => {
  */
 export const maySendNow = (db: Database, name: OutboxRowName) => {
   const row = sql.raw(name);
-  return sql`(${stillShared(db, row)}
+  return sql`(${stillShared(db, row)} AND ${codeChannelMayTake(row)}
   AND (${toDm(row)} OR NOT EXISTS (
     SELECT 1 ${fromToldSession(name)}
       AND NOT ${channelReadByMembersNow(sql`${row}.installation_id`, sql`${row}.channel_id`)})))`;
@@ -226,6 +228,7 @@ export function detachingShareStore(
       db.transaction(async (tx) => {
         const result = await storeOn(tx).set(input);
         if (result.outcome !== "changed") return result;
+        await hastenLinesOfSession(tx, result.share.sessionId);
         const only = sql`l.session_id = ${result.share.sessionId}::uuid`;
         if ((await detach(tx, only, "wait")) > 0) {
           await wakeSlack(tx, "outbox");

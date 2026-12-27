@@ -241,12 +241,13 @@ export function sessionsSearch(
 }
 
 export interface SessionSearch {
-  /** The side panel's tab; absent for the outputs, which open first. */
+  /** The side panel's tab; absent for the one that opens first. */
   readonly tab?: SessionDetailTab;
 }
 
 export function sessionSearch(search: Record<string, unknown>): SessionSearch {
-  return search.tab === "outputs" ||
+  return search.tab === "handoffs" ||
+    search.tab === "outputs" ||
     search.tab === "activity" ||
     search.tab === "info"
     ? { tab: search.tab }
@@ -805,11 +806,10 @@ export function SessionDetailScreen() {
           longAway={longAway}
           phoneHeaderSlot={phoneHeaderSlot}
           viewerUserId={principal?.kind === "user" ? principal.id : undefined}
-          tab={tab ?? "outputs"}
+          tab={tab}
           onTabChange={(next) =>
             void navigate({
-              search: ({ tab: _, ...rest }) =>
-                next === "outputs" ? rest : { ...rest, tab: next },
+              search: (rest) => ({ ...rest, tab: next }),
               replace: true,
             })
           }

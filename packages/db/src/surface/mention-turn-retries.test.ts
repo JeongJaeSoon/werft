@@ -570,13 +570,38 @@ test("a mention refused with too little of the budget left is told so in its thr
   await hear(false);
   expect(await tell()).toEqual(
     line(
-      "What is left of this agent's budget for this month is too little, so the model was not called. Ask a workspace admin to raise its monthly budget",
+      expect.stringMatching(
+        /^This agent has a little of this month's budget left, but too little for one call, so the model was not called\. It lifts on \d{4}-\d{2}-01 \(UTC\), or sooner when a workspace admin raises the monthly budget$/,
+      ),
     ),
   );
   expect(await tell("guest")).toEqual(noReason);
   expect(await tell("unlinked")).toEqual(noReason);
   await hear(true);
   expect(await tell()).toEqual(noReason);
+});
+
+test("a mention refused for what other work holds is told so, and no reason to a guest or where the channel is shared", async () => {
+  const { retries, connect, hear, refused, told } = await refusedMentions();
+  const tell = async (kind?: "guest") => {
+    const turn = await refused("budget", kind);
+    await client.query(
+      "UPDATE conversation_turn_permits SET refused_budget_held = true WHERE turn_id = $1",
+      [turn],
+    );
+    expect(await retries.tell(turn, "budget")).toBe("enqueued");
+    return (await told()).at(-1)?.text;
+  };
+  const untold = SLACK_NOTICE_MESSAGES.en.budgetUntold;
+  await connect();
+  expect(await tell()).toBe(untold);
+  await hear(false);
+  expect(await tell()).toBe(
+    "Other work this agent is doing is holding what is left of its budget for this month, so the model could not be called. Try again once that work ends",
+  );
+  expect(await tell("guest")).toBe(untold);
+  await hear(true);
+  expect(await tell()).toBe(untold);
 });
 
 test("a mention refused with the budget used up says whose limit only to a member in a channel the workspace alone reads", async () => {
@@ -1291,6 +1316,20 @@ test("a mention's try its writer never queued is told once, as its one line, to 
       dedupe_key: conversationReplyDedupeKey(lost),
       text: SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE].mentionUnfinished,
     },
+  ]);
+
+  // Of the two, only the line that says the agent is stopped goes under a stop.
+  const paused = await unqueued();
+  expect(await retries.tell(paused, "agent_inactive")).toBe("enqueued");
+  const marks = await client.query(
+    `SELECT conversation_turn_id AS turn, body ->> 'under_stop' AS mark
+     FROM slack_outbox WHERE conversation_turn_id = ANY($1::uuid[])
+     ORDER BY mark NULLS LAST`,
+    [[lost, paused]],
+  );
+  expect(marks.rows).toEqual([
+    { turn: paused, mark: "only" },
+    { turn: lost, mark: null },
   ]);
 
   await client.query(

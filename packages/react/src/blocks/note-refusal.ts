@@ -5,7 +5,7 @@ import type { ApiError } from "@werft-ai/client";
 const NOTE_REFUSALS = {
   BAD_REQUEST: ["answer_too_long"],
   REQUEST_STALE: ["source_edited", "writer_unnamed"],
-  FORBIDDEN: ["member_approval_only"],
+  FORBIDDEN: ["member_approval_only", "code_channel_only"],
 } as const;
 
 export function reasonCode({ details }: ApiError) {

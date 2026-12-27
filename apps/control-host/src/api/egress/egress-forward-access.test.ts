@@ -223,7 +223,7 @@ async function connected(sessionId: string, secretKey: SecretKey) {
       hosts: [{ host: "keys.example.com" }],
       fields: [{ field_no: 1, env_name: "DEMO_TOKEN", placement: "bearer" }],
     },
-    { methods: null, pathPatterns: [] },
+    { methods: null, pathPatterns: [], followsAllowed: false },
   );
   if (!("saved" in made)) throw new Error(made.refused);
   // Ends in no hex digit, so a search for its last four cannot hit an id.

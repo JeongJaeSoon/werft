@@ -69,6 +69,12 @@ const ROWS: [path: string, accepted: string][] = [
     "ci_core site helm ui_pack compose_scenes web otel",
   ],
   ["changelog.d/.md", "ci_core site helm ui_pack compose_scenes web otel"],
+  // An upgrade note is one too, while it exists.
+  [
+    "apps/docs/content/upgrade.d/94S-1/upgrade-compose.mdx",
+    "doc fragment site",
+  ],
+  ["apps/docs/content/upgrade.d/94S-2/upgrade-compose.mdx", "site"],
   // What the kind install builds or runs: a pull request runs k8s-smoke.
   ["deploy/kind/up.sh", "k8s"],
   ["deploy/kind/smoke.sh", "k8s"],
@@ -209,6 +215,9 @@ function classify(paths: string[]) {
   mkdirSync(join(cwd, "changelog.d/a"), { recursive: true });
   for (const file of ["94S-1.md", "94S-1.txt", "a/94S-1.md", ".md"])
     writeFileSync(join(cwd, "changelog.d", file), "");
+  const note = join(cwd, "apps/docs/content/upgrade.d/94S-1");
+  mkdirSync(note, { recursive: true });
+  writeFileSync(join(note, "upgrade-compose.mdx"), "");
   const loop = FUNCTIONS.map(
     (name) => `is_${name}_path "$p" && printf ' %s' ${name};`,
   ).join(" ");

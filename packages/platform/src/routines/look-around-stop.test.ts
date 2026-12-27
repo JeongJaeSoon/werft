@@ -21,6 +21,7 @@ function routineOf(): RoutineRecord {
     createdByUserId: crypto.randomUUID(),
     name: "Look around",
     instructions: "Look around the repository.",
+    foundBySearch: null,
     schedule: { kind: "daily", time },
     timeZone,
     installationId: crypto.randomUUID(),

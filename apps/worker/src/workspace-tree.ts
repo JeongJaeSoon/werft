@@ -35,11 +35,19 @@ export async function removeTree(path: string | Buffer): Promise<void> {
 }
 
 /** Gives the owner back every directory under `path`; a link is not entered. */
-async function openDirectories(path: string | Buffer): Promise<void> {
+export async function openDirectories(path: string | Buffer): Promise<void> {
   const found = await lstat(path);
   if (!found.isDirectory()) return;
-  await chmod(path, found.mode | 0o700);
-  for (const entry of await entriesIn(path)) await openDirectories(entry.path);
+  if ((found.mode & 0o700) !== 0o700) await chmod(path, found.mode | 0o700);
+  // With the types, so that a module cache's files are not each looked at. Bun
+  // has no types with byte names, which only a name that is not UTF-8 needs.
+  const typed = await readdir(path, { withFileTypes: true });
+  const directories = typed.some(({ name }) => name.includes("\uFFFD"))
+    ? (await entriesIn(path)).map((entry) => entry.path)
+    : typed
+        .filter((entry) => entry.isDirectory())
+        .map(({ name }) => childOf(path, Buffer.from(name)));
+  for (const directory of directories) await openDirectories(directory);
 }
 
 /** Whether `error` is the volume running out, from Node or from git's own words. */

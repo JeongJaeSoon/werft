@@ -85,6 +85,8 @@ curl -sS "$API/v1/sessions/$TID/turns/1" -H "Authorization: Bearer $KEY" | jq '{
 
 ## 복구 결정
 
+세션 상세에 `continues_from_save`가 있으면 복구 결정이 필요 없다. 사람이 다음 말을 보내면 [마지막 checkpoint에서 이어 간다](/sessions/lifecycle#turn-states). 에이전트 키만 쓰는 세션이나, 이어 갈 checkpoint가 없는 세션에 아래 결정을 쓴다.
+
 `outcome_unknown`은 성공도 실패도 아니므로, 외부 효과를 확인한 사람이 `sessions:recover` scope로 아래 다섯 결정 중 하나를 제출한다.
 
 | 결정 | 동작 |

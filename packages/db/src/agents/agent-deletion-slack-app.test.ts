@@ -5,12 +5,12 @@ import { SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresAgentStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { createPostgresSlackAppStore } from "../surface/slack-apps.ts";
 import { idOf, person } from "../testing/people.ts";
 import { makeFixtureRelease } from "../testing/spec-pins.ts";
-import { createPostgresAgentStore } from "./agents.ts";
 
 const { agentReleases, agents, secretValues, slackAppCleanups, slackApps } =
   schema;

@@ -35,6 +35,8 @@ export const SESSION_TABLES_ON_PURGE = {
   checkpoint_outputs: "purge",
   checkpoint_restore_check: "purge",
   checkpoints: "purge",
+  // Where the work went on in Slack, no text, like its links.
+  code_channels: "keep",
   control_intents: "purge",
   conversation_engagements: "keep",
   // Who asked to have it hidden and what became of it: ids and times.
@@ -46,6 +48,8 @@ export const SESSION_TABLES_ON_PURGE = {
   conversation_turn_sessions: "keep",
   executions: "purge",
   github_workflow_dispatches: "keep",
+  // No text; it is what the line in Slack loses the session's words by.
+  handoff_lines: "keep",
   // That it is hidden stays true of what the purge leaves.
   hidden_conversations: "keep",
   hidden_sessions: "keep",
@@ -89,6 +93,7 @@ export const SESSION_TABLES_ON_PURGE = {
   session_forks: "keep",
   session_links: "keep",
   session_model_usage: "keep",
+  session_opened_files: "purge",
   session_outcomes: "keep",
   session_pre_metering_cost: "keep",
   session_progress_notes: "purge",
@@ -96,6 +101,7 @@ export const SESSION_TABLES_ON_PURGE = {
   session_repository_attachments: "purge",
   session_repository_commands: "purge",
   session_repository_pins: "purge",
+  session_sent_files: "purge",
   session_share_targets: "purge",
   session_shares: "purge",
   session_stops: "purge",

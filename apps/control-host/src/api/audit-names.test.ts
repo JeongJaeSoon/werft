@@ -60,6 +60,7 @@ const keyReceipts = {
 };
 const connectionReceipts = {
   create_api_connection: randomUUID(),
+  update_api_connection: randomUUID(),
   set_api_connection_key: randomUUID(),
   delete_api_connection: randomUUID(),
 };

@@ -6,6 +6,7 @@ import {
   type Routine,
   type RoutineDetail,
   SESSION_SCOPE_VALUES,
+  scopesForRole,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
@@ -13,6 +14,7 @@ import {
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
   createPostgresAgentGitHubStore,
+  createPostgresAgentStore,
   createPostgresAgentWorkspaceMcpStore,
   createPostgresDecisionLog,
   createPostgresRoutineStore,
@@ -26,6 +28,7 @@ import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
+  callerFor,
   createAuthorizationPolicy,
   createRoutineService,
   type RoutineRunBlock,
@@ -351,6 +354,74 @@ describe("routines, with the real stores and policy", () => {
         detail.routine.state,
         detail.runs.map((run) => [run.manual, run.state]),
       ]).toEqual(["paused", [[true, "ended"]]]);
+    });
+
+    // Last: it deletes the agent the tests above use.
+    test("a deleted agent's routine is turned on, run and edited by no one: who could have is told why, everyone else and every read finds none", async () => {
+      const routine = await madeIn();
+      const left = await madeIn();
+      const paused = `/v1/routines/${left.id}`;
+      await send("POST", `${paused}/pause`, signedIn("admin", adminId));
+      const removed = await createPostgresAgentStore(db).archive({
+        principal: callerFor(
+          {
+            kind: "user",
+            id: adminId,
+            workspace_id: workspaceId,
+            role: "admin",
+            scopes: [...scopesForRole("admin")],
+          },
+          { kind: "web" },
+          crypto.randomUUID(),
+        ),
+        workspaceId,
+        agentId,
+        deletedBy: adminId,
+      });
+      expect(removed.outcome).toBe("archived");
+      // As a release that ended none left it.
+      await pool.query(
+        "UPDATE routines SET state = 'paused', paused_reason = 'person', next_run_at = now() + interval '1 day' WHERE id = $1",
+        [left.id],
+      );
+      const tried: Record<string, unknown[]> = {};
+      for (const [name, who] of [
+        ["admin", signedIn("admin", adminId)],
+        ["another member", signedIn("member", memberId)],
+      ] as const) {
+        for (const [state, one] of [
+          ["ended", routine],
+          ["paused", left],
+        ] as const) {
+          const path = `/v1/routines/${one.id}`;
+          tried[`${name}, ${state}`] = await Promise.all(
+            [
+              send("POST", `${path}/resume`, who),
+              send("POST", `${path}/run`, who),
+              send("PUT", path, who, edited(one)),
+              send("PUT", `${path}/instructions`, who, {
+                instructions: "go on",
+              }),
+              app.request(path, { headers: who }),
+              app.request(`/v1/agents/${agentId}/routines`, { headers: who }),
+            ].map(async (response) => answered(await response)),
+          );
+        }
+      }
+      const told = Array(4).fill("403 agent_deleted");
+      const unseen = Array(2).fill("404 NOT_FOUND");
+      const none = Array(6).fill("404 NOT_FOUND");
+      expect(tried).toEqual({
+        "admin, ended": [...told, ...unseen],
+        "admin, paused": [...told, ...unseen],
+        "another member, ended": none,
+        "another member, paused": none,
+      });
+      const { rows } = await pool.query(
+        "SELECT state FROM routines WHERE state = 'on' AND agent_id = $1",
+        [agentId],
+      );
+      expect(rows).toEqual([]);
     });
   });
 });

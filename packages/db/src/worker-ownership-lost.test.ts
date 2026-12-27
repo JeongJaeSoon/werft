@@ -330,6 +330,12 @@ describe("a running turn whose execution is seen gone: the worker's word x its l
 
       const after = await stateOf(worker.sessionId);
       expect(after.turns).toEqual([row.turn]);
+      expect(
+        await db
+          .select({ code: turns.errorCode })
+          .from(turns)
+          .where(eq(turns.sessionId, worker.sessionId)),
+      ).toEqual([{ code: row.receipt.code }]);
       expect(after.session).toEqual(row.session);
       expect(after.receipts).toEqual([row.receipt]);
       expect(after.attempt).toEqual(row.attempt);

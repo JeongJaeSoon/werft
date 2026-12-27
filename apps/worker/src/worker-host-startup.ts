@@ -30,7 +30,12 @@ import {
   STARTED_OVER_DAMAGED_INPUT_LINE,
   STARTED_OVER_INPUT_LINE,
 } from "./unrestored-input.ts";
-import type { Stop, WorkerHostOptions } from "./worker-host-types.ts";
+import { settledWithin } from "./waits.ts";
+import {
+  PACKAGE_RELEASE_MS,
+  type Stop,
+  type WorkerHostOptions,
+} from "./worker-host-types.ts";
 import { AttachLimitError } from "./workspace.ts";
 import {
   absentServersInputLine,
@@ -48,6 +53,7 @@ export type WorkerStartupDeps = {
   readonly scope: WorkerScope;
   readonly stopping: Stop | undefined;
   untilStopped<T>(work: Promise<T>): Promise<T | undefined>;
+  withinGrace(ms: number): number;
   withRetry<T>(call: () => Promise<T>, giveUp?: () => boolean): Promise<T>;
 };
 
@@ -339,9 +345,35 @@ export class WorkerStartup {
   ): Promise<RuntimeResumePlan | undefined> {
     const began = performance.now();
     const plan = await this.prepareWorkspace(claim);
+    if (plan !== undefined) {
+      // Without it they stay in HOME, where a large install may not fit.
+      await this.deps.options.packageDirectories?.().catch((error: unknown) =>
+        this.deps.logger.warn("worker.package_directories.not_placed", {
+          reason: describe(error),
+        }),
+      );
+    }
     const at = performance.now();
     this.workspaceDone = { at, ms: at - began };
     return plan;
+  }
+
+  /**
+   * The way out's counterpart of `startUp`'s package directories. Neither a
+   * failure nor a volume that never answers keeps the session from its release.
+   */
+  async releasePackageDirectories(): Promise<void> {
+    const warn = (reason: string) =>
+      this.deps.logger.warn("worker.package_directories.not_released", {
+        reason,
+      });
+    const releasing = this.deps.options
+      .releasePackageDirectories?.()
+      .catch((error: unknown) => warn(describe(error)));
+    const within = this.deps.withinGrace(PACKAGE_RELEASE_MS);
+    if (!(await settledWithin(Promise.resolve(releasing), within))) {
+      warn(`Not done within ${Math.round(within)} ms`);
+    }
   }
 
   private async prepareWorkspace(

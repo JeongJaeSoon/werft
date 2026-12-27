@@ -114,7 +114,10 @@ import {
   launchSession,
   stopSession,
 } from "@werft-ai/db/testing/launches";
-import { withGuestUseOpen } from "@werft-ai/db/testing/linked-slack";
+import {
+  allowGuests,
+  withGuestUseOpen,
+} from "@werft-ai/db/testing/linked-slack";
 import { claimLaunch, settleSession } from "@werft-ai/db/testing/sessions";
 import { issueTurnPermit } from "@werft-ai/db/testing/turn-permit";
 import { armedWait, type WaitWorld } from "@werft-ai/db/testing/waits";
@@ -1133,7 +1136,38 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
     const [session] = await sessionsOf(fixture);
     const files = createPostgresSessionFiles(db);
     expect(await files.kept(session?.id ?? "")).toEqual(new Set());
-    expect(await files.reader(session?.id ?? "", "F1")).toBeNull();
+    expect((await files.reader(session?.id ?? "", "F1"))?.held).not.toBeNull();
+  });
+
+  test("[보안] a guest's file comes with their message only where that is read", async () => {
+    const fixture = await agentInSlack();
+    const { handle } = handler();
+    await deliver(fixture, mention("100.000100"));
+    await drain(handle);
+    const [session] = await sessionsOf(fixture);
+    const kept = () => createPostgresSessionFiles(db).kept(session?.id ?? "");
+    const theirs = (ts: string, id: string) =>
+      mention(ts, {
+        thread_ts: "100.000100",
+        files: [{ id, name: "plan.xlsx" }],
+      });
+    await allowGuests(db, fixture.workspaceId, true);
+    // The person who linked their account, a guest from here on.
+    slack.users.set(PERSON, { isRestricted: true });
+    try {
+      await deliver(fixture, theirs("100.000200", "F0OFF"));
+      await drain(handle);
+      expect(await turnsOf(session?.id)).toHaveLength(1);
+      expect(await kept()).toEqual(new Set());
+      await withGuestUseOpen(async () => {
+        await deliver(fixture, theirs("100.000300", "F0ON"));
+        await drain(handle);
+      });
+      expect(await turnsOf(session?.id)).toHaveLength(2);
+      expect(await kept()).toEqual(new Set(["F0ON"]));
+    } finally {
+      slack.users.delete(PERSON);
+    }
   });
 
   test("another thread is another session", async () => {
@@ -4313,6 +4347,26 @@ describe.each(ENGINES)(
         expect(await toldAlone()).toEqual([taskShared("100.000100")]);
       },
     );
+
+    // The line of a proposal started in a shared channel asks for a mention.
+    test("with the rollout on, a mention in a shared channel's thread goes into the task open there", async () => {
+      const fixture = await agentInSlack();
+      await deliver(fixture, mention("100.000100"));
+      await drain(handler().handle);
+      await db
+        .update(agents)
+        .set({ conversationRollout: "on" })
+        .where(eq(agents.id, fixture.agentId));
+      slack.channels.set(CHANNEL, { isExtShared: true });
+      await deliver(
+        fixture,
+        mention("100.000200", { thread_ts: "100.000100" }),
+      );
+      await drain(handler().handle);
+      const [session, ...others] = await sessionsOf(fixture);
+      expect(others).toEqual([]);
+      expect(await turnsOf(session?.id)).toHaveLength(2);
+    });
 
     test("no one is told of a task that ended or left its thread before the share, or began after it, nor while Slack does not say", async () => {
       const fixture = await agentInSlack();
@@ -8101,6 +8155,7 @@ describe.each(ENGINES)(
             {
               text: en.threadMovedOn,
               locale: "en",
+              under_stop: "goes",
               link_url: `https://console.example/sessions/${task}`,
             },
           ],
@@ -8130,7 +8185,11 @@ describe.each(ENGINES)(
           [
             "D0OWNER",
             "100.000100",
-            { text: en.threadMovedOnAlone, locale: "en" },
+            {
+              text: en.threadMovedOnAlone,
+              locale: "en",
+              under_stop: "goes",
+            },
           ],
         ]);
       });

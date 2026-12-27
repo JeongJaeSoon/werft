@@ -159,6 +159,7 @@ export async function proposalCardOf(
         sessionId: item.sessionId,
         starterSlackUserId: item.starterSlackUserId,
         startPostTs: item.startPostTs,
+        ...(item.agentDeleted ? { agentDeleted: true } : {}),
       };
 }
 
@@ -225,6 +226,7 @@ async function proposalsOfCard(
     session_id: string | null;
     starter_slack_user_id: string | null;
     start_post_ts: string | null;
+    agent_deleted: boolean;
   }>(
     await db.execute(sql`
       SELECT p.id, p.state, p.started_session_id::text AS session_id,
@@ -235,7 +237,11 @@ async function proposalsOfCard(
             AND la.user_id = p.started_by_user_id
             AND la.provider = 'slack' AND la.status = 'active'
             AND la.external_tenant = si.team_id
-          LIMIT 1) AS starter_slack_user_id
+          LIMIT 1) AS starter_slack_user_id,
+        EXISTS (SELECT 1 FROM routine_proposals rp
+          JOIN routines r ON r.id = rp.routine_id AND r.state = 'ended'
+          JOIN agents a ON a.id = r.agent_id AND a.deleted_at IS NOT NULL
+          WHERE rp.id = p.id) AS agent_deleted
       FROM slack_outbox o
       JOIN LATERAL (
         SELECT tp.id, tp.state, tp.started_session_id, tp.started_by_user_id,
@@ -263,5 +269,6 @@ async function proposalsOfCard(
     sessionId: row.session_id ?? null,
     starterSlackUserId: row.starter_slack_user_id ?? null,
     startPostTs: row.start_post_ts ?? undefined,
+    ...(row.agent_deleted ? { agentDeleted: true } : {}),
   }));
 }

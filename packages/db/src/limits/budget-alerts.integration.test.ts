@@ -11,7 +11,11 @@ import { Pool } from "pg";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { workspaces } from "../schema.ts";
-import { reserveBudgetIn, saveBudgetLimit } from "./budget-accounts.ts";
+import {
+  reserveBudgetIn,
+  saveBudgetLimit,
+  settleBudgetIn,
+} from "./budget-accounts.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
@@ -38,7 +42,7 @@ integration("budget lines under reserves that cross them together", () => {
     await database.drop();
   }, 60_000);
 
-  // An agent of its own per test, its account held at `spent` of a limit of 10.
+  // An agent of its own per test, its account at `spent` of a limit of 10.
   async function agentAt(spent: number) {
     const agentId = randomUUID();
     await saveBudgetLimit(
@@ -47,7 +51,11 @@ integration("budget lines under reserves that cross them together", () => {
       { kind: "agent", agentId },
       { costUsd: 10 },
     );
-    if (spent > 0) await reserve(agentId, spent);
+    const callId = randomUUID();
+    await reserve(agentId, Math.min(spent, 9.9), "user", callId);
+    await db.transaction((tx) =>
+      settleBudgetIn(tx, { callId, actual: { costUsd: spent, tokens: 0 } }),
+    );
     return agentId;
   }
 
@@ -55,10 +63,11 @@ integration("budget lines under reserves that cross them together", () => {
     agentId: string,
     costUsd: number,
     rootKind: BudgetRootKind = "user",
+    callId: string = randomUUID(),
   ) =>
     db.transaction((tx) =>
       reserveBudgetIn(tx, {
-        callId: randomUUID(),
+        callId,
         workspaceId,
         choice: { rootKind, owner: { kind: "agent", agentId } },
         reserve: { costUsd, tokens: 0 },
@@ -68,13 +77,13 @@ integration("budget lines under reserves that cross them together", () => {
 
   const linesOf = async (agentId: string) =>
     (
-      await pool.query<{ line: number }>(
-        `SELECT al.line FROM agent_budget_alerts al
+      await pool.query<{ line: number; short: boolean }>(
+        `SELECT al.line, al.short FROM agent_budget_alerts al
          JOIN budget_accounts ac ON ac.id = al.account_id
          WHERE ac.owner_id = $1 ORDER BY al.line`,
         [agentId],
       )
-    ).rows.map((row) => row.line);
+    ).rows.map(({ line, short }) => (short ? `${line} short` : line));
 
   test("eight reserves that each take the account past 80% keep one 80", async () => {
     const agentId = await agentAt(7.9);
@@ -85,14 +94,17 @@ integration("budget lines under reserves that cross them together", () => {
     expect(await linesOf(agentId)).toEqual([80]);
   });
 
-  test("eight calls refused at the whole limit together keep one 100", async () => {
-    const agentId = await agentAt(9.9);
+  test.each([
+    ["at the whole limit keep one 100", 10, 100],
+    ["for their size keep one 100 short", 9.9, "100 short"],
+  ] as const)("eight calls refused together %s", async (_what, spent, line) => {
+    const agentId = await agentAt(spent);
     const outcomes = await Promise.all(
       Array.from({ length: 8 }, (_, i) =>
         reserve(agentId, 1, i % 2 === 0 ? "user" : "none"),
       ),
     );
     expect(outcomes.every((o) => o.outcome === "refused")).toBe(true);
-    expect(await linesOf(agentId)).toEqual([80, 100]);
+    expect(await linesOf(agentId)).toEqual([80, line]);
   });
 });

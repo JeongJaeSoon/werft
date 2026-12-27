@@ -13,12 +13,16 @@ export const SURFACE_PROGRESS_STOPPED_CODE = "progress_stopped";
  */
 export const LOOK_AROUND_CHANNEL_SHARED_CODE = "look_around_shared_channel";
 export const LOOK_AROUND_SHARING_UNCONFIRMED_CODE = "sharing_unconfirmed";
+/** The same of any other row that goes to no channel shared with another. */
+export const CHANNEL_SHARED_CODE = "channel_shared";
 /**
  * Why a row that is for members alone never went up: a guest or someone of
  * another organization is in its channel, or nobody could say.
  */
 export const OUTSIDERS_PRESENT_CODE = "outsiders_present";
 export const OUTSIDERS_UNCONFIRMED_CODE = "outsiders_unconfirmed";
+/** Why a session's words did not go where someone could not read them. */
+export const CODE_CHANNEL_AUDIENCE_CODE = "code_channel_audience";
 /**
  * A send the channel turned away for its rate limit. Its row waits the time
  * asked, and so does every row of the install that limit covers; the call

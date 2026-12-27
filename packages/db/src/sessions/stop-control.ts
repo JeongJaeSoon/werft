@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { TURN_CODE_CHANNEL_ARCHIVED_REASON } from "@werft-ai/contracts";
 import type {
   SessionStops,
   StopQueuedInput,
@@ -29,14 +31,20 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { requestContextRestart } from "./context-restart.ts";
 import { lockSessionForControl } from "./control-locks.ts";
+import { messageGoesOnFromSave } from "./cut-turn-wait.ts";
 import type { SessionStopParticipation } from "./emergency-stop.ts";
+import type { HandingSessionParticipation } from "./handed-participation.ts";
+import { interruptTurn } from "./interrupt-control.ts";
+import type { ContinuationSources } from "./parked-group.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
+import { insertSystemReceipt } from "./receipt-writes.ts";
 import {
   cancelQueuedInput,
   closeSessionRow,
   resumableFromStopped,
 } from "./recovery-control.ts";
+import { goOnFromSave } from "./saved-point.ts";
 import {
   announceInputWaitEnded,
   inputWaitBefore,
@@ -45,6 +53,7 @@ import {
   settleStatus,
 } from "./session-events.ts";
 import { recordTaskClosedReason } from "./task-fields.ts";
+import { turnInterruptPending } from "./turn-interrupts.ts";
 
 /** Who closed it, on the session_closed event and the status event. */
 export const STOP_BEFORE_START = "stop_before_start";
@@ -130,7 +139,9 @@ export type ContextRestartParticipation = {
 export function createPostgresSessionStops(
   db: Database,
   participation: Pick<SessionStopParticipation, "queuedInputCancelled"> &
-    ContextRestartParticipation & {
+    ContinuationSources &
+    ContextRestartParticipation &
+    HandingSessionParticipation & {
       /** Takes the session's open waits back for a person; how many. */
       waitsTakenBack(
         tx: Database,
@@ -142,6 +153,7 @@ export function createPostgresSessionStops(
   if (
     typeof participation?.queuedInputCancelled !== "function" ||
     typeof participation.contextRestarted !== "function" ||
+    typeof participation.handingSessionStopped !== "function" ||
     typeof participation.waitsTakenBack !== "function"
   ) {
     throw new Error("a stop of a session needs its surface's part");
@@ -227,22 +239,39 @@ export function createPostgresSessionStops(
           return { outcome: "closed" };
         }
         // A restart is a person's call on a session that takes work. One an
-        // operator has to decide on is left to that decision (start_fresh).
+        // operator has to decide on is left to that decision (start_fresh); one
+        // that waits at its last save needs only a person.
+        const fromSave = input.restart
+          ? await messageGoesOnFromSave(tx, sessionId)
+          : null;
         if (
           input.restart &&
-          (session.admissionState === "recovery_required" ||
+          ((session.admissionState === "recovery_required" &&
+            fromSave === null) ||
             (session.admissionState === "stopped" &&
               !(await resumableFromStopped(tx, session))))
         ) {
           return { outcome: "recovery_required" };
         }
         const now = await dbNow(tx);
+        if (fromSave !== null) {
+          await goOnFromSave(tx, fromSave.session, fromSave.point, {
+            waited: fromSave.waited,
+            work: fromSave.work,
+            now,
+            startsOver: true,
+          });
+        }
         const ownInputOf = writer.turnOnly();
         const waitingBefore = await inputWaitBefore(tx, session, now);
         const cancelled = await cancelQueuedInput(tx, {
           sessionId,
           terminalReason:
-            ownInputOf === null ? "stop_requested" : OWN_INPUT_STOPPED_REASON,
+            input.archived !== undefined
+              ? TURN_CODE_CHANNEL_ARCHIVED_REASON
+              : ownInputOf === null
+                ? "stop_requested"
+                : OWN_INPUT_STOPPED_REASON,
           error: {
             code: "CONTROL_SUPERSEDED",
             message: "input cancelled by a stop before it ran",
@@ -256,7 +285,12 @@ export function createPostgresSessionStops(
         const othersWait =
           ownInputOf !== null && (await anyTurnQueued(tx, sessionId));
         const [running] = await tx
-          .select({ sequence: turns.sequence })
+          .select({
+            id: turns.id,
+            sequence: turns.sequence,
+            status: turns.status,
+            attemptId: turns.attemptId,
+          })
           .from(turns)
           .where(
             and(
@@ -279,6 +313,10 @@ export function createPostgresSessionStops(
         if (cancelled.length > 0) {
           await participation.queuedInputCancelled(tx, sessionId);
         }
+        const handedOnStopped = await participation.handingSessionStopped(tx, {
+          sessionId,
+          askedBy: ownInputOf,
+        });
         let restarted: Partial<typeof sessionStops.$inferInsert> = {};
         if (input.restart) {
           restarted = {
@@ -324,9 +362,10 @@ export function createPostgresSessionStops(
           at: now,
         });
         const waits =
-          ownInputOf === null
+          Number(handedOnStopped) +
+          (ownInputOf === null
             ? given + (await participation.waitsTakenBack(tx, sessionId, now))
-            : 0;
+            : 0);
         const result = {
           cancelled: cancelled.length,
           waits,
@@ -343,6 +382,45 @@ export function createPostgresSessionStops(
           othersWait,
           askedBy: input.principal.actor?.userId ?? null,
         });
+        if (input.archived !== undefined) {
+          if (
+            running !== undefined &&
+            running.attemptId !== null &&
+            !(await turnInterruptPending(tx, running.id))
+          ) {
+            await interruptTurn(
+              tx,
+              {
+                session,
+                turn: running,
+                principal: {},
+                ownerId: session.ownerId,
+                actor: null,
+                at: now,
+                reason: TURN_CODE_CHANNEL_ARCHIVED_REASON,
+              },
+              participation,
+            );
+          }
+          await insertSystemReceipt(tx, {
+            id: randomUUID(),
+            requestId: null,
+            ownerId: session.ownerId,
+            operation: "stop_archived_code_channel",
+            targetRef: {
+              session_id: sessionId,
+              turn_id: result.runningTurnId,
+              request_id: null,
+            },
+            status: "succeeded",
+            result: {
+              reason: TURN_CODE_CHANNEL_ARCHIVED_REASON,
+              archived_by_slack_user_id: input.archived.bySlackUserId,
+              cancelled: result.cancelled,
+              waits: result.waits,
+            },
+          });
+        }
         return {
           outcome: "cancelled",
           ...result,

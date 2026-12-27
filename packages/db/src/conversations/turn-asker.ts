@@ -17,8 +17,8 @@ type FollowUpAsker = {
  * Whether the guest setting now keeps the turn from the person who asked for
  * it: as Slack said of them when they asked, else as their linked accounts
  * say. A turn a follow-up woke is asked for by whom the follow-up is for,
- * and one a wait woke by the Werft user it was armed for. False for any other
- * turn no person asked for.
+ * and one a wait or handed work woke by the Werft user it was for. False for
+ * any other turn no person asked for.
  */
 export async function turnClosedToAsker(
   db: Database,

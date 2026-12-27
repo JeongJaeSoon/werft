@@ -100,6 +100,7 @@ export async function agentOwnConnections(
         })),
       methods: connection.methods,
       path_patterns: connection.pathPatterns,
+      follows_allowed: connection.followsAllowed,
       updated_at: (key?.setAt ?? connection.createdAt).toISOString(),
       updated_by: key ? key.setByUserId : connection.createdByUserId,
     })),

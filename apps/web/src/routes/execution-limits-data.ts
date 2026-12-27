@@ -98,7 +98,6 @@ export const LIMITS = {
     rule: number("seconds", 1, WEEK_SEC),
   },
   yield: { key: "turn_yield_enabled", rule: { kind: "switch" } },
-  workspaceReuse: { key: "workspace_reuse", rule: { kind: "switch" } },
   stopped: {
     key: "workspace_stopped_ttl_sec",
     env: "EXECUTION_WORKSPACE_STOPPED_TTL_SEC",
@@ -195,16 +194,6 @@ export const LIMITS = {
     env: "SSE_REPLAY_MAX_BYTES",
     rule: number("bytes", 1, 16 * MB),
   },
-  contentMode: {
-    key: "trace_content_mode",
-    env: "TRACE_CONTENT_MODE",
-    rule: { kind: "choice", values: ["full", "metadata"] },
-  },
-  contentBytes: {
-    key: "trace_content_bytes",
-    env: "TRACE_CONTENT_MAX_BYTES",
-    rule: number("bytes", 1, MB),
-  },
   ingestRequestBytes: {
     key: "trace_ingest_request_bytes",
     env: "TRACE_INGEST_MAX_REQUEST_BYTES",
@@ -213,11 +202,6 @@ export const LIMITS = {
   ingestMinuteBytes: {
     key: "trace_ingest_bytes_per_minute",
     env: "TRACE_INGEST_MAX_BYTES_PER_MIN",
-    rule: number("bytes", 1, 1024 * MB),
-  },
-  traceBytes: {
-    key: "trace_bytes_per_trace",
-    env: "TRACE_MAX_BYTES_PER_TRACE",
     rule: number("bytes", 1, 1024 * MB),
   },
 } as const satisfies Record<
@@ -245,7 +229,6 @@ export const SECTION_ROWS = {
   cost: ["cost", "tokens", "budgetTimeZone"],
   share: ["share", "warmSeats", "hold", "longTurn", "yield"],
   keep: [
-    "workspaceReuse",
     "stopped",
     "paused",
     "detached",
@@ -268,13 +251,7 @@ export const SECTION_ROWS = {
     "redirects",
     "replayBytes",
   ],
-  trace: [
-    "contentMode",
-    "contentBytes",
-    "ingestRequestBytes",
-    "ingestMinuteBytes",
-    "traceBytes",
-  ],
+  trace: ["ingestRequestBytes", "ingestMinuteBytes"],
 } as const satisfies Record<string, readonly LimitName[]>;
 
 /** What is typed or chosen in a row's dialog. */

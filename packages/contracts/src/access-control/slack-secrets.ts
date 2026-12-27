@@ -12,6 +12,8 @@ export const SECRET_PURPOSE_VALUES = [
   "slack_signing_secret",
   "slack_client_secret",
   "slack_bot_token",
+  // A deleted agent's bot token, kept minutes for its routine cards alone.
+  "slack_card_token",
   "github_app_private_key",
   "github_oauth_client_secret",
   "github_app_webhook_secret",
@@ -29,8 +31,10 @@ export const SECRET_PURPOSE_VALUES = [
   "mcp_bearer_token",
   // One key field of an API connection, at one level.
   "api_connection_key",
+  // What the server's monitoring data is sent with.
+  "monitoring_credential",
 ] as const;
-export const secretPurposeSchema = z.enum(SECRET_PURPOSE_VALUES);
+export type SecretPurpose = (typeof SECRET_PURPOSE_VALUES)[number];
 
 export const SECRET_VALUE_MIN_LENGTH = 8;
 export const SECRET_VALUE_MAX_LENGTH = 4096;
@@ -67,7 +71,6 @@ export const deleteSlackSecretResponseSchema = z
   .object({ receipt_id: receiptIdSchema })
   .strict();
 
-export type SecretPurpose = z.infer<typeof secretPurposeSchema>;
 export type SlackSecretSummary = z.infer<typeof slackSecretSummarySchema>;
 export type PutSlackSecretResponse = z.infer<
   typeof putSlackSecretResponseSchema

@@ -4,6 +4,7 @@ import {
   type ConversationTopicId,
   type EngagementKind,
   formatSurfaceRef,
+  isChannelThread,
   messageTextSchema,
   RESTRICTED_BY_ADMIN_REASON,
   type SlackMessageRef,
@@ -26,7 +27,7 @@ import type {
   SurfaceBindingLookup,
   SurfaceInboundClaim,
   SurfaceInboundFollower,
-  TaskReplyRoute,
+  TakenReplyRoute,
 } from "@werft-ai/platform";
 import {
   type Caller,
@@ -88,7 +89,7 @@ import {
   leftToBots,
 } from "./slack-post-facts.ts";
 import {
-  filesOfOurs,
+  filesFrom,
   type SlackPostFile,
   withoutFileNames,
 } from "./slack-post-files.ts";
@@ -115,8 +116,9 @@ import {
   callerLimitedNotice,
   githubConnectNotice,
   releaseNotice,
+  sessionRefusedNotice,
 } from "./slack-start-refusals.ts";
-import { stopThreadWork } from "./slack-stop-request.ts";
+import { stopThreadWork, stopWordOf } from "./slack-stop-request.ts";
 import {
   heldOf,
   heldReplyPosts,
@@ -148,9 +150,6 @@ import {
   unheardMentionNotice,
 } from "./slack-thread-day-lines.ts";
 import { judgeThreadReply } from "./slack-thread-shadow.ts";
-
-/** The route of a reply a work's turn takes. */
-type TakenRoute = Exclude<TaskReplyRoute, { stopped: unknown }>;
 
 class SlackLeaseLost extends Error {
   constructor() {
@@ -522,7 +521,7 @@ export function createSlackSessionHandler(
         Awaited<ReturnType<typeof followerReply>>,
         null | "deleted"
       > & {
-        route: TakenRoute;
+        route: TakenReplyRoute;
       })[] = [];
       const place = await channelPlace();
       if (place.rollout !== "on") return taken;
@@ -591,7 +590,7 @@ export function createSlackSessionHandler(
     const leadOf = async (
       posts: (Omit<BatchPost, "role" | "requester" | "files"> & {
         files: SlackPostFile[] | undefined;
-        route: TakenRoute;
+        route: TakenReplyRoute;
         raw: unknown;
       })[],
       linkId: string,
@@ -662,7 +661,7 @@ export function createSlackSessionHandler(
           requester,
           inboundEventId: post.inboundEventId,
           ...(kind === undefined ? {} : { kind }),
-          ...filesOfOurs(post.files, kind),
+          ...filesFrom(post.files, kind),
           raw: post.raw,
         });
       }
@@ -1282,7 +1281,7 @@ export function createSlackSessionHandler(
         });
         if (unheard !== null) break;
         let role: BatchPost["role"] = "context";
-        let files: ReturnType<typeof filesOfOurs> = {};
+        let files: ReturnType<typeof filesFrom> = {};
         if (mentioned) {
           const user = await deps.slack.userInfo(botToken, next.user);
           const decided = await authorizeSlackInput(deps, {
@@ -1314,10 +1313,7 @@ export function createSlackSessionHandler(
             decided.actorUserId !== null
           ) {
             role = "request";
-            files = filesOfOurs(
-              next.files,
-              slackUserKindOf(user, claim.teamId),
-            );
+            files = filesFrom(next.files, slackUserKindOf(user, claim.teamId));
           }
         }
         const post = { ts: next.ts, slackUserId: next.user, text, role };
@@ -1886,35 +1882,24 @@ export function createSlackSessionHandler(
         await followKind("private_channel");
       }
     }
-    // A stop word alone whose stop was made in work this thread has closed
-    // since: the post read again, by its other event or by a retry of the
-    // pass that lost its lease after the stop. It is done, whatever the
-    // thread holds now: taken on, it would be held for judgment, a mention
-    // of the thread, or a stop of the work opened there since. Only once the
-    // channel's kind is judged, so the post still sends a binding to
-    // approval. A new stop word is another post, under another key.
-    let madeBefore: Promise<boolean> | undefined;
-    const stopMadeBefore = () => {
-      madeBefore ??=
+    const stopWord = stopWordOf(deps, {
+      alone:
         !fromBot &&
-        isStopRequest(withoutBotMention(event.text, agent.botUserId))
-          ? deps.sessionLinks
-              .closedSessions(agent.installationId, surfaceRef)
-              .then((sessionIds) =>
-                deps.stops.stoppedBefore(sessionIds, {
-                  idempotencyKey: stopKey,
-                }),
-              )
-          : Promise.resolve(false);
-      return madeBefore;
-    };
-    // An event that says its channel's kind, judged just above, ends here;
-    // so does an unmentioned one headed for the judgment buffer, which never
-    // asks Slack. Any other waits until Slack has said the kind.
+        isStopRequest(withoutBotMention(event.text, agent.botUserId)),
+      here,
+      surfaceRef,
+      ts: event.ts,
+      slackUserId: event.user,
+      stopKey,
+    });
+    // Only once the channel's kind is judged, so the post still sends a
+    // binding to approval. An event that says its channel's kind, judged just
+    // above, ends here; so does an unmentioned one headed for the judgment
+    // buffer, which never asks Slack. Any other waits until Slack has said it.
     if (
       (event.channel_type !== undefined ||
         (event.type === "message" && found === null && !mentioned)) &&
-      (await stopMadeBefore())
+      (await stopWord.madeBefore())
     ) {
       deps.logger.info("Slack stop request already made; its work closed", ids);
       return;
@@ -1923,6 +1908,13 @@ export function createSlackSessionHandler(
       fromBot &&
       (dm || !mentioned || !agent.allowedBotUserIds.includes(event.user))
     ) {
+      return;
+    }
+    // Mentioned or not. Work of the thread itself hears the word below, and
+    // its own line is the one said here.
+    const handedOnStopped = await stopWord.stopHandedOn();
+    if (handedOnStopped && found === null) {
+      deps.logger.info("Slack stop request ended work handed on", ids);
       return;
     }
     // A person's reply in a thread bound to work, mentioned or not: once the
@@ -1935,6 +1927,7 @@ export function createSlackSessionHandler(
       !fromBot &&
       event.thread_ts !== undefined &&
       event.thread_ts !== event.ts &&
+      !isChannelThread(event.thread_ts) && // All said there is to the work.
       // An emoji asks outright, with no words for M1 to judge, which judged
       // an answer already.
       aboutNothing
@@ -2214,7 +2207,7 @@ export function createSlackSessionHandler(
     }
     // A post that named no channel kind (an app_mention, a mentioned message,
     // a reply in a thread with an open link): done once Slack has said it.
-    if (await stopMadeBefore()) {
+    if (await stopWord.madeBefore()) {
       deps.logger.info("Slack stop request already made; its work closed", ids);
       return;
     }
@@ -2398,7 +2391,7 @@ export function createSlackSessionHandler(
     await unmuteOnRequest(deps, { ...asked, ...by });
     const files = fromBot
       ? {}
-      : filesOfOurs(event.files, slackUserKindOf(user, claim.teamId));
+      : filesFrom(event.files, slackUserKindOf(user, claim.teamId));
     // What the emoji is on, or the request an answer goes on, goes with the
     // ask, as read under its writer.
     const about = slackPostsAbout(event);
@@ -2416,7 +2409,7 @@ export function createSlackSessionHandler(
         { ...own, ...files },
         ...posts.map(({ files, ...post }) => ({
           ...post,
-          ...filesOfOurs(
+          ...filesFrom(
             files,
             standings.find((author) => author.id === post.slackUserId)
               ?.standing,
@@ -2507,6 +2500,7 @@ export function createSlackSessionHandler(
         stopKey,
         attempts: claim.attempts,
         ids,
+        handedOnStopped,
         told: () => {
           if (addressed !== undefined) addressed.told = true;
         },
@@ -2882,7 +2876,7 @@ export function createSlackSessionHandler(
         }
         throw new SlackInboundDropped("storage_limit_exceeded");
       } else {
-        await notice(error.code, { message: "failed" });
+        await notice(error.code, sessionRefusedNotice(error.code));
       }
       return;
     }
@@ -2923,7 +2917,7 @@ export function createSlackSessionHandler(
           deps.logger.warn("Slack failed input not told", {
             id: claim.id,
             event_id: claim.eventId,
-            error: told instanceof Error ? told.message : String(told),
+            error: told,
           }),
         );
       }

@@ -6,7 +6,7 @@ import {
 } from "@werft-ai/contracts";
 import type { WerftStatusFacts, WerftStatusStore } from "@werft-ai/platform";
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
-import { channelKindOf } from "../../access-control/index.ts";
+import { channelKindOf, readScope } from "../../access-control/index.ts";
 import { githubPolicyColumns, githubPolicyOfRow } from "../../github/index.ts";
 import type { Database } from "../../queries.ts";
 import {
@@ -18,7 +18,6 @@ import {
   conversations,
   githubApps,
   githubInstallationSnapshots,
-  sessionShares,
   sessions,
   slackApps,
   slackInstallations,
@@ -54,7 +53,7 @@ export function createPostgresWerftStatusStore(db: Database): WerftStatusStore {
           replyKind: conversations.kind,
           replyConversationId: conversations.id,
           replyPerson: conversations.personUserId,
-          shareScope: sessionShares.scope,
+          shareScope: sql<string>`${readScope(sql`${sessions}`)}`,
           ...githubPolicyColumns,
         })
         .from(sessions)
@@ -70,7 +69,6 @@ export function createPostgresWerftStatusStore(db: Database): WerftStatusStore {
           conversations,
           eq(conversations.id, sessions.parentConversationId),
         )
-        .leftJoin(sessionShares, eq(sessionShares.sessionId, sessions.id))
         .where(eq(sessions.id, call.sessionId))
         .limit(1);
       if (!session || session.agentReleaseId === null) return null;
@@ -147,13 +145,12 @@ function replyToOf(row: {
   replyKind: string | null;
   replyConversationId: string | null;
   replyPerson: string | null;
-  shareScope: string | null;
+  shareScope: string;
 }): WerftStatusFacts["replyTo"] {
   if (row.replyKind === "channel" && row.replyConversationId !== null) {
     return { kind: "channel", conversationId: row.replyConversationId };
   }
   if (row.replyKind === "dm" && row.replyPerson !== null) {
-    // No share row reads as workspace, as sessionVisibleTo has it.
     return {
       kind: "dm",
       personUserId: row.replyPerson,

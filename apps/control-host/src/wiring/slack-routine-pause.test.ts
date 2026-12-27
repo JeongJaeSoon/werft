@@ -20,6 +20,7 @@ beforeEach(async () => {
     slackAppId: "app",
     teamId: "T1",
     slackUserId: "U1",
+    threadTs: "1700000000.000100",
     messageTs: "1700000000.000100",
   };
   // The agent and install a routine names are not what is under test.
@@ -44,6 +45,8 @@ afterEach(async () => {
 const pauser = (deps: Partial<Parameters<typeof slackRoutinePauser>[0]> = {}) =>
   slackRoutinePauser({
     db: drizzle(client) as unknown as Database,
+    // The app has none to ask Slack with, so nobody is confirmed.
+    secrets: () => ({ get: async () => null }) as never,
     ...deps,
   } as Parameters<typeof slackRoutinePauser>[0]);
 
@@ -82,7 +85,6 @@ test("[Turn back on] is answered from the routine and its presser's link before 
   const from = (subject: { status: string; workspaceId?: string }) =>
     pauser({
       links: { resolveLinkedSubject: async () => subject as LinkedSubject },
-      secrets: () => ({ get: async () => null }) as never,
     }).resume(pressed);
   const { workspaceId } = pressed;
   expect(await from({ status: "unlinked" })).toBe("unlinked");

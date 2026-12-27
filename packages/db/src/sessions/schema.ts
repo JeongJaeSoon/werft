@@ -28,6 +28,7 @@ import {
   TOOL_AUDIT_SOURCE_VALUES,
   USAGE_TOOL_CALL_OUTCOME_VALUES,
 } from "@werft-ai/contracts";
+import type { ErrorCode } from "@werft-ai/contracts/errors";
 import type {
   QueueOwnerKey,
   QueueSourceKey,
@@ -75,6 +76,7 @@ import {
   type PrependSkipReason,
 } from "./prepend-skip-reasons.ts";
 import { sessionRestoreColumns } from "./restore-columns.ts";
+import { beganFromColumns } from "./schema-began-from.ts";
 import { attempts } from "./schema-executions.ts";
 import { sessionStopMarkerColumns } from "./schema-stop-markers.ts";
 import { sessionWorkspaceColumns } from "./workspace-columns.ts";
@@ -240,12 +242,7 @@ export const sessions = pgTable(
       "checkpoint_collection_settled_at",
       { withTimezone: true },
     ),
-    // The session and the checkpoint revision this session's first checkpoint
-    // was copied from (session_forks); both null on every other session.
-    // Written with the row and never changed. No foreign key: the record
-    // outlives what the source keeps.
-    forkedFromSessionId: uuid("forked_from_session_id"),
-    forkedFromRevision: integer("forked_from_revision"),
+    ...beganFromColumns,
     podId: text("pod_id"),
     pinned: boolean().notNull().default(false),
     lastTurnAt: timestamp("last_turn_at", { withTimezone: true }),
@@ -584,6 +581,9 @@ export const turns = pgTable(
     attemptId: text("attempt_id"),
     deliveryStartedAt: timestamp("delivery_started_at", { withTimezone: true }),
     terminalReason: text("terminal_reason"),
+    // Written with `failed`: null for any other status, a failure the error
+    // table has no code of, and one written before the column.
+    errorCode: text("error_code").$type<ErrorCode>(),
     outcomeUnknown: boolean("outcome_unknown").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -630,6 +630,10 @@ export const turns = pgTable(
     // and decides the same. Null when no cut-off turn came right before.
     prependedTurn: integer("prepended_turn"),
     prependSkipReason: text("prepend_skip_reason").$type<PrependSkipReason>(),
+    // The turn whose work this one goes on with, by its sequence, at the first
+    // of them: what is said now goes where that one was asked. Null for a
+    // turn that began work of its own, and on turns from before the column.
+    askedSequence: integer("asked_sequence"),
     // When the control plane stored the turn's first answer text, on its own
     // clock (first-reply.ts); written once. Null when no answer came, and on
     // turns from before the column.

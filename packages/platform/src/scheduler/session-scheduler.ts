@@ -18,7 +18,6 @@ import {
 } from "./options.ts";
 import { reconcileNetworks, terminateOrphans } from "./orphans.ts";
 import {
-  messageOf,
   type PassContext,
   PassStarts,
   refOf,
@@ -154,7 +153,7 @@ async function planBeforePass(options: SchedulerOptions): Promise<Planning> {
     };
   } catch (error) {
     options.logger.error("Launch plans not written", {
-      error: messageOf(error),
+      error,
     });
     return { launchPlansHeld: [], launchPlansWritten: [], planFailed: true };
   }
@@ -498,7 +497,7 @@ async function pass(
   try {
     await store.recordQueueSample(options.slotLimit);
   } catch (error) {
-    logger.warn("Queue sample not recorded", { error: messageOf(error) });
+    logger.warn("Queue sample not recorded", { error });
   }
   const durationMs = Math.max(0, now().getTime() - startedAt);
   // A failure outranks `more`: the line it left matters less than the fault.
@@ -520,7 +519,7 @@ async function pass(
       phaseMs,
     });
   } catch (error) {
-    logger.warn("Pass totals not recorded", { error: messageOf(error) });
+    logger.warn("Pass totals not recorded", { error });
   }
   if (durationMs > PASS_RAN_LONG_MS) {
     logger.warn("Scheduling pass ran long", {

@@ -12,6 +12,13 @@ export type StopQueuedInput = {
    * engine session. A retry under the key marks nothing again.
    */
   restart?: true;
+  /**
+   * No person's stop: the session's code channel was archived, by the Slack
+   * user named, if Slack named one. `principal` is the workspace alone. The
+   * running turn is interrupted in the same transaction, and what is cut ends
+   * for the archive, on one receipt that names no actor.
+   */
+  archived?: { bySlackUserId: string | null };
 };
 
 export type StopQueuedResult =
@@ -33,7 +40,10 @@ export type StopQueuedResult =
       outcome: "cancelled";
       /** How many queued turns were cancelled. */
       cancelled: number;
-      /** How many of the session's open waits were taken back. */
+      /**
+       * How many of the session's open waits were taken back, what it had
+       * handed to other agents counted as one.
+       */
       waits: number;
       /** The turn running now, the one to interrupt; null for none. */
       runningTurnId: string | null;

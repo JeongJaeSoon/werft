@@ -15,6 +15,7 @@ const NONE: SurfacePostFoot = {
   questionTs: null,
   progressTs: null,
   unreadFiles: 0,
+  asked: null,
 };
 const PROGRESS = "100.000200";
 const QUESTION = "100.000500";
@@ -24,6 +25,7 @@ const WAITS: SurfacePostFoot = {
   questionTs: QUESTION,
   progressTs: PROGRESS,
   unreadFiles: 0,
+  asked: null,
 };
 const logger = { info: () => {}, warn: () => {} };
 const link = (ts: string) =>
@@ -80,6 +82,27 @@ describe("the line under a post", () => {
     );
     // No line is added for it alone: the agent's answer says it.
     expect((await read({ ...NONE, unreadFiles: 2 }))?.foot).toBeNull();
+  });
+
+  test("says whom the work asked for an account, and names the server only once they declined", async () => {
+    const asked = {
+      slackUserId: "U0MINJI",
+      servers: ["linear", "<!here>"],
+      declined: false,
+    };
+    const progress = { url: link(PROGRESS), label: "진행 글 보기" };
+    expect((await read({ ...NONE, asked }))?.foot).toEqual({
+      text: "<@U0MINJI> 님에게 따로 물었어요.",
+    });
+    const stopped = { ...asked, declined: true };
+    const said = await read({ ...NONE, asked: stopped, progressTs: PROGRESS });
+    expect(said?.foot?.link).toEqual(progress);
+    expect(said?.foot?.text).toContain("<@U0MINJI>");
+    expect(said?.foot?.text).toContain("linear, &lt;!here&gt;");
+    // A question the work waits for is said first.
+    expect((await read({ ...WAITS, asked }))?.foot?.text).toBe(
+      "Kim &lt;!channel&gt; 님 답 기다림",
+    );
   });
 
   test("goes on with a link of its own when Slack gives none", async () => {

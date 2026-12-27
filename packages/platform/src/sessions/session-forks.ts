@@ -17,6 +17,7 @@ import type {
   SessionForkStatus,
   SessionForkStore,
 } from "../checkpoints/ports/session-fork-store.ts";
+import { handedWorkError } from "./handed-work.ts";
 import type {
   AcceptSessionTask,
   SessionInputOrigin,
@@ -103,6 +104,7 @@ export function createSessionForks(deps: {
       if (result.outcome === "not_found") throw NOT_FOUND();
       if (result.outcome === "actor_inactive") throw ACTOR_INACTIVE();
       if (result.outcome === "agent_deleted") throw agentDeletedError();
+      if (result.outcome === "handed_work") throw handedWorkError();
       if (result.outcome === "no_checkpoint") {
         throw new SessionServiceError(
           "CHECKPOINT_UNAVAILABLE",

@@ -134,7 +134,16 @@ function harness(options: {
     async decisionTool() {
       return { outcome: "turn_not_held" };
     },
+    async followUpTool() {
+      return { outcome: "turn_not_held" };
+    },
     async waitTool() {
+      return { outcome: "turn_not_held" };
+    },
+    async scheduledWorkTool() {
+      return { outcome: "turn_not_held" };
+    },
+    async handoffTool() {
       return { outcome: "turn_not_held" };
     },
     async beat(leases, signal) {
@@ -392,7 +401,7 @@ describe("ConversationHost", () => {
     expect(h.events()).toContain("conversation_runtime.poll_refused");
   });
 
-  test("the exit of a refused run is one JSON line with the code, the reason and the stack as fields", async () => {
+  test("the exit of a refused run is one log line with the reason and the error's code", async () => {
     const refused = new WorkerGatewayRequestError(
       403,
       "FORBIDDEN",
@@ -414,9 +423,12 @@ describe("ConversationHost", () => {
     expect(JSON.parse(lines[0] as string)).toMatchObject({
       level: "error",
       event: "conversation_runtime.exited",
-      fields: { reason: "영구 오류라 종료", status: 403, code: "FORBIDDEN" },
+      error: {
+        code: "FORBIDDEN",
+        message: "POST /next-turn failed with FORBIDDEN",
+      },
+      fields: { reason: "영구 오류라 종료", status: 403 },
     });
-    expect(JSON.parse(lines[0] as string).fields.stack).toContain("Error");
   });
 
   test("a poll that failed the way an outage does is asked again: 429, 5xx, a lost socket and an unknown error", async () => {
@@ -786,7 +798,16 @@ describe("ConversationHost", () => {
         async decisionTool() {
           return { outcome: "turn_not_held" };
         },
+        async followUpTool() {
+          return { outcome: "turn_not_held" };
+        },
         async waitTool() {
+          return { outcome: "turn_not_held" };
+        },
+        async scheduledWorkTool() {
+          return { outcome: "turn_not_held" };
+        },
+        async handoffTool() {
           return { outcome: "turn_not_held" };
         },
         async beat() {

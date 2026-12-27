@@ -44,6 +44,7 @@ export function createChannelDoors(deps: {
   storageUnavailable?: ((error: unknown) => boolean) | undefined;
   logger?:
     | {
+        info(message: string, fields?: Readonly<Record<string, unknown>>): void;
         warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
       }
     | undefined;
@@ -52,7 +53,9 @@ export function createChannelDoors(deps: {
 
   // The places whose channel the person is in now. An event or a click from
   // that very channel (its channel read from the signed Slack payload) is a
-  // member's, so Slack is not asked. Whatever cannot be confirmed is left out.
+  // member's, so Slack is not asked. One in the thread work left for a code
+  // channel reaches the work without being in that. Whatever cannot be
+  // confirmed is left out.
   async function membersOf(
     userId: string,
     surface: AuthorizationSurface,
@@ -63,7 +66,8 @@ export function createChannelDoors(deps: {
   ): Promise<Seen> {
     const fromChannel = (place: PrivateChannelPlace) =>
       surface.kind === "slack" &&
-      surface.channel_id === place.channelId &&
+      (surface.channel_id === place.channelId ||
+        surface.channel_id === place.openedFromChannelId) &&
       same(surface.agent_id, place.agentId);
     const ask = places.filter(
       (place) => fromChannel(place) || members !== undefined,
@@ -152,7 +156,7 @@ export function createChannelDoors(deps: {
         if ((await deps.usageFor(reading, workspaceId, agentId)).allowed) {
           return true;
         }
-        logger?.warn("Private channel hidden; agent usage denied", {
+        logger?.info("Private channel hidden; agent usage denied", {
           event: "session.private_channel.usage_denied",
           reason: "usage_denied",
           workspace_id: workspaceId,

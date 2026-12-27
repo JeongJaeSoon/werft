@@ -37,6 +37,7 @@ import {
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { linkMovable } from "./code-channel-links.ts";
 import { endsProgressMessage, keepsProgressMessage } from "./link-posting.ts";
 import { sessionNoticeLocale } from "./notice-locale.ts";
 import { unreadFileCount } from "./session-files.ts";
@@ -59,6 +60,7 @@ const ENDS_UPDATE = [
   CHANNEL_READ_WITHHELD_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
   "not_addressed",
+  "code_channel_audience",
   "missing_ts",
   "account_inactive",
   "channel_not_found",
@@ -174,6 +176,7 @@ type DueRow = {
   state: string;
   updates: number | string;
   started_at: number | string | null;
+  movable: boolean;
 };
 
 export async function progressDue(
@@ -202,15 +205,26 @@ export async function progressDue(
           session_links.thread_id AS thread_ts,
           ${workLocale} AS locale,
           ${firstTurnStartedAt(session)} AS started_at,
+          ${linkMovable(sql.raw("session_links.id"))} AS movable,
           -- Closed or stopped: a word for the message that is up or on its way,
           -- never a first one. The link closes only after the closed row is in
           -- (closeFinishedLinks), and takes no update after.
           CASE WHEN last.dedupe_key IS NULL AND (${sessionClosed(row)}
             OR ${personStopMark(session)} IS NOT NULL) THEN NULL
+          -- Nor of what an emergency stop held, once it is over: work that
+          -- goes on then is told anew.
+          WHEN (last.stopped OR ${row}.pause_reason = ${TURN_EMERGENCY_STOPPED_REASON})
+            AND NOT ${sessionClosed(row)}
+            AND coalesce(${sessionHoldMark(row, session)}, ${personStopMark(session)}) IS NOT NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM ${slackOutbox} up
+              WHERE up.installation_id = session_links.installation_id
+                AND up.progress_key = 'progress:' || session_links.id
+                AND up.status IN ('sent', 'sending')) THEN NULL
           ELSE coalesce(
             CASE WHEN ${sessionClosed(row)} THEN 'closed:' || (
               ${lastTurnSequence(session, "ct")}
-            ) || ${closedReasonMark(row)} END,
+            ) || ${closedReasonMark(row, session)} END,
             ${sessionHoldMark(row, session)},
             ${personStopMark(session)},
             -- A worker waiting for room, as the session's wait_reason reads it.
@@ -247,6 +261,7 @@ export async function progressDue(
           SELECT o.dedupe_key,
             -- A source was deleted before it went: said again without the note.
             o.status = 'voided_by_delete' AS again,
+            o.error_code = ${TURN_EMERGENCY_STOPPED_REASON} AS stopped,
             (
             SELECT count(*) FROM ${slackOutbox} c
             WHERE c.installation_id = session_links.installation_id
@@ -300,6 +315,7 @@ export async function progressDue(
       state: found.state,
       updates: Number(found.updates),
       startedAt: found.started_at === null ? null : Number(found.started_at),
+      movable: found.movable,
       ...told,
     });
   }

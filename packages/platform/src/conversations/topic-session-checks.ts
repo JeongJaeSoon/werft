@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   CONVERSATION_TOPIC_SESSION_IDLE_MS,
   CONVERSATION_TOPIC_SESSION_MAX_BYTES,
+  CONVERSATION_TURN_TEXT_MAX,
   type ConversationRuntimeId,
   type ConversationRuntimeTurn,
   type ConversationTopicId,
@@ -119,6 +120,8 @@ export function createTopicSessionChecks(deps: {
    * one string. Absent, such a turn always starts anew.
    */
   repositoryReads?: (turn: ConversationRuntimeTurn) => Promise<string>;
+  /** What the turn is told of the time now. Absent, or unread, nothing. */
+  clockNote?: (turnId: ConversationTurnId) => Promise<string>;
   now?: () => number;
   idleMs?: number;
 }) {
@@ -254,10 +257,20 @@ export function createTopicSessionChecks(deps: {
       for (const [turnId, topic] of out)
         if (topic === topicId) out.delete(turnId);
       out.set(turn.turn_id, topicId);
+      const clock = await deps.clockNote?.(turn.turn_id).catch(() => undefined);
+      // Told in the turn's own words' place, which is bounded: words that
+      // leave no room for it start a session anew, whose text has some.
+      const timed =
+        clock === undefined
+          ? turn.input.text
+          : `${clock}\n\n${turn.input.text}`;
+      const timedFits = timed.length <= CONVERSATION_TURN_TEXT_MAX;
+      const input = timedFits ? { ...turn.input, text: timed } : turn.input;
       const assembled = await deps.contexts
         .assemble(topic, {
           instructions: instructions ?? "",
           room,
+          ...(clock === undefined ? {} : { clock }),
           current: {
             inputId: null,
             body: turn.input.text,
@@ -270,6 +283,7 @@ export function createTopicSessionChecks(deps: {
       const keep =
         held !== null &&
         instructions !== null &&
+        timedFits &&
         (notice === undefined ||
           (takesInstructionsNotice &&
             conversationFreshTextExcess(notice, room) <= 0)) &&
@@ -328,7 +342,8 @@ export function createTopicSessionChecks(deps: {
         });
         return {
           ...turn,
-          fresh_input: { ...turn.fresh_input, text: turn.input.text },
+          input,
+          fresh_input: { ...turn.fresh_input, text: timed },
           topic_session: "drop",
         };
       }
@@ -354,6 +369,7 @@ export function createTopicSessionChecks(deps: {
       });
       return {
         ...turn,
+        input,
         fresh_input: { ...turn.fresh_input, text: assembled.text },
         topic_session: goesOn ? "keep" : "drop",
         ...(room > 0 ? { instructions_bytes: room } : {}),

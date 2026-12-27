@@ -91,7 +91,6 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import { builtinToolsDenyOf } from "../access-control/index.ts";
 import { sessionAgentsMd } from "../agents/index.ts";
 import {
   type RuntimeFingerprint,
@@ -118,7 +117,6 @@ import {
 } from "../scheduler/index.ts";
 import {
   achievementJudgments,
-  agentReleases,
   approvalCheckpoints,
   attempts,
   checkpointOutputs,
@@ -142,6 +140,7 @@ import { claimedColumns } from "./attempt-claim-columns.ts";
 import {
   attemptStream,
   contiguousThrough,
+  turnEndedLastBy,
   turnWroteEvents,
 } from "./attempt-stream.ts";
 import { carriedOnUnsaved, endTurnAtBoundary } from "./boundary-stop.ts";
@@ -166,6 +165,7 @@ import {
   logControlResult,
 } from "./control-observability.ts";
 import { recordCutOff } from "./cut-off-input.ts";
+import { settleCutTurn } from "./cut-turn-wait.ts";
 import { drainOf, openDrainReceipt, pauseRefusal } from "./drain.ts";
 import { authorizeEgress, specConnectionId } from "./egress-authorize.ts";
 import { egressTraceRows } from "./egress-token-address.ts";
@@ -195,6 +195,7 @@ import {
   signalNextWorker,
   writeExitSession,
 } from "./execution-gone.ts";
+import { failedTurnCode } from "./failed-turn-code.ts";
 import {
   type AttemptRow,
   acquireFence,
@@ -228,11 +229,11 @@ import { parkAndRedraw, parkSession } from "./park-and-redraw.ts";
 import { endExpiredWait, settleContinuationInputs } from "./parked-group.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { awaitingInputAt } from "./pending-status.ts";
-import { messageStartsOver, raiseGapOrStartOver } from "./recovery-control.ts";
+import { gapAtClaim, messageStartsOver } from "./recovery-control.ts";
 import { type FollowSources, followActiveRelease } from "./release-follow.ts";
+import { releaseRunOf } from "./release-run.ts";
 import * as repo from "./repository-commands.ts";
 import { finishTurnRepositoryCommands } from "./repository-commands.ts";
-import { releaseLanguageOf } from "./response-language.ts";
 import {
   boundedReason,
   noticeIfRefused,
@@ -241,6 +242,7 @@ import {
 import { completeResume, failResume } from "./resume-control.ts";
 import { noteRetiredCatalogMcp } from "./retired-catalog-mcp-note.ts";
 import { sameEvent } from "./same-event.ts";
+import { UNSAVED_TOLD_CLEARED } from "./saved-point.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
 import {
   notBefore,
@@ -266,7 +268,6 @@ import {
 import {
   leaveUnsaved,
   logLeftUnsaved,
-  UNSAVED_TOLD_CLEARED,
   unsavedAtPoll,
 } from "./unsaved-leave.ts";
 import { grantMissedBy, unspentGrants } from "./unspent-grants.ts";
@@ -301,32 +302,6 @@ function expectFenced(rows: unknown[], what: string) {
 // millisecond instead.
 // The system event a restore that fell back to an earlier revision leaves.
 export const CHECKPOINT_RESTORE_FALLBACK = "checkpoint_restore_fallback";
-
-/**
- * The turn an event for no turn belongs to: the last this attempt ended,
- * while it has none open. Never another attempt's turn: an attempt that has
- * ended none of its own leaves its events on no turn, as before.
- */
-async function turnEndedLastBy(
-  tx: Database,
-  fence: WorkerFence,
-): Promise<number | null> {
-  const [last] = await tx
-    .select({ id: turns.id, status: turns.status })
-    .from(turns)
-    .where(
-      and(
-        eq(turns.sessionId, fence.sessionId),
-        eq(turns.attemptId, fence.attemptId),
-      ),
-    )
-    .orderBy(desc(turns.sequence))
-    .limit(1);
-  if (last === undefined || OPEN_TURN_STATUSES.includes(last.status)) {
-    return null;
-  }
-  return last.id;
-}
 
 /** The stored row of exactly this commit, when it has already landed. */
 async function committedOutsideTurn(
@@ -500,6 +475,7 @@ async function probeFinalize(
         turnId: input.turnId,
         status: workerTerminalSchema.parse(turn.status),
         checkpointRevision: checkpoint?.revision ?? null,
+        errorCode: turn.errorCode,
       },
     },
   };
@@ -1197,17 +1173,8 @@ async function giveUpOnCatalogMismatch(
   // fail it and leave the gap to be found only at the next claim.
   const coverage = await contextCoverage(tx, session);
   if (contextGap(session, coverage)) {
-    await raiseGapOrStartOver(tx, {
-      session,
-      coverage,
-      detectedAt: "claim",
-      now,
-    });
-    await tx
-      .update(executions)
-      .set({ desiredState: "terminated" })
-      .where(eq(executions.id, launch.executionId));
-    return "context_gap";
+    const gap = { session, coverage, now };
+    return (await gapAtClaim(tx, launch, gap)) ? "context_gap" : null;
   }
   const refusal = placementRefusal(placementOf(session), runnable);
   const removed = refusal === "model_removed" ? session.model : null;
@@ -1389,25 +1356,6 @@ function sessionSpecOf(
     spec: verdict.record.spec_source,
     specDigest: verdict.record.spec_digest,
     model: verdict.record.spec_source.model,
-  };
-}
-
-async function releaseRunOf(
-  tx: Database,
-  session: SessionRow,
-): Promise<Pick<WorkerBinding, "releaseLanguage" | "callerToolsDeny">> {
-  const callerToolsDeny = builtinToolsDenyOf(session.callerLimit);
-  if (session.agentReleaseId === null) {
-    return { callerToolsDeny, releaseLanguage: null };
-  }
-  const [release] = await tx
-    .select({ snapshot: agentReleases.runtimeConfigSnapshot })
-    .from(agentReleases)
-    .where(eq(agentReleases.id, session.agentReleaseId))
-    .limit(1);
-  return {
-    callerToolsDeny,
-    ...releaseLanguageOf(release?.snapshot),
   };
 }
 
@@ -1802,21 +1750,11 @@ export function createPostgresWorkerUnitOfWork(
         if (!runsHere(locked, runnable)) return { outcome: "no_session" };
         // A worker bound now would start an engine session without turns it
         // has no checkpoint for, and the user would never be told.
-        // The session goes to an operator instead, and the launch is asked to
-        // go so the scheduler reclaims it rather than rebuilding it.
         const coverage = await contextCoverage(tx, locked);
         if (contextGap(locked, coverage)) {
-          await raiseGapOrStartOver(tx, {
-            session: locked,
-            coverage,
-            detectedAt: "claim",
-            now: input.now,
-          });
-          await tx
-            .update(executions)
-            .set({ desiredState: "terminated" })
-            .where(eq(executions.id, launch.executionId));
-          return { outcome: "context_gap" };
+          const gap = { session: locked, coverage, now: input.now };
+          const raised = await gapAtClaim(tx, launch, gap);
+          return { outcome: raised ? "context_gap" : "no_session" };
         }
 
         // Nothing is bound or written, so another worker claims the session
@@ -2651,6 +2589,11 @@ export function createPostgresWorkerUnitOfWork(
         }
 
         const ended = await turnEnded(tx, input, fenced.session, turn.id);
+        const errorCode = await failedTurnCode(tx, {
+          sessionId: fence.sessionId,
+          turnSequence: turn.sequence,
+          terminal: ended,
+        });
         const unknownOutcome = input.terminal.status === "outcome_unknown";
         const [terminal] = await tx
           .update(turns)
@@ -2658,6 +2601,7 @@ export function createPostgresWorkerUnitOfWork(
             status: input.terminal.status,
             endedAt: now,
             terminalReason: ended.reason,
+            errorCode,
             outcomeUnknown: unknownOutcome,
             resultJson: {
               finalize_key: input.finalizeKey,
@@ -2865,6 +2809,7 @@ export function createPostgresWorkerUnitOfWork(
             turnId: input.turnId,
             status: input.terminal.status,
             checkpointRevision,
+            errorCode,
           },
         };
       }) as Promise<FinalizeResult>;
@@ -3396,18 +3341,23 @@ export function confirmExecutionGone(
         controlResults,
         told: sources,
       });
-      contextGapRaised = await raiseExitContextGap(
+      const atSave = await settleCutTurn(
         tx,
-        session,
-        settlement,
+        session.id,
+        settlement.cutTurn,
         observedAt,
       );
+      contextGapRaised =
+        atSave === null &&
+        (await raiseExitContextGap(tx, session, settlement, observedAt));
       await failPauseOnUnknownTurn(tx, session, settlement, observedAt);
       await settleKillReceipts(tx, session, { now, controlResults });
-      await signalNextWorker(tx, session, settlement, {
-        startupOutcome,
-        now,
-      });
+      if (atSave === null) {
+        await signalNextWorker(tx, session, settlement, {
+          startupOutcome,
+          now,
+        });
+      }
       return { sessionReleased: true, slotReleased };
     }) as Promise<ConfirmExecutionGoneResult>;
     return transaction.then((result) => {

@@ -54,8 +54,10 @@ import { egressDenialsAccess } from "./egress-denial-read.ts";
 import { releasesNamedIn, withoutHiddenReleases } from "./event-agent-refs.ts";
 import { fleetCounts } from "./fleet.ts";
 import { launchRecordsAccess, levelOfRuntime } from "./launch-record-read.ts";
+import { withOwnRefusals } from "./own-refusals.ts";
 import type {
   EventPage,
+  ReadBy,
   ReadEventsQuery,
   SessionDetailRecord,
   SessionReader,
@@ -263,6 +265,7 @@ export function sessionDetails(
       budget_account_refused,
       session_limit_refused,
       slackPlace,
+      stoppedPlace,
       running_runtime,
       ...detail
     } = record;
@@ -313,6 +316,7 @@ export function sessionDetails(
           },
         }),
       slack_channel: await startChannelOf(actor, slackPlace),
+      emergency_stop_channel: await startChannelOf(actor, stoppedPlace),
       ...(await egressDenialsAccess(authorization, actor, detail)),
       ...(await egressAccessesAccess(authorization, actor, detail)),
       ...(await launchRecordsAccess(authorization, actor, detail)),
@@ -384,6 +388,10 @@ export function sessionReads(
   const { startChannelsOf, shownTurnsOf } = startChannelReads(
     deps.slackChannels,
   );
+  const readBy =
+    (actor: Caller): ReadBy =>
+    async () =>
+      (await viewerFor(authorization, actor)).viewer;
   async function shownTurns(
     actor: Caller,
     page: { items: TurnRecord[]; next_cursor: string | null },
@@ -392,7 +400,13 @@ export function sessionReads(
     const items = await Promise.all(
       page.items.map((item) => withRoutine(item, canReadAgent)),
     );
-    return { ...page, items: await shownTurnsOf(actor, items) };
+    return {
+      ...page,
+      items: await shownTurnsOf(
+        actor,
+        items.map((item) => withOwnRefusals(item, actor)),
+      ),
+    };
   }
   /**
    * Those of the ids given, and of the agent `sessionId` runs, that the caller
@@ -696,7 +710,12 @@ export function sessionReads(
         kind: "session",
         id: sessionId,
       });
-      const page = await reader.listTurns(actor.ownerId, sessionId, query);
+      const page = await reader.listTurns(
+        actor.ownerId,
+        sessionId,
+        query,
+        readBy(actor),
+      );
       if (!page) {
         throw NOT_FOUND();
       }
@@ -712,12 +731,20 @@ export function sessionReads(
         kind: "session",
         id: sessionId,
       });
-      const turn = await reader.getTurn(actor.ownerId, sessionId, turnId);
+      const turn = await reader.getTurn(
+        actor.ownerId,
+        sessionId,
+        turnId,
+        readBy(actor),
+      );
       if (!turn) {
         throw NOT_FOUND();
       }
       const [shown] = await shownTurnsOf(actor, [
-        await withRoutine(turn, routineAgentReader(authorization, actor)),
+        withOwnRefusals(
+          await withRoutine(turn, routineAgentReader(authorization, actor)),
+          actor,
+        ),
       ]);
       if (!shown) throw NOT_FOUND();
       return shown;
@@ -730,7 +757,12 @@ export function sessionReads(
       again = false,
     ): Promise<EventPage> {
       await requireSessionRead(authorization, actor, sessionId, again);
-      const read = await reader.readEvents(actor.ownerId, sessionId, query);
+      const read = await reader.readEvents(
+        actor.ownerId,
+        sessionId,
+        query,
+        readBy(actor),
+      );
       if (!read) {
         throw NOT_FOUND();
       }

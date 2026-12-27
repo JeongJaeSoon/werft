@@ -1,12 +1,12 @@
 import {
   DEFAULT_USER_LOCALE,
   SLACK_NOTICE_MESSAGES,
-  type SlackChannelSharing,
 } from "@werft-ai/contracts";
 import type {
-  ChannelReadAudience,
   ChannelReadGate,
   DeliveryOutcome,
+  HandoffLineChannel,
+  HandoffLineStore,
   SurfaceOutboxBody,
   SurfaceOutboxCards,
   SurfaceOutboxClaim,
@@ -15,13 +15,13 @@ import type {
   SurfaceOutboxLost,
   SurfaceOutboxSettle,
   SurfaceOutboxWriter,
-  SurfaceToldPlace,
 } from "@werft-ai/platform";
 import {
   CHANNEL_READ_WITHHELD_REASON,
+  CHANNEL_SHARED_CODE,
+  CODE_CHANNEL_AUDIENCE_CODE,
   LOOK_AROUND_CHANNEL_SHARED_CODE,
   LOOK_AROUND_SHARING_UNCONFIRMED_CODE,
-  messageOf,
   OUTSIDERS_PRESENT_CODE,
   OUTSIDERS_UNCONFIRMED_CODE,
   SURFACE_OUTBOX_KIND_TABLE,
@@ -30,6 +30,7 @@ import {
   surfaceOutboxLook,
   surfaceToldKey,
 } from "@werft-ai/platform";
+import { publicChannelsOf } from "./channel-read-audience.ts";
 import {
   type RowDelivery,
   type RowDeliveryInput,
@@ -40,8 +41,11 @@ import {
   SLACK_CARD_SETTLE_TIMING,
   settleSlackCards,
 } from "./slack-card-settle.ts";
-import type { SlackChannelMembers } from "./slack-channel-members.ts";
 import { enqueueSlackChannelNotices } from "./slack-channel-notice.ts";
+import {
+  type CodeChannelGate,
+  tellCodeChannelHeld,
+} from "./slack-code-channel-gate.ts";
 import type {
   SlackBotApi,
   SlackBotSender,
@@ -53,7 +57,13 @@ import {
   type SlackEnqueueErrors,
   slackEnqueueEach,
 } from "./slack-enqueue-each.ts";
+import { slackHandoffLines } from "./slack-handoff-outbox.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
+import {
+  createSlackMayTell,
+  fileSharingOf,
+  type SlackMayTellDeps,
+} from "./slack-may-tell.ts";
 import {
   enqueueSlackAfterTurnReplies,
   enqueueSlackCapacityWaits,
@@ -66,6 +76,7 @@ import {
   type SlackDmOpenWait,
 } from "./slack-outbox-enqueue.ts";
 import { SLACK_OUTBOX_MESSAGES, sessionUrl } from "./slack-outbox-render.ts";
+import { enqueueSlackOwnerPrompts } from "./slack-owner-prompts.ts";
 import type { SlackPostFootReader } from "./slack-post-foot.ts";
 import {
   faultOf,
@@ -138,14 +149,27 @@ export type SlackOutboxDrain = {
 /** How long a row waits for its web input's Slack post before it closes. */
 export const SLACK_INPUT_HOLD_MS = 60 * 60_000;
 
+/** What tells who reads the channel a body goes to. */
+type RowForReaders = Pick<
+  SurfaceOutboxClaim,
+  "workspaceId" | "agentId" | "installationId" | "channelId" | "body"
+>;
+
 const saysToMembers = (body: SurfaceOutboxBody) =>
-  body.for_members !== undefined || body.foot?.for_members !== undefined;
+  body.for_members !== undefined ||
+  body.foot?.for_members !== undefined ||
+  body.routine_proposal?.sources?.some(
+    (source) => "unread" in source && source.unread !== undefined,
+  ) === true;
 
 /** The body with what it says to members alone in place of what it says to all. */
 function bodyForMembers(body: SurfaceOutboxBody): SurfaceOutboxBody {
   const { for_members, foot, ...rest } = body;
   const said = {
     ...rest,
+    ...(rest.routine_proposal && {
+      routine_proposal: { ...rest.routine_proposal, says_why: true as const },
+    }),
     ...(foot && {
       foot: {
         text: foot.for_members ?? foot.text,
@@ -183,108 +207,78 @@ type SendStep = "claimed" | "begun" | "settled";
  * it by at most one row's calls. A row is `sending` only while its request is in
  * flight, so nothing Slack may already hold is sent twice.
  */
-export async function drainSlackOutbox(deps: {
-  outbox: SurfaceOutboxDelivery &
-    SurfaceOutboxDue &
-    SurfaceOutboxWriter &
-    Pick<SurfaceOutboxCards, "cards">;
-  slack: Pick<SlackBotApi, "setStatus" | "updateMessage"> &
-    SlackBotSender &
-    SlackDirectMessageApi;
-  /** Null without a master key: rows wait, unsent. */
-  botToken:
-    | ((workspaceId: string, slackAppId: string) => Promise<string | null>)
-    | null;
-  /** How a claimed row reaches the channel; see `createRowDelivery`. */
-  delivery: RowDelivery;
-  /** The line under a sent reply, to draw it again; see `RowDeliveryDeps`. */
-  foot?: SlackPostFootReader;
-  /** Told when Slack no longer finds a channel a row was sent to. */
-  bindings?: Pick<SurfaceChannelLifecycle, "channelNotFound">;
-  /**
-   * Whether a person is in a private channel now, read from Slack when the
-   * cached list is cold. Without it, a direct message that needs it is not
-   * sent.
-   */
-  members?: Pick<SlackChannelMembers, "membership">;
-  /**
-   * Whether another organization shares a row's channel now, null when that
-   * cannot be told.
-   */
-  sharingOf: (
-    row: Pick<
-      SurfaceOutboxClaim,
-      "workspaceId" | "agentId" | "installationId" | "channelId"
-    >,
-  ) => Promise<SlackChannelSharing | null>;
-  /**
-   * Whether a guest or someone of another organization is in a row's channel
-   * now. Without it that is never known, and a row for members alone waits.
-   */
-  outsidersIn?: (
-    row: Pick<
-      SurfaceOutboxClaim,
-      "workspaceId" | "agentId" | "installationId" | "channelId"
-    >,
-  ) => ReturnType<ChannelReadAudience["outsidersIn"]>;
-  /**
-   * Whether the person a `finish_dm` row is for may read the channel its work
-   * was asked in. Without it that is never known, and the row waits.
-   */
-  mayReadFinished?: (
-    row: SurfaceOutboxClaim,
-  ) => Promise<"yes" | "no" | "unknown">;
-  /**
-   * Whether the store knows, now, that the company's members alone read a
-   * row's channel. Without it no row's line for members goes out.
-   */
-  readByMembersOnly?: (
-    row: Pick<SurfaceOutboxClaim, "installationId" | "channelId">,
-  ) => Promise<boolean>;
-  /**
-   * Channels not told to be read by members alone, each with when to ask again.
-   * The role's, kept across passes; without it, this pass's alone.
-   */
-  readersUntold?: Map<string, number>;
-  /** Defaults to `SLACK_MEMBERS_WAIT_MS`. */
-  membersWaitMs?: number;
-  /**
-   * Judges what a turn read of other channels, and what a session was told of
-   * them; absent, no turn reads any.
-   */
-  channelReads?: Pick<ChannelReadGate, "recheck" | "mayTell">;
-  /**
-   * Whether an error says the store is away for every row, not one: the pass
-   * then ends on it. Without it every error is its row's own.
-   */
-  storeDown?: (error: unknown) => boolean;
-  logger: SlackInboxLogger;
-  consoleOrigin: string | null;
-  batchSize: number;
-  leaseMs: number;
-  deadline: number;
-  /** Sends what is queued already, judged as ever, and does nothing else. */
-  queuedOnly?: boolean;
-  /** Statuses in the first third, then posts; otherwise posts in the first two thirds, then statuses. */
-  statusesFirst?: boolean;
-  /**
-   * Defaults to `SLACK_INPUT_HOLD_MS`. Null while its setting cannot be
-   * read: held rows stay held, none closed on a time nobody chose.
-   */
-  inputHoldMs?: number | null;
-  /** The role's, kept across passes; without it, this pass's alone. */
-  dmOpenWait?: SlackDmOpenWait;
-  /** The same, so a post that throws as it is queued is timed over passes. */
-  enqueueErrors?: SlackEnqueueErrors;
-  /**
-   * Closes the links of closed sessions once their last report is in, so the
-   * thread's next mention opens a new link. Off (or absent), only those a
-   * person ended close; the slack role sets it as the console's
-   * `slack_close_links` says, each pass.
-   */
-  closeLinks?: boolean;
-  now?: () => number;
-}): Promise<SlackOutboxDrain> {
+export async function drainSlackOutbox(
+  deps: SlackMayTellDeps & {
+    outbox: SurfaceOutboxDelivery &
+      SurfaceOutboxDue &
+      SurfaceOutboxWriter &
+      Pick<SurfaceOutboxCards, "cards">;
+    slack: Pick<SlackBotApi, "setStatus" | "updateMessage" | "channelPlace"> &
+      SlackBotSender &
+      SlackDirectMessageApi;
+    /** Null without a master key: rows wait, unsent. */
+    botToken:
+      | ((workspaceId: string, slackAppId: string) => Promise<string | null>)
+      | null;
+    /** For cards alone; see `settleSlackCards`. */
+    cardToken?: Parameters<typeof settleSlackCards>[0]["cardToken"];
+    /** How a claimed row reaches the channel; see `createRowDelivery`. */
+    delivery: RowDelivery;
+    /** The line under a sent reply, to draw it again; see `RowDeliveryDeps`. */
+    foot?: SlackPostFootReader;
+    /** Told when Slack no longer finds a channel a row was sent to. */
+    bindings?: Pick<SurfaceChannelLifecycle, "channelNotFound">;
+    /**
+     * Whether the person a `finish_dm` row is for may read the channel its work
+     * was asked in. Without it that is never known, and the row waits.
+     */
+    mayReadFinished?: (
+      row: SurfaceOutboxClaim,
+    ) => Promise<"yes" | "no" | "unknown">;
+    /**
+     * Channels not told to be read by members alone, each with when to ask again.
+     * The role's, kept across passes; without it, this pass's alone.
+     */
+    readersUntold?: Map<string, number>;
+    /** Defaults to `SLACK_MEMBERS_WAIT_MS`. */
+    membersWaitMs?: number;
+    /** Who may read the words of work moved to a code channel, as they go. */
+    codeChannels?: CodeChannelGate | undefined;
+    /** The lines threads have for handed-on work; absent, none is written. */
+    handoffLines?: HandoffLineStore;
+    /**
+     * Whether an error says the store is away for every row, not one: the pass
+     * then ends on it. Without it every error is its row's own.
+     */
+    storeDown?: (error: unknown) => boolean;
+    logger: SlackInboxLogger;
+    consoleOrigin: string | null;
+    batchSize: number;
+    leaseMs: number;
+    deadline: number;
+    /** Sends what is queued already, judged as ever, and does nothing else. */
+    queuedOnly?: boolean;
+    /** Statuses in the first third, then posts; otherwise posts in the first two thirds, then statuses. */
+    statusesFirst?: boolean;
+    /**
+     * Defaults to `SLACK_INPUT_HOLD_MS`. Null while its setting cannot be
+     * read: held rows stay held, none closed on a time nobody chose.
+     */
+    inputHoldMs?: number | null;
+    /** The role's, kept across passes; without it, this pass's alone. */
+    dmOpenWait?: SlackDmOpenWait;
+    /** The same, so a post that throws as it is queued is timed over passes. */
+    enqueueErrors?: SlackEnqueueErrors;
+    /**
+     * Closes the links of closed sessions once their last report is in, so the
+     * thread's next mention opens a new link. Off (or absent), only those a
+     * person ended close; the slack role sets it as the console's
+     * `slack_close_links` says, each pass.
+     */
+    closeLinks?: boolean;
+    now?: () => number;
+  },
+): Promise<SlackOutboxDrain> {
   const now = deps.now ?? Date.now;
   const started = now();
   const drain: SlackOutboxDrain = {
@@ -401,26 +395,33 @@ export async function drainSlackOutbox(deps: {
           code,
           retryAfterMs: slackInboundBackoffMs(input.attempts),
         };
-  // What a look-around proposed, and a line on an agent's budget, go only to a
-  // channel no other organization shares as of this try; null lets it go.
+  // What a look-around proposed, a line on an agent's budget, files and what a
+  // person's own session posts go only to a channel no other organization
+  // shares as of this try; null lets it go.
   const notInternal = async (
     input: RowDeliveryInput,
   ): Promise<DeliveryOutcome | null> => {
-    const sharing = await deps.sharingOf(input.row);
+    const sharing =
+      input.row.kind === "file_post"
+        ? await fileSharingOf(deps, input.row)
+        : await deps.sharingOf(input.row);
     if (sharing === "internal") return null;
     if (sharing === "external") {
       return {
         kind: "failed",
         code:
-          input.row.kind === "budget_notice"
-            ? "channel_shared"
+          input.row.kind === "budget_notice" ||
+          input.row.kind === "file_post" ||
+          input.row.kind === "thread_post"
+            ? CHANNEL_SHARED_CODE
             : LOOK_AROUND_CHANNEL_SHARED_CODE,
       };
     }
     return untold(input, LOOK_AROUND_SHARING_UNCONFIRMED_CODE);
   };
-  // What a look-around says of other channels goes only where, as of this
-  // try, nobody is a guest or of another organization; null lets it go.
+  // What a look-around says of other channels, and a post no person approved,
+  // goes only where, as of this try, nobody is a guest or of another
+  // organization; null lets it go.
   const outsidersHeld = async (
     input: RowDeliveryInput,
   ): Promise<DeliveryOutcome | null> => {
@@ -465,7 +466,7 @@ export async function drainSlackOutbox(deps: {
     } catch (error) {
       deps.logger.warn("Channel reads not judged before a Slack send", {
         id: row.id,
-        error: messageOf(error),
+        error,
       });
       return untold(input, "channel_read_unconfirmed");
     }
@@ -489,56 +490,7 @@ export async function drainSlackOutbox(deps: {
     });
     return { kind: "failed", code: reason };
   };
-  // Whether a session told of other channels may speak in a place now: who
-  // reads there, then whether they could read each channel it was told of.
-  const mayTell = async (
-    told: SurfaceToldPlace,
-  ): Promise<"yes" | "no" | "unknown"> => {
-    const { channels, dm, personUserId, ...to } = told;
-    try {
-      if (!dm) {
-        const [sharing, outsiders] = await Promise.all([
-          deps.sharingOf(to),
-          deps.outsidersIn?.(to),
-        ]);
-        if (sharing === "external" || outsiders === "present") return "no";
-        if (sharing !== "internal" || outsiders !== "absent") return "unknown";
-        // Someone may have joined since: the stored list says so.
-        if (!(await deps.readByMembersOnly?.(to))) return "unknown";
-        // From before the channels were kept: its readers are all there is.
-        if (channels === null) return "yes";
-      } else if (personUserId === null) {
-        return "no";
-      }
-      if (channels === null || deps.channelReads === undefined) {
-        return "unknown";
-      }
-      return await deps.channelReads.mayTell(
-        {
-          ...to,
-          person:
-            personUserId === null || !dm
-              ? null
-              : {
-                  userId: personUserId,
-                  isIn: async (channelId) =>
-                    (await deps.members?.membership({
-                      workspaceId: to.workspaceId,
-                      agentId: to.agentId,
-                      channelId,
-                      userId: personUserId,
-                    })) ?? "unconfirmed",
-                },
-        },
-        channels,
-      );
-    } catch (error) {
-      deps.logger.warn("Not judged whether a session may speak in Slack", {
-        error: messageOf(error),
-      });
-      return "unknown";
-    }
-  };
+  const mayTell = createSlackMayTell(deps);
   // Held, a session's words stay on the web and its work goes on. The thread
   // is told, once, where; null lets the row go.
   const toldHeld = async (
@@ -552,7 +504,14 @@ export async function drainSlackOutbox(deps: {
       may === "no"
         ? { kind: "failed", code: CHANNEL_READ_WITHHELD_REASON }
         : untold(input, "channel_read_unconfirmed");
-    if (held.kind !== "failed" || row.sessionLinkId === null) return held;
+    // Of files held back, their thread is told by a line of its own.
+    if (
+      held.kind !== "failed" ||
+      row.sessionLinkId === null ||
+      row.kind === "file_post"
+    ) {
+      return held;
+    }
     const locale = row.body.locale ?? DEFAULT_USER_LOCALE;
     const link_url =
       row.sessionId === null
@@ -580,39 +539,56 @@ export async function drainSlackOutbox(deps: {
     });
     return held;
   };
+  // Held while someone in the code channel is not in the channel its work came
+  // from: its place is told so, and why, instead of the words.
+  const codeChannelHeld = async (
+    input: RowDeliveryInput,
+  ): Promise<DeliveryOutcome | null> => {
+    const { row } = input;
+    if (row.sessionId === null) return null;
+    const judged = await deps.codeChannels?.ofRow(row.id);
+    if (!judged || judged.may === "yes") return null;
+    const held: DeliveryOutcome =
+      judged.may === "no"
+        ? { kind: "failed", code: CODE_CHANNEL_AUDIENCE_CODE }
+        : untold(input, CODE_CHANNEL_AUDIENCE_CODE);
+    if (held.kind !== "failed" || row.kind === "file_post") return held;
+    const link = sessionUrl(deps.consoleOrigin, row.sessionId);
+    await tellCodeChannelHeld(deps.outbox, row, judged.audience, link);
+    return held;
+  };
   // Rows with a line for members alone wait, together, this long a pass for
   // Slack to tell who reads their channels; past it, a moment each for what is
   // already known. A row not told by then goes without the line, on time.
   let membersWaitMs = deps.membersWaitMs ?? SLACK_MEMBERS_WAIT_MS;
   const readersUntold = deps.readersUntold ?? new Map<string, number>();
-  const channelKey = (row: SurfaceOutboxClaim) =>
+  const channelKey = (row: HandoffLineChannel) =>
     `${row.installationId}/${row.channelId}`;
+  const membersAloneNow = (row: HandoffLineChannel) =>
+    Promise.all([deps.sharingOf(row), deps.outsidersIn?.(row)]).then(
+      ([sharing, outsiders]) =>
+        sharing === "internal" && outsiders === "absent",
+      () => false,
+    );
   // Whether members alone read each such channel of a batch, all asked at once.
   // A stored answer still in force is not asked of Slack.
-  const askReaders = (batch: readonly SurfaceOutboxClaim[]) => {
+  const askReaders = (batch: readonly RowForReaders[]) => {
     const asked = new Map<string, Promise<boolean>>();
     for (const row of batch) {
       const key = channelKey(row);
       if (!saysToMembers(row.body) || asked.has(key)) continue;
       const untoldUntil = readersUntold.get(key);
       if (untoldUntil !== undefined && untoldUntil > now()) continue;
-      asked.set(
-        key,
-        Promise.all([deps.sharingOf(row), deps.outsidersIn?.(row)]).then(
-          ([sharing, outsiders]) =>
-            sharing === "internal" && outsiders === "absent",
-          () => false,
-        ),
-      );
+      asked.set(key, membersAloneNow(row));
     }
     return asked;
   };
   // The row as it goes out: with its line for members where, as of now, they
   // alone read the channel.
-  const forReaders = async (
-    row: SurfaceOutboxClaim,
+  const forReaders = async <Row extends RowForReaders>(
+    row: Row,
     asked: Map<string, Promise<boolean>>,
-  ): Promise<SurfaceOutboxClaim> => {
+  ): Promise<Row> => {
     const key = channelKey(row);
     const answer = asked.get(key);
     if (!saysToMembers(row.body) || answer === undefined) return row;
@@ -636,10 +612,65 @@ export async function drainSlackOutbox(deps: {
     if (!(await deps.readByMembersOnly?.(row))) return row;
     return { ...row, body: bodyForMembers(row.body) };
   };
+  // A look-around's card names the channels that are public as it is sent.
+  const namingPublic = async (
+    input: RowDeliveryInput,
+  ): Promise<RowDeliveryInput> => {
+    const { row } = input;
+    if (row.body.looked_at === undefined) return input;
+    const token = await deps
+      .botToken?.(row.workspaceId, row.appId)
+      .catch(() => null);
+    const looked_at = await publicChannelsOf(
+      deps.slack,
+      token ?? null,
+      row.body.looked_at,
+    );
+    return { ...input, row: { ...row, body: { ...row.body, looked_at } } };
+  };
+  const handoffLines =
+    deps.handoffLines &&
+    slackHandoffLines({
+      lines: deps.handoffLines,
+      async readByMembers(channel) {
+        const key = channelKey(channel);
+        if ((readersUntold.get(key) ?? 0) > now()) return false;
+        if (await membersAloneNow(channel)) return true;
+        readersUntold.set(key, now() + SLACK_MEMBERS_UNTOLD_HOLD_MS);
+        return false;
+      },
+      codeChannels: deps.codeChannels,
+      consoleOrigin: deps.consoleOrigin,
+      storeDown: deps.storeDown,
+      logger: deps.logger,
+    });
+  const sendHandoffLine = async (
+    input: RowDeliveryInput,
+  ): Promise<DeliveryOutcome> => {
+    const judged = await deps.codeChannels?.ofRow(input.row.id);
+    const held = judged && judged.may !== "yes" ? judged : null;
+    if (held?.may === "unknown") {
+      const asked = untold(input, CODE_CHANNEL_AUDIENCE_CODE);
+      if (asked.kind === "retry") return asked;
+    }
+    const drawn = held
+      ? await handoffLines?.drawHeld(input.row, held.audience)
+      : await handoffLines?.draw(input.row);
+    if (drawn == null) {
+      // A line that was never up is not told of: its turn's answer is.
+      const code = held ? CODE_CHANNEL_AUDIENCE_CODE : "handoff_line_gone";
+      return { kind: "failed", code };
+    }
+    const outcome = await deps.delivery.direct({ ...input, row: drawn.row });
+    if (outcome.kind === "sent") {
+      await handoffLines?.sent(input.row, drawn.line);
+    }
+    return outcome;
+  };
   // The kind table picks the port: a notice goes through Notifiable, a
   // decision request through Approvable, the rest the sender posts itself.
   const deliver = async (input: RowDeliveryInput) => {
-    const held = await toldHeld(input);
+    const held = (await toldHeld(input)) ?? (await codeChannelHeld(input));
     if (held !== null) return held;
     switch (SURFACE_OUTBOX_KIND_TABLE[input.row.kind].send) {
       case "notify":
@@ -653,15 +684,18 @@ export async function drainSlackOutbox(deps: {
       case "decision":
         return deps.delivery.approvable.requestDecision(input);
       case "direct":
+        if (input.row.kind === "handoff_line") return sendHandoffLine(input);
         if (
           input.row.kind === "budget_notice" ||
+          input.row.kind === "file_post" ||
+          input.row.kind === "thread_post" ||
           input.row.kind === "look_around_post" ||
           input.row.kind === "look_around_proposal"
         ) {
           return (
             (await notInternal(input)) ??
             (await outsidersHeld(input)) ??
-            deps.delivery.direct(input)
+            deps.delivery.direct(await namingPublic(input))
           );
         }
         return (
@@ -796,6 +830,12 @@ export async function drainSlackOutbox(deps: {
       consoleOrigin: deps.consoleOrigin,
       limit: deps.batchSize,
     });
+    drain.enqueued += await enqueueSlackOwnerPrompts({
+      outbox: deps.outbox,
+      each,
+      consoleOrigin: deps.consoleOrigin,
+      limit: deps.batchSize,
+    });
     drain.enqueued += await enqueueSlackChannelNotices({
       outbox: deps.outbox,
       each,
@@ -806,6 +846,8 @@ export async function drainSlackOutbox(deps: {
       each,
       limit: deps.batchSize,
     });
+    drain.enqueued +=
+      (await handoffLines?.look(() => now() < deps.deadline)) ?? 0;
     // After the enqueues, so a link closes only past its last report's row;
     // the mark moves first past the rows just enqueued.
     await deps.outbox.advanceAnswered();
@@ -838,20 +880,27 @@ export async function drainSlackOutbox(deps: {
         drain.statuses = statuses.sent;
       } catch (error) {
         deps.logger.warn("Slack status step failed; going on", {
-          error: messageOf(error),
+          error,
         });
       }
     }
     const cards = deps.outbox.cards;
-    const updateMessage = deps.slack.updateMessage;
+    const { updateMessage, channelPlace } = deps.slack;
     if (cards === undefined || updateMessage === undefined) return;
     try {
       const settled = await settleSlackCards({
         store: cards,
-        slack: { updateMessage },
+        slack: { updateMessage, ...(channelPlace && { channelPlace }) },
         botToken: botTokenOf,
+        ...(deps.cardToken === undefined ? {} : { cardToken: deps.cardToken }),
         logger: deps.logger,
         mayTell,
+        codeChannels: deps.codeChannels,
+        forReaders: async (claim) => {
+          if (claim.install === undefined) return claim;
+          const row = { ...claim, ...claim.install };
+          return forReaders(row, askReaders([row]));
+        },
         ...(deps.foot === undefined ? {} : { foot: deps.foot }),
         consoleOrigin: deps.consoleOrigin,
         batchSize: SLACK_CARD_SETTLE_TIMING.batchSize,
@@ -861,7 +910,7 @@ export async function drainSlackOutbox(deps: {
       drain.cards = settled.sent;
     } catch (error) {
       deps.logger.warn("Slack card step failed; going on", {
-        error: messageOf(error),
+        error,
       });
     }
   };
@@ -1057,7 +1106,7 @@ export async function drainSlackOutbox(deps: {
         await sendClaimed(claim, readers, at);
       } catch (error) {
         const retried = await endThrown(claim, at.step, error);
-        if (retried && thread !== null && claim.kind !== "progress") {
+        if (retried && thread !== null && claim.progressKey == null) {
           waiting.add(thread);
         }
       }

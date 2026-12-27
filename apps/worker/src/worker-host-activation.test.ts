@@ -66,6 +66,8 @@ function harness(
     duringGitTrailers?: () => Promise<void>;
     /** Runs inside the route step, after it is recorded. */
     duringRepositoryRoutes?: () => Promise<void>;
+    /** Runs inside the way out's package step, which then fails. */
+    duringPackageRelease?: () => Promise<void>;
     timeouts?: Partial<WorkerTimeouts>;
   } = {},
 ) {
@@ -95,6 +97,12 @@ function harness(
       await overrides.duringGitTrailers?.();
     },
     logger: silent,
+    packageDirectories: async () => step("packageDirectories"),
+    releasePackageDirectories: async () => {
+      step("releasePackageDirectories");
+      await overrides.duringPackageRelease?.();
+      throw new Error("the volume is gone");
+    },
     packageManagers: async () => step("packageManagers"),
     repositoryRoutes: async () => {
       step("repositoryRoutes");
@@ -157,10 +165,27 @@ describe("WorkerHost activation", () => {
       "repositoryRoutes",
       "packageManagers",
       "workspace",
+      // Into the workspace's .git, so not before there is one.
+      "packageDirectories",
       "engine",
+      // Before the volume is let go; one that fails holds nothing up.
+      "releasePackageDirectories",
     ]);
+    expect(gateway.calls.at(-1)).toBe("release");
     expect(trail[0]).toBe("gitTrailers after heartbeat");
     expect(gateway.calls.indexOf("heartbeat")).toBe(2);
+  });
+
+  test("hands the session back when the package directories never answer", async () => {
+    const { gateway, host, trail } = harness({
+      duringPackageRelease: () => new Promise(() => {}),
+    });
+
+    const summary = await host.runLoop();
+
+    expect(summary.outcome).toBe("idle");
+    expect(trail.at(-1)).toStartWith("releasePackageDirectories");
+    expect(gateway.releases).toHaveLength(1);
   });
 
   for (const [status, code] of [

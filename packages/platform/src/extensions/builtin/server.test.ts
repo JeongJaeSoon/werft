@@ -9,6 +9,7 @@ import { repositoryCommandsPart } from "./parts/repository-commands.ts";
 import { statusPart } from "./parts/status.ts";
 import {
   createWerftMcpServer,
+  USER_INTERACTION_MARK,
   WERFT_MCP_METHODS,
   werftMcpToolNames,
 } from "./server.ts";
@@ -401,6 +402,43 @@ describe("a tool only some sessions see", () => {
     ).toBe(true);
     expect(called).toEqual([]);
   });
+});
+
+test("a tool whose calls a person approves is marked for the engine, one that cannot say whether is too, and no other is", async () => {
+  const errors: string[] = [];
+  const asking = (name: string, asksPerson?: () => Promise<boolean>) => ({
+    name,
+    description: name,
+    inputSchema: { type: "object" as const },
+    call: async () => ({ content: [] }),
+    ...(asksPerson === undefined ? {} : { asksPerson }),
+  });
+  const call = serverOf(
+    [
+      {
+        tools: [
+          asking("asks", async () => true),
+          asking("unsure", async () => {
+            throw new Error("no answer");
+          }),
+          asking("not-here", async () => false),
+          asking("never"),
+        ],
+      },
+    ],
+    (error) => errors.push(String(error)),
+  );
+  const listed = (await call("tools/list")).result?.tools as {
+    name: string;
+    _meta?: Record<string, unknown>;
+  }[];
+  expect(listed.map(({ name, _meta }) => [name, _meta])).toEqual([
+    ["asks", { [USER_INTERACTION_MARK]: true }],
+    ["unsure", { [USER_INTERACTION_MARK]: true }],
+    ["not-here", undefined],
+    ["never", undefined],
+  ]);
+  expect(errors).toHaveLength(1);
 });
 
 describe("no secret value leaves the server", () => {

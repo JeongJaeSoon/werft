@@ -170,7 +170,7 @@ describe("the address sets the console brings in", () => {
     const rules: EgressAddressRules = {
       redirectHosts: async () => [],
       resolve: async () => ["93.184.216.34"],
-      collectorHost: null,
+      collectorHost: async () => null,
     };
     for (const preset of EGRESS_PRESETS) {
       expect(preset.entries.length, preset.id).toBeGreaterThan(0);

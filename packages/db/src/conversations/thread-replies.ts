@@ -10,8 +10,7 @@ import { awaitingReplyJudgment } from "./conversation-judgments.ts";
  * `turn`, a turn or an input of its session; `open`, one may still become a
  * turn, as it waits for its judgment or for the turn a judgment gave it; null
  * for neither. An overheard post makes no turn once it is no longer fresh, so
- * `open` ends by itself. A turn a wait or a follow-up woke, and a bot's, came
- * of no person's post.
+ * `open` ends by itself. A woken turn, and a bot's, came of no person's post.
  */
 export async function repliesBecame(
   db: Database,
@@ -28,7 +27,9 @@ export async function repliesBecame(
             AND NOT EXISTS (SELECT 1 FROM inbound_events woke
               WHERE woke.conversation_turn_id = t.id)
             AND NOT EXISTS (SELECT 1 FROM conversation_follow_ups woke
-              WHERE woke.woken_turn_id = t.id))
+              WHERE woke.woken_turn_id = t.id)
+            AND NOT EXISTS (SELECT 1 FROM handoff_wakes woke
+              WHERE woke.turn_id = t.id))
         OR EXISTS (SELECT 1 FROM conversation_inputs i
           WHERE i.topic_id = tp.id AND i.received_at > ${from}
             AND i.requester_kind <> 'slack_bot'

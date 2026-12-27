@@ -3,7 +3,7 @@ import {
   egressCredentialUrlOf,
   noProxyValueFor,
 } from "@werft-ai/contracts/execution";
-import { OutsideError } from "@werft-ai/runtime-core";
+import { CodedError } from "@werft-ai/runtime-core";
 import { SecretScrubber } from "@werft-ai/system";
 import { sessionObjectPrefix } from "../checkpoints/index.ts";
 import {
@@ -15,7 +15,7 @@ import {
 } from "./ports/execution-backend.ts";
 
 /** A provider API answered with an error status. */
-export class BackendApiError extends OutsideError {
+export class BackendApiError extends CodedError {
   constructor(
     api: string,
     readonly status: number,
@@ -24,14 +24,15 @@ export class BackendApiError extends OutsideError {
     readonly body: string,
   ) {
     super(
-      "execution_backend",
+      "EXECUTION_BACKEND_FAILED",
       `${api} API ${method} ${path} failed with ${status}: ${body}`,
+      { source: "execution_backend", sourceCode: String(status) },
     );
   }
 }
 
 /** A provider API call got no answer in time. */
-export class BackendTimeoutError extends OutsideError {
+export class BackendTimeoutError extends CodedError {
   constructor(
     api: string,
     readonly method: string,
@@ -39,8 +40,43 @@ export class BackendTimeoutError extends OutsideError {
     readonly timeoutMs: number,
   ) {
     super(
-      "execution_backend",
+      "EXECUTION_BACKEND_TIMEOUT",
       `${api} API ${method} ${path} did not answer within ${timeoutMs}ms`,
+      { source: "execution_backend" },
+    );
+  }
+}
+
+/** What stands under an execution's name belongs to another launch or installation. */
+export class ExecutionConflictError extends CodedError {
+  constructor(
+    unit: "Container" | "Pod",
+    ref: ExecutionRef,
+    expected: string,
+    found: string | undefined,
+  ) {
+    super(
+      "EXECUTION_CONFLICT",
+      `${unit} for execution ${ref.executionId} generation ${ref.generation} belongs to ${found ?? "<none>"}, not ${expected}`,
+    );
+  }
+}
+
+/**
+ * A worker built under an isolation contract this host does not know.
+ * Adopting it would trust a boundary we cannot check, replacing it would
+ * swap it for a weaker one, so the pass refuses it and says so.
+ */
+export class IsolationContractError extends CodedError {
+  constructor(
+    unit: "Container" | "Pod",
+    ref: ExecutionRef,
+    found: string | undefined,
+    known: number,
+  ) {
+    super(
+      "ISOLATION_FAILED",
+      `${unit} for execution ${ref.executionId} generation ${ref.generation} carries isolation ${found ?? "<none>"}, newer than this control host's ${known}; roll forward or remove it deliberately`,
     );
   }
 }
@@ -169,6 +205,7 @@ export type WorkerEnvironmentSettings = {
   egressProxyUrl: string;
   gatewayUrl: string;
   homeDir: string;
+  logFormat?: string | undefined;
   logLevel?: string;
   objectStore: { bucket: string; region: string };
   stopTimeoutSeconds: number;
@@ -235,6 +272,9 @@ export function workerEnvironmentTail(
       [ENV.maxTurnSeconds, String(workerLimits.maxTurnSeconds)],
       [ENV.providerMaxRetries, String(workerLimits.providerMaxRetries)],
     );
+  }
+  if (settings.logFormat !== undefined) {
+    entries.push([ENV.logFormat, settings.logFormat]);
   }
   if (settings.logLevel !== undefined) {
     entries.push([ENV.logLevel, settings.logLevel]);

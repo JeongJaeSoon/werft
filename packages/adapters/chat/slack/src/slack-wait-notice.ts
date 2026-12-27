@@ -13,7 +13,9 @@ import type { PressApp, PressHost } from "./slack-press-host.ts";
 import { button } from "./slack-prompts.ts";
 import type { RoutinePress } from "./slack-routine-notice.ts";
 
-export type WaitPress = Omit<RoutinePress, "routineId"> & { waitId: WaitId };
+export type WaitPress = Omit<RoutinePress, "routineId" | "threadTs"> & {
+  waitId: WaitId;
+};
 
 /** Judges the presser and ends the wait, or says why not. */
 export type WaitTurner = {

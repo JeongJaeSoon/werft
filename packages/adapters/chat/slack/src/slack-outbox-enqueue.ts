@@ -9,6 +9,7 @@ import {
   egressDeniedText,
   eventText,
   eventToolCall,
+  finalReplyText,
   inBudgetTimeZone,
   isLostWorkerTurnReason,
   ownAccountsUnusedText,
@@ -24,6 +25,7 @@ import {
 import type {
   SurfaceAfterTurnReply,
   SurfaceCapacityWait,
+  SurfaceOutboxBody,
   SurfaceOutboxDue,
   SurfaceOutboxEntry,
   SurfaceOutboxWriter,
@@ -34,7 +36,7 @@ import type {
   SurfaceWorkReportDue,
   UnmirroredWebInput,
 } from "@werft-ai/platform";
-import { askAgainAfter } from "@werft-ai/platform";
+import { askAgainAfter, wentOnFromSaveText } from "@werft-ai/platform";
 import {
   SlackApiError,
   type SlackDirectMessageApi,
@@ -46,7 +48,7 @@ import {
   type SlackEnqueueEach,
   type SlackEnqueueErrors,
 } from "./slack-enqueue-each.ts";
-import { slackHideAskBlocks } from "./slack-hide-ask.ts";
+import { slackHideBlocks } from "./slack-hide-ask.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import type {
   SlackNoticeSink,
@@ -257,9 +259,9 @@ export function slackTurnDedupeKey(
 
 /**
  * A budget account's refusal of a session's call: what is left being too
- * little for it when its reserve alone took the account over its line, with
- * no amount; else whose limit it is. A refusal an older image kept has no
- * cost and reads as the limit reached.
+ * little for it when its reserve alone took the account over its line, or
+ * other calls holding it, with no amount; else whose limit it is. A refusal
+ * an older image kept has no cost and reads as the limit reached.
  */
 function budgetRefusalText(
   locale: UserLocale,
@@ -273,13 +275,14 @@ function budgetRefusalText(
     return slackNoticeText(locale, budgetZeroNotice(zeroReader));
   }
   if (!tellable) return SLACK_NOTICE_MESSAGES[locale].budgetUntold;
-  return costUsdSchema.safeParse(refusal.reserveCost).success
-    ? SLACK_NOTICE_MESSAGES[locale][budgetReserveNotice(tellable)]
-    : inBudgetTimeZone(
-        SLACK_NOTICE_MESSAGES[locale][BUDGET_ACCOUNT_NOTICE[refusal.owner]],
-        refusal.timeZone,
-        refusal.liftsOn,
-      );
+  const message = costUsdSchema.safeParse(refusal.reserveCost).success
+    ? budgetReserveNotice(tellable, false, refusal.held)
+    : BUDGET_ACCOUNT_NOTICE[refusal.owner];
+  return inBudgetTimeZone(
+    SLACK_NOTICE_MESSAGES[locale][message],
+    refusal.timeZone,
+    refusal.liftsOn,
+  );
 }
 
 export function slackPromptDedupeKey(
@@ -287,24 +290,6 @@ export function slackPromptDedupeKey(
   requestId: string,
 ): string {
   return `prompt:${sessionLinkId}:${requestId}`;
-}
-
-/**
- * The text the model wrote after its last tool call: what it said once the
- * work was done. Read whole, unlike presentTurnEvent's clipped summary.
- */
-export function finalReplyText(
-  events: SurfaceUnansweredTurn["events"],
-): string {
-  let parts: string[] = [];
-  for (const event of events) {
-    if (eventToolCall(event.payload) !== null) parts = [];
-    else {
-      const text = eventText(event.payload);
-      if (text !== null) parts.push(text);
-    }
-  }
-  return parts.join("\n\n").trim();
 }
 
 /**
@@ -355,6 +340,23 @@ const noticeLines = (
   { notice, more = [] }: Pick<SlackThreadNoticeRecord, "notice" | "more">,
 ) => [notice, ...more].map((line) => slackNoticeText(locale, line)).join(" ");
 
+/** The lines that say the agent is stopped, no longer true once it is not. */
+const SAYS_STOPPED: readonly SlackNoticeMessage[] = [
+  "agentInactive",
+  "workspaceStopped",
+];
+
+const underStop = ({
+  notice,
+  unasked,
+}: Pick<SlackThreadNoticeRecord, "notice" | "unasked">): Pick<
+  SurfaceOutboxBody,
+  "under_stop"
+> =>
+  unasked
+    ? {}
+    : { under_stop: SAYS_STOPPED.includes(notice.message) ? "only" : "goes" };
+
 /**
  * Refusal notices become ephemeral outbox rows, one per onceKey, in the
  * language of the user the reader's Slack account is linked to, else the
@@ -394,6 +396,11 @@ export function createOutboxSlackNoticeSink(
         time: _time,
         ...link
       } = notice.notice;
+      const hideBlocks = slackHideBlocks(
+        locale,
+        notice.notice,
+        notice.threadTs,
+      );
       await outbox.enqueue({
         workspaceId: notice.workspaceId,
         agentId: notice.agentId,
@@ -408,10 +415,9 @@ export function createOutboxSlackNoticeSink(
         body: {
           text: noticeLines(locale, notice),
           locale,
+          ...underStop(notice),
           ...link,
-          ...(notice.notice.message === "hideAsk"
-            ? { blocks: slackHideAskBlocks(locale, notice.threadTs) }
-            : {}),
+          ...(hideBlocks === undefined ? {} : { blocks: hideBlocks }),
           ...(notice.threadIfRefused ? { thread_if_refused: true } : {}),
           ...(notice.aloneInChannel ? { alone_in_channel: true } : {}),
         },
@@ -475,6 +481,7 @@ export function slackThreadNoticeEntry(
     body: {
       text,
       locale,
+      ...underStop(notice),
       ...link,
       ...(card === null ? {} : { blocks: card }),
       ...(notice.held === undefined
@@ -850,6 +857,7 @@ export async function enqueueSlackTurnAnswers(deps: {
               turnId: turn.turnId,
               reason: turn.terminalReason,
               ...(turn.cutTurnRetry === "gave_up" ? { gaveUp: true } : {}),
+              ...(turn.reachedOutside ? { reachedOutside: true } : {}),
               ...(link_url === undefined ? {} : { linkUrl: link_url }),
             }),
             locale,
@@ -961,10 +969,13 @@ export async function enqueueSlackTurnAnswers(deps: {
     const below = [...(direct ? unused : []), denied].filter(
       (line) => line !== null,
     );
-    // The first answer after an attempt that gave none says so once, first.
+    // The first answer after an attempt that gave none, or after the session
+    // went back to its last save, says so once, first.
     const above =
       turn.state !== "completed" || turn.startedOver == null
-        ? []
+        ? turn.state === "completed" && turn.wentOnFrom !== undefined
+          ? [wentOnFromSaveText(locale, turn.wentOnFrom)]
+          : []
         : [
             [
               SLACK_NOTICE_MESSAGES[locale].startedFresh,

@@ -39,14 +39,12 @@ export const DEFAULT_DOCKER_REQUEST_TIMEOUT_MS = 30_000;
 export class DockerTimeoutError extends BackendTimeoutError {
   constructor(method: string, path: string, timeoutMs: number) {
     super("Docker", method, path, timeoutMs);
-    this.name = "DockerTimeoutError";
   }
 }
 
 export class DockerApiError extends BackendApiError {
   constructor(status: number, method: string, path: string, body: string) {
     super("Docker", status, method, path, body);
-    this.name = "DockerApiError";
   }
 }
 

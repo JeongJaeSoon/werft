@@ -6,6 +6,7 @@ import {
   AGENT_LIST,
   AGENT_LOG,
   listed,
+  older,
   requestLine,
 } from "../../test-support/fake-secrets.ts";
 import { appHarness, type Routes } from "../../test-support/render-app.tsx";
@@ -57,18 +58,24 @@ function open(
   connections: readonly ReturnType<typeof listed>[],
   over: Routes = {},
   signedIn = memberMe(),
+  validate?: "warn",
 ) {
-  return renderAt(TAB, {
-    ...agentServer().routes,
-    "GET /v1/auth/me": () => json(200, signedIn),
-    [`GET ${AGENT_LIST}`]: () => json(200, { connections }),
-    [`GET ${ALLOWED}`]: () => json(200, { items: [] }),
-    [`GET ${REFUSED}`]: () => json(200, { items: [], next_cursor: null }),
-    [`GET ${ASKED}`]: () => json(200, { items: [], next_cursor: null }),
-    [`GET ${AGENT_LOG}`]: () =>
-      json(200, { items: [], next_cursor: null, unseen: [], requesters: [] }),
-    ...over,
-  });
+  return renderAt(
+    TAB,
+    {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, signedIn),
+      [`GET ${AGENT_LIST}`]: () => json(200, { connections }),
+      [`GET ${ALLOWED}`]: () => json(200, { items: [] }),
+      [`GET ${REFUSED}`]: () => json(200, { items: [], next_cursor: null }),
+      [`GET ${ASKED}`]: () => json(200, { items: [], next_cursor: null }),
+      [`GET ${AGENT_LOG}`]: () =>
+        json(200, { items: [], next_cursor: null, unseen: [], requesters: [] }),
+      ...over,
+    },
+    "ko",
+    validate,
+  );
 }
 
 async function rows() {
@@ -91,6 +98,13 @@ describe("[보안] an agent's secrets", () => {
     const asked = api.calls.map(({ path }) => path);
     expect(asked).not.toContain(AGENT_LIST);
     expect(asked).not.toContain(AGENT_LOG);
+  });
+
+  test("an older API's list, which does not say what a delete closes, is not shown even where answers are not held to the contract", async () => {
+    open([older(HOOK) as never], {}, me(), "warn");
+    const section = await screen.findByRole("region", { name: "비밀 값" });
+    await within(section).findByText("불러오지 못했습니다");
+    expect(section.textContent).not.toContain("DEPLOY_HOOK_KEY");
   });
 
   test("its own come first and can be changed; the workspace's are marked and have no button", async () => {
@@ -309,6 +323,9 @@ describe("[보안] an agent's secrets", () => {
         name: "SENTRY_TOKEN 비밀 값을 삭제할까요?",
       });
       expect(confirm.textContent?.includes("닫힙니다")).toBe(closes);
+      expect(confirm.textContent?.includes("접속 허용은 그대로입니다")).toBe(
+        !closes,
+      );
     },
   );
 

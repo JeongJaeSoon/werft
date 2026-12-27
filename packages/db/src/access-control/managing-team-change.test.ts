@@ -171,6 +171,7 @@ async function secret(w: World, agentId: string | null, name: string) {
       opensHosts: true,
       methods: null,
       pathPatterns: [],
+      followsAllowed: false,
       createdByUserId: null,
       hosts: [{ host: `${name}.example.com`, port: 443 }],
       fields: [

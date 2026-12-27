@@ -1,5 +1,7 @@
-import type { UserLocale } from "@werft-ai/contracts";
+import type { SlackInteractionValue, UserLocale } from "@werft-ai/contracts";
+import type { SurfaceConversationScope } from "@werft-ai/platform";
 import type { SlackInteractionOutcome } from "./slack-interactions.ts";
+import { slackOutboxGuard } from "./slack-outbox-render.ts";
 
 export type PressApp = {
   workspaceId: string;
@@ -13,7 +15,27 @@ export type PressPlace = {
   threadTs: string;
 };
 export type Pressed = PressPlace &
-  PressApp & { agentId: string; botToken: string; locale: UserLocale };
+  PressApp & {
+    agentId: string;
+    botToken: string;
+    locale: UserLocale;
+    /** For a press made elsewhere than in the thread: where it is told. */
+    say?: (text: string, linkUrl?: string) => Promise<void>;
+  };
+
+/**
+ * A card's text shown again on a press, in its session's conversation as the
+ * server reads it; with none, every Slack channel is outside.
+ */
+export const cardGuard = (
+  pressed: Pressed,
+  scope: SurfaceConversationScope | null | undefined,
+) =>
+  slackOutboxGuard({
+    kind: "input_notice",
+    channelId: pressed.channelId,
+    conversationScope: scope ?? null,
+  }).guard;
 
 /** What a button handled outside the interaction service borrows from it. */
 export type PressHost = {
@@ -23,13 +45,19 @@ export type PressHost = {
   localeOf(
     agentId: string,
     app: PressApp,
-    input: PressPlace,
+    input: Pick<PressPlace, "teamId" | "userId">,
   ): Promise<UserLocale>;
-  tell(pressed: Pressed, text: string, linkUrl?: string): Promise<void>;
+  /** `blocks`: what is shown in place of the text and its link. */
+  tell(
+    pressed: Pressed,
+    text: string,
+    linkUrl?: string,
+    blocks?: unknown[],
+  ): Promise<void>;
   edit(
     botToken: string,
     message: { channelId: string; ts: string; text: string; blocks: unknown[] },
   ): Promise<unknown>;
-  failed(pressed: Pressed, error: unknown): void;
+  failed(pressed: Pressed, error: unknown, value?: SlackInteractionValue): void;
   handled(agentId: string, outcome: SlackInteractionOutcome): void;
 };

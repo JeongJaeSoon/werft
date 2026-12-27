@@ -1351,7 +1351,8 @@ export function tsconfigAliases(repo: string): string[] {
 
 /**
  * L1: Kiel cannot import Wache, and side modules cannot import either layer.
- * The domain table in docs/architecture/modules.md assigns the modules.
+ * Lotse stands between the two: neither Kiel nor a side module imports it,
+ * and it does not import Wache. The domain table in docs/architecture/modules.md assigns the modules.
  * Shared and mixed folders have no single layer. The worker is all Kiel.
  *
  * Count both the file loaded by path and the files declaring the exports
@@ -1402,11 +1403,17 @@ export async function layerImports(repo: string) {
     "Takelage",
     "Logbuch",
   ]);
-  const sources = new Map<string, "kiel" | "side">();
+  const forbidden = {
+    kiel: new Set(["Wache", "Lotse"]),
+    side: new Set(["Wache", "Lotse", "Kiel"]),
+    lotse: new Set(["Wache"]),
+  };
+  const sources = new Map<string, keyof typeof forbidden>();
   for (const root of [...domainRoots, workerRoot]) {
     for (const file of await productSourcesIn(join(repo, root))) {
       const name = moduleOf(slashed(relative(repo, file)));
       if (name === "Kiel") sources.set(file, "kiel");
+      else if (name === "Lotse") sources.set(file, "lotse");
       else if (name && sideModules.has(name)) sources.set(file, "side");
     }
   }
@@ -1458,7 +1465,11 @@ export async function layerImports(repo: string) {
       ambient(owner)
     );
   };
-  const pairs = { kiel: new Set<string>(), side: new Set<string>() };
+  const pairs = {
+    kiel: new Set<string>(),
+    side: new Set<string>(),
+    lotse: new Set<string>(),
+  };
   for (const [file, origin] of sources) {
     const found = pairs[origin];
     const from = slashed(relative(repo, file));
@@ -1542,12 +1553,15 @@ export async function layerImports(repo: string) {
     });
     for (const target of targets) {
       const path = slashed(relative(repo, target));
-      const layer = moduleOf(path);
-      if (layer === "Wache" || (origin === "side" && layer === "Kiel"))
+      if (forbidden[origin].has(moduleOf(path) ?? ""))
         found.add(`${from} -> ${path}`);
     }
   }
-  return { kiel: [...pairs.kiel].sort(), side: [...pairs.side].sort() };
+  return {
+    kiel: [...pairs.kiel].sort(),
+    side: [...pairs.side].sort(),
+    lotse: [...pairs.lotse].sort(),
+  };
 }
 
 function propertyKey(name: ts.Node): string | undefined {
@@ -1812,14 +1826,111 @@ const TX_ABORT_FILE = "packages/db/src/tx-abort.ts";
 
 /**
  * E2: error classes that extend Error itself, per product file from the
- * repository root. A new one extends AppError (or a family under it), so it
- * carries its kind and is logged by its own name; AppError's own file is the
+ * repository root. A new one extends CodedError (or a family under it), so it
+ * carries its code and is logged by its own name; AppError's own file is the
  * one place that extends Error, and TxAbort the one class besides: it is a
  * transaction control signal, not an error, so it has no category (the same
  * reason as AppError's file).
  */
 export async function plainErrorClasses(repo: string): Promise<Counts> {
-  const found: string[] = [];
+  const found = await classesExtending(repo, ["Error"]);
+  return tally(
+    found
+      .filter(
+        ({ name, path }) => !(path === TX_ABORT_FILE && name === "TxAbort"),
+      )
+      .map(({ path }) => path),
+  );
+}
+
+/**
+ * The error classes with a kind and no code: caught close to where they are
+ * thrown, or raised to a code on their way out. A new class extends CodedError
+ * instead, so this list only gets shorter.
+ */
+const UNCODED_ERROR_CLASSES = [
+  "apps/control-host/src/api/github-link.ts GitHubOAuthRejectedError",
+  "apps/control-host/src/api/github-link.ts GitHubOAuthUnavailableError",
+  "apps/control-host/src/api/google-photo.ts PhotoRefusedError",
+  "apps/control-host/src/job-database.ts DeletionsNotReplayedError",
+  "apps/worker/src/remote-base.ts RemoteBaseRefused",
+  "apps/worker/src/remote-base.ts RemoteBaseUnreachable",
+  "apps/worker/src/workspace.ts GitOutputLimitError",
+  "apps/worker/src/workspace.ts GitResourceLimitError",
+  "packages/adapters/chat/slack/src/slack-api-error.ts SlackApiError",
+  "packages/adapters/chat/slack/src/slack-oidc.ts SlackOidcRejectedError",
+  "packages/adapters/chat/slack/src/slack-oidc.ts SlackOidcUnavailableError",
+  "packages/db/src/pool.ts ConnectionLineStalledError",
+  "packages/platform/src/achievements/decisions-client.ts DecisionsCallError",
+  "packages/platform/src/action/ports/forge.ts ForgeCredentialError",
+  "packages/platform/src/catalog/model-discovery.ts ModelDiscoveryError",
+  "packages/platform/src/extensions/mcp/remote.ts WorkspaceMcpRemoteError",
+  "packages/platform/src/github/ports/github-app-store.ts GitHubAppCheckError",
+  "packages/platform/src/github/ports/github-gate.ts GitHubCallError",
+  "packages/platform/src/github/ports/github-gate.ts GitHubPermissionError",
+  "packages/platform/src/ports/outbound-http.ts OutboundRefusedError",
+  "packages/runtime-core/src/worker-gateway-client.ts WorkerGatewayRequestError",
+  "packages/storage/src/s3.ts BodyLimitError",
+  "packages/storage/src/s3.ts BodyStallError",
+  "packages/storage/src/s3.ts BodyTruncatedError",
+];
+
+export async function uncodedErrorClasses(repo: string): Promise<string[]> {
+  const found = await classesExtending(repo, ["AppError", "OutsideError"]);
+  return found.map(({ name, path }) => `${path} ${name ?? ""}`.trim()).sort();
+}
+
+/** What each error class says its failure is, wherever it is thrown. */
+const CLASS_ERROR_CODES = {
+  BackendApiError: "EXECUTION_BACKEND_FAILED",
+  BackendTimeoutError: "EXECUTION_BACKEND_TIMEOUT",
+  DockerPodError: "EXECUTION_UNSUPPORTED",
+  ExecutionConflictError: "EXECUTION_CONFLICT",
+  ExtensionBundleError: "EXTENSION_INVALID",
+  GatewayModeUnsupportedError: "EXECUTION_UNSUPPORTED",
+  HighestRuntimeUnavailableError: "RUNTIME_UNAVAILABLE",
+  ImageReferenceError: "EXECUTION_UNSUPPORTED",
+  ImageVolumeError: "EXECUTION_UNSUPPORTED",
+  IsolationContractError: "ISOLATION_FAILED",
+  NetworkIsolationError: "ISOLATION_FAILED",
+  PluginTreeError: "EXTENSION_INVALID",
+  QuotaProbeNameTakenError: "WORKSPACE_STORAGE_FAILED",
+  ReleaseIdentityError: "RELEASE_UNIDENTIFIED",
+  RoutineTransitionRefusedError: "ROUTINE_TRANSITION_REFUSED",
+  RuntimeMismatch: "RUNTIME_UNAVAILABLE",
+  SkillSetMismatchError: "EXTENSION_INVALID",
+  UnidentifiedComponentError: "EXTENSION_INVALID",
+  UnsupportedRuntime: "RUNTIME_UNAVAILABLE",
+  WorkspaceClaimError: "WORKSPACE_STORAGE_FAILED",
+  WorkspaceMigrationError: "WORKSPACE_STORAGE_FAILED",
+  WorkspaceQuotaError: "WORKSPACE_STORAGE_FAILED",
+  WorkspaceQuotaUnsupportedError: "EXECUTION_UNSUPPORTED",
+};
+
+/** The code each class under CodedError gives `super`; one that is handed its code is left out. */
+export async function classErrorCodes(
+  repo: string,
+): Promise<Record<string, string>> {
+  const codes: Record<string, string> = {};
+  for (const { name, node } of await classesExtending(repo, ["CodedError"]))
+    walk(node, (inner) => {
+      if (
+        ts.isCallExpression(inner) &&
+        inner.expression.kind === ts.SyntaxKind.SuperKeyword
+      ) {
+        const [code] = inner.arguments;
+        if (code && ts.isStringLiteral(code)) codes[name ?? ""] = code.text;
+      }
+    });
+  return codes;
+}
+
+/** Every product class that extends one of `parents` by name, AppError's own file aside. */
+async function classesExtending(
+  repo: string,
+  parents: readonly string[],
+): Promise<{ name: string | undefined; node: ts.Node; path: string }[]> {
+  const found: { name: string | undefined; node: ts.Node; path: string }[] = [];
   for (const directory of await workspacePackages(repo)) {
     if (basename(directory) === "testkit") continue;
     for (const file of await productSourcesIn(join(directory, "src"))) {
@@ -1829,20 +1940,19 @@ export async function plainErrorClasses(repo: string): Promise<Counts> {
       walk(source, (node) => {
         if (
           (ts.isClassDeclaration(node) || ts.isClassExpression(node)) &&
-          !(path === TX_ABORT_FILE && node.name?.text === "TxAbort") &&
           node.heritageClauses?.some(
             (clause) =>
               clause.token === ts.SyntaxKind.ExtendsKeyword &&
-              clause.types.some(
-                (type) => type.expression.getText(source) === "Error",
+              clause.types.some((type) =>
+                parents.includes(type.expression.getText(source)),
               ),
           )
         )
-          found.push(path);
+          found.push({ name: node.name?.text, node, path });
       });
     }
   }
-  return tally(found);
+  return found;
 }
 
 const STATUS_CARRIERS = new Set(["ApiHttpError", "WorkerGatewayError"]);
@@ -4514,7 +4624,8 @@ describe("architecture", () => {
   });
 
   test("L1: Kiel to Wache and side module to either layer import pairs only shrink", async () => {
-    const { kiel, side } = await layerImports(root);
+    const { kiel, side, lotse } = await layerImports(root);
+    expect(lotse).toEqual([]);
     expect(
       baselineRatchet("L1", tally(kiel), baselineCounts("kielToWacheImports")),
     ).toEqual([]);
@@ -4523,6 +4634,43 @@ describe("architecture", () => {
     ).toEqual([]);
     // TypeScript resolves every name in a few hundred files.
   }, 60_000);
+
+  test("L1 catches Kiel and side modules importing Lotse, and Lotse importing Wache, and leaves Wache to Lotse and Lotse to Kiel alone", async () => {
+    const found = await inFixture(
+      {
+        "docs/architecture/modules.md": [
+          "<!-- domains:begin -->",
+          "| `access-control` | Musterrolle |",
+          "| `sessions` | Kiel |",
+          "| `handoffs` | Lotse |",
+          "| `surface` | Wache |",
+          "<!-- domains:end -->",
+        ].join("\n"),
+        [platformFile("sessions/start.ts")]: 'import "../handoffs/rules.ts";',
+        [platformFile("sessions/ports/part.ts")]: stub,
+        [platformFile("access-control/rules.ts")]:
+          'import "../handoffs/rules.ts";',
+        [platformFile("handoffs/rules.ts")]: [
+          'import "../sessions/ports/part.ts";',
+          'import "../access-control/rules.ts";',
+          'import "../surface/line.ts";',
+        ].join("\n"),
+        [platformFile("surface/line.ts")]: 'import "../handoffs/rules.ts";',
+      },
+      layerImports,
+    );
+    expect(found).toEqual({
+      kiel: [
+        "packages/platform/src/sessions/start.ts -> packages/platform/src/handoffs/rules.ts",
+      ],
+      side: [
+        "packages/platform/src/access-control/rules.ts -> packages/platform/src/handoffs/rules.ts",
+      ],
+      lotse: [
+        "packages/platform/src/handoffs/rules.ts -> packages/platform/src/surface/line.ts",
+      ],
+    });
+  });
 
   test("L1 catches side modules importing Kiel or Wache, including types and ports", async () => {
     const { side } = await inFixture(
@@ -5033,6 +5181,31 @@ describe("architecture", () => {
     ).toEqual({ "packages/a/src/bad.ts": 2 });
   });
 
+  test("E2: an error class with a kind has a code too, but for the ones listed", async () => {
+    expect(await uncodedErrorClasses(root)).toEqual(UNCODED_ERROR_CLASSES);
+  }, 60_000);
+
+  test("E2: each error class has the code listed for it", async () => {
+    expect(await classErrorCodes(root)).toEqual(CLASS_ERROR_CODES);
+  }, 60_000);
+
+  test("E2 names a class that extends AppError or OutsideError, and not one with a code", async () => {
+    expect(
+      await inFixture(
+        {
+          "package.json": JSON.stringify({ workspaces: ["packages/*"] }),
+          "packages/a/package.json": manifestOf("a"),
+          "packages/a/src/bad.ts": [
+            "export class Kinded extends AppError {}",
+            "export class Away extends OutsideError {}",
+            "export class Coded extends CodedError {}",
+          ].join("\n"),
+        },
+        uncodedErrorClasses,
+      ),
+    ).toEqual(["packages/a/src/bad.ts Away", "packages/a/src/bad.ts Kinded"]);
+  });
+
   test("E3: no HTTP answer writes its status as a number beyond the baseline", async () => {
     expect(
       baselineRatchet(
@@ -5231,10 +5404,19 @@ describe("architecture", () => {
     const system = "@werft-ai/system";
     expect(
       await namesImported(
-        join(root, "packages/observability/src/index.ts"),
-        system,
+        join(root, "packages/system/src/log-record.ts"),
+        "./redaction.ts",
       ),
     ).toEqual(expect.arrayContaining(["sanitizeFields", "sanitizeText"]));
+    for (const logger of [
+      "packages/observability/src/index.ts",
+      "apps/worker/src/console-logger.ts",
+      "apps/egress-proxy/src/logger.ts",
+    ])
+      expect(
+        await namesImported(join(root, logger), `${system}/log-record`),
+        logger,
+      ).toContain("logRecord");
     expect(
       await namesImported(join(root, claudeAdapter, "src/mapper.ts"), system),
     ).toEqual(["redactValue"]);

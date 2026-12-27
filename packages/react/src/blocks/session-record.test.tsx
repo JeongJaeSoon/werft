@@ -53,6 +53,7 @@ const turn = (
   slack_channel: null,
   source_deleted_at: null,
   terminal_reason: null,
+  error_code: null,
   prepended_turn_id: null,
   checkpoint_revision: null,
   context: null,
@@ -182,6 +183,17 @@ describe("the activity tab's record", () => {
     expect(rows[0]?.under).not.toContain("Slack");
   });
 
+  test("a post an emergency stop kept from the thread has its own row", () => {
+    const { rows } = record({
+      turns: [
+        turn("1", "2026-12-19T01:00:00.000Z", { thread_posts_stopped: true }),
+      ],
+    });
+    expect(rows.map((row) => row.what)).toContain(
+      "긴급 정지로 스레드에 올라가지 않은 글이 있습니다. 정지를 풀어도 저절로 올라가지 않습니다.",
+    );
+  });
+
   test("an error reads as a failed turn, a reply as answered", () => {
     const { rows } = record({
       events: [
@@ -199,6 +211,31 @@ describe("the activity tab's record", () => {
     expect(rows[0]?.tag).toBe("세션");
     expect(rows[0]?.status).toBe("실패");
     expect(rows[1]?.under.startsWith("배포 지기 · ")).toBe(true);
+  });
+
+  test("files of an answer that did not reach Slack have a line of their own", () => {
+    const { rows } = record({
+      turns: [
+        turn("1", "2026-12-19T01:00:00.000Z", {
+          unsent_files: [{ path: "out/a.csv", reason: "unchecked" }],
+        }),
+      ],
+      events: [
+        frame("e1", "2026-12-19T01:01:00.000Z", {
+          event: "assistant",
+          data: { type: "assistant", text: "만들었습니다" },
+        }),
+        frame("e2", "2026-12-19T01:02:00.000Z", {
+          event: "result",
+          data: { type: "result" },
+        }),
+      ],
+    });
+    expect(rows.map((row) => row.what)).toEqual([
+      "Slack에 올리지 못한 파일",
+      "답함",
+      "세션 시작",
+    ]);
   });
 
   test("a run of tool calls counts its calls, one or many", () => {
@@ -358,6 +395,43 @@ describe("the activity tab's record", () => {
           link.getAttribute("href"),
         ),
       ).toEqual(["/account/linked-accounts"]);
+    },
+  );
+
+  test.each([
+    [
+      "ko",
+      "mail 연결이 풀려서 쓰지 못했습니다. 다시 연결한 뒤 한 번 더 부탁해 주세요 · 내 계정 열기",
+      "docs에서 이 계정으로는 할 수 없다고 했습니다. 에이전트 관리자에게 계정의 권한을 확인해 달라고 해 주세요",
+    ],
+    [
+      "en",
+      "mail couldn't be used because its connection has ended. Connect it again, then ask again · Open my account",
+      "docs said this account can't do that. Ask an agent admin to check the account's permissions",
+    ],
+    [
+      "ja",
+      "mailの連携が切れているため、使えませんでした。連携し直してから、もう一度依頼してください · アカウントを開く",
+      "docsから、このアカウントではできないと返答がありました。エージェント管理者に、アカウントの権限を確認するよう依頼してください",
+    ],
+  ] as const)(
+    "%s: a turn says which MCP server did not take its call, and links to what its reader can see to",
+    (locale, own, agents) => {
+      const { view, rows } = record({
+        locale,
+        turns: [
+          turn("1", "2026-12-19T01:01:00.000Z", {
+            mcp_refusals: [
+              { server: "mail", reason: "reconnect", account: "own" },
+              { server: "docs", reason: "forbidden", account: "agent" },
+            ],
+          }),
+        ],
+      });
+      const said = rows.map((row) => row.what);
+      expect(said).toContain(own);
+      expect(said).toContain(agents);
+      expect(view.container.querySelectorAll("a")).toHaveLength(1);
     },
   );
 

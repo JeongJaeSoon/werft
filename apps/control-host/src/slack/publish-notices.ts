@@ -129,7 +129,7 @@ export async function slackPublishNoticeStep(
     if (sent > 0) logger.info(`Slack publish ${what} pass`, { sent, waiting });
   } catch (error) {
     logger.warn(`Slack publish ${what} pass failed`, {
-      error: error instanceof Error ? error.message : "error",
+      error,
     });
   }
 }

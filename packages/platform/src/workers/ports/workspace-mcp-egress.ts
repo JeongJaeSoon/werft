@@ -184,6 +184,8 @@ export type WorkspaceMcpRefusalRecord = RoutineRefusalRecord<{
   /** Absent when refused before the call's connection was chosen. */
   connection_owner?: WorkspaceMcpConnectionOwner;
   connection_auth_kind?: "none" | "oauth" | "bearer";
+  /** Absent for any method but tools/call. */
+  tool?: string;
   reason: WorkspaceMcpRefusalReason;
   /** The reason is who asked, not the place the session is in. */
   for_requester?: true;

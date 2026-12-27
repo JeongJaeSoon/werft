@@ -57,6 +57,7 @@ const NO_RECORDS = [
   "conversation_turn_permits",
   "conversation_turn_queue",
   "conversation_turn_repository_reads",
+  "handoff_wakes",
   "judgment_batches",
   "look_around_channels",
   "provider_call_line",

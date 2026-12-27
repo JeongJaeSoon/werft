@@ -2,6 +2,7 @@ import {
   type AgentId,
   canonicalJsonOfJson,
   LEGACY_WORKER_MCP_SERVERS,
+  type McpRefusal,
   SESSION_WORKSPACE_MCP_SERVERS_MAX,
   type UserId,
   type WorkspaceMcpLeftOut,
@@ -13,6 +14,7 @@ import {
   deniedMcpTools,
   type McpCallRefusalRecord,
   type McpRefusalCap,
+  type McpRefusedResult,
   mcpToolKind,
   type SessionWorkspaceMcp,
   WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
@@ -64,6 +66,7 @@ import {
   sessionMcpAudience,
   userSubjectOf,
 } from "./session-mcp-audience.ts";
+import { serversAllowedInThread } from "./thread-attachment.ts";
 
 /** A stored snapshot this image cannot read names no server. */
 function snapshotOf(value: unknown): WorkspaceMcpStart["servers"] {
@@ -400,6 +403,14 @@ function callableTools(
 export function createPostgresWorkspaceMcpEgressStore(
   db: Database,
   participation: SessionPlaceParticipation,
+  /**
+   * Told of an exchange a turn was refused; answers what the person who
+   * asked for the turn is told of it, null for nothing.
+   */
+  refused?: (
+    db: Database,
+    refused: { sessionId: string; turn: number; result: McpRefusedResult },
+  ) => Promise<McpRefusal | null>,
 ): WorkspaceMcpEgressStore {
   return {
     async sessionState(input): Promise<WorkspaceMcpSessionState | null> {
@@ -531,7 +542,9 @@ export function createPostgresWorkspaceMcpEgressStore(
         holderId !== null &&
         audience?.kind === "personal" &&
         (await ownAccountHolder(db, workspaceId, input.sessionId, ran)) ===
-          holderId;
+          holderId &&
+        ((await serversAllowedInThread(db, input.sessionId))?.has(started.id) ??
+          true);
       // One to be signed in to again is as none (`usedMcpConnection`).
       const persons =
         holdsOwn &&
@@ -637,13 +650,32 @@ export function createPostgresWorkspaceMcpEgressStore(
       };
     },
 
-    recordRefusal: (
+    async recordRefusal(
       record:
         | WorkspaceMcpRefusalRecord
         | McpCallRefusalRecord
         | WorkspaceMcpServerRefusalRecord,
       cap?: McpRefusalCap,
-    ) => recordMcpRefusal(db, record, cap),
+    ) {
+      const { result, sessionId, turnId } = record;
+      let told: McpRefusal | null = null;
+      let failed: unknown;
+      if (refused !== undefined && turnId !== null) {
+        try {
+          told = await refused(db, { sessionId, turn: Number(turnId), result });
+        } catch (error) {
+          failed = error;
+        }
+      }
+      // The receipt stands whether or not the person could be told.
+      const id = await recordMcpRefusal(
+        db,
+        told === null ? record : { ...record, result: { ...result, told } },
+        cap,
+      );
+      if (failed !== undefined) throw failed;
+      return id;
+    },
 
     async recordCall(
       record: WorkspaceMcpCallRecord,

@@ -162,15 +162,13 @@ describe("a command's lines name werft-cli, at the image's version", () => {
   test("the migrate container's config carry", async () => {
     expect(
       await firstLogLine(
-        withExitLine(
-          "apps/control-host/src/wiring/installation-config-carry.ts",
-        ),
+        ["run", "apps/control-host/src/wiring/installation-config-carry.ts"],
         {},
       ),
     ).toMatchObject({
       service: "werft-cli",
       version: "v7.7.7",
-      message: "process exiting",
+      event: "process.uncaught",
     });
   }, 60_000);
 

@@ -29,9 +29,11 @@ import {
   TURN_TIMEOUT_BEFORE_INPUT_REASON,
   WAITS_FOR_SESSION_REASON,
 } from "@werft-ai/contracts";
+import { isErrorCode } from "@werft-ai/contracts/errors";
 import {
   type AgentRun,
   type CheckpointLease,
+  CodedError,
   type EventCodec,
   type GitEnvironment,
   type ImageRuntime,
@@ -43,6 +45,7 @@ import {
   type WorkerGatewayClient,
   WorkerGatewayRequestError,
 } from "@werft-ai/runtime-core";
+import type { SecretScrubber } from "@werft-ai/system";
 import type { BoundaryStopAsk } from "./boundary-stop.ts";
 import { WORKER_CAPABILITIES } from "./capabilities.ts";
 import type {
@@ -248,6 +251,15 @@ export type WorkerHostOptions = {
       files: readonly TurnFile[] | undefined,
     ): Promise<string | undefined>;
   };
+  /**
+   * Checks the files a completed turn's agent picked to send against the
+   * session's secret values. Never throws; `cancelled` ends it early.
+   */
+  sentFiles?: (
+    scope: WorkerScope,
+    scrubber: Pick<SecretScrubber, "scrub">,
+    cancelled: () => boolean,
+  ) => Promise<void>;
   /** The git settings the claim's engine runs every git under. */
   gitEnvironment?: (
     claim: BootstrapClaimResponse,
@@ -272,6 +284,10 @@ export type WorkerHostOptions = {
     /** Go module paths fetched through the repository route (`GOPRIVATE`). */
     privateModules?: readonly string[],
   ) => Promise<void>;
+  /** Puts what those managers download on the prepared workspace's volume. */
+  packageDirectories?: () => Promise<void>;
+  /** Leaves them removable by any version's worker, once the engine is gone. */
+  releasePackageDirectories?: () => Promise<void>;
   /** What this image runs, sent with the claim so a misconfigured image is refused. */
   imageRuntime?: ImageRuntime;
   /** Hands in the image's package list the claim asked for; never throws. */
@@ -315,6 +331,28 @@ export function countStop(logger: WorkerLogger, ended: Stop | undefined): Stop {
     value: 1,
   });
   return stop;
+}
+
+/** Logs how a turn ended, a failed one with the error code it was stored with. */
+export function logFinalized(
+  logger: WorkerLogger,
+  turnId: string,
+  { status, reason }: Settlement,
+  errorCode: string | undefined,
+  startedAt: number,
+): void {
+  logger[status === "failed" ? "warn" : "info"]("worker.turn.finalized", {
+    turn_id: turnId,
+    status,
+    // The control plane's verification of the checkpoint, retries included.
+    finalize_ms: Math.round(performance.now() - startedAt),
+    ...(isErrorCode(errorCode) && {
+      error: new CodedError(
+        errorCode,
+        `The turn failed: ${reason ?? "no reason given"}`,
+      ),
+    }),
+  });
 }
 
 /** What a heartbeat tells of the transcript mirror, when the port keeps one. */
@@ -413,6 +451,8 @@ export type Turn = {
   timers: ReturnType<typeof setTimeout>[];
   turnId: string;
   uuid: string;
+  /** What the control host stored the failed turn with. */
+  errorCode?: string | undefined;
   spans: TurnSpans;
   phases: TurnPhases;
 };
@@ -571,6 +611,11 @@ export function owedModeOf(
 export const INTERRUPT_GRACE_MS = 5_000;
 /** How long a closed engine gets to exit, and a killed one after that. */
 export const ENGINE_EXIT_GRACE_MS = 5_000;
+/**
+ * The most the package directories may hold up the way out. Go's modules are
+ * downloaded removable already, so giving up on a huge tree loses little.
+ */
+export const PACKAGE_RELEASE_MS = 2_000;
 /** Kept back from the stop grace for the release call. */
 export const RELEASE_RESERVE_MS = 2_000;
 /** The default for `timeouts.toolUseFrameWaitMs`. */

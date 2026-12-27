@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { SLACK_NOTICE_MESSAGES, type UserLocale } from "@werft-ai/contracts";
+import {
+  finalReplyText,
+  SLACK_NOTICE_MESSAGES,
+  type UserLocale,
+} from "@werft-ai/contracts";
 import type {
   SurfaceCardClaim,
   SurfaceCardSettleStore,
@@ -9,7 +13,6 @@ import { settleSlackCards } from "./slack-card-settle.ts";
 import { drainSlackOutbox } from "./slack-outbox.ts";
 import {
   createOutboxSlackNoticeSink,
-  finalReplyText,
   slackPromptDedupeKey,
   slackTurnDedupeKey,
 } from "./slack-outbox-enqueue.ts";
@@ -112,6 +115,7 @@ describe("createOutboxSlackNoticeSink", () => {
     expect(await record("en")).toEqual({
       text: "Link your Slack account on the web",
       locale: "en",
+      under_stop: "goes",
       link_url: "https://console.example/l",
     });
     expect(await record("ja")).toMatchObject({
@@ -149,6 +153,7 @@ describe("createOutboxSlackNoticeSink", () => {
     expect(enqueued[0]?.body).toEqual({
       text: "Stopped the task as you asked. 2 waiting messages were not processed either. Mention me again to carry on.",
       locale: "en",
+      under_stop: "goes",
     });
   });
 
@@ -219,6 +224,7 @@ describe("createOutboxSlackNoticeSink", () => {
     expect(unlinked.row?.body).toEqual({
       text: SLACK_NOTICE_MESSAGES.en.taskStoppedBeforeStart,
       locale: "en",
+      under_stop: "goes",
     });
   });
 });
@@ -250,7 +256,7 @@ describe("finalReplyText", () => {
 
   test("is empty when the turn ended on a tool call or said nothing", () => {
     expect(finalReplyText([text("Looking."), tool])).toBe("");
-    expect(finalReplyText([{ type: "assistant", payload: null }])).toBe("");
+    expect(finalReplyText([{ payload: null }])).toBe("");
   });
 });
 

@@ -86,6 +86,9 @@ async function owner(): Promise<Owner> {
     branch: "main",
     repositoryId: "app",
     checkpointRevision: 1,
+    leaseEpoch: 1,
+    executionGeneration: 1,
+    authRevision: 1,
   });
   await db.insert(attempts).values({
     id: attemptId,
@@ -792,6 +795,7 @@ describe("holding a call on a budget account beside its session", () => {
       by: "account",
       accountId: null,
       owner: null,
+      amounts: { reserveUsd: COST, spentUsd: 0, heldUsd: 0, limitUsd: null },
     });
     expect(await rows()).toEqual([]);
     expect(await reservationOf(exchangeId)).toBeUndefined();

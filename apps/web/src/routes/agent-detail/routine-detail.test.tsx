@@ -88,6 +88,67 @@ describe("루틴 한 줄의 쪽", () => {
     expect(screen.getByRole("table", { name: "회차 기록" })).toBeDefined();
   });
 
+  test.each([
+    [
+      "ko",
+      "검색으로 찾은 글에서 만듦: #product, C0NEWS, 비공개 채널 C0SALES (",
+    ],
+    [
+      "en",
+      "Made from posts found by search: #product, C0NEWS, Private channel C0SALES (",
+    ],
+    [
+      "ja",
+      "検索で見つけた投稿から作成: #product、C0NEWS、非公開チャンネル C0SALES (",
+    ],
+  ] as const)(
+    "a task written from posts a search found says which channels and when (%s)",
+    async (locale, words) => {
+      const line = routine({
+        found_by_search: {
+          history: [],
+          search: [
+            { id: "C0PRODUCT", name: "product" },
+            { id: "C0NEWS", name: null },
+            { id: "C0SALES", name: null, is_private: true },
+          ],
+          found_at: "2026-12-03T04:12:00.000Z",
+        },
+      });
+      renderAt(detailAt(line.id), page(line), locale);
+      const task = await screen.findByText(line.instructions ?? "");
+      expect(task.closest("dd")?.textContent).toContain(words);
+    },
+  );
+
+  test.each([
+    ["ko", "검색한 대화에서 만듦, 찾은 곳: #product ("],
+    ["en", "Made in a conversation where search found posts in: #product ("],
+    ["ja", "検索した会話で作成、見つけた場所: #product ("],
+  ] as const)(
+    "a task made later in a conversation that searched says so (%s)",
+    async (locale, words) => {
+      const line = routine({
+        found_by_search: {
+          history: [],
+          search: [{ id: "C0PRODUCT", name: "product" }],
+          found_at: "2026-12-03T04:12:00.000Z",
+          in_conversation: true,
+        },
+      });
+      renderAt(detailAt(line.id), page(line), locale);
+      const task = await screen.findByText(line.instructions ?? "");
+      expect(task.closest("dd")?.textContent).toContain(words);
+    },
+  );
+
+  test("a task written from none says nothing of a search", async () => {
+    const line = routine({ found_by_search: null });
+    renderAt(detailAt(line.id), page(line));
+    const task = await screen.findByText(line.instructions ?? "");
+    expect(task.closest("dd")?.textContent).toBe(line.instructions ?? "");
+  });
+
   test("the runs say how each went: a link to the session, its cost, a failure's reason, and one row for the server's down time", async () => {
     const line = routine();
     const sessionId = crypto.randomUUID();
@@ -1320,9 +1381,49 @@ describe("둘러보기가 보는 채널", () => {
       ),
     ).toEqual([
       "제안 1건 · 올리지 못함",
-      "#partner 건너뜀: 다른 회사와 공유되어 고를 수 없음",
-      "C0GONE 건너뜀: 에이전트가 채널에 들어가지 못함",
-      "비공개 채널 C0CLOSED 건너뜀: 비공개 채널이라 고를 수 없음",
+      "#partner 건너뜀: 다른 회사와 공유된 채널",
+      "C0GONE 건너뜀: 에이전트가 채널에 들어가 있지 않음",
+      "비공개 채널 C0CLOSED 건너뜀: 비공개 채널이거나 에이전트에게 보이지 않음",
+    ]);
+  });
+
+  test("a run says which other places it did not read and why, and nothing for a reason or a place it does not know", async () => {
+    const issues = crypto.randomUUID();
+    const past = crypto.randomUUID();
+    const look = routine({
+      kind: "look_around",
+      sources: [
+        { id: issues, kind: "issues", repository_id: "werft" },
+        { id: past, kind: "past_tasks" },
+      ],
+    });
+    renderAt(
+      detailAt(look.id),
+      page(look, [
+        run({
+          proposals: made({}),
+          unread_places: [
+            { source_id: issues, reason: "refused" },
+            { source_id: past, reason: "not_yet" },
+            { source_id: issues, reason: "from_a_later_release" },
+            { source_id: crypto.randomUUID(), reason: "failed" },
+            { source_id: past },
+          ],
+        }),
+      ]),
+    );
+    const [row] = await bodyRows(
+      await screen.findByRole("table", { name: "회차 기록" }),
+      1,
+    );
+    expect(
+      [...(row?.querySelector("[data-slot=row-lines]")?.children ?? [])]
+        .slice(1)
+        .map((said) => said.textContent),
+    ).toEqual([
+      "보지 못함 · werft의 이슈와 PR: GitHub이 읽기를 거절함",
+      "보지 못함 · 이 에이전트의 지난 작업: 아직 볼 수 없음",
+      "보지 못함 · 이 에이전트의 지난 작업",
     ]);
   });
 

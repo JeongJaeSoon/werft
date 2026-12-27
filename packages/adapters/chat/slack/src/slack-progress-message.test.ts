@@ -44,6 +44,7 @@ const row = (over: Partial<SurfaceProgressDue> = {}): Row => ({
   startedAt: STARTED,
   since: null,
   personName: null,
+  movable: false,
   sessionId: "s1",
   sessionLinkId: "l1",
   channelId: "C0PAY",
@@ -153,6 +154,12 @@ const stop = {
       value: JSON.stringify({ s: "s1", r: "l1" }),
     },
   ],
+};
+const move = {
+  type: "button",
+  action_id: "code_channel.open",
+  text: { type: "plain_text", text: "코드 채널로 옮기기", emoji: false },
+  value: JSON.stringify({ s: "s1", r: "l1" }),
 };
 const divider = { type: "divider" };
 
@@ -334,6 +341,11 @@ describe("Werft's line of it", () => {
     expect((await only(row({ state }))).blocks).toEqual([
       line(`Werft · ${said}`),
       ...(stoppable ? [stop] : []),
+    ]);
+    // Work that may move has the button beside the stop, and never without it.
+    expect((await only(row({ state, movable: true }))).blocks).toEqual([
+      line(`Werft · ${said}`),
+      ...(stoppable ? [{ ...stop, elements: [...stop.elements, move] }] : []),
     ]);
   });
 

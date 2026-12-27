@@ -99,6 +99,8 @@ const authority = {
   ends: [] as Array<Record<string, unknown> & Record<string, number>>,
   /** The key headers of each host an API connection is on for. */
   connections: {} as Record<string, string[]>,
+  /** Requests to them that no allow takes are asked about too. */
+  asksBeyondRules: false,
   /** The answer to a request on such a connection, and what each asked. */
   swap: (): Served | Promise<Served> => ({ status: 503 }),
   asked: [] as Array<Record<string, unknown>>,
@@ -246,7 +248,14 @@ beforeAll(async () => {
         ...(authority.readsOnly ? { reads_only: true } : {}),
         ...(authority.connections[host] !== undefined &&
         body?.features?.includes("api-connections")
-          ? { connection: { headers: authority.connections[host] } }
+          ? {
+              connection: {
+                headers: authority.connections[host],
+                ...(authority.asksBeyondRules
+                  ? { asks_beyond_rules: true }
+                  : {}),
+              },
+            }
           : {}),
       });
     },
@@ -307,6 +316,7 @@ beforeEach(() => {
   authority.readsOnly = false;
   authority.leafAsked.length = 0;
   authority.connections = {};
+  authority.asksBeyondRules = false;
   authority.swap = () => ({
     status: 200,
     body: {
@@ -510,6 +520,25 @@ describe("a tunnel to an API connection's address", () => {
     expect(dialled).toEqual([]);
   });
 
+  test("[보안] told to ask beyond the rules, a request no allow takes is asked about as one, and a blocked one is not", async () => {
+    authority.asksBeyondRules = true;
+    authority.rules = { "api.example.com": [READ_ONLY] };
+    expect(await ask(withStandIn("/v1/items"))).toStartWith("HTTP/1.1 200 OK");
+    expect(await ask(post("/v1/items"))).toStartWith("HTTP/1.1 200 OK");
+    expect(authority.asked.map((asked) => asked.beyond_rules)).toEqual([
+      undefined,
+      true,
+    ]);
+    authority.rules = {
+      "api.example.com": [
+        READ_ONLY,
+        { kind: "block", methods: null, path_patterns: [] },
+      ],
+    };
+    expect(await ask(post("/v1/items"))).toStartWith("HTTP/1.1 403 Forbidden");
+    expect(authority.asked).toHaveLength(2);
+  });
+
   test("a drain waits for a kept connection's request whose key is still being asked for", async () => {
     const through = await startProxy();
     try {
@@ -656,6 +685,44 @@ describe("a tunnel to an API connection's address", () => {
       hanging.stop();
       silentUpstream.stop(true);
       await ends.stop();
+    }
+  });
+
+  test("a request the proxy failed on is answered though its end cannot be told", async () => {
+    authority.swap = () => ({
+      status: 200,
+      body: { decision: "allow", request_id: "row-1", headers: {} },
+    });
+    const told: string[] = [];
+    const through = await startProxy({
+      logger: {
+        ...recording,
+        info(message, fields) {
+          if (message === "Egress allowed") throw new Error("no stdout");
+          recording.info(message, fields);
+        },
+      },
+      ends: {
+        open: () => ({
+          sent() {},
+          received() {},
+          answered() {},
+          end(reason) {
+            told.push(reason);
+            if (reason === "upstream_failed") throw new Error("no stdout");
+          },
+        }),
+      },
+    });
+    try {
+      const { raw } = await tunnel("api.example.com:443", through);
+      const socket = await secured(raw, "api.example.com");
+      const answer = await exchange(socket, get("/v1/items"));
+      expect(answer).toStartWith("HTTP/1.1 502 ");
+      expect(told[0]).toBe("upstream_failed");
+      socket.destroy();
+    } finally {
+      through.stop();
     }
   });
 

@@ -23,8 +23,6 @@ import {
 const tracer = createOtelTracer({
   serviceName: "werft-api-test",
   sampler: { kind: "always_on", ratio: 1 },
-  headers: {},
-  tenantHeaders: () => ({}),
   exporter: {
     export: (_batch, done) => done({ code: 0 }),
     shutdown: async () => {},

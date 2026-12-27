@@ -11,7 +11,6 @@ import {
   attempts,
   checkpoints,
   executions,
-  installationConfig,
   launchPlans,
   sessions,
   unassignedSessions,
@@ -316,8 +315,7 @@ describe("which session may take one: its files must not be on its volume alone"
       });
     });
 
-    test("takes one where its worker would not go on from it: another image, a session stopped since, or reuse switched off", async () => {
-      await warmUp();
+    test("takes one where its worker would not go on from it: another image, or a session stopped since", async () => {
       await warmUp();
       await warmUp();
       expect(
@@ -330,12 +328,6 @@ describe("which session may take one: its files must not be on its volume alone"
         .set({ revision: 1 })
         .where(eq(sessions.id, stopped));
       expect(await give(stopped)).not.toBeNull();
-
-      const sessionId = await sessionWithSealedVolume();
-      await db
-        .insert(installationConfig)
-        .values({ key: "workspace_reuse", value: false });
-      expect(await give(sessionId)).not.toBeNull();
     });
 
     test("told to leave it, a session with no checkpoint still takes none", async () => {

@@ -52,6 +52,8 @@ function harness(
     release?: unknown;
     /** What a try again reads; null when its input is no longer kept. */
     kept?: (UnsolicitedTurnRequest & { attempt: number }) | null;
+    /** What Slack granted the agent's app. */
+    botScopes?: readonly string[];
   } = {},
 ) {
   const issued: Parameters<ConversationCalls["issueUnsolicitedTurn"]>[0][] = [];
@@ -59,6 +61,7 @@ function harness(
   const ended: string[] = [];
   const released: string[] = [];
   const turns = createUnsolicitedConversationTurns({
+    slackGrant: async () => ({ botScopes: options.botScopes ?? [] }),
     calls: {
       async issueUnsolicitedTurn(input) {
         issued.push(input);
@@ -238,13 +241,21 @@ describe("an unasked turn's start", () => {
   });
 
   test("a reply in a thread the agent is in gets the channel read tools; a post it only overheard gets none", async () => {
-    const given = async (priorityClass: "overheard" | "engaged") => {
-      const h = harness();
+    const given = async (
+      priorityClass: "overheard" | "engaged",
+      botScopes: readonly string[] = [],
+    ) => {
+      const h = harness({ botScopes });
       await h.turns.start({ ...h.request, priorityClass });
       return h.enqueued[0]?.[0].channel_read_tools;
     };
     expect(await given("engaged")).toEqual(["read_channel"]);
-    expect(await given("overheard")).toBeUndefined();
+    const searches = ["search:read.public"];
+    expect(await given("engaged", searches)).toEqual([
+      "read_channel",
+      "search_channels",
+    ]);
+    expect(await given("overheard", searches)).toBeUndefined();
   });
 
   test("an overheard post's turn is to be handed out within three minutes of the post, however long it waited; a reply's turn in an engaged thread has no such time and waits on", async () => {
@@ -509,6 +520,7 @@ describe("an agent's own proposal by the channel's listening, through the real s
     } as never;
     const queue = schema.createPostgresConversationTurnQueue(db, secretKey);
     const turns = createUnsolicitedConversationTurns({
+      slackGrant: async () => null,
       calls: createConversationCalls({
         store: schema.createPostgresConversationCalls(db),
         catalog,

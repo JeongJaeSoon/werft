@@ -47,7 +47,7 @@ chart のリソースは `<fullname>-metrics` です。release 名に werft が�
 | Datadog Agent（Helm） | Autodiscovery の `openmetrics` チェックを使います。`metrics.podAnnotations` に `ad.datadoghq.com/metrics.checks` を入れます。Datadog に保存する名前（ドット表記など）はコレクター側の設定です |
 | OpenTelemetry Collector | `prometheus` receiver で同じ endpoint を scrape し、OTLP で送信します |
 
-プラットフォームから OTLP でメトリクスを送信することはありません。pull endpoint を一つ設けることで、コレクターの種類によらず同じ定義を読み取れ、アプリにコレクターのアドレスや SDK の設定も不要です。セッショントレースは設定すると OTLP で export します(デフォルトはオフ)。[可観測性（OTel）](/run-server/self-hosting/observability)を参照してください。
+scrape するコレクターがない場合は、コンソールの[モニタリング連携](/run-server/self-hosting/observability#모니터링-연동)から同じ指標を OTLP で送れます。定義は一つで、[OTLP の名前](/run-server/self-hosting/reference/metrics#otlp-이름)が別にあります。二つの経路を同じツールで一緒に使うと二重にたまります。
 
 <a id="3-endpoint-확인" />
 ### 3. endpoint の確認

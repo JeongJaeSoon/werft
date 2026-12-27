@@ -502,6 +502,7 @@ describe("apiSettingsFromEnv", () => {
   test("names every problem at once", () => {
     const environment = {
       CLIENT_IP_HEADER: "X-Forwarded-For, CF-Connecting-IP",
+      LOG_FORMAT: "pretty",
       LOG_LEVEL: "loud",
     };
     let thrown: unknown;
@@ -513,6 +514,7 @@ describe("apiSettingsFromEnv", () => {
     expect(thrown).toBeInstanceOf(ApiSettingsError);
     expect(apiSettingsProblems(environment)).toEqual([
       'LOG_LEVEL must be one of debug|info|warn|error, got "loud"',
+      'LOG_FORMAT must be one of json|text, got "pretty"',
       "CLIENT_IP_HEADER must be one header name (letters, digits and hyphens), such as CF-Connecting-IP",
     ]);
     expect(apiSettingsProblems({})).toEqual([]);

@@ -52,6 +52,7 @@ import {
   WorkerGatewayError,
 } from "@werft-ai/platform";
 import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
+import { REDACTED } from "@werft-ai/system";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, count, DrizzleQueryError, eq, isNotNull, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
@@ -208,6 +209,32 @@ describe("/internal/worker", () => {
         code: "UNAUTHORIZED",
       });
     }
+  });
+
+  test("a request whose card cannot show what the call does is a 409 not to be sent again", async () => {
+    const { session_id } = await seedSession();
+    const { binding } = await claimed(session_id);
+    const response = await post(
+      "register-pending",
+      binding.session_credential,
+      {
+        ...scope(binding, "1"),
+        request_id: `req_${crypto.randomUUID()}`,
+        input_hash: new Bun.CryptoHasher("sha256").digest("hex"),
+        request: {
+          kind: "permission",
+          tool: "mcp__github__dispatch_workflow",
+          input: { workflow: "ci.yml", ref: "main", inputs: { a: REDACTED } },
+        },
+      },
+    );
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toMatchObject({
+      code: "GITHUB_REFUSED",
+      retryable: false,
+      message: expect.stringContaining(": inputs holds"),
+    });
+    expect(await db.select().from(schema.pendingRequests)).toEqual([]);
   });
 
   test("a waiting next-input is told when its caller leaves, and answers nobody once the gateway stops for it", async () => {
@@ -1282,8 +1309,6 @@ describe("/internal/worker bundles", () => {
     const tracer = createOtelTracer({
       serviceName: "werft-api-test",
       sampler: { kind: "always_on", ratio: 1 },
-      headers: {},
-      tenantHeaders: () => ({}),
       exporter: {
         export(batch, done) {
           for (const span of batch) exported.push(span.spanContext().traceId);
@@ -1329,8 +1354,6 @@ describe("/internal/worker bundles", () => {
     const own = createOtelTracer({
       serviceName: "werft-api-test",
       sampler: { kind: "always_on", ratio: 1 },
-      headers: {},
-      tenantHeaders: () => ({}),
       exporter: {
         export(batch, done) {
           for (const span of batch) exported.push(span.spanContext().traceId);
@@ -1350,8 +1373,6 @@ describe("/internal/worker bundles", () => {
     const tracer = createOtelTracer({
       serviceName: "werft-api-test",
       sampler: { kind: "always_on", ratio: 1 },
-      headers: {},
-      tenantHeaders: () => ({}),
       exporter: {
         export(batch, done) {
           for (const span of batch) exported.push(span.spanContext().traceId);
@@ -1562,8 +1583,6 @@ describe("/internal/worker bundles", () => {
     const tracer = createOtelTracer({
       serviceName: "werft-api-test",
       sampler: { kind: "always_on", ratio: 1 },
-      headers: {},
-      tenantHeaders: () => ({}),
       exporter: {
         export(batch, done) {
           for (const span of batch) exported.push(span.spanContext().traceId);
@@ -1605,8 +1624,6 @@ describe("/internal/worker bundles", () => {
     const tracer = createOtelTracer({
       serviceName: "werft-api-test",
       sampler: { kind: "always_on", ratio: 1 },
-      headers: {},
-      tenantHeaders: () => ({}),
       exporter: {
         export(batch, done) {
           for (const span of batch) exported.push(span.spanContext().traceId);
@@ -1728,7 +1745,9 @@ describe("/internal/worker over storage that fails a query", () => {
         error: {
           kind: "DrizzleQueryError",
           message: `Failed query: select $1::text, $2::int4\nparams: ${PARAMS_WITHHELD}`,
-          code: "22003",
+          source_code: "22003",
+          // The database's own text may quote a value, so only its name is here.
+          causes: [{ kind: expect.any(String), source_code: "22003" }],
         },
       })),
     );

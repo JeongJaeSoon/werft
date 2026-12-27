@@ -16,6 +16,7 @@ import { addressKey, hostKey, nat64Ipv4 } from "./host-key.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
 import type { EgressResolver } from "./policy.ts";
+import { failedAlone, later } from "./unawaited.ts";
 
 /**
  * The forward port's question about a destination off its allowlists: is it
@@ -52,9 +53,10 @@ export type ForwardGrant = {
   rules?: EntryRule[];
   /**
    * API connections have keys for the address: each request is asked about,
-   * with the values of these headers (connection-request.ts).
+   * with the values of these headers (connection-request.ts). With
+   * `asksBeyondRules` so is one that no allow among `rules` takes.
    */
-  connection?: { headers: string[] };
+  connection?: { headers: string[]; asksBeyondRules?: true };
   /** Public web read opened it, so no one named this destination. */
   webRead?: true;
   /** The attempt only reads: no request that writes passes, whatever the entries allow. */
@@ -216,8 +218,10 @@ export function forwardAnswerOf(
   if (credentialHosts === null) return null;
   const entryRules = rules === undefined ? undefined : entryRulesOf(rules);
   if (entryRules === null) return null;
-  const headers = (connection as { headers?: unknown } | null | undefined)
-    ?.headers;
+  const { headers, asks_beyond_rules } = (connection ?? {}) as {
+    headers?: unknown;
+    asks_beyond_rules?: unknown;
+  };
   if (
     connection !== undefined &&
     !(Array.isArray(headers) && headers.every((h) => typeof h === "string"))
@@ -234,7 +238,14 @@ export function forwardAnswerOf(
       ...(entryRules === undefined ? {} : { rules: entryRules }),
       ...(connection === undefined
         ? {}
-        : { connection: { headers: headers as string[] } }),
+        : {
+            connection: {
+              headers: headers as string[],
+              ...(asks_beyond_rules === true
+                ? { asksBeyondRules: true as const }
+                : {}),
+            },
+          }),
       ...(web_read === true ? { webRead: true as const } : {}),
       ...(reads_only === true ? { readsOnly: true as const } : {}),
     },
@@ -453,7 +464,7 @@ export function createForwardAllow(options: {
           } catch (error) {
             logger.warn("A credential route host did not resolve", {
               host,
-              error: messageOf(error),
+              error,
             });
           }
         }
@@ -537,7 +548,11 @@ export function createForwardAllow(options: {
   function schedule(key: string): void {
     const group = watched.get(key);
     if (group === undefined) return;
-    group.timer = setTimeout(() => void recheck(key), intervalMs);
+    // A recheck that failed opened nothing again: what it was for ends.
+    const failed = () => endAll(key, "it could not be judged again");
+    group.timer = later(logger, "recheck", intervalMs, failed, () =>
+      recheck(key),
+    );
     group.timer.unref?.();
   }
 
@@ -551,6 +566,23 @@ export function createForwardAllow(options: {
     return false;
   }
 
+  /** One that cannot be ended keeps none of the others open. */
+  function endOne(member: { end(reason: string): void }, reason: string): void {
+    try {
+      member.end(reason);
+    } catch (error) {
+      failedAlone(logger, "recheck end", error);
+    }
+  }
+
+  function endAll(key: string, reason: string): void {
+    const group = watched.get(key);
+    if (group === undefined) return;
+    watched.delete(key);
+    clearTimeout(group.timer);
+    for (const member of [...group.members]) endOne(member, reason);
+  }
+
   async function recheck(key: string): Promise<void> {
     const group = watched.get(key);
     if (group === undefined) return;
@@ -558,17 +590,13 @@ export function createForwardAllow(options: {
     if (!prune(key, group)) return;
     const answer = await askNow(group.question);
     if (watched.get(key) !== group || !prune(key, group)) return;
-    const endAll = (reason: string) => {
-      for (const member of group.members) member.end(reason);
-      watched.delete(key);
-    };
     if (answer.kind === "deny" || answer.kind === "older") {
-      endAll("its row is gone");
+      endAll(key, "its row is gone");
       return;
     }
     if (answer.kind === "unread") {
       if (now() - group.lastAllow >= graceMs) {
-        endAll("no answer from the authorizer within the grace");
+        endAll(key, "no answer from the authorizer within the grace");
         return;
       }
       schedule(key);
@@ -590,7 +618,7 @@ export function createForwardAllow(options: {
               : judged(member.address);
       if (reason === null) continue;
       group.members.delete(member);
-      member.end(reason);
+      endOne(member, reason);
     }
     if (group.members.size === 0) {
       watched.delete(key);

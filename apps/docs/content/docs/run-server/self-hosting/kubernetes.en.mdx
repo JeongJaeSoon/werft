@@ -219,7 +219,7 @@ done
 
 If the first install fails on image path or pull permissions, fix values and rerun. If Deployments already exist and you changed a worker image, upgrade checks apply—if no sessions exist yet, clean up with [Stop and remove Kubernetes](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거) and start over.
 
-3. Optional: pre-pull worker images to reduce first-session startup latency (images are several hundred MB and are not re-downloaded when already cached on a node). Setting `worker.prePull.enabled: true` deploys a DaemonSet on worker nodes (selected by `worker.nodeSelector` and `worker.tolerations`) that pulls all worker images on install and upgrade.
+3. Optional: pre-pull worker images to reduce first-session startup latency (an image is about 750 MB to download and about 1.9 GB unpacked, and is not re-downloaded when already cached on a node). Setting `worker.prePull.enabled: true` deploys a DaemonSet on worker nodes (selected by `worker.nodeSelector` and `worker.tolerations`) that pulls all worker images on install and upgrade.
 
 ```bash
 kubectl -n werft rollout status ds/werft-worker-prepull --timeout=600s

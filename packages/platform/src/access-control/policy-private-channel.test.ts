@@ -205,7 +205,9 @@ function policyFor(
     check?: ChannelMemberCheckable;
     viewers?: SessionViewer[];
     decisions?: DecisionLog;
-    logger?: { warn(message: string, fields?: Record<string, unknown>): void };
+    logger?: NonNullable<
+      Parameters<typeof createAuthorizationPolicy>[0]
+    >["logger"];
   } = {},
 ) {
   return createAuthorizationPolicy({
@@ -262,6 +264,88 @@ describe("a private_channel session", () => {
     ] as const) {
       expect(await asPerson(who)).toBe("not_found");
     }
+  });
+
+  test("moved to a code channel, takes what is said there or in its thread from those in the origin alone", async () => {
+    const codeChannel: PrivateChannelPlace = {
+      conversationId: crypto.randomUUID(),
+      agentId: AGENT,
+      channelId: "C0CODE",
+      openedFromChannelId: CHANNEL,
+    };
+    let places = [PLACE, codeChannel];
+    const policyOf = (who: Person) => ({
+      // The person the signed Slack payload names, or who is signed in.
+      identity: {
+        reread: async (s) => ({
+          status: "ok" as const,
+          principal: person(who).subject.principal ?? s.principal,
+        }),
+      } satisfies IdentityReader,
+      agents,
+      sessions: {
+        ...sessionsSeen(),
+        visibleTo: async (
+          _ownerId: string,
+          _sessionId: string,
+          viewer: SessionViewer,
+        ) =>
+          places.every(({ conversationId }) =>
+            viewer.privateChannels?.includes(conversationId),
+          ),
+        privateChannels: async () => places,
+      },
+      // Slack knows them of the origin alone, as of one who left the other.
+      channelMembers: {
+        ...members().check,
+        isMember: async (asked: { userId: string; channelId: string }) =>
+          asked.channelId === CHANNEL && IN_CHANNEL.includes(asked.userId),
+      },
+    });
+    const submits = async (who: Person, channelId: string | null) => {
+      const { reason_code } = await createAuthorizationPolicy(
+        policyOf(who),
+      ).authorize({
+        subject:
+          channelId === null
+            ? person(who).subject
+            : {
+                principal: {
+                  kind: "installation",
+                  id: crypto.randomUUID(),
+                  owner_id: WORKSPACE,
+                  workspace_id: WORKSPACE,
+                  scopes: [...INSTALLATION_SESSION_SCOPE_VALUES],
+                },
+                actor_user_id: USERS[who],
+                surface: {
+                  kind: "slack",
+                  slack_user_kind: "member",
+                  ceiling: DEFAULT_SURFACE_CEILING,
+                  agent_id: AGENT,
+                  channel_id: channelId,
+                },
+              },
+        action: "session.submit",
+        resource: {
+          kind: "session",
+          id: PRIVATE_SESSION,
+          owner_scope: WORKSPACE,
+        },
+        request_id: "r",
+      });
+      return reason_code;
+    };
+    expect(await submits("member", "C0CODE")).toBe("ok");
+    expect(await submits("member", CHANNEL)).toBe("ok");
+    expect(await submits("nonmember", "C0CODE")).toBe("not_found");
+    // On the web, only those in both.
+    expect(await submits("member", null)).toBe("not_found");
+    // Back in its thread, an event of the code channel is one of another
+    // channel: Slack is asked who is in the thread's.
+    places = [PLACE];
+    expect(await submits("member", "C0CODE")).toBe("ok");
+    expect(await submits("nonmember", "C0CODE")).toBe("not_found");
   });
 
   test("hides from a member too when the member check cannot be confirmed", async () => {
@@ -511,12 +595,15 @@ describe("the private channels a read across sessions takes", () => {
   });
 
   test("log why a channel is hidden when the agent may not be used", async () => {
-    const warned: { message: string; fields?: unknown }[] = [];
+    const logged: { message: string; fields?: unknown }[] = [];
     const check = members();
     const caller = person("outsider");
     const seen = await policyFor(plain, {
       check: check.check,
-      logger: { warn: (message, fields) => warned.push({ message, fields }) },
+      logger: {
+        info: (message, fields) => logged.push({ message, fields }),
+        warn() {},
+      },
     }).privateChannelsOf?.(caller.subject, WORKSPACE);
     expect(seen).toEqual({
       conversationIds: [],
@@ -526,7 +613,7 @@ describe("the private channels a read across sessions takes", () => {
     });
     expect(check.asked).toEqual([]);
     expect(check.cachedAsked).toEqual([]);
-    expect(warned).toEqual([
+    expect(logged).toEqual([
       {
         message: "Private channel hidden; agent usage denied",
         fields: {
@@ -693,6 +780,7 @@ describe("a session from a channel of unknown kind", () => {
       },
       channelMembers: members().check,
       logger: {
+        info() {},
         warn(message, fields) {
           warned.push({ message, fields });
         },

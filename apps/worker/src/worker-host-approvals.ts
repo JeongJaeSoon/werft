@@ -1,8 +1,9 @@
-import type {
-  BootstrapClaimResponse,
-  CheckpointRef,
-  PermissionGrant,
-  WorkerScope,
+import {
+  type BootstrapClaimResponse,
+  type CheckpointRef,
+  type PermissionGrant,
+  type WorkerScope,
+  writesToAgent,
 } from "@werft-ai/contracts";
 import {
   type AdmissionHold,
@@ -146,7 +147,18 @@ export class TurnApprovals {
     const own =
       request.kind === "permission" &&
       (request.classifier !== undefined || request.held === true);
-    const grant = own ? undefined : this.takeGrant(request);
+    // What is written to another agent is always held for its person. Their
+    // allow of the very call, given while its turn was parked, is their own
+    // answer to it, and the server checks it once more as it is used.
+    const grant =
+      own &&
+      !(
+        request.kind === "permission" &&
+        request.classifier === undefined &&
+        writesToAgent(request.tool.name)
+      )
+        ? undefined
+        : this.takeGrant(request);
     // Asked in place of auto mode, which refused this call in a parked
     // turn: without the allow carried for it, that refusal stands.
     const refusedBefore =

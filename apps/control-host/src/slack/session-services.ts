@@ -1,6 +1,7 @@
 import {
   createPostgresAgentStore,
   createPostgresCallerLimitGate,
+  createPostgresCodeChannelStore,
   createPostgresSecretStore,
   createPostgresSessionControl,
   createPostgresSessionReader,
@@ -22,6 +23,7 @@ import { extensionDepsFor } from "../api/extension-deps.ts";
 import { eventNeutralizer } from "../api/neutral-fields.ts";
 import { slackApiUrlFrom } from "../api/slack-config.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
+import { wireCodeChannelGate } from "../wiring/channel-reading.ts";
 import { slackOriginWording } from "../wiring/chat-slack.ts";
 import { installationConfigOf } from "../wiring/installation-config.ts";
 import { wireSlackSessionPlace } from "../wiring/slack-api.ts";
@@ -43,15 +45,16 @@ export function slackSessionServices(deps: {
   const { db, environment, logger, catalog } = deps;
   const send = deps.fetch === undefined ? {} : { fetch: deps.fetch };
   // A press on a card outside the session's channel asks Slack.
-  const { authorization, channelMembers, guestPauses, channelGuests } =
-    wireAuthorization({
-      db,
-      apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(environment),
-      ...send,
-      appStore: createPostgresSlackAppStore(db, deps.secretKey),
-      secrets: () => createPostgresSecretStore(db, deps.secretKey),
-      logger,
-    });
+  const reads = {
+    db,
+    apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(environment),
+    ...send,
+    appStore: createPostgresSlackAppStore(db, deps.secretKey),
+    secrets: () => createPostgresSecretStore(db, deps.secretKey),
+    logger,
+  };
+  const access = wireAuthorization(reads);
+  const { authorization, channelMembers, guestPauses, channelGuests } = access;
   const agentStore = createPostgresAgentStore(db);
   const controls = createPostgresSessionControl(db, {
     connect: () => deps.pool.connect(),
@@ -93,5 +96,9 @@ export function slackSessionServices(deps: {
     channelMembers,
     guestPauses,
     channelGuests,
+    codeChannels: {
+      store: createPostgresCodeChannelStore(db),
+      gate: wireCodeChannelGate({ ...reads, access }),
+    },
   };
 }

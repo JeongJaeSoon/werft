@@ -14,6 +14,7 @@ import {
 } from "@werft-ai/platform";
 import { z } from "zod";
 import { asFinishing } from "../line-ranks.ts";
+import { problemResponse } from "../listener-problem.ts";
 import { answerWithinDeadline } from "./answer.ts";
 import {
   BILLING_REF,
@@ -28,6 +29,7 @@ import {
   recordJudgmentExchange,
 } from "./exchanges.ts";
 import {
+  EGRESS_BUDGET_WAIT_HEADER,
   EGRESS_EXCHANGE_CALL_HEADER,
   EGRESS_MCP_SESSION_ACCOUNT_HEADER,
   EGRESS_PROVIDER_STATUS_HEADER,
@@ -50,6 +52,7 @@ import { endedCallOf, recordUsage, usageReportSchema } from "./usage.ts";
 export type { EgressAuthorizerDeps } from "./deps.ts";
 export {
   EGRESS_ASK_AGAIN_HEADER,
+  EGRESS_BUDGET_WAIT_HEADER,
   EGRESS_EXCHANGE_CALL_HEADER,
   EGRESS_EXCHANGE_ID_HEADER,
   EGRESS_FEATURES_HEADER,
@@ -315,7 +318,13 @@ export function createEgressAuthorizer(
         expected,
       )
     ) {
-      return problem(401, "UNAUTHORIZED", "Egress authorizer token required");
+      // Named, so the proxy tells it from a refusal of the worker's token.
+      return problemResponse(
+        401,
+        "UNAUTHORIZED",
+        "Egress authorizer token required",
+        { details: { reason_code: "proxy_token_refused" } },
+      );
     }
     const declared = Number(request.headers.get("content-length") ?? "0");
     if (!Number.isFinite(declared) || declared > MAX_BODY_BYTES) {
@@ -431,10 +440,12 @@ export function createEgressAuthorizer(
           sessionId: body.session_id,
         });
       }
-      const title =
-        request.headers.get(EGRESS_EXCHANGE_CALL_HEADER) === "title";
+      const asked = {
+        title: request.headers.get(EGRESS_EXCHANGE_CALL_HEADER) === "title",
+        waitsForBudget: request.headers.get(EGRESS_BUDGET_WAIT_HEADER) !== null,
+      };
       const session = body;
-      return answerWithin(() => recordExchange(exchanges, session, title), {
+      return answerWithin(() => recordExchange(exchanges, session, asked), {
         purpose: "exchange",
       });
     }

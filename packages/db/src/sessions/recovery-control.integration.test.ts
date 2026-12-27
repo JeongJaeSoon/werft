@@ -34,6 +34,7 @@ import {
   pendingRequests,
   queueMessages,
   receipts,
+  sessionPushes,
   sessions,
   turns,
   unassignedSessions,
@@ -312,6 +313,7 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
    * asked of it fails its turn as gone and keeps the session.) A second
    * input is queued behind it when `queuedBehind` is set; a terminate would
    * have cancelled it, which is why the stop asked here is an interrupt.
+   * With a checkpoint, the session waits there: its push is not confirmed.
    */
   async function unknownSession(
     name: string,
@@ -364,6 +366,19 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
           checkpointCommittedAt: clock,
         })
         .where(eq(sessions.id, session.session_id));
+      // A push whose end nobody learned: without one, the session would go
+      // on from that checkpoint by itself.
+      await db.insert(sessionPushes).values({
+        id: crypto.randomUUID(),
+        ownerId: session.ownerId,
+        sessionId: session.session_id,
+        turnSequence: 1,
+        requestId: crypto.randomUUID(),
+        actor: {},
+        repositoryId: "acme/api",
+        ref: "refs/heads/agent/fix",
+        commit: "a".repeat(40),
+      });
     }
     expect(await confirmExecutionGone(db, l.executionId)).toEqual({
       sessionReleased: true,
@@ -553,8 +568,9 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
       });
       const before = await statusFrames(session);
       expect(before.at(-1)).toEqual({
-        phase: "failed",
+        phase: "idle",
         admission_state: "recovery_required",
+        reason: "unconfirmed_work",
       });
       const result = await decide(
         session,

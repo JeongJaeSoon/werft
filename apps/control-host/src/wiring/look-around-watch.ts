@@ -3,11 +3,13 @@ import {
   createPostgresAgentWorkspaceMcpStore,
   createPostgresGitHubSettingsStore,
   createPostgresLookAroundMarks,
+  createPostgresLookAroundReads,
   type Database,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type GitHubConversationReadGate,
+  lookAroundJudge,
   lookAroundWatch,
   readLookAroundMarks,
   type SessionCatalogView,
@@ -33,6 +35,25 @@ export function wireLookAroundWatch(deps: {
     workspaceMcp: createPostgresAgentWorkspaceMcpStore(deps.db),
     marks: createPostgresLookAroundMarks(deps.db),
   });
+}
+
+/** What a pass over the routines needs of it: the watch, and the judge of what a run read. */
+export function wireLookAroundRuns(
+  deps: Parameters<typeof wireLookAroundWatch>[0] & {
+    logger: Pick<StructuredLogger, "warn">;
+  },
+) {
+  const watched = wireLookAroundWatch(deps);
+  return {
+    watched,
+    judgeLookAroundRuns: lookAroundJudge({
+      store: createPostgresLookAroundReads(deps.db),
+      watched,
+      catalog: deps.catalog,
+      workspaceMcp: createPostgresAgentWorkspaceMcpStore(deps.db),
+      logger: deps.logger,
+    }),
+  };
 }
 
 const MARKS_PASS_MS = 30_000;

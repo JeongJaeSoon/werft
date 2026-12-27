@@ -35,10 +35,12 @@ import {
   Braces,
   ChevronDown,
   Code as CodeIcon,
+  FileCode,
   FileText,
   FileType,
   GitBranch,
   GitPullRequest,
+  Hammer,
   Image,
   Presentation,
   Sheet as SheetIcon,
@@ -82,6 +84,8 @@ const ICONS: Record<Task["id"], TileIcon> = {
   git: GitBranch,
   github: GitPullRequest,
   javascript: Braces,
+  go: FileCode,
+  build: Hammer,
   shell: Terminal,
 };
 

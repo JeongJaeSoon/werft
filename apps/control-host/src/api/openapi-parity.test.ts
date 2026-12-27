@@ -91,6 +91,7 @@ import type {
   WorkspaceEmergencyStopService,
   WorkspaceMcpService,
 } from "@werft-ai/platform";
+import type { MonitoringService } from "../monitoring/service.ts";
 import type { AccountLinkCookies } from "./account-link-cookie.ts";
 import { createApiApp } from "./app.ts";
 import type { ConversationRuntimeTokensAdmin } from "./conversation-runtime-tokens-admin.ts";
@@ -158,10 +159,12 @@ import {
   registerSessionAttributionRoutes,
   registerSessionOutcomeRoutes,
 } from "./routes/github/github-work.ts";
+import { registerSessionHandoffRoutes } from "./routes/handoffs/session-handoffs.ts";
 import { registerConversationRuntimeTokenRoutes } from "./routes/limits/conversation-runtime-tokens.ts";
 import { registerInstallationConfigRoutes } from "./routes/limits/installation-config.ts";
 import { registerInstallationStatusRoutes } from "./routes/limits/installation-status.ts";
 import { registerLostCheckpointNoticeRoutes } from "./routes/limits/lost-checkpoint-notices.ts";
+import { registerMonitoringRoutes } from "./routes/limits/monitoring.ts";
 import { registerMemoryAccessRoutes } from "./routes/memory/memory-access.ts";
 import { registerMemoryRefusalRoutes } from "./routes/memory/memory-refusals.ts";
 import {
@@ -382,6 +385,7 @@ function apiApp() {
       registerModelCallRoutes(router, {} as ModelCallService);
       registerSessionOutputRoutes(router, {} as SessionOutputService);
       registerTurnToolCallRoutes(router, {} as never);
+      registerSessionHandoffRoutes(router, {} as never);
       registerTimelineRoutes(router, {} as TimelineService);
       registerInstallationSettingsRoutes(router, {} as SettingsTransferService);
       registerSettingsConsoleRoutes(router, {} as SettingsConsoleService);
@@ -399,6 +403,7 @@ function apiApp() {
         {} as LostCheckpointNoticesAdmin,
       );
       registerInstallationStatusRoutes(router, {} as InstallationStatusReader);
+      registerMonitoringRoutes(router, {} as MonitoringService);
       registerConversationRuntimeTokenRoutes(
         router,
         {} as ConversationRuntimeTokensAdmin,

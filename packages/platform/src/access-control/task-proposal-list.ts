@@ -64,7 +64,8 @@ function itemOf(
  * team. A proposal is made of its thread, or posted in its routine's channel,
  * so it is listed only to those who may view that conversation. The routine
  * is named to those who may read it, as its own page is. A list offers a
- * line, so no decision is kept; a press of [Start] judges again.
+ * line, so no decision is kept; a press of [Start] judges again. The channels
+ * a run read are named only on one routine's list, the one that shows them.
  */
 export function createTaskProposalListService(deps: {
   authorization: AuthorizationPolicy;
@@ -122,12 +123,14 @@ export function createTaskProposalListService(deps: {
           itemOf(
             row,
             read.get(row.agentId) === true,
-            await channelNamesFor(
-              deps.channelNames,
-              caller,
-              row.agentId,
-              row.lookedAt,
-            ),
+            query.routine_id === undefined
+              ? () => ({ name: null })
+              : await channelNamesFor(
+                  deps.channelNames,
+                  caller,
+                  row.agentId,
+                  row.lookedAt,
+                ),
           ),
         ),
       );

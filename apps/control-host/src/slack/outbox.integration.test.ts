@@ -39,6 +39,7 @@ import {
   DEFAULT_SURFACE_CEILING,
   inBudgetTimeZone,
   SESSION_SCOPE_VALUES,
+  SLACK_CUT_TURN_OUTSIDE,
   SLACK_NOTICE_MESSAGES,
   slackMirrorCorrelationIdSchema,
   slackWerftWord,
@@ -1216,7 +1217,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     await outboxPass();
     const sent = posted();
     expect(sent.map((message) => message.text)).toEqual([
-      `${SLACK_NOTICE_MESSAGES.ko.ownershipLost}\n\n<${CONSOLE}/sessions/${sessionId}|${SLACK_OUTBOX_MESSAGES.ko.link}>`,
+      `${SLACK_NOTICE_MESSAGES.ko.ownershipLost} ${SLACK_CUT_TURN_OUTSIDE.ko.alone}\n\n<${CONSOLE}/sessions/${sessionId}|${SLACK_OUTBOX_MESSAGES.ko.link}>`,
     ]);
     // The blocks go to Slack as one JSON field.
     expect(
@@ -1355,7 +1356,11 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         messages.map((message) => [
           "failure_notice",
           null,
-          { text: SLACK_NOTICE_MESSAGES[locale][message], locale },
+          {
+            text: SLACK_NOTICE_MESSAGES[locale][message],
+            locale,
+            under_stop: "goes",
+          },
         ]),
       );
     },
@@ -8470,9 +8475,10 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
       expect(await db.select().from(slackRequestMarks)).toEqual([]);
     });
 
-    test("in a channel an emergency stop is on, the agent moves no emoji", async () => {
+    test("in a channel an emergency stop is on, the agent takes off that it is at work, and puts none on", async () => {
       const { sessionId } = await asked();
       await marksPass();
+      expect(shown()).toEqual(["eyes"]);
       await db.update(surfaceBindings).set({
         emergencyStoppedAt: new Date(),
         emergencyStopReason: "checking",
@@ -8481,7 +8487,9 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
       });
       await endTurn(sessionId, 1, "completed");
       await marksPass();
-      expect(shown()).toEqual(["eyes"]);
+      expect(shown()).toEqual([]);
+      await marksPass();
+      expect(shown()).toEqual([]);
       await db.update(surfaceBindings).set({
         emergencyStoppedAt: null,
         emergencyStopReason: null,
@@ -8532,8 +8540,10 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
       );
       await outboxPass({ mayReadFinished });
     };
+    // To the person's id, or in the app's DM with them.
     const told = () =>
-      posted().filter(({ channelId }) => channelId.startsWith("U"));
+      posted().filter(({ channelId }) => /^[UD]/.test(channelId));
+    const dmOf = (slackUserId: string) => `D${slackUserId.slice(1)}`;
     const toldPeople = () =>
       told()
         .map(({ channelId }) => channelId)
@@ -8557,7 +8567,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
 
       await finish(sessionId);
       await pass();
-      expect(toldPeople()).toEqual([PERSON, STRANGER]);
+      expect(toldPeople()).toEqual([dmOf(PERSON), dmOf(STRANGER)]);
       const [answer] = posted().filter(
         ({ channelId }) => channelId === CHANNEL,
       );
@@ -8586,7 +8596,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
       expect(told()).toEqual([]);
       await bell(fixture);
       await pass();
-      expect(toldPeople()).toEqual([PERSON]);
+      expect(toldPeople()).toEqual([dmOf(PERSON)]);
     });
 
     test("work that left its thread is told of to no one, whenever the bell was put on", async () => {
@@ -8638,7 +8648,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
       try {
         await finish(sessionId);
         await pass();
-        expect(toldPeople()).toEqual([PERSON]);
+        expect(toldPeople()).toEqual([dmOf(PERSON)]);
       } finally {
         slack.conversations.splice(slack.conversations.indexOf(room), 1);
         slack.channels.delete(CHANNEL);
@@ -8773,7 +8783,7 @@ describe.each(ENGINES)("a task's close on %s", (engine) => {
     expect(await closes().closeOnPullRequests(10)).toBe(0);
   });
 
-  test("its pull request closed unmerged: it closes as cancelled, and the message says it was cancelled", async () => {
+  test("its pull request closed unmerged once its work is done: it closes as cancelled, and the message still says it is done", async () => {
     const sessionId = await taskInThread();
     await pullRequest(sessionId, "closed");
     expect(await closes().closeOnPullRequests(10)).toBe(1);
@@ -8781,7 +8791,7 @@ describe.each(ENGINES)("a task's close on %s", (engine) => {
       admission: "closed",
       reason: "cancelled",
     });
-    expect(await lastWords()).toEqual([werftWord("cancelled")]);
+    expect(await lastWords()).toEqual([werftWord("done")]);
     expect(await linkOf()).toEqual({ closedReason: "cancelled" });
   });
 
@@ -8823,7 +8833,8 @@ describe.each(ENGINES)("a task's close on %s", (engine) => {
 
   test.each([
     ["completed", werftWord("done")],
-    ["cancelled", werftWord("cancelled")],
+    // Its work was done by then.
+    ["cancelled", werftWord("done")],
   ] as const)(
     "its requester's %s closes it so, once, and the message says it last",
     async (reason, said) => {
@@ -8863,7 +8874,7 @@ describe.each(ENGINES)("a task's close on %s", (engine) => {
     expect((await taskOf(sessionId))?.admission).toBe("active");
   });
 
-  test("a message carries [Stop] while its work may go on, and no button once it is done", async () => {
+  test("a message carries [Stop] and the move to a code channel while its work may go on, and no button once it is done", async () => {
     const actionsOf = (blocks: unknown) =>
       (typeof blocks === "string" ? JSON.parse(blocks) : blocks) as {
         type: string;
@@ -8880,7 +8891,10 @@ describe.each(ENGINES)("a task's close on %s", (engine) => {
         action_id,
         JSON.parse(value ?? ""),
       ]),
-    ).toEqual([["work.stop", { s: sessionId, r: link?.id }]]);
+    ).toEqual([
+      ["work.stop", { s: sessionId, r: link?.id }],
+      ["code_channel.open", { s: sessionId, r: link?.id }],
+    ]);
     await pullRequest(sessionId, "merged");
     await closes().closeOnPullRequests(10);
     await lastWords();

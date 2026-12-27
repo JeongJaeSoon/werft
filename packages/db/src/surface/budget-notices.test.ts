@@ -4,6 +4,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { BudgetRootKind } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { settleBudgetIn } from "../limits/budget-accounts.ts";
 import {
   agentBudgetAlertsOf,
   reserveBudgetIn,
@@ -80,14 +81,25 @@ afterEach(async () => {
 const budgetOf = (costUsd: number) =>
   saveBudgetLimit(db, workspaceId, { kind: "agent", agentId }, { costUsd });
 
-const reserve = (costUsd: number, rootKind: BudgetRootKind = "user") =>
+const reserve = (
+  costUsd: number,
+  rootKind: BudgetRootKind = "user",
+  callId: string = randomUUID(),
+) =>
   reserveBudgetIn(db, {
-    callId: randomUUID(),
+    callId,
     workspaceId,
     choice: { rootKind, owner: { kind: "agent", agentId } },
     reserve: { costUsd, tokens: 0 },
     unmetered: false,
   });
+
+/** A call held at `costUsd` that cost `actual`. */
+async function spend(costUsd: number, actual = costUsd) {
+  const callId = randomUUID();
+  await reserve(costUsd, "user", callId);
+  await settleBudgetIn(db, { callId, actual: { costUsd: actual, tokens: 0 } });
+}
 
 const home = (change: string) =>
   client.query(`UPDATE surface_bindings SET ${change} WHERE agent_id = $1`, [
@@ -99,11 +111,14 @@ const lastMonth = () =>
     "UPDATE budget_accounts SET period_start = (period_start - interval '1 month')::date",
   );
 
-const untold = async () =>
-  (await untoldBudgetAlerts(db, 10)).map(({ line }) => line);
+/** A line as it stands, or one work stopped before as "<line>:short". */
+const said = ({ line, short }: { line: number; short: boolean }) =>
+  short ? `${line}:short` : line;
+
+const untold = async () => (await untoldBudgetAlerts(db, 10)).map(said);
 
 const inbox = async () =>
-  (await agentBudgetAlertsOf(db, workspaceId)).map((alert) => alert.line);
+  (await agentBudgetAlertsOf(db, workspaceId)).map(said);
 
 /** Puts what is untold in the outbox, as the Slack pass does. */
 async function enqueue() {
@@ -120,8 +135,8 @@ async function enqueue() {
       surfaceUserId: null,
       sessionId: null,
       sessionLinkId: null,
-      body: { text: String(target.line) },
-      dedupeKey: `budget-alert:${target.accountId}:${target.line}`,
+      body: { text: String(said(target)) },
+      dedupeKey: `budget-alert:${target.accountId}:${said(target)}`,
     });
   }
 }
@@ -158,16 +173,44 @@ describe("the budget line the Slack pass tells the agent's home channel", () => 
   });
 
   test("a reserve past both lines is told as 100 alone, in the channel and the inbox", async () => {
-    await reserve(9.5);
+    await spend(9, 10);
     expect(await reserve(1)).toMatchObject({ outcome: "refused" });
     expect(await untold()).toEqual([100]);
     expect(await inbox()).toEqual([100]);
   });
 
   test("an 80 waiting to go when the agent reaches 100 is not sent, and the 100 is", async () => {
-    await reserve(9.5);
+    await spend(9, 10);
     await enqueue();
     await reserve(1);
+    await enqueue();
+    expect(await sendable()).toEqual([["budget_notice", HOME, "100"]]);
+  });
+
+  test("a budget too short for one call is told as that once, and as used up once more when it really is", async () => {
+    await spend(9);
+    expect(await reserve(2)).toMatchObject({ outcome: "refused" });
+    expect(await inbox()).toEqual(["100:short"]);
+    await enqueue();
+    expect(await sendable()).toEqual([["budget_notice", HOME, "100:short"]]);
+    await reserve(2);
+    expect(await untold()).toEqual([]);
+
+    await spend(0.5, 1);
+    expect(await reserve(2)).toMatchObject({ outcome: "refused" });
+    expect(await inbox()).toEqual([100]);
+    await enqueue();
+    expect(await sendable()).toEqual([["budget_notice", HOME, "100"]]);
+    await reserve(2);
+    expect(await untold()).toEqual([]);
+  });
+
+  test("a short budget still waiting to be told when it is used up is told as used up alone", async () => {
+    await spend(9);
+    await reserve(2);
+    await enqueue();
+    await spend(0.5, 1);
+    await reserve(2);
     await enqueue();
     expect(await sendable()).toEqual([["budget_notice", HOME, "100"]]);
   });
@@ -218,15 +261,15 @@ describe("a line the agent no longer stands at", () => {
   });
 
   test("a call refused for its own size stands until the budget is raised, though the account is under the line", async () => {
-    await reserve(5);
+    await spend(5);
     expect(await reserve(6)).toMatchObject({ outcome: "refused" });
-    expect(await inbox()).toEqual([100]);
+    expect(await inbox()).toEqual(["100:short"]);
     await budgetOf(12);
     expect(await inbox()).toEqual([]);
   });
 
   test("after a raise from 100 the agent stands at 80 while its own work is still stopped", async () => {
-    await reserve(9.5);
+    await spend(9.5);
     await reserve(1);
     await budgetOf(11);
     expect(await inbox()).toEqual([80]);

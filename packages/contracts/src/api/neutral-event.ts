@@ -19,6 +19,8 @@ import type {
 // that attempt ended last: engine output between turns continues that turn.
 // Read merged into the event's data, like every neutral field.
 export const AFTER_TURN_FIELD = "after_turn";
+/** The `message` of an `error` event that says only that the engine's request failed. */
+export const ENGINE_REQUEST_FAILED = "Agent SDK assistant request failed";
 export const BACKGROUND_TASKS_STOPPED_SUBTYPE = "background_tasks_stopped";
 // The `reason` of a background_tasks_stopped event whose work was stopped
 // early to give the slot to a person waiting for one. Absent: the idle grace
@@ -205,6 +207,25 @@ export function unsavedWorkOf(
   };
 }
 
+export const CONTINUED_FROM_SAVE_SUBTYPE = "continued_from_save";
+
+/**
+ * When the save a session went on from was made and the last turn it went on
+ * without, of a `continued_from_save` event. Null for anything else.
+ */
+export function continuedFromSaveOf(
+  data: unknown,
+): { savedAt: string; afterTurnId: string } | null {
+  const record = asRecord(data);
+  return record !== null &&
+    record.type === "system" &&
+    record.subtype === CONTINUED_FROM_SAVE_SUBTYPE &&
+    typeof record.saved_at === "string" &&
+    typeof record.after_turn_id === "string"
+    ? { savedAt: record.saved_at, afterTurnId: record.after_turn_id }
+    : null;
+}
+
 /**
  * The command names of a `background_tasks_stopped` event, or null for
  * anything else. The event arrives from a worker, so only names of that shape
@@ -343,6 +364,25 @@ export function eventToolCall(data: unknown): ToolCall | null {
 export function eventText(data: unknown): string | null {
   const text = asRecord(data)?.text;
   return typeof text === "string" ? text : null;
+}
+
+/**
+ * The text the model wrote after its last tool call, of a turn's events in
+ * their order: what it said once the work was done. Read whole, unlike
+ * presentTurnEvent's clipped summary.
+ */
+export function finalReplyText(
+  events: readonly { payload: unknown }[],
+): string {
+  let parts: string[] = [];
+  for (const { payload } of events) {
+    if (eventToolCall(payload) !== null) parts = [];
+    else {
+      const text = eventText(payload);
+      if (text !== null) parts.push(text);
+    }
+  }
+  return parts.join("\n\n").trim();
 }
 
 export function eventThinking(data: unknown): string | null {

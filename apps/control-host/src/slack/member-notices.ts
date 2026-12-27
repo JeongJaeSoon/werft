@@ -31,7 +31,7 @@ export async function slackMemberNoticeStep(
     }
   } catch (error) {
     deps.logger.warn("Slack member notices pass failed", {
-      error: error instanceof Error ? error.message : "error",
+      error,
     });
   }
 }

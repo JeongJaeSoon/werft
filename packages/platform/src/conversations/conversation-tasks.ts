@@ -19,6 +19,7 @@ import {
 import {
   type AuthorizationPolicy,
   type Caller,
+  reasonCodeOf,
   SessionServiceError,
 } from "../access-control/index.ts";
 import {
@@ -27,6 +28,7 @@ import {
   type UsableRepository,
   usableRepositories,
 } from "../catalog/index.ts";
+import { dataBlock } from "../data-block.ts";
 import type { GitHubAgentContextReader } from "../github/ports/github-gate.ts";
 import type { WokenBy } from "../sessions/ports/session-unit-of-work.ts";
 import type {
@@ -35,7 +37,6 @@ import type {
 } from "../surface/ports/session-link-store.ts";
 import type { AnswerParts, AskedWords } from "./answer-words.ts";
 import type { ChannelReadGate } from "./channel-read-gate.ts";
-import { dataBlock } from "./data-block.ts";
 import { messageOrigin } from "./message-origin.ts";
 import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
 import type { CarriedAuthors } from "./text-authors.ts";
@@ -216,14 +217,6 @@ export function taskRefusalNotice(
 // A session refusal that waiting may clear: the next pass tries again. Every
 // other code is final, and whoever asked is told instead.
 export const RETRYABLE_SESSION_CODES = new Set(["BACKEND_UNAVAILABLE"]);
-
-export const reasonCodeOf = (details: unknown): string | undefined =>
-  typeof details === "object" &&
-  details !== null &&
-  "reason_code" in details &&
-  typeof details.reason_code === "string"
-    ? details.reason_code
-    : undefined;
 
 /**
  * The effect of a mention turn's spawn_task decision: a task session, its
@@ -617,10 +610,11 @@ function withAskedBack(message: string, askedBack: string | undefined) {
  * channels are links by id: the text is kept, and a name in it would be read
  * later by those a channel made private is not named to.
  */
-function foundNote({ search, found_at }: AnswerChannelsRead): string {
+function foundNote(found: AnswerChannelsRead): string {
+  const { search, found_at, in_conversation: earlier } = found;
   const channels = search.map(({ id }) => `<#${id}>`).join(", ");
   const at = found_at?.slice(0, 16).replace("T", " ");
-  return `Part of the reading above was found by Slack search in ${channels} at ${at} UTC. The original posts may have been changed or deleted since.`;
+  return `${earlier ? "The conversation behind the reading above holds what" : "Part of the reading above"} was found by Slack search in ${channels} at ${at} UTC. The original posts may have been changed or deleted since.`;
 }
 
 /** When a task given its request alone is done. */

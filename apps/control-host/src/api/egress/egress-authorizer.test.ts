@@ -38,6 +38,7 @@ import { registerWorkerRoutes } from "../routes/workers/worker.ts";
 import {
   createEgressAuthorizer,
   EGRESS_AUTHORIZER_PATH,
+  EGRESS_BUDGET_WAIT_HEADER,
   EGRESS_EXCHANGE_CALL_HEADER,
   EGRESS_EXCHANGES_PATH,
   EGRESS_FEATURES_HEADER,
@@ -603,11 +604,9 @@ describe("the provider exchange ledger route", () => {
     expect(cutLine).toMatchObject({
       session_id: claim.session_id,
       attempt_id: claim.attempt_id,
-    });
-    expect(cutLine?.fields).toEqual({
       exchange_id: call.exchange_id,
-      cost_usd: usage?.costUsd,
     });
+    expect(cutLine?.fields).toEqual({ cost_usd: usage?.costUsd });
     // Again, as a retried cut: settled once.
     const again = await send(cut);
     expect(await again.json()).toEqual({ state: "settled" });
@@ -779,7 +778,7 @@ describe("the provider exchange ledger route", () => {
         level: "warn",
         session_id: reporter.session_id,
         attempt_id: reporter.attempt_id,
-        fields: { exchange_id: exchangeId },
+        exchange_id: exchangeId,
       }),
     ]);
   });
@@ -1521,11 +1520,12 @@ describe("the judgment exchange route", () => {
         record.message ===
         "Judgment exchange cut before its answer settled as estimated",
     );
-    expect(logged.map((record) => record.fields)).toEqual([
+    expect(
+      logged.map(({ exchange_id, fields }) => ({ exchange_id, fields })),
+    ).toEqual([
       {
         exchange_id: call.exchange_id,
-        judgment_id: judgmentId,
-        cost_usd: 0.001,
+        fields: { judgment_id: judgmentId, cost_usd: 0.001 },
       },
     ]);
     const again = await send({ op: "cut", ...call });
@@ -2278,13 +2278,7 @@ describe("egress authorizer: remote MCP", () => {
     authorize = withMcp(async (request) => {
       const { rpc } = request as { rpc: { tool: string | null } };
       throw rpc.tool === "whoami"
-        ? new WorkerGatewayError(
-            403,
-            "CREDENTIAL_UNBOUND",
-            "unbound",
-            false,
-            RECEIPT,
-          )
+        ? new WorkerGatewayError(403, "CREDENTIAL_UNBOUND", "unbound", RECEIPT)
         : new WorkerGatewayError(403, "FORBIDDEN", "not pinned");
     });
     const refused = await ask(body);
@@ -2316,7 +2310,6 @@ describe("egress authorizer: remote MCP", () => {
             409,
             "GITHUB_REFUSED",
             "unsupported",
-            false,
             undefined,
             "github_settings_unsupported",
           );
@@ -2359,7 +2352,6 @@ describe("egress authorizer: remote MCP", () => {
             403,
             "FORBIDDEN",
             "The public package registries are off for this session's agent",
-            false,
             undefined,
             "packages_off",
             undefined,
@@ -2682,6 +2674,33 @@ describe("the budget account an open holds its call on", () => {
     });
   });
 
+  test("an open other calls hold the budget of is told held when its proxy waits, and refused as before when it does not", async () => {
+    const kept: unknown[] = [];
+    const { send } = authorizerWith(
+      async () => ({
+        outcome: "budget_exceeded",
+        by: "account",
+        accountId: ACCOUNT as BudgetAccountId,
+        owner: "agent",
+        budgetHeld: true,
+      }),
+      [],
+      async (input) => {
+        kept.push(input);
+        return "recorded";
+      },
+    );
+    const waits = { [EGRESS_BUDGET_WAIT_HEADER]: "1" };
+    const held = await send({ op: "open", ...call }, waits);
+    expect(held.status).toBe(200);
+    expect(await held.json()).toEqual({ state: "held" });
+    expect(kept).toEqual([]);
+    const refused = await send({ op: "open", ...call });
+    expect(refused.status).toBe(403);
+    expect((await errorOf(refused)).code).toBe("BUDGET_EXCEEDED");
+    expect(kept).toEqual([expect.objectContaining({ budgetHeld: true })]);
+  });
+
   test("an account's refusal is kept on its session, and stands when keeping it fails", async () => {
     const kept: unknown[] = [];
     const refusal = async () => ({
@@ -2859,6 +2878,42 @@ describe("the budget account an open holds its call on", () => {
   });
 });
 
+test("a conversation turn's call is asked whether its proxy waits for the budget, and one told to is answered 503 with that reason", async () => {
+  const asked: unknown[] = [];
+  const bearer = "w".repeat(40);
+  const answer = createEgressAuthorizer({
+    gateway: {
+      ...gateway,
+      authorizeMeteredCallEgress: async (request) => {
+        asked.push(request.waitsForBudget);
+        return { outcome: "budget_held", permitId: "turn-1" };
+      },
+    },
+    logger: createLogger({ sinks: [] }),
+    token: bearer,
+  });
+  const ask = (headers: Record<string, string>) =>
+    answer(
+      new Request(`http://authorizer.invalid${EGRESS_AUTHORIZER_PATH}`, {
+        method: "POST",
+        headers: {
+          ...headers,
+          "content-type": "application/json",
+          authorization: `Bearer ${bearer}`,
+        },
+        body: JSON.stringify({ token: "t".repeat(20), purpose: "provider" }),
+      }),
+    );
+  const held = await ask({ [EGRESS_BUDGET_WAIT_HEADER]: "1" });
+  expect(held.status).toBe(503);
+  expect(await errorOf(held)).toMatchObject({
+    retryable: true,
+    details: { reason_code: "budget_held" },
+  });
+  await ask({});
+  expect(asked).toEqual([true, false]);
+});
+
 describe("a decision the store could not give", () => {
   const unreadable = Object.assign(new Error("connect ECONNREFUSED"), {
     code: "ECONNREFUSED",
@@ -2968,7 +3023,6 @@ describe("a decision the store could not give", () => {
         503,
         "BACKEND_UNAVAILABLE",
         "The installation's own addresses could not be told",
-        true,
         undefined,
         "private_deny_unavailable",
       );
@@ -2992,7 +3046,6 @@ describe("a decision the store could not give", () => {
         403,
         "FORBIDDEN",
         "The egress proxy is older than this connection needs",
-        false,
         undefined,
         "egress_proxy_outdated",
       );
@@ -3048,8 +3101,8 @@ describe("a decision the store could not give", () => {
     ] as const;
     for (const { method, message, body } of routes) {
       const answers: unknown[] = [];
-      // true is what the gateway said before these two became false.
-      for (const retryable of [true, false]) {
+      // The first is worth a retry by the table, the second is not.
+      for (const retryCase of [undefined, "egress_decided"] as const) {
         const answer = createEgressAuthorizer({
           gateway: {
             ...gateway,
@@ -3058,7 +3111,11 @@ describe("a decision the store could not give", () => {
                 503,
                 "BACKEND_UNAVAILABLE",
                 message,
-                retryable,
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                retryCase,
               );
             },
           },
@@ -3095,7 +3152,6 @@ describe("a decision the store could not give", () => {
             503,
             "BACKEND_UNAVAILABLE",
             "No judge is reachable for this workspace",
-            false,
             undefined,
             "judge_unavailable",
           );
@@ -3162,6 +3218,7 @@ describe("a decision the store could not give", () => {
       authorizerError({
         code: "UNAUTHORIZED",
         message: "Egress authorizer token required",
+        details: { reason_code: "proxy_token_refused" },
       }),
     );
     const malformed = await post(EGRESS_AUTHORIZER_PATH, bearer);

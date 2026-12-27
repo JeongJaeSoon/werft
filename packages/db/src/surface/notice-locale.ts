@@ -6,6 +6,7 @@ import {
 } from "@werft-ai/contracts";
 import { textLanguage } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { wokenTurns } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
   type Expression,
@@ -114,6 +115,19 @@ const judgedWriterLocale = (turnId: SQL) => sql`(
     AND la.external_user_id = post.author_id
   JOIN users wu ON wu.id = la.user_id
   WHERE j.turn_id = ${turnId})`;
+
+/**
+ * The language of the person the answer of a conversation turn row `t` is for:
+ * who asked it, else who asked for what woke it, else who wrote the post it
+ * answers unasked.
+ */
+export const answeredPersonLocale = (t: SQL) => sql<UserLocale | null>`coalesce(
+  (SELECT u.locale FROM users u
+    WHERE ${t}.requester_kind = 'user' AND u.id::text = ${t}.requester_id),
+  (SELECT u.locale FROM ${wokenTurns} woke
+    JOIN users u ON u.id::text = woke.asked_by_id
+    WHERE woke.turn_id = ${t}.id AND woke.asked_by_kind = 'user'),
+  ${judgedWriterLocale(sql`${t}.id`)})`;
 
 /**
  * How the engine of a turn or a session tells its person to ask for a hide:

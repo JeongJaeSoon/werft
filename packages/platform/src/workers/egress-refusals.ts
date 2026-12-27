@@ -1,9 +1,23 @@
 import type { BudgetOwnerKind, SessionRefusedLimit } from "@werft-ai/contracts";
 import type {
+  BudgetRefusedAmounts,
   MeteredCallRefused,
   ProviderExchangeOpenResult,
 } from "../limits/index.ts";
 import { WorkerGatewayError } from "./worker-gateway.ts";
+
+/** What a budget refusal was judged on, as the log names it. */
+export const refusedAmountFields = (
+  amounts: BudgetRefusedAmounts | undefined,
+): Record<string, number | undefined> =>
+  amounts === undefined
+    ? {}
+    : {
+        reserve_usd: amounts.reserveUsd,
+        budget_spent_usd: amounts.spentUsd,
+        budget_held_usd: amounts.heldUsd,
+        budget_limit_usd: amounts.limitUsd ?? undefined,
+      };
 
 /** The `reason_code` a budget refusal of an exchange's open names its refuser by. */
 export const EXCHANGE_REFUSED_BY = {
@@ -26,6 +40,7 @@ export function exchangeBudgetRefusal(
       reserveCostUsd?: number;
       budgetLeftUsd?: number;
       budgetZero?: true;
+      budgetHeld?: true;
       error: WorkerGatewayError;
     } {
   if (refused.by === "session") {
@@ -38,7 +53,6 @@ export function exchangeBudgetRefusal(
         refused.limit === "unknown_price_tokens"
           ? "The call's model has no known price, or an earlier call of this session had a cost that could not be counted: a session on a connection that bills calls no model then"
           : "The session's spend with this call's reserve reaches its cost or token limit",
-        false,
         undefined,
         EXCHANGE_REFUSED_BY.session,
       ),
@@ -54,13 +68,15 @@ export function exchangeBudgetRefusal(
       ? {}
       : { budgetLeftUsd: refused.budgetLeftUsd }),
     ...(refused.budgetZero ? { budgetZero: true } : {}),
+    ...(refused.budgetHeld ? { budgetHeld: true } : {}),
     error: new WorkerGatewayError(
       403,
       "BUDGET_EXCEEDED",
       refused.budgetZero
         ? "The agent has no monthly budget; a workspace admin has to set one"
-        : "The budget account this call is charged to cannot hold its reserve",
-      false,
+        : refused.budgetHeld
+          ? "Other calls hold what is left of the budget account this call is charged to"
+          : "The budget account this call is charged to cannot hold its reserve",
       undefined,
       EXCHANGE_REFUSED_BY.account,
       undefined,
@@ -87,7 +103,6 @@ export function meteredCallRefusal(refused: MeteredCallRefused): {
         403,
         "FORBIDDEN",
         "The conversation turn has made as many provider calls as a turn may",
-        false,
         undefined,
         "conversation_turn_call_limit",
       ),
@@ -104,6 +119,8 @@ export function meteredCallRefusal(refused: MeteredCallRefused): {
             : "budget",
         budget_root_kind: refused.rootKind,
         budget_account_id: refused.accountId ?? undefined,
+        ...(refused.held ? { budget_reason: "held" } : {}),
+        ...refusedAmountFields(refused.amounts),
       },
       error: new WorkerGatewayError(
         403,
@@ -127,7 +144,6 @@ export function meteredCallRefusal(refused: MeteredCallRefused): {
       403,
       "FORBIDDEN",
       "Too many conversation calls are in progress",
-      false,
       undefined,
       `conversation_call_limit_${refused.limit}`,
     ),

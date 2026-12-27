@@ -13,12 +13,10 @@ import {
   type InstallationConfigStore,
   readAuditExportProgress,
 } from "@werft-ai/db";
-import { parseTracingSettings } from "@werft-ai/observability";
 import {
   AUDIT_EXPORT_KEY_GRACE_MS,
   type AuthorizationPolicy,
   type Caller,
-  egressHostOf,
   type InstalledIsolation,
   installationConfigActions,
   type liveRuntimes,
@@ -27,6 +25,7 @@ import {
   requireSignInAdmin,
   SessionServiceError,
 } from "@werft-ai/platform";
+import { monitoringHost } from "../monitoring/destinations.ts";
 import type { InstallationConfigSource } from "../wiring/installation-config.ts";
 import type { CheckpointStorageConfig } from "./checkpoints.ts";
 import {
@@ -100,18 +99,13 @@ export function auditExportStatusOf(input: {
 /**
  * The installation settings' store, with what the settings warn of beside
  * it: saved allowed addresses the console would refuse now, and what the
- * isolation checks last found. The trace collector is read from this
- * process's own settings, which server startup has already parsed.
+ * isolation checks last found.
  */
 export function installationConfigStoreOf(db: Database) {
-  const tracing = parseTracingSettings(process.env);
   const rules = {
     resolve: async (host: string) =>
       (await freshLookup(host)).map((answer) => answer.address),
-    collectorHost:
-      tracing === undefined
-        ? null
-        : egressHostOf(new URL(tracing.endpoint).hostname),
+    collectorHost: () => monitoringHost(db),
   };
   return {
     ...createPostgresInstallationConfigStore(db),

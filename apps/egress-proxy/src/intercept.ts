@@ -16,7 +16,6 @@ import {
 import { isGitHubGraphql, readableByGitHubClients } from "./github-reply.ts";
 import type { LeafCerts } from "./leaf-certs.ts";
 import type { ProxyLogger } from "./logger.ts";
-import { messageOf } from "./message-of.ts";
 import { INSPECTED_BYTES, TUNNEL_BYTES } from "./open-files.ts";
 import type { ClientState, Inspected, UpstreamDialer } from "./proxy-state.ts";
 import { clearHelloTimer } from "./proxy-state.ts";
@@ -150,7 +149,7 @@ function reportRead(
     deps.logger.warn("Egress denial report failed", {
       host,
       port,
-      error: messageOf(error),
+      error,
     });
   }
 }
@@ -181,7 +180,7 @@ export function refuseRead(
     message: string,
     method = methods[0],
   ): UnlistedReply => {
-    deps.logger.warn("Egress denied", {
+    deps.logger.info("Egress denied", {
       host: target.host,
       port: target.port,
       method: methods[0],
@@ -369,7 +368,10 @@ export function createInterceptor(deps: InterceptDeps) {
     reportRead(deps, inspect, { reason: "tls_handshake_failed" });
   }
 
-  /** A request read inside the TLS, judged by its connection's rules. */
+  /**
+   * A request read inside the TLS, judged by its connection's rules; by the
+   * blocks alone where the authorizer is asked beyond the allows.
+   */
   function refuse(
     inspect: Inspected,
     request: UnlistedRequest & { upgrade?: true },
@@ -378,7 +380,12 @@ export function createInterceptor(deps: InterceptDeps) {
     return refuseRead(
       deps,
       { ...inspect, readsOnly: inspect.opened.readsOnly },
-      inspect.rules,
+      inspect.opened.connection?.asksBeyondRules === true
+        ? [
+            { kind: "allow", methods: null, pathPatterns: [] },
+            ...inspect.rules.filter(({ kind }) => kind === "block"),
+          ]
+        : inspect.rules,
       { methods, path, rawPath, upgrade: request.upgrade === true },
     );
   }

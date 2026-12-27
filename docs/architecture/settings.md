@@ -60,6 +60,7 @@
 | `web_search` | `workspaces.settings` | `workspace.manage` | `next_session` | `set_web_search` | ○ |
 | `web_search_domains` | `workspaces.settings` | `workspace.manage` | `next_session` | `set_web_search` | ○ |
 | `public_web_read` | `workspaces.settings` | `workspace.manage` | `now` | `set_public_web_read` | ○ |
+| `new_agent_packages` | `workspaces.settings` | `workspace.manage` | `now` | `set_new_agent_packages` | ○ |
 | `web_fetch_preflight` | `workspaces.settings` | `workspace.manage` | `next_session` | `set_web_fetch_preflight` | ○ |
 | `personal_mcp_review_all` | `workspaces.settings` | `workspace.manage` | `next_call` | `set_personal_mcp_review_all` | ○ |
 | `channel_history_days` | `workspaces.settings` | `workspace.manage` | `next_call` | `set_channel_reading` | ○ |
@@ -117,7 +118,6 @@
 | `slack_events_agent_per_minute` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
 | `slack_events_bot_per_minute` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
 | `slack_close_links` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
-| `workspace_reuse` | `installation_config` | `installation.settings.manage` | `next_session` | `update_installation_config` | × `retired` |
 | `turn_stall_after_sec` | `installation_config` | `installation.settings.manage` | `next_turn` | `update_installation_config` | ○ |
 | `queue_owner_share_percent` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
 | `queue_slot_hold_sec` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
@@ -131,11 +131,11 @@
 | `task_proposals_closed_per_pass` | `installation_config` | `installation.settings.manage` | `next_run` | `update_installation_config` | ○ |
 | `packages_redirect_hosts` | `installation_config` | `installation.settings.manage` | `next_call` | `update_installation_config` | ○ |
 | `event_replay_batch_bytes` | `installation_config` | `installation.settings.manage` | `next_call` | `update_installation_config` | ○ |
-| `trace_content_mode` | `installation_config` | `installation.settings.manage` | `next_turn` | `update_installation_config` | ○ |
-| `trace_content_bytes` | `installation_config` | `installation.settings.manage` | `next_turn` | `update_installation_config` | ○ |
+| `trace_content_mode` | `installation_config` | `installation.settings.manage` | `next_turn` | `update_installation_config` | × `retired` |
+| `trace_content_bytes` | `installation_config` | `installation.settings.manage` | `next_turn` | `update_installation_config` | × `retired` |
 | `trace_ingest_request_bytes` | `installation_config` | `installation.settings.manage` | `next_call` | `update_installation_config` | ○ |
 | `trace_ingest_bytes_per_minute` | `installation_config` | `installation.settings.manage` | `next_call` | `update_installation_config` | ○ |
-| `trace_bytes_per_trace` | `installation_config` | `installation.settings.manage` | `next_call` | `update_installation_config` | ○ |
+| `trace_bytes_per_trace` | `installation_config` | `installation.settings.manage` | `next_call` | `update_installation_config` | × `retired` |
 | `slack_input_hold_sec` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
 | `slack_task_reply_wait_sec` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
 | `packages_min_release_age_days` | `installation_config` | `installation.settings.manage` | `next_call` | `update_installation_config` | ○ |

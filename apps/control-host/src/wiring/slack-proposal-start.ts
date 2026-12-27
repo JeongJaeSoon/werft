@@ -58,6 +58,7 @@ import {
   type TaskProposalStarter,
 } from "./chat-slack.ts";
 import { agentRepositoriesOn } from "./github-agent-context.ts";
+import { slackLaterPosts } from "./proposal-later-posts.ts";
 import { type Param, slackConnectUrl } from "./slack-shared.ts";
 
 type InteractionDeps = Param<typeof createSlackInteractionService>;
@@ -70,7 +71,8 @@ export type SlackProposalStartDeps = {
     ReturnType<typeof createSlackBotApi>,
     "postEphemeral" | "threadReplies" | "postMessage"
   > &
-    SlackAuthorApi;
+    SlackAuthorApi &
+    Param<typeof slackLaterPosts>["slack"];
   authorization: InteractionDeps["authorization"] & AuthorizationPolicy;
   agents: AgentIdentityStore;
   links: InteractionDeps["links"];
@@ -87,7 +89,9 @@ export type SlackProposalStartDeps = {
    * who is in its channel, asked where its card tells of another.
    */
   channelReads: Pick<ChannelReadGate, "standing"> &
-    Partial<Pick<ChannelReadAudience, "outsidersIn">>;
+    Partial<Pick<ChannelReadAudience, "outsidersIn">> & {
+      codeChannels: Parameters<typeof startTaskProposal>[0]["codeChannels"];
+    };
   logger: StructuredLogger;
 };
 
@@ -182,6 +186,7 @@ export function slackTaskProposalStarter(
         logger: deps.logger,
         channelReads: deps.channelReads,
         outsidersIn: deps.channelReads.outsidersIn,
+        codeChannels: deps.channelReads.codeChannels,
         async lookAroundTarget(proposal) {
           const of = await lookAroundTargetOf(db, proposal);
           if (of === null) return { kind: "keep" };
@@ -208,6 +213,16 @@ export function slackTaskProposalStarter(
             return null;
           }
         },
+        readLaterPosts: (_press, proposal) =>
+          slackLaterPosts(
+            {
+              db,
+              slack: deps.botApi,
+              botToken: () => token(pressed),
+              logger: deps.logger,
+            },
+            proposal,
+          ),
         async placeOf(proposal) {
           const live = await deps.bindings.findLiveSlackChannel(
             proposal.thread.installationId,

@@ -102,9 +102,9 @@ export function slackInstructionSender(
  * escaped, cut to fit with its link kept whole after it.
  */
 function outboxLink(body: SurfaceOutboxEntry["body"]): string {
-  return body.link_url !== undefined && isSafeLink(body.link_url)
-    ? `<${body.link_url}|${SLACK_OUTBOX_MESSAGES[body.locale ?? DEFAULT_USER_LOCALE].link}>`
-    : "";
+  if (body.link_url === undefined || !isSafeLink(body.link_url)) return "";
+  const { link } = SLACK_OUTBOX_MESSAGES[body.locale ?? DEFAULT_USER_LOCALE];
+  return `<${body.link_url}|${link}>`;
 }
 
 /** A last pass over the text as Slack will read it, before escaping. */
@@ -208,6 +208,14 @@ export function slackOutboxText(
   }
   return `${piece}…${after}`;
 }
+
+/** An answer's words as the blocks its post shows; null when they do not fit. */
+export const slackAnswerBlocks = (
+  body: SurfaceOutboxEntry["body"],
+  guard?: SlackTextGuard,
+): unknown[] | null =>
+  slackReplyBlocks(body, guard) ??
+  slackTextSections(slackOutboxText(body, guard), !body.unasked);
 
 export function sessionUrl(consoleOrigin: string | null, sessionId: string) {
   return consoleOrigin === null
@@ -359,18 +367,24 @@ export function slackOutboxPresentation(
     }
     return { kind: "text" };
   }
-  // A run's first line with its [Pause], or a paused one's [Turn back on].
-  const routineId = claim.body.routine_id ?? claim.body.resume_routine_id;
-  if (claim.kind === "routine_notice" && routineId !== undefined) {
+  // A run's first line with its [Pause], a paused one's [Turn back on], or a
+  // look back's [Stop].
+  const [action, id] =
+    claim.body.routine_id !== undefined
+      ? (["pause", claim.body.routine_id] as const)
+      : claim.body.resume_routine_id !== undefined
+        ? (["resume", claim.body.resume_routine_id] as const)
+        : (["stop", claim.body.stop_follow_up_id] as const);
+  if (claim.kind === "routine_notice" && id !== undefined) {
     const text = slackOutboxText(claim.body, guard);
     const line = slackWerftNoticeLine(text, locale, guard);
     const said = line === null ? slackTextSections(text) : [line];
     if (said !== null) {
       const blocks = slackRoutineRunBlocks({
         locale: locale ?? DEFAULT_USER_LOCALE,
-        routineId,
+        id,
         said,
-        action: claim.body.routine_id === undefined ? "resume" : "pause",
+        action,
       });
       return { kind: "blocks", blocks, fallback: false };
     }
@@ -412,7 +426,7 @@ export function slackOutboxPresentation(
     return {
       kind: "blocks",
       blocks: withSlackAiLabel(card, locale, label, foot),
-      fallback: false,
+      fallback: claim.kind === "handoff_line",
     };
   }
   if (slackNoticeLook(claim)) {
@@ -430,7 +444,10 @@ export function slackOutboxPresentation(
           fallback: true,
         };
   }
-  const reply = claim.kind === "reply" || claim.kind === "conversation_reply";
+  const reply =
+    claim.kind === "reply" ||
+    claim.kind === "conversation_reply" ||
+    claim.kind === "thread_post";
   const table = reply ? slackReplyBlocks(claim.body, guard) : null;
   if (label === undefined && foot === undefined) {
     return table === null
@@ -439,12 +456,9 @@ export function slackOutboxPresentation(
   }
   // The text, then the AI line; too big for blocks, the text carries both.
   // An answer a person asked for is open from the start.
-  const said =
-    table ??
-    slackTextSections(
-      slackOutboxText(claim.body, guard),
-      reply && !claim.body.unasked,
-    );
+  const said = reply
+    ? slackAnswerBlocks(claim.body, guard)
+    : slackTextSections(slackOutboxText(claim.body, guard));
   return said === null ||
     said.length >= (label?.channelsRead === undefined ? 50 : 49)
     ? { kind: "text" }

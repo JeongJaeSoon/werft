@@ -1,5 +1,4 @@
 import { randomBytes } from "node:crypto";
-import { INSTALLATION_CONFIG } from "@werft-ai/contracts";
 import {
   attemptRequesterRefusal,
   type WorkerFence,
@@ -7,27 +6,10 @@ import {
 } from "@werft-ai/platform";
 import { and, eq } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import {
-  installationConfig,
-  launchPlans,
-  sessions,
-  turns,
-  workerLaunches,
-} from "../schema.ts";
+import { launchPlans, sessions, turns, workerLaunches } from "../schema.ts";
 import { attemptRequestersOf } from "./attempt-requesters.ts";
 import { readCheckpointPointer } from "./checkpoint-pointer.ts";
 import { acquireFence } from "./fence.ts";
-
-/** The installation's switch: off, no volume is sealed and no stamp used. */
-export async function workspaceReuseOn(tx: Database): Promise<boolean> {
-  const [saved] = await tx
-    .select({ value: installationConfig.value })
-    .from(installationConfig)
-    .where(eq(installationConfig.key, "workspace_reuse"));
-  return saved === undefined
-    ? INSTALLATION_CONFIG.workspace_reuse.default
-    : saved.value === true;
-}
 
 /**
  * Records that the attempt's workspace volume is what `revision` restores, in
@@ -82,7 +64,6 @@ export function sealWorkspaceStamp(
     if (launch?.image == null || launch.docker === true) return null;
     // Its volume goes with its Pod.
     if (launch.warm) return null;
-    if (!(await workspaceReuseOn(tx))) return null;
     const nonce = randomBytes(32).toString("hex");
     await tx
       .update(sessions)

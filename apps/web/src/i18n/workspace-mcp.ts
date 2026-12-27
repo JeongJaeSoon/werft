@@ -68,9 +68,9 @@ export const workspaceMcpKo = {
   "workspaceMcp.disconnectFor": "{name} 연결 끊기",
   "workspaceMcp.disconnectTitle": "{name} 연결 끊기",
   "workspaceMcp.disconnectConsequence":
-    "저장한 token을 지우고 인가 서버에 철회를 요청합니다. 워크스페이스 연결로 나가는 에이전트의 호출은 다음부터 거절됩니다. 에이전트 계정이나 연동 계정으로 나가는 호출은 그대로입니다. 다시 쓰려면 다시 연결하세요.",
+    "저장한 token을 지우고 인가 서버에 철회를 요청합니다. 워크스페이스 연결로 나가는 에이전트의 호출은 다음부터 거절됩니다. 에이전트 계정이나 각자 연결한 계정으로 나가는 호출은 그대로입니다. 다시 쓰려면 다시 연결하세요.",
   "workspaceMcp.disconnectTokenConsequence":
-    "저장한 token을 Werft에서 지웁니다. 그 서비스에서는 token이 계속 유효하니, 더 쓰지 않으면 거기에서 폐기하세요. 워크스페이스 연결로 나가는 에이전트의 호출은 다음부터 거절됩니다. 에이전트 계정이나 연동 계정으로 나가는 호출은 그대로입니다. 다시 쓰려면 다시 연결하세요.",
+    "저장한 token을 Werft에서 지웁니다. 그 서비스에서는 token이 계속 유효하니, 더 쓰지 않으면 거기에서 폐기하세요. 워크스페이스 연결로 나가는 에이전트의 호출은 다음부터 거절됩니다. 에이전트 계정이나 각자 연결한 계정으로 나가는 호출은 그대로입니다. 다시 쓰려면 다시 연결하세요.",
   "workspaceMcp.disconnected": "{name}의 연결을 끊었습니다.",
   "workspaceMcp.disconnectedNotRevoked":
     "{name}의 연결을 끊었습니다. 인가 서버가 token 철회를 받아들이지 않았으니, 그 서비스의 연결된 앱 설정에서 권한을 직접 지우세요.",

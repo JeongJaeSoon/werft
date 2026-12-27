@@ -31,14 +31,12 @@ export type FetchLike = (
 export class KubernetesTimeoutError extends BackendTimeoutError {
   constructor(method: string, path: string, timeoutMs: number) {
     super("Kubernetes", method, path, timeoutMs);
-    this.name = "KubernetesTimeoutError";
   }
 }
 
 export class KubernetesApiError extends BackendApiError {
   constructor(status: number, method: string, path: string, body: string) {
     super("Kubernetes", status, method, path, body);
-    this.name = "KubernetesApiError";
   }
 }
 

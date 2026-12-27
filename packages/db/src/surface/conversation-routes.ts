@@ -1,5 +1,6 @@
 import {
   type ConversationRouteEffect,
+  isChannelThread,
   parseSessionId,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
@@ -116,8 +117,12 @@ async function openTaskThread(
   executor: Database,
   route: PendingConversationRoute,
   hold = false,
-): Promise<(ConversationRouteTaskThread & { openedByTs: string }) | null> {
+): Promise<Omit<
+  Extract<ConversationRouteTask, { kind: "linked" }>,
+  "kind"
+> | null> {
   const [task] = await openSessionOfConversation<{
+    link_id: string;
     channel_id: string;
     thread_id: string;
     opened_by_ts: string;
@@ -129,7 +134,9 @@ async function openTaskThread(
       conversationId: route.conversationId,
     },
     {
-      columns: columns(sql`sl.channel_id, sl.thread_id, sl.opened_by_ts`),
+      columns: columns(
+        sql`sl.id AS link_id, sl.channel_id, sl.thread_id, sl.opened_by_ts`,
+      ),
       join: joinOn(sql`JOIN session_links sl ON sl.session_id = s.id
         AND sl.role = 'primary'
         AND sl.closed_at IS NULL AND sl.revoked_at IS NULL
@@ -141,6 +148,7 @@ async function openTaskThread(
   return task === undefined
     ? null
     : {
+        linkId: task.link_id,
         channelId: task.channel_id,
         threadTs: task.thread_id,
         openedByTs: task.opened_by_ts,
@@ -220,6 +228,13 @@ async function dropOwnBind(tx: Database, route: PendingConversationRoute) {
 }
 
 const LOCK_NOT_AVAILABLE = "55P03";
+
+/** What another thread is told of work that goes on in a code channel. */
+const CODE_CHANNEL_LINES: readonly SlackNoticeMessage[] = [
+  "codeChannelRouted",
+  "codeChannelInputHeld",
+  "codeChannelWokenHeld",
+];
 
 const bindRefused = new TxSignal<"gone" | "thread_taken" | "other_parent">(
   "bind_refused",
@@ -512,7 +527,9 @@ export function createPostgresConversationRoutes(
           });
           if (pointed === null) return true;
           post = {
-            text: "routeMirror",
+            text: isChannelThread(task.threadTs)
+              ? "codeChannelRouted"
+              : "routeMirror",
             dedupeKey: taskMirrorDedupeKey(pointed),
             link: slackMessageUrl(task.channelId, task.threadTs),
           };
@@ -542,6 +559,9 @@ export function createPostgresConversationRoutes(
             text: SLACK_NOTICE_MESSAGES[locale][post.text],
             locale,
             ...(post.link === undefined ? {} : { link_url: post.link }),
+            ...(CODE_CHANNEL_LINES.includes(post.text)
+              ? { work_session_id: route.sessionId }
+              : {}),
           }),
           dedupeKey: post.dedupeKey,
           // The turn's whole set: a delete of any of it stops the line.

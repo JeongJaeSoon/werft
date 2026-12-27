@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type {
   AdditionalWorkspaceRepository,
   AllowCheckRequest,
@@ -129,6 +129,7 @@ import {
   budgetExceeded,
   chargedOn,
   chargeSettledUsage,
+  type MeteredCallHeld,
   type MeteredCallRefused,
   type MeteredCalls,
   meteredCallReserve,
@@ -171,6 +172,7 @@ import {
   standingAnswers,
   withdrawAllow,
 } from "./answer-recheck.ts";
+import { registeredInputHash } from "./approval-input.ts";
 import { forgeUnavailable, moved } from "./catalog-refusals.ts";
 import {
   type CheckpointSettingOptions,
@@ -232,7 +234,6 @@ import {
   quietAnswer,
 } from "./pending-control-wire.ts";
 import type { McpEgressStore } from "./ports/mcp-egress.ts";
-import type { WorkerSessionFiles } from "./ports/session-files.ts";
 import type {
   ClaimInput as ClaimInputOf,
   EgressBindings,
@@ -270,6 +271,7 @@ import {
 } from "./settings-named-for.ts";
 import { slotOnWire, type WorkerHold } from "./slot-wire.ts";
 import { type TurnSettingOptions, turnSettingsOf } from "./turn-settings.ts";
+import { turnTold } from "./turn-told.ts";
 import { type VerdictFields, verdictFields } from "./verdict-fields.ts";
 import { workerFolderCalls } from "./worker-folder-calls.ts";
 import {
@@ -300,6 +302,7 @@ import { workerReportCalls } from "./worker-report-calls.ts";
 // its repository route reaches only attached ones, each through the gate.
 const ATTACHED_ONLY_BINDING = "attached-only";
 
+export { launchNonceFingerprint } from "./launch-nonce-fingerprint.ts";
 export type { PackagesSwitch } from "./worker-gateway-egress-record.ts";
 export {
   HEARTBEAT_STATES,
@@ -400,18 +403,6 @@ const DEFAULT_NOTIFIED_POLL_INTERVAL_MS = 5_000;
 export const hashWorkerToken = hashToken;
 
 /**
- * What a launched resource is labelled with so a later pass can tell which
- * credential it holds without reading the credential: a digest of the hash
- * the registry stores, so the registry can compute it from its own column
- * and the label is never the column's lookup key itself. Labels are readable
- * by anyone on the daemon; this reveals nothing the plaintext env var next
- * to it does not already.
- */
-export function launchNonceFingerprint(nonceHash: Uint8Array): string {
-  return createHash("sha256").update(nonceHash).digest("hex");
-}
-
-/**
  * The checkpoint service answers a bad checkpoint with a verdict and throws
  * only when it could not reach a verdict: S3, git or the manifest read
  * failed underneath it. Left alone, that throw becomes a non-retryable 500
@@ -433,7 +424,6 @@ function unreadable(what: string, cause: unknown): WorkerGatewayError {
     503,
     "BACKEND_UNAVAILABLE",
     `${what} could not be read`,
-    true,
   );
   error.cause = cause;
   return error;
@@ -528,8 +518,8 @@ export function createWorkerGateway(
     repositoryPins?: RepositoryPinStore;
     // Absent, no claim asks for its image's package list.
     imagePackages?: ImagePackagesDeps;
-    // Absent, a turn names no file attached to its message.
-    sessionFiles?: WorkerSessionFiles;
+    // Absent, a turn is told nothing of the time.
+    clockNote?: (sessionId: string, turnId: string) => Promise<string>;
     // Days a public registry's release is held back, asked at each grant (a
     // throw refuses it); absent or 0, the registries relay as they answer.
     packagesMinReleaseAgeDays?: () => Promise<number>;
@@ -617,7 +607,8 @@ export function createWorkerGateway(
     telemetry?: ClaimTelemetrySource;
     egressTrust?: EgressTrustSource;
     options: WorkerGatewayOptions;
-  } & Parameters<typeof workerReportCalls>[2],
+  } & Parameters<typeof workerReportCalls>[2] &
+    Parameters<typeof workerFolderCalls>[2],
 ) {
   const { work, catalog, checkpoints, pending, neutralize } = deps;
 
@@ -1004,17 +995,11 @@ export function createWorkerGateway(
   // one it runs now (before its model moved): the worker accepts a restored
   // checkpoint made under any of them, and runs the engine on runtime_config.
   function restoreRuntimesOf(
-    binding: Pick<
-      WorkerBinding,
-      | "legacyRuntimeConfigs"
-      | "spec"
-      | "platformPrompt"
-      | "repository"
-      | "callerToolsDeny"
-      | "workspaceMcp"
-      | "sessionId"
-      | "githubMcp"
-    >,
+    binding: Parameters<typeof sessionRuntimeConfig>[0] &
+      Pick<
+        WorkerBinding,
+        "legacyRuntimeConfigs" | "workspaceMcp" | "sessionId" | "githubMcp"
+      >,
     current: RuntimeConfig,
     providerToken: string,
     // The session's servers but a built-in one in no checkpoint fingerprint
@@ -1139,7 +1124,6 @@ export function createWorkerGateway(
         503,
         "BACKEND_UNAVAILABLE",
         "The session's connection, model or repository is not in this host's catalog",
-        true,
       );
     }
     // The provider token is held to the session's spec: a session whose spec
@@ -1159,7 +1143,6 @@ export function createWorkerGateway(
         503,
         "BACKEND_UNAVAILABLE",
         "A workspace MCP server of the session has the name of another of its MCP servers",
-        true,
       );
     }
     const [first] = claimed;
@@ -1248,7 +1231,6 @@ export function createWorkerGateway(
       githubRefusalStatus(error.reasonCode),
       "GITHUB_REFUSED",
       `GitHub work refused: ${error.reasonCode}`,
-      false,
       undefined,
       error.reasonCode,
     );
@@ -1373,7 +1355,10 @@ export function createWorkerGateway(
     token: string,
     exchangeId: string | undefined,
     proxy: ProxyReads,
-  ): Promise<MeteredCallEgressGrant | MeteredCallRefused | null> {
+    waitsForBudget: boolean,
+  ): Promise<
+    MeteredCallEgressGrant | MeteredCallRefused | MeteredCallHeld | null
+  > {
     // A proxy from before names no exchange: there is none to bind.
     if (deps.meteredCalls === undefined || exchangeId === undefined) {
       return null;
@@ -1393,6 +1378,7 @@ export function createWorkerGateway(
     const result = await gate.authorize({
       token,
       exchangeId,
+      ...(waitsForBudget ? { waitsForBudget } : {}),
       // A call on a permit, reserved as the proxy asks for it.
       reserveFor(permit) {
         const connection = connectionOf(catalog, permit.connectionId);
@@ -1435,6 +1421,7 @@ export function createWorkerGateway(
       case "unavailable":
         return moved("turn's connection");
       case "refused":
+      case "budget_held":
       case "concurrency_limited":
       case "count_limited":
         return result;
@@ -1486,7 +1473,6 @@ export function createWorkerGateway(
         403,
         "FORBIDDEN",
         "The turn this token's attempt was running was stopped",
-        false,
         undefined,
         EGRESS_TURN_STOPPED_REASON,
       );
@@ -1499,7 +1485,6 @@ export function createWorkerGateway(
         stopped
           ? WORKSPACE_STOPPED_MESSAGE
           : "The attempt this token belongs to no longer owns its session",
-        false,
         undefined,
         stopped ? WORKSPACE_STOPPED_REASON : undefined,
       );
@@ -1708,19 +1693,20 @@ export function createWorkerGateway(
             404,
             "NOT_FOUND",
             "No session is waiting in this partition",
-            true,
             undefined,
             // A worker started ahead is told to ask on.
             result.outcome === "waits_for_session"
               ? WAITS_FOR_SESSION_REASON
               : undefined,
+            undefined,
+            undefined,
+            result.outcome,
           );
         case "connection_unavailable":
           throw new WorkerGatewayError(
             503,
             "BACKEND_UNAVAILABLE",
             "The session's connection, model or repository is not in this host's catalog",
-            true,
           );
         // Not retryable: the session is no longer waiting for a worker, and
         // the one that asked has nothing to do but leave.
@@ -1749,7 +1735,6 @@ export function createWorkerGateway(
             503,
             "BACKEND_UNAVAILABLE",
             UNCARRIED_CLAIMS[result.outcome],
-            true,
           );
         // Not retryable: this worker will never be the image it was launched
         // as. The session waits for a launch on a correctly configured one.
@@ -1758,7 +1743,6 @@ export function createWorkerGateway(
             409,
             "LAUNCH_FAILED",
             `This worker's image does not run the ${result.assumed.engine} sdk ${result.assumed.sdkVersion} cli ${result.assumed.cliVersion} digest scheme ${result.assumed.profileDigestScheme} its launch was configured for; the image is refused until its configured runtime is corrected`,
-            false,
             undefined,
             "worker_image_mismatch",
           );
@@ -2047,7 +2031,7 @@ export function createWorkerGateway(
         );
       }
       if (decision.kind === "unavailable") {
-        throw unanswerable(decision.message, decision.reasonCode, true);
+        throw unanswerable(decision.message, decision.reasonCode);
       }
       if (decision.kind === "refused") throw mcpRefused(decision);
       return {
@@ -2112,7 +2096,6 @@ export function createWorkerGateway(
             403,
             "FORBIDDEN",
             `GitHub Packages request refused: ${decision.reason}`,
-            false,
             decision.receiptId ?? undefined,
             decision.reason,
           );
@@ -2129,7 +2112,6 @@ export function createWorkerGateway(
           403,
           "FORBIDDEN",
           "The public package registries are off for this session's agent",
-          false,
           undefined,
           EGRESS_PACKAGES_OFF_REASON,
           undefined,
@@ -2455,12 +2437,17 @@ export function createWorkerGateway(
         token: string;
         /** The proxy's exchange, which the call's token is bound to. */
         exchange_id?: string | undefined;
+        /** The proxy holds the call while other calls hold the budget. */
+        waitsForBudget?: boolean | undefined;
       } & ProxyAsks,
-    ): Promise<MeteredCallEgressGrant | MeteredCallRefused | null> {
+    ): Promise<
+      MeteredCallEgressGrant | MeteredCallRefused | MeteredCallHeld | null
+    > {
       return authorizedMeteredEgress(
         request.token,
         request.exchange_id,
         proxyReads(request),
+        request.waitsForBudget === true,
       );
     },
 
@@ -2571,11 +2558,8 @@ export function createWorkerGateway(
                 : undefined;
               const contentMode = await deps.telemetry?.contentMode();
               const starts = await work.startCommands?.(fence.sessionId);
-              const files = result.input
-                ? await deps.sessionFiles?.upToTurn(
-                    fence.sessionId as SessionId,
-                    Number(result.input.turnId),
-                  )
+              const told = result.input
+                ? await turnTold(deps, fence.sessionId, result.input.turnId)
                 : undefined;
               return {
                 ...(starts?.length ? { start_commands: [...starts] } : {}),
@@ -2603,7 +2587,7 @@ export function createWorkerGateway(
                       // Sent to every worker: an older one drops it.
                       preface: result.input.preface,
                       refused_calls: result.input.refusedCalls,
-                      ...(files?.length ? { files } : {}),
+                      ...told,
                     }
                   : null,
                 lease_expires_at: result.leaseExpiresAt.toISOString(),
@@ -2712,13 +2696,12 @@ export function createWorkerGateway(
     ): Promise<RegisterPendingResponse> {
       const fence = requireScope(principal, request);
       const checkpoint =
-        request.checkpoint === undefined
-          ? undefined
-          : await approvalCheckpointOf(
-              fence,
-              request.turn_id,
-              request.checkpoint,
-            );
+        request.checkpoint &&
+        (await approvalCheckpointOf(
+          fence,
+          request.turn_id,
+          request.checkpoint,
+        ));
       // Read before the transaction, never on its connection or its clock;
       // a failure refuses only a new row, so a replay still lands.
       const ttl = await pendingTtlMs().then(
@@ -2743,7 +2726,7 @@ export function createWorkerGateway(
         fence,
         turnId: request.turn_id,
         requestId: request.request_id,
-        inputHash: request.input_hash,
+        inputHash: registeredInputHash(request),
         request: request.request,
         ...(request.announce === undefined
           ? {}

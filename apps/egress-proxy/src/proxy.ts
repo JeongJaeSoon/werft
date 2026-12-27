@@ -1,3 +1,4 @@
+import { judgeEntryRequest } from "@werft-ai/system/entry-rules";
 import type { Socket, TCPSocketListener } from "bun";
 import { interfaceAddresses, ownAddress } from "./address-report.ts";
 import { createAdmission, createWaitRoom } from "./admission.ts";
@@ -74,6 +75,7 @@ import {
 import { createBodyFramer, type ProxyRequest, takeRequest } from "./request.ts";
 import { createResponseRewriter, type ResponseRewriter } from "./response.ts";
 import { MAX_CLIENT_HELLO_BYTES } from "./tls.ts";
+import { unawaited } from "./unawaited.ts";
 import { createUnlisted, type UnlistedOpen } from "./unlisted.ts";
 import { createUpstreamPool, type UpstreamHandlers } from "./upstream-pool.ts";
 
@@ -328,7 +330,8 @@ export async function startEgressProxy(
     state.lane = lane;
     state.phase = "waiting";
     state.waitingSince = performance.now();
-    void line.admit(state.remote, wait.signal).then((slot) => {
+    const admitted = async () => {
+      const slot = await line.admit(state.remote, wait.signal);
       // It left for the other line while this one answered, or it went
       // between the answer and this turn of the loop.
       const left = state.wait !== wait;
@@ -351,7 +354,21 @@ export async function startEgressProxy(
         stood[lane].longestMs = Math.max(stood[lane].longestMs, ms);
       }
       admit(socket, slot);
-    });
+    };
+    unawaited(logger, "admission", admitted, () => failed(socket));
+  }
+
+  /** Ends the one connection the proxy failed on, answered if it can be. */
+  function failed(socket: Socket<ClientState>): void {
+    const { phase, exchange } = socket.data;
+    try {
+      exchange?.end("upstream_failed");
+    } finally {
+      if (phase === "closed") socket.end();
+      else if (["waiting", "head", "connecting"].includes(phase)) {
+        reply(socket, 502, "the proxy failed on this request");
+      } else drop(socket);
+    }
   }
 
   /**
@@ -366,7 +383,7 @@ export async function startEgressProxy(
     const held = state.held;
     if (held !== null) {
       state.held = null;
-      void dispatch(socket, held.request, held.rest);
+      dispatch(socket, held.request, held.rest);
       return;
     }
     armHeadTimer(socket);
@@ -581,7 +598,7 @@ export async function startEgressProxy(
     if (taken === null) return;
     clearHeadTimer(state);
     if (laneOf(taken.request) === state.lane) {
-      void dispatch(socket, taken.request, taken.rest);
+      dispatch(socket, taken.request, taken.rest);
       return;
     }
     // The slot it holds is the other line's: a connection that came in for
@@ -595,18 +612,21 @@ export async function startEgressProxy(
     stand(socket, laneOf(taken.request));
   }
 
-  async function dispatch(
+  function dispatch(
     socket: Socket<ClientState>,
     request: ProxyRequest,
     rest: Uint8Array,
-  ): Promise<void> {
+  ): void {
     socket.data.dispatching = true;
-    try {
-      await runDispatch(socket, request, rest);
-    } finally {
-      socket.data.dispatching = false;
-      if (socket.data.releaseDeferred) release(socket);
-    }
+    const work = async () => {
+      try {
+        await runDispatch(socket, request, rest);
+      } finally {
+        socket.data.dispatching = false;
+        if (socket.data.releaseDeferred) release(socket);
+      }
+    };
+    unawaited(logger, "dispatch", work, () => failed(socket));
   }
 
   async function runDispatch(
@@ -628,7 +648,7 @@ export async function startEgressProxy(
       return;
     }
     if (request.kind === "invalid") {
-      logger.warn("Rejecting a malformed proxy request", {
+      logger.info("Rejecting a malformed proxy request", {
         reason: request.reason,
       });
       reply(socket, request.status, request.reason);
@@ -717,18 +737,16 @@ export async function startEgressProxy(
     // Not a destination: a request sent through this proxy to one of its
     // own listeners would arrive there as the proxy's, not as the client's.
     const refuseOwn = (address: string | null): void => {
+      const unread = "this proxy's own addresses could not be read";
       state.exchange?.end("upstream_failed");
-      logger.warn("Egress denied", {
+      logger[address === null ? "warn" : "info"]("Egress denied", {
         host: request.host,
         method: request.kind,
         port: request.port,
-        reason:
-          address === null
-            ? "this proxy's own addresses could not be read"
-            : `${address} is this proxy's own`,
+        reason: address === null ? unread : `${address} is this proxy's own`,
       });
       if (address === null) {
-        reply(socket, 503, "this proxy's own addresses could not be read");
+        reply(socket, 503, unread, "retry-after: 1\r\n");
       } else {
         reply(socket, 403, "egress denied: the destination is this proxy");
       }
@@ -769,6 +787,8 @@ export async function startEgressProxy(
           client: state.remote,
           request,
           head,
+          beyondRules:
+            inspect !== null && !judgeEntryRequest(inspect.rules, request).pass,
         },
         slots,
       );
@@ -880,8 +900,9 @@ export async function startEgressProxy(
       startReading(socket);
       expiry = Date.now() + dispatchTimeoutMs;
       state.dispatching = true;
-      void connect(null)
-        .then((fresh) => {
+      const redial = async () => {
+        try {
+          const fresh = await connect(null);
           if (fresh === null) return;
           state.upstream = fresh.socket;
           state.phase = "piping";
@@ -890,11 +911,12 @@ export async function startEgressProxy(
             enqueue(fresh.socket, state.toUpstream, chunk);
           }
           releaseEarly(socket, fresh.socket);
-        })
-        .finally(() => {
+        } finally {
           state.dispatching = false;
           if (state.releaseDeferred) release(socket);
-        });
+        }
+      };
+      unawaited(logger, "redial", redial, () => failed(socket));
       return true;
     };
     const upstream = await connect(
@@ -910,11 +932,14 @@ export async function startEgressProxy(
           : inspect.opened;
     if (settling !== null) {
       const piped = upstream.socket;
-      const refusal = await settling.settle(
-        dialled,
-        () => drop(socket),
-        () => !closed() && (inspect !== null || socket.data.upstream === piped),
-      );
+      const alive = () =>
+        !closed() && (inspect !== null || socket.data.upstream === piped);
+      const refusal = await settling
+        .settle(dialled, () => drop(socket), alive)
+        .catch((error: unknown) => {
+          upstream.abandon();
+          throw error;
+        });
       if (refusal === null) inspect?.settled.add(dialled);
       if (closed() || refusal !== null) upstream.abandon();
       if (closed()) return;

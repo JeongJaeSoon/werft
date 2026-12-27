@@ -46,6 +46,7 @@ const MENU = {
       "시스템 설정",
       "AI 모델",
       "세션 규칙",
+      "모니터링 연동",
       "응답 서버",
       "외부 사이트 접속",
       "설정 내보내기·가져오기",
@@ -70,6 +71,7 @@ const MENU = {
       "System",
       "AI models",
       "Session rules",
+      "Monitoring",
       "Response servers",
       "Website access",
       "Export & import",
@@ -88,6 +90,7 @@ const MENU = {
       "システム設定",
       "AI モデル",
       "セッションルール",
+      "モニタリング連携",
       "応答サーバー",
       "外部サイトへのアクセス",
       "設定の書き出し・取り込み",
@@ -100,6 +103,7 @@ const PATHS = [
   [
     "/model-connections",
     "/limits",
+    "/monitoring",
     "/conversation-runtimes",
     "/network-access",
     "/transfer",
@@ -226,6 +230,7 @@ describe("settings in the app sidebar", () => {
       expect(links(system)).toEqual([
         ["AI 모델", `${SETTINGS}/model-connections`],
         ["세션 규칙", `${SETTINGS}/limits`],
+        ["모니터링 연동", `${SETTINGS}/monitoring`],
         ["응답 서버", PAGE],
         ["외부 사이트 접속", `${SETTINGS}/network-access`],
         ["설정 내보내기·가져오기", `${SETTINGS}/transfer`],
@@ -267,6 +272,7 @@ describe("settings in the app sidebar", () => {
     ["설정 내보내기·가져오기", "/transfer"],
     ["AI 모델", "/model-connections"],
     ["세션 규칙", "/limits"],
+    ["모니터링 연동", "/monitoring"],
     ["조직 API 키", "/api-keys"],
     ["앱 연동", "/integrations/slack"],
   ] as const) {
@@ -300,7 +306,7 @@ describe("settings in the app sidebar", () => {
     const user = await setupUser();
     for (const [item, href] of [
       ["내 계정", "/account"],
-      ["연동 계정", "/account#linked-accounts"],
+      ["내 계정 연결", "/account#linked-accounts"],
       ["개인 API 키", "/account#api-keys"],
     ] as const) {
       const region = await screen.findByRole("region", { name: "사용자 메뉴" });
@@ -328,7 +334,7 @@ describe("settings in the app sidebar", () => {
       expect(listed.map(([name]) => name)).toEqual([
         "언어·테마",
         "계정",
-        "연동 계정",
+        "내 계정 연결",
         "로그인 수단",
         "로그인한 기기",
         "개인 API 키",

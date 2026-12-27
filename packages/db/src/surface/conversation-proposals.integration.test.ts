@@ -564,8 +564,9 @@ integration("task proposals of one thread at once on PostgreSQL", () => {
     );
     await unchecked(async (query) => {
       await query(
-        `INSERT INTO routine_runs (id, routine_id, scheduled_at, state, ended_at)
-         VALUES ($1, $2, now(), 'ended', now())`,
+        `INSERT INTO routine_runs (id, routine_id, scheduled_at, state, ended_at,
+           place_reads)
+         VALUES ($1, $2, now(), 'ended', now(), '[]')`,
         [runId, routine.id],
       );
       await query(

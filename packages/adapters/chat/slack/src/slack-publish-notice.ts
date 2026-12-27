@@ -341,7 +341,7 @@ export function createSlackPublishNotice(deps: {
         } catch (error) {
           deps.logger.warn("Publish notice failed", {
             agent_id: target.agentId,
-            error: error instanceof Error ? error.message : "error",
+            error,
           });
           outcome = "waiting";
         }
@@ -395,7 +395,7 @@ export function createSlackPublishDm(deps: {
         } catch (error) {
           deps.logger.warn("Publish DM failed", {
             agent_id: target.agentId,
-            error: error instanceof Error ? error.message : "error",
+            error,
           });
         }
       }

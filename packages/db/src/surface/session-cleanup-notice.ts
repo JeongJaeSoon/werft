@@ -3,13 +3,16 @@ import {
   cleanupNoticeText,
   DEFAULT_USER_LOCALE,
   SLACK_NOTICE_MESSAGES,
+  TURN_EMERGENCY_STOPPED_REASON,
 } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
+import { hastenLinesOfSession } from "../handoffs/index.ts";
 import { slackOutbox } from "../schema.ts";
 import type { SessionCleanupNotices } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { sessionNoticeThread } from "./action-notices.ts";
+import { emergencyStopHolds } from "./emergency-stop-hold.ts";
 
 const SESSION_CLEANUP_NOTICE_KEY_PREFIX = "session_cleanup_notice:";
 
@@ -51,6 +54,10 @@ export const cleanupNoticeRow = (row: SQL) => sql`(
  * failed.
  */
 export const slackSessionCleanupNotices: SessionCleanupNotices = {
+  held: async (tx, sessionId) =>
+    (await emergencyStopHolds(tx, sessionId)) &&
+    (await sessionNoticeThread(tx, sessionId, "any")) !== undefined,
+
   async deferred(tx, notice) {
     const link = await sessionNoticeThread(tx, notice.sessionId, "any");
     if (!link) return false;
@@ -109,10 +116,14 @@ export const slackSessionCleanupNotices: SessionCleanupNotices = {
     return true;
   },
 
+  deleted: hastenLinesOfSession,
+
   outcome(noticeId) {
     return sql`(SELECT CASE
         WHEN o.status = 'sent' THEN 'sent'
         WHEN o.status IN ('pending', 'sending') THEN NULL
+        WHEN o.status = 'failed'
+          AND o.error_code = ${TURN_EMERGENCY_STOPPED_REASON} THEN 'stopped'
         ELSE 'failed' END
       FROM (SELECT 1) one
       LEFT JOIN slack_outbox o

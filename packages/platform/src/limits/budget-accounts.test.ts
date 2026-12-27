@@ -365,41 +365,92 @@ describe("budgetRefusalReason", () => {
     reserved: { costUsd: reserved, tokens: 0 },
   });
   const reserve = { costUsd: 2.87, tokens: 102_400 };
+  const unknownHeld = { costUsd: 0, tokens: 0 };
   test("spent and held a micro-dollar under the line: the reserve took it over", () => {
     const limit = { costUsd: 1 };
     const under = held(0.5, 0.499999);
     expect(
       admitsBudgetReserve({ rootKind: "user", limit, held: under, reserve }),
     ).toBe(false);
-    expect(budgetRefusalReason({ rootKind: "user", limit, held: under })).toBe(
-      "reserve",
-    );
-    // Spent and held reach the line with no reserve at all.
-    expect(
-      budgetRefusalReason({ rootKind: "user", limit, held: held(0.5, 0.5) }),
-    ).toBe("spent");
+    const why = (
+      rootKind: "user" | "none",
+      account: ReturnType<typeof held>,
+      cost = reserve,
+    ) =>
+      budgetRefusalReason({
+        rootKind,
+        limit,
+        held: account,
+        unknownHeld,
+        reserve: cost,
+      });
+    expect(why("user", under)).toBe("reserve");
+    // Larger than the whole budget: no other call ending makes it fit.
+    expect(why("user", held(0.5, 0.5))).toBe("reserve");
+    expect(why("user", held(1, 0.5))).toBe("spent");
+  });
+  test("held is only a call that fits once the other calls end", () => {
+    const limit = { costUsd: 10 };
+    const why = (rootKind: "user" | "none", spent: number, reserved: number) =>
+      budgetRefusalReason({
+        rootKind,
+        limit,
+        held: held(spent, reserved),
+        unknownHeld,
+        reserve,
+      });
+    // What the demo of 12-25 saw: most of the budget unspent, all of it held.
+    expect(why("user", 0.4, 8.6)).toBe("held");
+    // To the micro-dollar: 7.13 + 2.87 reaches the budget, which refuses.
+    expect(why("user", 7.129999, 0.000001)).toBe("held");
+    expect(why("user", 7.13, 1)).toBe("reserve");
+    // The agent's own work fits only under its own line of 8.
+    expect(why("none", 5.129999, 1)).toBe("held");
+    expect(why("none", 5.13, 1)).toBe("reserve");
+    expect(why("none", 8, 1)).toBe("spent");
   });
   test("the agent's own work is judged at its own line", () => {
     const limit = { costUsd: 1 };
+    const why = (rootKind: "user" | "none", spent: number) =>
+      budgetRefusalReason({
+        rootKind,
+        limit,
+        held: held(spent, 0),
+        unknownHeld,
+        reserve,
+      });
     // What the 12-14 thread saw: $0.033 spent of $1, a $2.87 reserve.
-    expect(
-      budgetRefusalReason({ rootKind: "none", limit, held: held(0.033, 0) }),
-    ).toBe("reserve");
-    expect(
-      budgetRefusalReason({ rootKind: "none", limit, held: held(0.799999, 0) }),
-    ).toBe("reserve");
-    expect(
-      budgetRefusalReason({ rootKind: "none", limit, held: held(0.8, 0) }),
-    ).toBe("spent");
+    expect(why("none", 0.033)).toBe("reserve");
+    expect(why("none", 0.799999)).toBe("reserve");
+    expect(why("none", 0.8)).toBe("spent");
     // A person's call at the same spend is under its whole line.
-    expect(
-      budgetRefusalReason({ rootKind: "user", limit, held: held(0.8, 0) }),
-    ).toBe("reserve");
+    expect(why("user", 0.8)).toBe("reserve");
   });
   test("the agent's own work with no limit to hold it was never the reserve's", () => {
     expect(
-      budgetRefusalReason({ rootKind: "none", limit: null, held: null }),
+      budgetRefusalReason({
+        rootKind: "none",
+        limit: null,
+        held: null,
+        unknownHeld,
+        reserve,
+      }),
     ).toBe("spent");
+  });
+  test("what reservations of unknown end hold stands with what was spent", () => {
+    const why = (spent: number, reserved: number, unknown: number) =>
+      budgetRefusalReason({
+        rootKind: "user",
+        limit: { costUsd: 10 },
+        held: held(spent, reserved),
+        unknownHeld: { costUsd: unknown, tokens: 0 },
+        reserve,
+      });
+    expect(why(0, 8, 8)).toBe("reserve");
+    // To the micro-dollar, beside running calls: 7.13 + 2.87 reaches it.
+    expect(why(1, 7, 6.129999)).toBe("held");
+    expect(why(1, 7, 6.13)).toBe("reserve");
+    expect(why(4, 6, 6)).toBe("spent");
   });
 });
 

@@ -134,20 +134,18 @@ describe("a release that named a retired catalog server", () => {
       )
       .onConflictDoNothing();
     await db.insert(schema.agentCallerLimits).values([
-      {
-        agentId: followsRelease,
-        workspaceId,
-        targetKind: "workspace",
-        credentialsDeny: ["other-ref"],
-      },
+      { agentId: followsRelease, workspaceId, targetKind: "workspace" },
       {
         agentId: narrowed,
         workspaceId,
         targetKind: "workspace",
-        credentialsDeny: ["other-ref"],
         toolsDeny: ["Read"],
       },
     ]);
+    // schema.ts no longer names the column; it is there until it is dropped.
+    await client.query(
+      `UPDATE agent_caller_limits SET credentials_deny = '{other-ref}'`,
+    );
   });
 
   afterAll(async () => {

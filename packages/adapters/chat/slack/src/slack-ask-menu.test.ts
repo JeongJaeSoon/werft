@@ -6,13 +6,10 @@ import {
   type SlackMessageActionPayload,
   slackMessageActionPayloadSchema,
 } from "@werft-ai/contracts";
-import { askForHeldSlackFeatures } from "@werft-ai/testkit/slack-features";
 import { createAskMenuPress, slackAskMenuItems } from "./slack-ask-menu.ts";
 import { SlackApiError } from "./slack-config-api.ts";
 import type { SlackEmojiPicker } from "./slack-emoji-pick.ts";
 import type { PressHost } from "./slack-press-host.ts";
-
-askForHeldSlackFeatures("quick_asks");
 
 const SCOPES = SLACK_FEATURES.quick_asks.scopes;
 const AGENT = "019a0000-0000-7000-8000-0000000000a1";

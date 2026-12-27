@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { listPendingRequestsResponseSchema } from "../api/pending.ts";
-import { presentPendingRequest, TOOL_VERB_VALUES } from "./present-action.ts";
+import {
+  CONFIRMED_ANSWER_REQUEST_TOOL,
+  CONFIRMED_HAND_OFF_REQUEST_TOOL,
+  presentPendingRequest,
+  TOOL_VERB_VALUES,
+  writesToAgent,
+  writingToAgent,
+} from "./present-action.ts";
 
 describe("presentPendingRequest", () => {
   test("names what a command does and to what", () => {
@@ -27,6 +34,60 @@ describe("presentPendingRequest", () => {
     expect(presented.verb.key).toBe("action.tool.writeFile");
     expect(presented.target).toBe("a.ts");
     expect(presented.excerpt).toBe("1\n2\n3\n…");
+  });
+
+  test("names the agent a tool writes to, and shows the first lines it is sent", () => {
+    const words = "1\n2\n3\n4\n5";
+    const context = { agent: "Reporter" };
+    expect(
+      presentPendingRequest(
+        CONFIRMED_HAND_OFF_REQUEST_TOOL,
+        { agent_id: "019a", title: "Sales", request: words },
+        context,
+      ),
+    ).toEqual({
+      verb: { key: "action.tool.handOffWork" },
+      target: "Reporter",
+      excerpt: "1\n2\n3\n…",
+    });
+    expect(
+      presentPendingRequest(
+        CONFIRMED_ANSWER_REQUEST_TOOL,
+        { handoff_id: "019b", answer: words },
+        context,
+      ),
+    ).toEqual({
+      verb: { key: "action.tool.answerAgent" },
+      target: "Reporter",
+      excerpt: "1\n2\n3\n…",
+    });
+    expect(
+      [
+        CONFIRMED_HAND_OFF_REQUEST_TOOL,
+        CONFIRMED_ANSWER_REQUEST_TOOL,
+        "mcp__werft__hand_off_work",
+        "Bash",
+      ].map(writesToAgent),
+    ).toEqual([true, true, false, false]);
+  });
+
+  test("a request to write to another agent holds its tool's own fields and no more", () => {
+    const work = { agent_id: "019a", title: "Sales", request: "Add up." };
+    const answer = { handoff_id: "019b", answer: "Net." };
+    const read = (tool: string, input: unknown) =>
+      writingToAgent(tool, input) !== null;
+    const HAND = CONFIRMED_HAND_OFF_REQUEST_TOOL;
+    const ANSWER = CONFIRMED_ANSWER_REQUEST_TOOL;
+    expect(writingToAgent(HAND, work)).toEqual(work);
+    expect(writingToAgent(ANSWER, answer)).toEqual(answer);
+    expect(read(HAND, answer)).toBe(false);
+    expect(read(ANSWER, work)).toBe(false);
+    expect(read(HAND, { ...work, handoff_id: "019b" })).toBe(false);
+    expect(read(ANSWER, { ...answer, agent_id: "019a" })).toBe(false);
+    expect(read(HAND, { ...work, title: undefined })).toBe(false);
+    expect(read(HAND, { agent_id: "019a", request: "Add up." })).toBe(false);
+    expect(read(HAND, null)).toBe(false);
+    expect(read("Bash", work)).toBe(false);
   });
 
   test("an excerpt keeps real line breaks, whatever the file tool", () => {

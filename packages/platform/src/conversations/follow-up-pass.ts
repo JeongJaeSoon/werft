@@ -5,8 +5,8 @@ import {
   SCHEDULED_TURN_GRACE_MS,
   type SlackChannelSharing,
 } from "@werft-ai/contracts";
+import { dataBlock } from "../data-block.ts";
 import type { ChannelMembership } from "../surface/ports/channel-member-checkable.ts";
-import { dataBlock } from "./data-block.ts";
 import { followUpNext } from "./follow-up-rules.ts";
 import type {
   DueFollowUp,
@@ -194,7 +194,7 @@ export async function runFollowUpPass(
         result.failed += 1;
         deps.logger.warn("Follow-up not advanced", {
           follow_up_id: due.followUp.id,
-          error: error instanceof Error ? error.message : "error",
+          error,
         });
       }
     }

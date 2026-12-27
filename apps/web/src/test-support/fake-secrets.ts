@@ -28,6 +28,9 @@ const summary = (name: string, host: string) => ({
   ],
   hosts: [{ host, port: 443, closes_on_delete: true }],
   opens_hosts: true,
+  methods: ["GET" as const, "HEAD" as const, "OPTIONS" as const],
+  path_patterns: [],
+  follows_allowed: true,
   has_key: true,
   updated_at: "2026-12-02T03:00:00.000Z",
   updated_by: USER_ID,
@@ -72,6 +75,24 @@ export const listed = (
     level: "agent",
     overridden: false,
     ...rest,
+  };
+};
+
+/** One as v0.6.20 tells of it. */
+export const older = (secret: Shared | Mine) => {
+  const { id, name, hosts, fields, opens_hosts, updated_at, updated_by } =
+    secret;
+  return {
+    id,
+    name,
+    hosts: hosts.map(({ host, port }) => ({ host, port })),
+    fields,
+    opens_hosts,
+    updated_at,
+    updated_by,
+    ...("level" in secret
+      ? { level: secret.level, overridden: secret.overridden }
+      : { last_used_at: null }),
   };
 };
 

@@ -41,6 +41,7 @@ import {
 import { lastWorkspaceMcpCalls } from "../../sessions/index.ts";
 import { notDeleted } from "../../soft-delete.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
+import { takesOwnAccount } from "./account-asks.ts";
 import {
   agentBlockedToolsOf,
   agentOnlyToolsOf,
@@ -259,36 +260,23 @@ async function listedToAccounts(
 }
 
 /**
- * The workspace servers the release's agent uses, with their URLs and tools
- * now, for `sessions.workspace_mcp_start`: every server of its workspace but
- * those turned off for it, and, when the caller's limit names the MCP
- * servers it may reach (`allowed`), only those. Called with the agent row
- * held FOR SHARE (a save holds it FOR UPDATE), so the agent's choices cannot
- * move; the server rows are held FOR SHARE so a delete, or a change of their
- * tool rules, waits for the session row. Servers ride whole, in their order,
- * as far as a session carries; `left_out` names the rest. Null when the
- * agent uses none. Without `lock`, as a turn boundary reads it after the
- * session row: a change landing after the read reaches the next boundary.
- *
- * With `nextTurn`, asked only when the agent or the session's holder has a
- * connection of their own, each server comes with the tools it lists to the
- * account a call there would use, and one with no account to use is left out,
- * in `sign_in_again` when the holder's own would be back by signing in.
- * Without it, with the tools the workspace's account is listed: a session
- * about to be made has no turn yet to choose by.
+ * The checked servers on for the release's agent, by name, and of those only
+ * the ones the caller's limit names (`allowed`).
  */
-export async function captureWorkspaceMcpStart(
+async function serversOnFor(
   tx: Database,
   releaseId: string,
-  allowed: readonly string[] | null = null,
-  lock = true,
-  nextTurn?: SessionMcpTurn,
-): Promise<WorkspaceMcpStart | null> {
+  allowed: readonly string[] | null,
+  lock: boolean,
+) {
   const read = tx
     .select({
       ...rideColumns,
       agentId: agents.id,
       workspaceId: agents.workspaceId,
+      acceptedAuthKinds: workspaceMcpServers.acceptedAuthKinds,
+      authKind: workspaceMcpServers.authKind,
+      connectionLayers: workspaceMcpServers.connectionLayers,
     })
     .from(agentReleases)
     .innerJoin(agents, eq(agents.id, agentReleases.agentId))
@@ -322,8 +310,59 @@ export async function captureWorkspaceMcpStart(
   const rows = lock
     ? await read.for("share", { of: workspaceMcpServers })
     : await read;
-  const kept =
-    allowed === null ? rows : rows.filter((row) => allowed.includes(row.name));
+  return allowed === null
+    ? rows
+    : rows.filter((row) => allowed.includes(row.name));
+}
+
+/**
+ * The servers on for the release's agent that `nextTurn` has no account for
+ * and that take one of a person's own.
+ */
+export async function ownAccountOnlyServers(
+  db: Database,
+  releaseId: string,
+  allowed: readonly string[] | null,
+  nextTurn: SessionMcpTurn,
+): Promise<{ id: string; name: string }[]> {
+  const rows = await serversOnFor(db, releaseId, allowed, false);
+  const [some] = rows;
+  if (some === undefined) return [];
+  const agent = { workspaceId: some.workspaceId, agentId: some.agentId };
+  const { listed } = await listedToAccounts(db, agent, rows, nextTurn);
+  const usable = new Set(listed.map(({ id }) => id));
+  return rows
+    .filter((row) => !usable.has(row.id) && takesOwnAccount(row))
+    .map(({ id, name }) => ({ id, name }));
+}
+
+/**
+ * The workspace servers the release's agent uses, with their URLs and tools
+ * now, for `sessions.workspace_mcp_start`: every server of its workspace but
+ * those turned off for it, and, when the caller's limit names the MCP
+ * servers it may reach (`allowed`), only those. Called with the agent row
+ * held FOR SHARE (a save holds it FOR UPDATE), so the agent's choices cannot
+ * move; the server rows are held FOR SHARE so a delete, or a change of their
+ * tool rules, waits for the session row. Servers ride whole, in their order,
+ * as far as a session carries; `left_out` names the rest. Null when the
+ * agent uses none. Without `lock`, as a turn boundary reads it after the
+ * session row: a change landing after the read reaches the next boundary.
+ *
+ * With `nextTurn`, asked only when the agent or the session's holder has a
+ * connection of their own, each server comes with the tools it lists to the
+ * account a call there would use, and one with no account to use is left out,
+ * in `sign_in_again` when the holder's own would be back by signing in.
+ * Without it, with the tools the workspace's account is listed: a session
+ * about to be made has no turn yet to choose by.
+ */
+export async function captureWorkspaceMcpStart(
+  tx: Database,
+  releaseId: string,
+  allowed: readonly string[] | null = null,
+  lock = true,
+  nextTurn?: SessionMcpTurn,
+): Promise<WorkspaceMcpStart | null> {
+  const kept = await serversOnFor(tx, releaseId, allowed, lock);
   const [some] = kept;
   if (some === undefined) return null;
   const agent = { workspaceId: some.workspaceId, agentId: some.agentId };

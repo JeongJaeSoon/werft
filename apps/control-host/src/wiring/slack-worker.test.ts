@@ -29,8 +29,6 @@ function recordingTracer() {
   const tracer = createOtelTracer({
     serviceName: "werft-slack",
     sampler: { kind: "always_on", ratio: 1 },
-    headers: {},
-    tenantHeaders: () => ({}),
     exporter: {
       export(batch, done) {
         spans.push(...batch);
@@ -143,6 +141,10 @@ describe("wireSlackInbound", () => {
       apiUrl,
       fetch: slackFetch(tracer),
       secrets: { get: async () => token },
+      codeChannels: {
+        store: { channelOf: async () => null },
+        gate: {},
+      },
       identities: {
         resolveSlackEvent: async () => ({
           status: "resolved",

@@ -10,7 +10,6 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { SLACK_FEATURES } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { askForHeldSlackFeatures } from "@werft-ai/testkit/slack-features";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
@@ -25,8 +24,6 @@ import {
 const TEAM = "T0EMOJI";
 const CHANNEL = "C0EMOJI";
 const THREAD = "1792800000.000100";
-
-askForHeldSlackFeatures("quick_asks");
 
 let client: PGlite;
 let db: Database;

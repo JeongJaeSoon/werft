@@ -481,7 +481,7 @@ describe("the admin sessions table's status", () => {
   test("the phone's line: its parts 6px apart, the dots their own parts and hidden from screen readers", async () => {
     const session = summary({
       title: "요청자 있음",
-      status: "idle",
+      status: "failed",
       admission_state: "recovery_required",
       agent: agent(),
       created_by: { user_id: crypto.randomUUID(), display_name: "김하나" },
@@ -496,7 +496,7 @@ describe("the admin sessions table's status", () => {
       "*:mr-1.5",
       "*:last:mr-0",
     ]);
-    expect(parts.textContent).toBe("쉬는 중 복구 필요·Release helper·김하나");
+    expect(parts.textContent).toBe("실패 복구 필요·Release helper·김하나");
     // The phone has no columns: the start and the cost take a line of their own.
     const second = line?.children[1];
     expect(second?.querySelector("time")?.getAttribute("datetime")).toBe(
@@ -509,7 +509,7 @@ describe("the admin sessions table's status", () => {
         part.getAttribute("aria-hidden"),
       ]),
     ).toEqual([
-      ["쉬는 중", null],
+      ["실패", null],
       ["복구 필요", null],
       ["·", "true"],
       [AGENT, null],

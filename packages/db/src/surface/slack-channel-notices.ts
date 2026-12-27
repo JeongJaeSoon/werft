@@ -14,6 +14,7 @@ import {
   type SurfaceChannelNoticeTarget,
 } from "@werft-ai/platform";
 import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
+import { workspaceStoppedOf } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -106,13 +107,14 @@ const LISTENING_FROM = sql`surface_bindings b
   JOIN slack_apps sa ON sa.app_id = i.app_id`;
 
 // `stillListened`'s reading of every message, with the bot in the channel,
-// the channel neither archived nor deleted, the app and install live, and the
-// agent's first day begun.
+// the channel neither archived nor deleted, the app and install live, no
+// emergency stop, and the agent's first day begun.
 const LISTENS_TO_EVERY_MESSAGE = sql`b.surface = 'slack' AND b.status = 'ready'
   AND b.mode = 'on' AND ${heardListen("b")} = 'free' AND NOT b.external_shared
   AND b.revoked_at IS NULL AND b.membership = 'joined'
   AND b.external_surface_id IS NOT NULL AND b.surface_kind <> 'dm'
   AND a.status = 'active' AND a.deleted_at IS NULL
+  AND NOT ${workspaceStoppedOf(sql`b.workspace_id`)}
   AND a.conversation_rollout IN ('shadow', 'on')
   AND NOT a.conversation_shadow_awaits_invite
   AND i.status <> 'revoked' AND sa.state <> 'deleted'
@@ -120,7 +122,11 @@ const LISTENS_TO_EVERY_MESSAGE = sql`b.surface = 'slack' AND b.status = 'ready'
     SELECT 1 FROM conversations c
     WHERE c.agent_id = b.agent_id AND c.kind = 'channel'
       AND c.team_id = i.team_id AND c.channel_id = b.external_surface_id
-      AND c.channel_state <> 'active')`;
+      AND c.channel_state <> 'active')
+  AND NOT EXISTS (
+    SELECT 1 FROM code_channels cc
+    WHERE cc.installation_id = b.installation_id
+      AND cc.channel_id = b.external_surface_id)`;
 
 /**
  * Whether the channel of a `channel_notice` outbox row (alias `row`) is still
