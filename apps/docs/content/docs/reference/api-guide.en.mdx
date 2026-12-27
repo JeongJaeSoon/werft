@@ -10,13 +10,11 @@ comments below included: they start the local stack, wait and check. Keep
 illustrative commands in `sh`, `json`, or `text` blocks. Code blocks must stay
 byte-identical in the en and ja pages, and no comment may hold a star-slash.*/}
 
-This page shows how to call the Werft `/v1` API with `curl`, one task at a time. Each section covers one task and the one or two requests it needs.
-
-For every field and error code, see the [HTTP API reference](/reference/http-api/auth/getApiRoot). The server also serves the same reference at `GET /docs`.
+How to call the Werft `/v1` API with `curl`, one task at a time. For every field and error code, see the [HTTP API reference](/reference/http-api/auth/getApiRoot) or `GET /docs` on your server.
 
 ## Before you start [#before-you-start]
 
-For requests that use an API key, set these three variables once.
+Set these three variables once.
 
 - `API`: the address of your Werft server.
 - `KEY`: a key made on the **API keys** screen of the console.
@@ -28,7 +26,7 @@ KEY=<api-key>
 H=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
 ```
 
-To answer a permission request or question, use your own session cookie (section 3). For admin tasks that have no console screen yet, use a login cookie (`WERFT_COOKIE`) instead of an API key. It is the session cookie an admin gets by signing in to the console, and its name is `__Host-werft_session`. In the browser where you are signed in to the console, copy the cookie's value from the developer tools and set it as `__Host-werft_session=<value>`. Those examples send it as `-H "Cookie: $WERFT_COOKIE"`. Treat the cookie as a secret like an API key: keep it out of repositories, logs, and chat.
+To answer a permission request or question, use your own login cookie (section 3). For admin tasks that have no console screen yet, use an admin's login cookie (`WERFT_COOKIE`). In a browser signed in to the console, copy the value of the `__Host-werft_session` cookie from the developer tools, set it as `__Host-werft_session=<value>`, and send it with `-H "Cookie: $WERFT_COOKIE"`. The cookie is a secret like an API key: keep it out of repositories, logs, and chat.
 
 ```sh
 WERFT_COOKIE=<login-cookie>
@@ -100,7 +98,7 @@ curl -sS "$API/v1" "${H[@]}"
 - A missing or wrong key gets `401 UNAUTHORIZED`.
 - A key without the scope a request needs gets `403 FORBIDDEN`.
 
-The tasks on this page need these scopes. Pick only the ones you use when you make the key.
+These are the scopes the tasks on this page need. Pick only the ones you use when you make the key.
 
 | scope | What it allows |
 | --- | --- |
@@ -114,15 +112,13 @@ The tasks on this page need these scopes. Pick only the ones you use when you ma
 
 OpenAPI: [`listUsableAgents`](/reference/http-api/agents/listUsableAgents), [`createSession`](/reference/http-api/sessions/createSession)
 
-To hand an agent some work, create a session. The first message becomes the first turn.
-
-First, list the agents this key can start and their ids.
+To hand an agent some work, create a session. The first message becomes the first turn. First, list the agents this key can start and their ids.
 
 ```bash
 curl -sS "$API/v1/usable-agents" "${H[@]}" | jq '.items[] | {slug, id}'
 ```
 
-Pass the `id` you got as `agent_id` to create the session. A session always runs the agent's current settings, the ones saved last.
+Pass the `id` you got as `agent_id` to create the session. A session always runs the settings of the agent that were saved last.
 
 ```sh
 curl -sS "$API/v1/sessions" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
@@ -157,16 +153,13 @@ Common errors:
 
 ### Session title
 
-Without a title, one is made from the first message. To change it later, use **Rename** in the **Details** tab of the session screen in the console. An API key cannot rename a session.
-
-- A title is up to 80 characters. An empty or longer one gets `400`.
-- Only the person who created the session, the agent's admins and workspace admins can change it.
+Without a title, one is made from the first message. To change it later, use **Rename** in the **Details** tab of the session screen in the console. Only the person who created the session, the agent's admins and workspace admins can change it, and an API key cannot. A title is up to 80 characters; an empty or longer one gets `400`.
 
 ## 3. Answer approvals and questions in pending-requests
 
 OpenAPI: [`listPendingRequests`](/reference/http-api/pending-requests/listPendingRequests), [`answerPendingRequest`](/reference/http-api/pending-requests/answerPendingRequest)
 
-When the agent asks permission to use a tool, or asks a question, the turn waits for an answer. Read the open requests and answer them so the turn goes on.
+When the agent asks permission to use a tool, or asks a question, the turn waits for an answer. Read the open requests first.
 
 {/*
 ```bash
@@ -178,7 +171,7 @@ wait_for_pending permission
 curl -sS "$API/v1/sessions/$SID/pending-requests" "${H[@]}"
 ```
 
-An API key cannot send the answer: it gets `403 FORBIDDEN`. Answer in the console or Slack, or send it with a signed-in person's cookie.
+An API key cannot send the answer (`403 FORBIDDEN`). Answer in the console or Slack, or send it with a signed-in person's cookie.
 
 - With a cookie, add the `X-Requested-With: werft-web` header.
 - Answer a permission request with `action` (`allow` or `deny`).
@@ -228,7 +221,7 @@ wait_for "/v1/receipts/$(echo "$question_answer" | jq -r .receipt_id)" .status s
 
 OpenAPI: [`appendSessionMessage`](/reference/http-api/messages-and-turns/appendSessionMessage), [`getSessionTurn`](/reference/http-api/messages-and-turns/getSessionTurn)
 
-To give the session more work, send a message. Each message becomes one turn.
+Send a message to give the session more work. Each message becomes one turn.
 
 ```sh
 curl -sS "$API/v1/sessions/$SID/messages" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
@@ -440,7 +433,9 @@ OpenAPI: [`getSessionUsage`](/reference/http-api/sessions/getSessionUsage), [`ge
 
 See what one session, or a whole period, has cost.
 
-For the cost trend `GET /v1/usage/series`, `bucket` is `hour`, `day`, `week`, or `auto`, and `day` when omitted. `auto` groups by `hour` for a period of a day or less, by `day` for 31 days or less, and by `week` beyond that; `hour` works only for periods of 31 days or less (a longer one returns `400 BAD_REQUEST`). With `by=agent`, `user`, `team`, or `model`, each bucket's cost (`cost_usd` plus `conversation_cost_usd`) is also split into the top keys of the whole period (`top`) and the rest (`rest_cost_usd`). The `top` query sets the number of keys: 1 to 10, and 4 when omitted. `top` without `by` returns `400 BAD_REQUEST`. With `by=model` the split is read from the per-model record of the calls, so the top keys and the rest may not add up to the bucket's cost.
+Read the cost trend with `GET /v1/usage/series`. `bucket` is `hour`, `day` (default), `week`, or `auto`. `auto` groups by `hour` for a period of a day or less, by `day` for 31 days or less, and by `week` beyond that. `hour` works only for periods of 31 days or less; a longer one returns `400 BAD_REQUEST`.
+
+With `by` set to `agent`, `user`, `team`, or `model`, each bucket's cost (`cost_usd` plus `conversation_cost_usd`) is split into the top keys of the whole period (`top`) and the rest (`rest_cost_usd`). The `top` query sets the number of keys (1 to 10, default 4), and `top` without `by` returns `400 BAD_REQUEST`. `by=model` counts from the per-model record of the calls, so the sum may differ from the bucket's cost.
 
 ```bash
 curl -sS "$API/v1/sessions/$SID/usage" "${H[@]}"
@@ -466,7 +461,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1/limits" "${AUTH[@]}" | grep -
 
 OpenAPI: [`appendSessionMessage`](/reference/http-api/messages-and-turns/appendSessionMessage)
 
-When a response is lost, this keeps the same work from happening twice. Send the same key with the same body and you get the first response back.
+When a response is lost, send the same key with the same body again. The work does not happen twice, and you get the first response back.
 
 ```sh
 RETRY_KEY=$(uuidgen)
@@ -495,7 +490,7 @@ wait_for "/v1/sessions/$SID/turns/$RETRY_TURN" .status completed
 
 OpenAPI: [`listSessionPushes`](/reference/http-api/pushes-and-pull-requests/listSessionPushes), [`listPullRequests`](/reference/http-api/pushes-and-pull-requests/listPullRequests), [`openPullRequest`](/reference/http-api/pushes-and-pull-requests/openPullRequest)
 
-The agent pushes with `git push` inside its session. Over the API you read what it pushed and open a pull request from a branch it pushed.
+The agent pushes with `git push` inside its session. Over the API you read what it pushed and open a pull request from that branch.
 
 ```bash
 curl -sS "$API/v1/sessions/$SID/pushes" "${H[@]}" | jq '.items'
