@@ -329,6 +329,77 @@ describe("the values that follow a secret name", () => {
     }
   });
 
+  const short = {
+    "a word and a digit": fakeSecret("password"),
+    "two words and a digit": `${fakeSecret("password", 1).slice(0, 6)}-${fakeSecret("password", 2)}`,
+    "with a symbol": fakeSecret("strong-password"),
+    digits: String(10_000_000 + fakeBytes("digits", 3).readUIntBE(0, 3)),
+  };
+
+  test.each(["a list", "a numbered list", "a numbered list with brackets"])(
+    "are hidden with a short password as the first: %s",
+    (what) => {
+      for (const name of ["API key", "token", "password"]) {
+        for (const [kind, first] of Object.entries(short)) {
+          const second = fakeBytes(`${what} ${name}`, 16).toString("hex");
+          const text = forms[what]?.(name, [first, second]) ?? "";
+          for (const use of ["answer", "log", "file"] as const) {
+            const start = text.indexOf(first);
+            const found = findSecrets(text, use);
+            const hidden = covers(found, start, start + first.length);
+            expect([name, kind, use, hidden]).toEqual([name, kind, use, true]);
+          }
+        }
+      }
+    },
+  );
+
+  test("are left when the list is of sentences or words", () => {
+    for (const marker of ["-", "1.", "1)", "12."]) {
+      for (const item of [
+        "Open the settings page",
+        "Create one with `gh auth login`",
+        "staging",
+      ]) {
+        const text = `password:\n${marker} ${item}\n${marker} Save it`;
+        expect([text, findSecrets(text, "answer")]).toEqual([text, []]);
+      }
+    }
+  });
+
+  test("a short password right behind a name with a space and `=` is hidden", () => {
+    for (const name of ["API key", "Secret access key", "private key"]) {
+      for (const [kind, value] of Object.entries(short)) {
+        for (const rest of ["", "&region=tokyo", " is ready"]) {
+          const start = name.length + 1;
+          const found = findSecrets(`${name}=${value}${rest}`, "answer");
+          const hidden = covers(found, start, start + value.length);
+          expect([name, kind, rest, hidden]).toEqual([name, kind, rest, true]);
+        }
+      }
+    }
+    expect(findSecrets("API key=your-key-here", "answer")).toEqual([]);
+  });
+
+  test("are hidden behind a name of several, or with words behind it", () => {
+    for (const name of [
+      "API keys",
+      "Access tokens",
+      "passwords",
+      "Password (staging)",
+      "Token for staging",
+      "**Client secrets**",
+    ]) {
+      for (const lead of [": ", ":\n- ", ":\n1. "]) {
+        const value = fakeBytes(`${name}${lead}`, 16).toString("hex");
+        const start = name.length + lead.length;
+        const found = findSecrets(`${name}${lead}${value}`, "answer");
+        const hidden = covers(found, start, start + value.length);
+        expect([name, lead, hidden]).toEqual([name, lead, true]);
+      }
+    }
+  });
+
   test("are left when they are no random characters, or stand far behind", () => {
     const far = `${"An ordinary line.\n".repeat(80)}${word("far")}`;
     for (const rest of [

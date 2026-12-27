@@ -7,8 +7,11 @@ import { ADDRESS, SECRET_NAME } from "./secret-rules.ts";
 
 type Place = { readonly start: number; readonly end: number };
 
+// Also of several (`API keys:`), and of what is said to be whose
+// (`Password (staging):`, `Token for staging:`). Bare `tokens` are what a model
+// counts.
 const NAMED = new RegExp(
-  `(?:authorization|cookie|${SECRET_NAME})["'\`*_)\\]]{0,4}[ \\t]*[:=]`,
+  `(?:(?:api|access|auth)[ _-]tokens|authorization|cookies?|(?:secret|password|credential|(?:api|access|private)[ _-]?key)s|${SECRET_NAME})(?:[ \\t]*\\([^()\\n]{1,40}\\)|(?:[ \\t]+[^\\s:=]{1,20}){1,3})?["'\`*_)\\]]{0,4}[ \\t]*[:=]`,
   "gi",
 );
 const RUN_MIN = 10;

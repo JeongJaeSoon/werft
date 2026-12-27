@@ -186,8 +186,8 @@ const RULES: readonly Rule[] = [
     class: "assigned",
     keywords: ["token", "secret", "password", "credential", "key"],
     // Alone on its line, also behind a marker, right behind the name when it
-    // starts with `=`, or in the shell's `$'…'`.
-    regex: `(?im)(?:^[ \\t]*[\\w.-]*${SECRET_NAME}"?[ \\t]*:[ \\t]*(${WORD_CHARACTER}{8,}?),?[ \\t]*\\r?$|^[ \\t]*[\\w.-]*${SECRET_NAME}"?[ \\t]*:[ \\t]*\\[[^\\]\\n]{1,40}\\][ \\t]+(\\S{6,})[ \\t]*\\r?$|${SECRET_NAME}=(=[0-9a-z_=+/-]{16,})|${SECRET_NAME}=\\$'([^'\\n]{4,})')`,
+    // starts with `=` or the name has a space, or in the shell's `$'…'`.
+    regex: `(?im)(?:^[ \\t]*[\\w.-]*${SECRET_NAME}"?[ \\t]*:[ \\t]*(${WORD_CHARACTER}{8,}?),?[ \\t]*\\r?$|(?:api|access|private) key=([^\\s"'\`&;|<>()]{6,})|^[ \\t]*[\\w.-]*${SECRET_NAME}"?[ \\t]*:[ \\t]*\\[[^\\]\\n]{1,40}\\][ \\t]+(\\S{6,})[ \\t]*\\r?$|${SECRET_NAME}=(=[0-9a-z_=+/-]{16,})|${SECRET_NAME}=\\$'([^'\\n]{4,})')`,
     // A word, a reference to a value kept elsewhere, an address.
     except: [WORDS, `^${REFERENCE}`, ADDRESS],
   },
@@ -260,7 +260,7 @@ const RULES: readonly Rule[] = [
       "credential",
       "key",
     ],
-    regex: `(?i)(?:${SECRET_NAME}"?[ \\t]*:[ \\t]*[|>][+-]?[ \\t]*\\r?\\n((?:[ \\t]+[^\\s]+[ \\t]*(?:\\r?\\n|\\z))+)|(?:authorization|cookie|${SECRET_NAME})${NAMES}(?:\\*\\*)?${LINES}(?:[>*+-][ \\t]+)?${OPENS}([^\\s"'\`]{6,})["'\`*]{0,5}[ \\t]*(?:\\r?\\n|\\z))`,
+    regex: `(?i)(?:${SECRET_NAME}"?[ \\t]*:[ \\t]*[|>][+-]?[ \\t]*\\r?\\n((?:[ \\t]+[^\\s]+[ \\t]*(?:\\r?\\n|\\z))+)|(?:authorization|cookie|${SECRET_NAME})${NAMES}(?:\\*\\*)?${LINES}(?:(?:[>*+-]|[0-9]{1,9}[.)])[ \\t]+)?${OPENS}([^\\s"'\`]{6,})["'\`*]{0,5}[ \\t]*(?:\\r?\\n|\\z))`,
     // Words, or a setting of its own.
     except: [
       `^[^0-9A-Za-z]*${WORDS.slice(1)}`,
