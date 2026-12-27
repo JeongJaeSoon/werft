@@ -1,5 +1,5 @@
 import type { SessionViewer } from "@werft-ai/platform";
-import { and, inArray, type SQL, sql } from "drizzle-orm";
+import { and, inArray, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { insideAgent } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
@@ -36,6 +36,26 @@ export function routineTitleWithheld(
       WHERE title_event.session_id = ${s}.id AND title_event.type = 'status'
         AND title_event.payload ? 'title')
     AND NOT ${inside})`;
+}
+
+/**
+ * What an achievement of the outer statement's `session` row is called. One
+ * counted for the conversation keeps a copy of the title the session had,
+ * which in a routine's session is the routine's name: `viewer` is told the
+ * session's title as it stands, or the rule's in its place.
+ */
+export function achievementTitle(
+  db: Database,
+  viewer: TitleViewer,
+  session: SessionRowName,
+  of: { title: SQLWrapper; evidenceKind: SQLWrapper; ruleTitle: SQLWrapper },
+): SQL<string> {
+  const s = sql.raw(session);
+  return sql<string>`(CASE
+    WHEN ${of.evidenceKind} <> 'conversation'
+      OR ${s}.requester_kind IS DISTINCT FROM 'routine' THEN ${of.title}
+    WHEN ${routineTitleWithheld(db, viewer, session)} THEN ${of.ruleTitle}
+    ELSE COALESCE(${s}.title, ${of.ruleTitle}) END)`;
 }
 
 /** Those of the sessions `ids` whose title `viewer` is not told. */

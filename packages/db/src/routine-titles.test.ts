@@ -18,6 +18,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   auditTargetNames,
+  createPostgresAchievementJudgments,
   createPostgresConversationHiding,
   createPostgresConversationReadToolStore,
   createPostgresEndingNoticeStore,
@@ -34,6 +35,7 @@ import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
   achievementCategories,
+  achievementJudgments,
   achievementRules,
   achievementTypes,
   agentHandoffs,
@@ -190,7 +192,8 @@ async function opened(title: string, threadTs: string): Promise<Opened> {
     workspaceId: ws,
     state: "notified",
   });
-  const [categoryId, typeId, ruleId] = [
+  const [categoryId, typeId, ruleId, judgmentId] = [
+    randomUUID(),
     randomUUID(),
     randomUUID(),
     randomUUID(),
@@ -231,13 +234,23 @@ async function opened(title: string, threadTs: string): Promise<Opened> {
     ruleId,
     ruleFamilyId: ruleId,
     typeId,
-    title: "Merged it",
-    link: "https://github.com/acme/app/pull/1",
-    evidenceKind: "github_pull_request",
-    evidenceId: randomUUID(),
+    // Copied when it was counted, before anybody renamed the session.
+    title: TITLES.routine,
+    link: `/sessions/${sessionId}`,
+    evidenceKind: "conversation",
+    evidenceId: null,
     judge: "always",
-    judgmentId: randomUUID(),
-    reviewState: "auto",
+    judgmentId,
+    reviewState: "needs_review",
+  });
+  await db.insert(achievementJudgments).values({
+    id: judgmentId,
+    workspaceId: ws,
+    ownerId: ws,
+    sessionId,
+    trigger: "manual",
+    status: "succeeded",
+    nextAttemptAt: now,
   });
   for (const userId of [insider, outsider]) {
     await db.insert(agentWaits).values({
@@ -376,6 +389,10 @@ const READS: Record<string, (viewer: SessionViewer) => Promise<unknown>> = {
     createPostgresUsageReader(db).usageAchievements(
       { kind: "installation" },
       { ownerId: ws, viewer, period: period(), recentLimit: 10 },
+    ),
+  "a session's achievements": (viewer) =>
+    each(({ id }) =>
+      createPostgresAchievementJudgments(db).list(ws, id, viewer),
     ),
   "a tool's calls": (viewer) =>
     createPostgresUsageReader(db).usageToolCalls(
