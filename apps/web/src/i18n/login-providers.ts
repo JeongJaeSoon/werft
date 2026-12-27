@@ -8,7 +8,7 @@ export const loginProvidersKo = {
   "loginProviders.detailTitle": "공급자",
   "loginProviders.description":
     "워크스페이스에 로그인하는 방법을 정합니다. 회사 로그인(OIDC)과 비밀번호를 씁니다.",
-  "loginProviders.sections": "로그인 설정의 구역",
+  "loginProviders.sections": "이 쪽의 구역",
   "loginProviders.services": "로그인 서비스",
   "loginProviders.servicesHint":
     "로그인 서비스(OIDC 공급자)는 꺼진 채 만들어집니다. 테스트 로그인이 통과해야 켤 수 있습니다.",
@@ -328,7 +328,7 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.detailTitle": "Provider",
   "loginProviders.description":
     "How people sign in to this workspace: company login (OIDC) and passwords.",
-  "loginProviders.sections": "Sections of Login",
+  "loginProviders.sections": "On this page",
   "loginProviders.services": "Login services",
   "loginProviders.servicesHint":
     "A login service (OIDC provider) is added switched off and can be turned on once a test sign-in passes.",
@@ -653,7 +653,7 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.detailTitle": "プロバイダー",
   "loginProviders.description":
     "ワークスペースへのログイン方法を決めます。会社のログイン（OIDC）とパスワードを使います。",
-  "loginProviders.sections": "ログイン設定のセクション",
+  "loginProviders.sections": "このページの項目",
   "loginProviders.services": "ログインサービス",
   "loginProviders.servicesHint":
     "ログインサービス（OIDC プロバイダー）はオフの状態で追加されます。テストログインに成功するとオンにできます。",

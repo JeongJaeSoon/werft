@@ -17,7 +17,7 @@ export const settingsKo = {
     "소문자·숫자와 . _ - 로 64자까지. 한 번 쓴 id는 사용 중지한 뒤에도 다시 쓸 수 없습니다.",
   "settings.valueHint":
     "8자 이상. 저장하면 바로 암호화되고 다시 보이지 않습니다. 끝 네 글자만 남습니다.",
-  "settings.column.id": "id",
+  "settings.column.id": "이름",
   "settings.column.credential": "자격 증명",
   "settings.column.state": "상태",
   "settings.column.actions": "동작",
@@ -243,7 +243,7 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
     "Lowercase letters, digits and . _ -, up to 64. An id once used is never used again, even after it is disabled.",
   "settings.valueHint":
     "At least 8 characters. Encrypted as soon as it is saved and never shown again; only the last four characters stay.",
-  "settings.column.id": "id",
+  "settings.column.id": "Name",
   "settings.column.credential": "Credential",
   "settings.column.state": "State",
   "settings.column.actions": "Actions",
@@ -472,7 +472,7 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
     "小文字・数字と . _ - で 64 文字まで。一度使った id は使用停止後も再利用できません。",
   "settings.valueHint":
     "8 文字以上。保存するとすぐ暗号化され、二度と表示されません。末尾 4 文字だけが残ります。",
-  "settings.column.id": "id",
+  "settings.column.id": "名前",
   "settings.column.credential": "資格情報",
   "settings.column.state": "状態",
   "settings.column.actions": "操作",

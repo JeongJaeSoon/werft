@@ -70,6 +70,7 @@ export const agentAccessKo = {
   "agentWebSearch.savedOn":
     "이 에이전트가 다시 워크스페이스의 웹 검색 설정을 따릅니다.",
   "agentWebSearch.savedOff": "이 에이전트는 이제 웹 검색을 쓰지 않습니다.",
+  "agentChannelSearch.title": "Slack 채널 검색",
   "agentChannelSearch.label": "이 에이전트의 Slack 채널 검색",
   "agentChannelSearch.hint":
     "켜면 Slack에서 부를 때 들어가지 않은 공개 채널의 글도 찾아 답합니다. 끄면 들어가 있는 채널만 읽습니다.",
@@ -156,6 +157,7 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agentWebSearch.savedOn":
     "This agent follows the workspace's web search setting again.",
   "agentWebSearch.savedOff": "This agent no longer uses web search.",
+  "agentChannelSearch.title": "Slack channel search",
   "agentChannelSearch.label": "Slack channel search for this agent",
   "agentChannelSearch.hint":
     "While on, called in Slack it also finds posts in public channels it is not in. While off, it reads only the channels it is in.",
@@ -245,6 +247,7 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
     "このエージェントは再びワークスペースの Web 検索の設定に従います。",
   "agentWebSearch.savedOff":
     "このエージェントは Web 検索を使わなくなりました。",
+  "agentChannelSearch.title": "Slack チャンネルの検索",
   "agentChannelSearch.label": "このエージェントの Slack チャンネル検索",
   "agentChannelSearch.hint":
     "オンのとき、Slack で呼ばれると参加していない公開チャンネルの投稿も探して答えます。オフのときは、参加しているチャンネルだけを読みます。",

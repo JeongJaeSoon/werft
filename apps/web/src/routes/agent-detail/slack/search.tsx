@@ -85,7 +85,7 @@ export function SlackSearchSection({
       tabIndex={-1}
       className={SECTION_TARGET}
       titleAs="h3"
-      title={t("workspace.channelSearch")}
+      title={t("agentChannelSearch.title")}
       rows={
         read.data ? (
           <SettingRow

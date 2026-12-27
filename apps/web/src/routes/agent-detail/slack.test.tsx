@@ -2187,7 +2187,7 @@ describe("Slack management", () => {
       "위험 구역",
     ]);
     const token = screen.getByRole("region", { name: "Slack 앱 생성" });
-    expect(within(token).getByText("토큰 확인됨")).toBeDefined();
+    expect(within(token).getByText("확인됨")).toBeDefined();
     // One token: its state, name and link are the section's own, not a row
     // in a box under it, and only this section says where it is registered.
     expect(within(token).queryByRole("list") === null).toBe(true);
@@ -3730,7 +3730,7 @@ describe("Slack management", () => {
         false,
         { reason_code: "events_url_unset" },
       ],
-      text: "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 운영자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 어드민이 설정 > 연결·도구 > 앱 연동 > Slack의 이벤트 입구 주소를 적으세요.",
+      text: "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 운영자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 어드민이 설정 > 연결·도구 > 앱 연동 > Slack의 'Slack 알림을 받는 주소'를 적으세요.",
       absent: [],
     },
     {
@@ -3789,7 +3789,7 @@ describe("Slack management", () => {
         { reason_code: "events_url_unset" },
       ],
       lang: "ja",
-      text: "Slack がイベントを送る https アドレスが分かりません。運用者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はワークスペースの管理者が 設定 > 連携・ツール > アプリ連携 > Slack のイベントの入口アドレスを入力してください。",
+      text: "Slack がイベントを送る https アドレスが分かりません。運用者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はワークスペースの管理者が 設定 > 連携・ツール > アプリ連携 > Slack の「Slack の通知を受け取るアドレス」を入力してください。",
       absent: [],
     },
     {

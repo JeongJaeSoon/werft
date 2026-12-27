@@ -3,7 +3,7 @@
  * from ko.ts and en.ts like sessions.ts; both catalogs spread these in.
  */
 export const modelsKo = {
-  "settings.connections.sections": "AI 모델 설정의 구역",
+  "settings.connections.sections": "이 쪽의 구역",
   "settings.connections.section": "연결",
   "settings.connections.provider": "제공 회사",
   "settings.connections.address": "주소",
@@ -65,7 +65,7 @@ export const modelsKo = {
 };
 
 export const modelsEn: Record<keyof typeof modelsKo, string> = {
-  "settings.connections.sections": "Sections of AI models",
+  "settings.connections.sections": "On this page",
   "settings.connections.section": "Connections",
   "settings.connections.provider": "Provider",
   "settings.connections.address": "Address",
@@ -127,7 +127,7 @@ export const modelsEn: Record<keyof typeof modelsKo, string> = {
 };
 
 export const modelsJa: Record<keyof typeof modelsKo, string> = {
-  "settings.connections.sections": "AI モデル設定のセクション",
+  "settings.connections.sections": "このページの項目",
   "settings.connections.section": "接続",
   "settings.connections.provider": "提供元",
   "settings.connections.address": "アドレス",

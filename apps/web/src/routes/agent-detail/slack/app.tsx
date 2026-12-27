@@ -128,7 +128,7 @@ export function SlackTokenSection({ slack }: { readonly slack: SlackApp }) {
       tabIndex={-1}
       className={SECTION_TARGET}
       titleAs="h3"
-      title={t("workspace.tokenSection")}
+      title={t("slack.creation")}
       badge={
         slack.app.isPending ? (
           <Skeleton className="h-4 w-20" label={t("status.loading.title")} />

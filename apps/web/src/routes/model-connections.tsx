@@ -39,6 +39,7 @@ import {
   TableBody,
   TableCell,
   TableContainer,
+  TableFacts,
   TableHead,
   TableHeader,
   TableRow,
@@ -432,7 +433,7 @@ function ConnectionSheet({
     <Button
       type="button"
       size="sm"
-      variant={danger ? "destructive" : "outline"}
+      variant={danger ? "danger" : "outline"}
       aria-disabled={busy || undefined}
       onClick={() => {
         if (busy) return;
@@ -566,17 +567,17 @@ function ConnectionRow({
     >
       <TableCell
         summary={
-          <span className="flex min-w-0 items-center gap-2">
-            <span className="truncate">{`${provider} · ${address}`}</span>
-            <span className="shrink-0">
-              <StateText state={item.state} />
-            </span>
-          </span>
+          <TableFacts
+            facts={[
+              provider,
+              address,
+              t(costText(item)),
+              <StateText key="state" state={item.state} />,
+            ]}
+          />
         }
       >
-        <Code className="truncate" title={item.id}>
-          {item.id}
-        </Code>
+        <span title={item.id}>{item.id}</span>
       </TableCell>
       <TableCell>{provider}</TableCell>
       <TableCell>

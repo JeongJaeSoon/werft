@@ -383,4 +383,4 @@ TRACE_INGEST_URL=http://api:4319
 - **가져온 뒤**: 키와 토큰을 다시 넣고 MCP 서버를 하나씩 연결한다. 마치기 전에는 에이전트가 쓸 수 없다. 주소에서 `?` 뒤를 뺀 서버는 연결할 때 그 부분을 넣는다.
 - **저장소 주소**: 가져오기가 더하는 저장소는 git host가 지금 풀리는 주소로 network 칸(사설·공개)을 정한다. loopback이나 설치 자신의 주소이거나 이름이 풀리지 않으면 아무것도 가져오지 않는다.
 - **빈 설치의 첫 배포**: `SETTINGS_DOCUMENT`의 설정 문서(`{"version": 1, "connections": {…}, "repositories": {…}}`)를 한 번 넣는다. 그 뒤에는 콘솔에서 바꾼다.
-- **제거된 레거시 설정**: `PLATFORM_CONFIG_DIR`·`PLATFORM_LEGACY_CONFIG_DIR`·`SESSION_CATALOG_JSON`·`SLACK_API_URL`·`SLACK_EVENTS_PUBLIC_URL`과 판 1 설정 문서의 `mcp_servers`·`profiles`는 사용하지 않는다(Slack 이벤트 입구 주소와 워크스페이스 MCP 서버는 콘솔에서 등록). `auth_kind: "github_app_explicit"` 행이 있는 DB는 이를 모르는 옛 이미지로 되돌리지 않는다.
+- **제거된 레거시 설정**: `PLATFORM_CONFIG_DIR`·`PLATFORM_LEGACY_CONFIG_DIR`·`SESSION_CATALOG_JSON`·`SLACK_API_URL`·`SLACK_EVENTS_PUBLIC_URL`과 판 1 설정 문서의 `mcp_servers`·`profiles`는 사용하지 않는다(Slack 알림을 받는 주소와 워크스페이스 MCP 서버는 콘솔에서 등록). `auth_kind: "github_app_explicit"` 행이 있는 DB는 이를 모르는 옛 이미지로 되돌리지 않는다.

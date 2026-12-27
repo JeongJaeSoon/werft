@@ -41,9 +41,9 @@ export const SECTION_LABEL = {
   slack: "agent.tabs.slack",
   mode: "agentSlack.conversation",
   channels: "slack.channels",
-  search: "workspace.channelSearch",
+  search: "agentChannelSearch.title",
   judgments: "slack.judgments",
-  token: "workspace.tokenSection",
+  token: "slack.creation",
   app: "slack.app",
   danger: "workspace.danger",
 } as const satisfies Record<string, MessageKey>;

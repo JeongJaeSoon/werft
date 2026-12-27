@@ -17,7 +17,7 @@ export const achievementRulesKo = {
     "검토 모델을 설정해야 성과 규칙을 바꿀 수 있습니다.",
   "achievementRules.judge.title": "AI 검토 설정",
   "achievementRules.judge.description":
-    "언제 검토하고 얼마까지 쓸지는 AI 검토 규칙에만 적용됩니다. 바로 인정 규칙은 비용이 없지만 검토 모델 연결은 있어야 합니다.",
+    "언제 검토하고 얼마까지 쓸지는 AI 검토 규칙에만 적용됩니다. 바로 인정 규칙은 비용이 없지만 검토 모델의 연결은 있어야 합니다.",
   "achievementRules.judge.judge": "검토하는 AI",
   "achievementRules.judge.judgeHint":
     "Luna (gpt-6-luna). 예·아니오와 확률만 답합니다. PR 제목·저장소 이름과, 규칙에 따라 out/ 파일 앞부분이 OpenAI로 갑니다. 대화는 아래에서 고른 만큼만 갑니다.",

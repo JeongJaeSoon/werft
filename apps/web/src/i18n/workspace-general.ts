@@ -1,5 +1,5 @@
 export const workspaceGeneralKo = {
-  "workspace.sections": "일반 설정의 구역",
+  "workspace.sections": "이 쪽의 구역",
   "workspace.rename.action": "변경",
   "workspace.rename.title": "워크스페이스 이름 변경",
   "workspace.rename.hint":
@@ -81,7 +81,7 @@ export const workspaceGeneralEn: Record<
   keyof typeof workspaceGeneralKo,
   string
 > = {
-  "workspace.sections": "Sections of General",
+  "workspace.sections": "On this page",
   "workspace.rename.action": "Change",
   "workspace.rename.title": "Change workspace name",
   "workspace.rename.hint":
@@ -163,7 +163,7 @@ export const workspaceGeneralJa: Record<
   keyof typeof workspaceGeneralKo,
   string
 > = {
-  "workspace.sections": "一般設定のセクション",
+  "workspace.sections": "このページの項目",
   "workspace.rename.action": "変更",
   "workspace.rename.title": "ワークスペース名の変更",
   "workspace.rename.hint":

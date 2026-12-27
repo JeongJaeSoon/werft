@@ -124,7 +124,7 @@ describe("model prices table", () => {
     ).toBeDefined();
   });
 
-  test("rows show the provider's mark and the table's rates, as many as the window holds", async () => {
+  test("rows show the table's rates, as many as the window holds", async () => {
     const { user, table } = await open();
     const [, , opus] = within(table).getAllByRole("row");
     expect(
@@ -132,46 +132,27 @@ describe("model prices table", () => {
         .getAllByRole("cell")
         .map((cell) => cell.textContent),
     ).toEqual([
-      "Aclaude-opus-5-5",
-      "$2/M",
-      "$10/M",
-      "$0.2/M",
-      "$2.5/M",
-      "$4/M",
+      // A phone has two of them under the model; pressing the row shows the rest.
+      "claude-opus-5-5입력 $2 · 출력 $10",
+      "$2",
+      "$10",
+      "$0.2",
+      "$2.5",
+      "$4",
     ]);
-    // A phone draws each rate's column name before it.
-    expect(
-      within(opus as HTMLElement)
-        .getAllByRole("cell")
-        .slice(1)
-        .map((cell) => cell.dataset.label),
-    ).toEqual(["입력", "출력", "캐시 읽기", "단기 쓰기", "장기 쓰기"]);
-    // It keeps two of them under the model; pressing the row shows the rest.
-    expect(
-      within(opus as HTMLElement)
-        .getAllByRole("cell")
-        .slice(1)
-        .filter((cell) => cell.dataset.keep !== undefined)
-        .map((cell) => cell.dataset.label),
-    ).toEqual(["입력", "출력"]);
-    expect(
-      within(opus as HTMLElement)
-        .getByRole("img")
-        .getAttribute("aria-label"),
-    ).toBe("anthropic");
     expect(screen.getByText("29개 가운데 1–10")).toBeDefined();
     await user.click(screen.getByRole("button", { name: "다음" }));
     await user.click(screen.getByRole("button", { name: "다음" }));
     expect(screen.getByText("29개 가운데 21–29")).toBeDefined();
   });
 
-  test("an operator rate of zero shows $0/M with the operator tag", async () => {
+  test("an operator rate of zero shows $0 with the operator tag", async () => {
     const { table } = await open();
     const [, own, opus] = within(table).getAllByRole("row");
     expect(own?.textContent).toContain(
       "hanbit/internal-small어드민이 적은 단가",
     );
-    expect(own?.textContent).toContain("$0/M$0/M—");
+    expect(own?.textContent).toContain("$0$0—");
     expect(opus?.textContent).not.toContain("어드민이 적은 단가");
   });
 
