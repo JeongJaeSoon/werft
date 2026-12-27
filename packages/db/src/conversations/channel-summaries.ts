@@ -135,7 +135,7 @@ async function insertLine(
   await tx.execute(sql`
     INSERT INTO channel_summary_lines (
       id, origin_id, workspace_id, team_id, channel_id, text,
-      written_by_agent_id, written_at, ordinal, from_version
+      written_by_agent_id, written_at, ordinal, from_version, posts_only
     ) VALUES (
       ${id}::uuid,
       ${origin === undefined ? sql`${id}::uuid` : sql`(SELECT origin_id FROM channel_summary_lines WHERE id = ${origin}::uuid)`},
@@ -143,7 +143,8 @@ async function insertLine(
       ${line.text}, ${line.agentId}::uuid,
       ${original === undefined ? sql`now()` : sql`(SELECT written_at FROM channel_summary_lines WHERE id = ${original}::uuid)`},
       ${original === undefined ? sql`DEFAULT` : sql`(SELECT ordinal FROM channel_summary_lines WHERE id = ${original}::uuid)`},
-      ${line.version}
+      ${line.version},
+      ${origin === undefined ? sql`true` : sql`(SELECT posts_only FROM channel_summary_lines WHERE id = ${origin}::uuid)`}
     )`);
   return id;
 }
@@ -558,6 +559,11 @@ export async function appendChannelSummaryLines(
     };
   }
   const next = version + 1;
+  // No read shows these: ended here, the history's end deletes them.
+  await tx.execute(sql`
+    UPDATE channel_summary_lines SET to_version = ${next}
+    WHERE (workspace_id, team_id, channel_id) = ${placeKey(place)}
+      AND to_version IS NULL AND NOT posts_only`);
   const lineIds: ChannelSummaryLineId[] = [];
   for (const line of kept) {
     const id = await insertLine(tx, place, {
@@ -600,8 +606,8 @@ export type ChannelSummaryHistoryPrune = {
  * Replaces current lines of the channel's summary with one line whose sources
  * are all of theirs, as one version, if it is at `expectedVersion`, in the
  * caller's transaction. A line no longer current (folded, reverted, or removed
- * for a deleted or edited source), or from a hidden thread, is
- * `line_not_found`.
+ * for a deleted or edited source), from a hidden thread, or not of posts alone
+ * is `line_not_found`.
  */
 export async function foldChannelSummaryLines(
   tx: Database,
@@ -647,7 +653,7 @@ export async function foldChannelSummaryLines(
       SELECT l.id FROM channel_summary_lines l
       WHERE (l.workspace_id, l.team_id, l.channel_id) = ${placeKey(place)}
         AND l.id IN (${uuids(lineIds)}) AND l.to_version IS NULL
-        AND NOT ${summaryLineHidden}
+        AND l.posts_only AND NOT ${summaryLineHidden}
       ORDER BY l.written_at, l.ordinal`),
   );
   const missing = lineIds.find((id) => !live.some((row) => row.id === id));
@@ -905,7 +911,7 @@ export function createPostgresChannelSummaryStore(
                  (s.workspace_id, s.team_id, s.channel_id)
             AND l.from_version <= ${asOf}
             AND (l.to_version IS NULL OR l.to_version > ${asOf})
-            AND NOT ${summaryLineHidden}
+            AND l.posts_only AND NOT ${summaryLineHidden}
           WHERE (s.workspace_id, s.team_id, s.channel_id) = ${placeKey(place)}
           ORDER BY l.written_at, l.ordinal`),
       );

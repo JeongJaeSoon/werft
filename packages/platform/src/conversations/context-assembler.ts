@@ -360,7 +360,8 @@ const postedOnly = (fragments: readonly ContextFragment[]): ContextFragment[] =>
 /**
  * What one call reads: the conversation's fragments past G1 (assembleContext),
  * laid out and cut to the cap (fitContext), and how many the source could not
- * read again.
+ * read again. A judgment writes the channel's summary, which every member
+ * may be told: it is given nothing that was not posted.
  */
 export async function assembleCallContext(
   source: ContextFragmentSource,
@@ -376,7 +377,7 @@ export async function assembleCallContext(
 ): Promise<FittedContext & { unreadable: number; summaryVersion: number }> {
   const read = await readContext(source, conversation, input.topicId);
   return {
-    ...fitContext({ ...input, fragments: read.fragments }),
+    ...fitContext({ ...input, fragments: postedOnly(read.fragments) }),
     unreadable: read.unreadable,
     // A summary not made yet is at version 0, which its first write names.
     summaryVersion: read.summaryVersion ?? 0,

@@ -288,9 +288,10 @@ export async function putWords(
     const line = randomUUID();
     await run(sql`
       INSERT INTO channel_summary_lines (id, workspace_id, team_id,
-        channel_id, origin_id, text, written_by_agent_id, from_version)
+        channel_id, origin_id, text, written_by_agent_id, from_version,
+        posts_only)
       VALUES (${line}::uuid, ${world.workspaceId}::uuid, ${place},
-        ${line}::uuid, ${word}, ${world.agentId}::uuid, 1)`);
+        ${line}::uuid, ${word}, ${world.agentId}::uuid, 1, true)`);
     for (const ts of refs) {
       await run(sql`
         INSERT INTO channel_summary_line_sources (line_id, input_id,

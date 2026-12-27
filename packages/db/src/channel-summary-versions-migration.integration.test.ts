@@ -82,20 +82,27 @@ integration("0362 on a database that already has a channel summary", () => {
     if (before) rmSync(before, { recursive: true, force: true });
   });
 
-  test("keeps the earlier versions readable, and the reconciler removes them past the 7 days", async () => {
+  test("keeps the earlier versions, their lines in no read, and the reconciler removes them past the 7 days", async () => {
     const db = drizzle(pool, { schema }) as unknown as Database;
     const summaries = createPostgresChannelSummaryStore(db);
     const texts = async (version?: number) =>
       (await summaries.read(place, version))?.lines.map((line) => line.text);
-    // After the migration: every version reads as before.
-    expect(await texts(1)).toEqual(["old line"]);
-    expect(await texts()).toEqual(["current line"]);
+    const stored = async () =>
+      (
+        await pool.query<{ text: string }>(
+          "SELECT text FROM channel_summary_lines ORDER BY from_version",
+        )
+      ).rows.map(({ text }) => text);
+    // Every version is there, but no line is marked as of posts alone.
+    expect(await texts(1)).toEqual([]);
+    expect(await texts()).toEqual([]);
+    expect(await stored()).toEqual(["old line", "current line"]);
     // Version 2 has been current for 30 days: version 1 and its line go.
     expect(
       await pruneChannelSummaryHistory(db, { limit: 10, dryRun: false }),
     ).toEqual({ channels: 1, versions: 2, lines: 1 });
     expect(await texts(1)).toBeUndefined();
-    expect(await texts()).toEqual(["current line"]);
+    expect(await stored()).toEqual(["current line"]);
     const { rows } = await pool.query(
       "SELECT count(*)::int AS n FROM channel_summary_line_sources WHERE line_id = $1",
       [oldLine],
