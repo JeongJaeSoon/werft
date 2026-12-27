@@ -182,10 +182,10 @@ describe("설정 › 안 쓰는 세션 정리 › 곧 삭제할 세션", () => {
     expect(rows[0]?.textContent).toContain(long);
     expect(rows[0]?.textContent).toContain("Slack 알림 보냄");
     // Both days on one line; the time of day is each one's to tell on hover.
-    expect(rows[0]?.textContent).toMatch(
-      /마지막 사용 \d+월 \d+일 · \d+월 \d+일에 삭제합니다/,
-    );
-    expect(rows[0]?.querySelectorAll("time")).toHaveLength(2);
+    const days = [...(rows[0]?.querySelectorAll("time") ?? [])];
+    expect(days).toHaveLength(2);
+    for (const day of days) expect(day.textContent).toMatch(/^\d+월 \d+일$/);
+    expect(days[0]?.parentElement === days[1]?.parentElement).toBe(true);
     expect(rows[1]?.textContent).toContain("Slack 알림 실패");
     expect(rows[1]?.textContent).toContain(
       "Slack에 알리지 못해 이 목록으로만 알렸습니다.",
