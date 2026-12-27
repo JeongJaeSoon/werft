@@ -51,6 +51,7 @@ import { managingTeamChangeJa } from "./managing-team-change.ts";
 import { membersJa } from "./members.ts";
 import { memoryAccessJa } from "./memory-access.ts";
 import { modelsJa } from "./models.ts";
+import { monitoringJa } from "./monitoring.ts";
 import { networkAccessJa } from "./network-access.ts";
 import { outputsJa } from "./outputs.ts";
 import { permissionsJa } from "./permissions.ts";
@@ -64,6 +65,7 @@ import { sessionListJa } from "./session-list.ts";
 import { sessionTaskJa } from "./session-task.ts";
 import { settingsJa } from "./settings.ts";
 import { settingsTransferJa } from "./settings-transfer.ts";
+import { sharedChannelsJa } from "./shared-channels.ts";
 import { shellJa } from "./shell.ts";
 import { skillLibraryJa } from "./skill-library.ts";
 import { skillRepositoriesJa } from "./skill-repositories.ts";
@@ -423,7 +425,7 @@ export const slackJa = {
   "slack.inactive": "無効",
   "slack.channelMenu": "{channel} のメニュー",
   "slack.channelSettings": "チャンネルの設定",
-  "slack.channelSettingsOf": "{channel} の設定",
+  "slack.channelSettingsOf": "{channel} · チャンネルの設定",
   "slack.emergencyStop.action": "緊急停止",
   "slack.emergencyStop.lift": "緊急停止を解除",
   "slack.emergencyStop.badge": "緊急停止中",
@@ -503,6 +505,7 @@ export const ja: Record<MessageKey, string> = {
   ...permissionsJa,
   ...agentUsageJa,
   ...modelsJa,
+  ...monitoringJa,
   ...settingsJa,
   ...secretsJa,
   ...sessionsJa,
@@ -540,6 +543,7 @@ export const ja: Record<MessageKey, string> = {
   ...skillReviewJa,
   ...agentSkillsJa,
   ...agentSlackJa,
+  ...sharedChannelsJa,
   ...skillRepositoryWaitJa,
   ...githubJa,
   ...githubDeliveriesJa,

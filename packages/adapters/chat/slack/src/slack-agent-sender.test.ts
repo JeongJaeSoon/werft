@@ -374,7 +374,7 @@ describe("the name read when the send begins", () => {
       slack: slack as never,
       botToken,
       delivery: createRowDelivery({ slack, botToken, consoleOrigin: null }),
-      sharingOf: async () => null,
+      sharingOf: async () => "internal",
       logger: { info: () => {}, warn: () => {} },
       consoleOrigin: null,
       batchSize: 10,

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { components } from "@werft-ai/client";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import {
   apiError,
@@ -553,19 +553,23 @@ describe("Slack first-suggestion line", () => {
     });
 });
 
-/** A channel's settings, opened from its row's menu, and its listening pick. */
-const openListen = async (
+/** A channel's settings, opened from its row's menu. */
+const openSettings = async (
   user: Awaited<ReturnType<typeof setupUser>>,
   channelId: string,
 ) => {
   const name = `채널 ID: ${channelId}`;
   await user.click(await screen.findByRole("button", { name: `${name} 메뉴` }));
   await user.click(await screen.findByRole("menuitem", { name: "채널 설정" }));
-  const settings = await screen.findByRole("dialog", { name: `${name} 설정` });
-  return within(settings).getByRole("combobox", {
-    name: `${name} 듣기`,
-  }) as HTMLSelectElement;
+  return screen.findByRole("dialog", { name: `${name} · 채널 설정` });
 };
+const openListen = async (
+  user: Awaited<ReturnType<typeof setupUser>>,
+  channelId: string,
+) =>
+  within(await openSettings(user, channelId)).getByRole("combobox", {
+    name: `채널 ID: ${channelId} 듣기`,
+  }) as HTMLSelectElement;
 const closeSettings = async (user: Awaited<ReturnType<typeof setupUser>>) => {
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -717,7 +721,7 @@ describe("What a channel is listened to for", () => {
     expect(channelSaves(api)).toHaveLength(1);
   });
 
-  test("a channel shared since it was read keeps its stored pick, says why, and holds every message from then on", async () => {
+  test("a channel shared since it was read says why the pick was refused, and offers no pick from then on", async () => {
     let row = channel("C3", { listen: "mention" });
     const { api } = renderAt(
       DETAIL,
@@ -735,20 +739,246 @@ describe("What a channel is listened to for", () => {
     );
     const user = await setupUser();
     const pick = await openListen(user, "C3");
-    const every = pick.options[0] as HTMLOptionElement;
-    expect([every.textContent, every.disabled]).toEqual(["모든 글", false]);
     await user.selectOptions(pick, "free");
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toBe(
       "채널 ID: C3의 듣기를 저장하지 못했습니다. 다른 조직에 공유했거나 초대 중인 채널이라 멘션만 듣습니다.",
     );
-    expect(pick.value).toBe("mention");
-    expect(pick.getAttribute("aria-invalid")).toBe("true");
-    await waitFor(() => expect(every.disabled).toBe(true));
+    await screen.findByText("다른 조직과 함께 쓰는 채널이라 멘션만 듣습니다.");
+    expect(pick.isConnected).toBe(false);
     await closeSettings(user);
     const other = await openListen(user, "C1");
-    expect(other.options[0]?.disabled).toBe(false);
     expect(other.getAttribute("aria-invalid")).toBe("false");
     expect(channelSaves(api)).toHaveLength(1);
+  });
+});
+
+describe("A channel shared with another organization", () => {
+  /** What the workspace allows there, as [calls, tools, files]. */
+  const allowing = (
+    [calls, tools, files]: readonly [boolean, boolean, boolean],
+    routesOf: ReturnType<typeof routes>,
+  ) => ({
+    ...routesOf,
+    "GET /v1/auth/me": () => {
+      const admin = me();
+      return json(200, {
+        ...admin,
+        workspace: admin.workspace && {
+          ...admin.workspace,
+          settings: {
+            ...admin.workspace.settings,
+            shared_channel_calls: calls,
+            shared_channel_tools: tools,
+            shared_channel_files: files,
+          },
+        },
+      });
+    },
+  });
+  const shared = (over: Partial<Binding> = {}) =>
+    channel("C5", {
+      listen: "mention",
+      external_shared: true,
+      shared_tools: false,
+      shared_files: false,
+      agent_account: false,
+      ...over,
+    });
+  const TOOLS = { name: "연결한 도구 쓰기" };
+  const FILES = { name: "파일 올리기" };
+  const LOCKED =
+    "워크스페이스 설정에서 꺼져 있습니다. 어드민만 바꿀 수 있습니다.";
+
+  test.each([
+    [
+      [true, true, true],
+      { shared_tools: false, shared_files: false },
+      "멘션에 답합니다. 연결한 도구와 파일 올리기 꺼짐",
+    ],
+    [
+      [true, true, true],
+      { shared_tools: true, shared_files: false },
+      "멘션에 답합니다. 연결한 도구 켜짐",
+    ],
+    [
+      [true, true, true],
+      { shared_tools: true, shared_files: true },
+      "멘션에 답합니다. 연결한 도구와 파일 올리기 켜짐",
+    ],
+    // What the workspace turned off since is off in the channel.
+    [
+      [true, false, true],
+      { shared_tools: true, shared_files: true },
+      "멘션에 답합니다. 파일 올리기 켜짐",
+    ],
+    [
+      [false, true, true],
+      { shared_tools: true, shared_files: true },
+      "워크스페이스 설정에서 꺼져 있어 이 채널에서는 답하지 않습니다.",
+    ],
+  ] as const)(
+    "the list says what it does: %j with %j",
+    async (workspace, over, says) => {
+      renderAt(
+        DETAIL,
+        allowing(workspace, routes({ items: () => [shared(over)] })),
+      );
+      const list = within(
+        await screen.findByRole("list", { name: "연결된 채널" }),
+      );
+      expect((await list.findByText(says)).textContent).toBe(says);
+      list.getByText("다른 조직과 공유");
+    },
+  );
+
+  test("its settings turn on what the workspace allows, each by itself, with no choice of what it hears or whose account it uses", async () => {
+    let row = shared();
+    const { api } = renderAt(
+      DETAIL,
+      allowing(
+        [true, true, true],
+        routes({
+          items: () => [row],
+          extra: {
+            [`PATCH ${PATH}/slack-bindings`]: async (request: Request) => {
+              const { shared_tools } = await request.json();
+              row = { ...row, shared_tools };
+              return json(200, {
+                slack_binding: row,
+                receipt_id: crypto.randomUUID(),
+              });
+            },
+          },
+        }),
+      ),
+    );
+    const user = await setupUser();
+    const settings = await openSettings(user, "C5");
+    within(settings).getByText(
+      "다른 조직과 함께 쓰는 채널이라 멘션만 듣습니다.",
+    );
+    expect(
+      within(settings)
+        .getAllByRole("switch")
+        .map((one) => one.getAttribute("aria-checked")),
+    ).toEqual(["false", "false"]);
+    expect(within(settings).getAllByRole("combobox")).toHaveLength(1);
+    expect(within(settings).queryByRole("link")).toBeNull();
+    const tools = within(settings).getByRole("switch", TOOLS);
+    await user.click(tools);
+    await waitFor(() =>
+      expect(tools.getAttribute("aria-checked")).toBe("true"),
+    );
+    expect(channelSaves(api)).toEqual([
+      { channel_id: "C5", shared_tools: true },
+    ]);
+  });
+
+  test("what the workspace has off is locked, with why and the way there", async () => {
+    renderAt(
+      DETAIL,
+      allowing(
+        [true, false, true],
+        routes({ items: () => [shared({ shared_tools: true })] }),
+      ),
+    );
+    const settings = within(await openSettings(await setupUser(), "C5"));
+    const tools = settings.getByRole("switch", TOOLS) as HTMLButtonElement;
+    expect([tools.disabled, tools.getAttribute("aria-checked")]).toEqual([
+      true,
+      "false",
+    ]);
+    expect(settings.getAllByText(LOCKED)).toHaveLength(1);
+    expect(
+      (settings.getByRole("switch", FILES) as HTMLButtonElement).disabled,
+    ).toBe(false);
+    expect(
+      settings
+        .getByRole("link", { name: "워크스페이스 설정에서 바꾸기" })
+        .getAttribute("href"),
+    ).toBe("/settings/workspace/integrations/slack#slack-shared");
+  });
+
+  test.each([
+    ["workspace_off", LOCKED],
+    [
+      "sharing_unknown",
+      "Slack이 이 채널의 외부 공유 여부를 알려주지 않아 켜지 않았습니다. 잠시 뒤 다시 시도하세요.",
+    ],
+  ])(
+    "a switch refused as %s stays off and says why",
+    async (reason_code, why) => {
+      renderAt(
+        DETAIL,
+        allowing(
+          [true, true, true],
+          routes({
+            items: () => [shared()],
+            extra: {
+              [`PATCH ${PATH}/slack-bindings`]: () =>
+                apiError(400, "BAD_REQUEST", "internal message", false, {
+                  reason_code,
+                }),
+            },
+          }),
+        ),
+      );
+      const user = await setupUser();
+      const settings = await openSettings(user, "C5");
+      const files = within(settings).getByRole("switch", FILES);
+      await user.click(files);
+      const alert = await within(settings).findByRole("alert");
+      expect(alert.textContent).toBe(why);
+      expect(files.getAttribute("aria-checked")).toBe("false");
+      expect(files.getAttribute("aria-invalid")).toBe("true");
+      expect(files.getAttribute("aria-describedby")).toContain(alert.id);
+    },
+  );
+
+  test("turned back on after hearing nothing, it hears mentions", async () => {
+    const { api } = renderAt(
+      DETAIL,
+      routes({
+        items: () => [shared({ listen: "off" })],
+        extra: {
+          [`PATCH ${PATH}/slack-bindings`]: () =>
+            json(200, {
+              slack_binding: shared(),
+              receipt_id: crypto.randomUUID(),
+            }),
+        },
+      }),
+    );
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("switch", { name: "채널 ID: C5에서 사용" }),
+    );
+    await waitFor(() =>
+      expect(channelSaves(api)).toEqual([
+        { channel_id: "C5", mode: "on", listen: "mention" },
+      ]),
+    );
+  });
+
+  test("on a phone the settings of any channel close with the button beside the title, and give the menu its focus back", async () => {
+    setViewport({ width: 390, height: 844 });
+    try {
+      renderAt(DETAIL, routes({ items: () => [shared(), channel("C6")] }));
+      const user = await setupUser();
+      for (const id of ["C5", "C6"]) {
+        const settings = await openSettings(user, id);
+        expect(settings.getAttribute("data-side")).toBe("bottom");
+        await user.click(
+          within(settings).getByRole("button", { name: "닫기" }),
+        );
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        expect(document.activeElement?.getAttribute("aria-label")).toBe(
+          `채널 ID: ${id} 메뉴`,
+        );
+      }
+    } finally {
+      setViewport({ width: 1440, height: 900 });
+    }
   });
 });

@@ -10,7 +10,7 @@ comments answer as the demo owner and check results. Keep illustrative commands
 in `sh`, `json`, or `text` blocks. Code blocks must stay byte-identical in the
 en and ja pages, and no comment may hold a star-slash.*/}
 
-This guide takes HTTP API developers through one session with nothing but `curl`: create it, read the answer, let a person approve a permission request, and close it. Run the steps in order in one terminal.
+Take one session from start to finish with nothing but `curl`: create it, read the answer, have a person allow a permission request, and close it. Run the steps in order in one terminal.
 
 ## Prerequisites
 
@@ -31,7 +31,7 @@ API=http://127.0.0.1:3000
 KEY=$(scripts/local.sh demo-key --scopes sessions:read,sessions:write,sessions:control)
 ```
 
-**If you already have a server**, skip the two blocks above and set its address and a key issued in the web console ([API keys](/api-keys)). The key needs the scopes `sessions:read`, `sessions:write`, and `sessions:control`. Leave `/v1` off the address. Use the key on servers only, and keep it out of browser code, repositories, and logs.
+**If you already have a server**, skip the two blocks above and set its address and a key issued in the web console ([API keys](/api-keys)). The key needs the scopes `sessions:read`, `sessions:write`, and `sessions:control`. Leave `/v1` off the address. Keep the key out of browser code, repositories, and logs.
 
 ```sh
 API=https://werft.example.com
@@ -53,7 +53,7 @@ List the agents this key can use.
 curl -sS "$API/v1/usable-agents" "${H[@]}" | jq '.items[] | {slug, id}'
 ```
 
-Put the id of the agent you want in `WERFT_AGENT_ID`. `release-notes` is an agent on the local trial server. On your own server, use a `slug` from the list above.
+Put the id of the agent you want in `WERFT_AGENT_ID`. `release-notes` is an agent on the local trial server, so on your own server use a `slug` from the list above.
 
 ```bash
 AGENT_SLUG=release-notes
@@ -112,7 +112,7 @@ wait_turn() {
 wait_turn 1
 ```
 
-When you see `completed`, read the agent's answer from the events. The stream does not close by itself, so this command disconnects after 5 seconds. The `curl: (28) … timed out` line it prints is expected.
+When you see `completed`, read the answer from the events. The stream does not close by itself, so this command disconnects after 5 seconds. The `curl: (28) … timed out` line it prints is expected.
 
 ```bash
 read_answers() {
@@ -134,11 +134,11 @@ read_answers | grep -qx 'hello from Werft'
 ```
 */}
 
-`completed` only means that the turn ended normally. Judge whether the work is done from the answer and the tool results. If you see `failed`, look at the `error` event in the same stream.
+`completed` only means that the turn ended normally, so judge from the answer and the tool results whether the work is done. If you see `failed`, look at the `error` event in the same stream.
 
 ## 4. Send another message and get an approval
 
-A message to the same session continues in the same workspace and conversation. This example writes a file under `.kube/`, and a write to a credential folder always asks a person ([Permissions](/agents/permissions#workspace-rule-groups)). So the turn stops and a permission request appears.
+A message to the same session continues in the same workspace and conversation. This example writes a file under `.kube/`. A write to a credential folder always asks a person ([Permissions](/agents/permissions#workspace-rule-groups)), so the turn stops and a permission request appears.
 
 ```bash
 MESSAGE='GATE-SPEC {"id":"write","steps":[{"tool":"Write","input":{"file_path":".kube/hello.txt","content":"hello\n"}}],"final":"wrote .kube/hello.txt"}'
@@ -222,7 +222,7 @@ curl -sS "$API/v1/sessions/$SID" "${H[@]}" | jq -e '.admission_state == "closed"
 
 You are done when you see `closed`. A closed session takes no more messages (`409 SESSION_CLOSED`).
 
-When you are finished with the local trial server, take it down. This command deletes **all data** on that server.
+When you are finished with the local trial server, take it down. This deletes **all data** on that server.
 
 ```bash
 scripts/local.sh down
@@ -240,7 +240,7 @@ scripts/local.sh down
 
 ## Next steps
 
-- [HTTP API guide](/reference/api-guide): examples by task, including answering questions, stopping work, push, and downloading outputs
+- [HTTP API guide](/reference/api-guide): answering questions, stopping work, push, and downloading outputs
 - [HTTP API overview](/reference): rules for authentication, errors, retries, and pagination
 - [Start a session](/sessions/start): session fields and errors
 - [Stream events](/messages/streaming): event types and reconnecting

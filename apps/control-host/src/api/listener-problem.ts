@@ -1,6 +1,7 @@
 import type { ApiErrorCode } from "@werft-ai/contracts";
-import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
+import { type RetryCase, retryableOf } from "@werft-ai/contracts/errors";
 import type { StructuredLogger } from "@werft-ai/observability";
+import { reasonCodeOf } from "@werft-ai/platform";
 
 export type ListenerLogger = Pick<
   StructuredLogger,
@@ -31,14 +32,15 @@ export function listenerProblem(
 /**
  * The `/v1` error body alone, with no log line: for an answer whose route
  * already logs its own, or one asked again many times a minute.
- * `retryable` falls back to the error table's.
+ * `retryCase` is the error table's name for what a retry is worth here, where
+ * the details' reason does not say.
  */
 export function problemResponse(
   status: number,
   code: ApiErrorCode,
   message: string,
   options: {
-    retryable?: boolean;
+    retryCase?: RetryCase;
     details?: Readonly<Record<string, unknown>> | null;
     headers?: Record<string, string>;
     requestId?: string;
@@ -49,7 +51,10 @@ export function problemResponse(
       error: {
         code,
         message,
-        retryable: options.retryable ?? API_ERROR_DEFINITIONS[code].retryable,
+        retryable: retryableOf(
+          code,
+          options.retryCase ?? reasonCodeOf(options.details),
+        ),
         request_id: options.requestId ?? crypto.randomUUID(),
         details: options.details ?? null,
       },

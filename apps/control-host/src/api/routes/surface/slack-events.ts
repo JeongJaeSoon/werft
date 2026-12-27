@@ -55,7 +55,7 @@ export function registerSlackEventRoutes(
     });
     switch (outcome.kind) {
       case "unauthorized":
-        logger?.warn("Slack event refused", { agent_id: agentId, ...retry });
+        logger?.info("Slack event refused", { agent_id: agentId, ...retry });
         throw new SessionServiceError("UNAUTHORIZED", REFUSED);
       case "bad_request":
         throw new SessionServiceError("BAD_REQUEST", "Not a Slack event");

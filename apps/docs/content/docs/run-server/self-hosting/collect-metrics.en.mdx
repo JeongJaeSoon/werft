@@ -15,7 +15,7 @@ Enable the Kubernetes metrics role and verify that Prometheus-format metrics rea
 <a id="준비물" />
 ## Before you begin
 
-You need this installation's values, helm and kubectl, and the collector namespace and scrape configuration. The endpoint is a single target reporting installation-wide totals. Collect CPU, memory, and Pod logs separately through your cluster collector.
+You need this installation's values, helm and kubectl, and the collector namespace and scrape configuration. There is one endpoint, and it reports installation-wide totals. Collect CPU, memory, and Pod logs separately through your cluster collector.
 
 <a id="단계" />
 ## Steps
@@ -34,7 +34,7 @@ networkPolicy:
     ingressFrom: []        # empty: reachable on 9464 from anywhere; narrow it to the collector namespace
 ```
 
-`ingressFrom: []` opens 9464 to every source. Restrict it using your collector's actual namespace selector. Apply a Helm upgrade with the exact installed chart version and this installation's values. To change chart versions, follow [Upgrade Kubernetes](/run-server/self-hosting/upgrade-kubernetes).
+`ingressFrom: []` opens 9464 to every source. Restrict it to your collector's actual namespace selector. Apply a Helm upgrade with the chart version you have installed and this installation's values. To change chart versions, follow [Upgrade Kubernetes](/run-server/self-hosting/upgrade-kubernetes).
 
 The chart resource is `<fullname>-metrics`. If the release name contains werft, fullname is the release name; otherwise, it is `<release>-werft`. For example, release team produces `team-werft-metrics`, not team-metrics.
 
@@ -47,7 +47,7 @@ The chart resource is `<fullname>-metrics`. If the release name contains werft, 
 | Datadog Agent (Helm) | Use an Autodiscovery `openmetrics` check. Add `ad.datadoghq.com/metrics.checks` to `metrics.podAnnotations`. The collector configuration determines the names stored in Datadog, including dotted names |
 | OpenTelemetry Collector | Scrape the same endpoint with a `prometheus` receiver and forward via OTLP |
 
-The platform does not push metrics over OTLP. A single pull endpoint lets any collector read the same definitions without configuring a collector address or SDK in the app. Session traces are exported over OTLP when configured (off by default). See [Observability (OTel)](/run-server/self-hosting/observability).
+With no collector to scrape it, you can send the same metrics over OTLP from [Monitoring](/run-server/self-hosting/observability#모니터링-연동) in the console. There is one set of definitions, with [OTLP names](/run-server/self-hosting/reference/metrics#otlp-이름) of their own. Using both ways into the same tool stores the data twice.
 
 <a id="3-endpoint-확인" />
 ### 3. Check the endpoint
@@ -72,7 +72,7 @@ port-forward runs in the background; cleanup targets only its recorded PID. The 
 <a id="4-기존-규칙-갱신" />
 ### 4. Update existing rules
 
-When metric names change, update Datadog definitions, queries, and filters and Prometheus rules to the names in the [metrics contract](/run-server/self-hosting/reference/metrics). Do not expect aliases for old names. Verify that the updated rules read the new series.
+When metric names change, do not expect aliases for the old names. Change Datadog definitions, queries, and filters and Prometheus rules to the names in the [metrics contract](/run-server/self-hosting/reference/metrics), and check that the changed rules read the new series.
 
 <a id="5-경보-규칙-예시" />
 ### 5. Example alerting rules
@@ -91,9 +91,11 @@ groups:
         for: 15m
 ```
 
-Waiting input does not fail; it waits until room frees up. A wait that lasts past 15 minutes can therefore be a misconfiguration where no node ever comes. The second rule reports it. A launch whose Pod found no node for 15 minutes gives its execution slot back to the line and tries again from the back of it. The gauge drops to 0 for a moment in between, so the second rule reads the maximum over a 5-minute window.
+Waiting input does not fail; it waits until room frees up. A wait that lasts past 15 minutes can be a misconfiguration where no node ever comes, and the second rule reports it. A launch whose Pod found no node for 15 minutes gives its execution slot back and tries again from the back of the line. The gauge drops to 0 for a moment in between, so this rule reads the maximum over a 5-minute window.
 
-Slack turns off an app's event subscription when more than 95% of event deliveries fail over 60 minutes. To hear of it first, alert on the share of 503 and 500 answers to Slack's events. The api Pods expose this metric: turn it on with `api.metrics.enabled: true` and point the collector at every api Pod, through `api.metrics.podAnnotations` or the Service `<fullname>-api-metrics`. Narrow access to the collector's namespace with `networkPolicy.api.metrics.ingressFrom`. The example below alerts when the share stays above 5% for 10 minutes.
+Slack turns off an app's event subscription when more than 95% of event deliveries fail over 60 minutes. To hear of it first, alert on the share of 503 and 500 answers to Slack's events. The example below alerts when the share stays above 5% for 10 minutes.
+
+The api Pods expose this metric. Turn it on with `api.metrics.enabled: true` and point the collector at every api Pod, through `api.metrics.podAnnotations` or the Service `<fullname>-api-metrics`. Narrow access to the collector's namespace with `networkPolicy.api.metrics.ingressFrom`.
 
 ```yaml
 groups:
@@ -106,7 +108,11 @@ groups:
         for: 10m
 ```
 
-Security anomalies are reported by the three rules below: one session with more than 20 blocked destinations in 10 minutes, more than 20 tool refusals in 10 minutes, and more than five 401 answers, or more than five 409 answers, from the egress authorizer in 10 minutes (each counted on its own). The thresholds are starting values; fit them to your installation after the first week. The api Pods expose the authorizer metric, so turn on `api.metrics.enabled` as for the Slack metric above.
+The three rules below report security anomalies. The thresholds are starting values; fit them to your installation after the first week.
+
+- One session has more than 20 blocked destinations in 10 minutes
+- There are more than 20 tool refusals in 10 minutes
+- The egress authorizer gives more than five 401 answers, or more than five 409 answers, in 10 minutes. The api Pods expose this metric, so turn on `api.metrics.enabled` as for the Slack metric above
 
 ```yaml
 groups:
@@ -120,22 +126,26 @@ groups:
         expr: sum by (code) (increase(werft_egress_authorizer_refusals_total[10m])) > 5
 ```
 
-An alert does not make the platform cut off or isolate a session. When one fires, find the session in the blocked-destination and tool-call audit records; where to look is under "Blocked destinations and refusals" in the [metrics contract](/run-server/self-hosting/reference/metrics). A person decides whether to stop it. The Compose Datadog overlay has three monitors with the same meaning in `infra/datadog/definitions/monitors.json`; its blocked-destination monitor reads the largest count of one attempt, not of one session.
+An alert does not make the platform cut off or isolate a session. Find the session in the blocked-destination and tool-call audit records; a person decides whether to stop it. Where to look is under "Blocked destinations and refusals" in the [metrics contract](/run-server/self-hosting/reference/metrics).
+
+The Compose Datadog overlay has three monitors with the same meaning in `infra/datadog/definitions/monitors.json`. Its blocked-destination monitor reads the largest count of one attempt, not of one session.
 
 <a id="확인" />
 ## Verify
 
-The response body must contain werft_ metrics, and the collector must scrape successfully. A healthz 200 response does not prove database reads succeed. If a database read fails, the endpoint returns 503 without stale values. If collection takes more than half the scrape interval, increase the interval to reduce database load.
+The response body must contain werft_ metrics, and the collector must scrape successfully. A healthz 200 does not mean that database reads succeed. If a database read fails, the endpoint returns 503 and no earlier values. If collection takes more than half the scrape interval, increase the interval to reduce database load.
 
 <a id="자주-막히는-곳" />
 ## Troubleshooting
 
-If a resource cannot be found, check fullname first. Confirm NetworkPolicy permits the collector namespace. Keep metrics at one replica: additional replicas duplicate collection of installation-wide totals.
+- If a resource cannot be found, check fullname first.
+- Confirm that NetworkPolicy permits the collector namespace.
+- Keep metrics at one replica. More replicas collect the installation-wide totals more than once.
 
 <a id="되돌리기" />
 ## Roll back
 
-Set metrics.enabled back to false in values and apply it. Remove the scrape target added here. Check target changes before cleaning up existing production monitoring rules.
+Set metrics.enabled back to false in values, apply it, and remove the scrape target added here. Before you clean up existing production monitoring rules, check whether their targets changed.
 
 <a id="다음에-읽을-곳" />
 ## Next steps

@@ -3,7 +3,6 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   DEFAULT_EXECUTION_SEATS,
   type ExecutionSeats,
-  messageOf,
 } from "@werft-ai/platform";
 
 /**
@@ -20,7 +19,7 @@ export function executionSeatsOf(
       return (await recordedExecutionSeats(db)) ?? DEFAULT_EXECUTION_SEATS;
     } catch (error) {
       logger.warn("Execution seats not read; using the default", {
-        error: messageOf(error),
+        error,
       });
       return DEFAULT_EXECUTION_SEATS;
     }

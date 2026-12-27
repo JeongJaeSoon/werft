@@ -197,6 +197,7 @@ describe("a post a search found, on the real engine", () => {
         text: JSON.stringify({ posts: [{ text: post }] }),
       }),
       decisionTool: async () => ({ outcome: "accepted" }),
+      followUpTool: async () => ({ outcome: "none_set" }),
       waitTool: async () => ({ outcome: "none_set" }),
       scheduledWorkTool: async () => ({ outcome: "turn_not_held" }),
       handoffTool: async () => ({ outcome: "turn_not_held" }),

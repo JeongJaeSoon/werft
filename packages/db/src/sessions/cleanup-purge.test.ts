@@ -386,6 +386,10 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
     INSERT INTO session_stops (session_id, idempotency_key, cancelled)
     VALUES (${id}, ${randomUUID()}, 0)`);
   await db.execute(sql`
+    INSERT INTO session_signal_windows (session_id, opened_at, egress, refused,
+      masked)
+    VALUES (${id}, now(), 1, 0, 0)`);
+  await db.execute(sql`
     INSERT INTO retired_catalog_mcp_notices (session_id, server)
     VALUES (${id}, 'docs')`);
   const serverId = randomUUID();
@@ -650,6 +654,7 @@ async function figures(s: Seeded, period: { since: Date; until: Date }) {
     ),
     session: await usage.sessionUsage(s.ownerId, s.sessionId),
     settledTurns: metrics.settledTurns,
+    failedTurns: metrics.failedTurns,
     outcomeUnknownTurns: metrics.outcomeUnknownTurns,
     toolCalls: metrics.toolCalls,
     providerUsage: metrics.providerUsage,

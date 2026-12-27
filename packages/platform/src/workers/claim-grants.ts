@@ -41,7 +41,10 @@ export function claimGrantsOf(
 ): { grants?: PermissionGrant[] } {
   const grants = held
     .filter(
-      (grant) => grant.refused_call !== true || parksRefused(capabilities),
+      (grant) =>
+        (grant.refused_call !== true || parksRefused(capabilities)) &&
+        // A worker that does not compare the folder asks again.
+        (grant.folder === undefined || capabilities?.grant_folder === true),
     )
     .map(({ remember_offer: offer, policy_digest: digest, ...grant }) => ({
       ...grant,

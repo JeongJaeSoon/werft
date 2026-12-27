@@ -150,6 +150,8 @@ const PERSON = "U0OWNER";
 const STRANGER = "U0STRANGER";
 const CHANNEL = "C0OPS";
 const THREAD = "100.000100";
+/** What a transaction adds around its statements; EXPLAIN takes none of it. */
+const TRANSACTION = /^(begin|commit|SET LOCAL)\b/i;
 const CONSOLE = "https://console.example";
 // Made here, at runtime: the fake only checks it is the one it handed out.
 const BOT_CREDENTIAL = `bot-${randomBytes(12).toString("hex")}`;
@@ -485,7 +487,7 @@ function outboxPass(
     outbox: createPostgresSlackOutboxStore(db),
     slack: slackApi,
     botToken,
-    sharingOf: async () => null,
+    sharingOf: async () => "internal",
     logger,
     consoleOrigin: CONSOLE,
     batchSize: 10,
@@ -933,6 +935,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         schema,
         logger: {
           logQuery: (query, params) => {
+            if (TRANSACTION.test(query)) return;
             plans.push(JSON.stringify({ query, params }));
           },
         },
@@ -1356,7 +1359,11 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         messages.map((message) => [
           "failure_notice",
           null,
-          { text: SLACK_NOTICE_MESSAGES[locale][message], locale },
+          {
+            text: SLACK_NOTICE_MESSAGES[locale][message],
+            locale,
+            under_stop: "goes",
+          },
         ]),
       );
     },
@@ -3367,6 +3374,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
           schema,
           logger: {
             logQuery: (query, params) => {
+              if (TRANSACTION.test(query)) return;
               plans.push(JSON.stringify({ query, params }));
             },
           },
@@ -8471,9 +8479,10 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
       expect(await db.select().from(slackRequestMarks)).toEqual([]);
     });
 
-    test("in a channel an emergency stop is on, the agent moves no emoji", async () => {
+    test("in a channel an emergency stop is on, the agent takes off that it is at work, and puts none on", async () => {
       const { sessionId } = await asked();
       await marksPass();
+      expect(shown()).toEqual(["eyes"]);
       await db.update(surfaceBindings).set({
         emergencyStoppedAt: new Date(),
         emergencyStopReason: "checking",
@@ -8482,7 +8491,9 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
       });
       await endTurn(sessionId, 1, "completed");
       await marksPass();
-      expect(shown()).toEqual(["eyes"]);
+      expect(shown()).toEqual([]);
+      await marksPass();
+      expect(shown()).toEqual([]);
       await db.update(surfaceBindings).set({
         emergencyStoppedAt: null,
         emergencyStopReason: null,

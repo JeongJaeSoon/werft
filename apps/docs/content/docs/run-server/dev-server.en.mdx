@@ -3,9 +3,9 @@ title: "Run a local trial server"
 description: Bring up a Werft server on your local machine and get an API key
 ---
 
-A Werft server consists of an API server, a scheduler, a reconciler, a worker container started for each session, PostgreSQL, S3 (SeaweedFS), a read-only Git server for the example repository, and an egress proxy. This page brings all of them up on one machine with Docker Compose. It uses a fake model that runs without a key, so you do not need an Anthropic account.
+Bring up a whole Werft server on one machine with Docker Compose. It uses a fake model that runs without a key, so you do not need an Anthropic account.
 
-Once it is up, the server address is `http://127.0.0.1:3000`. The curl examples in these docs connect to the server with this address and the API key you get here.
+Once it is up, the server address is `http://127.0.0.1:3000`. The curl examples in these docs use this address and the API key you get here.
 
 ## Prerequisites
 
@@ -15,7 +15,7 @@ Once it is up, the server address is `http://127.0.0.1:3000`. The curl examples 
 | Docker Compose | 2.24.6 or later |
 | curl, jq, uuidgen, git | Any version |
 
-The stack opens ports on `127.0.0.1` only. Ports 3000 (API and web console), 5432 (PostgreSQL), 4566 (S3), and 3001 (read-only Git server) must be free.
+The stack opens ports on `127.0.0.1` only. Ports 3000 (API and web console), 5432 (PostgreSQL), 4566 (S3), and 3001 (Git server for the example repository) must be free.
 
 ```sh
 docker version --format 'Docker Engine {{.Server.Version}}'
@@ -40,13 +40,15 @@ cd werft
 scripts/local.sh up --fake-model
 ```
 
-The first run builds the images from this checkout, so it takes a few minutes to about 10 minutes. When it is ready, the last line shows the following.
+The first run builds the images, so it takes a few minutes to about 10 minutes. When it is ready, the last line shows the following.
 
 ```text
 {"status":"ready","checks":{"database":"ok","schema":"ok","config":"ok"}}
 ```
 
-With `--fake-model`, model calls are received by a fake Messages API inside compose. A real Claude Code runs inside the worker, and the fake answers according to the script written in the message ([Create your first session](/getting-started/quickstart)). If you start without the option, with `scripts/local.sh up`, it calls the real Claude and costs money. So `local.sh` puts two values into the session rules as the demo owner, a session cost of 3 USD and a turn time of 600 seconds, and reads them back to check them. If it cannot save them, it stops the stack and `up` fails. The model key is only ever a value stored encrypted in the database. Enter it on the console with **Set API key** on the `anthropic` connection under **Settings > System > AI models**, or pass the shell's `ANTHROPIC_API_KEY` and `up` stores it through the API as the demo owner. Started without a key, the stack does not switch to the fake: it comes up with no key on the model connection.
+With `--fake-model`, the Claude Code inside the worker is real and only the model is not: it answers from the script written in the message ([Create your first session](/getting-started/quickstart)).
+
+Started without the option, `scripts/local.sh up` calls the real Claude and costs money. So `up` sets the session cost to 3 USD, and if it cannot, it stops the stack and fails. Enter the model key in the console with **Set API key** on the `anthropic` connection under **Settings > System > AI models**. If your shell has `ANTHROPIC_API_KEY`, `up` stores it for you. The key is stored encrypted in the database. Without a key, the stack does not switch to the fake model.
 
 ## Check the status
 
@@ -54,7 +56,7 @@ With `--fake-model`, model calls are received by a fake Messages API inside comp
 scripts/local.sh status
 ```
 
-You are good when `api`, `scheduler`, and `reconciler` are running and `/readyz` responds at the end. Worker containers do not stay resident. The scheduler starts and removes one for each session.
+You are good when `api`, `scheduler`, and `reconciler` are running and `/readyz` responds at the end. Worker containers come and go with each session, so you do not always see one.
 
 ## Get an API key
 
@@ -71,7 +73,7 @@ expires_at …
 werft_…
 ```
 
-`demo-key` uses the web sign-in session of the demo owner that `up` created to call `POST /v1/api-keys`, and issues that owner a personal key. `key_id` and the expiry go to stderr, and the key itself is printed to stdout only once. You cannot see it again, so keep it only in a variable. Sessions created with this key belong to the demo owner. `scripts/local.sh demo-agent release-notes` prints the ID of the demo agent to create sessions with. Scopes are described in [API key](/api-keys).
+`demo-key` issues a personal key for the demo owner that `up` created. The key is printed only once and you cannot see it again, so keep it only in a variable. `key_id` and the expiry go to stderr. Sessions created with this key belong to the demo owner. `scripts/local.sh demo-agent release-notes` prints the ID of a demo agent to give sessions to. Scopes are described in [API key](/api-keys).
 
 The HTTP API examples keep using `API` and `KEY` in the same terminal.
 
@@ -81,9 +83,9 @@ The HTTP API examples keep using `API` and `KEY` in the same terminal.
 scripts/local.sh down
 ```
 
-`scripts/local.sh down` deletes the stack and **all data** (sessions, checkpoints, API keys). To start over from scratch, use `scripts/local.sh reset --fake-model`.
+This deletes the stack and **all data** (sessions, checkpoints, API keys). To start over from scratch, use `scripts/local.sh reset --fake-model`.
 
-To stop while preserving data and removing worker containers and networks, use `scripts/local.sh down --keep-volumes`. Start again with `scripts/local.sh up --fake-model`. PostgreSQL and S3 keep their data in named volumes. S3 objects and their encryption key live together in `local-s3-data`, so checkpoints survive Docker/OrbStack restarts.
+To stop it and keep the data, use `scripts/local.sh down --keep-volumes`. Start it again with `scripts/local.sh up --fake-model` and carry on.
 
 ## When you are stuck
 
@@ -91,7 +93,7 @@ To stop while preserving data and removing worker containers and networks, use `
 | --- | --- |
 | `Docker Engine … is too old` | Upgrade Docker Engine to 28 or later |
 | `127.0.0.1 port(s) … already in use` | Use the `lsof` loop above to find the process using that port |
-| `up` prints `no ANTHROPIC_API_KEY … waiting for its key` and sessions do not start, with an error that no key is available | `up` without options uses the real Claude and starts without a key. Enter the key with **Set API key** on the `anthropic` connection under **Settings > System > AI models**. To run without a model account, add `--fake-model` |
+| `up` prints `no ANTHROPIC_API_KEY … waiting for its key` and sessions do not start, with an error that no key is available | Enter the key with **Set API key** on the `anthropic` connection under **Settings > System > AI models**. To run without a model account, start it with `--fake-model` |
 | The API does not come up after restarting Docker | Check the S3 volume, encryption key, and logs. Follow the [recovery guide](https://github.com/JeongJaeSoon/werft/blob/main/docs/quickstart.md#재부팅이나-docker-재시작-뒤) |
 
 ## Next steps

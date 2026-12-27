@@ -27,6 +27,15 @@ import type { FollowUpTry } from "../follow-up-rules.ts";
 /** The person who asked first along a chain of woken turns. */
 export type FollowUpAskedBy = { kind: "user" | "slack_user"; id: string };
 
+/**
+ * Whom a turn sets and cancels for. One they asked for before they linked
+ * their account is theirs too, by the Slack account the turn heard.
+ */
+export type FollowUpTurnAsker = {
+  askedBy: FollowUpAskedBy;
+  turnId: ConversationTurnId;
+};
+
 /** Times are epoch ms on the database's clock. */
 export type FollowUpRecord = {
   id: string;
@@ -98,11 +107,20 @@ export type FollowUpArm =
   // No Date holds the asked time.
   | { outcome: "bad_time" }
   // A person cancelled the follow-up that woke the setting turn.
-  | { outcome: "cancelled_by_person" };
+  | { outcome: "cancelled_by_person" }
+  // The thread's open one was asked for by someone else, and is left as it is.
+  | { outcome: "set_by_another" };
 
 export type FollowUpCancelInput = {
   workspaceId: string;
-  target: { id: string } | { agentId: string; topicId: ConversationTopicId };
+  target:
+    | { id: string }
+    // The thread's own, when `asker` asked for it.
+    | {
+        agentId: string;
+        topicId: ConversationTopicId;
+        asker: FollowUpTurnAsker;
+      };
   /** A person cancelling from a press with no Werft user names none. */
   by: { kind: "person"; userId: UserId | null } | { kind: "agent" };
 };
@@ -180,6 +198,12 @@ export type FollowUpTurnWrite = {
 export type FollowUpWakeInput = {
   id: string;
   workspaceId: string;
+  /**
+   * The try this wake would be, one past the latest the caller read in the
+   * thread's line. Where the line has come to it since, another pass queued
+   * it, and this one judges nothing.
+   */
+  attempt: number;
   block: FollowUpBlock | null;
   /**
    * Whether the person who asked is in the channel now, when the caller
@@ -211,7 +235,7 @@ export type FollowUpLine = {
 export type FollowUpWake =
   // Not pending, not due, or another workspace's.
   | { outcome: "gone" }
-  // `connection`: its provider refuses it now.
+  // `connection`: its provider refuses it now. `writer`: another pass has it.
   | {
       outcome: "wait";
       on: "arming_turn" | "sharing" | "asker" | "connection" | "writer";
@@ -286,8 +310,9 @@ export interface FollowUpStore {
   /**
    * Sets a follow-up in the thread of `armedTurnId`, read in `workspaceId`,
    * due `afterMinutes` from the database's now (raised to the earliest).
-   * One open there already is `replaced`, never refused: two sets at
-   * once each succeed, one after the other. A turn woken by a follow-up a
+   * One open there already that the same person asked for is `replaced`: two
+   * sets of theirs at once each succeed, one after the other. Another
+   * person's is left as it is, and nothing is set. A turn woken by a follow-up a
    * person cancelled sets none: the person's cancel ends the chain. The
    * turn, its lease, the posts it rests on and the channel's binding are
    * read again in the write's transaction, and nothing is written when one
@@ -300,6 +325,11 @@ export interface FollowUpStore {
    * there, as when it ended already.
    */
   cancelAtomic(input: FollowUpCancelInput): Promise<FollowUpCancel | null>;
+  /** Whether one is open in the thread, whoever asked for it. */
+  openIn(thread: {
+    agentId: string;
+    topicId: ConversationTopicId;
+  }): Promise<boolean>;
   /**
    * Up to `limit` pending follow-ups whose time has come, the earliest
    * first, after `after` when a page before ended on it.

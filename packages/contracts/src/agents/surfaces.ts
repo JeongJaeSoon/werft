@@ -326,6 +326,15 @@ export const surfaceBindingSchema = z
      * field.
      */
     external_shared: z.boolean().optional(),
+    /**
+     * Whether the agent may use connected tools, and post the files it made,
+     * in the channel while another organization shares it. Each also needs the
+     * workspace's own switch (`shared_channel_tools`, `shared_channel_files`).
+     * Back to false whenever an organization joins or is invited. Absent from
+     * a server older than the fields.
+     */
+    shared_tools: z.boolean().optional(),
+    shared_files: z.boolean().optional(),
     revision: revisionSchema,
     created_at: timestampSchema,
     revoked_at: timestampSchema.nullable(),

@@ -38,7 +38,7 @@ export function workerFolderCalls<Principal>(
   const turnOf = (id: string | null) =>
     id !== null && /^[1-9][0-9]{0,8}$/.test(id) ? Number(id) : null;
   return {
-    // The agent's memory folder for the attempt to lay out.
+    // The folders of the agent's memory for the attempt to lay out.
     async memoryFiles(
       principal: Principal,
       request: MemoryFilesRequest,
@@ -46,7 +46,7 @@ export function workerFolderCalls<Principal>(
       const fence = requireScope(principal, request);
       if (deps.memory === undefined) return { files: [] };
       await owned(fence);
-      const files = await deps.memory.mountFolder(
+      const { directories, index, files } = await deps.memory.mountFolders(
         fence.sessionId as SessionId,
         fence.attemptId as AttemptId,
       );
@@ -55,7 +55,10 @@ export function workerFolderCalls<Principal>(
         fence.attemptId as AttemptId,
       );
       return {
+        folders: directories,
+        index,
         files: files.map((file) => ({
+          folder: file.directory,
           path: file.path,
           revision: file.revision,
           body_sha256: file.bodySha256,

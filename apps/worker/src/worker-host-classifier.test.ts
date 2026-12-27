@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   CONFIRMED_HAND_OFF_REQUEST_TOOL,
   type ControlIntent,
+  type PermissionGrant,
   type RuntimeConfig,
 } from "@werft-ai/contracts";
 import { approvalInputHash } from "@werft-ai/runtime-core";
@@ -9,6 +10,8 @@ import type {
   ScriptedPermission,
   ScriptedStep,
 } from "@werft-ai/runtime-core/testing";
+import { redactValue } from "@werft-ai/system";
+import { fakeSecrets } from "@werft-ai/testkit/secret-shapes";
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
 import type { WorkerTimeouts } from "./config.ts";
 import { permissionPolicyDigest } from "./permission-policy.ts";
@@ -57,6 +60,7 @@ const CURL: ScriptedPermission = {
   requestId: "sdk-curl",
   tool: "Bash",
   toolUseId: "toolu_curl",
+  folder: ".",
 };
 const HASH = approvalInputHash("Bash", CURL.input);
 
@@ -67,6 +71,7 @@ const CARRIED_ALLOW = {
   tool: "Bash",
   input_hash: HASH,
   refused_call: true as const,
+  folder: ".",
 };
 
 const REFUSED = {
@@ -379,7 +384,9 @@ describe("WorkerHost: a call auto mode refused", () => {
       await host.runLoop();
 
       // The engine is told of the call, or auto mode would judge it afresh.
-      expect(runtime.inputs[0]?.refusedCallAllows).toEqual([HASH]);
+      expect(runtime.inputs[0]?.refusedCallAllows).toEqual([
+        { inputHash: HASH, folder: "." },
+      ]);
       expect(runtime.permissionDecisions).toEqual([
         { behavior: "deny", message: expect.stringContaining(message) },
       ]);
@@ -422,9 +429,12 @@ describe("WorkerHost: a call auto mode refused", () => {
         refusedCalls,
       })),
     ).toEqual([
-      { refusedCallAllows: [firstHash], refusedCalls: undefined },
       {
-        refusedCallAllows: [HASH],
+        refusedCallAllows: [{ inputHash: firstHash, folder: "." }],
+        refusedCalls: undefined,
+      },
+      {
+        refusedCallAllows: [{ inputHash: HASH, folder: "." }],
         refusedCalls: [{ inputHash: denied, outcome: "expired" }],
       },
     ]);
@@ -491,7 +501,10 @@ describe("WorkerHost: a call auto mode refused", () => {
     await host.runLoop();
 
     expect(runtime.inputs.map((input) => input.refusedCallAllows)).toEqual([
-      [HASH, other],
+      [
+        { inputHash: HASH, folder: "." },
+        { inputHash: other, folder: "." },
+      ],
     ]);
   });
 
@@ -528,6 +541,117 @@ describe("WorkerHost: a call auto mode refused", () => {
   });
 });
 
+describe("WorkerHost: a grant for a folder", () => {
+  const REMEMBERED = { remember_offer: [{ tool_name: "Bash" }] };
+
+  test.each<
+    [
+      string,
+      Partial<PermissionGrant>,
+      { folder: string | null | undefined },
+      boolean,
+    ]
+  >([
+    ["the same folder", { folder: "api" }, { folder: "api" }, true],
+    ["another folder", { folder: "api" }, { folder: "web" }, false],
+    // A server from before grants named a folder, or a card that showed none.
+    ["a grant that names none", {}, { folder: "api" }, false],
+    ["an ask that names none", { folder: "api" }, { folder: undefined }, false],
+    ["outside the workspace", { folder: null }, { folder: null }, false],
+    // Kept for the session, an allow is of its rules, wherever the call is.
+    ["an allow kept for the session", REMEMBERED, { folder: "web" }, true],
+  ])("%s", async (_which, given, made, spent) => {
+    const { gateway, host, runtime } = harness([
+      { ...CURL, ...made } as ScriptedPermission,
+    ]);
+    gateway.grants = [
+      {
+        request_id: "req_parked_curl",
+        turn_id: "1",
+        tool: "Bash",
+        input_hash: HASH,
+        policy_digest: DIGEST,
+        ...given,
+      },
+    ];
+    gateway.enqueue("install it");
+    const loop = host.runLoop();
+    if (!spent) {
+      await waitFor(() => gateway.registrations.length === 1, "the ask");
+      // The card names the folder the call is made in now.
+      expect(gateway.registrations[0]?.request).toMatchObject(
+        made.folder === undefined ? {} : { folder: made.folder },
+      );
+      gateway.answer({
+        request_id: gateway.registrations[0]?.request_id ?? "",
+        kind: "permission",
+        decision: "deny",
+      });
+    }
+    await loop;
+    expect(runtime.permissionDecisions).toEqual(
+      spent ? [{ behavior: "allow" }] : [DENIED],
+    );
+    expect(gateway.delivered).toEqual([
+      {
+        request_id: "req_parked_curl",
+        outcome: spent ? "grant_consumed" : "grant_unused",
+      },
+    ]);
+    // A server that named no folder is sent none back: it would refuse it.
+    expect(gateway.allowChecks.map((check) => check.folder)).toEqual(
+      spent ? [given.folder] : [],
+    );
+  });
+
+  test("of two for one call, the one for its folder is spent", async () => {
+    const { gateway, host, runtime } = harness([{ ...CURL, folder: "web" }]);
+    gateway.grants = ["api", "web"].map((folder) => ({
+      request_id: `req_${folder}`,
+      turn_id: "1",
+      tool: "Bash",
+      input_hash: HASH,
+      policy_digest: DIGEST,
+      folder,
+    }));
+    gateway.enqueue("install it");
+    await host.runLoop();
+    expect(runtime.permissionDecisions).toEqual([{ behavior: "allow" }]);
+    expect(gateway.delivered).toEqual([
+      { request_id: "req_web", outcome: "grant_consumed" },
+      { request_id: "req_api", outcome: "grant_unused" },
+    ]);
+  });
+
+  test("two folders that read the same once a part is masked are not the same", async () => {
+    const secret = fakeSecrets()[0]?.value ?? "";
+    const masked = redactValue(secret);
+    expect(masked).not.toBe(secret);
+    const { gateway, host, runtime } = harness([{ ...CURL, folder: secret }]);
+    gateway.grants = [
+      {
+        request_id: "req_parked_curl",
+        turn_id: "1",
+        tool: "Bash",
+        input_hash: HASH,
+        policy_digest: DIGEST,
+        folder: masked,
+      },
+    ];
+    gateway.enqueue("install it");
+    const loop = host.runLoop();
+    await waitFor(() => gateway.registrations.length === 1, "the ask");
+    expect(gateway.registrations[0]?.request).toMatchObject({ folder: masked });
+    gateway.answer({
+      request_id: gateway.registrations[0]?.request_id ?? "",
+      kind: "permission",
+      decision: "deny",
+    });
+    await loop;
+    expect(runtime.permissionDecisions).toEqual([DENIED]);
+  });
+});
+
 describe("WorkerHost: a grant under a policy", () => {
   test("is spent only under the policy it was answered under; one under another, or under none, is asked again", async () => {
     for (const [digest, spent] of [
@@ -542,6 +666,7 @@ describe("WorkerHost: a grant under a policy", () => {
           turn_id: "1",
           tool: "Bash",
           input_hash: HASH,
+          folder: ".",
           ...(digest === undefined ? {} : { policy_digest: digest }),
         },
       ];
@@ -571,16 +696,21 @@ describe("WorkerHost: a grant under a policy", () => {
   test("a server that sent no classifier_approval gets no policy on a request, and its grants are spent as before", async () => {
     const { classifier_approval: _, ...older } = CONFIG;
     const gateway = new FakeWorkerGateway({ runtimeConfig: older });
+    const fetched = {
+      ...CURL,
+      tool: "WebFetch",
+      input: { url: "https://example.com/" },
+    };
     const { host, runtime } = harness(
-      [CURL, { ...CURL, requestId: "sdk-2", toolUseId: "toolu_2" }],
+      [fetched, { ...fetched, requestId: "sdk-2", toolUseId: "toolu_2" }],
       gateway,
     );
     gateway.grants = [
       {
-        request_id: "req_parked_curl",
+        request_id: "req_parked_fetch",
         turn_id: "1",
-        tool: "Bash",
-        input_hash: HASH,
+        tool: "WebFetch",
+        input_hash: approvalInputHash("WebFetch", fetched.input),
       },
     ];
     gateway.enqueue("install it");

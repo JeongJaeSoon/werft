@@ -46,7 +46,11 @@ curl -sS -X POST "$API/v1/admin/sessions/$SESSION/execution-revocation" \
   -H 'Content-Type: application/json' -d '{"reason": "suspected compromise"}'
 ```
 
-1 つのトランザクションで終了と同じことをすべて行い、そのセッションのすべての worker トークンを取り消し（次のリクエストは `401`）、管理者が戻すまでセッションを再び起動しません。その間、再開と `start_fresh` は拒否されます。セッションの持ち主やほかのセッションには触れません。`200` と取り消した時刻（`revoked_at`）が返れば取り消し済みで、セッション記録に `execution_revoked` イベントと receipt が残ります。すでに取り消したセッションでは `receipt_id` が null です。実行が結び付いていれば、閉じたセッションも対象です。実行がすでに消えた閉じたセッションには取り消すものがなく、`409 SESSION_CLOSED` を受けます。
+取り消しは元に戻せる停止で、**セッションは閉じません**。1 つのトランザクションで、今の worker の書き込みを拒否し、そのセッションのすべての worker トークンを取り消し（次のリクエストは `401`）、実行を落とし、待っている入力をキャンセルし、開いている質問と承認リクエストを閉じます。後で回答を受けるために保留した質問と承認リクエストは残ります。管理者が戻すまでセッションは再び起動せず、その間、再開と `start_fresh` は拒否されます。セッションの持ち主のアカウントと API key、ほかのセッションには触れず、すでに外部で行ったことは元に戻しません。
+
+**取り消しは終了の代わりになりません。** 緊急停止で止まり、まだ閉じていないセッションは、取り消した後に手順 3・4 を経て、手順 5 で閉じます。
+
+`200` と取り消した時刻（`revoked_at`）が返れば取り消し済みで、セッション記録に `execution_revoked` イベントと receipt が残ります。すでに取り消したセッションでは `receipt_id` が null です。実行が結び付いていれば、閉じたセッションも対象です。実行がすでに消えた閉じたセッションには取り消すものがなく、`409 SESSION_CLOSED` を受けます。
 
 ### 3. 許可アドレス、MCP、キーを切る [#3-허용-주소-mcp-키-끊기]
 
@@ -87,7 +91,7 @@ curl -sS "$API/v1/sessions/$SESSION/turns" -H "Authorization: Bearer $KEY" > tur
 curl -sS "$API/v1/sessions/$SESSION/turns/<turn_id>/tool-calls" -H "Cookie: $WERFT_COOKIE" > tool-calls-<turn_id>.json
 ```
 
-egress proxy のログはプロセスの stdout にしかありません。ログが流れてしまう前にファイルに取ります。セッション id は、許可された接続（`Egress allowed`）の行と、モデル・リポジトリ・MCP サーバーへの呼び出し（`Credential route` など）の行にあります。拒否または切断された接続の行にはありません。そのため、セッション id で絞ったファイルと、セッション id のない行を集めたファイルの 2 つを作ります。モデル呼び出しの行には、呼び出し番号 `fields.exchange_id` もあります。
+egress proxy のログはプロセスの stdout にしかありません。ログが流れてしまう前にファイルに取ります。セッション id は、許可された接続（`Egress allowed`）の行と、モデル・リポジトリ・MCP サーバーへの呼び出し（`Credential route` など）の行にあります。拒否または切断された接続の行にはありません。そのため、セッション id で絞ったファイルと、セッション id のない行を集めたファイルの 2 つを作ります。モデル呼び出しの行には、呼び出し番号 `exchange_id` もあります。
 
 ```bash
 SESSION='<suspect-session-id>'

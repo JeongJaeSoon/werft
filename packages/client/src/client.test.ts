@@ -146,6 +146,29 @@ describe("requests", () => {
     }
   });
 
+  test("an error with fields this client does not know keeps its code and message", async () => {
+    const api = recording(() =>
+      json(403, {
+        error: {
+          code: "merge_off",
+          message: "Merging is turned off for this agent.",
+          who: "a workspace admin",
+          where: "https://werft.example.com/agents/a-12?tab=github",
+          next: "ask_person",
+          id: "e_3f0c1b7e",
+        },
+      }),
+    );
+    const client = createApiClient({ baseUrl: BASE, fetch: api.fetch });
+    const error = await unwrap(client.GET("/v1/auth/me")).catch((e) => e);
+    expect(error).toMatchObject({
+      status: 403,
+      code: "merge_off",
+      message: "Merging is turned off for this agent.",
+      retryable: false,
+    });
+  });
+
   test("it keeps the server's retry hints and details", async () => {
     const api = recording(() =>
       json(

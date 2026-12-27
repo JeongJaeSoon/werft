@@ -11,7 +11,7 @@ import type {
   TaskProposalState,
   TurnStatus,
 } from "@werft-ai/contracts";
-import { AppError } from "@werft-ai/runtime-core";
+import { CodedError } from "@werft-ai/runtime-core";
 import type { Principal } from "../../access-control/index.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import type { RoutineTick } from "../routine-tick.ts";
@@ -27,13 +27,15 @@ import type { LookAroundPlaceRead } from "./look-around-read-store.ts";
 export type RoutineState = "on" | "paused" | "ended" | "deleted";
 /**
  * A person stopped it, or it stopped itself after runs missed in a row, or
- * (a look-around one) after runs in a row whose proposals were all ignored.
+ * (a look-around one) after runs in a row whose proposals were all ignored,
+ * or another organization came to share the channel it posts in.
  */
 export type RoutinePausedReason =
   | "person"
   | "misses"
   | "ignored"
-  | "managing_team_changed";
+  | "managing_team_changed"
+  | "channel_shared";
 /**
  * `skipped` is recorded ended; only `open` moves, to `ended`, `failed`, or
  * `skipped` when the server was down past its time.
@@ -323,13 +325,16 @@ export type OpenRoutineRun = {
 export type RoutineSkipCount = { reason: RoutineSkipReason; count: number };
 
 /** A move the state table does not allow, such as anything out of `deleted`. */
-export class RoutineTransitionRefusedError extends AppError {
+export class RoutineTransitionRefusedError extends CodedError {
   constructor(
     readonly subject: "routine" | "run",
     readonly id: string,
     readonly to: string,
   ) {
-    super("conflict", `routine store: ${subject} ${id} cannot move to ${to}`);
+    super(
+      "ROUTINE_TRANSITION_REFUSED",
+      `routine store: ${subject} ${id} cannot move to ${to}`,
+    );
   }
 }
 
@@ -384,7 +389,11 @@ export interface RoutineStore {
   /** The session a run would join; null when there is none. */
   joinedSession(sessionId: string): Promise<RoutineJoinedSession | null>;
   /** `on` to `paused`. */
-  pause(routineId: string, reason: RoutinePausedReason): Promise<RoutineRecord>;
+  /** Never `channel_shared`: recording a share pauses its channel's routines. */
+  pause(
+    routineId: string,
+    reason: Exclude<RoutinePausedReason, "channel_shared">,
+  ): Promise<RoutineRecord>;
   /**
    * `paused` to `on` from `nextRunAt`, with no misses in a row. The maker
    * counts as asked for only when `makerChecked`; otherwise the flag stays.

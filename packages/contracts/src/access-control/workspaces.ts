@@ -239,6 +239,15 @@ const workspaceSettingsFields = (
    * those it is not in too; one agent may be turned off on its own.
    */
   channel_search: z.boolean().default(true),
+  /**
+   * What agents may do in Slack channels shared with another organization.
+   * `calls`: be called there and post there. `tools` and `files`: whether an
+   * agent's admins may turn each on, channel by channel; neither holds while
+   * `calls` is off.
+   */
+  shared_channel_calls: z.boolean().default(true),
+  shared_channel_tools: z.boolean().default(false),
+  shared_channel_files: z.boolean().default(false),
   achievement_judge: judge.prefault({}),
 });
 
@@ -350,6 +359,18 @@ export const channelReadingRequestSchema = z
   .strict();
 export type ChannelReadingSetting = z.infer<typeof channelReadingRequestSchema>;
 export const channelReadingResponseSchema = channelReadingRequestSchema
+  .extend({ receipt_id: receiptIdSchema })
+  .strict();
+
+export const sharedChannelsRequestSchema = z
+  .object({
+    shared_channel_calls: z.boolean(),
+    shared_channel_tools: z.boolean(),
+    shared_channel_files: z.boolean(),
+  })
+  .strict();
+export type SharedChannelsSetting = z.infer<typeof sharedChannelsRequestSchema>;
+export const sharedChannelsResponseSchema = sharedChannelsRequestSchema
   .extend({ receipt_id: receiptIdSchema })
   .strict();
 

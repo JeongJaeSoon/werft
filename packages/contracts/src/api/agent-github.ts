@@ -6,7 +6,7 @@ import {
 } from "../agents/agents.ts";
 import { repositoryRefSchema } from "../github/github-repository.ts";
 import { formerly, receiptIdSchema, withFormerNames } from "../shared/index.ts";
-import { receiptSchema } from "./receipt.ts";
+import { receiptListItemSchema } from "./receipt.ts";
 
 /** Why an optional permission cannot be turned on in the agent's GitHub tab. */
 export const AGENT_GITHUB_FEATURE_UNAVAILABLE_VALUES = [
@@ -218,7 +218,7 @@ export const AGENT_GITHUB_ACTIVITY_LIMIT = 20;
  * sessions the caller can see.
  */
 export const agentGitHubActivityResponseSchema = z.object({
-  items: z.array(receiptSchema).max(AGENT_GITHUB_ACTIVITY_LIMIT),
+  items: z.array(receiptListItemSchema).max(AGENT_GITHUB_ACTIVITY_LIMIT),
   /**
    * `owner/repo` per receipt in `items` that is about a repository: the name
    * it recorded, else the repository's name now (an older receipt only held

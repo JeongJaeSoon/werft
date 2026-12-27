@@ -1,11 +1,11 @@
 ---
 title: "ローカル試験サーバーの実行"
-description: ローカルマシンに Werft サーバーを立ち上げ、API キーを取得する
+description: ローカルマシンに Werft サーバーを立ち上げ、API キーを取得します
 ---
 
-Werft サーバーは API サーバー、scheduler、reconciler、セッションごとに起動する worker コンテナ、PostgreSQL、S3 (SeaweedFS)、サンプルリポジトリを配信する読み取り専用の Git サーバー、egress proxy で構成される。このページではそのすべてを Docker Compose で 1 台のマシンに立ち上げる。モデルはキーなしで動く fake モデルを使うため、Anthropic アカウントは不要である。
+Docker Compose で Werft サーバー全体を 1 台のマシンに立ち上げます。モデルはキーなしで動く fake モデルを使うため、Anthropic アカウントは不要です。
 
-立ち上がると、サーバーのアドレスは `http://127.0.0.1:3000` になる。ドキュメントの curl の例は、このアドレスとここで取得する API キーでサーバーに接続する。
+立ち上がると、サーバーのアドレスは `http://127.0.0.1:3000` になります。ドキュメントの curl の例は、このアドレスとここで取得する API キーを使います。
 
 ## 必要なもの
 
@@ -15,7 +15,7 @@ Werft サーバーは API サーバー、scheduler、reconciler、セッショ�
 | Docker Compose | 2.24.6 以上 |
 | curl, jq, uuidgen, git | 任意のバージョン |
 
-スタックは `127.0.0.1` にのみポートを開く。3000 (API・Webコンソール)、5432 (PostgreSQL)、4566 (S3)、3001 (読み取り専用の Git サーバー) が空いている必要がある。
+スタックは `127.0.0.1` にのみポートを開きます。3000（API・Webコンソール）、5432（PostgreSQL）、4566（S3）、3001（サンプルリポジトリを配信する Git サーバー）が空いている必要があります。
 
 ```sh
 docker version --format 'Docker Engine {{.Server.Version}}'
@@ -25,7 +25,7 @@ for p in 3000 5432 4566 3001; do
 done
 ```
 
-ポートが使用中であることを示す `사용 중:` の行が出なければ、次に進める。
+ポートが使用中であることを示す `사용 중:` の行が出なければ、次に進めます。
 
 ## 取得する
 
@@ -40,13 +40,15 @@ cd werft
 scripts/local.sh up --fake-model
 ```
 
-初回はイメージをこの checkout からビルドするため、数分から 10 分ほどかかる。準備が終わると、最後の行に次が出力される。
+初回はイメージをビルドするため、数分から 10 分ほどかかります。準備が終わると、最後の行に次が出力されます。
 
 ```text
 {"status":"ready","checks":{"database":"ok","schema":"ok","config":"ok"}}
 ```
 
-`--fake-model` を付けると、モデル呼び出しは compose 内の fake Messages API が受ける。worker の中では本物の Claude Code が動き、fake はメッセージに書かれたスクリプトどおりに答える ([最初のセッションを作る](/getting-started/quickstart))。オプションなしで `scripts/local.sh up` を実行すると、実際の Claude を呼び出し、費用がかかる。そのため `local.sh` がセッション費用 3 USD とターン時間 600 秒の二つの値をデモ owner としてセッションルールに入れ、読み直して合っているか確かめる。保存できなければスタックを止め、`up` は失敗する。モデルの key は DB に暗号化して保存する値だけである。コンソールの**設定 > システム設定 > AI モデル**で `anthropic` 接続の **API キーを設定**から入れるか、シェルの `ANTHROPIC_API_KEY` を渡すと `up` がデモ owner として API を呼んで保存する。key なしで起動しても fake には切り替わらず、モデル接続に key がない状態で起動する。
+`--fake-model` を付けると、worker の中の Claude Code は本物で、モデルだけがメッセージに書かれた台本どおりに答えます（[最初のセッションを作る](/getting-started/quickstart)）。
+
+オプションなしで `scripts/local.sh up` を実行すると、実際の Claude を呼び出し、費用がかかります。そのため `up` がセッション費用を 3 USD に設定し、設定できなければスタックを止めて失敗します。モデルのキーは、コンソールの**設定 > システム設定 > AI モデル**で `anthropic` 接続の **API キーを設定**から入れます。シェルに `ANTHROPIC_API_KEY` があれば、`up` が代わりに保存します。キーは DB に暗号化して保存します。キーなしで起動しても、fake モデルには切り替わりません。
 
 ## 状態を確認する
 
@@ -54,7 +56,7 @@ scripts/local.sh up --fake-model
 scripts/local.sh status
 ```
 
-`api`・`scheduler`・`reconciler` が running で、末尾に `/readyz` の応答があればよい。worker コンテナは常駐しない。scheduler がセッションごとに起動して削除する。
+`api`・`scheduler`・`reconciler` が running で、末尾に `/readyz` の応答があれば問題ありません。worker コンテナはセッションごとに起動して消えるため、いつも表示されるわけではありません。
 
 ## API キーを取得する
 
@@ -71,9 +73,9 @@ expires_at …
 werft_…
 ```
 
-`demo-key` は `up` が作成したデモ owner の Web ログインセッションで `POST /v1/api-keys` を呼び、その owner の個人キーを発行する。`key_id` と有効期限は stderr に、キー本体は stdout に一度だけ出力される。再び見ることはできないので、変数にだけ保持する。このキーで作成したセッションはデモ owner のものになる。セッション作成に使うデモエージェントの ID は `scripts/local.sh demo-agent release-notes` が出力する。scope は [API キー](/api-keys) にある。
+`demo-key` は、`up` が作成したデモ owner の個人キーを発行します。キーは一度だけ出力され、再び見ることはできないので、変数にだけ保持します。`key_id` と有効期限は stderr に出ます。このキーで作成したセッションはデモ owner のものになります。セッションを任せるデモエージェントの ID は `scripts/local.sh demo-agent release-notes` が出力します。scope は [API キー](/api-keys)にあります。
 
-HTTP API の例は `API` と `KEY` を同じターミナルで引き続き使う。
+HTTP API の例は `API` と `KEY` を同じターミナルで引き続き使います。
 
 ## 停止する
 
@@ -81,9 +83,9 @@ HTTP API の例は `API` と `KEY` を同じターミナルで引き続き使う
 scripts/local.sh down
 ```
 
-`scripts/local.sh down` はスタックと**すべてのデータ** (セッション、checkpoint、API キー) を削除する。最初からやり直すには `scripts/local.sh reset --fake-model` を実行する。
+このコマンドはスタックと**すべてのデータ**（セッション、checkpoint、API キー）を削除します。最初からやり直すには `scripts/local.sh reset --fake-model` を実行します。
 
-データを残し worker コンテナとネットワークも片付けるには `scripts/local.sh down --keep-volumes` を実行する。再開は `scripts/local.sh up --fake-model`。PostgreSQL・S3 のデータは named volume に残る。S3 オブジェクトと暗号化キーは `local-s3-data` に保存され、Docker/OrbStack を再起動しても checkpoint を読める。
+データを残して停止するには `scripts/local.sh down --keep-volumes` を実行します。もう一度 `scripts/local.sh up --fake-model` で起動すれば、続きから使えます。
 
 ## うまくいかないとき
 
@@ -91,7 +93,7 @@ scripts/local.sh down
 | --- | --- |
 | `Docker Engine … is too old` | Docker Engine を 28 以上に上げる |
 | `127.0.0.1 port(s) … already in use` | 上の `lsof` ループで、そのポートを使っているプロセスを探す |
-| `up` が `no ANTHROPIC_API_KEY … waiting for its key` を出力し、使える key がないというエラーでセッションが始まらない | オプションなしの `up` は実際の Claude を使い、key なしでも起動する。**設定 > システム設定 > AI モデル**で `anthropic` 接続の **API キーを設定**から key を入れる。モデルのアカウントなしで動かすには `--fake-model` を付ける |
+| `up` が `no ANTHROPIC_API_KEY … waiting for its key` を出力し、使えるキーがないというエラーでセッションが始まらない | **設定 > システム設定 > AI モデル**で `anthropic` 接続の **API キーを設定**からキーを入れる。モデルのアカウントなしで動かすには `--fake-model` を付けて起動する |
 | Docker を再起動した後に API が起動しない | S3 volume・暗号化キー・ログを確認する。[復旧手順](https://github.com/JeongJaeSoon/werft/blob/main/docs/quickstart.md#재부팅이나-docker-재시작-뒤)に従う |
 
 ## 次のステップ

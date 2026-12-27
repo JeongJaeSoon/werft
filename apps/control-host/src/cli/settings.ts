@@ -1,4 +1,5 @@
 import { createPostgresSettingsDocumentStore } from "@werft-ai/db";
+import { printError } from "@werft-ai/observability";
 import {
   messageOf,
   parseSettingsDocument,
@@ -123,7 +124,7 @@ export async function runCommand(): Promise<void> {
         },
         {
           out: (line) => process.stdout.write(`${line}\n`),
-          err: (line) => process.stderr.write(`${line}\n`),
+          err: printError,
         },
       );
       if (!ok) process.exitCode = 1;

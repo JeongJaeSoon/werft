@@ -696,15 +696,15 @@ describe("reconciler run", () => {
     expect(sink.records.filter((record) => record.level === "warn")).toEqual([
       expect.objectContaining({
         message: "Unanswered requests not parked",
-        fields: { dry_run: false, error: "installation settings unreadable" },
+        error: { kind: "Error", message: "installation settings unreadable" },
       }),
       expect.objectContaining({
         message: "Parked approval waits not reminded",
-        fields: { dry_run: false, error: "approver table unreadable" },
+        error: { kind: "Error", message: "approver table unreadable" },
       }),
       expect.objectContaining({
         message: "Session statuses not settled",
-        fields: { dry_run: false, error: "sessions unreadable" },
+        error: { kind: "Error", message: "sessions unreadable" },
       }),
     ]);
   });

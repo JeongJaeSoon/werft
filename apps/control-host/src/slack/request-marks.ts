@@ -38,7 +38,7 @@ export async function slackRequestMarksStep(deps: {
     if (shown > 0) deps.logger.info("Slack request marks", { shown });
   } catch (error) {
     deps.logger.warn("Slack request marks pass failed", {
-      error: error instanceof Error ? error.message : "error",
+      error,
     });
   }
 }
@@ -65,7 +65,7 @@ export async function slackFinishTellsStep(deps: {
     if (told > 0) deps.logger.info("Slack finish tells", { told });
   } catch (error) {
     deps.logger.warn("Slack finish tells pass failed", {
-      error: error instanceof Error ? error.message : "error",
+      error,
     });
   }
 }

@@ -8,7 +8,6 @@ import {
   type CodeChannelAudience,
   type CodeChannelStore,
   codeChannelKeys,
-  messageOf,
   type SurfaceOutboxClaim,
   type SurfaceOutboxWriter,
 } from "@werft-ai/platform";
@@ -75,7 +74,7 @@ export function createCodeChannelGate(deps: {
     } catch (error) {
       deps.logger.warn("Not judged who is in a code channel", {
         code_channel_id: audience.id,
-        error: messageOf(error),
+        error,
       });
       return "unknown";
     }

@@ -19,6 +19,8 @@ import { z } from "zod";
 import {
   type AuthorizationPolicy,
   SessionServiceError,
+  SHARED_TOOLS_HINTS,
+  type SharedToolsRefusal,
 } from "../../access-control/index.ts";
 import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
 import {
@@ -168,6 +170,8 @@ export type ToolCall = {
     readsOnly: boolean;
     /** Why the tools are refused for who asked; null when they are not. */
     requesterRefusal: AttemptRequesterRefusal | null;
+    /** Why they are refused in the session's channel, `list_repositories` too. */
+    channelRefusal: SharedToolsRefusal | null;
     /** The turn `requesterRefusal` was judged on; null between turns. */
     turnId: string | null;
   };
@@ -187,6 +191,25 @@ export const REQUESTER_REFUSAL_HINTS: Record<AttemptRequesterRefusal, string> =
   };
 
 /**
+ * Why the GitHub tools and a push are refused now, and what the agent is told
+ * of it: for who asked (`requester`), or for the session's `channel`.
+ */
+export function gitHubCallRefusal(
+  requester: AttemptRequesterRefusal | null,
+  channel: SharedToolsRefusal | null,
+): {
+  reason: AttemptRequesterRefusal | SharedToolsRefusal;
+  message: string;
+} | null {
+  if (requester !== null) {
+    return { reason: requester, message: REQUESTER_REFUSAL_HINTS[requester] };
+  }
+  return channel === null
+    ? null
+    : { reason: channel, message: SHARED_TOOLS_HINTS[channel] };
+}
+
+/**
  * The pipeline every tool shares: the feature gate, argument validation, the
  * tool's handler, and the envelope. Authorization, credentials and receipts
  * stay with the services the handlers call.
@@ -197,7 +220,7 @@ export function createToolDispatcher(deps: {
     GitHubMcpStore,
     "recordToolCall" | "recordRequesterRefusal" | "spendApproval"
   >;
-  /** Told when the receipt of a `requesterRefusal` could not be written. */
+  /** Told when the receipt of a `gitHubCallRefusal` could not be written. */
   onRecordError?: (
     error: unknown,
     context: { tool: GitHubMcpTool; sessionId: string; requestId: string },
@@ -265,11 +288,12 @@ export function createToolDispatcher(deps: {
         ),
       );
     }
-    if (
-      state.requesterRefusal !== null &&
-      !GITHUB_MCP_TOOL_FOR_ANY_REQUESTER[tool]
-    ) {
-      const message = REQUESTER_REFUSAL_HINTS[state.requesterRefusal];
+    const lent = gitHubCallRefusal(
+      GITHUB_MCP_TOOL_FOR_ANY_REQUESTER[tool] ? null : state.requesterRefusal,
+      state.channelRefusal,
+    );
+    if (lent !== null) {
+      const { reason, message } = lent;
       try {
         await deps.store.recordRequesterRefusal({
           ownerId: state.ownerId,
@@ -278,8 +302,8 @@ export function createToolDispatcher(deps: {
           tool,
           turnId: state.turnId,
           agentId: state.agentId,
-          actor: refusedCallActor(state.requesterRefusal, state.actor),
-          reason: state.requesterRefusal,
+          actor: refusedCallActor(reason, state.actor),
+          reason,
           message,
         });
       } catch (error) {
@@ -293,7 +317,7 @@ export function createToolDispatcher(deps: {
       return toolAnswer(
         refused(
           refusalOf(tool, "forbidden", {
-            reason_code: state.requesterRefusal,
+            reason_code: reason,
             hint: message,
           }),
         ),

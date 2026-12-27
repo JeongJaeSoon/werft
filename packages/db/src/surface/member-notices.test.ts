@@ -17,6 +17,7 @@ import {
   setPrimaryOwnerAsOperator,
   transferPrimaryOwner,
 } from "../access-control/primary-owner.ts";
+import { createPostgresWorkspaceEmergencyStopStore } from "../agents/workspace-emergency-stop.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -237,6 +238,24 @@ test("each event is told to its people once, and not again", async () => {
   expect(await sendAll()).toEqual([]);
   // The names it said are not kept.
   expect((await rows()).map((row) => row.facts)).toEqual([{}, {}, {}]);
+});
+
+test("[보안] an emergency stop of the workspace keeps none of them back", async () => {
+  await ownApp();
+  const admin = await someone({ role: "admin" });
+  const member = await someone();
+  await makePrimary(admin);
+  const { outcome } = await createPostgresWorkspaceEmergencyStopStore(db).stop({
+    principal: admin.caller,
+    workspaceId,
+    actorUserId: admin.id,
+    reason: "a drill",
+  });
+  expect(outcome).toBe("stopped");
+  await revokeKey(admin, member);
+  expect(await sendAll()).toEqual([
+    [member.slackUserId, "api_key_revoked", { key_name: "deploy script" }],
+  ]);
 });
 
 test("an owner the operator set is told, and the one before them; an upgrade tells no one", async () => {

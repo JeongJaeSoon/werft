@@ -18,6 +18,7 @@ import {
   FOLLOW_UP_TEAM,
   followUpThread,
 } from "@werft-ai/db/testing/follow-ups";
+import { idOf } from "@werft-ai/db/testing/people";
 import { createConversationCalls } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { createMentionConversationTurns } from "../api/conversation-runtime.ts";
@@ -27,6 +28,11 @@ import {
   codeChannelHandoffs,
   ORIGIN,
 } from "../testing/code-channel-handoffs.ts";
+import {
+  followUpComesDue,
+  followUpPass,
+  followUpSet,
+} from "../testing/follow-up-pass.ts";
 import {
   threadWaitArmed,
   threadWaitChecksFinish,
@@ -173,6 +179,19 @@ const WAYS: Record<string, Way> = {
     async asks({ threadTs }) {
       await threadWaitArmed(c.w, { topicId: await topicOf(threadTs) });
       expect(await threadWaitChecksFinish(c.w)).toMatchObject({ queued: 1 });
+      return found;
+    },
+    kept: "refused",
+    alone: [],
+    inThread: [WORDS.codeChannelWokenHeld],
+  },
+  "a reminder that is due": {
+    async asks({ threadTs }) {
+      const { id } = await followUpSet(c.w, {
+        topicId: await topicOf(threadTs),
+      });
+      await followUpComesDue(c.w, id);
+      await followUpPass(c.w);
       return found;
     },
     kept: "refused",
@@ -462,6 +481,139 @@ describe.each(["public_channel", "private_channel"] as const)(
     });
   },
 );
+
+const bindingOf = async (channel: string) => {
+  const [row] = await c.sql<{ id: string }>(
+    "SELECT id FROM surface_bindings WHERE external_surface_id = $1",
+    channel,
+  );
+  return row?.id ?? "";
+};
+const stopBy = () => ({
+  principal: c.w.admin,
+  workspaceId: c.w.world.workspaceId,
+  agentId: c.w.world.agentId,
+  reason: "a drill",
+});
+const channelStop = (channel: string) => ({
+  stop: async () =>
+    schema
+      .createPostgresSurfaceBindingStore(c.w.db)
+      .emergencyStop({ ...stopBy(), bindingId: await bindingOf(channel) }),
+  turnOn: async () =>
+    schema
+      .createPostgresSurfaceBindingStore(c.w.db)
+      .endEmergencyStop({ ...stopBy(), bindingId: await bindingOf(channel) }),
+});
+const STOPS = {
+  channel: channelStop(ORIGIN),
+  "code channel": channelStop(CODE),
+  agent: {
+    stop: () =>
+      schema.createPostgresAgentEmergencyStopStore(c.w.db).stop(stopBy()),
+    turnOn: () =>
+      schema.createPostgresAgentEmergencyStopStore(c.w.db).reenable(stopBy()),
+  },
+  workspace: {
+    stop: () =>
+      schema
+        .createPostgresWorkspaceEmergencyStopStore(c.w.db)
+        .stop({ ...stopBy(), actorUserId: idOf(c.w.admin) }),
+    turnOn: () =>
+      schema
+        .createPostgresWorkspaceEmergencyStopStore(c.w.db)
+        .reenable({ ...stopBy(), actorUserId: idOf(c.w.admin) }),
+  },
+};
+
+describe.each(Object.keys(STOPS) as (keyof typeof STOPS)[])(
+  "[보안] with a guest in the code channel and an emergency stop of the %s",
+  (whose) => {
+    const { stop, turnOn } = STOPS[whose];
+    /** The new posts of a pass, the stop's own line aside. */
+    const newPosts = async () =>
+      (await c.pass()).filter(
+        ({ kind, edits }) => edits === null && kind !== "emergency_stop_notice",
+      );
+
+    test.each(Object.keys(WAYS))(
+      "%s says nothing in either place, nor once the stop is over",
+      async (name) => {
+        const work = await movedWork("public_channel");
+        const step = await (WAYS[name] as Way).asks(work, "public_channel");
+        await OUTSIDE["a guest is in the code channel"]();
+        await c.pass();
+        const before = await turnsOf(work.sessionId);
+        // Its line is written, and the stop comes before it goes.
+        await step();
+        expect((await stop()).outcome).toBe("stopped");
+        expect(await newPosts()).toEqual([]);
+        expect(["ended", "reenabled"]).toContain((await turnOn()).outcome);
+        expect(await newPosts()).toEqual([]);
+        expect(await turnsOf(work.sessionId)).toBe(before);
+      },
+    );
+
+    test.each(Object.keys(WAYS))(
+      "%s says nothing in either place when it comes to the work after the stop",
+      async (name) => {
+        const work = await movedWork("public_channel");
+        const step = await (WAYS[name] as Way).asks(work, "public_channel");
+        await OUTSIDE["a guest is in the code channel"]();
+        await c.pass();
+        const before = await turnsOf(work.sessionId);
+        expect((await stop()).outcome).toBe("stopped");
+        // The stop may have left no turn to run.
+        await step().catch((error) => {
+          expect(String(error)).toContain("no turn is in line");
+        });
+        expect(await newPosts()).toEqual([]);
+        expect(["ended", "reenabled"]).toContain((await turnOn()).outcome);
+        expect(await newPosts()).toEqual([]);
+        expect(await turnsOf(work.sessionId)).toBe(before);
+      },
+    );
+  },
+);
+
+test("[보안] the line that work goes on in a code channel ends with a stop there", async () => {
+  const lineOf = async (stopped: boolean) => {
+    const work = await movedWork("public_channel");
+    const step = await (WAYS["a mention in another thread"] as Way).asks(
+      work,
+      "public_channel",
+    );
+    await NOBODY_ELSE();
+    await step();
+    if (stopped) await STOPS["code channel"].stop();
+    const texts = (await c.pass()).map(({ text }) => text);
+    return texts.includes(WORDS.codeChannelRouted);
+  };
+  expect(await lineOf(false)).toBe(true);
+  await c.close();
+  expect(await lineOf(true)).toBe(false);
+});
+
+test("[보안] a stop of another channel leaves the line on work of a code channel to go", async () => {
+  const work = await movedWork("public_channel");
+  const step = await (WAYS["a wait that is over"] as Way).asks(
+    work,
+    "public_channel",
+  );
+  await OUTSIDE["a guest is in the code channel"]();
+  await step();
+  await c.sql(
+    `INSERT INTO surface_bindings SELECT (jsonb_populate_record(b,
+       jsonb_build_object('id', gen_random_uuid(),
+         'external_surface_id', 'C0OTHER'))).*
+     FROM surface_bindings b WHERE external_surface_id = $1`,
+    ORIGIN,
+  );
+  expect((await channelStop("C0OTHER").stop()).outcome).toBe("stopped");
+  expect((await c.pass()).map(({ text }) => text)).toContain(
+    WORDS.codeChannelWokenHeld,
+  );
+});
 
 test("a routine whose run was kept from it stays on for its next time", async () => {
   const { threadTs } = await movedWork("public_channel");

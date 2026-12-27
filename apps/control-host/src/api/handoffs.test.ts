@@ -12,10 +12,12 @@ import {
   type AgentId,
   type HandoffId,
   listSessionsQuerySchema,
+  SLACK_NOTICE_MESSAGES,
   type TurnStatus,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
+  agentHandoffs,
   agents,
   type Database,
   handoffMessages,
@@ -23,15 +25,17 @@ import {
   memberTeamMembers,
   saveBudgetLimit,
   sessions,
+  slackOutbox,
   turns,
   users,
 } from "@werft-ai/db";
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { idOf, person } from "@werft-ai/db/testing/people";
+import { fixtureSessionThread } from "@werft-ai/db/testing/session-thread";
 import { armedWait } from "@werft-ai/db/testing/waits";
-import { SessionServiceError } from "@werft-ai/platform";
+import { RETURNS_LATE_MS, SessionServiceError } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, count, eq, sql } from "drizzle-orm";
+import { and, count, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   endLastTurn,
@@ -311,6 +315,21 @@ describe("who the work is done for", () => {
       expect(await receiverSessions()).toBe(0);
     },
   );
+
+  test("the receiver's session starts told of the giver, whose channel's switches it is judged by", async () => {
+    await handIn(db, world);
+    const givers: unknown[] = [];
+    await passOf(db, {
+      ...world.sessions,
+      createSession: (
+        ...input: Parameters<typeof world.sessions.createSession>
+      ) => {
+        givers.push(input[1].giverAgentId);
+        return world.sessions.createSession(...input);
+      },
+    }).runOnce();
+    expect(givers).toEqual([world.giver.agentId]);
+  });
 
   test("only the giver's session's viewers see the receiver's", async () => {
     const id = await handIn(db, world);
@@ -835,6 +854,36 @@ describe("telling the giver what came back", () => {
     expect(await giverTurns()).toHaveLength(1);
     await pass();
     expect(await giverTurns()).toHaveLength(2);
+  });
+
+  test("[보안] in a channel Slack never tells of, nothing is brought back, and its thread hears so once", async () => {
+    const { sales, costs } = await handedTwo();
+    // Its channel was never heard to be shared, or not to be.
+    const { linkId } = await fixtureSessionThread(db, world.giverSessionId);
+    const said = () =>
+      db
+        .select({
+          text: sql<string>`${slackOutbox.body} ->> 'text'`,
+          linkId: slackOutbox.sessionLinkId,
+        })
+        .from(slackOutbox)
+        .where(eq(slackOutbox.sessionId, world.giverSessionId));
+    const line = {
+      text: SLACK_NOTICE_MESSAGES.en.returnsUnconfirmed,
+      linkId,
+    };
+    for (const id of [sales, costs]) await finish(id, "Sales are 1,204.");
+    await pass();
+    expect(await said()).toEqual([]);
+    await db
+      .update(agentHandoffs)
+      .set({ endedAt: new Date(Date.now() - RETURNS_LATE_MS - 1) })
+      .where(inArray(agentHandoffs.id, [sales, costs]));
+    for (const _ of [1, 2]) {
+      await pass();
+      expect(await said()).toEqual([line]);
+    }
+    expect(await giverTurns()).toHaveLength(1);
   });
 
   test("a person who lost the agent has nothing brought back, and an open question ends", async () => {

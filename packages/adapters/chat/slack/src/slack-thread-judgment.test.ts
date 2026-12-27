@@ -860,7 +860,13 @@ function sharedChannelHandler(options: {
     },
     settings: { getSettings: async () => null },
     audience: createSlackAudience({
-      slack: { userInfo, channelSharing: async () => options.sharing },
+      slack: {
+        userInfo,
+        channelSharing: async () => ({
+          sharing: options.sharing,
+          organizations: [],
+        }),
+      },
       bindings: { recordExternalShared: async () => null },
       logger,
     }),

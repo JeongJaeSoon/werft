@@ -50,6 +50,7 @@ import { managingTeamChangeKo } from "./managing-team-change.ts";
 import { membersKo } from "./members.ts";
 import { memoryAccessKo } from "./memory-access.ts";
 import { modelsKo } from "./models.ts";
+import { monitoringKo } from "./monitoring.ts";
 import { networkAccessKo } from "./network-access.ts";
 import { outputsKo } from "./outputs.ts";
 import { permissionsKo } from "./permissions.ts";
@@ -63,6 +64,7 @@ import { sessionListKo } from "./session-list.ts";
 import { sessionTaskKo } from "./session-task.ts";
 import { settingsKo } from "./settings.ts";
 import { settingsTransferKo } from "./settings-transfer.ts";
+import { sharedChannelsKo } from "./shared-channels.ts";
 import { shellKo } from "./shell.ts";
 import { skillLibraryKo } from "./skill-library.ts";
 import { skillRepositoriesKo } from "./skill-repositories.ts";
@@ -426,7 +428,7 @@ export const slackKo = {
   "slack.inactive": "비활성",
   "slack.channelMenu": "{channel} 메뉴",
   "slack.channelSettings": "채널 설정",
-  "slack.channelSettingsOf": "{channel} 설정",
+  "slack.channelSettingsOf": "{channel} · 채널 설정",
   "slack.emergencyStop.action": "긴급 정지",
   "slack.emergencyStop.lift": "긴급 정지 풀기",
   "slack.emergencyStop.badge": "긴급 정지됨",
@@ -504,6 +506,7 @@ export const ko = {
   ...permissionsKo,
   ...agentUsageKo,
   ...modelsKo,
+  ...monitoringKo,
   ...settingsKo,
   ...secretsKo,
   ...sessionsKo,
@@ -541,6 +544,7 @@ export const ko = {
   ...skillReviewKo,
   ...agentSkillsKo,
   ...agentSlackKo,
+  ...sharedChannelsKo,
   ...skillRepositoryWaitKo,
   ...githubKo,
   ...githubDeliveriesKo,

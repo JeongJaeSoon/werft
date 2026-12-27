@@ -34,8 +34,6 @@ test("given the server's tracer, the api pool draws a span for a statement under
   const tracer = createOtelTracer({
     serviceName: "werft-api-test",
     sampler: { kind: "always_on", ratio: 1 },
-    headers: {},
-    tenantHeaders: () => ({}),
     exporter: {
       export(batch, done) {
         names.push(...batch.map((span) => span.name));

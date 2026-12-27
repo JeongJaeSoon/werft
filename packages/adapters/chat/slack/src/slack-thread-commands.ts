@@ -7,12 +7,12 @@ import {
   type WorkspaceId,
 } from "@werft-ai/contracts";
 import {
+  type BoundReplyStore,
   type Caller,
   inboundHandling,
   isStopRequest,
   type JudgmentBufferStore,
   lifecycleStopOf,
-  messageOf,
   RETRYABLE_SESSION_CODES,
   type SessionLinkStore,
   type SessionRestartResult,
@@ -49,7 +49,11 @@ import type {
 import { sessionUrl } from "./slack-outbox-render.ts";
 import { withoutFileNames } from "./slack-post-files.ts";
 import { slackOwnershipLostNotice } from "./slack-prompts.ts";
-import { closedNotice, stoppedWorkNotice } from "./slack-stopped-work.ts";
+import {
+  closedNotice,
+  noticeToReader,
+  stoppedWorkNotice,
+} from "./slack-stopped-work.ts";
 
 /**
  * A person's `!` command alone, in a post put to the agent (a mention, or any
@@ -98,6 +102,7 @@ export type ThreadCommandDeps = HideAskDeps & {
   >;
   notices: SlackNoticeSink;
   sessions: Pick<SessionService, "getSession">;
+  boundReplies: Pick<BoundReplyStore, "viewsOnly">;
   sessionLinks: Pick<SessionLinkStore, "statusOf" | "setMuted">;
   stops: Pick<SessionStop, "restart">;
   restarts: Pick<SessionRestartStore, "list">;
@@ -294,7 +299,14 @@ async function statusOf(
     id: work.linkId,
     sessionId: work.sessionId,
   });
-  const [first, ...rest] = slackWorkStatus(detail, facts, new Date());
+  const [stands, ...rest] = slackWorkStatus(detail, facts, new Date());
+  if (stands === undefined) return [];
+  const first = await noticeToReader(
+    deps,
+    decided.caller,
+    work.sessionId,
+    stands,
+  );
   if (facts.muted) {
     // A mention answered beside the work, its lines muted with the thread.
     const { turn } = await deps.threadConversations.conversationOf(
@@ -307,12 +319,10 @@ async function statusOf(
     deps.connectUrl === "" ? null : new URL(deps.connectUrl).origin,
     work.sessionId,
   );
-  return first === undefined
-    ? []
-    : [
-        { ...first, ...(linkUrl === undefined ? {} : { link_url: linkUrl }) },
-        ...rest,
-      ];
+  return [
+    { ...first, ...(linkUrl === undefined ? {} : { link_url: linkUrl }) },
+    ...rest,
+  ];
 }
 
 const STATUS_NO_READ: SlackNotice = { message: "statusNoRead" };
@@ -501,6 +511,8 @@ async function restartOf(
   switch (went.outcome) {
     case "not_permitted":
       return { lines: [{ message: "restartNotPermitted" }] };
+    case "view_only":
+      return { lines: [{ message: "workViewOnly" }] };
     case "restricted":
       return { lines: [{ message: "restrictedByAdmin" }] };
     case "closed":
@@ -877,7 +889,7 @@ async function continueCutTurn(
   } catch (error) {
     deps.logger.warn("Slack notice update failed", {
       ...asked.ids,
-      error: messageOf(error),
+      error,
     });
   }
   return went;

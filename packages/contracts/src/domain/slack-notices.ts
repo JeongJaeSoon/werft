@@ -5,16 +5,13 @@ import type {
 } from "../access-control/authorization-requests.ts";
 import type { SlackSurfaceAction } from "../agents/surfaces.ts";
 import {
-  TURN_STORAGE_UNAVAILABLE_REASON,
-  TURN_WORKER_GONE_REASON,
-} from "../worker-protocol/turn-reasons.ts";
-import {
   type NamedAdmins,
   namedAdminsText,
   withNamedAdmins,
 } from "./budget.ts";
 import { AGENT_BUDGET_NOTICE_MESSAGES } from "./slack-budget-notices.ts";
 import { SLACK_CODE_CHANNEL_NOTICES } from "./slack-code-channel-notices.ts";
+import { SLACK_SHARED_CHANNEL_NOTICES } from "./slack-shared-channel-notices.ts";
 import { SLACK_THREAD_NOTICES } from "./slack-thread-notices.ts";
 
 // What the person a Slack decision refused sees, only them and once per
@@ -31,6 +28,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   membersOnly: "이 에이전트는 이 워크스페이스 구성원만 쓸 수 있어요",
   outOfShare:
     "이 세션은 공유 범위 밖이라 요청할 수 없어요. 세션을 시작한 사람에게 공유를 요청하세요",
+  workViewOnly:
+    "이 스레드의 작업은 이제 보기만 할 수 있어요. 새 스레드에서 말해 주세요",
   credentialUnbound:
     "연결 설정이 바뀌어 시작하지 못했어요. 에이전트 관리자에게 문의하세요",
   failed: "지금은 요청을 처리하지 못했어요. 잠시 뒤 다시 시도해 주세요",
@@ -136,6 +135,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션이 쓰는 도구를 쓸 수 없어요",
   ...SLACK_THREAD_NOTICES.ko,
   ...SLACK_CODE_CHANNEL_NOTICES.ko,
+  ...SLACK_SHARED_CHANNEL_NOTICES.ko,
   taskCloseNotPermitted: "이 작업을 닫을 권한이 없어요",
   // A press whose value is not of the message pressed (surface_mismatch).
   pressMismatch: "이 메시지에서는 그 요청을 처리할 수 없어요",
@@ -285,9 +285,6 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // used where another organization or a guest takes part.
   workspaceToolsSharedChannel:
     "다른 조직에 공유했거나 초대 중인 채널이라 워크스페이스에 연결된 도구를 쓰지 않았어요",
-  // To whoever asked for an open task, once: its channel became shared.
-  taskChannelShared:
-    "이 채널을 다른 조직과 공유했거나 초대 중이에요. 이 작업은 공유 전에 읽은 내용을 알고 있어요. 그 내용 없이 하려면 새 작업으로 시작하세요.",
   workspaceToolsRequester:
     "게스트나 다른 조직 사람이 함께한 요청이라 워크스페이스에 연결된 도구를 쓰지 않았어요",
   // Slack could not tell whether the place is shared, or who asked.
@@ -460,7 +457,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // The agent tried to wait for a pull request in a DM.
   waitNotInDm:
     "DM에서는 PR 소식을 기다렸다가 이어서 할 수 없어요. 작업으로 맡겨 달라고 하면 그 작업이 기다렸다가 이어서 해요.",
-  followUpCancelled: "이 스레드의 예약한 확인을 취소했어요.",
+  followUpCancelled: "이 스레드의 리마인드를 껐어요.",
   // A reminder held for a person: it stays in the console's list.
   followUpHeldQuiet:
     "7일 동안 이 스레드에 새 글이 없어 리마인드를 멈췄어요. 목록에는 '멈춤'으로 남아 있어요. 이어서 보려면 저를 불러 주세요.",
@@ -496,11 +493,11 @@ const SLACK_NOTICE_MESSAGES_KO = {
   routineResumeInactive: "계정이나 그 연결이 비활성이라 다시 켤 수 없어요",
   routineResumeUnavailable:
     "지금은 루틴을 다시 켜지 못했어요. 잠시 뒤 다시 눌러 주세요",
-  // What the presser of [Stop] on a look back alone is told.
-  followUpStopped: "한 번 다시 보기로 한 일을 멈췄어요",
-  followUpStopRefused: "권한이 없거나 이미 끝난 일이라 멈추지 못했어요",
-  followUpStopUnlinked: "Slack 계정을 연결한 사람만 멈출 수 있어요",
-  followUpStopUnavailable: "지금은 멈추지 못했어요. 잠시 뒤 다시 눌러 주세요",
+  // What the presser of [Turn off] on a reminder alone is told.
+  followUpStopped: "리마인드를 껐어요",
+  followUpStopRefused: "권한이 없거나 이미 끝난 리마인드라 끄지 못했어요",
+  followUpStopUnlinked: "Slack 계정을 연결한 사람만 끌 수 있어요",
+  followUpStopUnavailable: "지금은 끄지 못했어요. 잠시 뒤 다시 눌러 주세요",
   // The line that takes [Pause]'s place under a run's first line.
   routineRunEnded: "이 회차는 끝났어요",
   routineRunStopped: "이 회차는 멈췄어요",
@@ -565,6 +562,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "このエージェントはこのワークスペースのメンバーのみ利用できます",
     outOfShare:
       "このセッションは共有範囲外のため、リクエストできません。セッションを開始した人に共有を依頼してください",
+    workViewOnly:
+      "このスレッドの作業は、今は閲覧のみできます。新しいスレッドで話しかけてください",
     credentialUnbound:
       "接続設定が変更されたため、開始できませんでした。エージェントの管理者にお問い合わせください",
     failed:
@@ -647,6 +646,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "このエージェントを使う人に設定された制限のため、このセッションが使うツールは使えません",
     ...SLACK_THREAD_NOTICES.ja,
     ...SLACK_CODE_CHANNEL_NOTICES.ja,
+    ...SLACK_SHARED_CHANNEL_NOTICES.ja,
     taskCloseNotPermitted: "この作業を閉じる権限がありません",
     pressMismatch: "このメッセージからはその操作はできません",
     pressEarlierCard:
@@ -742,8 +742,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "このエージェントは現在オフになっているため、リクエストを処理できませんでした。",
     workspaceToolsSharedChannel:
       "他の組織と共有中、または招待中のチャンネルのため、ワークスペースに接続されたツールは使いませんでした",
-    taskChannelShared:
-      "このチャンネルは他の組織と共有中、または招待中です。この作業は、共有前に読んだ内容を知っています。その内容なしで進めるには、新しい作業を始めてください。",
     workspaceToolsRequester:
       "ゲストまたは他の組織の人が加わった依頼のため、ワークスペースに接続されたツールは使いませんでした",
     workspaceToolsUnconfirmed:
@@ -864,7 +862,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "サーバーが止まっていた間に、このスレッドをあとで確認する予定の時刻が過ぎたためスキップしました。まだ必要な場合は、もう一度依頼してください。",
     waitNotInDm:
       "DMでは、PRの動きを待ってから続けることができません。タスクとして任せると伝えれば、そのタスクが待ってから続けます。",
-    followUpCancelled: "このスレッドで予定していた確認を取り消しました。",
+    followUpCancelled: "このスレッドのリマインドをオフにしました。",
     followUpHeldQuiet:
       "7 日間このスレッドに新しい投稿がないため、リマインドを止めました。一覧には「停止中」として残っています。続けて確認するには、私を呼んでください。",
     followUpHeldSame:
@@ -895,12 +893,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineResumeInactive: "アカウントまたはその連携が無効なため再開できません",
     routineResumeUnavailable:
       "今はルーティンを再開できませんでした。しばらくしてからもう一度押してください",
-    followUpStopped: "一度だけの見直しを停止しました",
+    followUpStopped: "リマインドをオフにしました",
     followUpStopRefused:
-      "権限がないか、すでに終了しているため、停止できませんでした",
-    followUpStopUnlinked: "Slackアカウントを連携した人だけが停止できます",
+      "権限がないか、すでに終了しているため、オフにできませんでした",
+    followUpStopUnlinked: "Slackアカウントを連携した人だけがオフにできます",
     followUpStopUnavailable:
-      "今は停止できませんでした。しばらくしてからもう一度押してください",
+      "今はオフにできませんでした。しばらくしてからもう一度押してください",
     routineRunEnded: "この回は終了しました",
     routineRunStopped: "この回は停止しました",
     routineRunFailed: "この回は失敗しました",
@@ -949,6 +947,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     membersOnly: "Only members of this workspace can use this agent",
     outOfShare:
       "This session isn't shared with you, so you can't make requests in it. Ask the person who started the session to share it",
+    workViewOnly:
+      "You can only view this thread's work now. Ask in a new thread instead",
     credentialUnbound:
       "The connection settings changed, so the agent couldn't start. Contact the agent's admin",
     failed: "We couldn't process the request right now. Try again shortly",
@@ -1030,6 +1030,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "A limit set on the people who use this agent doesn't allow a tool this session uses",
     ...SLACK_THREAD_NOTICES.en,
     ...SLACK_CODE_CHANNEL_NOTICES.en,
+    ...SLACK_SHARED_CHANNEL_NOTICES.en,
     taskCloseNotPermitted: "You don't have permission to close this task",
     pressMismatch: "That request can't be made from this message",
     pressEarlierCard:
@@ -1123,8 +1124,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This agent is turned off right now, so your request could not be handled.",
     workspaceToolsSharedChannel:
       "This channel is shared with another organization or has a pending invitation to one, so tools connected to the workspace were not used",
-    taskChannelShared:
-      "This channel is shared with another organization or has a pending invitation to one. This task still knows what it read before that. To go on without it, start a new task.",
     workspaceToolsRequester:
       "A guest or someone from another organization took part in this request, so tools connected to the workspace were not used",
     workspaceToolsUnconfirmed:
@@ -1245,7 +1244,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "The time set to check this thread again passed while the server was down, so it was skipped. Ask again if it is still needed.",
     waitNotInDm:
       "I can't wait for a pull request and carry on in a DM. Ask me to run it as a task, and the task will wait and carry on.",
-    followUpCancelled: "The scheduled check of this thread was cancelled.",
+    followUpCancelled: "The reminder in this thread was turned off.",
     followUpHeldQuiet:
       'I paused the reminder because this thread had no new post for 7 days. It stays in the list as "Paused". To pick it up again, mention me.',
     followUpHeldSame:
@@ -1279,13 +1278,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Your account or its link is inactive, so you can't turn it back on",
     routineResumeUnavailable:
       "The routine couldn't be turned back on right now. Press again in a moment",
-    followUpStopped: "The one-time follow-up is stopped",
+    followUpStopped: "The reminder is turned off",
     followUpStopRefused:
-      "It wasn't stopped: it is over, or you don't have permission",
+      "It wasn't turned off: it is over, or you don't have permission",
     followUpStopUnlinked:
-      "Only someone who linked their Slack account can stop it",
+      "Only someone who linked their Slack account can turn it off",
     followUpStopUnavailable:
-      "It couldn't be stopped right now. Press again in a moment",
+      "It couldn't be turned off right now. Press again in a moment",
     routineRunEnded: "This run finished",
     routineRunStopped: "This run was stopped",
     routineRunFailed: "This run failed",
@@ -1334,6 +1333,7 @@ const NOTICE_FOR: Record<
   restricted_by_admin: "restrictedByAdmin",
   surface_ceiling: "noRight",
   surface_mismatch: "pressMismatch",
+  shared_channel_off: "sharedChannelOff",
   agent_ceiling: "noRight",
   agent_private: "noRight",
   caller_limited: "noRight",
@@ -1353,6 +1353,7 @@ const NOTICE_FOR: Record<
   // A key's refusal: no key acts on Slack, and it reads as not_found.
   private_channel_key: "outOfShare",
   cleaned_up: "outOfShare",
+  share_view_only: "workViewOnly",
   conversation_hidden: "outOfShare",
   // Member and key rules: decided on the web, never for a Slack action.
   self_protected: "noRight",
@@ -1396,24 +1397,6 @@ export type SlackNotice = {
   /** A console page the line points to: where the person links their Slack account, or the agent list. */
   link_url?: string;
 };
-
-/**
- * The words of a cut-off turn's notice when its reason has words of its own:
- * what happened, and a note under it. Undefined for a lost lease's.
- */
-export function slackCutOffWords(
-  locale: UserLocale,
-  reason: string | null | undefined,
-): { said: string; note: string } | undefined {
-  const copy = SLACK_NOTICE_MESSAGES[locale];
-  if (reason === TURN_WORKER_GONE_REASON) {
-    return { said: copy.workerGone, note: copy.workerGoneNote };
-  }
-  if (reason === TURN_STORAGE_UNAVAILABLE_REASON) {
-    return { said: copy.storageUnavailable, note: "" };
-  }
-  return undefined;
-}
 
 // A name is written by its owner: as Slack text it must not read as a mention
 // or a link.
