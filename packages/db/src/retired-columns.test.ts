@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { getTableName } from "drizzle-orm";
+import { getTableColumns, getTableName } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { agentReleaseColumns } from "./agents/live-columns.ts";
 import { agentGitHubSettingsColumns } from "./github/live-columns.ts";
@@ -11,6 +11,7 @@ import {
   providerConnections,
   providerUsage,
   sessionEventArchives,
+  sessionLinks,
 } from "./schema.ts";
 import {
   providerConnectionColumns,
@@ -28,7 +29,12 @@ afterAll(async () => {
   await client.close();
 });
 
+// No product read selects every column of a link.
+const { visibility: _visibility, ...sessionLinkColumns } =
+  getTableColumns(sessionLinks);
+
 test.each([
+  [sessionLinks, sessionLinkColumns, ["visibility"]],
   [agentGitHubSettings, agentGitHubSettingsColumns, ["push_approval"]],
   [agentReleases, agentReleaseColumns, ["note"]],
   [providerConnections, providerConnectionColumns, ["auto_mode"]],

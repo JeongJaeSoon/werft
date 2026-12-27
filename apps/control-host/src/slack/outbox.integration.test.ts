@@ -69,7 +69,6 @@ import {
   holdSlackRequestMark,
   linkedAccounts,
   memberships,
-  moveSummaryLinks,
   pendingRequests,
   pushIntents,
   pushRequests,
@@ -6043,27 +6042,21 @@ describe.each(ENGINES)("a link's posting columns on %s", (engine) => {
       )
       .sort();
 
-  // What `visibility` sent before the columns: `full` every kind, `summary`
-  // none. A moved link must send the same; each column gates its own kinds.
+  // Each column gates its own kinds.
   test.each([
     [
-      "full, as an old host's link leaves it",
+      "the columns' defaults",
       async () => {},
       ["input_notice:2", "instruction:2", "reply:1", "reply:2"],
     ],
     [
-      "summary, moved by the start pass",
-      async () => {
-        await db.update(sessionLinks).set({ visibility: "summary" });
-        expect(await moveSummaryLinks(db)).toBe(1);
-      },
-      [],
-    ],
-    [
-      // The start pass may run late or fail: a link it has not moved yet
-      // still posts nothing.
-      "summary, not moved yet",
-      () => db.update(sessionLinks).set({ visibility: "summary" }),
+      "every column off, as a link that hears of nothing",
+      () =>
+        db.update(sessionLinks).set({
+          reportMode: "none",
+          mirrorInstructions: false,
+          postPrompts: false,
+        }),
       [],
     ],
     [

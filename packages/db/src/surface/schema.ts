@@ -36,7 +36,6 @@ import {
   type ReportModeChoice,
   SESSION_LINK_REPORT_MODE_VALUES,
   SESSION_LINK_ROLE_VALUES,
-  SESSION_LINK_VISIBILITY_VALUES,
   type SessionLinkReportMode,
   SLACK_APP_KIND_VALUES,
   SLACK_APP_STATE_VALUES,
@@ -98,7 +97,7 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
-import { sqlList, textArrayLiteral } from "../schema-shared.ts";
+import { retireColumns, sqlList, textArrayLiteral } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 
 /**
@@ -1103,10 +1102,7 @@ export const sessionLinks = pgTable(
     agentId: uuid("agent_id").notNull(),
     releaseId: text("release_id").notNull(),
     role: text().$type<"primary" | "mirror">().notNull().default("primary"),
-    /**
-     * Read by hosts from before the three columns below. This release reads it
-     * only to keep a `summary` link the start pass has not moved silent.
-     */
+    /** Retired: v0.6.21 still reads it. The three columns below say it. */
     visibility: text().$type<"full" | "summary">().notNull().default("full"),
     /** Null: the binding's `report_mode`. Gates replies, failures and notices. */
     reportMode: text("report_mode").$type<SessionLinkReportMode>(),
@@ -1195,7 +1191,7 @@ export const sessionLinks = pgTable(
     ),
     check(
       "session_links_visibility_check",
-      sql`${table.visibility} IN (${sqlLiterals(SESSION_LINK_VISIBILITY_VALUES)})`,
+      sql`${table.visibility} IN ('full', 'summary')`,
     ),
     check(
       "session_links_report_mode_check",
@@ -1204,6 +1200,7 @@ export const sessionLinks = pgTable(
     check("session_links_revision_check", sql`${table.revision} >= 1`),
   ],
 );
+retireColumns(sessionLinks, "visibility");
 
 // What the `slack` role sends: a linked turn's answer, its failure or input
 // notice, and refusals. A row whose send was under way when its lease ran out
