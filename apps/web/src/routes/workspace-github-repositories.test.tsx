@@ -180,7 +180,7 @@ describe("GitHub 연결 › 에이전트가 쓰는 저장소", () => {
       cells(idle)
         .slice(1)
         .map((cell) => cell.textContent),
-    ).toEqual(["없음", "없음"]);
+    ).toEqual(["—", "없음"]);
     // The line a phone shows instead of the hidden cells.
     expect(idle?.querySelector("[data-slot=table-summary]")?.textContent).toBe(
       "없음·마지막 사용 없음",

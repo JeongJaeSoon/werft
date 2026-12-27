@@ -31,6 +31,7 @@ import {
   RowMenuLink,
   SettingsSection,
   Skeleton,
+  StatusText,
   Table,
   TableBody,
   TableCell,
@@ -658,7 +659,7 @@ function AppRow({
         </div>
       </TableCell>
       <TableCell variant="nowrap">
-        <AppStateBadge state={state} pending={pending.length} />
+        <AppStateText state={state} pending={pending.length} />
       </TableCell>
       <TableCell variant="actions">
         {/* Disconnecting lives in the page's danger zone. */}
@@ -707,7 +708,7 @@ function AppNotes({
   );
 }
 
-function AppStateBadge({
+function AppStateText({
   state,
   pending,
 }: {
@@ -717,19 +718,27 @@ function AppStateBadge({
   const { t } = useI18n();
   switch (state) {
     case "rejected":
-      return <Badge variant="red">{t("github.apps.state.rejected")}</Badge>;
+      return (
+        <StatusText status="failed">
+          {t("github.apps.state.rejected")}
+        </StatusText>
+      );
     case "short":
-      return <Badge variant="amber">{t("github.apps.state.short")}</Badge>;
+      return (
+        <StatusText status="wait">{t("github.apps.state.short")}</StatusText>
+      );
     case "pending":
       return (
-        <Badge variant="amber">
+        <StatusText status="wait">
           {t("github.apps.state.pending", { count: pending })}
-        </Badge>
+        </StatusText>
       );
     case "unknown":
-      return <Badge>{t("github.apps.state.unknown")}</Badge>;
+      return (
+        <StatusText status="idle">{t("github.apps.state.unknown")}</StatusText>
+      );
     case "ok":
-      return <Badge variant="green">{t("github.apps.state.ok")}</Badge>;
+      return <StatusText status="done">{t("github.apps.state.ok")}</StatusText>;
   }
 }
 
@@ -1156,7 +1165,7 @@ function Installations({
                     {connectedBy(installation)}
                   </TableCell>
                   <TableCell variant="nowrap">
-                    <InstallationBadge installation={installation} />
+                    <InstallationState installation={installation} />
                   </TableCell>
                   <TableCell variant="actions">
                     {installation.detail?.html_url ? (
@@ -1195,23 +1204,23 @@ function Installations({
   );
 }
 
-const INSTALLATION_BADGE = {
-  active: "green",
-  approval_pending: "amber",
-  suspended: "gray",
-  unknown: "gray",
+const INSTALLATION_DOT = {
+  active: "done",
+  approval_pending: "wait",
+  suspended: "idle",
+  unknown: "idle",
 } as const;
 
-function InstallationBadge({
+function InstallationState({
   installation,
 }: {
   readonly installation: GitHubSettingsInstallation;
 }) {
   const { t } = useI18n();
   return (
-    <Badge variant={INSTALLATION_BADGE[installation.status]}>
+    <StatusText status={INSTALLATION_DOT[installation.status]}>
       {t(`github.table.state.${installation.status}`)}
-    </Badge>
+    </StatusText>
   );
 }
 

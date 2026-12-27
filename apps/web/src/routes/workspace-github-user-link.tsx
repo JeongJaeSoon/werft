@@ -7,7 +7,6 @@ import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
 import type { GitHubSettingsResponse } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
-  Badge,
   Button,
   ConfirmDialog,
   CopyButton,
@@ -27,6 +26,7 @@ import {
   RowMenu,
   RowMenuItem,
   SettingsSection,
+  StatusText,
   Text,
 } from "@werft-ai/ui";
 import { type FormEvent, useId, useState } from "react";
@@ -158,9 +158,9 @@ export function GitHubUserLinkRow({
           ))}
         </NativeSelect>
       ) : null}
-      <Badge variant={ready ? "green" : "amber"}>
+      <StatusText status={ready ? "done" : "wait"}>
         {t(ready ? "githubUserLink.on" : "githubUserLink.setupNeeded")}
-      </Badge>
+      </StatusText>
       {oauth.client_id || oauth.callback_url ? (
         <RowMenu label={t("githubUserLink.menu")}>
           {(close) => (
