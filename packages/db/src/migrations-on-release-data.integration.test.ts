@@ -18,7 +18,7 @@ import {
   rowCounts,
   shippedIn,
 } from "./testing/release-data.ts";
-import { wayBackFromRoles } from "./testing/way-back.ts";
+import { ROLE_MIGRATIONS, wayBackFromRoles } from "./testing/way-back.ts";
 
 /**
  * The migrations since the last release, applied to the rows a database of
@@ -185,8 +185,9 @@ integration(`migrations since ${data.release} on its rows`, () => {
 
   test("the guide's SQL goes back to the roles of before, and the next upgrade gives the same rows again", async () => {
     const { url, pool } = await atRelease();
-    const undone = "_workspace_owner_team_manager";
-    const folder = migrationsWhere(({ tag }) => !tag.endsWith(undone));
+    const folder = migrationsWhere(
+      ({ tag }) => !ROLE_MIGRATIONS.some((name) => tag.endsWith(name)),
+    );
     const previous = await migrated(folder);
     const roles = async () => ({
       workspace: await pool
@@ -230,7 +231,9 @@ integration(`migrations since ${data.release} on its rows`, () => {
         })),
       );
 
-      expect((await migrateDatabase(url, quiet)).applied).toBe(1);
+      expect((await migrateDatabase(url, quiet)).applied).toBe(
+        ROLE_MIGRATIONS.length,
+      );
       expect(await roles()).toEqual(up);
     } finally {
       rmSync(folder, { recursive: true, force: true });

@@ -268,14 +268,23 @@ async function adminRowKeys(
 
 const KEEP_ONE = ["agent_admins_keep_one", "agent_admin_teams_keep_one"];
 
-/** Whether the holding team of migration 0243 is the agent's managing team. */
-async function heldAgent(tx: Database, agentId: string): Promise<boolean> {
+/** Rolls back a removal that took the agent's last live manager. */
+const noLiveManager = new TxSignal("no_live_manager");
+
+/** An agent of the holding team of migration 0243, and whether anyone live manages it; null for any other. */
+async function heldAgent(
+  tx: Database,
+  agentId: string,
+): Promise<{ managed: boolean } | null> {
   const [row] = await tx
-    .select({ holds: memberTeams.holdsUnassigned })
+    .select({
+      holds: memberTeams.holdsUnassigned,
+      managed: sql<boolean>`not ${withoutManager(tx)}`,
+    })
     .from(agents)
     .innerJoin(memberTeams, eq(memberTeams.id, agents.managingTeamId))
     .where(eq(agents.id, agentId));
-  return row?.holds === true;
+  return row?.holds === true ? { managed: row.managed } : null;
 }
 
 async function change(
@@ -298,12 +307,13 @@ async function change(
     const may = await actorMayManage(tx, actor, people, agentId);
     if (may === "no") return { outcome: "actor_inactive" };
     if (may === "no_agent") return { outcome: "not_found" };
-    // An agent of the holding team keeps an admin row; any other agent's
-    // admins are its managing team's members, and its rows may all go. Read
-    // under the agent row lock taken above, so two removals of its last two
-    // admins queue and the second is refused here rather than by the trigger
-    // at commit.
-    if (!add && (await heldAgent(tx, agentId))) {
+    // An agent of the holding team keeps an admin row, and someone live who
+    // manages it while it has one; any other agent has its managing team's
+    // managers, and its rows may all go. Read under the agent row lock taken
+    // above, so two removals of its last two admins queue and the second is
+    // refused here rather than by the trigger at commit.
+    const held = add ? null : await heldAgent(tx, agentId);
+    if (held) {
       const rows = await adminRowKeys(tx, workspaceId, agentId);
       if (rows.length === 1 && rows[0] === `${subject.kind}:${subjectId}`) {
         return { outcome: "last_admin" };
@@ -386,6 +396,13 @@ async function change(
       changed = deleted.length > 0;
     }
 
+    if (
+      changed &&
+      held?.managed === true &&
+      (await heldAgent(tx, agentId))?.managed === false
+    ) {
+      throw noLiveManager.abort();
+    }
     if (changed) {
       await writeSucceededReceipt(tx, actor.principal, {
         id: input.receiptId,
@@ -722,7 +739,10 @@ export function createPostgresAgentAdminStore(db: Database): AgentAdminStore {
     remove: (input) =>
       change(db, input, false).catch((error: unknown) => {
         const constraint = findPgError(error, "23514")?.constraint;
-        if (KEEP_ONE.includes(String(constraint))) {
+        if (
+          noLiveManager.caught(error) ||
+          KEEP_ONE.includes(String(constraint))
+        ) {
           return { outcome: "last_admin" as const };
         }
         throw error;

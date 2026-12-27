@@ -3,6 +3,12 @@ import { join } from "node:path";
 
 const root = join(import.meta.dir, "../../../..");
 
+/** The migrations the way back undoes, by the names after their times. */
+export const ROLE_MIGRATIONS = [
+  "_workspace_owner_team_manager",
+  "_agent_keeps_live_manager",
+] as const;
+
 /** The upgrade guide in each language it is written in. */
 export const UPGRADE_GUIDES = [
   "apps/docs/content/docs/run-server/self-hosting/upgrade-compose.mdx",

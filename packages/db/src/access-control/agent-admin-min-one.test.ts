@@ -15,6 +15,7 @@ import {
   agentAdminTeams,
   agents,
   memberships,
+  memberTeamMembers,
   memberTeams,
   users,
   workspaces,
@@ -95,6 +96,22 @@ describe("an agent of the holding team keeps an admin row", () => {
     await db
       .insert(memberTeams)
       .values({ id, workspaceId, name: id, holdsUnassigned });
+    return id;
+  }
+
+  const inTeam = (teamId: string, who: Caller) => ({
+    id: randomUUID(),
+    workspaceId,
+    teamId,
+    userId: idOf(who),
+  });
+
+  /** A team with a live manager. */
+  async function staffedTeam(): Promise<string> {
+    const id = await team();
+    await db
+      .insert(memberTeamMembers)
+      .values({ ...inTeam(id, await person()), role: "manager" });
     return id;
   }
 
@@ -256,7 +273,7 @@ describe("an agent of the holding team keeps an admin row", () => {
     });
     expect(await rowsOf(agentId)).toEqual({ users: [idOf(second)], teams: [] });
 
-    const teamId = await team();
+    const teamId = await staffedTeam();
     await db.insert(agentAdminTeams).values({ workspaceId, agentId, teamId });
     await client.query(
       "DELETE FROM agent_admins WHERE agent_id = $1 AND user_id = $2",
@@ -300,7 +317,7 @@ describe("an agent of the holding team keeps an admin row", () => {
     });
     expect(await rowsOf(byPerson)).toEqual({ users: [idOf(only)], teams: [] });
 
-    const teamId = await team();
+    const teamId = await staffedTeam();
     const byTeam = await agent({ teams: [teamId] });
     expect(await remove(byTeam, "team", teamId)).toEqual({
       outcome: "last_admin",
@@ -321,6 +338,67 @@ describe("an agent of the holding team keeps an admin row", () => {
       outcome: "removed",
     });
     expect(await rowsOf(byPerson)).toEqual({ users: [], teams: [teamId] });
+  });
+
+  test("who is disabled holds no place: the last live one stays, by the trigger and by the store", async () => {
+    const owner = await person("owner");
+    const store = createPostgresAgentAdminStore(db);
+    const live = await person();
+    const gone = await person("member", true);
+    const remove = (agentId: string, kind: "user" | "team", id: string) =>
+      store
+        .remove({
+          actor: { principal: owner, workspaceId, userId: idOf(owner) },
+          receiptId: randomUUID(),
+          agentId,
+          subject: { kind, id },
+        })
+        .then(({ outcome }) => outcome);
+    const sqlRemove = (agentId: string, who: Caller) =>
+      client.query(
+        "DELETE FROM agent_admins WHERE agent_id = $1 AND user_id = $2",
+        [agentId, idOf(who)],
+      );
+
+    const agentId = await agent({ users: [live, gone] });
+    await expect(sqlRemove(agentId, live)).rejects.toThrow(REFUSED);
+    expect(await remove(agentId, "user", idOf(live))).toBe("last_admin");
+    expect((await rowsOf(agentId)).users.sort()).toEqual(
+      [idOf(live), idOf(gone)].sort(),
+    );
+    // The disabled one goes, and with nobody live left the rows may move.
+    expect(await remove(agentId, "user", idOf(gone))).toBe("removed");
+    const nobody = await agent({
+      users: [gone, await person("member", true)],
+    });
+    expect(await remove(nobody, "user", idOf(gone))).toBe("removed");
+
+    // A team counts by its live managers, not by its members or its row.
+    const staffed = await team();
+    const manager = await person();
+    await db.insert(memberTeamMembers).values([
+      { ...inTeam(staffed, manager), role: "manager" },
+      { ...inTeam(staffed, live), role: "member" },
+    ]);
+    const byTeam = await agent({ teams: [staffed, await team()] });
+    await expect(
+      client.query(
+        "DELETE FROM agent_admin_teams WHERE agent_id = $1 AND team_id = $2",
+        [byTeam, staffed],
+      ),
+    ).rejects.toThrow(REFUSED);
+    expect(await remove(byTeam, "team", staffed)).toBe("last_admin");
+
+    // Where the holding team has a live manager of its own, they manage it.
+    const [row] = await db
+      .select({ team: agents.managingTeamId })
+      .from(agents)
+      .where(eq(agents.id, byTeam));
+    await db.insert(memberTeamMembers).values({
+      ...inTeam(row?.team ?? "", await person()),
+      role: "manager",
+    });
+    expect(await remove(byTeam, "team", staffed)).toBe("removed");
   });
 
   test("any other agent's admin rows may all go, in the database and through the store", async () => {
@@ -357,24 +435,29 @@ describe("an agent of the holding team keeps an admin row", () => {
     const owner = await person("owner");
     const only = await person();
     const agentId = await agent({ users: [only] });
+    // Another row is left, of someone disabled.
+    const lapsed = await agent({ users: [only, await person("member", true)] });
     await client.exec(
       "ALTER TABLE agent_admins DISABLE TRIGGER agent_admins_keep_one",
     );
     try {
-      expect(
-        await createPostgresAgentAdminStore(db).remove({
-          actor: { principal: owner, workspaceId, userId: idOf(owner) },
-          receiptId: randomUUID(),
-          agentId,
-          subject: { kind: "user", id: idOf(only) },
-        }),
-      ).toEqual({ outcome: "last_admin" });
+      for (const id of [agentId, lapsed]) {
+        expect(
+          await createPostgresAgentAdminStore(db).remove({
+            actor: { principal: owner, workspaceId, userId: idOf(owner) },
+            receiptId: randomUUID(),
+            agentId: id,
+            subject: { kind: "user", id: idOf(only) },
+          }),
+        ).toEqual({ outcome: "last_admin" });
+      }
     } finally {
       await client.exec(
         "ALTER TABLE agent_admins ENABLE TRIGGER agent_admins_keep_one",
       );
     }
     expect(await rowsOf(agentId)).toEqual({ users: [idOf(only)], teams: [] });
+    expect((await rowsOf(lapsed)).users).toContain(idOf(only));
   });
 
   test("the backfill names a live creator of an agent with no admin row, and no one else", async () => {

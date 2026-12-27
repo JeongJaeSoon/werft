@@ -310,8 +310,46 @@ CREATE CONSTRAINT TRIGGER "memberships_keep_primary_owner_delete"
   FOR EACH ROW WHEN (OLD."role" = 'admin' AND OLD."disabled_at" IS NULL)
   EXECUTE FUNCTION "primary_owner_stays_admin"();
 
+CREATE OR REPLACE FUNCTION "agent_admins_keep_one"() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW."agent_id" = OLD."agent_id" THEN
+      RETURN NULL;
+    END IF;
+  END IF;
+  -- Only a delete rides on its team's archive, and only one made in this
+  -- transaction: the archive stamps now(), the transaction's start. A row
+  -- moved to another agent is checked. Nested: OLD of agent_admins has no
+  -- team_id to read.
+  IF TG_OP = 'DELETE' AND TG_TABLE_NAME = 'agent_admin_teams' THEN
+    IF EXISTS (
+      SELECT 1 FROM "member_teams"
+      WHERE "id" = OLD."team_id" AND "archived_at" = now()
+    ) THEN
+      RETURN NULL;
+    END IF;
+  END IF;
+  -- Locked before the rows are read: two transactions taking the agent's last
+  -- two rows queue here, and the second reads the first one's commit.
+  PERFORM 1 FROM "agents" AS a
+  JOIN "member_teams" AS t ON t."id" = a."managing_team_id"
+  WHERE a."id" = OLD."agent_id" AND a."deleted_at" IS NULL
+    AND t."holds_unassigned"
+  FOR NO KEY UPDATE OF a;
+  IF FOUND AND NOT EXISTS (
+    SELECT 1 FROM "agent_admins" WHERE "agent_id" = OLD."agent_id"
+  ) AND NOT EXISTS (
+    SELECT 1 FROM "agent_admin_teams" WHERE "agent_id" = OLD."agent_id"
+  ) THEN
+    RAISE EXCEPTION 'agent % would be left with no admin', OLD."agent_id"
+      USING ERRCODE = 'check_violation', CONSTRAINT = TG_NAME;
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
 DELETE FROM drizzle.__drizzle_migrations
-  WHERE created_at IN (1798327706000);
+  WHERE created_at IN (1798327706000, 1798333161000);
 COMMIT;
 ```
 

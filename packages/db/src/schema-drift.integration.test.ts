@@ -77,7 +77,7 @@ const HAND_WRITTEN = [
   "constraint users.users_keep_primary_owner TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint workspaces.workspaces_primary_owner_is_admin TRIGGER DEFERRABLE INITIALLY DEFERRED",
   // An agent of the holding team keeps at least one admin row; checked at commit.
-  "function agent_admins_keep_one() trigger language plpgsql volatility=v parallel=u body md5 0d2806b4d4b8294bc58d89407d98b3c2",
+  "function agent_admins_keep_one() trigger language plpgsql volatility=v parallel=u body md5 2db74d5cca130da7620bc361e5ab222f",
   // The workspace's own Slack app is no agent's identity.
   "function agent_identities_refuse_system_app() trigger language plpgsql volatility=v parallel=u body md5 3e76c7b5c2e0737902a4253dbdaabb59",
   // 0137, 0139, 0255: agent versions, releases and their audit rows are

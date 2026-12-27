@@ -6,10 +6,12 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import { readCatalog } from "./schema-drift.ts";
-import { migrationsThrough } from "./testing/migrations-through.ts";
-import { UPGRADE_GUIDES, wayBackFromRoles } from "./testing/way-back.ts";
-
-const MIGRATION = "20261226232826_workspace_owner_team_manager";
+import { migrationsWhere } from "./testing/migrations-through.ts";
+import {
+  ROLE_MIGRATIONS,
+  UPGRADE_GUIDES,
+  wayBackFromRoles,
+} from "./testing/way-back.ts";
 
 // The previous release's answer to who manages an agent, whichever names the
 // database holds.
@@ -62,7 +64,9 @@ type Who = (typeof PEOPLE)[number];
 
 /** A database as the previous release leaves it, with each kind of person. */
 async function before() {
-  const folder = migrationsThrough(MIGRATION, { exclusive: true });
+  const folder = migrationsWhere(
+    ({ tag }) => !ROLE_MIGRATIONS.some((name) => tag.endsWith(name)),
+  );
   folders.push(folder);
   const client = new PGlite();
   opened.push(client);
