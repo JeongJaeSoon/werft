@@ -58,6 +58,13 @@ const RESULT = {
 
 type CloseResult = AdminClosePullRequestsResponse["pull_requests"][number];
 
+/**
+ * Left open as the session was no longer frozen: the server says of no other
+ * whether to try again. One older than both fields sends no address either.
+ */
+const leftByRelease = ({ state, retryable, url }: CloseResult) =>
+  state === "open" && retryable === undefined && url !== undefined;
+
 type Asking =
   | { readonly kind: "end"; readonly session: FrozenSession }
   | { readonly kind: "close"; readonly session: FrozenSession };
@@ -315,7 +322,9 @@ function ActDialog({
     onSettled: onDone,
   });
   const busy = stop.isPending || close.isPending;
-  const again = results?.some((pull) => pull.emergency_stopped)
+  const again = results?.some(
+    (pull) => pull.emergency_stopped || leftByRelease(pull),
+  )
     ? []
     : (results ?? []).flatMap(({ state, retryable, url }) =>
         state === "open" && retryable && url ? [url] : [],
@@ -459,6 +468,9 @@ function CloseResults({
       {results.length === 0 ? t("members.frozen.result.none") : null}
       {stopped ? (
         <span className="block">{t("members.frozen.stopped")}</span>
+      ) : null}
+      {results.some(leftByRelease) ? (
+        <span className="block">{t("members.frozen.released")}</span>
       ) : null}
       {results.map((pull) => (
         <span key={pull.url ?? pull.number} className="block">

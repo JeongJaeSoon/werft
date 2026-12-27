@@ -88,6 +88,8 @@ export const membersKo = {
   "members.frozen.result.none": "닫을 pull request가 없습니다.",
   "members.frozen.stopped":
     "긴급 정지 중이라 여기서는 PR을 닫을 수 없습니다. GitHub에서 직접 닫을 수 있습니다.",
+  "members.frozen.released":
+    "PR을 닫는 동안 얼린 세션이 풀려서 나머지 PR은 닫지 않았습니다.",
   "members.frozen.newTab": "(새 탭에서 열림)",
   "members.frozen.done": "확인",
   "members.disabled": "{name} 계정을 비활성화했습니다.",
@@ -268,6 +270,8 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.frozen.result.none": "There was no pull request to close.",
   "members.frozen.stopped":
     "Pull requests can't be closed here during an emergency stop. You can close them on GitHub.",
+  "members.frozen.released":
+    "The frozen session was released while its PRs were being closed, so the rest were not closed.",
   "members.frozen.newTab": "(opens in a new tab)",
   "members.frozen.done": "OK",
   "members.disabled": "{name} is disabled.",
@@ -448,6 +452,8 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.frozen.result.none": "クローズする pull request はありません。",
   "members.frozen.stopped":
     "緊急停止中のため、ここでは PR をクローズできません。GitHub で直接クローズできます。",
+  "members.frozen.released":
+    "PR をクローズしている間にセッションの凍結が解除されたため、残りの PR はクローズしていません。",
   "members.frozen.newTab": "(新しいタブで開きます)",
   "members.frozen.done": "OK",
   "members.disabled": "{name}のアカウントを無効化しました。",
