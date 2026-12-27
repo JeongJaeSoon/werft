@@ -969,8 +969,8 @@ describe("에이전트 상세 탭", () => {
       const user = await setupUser();
       await user.click(screen.getByRole("tab", { name: "권한" }));
       expect(
-        (await screen.findByRole("radio", { name: text })).getAttribute(
-          "aria-checked",
+        (await screen.findByRole("button", { name: text })).getAttribute(
+          "aria-pressed",
         ),
       ).toBe("true");
     },

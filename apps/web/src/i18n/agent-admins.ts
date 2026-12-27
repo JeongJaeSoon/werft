@@ -21,6 +21,7 @@ export const agentAdminsKo = {
     "관리자로 받은 이 에이전트의 관리 권한이 없어집니다. 다시 관리자로 추가하면 돌아옵니다.",
   "agentAdmins.removeSelfConsequence":
     "나 자신을 빼면 관리 권한을 잃습니다. 내가 속한 팀이 관리자가 아니면 이 에이전트를 더 바꿀 수 없고, 나를 다시 추가할 수도 없습니다.",
+  "agentAdmins.add": "관리자 추가",
   "agentAdmins.pick": "관리자로 추가할 사람이나 팀",
   "agentAdmins.pickPlaceholder": "이름·이메일·팀 이름으로 찾기",
   "agentAdmins.pickPeoplePlaceholder": "이름·이메일로 찾기",
@@ -43,6 +44,7 @@ export const agentAdminsKo = {
   "agentAdmins.mine.truncated": "처음 {count}개만 보입니다.",
 
   "managingTeam.title": "담당 팀",
+  "managingTeam.andUsers": "담당 팀과 쓸 수 있는 사람",
   "managingTeam.intro":
     "담당 팀 구성원 모두가 이 에이전트를 관리합니다. 담당 팀은 늘 하나이고 바꿀 수만 있으며, 활성 구성원이 한 명 이상 있어야 합니다.",
   "managingTeam.noActiveMember":
@@ -109,6 +111,7 @@ export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
     "They lose the permission granted by this admin assignment to manage the agent. Adding them again restores that permission.",
   "agentAdmins.removeSelfConsequence":
     "Removing yourself takes away your admin rights. Unless a team you are in is an admin, you can no longer change this agent or add yourself back.",
+  "agentAdmins.add": "Add admin",
   "agentAdmins.pick": "Person or team to add as admin",
   "agentAdmins.pickPlaceholder": "Search by name, email or team",
   "agentAdmins.pickPeoplePlaceholder": "Search by name or email",
@@ -131,6 +134,7 @@ export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
   "agentAdmins.mine.truncated": "Showing the first {count}.",
 
   "managingTeam.title": "Responsible team",
+  "managingTeam.andUsers": "Responsible team and who can use it",
   "managingTeam.intro":
     "Every member of the responsible team manages this agent. An agent always has one responsible team, which can be changed but not cleared, and that team must keep at least one active member.",
   "managingTeam.noActiveMember":
@@ -196,6 +200,7 @@ export const agentAdminsJa: Record<keyof typeof agentAdminsKo, string> = {
     "管理者として持っていた、このエージェントを管理する権限がなくなります。再び追加すると元に戻ります。",
   "agentAdmins.removeSelfConsequence":
     "自分を外すと、管理者権限がなくなります。所属チームが管理者でない限り、このエージェントを変更することも、自分を再追加することもできなくなります。",
+  "agentAdmins.add": "管理者を追加",
   "agentAdmins.pick": "管理者に追加する人またはチーム",
   "agentAdmins.pickPlaceholder": "名前・メール・チーム名で検索",
   "agentAdmins.pickPeoplePlaceholder": "名前・メールで検索",
@@ -218,6 +223,7 @@ export const agentAdminsJa: Record<keyof typeof agentAdminsKo, string> = {
     "管理者に指定されているエージェントはまだありません。",
   "agentAdmins.mine.truncated": "最初の {count}件を表示しています。",
   "managingTeam.title": "担当チーム",
+  "managingTeam.andUsers": "担当チームと使える人",
   "managingTeam.intro":
     "担当チームのメンバー全員がこのエージェントを管理します。担当チームは常に1つで、変更のみでき、有効なメンバーが1人以上必要です。",
   "managingTeam.noActiveMember":
