@@ -261,7 +261,12 @@ describe("워크스페이스 설정", () => {
           .getAllByRole("switch")
           .map((toggle) => named.findIndex((one) => one === toggle)),
       ).toEqual([0, 1, 2, 3]);
-      expect(screen.queryAllByText(/게스트/)).toHaveLength(0);
+      // What the search leaves out; nothing here lets a guest use an agent.
+      expect(
+        screen.queryAllByText(/게스트/).map((said) => said.textContent),
+      ).toEqual([
+        "끄면 모든 에이전트가 자기가 들어간 채널만 읽습니다. 다른 회사와 공유한 채널, 게스트의 글, 에이전트를 꺼 둔 채널은 켜도 찾지 않습니다.",
+      ]);
     },
   );
 
