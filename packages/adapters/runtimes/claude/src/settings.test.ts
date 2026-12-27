@@ -124,7 +124,7 @@ describe("settings files", () => {
       kinds(PLATFORM_AUTO_MODE.soft_deny.find(isPersonal)),
     );
     expect(rule).toContain("any place other people can read");
-    // Having been asked to lifts it here no more than it does on GitHub.
+    // One rule for every service, as the one for GitHub is worded.
     expect(rule).not.toMatch(/unless|asked/);
     expect(rule).not.toMatch(/`|GitHub|Slack|mcp__/);
   });
