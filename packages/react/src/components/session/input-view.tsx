@@ -1,4 +1,4 @@
-import type { PendingRequest } from "@werft-ai/contracts";
+import { type PendingRequest, WORKSPACE_ROOT } from "@werft-ai/contracts";
 import { CodeBlock, KeyValueList } from "@werft-ai/ui";
 import type { JSX } from "react";
 
@@ -11,7 +11,26 @@ export interface InputViewNames {
   readonly tool: string;
   readonly change: string;
   readonly reason: string;
+  /** The folder the call was made in; without it no such row shows. */
+  readonly folder?:
+    | {
+        readonly label: string;
+        /** Words the workspace's own top folder. */
+        readonly root: string;
+        /** Words a place outside the workspace. */
+        readonly outside: string;
+      }
+    | undefined;
 }
+
+type FolderNames = NonNullable<InputViewNames["folder"]>;
+
+const folderText = (folder: string | null, names: FolderNames) =>
+  folder === null
+    ? names.outside
+    : folder === WORKSPACE_ROOT
+      ? names.root
+      : folder;
 
 /**
  * A tool request's input: its values by name, then the raw input, because the
@@ -28,6 +47,7 @@ export function InputView({
   readonly rawLabel?: string;
 }): JSX.Element {
   const details = request.summary?.details ?? [];
+  const folder = request.summary?.folder;
   const raw = (
     <CodeBlock className="max-h-60 overflow-y-auto">
       {inputText(request.input, request.tool)}
@@ -49,6 +69,19 @@ export function InputView({
                 request.tool
               ),
           },
+          ...(folder === undefined || names.folder === undefined
+            ? []
+            : [
+                {
+                  id: "folder",
+                  label: names.folder.label,
+                  value: (
+                    <span className="[overflow-wrap:anywhere]">
+                      {folderText(folder, names.folder)}
+                    </span>
+                  ),
+                },
+              ]),
           ...details.map(({ name, value }) => ({
             id: name,
             label: names[name],

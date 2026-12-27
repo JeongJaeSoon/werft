@@ -47,7 +47,7 @@ import {
   servedMcpTools,
   type ToolDecisionObserver,
 } from "@werft-ai/runtime-core";
-import { holdsUnseen } from "@werft-ai/system";
+import { holdsUnseen, redactValue } from "@werft-ai/system";
 
 import type { ClaudeRuntimeConfig, RuntimeProfile } from "./config.ts";
 import type {
@@ -741,6 +741,9 @@ class ClaudeContractRun implements AgentRun {
       inputHash,
       askedAt,
       ...view,
+      ...(view.kind === "permission" && request.folder !== undefined
+        ? { folder: redactValue(request.folder) }
+        : {}),
       ...(view.kind === "permission" && shown.length > 0
         ? { rememberOffer: shown }
         : {}),

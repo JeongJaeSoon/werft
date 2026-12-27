@@ -276,7 +276,7 @@ describe("what the egress proxy refused", () => {
       );
     if (!credential) throw new Error("no egress report credential");
     const report = (
-      reason: EgressDenialReason | undefined,
+      reason: Exclude<EgressDenialReason, "not_listed"> | undefined,
       tokenHash = credential.tokenHash,
     ) =>
       recordEgressDenial(db, {

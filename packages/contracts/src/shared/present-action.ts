@@ -49,6 +49,11 @@ export interface ToolRequestContext {
   readonly repository?: string | undefined;
   /** The name of the agent a tool writes to. */
   readonly agent?: string | undefined;
+  /**
+   * The folder the call was made in, as the worker sent it (`folder` of a
+   * permission request); absent when an older worker did not say.
+   */
+  readonly folder?: string | null | undefined;
 }
 
 /**
@@ -119,11 +124,16 @@ export interface ToolRequestDetail {
  * the content without opening the raw input.
  * `details`: named values in the order a surface lists them; a value the
  * request does not carry has no entry, and with none the field is left out.
+ * `folder`: where in the session's workspace a tool that depends on it was
+ * called, listed before `details`: a path ending in "/", `WORKSPACE_ROOT` for
+ * the workspace itself, null for a place outside it. Left out for any other
+ * tool and when the worker did not say.
  */
 export interface ToolRequestPresentation {
   readonly verb: ToolVerbMessage;
   readonly target: string | null;
   readonly excerpt: string | null;
+  readonly folder?: string | null | undefined;
   readonly details?: ToolRequestDetail[] | undefined;
 }
 
@@ -285,6 +295,43 @@ function detailsOf(tool: string, input: unknown): ToolRequestDetail[] {
   );
 }
 
+/** The workspace's own top folder, as a worker and the API name it. */
+export const WORKSPACE_ROOT = ".";
+
+/**
+ * Whether what the call does depends on the folder it is made in. A file tool
+ * given a whole path does not: a folder beside that path would only mislead.
+ */
+function dependsOnFolder(tool: string, input: unknown): boolean {
+  switch (tool) {
+    case "Bash":
+    case "Monitor":
+      return true;
+    case "Glob":
+    case "Grep":
+      return !field(input, "path")?.startsWith("/");
+    case "Edit":
+    case "MultiEdit":
+    case "Read":
+    case "Write":
+      return field(input, "file_path")?.startsWith("/") === false;
+    case "NotebookEdit":
+      return field(input, "notebook_path")?.startsWith("/") === false;
+    default:
+      return false;
+  }
+}
+
+/** A folder on one line, with what a person would not see spelled out. */
+function shownFolder(folder: string): string {
+  if (folder === WORKSPACE_ROOT) return folder;
+  const seen = folder.replace(
+    /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,
+    (char) => `\\u{${char.codePointAt(0)?.toString(16)}}`,
+  );
+  return clip(`${seen}/`, TARGET_MAX);
+}
+
 /**
  * The plain-words line a card shows over a tool's raw input: what the tool
  * does and what it does it to, with the named values under it. It helps a person decide; the raw input
@@ -297,7 +344,14 @@ export function presentPendingRequest(
 ): ToolRequestPresentation {
   const presented = lineOf(tool, input, context);
   const details = detailsOf(tool, input);
-  return details.length === 0 ? presented : { ...presented, details };
+  const { folder } = context;
+  return {
+    ...presented,
+    ...(folder === undefined || !dependsOnFolder(tool, input)
+      ? {}
+      : { folder: folder === null ? null : shownFolder(folder) }),
+    ...(details.length === 0 ? {} : { details }),
+  };
 }
 
 function lineOf(

@@ -17,6 +17,7 @@ import {
   type RuntimeEvent,
   type TurnEnded,
 } from "@werft-ai/runtime-core";
+import { fakeSecrets } from "@werft-ai/testkit/secret-shapes";
 
 import {
   ClaudeAgentRuntime,
@@ -552,6 +553,40 @@ describe("claudeContractRun", () => {
     expect(requestOf((await collect(events, 1))[0])).not.toHaveProperty(
       "refusedBefore",
     );
+    script.end();
+  });
+
+  test("tells the host the folder of the call with a secret in its name masked, and nothing when it is unknown", async () => {
+    const script = scriptedDriver();
+    let onPermission: RuntimeHooks["onPermission"] | undefined;
+    const run = claudeContractRun((hooks) => {
+      onPermission = hooks.onPermission;
+      return script.start(hooks);
+    });
+    const events = run.events()[Symbol.asyncIterator]();
+    const [secret] = fakeSecrets();
+    if (secret === undefined) throw new Error("no fake secret");
+    const askedIn = async (id: string, folder?: string | null) => {
+      script.push(toolUseFrame(id));
+      void onPermission?.({
+        input: { command: "ls" },
+        requestId: id,
+        signal: new AbortController().signal,
+        tool: "Bash",
+        toolUseId: id,
+        ...(folder === undefined ? {} : { folder }),
+      });
+      return requestOf((await collect(events, 3))[2]);
+    };
+    expect(await askedIn("toolu_a", "payments")).toHaveProperty(
+      "folder",
+      "payments",
+    );
+    expect(await askedIn("toolu_b", null)).toHaveProperty("folder", null);
+    expect(await askedIn("toolu_c")).not.toHaveProperty("folder");
+    const masked = await askedIn("toolu_d", `keys/${secret.value}`);
+    expect(masked).toHaveProperty("folder", expect.stringContaining("keys/"));
+    expect(JSON.stringify(masked)).not.toContain(secret.value);
     script.end();
   });
 

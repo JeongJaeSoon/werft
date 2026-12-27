@@ -13359,6 +13359,8 @@ export interface components {
                     };
                     target: string | null;
                     excerpt: string | null;
+                    /** @description The folder a command or a search was called in, or a file tool given a path that is not whole: a path within the session's workspace ending in `/`, `.` for the workspace itself, and null for a place outside it. Absent for any other tool, and when the worker did not say. */
+                    folder?: string | null;
                     /** @description Named values of the request, in the order to list them: `change` is the file the tool writes, `branch` the branch a push goes to and `reason` the first line of what the agent wrote about a command. A value the request does not carry has no entry. Absent when there is none. */
                     details?: {
                         /** @enum {string} */
@@ -13471,6 +13473,8 @@ export interface components {
                     };
                     target: string | null;
                     excerpt: string | null;
+                    /** @description The folder a command or a search was called in, or a file tool given a path that is not whole: a path within the session's workspace ending in `/`, `.` for the workspace itself, and null for a place outside it. Absent for any other tool, and when the worker did not say. */
+                    folder?: string | null;
                     /** @description Named values of the request, in the order to list them: `change` is the file the tool writes, `branch` the branch a push goes to and `reason` the first line of what the agent wrote about a command. A value the request does not carry has no entry. Absent when there is none. */
                     details?: {
                         /** @enum {string} */
@@ -13594,6 +13598,8 @@ export interface components {
                         };
                         target: string | null;
                         excerpt: string | null;
+                        /** @description The folder a command or a search was called in, or a file tool given a path that is not whole: a path within the session's workspace ending in `/`, `.` for the workspace itself, and null for a place outside it. Absent for any other tool, and when the worker did not say. */
+                        folder?: string | null;
                         /** @description Named values of the request, in the order to list them: `change` is the file the tool writes, `branch` the branch a push goes to and `reason` the first line of what the agent wrote about a command. A value the request does not carry has no entry. Absent when there is none. */
                         details?: {
                             /** @enum {string} */

@@ -422,6 +422,35 @@ test("the third refusal in a row reaches canUseTool as the denial limit's ask, w
   ]);
 }, 120_000);
 
+test("a person is told the folder the engine's shell stands in, whether the refusal or the denial limit asks", async () => {
+  const flagged = (id: string, command: string): Call[] => [
+    { id, name: "Bash", input: { command }, verdict: "flagged" },
+  ];
+  const { asked } = await runAuto(
+    [
+      flagged("top", "hostname"),
+      [
+        {
+          id: "move",
+          name: "Bash",
+          input: { command: "mkdir -p payments && cd payments" },
+        },
+      ],
+      flagged("one", "hostname -s"),
+      flagged("two", "hostname -f"),
+      flagged("three", "hostname -d"),
+    ],
+    () => ({ behavior: "deny", message: "no" }),
+  );
+
+  expect(asked.map(({ toolUseId, folder }) => [toolUseId, folder])).toEqual([
+    ["toolu_top", "."],
+    ["toolu_one", "payments"],
+    ["toolu_two", "payments"],
+    ["toolu_three", "payments"],
+  ]);
+}, 120_000);
+
 /**
  * The engine with one extra PermissionDenied hook beside the adapter's, as
  * the pinned SDK runs it: what it waits on and what it does past its

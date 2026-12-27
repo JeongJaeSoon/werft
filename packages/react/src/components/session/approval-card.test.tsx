@@ -404,6 +404,46 @@ describe("ApprovalCard", () => {
     expect(view.container.querySelector("pre")).not.toBeNull();
   });
 
+  test.each([
+    ["payments/", ["Folder", "payments/"]],
+    [".", ["Folder", "Top"]],
+    [null, ["Folder", "Outside"]],
+    [undefined, []],
+  ])("the input view names the folder %p before the values", (folder, row) => {
+    const view = render(
+      <ApprovalCard
+        request={{
+          ...REQUEST,
+          summary: {
+            verb: { key: "action.tool.runCommand" },
+            target: "git push",
+            excerpt: null,
+            ...(folder === undefined ? {} : { folder }),
+            details: [{ name: "reason", value: "Push the fix" }],
+          },
+        }}
+        messages={{
+          ...MESSAGES,
+          inputNames: {
+            ...MESSAGES.inputNames,
+            folder: { label: "Folder", root: "Top", outside: "Outside" },
+          },
+        }}
+        onAllow={() => {}}
+        onDeny={() => {}}
+        now={NOW}
+      />,
+    );
+    const list = view.container.querySelector("dl") as HTMLElement;
+    expect(Array.from(list.children).map((cell) => cell.textContent)).toEqual([
+      "Tool",
+      "Bash",
+      ...row,
+      "Why",
+      "Push the fix",
+    ]);
+  });
+
   test("a request without named values keeps the raw input beside its tool", () => {
     const view = render(
       <ApprovalCard

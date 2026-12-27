@@ -62,6 +62,8 @@ export type PermissionRequest = {
   signal: AbortSignal;
   tool: string;
   toolUseId: string;
+  /** Where the call was made (`workingFolder`); absent when it is unknown. */
+  folder?: string | null;
   /**
    * The allow rules the engine proposed that the run may offer to keep for
    * the session, already filtered; empty when there are none.

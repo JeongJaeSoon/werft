@@ -1079,6 +1079,58 @@ describe("PendingRequestRegistry", () => {
     expect(harness.registry.takesTimedPark).toBe(false);
   });
 
+  test("sends the folder the run named, a place outside the workspace too, and nothing when it named none", async () => {
+    const harness = registry();
+    for (const [id, folder] of [
+      ["req-in", { folder: "payments" }],
+      ["req-out", { folder: null }],
+      ["req-unknown", {}],
+    ] as const) {
+      void harness.ask({ ...permission(id), ...folder } as ApprovalRequested);
+      await harness.idFor(id);
+    }
+    const input = { command: "ls" };
+    expect(harness.gateway.registered().map((r) => r.request)).toEqual([
+      { kind: "permission", tool: "Bash", input, folder: "payments" },
+      { kind: "permission", tool: "Bash", input, folder: null },
+      { kind: "permission", tool: "Bash", input },
+    ]);
+  });
+
+  test("a server older than folder refuses it: asked again without, never sent again, and timed_park is kept", async () => {
+    const gateway = new FakeWorkerGateway();
+    const register = gateway.registerPending.bind(gateway);
+    const bodies: RegisterPendingRequest[] = [];
+    gateway.registerPending = async (request) => {
+      bodies.push(request);
+      if ("folder" in request.request) {
+        throw new WorkerGatewayRequestError(
+          400,
+          "BAD_REQUEST",
+          "Unrecognized key: folder",
+          false,
+        );
+      }
+      return register(request);
+    };
+    const harness = registry({ gateway });
+    for (const id of ["req-old-1", "req-old-2"]) {
+      void harness.ask({
+        ...permission(id),
+        folder: "payments",
+      } as ApprovalRequested);
+      await harness.idFor(id);
+    }
+    expect(
+      bodies.map((body) => ["folder" in body.request, body.timed_park]),
+    ).toEqual([
+      [true, true],
+      [false, true],
+      [false, true],
+    ]);
+    expect(harness.registry.takesTimedPark).toBe(true);
+  });
+
   test("gives up on a request the gateway never registered after its own timeout", async () => {
     const gateway = new FakeWorkerGateway();
     gateway.registerPending = () => new Promise(() => {});

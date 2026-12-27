@@ -166,7 +166,12 @@ export type PendingRequestOutcome =
  * repository's catalog name, or the agent written to. The input carries an id
  * at most.
  */
-export type ToolSummaryContext = { repository?: string; agent?: string };
+export type ToolSummaryContext = {
+  repository?: string;
+  agent?: string;
+  /** Null: outside the session's workspace. */
+  folder?: string | null;
+};
 
 /** A request a person can still settle, as a card asks it. */
 export type AskedRequest =
