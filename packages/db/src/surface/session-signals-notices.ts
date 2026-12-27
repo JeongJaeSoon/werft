@@ -38,6 +38,15 @@ export async function withoutClosedSession<
   return opens ? row : { ...row, body };
 }
 
+/** Claimed rows as they go out now, in the order they were written. */
+export async function asTheyGoOut<
+  T extends Parameters<typeof withoutClosedSession>[1] & { seq: number },
+>(db: Database, rows: readonly T[]): Promise<T[]> {
+  const going: T[] = [];
+  for (const row of rows) going.push(await withoutClosedSession(db, row));
+  return going.sort((a, b) => a.seq - b.seq);
+}
+
 /**
  * The direct message to every admin of the session's agent that much was
  * refused or masked in one of its sessions. The session, and so the link to

@@ -229,6 +229,7 @@ import {
   PUBLIC_PACKAGE_REGISTRIES,
 } from "./package-registries.ts";
 import {
+  allowCheckInputOf,
   pendingControlResponseOf,
   pollPendingControl,
   quietAnswer,
@@ -1558,15 +1559,9 @@ export function createWorkerGateway(
   ): Promise<AllowCheckResponse> {
     const fence = requireScope(principal, request);
     const read = () =>
-      requirePending().sessionAllowAtomic({
-        fence,
-        grantRequestId: request.request_id,
-        turnId: request.turn_id,
-        allow: request.allow,
-        inputHash: request.input_hash,
-        ...(request.folder === undefined ? {} : { folder: request.folder }),
-        ...(olderWorker ? { olderWorker: true as const } : {}),
-      });
+      requirePending().sessionAllowAtomic(
+        allowCheckInputOf(fence, request, olderWorker),
+      );
     const limited = (dimension: CallerLimitDimension): AllowCheckResponse => ({
       allowed: false,
       caller_limited: { dimension, message: callerLimitedMessage(dimension) },
