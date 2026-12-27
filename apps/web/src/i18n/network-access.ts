@@ -21,13 +21,6 @@ export const networkAccessKo = {
     '고른 묶음의 주소가 "저장 전" 줄로 표에 들어옵니다. 줄을 고치거나 뺀 뒤 [저장]을 눌러야 열립니다. 저장한 줄은 손으로 넣은 줄과 같고, 묶음이 다음 판에서 바뀌어도 따라 바뀌지 않습니다.',
   "networkAccess.preset.sets": "묶음",
   "networkAccess.preset.submit": "표에 넣기",
-  "networkAccess.preset.npm": "npm 패키지 내려받기(읽기만).",
-  "networkAccess.preset.pypi": "pip 패키지 목록과 파일 내려받기(읽기만).",
-  "networkAccess.preset.go": "Go 모듈 프록시와 체크섬 DB(읽기만).",
-  "networkAccess.preset.crates":
-    "Cargo 색인과 crate 내려받기(읽기만). 새 버전을 기다리는 기간이 적용되지 않습니다.",
-  "networkAccess.preset.maven":
-    "Maven Central 내려받기(읽기만). 새 버전을 기다리는 기간이 적용되지 않습니다.",
   "networkAccess.preset.github_content":
     "GitHub 소스 압축본과 raw 파일, 릴리스 첨부 내려받기(읽기만). 새 버전을 기다리는 기간이 적용되지 않습니다.",
   "networkAccess.pending.title": "저장 전 줄",
@@ -113,11 +106,9 @@ export const networkAccessKo = {
     "Werft CA를 믿지 않는 도구의 HTTPS 요청은 실패합니다.",
   "publicWebRead.confirm.shell":
     "WebFetch뿐 아니라 세션 안의 curl 같은 프로그램에도 같이 열립니다.",
-  "publicWebRead.confirm.packageAge":
-    "패키지도 공개 웹에서 바로 받을 수 있어, 새로 나온 패키지를 거르는 나이 검사를 거치지 않을 수 있습니다.",
   "publicWebRead.confirm.submit": "켜기",
   "newAgentPackages.description":
-    "공개 npm·RubyGems·Go·PyPI 레지스트리는 허용 주소 표와 따로, 에이전트마다 켜고 끕니다.",
+    "공개 npm·RubyGems·Go·PyPI·crates.io·Maven Central 레지스트리는 허용 주소 표와 따로, 에이전트마다 켜고 끕니다.",
   "newAgentPackages.label": "새 에이전트가 공개 레지스트리에서 받기",
   "newAgentPackages.note":
     "앞으로 만드는 에이전트의 기본값입니다. 이미 있는 에이전트는 그대로이고, 에이전트의 설정에서 바꿉니다.",
@@ -411,15 +402,6 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "The addresses of the sets you pick come into the table as unsaved rows. Fix or drop rows, then select Save to open them. A saved row is the same as one you typed in, and it does not change when a later release changes the set.",
   "networkAccess.preset.sets": "Sets",
   "networkAccess.preset.submit": "Add to the table",
-  "networkAccess.preset.npm": "npm package downloads (read only).",
-  "networkAccess.preset.pypi":
-    "pip package index and file downloads (read only).",
-  "networkAccess.preset.go":
-    "Go module proxy and checksum database (read only).",
-  "networkAccess.preset.crates":
-    "Cargo index and crate downloads (read only). The wait for new versions does not apply.",
-  "networkAccess.preset.maven":
-    "Maven Central downloads (read only). The wait for new versions does not apply.",
   "networkAccess.preset.github_content":
     "GitHub source archives, raw files and release assets (read only). The wait for new versions does not apply.",
   "networkAccess.pending.title": "Unsaved rows",
@@ -507,11 +489,9 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "HTTPS requests from tools that do not trust the Werft CA will fail.",
   "publicWebRead.confirm.shell":
     "It opens for programs such as curl inside a session, not only for WebFetch.",
-  "publicWebRead.confirm.packageAge":
-    "Packages can also be fetched straight from the public web, so they may skip the age check that holds back newly published packages.",
   "publicWebRead.confirm.submit": "Turn on",
   "newAgentPackages.description":
-    "The public npm, RubyGems, Go and PyPI registries are turned on and off per agent, apart from the table of allowed addresses.",
+    "The public npm, RubyGems, Go, PyPI, crates.io and Maven Central registries are turned on and off per agent, apart from the table of allowed addresses.",
   "newAgentPackages.label": "New agents fetch from public registries",
   "newAgentPackages.note":
     "The default for agents made from now on. Existing agents stay as they are; change them in each agent's settings.",
@@ -806,16 +786,6 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "選んだセットのアドレスが「未保存」の行として表に入ります。行を直すか外してから［保存］を押すと開きます。保存した行は手で入れた行と同じで、次のリリースでセットが変わっても変わりません。",
   "networkAccess.preset.sets": "セット",
   "networkAccess.preset.submit": "表に入れる",
-  "networkAccess.preset.npm":
-    "npm パッケージのダウンロードです（読み取りのみ）。",
-  "networkAccess.preset.pypi":
-    "pip のパッケージ一覧とファイルのダウンロードです（読み取りのみ）。",
-  "networkAccess.preset.go":
-    "Go モジュールプロキシとチェックサムデータベースです（読み取りのみ）。",
-  "networkAccess.preset.crates":
-    "Cargo のインデックスと crate のダウンロードです（読み取りのみ）。新しい版を待つ期間は適用されません。",
-  "networkAccess.preset.maven":
-    "Maven Central のダウンロードです（読み取りのみ）。新しい版を待つ期間は適用されません。",
   "networkAccess.preset.github_content":
     "GitHub のソースアーカイブ、raw ファイル、リリース添付のダウンロードです（読み取りのみ）。新しい版を待つ期間は適用されません。",
   "networkAccess.pending.title": "未保存の行",
@@ -905,11 +875,9 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "Werft CA を信頼しないツールの HTTPS リクエストは失敗します。",
   "publicWebRead.confirm.shell":
     "WebFetch だけでなく、セッション内の curl などのプログラムにも開きます。",
-  "publicWebRead.confirm.packageAge":
-    "パッケージも公開 Web から直接取得できるため、公開されたばかりのパッケージを除く公開経過時間の確認を通らないことがあります。",
   "publicWebRead.confirm.submit": "オンにする",
   "newAgentPackages.description":
-    "公開の npm・RubyGems・Go・PyPI レジストリは、許可アドレスの表とは別に、エージェントごとにオン・オフします。",
+    "公開の npm・RubyGems・Go・PyPI・crates.io・Maven Central レジストリは、許可アドレスの表とは別に、エージェントごとにオン・オフします。",
   "newAgentPackages.label": "新しいエージェントが公開レジストリから取得",
   "newAgentPackages.note":
     "これから作るエージェントの既定値です。既存のエージェントは変わらず、各エージェントの設定で変更します。",

@@ -4,6 +4,7 @@ import * as schema from "@werft-ai/db";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import {
+  egressCredentialHosts,
   egressCredentialRoute,
   egressCredentialRoutesOf,
   egressModelEndpoint,
@@ -39,6 +40,31 @@ describe("the credential routes", () => {
       ]);
     }
     expect(routed("registry.npmjs.org", 8443)).toBe(false);
+  });
+
+  test("[보안] every name of a public registry is routed on 443 and 80, and nothing else is on 80", async () => {
+    const routed = await egressRoutedHosts(sources)("ws");
+    const hostsOn80 = await egressCredentialHosts(sources)("ws", 80);
+    const registries = [
+      "files.pythonhosted.org",
+      "index.crates.io",
+      "proxy.golang.org",
+      "pypi.org",
+      "registry.npmjs.org",
+      "repo.maven.apache.org",
+      "repo1.maven.org",
+      "rubygems.org",
+      "static.crates.io",
+      "sum.golang.org",
+    ];
+    for (const host of registries) {
+      expect([host, routed(host, 443), routed(host, 80)]).toEqual([
+        host,
+        true,
+        true,
+      ]);
+    }
+    expect(hostsOn80.sort()).toEqual(registries);
   });
 
   test("[보안] only a model connection's endpoint that no other route holds is a model endpoint", async () => {

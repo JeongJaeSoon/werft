@@ -262,8 +262,8 @@ describe("a public registry's grant and the access log", () => {
     keyof typeof PUBLIC_PACKAGE_REGISTRIES
   >;
 
-  test("each of the six registries writes its row before the grant, under its own name", async () => {
-    expect(REGISTRIES).toHaveLength(6);
+  test("each registry writes its row before the grant, under its own name", async () => {
+    expect(REGISTRIES).toHaveLength(9);
     const { instance, rows } = gateway("packages");
     for (const registry of REGISTRIES) {
       await instance.authorizePackagesEgress({
