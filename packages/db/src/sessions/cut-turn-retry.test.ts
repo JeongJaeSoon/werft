@@ -49,7 +49,12 @@ import { routineInput } from "../testing/routines.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { claimedSession, sendInput } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
-import { LEFT_TRACE_LINE, NEW_WORKER_LINE } from "./cut-off-input.ts";
+import {
+  CONTINUED_TRACE_LINE,
+  CUT_OFF_INPUT_LINE,
+  LEFT_TRACE_LINE,
+  NEW_WORKER_LINE,
+} from "./cut-off-input.ts";
 import { CUT_TURN_RUNS } from "./cut-turn-retry.ts";
 import {
   CUT_TURN_RETRY_SINCE_KEY,
@@ -718,6 +723,102 @@ describe("input that waited behind the cut-off turn", () => {
       prependedTurn: 1,
       prependSkipReason: "left_trace",
     });
+  });
+});
+
+describe("a cut-off turn that left no trace of its own", () => {
+  const append = async (
+    sessionId: string,
+    given: { message: string } | { continueTurn: number },
+  ) => {
+    const appended = await createPostgresSessionUnitOfWork(
+      db,
+    ).appendInputAtomic({
+      principal: { ...owner, requestId: randomUUID() },
+      sessionId,
+      idempotencyKey: randomUUID(),
+      payloadHash: payloadHash(given),
+      message: "",
+      ...given,
+      limits: LIMITS,
+    });
+    expect(appended.outcome).toBe("accepted");
+  };
+  const given = async (run: Run) =>
+    (await gateway.nextInput(run.principal, run.scope)).input?.message;
+  /** Turn 1, which left a trace unless `trace` is false, was cut off. */
+  const tracedCut = async ({ trace = true, bind = true } = {}) => {
+    const run = await firstRun({ bind });
+    if (trace) await callMcpAccepted(run.sessionId, run.turnId);
+    await cutOff(run);
+    expect(await turnsOf(run.sessionId)).toHaveLength(1);
+    return run.sessionId;
+  };
+  /** Then a person's [Continue] of it was cut off too. */
+  const continuedCut = async (sessionId: string) => {
+    await append(sessionId, { continueTurn: 1 });
+    await cutOff(await nextRun(sessionId));
+  };
+
+  test("a [Continue] of one that did is not run again: a person is asked once more", async () => {
+    const sessionId = await tracedCut();
+    await continuedCut(sessionId);
+    expect(await turnsOf(sessionId)).toHaveLength(2);
+
+    await append(sessionId, { continueTurn: 2 });
+    expect(await given(await nextRun(sessionId))).toEndWith(
+      `${CONTINUED_TRACE_LINE}\n\nfirst input`,
+    );
+  });
+
+  test("nor is one of a turn whose calls may have gone out unmarked", async () => {
+    const sessionId = await tracedCut({ trace: false, bind: false });
+    await continuedCut(sessionId);
+    expect(await turnsOf(sessionId)).toHaveLength(2);
+  });
+
+  test("nor is one of a turn begun before every control-host marked what a turn let out", async () => {
+    await retrySince(sql`clock_timestamp() + interval '1 hour'`);
+    const sessionId = await tracedCut({ trace: false });
+    await retrySince(sql`clock_timestamp()`);
+    await continuedCut(sessionId);
+    expect(await turnsOf(sessionId)).toHaveLength(2);
+
+    await append(sessionId, { message: "second input" });
+    expect(await given(await nextRun(sessionId))).toStartWith(
+      `${LEFT_TRACE_LINE}\n\nfirst input`,
+    );
+  });
+
+  test("a [Continue] of one that did, with a message behind it, is only told of", async () => {
+    const sessionId = await tracedCut();
+    await append(sessionId, { continueTurn: 1 });
+    const second = await nextRun(sessionId);
+    await append(sessionId, { message: "second input" });
+    await cutOff(second);
+    const message = await given(await nextRun(sessionId));
+    expect(message).toStartWith(`${LEFT_TRACE_LINE}\n\nfirst input`);
+    expect(message).toEndWith("The new request:\n\nsecond input");
+    expect(message).not.toContain(CUT_OFF_INPUT_LINE);
+  });
+
+  test("a message told of one that did runs again told of it too, and so does what is sent after it", async () => {
+    const sessionId = await tracedCut();
+    await append(sessionId, { message: "go on" });
+    await cutOff(await nextRun(sessionId));
+    expect(await turnsOf(sessionId)).toHaveLength(3);
+    const third = await nextRun(sessionId);
+    const again = await given(third);
+    expect(again).toStartWith(`${LEFT_TRACE_LINE}\n\nfirst input`);
+    expect(again).toEndWith("The new request:\n\ngo on");
+
+    await append(sessionId, { message: "third input" });
+    await cutOff(third);
+    const after = await given(await nextRun(sessionId));
+    expect(after).toStartWith(`${LEFT_TRACE_LINE}\n\nfirst input`);
+    expect(after).toEndWith(
+      `${CUT_OFF_INPUT_LINE}\n\ngo on\n\nThe new request:\n\nthird input`,
+    );
   });
 });
 

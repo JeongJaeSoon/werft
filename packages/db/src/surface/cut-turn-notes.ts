@@ -2,10 +2,7 @@ import { isCutOffTurnReason } from "@werft-ai/contracts";
 import type { SurfaceUnansweredTurn } from "@werft-ai/platform";
 import type { Database } from "../queries.ts";
 import { readStartingRoutines } from "../routines/index.ts";
-import {
-  cutRequestLeftTrace,
-  outsideRoutineOfTurn,
-} from "../sessions/index.ts";
+import { cutRequestTrace, outsideRoutineOfTurn } from "../sessions/index.ts";
 
 type Noted = Pick<SurfaceUnansweredTurn, "outsideRoutine" | "reachedOutside">;
 
@@ -31,7 +28,8 @@ export async function cutTurnNotesOf(
   );
   for (const { turnRowId, sessionId, turnId, workspaceId } of cut) {
     const noted: Noted = {};
-    if (await cutRequestLeftTrace(db, { sessionId, sequence: turnId })) {
+    const trace = await cutRequestTrace(db, { sessionId, sequence: turnId });
+    if (trace !== null) {
       noted.reachedOutside = true;
     }
     const routine = await outsideRoutineOfTurn(db, workspaceId, turnRowId);

@@ -2457,6 +2457,23 @@ describe("a session cut off after its last save", () => {
       },
     );
 
+    test("for a person, over one of two pushes of a branch: the turn after is told to look first, and not that it was done", async () => {
+      const s = await savedOnce(await world());
+      const taken = await pushOf(s);
+      await db
+        .update(sessionPushes)
+        .set({ state: "pushed", endedAt: sql`now()` })
+        .where(eq(sessionPushes.id, taken));
+      await pushOf(s);
+      await cut(s);
+      await says(s);
+      const { message } = await nextWorker(s);
+      expect(message).toContain(
+        `${UNCONFIRMED_LINE}\n- a push of "agent/fix" to the repository "acme/api"\n${CHECK_UNCONFIRMED_LINE}`,
+      );
+      expect(message).not.toContain(CONFIRMED_LINE);
+    });
+
     test.each(
       [
         "comment_pull_request",

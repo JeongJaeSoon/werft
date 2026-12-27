@@ -13,7 +13,7 @@ import {
 } from "@werft-ai/platform";
 import type { Database } from "../queries.ts";
 import { type turns, users, workerLaunches } from "../schema.ts";
-import { cutRequestLeftTrace } from "./cut-turn-trace.ts";
+import { cutRequestTrace } from "./cut-turn-trace.ts";
 import {
   mcpRefusalsOfTurn,
   ownAccountsUnusedOfTurn,
@@ -98,7 +98,7 @@ export async function summarizeTurn(
   const reachedOutside =
     row.status === "failed" &&
     isCutOffTurnReason(row.terminalReason) &&
-    (await cutRequestLeftTrace(db, row));
+    (await cutRequestTrace(db, row)) !== null;
   return {
     slackPlace: slackPlaceOf(agentId, row.slackMessage),
     slackBot:

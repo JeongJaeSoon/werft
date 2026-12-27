@@ -8,6 +8,7 @@ import {
   workerCredentials,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { cutTurnAfterRetrySince } from "./cut-turn-retry-since.ts";
 
 /**
  * Which trace turn `turnSequence` of the session left of having reached
@@ -88,38 +89,83 @@ export async function cutTurnTrace(
   return call === undefined ? null : "call_mcp";
 }
 
+type RequestAt = { sessionId: string; sequence: number };
+
 /**
- * Whether a run of the request cut-off turn `sequence` ran left such a trace:
- * its own, or that of a cut-off turn it went on from, whose request it is.
+ * The runs of the request cut-off turn `sequence` ran, newest first: its own,
+ * and those of the cut-off turns it went on from, whose request it is. What
+ * may be done with a request is judged on all of them, never on the last run
+ * alone: an earlier one may be the one that reached outside.
  */
-export async function cutRequestLeftTrace(
+async function requestRuns(
   tx: Database,
-  { sessionId, sequence }: { sessionId: string; sequence: number },
-): Promise<boolean> {
-  const runs = rowsOf<{ sequence: number; owner_id: string }>(
+  { sessionId, sequence }: RequestAt,
+): Promise<{ id: number; sequence: number; ownerId: string }[]> {
+  const runs = rowsOf<{ id: number; sequence: number; owner_id: string }>(
     await tx.execute(sql`
       WITH RECURSIVE ran AS (
-        SELECT sequence, prepended_turn, prepend_skip_reason FROM turns
+        SELECT id, sequence, prepended_turn, prepend_skip_reason FROM turns
         WHERE session_id = ${sessionId}::uuid AND sequence = ${sequence}
         UNION ALL
-        SELECT t.sequence, t.prepended_turn, t.prepend_skip_reason
+        SELECT t.id, t.sequence, t.prepended_turn, t.prepend_skip_reason
         FROM ran JOIN turns t ON t.session_id = ${sessionId}::uuid
           AND t.sequence = ran.prepended_turn AND t.sequence < ran.sequence
         WHERE ran.prepend_skip_reason IN ('continuation', 'retry')
       )
-      SELECT ran.sequence, s.owner_id FROM ran
+      SELECT ran.id, ran.sequence, s.owner_id FROM ran
       JOIN sessions s ON s.id = ${sessionId}::uuid
       ORDER BY ran.sequence DESC`),
   );
+  return runs.map((run) => ({
+    id: Number(run.id),
+    sequence: run.sequence,
+    ownerId: run.owner_id,
+  }));
+}
+
+/** The first trace (cutTurnTrace) found of a run of that request, or null. */
+export async function cutRequestTrace(
+  tx: Database,
+  at: RequestAt,
+): Promise<CutTurnTrace | null> {
+  const runs = await requestRuns(tx, at);
+  if (runs.length === 0) return "turn_unknown";
   for (const run of runs) {
     const trace = await cutTurnTrace(tx, {
-      ownerId: run.owner_id,
-      sessionId,
+      ownerId: run.ownerId,
+      sessionId: at.sessionId,
       turnSequence: run.sequence,
     });
-    if (trace !== null) return true;
+    if (trace !== null) return trace;
   }
-  return false;
+  return null;
+}
+
+/** Whether every run of that request is one cutTurnAfterRetrySince takes. */
+export async function cutRequestAfterRetrySince(
+  tx: Database,
+  at: RequestAt,
+): Promise<boolean> {
+  const runs = await requestRuns(tx, at);
+  for (const { id } of runs) {
+    if (!(await cutTurnAfterRetrySince(tx, id))) return false;
+  }
+  return runs.length > 0;
+}
+
+/** Whether every run of that request is one cutTurnTokenHeld takes. */
+export async function cutRequestTokenHeld(
+  tx: Database,
+  at: RequestAt,
+): Promise<boolean> {
+  const runs = await requestRuns(tx, at);
+  for (const { id, ownerId } of runs) {
+    const { sessionId } = at;
+    if (!(await cutTurnTokenHeld(tx, { ownerId, sessionId, turnRowId: id }))) {
+      return false;
+    }
+  }
+  return runs.length > 0;
 }
 
 /**

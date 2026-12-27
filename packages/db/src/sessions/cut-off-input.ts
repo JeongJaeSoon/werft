@@ -21,18 +21,14 @@ import {
 } from "drizzle-orm";
 import { followUpFact } from "../action/index.ts";
 import type { Database } from "../queries.ts";
-import {
-  attempts,
-  events,
-  sessionEndings,
-  sessions,
-  turns,
-} from "../schema.ts";
+import { attempts, events, sessionEndings, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { routineTurnClosed } from "./attempt-requesters.ts";
 import { contextCoverage } from "./context-gap.ts";
-import { cutTurnAfterRetrySince } from "./cut-turn-retry-since.ts";
-import { cutRequestLeftTrace, cutTurnTrace } from "./cut-turn-trace.ts";
+import {
+  cutRequestAfterRetrySince,
+  cutRequestTrace,
+} from "./cut-turn-trace.ts";
 import { confirmedOf, namedWork, unconfirmedOf } from "./ending-rows.ts";
 import type { SessionRow } from "./fence.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
@@ -234,7 +230,11 @@ export async function deliveredTurnInput(
         )
       : null;
   const traced =
-    first.prependSkipReason === "left_trace" ? first.prependedTurn : null;
+    over === null
+      ? await tracedBefore(tx, { ...first, sessionId: input.turn.sessionId })
+      : first.prependSkipReason === "left_trace"
+        ? first.prependedTurn
+        : null;
   // One that work's own lines quote is not quoted twice.
   const leftTrace =
     traced === null || (unsaved !== null && traced <= unsaved.through)
@@ -244,10 +244,10 @@ export async function deliveredTurnInput(
   const continuesTrace =
     first.prependSkipReason === "continuation" &&
     first.prependedTurn !== null &&
-    (await cutRequestLeftTrace(tx, {
+    (await cutRequestTrace(tx, {
       sessionId: input.turn.sessionId,
       sequence: first.prependedTurn,
-    }));
+    })) !== null;
   const message = continuesTrace
     ? `${CONTINUED_TRACE_LINE}\n\n${own}`
     : text === null
@@ -414,6 +414,33 @@ async function cutOffWork(
     done: [...done].filter((item) => !unconfirmed.has(item)),
     unconfirmed: [...unconfirmed],
   };
+}
+
+/**
+ * The cut-off turn that left a trace which this turn is to be told of: the
+ * one right before it, or the one a cut-off turn whose input it is given was
+ * told of, as the engine that heard it is gone.
+ */
+async function tracedBefore(
+  tx: Database,
+  given: Pick<
+    DeliveredTurn,
+    "sessionId" | "prependedTurn" | "prependSkipReason"
+  >,
+): Promise<number | null> {
+  const [found] = rowsOf<{ sequence: number }>(
+    await tx.execute(sql`
+      WITH RECURSIVE told(turn, skipped) AS (
+        SELECT ${given.prependedTurn}::integer, ${given.prependSkipReason}::text
+        UNION ALL
+        SELECT t.prepended_turn, t.prepend_skip_reason
+        FROM told JOIN turns t ON t.session_id = ${given.sessionId}::uuid
+          AND t.sequence = told.turn AND t.prepended_turn < t.sequence
+        WHERE told.skipped IS NULL OR told.skipped IN ('continuation', 'retry')
+      )
+      SELECT turn AS sequence FROM told WHERE skipped = 'left_trace'`),
+  );
+  return found?.sequence ?? null;
 }
 
 /** The input of the session's turn `sequence`, or null where it is not to be
@@ -732,20 +759,10 @@ async function firstCutOffInput(
   // does one begun while a control-host of an older release could have let
   // a call out unmarked. Not one left behind: a person wrote after it, and
   // the turn says that what it did outside is not known.
-  const [session] = await tx
-    .select({ ownerId: sessions.ownerId })
-    .from(sessions)
-    .where(eq(sessions.id, turn.sessionId))
-    .limit(1);
   if (
     !leftBehind &&
-    (session === undefined ||
-      !(await cutTurnAfterRetrySince(tx, cut.id)) ||
-      (await cutTurnTrace(tx, {
-        ownerId: session.ownerId,
-        sessionId: turn.sessionId,
-        turnSequence: cut.sequence,
-      })) !== null)
+    (!(await cutRequestAfterRetrySince(tx, cut)) ||
+      (await cutRequestTrace(tx, cut)) !== null)
   ) {
     return {
       text: null,
