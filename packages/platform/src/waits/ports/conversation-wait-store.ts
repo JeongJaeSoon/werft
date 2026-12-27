@@ -107,7 +107,10 @@ export interface ThreadWaitWakeStore {
    * told. `repositoryStands`: whether the agent may use its repository now.
    */
   judge(
-    input: Omit<FollowUpWakeInput, "id" | "late" | "dryRun" | "claimMs"> & {
+    input: Omit<
+      FollowUpWakeInput,
+      "id" | "attempt" | "late" | "dryRun" | "claimMs"
+    > & {
       waitId: WaitId;
       repositoryStands: boolean;
     },

@@ -77,7 +77,7 @@ export function createFollowUpWakes({
     followUp: FollowUpRecord,
     input: Pick<
       FollowUpWakeInput,
-      "block" | "asker" | "sharing" | "dryRun" | "claimMs"
+      "attempt" | "block" | "asker" | "sharing" | "dryRun" | "claimMs"
     >,
   ): Promise<FollowUpWake>;
 }): FollowUpPassDeps["wake"] {
@@ -87,6 +87,7 @@ export function createFollowUpWakes({
     if (!how.late) return wake(due, how);
     const { block, asker, sharing } = how.place;
     const closed = await late(due.followUp, {
+      attempt: how.attempt,
       block,
       asker,
       sharing,
@@ -122,6 +123,7 @@ export function createThreadWakes(
     how: Omit<Parameters<FollowUpPassDeps["wake"]>[1], "late">,
   ): Promise<FollowUpWoke> => {
     const judged = {
+      attempt: how.attempt,
       block: how.place.block,
       asker: how.place.asker,
       sharing: how.place.sharing,

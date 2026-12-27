@@ -6,8 +6,13 @@ import type {
   ConversationTopicId,
   ConversationTurnId,
   ConversationTurnLeaseId,
+  SessionId,
 } from "@werft-ai/contracts";
-import type { FollowUpArm, FollowUpArmInput } from "@werft-ai/platform";
+import type {
+  FollowUpArm,
+  FollowUpArmInput,
+  FollowUpTurnAsker,
+} from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { createPostgresFollowUpStore } from "../conversations/follow-ups.ts";
@@ -15,6 +20,7 @@ import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { fixtureAgent } from "./fixture-agent.ts";
 import { fixtureTeam } from "./fixture-team.ts";
+import { makeFixtureRelease } from "./spec-pins.ts";
 
 export const FOLLOW_UP_TEAM = "T0FOLLOW";
 export const FOLLOW_UP_CHANNEL = "C0FOLLOW";
@@ -87,17 +93,28 @@ export async function followUpTurn(
 export const FOLLOW_UP_APP = "A0FOLLOW";
 
 /**
- * Makes the world's channel one a follow-up wakes in: the agent's rollout
- * on, its Slack app and install, and the channel's binding, public and on
+ * Makes the world's channel one a follow-up wakes in: the agent published and
+ * its rollout on, its Slack app and install, and the channel's binding, public and on
  * unless told.
  */
 export async function followUpPlace(
   db: Database,
   world: FollowUpWorld,
-  binding: { kind?: "public_channel" | "private_channel" } = {},
+  binding: {
+    kind?: "public_channel" | "private_channel";
+    /** The caller publishes the agent with a release of its own. */
+    unpublished?: true;
+  } = {},
 ): Promise<{ installationId: string; bindingId: string }> {
   const installationId = randomUUID();
   const bindingId = randomUUID();
+  // Published: nobody but its admins may use one that is not.
+  if (!binding.unpublished) {
+    await makeFixtureRelease(db, {
+      workspaceId: world.workspaceId,
+      agentId: world.agentId,
+    });
+  }
   await db.execute(sql`
     UPDATE agents SET conversation_rollout = 'on'
     WHERE id = ${world.agentId}::uuid`);
@@ -120,6 +137,37 @@ export async function followUpPlace(
       ${FOLLOW_UP_CHANNEL}, ${binding.kind ?? "public_channel"}, 'on',
       'mention', '{}', 'full', 'ready')`);
   return { installationId, bindingId };
+}
+
+/**
+ * A session that is the work of the world's thread, linked `agoMs` before the
+ * database's now. The world's place is made first.
+ */
+export async function followUpSession(
+  db: Database,
+  world: FollowUpWorld,
+  threadTs: string,
+  agoMs = 0,
+): Promise<SessionId> {
+  const sessionId = randomUUID() as SessionId;
+  await db.execute(sql`
+    INSERT INTO sessions (id, workspace_id, owner_id, repository_mode)
+    VALUES (${sessionId}::uuid, ${world.workspaceId}::uuid,
+      ${world.workspaceId}, 'none')`);
+  await db.execute(sql`
+    INSERT INTO session_links (id, workspace_id, owner_id, session_id,
+      installation_id, surface_binding_id, surface_ref, channel_id,
+      thread_id, opened_by_ts, agent_id, release_id, created_at, closed_at,
+      closed_reason)
+    SELECT gen_random_uuid(), b.workspace_id, ${world.workspaceId},
+      ${sessionId}::uuid, b.installation_id, b.id,
+      ${`${FOLLOW_UP_CHANNEL}:${threadTs}`}, ${FOLLOW_UP_CHANNEL},
+      ${threadTs}, ${threadTs}, a.id, a.active_release_id,
+      now() - ${agoMs} * interval '1 millisecond', now(), 'completed'
+    FROM surface_bindings b JOIN agents a ON a.id = b.agent_id
+    WHERE b.agent_id = ${world.agentId}::uuid
+      AND b.external_surface_id = ${FOLLOW_UP_CHANNEL}`);
+  return sessionId;
 }
 
 /** A post the inbox took in from the thread, `agoMs` before the database's now. */
@@ -149,7 +197,7 @@ export async function followUpPost(
     FROM slack_apps sa WHERE sa.agent_id = ${world.agentId}::uuid`);
 }
 
-/** Moves a follow-up's time to `agoMs` before the database's now. */
+/** Moves a follow-up's time to `agoMs` before the database's now, set an hour before that. */
 export async function followUpDueSince(
   db: Database,
   id: string,
@@ -158,6 +206,7 @@ export async function followUpDueSince(
   await db.execute(sql`
     UPDATE conversation_follow_ups
     SET created_at = now() - ${agoMs + 3_600_000} * interval '1 millisecond',
+      wakes_since = now() - ${agoMs + 3_600_000} * interval '1 millisecond',
       due_at = now() - ${agoMs} * interval '1 millisecond'
     WHERE id = ${id}::uuid`);
 }
@@ -319,6 +368,12 @@ export async function followUpArm(
     await held.release();
   }
 }
+
+/** The Slack person every fixture turn and follow-up is for, asking again. */
+export const followUpAsker = (): FollowUpTurnAsker => ({
+  askedBy: { kind: "slack_user", id: FOLLOW_UP_ASKER },
+  turnId: randomUUID() as ConversationTurnId,
+});
 
 /** A set of a follow-up by `armedTurnId`, in an hour unless told. */
 export const followUpArmInput = (

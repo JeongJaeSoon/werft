@@ -118,7 +118,7 @@ export function createPostgresLateFollowUps(db: Database) {
     followUp: Pick<FollowUpRecord, "id" | "workspaceId">,
     input: Pick<
       FollowUpWakeInput,
-      "block" | "asker" | "sharing" | "dryRun" | "claimMs"
+      "attempt" | "block" | "asker" | "sharing" | "dryRun" | "claimMs"
     >,
   ): Promise<FollowUpWake> =>
     createPostgresToldFollowUps(db).wakeAtomic({

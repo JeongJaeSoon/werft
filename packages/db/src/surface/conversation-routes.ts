@@ -1,5 +1,6 @@
 import {
   type ConversationRouteEffect,
+  isChannelThread,
   parseSessionId,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
@@ -519,7 +520,9 @@ export function createPostgresConversationRoutes(
           });
           if (pointed === null) return true;
           post = {
-            text: "routeMirror",
+            text: isChannelThread(task.threadTs)
+              ? "codeChannelRouted"
+              : "routeMirror",
             dedupeKey: taskMirrorDedupeKey(pointed),
             link: slackMessageUrl(task.channelId, task.threadTs),
           };

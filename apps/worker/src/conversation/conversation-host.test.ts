@@ -134,6 +134,9 @@ function harness(options: {
     async decisionTool() {
       return { outcome: "turn_not_held" };
     },
+    async followUpTool() {
+      return { outcome: "turn_not_held" };
+    },
     async waitTool() {
       return { outcome: "turn_not_held" };
     },
@@ -790,6 +793,9 @@ describe("ConversationHost", () => {
           return { outcome: "turn_not_held" };
         },
         async decisionTool() {
+          return { outcome: "turn_not_held" };
+        },
+        async followUpTool() {
           return { outcome: "turn_not_held" };
         },
         async waitTool() {

@@ -9,6 +9,7 @@ import {
   type SlackChannelSharing,
 } from "@werft-ai/contracts";
 import type { ConversationRuntimeTokenCaller } from "../ports/conversation-turn-queue.ts";
+import { localDateTimeAt, resolvedTimeZone } from "../routines/index.ts";
 import {
   type PlaceMembers,
   personInPlace,
@@ -53,16 +54,26 @@ export type LookBack = Extract<ScheduledWork, { kind: "follow_up" }>;
 export type ScheduledWorkAsker = {
   /** `unconfirmed`: not known to be the workspace's own member. */
   standing: "confirmed" | "unlinked" | "unconfirmed";
-  /** What the console lists for them, by id. */
-  shown(): Promise<ReadonlySet<string>>;
+  /**
+   * What the console lists for them, by id. `unread`: whether they are in one
+   * of the `privateChannels` could not be told, so what is there is left out.
+   */
+  shown(
+    privateChannels: readonly string[],
+  ): Promise<{ ids: ReadonlySet<string>; unread: boolean }>;
   /** Whether they asked for the look back. */
   asked(work: LookBack): boolean;
   /** Whether they may stop a look back another person asked for. */
   manages(): Promise<boolean>;
   /** Stops it as this person, by the rule its button and the Home tab have. */
-  stop(
-    work: ScheduledWork,
-  ): Promise<"stopped" | "already_stopped" | "refused" | "unavailable">;
+  stop(work: ScheduledWork): Promise<
+    | "stopped"
+    | "already_stopped"
+    | "refused"
+    // Theirs, and the agent or its place is out of their sight now.
+    | "out_of_sight"
+    | "unavailable"
+  >;
   /**
    * Werft's line in the turn's thread: that this person stopped it, or what
    * the button under the line asks for.
@@ -76,6 +87,18 @@ export type ScheduledWorkToolOutcome =
 
 /** How far what is listed goes, so that what is left out is never "none". */
 type Covers = "this_channel" | "public_channels" | "all_the_asker_may_see";
+
+const HALF_YEAR_MS = 182 * 86_400_000;
+
+/** `YYYY-MM-DD HH:MM` on the zone's clock. */
+function localTime(at: Date, zone: string): string {
+  const { year, month, day, hour, minute } = localDateTimeAt(
+    zone,
+    at.getTime(),
+  );
+  const two = (part: number) => String(part).padStart(2, "0");
+  return `${year}-${two(month)}-${two(day)} ${two(hour)}:${two(minute)}`;
+}
 
 const refused = (reason: ScheduledWorkRefusal) =>
   ({ outcome: "refused", reason }) as const;
@@ -102,6 +125,13 @@ export function createScheduledWorkTool(deps: {
   workOf(turn: ConversationToolTurn): Promise<ScheduledWork[]>;
   /** Null for a turn no person's message in Slack asked for. */
   askerOf(turn: ConversationToolTurn): Promise<ScheduledWorkAsker | null>;
+  /** The channel's name for whoever the turn answers; null when not told. */
+  channelName(
+    turn: ConversationToolTurn,
+    channelId: string,
+  ): Promise<string | null>;
+  /** The time zone of whoever the turn answers; null when it is not known. */
+  timeZoneOf(turn: ConversationToolTurn): Promise<string | null>;
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());
@@ -124,7 +154,7 @@ export function createScheduledWorkTool(deps: {
   async function told(
     turn: ConversationToolTurn,
     asker: ScheduledWorkAsker,
-  ): Promise<{ covers: Covers; items: ScheduledWork[] }> {
+  ): Promise<{ covers: Covers; items: ScheduledWork[]; unread?: boolean }> {
     const all = await deps.workOf(turn);
     const { place } = turn;
     if (place.kind === "dm") {
@@ -134,10 +164,17 @@ export function createScheduledWorkTool(deps: {
           items: all.filter((work) => work.public),
         };
       }
-      const shown = await asker.shown();
+      const { ids, unread } = await asker.shown([
+        ...new Set(
+          all.flatMap((work) =>
+            work.public || work.channelId === null ? [] : [work.channelId],
+          ),
+        ),
+      ]);
       return {
         covers: "all_the_asker_may_see",
-        items: all.filter((work) => work.public || shown.has(work.id)),
+        items: all.filter((work) => work.public || ids.has(work.id)),
+        unread,
       };
     }
     const here = (work: ScheduledWork) => work.channelId === place.channelId;
@@ -149,26 +186,70 @@ export function createScheduledWorkTool(deps: {
       : { covers: "this_channel", items: all.filter(here) };
   }
 
-  const itemOf = (asker: ScheduledWorkAsker, work: ScheduledWork) => ({
-    id: work.id,
-    channel: work.channelId === null ? null : `<#${work.channelId}>`,
-    asked_by: work.madeBy,
-    ...(work.kind === "routine"
-      ? {
-          kind: "routine",
-          name: work.name,
-          schedule: work.schedule,
-          time_zone: work.timeZone,
-          next_run_at: work.nextRunAt?.toISOString() ?? null,
-          stopped: work.paused,
-        }
-      : {
-          kind: "look_back_once",
-          name: work.note,
-          due_at: work.dueAt.toISOString(),
-          asked_by_this_person: asker.asked(work),
+  /** Channel names by id: the model writes them out, and Slack shows no id it wrote. */
+  async function channelNames(
+    turn: ConversationToolTurn,
+    items: ScheduledWork[],
+  ): Promise<ReadonlyMap<string | null, string | null>> {
+    const ids = new Set(
+      items.flatMap(({ channelId }) => (channelId === null ? [] : [channelId])),
+    );
+    return new Map(
+      await Promise.all(
+        [...ids].map(async (channelId) => {
+          const name = await deps.channelName(turn, channelId);
+          return [channelId, name === null ? null : `#${name}`] as const;
         }),
-  });
+      ),
+    );
+  }
+
+  /** The one zone a list is told in: the asker's own, else its first routine's. */
+  async function listZone(turn: ConversationToolTurn, items: ScheduledWork[]) {
+    const own = await deps.timeZoneOf(turn);
+    const first = items.find((work) => work.kind === "routine");
+    return (
+      (own === null ? null : resolvedTimeZone(own)) ?? first?.timeZone ?? "UTC"
+    );
+  }
+
+  /** Whether the zones' clocks read the same, this half of the year and the next. */
+  const sameClock = (one: string, other: string) =>
+    one === other ||
+    [0, HALF_YEAR_MS].every(
+      (ahead) =>
+        localTime(new Date(now().getTime() + ahead), one) ===
+        localTime(new Date(now().getTime() + ahead), other),
+    );
+
+  /** `zone`: the list's; an item names its own only where its clock differs. */
+  const itemOf = (
+    asker: ScheduledWorkAsker,
+    work: ScheduledWork,
+    zone: string,
+    channel: string | null,
+  ) => {
+    const shared = { id: work.id, channel, asked_by: work.madeBy };
+    if (work.kind === "follow_up") {
+      return {
+        ...shared,
+        kind: "reminder",
+        name: work.note,
+        due_at: localTime(work.dueAt, zone),
+        asked_by_this_person: asker.asked(work),
+      };
+    }
+    const { timeZone, nextRunAt } = work;
+    return {
+      ...shared,
+      kind: "routine",
+      name: work.name,
+      schedule: work.schedule,
+      ...(sameClock(timeZone, zone) ? {} : { time_zone: timeZone }),
+      next_run_at: nextRunAt && localTime(nextRunAt, timeZone),
+      stopped: work.paused,
+    };
+  };
 
   async function stop(
     asker: ScheduledWorkAsker,
@@ -239,7 +320,7 @@ export function createScheduledWorkTool(deps: {
       } else if (asker.standing === "unconfirmed") {
         return refused("person_unconfirmed");
       }
-      const { covers, items } = await told(turn, asker);
+      const { covers, items, unread } = await told(turn, asker);
       if (args.action === "list") {
         // Kept before it is handed on: a channel that is shared later hears
         // no more of what was read for its members alone.
@@ -249,12 +330,23 @@ export function createScheduledWorkTool(deps: {
         ) {
           return { outcome: "not_holder" };
         }
+        const [zone, names] = await Promise.all([
+          listZone(turn, items),
+          channelNames(turn, items),
+        ]);
         return {
           outcome: "listed",
           text: fittedReadResult(
-            { read: SCHEDULED_WORK_TOOL, covers },
+            {
+              read: SCHEDULED_WORK_TOOL,
+              covers,
+              time_zone: zone,
+              ...(unread === true ? { may_be_missing: true } : {}),
+            },
             "work",
-            items.map((work) => itemOf(asker, work)),
+            items.map((work) =>
+              itemOf(asker, work, zone, names.get(work.channelId) ?? null),
+            ),
             (kept) => {
               kept.pop();
             },
