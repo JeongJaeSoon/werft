@@ -285,7 +285,7 @@ export function UsageCostTrend({
               </Value>
             </StatValue>
             {series === undefined ? null : (
-              <Text as="span" variant="meta" className="whitespace-nowrap">
+              <Text as="span" variant="meta" className="md:whitespace-nowrap">
                 {`${kpis.estimated} · ${kpis.costSplit(
                   format.usd(sessions),
                   format.usd(conversations),

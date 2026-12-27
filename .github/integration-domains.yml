@@ -364,6 +364,7 @@ domains:
       apps/web/src/routes/agent-detail/new-session.test.tsx: 17
       apps/web/src/components/menu-search.test.tsx: 15
     reads_tree:
+      - apps/web/src/phone-windows.test.ts
       - apps/web/src/routes/workspace-shell-split.test.tsx
       - packages/client/src/boundary.test.ts
       - packages/core/src/boundary.test.ts

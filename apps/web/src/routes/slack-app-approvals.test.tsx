@@ -300,9 +300,13 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
     await screen.findByRole("link", { name: "봇 7" });
     await waitFor(() => expect(count("link", "봇 1")).toBe(0));
     expect(history.location.search).toBe("?state=all");
+    // While the address still says 11, the word may be asked of page 2 as well.
     expect(
-      new URLSearchParams(api.calls.at(-1)?.search ?? "").get("page"),
-    ).toBe("1");
+      api.calls.some(({ search }) => {
+        const asked = new URLSearchParams(search);
+        return asked.get("q") === "봇 7" && asked.get("page") === "1";
+      }),
+    ).toBe(true);
   });
 
   test("a first row past the end moves to the last page, and a feature no app waits for narrows nothing", async () => {

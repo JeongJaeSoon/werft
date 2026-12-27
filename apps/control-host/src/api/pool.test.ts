@@ -271,7 +271,16 @@ describe("a read an answer waits for only so long", () => {
       for (let held = 0; held < api.options.max; held++) {
         out.push(await api.connect());
       }
-      await expect(read()).rejects.toThrow(RequestDeadlineExceededError);
+      // The pool's own timer may fire first, and its error comes wrapped.
+      const late = await read().then(
+        () => null,
+        (error: Error) => error,
+      );
+      expect(
+        [late, late?.cause].some(
+          (error) => error instanceof RequestDeadlineExceededError,
+        ),
+      ).toBe(true);
       expect(api.waitingCount).toBe(0);
     } finally {
       for (const client of out) client.release();

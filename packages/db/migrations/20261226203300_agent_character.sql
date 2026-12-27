@@ -1,7 +1,7 @@
 -- The drawing beside an agent's name, a kind and a color. An API before the
 -- columns still makes agents without them, so both may be null.
-ALTER TABLE "agents" ADD COLUMN "character_kind" text;--> statement-breakpoint
-ALTER TABLE "agents" ADD COLUMN "character_color" text;--> statement-breakpoint
+ALTER TABLE "agents" ADD COLUMN IF NOT EXISTS "character_kind" text;--> statement-breakpoint
+ALTER TABLE "agents" ADD COLUMN IF NOT EXISTS "character_color" text;--> statement-breakpoint
 ALTER TABLE "agents" ADD CONSTRAINT "agents_character_check" CHECK (("agents"."character_kind" IS NULL) = ("agents"."character_color" IS NULL) AND "agents"."character_kind" IN ('boat', 'whale', 'octopus', 'crab', 'lighthouse', 'submarine', 'gull', 'buoy', 'anchor', 'turtle', 'jellyfish', 'starfish', 'penguin', 'walrus', 'container', 'helmet', 'seahorse', 'seal', 'crane', 'lifebuoy') AND "agents"."character_color" IN ('red', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', 'orange', 'slate', 'brown', 'mint', 'navy', 'sky', 'coral', 'amber'));--> statement-breakpoint
 -- One for every agent there is. Within a workspace the 20 kinds are dealt in
 -- turn, each in its own color, to the agents in use first and then the

@@ -143,17 +143,30 @@ export async function phoneFaults(
           );
         };
         const middle = rect.top + rect.height / 2;
-        const tall = Math.max(
-          ...columns.map((x) => {
-            if (!own(x, middle)) return 0;
-            let top = middle;
-            while (top > middle - 45 && own(x, top - 0.5)) top -= 0.5;
-            let bottom = middle;
-            while (bottom < middle + 45 && own(x, bottom + 0.5)) bottom += 0.5;
-            return bottom - top;
-          }),
+        const reaches = columns.map((x) => {
+          if (!own(x, middle)) return { x, top: middle, bottom: middle };
+          let top = middle;
+          while (top > middle - 45 && own(x, top - 0.5)) top -= 0.5;
+          let bottom = middle;
+          while (bottom < middle + 45 && own(x, bottom + 0.5)) bottom += 0.5;
+          return { x, top, bottom };
+        });
+        const tallest = reaches.reduce((most, one) =>
+          one.bottom - one.top > most.bottom - most.top ? one : most,
         );
-        if (tall < MIN_TARGET) add("target", target, `${tall}px`);
+        const { x, top, bottom } = tallest;
+        if (bottom - top < MIN_TARGET) {
+          const beside = [top - 1, bottom + 1].map((y) => {
+            const at = document.elementFromPoint(x, y);
+            const slot = at?.getAttribute("data-slot");
+            return `${at?.tagName.toLowerCase()}[${slot ?? ""}]`;
+          });
+          add(
+            "target",
+            target,
+            `${bottom - top}px between ${beside.join(" and ")} at ${top}`,
+          );
+        }
         if (
           target.matches("button, a, [role=tab], [role=menuitem]") &&
           target.scrollWidth > target.clientWidth + 1 &&

@@ -294,7 +294,33 @@ async function go(page: Page, path: string) {
       { timeout: 2_000 },
     )
     .catch(() => {});
-  await page.waitForTimeout(150);
+  await settled(page);
+}
+
+/**
+ * Until nothing on the page has moved or changed for a while: a slow machine
+ * is otherwise measured with half a conversation there, or in the frame
+ * between a new width and what arranges itself to it.
+ */
+async function settled(page: Page) {
+  await page.evaluate(async () => {
+    const drawn = () =>
+      [...document.querySelectorAll("body *")]
+        .map((element) => {
+          const { x, y, width, height } = element.getBoundingClientRect();
+          return `${x} ${y} ${width} ${height}`;
+        })
+        .join();
+    const started = performance.now();
+    let last = "";
+    for (let same = 0; same < 4 && performance.now() - started < 5_000; ) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const now = drawn();
+      same = now === last ? same + 1 : 0;
+      last = now;
+    }
+  });
 }
 
 /** Every item of `items` by some page of a few, each open once. */
@@ -370,7 +396,7 @@ describe("on a phone", () => {
         await go(page, path);
         wrong.push(...lines(`${path} 390`, await phoneFaults(page)));
         await page.setViewportSize({ width: 360, height: 844 });
-        await page.waitForTimeout(50);
+        await settled(page);
         wrong.push(...lines(`${path} 360`, await phoneFaults(page)));
       });
       expect(wrong).toEqual([]);
