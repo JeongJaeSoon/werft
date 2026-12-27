@@ -181,6 +181,7 @@ import { startLookAroundMarks } from "../wiring/look-around-watch.ts";
 import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
 import { connectMonitoring, startMonitoring } from "../wiring/monitoring.ts";
 import { wireOutbound } from "../wiring/outbound.ts";
+import { hearingPrivateChannels } from "../wiring/private-channel-heard.ts";
 import { wirePushes, wireWrittenTextCheck } from "../wiring/pushes.ts";
 import {
   wireBranchHeads,
@@ -689,7 +690,7 @@ const slackSecretStore = () => createPostgresSecretStore(db, secretKey);
 const slackStores = slackRemovalStores(db, secretKey, deletionRecords);
 const slackReads = {
   db,
-  ...outbound.slack,
+  ...hearingPrivateChannels({ ...outbound.slack, db, secretKey, logger }),
   appStore: slackStores.apps,
   secrets: slackSecretStore,
   logger,

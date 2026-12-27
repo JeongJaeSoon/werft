@@ -58,6 +58,7 @@ import {
 import {
   TurnDetailDialog,
   WAITING_LABEL,
+  withheldLabel,
 } from "./conversation-turn-detail.tsx";
 import { FollowUpsSection } from "./follow-ups.tsx";
 
@@ -378,7 +379,7 @@ function TurnTable({
                       </>
                     }
                   >
-                    <Asked asked={row.asked} />
+                    <Asked turn={row} />
                   </TableCell>
                   <TableCell>
                     <span className="flex min-w-0 items-center gap-1.5">
@@ -499,16 +500,19 @@ function byDay(rows: readonly Turn[], locale: Locale): Day[] {
 }
 
 const ASKED_MISSING = {
-  withheld: "agent.conversations.withheld",
   loading: "agent.conversations.asked.loading",
   not_loaded: "agent.conversations.asked.not_loaded",
   unavailable: "agent.conversations.detail.body.unavailable",
   deleted: "agent.conversations.detail.body.deleted",
-} as const satisfies Record<ConversationTurnBodyState, MessageKey>;
+} as const satisfies Record<
+  Exclude<ConversationTurnBodyState, "withheld">,
+  MessageKey
+>;
 
 /** The first part of what the turn was asked, or why there is none. */
-function Asked({ asked }: { readonly asked: Turn["asked"] }) {
+function Asked({ turn }: { readonly turn: Turn }) {
   const { t } = useI18n();
+  const { asked } = turn;
   // An older server does not say.
   if (asked === undefined) return <>—</>;
   if (asked !== null && asked.body !== null) return <>{asked.body}</>;
@@ -517,7 +521,9 @@ function Asked({ asked }: { readonly asked: Turn["asked"] }) {
       {t(
         asked === null
           ? "agent.conversations.asked.none"
-          : ASKED_MISSING[asked.body_state ?? "unavailable"],
+          : asked.body_state === "withheld"
+            ? withheldLabel(turn)
+            : ASKED_MISSING[asked.body_state ?? "unavailable"],
       )}
     </span>
   );

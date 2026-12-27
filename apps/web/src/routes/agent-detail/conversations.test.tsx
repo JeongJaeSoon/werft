@@ -147,12 +147,17 @@ describe("에이전트 상세의 대화 목록", () => {
             turn(5, { asked: { body: null, body_state: "deleted" } }),
             turn(6, { asked: null }),
             older,
+            turn(8, { asked: why("withheld"), slack_channel: null }),
+            turn(9, {
+              asked: why("withheld"),
+              slack_channel: { name: null, is_private: true },
+            }),
           ],
           next_cursor: null,
         }),
     });
     const list = await table();
-    await waitFor(() => expect(turnRows(list)).toHaveLength(7));
+    await waitFor(() => expect(turnRows(list)).toHaveLength(9));
     expect(
       turnRows(list).map(
         (row) =>
@@ -166,6 +171,8 @@ describe("에이전트 상세의 대화 목록", () => {
       "Slack에서 지워진 글입니다",
       "남아 있는 글이 없습니다",
       "—",
+      "이 채널을 볼 수 있는지 확인하지 못해 내용을 가렸습니다",
+      "이 대화의 내용은 참여한 사람만 볼 수 있습니다",
     ]);
   });
 
@@ -1043,40 +1050,52 @@ describe("대화 턴의 판단 까닭과 상세", () => {
     });
   });
 
-  test("a listed turn whose words are withheld when opened says whose it is and shows no text", async () => {
-    serve(
-      [turn(1, { place: "dm" })],
-      detail(1, {
-        turn: turn(1, { place: "dm", withheld: true, read_tools: null }),
-        messages: [
-          {
-            id: "5d6e7f80-0000-4000-8000-000000000001",
-            source: "web",
-            sent_at: "2026-11-25T10:00:00.000Z",
-            body: null,
-            body_state: "withheld",
-            slack: null,
-          },
-        ],
-        answer: { body: null, body_state: "withheld" },
-      }),
-    );
-    const user = await setupUser();
-    await user.click(
-      await within(await table()).findByRole("button", {
-        name: /대화 턴 자세히 보기/,
-      }),
-    );
-    const dialog = await screen.findByRole("dialog", { name: "대화 자세히" });
-    await within(dialog).findByText(
+  test.each([
+    [
+      "in a DM, whose it is",
+      { place: "dm", slack_channel: null },
       "이 대화의 내용은 참여한 사람만 볼 수 있습니다",
-    );
-    expect(dialog.textContent).not.toContain("판단 까닭");
-    expect(dialog.textContent).not.toContain("에이전트 답");
-    expect(dialog.textContent).toContain(
-      "읽은 것을 기록하기 전의 턴이라 알 수 없습니다",
-    );
-  });
+    ],
+    [
+      "in a channel not confirmed, that it was not",
+      { place: "channel", slack_channel: null },
+      "이 채널을 볼 수 있는지 확인하지 못해 내용을 가렸습니다",
+    ],
+  ] as const)(
+    "a turn whose words are withheld when opened says, %s, and shows no text",
+    async (_where, where, why) => {
+      serve(
+        [turn(1, where)],
+        detail(1, {
+          turn: turn(1, { ...where, withheld: true, read_tools: null }),
+          messages: [
+            {
+              id: "5d6e7f80-0000-4000-8000-000000000001",
+              source: "web",
+              sent_at: "2026-11-25T10:00:00.000Z",
+              body: null,
+              body_state: "withheld",
+              slack: null,
+            },
+          ],
+          answer: { body: null, body_state: "withheld" },
+        }),
+      );
+      const user = await setupUser();
+      await user.click(
+        await within(await table()).findByRole("button", {
+          name: /대화 턴 자세히 보기/,
+        }),
+      );
+      const dialog = await screen.findByRole("dialog", { name: "대화 자세히" });
+      await within(dialog).findByText(why);
+      expect(dialog.textContent).not.toContain("판단 까닭");
+      expect(dialog.textContent).not.toContain("에이전트 답");
+      expect(dialog.textContent).toContain(
+        "읽은 것을 기록하기 전의 턴이라 알 수 없습니다",
+      );
+    },
+  );
 
   test("a proposing turn shows its proposal's result and its words under the proposal's title", async () => {
     const proposing = turn(1, { decision: "propose_task" });

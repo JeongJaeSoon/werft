@@ -1,11 +1,13 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { slackScopeSegmentSchema } from "@werft-ai/contracts";
 import type {
+  ChannelKindInside,
   ChannelKindNow,
   ChannelScopeChange,
   ChannelScopePlan,
   ChannelSessionPlace,
 } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { channelKindOf } from "../access-control/index.ts";
 import { UUID } from "../control-shared.ts";
 import {
@@ -13,6 +15,7 @@ import {
   createPostgresConversationStore,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
+import { slackInstallations, surfaceBindings } from "../schema.ts";
 import {
   condition,
   lockSessionsOf,
@@ -47,7 +50,7 @@ const lower = (value: string) => value.toLowerCase();
  * The channels a scope pass looks at: those with linked sessions, and those
  * an agent only has a conversation of, revoked and closed links and bindings
  * included. One Slack deleted is not among them: it stays the kind it was.
- * The one the daily check saw longest ago comes first, one it never saw
+ * The one the scheduled check saw longest ago comes first, one it never saw
  * before any.
  */
 export async function channelSessionPlaces(
@@ -105,7 +108,61 @@ export async function channelSessionPlaces(
   }));
 }
 
-/** Notes that the daily check looked at the place's channel just now. */
+/**
+ * Every place, of any agent, whose binding records one of these channels as
+ * public, revoked bindings included: reads go by them once none is live.
+ */
+export async function publicChannelPlaces(
+  db: Database,
+  channelIds: readonly string[],
+): Promise<ChannelSessionPlace[]> {
+  if (channelIds.length === 0) return [];
+  const rows = await db
+    .selectDistinct({
+      workspaceId: surfaceBindings.workspaceId,
+      agentId: surfaceBindings.agentId,
+      installationId: slackInstallations.id,
+      teamId: slackInstallations.teamId,
+      channelId: surfaceBindings.externalSurfaceId,
+    })
+    .from(surfaceBindings)
+    .innerJoin(
+      slackInstallations,
+      eq(slackInstallations.id, surfaceBindings.installationId),
+    )
+    .where(
+      and(
+        inArray(surfaceBindings.externalSurfaceId, [...channelIds]),
+        eq(surfaceBindings.surfaceKind, "public_channel"),
+      ),
+    );
+  return rows.flatMap(({ channelId, ...row }) =>
+    channelId === null ? [] : [{ ...row, channelId }],
+  );
+}
+
+const moving = new AsyncLocalStorage<true>();
+
+/**
+ * The kind a change of the channel writes. One change of a channel at a time,
+ * Slack asked after the lock: of two racing, the later read is written.
+ * Nothing else is held while asking.
+ */
+export async function askChannelKind(
+  tx: Database,
+  place: ChannelSessionPlace,
+  kindNow: (inside: ChannelKindInside) => Promise<ChannelKindNow | null>,
+): Promise<ChannelKindNow | null> {
+  await lockChannelKind(tx, place.installationId, place.channelId);
+  return moving.run(true, () =>
+    kindNow({ bindingKind: () => channelBindingKind(tx, place) }),
+  );
+}
+
+/** Whether this is asked from inside such a change: another would wait on it. */
+export const insideChannelMove = (): boolean => moving.getStore() === true;
+
+/** Notes that the scheduled check looked at the place's channel just now. */
 export async function markChannelKindChecked(
   db: Database,
   place: ChannelSessionPlace,

@@ -80,6 +80,8 @@ export const agentConversationsKo = {
   "agent.conversations.detailsOf": "{time}에 시작한 대화 턴 자세히 보기",
   "agent.conversations.withheld":
     "이 대화의 내용은 참여한 사람만 볼 수 있습니다",
+  "agent.conversations.withheldUnconfirmed":
+    "이 채널을 볼 수 있는지 확인하지 못해 내용을 가렸습니다",
   "agent.conversations.tool.read_thread": "Slack 스레드",
   "agent.conversations.tool.read_channel_summary": "채널 요약",
   "agent.conversations.tool.read_turns": "지난 대화",
@@ -285,6 +287,8 @@ export const agentConversationsEn: Record<
   "agent.conversations.detailsOf": "Details of the turn started {time}",
   "agent.conversations.withheld":
     "Only the people in this conversation can see what was said",
+  "agent.conversations.withheldUnconfirmed":
+    "Hidden because we could not confirm that you can see this channel",
   "agent.conversations.tool.read_thread": "Slack thread",
   "agent.conversations.tool.read_channel_summary": "Channel summary",
   "agent.conversations.tool.read_turns": "Earlier turns",
@@ -492,6 +496,8 @@ export const agentConversationsJa: Record<
   "agent.conversations.details": "詳細",
   "agent.conversations.detailsOf": "{time}に開始した会話ターンの詳細",
   "agent.conversations.withheld": "この会話の内容は参加者だけが見られます",
+  "agent.conversations.withheldUnconfirmed":
+    "このチャンネルを見られるか確認できなかったため、内容を隠しました",
   "agent.conversations.tool.read_thread": "Slackスレッド",
   "agent.conversations.tool.read_channel_summary": "チャンネルの要約",
   "agent.conversations.tool.read_turns": "過去の会話",

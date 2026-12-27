@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { type ConversationTurnId, scopesForRole } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
@@ -12,10 +12,13 @@ import {
   createConversationFollowUpService,
   createConversationTurnListService,
   createTaskProposalListService,
+  SecretKey,
   SessionServiceError,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { createSlackBotApi } from "../wiring/chat-slack.ts";
+import { hearingPrivateChannels } from "../wiring/private-channel-heard.ts";
 
 // The real policy and stores over one channel two agents' apps are bound to,
 // read path by path as the channel's kind changes.
@@ -152,6 +155,18 @@ const PATHS: Record<string, (who: Who) => Promise<boolean>> = {
         channelNames: async () => new Set(),
       }).list(caller(who), { limit: 10 }),
     ),
+  "the name of a channel a turn read": async (who) => {
+    const viewer = await policy().conversationViewerOf?.(
+      caller(who).subject,
+      ws,
+      [agentId],
+    );
+    if (viewer === undefined) throw new Error("the policy tells no viewer");
+    const read = await schema
+      .createPostgresConversationTurnListStore(db)
+      .channelReads(replied, viewer);
+    return JSON.stringify(read.items).includes("name-as-read");
+  },
 };
 
 /** Whether the list says it; one that does not tells of nothing left out. */
@@ -266,6 +281,12 @@ beforeAll(async () => {
     );
   }
   await client.query(
+    `INSERT INTO conversation_turn_channel_reads
+       (turn_id, team_id, channel_id, channel_name, method, posts)
+     VALUES ($1, $2, $3, 'name-as-read', 'search', 1)`,
+    [replied, TEAM, CHANNEL],
+  );
+  await client.query(
     `INSERT INTO conversation_follow_ups (id, workspace_id, agent_id,
        conversation_id, topic_id, armed_turn_id, asked_by_kind, asked_by_id,
        source_ts, due_at, note, state)
@@ -378,6 +399,28 @@ describe("a channel an app joins as public again", () => {
   test.each(Object.keys(PATHS))("%s shows it", async (path) => {
     expect(await shownTo(path)).toEqual([...PEOPLE]);
   });
+});
+
+describe("a channel Slack answers is private, whatever it was asked for", () => {
+  beforeAll(async () => {
+    inChannel = false;
+    const slack = hearingPrivateChannels({
+      db,
+      secretKey: SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST"),
+      apiUrl: "https://slack.invalid/api",
+      logger: { info: () => {}, warn: () => {} },
+      fetch: (async () =>
+        Response.json({
+          ok: true,
+          channel: { id: CHANNEL, name: "deploys", is_private: true },
+        })) as unknown as typeof fetch,
+      // PGlite has one connection, and the move that asks this holds it.
+      kindOf: async () => ({ unconfirmed: "channel_unreadable" }),
+    });
+    // A turn's own look at the channel, no reader's.
+    await createSlackBotApi(slack).channelAbout("bot", CHANNEL);
+  });
+  closedToOutsiders();
 });
 
 describe("a private channel where no session ever began", () => {
