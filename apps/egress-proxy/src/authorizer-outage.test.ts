@@ -1,4 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import {
+  startCountingUpstream,
+  startRestartingApi,
+} from "@werft-ai/testkit/fakes/restarting-api";
 import { createOutages, throughOutage } from "./authorizer-outage.ts";
 import { startCredentialProxy } from "./credential.ts";
 import type { ProxyLogger } from "./logger.ts";
@@ -20,69 +24,16 @@ async function until(done: () => boolean, ms = 3_000): Promise<void> {
   }
 }
 
-type Asked = { purpose: string; exchangeId: string | null };
-
-/** The API's authorizer listener, which `down` closes and `up` opens again on its port. */
 function api(answer: () => Response | Promise<Response>) {
-  const seen = {
-    asked: [] as Asked[],
-    ledger: [] as Array<{ op: string; exchange_id: string }>,
-    /** Calls the API serves itself: a built-in MCP server's, a push. */
-    served: [] as string[],
-    ledgerDown: false,
-  };
-  const listen = (port: number) => {
-    const server = Bun.serve({
-      hostname: "127.0.0.1",
-      port,
-      async fetch(request) {
-        const { pathname } = new URL(request.url);
-        if (pathname === "/authorize") {
-          const { purpose } = (await request.json()) as { purpose: string };
-          const exchangeId = request.headers.get("x-werft-exchange-id");
-          seen.asked.push({ purpose, exchangeId });
-          return answer();
-        }
-        if (pathname === "/exchanges") {
-          if (seen.ledgerDown) return new Response("down", { status: 500 });
-          seen.ledger.push((await request.json()) as (typeof seen.ledger)[0]);
-          return Response.json({ state: "open" }, { status: 201 });
-        }
-        if (pathname === "/usage") return Response.json({});
-        seen.served.push(`${request.method} ${pathname}`);
-        await request.arrayBuffer();
-        return Response.json({ jsonrpc: "2.0", id: 1, result: {} });
-      },
-    });
-    servers.push(server);
-    return server;
-  };
-  let server = listen(0);
-  const port = server.port ?? 0;
-  return {
-    ...seen,
-    seen,
-    url: `http://127.0.0.1:${port}`,
-    down: () => server.stop(true),
-    up: () => {
-      server = listen(port);
-    },
-  };
+  const server = startRestartingApi(answer);
+  servers.push(server);
+  return server;
 }
 
 function upstream() {
-  const hits: string[] = [];
-  const server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(request) {
-      await request.arrayBuffer();
-      hits.push(`${request.method} ${new URL(request.url).pathname}`);
-      return Response.json({ usage: { input_tokens: 1, output_tokens: 1 } });
-    },
-  });
+  const server = startCountingUpstream();
   servers.push(server);
-  return { hits, port: server.port ?? 0 };
+  return server;
 }
 
 const grantTo = (url: string) => () =>
