@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { RequestDeadline, runWithDeadline } from "@werft-ai/db/pool";
 import type { PushScanResult, ScheduledCheck } from "@werft-ai/platform";
-import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
+import { fakeSecret, whileChecksFail } from "@werft-ai/testkit/secret-shapes";
 import {
   INLINE_SCAN_BYTES,
   pushSecretScanner,
@@ -152,6 +152,14 @@ describe("a scan that did not end is a failure, never `scanned`", () => {
     expect(
       await pushSecretScanner().scan([{ from: join(dir, "gone"), path: "a" }]),
     ).toEqual({ kind: "failed", reason: "tool_failed", detail: "ENOENT" });
+  });
+
+  test("a search that fails", async () => {
+    const failed = { kind: "failed", reason: "timeout", detail: "TIME_LIMIT" };
+    for (const scanner of [skillSecretScanner(), textSecretScanner()]) {
+      const scan = whileChecksFail(() => scanner.scan([text("a", secret)]));
+      expect(await scan).toEqual(failed);
+    }
   });
 
   test("a text past its time limit, beside requests and on the thread", async () => {

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { ProgressNoteText } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { fakeSecret, whileChecksFail } from "@werft-ai/testkit/secret-shapes";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -66,6 +67,18 @@ test("a note takes the last one's place; the same words again are no news", asyn
     now: NOTE.now,
     changed: null,
   });
+});
+
+test("a secret in a note is not kept, and a note that could not be checked leaves the last one", async () => {
+  const call = await runningTurn();
+  const pat = fakeSecret("github-pat");
+  expect(await write(call, { ...NOTE, now: `trying ${pat}` })).toBe(true);
+  const kept = await progressNoteOf(db, call.sessionId);
+  expect(kept?.now).toBe("trying [Hidden key: GitHub]");
+  await expect(
+    whileChecksFail(() => write(call, { ...NOTE, now: "on to the next" })),
+  ).rejects.toThrow();
+  expect(await progressNoteOf(db, call.sessionId)).toEqual(kept);
 });
 
 test("a call whose turn is over, or another session's, writes nothing", async () => {
