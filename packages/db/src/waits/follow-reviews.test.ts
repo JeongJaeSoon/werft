@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { RequesterAuth, WaitId } from "@werft-ai/contracts";
-import type { WaitArmRequest, WaitReading } from "@werft-ai/platform";
+import {
+  askedInLine,
+  type WaitArmRequest,
+  type WaitReading,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -15,6 +19,7 @@ import {
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { agentWaits, slackOutbox, turns } from "../schema.ts";
+import { askedLanguageLine } from "../surface/asked-language.ts";
 import { createPostgresSlackFinishTells } from "../surface/slack-finish-tells.ts";
 import { slackRequestMarksDue } from "../surface/slack-request-marks.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
@@ -235,6 +240,16 @@ describe("a review", () => {
     await read(reviewed(6));
     expect((await wake()).woken).toBe(1);
     expect(await wokenTurns()).toHaveLength(2);
+  });
+
+  test("is answered in the language the pull request was asked for in", async () => {
+    await follow(await says("표에 GET /health도 넣어 줘"));
+    await endLast();
+    await read(reviewed(5));
+    await wake();
+    const [woken] = await wokenTurns();
+    if (woken === undefined) throw new Error("no woken turn");
+    expect(await askedLanguageLine(db, woken)).toBe(askedInLine("ko"));
   });
 
   test("whose event an earlier version wrote is told by when it came", async () => {

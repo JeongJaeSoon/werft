@@ -138,6 +138,7 @@ export * from "./surface/ports/code-channel-store.ts";
 export * from "./surface/ports/session-link-store.ts";
 export * from "./surface/ports/thread-conversation-readable.ts";
 export * from "./surface/ports/thread-personal-session-store.ts";
+export * from "./surface/asked-language.ts";
 export * from "./surface/own-account-work.ts";
 export * from "./surface/ports/account-ask-pass-store.ts";
 export * from "./surface/surface-binding-service.ts";

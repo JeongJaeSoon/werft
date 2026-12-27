@@ -3,11 +3,14 @@
 
 export { dataBlock } from "../data-block.ts";
 export {
+  ASKED_BACK_LINE,
   type ConversationTaskDraft,
   type ConversationTurnSurfaceSubject,
   callerOf,
   fitsSessionMessage,
+  READING_LABEL,
   RETRYABLE_SESSION_CODES,
+  WOKEN_TASK_LINE,
 } from "./conversation-tasks.ts";
 export { messageOrigin } from "./message-origin.ts";
 export {
@@ -25,6 +28,10 @@ export {
   taskProposalResult,
   taskProposalView,
 } from "./task-proposal-rules.ts";
+export {
+  PROPOSED_TASK_LINE,
+  STARTER_WORDS_LABEL,
+} from "./task-proposal-start.ts";
 export type {
   AskedAuthor,
   AuthorStanding,

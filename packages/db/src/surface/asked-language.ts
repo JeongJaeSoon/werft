@@ -1,0 +1,56 @@
+import { type PushRoot, pushRootSchema } from "@werft-ai/contracts";
+import { askedInLine, askedLanguage } from "@werft-ai/platform";
+import { and, desc, eq, lt, sql } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { turns } from "../schema.ts";
+
+/** How many of the asker's own messages are read for one that says it. */
+const MESSAGES_READ = 5;
+
+type GoingOnTurn = Pick<
+  typeof turns.$inferSelect,
+  "sessionId" | "sequence" | "requesterKind" | "requesterId" | "requesterAuth"
+>;
+
+/**
+ * Which language to answer a turn in that goes on by itself: one a wait woke,
+ * or that carries on after a stop, an update or an answer. Its message is the
+ * platform's, so the latest of what the same requester wrote in the session
+ * says it, where any does. Null for a turn that came with words of its own.
+ */
+export async function askedLanguageLine(
+  tx: Database,
+  turn: GoingOnTurn,
+): Promise<string | null> {
+  const auth = turn.requesterAuth as {
+    carried_from?: unknown;
+    root?: unknown;
+  } | null;
+  if (auth?.carried_from == null) return null;
+  const root = pushRootSchema.safeParse(auth.root).data;
+  const asker: Pick<PushRoot, "requester_kind" | "requester_id"> = root ?? {
+    requester_kind: turn.requesterKind,
+    requester_id: turn.requesterId,
+  };
+  const wrote = await tx
+    .select({ message: turns.message })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, turn.sessionId),
+        lt(turns.sequence, turn.sequence),
+        sql`${turns.requesterKind} IS NOT DISTINCT FROM ${asker.requester_kind}`,
+        sql`${turns.requesterId} IS NOT DISTINCT FROM ${asker.requester_id}`,
+        // Another turn's going on, or an agent's words for them, is not theirs.
+        sql`${turns.requesterAuth} -> 'carried_from' IS NULL`,
+        sql`coalesce(${turns.requesterAuth} -> 'via', '[]'::jsonb) = '[]'::jsonb`,
+      ),
+    )
+    .orderBy(desc(turns.sequence))
+    .limit(MESSAGES_READ);
+  for (const { message } of wrote) {
+    const language = askedLanguage(message);
+    if (language !== null) return askedInLine(language);
+  }
+  return null;
+}

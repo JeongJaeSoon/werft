@@ -144,6 +144,7 @@ function gatewayAt(
             channelsAnsweredNow: async () => [],
             readByMembersOnly: async () => false,
             threadPosts: async () => null,
+            askedLanguage: async () => null,
             routineOn: async () => false,
             askerKind: async () => "unknown",
             notices: slackSessionThreadNotices,
