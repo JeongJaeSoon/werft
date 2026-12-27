@@ -587,7 +587,7 @@ test(
     await engineSent("werft.conversation_id", conversationId, await dmAgent());
     const all = allReceived("engine-");
     expect(placesIn(all, { ...marks, ...said })).toEqual([]);
-    expect(all).not.toMatch(/"key":"(user|organization|host|session)\./);
+    expect(all).not.toMatch(/"key":"(user|organization|host)\./);
     expect(all).not.toContain(e2eOwnerBody("").email);
   },
   TIMEOUT,

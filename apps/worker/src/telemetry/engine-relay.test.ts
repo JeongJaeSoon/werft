@@ -16,7 +16,12 @@ afterEach(() => {
   for (const relay of relays.splice(0)) relay.stop();
 });
 
-type Sent = { url: string; headers: Headers; body: string };
+type Sent = {
+  url: string;
+  headers: Headers;
+  body: string;
+  redirect: string | undefined;
+};
 
 function relayTo(answer: () => Promise<Response> = async () => new Response()) {
   const state = {
@@ -34,6 +39,7 @@ function relayTo(answer: () => Promise<Response> = async () => new Response()) {
         url,
         headers: new Headers(init.headers),
         body: String(init.body),
+        redirect: init.redirect,
       });
       return Promise.race([
         state.answer(),
@@ -76,6 +82,7 @@ test("[보안] what an engine writes goes on under the session's credential, whi
   const [sent] = state.sent;
   expect(sent?.url).toBe("http://api.internal:4319/v1/engine/logs");
   expect(sent?.headers.get("authorization")).toBe(`Bearer ${credential}`);
+  expect(sent?.redirect).toBe("error");
   expect(sent?.body).toContain("printed ");
   expect(sent?.body).not.toContain(held);
   expect(sent?.body).not.toContain(credential);

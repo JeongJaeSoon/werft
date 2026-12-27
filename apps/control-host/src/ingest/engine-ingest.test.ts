@@ -50,6 +50,14 @@ const WHOSE = {
   "user.email": EMAIL,
   "organization.id": FORGED,
 };
+/** `body` with words where the engine puts the names of things. */
+const misnamed = (body: unknown): unknown =>
+  JSON.parse(
+    JSON.stringify(body).replace(
+      /claude_code\.[a-z_.]+|tool\.output|"tokens"/g,
+      (name) => (name.startsWith('"') ? JSON.stringify(SAID) : SAID),
+    ),
+  );
 const words = (value: string) =>
   attributes(Object.fromEntries(CONTENT.map((key) => [key, value])));
 
@@ -81,7 +89,13 @@ const said = (value: string) => ({
               attributes: [...attributes(WHOSE), ...words(value)],
             },
           ],
-          links: [],
+          links: [
+            {
+              traceId: TRACE,
+              spanId: SPAN,
+              attributes: [...attributes(WHOSE), ...words(value)],
+            },
+          ],
           status: { code: 2, message: SAID },
         },
       ],
@@ -92,6 +106,8 @@ const said = (value: string) => ({
       logRecords: [
         {
           timeUnixNano: AT,
+          severityNumber: 9,
+          severityText: SAID,
           body: { stringValue: "claude_code.user_prompt" },
           traceId: TRACE,
           spanId: SPAN,
@@ -195,7 +211,7 @@ function setup(
             "content-type": "application/json",
             ...headers,
           },
-          body: JSON.stringify(body),
+          body: body instanceof ReadableStream ? body : JSON.stringify(body),
         }),
       )
     ).status;
@@ -276,6 +292,9 @@ describe("whose it is", () => {
     const [mine, theirs] = at.got.spans.map(({ traceId }) => traceId);
     expect(mine).toMatch(/^[0-9a-f]{32}$/);
     expect(new Set([mine, theirs, TRACE]).size).toBe(3);
+    expect(
+      at.got.spans.map(({ links }) => links.map(({ traceId }) => traceId)),
+    ).toEqual([[mine as string], [theirs as string]]);
     expect(at.got.logs.map(({ traceId }) => traceId)).toEqual([
       mine as string,
       theirs as string,
@@ -308,6 +327,14 @@ describe("the words of a conversation, code and tools", () => {
         temporality: "delta",
         points: [{ value: 12, attributes: { type: "input" } }],
       });
+      for (const signal of ["logs", "metrics", "traces"] as const)
+        await at.send(signal, misnamed(said(value)[signal]));
+      expect(at.got).toMatchObject({
+        spans: [{}, { name: "engine.record" }],
+        logs: [{}, { body: "engine.record" }],
+        metrics: [{}, { name: "engine.record", unit: "" }],
+      });
+      expect(JSON.stringify(at.got)).not.toContain(SAID);
     }
   });
 
@@ -340,6 +367,20 @@ test("only the signals that are chosen go, and none to the server's own connecti
   expect(at.got.logs).toHaveLength(1);
   at.state.signals = [];
   expect(await at.sendAll()).toEqual([204, 204, 204]);
+  expect(at.got.logs).toHaveLength(1);
+  // Switched off while the body was on its way.
+  at.state.signals = ["logs"];
+  const late = new ReadableStream(
+    {
+      pull(body) {
+        at.state.signals = [];
+        body.enqueue(new TextEncoder().encode(JSON.stringify(said(SAID).logs)));
+        body.close();
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  expect(await at.send("logs", late)).toBe(204);
   expect(at.got.logs).toHaveLength(1);
   await Bun.sleep(10);
   expect([at.server.sent, at.lines]).toEqual([[], []]);

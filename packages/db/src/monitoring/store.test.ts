@@ -383,6 +383,36 @@ test("an engine's connection and the server's are apart, credential and all", as
     ]),
   );
 
+  // At one revision and in one turn, so that only the source tells them apart.
+  const failure = { reason: "credential_refused" as const, status: 401 };
+  await server.recordOutcome({ revision: 1, signal: "traces", failure });
+  const failures = async () =>
+    [await server.read(), await engine.read()].map((one) => [
+      one?.revision,
+      one?.signals[0]?.failure?.reason,
+    ]);
+  expect(await failures()).toEqual([
+    [1, "credential_refused"],
+    [1, undefined],
+  ]);
+  for (const one of [server, engine])
+    expect(await one.claimMetricTurn(1, 0)).toEqual({ turn: 1, told: null });
+  await server.keepTold(1, { total: 5 });
+  expect(await engine.claimMetricTurn(1, 0)).toEqual({ turn: 2, told: null });
+
+  await engine.save({
+    ...change,
+    ifRevision: 1,
+    target: target("https://engine.example.invalid/otlp"),
+    includeContent: true,
+    credential: "keep",
+    audit: audit(),
+  });
+  expect(await failures()).toEqual([
+    [1, "credential_refused"],
+    [2, undefined],
+  ]);
+
   await engine.disconnect(audit());
   expect(await engine.read()).toBeNull();
   expect(await server.open()).toMatchObject({
