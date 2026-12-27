@@ -11,6 +11,11 @@ export const agentOverviewKo = {
   "agent.deleteTitle": "다음 에이전트를 삭제할까요? {name}",
   "agent.deleteConsequence":
     "도는 작업이 멈추고 기존 세션에는 새로 일을 시킬 수 없습니다. 제목과 공유는 바꿀 수 있습니다. 되돌릴 수 없습니다. 같은 식별자는 새 에이전트에 다시 쓸 수 있습니다.",
+  "agent.deleteMemory":
+    "이 에이전트의 기억도 바로 완전히 삭제됩니다. 볼 수 없는 기억이 있으면 그것도 삭제됩니다.",
+  "agent.deleteMemoryCount":
+    "삭제되는 기억 가운데 볼 수 있는 것: 파일 {count}개",
+  "agent.deleteOrStop": "다시 쓸 수도 있으면 삭제하지 말고 멈춰 두세요.",
   "agent.deleteSlackApp": "Slack 앱도 삭제",
   "agent.deleteSlackAppHint":
     "Slack에서 이 에이전트의 앱이 삭제되고, Slack에서 온 세션의 기록도 14영업일 안에 삭제됩니다. 되돌릴 수 없습니다. 콘솔에서 시작한 지난 세션은 남습니다.",
@@ -102,6 +107,11 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.deleteTitle": "Delete agent {name}?",
   "agent.deleteConsequence":
     "Running work stops and existing sessions take no new work. Their title and sharing can still be changed. This cannot be undone. A new agent can use the same identifier.",
+  "agent.deleteMemory":
+    "Its memory is deleted completely and at once too, with any memory you cannot see.",
+  "agent.deleteMemoryCount": "Files of it you can see: {count}",
+  "agent.deleteOrStop":
+    "If you may use it again, stop it instead of deleting it.",
   "agent.deleteSlackApp": "Delete its Slack app too",
   "agent.deleteSlackAppHint":
     "The agent's app is deleted in Slack, and the records of sessions that came from Slack are deleted within 14 business days. This cannot be undone. Past sessions started in the console stay.",
@@ -260,6 +270,12 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.deleteTitle": "エージェント「{name}」を削除しますか？",
   "agent.deleteConsequence":
     "実行中の作業は停止し、既存のセッションには新しい作業を依頼できません。タイトルと共有は変更できます。元に戻せません。同じ識別子は新しいエージェントで使えます。",
+  "agent.deleteMemory":
+    "このエージェントのメモリもすぐに完全に削除されます。自分に見えないメモリがあれば、それも削除されます。",
+  "agent.deleteMemoryCount":
+    "削除されるメモリのうち自分に見えるもの：ファイル {count} 件",
+  "agent.deleteOrStop":
+    "また使うかもしれない場合は、削除せずに停止しておいてください。",
   "agent.deleteSlackApp": "Slack アプリも削除",
   "agent.deleteSlackAppHint":
     "このエージェントのアプリが Slack から削除され、Slack から来たセッションの記録も 14 営業日以内に削除されます。元に戻せません。コンソールで始めた過去のセッションは残ります。",
