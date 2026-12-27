@@ -120,9 +120,10 @@ export const achievementRulesKo = {
   "achievementRules.edit.agents": "적용 에이전트",
   "achievementRules.edit.allAgents": "모든 에이전트",
   "achievementRules.edit.agentsLater": "에이전트별 규칙은 나중에 열립니다.",
-  "achievementRules.edit.nextVersion": "저장하면 {version}가 생깁니다.",
+  "achievementRules.edit.nextVersion":
+    "저장하면 새 버전({version})이 생깁니다.",
   "achievementRules.edit.saveVersion": "새 버전 저장",
-  "achievementRules.edit.saved": "{title} v{version}을 저장했습니다.",
+  "achievementRules.edit.saved": "저장했습니다: {title} v{version}",
 };
 
 export const achievementRulesEn: Record<

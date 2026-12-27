@@ -31,7 +31,7 @@ export const skillRepositoriesKo = {
   "skills.repos.trigger.unknown": "확인",
   "skills.repos.addDialog.title": "스킬 저장소 추가",
   "skills.repos.addDialog.description":
-    "추가가 곧 승인입니다. 저장소의 스킬이 모두 나열되고 전부 꺼진 채로 시작합니다. github.com의 공개 저장소를 추가할 수 있습니다. 비공개 저장소는 Werft GitHub App을 그 저장소에 설치한 뒤 추가할 수 있습니다.",
+    "저장소의 스킬이 모두 나열되고 전부 꺼진 채로 시작합니다. 스킬을 켜면 자동 검사를 통과한 버전이 어드민의 승인을 기다리고, 승인한 뒤부터 쓸 수 있습니다.github.com의 공개 저장소를 추가할 수 있습니다. 비공개 저장소는 Werft GitHub App을 그 저장소에 설치한 뒤 추가할 수 있습니다.",
   "skills.repos.addDialog.repository": "GitHub 저장소",
   "skills.repos.addDialog.repositoryHint":
     "owner/name 또는 https://github.com/owner/name 주소를 적습니다. 예: anthropics/skills",
@@ -112,7 +112,7 @@ export const skillRepositoriesEn = {
   "skills.repos.trigger.unknown": "Check",
   "skills.repos.addDialog.title": "Add a skill repository",
   "skills.repos.addDialog.description":
-    "Adding is the approval. Every skill in the repository is listed and starts switched off. Public repositories on github.com can be added. A private repository can be added once the Werft GitHub App is installed on it.",
+    "Every skill in the repository is listed and starts switched off. When you switch one on, the version that passes the automatic check waits for an admin's approval and can be used once approved.Public repositories on github.com can be added. A private repository can be added once the Werft GitHub App is installed on it.",
   "skills.repos.addDialog.repository": "GitHub repository",
   "skills.repos.addDialog.repositoryHint":
     "Enter owner/name or the address https://github.com/owner/name. Example: anthropics/skills",
@@ -193,7 +193,7 @@ export const skillRepositoriesJa = {
   "skills.repos.trigger.unknown": "確認",
   "skills.repos.addDialog.title": "スキルリポジトリを追加",
   "skills.repos.addDialog.description":
-    "追加がそのまま承認です。リポジトリのスキルがすべて一覧に出て、すべてオフの状態で始まります。github.com の公開リポジトリを追加できます。非公開リポジトリは、Werft GitHub App をそのリポジトリにインストールしてから追加できます。",
+    "リポジトリのスキルがすべて一覧に出て、すべてオフの状態で始まります。スキルをオンにすると、自動検査を通ったバージョンが管理者の承認を待ち、承認されると使えるようになります。github.com の公開リポジトリを追加できます。非公開リポジトリは、Werft GitHub App をそのリポジトリにインストールしてから追加できます。",
   "skills.repos.addDialog.repository": "GitHub リポジトリ",
   "skills.repos.addDialog.repositoryHint":
     "owner/name または https://github.com/owner/name のアドレスを入力します。例: anthropics/skills",
