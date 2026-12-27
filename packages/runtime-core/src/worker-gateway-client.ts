@@ -203,8 +203,10 @@ export interface WorkerGatewayClient {
 
 // What a response may carry, which is more: a rejected body, an oversized
 // one or a failing dependency is answered by the shared request pipeline, so
-// a client that decodes exhaustively has to accept every shared code.
-export type WorkerGatewayErrorCode = ApiErrorCode;
+// a client that decodes exhaustively has to accept every shared code. A later
+// server's code this release does not list is kept as sent, and means only
+// that the call was refused.
+export type WorkerGatewayErrorCode = ApiErrorCode | (string & {});
 
 /**
  * A call the gateway answered with something other than success. `code` is
