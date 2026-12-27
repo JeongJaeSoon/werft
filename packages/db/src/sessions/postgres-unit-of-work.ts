@@ -1407,7 +1407,7 @@ export function createPostgresSessionReader(
         closed_unfinished:
           row.admissionState === "closed" && row.closedUnfinished === true,
         wakeup: wakeups.get(row.id) ?? null,
-        admin_termination: row.adminStop,
+        termination: row.adminStop,
         parent_conversation_id:
           row.parentConversationId as ConversationId | null,
         // numeric(14, 6) read as a number: toFixed(6) gives back its digits.

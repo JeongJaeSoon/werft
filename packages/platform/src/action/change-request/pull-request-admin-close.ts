@@ -67,7 +67,7 @@ export function createAdminClose({
         ...actor.caller,
         subject: { ...actor.caller.subject, justification },
       },
-      "session.admin_close_pull_requests",
+      "session.close_pull_requests",
       { kind: "session", id: sessionId },
     );
     // The policy answers the same for a session that is not frozen.

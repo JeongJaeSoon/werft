@@ -14,7 +14,7 @@ export const CREDENTIAL_LIFETIME_DEFAULT_DAYS = {
   personal_key_max_days: 365,
   agent_key_max_days: 365,
   operator_key_max_days: 365,
-  org_admin_key_max_days: 90,
+  workspace_key_max_days: 90,
 } as const;
 /** The expiry a key issued without one gets, when its kind's maximum allows. */
 export const API_KEY_BLANK_EXPIRY_DAYS = 90;
@@ -36,7 +36,7 @@ const credentialLifetimeFields = {
    * Never null: a key that calls the admin API on no person's behalf always
    * ends.
    */
-  org_admin_key_max_days: lifetimeDaysSchema,
+  workspace_key_max_days: lifetimeDaysSchema,
 };
 
 export const credentialLifetimesSchema = z

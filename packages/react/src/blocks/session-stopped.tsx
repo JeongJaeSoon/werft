@@ -110,7 +110,7 @@ export function ClosedComposer({
       className="rounded-card border border-input bg-surface-sunken px-3 py-3"
     >
       {t(
-        session.admin_termination
+        session.termination
           ? "session.composer.adminStopped"
           : "session.composer.closed",
       )}

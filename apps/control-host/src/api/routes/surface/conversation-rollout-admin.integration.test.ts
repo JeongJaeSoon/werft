@@ -256,7 +256,7 @@ integration("Slack notice service on PostgreSQL", () => {
         await refusal(
           notices.setRollout(ws.agentAdmin.caller, ws.agentId, { rollout }),
         ),
-      ).toEqual({ code: "FORBIDDEN", reason: "workspace_admin_required" });
+      ).toEqual({ code: "FORBIDDEN", reason: "owner_required" });
     }
     for (const work of [
       () => notices.read(other.owner.caller, ws.agentId),

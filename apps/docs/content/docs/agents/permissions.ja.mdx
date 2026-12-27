@@ -182,13 +182,13 @@ PR を開く権限は承認資格とは別で、セッションに入力を送�
 
 ### 担当チームの維持規則
 
-担当チームには有効なメンバーが常に 1 人以上必要である。次の変更はすべて `409 LAST_AGENT_ADMIN` (`error.details.agent_ids` 付き) で拒否される。
+担当チームには有効なメンバーが常に 1 人以上必要である。次の変更はすべて `409 LAST_AGENT_MANAGER` (`error.details.agent_ids` 付き) で拒否される。
 
 - 担当チームの最後の有効メンバーをチームから外す
 - 有効メンバーのいないチームに担当チームを変える、またはそのチームでエージェントを作成する (作成時は `agent_ids` が空配列)
 - 保管チーム担当エージェントの最後の管理者 (人・チーム) を外す (通常担当チームでは個人・チーム管理者をすべて外せる)
 
-チームロールの変更は止めない。担当チームの削除は `409 TEAM_MANAGES_AGENTS` になるため、先に各エージェントの担当チームを移すかアーカイブする。メンバーの無効化は止めず、その結果担当チームに有効メンバーが残らないエージェントは応答の `agents_left_without_admin` (`{id, name}`、無効化した人のワークスペースのみ) とコンソール通知に出る。この状態でルーティンなどワークスペースの管理者も答えられない承認リクエストが発生すると `409 NO_APPROVER` で拒否される。
+チームロールの変更は止めない。担当チームの削除は `409 TEAM_MANAGES_AGENTS` になるため、先に各エージェントの担当チームを移すかアーカイブする。メンバーの無効化は止めず、その結果担当チームに有効メンバーが残らないエージェントは応答の `agents_left_without_manager` (`{id, name}`、無効化した人のワークスペースのみ) とコンソール通知に出る。この状態でルーティンなどワークスペースの管理者も答えられない承認リクエストが発生すると `409 NO_APPROVER` で拒否される。
 
 ### 担当チームを変えると [#change-team]
 
@@ -283,11 +283,11 @@ API では `GET /v1/agents/{id}/usage` と `PUT /v1/agents/{id}/usage` です（
 
 ### 管理者のいないエージェント
 
-有効な個人管理者・管理者チームメンバー・担当チームメンバー (保管チームは `lead`) が 1 人も残らないと `ownerless: true` になる (ワークスペースの管理者とアーカイブ済みエージェントは除外)。`ownerless_since` は数秒おきのバッチで更新され、管理者が戻ると `ownerless` は即時 `false`、`ownerless_since` は次回更新で `null` になる。`GET /v1/agents?ownerless=true` と `GET /v1/agents/counts` の `ownerless` で確認できる。
+有効な個人管理者・管理者チームメンバー・担当チームメンバー (保管チームは `lead`) が 1 人も残らないと `without_manager: true` になる (ワークスペースの管理者とアーカイブ済みエージェントは除外)。`without_manager_since` は数秒おきのバッチで更新され、管理者が戻ると `without_manager` は即時 `false`、`without_manager_since` は次回更新で `null` になる。`GET /v1/agents?without_manager=true` と `GET /v1/agents/counts` の `without_manager` で確認できる。
 
 停止していないエージェントは管理者がいなくても Web・API・Slack・エージェントキーで新規・既存セッションを動かし続ける。必要なら停止やキー失効を行い、次の手順で管理者を復旧する。
 
-1. コンソール **エージェント › 管理者未設定** を開く (`ownerless_since` の早い順・最大 100 件・総数、Web セッションのワークスペースの管理者専用)。
+1. コンソール **エージェント › 管理者未設定** を開く (`without_manager_since` の早い順・最大 100 件・総数、Web セッションのワークスペースの管理者専用)。
 2. 対象行の **管理者を指定** で有効メンバー 1 人または有効メンバーのいるチームを選ぶ (`assign_ownerless_agent_admin` 記録)。通常の管理者追加・担当チーム変更・有効メンバー追加 (保管チームは `lead` 昇格) でも復旧する。
 3. 依頼者が無効化されて凍結されたセッションは、管理者を指定しても解除されず、ほかの人が引き継ぐこともできない。必要なら[凍結セッション](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션)を終了するか、開いている pull request を閉じる。
 
@@ -295,8 +295,8 @@ API では `GET /v1/agents/{id}/usage` と `PUT /v1/agents/{id}/usage` です（
 | --- | --- |
 | `403` | API キー呼び出し (Web セッションの管理者専用) |
 | `404` | アーカイブ済みエージェント (`deleted_at` あり) またはワークスペース外の人・チーム |
-| `409 AGENT_NOT_OWNERLESS` | すでに管理者がいる、または `deleted_at` なしで `status` のみ `archived` |
-| `409 ADMIN_SUBJECT_INACTIVE` | 無効ユーザー、アーカイブチーム、有効メンバーなし (`team_without_manager` 競合時は再試行) |
+| `409 AGENT_HAS_MANAGER` | すでに管理者がいる、または `deleted_at` なしで `status` のみ `archived` |
+| `409 MANAGER_SUBJECT_INACTIVE` | 無効ユーザー、アーカイブチーム、有効メンバーなし (`team_without_manager` 競合時は再試行) |
 | `409 REVISION_CONFLICT` | 有効メンバー 20 人以上のチームでロック競合が 3 回発生 (再試行) |
 
 ## 外部サービスのキー

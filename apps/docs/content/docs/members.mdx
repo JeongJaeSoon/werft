@@ -119,7 +119,7 @@ description: 구성원을 초대·역할 변경·비활성화하고 팀과 팀 �
 | --- | --- |
 | `403 FORBIDDEN` | `member`가 어드민 전용 작업을 호출함 |
 | `403 SELF_PROTECTED` | 자기 자신의 역할을 바꾸거나 비활성화하려 함 |
-| `409 LAST_ADMIN` | 유일한 `admin`을 내리거나 비활성화하려 함 (다른 어드민 먼저 지정) |
+| `409 LAST_OWNER` | 유일한 `admin`을 내리거나 비활성화하려 함 (다른 어드민 먼저 지정) |
 | `409 ACCOUNT_DISABLED` | 계정이 정지된 사용자의 역할 변경 또는 다시 활성화 시도 |
 | `409 MEMBER_DISABLED` | 비활성 구성원의 역할 변경 시도 (먼저 다시 활성화 필요) |
 
@@ -145,7 +145,7 @@ description: 구성원을 초대·역할 변경·비활성화하고 팀과 팀 �
 | --- | --- |
 | `409 ALREADY_EXISTS` | 같은 이름의 활성 팀이 이미 있음 |
 | `409 MEMBER_DISABLED` | 비활성 구성원의 팀 제외 또는 팀 역할 변경 시도 |
-| `409 LAST_AGENT_ADMIN` | 활성 에이전트 담당 팀에서 마지막 활성 구성원 제외 (`details.agent_ids` 반환) |
+| `409 LAST_AGENT_MANAGER` | 활성 에이전트 담당 팀에서 마지막 활성 구성원 제외 (`details.agent_ids` 반환) |
 | `409 TEAM_MANAGES_AGENTS` | 활성 에이전트의 담당 팀 삭제 시도 (`details.agent_ids` 반환, 먼저 담당 팀 이전 필요) |
 
 ## 내 이름과 사진

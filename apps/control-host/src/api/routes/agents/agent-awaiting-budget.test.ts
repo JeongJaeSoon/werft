@@ -130,7 +130,7 @@ test("an agent made without a budget waits for one, naming two admins and how ma
   const member = await person("Dee", "member");
   const agents = agentsOver();
   const made = await agents.createAgent(member, wanted("waits"));
-  const awaiting_budget = { admins: ["Ada", "Ben"], more_admins: 1 };
+  const awaiting_budget = { owners: ["Ada", "Ben"], more_owners: 1 };
   expect(made.agent.awaiting_budget).toEqual(awaiting_budget);
   await agents.createAgent(admin, wanted("runs", 25));
 

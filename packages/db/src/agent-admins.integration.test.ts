@@ -202,7 +202,7 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
     ).toBeNull();
   });
 
-  test("an agent of the holding team keeps its last admin row: the service says LAST_AGENT_ADMIN and the database refuses at commit", async () => {
+  test("an agent of the holding team keeps its last admin row: the service says LAST_AGENT_MANAGER and the database refuses at commit", async () => {
     const workspaceId = await workspace();
     const owner = await person(db, workspaceId, "owner");
     const member = await person(db, workspaceId, "member");
@@ -230,11 +230,11 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
       store: createPostgresAgentAdminStore(db),
     });
     await expect(
-      admins.removeAgentAdmin(member, agent.id, "users", memberId),
-    ).rejects.toMatchObject({ code: "LAST_AGENT_ADMIN" });
+      admins.removeAgentManager(member, agent.id, memberId),
+    ).rejects.toMatchObject({ code: "LAST_AGENT_MANAGER" });
     await expect(
-      admins.removeAgentAdmin(owner, agent.id, "users", memberId),
-    ).rejects.toMatchObject({ code: "LAST_AGENT_ADMIN" });
+      admins.removeAgentManager(owner, agent.id, memberId),
+    ).rejects.toMatchObject({ code: "LAST_AGENT_MANAGER" });
     expect(await adminRows()).toEqual([memberId]);
 
     // Past the service, PostgreSQL itself refuses the write at commit.
@@ -247,12 +247,12 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
 
     // With a team beside them, the person may go.
     const teamId = await team(workspaceId, owner);
-    await admins.addAgentAdmin(owner, agent.id, "teams", teamId);
-    await admins.removeAgentAdmin(member, agent.id, "users", memberId);
+    await admins.addAgentAdditionalTeam(owner, agent.id, teamId);
+    await admins.removeAgentManager(member, agent.id, memberId);
     expect(await adminRows()).toEqual([]);
     await expect(
-      admins.removeAgentAdmin(owner, agent.id, "teams", teamId),
-    ).rejects.toMatchObject({ code: "LAST_AGENT_ADMIN" });
+      admins.removeAgentAdditionalTeam(owner, agent.id, teamId),
+    ).rejects.toMatchObject({ code: "LAST_AGENT_MANAGER" });
   });
 
   test("any other agent's last admin row may go: its managing team's managers administer it", async () => {
@@ -271,7 +271,7 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
       store: createPostgresAgentAdminStore(db),
     });
     // The managing team's manager takes the creator's row off.
-    await admins.removeAgentAdmin(teammate, agent.id, "users", memberId);
+    await admins.removeAgentManager(teammate, agent.id, memberId);
     expect(
       await db
         .select({ userId: agentAdmins.userId })
@@ -339,7 +339,7 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
     expect(left.map((row) => row.userId)).toEqual([otherId]);
   });
 
-  test("a team archive that commits while a removal is past its count leaves the removal last_admin, not a server error", async () => {
+  test("a team archive that commits while a removal is past its count leaves the removal last_manager, not a server error", async () => {
     const workspaceId = await workspace();
     const owner = await person(db, workspaceId, "owner");
     const member = await person(db, workspaceId, "member");
@@ -357,7 +357,7 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
     await createAgentAdminService({
       authorization: policy(),
       store: createPostgresAgentAdminStore(db),
-    }).addAgentAdmin(owner, agent.id, "teams", teamId);
+    }).addAgentAdditionalTeam(owner, agent.id, teamId);
 
     // Holding the person's row stops the removal at its delete, after it
     // counted two admin rows.
@@ -399,7 +399,7 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
         archiver.release();
       }
       await blocker.query("ROLLBACK");
-      expect(await removal).toEqual({ outcome: "last_admin" });
+      expect(await removal).toEqual({ outcome: "last_manager" });
     } finally {
       await blocker.query("ROLLBACK").catch(() => {});
       blocker.release();

@@ -2,7 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { ApiError, type components } from "@werft-ai/client";
 import { putAgentGitHubSettingsRequestSchema } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
-import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
+import { agentAdminReads } from "../../test-support/agent-admins.ts";
+import {
+  AGENT_ID,
+  agentServer,
+  asReader,
+} from "../../test-support/fake-agents.ts";
 import {
   apiError,
   json,
@@ -679,13 +684,18 @@ describe("에이전트 GitHub 탭", () => {
           },
           {
             "GET /v1/auth/me": () => json(200, who),
-            [`GET ${PATH}/admins`]: () =>
-              json(200, {
-                users: [
-                  { user_id: manager.user?.id, name: "Kim", email: null },
-                ],
-                teams: [],
-              }),
+            ...agentAdminReads(PATH, () => ({
+              users: [
+                {
+                  user_id: manager.user?.id ?? "",
+                  display_name: "Kim",
+                  email: "kim@example.com",
+                  created_by: null,
+                  created_at: "2026-10-01T00:00:00.000Z",
+                },
+              ],
+              teams: [],
+            })),
             [`GET ${PATH}/github/activity`]: () =>
               json(200, { items: [refused], receipt_repositories: [] }),
             [`GET ${PATH}/github/repositories`]: () =>
@@ -1817,7 +1827,7 @@ describe("에이전트 GitHub 탭", () => {
         { ...TAB, push_attached: "deny" },
         {
           "GET /v1/auth/me": () => json(200, memberMe()),
-          "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
+          ...asReader(server),
         },
       ),
     );

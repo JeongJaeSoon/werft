@@ -1331,7 +1331,7 @@ const NOTICE_FOR: Record<
   // Linking again is what clears a link that went stale.
   stale_link: "connect",
   role: "noRight",
-  restricted_by_admin: "restrictedByAdmin",
+  restricted_by_policy: "restrictedByAdmin",
   surface_ceiling: "noRight",
   surface_mismatch: "pressMismatch",
   agent_ceiling: "noRight",
@@ -1357,6 +1357,7 @@ const NOTICE_FOR: Record<
   // Member and key rules: decided on the web, never for a Slack action.
   self_protected: "noRight",
   primary_owner: "noRight",
+  last_owner: "noRight",
   last_admin: "noRight",
   emergency_admin: "noRight",
   emergency_login: "noRight",

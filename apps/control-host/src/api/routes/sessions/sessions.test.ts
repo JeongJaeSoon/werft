@@ -729,14 +729,14 @@ describe("GET /v1/sessions validation", () => {
       ).status,
     ).toBe(200);
     const response = await reader.request(
-      "/v1/sessions/counts?relation=administered&q=abc",
+      "/v1/sessions/counts?relation=assigned&q=abc",
       { headers },
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(counts);
     expect(seen).toEqual([
       { limit: 50, relation: "shared", q: "Fix" },
-      { relation: "administered", q: "abc" },
+      { relation: "assigned", q: "abc" },
     ]);
   });
 

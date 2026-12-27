@@ -121,9 +121,9 @@ integration("teams as agent admins on PostgreSQL", () => {
     expect(await relationTo(outside)).toBeNull();
     expect(
       (await admins().listAdministered(workspaceId, idOf(managed), 50)).map(
-        (a) => a.id,
+        ({ agent, relation }) => [agent.id, relation],
       ),
-    ).toEqual([agentId]);
+    ).toEqual([[agentId, "manager"]]);
 
     // Out of the team: out of the agent, from the next read on.
     await member(owner, team.id, managed, false);
@@ -245,9 +245,9 @@ integration("teams as agent admins on PostgreSQL", () => {
         .map((r) => `${r.operation}:${r.requestId !== null}`)
         .sort(),
     ).toEqual([
-      "add_agent_admin:true",
-      "add_agent_admin:true",
-      "remove_agent_admin:true",
+      "add_agent_manager:true",
+      "add_agent_manager:true",
+      "remove_agent_manager:true",
     ]);
   });
 

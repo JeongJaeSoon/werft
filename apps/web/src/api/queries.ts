@@ -1,16 +1,17 @@
 // Kept so imports from this path keep working; the query keys and options
 // live in @werft-ai/core.
 export {
-  administeredAgentsQuery,
-  agentAdminsQuery,
+  agentAdditionalTeamsQuery,
   agentCountsQuery,
   agentListsFilter,
+  agentManagersQuery,
   agentPagesQuery,
   agentQuery,
   agentSlackActionsQuery,
   agentSummariesQuery,
   agentsQuery,
   apiKeysQuery,
+  assignedAgentsQuery,
   connectionsQuery,
   departedRequesterSessionsQuery,
   firstMembersQuery,

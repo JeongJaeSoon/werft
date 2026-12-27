@@ -467,7 +467,7 @@ describe("구성원 화면", () => {
     expect(patch?.headers.get("x-requested-with")).toBe("werft-web");
   });
 
-  test("마지막 어드민(409 LAST_ADMIN)은 행이 미리 막는 이유와 같은 말로 보인다", async () => {
+  test("마지막 어드민(409 LAST_OWNER)은 행이 미리 막는 이유와 같은 말로 보인다", async () => {
     // The list still showed two admins when the other one left.
     const boss = member({
       user_id: GONE_ID,
@@ -484,7 +484,7 @@ describe("구성원 화면", () => {
         ),
       ...noInvites,
       [`PATCH /v1/members/${GONE_ID}`]: () =>
-        apiError(409, "LAST_ADMIN", "The last admin cannot be demoted"),
+        apiError(409, "LAST_OWNER", "The last admin cannot be demoted"),
     });
     const user = await setupUser();
     await changeRole(user, "Boss", "member");
@@ -579,7 +579,7 @@ describe("구성원 화면", () => {
         return json(200, {
           member: current,
           receipt_id: null,
-          agents_left_without_admin: [],
+          agents_left_without_manager: [],
         });
       },
     });
@@ -630,7 +630,7 @@ describe("구성원 화면", () => {
         return json(200, {
           member: current,
           receipt_id: RECEIPT_ID,
-          agents_left_without_admin: [
+          agents_left_without_manager: [
             { id: crypto.randomUUID(), name: "재무 분석가" },
             { id: crypto.randomUUID(), name: "영업 도우미" },
           ],
@@ -668,7 +668,7 @@ describe("구성원 화면", () => {
         return json(200, {
           member: current,
           receipt_id: RECEIPT_ID,
-          agents_left_without_admin: [],
+          agents_left_without_manager: [],
         });
       },
     });
@@ -931,7 +931,7 @@ describe("되돌리기 어려운 동작의 확인", () => {
         display_name: "Boss",
         role: "owner",
       }),
-      actions: refusedActions("last_admin"),
+      actions: refusedActions("last_owner"),
     };
     renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
@@ -1042,7 +1042,7 @@ describe("되돌리기 어려운 동작의 확인", () => {
         display_name: "Boss",
         role: "owner",
       }),
-      actions: refusedActions("last_admin"),
+      actions: refusedActions("last_owner"),
     };
     renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
@@ -1221,7 +1221,7 @@ describe("구성원 페이지와 서버 검색", () => {
         return json(200, {
           member: rows[0],
           receipt_id: null,
-          agents_left_without_admin: [],
+          agents_left_without_manager: [],
         });
       },
     });
@@ -1265,7 +1265,7 @@ describe("구성원 페이지와 서버 검색", () => {
         return json(200, {
           member: rows[0],
           receipt_id: null,
-          agents_left_without_admin: [],
+          agents_left_without_manager: [],
         });
       },
     });

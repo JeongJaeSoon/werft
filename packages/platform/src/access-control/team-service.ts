@@ -26,7 +26,11 @@ import type {
   TeamListItem,
   TeamStore,
 } from "./ports/team-store.ts";
-import { requirePermitted, wouldAllow } from "./require-permitted.ts";
+import {
+  actionsOf,
+  requirePermitted,
+  wouldAllow,
+} from "./require-permitted.ts";
 import {
   LAST_TEAM_MANAGER,
   MANAGING_TEAM_EMPTIED,
@@ -110,7 +114,7 @@ export function teamView(team: Team): TeamView {
 function teamListItemView(team: TeamListItem): TeamListItemView {
   return {
     ...teamView(team),
-    leads: team.leads.map((lead) => ({
+    managers: team.managers.map((lead) => ({
       user_id: lead.userId,
       display_name: lead.displayName,
     })),
@@ -256,12 +260,10 @@ export function createTeamService(deps: {
         items: page.items.map(({ id, name, role }) => ({ id, name, role })),
         next_cursor: page.nextCursor,
         // Names alone: who to ask. The member list stays the admins'.
-        workspace_admins: (await store.workspaceAdmins(workspaceId)).map(
-          (admin) => ({
-            display_name: admin.displayName,
-            primary_owner: admin.primaryOwner,
-          }),
-        ),
+        owners: (await store.workspaceAdmins(workspaceId)).map((admin) => ({
+          display_name: admin.displayName,
+          primary_owner: admin.primaryOwner,
+        })),
       };
     },
 
@@ -290,7 +292,14 @@ export function createTeamService(deps: {
       }
       const team = await store.get(caller.ownerId, teamId);
       if (!team) throw NOT_FOUND();
-      return whole ? detailView(team) : publicDetailView(team);
+      const relation =
+        team.members.find(
+          (one) => one.userId === userId && one.disabledAt === null,
+        )?.role ?? null;
+      return {
+        ...(whole ? detailView(team) : publicDetailView(team)),
+        actions: actionsOf(caller, "team", relation),
+      };
     },
 
     async createTeam(

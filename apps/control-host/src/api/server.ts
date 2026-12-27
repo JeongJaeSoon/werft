@@ -740,6 +740,7 @@ const agents = createAgentService({
     logger,
   }),
   extensions: extensionDeps,
+  relationTo: createDatabaseAgentAuthority(db).relationTo,
   fleet: createPostgresSessionFleet(db),
 });
 const sessionReader = createPostgresSessionReader(db, {

@@ -36,7 +36,6 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { cloneElement, type ReactElement, type ReactNode } from "react";
-import { agentAdminsQuery } from "../../api/queries.ts";
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { useAgentManagerNames } from "../../components/agent-manager-names.ts";
 import { GitHubTileMark, SlackMark } from "../../components/brand-marks.tsx";
@@ -347,13 +346,11 @@ function People({ agent }: { readonly agent: AgentDetail["agent"] }) {
   const { t } = useI18n();
   const { client } = useWerft();
   const manages = useManagesAgent();
-  const admins = useQuery(agentAdminsQuery(client, agent.id)).data;
   const usage = useQuery({
     ...agentUsageQuery(client, agent.id),
     enabled: manages,
   }).data;
   const names = useAgentManagerNames(agent.id);
-  const members = admins?.managing_team?.member_names.length;
   return (
     <Section
       className="min-w-0"
@@ -377,13 +374,7 @@ function People({ agent }: { readonly agent: AgentDetail["agent"] }) {
         items={[
           {
             label: t("managingTeam.title"),
-            value:
-              members === undefined
-                ? agent.managing_team_name
-                : t("agent.people.team", {
-                    team: agent.managing_team_name,
-                    count: members,
-                  }),
+            value: agent.managing_team_name,
           },
           ...(names === ""
             ? []

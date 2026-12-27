@@ -36,12 +36,12 @@ export function AdminStopButton({
 }: {
   readonly session: SessionSummary;
 }) {
-  const listsAll = useHasPermission("session.admin_list");
+  const listsAll = useHasPermission("session.workspace_list");
   const controls = useCan("sessions:control");
   const permitted = listsAll && controls;
   const open =
     !ENDED_ADMISSION_STATES.includes(session.admission_state) &&
-    !session.admin_termination;
+    !session.termination;
   if (!permitted || !open) return null;
   return <AdminStopDialog session={session} />;
 }
@@ -170,7 +170,7 @@ export function AdminStopNotice({
   readonly session: SessionSummary;
 }) {
   const { t, locale } = useI18n();
-  const stop = session.admin_termination;
+  const stop = session.termination;
   if (!stop) return null;
   return (
     <SessionStopBand

@@ -7,10 +7,6 @@ import {
 } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
-import type {
-  AgentAdminChangeResponse,
-  AgentAdminKind,
-} from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
   Alert,
@@ -36,9 +32,10 @@ import {
 } from "@werft-ai/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import {
-  administeredAgentsQuery,
-  agentAdminsQuery,
+  agentAdditionalTeamsQuery,
   agentListsFilter,
+  agentManagersQuery,
+  assignedAgentsQuery,
   memberPagesQuery,
   myTeamsQuery,
   queryKeysOf,
@@ -68,6 +65,8 @@ const ADMIN_ROW = "gap-y-[var(--werft-row-line-gap)]";
 
 /** contracts TEAM_LIST_LIMIT: a list this long may have left agents out. */
 export const ADMINISTERED_LIST_LIMIT = 200;
+
+type AdminKind = "users" | "teams";
 
 interface AdminListProps {
   readonly agentId: string;
@@ -101,8 +100,14 @@ function AdminList({
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const role = useRole();
-  const admins = useQuery(agentAdminsQuery(client, agentId));
-  const reason = usePermissionReason("agent.admin.manage", admins);
+  const managers = useQuery(agentManagersQuery(client, agentId));
+  const agentTeams = useQuery(agentAdditionalTeamsQuery(client, agentId));
+  // Both halves are one list: what fails or loads in either is said once.
+  const unread = [managers, agentTeams].find((read) => !read.data);
+  const reason = usePermissionReason(
+    "agent.managers.manage",
+    unread ?? managers,
+  );
   // Asked only of roles that can list them, so an agent's own admin does
   // not leave a refused decision on every visit.
   const listsMembers = useHasPermission("member.manage");
@@ -132,41 +137,54 @@ function AdminList({
   });
   const mateError = [myTeams, ...mateTeams].find((read) => read.error)?.error;
   const [removing, setRemoving] = useState<{
-    kind: AgentAdminKind;
+    kind: AdminKind;
     id: string;
     name: string;
   } | null>(null);
   const me = useMe();
   // Admins manage every agent whatever this list says.
-  const everywhere = useHasPermission("agent.admin.manage");
+  const everywhere = useHasPermission("agent.managers.manage");
   const losesAccess =
     !everywhere && removing?.kind === "users" && removing.id === me?.user?.id;
   const pickerId = useId();
   const hintId = useId();
 
   const change = useMutation<
-    AgentAdminChangeResponse,
+    unknown,
     ApiError,
-    { add: boolean; kind: AgentAdminKind; id: string; name: string }
+    { add: boolean; kind: AdminKind; id: string; name: string }
   >({
-    mutationFn: ({ add, kind, id }) =>
-      unwrap(
-        add
-          ? client.POST("/v1/agents/{id}/admins", {
-              params: { path: { id: agentId } },
-              body: kind === "users" ? { user_id: id } : { team_id: id },
-            })
-          : client.DELETE("/v1/agents/{id}/admins/{kind}/{subject_id}", {
-              params: { path: { id: agentId, kind, subject_id: id } },
-            }),
-      ),
+    mutationFn: async ({ add, kind, id }) => {
+      const keys = queryKeysOf(client);
+      if (kind === "users") {
+        const { receipt_id: _, ...view } = await unwrap(
+          add
+            ? client.POST("/v1/agents/{id}/managers", {
+                params: { path: { id: agentId } },
+                body: { user_id: id },
+              })
+            : client.DELETE("/v1/agents/{id}/managers/{user_id}", {
+                params: { path: { id: agentId, user_id: id } },
+              }),
+        );
+        queryClient.setQueryData(keys.agentManagers(agentId), view);
+      } else {
+        const { receipt_id: _, ...view } = await unwrap(
+          add
+            ? client.POST("/v1/agents/{id}/additional-teams", {
+                params: { path: { id: agentId } },
+                body: { team_id: id },
+              })
+            : client.DELETE("/v1/agents/{id}/additional-teams/{team_id}", {
+                params: { path: { id: agentId, team_id: id } },
+              }),
+        );
+        queryClient.setQueryData(keys.agentAdditionalTeams(agentId), view);
+      }
+    },
     onMutate: () => onOutcome(null),
     onSettled: () => setRemoving(null),
-    onSuccess: async (result, { add, name }) => {
-      queryClient.setQueryData(
-        queryKeysOf(client).agentAdmins(agentId),
-        result.admins,
-      );
+    onSuccess: async (_, { add, name }) => {
       notify(t(add ? "agentAdmins.added" : "agentAdmins.removed", { name }));
       // Naming or dropping the caller (or their team) changes what they
       // administer; the list's summaries name the admins, and the agent's
@@ -176,7 +194,7 @@ function AdminList({
           queryKey: queryKeysOf(client).agent(agentId),
         }),
         queryClient.invalidateQueries({
-          queryKey: queryKeysOf(client).administeredAgents,
+          queryKey: queryKeysOf(client).assignedAgents,
         }),
         queryClient.invalidateQueries(agentListsFilter(client)),
       ]);
@@ -184,12 +202,12 @@ function AdminList({
     onError: (error) => {
       onOutcome({
         kind: "error",
-        text: refusalText(t, error, "agent.admin.manage", role),
+        text: refusalText(t, error, "agent.managers.manage", role),
       });
       // Another admin left meanwhile: show the list as it stands now.
-      if (isApiError(error, "LAST_AGENT_ADMIN")) {
+      if (isApiError(error, "LAST_AGENT_MANAGER")) {
         void queryClient.invalidateQueries({
-          queryKey: queryKeysOf(client).agentAdmins(agentId),
+          queryKey: queryKeysOf(client).agent(agentId),
         });
       }
     },
@@ -208,17 +226,20 @@ function AdminList({
     }
   }, [change.isPending, pickerId]);
 
-  if (admins.isPending) return <StatusScreen kind="loading" />;
-  if (admins.error) {
-    return isApiError(admins.error, "FORBIDDEN") ? (
+  if (!managers.data || !agentTeams.data) {
+    if (!unread?.error) return <StatusScreen kind="loading" />;
+    return isApiError(unread.error, "FORBIDDEN") ? (
       <Text variant="meta">{reason}</Text>
     ) : (
-      <LoadFailure error={admins.error} onRetry={() => void admins.refetch()} />
+      <LoadFailure error={unread.error} onRetry={() => void unread.refetch()} />
     );
   }
+  const named = managers.data.managers;
+  const { managing_team: managingTeam, additional_teams: added } =
+    agentTeams.data;
 
-  const userIds = new Set(admins.data.users.map((user) => user.user_id));
-  const teamIds = new Set(admins.data.teams.map((row) => row.team_id));
+  const userIds = new Set(named.map((user) => user.user_id));
+  const teamIds = new Set(added.map((row) => row.team_id));
   // The managing team's members already administer the agent.
   const managing = new Set(
     mateTeams
@@ -269,7 +290,7 @@ function AdminList({
   // from their teams' members and is told so.
   const personReason = !listsMembers
     ? mateError
-      ? refusalText(t, mateError as ApiError, "agent.admin.manage", role)
+      ? refusalText(t, mateError as ApiError, "agent.managers.manage", role)
       : undefined
     : members.error
       ? refusalText(t, members.error as ApiError, "member.manage", role)
@@ -329,7 +350,7 @@ function AdminList({
     (listsMembers ? undefined : t("agentAdmins.pickMyTeams"));
   // A quiet action like the repository and channel lists use; the confirm
   // dialog still stands between it and the change.
-  const removeButton = (kind: AgentAdminKind, id: string, name: string) =>
+  const removeButton = (kind: AdminKind, id: string, name: string) =>
     manages ? (
       <RowAction
         disabled={change.isPending}
@@ -342,14 +363,14 @@ function AdminList({
 
   // Everyone who manages the agent, one a row, and how each came to.
   const rows = [
-    ...(admins.data.managing_team?.member_names ?? []).map((name, at) => ({
+    ...managingTeam.manager_names.map((name, at) => ({
       key: `m:${at}`,
       name: name ?? t("agentAdmins.unnamed"),
       detail: null,
       how: t("agentAdmins.viaTeam"),
       remove: undefined,
     })),
-    ...admins.data.users.map((user) => {
+    ...named.map((user) => {
       const name = user.display_name ?? user.email;
       return {
         key: `u:${user.user_id}`,
@@ -359,7 +380,7 @@ function AdminList({
         remove: removeButton("users", user.user_id, name),
       };
     }),
-    ...admins.data.teams.map((row) => ({
+    ...added.map((row) => ({
       key: `t:${row.team_id}`,
       name: row.name,
       detail: (
@@ -370,18 +391,15 @@ function AdminList({
           ) : null}
         </>
       ),
-      // An API from before the names says nothing about them.
-      how: row.member_names
-        ? t("agentAdmins.directTeam", { count: row.member_names.length })
-        : t("agentAdmins.direct"),
+      how: t("agentAdmins.directTeam", { count: row.manager_names.length }),
       remove: removeButton("teams", row.team_id, row.name),
     })),
   ];
 
   return (
     <>
-      {admins.data.teams
-        .filter((row) => row.member_names?.length === 0)
+      {added
+        .filter((row) => row.manager_names.length === 0)
         .map((row) => (
           <Alert key={row.team_id} variant="amber">
             <AlertDescription>
@@ -464,7 +482,7 @@ function AdminList({
               // Choosing from the results adds at once; there is no second
               // button to leave disabled.
               onValueChange={(value, option) => {
-                const [kind, id] = value.split(":") as [AgentAdminKind, string];
+                const [kind, id] = value.split(":") as [AdminKind, string];
                 pickerHadFocus.current =
                   document.activeElement === document.getElementById(pickerId);
                 change.mutate({ add: true, kind, id, name: option.label });
@@ -535,9 +553,9 @@ export function AdministeredAgents({
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
-  const everywhere = useHasPermission("agent.admin.manage");
+  const everywhere = useHasPermission("agent.managers.manage");
   const administered = useQuery({
-    ...administeredAgentsQuery(client),
+    ...assignedAgentsQuery(client),
     enabled: !everywhere,
   });
   if (everywhere || administered.isPending) return null;

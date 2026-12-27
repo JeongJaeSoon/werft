@@ -320,7 +320,7 @@ describe("the page", () => {
             ...new Set([
               ...self.permissions,
               "usage.installation_read" as const,
-              "session.admin_list" as const,
+              "session.workspace_list" as const,
             ]),
           ],
         }),
@@ -346,7 +346,7 @@ describe("the page", () => {
           permissions: self.permissions.filter(
             (permission) =>
               permission !== "usage.installation_read" &&
-              permission !== "session.admin_list",
+              permission !== "session.workspace_list",
           ),
         }),
     });
@@ -612,16 +612,18 @@ describe("the budget month's time zone", () => {
 });
 
 describe("deleting unused sessions", () => {
-  const CLEANUPS = "GET /v1/admin/session-cleanups";
+  const CLEANUPS = "GET /v1/workspace/session-cleanups";
   const primary = (lists: boolean) => ({
     "GET /v1/auth/me": () => {
       const self = me();
       const kept = self.permissions.filter(
-        (permission) => permission !== "session.admin_list",
+        (permission) => permission !== "session.workspace_list",
       );
       return json(200, {
         ...self,
-        permissions: lists ? [...kept, "session.admin_list" as const] : kept,
+        permissions: lists
+          ? [...kept, "session.workspace_list" as const]
+          : kept,
       });
     },
   });
@@ -705,7 +707,7 @@ describe("deleting unused sessions", () => {
     await within(dialog).findByText(warning);
     expect(within(dialog).queryByRole("link") === null).toBe(true);
     expect(
-      api.calls.some((call) => call.path === "/v1/admin/session-cleanups"),
+      api.calls.some((call) => call.path === "/v1/workspace/session-cleanups"),
     ).toBe(false);
   });
 
@@ -716,7 +718,9 @@ describe("deleting unused sessions", () => {
     await type(user, input(dialog, "cleanup"), "0");
     await waitFor(() =>
       expect(
-        api.calls.some((call) => call.path === "/v1/admin/session-cleanups"),
+        api.calls.some(
+          (call) => call.path === "/v1/workspace/session-cleanups",
+        ),
       ).toBe(true),
     );
     await waitFor(() =>

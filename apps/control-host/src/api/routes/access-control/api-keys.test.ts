@@ -370,7 +370,7 @@ describe("an admin and a member's personal keys", () => {
   test("the owner's own list says an admin revoked the key, and why", async () => {
     const response = await list(memberKeys(), owner, "/v1/api-keys");
     expect(await response.json()).toMatchObject({
-      items: [{ admin_revocation: { reason: "leaked" } }],
+      items: [{ revoked_by_other: { reason: "leaked" } }],
     });
   });
 

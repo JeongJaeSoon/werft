@@ -75,7 +75,7 @@ export const apiKeyViewSchema = z
       description:
         "When an admin applied the maximum lifetime to this key, which had no expiry until then, and gave it the `expires_at` it has. Null on every other key.",
     }),
-    admin_revocation: z
+    revoked_by_other: z
       .object({ reason: z.string() })
       .strict()
       .optional()

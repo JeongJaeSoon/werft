@@ -406,8 +406,13 @@ integration("agent usage on PostgreSQL", () => {
   }
 
   test("a PUT by someone who stopped administering the agent while it waited is refused and changes nothing", async () => {
-    const { agentId, lead, owner, managing } = await cast();
-    // The lead leaving the team: the team row, then the member row.
+    const { agentId, lead, owner, managing, workspaceId } = await cast();
+    // Another manager stays with the team, so this one may leave it.
+    await pool.query(
+      "INSERT INTO member_team_members (id, workspace_id, team_id, user_id, role) VALUES ($1, $2, $3, $4, 'manager')",
+      [randomUUID(), workspaceId, managing, idOf(owner)],
+    );
+    // Leaving the team: the team row, then the member row.
     const result = await raced(
       async (client) => {
         await client.query(

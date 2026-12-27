@@ -23,7 +23,7 @@ export function createManagingTeamService(deps: {
 
   /** The person who administers the agent, as the store judges them again. */
   const adminOf = async (caller: Caller, agentId: string) => {
-    await requirePermitted(authorization, caller, "agent.admin.manage", {
+    await requirePermitted(authorization, caller, "agent.managers.manage", {
       kind: "agent",
       id: agentId,
     });

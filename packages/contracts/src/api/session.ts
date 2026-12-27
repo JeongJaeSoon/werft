@@ -744,14 +744,14 @@ export const sessionSummarySchema = z.object({
     description:
       "A wakeup the session's agent set for itself to check back later, read from its latest worker. `next`: one is still set and that worker is running; `at` is the earliest still set. `paused`: one went without running: that worker ended with it still set (`at` is the earliest such), or the worker said it dropped one (when the session goes idle, a person stopped its turn, its budget ran out, …) and no turn started since (`at` is the one dropped). Sending the session a message goes on from there; a wakeup is not carried to a new worker. Null when none is set or was dropped, for a closed session, and once those records were archived. Absent from a server older than the field.",
   }),
-  admin_termination: z
+  termination: z
     .object({ at: timestampSchema, reason: z.string().min(1) })
     .strict()
     .nullable()
     .optional()
     .meta({
       description:
-        "When an admin stopped the session through `POST /v1/admin/sessions/{id}/terminate`, and the `justification` they gave (the stop's reason, which its `status` event already carries); not who. Such a session is not resumed and takes no `start_fresh` (403 FORBIDDEN, `details.reason_code` `admin_terminated`): its requester goes on in a new session. Null otherwise, and for a session an admin stopped before the field. Absent from a server older than the field.",
+        "When an admin stopped the session through `POST /v1/workspace/sessions/{id}/terminate`, and the `justification` they gave (the stop's reason, which its `status` event already carries); not who. Such a session is not resumed and takes no `start_fresh` (403 FORBIDDEN, `details.reason_code` `terminated`): its requester goes on in a new session. Null otherwise, and for a session an admin stopped before the field. Absent from a server older than the field.",
     }),
   pause_reason: pauseReasonSchema.nullable().optional().meta({
     description:
@@ -1056,7 +1056,7 @@ export const SESSION_RELATION_VALUES = [
   "all",
   "started",
   "shared",
-  "administered",
+  "assigned",
 ] as const;
 export const sessionRelationSchema = z.enum(SESSION_RELATION_VALUES);
 export const listSessionsResponseSchema = pageSchema(sessionSummarySchema);

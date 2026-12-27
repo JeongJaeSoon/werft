@@ -39,7 +39,8 @@ test("query keys", () => {
     agentPages: keys.agentPages("notes"),
     agentSummaries: keys.agentSummaries(["id-2", "id-1"]),
     agent: keys.agent("id-1"),
-    agentAdmins: keys.agentAdmins("id-1"),
+    agentManagers: keys.agentManagers("id-1"),
+    agentAdditionalTeams: keys.agentAdditionalTeams("id-1"),
     team: keys.team("id-1"),
     session: keys.session("id-1"),
     consoleFrame: keys.consoleFrame("id-1"),
@@ -103,7 +104,7 @@ test("query options and the request each query makes", async () => {
     (entry): entry is [string, (client: ApiClient, id: string) => object] =>
       typeof entry[1] === "function" && entry[0].endsWith("Query"),
   );
-  expect(factories.length).toBe(47);
+  expect(factories.length).toBe(48);
   const out: Record<string, unknown> = {};
   for (const [name, factory] of factories.sort(([a], [b]) =>
     a.localeCompare(b),
@@ -407,10 +408,9 @@ test("the agent lists filter takes every list, page, count and summary but no ag
       keys.shadowDayResults,
     ].map(matched),
   ).toEqual([true, true, true, true, true, true, true]);
-  expect([keys.agent("id-1"), keys.agentAdmins("id-1")].map(matched)).toEqual([
-    false,
-    false,
-  ]);
+  expect([keys.agent("id-1"), keys.agentManagers("id-1")].map(matched)).toEqual(
+    [false, false],
+  );
 });
 
 for (const [list, path, query] of [

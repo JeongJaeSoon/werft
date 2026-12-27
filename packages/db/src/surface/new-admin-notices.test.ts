@@ -223,7 +223,7 @@ const idByName = async (name: string) => {
 
 /** Of Kim, whom Park invited: to the other admins, and to Park. */
 const INVITE: NewAdminFacts = {
-  admin_name: "Kim",
+  owner_name: "Kim",
   by_name: "Park",
   via: "invite",
 };
@@ -242,7 +242,7 @@ describe("each way to become an admin is told to the admins", () => {
     const member = await someone("Choi", "member");
     expect(await changeRole(park, kim, "owner")).toBe("changed");
     const facts: NewAdminFacts = {
-      admin_name: "Kim",
+      owner_name: "Kim",
       by_name: "Park",
       via: "role_change",
     };
@@ -381,7 +381,7 @@ describe("each way to become an admin is told to the admins", () => {
     expect(recovered).toBe(true);
     await link(user.id);
     const facts: NewAdminFacts = {
-      admin_name: "Kim",
+      owner_name: "Kim",
       by_name: null,
       via: "operator",
     };
@@ -466,7 +466,7 @@ test("a person is told once, and of no admin made before they were one", async (
 
   await changeRole(park, choi, "owner");
   const facts: NewAdminFacts = {
-    admin_name: "Choi",
+    owner_name: "Choi",
     by_name: "Park",
     via: "role_change",
   };
@@ -476,7 +476,7 @@ test("a person is told once, and of no admin made before they were one", async (
     ["Lee", "admin_added", facts],
   ]);
   expect(await inConsole(choi)).toEqual([facts]);
-  expect((await inConsole(lee)).map((one) => one.admin_name)).toEqual([
+  expect((await inConsole(lee)).map((one) => one.owner_name)).toEqual([
     "Choi",
     "Kim",
   ]);

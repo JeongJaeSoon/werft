@@ -362,7 +362,7 @@ describe("POST /v1/sessions/{id}/turns/{turn_id}/audit-tool-calls", () => {
   });
 });
 
-describe("GET /v1/admin/sessions", () => {
+describe("GET /v1/workspace/sessions", () => {
   const ROW: z.infer<typeof adminSessionSchema> = {
     session_id: SESSION,
     created_by_user_id: USER,
@@ -379,7 +379,7 @@ describe("GET /v1/admin/sessions", () => {
     const listed = await call(
       app({ listForAdmin: async () => ({ items: [ROW] }) }),
       "GET",
-      "/v1/admin/sessions",
+      "/v1/workspace/sessions",
     );
     expect(listed.status).toBe(200);
     expect(
@@ -390,14 +390,14 @@ describe("GET /v1/admin/sessions", () => {
         await call(
           app({ listForAdmin: fails("FORBIDDEN") }),
           "GET",
-          "/v1/admin/sessions",
+          "/v1/workspace/sessions",
         )
       ).status,
     ).toBe(403);
   });
 });
 
-describe("GET /v1/admin/audit-targets", () => {
+describe("GET /v1/workspace/audit-targets", () => {
   test("passes the person and the page, answers ids and counts, and refuses a missing person", async () => {
     const asked: unknown[] = [];
     const listing: ListAuditTargetsResponse = {
@@ -424,7 +424,7 @@ describe("GET /v1/admin/audit-targets", () => {
     const listed = await call(
       api,
       "GET",
-      `/v1/admin/audit-targets?user_id=${USER}&limit=5`,
+      `/v1/workspace/audit-targets?user_id=${USER}&limit=5`,
     );
     expect(listed.status).toBe(200);
     expect(listAuditTargetsResponseSchema.parse(await listed.json())).toEqual(
@@ -438,20 +438,20 @@ describe("GET /v1/admin/audit-targets", () => {
         items: [{ ...listing.items[0], title: "written text" }],
       }).success,
     ).toBe(false);
-    const nobody = await call(api, "GET", "/v1/admin/audit-targets");
+    const nobody = await call(api, "GET", "/v1/workspace/audit-targets");
     expect(nobody.status).toBe(400);
     expect(asked).toHaveLength(1);
     const refused = await call(
       app({ listAuditTargets: fails("FORBIDDEN") }),
       "GET",
-      `/v1/admin/audit-targets?user_id=${USER}`,
+      `/v1/workspace/audit-targets?user_id=${USER}`,
     );
     expect(refused.status).toBe(403);
   });
 });
 
-describe("POST /v1/admin/sessions/{id}/terminate", () => {
-  const path = `/v1/admin/sessions/${SESSION}/terminate`;
+describe("POST /v1/workspace/sessions/{id}/terminate", () => {
+  const path = `/v1/workspace/sessions/${SESSION}/terminate`;
   const key = { "Idempotency-Key": "key-1" };
 
   test("terminates with the reason as the justification", async () => {
@@ -549,8 +549,8 @@ describe("POST /v1/admin/sessions/{id}/terminate", () => {
   });
 });
 
-describe("POST /v1/admin/sessions/{id}/recovery-decisions", () => {
-  const path = `/v1/admin/sessions/${SESSION}/recovery-decisions`;
+describe("POST /v1/workspace/sessions/{id}/recovery-decisions", () => {
+  const path = `/v1/workspace/sessions/${SESSION}/recovery-decisions`;
   const key = { "Idempotency-Key": "key-1" };
   const DECISION = {
     decision: "close",

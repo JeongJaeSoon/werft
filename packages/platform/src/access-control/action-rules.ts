@@ -1,5 +1,7 @@
 import {
+  AUTHORIZATION_ACTION_VALUES,
   type AuthorizationAction,
+  actionAppliesTo,
   type Principal,
   type RelationKind,
   type RelationTo,
@@ -80,8 +82,8 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   },
   // Stopping is for more people than undoing a stop.
   "agent.emergency_resume": { needs: { workspace: "owner", agent: "manager" } },
-  "agent.admin.manage": { needs: { workspace: "owner", agent: "manager" } },
-  "agent.ownerless.manage": { needs: { workspace: "owner" } },
+  "agent.managers.manage": { needs: { workspace: "owner", agent: "manager" } },
+  "agent.without_manager.assign": { needs: { workspace: "owner" } },
   "agent.usage.manage": { needs: { workspace: "owner", agent: "manager" } },
   "agent.budget_read": { needs: { workspace: "owner", agent: "team_member" } },
   "agent.budget.manage": { needs: { workspace: "owner" } },
@@ -116,7 +118,7 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
     needs: { workspace: "primary_owner" },
     outOfShare: true,
   },
-  "session.admin_list": { needs: { workspace: "owner" } },
+  "session.workspace_list": { needs: { workspace: "owner" } },
   "audit_target.list": { needs: { workspace: "primary_owner" } },
   "audit_slack_text.manage": { needs: { workspace: "primary_owner" } },
   "session.cleanup_restore": { needs: { workspace: "owner" } },
@@ -124,7 +126,7 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "conversation.hide_request": { needs: { workspace: "member" } },
   "conversation.delete": { needs: { workspace: "primary_owner" } },
   "session.execution_revoke": { needs: { workspace: "owner" } },
-  "session.admin_close_pull_requests": {
+  "session.close_pull_requests": {
     needs: { workspace: "owner" },
     outOfShare: true,
     frozenOnly: true,
@@ -247,3 +249,24 @@ export function authorityScopes(reading: {
   if (keyCreator) return within(principal.scopes, keyCreator.role);
   return [...principal.scopes];
 }
+
+/**
+ * The actions a person may take on an agent or a team, by their role in the
+ * workspace and what they are to that agent or team: what a screen offers,
+ * never what lets an act through.
+ */
+export const actionsHeld = <K extends "agent" | "team">(
+  kind: K,
+  role: string,
+  relation: string | null,
+): AuthorizationAction[] =>
+  AUTHORIZATION_ACTION_VALUES.filter((action) => {
+    const needs = needsOf(action);
+    if (needs === undefined || !actionAppliesTo(action, kind)) return false;
+    const needed = needs[kind] as RelationTo<K> | undefined;
+    return (
+      (needs.workspace !== undefined &&
+        relationHolds("workspace", role, needs.workspace)) ||
+      (needed !== undefined && relationHolds(kind, relation, needed))
+    );
+  });

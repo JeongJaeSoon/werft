@@ -59,7 +59,7 @@ export function createSessionCleanupAdminService(deps: {
       await requirePermitted(
         authorization,
         caller,
-        "session.admin_list",
+        "session.workspace_list",
         workspaceOf(caller),
       );
       const page = await store.list({

@@ -21,9 +21,9 @@ import {
 
 const REFUSALS = {
   not_found: NOT_FOUND,
-  last_admin: () =>
+  last_owner: () =>
     new SessionServiceError(
-      "LAST_ADMIN",
+      "LAST_OWNER",
       "The workspace must keep at least one live admin",
     ),
   emergency_login: EMERGENCY_LOGIN,

@@ -293,9 +293,9 @@ integration("agent ownership on PostgreSQL", () => {
         agentId,
         subject: { kind: "user", id: userId },
       });
-    expect((await remove()).outcome).toBe("last_admin");
+    expect((await remove()).outcome).toBe("last_manager");
     await emptyAdminTeam(db, workspaceId, agentId);
-    expect((await remove()).outcome).toBe("last_admin");
+    expect((await remove()).outcome).toBe("last_manager");
     await setDisabled(ctx, true);
     expect((await remove()).outcome).toBe("removed");
     await flaggedAfterPass(agentId);
@@ -345,7 +345,8 @@ integration("agent ownership on PostgreSQL", () => {
       await team(workspaceId, [{ userId, role: "manager" }]),
     );
     expect(moved.outcome).toBe("set");
-    if (moved.outcome === "set") expect(moved.agent.ownerless).toBe(false);
+    if (moved.outcome === "set")
+      expect(moved.agent.without_manager).toBe(false);
     expect((await pass()).flagged).not.toContain(agentId);
   });
 
@@ -377,8 +378,8 @@ integration("agent ownership on PostgreSQL", () => {
       .where(eq(memberTeamMembers.userId, lead));
     await flaggedAfterPass(agentId);
     const row = await createPostgresAgentStore(db).get(workspaceId, agentId);
-    expect(row?.agent.ownerless).toBe(true);
-    expect(row?.agent.ownerless_since).not.toBeNull();
+    expect(row?.agent.without_manager).toBe(true);
+    expect(row?.agent.without_manager_since).not.toBeNull();
   });
 
   // Each starts from an agent of the holding team flagged by a pass.
@@ -440,8 +441,8 @@ integration("agent ownership on PostgreSQL", () => {
     });
     expect(moved.outcome).toBe("set");
     if (moved.outcome === "set") {
-      expect(moved.agent.ownerless).toBe(false);
-      expect(moved.agent.ownerless_since).not.toBeNull();
+      expect(moved.agent.without_manager).toBe(false);
+      expect(moved.agent.without_manager_since).not.toBeNull();
     }
     expect((await pass()).cleared).toContain(ctx.agentId);
     expect(await since(ctx.agentId)).toBeNull();

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { MAIN_CONTENT_ID } from "../../components/main.tsx";
+import { agentAdminReads } from "../../test-support/agent-admins.ts";
 import {
   AGENT_ID,
   agentServer,
@@ -942,21 +943,20 @@ describe("에이전트 상세 탭", () => {
             teams: scope === "private" ? [{ id: TEAM_ID, name: "재무" }] : [],
             revision: 1,
           }),
-        [`GET ${PATH}/admins`]: () =>
-          json(200, {
-            managing_team: {
-              team_id: TEAM_ID,
-              name: "재무",
-              member_names: ["이민호", null, "정서윤"],
-            },
-            users: [],
-            teams: [],
-          }),
+        ...agentAdminReads(PATH, () => ({
+          managing_team: {
+            team_id: TEAM_ID,
+            name: "재무",
+            manager_names: ["이민호", null, "정서윤"],
+          },
+          users: [],
+          teams: [],
+        })),
       });
       const people = await overviewSection("사람");
       await waitFor(() =>
         expect(termsOf(people)).toEqual([
-          ["담당 팀", "재무 (3명)"],
+          ["담당 팀", "재무"],
           ["에이전트 관리자", "이민호, 정서윤 외 1명"],
           ["쓸 수 있는 사람", text],
         ]),
@@ -972,7 +972,7 @@ describe("에이전트 상세 탭", () => {
   );
 
   test("관리하지 않는 사람의 개요에는 권한 탭처럼 쓸 수 있는 사람이 없고 읽지도 않는다", async () => {
-    const server = agentServer();
+    const server = agentServer({ actions: [] });
     const live = server.detail();
     const { api } = renderAt(DETAIL, {
       ...server.routes,
@@ -988,7 +988,7 @@ describe("에이전트 상세 탭", () => {
       ["담당 팀", "재무"],
     ]);
     await waitFor(() =>
-      expect(api.calls.some((call) => call.path === `${PATH}/admins`)).toBe(
+      expect(api.calls.some((call) => call.path === `${PATH}/managers`)).toBe(
         true,
       ),
     );
@@ -1164,12 +1164,12 @@ describe("에이전트 상세 탭", () => {
 
   test("관리하지 않는 구성원의 개요는 채널 이름과 워크스페이스의 GitHub 설정을 묻지 않는다", async () => {
     const { api } = renderAt(DETAIL, {
-      ...agentServer().routes,
+      ...agentServer({ actions: [] }).routes,
       ...slack("active"),
       ...github(true),
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
+      "GET /v1/assigned-agents": () => json(200, { items: [] }),
     });
     const section = await overviewSection("연결");
     await within(section).findByText("채널 2");
@@ -1286,7 +1286,7 @@ describe("에이전트 상세 탭", () => {
 
   test("관리하지 않는 구성원에게 권한 탭은 담당 팀과 관리자 목록만 보이고 편집 행동이 없다", async () => {
     renderAt(`${DETAIL}?tab=admins`, {
-      ...agentServer().routes,
+      ...agentServer({ actions: [] }).routes,
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });

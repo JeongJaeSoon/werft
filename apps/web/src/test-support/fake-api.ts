@@ -54,7 +54,7 @@ export function fakeApi(routes: Record<string, Handler>) {
       (key === "GET /v1/agents/counts" && routes["GET /v1/agents"]
         ? agentCountsFrom(
             routes["GET /v1/agents"],
-            routes["GET /v1/administered-agents"],
+            routes["GET /v1/assigned-agents"],
             input,
           )
         : undefined) ??
@@ -172,17 +172,17 @@ function agentCountsFrom(
         status: string;
         active_settings_id: string | null;
         managing_team_id?: string | null;
-        ownerless?: boolean;
+        without_manager?: boolean;
         summary?: { channels?: readonly string[] };
       }[];
     };
     const mine = administered
-      ? await read(administered, "/v1/administered-agents")
+      ? await read(administered, "/v1/assigned-agents")
       : null;
     return json(200, {
       counts: {
         all: items.length,
-        administered: mine?.ok
+        assigned: mine?.ok
           ? ((await mine.json()) as { items: unknown[] }).items.length
           : 0,
         active: items.filter(
@@ -196,7 +196,7 @@ function agentCountsFrom(
             a.status === "archived" ||
             (a.status !== "active" && a.active_settings_id !== null),
         ).length,
-        ownerless: items.filter((a) => a.ownerless === true).length,
+        without_manager: items.filter((a) => a.without_manager === true).length,
         slack_installed: items.filter(
           (a) =>
             a.status !== "archived" &&
@@ -278,8 +278,8 @@ const ADMIN_PERMISSIONS: AuthMeResponse["permissions"] = [
   "api_key.manage",
   "agent.manage",
   "agent.emergency_stop",
-  "agent.admin.manage",
-  "agent.ownerless.manage",
+  "agent.managers.manage",
+  "agent.without_manager.assign",
   "agent.budget_read",
   "agent.budget.manage",
   "binding.manage",
@@ -398,7 +398,7 @@ export const EMPTY_ACCOUNT = {
     json(200, { methods: [], linkable: [], can_change: true }),
   "GET /v1/auth/me/login-sessions": () => json(200, { sessions: [] }),
   "GET /v1/api-keys": () => json(200, { items: [], next_cursor: null }),
-  "GET /v1/administered-agents": () => json(200, { items: [] }),
+  "GET /v1/assigned-agents": () => json(200, { items: [] }),
 };
 
 export const SLACK_APPROVALS = `/v1/workspaces/${WORKSPACE_ID}/slack/app-approvals`;
@@ -599,7 +599,7 @@ export function openActions(view: MemberView): MemberActions {
  * A GET /v1/members page. A row without `actions` gets them: the signed-in
  * user's own is refused as `self_protected`, as the server always does, and
  * any other is open. Without `assignable_roles` an invite may carry any role,
- * as an admin's may. A row without `administered_agents` or
+ * as an admin's may. A row without `assigned_agents` or
  * `last_active_at` administers nothing and has never signed in.
  */
 export function memberPage(page: {
@@ -612,7 +612,7 @@ export function memberPage(page: {
     assignable_roles: page.assignable_roles ?? ["owner", "member"],
     items: page.items.map(
       (item): MemberRow => ({
-        administered_agents: [],
+        assigned_agents: [],
         last_active_at: null,
         actions:
           item.user_id === USER_ID

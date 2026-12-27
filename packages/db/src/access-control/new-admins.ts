@@ -37,7 +37,7 @@ function makesAdmin() {
 export function newAdminTold() {
   return sql`
     SELECT m.user_id, jsonb_build_object(
-        'admin_name', made.display_name,
+        'owner_name', made.display_name,
         'by_name', maker.display_name,
         'via', CASE WHEN maker.id IS NULL THEN 'operator'
           WHEN r.operation <> 'accept_invite' THEN 'role_change'

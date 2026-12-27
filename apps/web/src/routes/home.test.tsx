@@ -16,6 +16,7 @@ import { useMinute } from "@werft-ai/react/components";
 import { formatElapsed } from "@werft-ai/ui";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import demo from "../demo/fixtures.json";
+import { assignedAgents } from "../test-support/agent-admins.ts";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
@@ -450,11 +451,11 @@ describe("bootstrap checklist", () => {
           json(200, {
             counts: {
               all: 1,
-              administered: 1,
+              assigned: 1,
               active: 0,
               draft: 1,
               inactive: 0,
-              ownerless: 0,
+              without_manager: 0,
               slack_installed: 1,
             },
           }),
@@ -477,11 +478,11 @@ describe("bootstrap checklist", () => {
           json(200, {
             counts: {
               all: 1,
-              administered: 1,
+              assigned: 1,
               active: 0,
               draft: 1,
               inactive: 0,
-              ownerless: 0,
+              without_manager: 0,
             },
           }),
       }),
@@ -631,7 +632,7 @@ describe("bootstrap checklist", () => {
       "GET /v1/members": forbidden,
       "GET /v1/invites": forbidden,
       "GET /v1/agents": forbidden,
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
+      "GET /v1/assigned-agents": () => json(200, { items: [] }),
       ...noSessions,
     });
     await screen.findByRole("region", { name: "지금" });
@@ -805,7 +806,7 @@ describe("현황", () => {
             connection_id: null,
             settings_label: null,
             settings_model: null,
-            admins: ["Owner"],
+            managers: ["Owner"],
             needs_input_count: 0,
             running_count: 0,
             slack_action: action,
@@ -959,7 +960,7 @@ describe("현황", () => {
     const { api } = renderAt("/", {
       ...routes(),
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
+      "GET /v1/assigned-agents": () => json(200, { items: [] }),
       "GET /v1/limits": forbidden,
       "GET /v1/sessions/counts": () =>
         json(200, {
@@ -1478,12 +1479,12 @@ describe("현황", () => {
     const { api } = renderAt("/", {
       ...routes(),
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/administered-agents": async () => {
+      "GET /v1/assigned-agents": async () => {
         const all = await listed(["install"])().json();
         // The list's card fields are not part of an administered agent.
-        return json(200, {
-          items: all.items.map(({ summary, ...agent }: AgentListItem) => agent),
-        });
+        return assignedAgents(
+          all.items.map(({ summary, ...agent }: AgentListItem) => agent),
+        );
       },
       "GET /v1/agents": listed(["install"]),
       "GET /v1/limits": forbidden,
@@ -1520,10 +1521,8 @@ describe("현황", () => {
       const { api } = renderAt("/", {
         ...routes(),
         "GET /v1/auth/me": () => json(200, memberMe()),
-        "GET /v1/administered-agents": () =>
-          json(200, {
-            items: [{ id: budgetAgent, name: "배포 지기", via: "user" }],
-          }),
+        "GET /v1/assigned-agents": () =>
+          assignedAgents([{ id: budgetAgent, name: "배포 지기", via: "user" }]),
         "GET /v1/limits": forbidden,
         "GET /v1/usage/breakdown": () => json(200, breakdown([...rows])),
         "GET /v1/agent-budget-alerts": budgetAlerts(80),
@@ -1602,7 +1601,7 @@ describe("현황", () => {
     const { api } = renderAt("/", {
       ...routes(),
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
+      "GET /v1/assigned-agents": () => json(200, { items: [] }),
       "GET /v1/limits": forbidden,
       "GET /v1/api-keys": () =>
         json(200, {
@@ -2053,7 +2052,7 @@ describe("내가 관리하는 에이전트", () => {
     const agent = agentServer().detail().agent;
     renderAt("/", {
       ...memberRoutes,
-      "GET /v1/administered-agents": () => json(200, { items: [agent] }),
+      "GET /v1/assigned-agents": () => assignedAgents([agent]),
     });
     await screen.findByRole("heading", { name: "내가 관리하는 에이전트" });
     expect(
@@ -2064,11 +2063,11 @@ describe("내가 관리하는 에이전트", () => {
   test("관리하는 에이전트가 없으면 섹션을 보이지 않는다", async () => {
     const { api } = renderAt("/", {
       ...memberRoutes,
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
+      "GET /v1/assigned-agents": () => json(200, { items: [] }),
     });
     await screen.findByRole("heading", { name: "현황" });
     await waitFor(() =>
-      expect(api.calls.some((c) => c.path === "/v1/administered-agents")).toBe(
+      expect(api.calls.some((c) => c.path === "/v1/assigned-agents")).toBe(
         true,
       ),
     );
@@ -2100,9 +2099,7 @@ describe("내가 관리하는 에이전트", () => {
         "pending",
       ]),
     );
-    expect(api.calls.some((c) => c.path === "/v1/administered-agents")).toBe(
-      false,
-    );
+    expect(api.calls.some((c) => c.path === "/v1/assigned-agents")).toBe(false);
     expect(
       screen.queryByRole("heading", { name: "내가 관리하는 에이전트" }),
     ).toBeNull();

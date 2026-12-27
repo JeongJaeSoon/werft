@@ -234,7 +234,7 @@ function TeamTable({ items }: { readonly items: ListTeamsResponse["items"] }) {
       }
     >
       {items.map((team) => {
-        const leads = team.leads
+        const leads = team.managers
           ?.map((lead) => lead.display_name ?? t("teams.directory.noName"))
           .join(", ");
         const agents = managedBy(team.id)?.length;
@@ -273,7 +273,7 @@ function TeamTable({ items }: { readonly items: ListTeamsResponse["items"] }) {
                 {team.name}
               </Link>
             </TableCell>
-            {/* An older server names no leads: that is not "none". */}
+            {/* An older server names no managers: that is not "none". */}
             <TableCell className="text-muted-foreground" title={leads}>
               {leads === "" ? t("teams.directory.noLead") : leads}
             </TableCell>

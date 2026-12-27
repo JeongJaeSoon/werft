@@ -295,7 +295,7 @@ describe("an agent of the holding team keeps an admin row", () => {
     expect(await rowsOf(agentId)).toEqual({ users: [], teams: [] });
   });
 
-  test("the store answers last_admin before the database would, for a person and for a team", async () => {
+  test("the store answers last_manager before the database would, for a person and for a team", async () => {
     const owner = await person("owner");
     const store = createPostgresAgentAdminStore(db);
     const remove = (agentId: string, kind: "user" | "team", id: string) =>
@@ -313,14 +313,14 @@ describe("an agent of the holding team keeps an admin row", () => {
     const only = await person();
     const byPerson = await agent({ users: [only] });
     expect(await remove(byPerson, "user", idOf(only))).toEqual({
-      outcome: "last_admin",
+      outcome: "last_manager",
     });
     expect(await rowsOf(byPerson)).toEqual({ users: [idOf(only)], teams: [] });
 
     const teamId = await staffedTeam();
     const byTeam = await agent({ teams: [teamId] });
     expect(await remove(byTeam, "team", teamId)).toEqual({
-      outcome: "last_admin",
+      outcome: "last_manager",
     });
     expect(await rowsOf(byTeam)).toEqual({ users: [], teams: [teamId] });
 
@@ -362,7 +362,7 @@ describe("an agent of the holding team keeps an admin row", () => {
 
     const agentId = await agent({ users: [live, gone] });
     await expect(sqlRemove(agentId, live)).rejects.toThrow(REFUSED);
-    expect(await remove(agentId, "user", idOf(live))).toBe("last_admin");
+    expect(await remove(agentId, "user", idOf(live))).toBe("last_manager");
     expect((await rowsOf(agentId)).users.sort()).toEqual(
       [idOf(live), idOf(gone)].sort(),
     );
@@ -387,7 +387,7 @@ describe("an agent of the holding team keeps an admin row", () => {
         [byTeam, staffed],
       ),
     ).rejects.toThrow(REFUSED);
-    expect(await remove(byTeam, "team", staffed)).toBe("last_admin");
+    expect(await remove(byTeam, "team", staffed)).toBe("last_manager");
 
     // Where the holding team has a live manager of its own, they manage it.
     const [row] = await db
@@ -449,7 +449,7 @@ describe("an agent of the holding team keeps an admin row", () => {
             agentId: id,
             subject: { kind: "user", id: idOf(only) },
           }),
-        ).toEqual({ outcome: "last_admin" });
+        ).toEqual({ outcome: "last_manager" });
       }
     } finally {
       await client.exec(

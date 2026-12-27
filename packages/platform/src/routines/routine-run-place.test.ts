@@ -64,7 +64,7 @@ const PRIVATE = { channelKind: "private_channel" } as const;
 /** What each store answers; a good place unless told. */
 type World = {
   hold: Awaited<ReturnType<Deps["holdOf"]>>;
-  agent: { status: string; ownerless: boolean } | null;
+  agent: { status: string; without_manager: boolean } | null;
   release: {
     id: string;
     connection_id: string;
@@ -94,7 +94,7 @@ type World = {
 function placesOf(change: Partial<World> = {}) {
   const world: World = {
     hold: null,
-    agent: { status: "active", ownerless: false },
+    agent: { status: "active", without_manager: false },
     release: {
       id: ids.releaseId,
       connection_id: "anthropic",
@@ -234,12 +234,12 @@ describe("routineRunPlaces", () => {
     ["no such agent", { agent: null }, "agent_stopped"],
     [
       "an agent that is paused",
-      { agent: { status: "paused", ownerless: false } },
+      { agent: { status: "paused", without_manager: false } },
       "agent_stopped",
     ],
     [
       "an agent that is archived",
-      { agent: { status: "archived", ownerless: false } },
+      { agent: { status: "archived", without_manager: false } },
       "agent_stopped",
     ],
     ["an agent with no release", { release: null }, "agent_stopped"],
@@ -275,7 +275,7 @@ describe("routineRunPlaces", () => {
     ],
     [
       "an agent no one administers",
-      { agent: { status: "active", ownerless: true } },
+      { agent: { status: "active", without_manager: true } },
       "no_agent_admin",
     ],
     ["no install of the agent's", { identity: null }, "place_unreachable"],
@@ -406,16 +406,22 @@ describe("routineRunPlaces", () => {
 
   test("the agent is told before its admins, they before the channel, the channel before the budget", async () => {
     const all: Partial<World> = {
-      agent: { status: "paused", ownerless: true },
+      agent: { status: "paused", without_manager: true },
       binding: null,
       budget: null,
     };
     expect(await blockOf(all)).toBe("agent_stopped");
     expect(
-      await blockOf({ ...all, agent: { status: "active", ownerless: true } }),
+      await blockOf({
+        ...all,
+        agent: { status: "active", without_manager: true },
+      }),
     ).toBe("no_agent_admin");
     expect(
-      await blockOf({ ...all, agent: { status: "active", ownerless: false } }),
+      await blockOf({
+        ...all,
+        agent: { status: "active", without_manager: false },
+      }),
     ).toBe("place_unreachable");
     expect(await blockOf({ budget: null })).toBe("budget_refused");
   });

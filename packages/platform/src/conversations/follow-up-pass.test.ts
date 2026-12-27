@@ -386,7 +386,7 @@ describe("what is read of a due follow-up's place", () => {
   };
   function placesOf(
     world: {
-      agent?: { status: string; ownerless: boolean } | null;
+      agent?: { status: string; without_manager: boolean } | null;
       release?: typeof RELEASE | null;
       budget?: typeof TAKES | null;
       refused?: boolean;
@@ -397,7 +397,7 @@ describe("what is read of a due follow-up's place", () => {
     const asked: unknown[] = [];
     const agent =
       world.agent === undefined
-        ? { status: "active", ownerless: false }
+        ? { status: "active", without_manager: false }
         : world.agent;
     const release = world.release === undefined ? RELEASE : world.release;
     const read = followUpPlaces({
@@ -492,7 +492,7 @@ describe("what is read of a due follow-up's place", () => {
 
   test.each([
     ["no such agent", { agent: null }],
-    ["a paused agent", { agent: { status: "paused", ownerless: false } }],
+    ["a paused agent", { agent: { status: "paused", without_manager: false } }],
     ["an agent with no release", { release: null }],
   ])("%s: agent_stopped, and nothing more is asked", async (_what, world) => {
     const { read, asked } = placesOf(world);
@@ -505,7 +505,7 @@ describe("what is read of a due follow-up's place", () => {
 
   test("an agent no one administers: no_admin, and nothing more is asked", async () => {
     const { read, asked } = placesOf({
-      agent: { status: "active", ownerless: true },
+      agent: { status: "active", without_manager: true },
     });
     expect(await read(inPrivate(dueOf()))).toMatchObject({ block: "no_admin" });
     expect(asked).toEqual([]);

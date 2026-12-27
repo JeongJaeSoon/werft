@@ -896,7 +896,7 @@ export function createAuthorizationPolicy(
           : "not_found";
       // A frozen session's two admin acts, ending it and closing its pull
       // requests, pass a private channel's door; nothing else does.
-      const closes = manager && action === "session.admin_close_pull_requests";
+      const closes = manager && action === "session.close_pull_requests";
       const ends = manager && resource.admin_end === true && places.length > 0;
       const frozen =
         (closes || ends) && (await sessions.frozen?.(owner_scope, id)) === true;
@@ -1073,7 +1073,7 @@ export function createAuthorizationPolicy(
       // Whatever is written to GitHub, too, an admin's close included: a
       // personal key does no more than its person does signed in.
       (action === "session.approve" ||
-        action === "session.admin_close_pull_requests" ||
+        action === "session.close_pull_requests" ||
         (action === "session.submit" && resource.github_write === true)) &&
       resource.id !== null &&
       (await onlyForMembers(outsider, resource.owner_scope, resource.id, false))

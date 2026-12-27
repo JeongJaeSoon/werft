@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
-  agentAdminChangeResponseSchema,
+  agentAdditionalTeamsChangeResponseSchema,
   apiErrorResponseSchema,
   bootstrapResponseSchema,
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
-  listAdministeredAgentsResponseSchema,
+  listAssignedAgentsResponseSchema,
   listMyTeamsResponseSchema,
   listTeamsResponseSchema,
   teamChangeResponseSchema,
@@ -216,7 +216,7 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
     const empty = await create();
     expect(empty.status).toBe(409);
     expect(await errorOf(empty)).toMatchObject({
-      code: "LAST_AGENT_ADMIN",
+      code: "LAST_AGENT_MANAGER",
       details: { agent_ids: [] },
     });
     const keeper = await addUser("keeper@example.com", "member");
@@ -324,19 +324,25 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
 
     // Still nothing on the agent until the team is named its admin.
     expect((await editCard("v2")).status).toBe(403);
-    const named = await send("POST", `/v1/agents/${agentId}/admins`, owner, {
-      team_id: teamId,
-    });
+    const named = await send(
+      "POST",
+      `/v1/agents/${agentId}/additional-teams`,
+      owner,
+      {
+        team_id: teamId,
+      },
+    );
     expect(named.status).toBe(200);
     expect(
-      agentAdminChangeResponseSchema.parse(await named.json()).admins.teams,
+      agentAdditionalTeamsChangeResponseSchema.parse(await named.json())
+        .additional_teams,
     ).toMatchObject([{ team_id: teamId, name: "research admins" }]);
   });
 
   test("the team's manager manages the agent and the team, and sees the agent as theirs", async () => {
     expect((await editCard("v2")).status).toBe(200);
-    const mine = listAdministeredAgentsResponseSchema.parse(
-      await (await send("GET", "/v1/administered-agents", member)).json(),
+    const mine = listAssignedAgentsResponseSchema.parse(
+      await (await send("GET", "/v1/assigned-agents", member)).json(),
     );
     expect(mine.items.map((a) => a.id)).toEqual([agentId]);
     // Their own team, not another one; and no team is theirs to delete.
@@ -378,8 +384,8 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
       details: { reason_code: "role" },
     });
     expect(
-      listAdministeredAgentsResponseSchema.parse(
-        await (await send("GET", "/v1/administered-agents", member)).json(),
+      listAssignedAgentsResponseSchema.parse(
+        await (await send("GET", "/v1/assigned-agents", member)).json(),
       ).items,
     ).toEqual([]);
     expect(await myTeams(member)).toEqual([]);
@@ -450,7 +456,7 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
       "create_team",
       "add_team_member",
       "remove_team_member",
-      "add_agent_admin",
+      "add_additional_team",
       "delete_team",
     ]) {
       expect(operations).toContain(operation);
@@ -598,7 +604,7 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
       ["admin", admin],
     ] as const) {
       const items = await teamList(cookie);
-      const leads = items.find((item) => item.id === staffed)?.leads;
+      const leads = items.find((item) => item.id === staffed)?.managers;
       expect(leads, who).toEqual([
         { user_id: first, display_name: "가" },
         { user_id: second, display_name: "나" },
@@ -606,9 +612,10 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
       for (const lead of leads ?? []) {
         expect(Object.keys(lead), who).toEqual(["user_id", "display_name"]);
       }
-      expect(items.find((item) => item.id === leaderless)?.leads, who).toEqual(
-        [],
-      );
+      expect(
+        items.find((item) => item.id === leaderless)?.managers,
+        who,
+      ).toEqual([]);
       const wire = JSON.stringify(items);
       for (const email of Object.values(emails)) {
         expect(wire, who).not.toContain(email);

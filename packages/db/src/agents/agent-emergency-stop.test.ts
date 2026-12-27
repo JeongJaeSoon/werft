@@ -904,7 +904,10 @@ describe("an admin of the agent stops it", () => {
       ).listAdministered(s.workspaceId, s.agentAdmin.userId, 50);
       const of = (items: readonly Agent[]) =>
         items.find((agent) => agent.id === s.agentId)?.emergency_stop;
-      return { row: of(listed.items), administered: of(administered) };
+      return {
+        row: of(listed.items),
+        administered: of(administered.map(({ agent }) => agent)),
+      };
     };
     expect(await read()).toEqual({ row: null, administered: null });
     const stopped = await stop(s, s.agentAdmin);

@@ -1,19 +1,24 @@
 import {
-  addAgentAdminRequestSchema,
+  addAgentAdditionalTeamRequestSchema,
+  addAgentManagerRequestSchema,
   addTeamMemberRequestSchema,
-  agentAdminChangeResponseSchema,
-  agentAdminParamsSchema,
-  agentAdminsViewSchema,
+  agentAdditionalTeamParamsSchema,
+  agentAdditionalTeamsChangeResponseSchema,
+  agentAdditionalTeamsViewSchema,
   agentIdParamsSchema,
-  assignOwnerlessAgentAdminResponseSchema,
+  agentManagerParamsSchema,
+  agentManagersChangeResponseSchema,
+  agentManagersViewSchema,
+  assignAgentManagerRequestSchema,
+  assignAgentManagerResponseSchema,
   createTeamRequestSchema,
   deleteTeamResponseSchema,
   getManagingTeamReviewResponseSchema,
   getTeamResponseSchema,
-  listAdministeredAgentsResponseSchema,
+  listAgentsWithoutManagerResponseSchema,
+  listAssignedAgentsResponseSchema,
   listMyTeamsQuerySchema,
   listMyTeamsResponseSchema,
-  listOwnerlessAgentsResponseSchema,
   listTeamsQuerySchema,
   listTeamsResponseSchema,
   managingTeamChangePreviewSchema,
@@ -208,75 +213,103 @@ export function registerTeamRoutes(
     return jsonWithSchema(context, getManagingTeamReviewResponseSchema, review);
   });
 
-  apiRoute(router, "listAgentAdmins", async (context) => {
+  apiRoute(router, "listAgentManagers", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
-    const admins = await agentAdmins.listAgentAdmins(
+    const answer = await agentAdmins.listAgentManagers(
       context.get("caller"),
       params.id,
     );
-    return jsonWithSchema(context, agentAdminsViewSchema, admins);
+    return jsonWithSchema(context, agentManagersViewSchema, answer);
   });
 
-  apiRoute(router, "addAgentAdmin", async (context) => {
+  apiRoute(router, "addAgentManager", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
-    const body = await parseJsonBody(context, addAgentAdminRequestSchema);
-    const [kind, subjectId] =
-      body.user_id !== undefined
-        ? (["users", body.user_id] as const)
-        : (["teams", body.team_id ?? ""] as const);
-    const changed = await agentAdmins.addAgentAdmin(
+    const body = await parseJsonBody(context, addAgentManagerRequestSchema);
+    const answer = await agentAdmins.addAgentManager(
       context.get("caller"),
       params.id,
-      kind,
-      subjectId,
+      body.user_id,
     );
-    return jsonWithSchema(context, agentAdminChangeResponseSchema, changed);
+    return jsonWithSchema(context, agentManagersChangeResponseSchema, answer);
   });
 
-  apiRoute(router, "removeAgentAdmin", async (context) => {
-    const params = requireParams(context, agentAdminParamsSchema);
-    const changed = await agentAdmins.removeAgentAdmin(
+  apiRoute(router, "removeAgentManager", async (context) => {
+    const params = requireParams(context, agentManagerParamsSchema);
+    const answer = await agentAdmins.removeAgentManager(
       context.get("caller"),
       params.id,
-      params.kind,
-      params.subject_id,
+      params.user_id,
     );
-    return jsonWithSchema(context, agentAdminChangeResponseSchema, changed);
+    return jsonWithSchema(context, agentManagersChangeResponseSchema, answer);
   });
 
-  apiRoute(router, "listOwnerlessAgents", async (context) => {
-    const listed = await agentAdmins.listOwnerlessAgents(context.get("caller"));
-    return jsonWithSchema(context, listOwnerlessAgentsResponseSchema, listed);
-  });
-
-  apiRoute(router, "assignOwnerlessAgentAdmin", async (context) => {
+  apiRoute(router, "listAgentAdditionalTeams", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
-    const body = await parseJsonBody(context, addAgentAdminRequestSchema);
-    const [kind, subjectId] =
-      body.user_id !== undefined
-        ? (["users", body.user_id] as const)
-        : (["teams", body.team_id ?? ""] as const);
-    const assigned = await agentAdmins.assignOwnerlessAgentAdmin(
+    const answer = await agentAdmins.listAgentAdditionalTeams(
       context.get("caller"),
       params.id,
-      kind,
-      subjectId,
+    );
+    return jsonWithSchema(context, agentAdditionalTeamsViewSchema, answer);
+  });
+
+  apiRoute(router, "addAgentAdditionalTeam", async (context) => {
+    const params = requireParams(context, agentIdParamsSchema);
+    const body = await parseJsonBody(
+      context,
+      addAgentAdditionalTeamRequestSchema,
+    );
+    const answer = await agentAdmins.addAgentAdditionalTeam(
+      context.get("caller"),
+      params.id,
+      body.team_id,
     );
     return jsonWithSchema(
       context,
-      assignOwnerlessAgentAdminResponseSchema,
-      assigned,
+      agentAdditionalTeamsChangeResponseSchema,
+      answer,
     );
   });
 
-  apiRoute(router, "listAdministeredAgents", async (context) => {
-    const listed = await agentAdmins.listAdministeredAgents(
+  apiRoute(router, "removeAgentAdditionalTeam", async (context) => {
+    const params = requireParams(context, agentAdditionalTeamParamsSchema);
+    const answer = await agentAdmins.removeAgentAdditionalTeam(
+      context.get("caller"),
+      params.id,
+      params.team_id,
+    );
+    return jsonWithSchema(
+      context,
+      agentAdditionalTeamsChangeResponseSchema,
+      answer,
+    );
+  });
+
+  apiRoute(router, "listAgentsWithoutManager", async (context) => {
+    const listed = await agentAdmins.listAgentsWithoutManager(
       context.get("caller"),
     );
     return jsonWithSchema(
       context,
-      listAdministeredAgentsResponseSchema,
+      listAgentsWithoutManagerResponseSchema,
       listed,
     );
+  });
+
+  apiRoute(router, "assignAgentManager", async (context) => {
+    const params = requireParams(context, agentIdParamsSchema);
+    const body = await parseJsonBody(context, assignAgentManagerRequestSchema);
+    const assigned = await agentAdmins.assignAgentManager(
+      context.get("caller"),
+      params.id,
+      body.user_id !== undefined
+        ? { kind: "user", id: body.user_id }
+        : { kind: "team", id: body.team_id ?? "" },
+    );
+    return jsonWithSchema(context, assignAgentManagerResponseSchema, assigned);
+  });
+
+  apiRoute(router, "listAssignedAgents", async (context) => {
+    const listed = await agentAdmins.listAssignedAgents(context.get("caller"));
+    return jsonWithSchema(context, listAssignedAgentsResponseSchema, listed);
   });
 }

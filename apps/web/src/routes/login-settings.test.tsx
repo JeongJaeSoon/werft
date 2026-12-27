@@ -41,7 +41,7 @@ const LIFETIMES: CredentialLifetimes = {
   personal_key_max_days: 365,
   agent_key_max_days: null,
   operator_key_max_days: 90,
-  org_admin_key_max_days: 90,
+  workspace_key_max_days: 90,
 };
 const NOTHING_TO_APPLY: CredentialLifetimeApplyPreview = {
   personal: { count: 0, last_used_at: null },
@@ -422,7 +422,7 @@ describe("로그인·API 키 유효 기간", () => {
           "web_session_max_days",
           "personal_key_max_days",
           "agent_key_max_days",
-          "org_admin_key_max_days",
+          "workspace_key_max_days",
         ] as const
       ).map(async (kind) => (await lifetimeRow(kind)).textContent),
     );

@@ -62,7 +62,7 @@ async function untilQuiet(calls: readonly unknown[]) {
 describe("데모 픽스처", () => {
   test("데모 관리자는 모든 세션을 보는 권한이 있어 세션 관리 표에 종료 단추가 선다", () => {
     const me = answer<{ permissions: string[] }>("/v1/auth/me");
-    expect(me.permissions).toContain("session.admin_list");
+    expect(me.permissions).toContain("session.workspace_list");
   });
 
   test("녹화한 JSON 응답은 모두 그 GET의 계약을 지킨다", () => {

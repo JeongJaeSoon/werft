@@ -91,17 +91,17 @@ export const API_ERROR_CODE_VALUES = [
   "INVITE_EXPIRED",
   "INVITE_USED",
   // The change would leave the workspace with no live admin.
-  "LAST_ADMIN",
+  "LAST_OWNER",
   // Removing the last person or team that administers an agent.
-  "LAST_AGENT_ADMIN",
+  "LAST_AGENT_MANAGER",
   // Lowering or taking out a team's last active manager with people still in it.
   "LAST_TEAM_MANAGER",
   // Naming an admin of an agent no one administers: a disabled person, or a
   // team that is deleted or has no active manager, would leave it so.
-  "ADMIN_SUBJECT_INACTIVE",
+  "MANAGER_SUBJECT_INACTIVE",
   // Naming an admin from the ownerless list for an agent that is archived or
   // that someone administers again.
-  "AGENT_NOT_OWNERLESS",
+  "AGENT_HAS_MANAGER",
   // A manager changing their own role or access.
   "SELF_PROTECTED",
   // A role change for a member whose membership is disabled.

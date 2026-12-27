@@ -32,6 +32,7 @@ export {
   receiptActorOf,
 } from "./policy.ts";
 export {
+  actionsOf,
   agentPrivateError,
   isAgentPrivate,
   permitted,

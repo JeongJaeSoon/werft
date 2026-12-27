@@ -8,7 +8,7 @@ import type {
   SessionAchievement,
   SessionDetail,
 } from "@werft-ai/contracts";
-import { administeredAgentsQuery, queryKeysOf } from "@werft-ai/core";
+import { assignedAgentsQuery, queryKeysOf } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
@@ -91,7 +91,7 @@ function useReviewable(): (agentId: string | null) => boolean {
   const everywhere = useHasPermission("achievement.review");
   const person = useMe()?.principal.kind === "user";
   const administered = useQuery({
-    ...administeredAgentsQuery(client),
+    ...assignedAgentsQuery(client),
     enabled: person && !everywhere,
   });
   const items = administered.data?.items;

@@ -531,7 +531,7 @@ export function createUsageService(deps: {
             period: { since: query.since, until: summary.until },
           }),
         ),
-        admin_zeroed: adminZeroedFigures(
+        unbilled: adminZeroedFigures(
           await reader.adminZeroedUsage({
             filter,
             period: { since: query.since, until: summary.until },
@@ -1175,7 +1175,7 @@ export function createUsageService(deps: {
         token_count: usage.providerTokens,
         token_limit: limits.sessionTokenLimit,
         unknown_price: unknownPriceFigures(unknownPrice),
-        admin_zeroed: adminZeroedFigures(
+        unbilled: adminZeroedFigures(
           await reader.adminZeroedUsage({ sessionId }),
         ),
         // The predicate dispatch stops at, so this and the gate agree.

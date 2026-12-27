@@ -13,7 +13,7 @@ function routes(
   start: boolean | undefined,
   { member = false, refuse = false } = {},
 ) {
-  const server = agentServer();
+  const server = agentServer(member ? { actions: [] } : {});
   const patches: unknown[] = [];
   let on = start;
   return {

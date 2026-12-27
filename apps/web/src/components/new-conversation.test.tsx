@@ -217,7 +217,7 @@ describe("the new conversation dialog", () => {
         workAgent("정지됨", { stopped: true }),
         {
           ...workAgent("예산 없음"),
-          awaiting_budget: { admins: ["정서윤"], more_admins: 0 },
+          awaiting_budget: { owners: ["정서윤"], more_owners: 0 },
         },
       ],
     });
@@ -242,7 +242,7 @@ describe("the new conversation dialog", () => {
   test("an agent waiting for a budget can't be picked and says so", async () => {
     const waiting = {
       ...workAgent("예산 없음"),
-      awaiting_budget: { admins: ["정서윤"], more_admins: 0 },
+      awaiting_budget: { owners: ["정서윤"], more_owners: 0 },
     };
     start({ agents: [waiting, workAgent("결제 담당")] });
     const { dialog } = await openDialog();

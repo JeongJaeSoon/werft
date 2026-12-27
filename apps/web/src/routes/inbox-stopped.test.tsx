@@ -251,7 +251,7 @@ test("an admin who cannot see a session cut off so reads the same of it, under a
     cause: "wait_expired",
     session_id: null,
     session: null,
-    asked_as: "agent_admin",
+    asked_as: "agent_manager",
     work_kinds: ["tool"],
   });
   const text = (await detail()).textContent ?? "";
@@ -277,7 +277,7 @@ test("someone who cannot see that session now reads its id and no title, and put
   await waitFor(() => expect(screen.queryAllByRole("table")).toHaveLength(0));
 });
 
-test.each(["agent_admin", "workspace_admin"])(
+test.each(["agent_manager", "owner"])(
   "told as %s, one who cannot see that session reads the agent, the time and the kinds of work alone, and has no session to open",
   async (asked_as) => {
     const user = await setupUser();

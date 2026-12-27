@@ -11,9 +11,9 @@ const NAMED_ADMINS = sql.raw("2");
 export const namedWorkspaceAdmins = (workspaceId: SQLWrapper) =>
   sql<NamedAdmins>`(
   SELECT jsonb_build_object(
-    'admins', coalesce(jsonb_agg(a.name ORDER BY a.place)
+    'owners', coalesce(jsonb_agg(a.name ORDER BY a.place)
       FILTER (WHERE a.place <= ${NAMED_ADMINS}), '[]'::jsonb),
-    'more_admins', greatest(count(*) - ${NAMED_ADMINS}, 0))
+    'more_owners', greatest(count(*) - ${NAMED_ADMINS}, 0))
   FROM (
     SELECT u.display_name AS name,
       row_number() OVER (ORDER BY m.created_at, u.id) AS place

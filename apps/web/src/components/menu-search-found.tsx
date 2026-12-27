@@ -4,7 +4,7 @@ import type {
   ListAgentsResponse,
   ListSessionsResponse,
 } from "@werft-ai/contracts";
-import { administeredAgentsQuery, queryKeysOf } from "@werft-ai/core";
+import { assignedAgentsQuery, queryKeysOf } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { shortSessionId } from "@werft-ai/react/components";
 import type { CommandSearchItem } from "@werft-ai/ui";
@@ -71,7 +71,7 @@ export function useFoundRows(
   });
   // Until it is read nobody manages: the conversation opens for everyone.
   const administered = useQuery({
-    ...administeredAgentsQuery(client),
+    ...assignedAgentsQuery(client),
     enabled: open,
   });
   const administers = new Set(administered.data?.items.map((a) => a.id));

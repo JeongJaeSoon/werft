@@ -71,9 +71,9 @@ const REFUSALS = {
     ),
   accepted: () =>
     new SessionServiceError("INVITE_USED", "The invite was already accepted"),
-  last_admin: () =>
+  last_owner: () =>
     new SessionServiceError(
-      "LAST_ADMIN",
+      "LAST_OWNER",
       "The workspace must keep at least one live admin",
     ),
   emergency_login: EMERGENCY_LOGIN,
@@ -198,7 +198,7 @@ export function createInviteService(deps: {
           primary_owner: row.primaryOwner,
           ...photoUrlOf(row.userId, row.photoVersion),
           actions: memberActions(viewer, row),
-          administered_agents: row.administeredAgents,
+          assigned_agents: row.assignedAgents,
           teams: row.teams,
           last_active_at: row.lastActiveAt?.toISOString() ?? null,
         })),

@@ -182,13 +182,13 @@ Holding team `member` users can list managed agents with `GET /v1/agents` and `G
 
 ### Responsible team invariants
 
-A responsible team must always have at least one active member. The following changes fail with `409 LAST_AGENT_ADMIN` (with `error.details.agent_ids`):
+A responsible team must always have at least one active member. The following changes fail with `409 LAST_AGENT_MANAGER` (with `error.details.agent_ids`):
 
 - Removing the last active member from a responsible team.
 - Moving the responsible team to a team with no active member, or creating an agent with such a team (`agent_ids` is `[]`).
 - Removing the last individual or team administrator from a holding-team agent (for normal teams, individual and team admins can all be removed).
 
-Changing a team role is not blocked. Deleting a responsible team returns `409 TEAM_MANAGES_AGENTS`; move or archive its agents first. Disabling a member or account is not blocked: agents left without an active responsible-team member appear in `agents_left_without_admin` (`{id, name}`, disabler's workspace only) and in a persistent console notice. Approval requests for such agents where workspace admins do not answer (such as those of routines) fail with `409 NO_APPROVER`.
+Changing a team role is not blocked. Deleting a responsible team returns `409 TEAM_MANAGES_AGENTS`; move or archive its agents first. Disabling a member or account is not blocked: agents left without an active responsible-team member appear in `agents_left_without_manager` (`{id, name}`, disabler's workspace only) and in a persistent console notice. Approval requests for such agents where workspace admins do not answer (such as those of routines) fail with `409 NO_APPROVER`.
 
 ### When the responsible team changes [#change-team]
 
@@ -283,20 +283,20 @@ Adding and removing administrators, setting or changing the responsible team, an
 
 ### Agents with no administrator
 
-An agent is `ownerless: true` when no active individual admin, admin-team member, or responsible-team member (for the holding team, `lead` only) remains. Workspace admins and archived agents do not count. `ownerless_since` is updated periodically in bounded batches and clears to `null` once an admin returns (`ownerless` becomes `false` immediately). Query them with `GET /v1/agents?ownerless=true` and `GET /v1/agents/counts` (`ownerless`).
+An agent is `without_manager: true` when no active individual admin, admin-team member, or responsible-team member (for the holding team, `lead` only) remains. Workspace admins and archived agents do not count. `without_manager_since` is updated periodically in bounded batches and clears to `null` once an admin returns (`without_manager` becomes `false` immediately). Query them with `GET /v1/agents?without_manager=true` and `GET /v1/agents/counts` (`without_manager`).
 
 An active ownerless agent continues starting and running sessions across web, API, Slack, and agent keys. Pause it or revoke keys if needed, and recover administrators in order:
 
-1. Open **Agents › Needs an admin** (earliest `ownerless_since` first, up to 100 items plus the total, web admin only).
-2. Click **Name admin** and pick an active member or a team with an active member (writes `assign_ownerless_agent_admin` receipt). Adding an admin, changing the responsible team, or adding an active member (or `lead` for the holding team) also clears `ownerless`.
+1. Open **Agents › Needs an admin** (earliest `without_manager_since` first, up to 100 items plus the total, web admin only).
+2. Click **Name admin** and pick an active member or a team with an active member (writes `assign_ownerless_agent_admin` receipt). Adding an admin, changing the responsible team, or adding an active member (or `lead` for the holding team) also clears `without_manager`.
 3. Naming an admin does not release sessions frozen because their requester was disabled, and nobody else can continue them. If needed, end the [frozen sessions](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션) or close their open pull requests.
 
 | Status / code (naming an admin) | Cause |
 | --- | --- |
 | `403` | API key call (web admin session only) |
 | `404` | Archived agent (`deleted_at` set) or user/team not in workspace |
-| `409 AGENT_NOT_OWNERLESS` | Agent already has an admin, or `status` is `archived` without `deleted_at` |
-| `409 ADMIN_SUBJECT_INACTIVE` | Disabled user, archived team, or team with no active member (`team_without_manager` on concurrent change: retry) |
+| `409 AGENT_HAS_MANAGER` | Agent already has an admin, or `status` is `archived` without `deleted_at` |
+| `409 MANAGER_SUBJECT_INACTIVE` | Disabled user, archived team, or team with no active member (`team_without_manager` on concurrent change: retry) |
 | `409 REVISION_CONFLICT` | Lock contention across 3 attempts on a 20+ active-member team (retry) |
 
 ## Keys for external services

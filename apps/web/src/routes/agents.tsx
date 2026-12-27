@@ -38,10 +38,10 @@ import {
 import { Plus } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import {
-  administeredAgentsQuery,
   agentCountsQuery,
   agentPagesQuery,
   agentSummariesQuery,
+  assignedAgentsQuery,
   teamsQuery,
 } from "../api/queries.ts";
 import {
@@ -120,7 +120,7 @@ export function AgentTabs({
 }) {
   const { client } = useWerft();
   const counts = useQuery(agentCountsQuery(client)).data?.counts;
-  const namesAdmins = useHasPermission("agent.ownerless.manage");
+  const namesAdmins = useHasPermission("agent.without_manager.assign");
   const approvals = useSlackApprovals();
   if (!namesAdmins && approvals.access !== "some") return null;
   return (
@@ -133,8 +133,8 @@ export function AgentTabs({
           ? [
               {
                 to: "/agents/ownerless",
-                label: "ownerlessAgents.nav",
-                count: counts?.ownerless,
+                label: "agentsWithoutManager.nav",
+                count: counts?.without_manager,
               } as const,
             ]
           : []),
@@ -236,7 +236,7 @@ function AgentList({
   const { t } = useI18n();
   const { client } = useWerft();
   const role = useRole();
-  const [scope, setScope] = useState<"all" | "administered" | "ownerless">(
+  const [scope, setScope] = useState<"all" | "assigned" | "without_manager">(
     "all",
   );
   const [query, setQuery] = useState("");
@@ -245,13 +245,13 @@ function AgentList({
   const [teamId, setTeamId] = useState("");
   const [noBudget, setNoBudget] = useState(false);
   const teams = useQuery(teamsQuery(client));
-  const paged = scope !== "administered";
+  const paged = scope !== "assigned";
   const pages = useInfiniteQuery({
     ...agentPagesQuery(
       client,
       q,
       AGENTS_PAGE_SIZE,
-      scope === "ownerless",
+      scope === "without_manager",
       teamId || undefined,
       noBudget,
     ),
@@ -261,7 +261,7 @@ function AgentList({
   const toFirstPage = () => {
     if (page > 1) onPageChange(1, { replace: true });
   };
-  const administered = useQuery(administeredAgentsQuery(client));
+  const administered = useQuery(assignedAgentsQuery(client));
   // The administered list carries no summaries; the sessions, model and
   // settings come from the list API by id, as the "all" tab reads them.
   const ids = administered.data?.items.map((agent) => agent.id) ?? [];
@@ -294,8 +294,8 @@ function AgentList({
     total:
       q || teamId || noBudget
         ? undefined
-        : scope === "ownerless"
-          ? counts.ownerless
+        : scope === "without_manager"
+          ? counts.without_manager
           : counts.all,
     stale: !paged,
     onPageChange,
@@ -325,13 +325,13 @@ function AgentList({
   };
   // Workspace managers are the ones who name a successor.
   const manager = role === "owner";
-  const canAssign = useHasPermission("agent.ownerless.manage");
+  const canAssign = useHasPermission("agent.without_manager.assign");
   return (
     <div className="flex flex-col gap-4">
-      {manager && counts.ownerless > 0 && scope !== "ownerless" ? (
+      {manager && counts.without_manager > 0 && scope !== "without_manager" ? (
         <Alert variant="amber" className="border-0">
           <AlertTitle>
-            {t("agents.ownerless.alert", { count: counts.ownerless })}
+            {t("agents.ownerless.alert", { count: counts.without_manager })}
           </AlertTitle>
           <AlertDescription>
             {t("agents.ownerless.alertText")}
@@ -340,7 +340,7 @@ function AgentList({
                 type="button"
                 size="sm"
                 variant="outline"
-                onClick={() => pickScope("ownerless")}
+                onClick={() => pickScope("without_manager")}
               >
                 {t("agents.ownerless.show")}
               </Button>
@@ -420,14 +420,14 @@ function AgentList({
           <SegmentedControlItem value="all" count={counts.all}>
             {t("agents.tabs.all")}
           </SegmentedControlItem>
-          <SegmentedControlItem
-            value="administered"
-            count={counts.administered}
-          >
-            {t("agents.tabs.administered")}
+          <SegmentedControlItem value="assigned" count={counts.assigned}>
+            {t("agents.tabs.assigned")}
           </SegmentedControlItem>
-          {counts.ownerless > 0 || scope === "ownerless" ? (
-            <SegmentedControlItem value="ownerless" count={counts.ownerless}>
+          {counts.without_manager > 0 || scope === "without_manager" ? (
+            <SegmentedControlItem
+              value="without_manager"
+              count={counts.without_manager}
+            >
               {t("agents.tabs.ownerless")}
             </SegmentedControlItem>
           ) : null}

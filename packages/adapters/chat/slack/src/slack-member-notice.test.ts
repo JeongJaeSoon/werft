@@ -51,19 +51,19 @@ const UNLINKED: MemberNotice = {
 };
 const ADDED: MemberNotice = {
   kind: "admin_added",
-  facts: { admin_name: "민호", by_name: "지수", via: "role_change" },
+  facts: { owner_name: "민호", by_name: "지수", via: "role_change" },
 };
 const INVITED: MemberNotice = {
   kind: "admin_added",
-  facts: { admin_name: "민호", by_name: "지수", via: "invite" },
+  facts: { owner_name: "민호", by_name: "지수", via: "invite" },
 };
 const OWN_INVITE: MemberNotice = {
   kind: "admin_added",
-  facts: { admin_name: "민호", by_name: "지수", via: "own_invite" },
+  facts: { owner_name: "민호", by_name: "지수", via: "own_invite" },
 };
 const RECOVERED: MemberNotice = {
   kind: "admin_added",
-  facts: { admin_name: "민호", by_name: null, via: "operator" },
+  facts: { owner_name: "민호", by_name: null, via: "operator" },
 };
 
 const message = (

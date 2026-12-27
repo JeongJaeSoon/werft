@@ -137,7 +137,7 @@ const MEMBER_ROW: MemberRowRecord = {
   membershipDisabled: false,
   accountDisabled: false,
   primaryOwner: false,
-  administeredAgents: [
+  assignedAgents: [
     { id: "00000000-0000-4000-8000-0000000000a1", name: "Ops", via: "team" },
   ],
   teams: [
@@ -218,8 +218,8 @@ const owner = { Authorization: bearerFor("owner-a") };
 // An API key, which the /v1 middleware turns away from a person's routes.
 const key = { Authorization: keyBearerFor("owner-a") };
 
-describe("GET /v1/admin/frozen-sessions", () => {
-  const path = "/v1/admin/frozen-sessions";
+describe("GET /v1/workspace/frozen-sessions", () => {
+  const path = "/v1/workspace/frozen-sessions";
 
   test("frozen sessions list metadata only", async () => {
     const response = await app().request(path, { headers: owner });
@@ -374,7 +374,7 @@ describe("GET /v1/members", () => {
             disable: { allowed: true },
             enable: { allowed: false, reason: "unchanged" },
           },
-          administered_agents: [
+          assigned_agents: [
             {
               id: "00000000-0000-4000-8000-0000000000a1",
               name: "Ops",
@@ -578,13 +578,13 @@ describe("PATCH /v1/members/{user_id}", () => {
     const response = await patch(
       app(store(), {
         roles: roleStore({
-          changeMemberRole: async () => ({ outcome: "last_admin" }),
+          changeMemberRole: async () => ({ outcome: "last_owner" }),
         }),
       }),
       { role: "member" },
     );
     expect(response.status).toBe(409);
-    expect((await errorOf(response)).code).toBe("LAST_ADMIN");
+    expect((await errorOf(response)).code).toBe("LAST_OWNER");
   });
 
   test("whoever alone signs in with a password cannot be demoted, and the refusal says why", async () => {
@@ -703,7 +703,7 @@ describe.each([
         created_at: "2026-10-11T00:00:00.000Z",
       },
       receipt_id: RECEIPT,
-      agents_left_without_admin: [],
+      agents_left_without_manager: [],
     });
     expect(asked).toMatchObject({
       actor: { userId: OWNER_USER },
@@ -790,7 +790,7 @@ describe.each([
       expect(response.status).toBe(200);
       expect(
         setAccessResponseSchema.parse(await response.json())
-          .agents_left_without_admin,
+          .agents_left_without_manager,
       ).toEqual([agent]);
     });
 
@@ -811,9 +811,9 @@ describe.each([
   }
   if (disabled && scope === "membership") {
     test("the last admin cannot be disabled", async () => {
-      const last = await post(answering({ outcome: "last_admin" }));
+      const last = await post(answering({ outcome: "last_owner" }));
       expect(last.status).toBe(409);
-      expect((await errorOf(last)).code).toBe("LAST_ADMIN");
+      expect((await errorOf(last)).code).toBe("LAST_OWNER");
     });
   }
   if (!disabled && scope === "membership") {

@@ -469,7 +469,7 @@ const MEMBERS = ["managing_team_member", "additional_team_member"] as const;
 /** What a member of an agent's team who does not manage it does no more. */
 const MEMBERS_LOSE = [
   "agent.manage",
-  "agent.admin.manage",
+  "agent.managers.manage",
   "agent.usage.manage",
   "agent.emergency_resume",
   "binding.manage",

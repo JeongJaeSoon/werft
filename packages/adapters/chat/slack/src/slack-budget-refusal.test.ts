@@ -285,7 +285,7 @@ test("an agent with no budget tells whoever asked, alone, what they are to it: w
   const zero = {
     budgetRefusal: { owner: "agent", first: true, zero: true },
   } as const;
-  const named = { admins: ["Ada", "<!here>"], more_admins: 2 };
+  const named = { owners: ["Ada", "<!here>"], more_owners: 2 };
   const rows = await rowsFor([
     turn(1, { ...zero, budgetZeroReader: { ...named, role: "owner" } }),
     turn(2, { ...zero, budgetZeroReader: { ...named, role: "agent_manager" } }),
@@ -293,7 +293,7 @@ test("an agent with no budget tells whoever asked, alone, what they are to it: w
     turn(4, {
       ...zero,
       locale: "ja",
-      budgetZeroReader: { admins: [], more_admins: 0, role: "member" },
+      budgetZeroReader: { owners: [], more_owners: 0, role: "member" },
     }),
     turn(5, { ...zero, budgetZeroReader: null }),
     turn(6, {
@@ -401,8 +401,8 @@ test("the budget page's link is given to a workspace admin alone, on a line no o
   const page = "https://console.example/agents/agent-1?tab=settings";
   const reader = (role: "owner" | "agent_manager" | "member") => ({
     role,
-    admins: ["Admin"],
-    more_admins: 0,
+    owners: ["Admin"],
+    more_owners: 0,
   });
   const linkOf = async (
     over: Partial<SurfaceUnansweredTurn>,

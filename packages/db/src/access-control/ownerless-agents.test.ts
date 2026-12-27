@@ -158,7 +158,7 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
     }
     expect(await listed(w.ws)).toContainEqual({
       id: byEmptyTeam,
-      reason: "admins_inactive",
+      reason: "managers_inactive",
     });
     const counted = await createPostgresAgentAdminStore(db).listOwnerless(
       w.ws,
@@ -168,7 +168,7 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
     expect(counted.items).toHaveLength(1);
   });
 
-  test("an agent with no admin row at all reads no_admin", async () => {
+  test("an agent with no admin row at all reads no_manager", async () => {
     const w = await world();
     const teamId = await newTeam(db, w.owner);
     const agentId = await agentIn(w, { teamId });
@@ -177,7 +177,7 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
       receiptId: randomUUID(),
       teamId,
     });
-    expect(await listed(w.ws)).toEqual([{ id: agentId, reason: "no_admin" }]);
+    expect(await listed(w.ws)).toEqual([{ id: agentId, reason: "no_manager" }]);
   });
 
   test("effectively none: an agent whose only admin is a team with no members (the fixture's default) is listed, though it has an admin row", async () => {
@@ -191,11 +191,11 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
       name: "agent",
     });
     expect(await listed(w.ws)).toEqual([
-      { id: agentId, reason: "admins_inactive" },
+      { id: agentId, reason: "managers_inactive" },
     ]);
   });
 
-  test("an agent left with no admin row by SQL alone, the commit check skipped, is listed no_admin", async () => {
+  test("an agent left with no admin row by SQL alone, the commit check skipped, is listed no_manager", async () => {
     const w = await world();
     const agentId = await agentIn(w, { teamId: await newTeam(db, w.owner) });
     await db.transaction(async (tx) => {
@@ -204,7 +204,7 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
         .delete(agentAdminTeams)
         .where(eq(agentAdminTeams.agentId, agentId));
     });
-    expect(await listed(w.ws)).toEqual([{ id: agentId, reason: "no_admin" }]);
+    expect(await listed(w.ws)).toEqual([{ id: agentId, reason: "no_manager" }]);
   });
 
   test("an agent deleted in the app keeps its admin rows but is neither listed nor assignable", async () => {
@@ -331,7 +331,7 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
     });
     expect(assigned.outcome).toBe("assigned");
     if (assigned.outcome === "assigned") {
-      expect(assigned.agent.ownerless).toBe(false);
+      expect(assigned.agent.without_manager).toBe(false);
     }
     // Gone from the list while the mark still waits for a pass.
     expect(new Set(await listedIds(w.ws))).toEqual(
@@ -496,7 +496,7 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
       .select({ operation: receipts.operation, targetRef: receipts.targetRef })
       .from(receipts)
       .where(eq(receipts.id, receiptId));
-    expect(row?.operation).toBe("assign_ownerless_agent_admin");
+    expect(row?.operation).toBe("assign_agent_manager");
     expect(await listedIds(w.ws)).toEqual([]);
 
     // Once owned, a second assignment is refused and writes nothing.

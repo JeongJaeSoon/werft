@@ -222,9 +222,9 @@ describe("the banners each login closes for itself", () => {
   const added = (
     ...admins: [string, "role_change" | "invite" | "own_invite" | "operator"][]
   ): Partial<User> => ({
-    admins_added: admins.map(([admin_name, via]) => ({
+    owners_added: admins.map(([owner_name, via]) => ({
       at: AT,
-      admin_name,
+      owner_name,
       by_name: via === "operator" ? null : "지수",
       via,
     })),

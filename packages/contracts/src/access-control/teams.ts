@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { agentSchema } from "../agents/agents.ts";
+import { agentSchema, heldActionsSchema } from "../agents/agents.ts";
 import {
   agentIdSchema,
   pageSchema,
@@ -12,20 +12,18 @@ import {
 } from "../shared/index.ts";
 import { photoUrlSchema } from "./workspaces.ts";
 
-// Teams: a group of people in a workspace. Naming a team an
-// agent's admin makes every member of it one. Every member of the workspace
-// reads which teams there are and who is in them; only a workspace admin
-// changes a team (`team.manage`), and a person added joins at once.
+// Teams: a group of people in a workspace. The team
+// managers of an agent's managing team, and of a team added to it, manage the
+// agent. Every member of the workspace reads which teams there are and who is
+// in them; an owner changes any team (`team.manage`), a team manager their own
+// (`team.members.manage`), and a person added joins at once.
 
-/** How many agents GET /v1/administered-agents returns at most. */
+/** How many agents GET /v1/assigned-agents returns at most. */
 export const TEAM_LIST_LIMIT = 200;
 
 export const teamIdSchema = z.uuid();
 
-/**
- * A `lead` administers every agent the team manages; a `member` does not.
- * Only admins set it (`team.manage`).
- */
+/** A `manager` manages the team and its agents; a `member` manages neither. */
 export const TEAM_MEMBER_ROLE_VALUES = ["manager", "member"] as const;
 export const teamMemberRoleSchema = z.enum(TEAM_MEMBER_ROLE_VALUES);
 export const TEAM_NAME_MAX = 100;
@@ -74,8 +72,16 @@ export const teamMemberViewSchema = z
   })
   .strict();
 
+const teamActionsSchema = heldActionsSchema.optional().meta({
+  description:
+    "The actions the caller may take on this team now. A screen offers these and no others; each act is still judged when it is asked for. Absent from a server older than the field.",
+});
+
 export const teamDetailSchema = teamViewSchema
-  .extend({ members: z.array(teamMemberViewSchema) })
+  .extend({
+    actions: teamActionsSchema,
+    members: z.array(teamMemberViewSchema),
+  })
   .strict();
 
 /**
@@ -93,10 +99,13 @@ export const teamMemberPublicViewSchema = z
   .strict();
 
 export const teamPublicDetailSchema = teamViewSchema
-  .extend({ members: z.array(teamMemberPublicViewSchema) })
+  .extend({
+    actions: teamActionsSchema,
+    members: z.array(teamMemberPublicViewSchema),
+  })
   .strict();
 
-/** The whole team to an admin and to its own members; the public one to the rest. */
+/** The whole team to an owner and to its own members; the public one to the rest. */
 export const getTeamResponseSchema = z.union([
   teamDetailSchema,
   teamPublicDetailSchema,
@@ -141,10 +150,10 @@ export const listTeamsQuerySchema = paginationQuerySchema.extend({
   }),
 });
 /**
- * A team lead as every member of the workspace reads it: the name and nothing
+ * A team manager as every member of the workspace reads it: the name and nothing
  * else. Their email is the member list's.
  */
-export const teamLeadSchema = z
+export const teamManagerSchema = z
   .object({
     user_id: userIdSchema,
     display_name: z.string().nullable(),
@@ -153,9 +162,9 @@ export const teamLeadSchema = z
 
 export const teamListItemSchema = teamViewSchema
   .extend({
-    leads: z.array(teamLeadSchema).optional().meta({
+    managers: z.array(teamManagerSchema).optional().meta({
       description:
-        "The team's active leads, earliest added first. Absent from an API older than this field.",
+        "The team's active team managers, earliest added first. Absent from an API older than this field.",
     }),
   })
   .strict();
@@ -164,22 +173,25 @@ export const teamListItemSchema = teamViewSchema
 export const listTeamsResponseSchema = pageSchema(teamListItemSchema);
 
 // ---------------------------------------------------------------------------
-// Agent admins: people and teams
+// Who manages an agent: people named to it, and teams added to it
 // ---------------------------------------------------------------------------
 
-export const AGENT_ADMIN_KIND_VALUES = ["users", "teams"] as const;
-export const agentAdminKindSchema = z.enum(AGENT_ADMIN_KIND_VALUES);
+export const agentManagerParamsSchema = z
+  .object({ id: agentIdSchema, user_id: userIdSchema })
+  .strict();
+export const agentAdditionalTeamParamsSchema = z
+  .object({ id: agentIdSchema, team_id: teamIdSchema })
+  .strict();
 
-export const agentAdminParamsSchema = z
-  .object({
-    id: agentIdSchema,
-    kind: agentAdminKindSchema,
-    subject_id: z.uuid(),
-  })
+export const addAgentManagerRequestSchema = z
+  .object({ user_id: userIdSchema })
+  .strict();
+export const addAgentAdditionalTeamRequestSchema = z
+  .object({ team_id: teamIdSchema })
   .strict();
 
 /** A person or a team, never both. */
-export const addAgentAdminRequestSchema = z
+export const assignAgentManagerRequestSchema = z
   .object({
     user_id: userIdSchema.optional(),
     team_id: teamIdSchema.optional(),
@@ -192,61 +204,82 @@ export const addAgentAdminRequestSchema = z
     },
   );
 
-const teamAdminNamesSchema = z.array(z.string().nullable()).meta({
+const teamManagerNamesSchema = z.array(z.string().nullable()).meta({
   description:
-    "The display names of the team's active members who administer the agent through it; null for one who set no name. Names only, and a disabled member is left out.",
+    "The display names of the team's active team managers; null for one who has no name. Names only, and a disabled person is left out.",
 });
 
-export const agentAdminsViewSchema = z
+export const agentManagersViewSchema = z
   .object({
-    users: z.array(
-      z
-        .object({
-          user_id: userIdSchema,
-          email: z.string(),
-          display_name: z.string().nullable(),
-          created_by: userIdSchema.nullable(),
-          created_at: timestampSchema,
-        })
-        .strict(),
-    ),
-    teams: z.array(
-      z
-        .object({
-          team_id: teamIdSchema,
-          name: teamNameSchema,
-          member_names: teamAdminNamesSchema.optional(),
-          created_by: userIdSchema.nullable(),
-          created_at: timestampSchema,
-        })
-        .strict(),
-    ),
-    managing_team: z
-      .object({
-        team_id: teamIdSchema,
-        name: teamNameSchema,
-        member_names: teamAdminNamesSchema,
-      })
-      .strict()
-      .optional()
+    managers: z
+      .array(
+        z
+          .object({
+            user_id: userIdSchema,
+            email: z.string(),
+            display_name: z.string().nullable(),
+            created_by: userIdSchema.nullable(),
+            created_at: timestampSchema,
+          })
+          .strict(),
+      )
       .meta({
         description:
-          "The agent's managing team and who administers the agent through it. In the holding team for agents that had none, only its leads do. Absent from a server older than the field.",
+          "The people named agent managers of this agent, and only they. The team managers of its managing team and of its additional teams manage it too; GET /v1/agents/{id}/additional-teams names them.",
       }),
   })
   .strict();
 
-export const agentAdminChangeResponseSchema = z
+export const agentAdditionalTeamsViewSchema = z
   .object({
-    admins: agentAdminsViewSchema,
-    /** Null when the agent's admins already were what was asked. */
-    receipt_id: receiptIdSchema.nullable(),
+    managing_team: z
+      .object({
+        team_id: teamIdSchema,
+        name: teamNameSchema,
+        manager_names: teamManagerNamesSchema,
+      })
+      .strict()
+      .meta({
+        description:
+          "The agent's managing team, whose team managers manage the agent.",
+      }),
+    additional_teams: z.array(
+      z
+        .object({
+          team_id: teamIdSchema,
+          name: teamNameSchema,
+          manager_names: teamManagerNamesSchema,
+          created_by: userIdSchema.nullable(),
+          created_at: timestampSchema,
+        })
+        .strict(),
+    ),
   })
   .strict();
 
-/** The agents the caller administers now, directly or through a team. */
-export const listAdministeredAgentsResponseSchema = z
-  .object({ items: z.array(agentSchema).max(TEAM_LIST_LIMIT) })
+/** `receipt_id` is null when the agent already was what was asked. */
+export const agentManagersChangeResponseSchema = agentManagersViewSchema
+  .extend({ receipt_id: receiptIdSchema.nullable() })
+  .strict();
+export const agentAdditionalTeamsChangeResponseSchema =
+  agentAdditionalTeamsViewSchema
+    .extend({ receipt_id: receiptIdSchema.nullable() })
+    .strict();
+
+/** The agents the caller manages or whose managing team they are in. */
+export const listAssignedAgentsResponseSchema = z
+  .object({
+    items: z
+      .array(
+        agentSchema.extend({
+          actions: heldActionsSchema.meta({
+            description:
+              "The actions the caller may take on this agent now, as GET /v1/agents/{id} answers them.",
+          }),
+        }),
+      )
+      .max(TEAM_LIST_LIMIT),
+  })
   .strict();
 
 export const setAgentManagingTeamResponseSchema = z
@@ -257,17 +290,20 @@ export const setAgentManagingTeamResponseSchema = z
   })
   .strict();
 
-/** How many agents GET /v1/ownerless-agents returns at most. */
-export const OWNERLESS_AGENTS_LIMIT = 100;
+/** How many agents GET /v1/agents-without-manager returns at most. */
+export const AGENTS_WITHOUT_MANAGER_LIMIT = 100;
 
 /**
- * Why no one administers the agent: no admin row at all, or admin rows
+ * Why no one manages the agent: no manager row at all, or manager rows
  * that name only disabled people and teams with no active member.
  */
-export const OWNERLESS_REASON_VALUES = ["no_admin", "admins_inactive"] as const;
+export const WITHOUT_MANAGER_REASON_VALUES = [
+  "no_manager",
+  "managers_inactive",
+] as const;
 
 /**
- * `details.reason_code` of 409 ADMIN_SUBJECT_INACTIVE: the person is
+ * `details.reason_code` of 409 MANAGER_SUBJECT_INACTIVE: the person is
  * disabled, the team is deleted, or no active person manages the team.
  */
 export const ADMIN_SUBJECT_INACTIVE_REASON_VALUES = [
@@ -277,30 +313,29 @@ export const ADMIN_SUBJECT_INACTIVE_REASON_VALUES = [
 ] as const;
 
 /**
- * The workspace's agents no one administers now, earliest `ownerless_since`
+ * The workspace's agents no one manages now, earliest `without_manager_since`
  * first and those not yet marked last.
  */
-export const listOwnerlessAgentsResponseSchema = z
+export const listAgentsWithoutManagerResponseSchema = z
   .object({
     items: z
       .array(
         z
           .object({
             agent: agentSchema,
-            reason: z.enum(OWNERLESS_REASON_VALUES),
+            reason: z.enum(WITHOUT_MANAGER_REASON_VALUES),
           })
           .strict(),
       )
-      .max(OWNERLESS_AGENTS_LIMIT),
+      .max(AGENTS_WITHOUT_MANAGER_LIMIT),
     /** Every such agent, also those past the limit. */
     count: z.number().int().nonnegative(),
   })
   .strict();
 
-export const assignOwnerlessAgentAdminResponseSchema = z
+export const assignAgentManagerResponseSchema = z
   .object({
     agent: agentSchema,
-    admins: agentAdminsViewSchema,
     receipt_id: receiptIdSchema,
   })
   .strict();
@@ -320,10 +355,10 @@ export const listMyTeamsResponseSchema = pageSchema(
     .strict(),
 ).extend({
   /**
-   * The workspace's active admins by display name, so a member knows whom to
+   * The workspace's active owners by display name, so a member knows whom to
    * ask. Absent from a server that does not send them.
    */
-  workspace_admins: z
+  owners: z
     .array(
       z
         .object({
@@ -349,22 +384,28 @@ export type TeamChangeResponse = z.infer<typeof teamChangeResponseSchema>;
 export type DeleteTeamResponse = z.infer<typeof deleteTeamResponseSchema>;
 export type ListTeamsQuery = z.infer<typeof listTeamsQuerySchema>;
 export type ListTeamsResponse = z.infer<typeof listTeamsResponseSchema>;
-export type AgentAdminKind = z.infer<typeof agentAdminKindSchema>;
-export type AgentAdminsView = z.infer<typeof agentAdminsViewSchema>;
-export type AgentAdminChangeResponse = z.infer<
-  typeof agentAdminChangeResponseSchema
+export type AgentManagersView = z.infer<typeof agentManagersViewSchema>;
+export type AgentManagersChangeResponse = z.infer<
+  typeof agentManagersChangeResponseSchema
 >;
-export type ListAdministeredAgentsResponse = z.infer<
-  typeof listAdministeredAgentsResponseSchema
+export type AgentAdditionalTeamsView = z.infer<
+  typeof agentAdditionalTeamsViewSchema
 >;
-export type OwnerlessReason = (typeof OWNERLESS_REASON_VALUES)[number];
+export type AgentAdditionalTeamsChangeResponse = z.infer<
+  typeof agentAdditionalTeamsChangeResponseSchema
+>;
+export type ListAssignedAgentsResponse = z.infer<
+  typeof listAssignedAgentsResponseSchema
+>;
+export type WithoutManagerReason =
+  (typeof WITHOUT_MANAGER_REASON_VALUES)[number];
 export type AdminSubjectInactiveReason =
   (typeof ADMIN_SUBJECT_INACTIVE_REASON_VALUES)[number];
-export type ListOwnerlessAgentsResponse = z.infer<
-  typeof listOwnerlessAgentsResponseSchema
+export type ListAgentsWithoutManagerResponse = z.infer<
+  typeof listAgentsWithoutManagerResponseSchema
 >;
-export type AssignOwnerlessAgentAdminResponse = z.infer<
-  typeof assignOwnerlessAgentAdminResponseSchema
+export type AssignAgentManagerResponse = z.infer<
+  typeof assignAgentManagerResponseSchema
 >;
 export type TeamMemberRole = z.infer<typeof teamMemberRoleSchema>;
 export type AddTeamMemberRequest = z.infer<typeof addTeamMemberRequestSchema>;

@@ -614,7 +614,7 @@ describe("이 에이전트로 새 세션", () => {
     test("월 예산이 0이다", async () => {
       const server = await published();
       const detail = server.detail();
-      const awaiting_budget = { admins: ["정서윤"], more_admins: 0 };
+      const awaiting_budget = { owners: ["정서윤"], more_owners: 0 };
       renderAt(DETAIL, {
         ...meAs(me()),
         ...server.routes,
@@ -666,7 +666,7 @@ describe("이 에이전트로 새 세션", () => {
     test("월 예산이 0이고, 보는 사람이 에이전트 관리자인지 아직 읽지 못했다", async () => {
       const server = await published();
       const detail = server.detail();
-      const awaiting_budget = { admins: ["정서윤"], more_admins: 0 };
+      const awaiting_budget = { owners: ["정서윤"], more_owners: 0 };
       renderAt(DETAIL, {
         ...meAs(me(undefined, "member")),
         ...server.routes,

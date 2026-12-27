@@ -497,7 +497,7 @@ export function sessionReads(
       const outOfView =
         deps.fleet !== undefined &&
         query.q === undefined &&
-        (await wouldAllow(authorization, actor, "session.admin_list", {
+        (await wouldAllow(authorization, actor, "session.workspace_list", {
           kind: "workspace",
           id: actor.ownerId,
         }))

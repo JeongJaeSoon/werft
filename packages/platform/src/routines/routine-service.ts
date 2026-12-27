@@ -23,6 +23,7 @@ import type {
   SetRoutineChannelsResponse,
 } from "@werft-ai/contracts";
 import {
+  apiName,
   normalizeSessionTitle,
   storedAgentGitHubSettingsSchema,
   TURN_AGENT_DELETED_REASON,
@@ -1007,7 +1008,7 @@ export function createRoutineService(deps: {
           id: run.id,
           scheduled_at: iso(run.scheduledAt),
           state: run.state,
-          reason: run.reason,
+          reason: run.reason && apiName(run.reason),
           missed_count: run.missedCount,
           manual: run.manual,
           session_id: run.sessionId,
@@ -1215,7 +1216,7 @@ export function createRoutineService(deps: {
           "AGENT_NOT_RUNNABLE",
           "No run of the routine opens now",
           undefined,
-          { reason_code: opened.block },
+          { reason_code: apiName(opened.block) },
         );
       }
       return { run_id: opened.runId, receipt_id: receipt.receiptId };

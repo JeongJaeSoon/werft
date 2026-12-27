@@ -18,18 +18,18 @@ import { useAgentAdmin } from "./agent-access.tsx";
 
 type NamedAdmins = NonNullable<Agent["awaiting_budget"]>;
 // Stands in for an agent not read yet; nothing is asked about it.
-const NO_AGENT = { id: "", managing_team_id: "" };
+const NO_AGENT = { id: "" };
 
 /** The admins to ask, two by name and the rest counted; "" for none. */
 export function adminNames(
   t: Translate,
   locale: Locale,
-  { admins, more_admins }: NamedAdmins,
+  { owners, more_owners }: NamedAdmins,
 ): string {
-  const names = admins.join(locale === "ja" ? "、" : ", ");
-  return names === "" || more_admins === 0
+  const names = owners.join(locale === "ja" ? "、" : ", ");
+  return names === "" || more_owners === 0
     ? names
-    : t("budgetZero.moreAdmins", { names, count: more_admins });
+    : t("budgetZero.moreAdmins", { names, count: more_owners });
 }
 
 /** `text` with its bracketed `{admins}` filled in, or left out for "". */

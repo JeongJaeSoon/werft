@@ -121,7 +121,8 @@ export const agentRoutinesKo = {
     "앞 회차가 아직 열려 있었습니다",
   "agent.routines.run.reason.failed": "회차가 실패했습니다",
   "agent.routines.run.reason.agent_stopped": "에이전트가 정지되어 있었습니다",
-  "agent.routines.run.reason.no_agent_admin": "에이전트에 관리자가 없었습니다",
+  "agent.routines.run.reason.no_agent_manager":
+    "에이전트에 관리자가 없었습니다",
   "agent.routines.run.reason.place_unreachable":
     "채널이나 스레드에 닿지 못했습니다",
   "agent.routines.run.reason.thread_work_stopped":
@@ -422,7 +423,7 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
     "The previous run was still open",
   "agent.routines.run.reason.failed": "The run failed",
   "agent.routines.run.reason.agent_stopped": "The agent was stopped",
-  "agent.routines.run.reason.no_agent_admin": "The agent had no manager",
+  "agent.routines.run.reason.no_agent_manager": "The agent had no manager",
   "agent.routines.run.reason.place_unreachable":
     "The channel or thread could not be reached",
   "agent.routines.run.reason.thread_work_stopped":
@@ -726,7 +727,7 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.previous_run_open": "前の回がまだ開いていました",
   "agent.routines.run.reason.failed": "実行に失敗しました",
   "agent.routines.run.reason.agent_stopped": "エージェントが停止していました",
-  "agent.routines.run.reason.no_agent_admin":
+  "agent.routines.run.reason.no_agent_manager":
     "エージェントに管理者がいませんでした",
   "agent.routines.run.reason.place_unreachable":
     "チャンネルかスレッドに届きませんでした",

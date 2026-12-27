@@ -644,7 +644,7 @@ export function createPostgresTeamStore(db: Database): TeamStore {
           )`,
           // The active leads, earliest added first: one subquery for every
           // team of the page, not a read for each.
-          leads: sql<TeamLead[]>`(
+          managers: sql<TeamLead[]>`(
             SELECT coalesce(json_agg(json_build_object(
                 'userId', l.user_id, 'displayName', lu.display_name)
               ORDER BY l.added_at, l.user_id), '[]'::json)
@@ -673,7 +673,7 @@ export function createPostgresTeamStore(db: Database): TeamStore {
         .orderBy(asc(memberTeams.name), asc(memberTeams.id))
         .limit(query.limit + 1);
       return pageOf(
-        rows.map(({ team, memberCount, leads }) => ({
+        rows.map(({ team, memberCount, managers }) => ({
           id: team.id,
           workspaceId: team.workspaceId,
           name: team.name,
@@ -682,7 +682,7 @@ export function createPostgresTeamStore(db: Database): TeamStore {
           revision: team.revision,
           memberCount,
           managingSlackChannelId: team.managingSlackChannelId,
-          leads,
+          managers,
         })),
         query.limit,
       );

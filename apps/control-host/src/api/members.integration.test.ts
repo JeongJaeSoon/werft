@@ -274,7 +274,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
       scopes: ALL,
       userId: ownerId,
     });
-    const frozenList = "/v1/admin/frozen-sessions";
+    const frozenList = "/v1/workspace/frozen-sessions";
     expect((await get(frozenList, bearer(personal.plaintext))).status).toBe(
       403,
     );
@@ -706,7 +706,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
 
     const listed = listFrozenSessionsResponseSchema.parse(
       await (
-        await get("/v1/admin/frozen-sessions", { Cookie: ownerCookie })
+        await get("/v1/workspace/frozen-sessions", { Cookie: ownerCookie })
       ).json(),
     );
     expect(listed.items.map((item) => item.session_id).sort()).toEqual(
@@ -721,7 +721,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     const list = async () =>
       listFrozenSessionsResponseSchema.parse(
         await (
-          await get("/v1/admin/frozen-sessions", { Cookie: ownerCookie })
+          await get("/v1/workspace/frozen-sessions", { Cookie: ownerCookie })
         ).json(),
       ).items;
     const before = await list();
@@ -729,7 +729,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     if (!sessionId) throw new Error("no frozen session");
 
     const stopped = await post(
-      `/v1/admin/sessions/${sessionId}/terminate`,
+      `/v1/workspace/sessions/${sessionId}/terminate`,
       {
         expected_revision: (await sessionRow(sessionId)).revision,
         justification: "their work ends here",

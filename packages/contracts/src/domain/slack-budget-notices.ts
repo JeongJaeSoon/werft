@@ -178,9 +178,9 @@ export function budgetZeroNotice(
   budgetUrl?: string,
 ): SlackNotice {
   if (reader === null) return { message: "agentUnavailable" };
-  const { role, admins, more_admins } = reader;
+  const { role, owners, more_owners } = reader;
   const message = BUDGET_ZERO_NOTICE[role];
-  if (role !== "owner") return { message, admins: { admins, more_admins } };
+  if (role !== "owner") return { message, admins: { owners, more_owners } };
   return budgetUrl === undefined
     ? { message }
     : { message, link_url: budgetUrl };

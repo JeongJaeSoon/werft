@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
-  type AgentAdminsView,
-  agentAdminChangeResponseSchema,
-  listOwnerlessAgentsResponseSchema,
+  type AgentAdditionalTeamsView,
+  type AgentManagersView,
+  agentAdditionalTeamsChangeResponseSchema,
+  agentManagersChangeResponseSchema,
+  listAgentsWithoutManagerResponseSchema,
   type ManagingTeamChangePreview,
   type ManagingTeamReview,
   REQUEST_BODY_MAX_BYTES,
@@ -44,7 +46,11 @@ const TEAM_VIEW: TeamView = {
   created_at: "2026-10-11T00:00:00.000Z",
   revision: 1,
 };
-const ADMINS: AgentAdminsView = { users: [], teams: [] };
+const MANAGERS: AgentManagersView = { managers: [] };
+const AGENT_TEAMS: AgentAdditionalTeamsView = {
+  managing_team: { team_id: TEAM, name: "Finance", manager_names: [] },
+  additional_teams: [],
+};
 const OWNED_AGENT = {
   id: AGENT,
   workspace_id: WORKSPACE,
@@ -62,8 +68,8 @@ const OWNED_AGENT = {
   docker_policy: "repository" as const,
   dm_enabled: true,
   model_migration_failure: null,
-  ownerless: false,
-  ownerless_since: "2026-11-30T09:00:00.000Z",
+  without_manager: false,
+  without_manager_since: "2026-11-30T09:00:00.000Z",
   created_by: USER,
   created_at: "2026-10-11T00:00:00.000Z",
   updated_at: "2026-10-11T00:00:00.000Z",
@@ -591,12 +597,12 @@ describe("PATCH /v1/teams/{team_id}/members/{user_id}", () => {
 });
 
 describe("PUT /v1/agents/{id}/managing-team", () => {
-  test("a team with no active member is 409 LAST_AGENT_ADMIN naming the agent", async () => {
+  test("a team with no active member is 409 LAST_AGENT_MANAGER naming the agent", async () => {
     const empty = await call(
       changing({
         set: async () => {
           throw new SessionServiceError(
-            "LAST_AGENT_ADMIN",
+            "LAST_AGENT_MANAGER",
             "no admin",
             undefined,
             { agent_ids: [AGENT] },
@@ -609,7 +615,7 @@ describe("PUT /v1/agents/{id}/managing-team", () => {
     );
     expect(empty.status).toBe(409);
     expect(await errorOf(empty)).toMatchObject({
-      code: "LAST_AGENT_ADMIN",
+      code: "LAST_AGENT_MANAGER",
       details: { agent_ids: [AGENT] },
     });
   });
@@ -634,8 +640,8 @@ describe("PUT /v1/agents/{id}/managing-team", () => {
       docker_policy: "repository" as const,
       dm_enabled: true,
       model_migration_failure: null,
-      ownerless: false,
-      ownerless_since: null,
+      without_manager: false,
+      without_manager_since: null,
       created_by: USER,
       created_at: "2026-10-11T00:00:00.000Z",
       updated_at: "2026-10-11T00:00:00.000Z",
@@ -649,12 +655,12 @@ describe("PUT /v1/agents/{id}/managing-team", () => {
       }),
       "PUT",
       path,
-      { team_id: TEAM, keep: { admin_team_ids: [TEAM] } },
+      { team_id: TEAM, keep: { additional_team_ids: [TEAM] } },
     );
     expect(set.status).toBe(200);
     expect(asked).toEqual([
       AGENT,
-      { team_id: TEAM, keep: { admin_team_ids: [TEAM] } },
+      { team_id: TEAM, keep: { additional_team_ids: [TEAM] } },
     ]);
     expect(await set.json()).toMatchObject({ agent, receipt_id: RECEIPT });
     expect((await call(app({}), "PUT", path, { team_id: null })).status).toBe(
@@ -704,7 +710,7 @@ describe("what a change of managing team does, before and after it", () => {
     changed_at: "2026-12-24T05:16:00.000Z",
     cut: none,
     paused_routine_count: 1,
-    removed_admins: [],
+    removed_managers: [],
     revoked_api_key_count: 0,
     cancelled_request_count: 0,
     earlier_api_key_count: 0,
@@ -718,7 +724,8 @@ describe("what a change of managing team does, before and after it", () => {
       connections: none,
       routines_on: 2,
       waiting_requests: 0,
-      admins: { users: [], teams: [] },
+      managers: [],
+      additional_teams: [],
       api_keys: [],
       from_team_may_use: true,
       memory_file_count: 5,
@@ -884,156 +891,119 @@ describe("DELETE /v1/teams/{team_id}/members/{user_id}", () => {
   });
 });
 
-describe("GET /v1/agents/{id}/admins", () => {
-  test("lists, refuses and fails closed", async () => {
-    const path = `/v1/agents/${AGENT}/admins`;
-    expect(
-      (
-        await call(
-          app({}, { listAgentAdmins: async () => ADMINS }),
-          "GET",
-          path,
-        )
-      ).status,
-    ).toBe(200);
-    for (const [fail, status] of [
-      [forbidden, 403],
-      [notFound, 404],
-      [outage, 503],
-    ] as const) {
-      expect(
-        (await call(app({}, { listAgentAdmins: fail }), "GET", path)).status,
-      ).toBe(status);
-    }
-  });
-});
+describe("an agent's managers and its additional teams, each at its own path", () => {
+  const managers = `/v1/agents/${AGENT}/managers`;
+  const teams = `/v1/agents/${AGENT}/additional-teams`;
+  const refusals = [
+    [forbidden, 403],
+    [notFound, 404],
+    [outage, 503],
+  ] as const;
 
-describe("POST /v1/agents/{id}/admins", () => {
-  test("names a person or a team, never both", async () => {
-    const path = `/v1/agents/${AGENT}/admins`;
-    const asked: unknown[] = [];
-    const service = {
-      addAgentAdmin: async (
-        _caller: unknown,
-        agentId: string,
-        kind: string,
-        subjectId: string,
-      ) => {
-        asked.push([agentId, kind, subjectId]);
-        return { admins: ADMINS, receipt_id: RECEIPT };
-      },
-    } as Partial<AgentAdminService>;
-    expect(
-      (await call(app({}, service), "POST", path, { team_id: TEAM })).status,
-    ).toBe(200);
-    const byUser = await call(app({}, service), "POST", path, {
-      user_id: USER,
-    });
-    expect(
-      agentAdminChangeResponseSchema.parse(await byUser.json()).receipt_id,
-    ).toBe(RECEIPT);
-    expect(asked).toEqual([
-      [AGENT, "teams", TEAM],
-      [AGENT, "users", USER],
-    ]);
-    expect(
-      (
-        await call(app({}, service), "POST", path, {
-          user_id: USER,
-          team_id: TEAM,
-        })
-      ).status,
-    ).toBe(400);
-    expect((await call(app({}, service), "POST", path, {})).status).toBe(400);
-    expect(
-      (await call(app({}, service), "POST", path, { team_id: TEAM, pad: PAD }))
-        .status,
-    ).toBe(413);
-    for (const [fail, status] of [
-      [forbidden, 403],
-      [notFound, 404],
-      [outage, 503],
-    ] as const) {
-      expect(
-        (
-          await call(app({}, { addAgentAdmin: fail }), "POST", path, {
-            team_id: TEAM,
-          })
-        ).status,
-      ).toBe(status);
-    }
-  });
-});
+  test.each([
+    ["listAgentManagers", managers, MANAGERS],
+    ["listAgentAdditionalTeams", teams, AGENT_TEAMS],
+  ] as const)(
+    "GET %s lists, refuses and fails closed",
+    async (op, path, view) => {
+      const listed = await call(
+        app({}, { [op]: async () => view }),
+        "GET",
+        path,
+      );
+      expect(listed.status).toBe(200);
+      expect(await listed.json()).toEqual(view);
+      for (const [fail, status] of refusals) {
+        const refused = await call(app({}, { [op]: fail }), "GET", path);
+        expect(refused.status).toBe(status);
+      }
+    },
+  );
 
-describe("DELETE /v1/agents/{id}/admins/{kind}/{subject_id}", () => {
-  test("removes a person or a team", async () => {
-    let asked: unknown;
-    const removed = await call(
-      app(
-        {},
-        {
-          removeAgentAdmin: async (_caller, agentId, kind, subjectId) => {
-            asked = [agentId, kind, subjectId];
-            return { admins: ADMINS, receipt_id: null };
-          },
+  test.each([
+    [
+      "addAgentManager",
+      managers,
+      { user_id: USER },
+      { team_id: TEAM },
+      MANAGERS,
+      agentManagersChangeResponseSchema,
+    ],
+    [
+      "addAgentAdditionalTeam",
+      teams,
+      { team_id: TEAM },
+      { user_id: USER },
+      AGENT_TEAMS,
+      agentAdditionalTeamsChangeResponseSchema,
+    ],
+  ] as const)(
+    "POST %s takes its own kind alone",
+    async (op, path, body, other, view, schema) => {
+      const asked: unknown[] = [];
+      const service = {
+        [op]: async (_caller: unknown, ...rest: unknown[]) => {
+          asked.push(rest);
+          return { ...view, receipt_id: RECEIPT };
         },
-      ),
-      "DELETE",
-      `/v1/agents/${AGENT}/admins/teams/${TEAM}`,
-    );
-    expect(removed.status).toBe(200);
-    expect(asked).toEqual([AGENT, "teams", TEAM]);
-    expect(
-      (
-        await call(
-          app({}),
-          "DELETE",
-          `/v1/agents/${AGENT}/admins/groups/${TEAM}`,
-        )
-      ).status,
-    ).toBe(404);
-    for (const [fail, status] of [
-      [forbidden, 403],
-      [outage, 503],
-    ] as const) {
-      expect(
-        (
-          await call(
-            app({}, { removeAgentAdmin: fail }),
-            "DELETE",
-            `/v1/agents/${AGENT}/admins/users/${USER}`,
-          )
-        ).status,
-      ).toBe(status);
-    }
-  });
+      };
+      const added = await call(app({}, service), "POST", path, body);
+      expect(schema.parse(await added.json()).receipt_id).toBe(RECEIPT);
+      expect(asked).toEqual([[AGENT, Object.values(body)[0]]]);
+      for (const [wrong, status] of [
+        [other, 400],
+        [{ ...body, ...other }, 400],
+        [{}, 400],
+        [{ ...body, pad: PAD }, 413],
+      ] as const) {
+        const refused = await call(app({}, service), "POST", path, wrong);
+        expect(refused.status).toBe(status);
+      }
+      for (const [fail, status] of refusals) {
+        const refused = await call(app({}, { [op]: fail }), "POST", path, body);
+        expect(refused.status).toBe(status);
+      }
+    },
+  );
 
-  test("the agent's last admin is 409 LAST_AGENT_ADMIN", async () => {
-    const last = await call(
-      app(
-        {},
-        {
-          removeAgentAdmin: async () => {
-            throw new SessionServiceError("LAST_AGENT_ADMIN", "last admin");
-          },
+  test.each([
+    ["removeAgentManager", `${managers}/${USER}`, USER, MANAGERS],
+    ["removeAgentAdditionalTeam", `${teams}/${TEAM}`, TEAM, AGENT_TEAMS],
+  ] as const)(
+    "DELETE %s takes one off; the last is 409",
+    async (op, path, id, view) => {
+      let asked: unknown;
+      const service = {
+        [op]: async (_caller: unknown, ...rest: unknown[]) => {
+          asked = rest;
+          return { ...view, receipt_id: null };
         },
-      ),
-      "DELETE",
-      `/v1/agents/${AGENT}/admins/users/${USER}`,
-    );
-    expect(last.status).toBe(409);
-    expect((await errorOf(last)).code).toBe("LAST_AGENT_ADMIN");
-  });
+      };
+      const removed = await call(app({}, service), "DELETE", path);
+      expect(removed.status).toBe(200);
+      expect(asked).toEqual([AGENT, id]);
+      for (const [fail, status] of refusals) {
+        const refused = await call(app({}, { [op]: fail }), "DELETE", path);
+        expect(refused.status).toBe(status);
+      }
+      const lastOne = async () => {
+        throw new SessionServiceError("LAST_AGENT_MANAGER", "last manager");
+      };
+      const last = await call(app({}, { [op]: lastOne }), "DELETE", path);
+      expect(last.status).toBe(409);
+      expect((await errorOf(last)).code).toBe("LAST_AGENT_MANAGER");
+    },
+  );
 });
 
-describe("GET /v1/administered-agents", () => {
+describe("GET /v1/assigned-agents", () => {
   test("lists, refuses and fails closed", async () => {
     expect(
       (
         await call(
-          app({}, { listAdministeredAgents: async () => ({ items: [] }) }),
+          app({}, { listAssignedAgents: async () => ({ items: [] }) }),
           "GET",
-          "/v1/administered-agents",
+          "/v1/assigned-agents",
         )
       ).status,
     ).toBe(200);
@@ -1044,9 +1014,9 @@ describe("GET /v1/administered-agents", () => {
       expect(
         (
           await call(
-            app({}, { listAdministeredAgents: fail }),
+            app({}, { listAssignedAgents: fail }),
             "GET",
-            "/v1/administered-agents",
+            "/v1/assigned-agents",
           )
         ).status,
       ).toBe(status);
@@ -1054,16 +1024,19 @@ describe("GET /v1/administered-agents", () => {
   });
 });
 
-describe("GET /v1/ownerless-agents", () => {
+describe("GET /v1/agents-without-manager", () => {
   test("lists, refuses and fails closed", async () => {
     const listed = await call(
-      app({}, { listOwnerlessAgents: async () => ({ items: [], count: 0 }) }),
+      app(
+        {},
+        { listAgentsWithoutManager: async () => ({ items: [], count: 0 }) },
+      ),
       "GET",
-      "/v1/ownerless-agents",
+      "/v1/agents-without-manager",
     );
     expect(listed.status).toBe(200);
     expect(
-      listOwnerlessAgentsResponseSchema.parse(await listed.json()),
+      listAgentsWithoutManagerResponseSchema.parse(await listed.json()),
     ).toEqual({ items: [], count: 0 });
     for (const [fail, status] of [
       [forbidden, 403],
@@ -1072,9 +1045,9 @@ describe("GET /v1/ownerless-agents", () => {
       expect(
         (
           await call(
-            app({}, { listOwnerlessAgents: fail }),
+            app({}, { listAgentsWithoutManager: fail }),
             "GET",
-            "/v1/ownerless-agents",
+            "/v1/agents-without-manager",
           )
         ).status,
       ).toBe(status);
@@ -1082,19 +1055,18 @@ describe("GET /v1/ownerless-agents", () => {
   });
 });
 
-describe("POST /v1/ownerless-agents/{id}/admins", () => {
+describe("POST /v1/agents-without-manager/{id}/assignment", () => {
   test("names a person or a team, never both; every refusal maps to its status", async () => {
-    const path = `/v1/ownerless-agents/${AGENT}/admins`;
+    const path = `/v1/agents-without-manager/${AGENT}/assignment`;
     const asked: unknown[] = [];
     const service = {
-      assignOwnerlessAgentAdmin: async (
+      assignAgentManager: async (
         _caller: unknown,
         agentId: string,
-        kind: string,
-        subjectId: string,
+        subject: unknown,
       ) => {
-        asked.push([agentId, kind, subjectId]);
-        return { agent: OWNED_AGENT, admins: ADMINS, receipt_id: RECEIPT };
+        asked.push([agentId, subject]);
+        return { agent: OWNED_AGENT, receipt_id: RECEIPT };
       },
     } as Partial<AgentAdminService>;
     expect(
@@ -1104,8 +1076,8 @@ describe("POST /v1/ownerless-agents/{id}/admins", () => {
       (await call(app({}, service), "POST", path, { user_id: USER })).status,
     ).toBe(200);
     expect(asked).toEqual([
-      [AGENT, "teams", TEAM],
-      [AGENT, "users", USER],
+      [AGENT, { kind: "team", id: TEAM }],
+      [AGENT, { kind: "user", id: USER }],
     ]);
     expect(
       (
@@ -1122,7 +1094,7 @@ describe("POST /v1/ownerless-agents/{id}/admins", () => {
     ).toBe(413);
     const inactive = async () => {
       throw new SessionServiceError(
-        "ADMIN_SUBJECT_INACTIVE",
+        "MANAGER_SUBJECT_INACTIVE",
         "inactive",
         undefined,
         {
@@ -1131,7 +1103,7 @@ describe("POST /v1/ownerless-agents/{id}/admins", () => {
       );
     };
     const owned = async () => {
-      throw new SessionServiceError("AGENT_NOT_OWNERLESS", "owned");
+      throw new SessionServiceError("AGENT_HAS_MANAGER", "owned");
     };
     const changing = async () => {
       throw new SessionServiceError("REVISION_CONFLICT", "changing");
@@ -1139,13 +1111,13 @@ describe("POST /v1/ownerless-agents/{id}/admins", () => {
     for (const [fail, status, code] of [
       [forbidden, 403, "FORBIDDEN"],
       [notFound, 404, "NOT_FOUND"],
-      [inactive, 409, "ADMIN_SUBJECT_INACTIVE"],
-      [owned, 409, "AGENT_NOT_OWNERLESS"],
+      [inactive, 409, "MANAGER_SUBJECT_INACTIVE"],
+      [owned, 409, "AGENT_HAS_MANAGER"],
       [changing, 409, "REVISION_CONFLICT"],
       [outage, 503, undefined],
     ] as const) {
       const response = await call(
-        app({}, { assignOwnerlessAgentAdmin: fail }),
+        app({}, { assignAgentManager: fail }),
         "POST",
         path,
         { team_id: TEAM },

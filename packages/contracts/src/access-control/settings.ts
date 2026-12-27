@@ -174,7 +174,7 @@ export const SIGN_IN_SETTINGS = defineSettings({
   personal_key_max_days: lifetime("personal_key_max_days"),
   agent_key_max_days: lifetime("agent_key_max_days"),
   operator_key_max_days: lifetime("operator_key_max_days"),
-  org_admin_key_max_days: lifetime("org_admin_key_max_days"),
+  workspace_key_max_days: lifetime("workspace_key_max_days"),
   password_login: {
     schema: passwordLoginSchema,
     default: "on",

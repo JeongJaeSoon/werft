@@ -1,13 +1,17 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import type {
-  AgentAdminsView,
   AuthMeResponse,
   ManagingTeamChangePreview,
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
+  type AgentAdminsHeld,
+  agentAdminReads,
+} from "../test-support/agent-admins.ts";
+import {
   AGENT_ID,
   agentServer,
+  asReader,
   TEAM,
   TEAM_ID,
 } from "../test-support/fake-agents.ts";
@@ -34,7 +38,7 @@ const AT = "2026-10-01T00:00:00.000Z";
 const meAs = (who: AuthMeResponse) => ({
   "GET /v1/auth/me": () => json(200, who),
 });
-const adminsOf = (over: Partial<AgentAdminsView> = {}): AgentAdminsView => ({
+const adminsOf = (over: Partial<AgentAdminsHeld> = {}): AgentAdminsHeld => ({
   users: [],
   teams: [],
   ...over,
@@ -67,7 +71,8 @@ const NOTHING_CUT: ManagingTeamChangePreview = {
   },
   routines_on: 0,
   waiting_requests: 0,
-  admins: { users: [], teams: [] },
+  managers: [],
+  additional_teams: [],
   api_keys: [],
   from_team_may_use: true,
   memory_file_count: 0,
@@ -180,8 +185,8 @@ describe("관리자 탭의 담당 팀", () => {
         address_ids: [],
         mcp_server_ids: [],
         repository_ids: [],
-        admin_user_ids: [],
-        admin_team_ids: [],
+        manager_user_ids: [],
+        additional_team_ids: [],
         api_key_ids: [],
       },
     });
@@ -226,42 +231,40 @@ describe("관리자 탭의 담당 팀", () => {
     renderAt(ADMINS_TAB, {
       ...meAs(me()),
       ...server.routes,
-      [`GET /v1/agents/${AGENT_ID}/admins`]: () =>
-        json(
-          200,
-          adminsOf({
-            users: [
-              {
-                user_id: USER_ID,
-                email: "owner@example.com",
-                display_name: "Owner",
-                created_by: USER_ID,
-                created_at: AT,
-              },
-            ],
-            teams: [
-              {
-                team_id: TEAM_ID,
-                name: TEAM.name,
-                created_by: USER_ID,
-                created_at: AT,
-                member_names: ["지우", null],
-              },
-              {
-                team_id: OTHER_TEAM.id,
-                name: OTHER_TEAM.name,
-                created_by: USER_ID,
-                created_at: AT,
-                member_names: [],
-              },
-            ],
-            managing_team: {
+      ...agentAdminReads(`/v1/agents/${AGENT_ID}`, () =>
+        adminsOf({
+          users: [
+            {
+              user_id: USER_ID,
+              email: "owner@example.com",
+              display_name: "Owner",
+              created_by: USER_ID,
+              created_at: AT,
+            },
+          ],
+          teams: [
+            {
               team_id: TEAM_ID,
               name: TEAM.name,
-              member_names: ["지우", null],
+              created_by: USER_ID,
+              created_at: AT,
+              manager_names: ["지우", null],
             },
-          }),
-        ),
+            {
+              team_id: OTHER_TEAM.id,
+              name: OTHER_TEAM.name,
+              manager_names: [],
+              created_by: USER_ID,
+              created_at: AT,
+            },
+          ],
+          managing_team: {
+            team_id: TEAM_ID,
+            name: TEAM.name,
+            manager_names: ["지우", null],
+          },
+        }),
+      ),
     });
     const table = await screen.findByRole("table", { name: "에이전트 관리자" });
     const rows = within(table)
@@ -276,45 +279,32 @@ describe("관리자 탭의 담당 팀", () => {
         ];
       });
     expect(rows).toEqual([
-      [expect.stringContaining("지우"), "담당 팀 구성원", false],
-      [expect.stringContaining("이름 없는 구성원"), "담당 팀 구성원", false],
+      [expect.stringContaining("지우"), "담당 팀의 팀 관리자", false],
+      [
+        expect.stringContaining("이름 없는 구성원"),
+        "담당 팀의 팀 관리자",
+        false,
+      ],
       [expect.stringContaining("Owner"), "따로 추가", true],
-      [expect.stringMatching(/재무팀담당 팀/), "따로 추가 · 구성원 2명", true],
-      [expect.not.stringContaining("담당 팀"), "따로 추가 · 구성원 0명", true],
+      [
+        expect.stringMatching(/재무팀담당 팀/),
+        "따로 추가 · 팀 관리자 2명",
+        true,
+      ],
+      [
+        expect.not.stringContaining("담당 팀"),
+        "따로 추가 · 팀 관리자 0명",
+        true,
+      ],
     ]);
     // Only the team nobody active is in is warned about.
     expect(
       screen
-        .getAllByText(/팀에 활성 구성원이 없습니다/)
+        .getAllByText(/팀에 활성 팀 관리자가 없습니다/)
         .map((n) => n.textContent),
-    ).toEqual(["영업 팀에 활성 구성원이 없습니다. 다른 관리자를 추가하세요."]);
-  });
-
-  test("이름을 주지 않는 옛 API에서는 구성원 수도 경고도 짐작하지 않는다", async () => {
-    const server = await managedServer();
-    renderAt(ADMINS_TAB, {
-      ...meAs(me()),
-      ...server.routes,
-      [`GET /v1/agents/${AGENT_ID}/admins`]: () =>
-        json(
-          200,
-          adminsOf({
-            teams: [
-              {
-                team_id: OTHER_TEAM.id,
-                name: OTHER_TEAM.name,
-                created_by: USER_ID,
-                created_at: AT,
-              },
-            ],
-          }),
-        ),
-    });
-    const table = await screen.findByRole("table", { name: "에이전트 관리자" });
-    expect(within(table).getAllByRole("cell")[1]?.textContent).toBe(
-      "따로 추가",
-    );
-    expect(screen.queryByText(/활성 구성원이 없습니다/) === null).toBe(true);
+    ).toEqual([
+      "영업 팀에 활성 팀 관리자가 없습니다. 다른 관리자를 추가하세요.",
+    ]);
   });
 
   test("담당 팀에 활성 구성원이 없으면 그렇다고 알린다", async () => {
@@ -388,7 +378,7 @@ describe("담당 팀 구성원과 바깥 구성원", () => {
     const routes = {
       ...meAs(memberMe()),
       ...server.routes,
-      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
+      ...asReader(server),
     };
     const { api } = renderAt(`${DETAIL}?tab=card`, routes);
     expect(await screen.findByText(/^보기만 할 수 있습니다\./)).toBeDefined();
@@ -433,21 +423,19 @@ describe("담당 팀 구성원과 바깥 구성원", () => {
     renderAt(`${DETAIL}?tab=card`, {
       ...meAs(memberMe()),
       ...server.routes,
-      [`GET /v1/agents/${AGENT_ID}/admins`]: () =>
-        json(
-          200,
-          adminsOf({
-            users: [
-              {
-                user_id: USER_ID,
-                email: "member@example.com",
-                display_name: "Member",
-                created_by: USER_ID,
-                created_at: AT,
-              },
-            ],
-          }),
-        ),
+      ...agentAdminReads(`/v1/agents/${AGENT_ID}`, () =>
+        adminsOf({
+          users: [
+            {
+              user_id: USER_ID,
+              email: "member@example.com",
+              display_name: "Member",
+              created_by: USER_ID,
+              created_at: AT,
+            },
+          ],
+        }),
+      ),
       "GET /v1/my-teams": () => apiError(503, "BACKEND_UNAVAILABLE", "down"),
     });
     expect(
@@ -570,7 +558,7 @@ describe("목록의 담당 팀", () => {
     const { api } = renderAt("/agents", {
       ...meAs(memberMe()),
       ...server.routes,
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
+      "GET /v1/assigned-agents": () => json(200, { items: [] }),
     });
     const row = (
       await screen.findByRole("link", { name: "결제 담당" })

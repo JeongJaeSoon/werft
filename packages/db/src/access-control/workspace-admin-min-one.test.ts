@@ -229,7 +229,7 @@ describe("every workspace keeps a live admin", () => {
       expect(refused?.code).toBe("23514");
       expect(refused?.constraint).toBe(constraint);
       expect(refused?.message).toMatch(REFUSED);
-      // The store answers last_admin for it.
+      // The store answers last_owner for it.
       expect(leftWithoutAdmin(refused)).toBe(true);
       expect(await liveAdmins(ws)).toEqual([last]);
 

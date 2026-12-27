@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentListItem } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { assignedAgents } from "../test-support/agent-admins.ts";
 import { TEAM } from "../test-support/fake-agents.ts";
 import { json, me, memberMe } from "../test-support/fake-api.ts";
 import { workAgent } from "../test-support/fake-work.ts";
@@ -13,7 +14,7 @@ const { AgentStateText } = await import("../components/agent-state.tsx");
 /** With a monthly budget of 0: two workspace admins to ask by name. */
 const unbudgeted = (agent: AgentListItem): AgentListItem => ({
   ...agent,
-  awaiting_budget: { admins: ["정서윤", "박하린"], more_admins: 1 },
+  awaiting_budget: { owners: ["정서윤", "박하린"], more_owners: 1 },
 });
 
 function server(
@@ -38,19 +39,19 @@ function server(
       json(200, {
         counts: {
           all: agents.length,
-          administered: 1,
+          assigned: 1,
           active: agents.length,
           draft: 0,
           inactive: 0,
-          ownerless: 0,
+          without_manager: 0,
           slack_installed: 0,
           ...(counted ? { awaiting_budget: waiting.length } : {}),
         },
       }),
-    "GET /v1/administered-agents": () =>
-      json(200, {
-        items: agents.map(({ summary: _s, activation: _a, ...agent }) => agent),
-      }),
+    "GET /v1/assigned-agents": () =>
+      assignedAgents(
+        agents.map(({ summary: _s, activation: _a, ...agent }) => agent),
+      ),
     "GET /v1/sessions": () => json(200, { items: [], next_cursor: null }),
   };
 }
@@ -120,11 +121,11 @@ describe("월 예산이 0인 에이전트: 관리 목록", () => {
         json(200, {
           counts: {
             all: 90,
-            administered: 0,
+            assigned: 0,
             active: 90,
             draft: 0,
             inactive: 0,
-            ownerless: 0,
+            without_manager: 0,
             slack_installed: 0,
             awaiting_budget: 40,
           },
@@ -203,7 +204,7 @@ describe("월 예산이 0인 에이전트: 명단", () => {
     const routes = server([waiting], { member: true });
     renderAt("/dm", {
       ...routes,
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
+      "GET /v1/assigned-agents": () => json(200, { items: [] }),
     });
     const banner = await waitFor(() => {
       const found = document.querySelector("[data-status=budget-zero]");

@@ -53,7 +53,7 @@ export const ROUTE_ERROR_EXCEPTIONS: Record<string, string[]> = {
   ],
   "reauth.test.ts": [
     "POST /v1/auth/me/reauth/start",
-    "POST /v1/admin/hidden-conversations/{id}/deletion",
+    "POST /v1/workspace/hidden-conversations/{id}/deletion",
   ],
   "probes.test.ts": ["GET /healthz", "GET /readyz"],
   "routes/sessions/settings-console.test.ts": [

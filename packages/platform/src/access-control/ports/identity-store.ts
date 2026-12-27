@@ -266,7 +266,7 @@ export type NoticesEnded = { at: Date; byName: string | null };
  * of the person who is told.
  */
 export type NewAdminFacts = {
-  admin_name: string;
+  owner_name: string;
   by_name: string | null;
   via: "role_change" | "invite" | "own_invite" | "operator";
 };
@@ -434,7 +434,7 @@ export type MemberRowRecord = MemberRecord & {
   membershipDisabled: boolean;
   accountDisabled: boolean;
   primaryOwner: boolean;
-  administeredAgents: { id: string; name: string; via: "user" | "team" }[];
+  assignedAgents: { id: string; name: string; via: "user" | "team" }[];
   /** The live teams they are in, by name. */
   teams: { id: string; name: string }[];
   lastActiveAt: Date | null;
@@ -464,7 +464,7 @@ export type RevokeInviteResult =
 
 export type ChangeRoleResult =
   | { outcome: "changed" | "unchanged"; member: MemberRecord }
-  | { outcome: "not_found" | "last_admin" | "actor_inactive" }
+  | { outcome: "not_found" | "last_owner" | "actor_inactive" }
   /** Whoever alone signs in with a password while that is closed stays an admin. */
   | { outcome: "emergency_login" }
   /** The primary owner stays a live admin; the role moves off them first. */
@@ -485,7 +485,7 @@ export const revokeRefusal = refusals<RevokeInviteResult["outcome"]>({
 export const roleRefusal = refusals<ChangeRoleResult["outcome"]>({
   actor_inactive: "role",
   self_protected: "self_protected",
-  last_admin: "last_admin",
+  last_owner: "last_owner",
   emergency_login: "emergency_login",
   primary_owner: "primary_owner",
 });

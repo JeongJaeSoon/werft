@@ -197,7 +197,7 @@ const run: Way = async (heard, sharing) => {
     holdOf: async () => null,
     agents: {
       get: async () => ({
-        agent: { status: "active", ownerless: false },
+        agent: { status: "active", without_manager: false },
         active_settings: {
           id: crypto.randomUUID(),
           runtime_config_snapshot: {},

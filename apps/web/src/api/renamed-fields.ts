@@ -25,13 +25,13 @@ export const RENAMED_FIELDS: Readonly<Record<string, string>> = {
 
 /** The operations that answer with one: no other body is looked into. */
 export const RENAMED_IN: ReadonlySet<string> = new Set<OperationKey>([
-  "GET /v1/admin/sessions",
-  "GET /v1/administered-agents",
+  "GET /v1/workspace/sessions",
+  "GET /v1/assigned-agents",
   "GET /v1/agents",
   "GET /v1/agents/{id}",
   "GET /v1/agents/{id}/github",
   "GET /v1/agents/{id}/slack/app",
-  "GET /v1/ownerless-agents",
+  "GET /v1/agents-without-manager",
   "GET /v1/sessions",
   "GET /v1/sessions/{id}",
   "GET /v1/sessions/{id}/achievements",
@@ -43,7 +43,7 @@ export const RENAMED_IN: ReadonlySet<string> = new Set<OperationKey>([
   "POST /v1/agents/{id}/activate",
   "POST /v1/agents/{id}/slack/app",
   "POST /v1/agents/{id}/slack/app/events/recheck",
-  "POST /v1/ownerless-agents/{id}/admins",
+  "POST /v1/agents-without-manager/{id}/assignment",
   "POST /v1/sessions/{id}/audit-read",
   "PUT /v1/agents/{id}/managing-team",
 ]);

@@ -25,6 +25,7 @@ import {
   WEB_SESSION_COOKIE_NAME,
 } from "@werft-ai/contracts";
 import {
+  type AgentAuthority,
   type AgentRecord,
   type AgentService,
   type AgentStore,
@@ -82,8 +83,8 @@ const detail: AgentRecord = {
     docker_policy: "repository" as const,
     dm_enabled: true,
     model_migration_failure: null,
-    ownerless: false,
-    ownerless_since: null,
+    without_manager: false,
+    without_manager_since: null,
     created_by: OWNER_USER,
     created_at: AT,
     updated_at: AT,
@@ -168,11 +169,11 @@ function store(overrides: Partial<AgentStore> = {}): AgentStore {
     listUsable: async () => [],
     count: async () => ({
       all: 1,
-      administered: 0,
+      assigned: 0,
       active: 1,
       draft: 0,
       inactive: 0,
-      ownerless: 0,
+      without_manager: 0,
     }),
     summaries: async () => new Map(),
     get: async () => detail,
@@ -246,6 +247,8 @@ function app(
     console?: "owner" | "member";
     /** A route that reads the raw body, so only the ingest limit can refuse it. */
     rawProbe?: string;
+    /** What the caller is to the agent, read once for each answer. */
+    relationTo?: AgentAuthority["relationTo"];
   } = {},
 ) {
   const catalog = testCatalog({
@@ -272,6 +275,7 @@ function app(
     store: agentStore,
     catalog,
     runtimes: TEST_RUNTIMES,
+    ...(options.relationTo ? { relationTo: options.relationTo } : {}),
   });
   const routed: Routed =
     options.person === false
@@ -287,6 +291,7 @@ function app(
           getAgent: (caller, id) => service.getAgent(asPerson(caller), id),
           createAgent: (caller, body) =>
             service.createAgent(asPerson(caller), body),
+          actionsOn: (caller, id) => service.actionsOn(asPerson(caller), id),
           updateAgent: (caller, id, body) =>
             service.updateAgent(asPerson(caller), id, body),
           deleteAgent: (caller, id) =>
@@ -402,7 +407,7 @@ describe("GET /v1/agents", () => {
       connection_id: "codex-main",
       settings_label: null,
       settings_model: "gpt-5",
-      admins: [],
+      managers: [],
       needs_input_count: 0,
       running_count: 0,
       parked_wait_count: 0,
@@ -523,11 +528,11 @@ describe("GET /v1/agents/counts", () => {
           asked.push(workspaceId, reader.userId);
           return {
             all: 501,
-            administered: 3,
+            assigned: 3,
             active: 410,
             draft: 80,
             inactive: 9,
-            ownerless: 2,
+            without_manager: 2,
           };
         },
       }),
@@ -537,11 +542,11 @@ describe("GET /v1/agents/counts", () => {
     expect(countAgentsResponseSchema.parse(await response.json())).toEqual({
       counts: {
         all: 501,
-        administered: 3,
+        assigned: 3,
         active: 410,
         draft: 80,
         inactive: 9,
-        ownerless: 2,
+        without_manager: 2,
       },
     });
     expect(asked[0]).toBe("owner-a");
@@ -789,6 +794,10 @@ describe("POST /v1/agents", () => {
         version_id: detail.versions.at(-1)?.id as string,
       },
     });
+    const made = await send(app(), "POST", "/v1/agents", body);
+    expect(saveAgentResponseSchema.parse(await made.json()).actions).toContain(
+      "agent.manage",
+    );
     expect(created).toMatchObject({
       slug: "finance",
       createdBy: OWNER_USER,
@@ -1093,6 +1102,28 @@ describe("GET /v1/agents/{id}", () => {
     );
   });
 
+  test("the answer lists what the caller may do on it, by what they are to it", async () => {
+    const actionsOf = async (relation: "manager" | "team_member" | null) => {
+      const response = await send(
+        app(store(), {
+          console: "member",
+          person: false,
+          relationTo: async () => relation,
+        }),
+        "GET",
+        `/v1/agents/${AGENT}`,
+        undefined,
+        consoleHeaders,
+      );
+      return agentDetailSchema.parse(await response.json()).actions;
+    };
+    expect(await actionsOf("manager")).toContain("agent.manage");
+    const team = await actionsOf("team_member");
+    expect(team).toContain("agent.emergency_stop");
+    expect(team).not.toContain("agent.manage");
+    expect(await actionsOf(null)).toEqual([]);
+  });
+
   test("a missing agent and a malformed id are both not found", async () => {
     expect(
       (
@@ -1176,6 +1207,30 @@ describe("PATCH /v1/agents/{id}", () => {
       card: { card, contentSha256: expect.any(String) },
       updatedBy: OWNER_USER,
     });
+  });
+
+  test("what the caller may do is read before the save, so an outage of it saves nothing", async () => {
+    let saved = false;
+    const response = await send(
+      app(
+        store({
+          update: async () => {
+            saved = true;
+            return { outcome: "updated", detail, saved: null };
+          },
+        }),
+        {
+          relationTo: async () => {
+            throw new Error("down");
+          },
+        },
+      ),
+      "PATCH",
+      `/v1/agents/${AGENT}`,
+      { card },
+    );
+    expect(response.status).toBe(500);
+    expect(saved).toBe(false);
   });
 
   test("a patch trims the name, clears the description with an empty one, and refuses a blank name", async () => {

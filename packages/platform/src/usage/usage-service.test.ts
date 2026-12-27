@@ -1425,7 +1425,7 @@ describe("usage service", () => {
       session_by_requester: { person_usd: "1.000000", agent_usd: "0.250000" },
       token_count: 42,
       unknown_price: { call_count: 0, token_count: 0 },
-      admin_zeroed: { call_count: 0, token_count: 0, models: [] },
+      unbilled: { call_count: 0, token_count: 0, models: [] },
       run_seconds: 90,
       basis: {
         sessions: "created_in_period",
@@ -1497,7 +1497,7 @@ describe("usage service", () => {
       const summary = usageSummaryResponseSchema.parse(
         await service().getUsageSummary(user("member"), query("me")),
       );
-      expect(summary.admin_zeroed).toEqual(figures);
+      expect(summary.unbilled).toEqual(figures);
       expect(summary.cost_usd).toBe("1.250000");
       expect(adminZeroedAsked).toEqual([
         {
@@ -1511,7 +1511,7 @@ describe("usage service", () => {
           record.sessionId,
         ),
       );
-      expect(session.admin_zeroed).toEqual(figures);
+      expect(session.unbilled).toEqual(figures);
       expect(adminZeroedAsked.at(-1)).toEqual({ sessionId: record.sessionId });
     } finally {
       adminZeroed = { callCount: 0, tokens: 0, models: [] };

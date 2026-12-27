@@ -41,7 +41,6 @@ import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
   agentAdmins,
-  agentAdminTeams,
   agentIdentities,
   agentUsage,
   catalogRepositories,
@@ -1279,14 +1278,20 @@ describe("who is told", () => {
     await leaves(w, w.requester);
     await pass();
     const [dm] = await dmsOf(w);
+    const next = await person(db, w.workspaceId, "member");
     await db.transaction(async (tx) => {
-      const teamId = randomUUID();
       const { workspaceId, agentId } = w;
       await tx
-        .insert(memberTeams)
-        .values({ id: teamId, workspaceId, name: `t-${teamId}` });
-      await tx.insert(agentAdminTeams).values({ workspaceId, agentId, teamId });
-      await tx.delete(agentAdmins).where(eq(agentAdmins.agentId, agentId));
+        .insert(agentAdmins)
+        .values({ workspaceId, agentId, userId: idOf(next) });
+      await tx
+        .delete(agentAdmins)
+        .where(
+          and(
+            eq(agentAdmins.agentId, agentId),
+            eq(agentAdmins.userId, idOf(w.admin)),
+          ),
+        );
     });
     const claimed = await createPostgresSlackOutboxStore(db).claim({
       limit: 100,

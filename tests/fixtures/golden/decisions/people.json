@@ -51,7 +51,7 @@
     "ok": "primary_owner owner",
     "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
   },
-  "workspace: agent.ownerless.manage": {
+  "workspace: agent.without_manager.assign": {
     "ok": "primary_owner owner",
     "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
   },
@@ -78,7 +78,7 @@
     "ok": "primary_owner owner",
     "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
   },
-  "workspace: session.admin_list": {
+  "workspace: session.workspace_list": {
     "ok": "primary_owner owner",
     "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
   },
@@ -172,7 +172,7 @@
     "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
     "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
   },
-  "assigned agent: agent.admin.manage": {
+  "assigned agent: agent.managers.manage": {
     "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
     "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
   },
@@ -284,7 +284,7 @@
     "role": "owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
     "not_found": "holding_team_manager holding_team_member agent_member outsider"
   },
-  "assigned agent's session by a person: session.admin_close_pull_requests": {
+  "assigned agent's session by a person: session.close_pull_requests": {
     "ok": "primary_owner owner",
     "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
     "not_found": "holding_team_manager holding_team_member agent_member outsider"
@@ -334,7 +334,7 @@
     "role": "owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
     "not_found": "holding_team_manager holding_team_member agent_member outsider"
   },
-  "assigned agent's session by a key: session.admin_close_pull_requests": {
+  "assigned agent's session by a key: session.close_pull_requests": {
     "ok": "primary_owner owner",
     "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
     "not_found": "holding_team_manager holding_team_member agent_member outsider"
@@ -477,7 +477,7 @@
     "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
     "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
   },
-  "unpublished agent: agent.admin.manage": {
+  "unpublished agent: agent.managers.manage": {
     "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
     "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
   },
@@ -589,7 +589,7 @@
     "role": "owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
     "not_found": "holding_team_manager holding_team_member agent_member outsider"
   },
-  "unpublished agent's session by a person: session.admin_close_pull_requests": {
+  "unpublished agent's session by a person: session.close_pull_requests": {
     "ok": "primary_owner owner",
     "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
     "not_found": "holding_team_manager holding_team_member agent_member outsider"
@@ -639,7 +639,7 @@
     "role": "owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
     "not_found": "holding_team_manager holding_team_member agent_member outsider"
   },
-  "unpublished agent's session by a key: session.admin_close_pull_requests": {
+  "unpublished agent's session by a key: session.close_pull_requests": {
     "ok": "primary_owner owner",
     "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
     "not_found": "holding_team_manager holding_team_member agent_member outsider"
@@ -781,7 +781,7 @@
     "ok": "primary_owner owner holding_team_manager",
     "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
   },
-  "held agent: agent.admin.manage": {
+  "held agent: agent.managers.manage": {
     "ok": "primary_owner owner holding_team_manager",
     "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
   },
@@ -886,7 +886,7 @@
     "ok": "primary_owner",
     "role": "owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
   },
-  "held agent's session by a person: session.admin_close_pull_requests": {
+  "held agent's session by a person: session.close_pull_requests": {
     "ok": "primary_owner owner",
     "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
   },
@@ -928,7 +928,7 @@
     "ok": "primary_owner",
     "role": "owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
   },
-  "held agent's session by a key: session.admin_close_pull_requests": {
+  "held agent's session by a key: session.close_pull_requests": {
     "ok": "primary_owner owner",
     "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
   },

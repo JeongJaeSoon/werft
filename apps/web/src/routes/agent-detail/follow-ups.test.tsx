@@ -617,7 +617,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
   test("someone who does not manage the agent gets a turn-off only on the lines they asked for", async () => {
     const theirs = { kind: "user", user_id: OTHER_ID } as const;
     renderAt(TAB, {
-      ...agentServer().routes,
+      ...agentServer({ actions: [] }).routes,
       "GET /v1/auth/me": () => json(200, me(undefined, "member")),
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
       "GET /v1/members": () => apiError(403, "FORBIDDEN", "forbidden"),

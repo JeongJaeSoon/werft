@@ -528,7 +528,9 @@ export function createPostgresAgentStore(
             // The release's connection is a setting: filtering on it keeps
             // only the agents whose settings the reader reads, so the rows
             // never tell anyone else which connection an agent runs on.
-            query.ownerless === undefined ? undefined : withoutManager(db),
+            query.without_manager === undefined
+              ? undefined
+              : withoutManager(db),
             query.awaiting_budget === undefined ? undefined : agentBudgetZero,
             query.managing_team_id === undefined
               ? undefined
@@ -632,7 +634,7 @@ export function createPostgresAgentStore(
       const [row] = await db
         .select({
           all: sql<number>`count(*)::int`,
-          administered: sql<number>`(count(*) filter (where ${and(
+          assigned: sql<number>`(count(*) filter (where ${and(
             hasAgentRelation(db, workspaceId, person, agents.id, "team_member"),
             liveMember(db, workspaceId, person),
           )}))::int`,
@@ -653,11 +655,11 @@ export function createPostgresAgentStore(
         );
       return {
         all: row?.all ?? 0,
-        administered: row?.administered ?? 0,
+        assigned: row?.assigned ?? 0,
         active: row?.active ?? 0,
         draft: row?.draft ?? 0,
         inactive: row?.inactive ?? 0,
-        ownerless: row?.ownerless ?? 0,
+        without_manager: row?.ownerless ?? 0,
         awaiting_budget: row?.awaitingBudget ?? 0,
         slack_installed: row?.slackInstalled ?? 0,
       };
@@ -746,7 +748,7 @@ export function createPostgresAgentStore(
           input.managingTeam.id,
           {
             userId: input.createdBy,
-            manager: roleHolds(role, "agent.admin.manage"),
+            manager: roleHolds(role, "agent.managers.manage"),
           },
         );
         if (allowed !== "ok") return { outcome: allowed };

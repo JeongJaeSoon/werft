@@ -50,7 +50,7 @@ integration(
       await pool.query(`
       CREATE FUNCTION test_named_team_live() RETURNS trigger LANGUAGE plpgsql AS $$
       BEGIN
-        IF NEW.operation = 'assign_ownerless_agent_admin'
+        IF NEW.operation = 'assign_agent_manager'
           AND NEW.result->'subject'->>'kind' = 'team'
           AND NOT EXISTS (
             SELECT 1 FROM agent_admin_teams a

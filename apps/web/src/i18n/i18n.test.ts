@@ -461,7 +461,7 @@ describe("i18n", () => {
   test.each([
     "networkAccess",
     "settings.connections",
-    "ownerlessAgents",
+    "agentsWithoutManager",
     "integrations",
   ] as const)(
     "the %s page is titled with its sidebar row's name, in every locale",
@@ -518,9 +518,9 @@ describe("i18n", () => {
     "decisionModel.add",
     "error.CATALOG_MISMATCH",
     "error.RELEASE_SPEC_UNAVAILABLE",
-    "permission.agent.ownerless.manage",
-    "ownerlessAgents.empty",
-    "error.LAST_AGENT_ADMIN",
+    "permission.agent.without_manager.assign",
+    "agentsWithoutManager.empty",
+    "error.LAST_AGENT_MANAGER",
   ]);
 
   test("no message names a settings menu by its old name", () => {

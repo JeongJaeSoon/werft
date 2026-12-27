@@ -166,7 +166,7 @@ describe("invite service", () => {
         "account_disabled",
         "actor_inactive",
         "self_protected",
-        "last_admin",
+        "last_owner",
         "emergency_login",
       ]),
     ).toEqual({
@@ -177,7 +177,7 @@ describe("invite service", () => {
       account_disabled: null,
       actor_inactive: "role",
       self_protected: "self_protected",
-      last_admin: "last_admin",
+      last_owner: "last_owner",
       emergency_login: "emergency_login",
     });
   });
@@ -219,10 +219,10 @@ describe("invite service", () => {
     ).resolves.toBeUndefined();
     await expect(
       EVERY_ENTRY.changeMemberRole(
-        service({ changeMemberRole: async () => ({ outcome: "last_admin" }) }),
+        service({ changeMemberRole: async () => ({ outcome: "last_owner" }) }),
         admin,
       ),
-    ).rejects.toMatchObject({ code: "LAST_ADMIN" });
+    ).rejects.toMatchObject({ code: "LAST_OWNER" });
     await expect(
       EVERY_ENTRY.changeMemberRole(
         service({
@@ -279,7 +279,7 @@ describe("invite service", () => {
                   membershipDisabled: false,
                   accountDisabled: false,
                   primaryOwner: true,
-                  administeredAgents: [],
+                  assignedAgents: [],
                   teams: [],
                   lastActiveAt: null,
                   photoVersion: "a1",
@@ -370,9 +370,9 @@ describe("each store outcome keeps its code, words, status and answer byte for b
     ["role", { outcome: "not_found" }, NOT_FOUND],
     [
       "role",
-      { outcome: "last_admin" },
+      { outcome: "last_owner" },
       error(
-        "LAST_ADMIN",
+        "LAST_OWNER",
         "The workspace must keep at least one live admin",
         409,
       ),

@@ -36,11 +36,7 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { type ReactNode, useState } from "react";
-import {
-  administeredAgentsQuery,
-  agentsQuery,
-  scopedKey,
-} from "../api/queries.ts";
+import { agentsQuery, assignedAgentsQuery, scopedKey } from "../api/queries.ts";
 import { useRole } from "../auth/guard.tsx";
 import { AgentTile } from "../components/agent-avatar.tsx";
 import {
@@ -133,7 +129,7 @@ export function RosterScreen() {
   const member = useRole() === "member";
   const agents = useQuery(agentsQuery(client));
   const administered = useQuery({
-    ...administeredAgentsQuery(client),
+    ...assignedAgentsQuery(client),
     enabled: member,
   });
   const [pickedId, setPickedId] = useState<string | null>(null);

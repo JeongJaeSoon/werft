@@ -24,7 +24,7 @@ import { RESTORE_FAILURE_LIMIT } from "./restore-failures.ts";
 
 // A terminate closes the session. One an older image ended is still `stopped`
 // or `recovery_required`, and there an admin's stop (POST
-// /v1/admin/sessions/{id}/terminate) differs from a requester's own: only
+// /v1/workspace/sessions/{id}/terminate) differs from a requester's own: only
 // the admin's keeps resume and start_fresh refused.
 
 const CATALOG: SessionCatalog = testSessionCatalog({
@@ -262,7 +262,7 @@ describe("resume after a terminate", () => {
   test("a requester's own terminate leaves the session resumable", async () => {
     const session = await stopped({ checkpoint: true });
     expect((await row(session.sessionId)).adminStop).toBeNull();
-    expect((await detail(session)).admin_termination).toBeNull();
+    expect((await detail(session)).termination).toBeNull();
     expect((await resume(session)).outcome).toBe("accepted");
     expect((await row(session.sessionId)).admissionState).toBe("active");
   });
@@ -271,11 +271,11 @@ describe("resume after a terminate", () => {
     const session = await stopped({ checkpoint: true, adminReason: REASON });
     const stop = (await row(session.sessionId)).adminStop;
     expect(stop?.reason).toBe(REASON);
-    expect((await detail(session)).admin_termination).toEqual({
+    expect((await detail(session)).termination).toEqual({
       at: stop?.at ?? "",
       reason: REASON,
     });
-    expect((await resume(session)).outcome).toBe("admin_terminated");
+    expect((await resume(session)).outcome).toBe("terminated");
     expect((await row(session.sessionId)).admissionState).toBe("stopped");
   });
 
@@ -284,7 +284,7 @@ describe("resume after a terminate", () => {
     expect((await terminate(session, REASON)).outcome).toBe("accepted");
     const after = await row(session.sessionId);
     expect(after.admissionState).toBe("closed");
-    expect((await detail(session)).admin_termination?.reason).toBe(REASON);
+    expect((await detail(session)).termination?.reason).toBe(REASON);
     expect((await resume(session)).outcome).not.toBe("accepted");
   });
 });
@@ -300,7 +300,7 @@ describe("start_fresh after a terminate", () => {
   test("an admin's terminate refuses start_fresh and stops offering it", async () => {
     const session = await stopped({ checkpoint: false, adminReason: REASON });
     expect((await detail(session)).start_fresh_available).toBe(false);
-    expect((await startFresh(session)).outcome).toBe("admin_terminated");
+    expect((await startFresh(session)).outcome).toBe("terminated");
     expect((await row(session.sessionId)).admissionState).toBe("stopped");
   });
 
@@ -318,7 +318,7 @@ describe("start_fresh after a terminate", () => {
     });
     expect(await offered(session)).toBe(false);
     expect((await detail(session)).start_fresh_available).toBe(false);
-    expect((await startFresh(session)).outcome).toBe("admin_terminated");
+    expect((await startFresh(session)).outcome).toBe("terminated");
     expect((await row(session.sessionId)).admissionState).toBe(
       "recovery_required",
     );
@@ -374,7 +374,7 @@ describe("retry_restore after a terminate", () => {
 
   test("a restore its failures stopped cannot be retried once an admin stopped it", async () => {
     const session = await restoreFailed(REASON);
-    expect((await retryRestore(session)).outcome).toBe("admin_terminated");
+    expect((await retryRestore(session)).outcome).toBe("terminated");
     expect((await row(session.sessionId)).admissionState).toBe(
       "recovery_required",
     );

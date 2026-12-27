@@ -106,9 +106,18 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_agent_caller_limits",
   // The workspace's two agent access settings (agent-rbac (c)).
   "set_agent_access_settings",
+  // A person named agent manager, or no longer one.
+  "add_agent_manager",
+  "remove_agent_manager",
+  // A team added to an agent, or taken off, whose team managers manage it.
+  "add_additional_team",
+  "remove_additional_team",
+  // A manager named, by an owner, for an agent no one managed.
+  "assign_agent_manager",
+  // The same, person or team alike, written before those names. Kept so those
+  // rows still read; nothing writes them any more.
   "add_agent_admin",
   "remove_agent_admin",
-  // An admin named, by a workspace admin, for an agent no one administered.
   "assign_ownerless_agent_admin",
   // Binding a credential name to an agent and taking it off.
   "bind_credential",

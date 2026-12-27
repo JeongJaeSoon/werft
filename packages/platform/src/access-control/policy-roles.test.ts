@@ -217,7 +217,7 @@ const TABLE: [
   ["외부 계정 연결(자기 것)", "account.link", onWorkspace, "oooxx"],
   ["정의 수정·release·활성화", "agent.manage", onAgentA, "oxoxx"],
   ["도구 권한 정책 변경", "agent.manage", onAgentA, "oxoxx"],
-  ["에이전트 관리자 지정", "agent.admin.manage", onAgentA, "oxoxx"],
+  ["에이전트 관리자 지정", "agent.managers.manage", onAgentA, "oxoxx"],
   ["에이전트 사용 범위 편집", "agent.usage.manage", onAgentA, "oxoxx"],
   ["그 에이전트의 월 예산 읽기", "agent.budget_read", onAgentA, "oxoxx"],
   [
@@ -326,7 +326,7 @@ const TABLE: [
   // Not an agent's admin's: the list spans the workspace.
   [
     "관리자 없는 에이전트 목록·관리자 지정",
-    "agent.ownerless.manage",
+    "agent.without_manager.assign",
     onWorkspace,
     "oxxxx",
   ],
@@ -420,7 +420,7 @@ describe("role table", () => {
       expect(await refusalOf(action, true)).toEqual({
         code: "FORBIDDEN",
         message: "A workspace admin restricted this action for this principal",
-        details: { reason_code: "restricted_by_admin" },
+        details: { reason_code: "restricted_by_policy" },
       });
     for (const action of ["session.submit", "session.control"] as const)
       expect(await refusalOf(action, false)).toMatchObject({
@@ -532,7 +532,7 @@ describe("role table", () => {
   test("an agent's admin manages that agent and no other", async () => {
     for (const action of [
       "agent.manage",
-      "agent.admin.manage",
+      "agent.managers.manage",
       "agent.usage.manage",
       "binding.manage",
       "binding.approve",

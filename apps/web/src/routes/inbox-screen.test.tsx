@@ -11,6 +11,7 @@ import type { AnswerablePendingRequest } from "@werft-ai/contracts";
 import { DOCKER_ON_NOT_YET } from "@werft-ai/core";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { inTimeZone } from "@werft-ai/ui/test-support/time-zone";
+import { assignedAgents } from "../test-support/agent-admins.ts";
 import { agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
@@ -137,7 +138,7 @@ function agentItem(action: string | null, own: Partial<typeof base> = {}) {
       connection_id: null,
       settings_label: null,
       settings_model: null,
-      admins: ["Owner"],
+      managers: ["Owner"],
       needs_input_count: 0,
       running_count: 0,
       slack_action: action,
@@ -599,7 +600,7 @@ describe("inbox screen", () => {
         "/inbox",
         routes(REQUESTS, {
           "GET /v1/agents": agents("managing_channel_invite_needed"),
-          "GET /v1/administered-agents": () => json(200, { items: [] }),
+          "GET /v1/assigned-agents": () => json(200, { items: [] }),
         }),
       );
       await screen.findByRole("table");
@@ -618,7 +619,7 @@ describe("inbox screen", () => {
         "/inbox?tab=setup",
         routes(REQUESTS, {
           "GET /v1/agents": agents("managing_channel_invite_needed"),
-          "GET /v1/administered-agents": () => json(200, { items: [] }),
+          "GET /v1/assigned-agents": () => json(200, { items: [] }),
         }),
       );
       const panel = await screen.findByRole("complementary", {
@@ -636,7 +637,7 @@ describe("inbox screen", () => {
         "/inbox?tab=setup",
         routes(REQUESTS, {
           "GET /v1/agents": agents(null),
-          "GET /v1/administered-agents": () => json(200, { items: [] }),
+          "GET /v1/assigned-agents": () => json(200, { items: [] }),
           "GET /v1/repository-docker-notices": () =>
             json(200, {
               items: [
@@ -674,7 +675,7 @@ describe("inbox screen", () => {
         "/inbox",
         routes(REQUESTS, {
           "GET /v1/agents": agents("managing_channel_invite_needed"),
-          "GET /v1/administered-agents": () => json(200, { items: [] }),
+          "GET /v1/assigned-agents": () => json(200, { items: [] }),
           "GET /v1/auth/me": () => json(200, memberMe()),
         }),
       );
@@ -686,14 +687,14 @@ describe("inbox screen", () => {
 
     const asMember = (...managed: readonly ReturnType<typeof agentItem>[]) => ({
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/administered-agents": () =>
-        json(200, {
-          items: managed.map((agent) => ({
+      "GET /v1/assigned-agents": () =>
+        assignedAgents(
+          managed.map((agent) => ({
             ...base,
             id: agent.id,
             name: agent.name,
           })),
-        }),
+        ),
     });
 
     test("an agent's admin sees the setup of the agents they manage and no one else's", async () => {
@@ -749,7 +750,7 @@ describe("inbox screen", () => {
         "/inbox",
         routes(REQUESTS.slice(1), {
           "GET /v1/agents": agentList(mine, theirs),
-          "GET /v1/administered-agents": () => json(200, { items: [] }),
+          "GET /v1/assigned-agents": () => json(200, { items: [] }),
         }),
       );
       await badge();
@@ -766,7 +767,7 @@ describe("inbox screen", () => {
             agentItem("install", { id: randomUUID(), name: "하나" }),
             agentItem("install", { id: randomUUID(), name: "둘" }),
           ),
-          "GET /v1/administered-agents": () => json(200, { items: [] }),
+          "GET /v1/assigned-agents": () => json(200, { items: [] }),
         }),
       );
       const inbox = await screen.findByRole("link", { name: "수신함" });
@@ -788,7 +789,7 @@ describe("inbox screen", () => {
       await screen.findByRole("table");
       await waitFor(() =>
         expect(
-          api.calls.some((call) => call.path === "/v1/administered-agents"),
+          api.calls.some((call) => call.path === "/v1/assigned-agents"),
         ).toBe(true),
       );
       // The sidebar reads the same list for everyone; a second read would be the setup's own.
@@ -826,7 +827,7 @@ describe("inbox screen", () => {
             failed += 1;
             return apiError(503, "BACKEND_UNAVAILABLE", "down");
           },
-          "GET /v1/administered-agents": () => json(200, { items: [] }),
+          "GET /v1/assigned-agents": () => json(200, { items: [] }),
         }),
       );
       await waitFor(() =>
@@ -852,7 +853,7 @@ describe("inbox screen", () => {
           "GET /v1/agents": agentList(
             agentItem("managing_channel_unset", { managing_team_id: team }),
           ),
-          "GET /v1/administered-agents": () => json(200, { items: [] }),
+          "GET /v1/assigned-agents": () => json(200, { items: [] }),
         }),
       );
       const panel = await screen.findByRole("complementary", {

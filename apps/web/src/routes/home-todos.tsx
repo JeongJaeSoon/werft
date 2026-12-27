@@ -28,9 +28,9 @@ import {
 } from "@werft-ai/ui";
 import { Fragment, type ReactElement, type ReactNode } from "react";
 import {
-  administeredAgentsQuery,
   agentSlackActionsQuery,
   agentSummariesQuery,
+  assignedAgentsQuery,
   scopedKey,
 } from "../api/queries.ts";
 import { useHasPermission, useRole } from "../auth/guard.tsx";
@@ -187,7 +187,7 @@ export function useHomeTodos(now: number, live = true) {
   const operator = useHasPermission("usage.installation_read");
   const managesAgents = useHasPermission("agent.manage");
   const administered = useQuery({
-    ...administeredAgentsQuery(client),
+    ...assignedAgentsQuery(client),
     enabled: role !== undefined && role !== "owner",
   });
   const slackActions = useQuery({

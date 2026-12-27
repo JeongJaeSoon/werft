@@ -9,16 +9,17 @@ import type {
 } from "@tanstack/query-core";
 import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import type {
-  AgentAdminsView,
+  AgentAdditionalTeamsView,
   AgentDetail,
+  AgentManagersView,
   AuthMeResponse,
   CountAgentsResponse,
   CountSessionsResponse,
   EffectivePermissions,
-  ListAdministeredAgentsResponse,
   ListAgentsResponse,
   ListAnswerablePendingRequestsResponse,
   ListApiKeysResponse,
+  ListAssignedAgentsResponse,
   ListConnectionOptionsResponse,
   ListDepartedRequesterSessionsResponse,
   ListInvitesResponse,
@@ -206,7 +207,7 @@ export function queryKeysOf(client: ApiClient) {
     agentPages: (
       q: string | undefined,
       limit?: number,
-      ownerless?: boolean,
+      withoutManager?: boolean,
       teamId?: string,
       awaitingBudget?: boolean,
     ) =>
@@ -216,7 +217,7 @@ export function queryKeysOf(client: ApiClient) {
         {
           pages: q ?? null,
           ...(limit ? { limit } : {}),
-          ...(ownerless ? { ownerless } : {}),
+          ...(withoutManager ? { withoutManager } : {}),
           ...(teamId ? { teamId } : {}),
           ...(awaitingBudget ? { awaitingBudget } : {}),
         },
@@ -230,8 +231,10 @@ export function queryKeysOf(client: ApiClient) {
     // Under "agents", so a change to an agent's speaking first refreshes it.
     shadowDayResults: [s, "agents", { shadowDayResults: true }] as const,
     agent: (id: string) => [s, "agents", id] as const,
-    agentAdmins: (id: string) => [s, "agents", id, "admins"] as const,
-    administeredAgents: [s, "administered-agents"] as const,
+    agentManagers: (id: string) => [s, "agents", id, "managers"] as const,
+    agentAdditionalTeams: (id: string) =>
+      [s, "agents", id, "additional-teams"] as const,
+    assignedAgents: [s, "assigned-agents"] as const,
     teams: [s, "teams"] as const,
     // Under "teams", so every team change refreshes it too.
     myTeams: [s, "teams", "mine"] as const,
@@ -531,15 +534,21 @@ export function agentPagesQuery(
   client: ApiClient,
   q?: string,
   limit?: number,
-  /** Only the agents no one administers now. */
-  ownerless?: boolean,
+  /** Only the agents no one manages now. */
+  withoutManager?: boolean,
   /** Only the agents this team manages. */
   teamId?: string,
   /** Only the agents whose monthly budget is 0. */
   awaitingBudget?: boolean,
 ) {
   return infiniteQueryOptions(
-    queryKeysOf(client).agentPages(q, limit, ownerless, teamId, awaitingBudget),
+    queryKeysOf(client).agentPages(
+      q,
+      limit,
+      withoutManager,
+      teamId,
+      awaitingBudget,
+    ),
     ({ pageParam }) =>
       unwrap(
         client.GET("/v1/agents", {
@@ -548,7 +557,7 @@ export function agentPagesQuery(
               include: "summary",
               ...(q ? { q } : {}),
               ...(limit ? { limit } : {}),
-              ...(ownerless ? { ownerless: "true" as const } : {}),
+              ...(withoutManager ? { without_manager: "true" as const } : {}),
               ...(teamId ? { managing_team_id: teamId } : {}),
               ...(awaitingBudget ? { awaiting_budget: "true" as const } : {}),
               ...(pageParam ? { cursor: pageParam } : {}),
@@ -718,24 +727,38 @@ export function teamQuery(client: ApiClient, id: string) {
   );
 }
 
-export function agentAdminsQuery(client: ApiClient, id: string) {
+/** The people named the agent's managers, and only they. */
+export function agentManagersQuery(client: ApiClient, id: string) {
   return queryOptions(
-    queryKeysOf(client).agentAdmins(id),
+    queryKeysOf(client).agentManagers(id),
     () =>
       unwrap(
-        client.GET("/v1/agents/{id}/admins", { params: { path: { id } } }),
-      ) as Promise<AgentAdminsView>,
+        client.GET("/v1/agents/{id}/managers", { params: { path: { id } } }),
+      ) as Promise<AgentManagersView>,
   );
 }
 
-/** The agents the caller administers now, directly or through a team. */
-export function administeredAgentsQuery(client: ApiClient) {
+/** The agent's managing team and the teams added to it, whose team managers manage it. */
+export function agentAdditionalTeamsQuery(client: ApiClient, id: string) {
   return queryOptions(
-    queryKeysOf(client).administeredAgents,
+    queryKeysOf(client).agentAdditionalTeams(id),
     () =>
       unwrap(
-        client.GET("/v1/administered-agents"),
-      ) as Promise<ListAdministeredAgentsResponse>,
+        client.GET("/v1/agents/{id}/additional-teams", {
+          params: { path: { id } },
+        }),
+      ) as Promise<AgentAdditionalTeamsView>,
+  );
+}
+
+/** The agents the caller manages or whose managing team they are in. */
+export function assignedAgentsQuery(client: ApiClient) {
+  return queryOptions(
+    queryKeysOf(client).assignedAgents,
+    () =>
+      unwrap(
+        client.GET("/v1/assigned-agents"),
+      ) as Promise<ListAssignedAgentsResponse>,
   );
 }
 
@@ -745,15 +768,15 @@ export function myTeamsQuery(client: ApiClient) {
     queryKeysOf(client).myTeams,
     async (): Promise<ListMyTeamsResponse> => {
       // Sent with every page, beside the items.
-      let admins: ListMyTeamsResponse["workspace_admins"];
+      let admins: ListMyTeamsResponse["owners"];
       const every = await readEveryPage(async (query) => {
         const page = (await unwrap(
           client.GET("/v1/my-teams", { params: { query } }),
         )) as ListMyTeamsResponse;
-        admins = page.workspace_admins;
+        admins = page.owners;
         return page;
       });
-      return { ...every, ...(admins && { workspace_admins: admins }) };
+      return { ...every, ...(admins && { owners: admins }) };
     },
   );
 }

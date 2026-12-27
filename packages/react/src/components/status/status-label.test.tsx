@@ -310,7 +310,7 @@ describe("상태 어휘", () => {
       {
         status: "idle",
         admission_state: "closed",
-        admin_termination: { at: "2026-12-16T05:00:00.000Z", reason: "a leak" },
+        termination: { at: "2026-12-16T05:00:00.000Z", reason: "a leak" },
       },
       "stopped",
       "idle",
@@ -347,7 +347,7 @@ describe("상태 어휘", () => {
       {
         status: "idle",
         admission_state: "closing",
-        admin_termination: { at: "2026-12-16T05:00:00.000Z", reason: "a leak" },
+        termination: { at: "2026-12-16T05:00:00.000Z", reason: "a leak" },
       },
       true,
     ],

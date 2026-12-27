@@ -393,7 +393,7 @@ const lifetimeColumns = {
   personal_key_max_days: loginSettings.personalKeyMaxDays,
   agent_key_max_days: loginSettings.agentKeyMaxDays,
   operator_key_max_days: loginSettings.operatorKeyMaxDays,
-  org_admin_key_max_days: loginSettings.orgAdminKeyMaxDays,
+  workspace_key_max_days: loginSettings.orgAdminKeyMaxDays,
 };
 
 type AppliedKind = "personal" | "agent";
@@ -491,7 +491,7 @@ export function createPostgresLoginSettingsStore(
             personalKeyMaxDays: change.personal_key_max_days,
             agentKeyMaxDays: change.agent_key_max_days,
             operatorKeyMaxDays: change.operator_key_max_days,
-            orgAdminKeyMaxDays: change.org_admin_key_max_days,
+            orgAdminKeyMaxDays: change.workspace_key_max_days,
             updatedAt: DB_NOW,
           })
           .returning(lifetimeColumns);

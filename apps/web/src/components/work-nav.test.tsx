@@ -331,7 +331,7 @@ describe("the work side's rows", () => {
     const ended = {
       ...workSession("관리자 종료", "idle"),
       admission_state: "stopped",
-      admin_termination: { at: held.created_at, reason: "a leak" },
+      termination: { at: held.created_at, reason: "a leak" },
     } as SessionSummary;
     renderAt("/inbox", {
       ...signedIn,

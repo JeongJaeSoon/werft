@@ -228,7 +228,7 @@ export function createSessionShareService(deps: {
     },
 
     async listForAdmin(caller: Caller): Promise<ListAdminSessionsResponse> {
-      await requirePermitted(authorization, caller, "session.admin_list", {
+      await requirePermitted(authorization, caller, "session.workspace_list", {
         kind: "workspace",
         id: caller.ownerId,
       });

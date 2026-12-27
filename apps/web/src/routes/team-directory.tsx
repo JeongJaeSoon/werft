@@ -147,9 +147,9 @@ export function TeamDirectoryScreen() {
         ) : (
           <>
             {t("teams.directory.adminNote")}
-            {mine.data?.workspace_admins?.length
+            {mine.data?.owners?.length
               ? ` ${t("teams.directory.admins", {
-                  names: mine.data.workspace_admins
+                  names: mine.data.owners
                     .map(
                       (admin) =>
                         admin.display_name ?? t("teams.directory.noName"),
@@ -180,7 +180,7 @@ function TeamTable({
   // The pick is marked only where the column shows what it holds.
   const column = useDetailPanelColumn();
   const leadNames = (row: Row) =>
-    row.leads
+    row.managers
       ?.map((lead) => lead.display_name ?? t("teams.directory.noName"))
       .join(", ");
   return (
@@ -434,7 +434,7 @@ export interface DirectoryTeam {
   /** My role in the team, null when I am not in it. */
   readonly myRole: TeamMemberRole | null;
   /** Undefined from an api older than the field: not the same as no lead. */
-  readonly leads: TeamListItem["leads"];
+  readonly managers: TeamListItem["managers"];
 }
 
 /** My teams first, each part in the order the list came in (by name). */
@@ -448,7 +448,7 @@ export function directoryTeams(
     name: team.name,
     memberCount: team.member_count,
     myRole: roles.get(team.id) ?? null,
-    leads: team.leads,
+    managers: team.managers,
   }));
   return [
     ...rows.filter((row) => row.myRole !== null),

@@ -600,7 +600,7 @@ const workspacePermissions = createRoute({
   component: WorkspacePermissionsScreen,
 });
 
-const ownerlessAgents = createRoute({
+const agentsWithoutManager = createRoute({
   getParentRoute: () => authed,
   path: "/agents/ownerless",
   component: OwnerlessAgentsScreen,
@@ -853,7 +853,7 @@ const routeTree = root.addChildren([
     runtimePackages,
     auditLog,
     auditView,
-    ownerlessAgents,
+    agentsWithoutManager,
     slackAppApprovals,
     workspacePermissions,
     sessionCleanups,

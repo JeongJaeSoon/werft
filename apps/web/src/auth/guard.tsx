@@ -116,8 +116,8 @@ export type ManagedPermission = Extract<
   | "agent.create"
   | "agent.manage"
   | "agent.budget.manage"
-  | "agent.admin.manage"
-  | "agent.ownerless.manage"
+  | "agent.managers.manage"
+  | "agent.without_manager.assign"
   | "api_key.manage"
   | "api_key.manage_own"
   | "audit_retention.manage"
@@ -218,6 +218,6 @@ export function refusalText(
 export function isRestricted(error: ApiError): boolean {
   return (
     (error.details as { reason_code?: unknown } | null)?.reason_code ===
-    "restricted_by_admin"
+    "restricted_by_policy"
   );
 }

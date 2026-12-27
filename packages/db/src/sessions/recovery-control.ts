@@ -647,7 +647,7 @@ export async function startFreshPlan(
     return { refused: { outcome: "source_deleted" } };
   }
   if (session.adminStop !== null) {
-    return { refused: { outcome: "admin_terminated" } };
+    return { refused: { outcome: "terminated" } };
   }
   const unknown = await earliestUnknownTurn(tx, session.id);
   if (targetTurnId !== null && unknown !== targetTurnId) {
@@ -847,7 +847,7 @@ export async function retryRestoreRefusal(
     return { outcome: "execution_revoked" };
   }
   if (session.sourceDeletedAt !== null) return { outcome: "source_deleted" };
-  if (session.adminStop !== null) return { outcome: "admin_terminated" };
+  if (session.adminStop !== null) return { outcome: "terminated" };
   const unknown = await earliestUnknownTurn(tx, session.id);
   if (unknown !== null) {
     return { outcome: "unknown_turn_left", turnId: unknown };
@@ -1177,7 +1177,7 @@ export function resumeAtomic(
       return { outcome: "emergency_stopped" };
     }
     // An admin stopped it: its requester goes on in a new session instead.
-    if (session.adminStop !== null) return { outcome: "admin_terminated" };
+    if (session.adminStop !== null) return { outcome: "terminated" };
     // stopping: the kill is not yet observed. recovery_required: a turn is
     // unknown. Both are RECOVERY_REQUIRED to the caller.
     if (

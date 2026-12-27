@@ -335,13 +335,13 @@ integration("session list relations, search and counts on PostgreSQL", () => {
         started: ["mine", "minePrivate"],
         shared: ["keyToAlice", "toAlice", "toReviewers"],
         // bobPrivateX is X's too, but outside its share.
-        administered: ["bobWorkspaceX", "mine"],
+        assigned: ["bobWorkspaceX", "mine"],
       },
       dave: {
         all: ["bobWorkspaceX", "mine", "serviceKey"],
         started: [],
         shared: [],
-        administered: ["bobWorkspaceX", "mine"],
+        assigned: ["bobWorkspaceX", "mine"],
       },
     };
     for (const who of ["alice", "dave"] as const) {
@@ -365,7 +365,7 @@ integration("session list relations, search and counts on PostgreSQL", () => {
       "serviceKey",
     ]);
     expect(await readAll(key, { relation: "shared" })).toEqual([]);
-    expect(await readAll(key, { relation: "administered" })).toEqual([]);
+    expect(await readAll(key, { relation: "assigned" })).toEqual([]);
   });
 
   test("q matches a title ignoring case, with % and _ taken literally, or an id prefix", async () => {
@@ -527,9 +527,9 @@ integration("session list relations, search and counts on PostgreSQL", () => {
     for (const q of ["fix_flaky", "100%", "bobPrivateX"]) {
       expect(await readAll(viewer("carol"), { q })).toEqual([]);
     }
-    expect(
-      await readAll(viewer("carol"), { relation: "administered" }),
-    ).toEqual([]);
+    expect(await readAll(viewer("carol"), { relation: "assigned" })).toEqual(
+      [],
+    );
     // Neither has an agent: serviceKey is workspace-wide, toReviewers shared
     // with a team carol is on.
     expect(named(await readAll(viewer("carol"), {}))).toEqual([

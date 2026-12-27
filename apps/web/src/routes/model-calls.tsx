@@ -17,7 +17,7 @@ import type {
   ModelCallSummaryResponse,
   UsageSummaryScope,
 } from "@werft-ai/contracts";
-import { administeredAgentsQuery, scopedKey } from "@werft-ai/core";
+import { assignedAgentsQuery, scopedKey } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   barsOf,
@@ -240,7 +240,7 @@ export function OperationsModelCallsScreen() {
   const navigate = useNavigate();
   const admin = useHasPermission(INSTALLATION_READ);
   const administered = useQuery({
-    ...administeredAgentsQuery(useWerft().client),
+    ...assignedAgentsQuery(useWerft().client),
     enabled: !admin,
   });
   const manages = (administered.data?.items.length ?? 0) > 0;

@@ -216,7 +216,7 @@ export class PublicApi {
 
   async call(method: string, path: string, body?: unknown): Promise<ApiResult> {
     const signedIn =
-      path.startsWith("/v1/admin/") ||
+      path.startsWith("/v1/workspace/") ||
       (method === "POST" && path.endsWith("/answers"));
     const response = await fetch(`${this.base}${path}`, {
       method,

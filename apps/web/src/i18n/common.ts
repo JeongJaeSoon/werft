@@ -72,8 +72,9 @@ export const commonKo = {
   "permission.agent.create": "에이전트 만들기",
   "permission.agent.manage": "에이전트 관리",
   "permission.agent.budget.manage": "에이전트 예산 설정",
-  "permission.agent.admin.manage": "에이전트 관리자 지정",
-  "permission.agent.ownerless.manage": "관리자 없는 에이전트의 관리자 지정",
+  "permission.agent.managers.manage": "에이전트 관리자 지정",
+  "permission.agent.without_manager.assign":
+    "관리자 없는 에이전트의 관리자 지정",
   "permission.api_key.manage": "에이전트 키 발급",
   "permission.api_key.manage_own": "개인 키 발급",
   "permission.audit_retention.manage": "감사 기록 보존 기간 변경",
@@ -85,7 +86,7 @@ export const commonKo = {
   "permission.installation.settings.manage": "설치 설정 관리",
   "permission.achievement_rule.manage": "성과 규칙 관리",
   "permission.session.control": "세션 제어",
-  "permission.session.admin_close_pull_requests": "얼린 세션의 PR 닫기",
+  "permission.session.close_pull_requests": "얼린 세션의 PR 닫기",
   "permission.account.link": "계정 연동",
 };
 
@@ -163,8 +164,9 @@ export const commonEn: Record<keyof typeof commonKo, string> = {
   "permission.agent.create": "agent creation",
   "permission.agent.manage": "agent management",
   "permission.agent.budget.manage": "setting agent budgets",
-  "permission.agent.admin.manage": "agent admin assignment",
-  "permission.agent.ownerless.manage": "naming admins of agents without one",
+  "permission.agent.managers.manage": "agent admin assignment",
+  "permission.agent.without_manager.assign":
+    "naming admins of agents without one",
   "permission.api_key.manage": "agent key",
   "permission.api_key.manage_own": "personal key",
   "permission.audit_retention.manage": "audit retention",
@@ -176,7 +178,7 @@ export const commonEn: Record<keyof typeof commonKo, string> = {
   "permission.installation.settings.manage": "installation settings",
   "permission.achievement_rule.manage": "achievement rules",
   "permission.session.control": "session control",
-  "permission.session.admin_close_pull_requests":
+  "permission.session.close_pull_requests":
     "closing a frozen session's pull requests",
   "permission.account.link": "account linking",
 };
@@ -257,8 +259,9 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
   "permission.agent.create": "エージェント作成",
   "permission.agent.manage": "エージェント管理",
   "permission.agent.budget.manage": "エージェント予算の設定",
-  "permission.agent.admin.manage": "エージェント管理者の指定",
-  "permission.agent.ownerless.manage": "管理者のいないエージェントの管理者指定",
+  "permission.agent.managers.manage": "エージェント管理者の指定",
+  "permission.agent.without_manager.assign":
+    "管理者のいないエージェントの管理者指定",
   "permission.api_key.manage": "エージェントキーの発行",
   "permission.api_key.manage_own": "個人キーの発行",
   "permission.audit_retention.manage": "監査ログ保存期間の変更",
@@ -270,7 +273,6 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
   "permission.installation.settings.manage": "インストール設定の管理",
   "permission.achievement_rule.manage": "成果ルールの管理",
   "permission.session.control": "セッション操作",
-  "permission.session.admin_close_pull_requests":
-    "凍結セッションの PR を閉じる",
+  "permission.session.close_pull_requests": "凍結セッションの PR を閉じる",
   "permission.account.link": "アカウント連携",
 };

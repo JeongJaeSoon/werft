@@ -211,7 +211,7 @@ export type SessionStateFields = Pick<
       | "last_turn_cut_off"
       | "awaiting"
       | "pause_reason"
-      | "admin_termination"
+      | "termination"
       | "closed_unfinished"
     >
   >;
@@ -224,7 +224,7 @@ export function sessionStateName(
   // stopped session at rest is not one waiting for the next message.
   if (
     session.pause_reason === "emergency_stopped" ||
-    session.admin_termination ||
+    session.termination ||
     (session.admission_state === "stopped" && status === "idle")
   )
     return "stopped";
@@ -252,7 +252,7 @@ export function stateSaysAdmission(session: SessionStateFields): boolean {
   return (
     session.admission_state === "stopped" ||
     session.pause_reason === "emergency_stopped" ||
-    Boolean(session.admin_termination)
+    Boolean(session.termination)
   );
 }
 

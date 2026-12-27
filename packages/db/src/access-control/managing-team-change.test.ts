@@ -303,8 +303,8 @@ const firstOfEach = (c: Connected): Required<ManagingTeamKeep> => ({
   address_ids: [c.addresses[0] as string],
   mcp_server_ids: [c.servers[0] as string],
   repository_ids: [c.repositories[0]],
-  admin_user_ids: [c.named[0] as string],
-  admin_team_ids: [c.teams[0] as string],
+  manager_user_ids: [c.named[0] as string],
+  additional_team_ids: [c.teams[0] as string],
   api_key_ids: [c.keys[0] as string],
 });
 
@@ -462,8 +462,10 @@ describe("what a change of managing team takes along", () => {
       address_ids: preview.connections.addresses.map(({ id }) => id),
       mcp_server_ids: preview.connections.mcp_servers.map((s) => s.server_id),
       repository_ids: preview.connections.repositories.map(({ id }) => id),
-      admin_user_ids: preview.admins.users.map(({ user_id }) => user_id),
-      admin_team_ids: preview.admins.teams.map(({ team_id }) => team_id),
+      manager_user_ids: preview.managers.map(({ user_id }) => user_id),
+      additional_team_ids: preview.additional_teams.map(
+        ({ team_id }) => team_id,
+      ),
       api_key_ids: preview.api_keys.map(({ id }) => id),
     });
     const now = await held(w);
@@ -681,13 +683,16 @@ describe("what a change of managing team takes along", () => {
       teamId: w.to,
     });
     if (seen.outcome !== "preview") throw new Error(seen.outcome);
-    expect(seen.preview.admins).toEqual({ users: [], teams: [] });
+    expect(seen.preview).toMatchObject({
+      managers: [],
+      additional_teams: [],
+    });
     await moved(w, {
-      admin_user_ids: [idOf(w.newcomer)],
-      admin_team_ids: [w.to],
+      manager_user_ids: [idOf(w.newcomer)],
+      additional_team_ids: [w.to],
     });
     expect(await held(w)).toMatchObject({ named: [], teams: [] });
-    expect((await reviewed(w)).removed_admins).toEqual([]);
+    expect((await reviewed(w)).removed_managers).toEqual([]);
   });
 
   test("[보안] a routine judged before the change is not made, turned on, edited or run after it; one judged after is", async () => {
@@ -925,12 +930,12 @@ describe("what the change is shown to do, before it", () => {
       review.paused_routine_count,
       review.cancelled_request_count,
       review.revoked_api_key_count,
-      review.removed_admins.length,
+      review.removed_managers.length,
     ]).toEqual([
       preview.routines_on,
       preview.waiting_requests,
       preview.api_keys.length,
-      preview.admins.users.length + preview.admins.teams.length,
+      preview.managers.length + preview.additional_teams.length,
     ]);
   });
 
@@ -1125,7 +1130,7 @@ describe("what the new team looks through", () => {
     expect(review).toMatchObject({
       cut: NOTHING,
       paused_routine_count: 0,
-      removed_admins: [],
+      removed_managers: [],
       revoked_api_key_count: 0,
       earlier_api_key_count: 1,
       to_review: ["api_keys"],

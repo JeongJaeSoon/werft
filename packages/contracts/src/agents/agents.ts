@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { authorizationActionSchema } from "../access-control/authorization.ts";
 import { AGENT_BUDGET_COST_USD_MAX } from "../domain/budget.ts";
 import { costUsdSchema } from "../domain/cost.ts";
 import {
@@ -153,15 +154,15 @@ export const agentSchema = z
       }),
     awaiting_budget: z
       .object({
-        admins: z.array(z.string()),
-        more_admins: z.number().int().nonnegative(),
+        owners: z.array(z.string()),
+        more_owners: z.number().int().nonnegative(),
       })
       .strict()
       .nullable()
       .optional()
       .meta({
         description:
-          "Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are.",
+          "Set while the agent's monthly budget is 0: up to two workspace owners to ask, and how many more there are.",
       }),
     /** The saved settings the agent runs, or null before any activation. */
     active_settings_id: agentReleaseIdSchema.nullable(),
@@ -211,13 +212,13 @@ export const agentSchema = z
      * member of an admin team or of its managing team (of the holding team,
      * no live lead). Workspace admins do not count.
      */
-    ownerless: z.boolean(),
+    without_manager: z.boolean(),
     /**
      * When the agent was first seen with no one to administer it, cleared
-     * once someone is. Lags `ownerless` until a reconciler pass reaches it,
+     * once someone is. Lags `without_manager` until a reconciler pass reaches it,
      * usually the next one. An ownerless agent keeps starting new sessions.
      */
-    ownerless_since: timestampSchema.nullable(),
+    without_manager_since: timestampSchema.nullable(),
     created_by: userIdSchema.nullable(),
     created_at: timestampSchema,
     updated_at: timestampSchema,
@@ -320,9 +321,16 @@ export type RepositoryConfigStatus = z.infer<
   typeof repositoryConfigStatusSchema
 >;
 
+/** What the caller may do to the thing answered, judged as the act itself is. */
+export const heldActionsSchema = z.array(authorizationActionSchema);
+
 export const agentDetailSchema = z
   .object({
     agent: agentSchema,
+    actions: heldActionsSchema.optional().meta({
+      description:
+        "The actions the caller may take on this agent now. A screen offers these and no others; each act is still judged when it is asked for. Absent from a server older than the field.",
+    }),
     repository_configs: z.array(repositoryConfigStatusSchema).optional(),
     docker_available: z.boolean().optional(),
     /**
@@ -484,8 +492,8 @@ export const agentSummarySchema = z
      * null. Absent from a server older than the field.
      */
     draft_model: z.string().min(1).nullable().optional(),
-    /** Admins by display name (email when unset), then admin teams by name. */
-    admins: z.array(z.string()),
+    /** Named agent managers by display name (email when they have none), then additional teams by name. */
+    managers: z.array(z.string()),
     /**
      * The agent's sessions the caller can see, by the status
      * GET /v1/sessions shows them in.
@@ -636,9 +644,9 @@ export const listAgentsQuerySchema = paginationQuerySchema.extend({
     description:
       "Keeps the agents whose active settings run on this provider connection. An agent with no active settings is left out, and so is one whose settings the caller does not read: the connection is one of them.",
   }),
-  ownerless: z.literal("true").optional().meta({
+  without_manager: z.literal("true").optional().meta({
     description:
-      "Keeps the agents no one live administers now (`ownerless` true).",
+      "Keeps the agents no one live administers now (`without_manager` true).",
   }),
   awaiting_budget: z.literal("true").optional().meta({
     description: "Keeps the agents whose monthly budget is 0.",
@@ -669,7 +677,7 @@ export const countAgentsResponseSchema = z.object({
         description:
           "How many agents GET /v1/agents lists, read to the last page.",
       }),
-      administered: agentCountSchema.meta({
+      assigned: agentCountSchema.meta({
         description:
           "How many of those the caller administers now, directly or through a team.",
       }),
@@ -685,9 +693,9 @@ export const countAgentsResponseSchema = z.object({
         description:
           "How many of `all` are in neither `active` nor `draft`: paused with an `active_settings_id`, or archived. `active`, `draft` and `inactive` add up to `all`.",
       }),
-      ownerless: agentCountSchema.meta({
+      without_manager: agentCountSchema.meta({
         description:
-          "How many of `all` no one live administers now (`ownerless` true).",
+          "How many of `all` no one live administers now (`without_manager` true).",
       }),
       awaiting_budget: agentCountSchema.optional().meta({
         description:

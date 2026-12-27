@@ -484,12 +484,12 @@ export const authMeResponseSchema = z
          * `by_name` is who changed the role or sent the invite, null for the
          * server's operator. `own_invite` is an invite they sent.
          */
-        admins_added: z
+        owners_added: z
           .array(
             z
               .object({
                 at: z.iso.datetime(),
-                admin_name: displayNameSchema,
+                owner_name: displayNameSchema,
                 by_name: displayNameSchema.nullable(),
                 via: z.enum([
                   "role_change",

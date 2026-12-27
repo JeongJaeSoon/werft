@@ -486,7 +486,7 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
       ).json(),
     );
     const member = listed.items.find((item) => item.user_id === memberId);
-    expect(member?.administered_agents).toEqual([
+    expect(member?.assigned_agents).toEqual([
       { id: agentId, name: "Listed agent", via: "user" },
     ]);
     // Both signed in above, so both have a web session touch.

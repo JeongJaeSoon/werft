@@ -10,6 +10,7 @@ import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   AGENT_ID,
   agentServer,
+  asReader,
   CONNECTIONS,
 } from "../../test-support/fake-agents.ts";
 import {
@@ -426,7 +427,7 @@ describe("에이전트의 스킬", () => {
     const { routes } = pdfServer(memberMe());
     renderAt(ACCESS, {
       ...routes,
-      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
+      ...asReader(agentServer()),
     });
     expect(await switchOf("pdf")).toHaveProperty("disabled", true);
     const box = await section();

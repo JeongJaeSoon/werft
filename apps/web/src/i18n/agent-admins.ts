@@ -6,13 +6,13 @@ export const agentAdminsKo = {
     "아직 에이전트 관리자가 없습니다. 워크스페이스 어드민은 여기에 추가하지 않아도 모든 에이전트를 관리할 수 있습니다.",
   "agentAdmins.name": "이름",
   "agentAdmins.how": "어떻게 관리자인가",
-  "agentAdmins.viaTeam": "담당 팀 구성원",
+  "agentAdmins.viaTeam": "담당 팀의 팀 관리자",
   "agentAdmins.direct": "따로 추가",
-  "agentAdmins.directTeam": "따로 추가 · 구성원 {count}명",
+  "agentAdmins.directTeam": "따로 추가 · 팀 관리자 {count}명",
   "agentAdmins.unnamed": "이름 없는 구성원",
   "agentAdmins.inactive": "{name} (비활성)",
   "agentAdmins.noActive":
-    "{team} 팀에 활성 구성원이 없습니다. 다른 관리자를 추가하세요.",
+    "{team} 팀에 활성 팀 관리자가 없습니다. 다른 관리자를 추가하세요.",
   "agentAdmins.team": "팀",
   "agentAdmins.remove": "빼기",
   "agentAdmins.removeFor": "{name}을(를) 관리자에서 빼기",
@@ -66,24 +66,25 @@ export const agentAdminsKo = {
   "agent.noApprover.toAdmins": "관리자 보기",
   "agent.departed.count": "요청자가 나간 열린 세션 {count}개",
   "agent.departed.failed": "요청자가 나간 세션을 불러오지 못했습니다.",
-  "ownerlessAgents.nav": "관리자 지정 필요",
-  "ownerlessAgents.title": "관리자 지정 필요",
-  "ownerlessAgents.description":
+  "agentsWithoutManager.nav": "관리자 지정 필요",
+  "agentsWithoutManager.title": "관리자 지정 필요",
+  "agentsWithoutManager.description":
     "활성 관리자가 한 명도 없는 에이전트입니다. 관리자가 모두 비활성이거나, 관리자 팀에 활성 구성원이 없거나, 관리자가 아예 없는 경우입니다. 보관된 에이전트는 보이지 않습니다.",
-  "ownerlessAgents.empty": "관리자가 없는 에이전트가 없습니다.",
-  "ownerlessAgents.emptyHint": "모든 에이전트에 활성 관리자가 있습니다.",
-  "ownerlessAgents.reason.no_admin": "관리자 없음",
-  "ownerlessAgents.reason.admins_inactive": "관리자 비활성",
-  "ownerlessAgents.since": "{at}부터 관리자 없음",
-  "ownerlessAgents.sinceUnknown": "시작 시각 확인 중",
-  "ownerlessAgents.truncated":
+  "agentsWithoutManager.empty": "관리자가 없는 에이전트가 없습니다.",
+  "agentsWithoutManager.emptyHint": "모든 에이전트에 활성 관리자가 있습니다.",
+  "agentsWithoutManager.reason.no_manager": "관리자 없음",
+  "agentsWithoutManager.reason.managers_inactive": "관리자 비활성",
+  "agentsWithoutManager.since": "{at}부터 관리자 없음",
+  "agentsWithoutManager.sinceUnknown": "시작 시각 확인 중",
+  "agentsWithoutManager.truncated":
     "가장 오래된 {shown}개만 보입니다. 모두 {count}개입니다.",
-  "ownerlessAgents.assign": "관리자 지정",
-  "ownerlessAgents.assignFor": "{name}의 관리자 지정",
-  "ownerlessAgents.assignDescription":
+  "agentsWithoutManager.assign": "관리자 지정",
+  "agentsWithoutManager.assignFor": "{name}의 관리자 지정",
+  "agentsWithoutManager.assignDescription":
     "활성 구성원 한 명이나 활성 구성원이 있는 팀을 고르세요. 지정하면 이 에이전트는 목록에서 빠지고 명령 기록이 남습니다.",
-  "ownerlessAgents.assigning": "지정하는 중…",
-  "ownerlessAgents.assigned": "{agent}의 관리자로 {name}을(를) 지정했습니다.",
+  "agentsWithoutManager.assigning": "지정하는 중…",
+  "agentsWithoutManager.assigned":
+    "{agent}의 관리자로 {name}을(를) 지정했습니다.",
 };
 
 export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
@@ -94,13 +95,13 @@ export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
     "No agent admins yet. Workspace admins can manage every agent without being added here.",
   "agentAdmins.name": "Name",
   "agentAdmins.how": "Admin through",
-  "agentAdmins.viaTeam": "Responsible team member",
+  "agentAdmins.viaTeam": "Team manager of the responsible team",
   "agentAdmins.direct": "Added directly",
-  "agentAdmins.directTeam": "Added directly · members: {count}",
+  "agentAdmins.directTeam": "Added directly · team managers: {count}",
   "agentAdmins.unnamed": "Unnamed member",
   "agentAdmins.inactive": "{name} (inactive)",
   "agentAdmins.noActive":
-    "The team {team} has no active members. Add another admin.",
+    "The team {team} has no active team manager. Add another manager.",
   "agentAdmins.team": "Team",
   "agentAdmins.remove": "Remove",
   "agentAdmins.removeFor": "Remove {name} as an admin",
@@ -154,23 +155,24 @@ export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
   "agent.noApprover.toAdmins": "View admins",
   "agent.departed.count": "Open sessions whose requester left: {count}",
   "agent.departed.failed": "Could not load the sessions whose requester left.",
-  "ownerlessAgents.nav": "Needs an admin",
-  "ownerlessAgents.title": "Needs an admin",
-  "ownerlessAgents.description":
+  "agentsWithoutManager.nav": "Needs an admin",
+  "agentsWithoutManager.title": "Needs an admin",
+  "agentsWithoutManager.description":
     "Agents with no active admin: every admin is disabled, the admin teams have no active member, or there is no admin at all. Archived agents are not shown.",
-  "ownerlessAgents.empty": "No agent is without an admin.",
-  "ownerlessAgents.emptyHint": "Every agent has an active admin.",
-  "ownerlessAgents.reason.no_admin": "No admin",
-  "ownerlessAgents.reason.admins_inactive": "Admins inactive",
-  "ownerlessAgents.since": "Without an admin since {at}",
-  "ownerlessAgents.sinceUnknown": "Start time being checked",
-  "ownerlessAgents.truncated": "Only the {shown} oldest are shown, of {count}.",
-  "ownerlessAgents.assign": "Name admin",
-  "ownerlessAgents.assignFor": "Name an admin of {name}",
-  "ownerlessAgents.assignDescription":
+  "agentsWithoutManager.empty": "No agent is without an admin.",
+  "agentsWithoutManager.emptyHint": "Every agent has an active admin.",
+  "agentsWithoutManager.reason.no_manager": "No admin",
+  "agentsWithoutManager.reason.managers_inactive": "Admins inactive",
+  "agentsWithoutManager.since": "Without an admin since {at}",
+  "agentsWithoutManager.sinceUnknown": "Start time being checked",
+  "agentsWithoutManager.truncated":
+    "Only the {shown} oldest are shown, of {count}.",
+  "agentsWithoutManager.assign": "Name admin",
+  "agentsWithoutManager.assignFor": "Name an admin of {name}",
+  "agentsWithoutManager.assignDescription":
     "Pick an active member, or a team with an active member. The agent then leaves this list, and a receipt is written.",
-  "ownerlessAgents.assigning": "Naming…",
-  "ownerlessAgents.assigned": "Named {name} admin of {agent}.",
+  "agentsWithoutManager.assigning": "Naming…",
+  "agentsWithoutManager.assigned": "Named {name} admin of {agent}.",
 };
 
 export const agentAdminsJa: Record<keyof typeof agentAdminsKo, string> = {
@@ -181,13 +183,13 @@ export const agentAdminsJa: Record<keyof typeof agentAdminsKo, string> = {
     "エージェント管理者はまだいません。ワークスペースの管理者は、ここに追加しなくてもすべてのエージェントを管理できます。",
   "agentAdmins.name": "名前",
   "agentAdmins.how": "管理者になった経路",
-  "agentAdmins.viaTeam": "担当チームのメンバー",
+  "agentAdmins.viaTeam": "担当チームのチーム管理者",
   "agentAdmins.direct": "個別に追加",
-  "agentAdmins.directTeam": "個別に追加 · メンバー{count}人",
+  "agentAdmins.directTeam": "個別に追加 · チーム管理者{count}人",
   "agentAdmins.unnamed": "名前のないメンバー",
   "agentAdmins.inactive": "{name}（無効）",
   "agentAdmins.noActive":
-    "{team}には有効なメンバーがいません。ほかの管理者を追加してください。",
+    "{team}には有効なチーム管理者がいません。ほかの管理者を追加してください。",
   "agentAdmins.team": "チーム",
   "agentAdmins.remove": "外す",
   "agentAdmins.removeFor": "{name}を管理者から外す",
@@ -242,22 +244,23 @@ export const agentAdminsJa: Record<keyof typeof agentAdminsKo, string> = {
   "agent.departed.count": "依頼者がいなくなった進行中のセッション {count}件",
   "agent.departed.failed":
     "依頼者がいなくなったセッションを読み込めませんでした。",
-  "ownerlessAgents.nav": "管理者未設定",
-  "ownerlessAgents.title": "管理者未設定",
-  "ownerlessAgents.description":
+  "agentsWithoutManager.nav": "管理者未設定",
+  "agentsWithoutManager.title": "管理者未設定",
+  "agentsWithoutManager.description":
     "有効な管理者が一人もいないエージェントです。管理者が全員無効、管理者チームに有効なメンバーがいない、または管理者がまったくいない場合です。アーカイブしたエージェントは表示されません。",
-  "ownerlessAgents.empty": "管理者のいないエージェントはありません。",
-  "ownerlessAgents.emptyHint": "すべてのエージェントに有効な管理者がいます。",
-  "ownerlessAgents.reason.no_admin": "管理者なし",
-  "ownerlessAgents.reason.admins_inactive": "管理者が無効",
-  "ownerlessAgents.since": "{at}から管理者なし",
-  "ownerlessAgents.sinceUnknown": "開始時刻を確認中",
-  "ownerlessAgents.truncated":
+  "agentsWithoutManager.empty": "管理者のいないエージェントはありません。",
+  "agentsWithoutManager.emptyHint":
+    "すべてのエージェントに有効な管理者がいます。",
+  "agentsWithoutManager.reason.no_manager": "管理者なし",
+  "agentsWithoutManager.reason.managers_inactive": "管理者が無効",
+  "agentsWithoutManager.since": "{at}から管理者なし",
+  "agentsWithoutManager.sinceUnknown": "開始時刻を確認中",
+  "agentsWithoutManager.truncated":
     "古い順に{shown}件だけ表示しています。全部で{count}件です。",
-  "ownerlessAgents.assign": "管理者を指定",
-  "ownerlessAgents.assignFor": "{name}の管理者を指定",
-  "ownerlessAgents.assignDescription":
+  "agentsWithoutManager.assign": "管理者を指定",
+  "agentsWithoutManager.assignFor": "{name}の管理者を指定",
+  "agentsWithoutManager.assignDescription":
     "有効なメンバー一人か、有効なメンバーがいるチームを選んでください。指定するとこのエージェントは一覧から外れ、コマンド記録が残ります。",
-  "ownerlessAgents.assigning": "指定しています…",
-  "ownerlessAgents.assigned": "{agent}の管理者に{name}を指定しました。",
+  "agentsWithoutManager.assigning": "指定しています…",
+  "agentsWithoutManager.assigned": "{agent}の管理者に{name}を指定しました。",
 };

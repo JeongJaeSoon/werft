@@ -51,7 +51,7 @@ const detail = {
 
 // Asserted, not annotated: a field the contract adds later does not break the
 // typecheck of this fixture.
-const usage = (admin_zeroed: SessionUsageResponse["admin_zeroed"]) =>
+const usage = (unbilled: SessionUsageResponse["unbilled"]) =>
   ({
     session_id: SESSION_ID,
     period: "session_lifetime",
@@ -71,7 +71,7 @@ const usage = (admin_zeroed: SessionUsageResponse["admin_zeroed"]) =>
     token_count: 2_200_000,
     token_limit: null,
     unknown_price: { call_count: 0, token_count: 0 },
-    ...(admin_zeroed === undefined ? {} : { admin_zeroed }),
+    ...(unbilled === undefined ? {} : { unbilled }),
     budget_exceeded: false,
     queued_input_count: 0,
     opening_turn: null,

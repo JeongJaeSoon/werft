@@ -269,7 +269,7 @@ integration("deleting an agent on PostgreSQL", () => {
     const admins = createPostgresAgentAdminStore(db);
     const administered = async () =>
       (await admins.listAdministered(workspaceId, userId, 50)).map(
-        (agent) => agent.id,
+        ({ agent }) => agent.id,
       );
     expect(await administered()).toEqual([agentId]);
 

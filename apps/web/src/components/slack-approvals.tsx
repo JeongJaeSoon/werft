@@ -15,7 +15,7 @@ import type {
 import { useWerft } from "@werft-ai/react";
 import { type StatusDotStatus, StatusText, Text } from "@werft-ai/ui";
 import type { ReactNode } from "react";
-import { administeredAgentsQuery, queryKeysOf } from "../api/queries.ts";
+import { assignedAgentsQuery, queryKeysOf } from "../api/queries.ts";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { knownCodeLabel, type Translate } from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
@@ -67,7 +67,7 @@ export function useSlackApprovals() {
   const workspaceId = useMe()?.workspace?.id;
   const everywhere = useHasPermission("binding.manage");
   const administered = useQuery({
-    ...administeredAgentsQuery(client),
+    ...assignedAgentsQuery(client),
     enabled: !everywhere,
   });
   const manages = everywhere || (administered.data?.items.length ?? 0) > 0;

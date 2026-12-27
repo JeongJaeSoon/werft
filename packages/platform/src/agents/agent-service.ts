@@ -42,7 +42,9 @@ import {
 import { secretLikeLines } from "@werft-ai/system";
 import {
   ACTOR_INACTIVE,
+  type AgentAuthority,
   type AuthorizationPolicy,
+  actionsOf,
   type Caller,
   NOT_FOUND,
   OUTRANKED,
@@ -343,6 +345,8 @@ export function createAgentService(deps: {
   /** Where a new release's instruction file is read; absent, none is. */
   releaseInstructions?: ReleaseInstructionsSource;
   extensions?: SessionExtensionsDeps;
+  /** Who a person is to an agent; absent, no answer says what they may do. */
+  relationTo?: AgentAuthority["relationTo"];
   /** Where a summary's fleet fields are read; absent, it has none. */
   fleet?: SessionFleetReader;
 }) {
@@ -1168,6 +1172,22 @@ export function createAgentService(deps: {
           detail.active_settings?.policy_pins.github,
         ),
       };
+    },
+
+    /**
+     * What the caller may do to an agent, for the answer that carries it. With
+     * no agent, the one they are making, whose manager they become.
+     */
+    async actionsOn(
+      caller: Caller,
+      agentId: string | null,
+    ): Promise<Pick<AgentDetail, "actions">> {
+      if (agentId === null)
+        return { actions: actionsOf(caller, "agent", "manager") };
+      const { userId, workspaceId } = caller.actor ?? {};
+      if (!deps.relationTo || !userId || !workspaceId) return {};
+      const relation = await deps.relationTo(workspaceId, agentId, userId);
+      return { actions: actionsOf(caller, "agent", relation) };
     },
 
     async createAgent(

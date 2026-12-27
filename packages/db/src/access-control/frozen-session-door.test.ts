@@ -257,7 +257,7 @@ async function reasonOf(
   return decision.reason_code;
 }
 
-const CLOSE = "session.admin_close_pull_requests";
+const CLOSE = "session.close_pull_requests";
 
 const answerOf = (call: Promise<unknown>) =>
   call.then(

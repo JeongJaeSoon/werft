@@ -124,7 +124,7 @@ describe("a team's leads in the list", () => {
     new Map(
       (
         await createPostgresTeamStore(db).list(workspaceId, { limit: 50 })
-      ).items.map((team) => [team.id, team.leads]),
+      ).items.map((team) => [team.id, team.managers]),
     );
 
   test("names the active leads by the time they were added; no member, removed or inactive person, none for a team without a lead", async () => {

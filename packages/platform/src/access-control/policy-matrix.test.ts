@@ -20,7 +20,7 @@ import {
   type Target,
   type World,
 } from "../testing/decision-world.ts";
-import { needsOf } from "./action-rules.ts";
+import { actionsHeld, needsOf } from "./action-rules.ts";
 import { permissionMatrix } from "./permission-policy.ts";
 
 const id = () => crypto.randomUUID();
@@ -57,8 +57,8 @@ const MATRIX: Record<AuthorizationAction, [Target, string]> = {
   "agent.manage": [onAgent, AGENT_ADMINS],
   "agent.emergency_stop": [onAgent, STAFF],
   "agent.emergency_resume": [onAgent, AGENT_ADMINS],
-  "agent.admin.manage": [onAgent, AGENT_ADMINS],
-  "agent.ownerless.manage": [onWorkspace, MANAGERS],
+  "agent.managers.manage": [onAgent, AGENT_ADMINS],
+  "agent.without_manager.assign": [onWorkspace, MANAGERS],
   "agent.usage.manage": [onAgent, AGENT_ADMINS],
   "agent.budget_read": [onAgent, STAFF],
   "agent.budget.manage": [onAgent, MANAGERS],
@@ -78,13 +78,13 @@ const MATRIX: Record<AuthorizationAction, [Target, string]> = {
   "session.share": [onSession, STAFF],
   "session.rename": [onSession, STAFF],
   "session.audit_read": [onSession, "o......."],
-  "session.admin_list": [onWorkspace, MANAGERS],
+  "session.workspace_list": [onWorkspace, MANAGERS],
   "session.cleanup_restore": [onWorkspace, MANAGERS],
   "conversation.hide": [onWorkspace, MANAGERS],
   "conversation.hide_request": [onWorkspace, PEOPLE_ONLY],
   "conversation.delete": [onWorkspace, PRIMARY_OWNER],
   "session.execution_revoke": [onWorkspace, MANAGERS],
-  "session.admin_close_pull_requests": [onSession, MANAGERS],
+  "session.close_pull_requests": [onSession, MANAGERS],
   "conversation.view": [on("conversation"), PEOPLE_ONLY],
   "conversation.post": [on("conversation"), PEOPLE_ONLY],
   "task.spawn": [on("conversation"), PEOPLE_ONLY],
@@ -192,6 +192,45 @@ describe("the permission matrix", () => {
       compared.push(row.action);
     }
     expect(compared).toEqual([...AUTHORIZATION_ACTION_VALUES]);
+  });
+
+  test("the actions an answer lists are those the policy allows each person on it", async () => {
+    const RELATIONS = {
+      agent: {
+        agent_admin: "manager",
+        team_member: "team_member",
+        team: "team_viewer",
+      },
+      team: { agent_admin: "manager", team_member: "member" },
+    } as Record<"agent" | "team", Partial<Record<Person, string>>>;
+    for (const kind of ["agent", "team"] as const) {
+      for (const person of Object.keys(PEOPLE) as Person[]) {
+        const listed = actionsHeld(
+          kind,
+          roleOf(person),
+          RELATIONS[kind][person] ?? null,
+        );
+        const judged: AuthorizationAction[] = [];
+        for (const action of AUTHORIZATION_ACTION_VALUES) {
+          if (!actionAppliesTo(action, kind) || !needsOf(action)) continue;
+          const target = kind === "agent" ? onAgent : on("team");
+          if ((await reason(person, action, target)) === "ok")
+            judged.push(action);
+        }
+        expect([kind, person, listed]).toEqual([kind, person, judged]);
+      }
+    }
+    expect(actionsHeld("agent", "member", "team_member")).toContain(
+      "agent.emergency_stop",
+    );
+  });
+
+  test("a role or a relation that is not known holds no action", () => {
+    for (const kind of ["agent", "team"] as const) {
+      for (const unknown of ["", "admin", "lead", "constructor"]) {
+        expect(actionsHeld(kind, unknown, unknown)).toEqual([]);
+      }
+    }
   });
 
   test("a grant and a denial change only the assignable actions, for people and their keys", async () => {

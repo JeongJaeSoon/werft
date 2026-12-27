@@ -487,9 +487,9 @@ integration("the managing team on PostgreSQL", () => {
     for (const who of [lead, member]) {
       expect(
         (await admins().listAdministered(workspaceId, idOf(who), 50)).map(
-          (a) => a.id,
+          ({ agent, relation }) => [agent.id, relation],
         ),
-      ).toEqual([agentId]);
+      ).toEqual([[agentId, who === lead ? "manager" : "team_member"]]);
     }
 
     // A manager who steps down is a member like the others. Out of the team,
@@ -590,13 +590,16 @@ integration("the managing team on PostgreSQL", () => {
       count: async (who: Caller) =>
         (await agentsService.countAgents(who)).counts,
       detail: (who: Caller) => agentsService.getAgent(who, agentId),
-      admins: (who: Caller) => adminService.listAgentAdmins(who, agentId),
+      managers: (who: Caller) => adminService.listAgentManagers(who, agentId),
+      additionalTeams: (who: Caller) =>
+        adminService.listAgentAdditionalTeams(who, agentId),
       slack: (who: Caller) => slack.listSlackBindings(who, agentId),
       identities: (who: Caller) => identities.listAgentIdentities(who, agentId),
     };
     const settings = [
       reads.detail,
-      reads.admins,
+      reads.managers,
+      reads.additionalTeams,
       reads.slack,
       reads.identities,
     ];
@@ -610,11 +613,11 @@ integration("the managing team on PostgreSQL", () => {
     expect(await reads.list(outsider)).toEqual([]);
     expect(await reads.count(outsider)).toEqual({
       all: 0,
-      administered: 0,
+      assigned: 0,
       active: 0,
       draft: 0,
       inactive: 0,
-      ownerless: 0,
+      without_manager: 0,
       slack_installed: 0,
       awaiting_budget: 0,
     });
@@ -624,7 +627,7 @@ integration("the managing team on PostgreSQL", () => {
 
     const writes = [
       () => agentsService.updateAgent(member, agentId, { name: "t" }),
-      () => adminService.addAgentAdmin(member, agentId, "users", idOf(member)),
+      () => adminService.addAgentManager(member, agentId, idOf(member)),
       () =>
         slack.putSlackBinding(member, agentId, {
           channel_id: null,
@@ -1486,7 +1489,7 @@ integration("the managing team on PostgreSQL", () => {
         );
         await blockedBy(remover);
         await remover.query("COMMIT");
-        expect(await created).toBe("LAST_AGENT_ADMIN:team_without_manager");
+        expect(await created).toBe("LAST_AGENT_MANAGER:team_without_manager");
       } finally {
         await remover.query("ROLLBACK");
         remover.release();

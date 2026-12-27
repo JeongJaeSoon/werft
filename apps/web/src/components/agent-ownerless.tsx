@@ -24,11 +24,11 @@ import type { Attention } from "./skill-pending-marker.tsx";
 export function useOwnerlessAttention(): Attention {
   const { t } = useI18n();
   const { client } = useWerft();
-  const names = useHasPermission("agent.ownerless.manage");
+  const names = useHasPermission("agent.without_manager.assign");
   const counts = useQuery({ ...agentCountsQuery(client), enabled: names });
   // A failed refetch keeps the old count, which may no longer hold.
   const count =
-    names && !counts.isError ? (counts.data?.counts.ownerless ?? 0) : 0;
+    names && !counts.isError ? (counts.data?.counts.without_manager ?? 0) : 0;
   return { count, label: t("agents.ownerless.alert", { count }) };
 }
 
@@ -36,10 +36,10 @@ export function useOwnerlessAttention(): Attention {
 export function OwnerlessBadge({
   agent,
 }: {
-  readonly agent: Pick<Agent, "ownerless">;
+  readonly agent: Pick<Agent, "without_manager">;
 }) {
   const { t } = useI18n();
-  if (!agent.ownerless) return null;
+  if (!agent.without_manager) return null;
   return <Badge variant="amber">{t("agent.ownerless.badge")}</Badge>;
 }
 
@@ -51,11 +51,11 @@ export function OwnerlessAlert({
   agent,
   onAdmins,
 }: {
-  readonly agent: Pick<Agent, "ownerless">;
+  readonly agent: Pick<Agent, "without_manager">;
   readonly onAdmins: () => void;
 }) {
   const { t } = useI18n();
-  if (!agent.ownerless) return null;
+  if (!agent.without_manager) return null;
   return (
     <Alert variant="amber" className="border-0">
       <AlertTitle>{t("agent.ownerless.title")}</AlertTitle>

@@ -128,7 +128,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -c .reposi
 | --- | --- |
 | `limit`、`cursor` | ページ件数と `next_cursor` の次ページカーソル |
 | `status` | セッション状態で絞り込み |
-| `relation` | `all`（既定）、`started`（自分が開始）、`shared`（明示共有）、`administered`（管理対象エージェント） |
+| `relation` | `all`（既定）、`started`（自分が開始）、`shared`（明示共有）、`assigned`（管理対象エージェント） |
 | `q` | タイトル部分一致（大小文字無視）またはセッション ID 前方一致 |
 | `agent_id` | 特定エージェントのセッションのみ抽出 |
 | `last_turn_cut_off` | `status=idle` と併用し、lease 喪失で中断したセッション（`true`）と通常待機（`false`）を分離 |

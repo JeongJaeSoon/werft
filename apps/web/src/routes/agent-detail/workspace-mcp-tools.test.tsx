@@ -228,9 +228,9 @@ describe("에이전트의 워크스페이스 MCP 도구", () => {
 
   test("someone who does not manage the agent sees the tools and cannot block", async () => {
     const { api } = renderAt(ACCESS, {
-      ...agentServer().routes,
+      ...agentServer({ actions: [] }).routes,
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
+      "GET /v1/assigned-agents": () => json(200, { items: [] }),
       // A member outside the managing team: its members manage the agent.
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
       [`GET ${SERVERS}`]: () => json(200, { items: [server()] }),

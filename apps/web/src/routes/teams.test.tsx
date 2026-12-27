@@ -1,13 +1,20 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import {
-  type AgentAdminsView,
-  agentAdminsViewSchema,
+  agentAdditionalTeamsViewSchema,
+  agentManagersViewSchema,
   type MemberView,
   TEAM_LIST_LIMIT,
   type TeamDetail,
   teamDetailSchema,
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import {
+  type AgentAdminsHeld,
+  additionalTeamsOf,
+  agentAdminReads,
+  assignedAgents,
+  managersOf,
+} from "../test-support/agent-admins.ts";
 import {
   AGENT_ID,
   agentServer,
@@ -148,8 +155,8 @@ const agentRow = (over: object) => ({
   docker_policy: "repository",
   dm_enabled: true,
   model_migration_failure: null,
-  ownerless: false,
-  ownerless_since: null,
+  without_manager: false,
+  without_manager_since: null,
   created_by: USER_ID,
   created_at: AT,
   updated_at: AT,
@@ -386,10 +393,10 @@ describe("팀 화면", () => {
             team({
               id: TEAM_ID,
               name: "결제팀",
-              leads: [lead("Mate"), lead(null)],
+              managers: [lead("Mate"), lead(null)],
             }),
-            team({ name: "새 팀", member_count: 0, leads: [] }),
-            // An older API names no leads: the cell does not claim "none".
+            team({ name: "새 팀", member_count: 0, managers: [] }),
+            // An older API names no managers: the cell does not claim "none".
             team({ name: "옛 팀" }),
           ],
           next_cursor: null,
@@ -2253,7 +2260,7 @@ describe("팀 화면", () => {
   });
 });
 
-const admins = (over: Partial<AgentAdminsView> = {}): AgentAdminsView => ({
+const admins = (over: Partial<AgentAdminsHeld> = {}): AgentAdminsHeld => ({
   users: [
     {
       user_id: MATE_ID,
@@ -2276,13 +2283,20 @@ const adminNamed = async (name: string) =>
 const PAYMENTS_ADMIN = {
   team_id: TEAM_ID,
   name: "결제팀",
+  manager_names: [],
   created_by: USER_ID,
   created_at: AT,
 };
 
 describe("에이전트 관리자", () => {
   test("픽스처는 서버가 보낼 수 있는 모양이다", () => {
-    expect(agentAdminsViewSchema.safeParse(admins()).success).toBe(true);
+    expect(
+      agentManagersViewSchema.safeParse(managersOf(admins())).success,
+    ).toBe(true);
+    expect(
+      agentAdditionalTeamsViewSchema.safeParse(additionalTeamsOf(admins()))
+        .success,
+    ).toBe(true);
   });
 
   test("관리자 표는 사람과 팀마다 한 줄에 어떻게 관리자가 됐는지 적고, 담당 팀에만 담당 팀이라 붙인다", async () => {
@@ -2290,26 +2304,24 @@ describe("에이전트 관리자", () => {
       ...agentServer().routes,
       ...teamServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
-      [`GET /v1/agents/${AGENT_ID}/admins`]: () =>
-        json(
-          200,
-          admins({
-            managing_team: {
+      ...agentAdminReads(`/v1/agents/${AGENT_ID}`, () =>
+        admins({
+          managing_team: {
+            team_id: MANAGING_TEAM_ID,
+            name: "재무",
+            manager_names: ["이민호", null],
+          },
+          teams: [
+            { ...PAYMENTS_ADMIN, manager_names: ["정서윤"] },
+            {
+              ...PAYMENTS_ADMIN,
               team_id: MANAGING_TEAM_ID,
               name: "재무",
-              member_names: ["이민호", null],
+              manager_names: [],
             },
-            teams: [
-              { ...PAYMENTS_ADMIN, member_names: ["정서윤"] },
-              {
-                ...PAYMENTS_ADMIN,
-                team_id: MANAGING_TEAM_ID,
-                name: "재무",
-                member_names: [],
-              },
-            ],
-          }),
-        ),
+          ],
+        }),
+      ),
     });
     await adminNamed("Mate");
     const rows = within(
@@ -2321,16 +2333,16 @@ describe("에이전트 관리자", () => {
         .slice(1)
         .map((row) => within(row).getAllByRole("cell")[0]?.textContent),
     ).toEqual([
-      "이민호담당 팀 구성원",
-      "이름 없는 구성원담당 팀 구성원",
+      "이민호담당 팀의 팀 관리자",
+      "이름 없는 구성원담당 팀의 팀 관리자",
       "Matemate@example.com따로 추가",
-      "결제팀팀따로 추가 · 구성원 1명",
-      "재무팀담당 팀따로 추가 · 구성원 0명",
+      "결제팀팀따로 추가 · 팀 관리자 1명",
+      "재무팀담당 팀따로 추가 · 팀 관리자 0명",
     ]);
     // Only the team no one active is in is warned about.
     expect(
       screen
-        .getAllByText(/팀에 활성 구성원이 없습니다/)
+        .getAllByText(/팀에 활성 팀 관리자가 없습니다/)
         .map((warning) => warning.textContent?.split(" ")[0]),
     ).toEqual(["재무"]);
   });
@@ -2340,29 +2352,28 @@ describe("에이전트 관리자", () => {
       ...agentServer().routes,
       ...teamServer().routes,
       "GET /v1/auth/me": () => json(200, memberMe()),
-      [`GET /v1/agents/${AGENT_ID}/admins`]: () =>
-        json(
-          200,
-          admins({
-            users: [
-              {
-                user_id: USER_ID,
-                email: "owner@example.com",
-                display_name: "Owner",
-                created_by: USER_ID,
-                created_at: AT,
-              },
-            ],
-            teams: [
-              {
-                team_id: TEAM_ID,
-                name: "결제팀",
-                created_by: USER_ID,
-                created_at: AT,
-              },
-            ],
-          }),
-        ),
+      ...agentAdminReads(`/v1/agents/${AGENT_ID}`, () =>
+        admins({
+          users: [
+            {
+              user_id: USER_ID,
+              email: "owner@example.com",
+              display_name: "Owner",
+              created_by: USER_ID,
+              created_at: AT,
+            },
+          ],
+          teams: [
+            {
+              team_id: TEAM_ID,
+              name: "결제팀",
+              manager_names: [],
+              created_by: USER_ID,
+              created_at: AT,
+            },
+          ],
+        }),
+      ),
     });
     const picker = (await screen.findByRole("combobox", {
       name: "관리자로 추가할 사람이나 팀",
@@ -2435,8 +2446,8 @@ describe("에이전트 관리자", () => {
           items: [{ id: TEAM_ID, name: "결제팀", role: "member" }],
           next_cursor: null,
         }),
-      [`GET /v1/agents/${AGENT_ID}/admins`]: () => json(200, current),
-      [`POST /v1/agents/${AGENT_ID}/admins`]: async (request: Request) => {
+      ...agentAdminReads(`/v1/agents/${AGENT_ID}`, () => current),
+      [`POST /v1/agents/${AGENT_ID}/managers`]: async (request: Request) => {
         const body = (await request.json()) as { user_id: string };
         current = admins({
           users: [
@@ -2450,7 +2461,7 @@ describe("에이전트 관리자", () => {
             },
           ],
         });
-        return json(200, { admins: current, receipt_id: RECEIPT_ID });
+        return json(200, { ...managersOf(current), receipt_id: RECEIPT_ID });
       },
     });
     const picker = await screen.findByRole("combobox", {
@@ -2470,7 +2481,7 @@ describe("에이전트 관리자", () => {
     await user.keyboard("{Enter}");
     expect(await toastSaid()).toBe("Dana을(를) 관리자로 추가했습니다.");
     expect(
-      api.calls.find((c) => c.method === "POST" && c.path.endsWith("/admins"))
+      api.calls.find((c) => c.method === "POST" && c.path.endsWith("/managers"))
         ?.body,
     ).toEqual({ user_id: DANA_ID });
     expect(
@@ -2522,21 +2533,19 @@ describe("에이전트 관리자", () => {
           fay,
           person(DANA_ID, "Dana"),
         ]),
-        [`GET /v1/agents/${AGENT_ID}/admins`]: () =>
-          json(
-            200,
-            admins({
-              users: [
-                {
-                  user_id: USER_ID,
-                  email: "owner@example.com",
-                  display_name: "Owner",
-                  created_by: USER_ID,
-                  created_at: AT,
-                },
-              ],
-            }),
-          ),
+        ...agentAdminReads(`/v1/agents/${AGENT_ID}`, () =>
+          admins({
+            users: [
+              {
+                user_id: USER_ID,
+                email: "owner@example.com",
+                display_name: "Owner",
+                created_by: USER_ID,
+                created_at: AT,
+              },
+            ],
+          }),
+        ),
         ...over,
       });
   };
@@ -2599,7 +2608,7 @@ describe("에이전트 관리자", () => {
     const { api } = renderAt(`/agents/${AGENT_ID}?tab=admins`, {
       ...agentServer().routes,
       ...teamServer().routes,
-      [`GET /v1/agents/${AGENT_ID}/admins`]: () => json(200, admins()),
+      ...agentAdminReads(`/v1/agents/${AGENT_ID}`, () => admins()),
     });
     const picker = await screen.findByRole("combobox", {
       name: "관리자로 추가할 사람이나 팀",
@@ -2644,7 +2653,7 @@ describe("에이전트 관리자", () => {
         await asked;
         return json(200, { items: teamItems, next_cursor: null });
       },
-      [`GET /v1/agents/${AGENT_ID}/admins`]: () => json(200, everyone),
+      ...agentAdminReads(`/v1/agents/${AGENT_ID}`, () => everyone),
     });
     const picker = (await screen.findByRole("combobox", {
       name: "관리자로 추가할 사람이나 팀",
@@ -2701,7 +2710,7 @@ describe("에이전트 관리자", () => {
       ...teamServer().routes,
       "GET /v1/members": () => apiError(500, "INTERNAL", "boom"),
       "GET /v1/teams": () => apiError(500, "INTERNAL", "boom"),
-      [`GET /v1/agents/${AGENT_ID}/admins`]: () => json(200, admins()),
+      ...agentAdminReads(`/v1/agents/${AGENT_ID}`, () => admins()),
     });
     const picker = (await screen.findByRole("combobox", {
       name: "관리자로 추가할 사람이나 팀",
@@ -2752,15 +2761,17 @@ describe("에이전트 관리자", () => {
                 ...detail,
                 agent: {
                   ...detail.agent,
-                  ownerless: false,
-                  ownerless_since: null,
+                  without_manager: false,
+                  without_manager_since: null,
                 },
               }
             : detail,
         );
       },
-      [`GET /v1/agents/${AGENT_ID}/admins`]: () => json(200, current),
-      [`POST /v1/agents/${AGENT_ID}/admins`]: async (request: Request) => {
+      ...agentAdminReads(`/v1/agents/${AGENT_ID}`, () => current),
+      [`POST /v1/agents/${AGENT_ID}/additional-teams`]: async (
+        request: Request,
+      ) => {
         const body = (await request.json()) as { team_id?: string };
         named = true;
         current = admins({
@@ -2769,12 +2780,16 @@ describe("에이전트 관리자", () => {
             {
               team_id: body.team_id ?? "",
               name: "결제팀",
+              manager_names: [],
               created_by: USER_ID,
               created_at: AT,
             },
           ],
         });
-        return json(200, { admins: current, receipt_id: RECEIPT_ID });
+        return json(200, {
+          ...additionalTeamsOf(current),
+          receipt_id: RECEIPT_ID,
+        });
       },
     });
     expect(
@@ -2802,8 +2817,10 @@ describe("에이전트 관리자", () => {
     const { api } = renderAt(`/agents/${AGENT_ID}?tab=admins`, {
       ...agentServer().routes,
       ...teamServer().routes,
-      [`GET /v1/agents/${AGENT_ID}/admins`]: () => json(200, current),
-      [`POST /v1/agents/${AGENT_ID}/admins`]: async (request: Request) => {
+      ...agentAdminReads(`/v1/agents/${AGENT_ID}`, () => current),
+      [`POST /v1/agents/${AGENT_ID}/additional-teams`]: async (
+        request: Request,
+      ) => {
         const body = (await request.json()) as { team_id?: string };
         await gate;
         current = admins({
@@ -2811,12 +2828,16 @@ describe("에이전트 관리자", () => {
             {
               team_id: body.team_id ?? "",
               name: "결제팀",
+              manager_names: [],
               created_by: USER_ID,
               created_at: AT,
             },
           ],
         });
-        return json(200, { admins: current, receipt_id: RECEIPT_ID });
+        return json(200, {
+          ...additionalTeamsOf(current),
+          receipt_id: RECEIPT_ID,
+        });
       },
     });
     const user = await setupUser();
@@ -2838,7 +2859,7 @@ describe("에이전트 관리자", () => {
     expect(document.activeElement === document.body).toBe(true);
     expect(
       api.calls.filter(
-        (c) => c.method === "POST" && c.path.endsWith("/admins"),
+        (c) => c.method === "POST" && c.path.endsWith("/additional-teams"),
       ),
     ).toHaveLength(1);
 
@@ -2857,24 +2878,30 @@ describe("에이전트 관리자", () => {
     const { api, services } = renderAt(`/agents/${AGENT_ID}?tab=admins`, {
       ...agentsApi.routes,
       ...teams.routes,
-      [`GET /v1/agents/${AGENT_ID}/admins`]: () => json(200, current),
-      [`POST /v1/agents/${AGENT_ID}/admins`]: async (request: Request) => {
+      ...agentAdminReads(`/v1/agents/${AGENT_ID}`, () => current),
+      [`POST /v1/agents/${AGENT_ID}/additional-teams`]: async (
+        request: Request,
+      ) => {
         const body = (await request.json()) as { team_id?: string };
         current = admins({
           teams: [
             {
               team_id: body.team_id ?? "",
               name: "결제팀",
+              manager_names: [],
               created_by: USER_ID,
               created_at: AT,
             },
           ],
         });
-        return json(200, { admins: current, receipt_id: RECEIPT_ID });
+        return json(200, {
+          ...additionalTeamsOf(current),
+          receipt_id: RECEIPT_ID,
+        });
       },
-      [`DELETE /v1/agents/${AGENT_ID}/admins/users/${MATE_ID}`]: () => {
+      [`DELETE /v1/agents/${AGENT_ID}/managers/${MATE_ID}`]: () => {
         current = { ...current, users: [] };
-        return json(200, { admins: current, receipt_id: RECEIPT_ID });
+        return json(200, { ...managersOf(current), receipt_id: RECEIPT_ID });
       },
     });
     const user = await setupUser();
@@ -2901,8 +2928,9 @@ describe("에이전트 관리자", () => {
     expect(await toastSaid()).toBe("결제팀을(를) 관리자로 추가했습니다.");
     await waitFor(() => expect(picker.value).toBe(""));
     expect(
-      api.calls.find((c) => c.method === "POST" && c.path.endsWith("/admins"))
-        ?.body,
+      api.calls.find(
+        (c) => c.method === "POST" && c.path.endsWith("/additional-teams"),
+      )?.body,
     ).toEqual({ team_id: TEAM_ID });
     await waitFor(() =>
       expect(services.queryClient.getQueryState(summary)?.isInvalidated).toBe(
@@ -2932,8 +2960,8 @@ describe("에이전트 관리자", () => {
     const { api } = renderAt(`/agents/${AGENT_ID}?tab=admins`, {
       ...agentServer().routes,
       ...teamServer().routes,
-      [`GET /v1/agents/${AGENT_ID}/admins`]: () => json(200, admins()),
-      [`POST /v1/agents/${AGENT_ID}/admins`]: () =>
+      ...agentAdminReads(`/v1/agents/${AGENT_ID}`, () => admins()),
+      [`POST /v1/agents/${AGENT_ID}/additional-teams`]: () =>
         apiError(404, "NOT_FOUND", "gone"),
     });
     const user = await setupUser();
@@ -2960,7 +2988,7 @@ describe("에이전트 관리자", () => {
     expect(toastRegion() === null).toBe(true);
     expect(
       api.calls.filter(
-        (c) => c.method === "POST" && c.path.endsWith("/admins"),
+        (c) => c.method === "POST" && c.path.endsWith("/additional-teams"),
       ),
     ).toHaveLength(1);
   });
@@ -2970,9 +2998,10 @@ describe("에이전트 관리자", () => {
     renderAt(`/agents/${AGENT_ID}?tab=admins`, {
       ...agentServer().routes,
       ...teamServer().routes,
-      [`GET /v1/agents/${AGENT_ID}/admins`]: () =>
-        json(200, admins({ teams: [PAYMENTS_ADMIN] })),
-      [`DELETE /v1/agents/${AGENT_ID}/admins/users/${MATE_ID}`]: () =>
+      ...agentAdminReads(`/v1/agents/${AGENT_ID}`, () =>
+        admins({ teams: [PAYMENTS_ADMIN] }),
+      ),
+      [`DELETE /v1/agents/${AGENT_ID}/managers/${MATE_ID}`]: () =>
         apiError(404, "NOT_FOUND", "gone"),
     });
     const user = await setupUser();
@@ -3005,9 +3034,10 @@ describe("에이전트 관리자", () => {
     const { api } = renderAt(`/agents/${AGENT_ID}?tab=admins`, {
       ...agentsApi.routes,
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/administered-agents": () => json(200, { items: [agent] }),
-      [`GET /v1/agents/${AGENT_ID}/admins`]: () =>
-        json(200, admins({ users: [self], teams: [PAYMENTS_ADMIN] })),
+      "GET /v1/assigned-agents": () => assignedAgents([agent]),
+      ...agentAdminReads(`/v1/agents/${AGENT_ID}`, () =>
+        admins({ users: [self], teams: [PAYMENTS_ADMIN] }),
+      ),
     });
     const user = await setupUser();
     await user.click(
@@ -3026,19 +3056,18 @@ describe("에이전트 관리자", () => {
     renderAt(`/agents/${AGENT_ID}?tab=admins`, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
-      [`GET /v1/agents/${AGENT_ID}/admins`]: () =>
-        json(200, {
-          users: [
-            {
-              user_id: USER_ID,
-              email: "owner@example.com",
-              display_name: "Owner",
-              created_by: USER_ID,
-              created_at: AT,
-            },
-          ],
-          teams: [PAYMENTS_ADMIN],
-        }),
+      ...agentAdminReads(`/v1/agents/${AGENT_ID}`, () => ({
+        users: [
+          {
+            user_id: USER_ID,
+            email: "owner@example.com",
+            display_name: "Owner",
+            created_by: USER_ID,
+            created_at: AT,
+          },
+        ],
+        teams: [PAYMENTS_ADMIN],
+      })),
     });
     const user = await setupUser();
     await user.click(
@@ -3054,7 +3083,7 @@ describe("에이전트 관리자", () => {
     renderAt(`/agents/${AGENT_ID}?tab=admins`, {
       ...agentServer().routes,
       ...teamServer().routes,
-      [`GET /v1/agents/${AGENT_ID}/admins`]: () => json(200, admins()),
+      ...agentAdminReads(`/v1/agents/${AGENT_ID}`, () => admins()),
     });
     const remove = (await screen.findByRole("button", {
       name: "Mate을(를) 관리자에서 빼기",
@@ -3067,8 +3096,9 @@ describe("에이전트 관리자", () => {
     renderAt(`/agents/${AGENT_ID}?tab=admins`, {
       ...agentServer().routes,
       ...teamServer().routes,
-      [`GET /v1/agents/${AGENT_ID}/admins`]: () =>
-        json(200, admins({ teams: [PAYMENTS_ADMIN] })),
+      ...agentAdminReads(`/v1/agents/${AGENT_ID}`, () =>
+        admins({ teams: [PAYMENTS_ADMIN] }),
+      ),
     });
     for (const name of ["Mate", "결제팀"]) {
       const remove = (await screen.findByRole("button", {
@@ -3079,19 +3109,17 @@ describe("에이전트 관리자", () => {
     }
   });
 
-  test("서버가 관리자가 남지 않는다(409 LAST_AGENT_ADMIN)고 거절하면 그 이유를 보이고 목록을 다시 읽는다", async () => {
+  test("서버가 관리자가 남지 않는다(409 LAST_AGENT_MANAGER)고 거절하면 그 이유를 보이고 목록을 다시 읽는다", async () => {
     // The team leaves elsewhere after the first read.
     let reads = 0;
     renderAt(`/agents/${AGENT_ID}?tab=admins`, {
       ...agentServer().routes,
       ...teamServer().routes,
-      [`GET /v1/agents/${AGENT_ID}/admins`]: () =>
-        json(
-          200,
-          reads++ === 0 ? admins({ teams: [PAYMENTS_ADMIN] }) : admins(),
-        ),
-      [`DELETE /v1/agents/${AGENT_ID}/admins/users/${MATE_ID}`]: () =>
-        apiError(409, "LAST_AGENT_ADMIN", "last admin"),
+      ...agentAdminReads(`/v1/agents/${AGENT_ID}`, () =>
+        reads++ < 2 ? admins({ teams: [PAYMENTS_ADMIN] }) : admins(),
+      ),
+      [`DELETE /v1/agents/${AGENT_ID}/managers/${MATE_ID}`]: () =>
+        apiError(409, "LAST_AGENT_MANAGER", "last admin"),
     });
     const user = await setupUser();
     await user.click(
@@ -3105,7 +3133,7 @@ describe("에이전트 관리자", () => {
       ),
     ).toBeDefined();
     // The list is read again, as it stands after the other change.
-    await waitFor(() => expect(reads).toBeGreaterThanOrEqual(2));
+    await waitFor(() => expect(reads).toBeGreaterThan(2));
   });
 
   test("관리 목록 상한은 서버의 상한과 같다", () => {
@@ -3122,23 +3150,21 @@ describe("에이전트 관리자", () => {
     renderAt(`/agents/${AGENT_ID}?tab=admins`, {
       ...agentsApi.routes,
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/administered-agents": () => json(200, { items: others }),
-      [`GET /v1/agents/${AGENT_ID}/admins`]: () =>
-        json(
-          200,
-          admins({
-            users: [
-              ...admins().users,
-              {
-                user_id: USER_ID,
-                email: "owner@example.com",
-                display_name: "Owner",
-                created_by: USER_ID,
-                created_at: AT,
-              },
-            ],
-          }),
-        ),
+      "GET /v1/assigned-agents": () => assignedAgents(others),
+      ...agentAdminReads(`/v1/agents/${AGENT_ID}`, () =>
+        admins({
+          users: [
+            ...admins().users,
+            {
+              user_id: USER_ID,
+              email: "owner@example.com",
+              display_name: "Owner",
+              created_by: USER_ID,
+              created_at: AT,
+            },
+          ],
+        }),
+      ),
     });
     expect(
       await screen.findByRole("button", { name: "Mate을(를) 관리자에서 빼기" }),
@@ -3149,8 +3175,10 @@ describe("에이전트 관리자", () => {
     renderAt(`/agents/${AGENT_ID}?tab=admins`, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/my-teams": () => apiError(500, "INTERNAL", "Internal error"),
-      [`GET /v1/agents/${AGENT_ID}/admins`]: () => json(200, admins()),
+      // An API from before it said what the viewer may do.
+      [`GET /v1/agents/${AGENT_ID}`]: () =>
+        json(200, { ...agentServer().detail(), actions: undefined }),
+      ...agentAdminReads(`/v1/agents/${AGENT_ID}`, () => admins()),
     });
     await adminNamed("Mate");
     expect(
@@ -3167,8 +3195,9 @@ describe("에이전트 관리자", () => {
     renderAt(`/agents/${AGENT_ID}?tab=admins`, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
-      [`GET /v1/agents/${AGENT_ID}/admins`]: () =>
+      ...agentAdminReads(`/v1/agents/${AGENT_ID}`, () =>
         apiError(503, "BACKEND_UNAVAILABLE", "Backend unavailable"),
+      ),
     });
     await screen.findByRole("tabpanel");
     const people = document.getElementById("acc-admins") as HTMLElement;
@@ -3183,10 +3212,10 @@ describe("에이전트 관리자", () => {
 
   test("관리하지 않는 담당 팀 구성원은 관리자 목록을 읽기만 한다", async () => {
     const { api } = renderAt(`/agents/${AGENT_ID}?tab=admins`, {
-      ...agentServer().routes,
+      ...agentServer({ actions: [] }).routes,
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
-      [`GET /v1/agents/${AGENT_ID}/admins`]: () => json(200, admins()),
+      ...agentAdminReads(`/v1/agents/${AGENT_ID}`, () => admins()),
     });
     await adminNamed("Mate");
     expect(
@@ -3205,31 +3234,30 @@ describe("에이전트 관리자", () => {
     const agent = (
       (await (
         await agentsApi.routes[`GET /v1/agents/${AGENT_ID}`]()
-      ).json()) as { agent: unknown }
+      ).json()) as { agent: object }
     ).agent;
     const { api } = renderAt(`/agents/${AGENT_ID}?tab=admins`, {
       ...agentsApi.routes,
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/administered-agents": () => json(200, { items: [agent] }),
+      "GET /v1/assigned-agents": () => assignedAgents([agent]),
       "GET /v1/my-teams": () =>
         json(200, {
           items: [{ id: TEAM_ID, name: "결제팀", role: "member" }],
           next_cursor: null,
         }),
-      [`GET /v1/agents/${AGENT_ID}/admins`]: () =>
-        json(
-          200,
-          admins({
-            teams: [
-              {
-                team_id: TEAM_ID,
-                name: "결제팀",
-                created_by: USER_ID,
-                created_at: AT,
-              },
-            ],
-          }),
-        ),
+      ...agentAdminReads(`/v1/agents/${AGENT_ID}`, () =>
+        admins({
+          teams: [
+            {
+              team_id: TEAM_ID,
+              name: "결제팀",
+              manager_names: [],
+              created_by: USER_ID,
+              created_at: AT,
+            },
+          ],
+        }),
+      ),
     });
     expect(
       await screen.findByRole("button", { name: "Mate을(를) 관리자에서 빼기" }),

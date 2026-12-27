@@ -652,7 +652,7 @@ describe("sessions list", () => {
           "GET /v1/auth/me": () =>
             json(200, {
               ...admin,
-              permissions: [...admin.permissions, "session.admin_list"],
+              permissions: [...admin.permissions, "session.workspace_list"],
             }),
           "GET /v1/sessions": sessionPages(20),
           "GET /v1/sessions/counts": () =>
@@ -1546,7 +1546,7 @@ describe("sessions list", () => {
     renderAt("/sessions?relation=shared", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/sessions": (request) =>
-        new URL(request.url).searchParams.get("relation") === "administered"
+        new URL(request.url).searchParams.get("relation") === "assigned"
           ? new Promise<Response>((resolve) => {
               answer = () =>
                 resolve(
@@ -2326,7 +2326,7 @@ describe("sessions list", () => {
       "/",
       {
         "GET /v1/auth/me": () => json(200, memberMe()),
-        "GET /v1/agents/administered": () =>
+        "GET /v1/assigned-agents": () =>
           json(200, { items: [], next_cursor: null }),
       },
       "en",

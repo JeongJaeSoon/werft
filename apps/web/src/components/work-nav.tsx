@@ -6,9 +6,9 @@ import type {
   SessionSummary,
 } from "@werft-ai/contracts";
 import {
-  administeredAgentsQuery,
   agentSlackActionsQuery,
   answerablePendingRequestsQuery,
+  assignedAgentsQuery,
   repositoryDockerNoticesQuery,
   SIDEBAR_SESSION_ROWS,
   sessionQuery,
@@ -207,7 +207,7 @@ function useSetupRead() {
   const { client } = useWerft();
   const managesAgents = useHasPermission("agent.manage");
   const administered = useQuery({
-    ...administeredAgentsQuery(client),
+    ...assignedAgentsQuery(client),
     enabled: !managesAgents,
   });
   const read = useQuery({

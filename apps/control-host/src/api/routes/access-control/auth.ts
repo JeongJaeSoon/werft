@@ -1292,7 +1292,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
       { userId: principal.id, role: principal.role },
       params.userId,
     );
-    if (denial === "admin_required") {
+    if (denial === "owner_required") {
       throw new SessionServiceError(
         "FORBIDDEN",
         "Only an admin can issue a password reset link",

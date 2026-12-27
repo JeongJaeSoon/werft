@@ -468,13 +468,13 @@ export const memberViewSchema = z
  * Why the caller may not do something to a member: the lower-cased error code
  * the write answers with, `primary_owner` (the write's `REVISION_CONFLICT`
  * reason), or `unchanged` when it would answer 200 and change nothing. A list
- * never says `last_admin`: only two admins demoting or disabling each other at
+ * never says `last_owner`: only two admins demoting or disabling each other at
  * once reach it, and the write's row locks decide.
  */
 export const MEMBER_REFUSAL_VALUES = [
   "self_protected",
   "primary_owner",
-  "last_admin",
+  "last_owner",
   "member_disabled",
   "account_disabled",
   "unchanged",
@@ -522,7 +522,7 @@ export const memberRowSchema = memberViewSchema
     }),
     photo_url: photoUrlSchema,
     actions: memberActionsSchema,
-    administered_agents: z.array(administeredAgentSchema).meta({
+    assigned_agents: z.array(administeredAgentSchema).meta({
       description:
         "The agents the member administers, archived agents left out, by name. A team counts while it is not archived and the member has not left it. A disabled member keeps the grants listed here; they act again once the member is enabled.",
     }),
@@ -661,7 +661,7 @@ export const setAccessResponseSchema = z
     member: memberViewSchema,
     /** Null when the state already was what was asked: nothing was written. */
     receipt_id: receiptIdSchema.nullable(),
-    agents_left_without_admin: z
+    agents_left_without_manager: z
       .array(z.object({ id: agentIdSchema, name: z.string() }).strict())
       .meta({
         description:

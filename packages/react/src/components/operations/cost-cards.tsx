@@ -69,7 +69,7 @@ export function CostReviewCard({
   const { format } = OPERATIONS_MESSAGES[locale];
   const unpriced = summary?.unknown_price.call_count ?? 0;
   // An older server answers without it.
-  const zeroed = summary?.admin_zeroed;
+  const zeroed = summary?.unbilled;
   const zeroedCalls = zeroed?.call_count ?? 0;
   const found = Number(unpriced > 0) + Number(zeroedCalls > 0);
   const rest = (zeroed?.models.length ?? 0) - ZEROED_MODELS_SHOWN;

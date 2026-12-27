@@ -266,7 +266,7 @@ export const loginProvidersKo = {
   "credentialLifetimes.kind.web_session_max_days": "로그인",
   "credentialLifetimes.kind.personal_key_max_days": "개인 API 키",
   "credentialLifetimes.kind.agent_key_max_days": "에이전트 키",
-  "credentialLifetimes.kind.org_admin_key_max_days":
+  "credentialLifetimes.kind.workspace_key_max_days":
     "조직 API 키(아직 발급 안 됨)",
   "credentialLifetimes.days": "{days}일",
   "credentialLifetimes.noMaximum": "제한 없음",
@@ -570,7 +570,7 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "credentialLifetimes.kind.web_session_max_days": "Sign-ins",
   "credentialLifetimes.kind.personal_key_max_days": "Personal API key",
   "credentialLifetimes.kind.agent_key_max_days": "Agent key",
-  "credentialLifetimes.kind.org_admin_key_max_days":
+  "credentialLifetimes.kind.workspace_key_max_days":
     "Organization API key (not issued yet)",
   "credentialLifetimes.days": "{days} days",
   "credentialLifetimes.noMaximum": "No maximum",
@@ -881,7 +881,7 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "credentialLifetimes.kind.web_session_max_days": "ログイン",
   "credentialLifetimes.kind.personal_key_max_days": "個人 API キー",
   "credentialLifetimes.kind.agent_key_max_days": "エージェントキー",
-  "credentialLifetimes.kind.org_admin_key_max_days": "組織 API キー（未発行）",
+  "credentialLifetimes.kind.workspace_key_max_days": "組織 API キー（未発行）",
   "credentialLifetimes.days": "{days} 日",
   "credentialLifetimes.noMaximum": "最大有効期間なし",
   "credentialLifetimes.noMaximumWarning.session":

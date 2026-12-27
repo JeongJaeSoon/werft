@@ -191,7 +191,7 @@ async function judgeMove(
   if (UUID.test(teamId) && teamId !== before.teamId) {
     await lockTeamsForRule(tx, [teamId]);
   }
-  const manager = roleHolds(people[0]?.role, "agent.admin.manage");
+  const manager = roleHolds(people[0]?.role, "agent.managers.manage");
   const allowed = await managingTeamAllowed(
     tx,
     workspaceId,
@@ -339,12 +339,12 @@ async function previewMove(
       waiting_requests:
         (await parts.requests.count(tx, input.agentId)) +
         (await parts.addressRequests.count(tx, input.agentId)),
-      admins: {
-        users: admins.users.flatMap(({ through, ...user }) =>
-          through ? [] : [user],
-        ),
-        teams: admins.teams.filter(({ team_id }) => team_id !== move.to),
-      },
+      managers: admins.users.flatMap(({ through, ...user }) =>
+        through ? [] : [user],
+      ),
+      additional_teams: admins.teams.filter(
+        ({ team_id }) => team_id !== move.to,
+      ),
       api_keys: keys.map(({ lastUsedAt, ...key }) => ({
         ...key,
         last_used_at: lastUsedAt?.toISOString() ?? null,
@@ -371,8 +371,8 @@ async function cutAdmins(
   teamId: string,
   keep: ManagingTeamKeep,
 ) {
-  const users = kept(keep.admin_user_ids);
-  const teams = [...kept(keep.admin_team_ids)];
+  const users = kept(keep.manager_user_ids);
+  const teams = [...kept(keep.additional_team_ids)];
   const named = await namedAdmins(tx, agent, teamId);
   const goneUsers = named.users.filter(
     ({ user_id, through }) => through || !users.has(user_id),
@@ -648,7 +648,7 @@ async function reviewOf(
     changed_at: change.changedAt.toISOString(),
     cut,
     paused_routine_count: routines,
-    removed_admins: [
+    removed_managers: [
       ...people.flatMap(({ name }) => name ?? []),
       ...teamIds.map((id) => named(id).name),
     ],

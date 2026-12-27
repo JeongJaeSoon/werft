@@ -8,8 +8,8 @@ describe("password reset issue policy truth table", () => {
   test.each([
     ["owner", "target", null],
     ["owner", "actor", "self_protected"],
-    ["member", "target", "admin_required"],
-    ["member", "actor", "admin_required"],
+    ["member", "target", "owner_required"],
+    ["member", "actor", "owner_required"],
   ] as const)("%s → %s", (role, targetUserId, expected) => {
     expect(
       passwordResetIssueDenial({ userId: "actor", role }, targetUserId),

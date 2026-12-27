@@ -34,6 +34,7 @@ import { liveTeamsOf, rolesInTeams } from "./locked-relations.ts";
 import { lockPeople } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
 import {
+  agentRelationOf,
   agentRelationThrough,
   hasAgentRelation,
   liveMember,
@@ -188,12 +189,12 @@ async function listAdmins(
     users: people,
     teams: teams.map((team) => ({
       ...team,
-      memberNames: managersIn(team.teamId, "staffing"),
+      managerNames: managersIn(team.teamId, "staffing"),
     })),
     managingTeam: {
       teamId: managing.teamId,
       name: managing.name,
-      memberNames: managersIn(
+      managerNames: managersIn(
         managing.teamId,
         managing.holdsUnassigned ? "holding" : "staffing",
       ),
@@ -226,11 +227,11 @@ export async function actorMayManage(
     )
     .for("no key update");
   if (!agent) {
-    return roleHolds(me.role, "agent.admin.manage") ? "no_agent" : "no";
+    return roleHolds(me.role, "agent.managers.manage") ? "no_agent" : "no";
   }
   return (await holdsRight(tx, actor.workspaceId, actor.userId, {
     role: me.role,
-    action: "agent.admin.manage",
+    action: "agent.managers.manage",
     agentId,
   }))
     ? "yes"
@@ -287,6 +288,11 @@ async function heldAgent(
   return row?.holds === true ? { managed: row.managed } : null;
 }
 
+const CHANGE_OPERATION = {
+  user: { add: "add_agent_manager", remove: "remove_agent_manager" },
+  team: { add: "add_additional_team", remove: "remove_additional_team" },
+} as const;
+
 async function change(
   db: Database,
   input: Parameters<AgentAdminStore["add"]>[0],
@@ -316,7 +322,7 @@ async function change(
     if (held) {
       const rows = await adminRowKeys(tx, workspaceId, agentId);
       if (rows.length === 1 && rows[0] === `${subject.kind}:${subjectId}`) {
-        return { outcome: "last_admin" };
+        return { outcome: "last_manager" };
       }
     }
 
@@ -406,7 +412,7 @@ async function change(
     if (changed) {
       await writeSucceededReceipt(tx, actor.principal, {
         id: input.receiptId,
-        operation: add ? "add_agent_admin" : "remove_agent_admin",
+        operation: CHANGE_OPERATION[subject.kind][add ? "add" : "remove"],
         resource: { kind: "agent", id: agentId },
         workspaceId,
         result: { subject: { kind: subject.kind, id: subjectId } },
@@ -499,7 +505,7 @@ async function assignOwnerlessOnce(
           : [actor.userId, ...members],
       );
       const me = people.find((p) => p.userId === actor.userId);
-      if (!me?.live || !roleHolds(me.role, "agent.ownerless.manage")) {
+      if (!me?.live || !roleHolds(me.role, "agent.without_manager.assign")) {
         return { outcome: "actor_inactive" };
       }
       const [agent] = await tx
@@ -595,7 +601,7 @@ async function assignOwnerlessOnce(
       if (await ownerlessAgent(tx, agentId)) throw stillOwnerless.abort();
       await writeSucceededReceipt(tx, actor.principal, {
         id: input.receiptId,
-        operation: "assign_ownerless_agent_admin",
+        operation: "assign_agent_manager",
         resource: { kind: "agent", id: agentId },
         workspaceId,
         result: { subject: { kind: subject.kind, id: subjectId } },
@@ -714,8 +720,8 @@ async function listOwnerless(
         row.awaitingBudget,
       ),
       reason: row.hasRows
-        ? ("admins_inactive" as const)
-        : ("no_admin" as const),
+        ? ("managers_inactive" as const)
+        : ("no_manager" as const),
     })),
     count: rows[0]?.count ?? 0,
   };
@@ -743,7 +749,7 @@ export function createPostgresAgentAdminStore(db: Database): AgentAdminStore {
           noLiveManager.caught(error) ||
           KEEP_ONE.includes(String(constraint))
         ) {
-          return { outcome: "last_admin" as const };
+          return { outcome: "last_manager" as const };
         }
         throw error;
       }),
@@ -760,6 +766,12 @@ export function createPostgresAgentAdminStore(db: Database): AgentAdminStore {
           stopperName: emergencyStopperName,
           awaitingBudget: awaitingBudget(),
           ownerless: withoutManager(db),
+          relation: agentRelationOf(
+            db,
+            workspaceId,
+            userId.toLowerCase(),
+            agents.id,
+          ),
         })
         .from(agents)
         .where(
@@ -778,8 +790,8 @@ export function createPostgresAgentAdminStore(db: Database): AgentAdminStore {
         )
         .orderBy(desc(agents.createdAt), desc(agents.id))
         .limit(limit);
-      return rows.map((row) =>
-        agentOf(
+      return rows.map((row) => ({
+        agent: agentOf(
           row.agent,
           row.teamName,
           row.ownerless,
@@ -787,7 +799,8 @@ export function createPostgresAgentAdminStore(db: Database): AgentAdminStore {
           row.stopperName,
           row.awaitingBudget,
         ),
-      );
+        relation: row.relation,
+      }));
     },
   };
 }

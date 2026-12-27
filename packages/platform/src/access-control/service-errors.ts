@@ -76,7 +76,7 @@ export const ADMIN_TERMINATED = () =>
     "FORBIDDEN",
     "An admin terminated this session, so it cannot be resumed; start a new session to carry on",
     undefined,
-    { reason_code: "admin_terminated" },
+    { reason_code: "terminated" },
   );
 
 export const WORKSPACE_RECLAIMING = () =>
@@ -102,9 +102,9 @@ export const TEAM_NOT_ALLOWED = () =>
   );
 
 /** An agent of the holding team keeps at least one admin row, a person or a team. */
-export const LAST_AGENT_ADMIN = () =>
+export const LAST_AGENT_MANAGER = () =>
   new SessionServiceError(
-    "LAST_AGENT_ADMIN",
+    "LAST_AGENT_MANAGER",
     "This is the agent's last admin; add another person or team first",
   );
 
@@ -114,7 +114,7 @@ export const LAST_AGENT_ADMIN = () =>
  */
 export const MANAGING_TEAM_EMPTIED = (agentIds: readonly string[]) =>
   new SessionServiceError(
-    "LAST_AGENT_ADMIN",
+    "LAST_AGENT_MANAGER",
     "No active member would be left in the managing team of these agents; add one first",
     undefined,
     { agent_ids: [...agentIds] },
@@ -127,7 +127,7 @@ export const MANAGING_TEAM_EMPTIED = (agentIds: readonly string[]) =>
  */
 export const TEAM_WITHOUT_MANAGER = (agentIds: readonly string[]) =>
   new SessionServiceError(
-    "LAST_AGENT_ADMIN",
+    "LAST_AGENT_MANAGER",
     "Nobody manages that team; name a team manager first",
     undefined,
     { reason_code: "team_without_manager", agent_ids: [...agentIds] },
@@ -141,17 +141,17 @@ export const LAST_TEAM_MANAGER = () =>
   );
 
 /** A disabled person, a deleted team, or a team the naming found no active manager in. */
-export const ADMIN_SUBJECT_INACTIVE = (reason: AdminSubjectInactiveReason) =>
+export const MANAGER_SUBJECT_INACTIVE = (reason: AdminSubjectInactiveReason) =>
   new SessionServiceError(
-    "ADMIN_SUBJECT_INACTIVE",
+    "MANAGER_SUBJECT_INACTIVE",
     "That person is disabled, or nobody active manages that team",
     undefined,
     { reason_code: reason },
   );
 
-export const AGENT_NOT_OWNERLESS = () =>
+export const AGENT_HAS_MANAGER = () =>
   new SessionServiceError(
-    "AGENT_NOT_OWNERLESS",
+    "AGENT_HAS_MANAGER",
     "The agent is archived or someone administers it now",
   );
 

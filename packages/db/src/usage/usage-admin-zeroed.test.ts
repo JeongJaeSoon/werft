@@ -210,8 +210,8 @@ const summary = async (groupBy?: "agent" | "user") =>
   );
 
 const sessionFigures = async (sessionId: string) =>
-  (await sessionUsage(sessionId)).admin_zeroed;
-const summaryFigures = async () => (await summary()).admin_zeroed;
+  (await sessionUsage(sessionId)).unbilled;
+const summaryFigures = async () => (await summary()).unbilled;
 
 // One agent's conversation, and a settled call on it per connection: one
 // set to nothing (billing: none), one a relay inside the operator's network.
@@ -384,7 +384,7 @@ describe("usage gives the tokens of the calls the operator set to nothing apart"
   });
 });
 
-describe("admin_zeroed is a part of token_count", () => {
+describe("unbilled is a part of token_count", () => {
   test("the session, the summary and the summary by agent and by user each count no more than their token_count", async () => {
     // The trigger that adds a call's tokens to its session, off with the
     // other triggers here.
@@ -413,24 +413,22 @@ describe("admin_zeroed is a part of token_count", () => {
     const figures = Object.fromEntries(
       Object.entries(read).map(([name, r]) => [
         name,
-        { token_count: r.token_count, admin_zeroed: r.admin_zeroed },
+        { token_count: r.token_count, unbilled: r.unbilled },
       ]),
     );
     expect(figures).toEqual({
-      session: { token_count: 1_100_000, admin_zeroed: ONE_SONNET_CALL },
-      summary: { token_count: 2_200_000, admin_zeroed: ONE_SONNET_CALL },
-      byAgent: { token_count: 2_200_000, admin_zeroed: ONE_SONNET_CALL },
-      byUser: { token_count: 2_200_000, admin_zeroed: ONE_SONNET_CALL },
+      session: { token_count: 1_100_000, unbilled: ONE_SONNET_CALL },
+      summary: { token_count: 2_200_000, unbilled: ONE_SONNET_CALL },
+      byAgent: { token_count: 2_200_000, unbilled: ONE_SONNET_CALL },
+      byUser: { token_count: 2_200_000, unbilled: ONE_SONNET_CALL },
     });
     for (const r of Object.values(read)) {
-      expect(r.admin_zeroed?.token_count ?? 0).toBeLessThanOrEqual(
-        r.token_count,
-      );
+      expect(r.unbilled?.token_count ?? 0).toBeLessThanOrEqual(r.token_count);
     }
   });
 });
 
-describe("admin_zeroed of a summary is its own sessions'", () => {
+describe("unbilled of a summary is its own sessions'", () => {
   test("a person reads their own sessions' calls in their workspace, as unknown_price does, not another person's or another workspace's", async () => {
     const otherWorkspace = randomUUID();
     const [mine, theirs] = [randomUUID(), randomUUID()];

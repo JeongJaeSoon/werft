@@ -110,8 +110,8 @@ const detail: AgentRecord = {
     docker_policy: "repository" as const,
     dm_enabled: true,
     model_migration_failure: null,
-    ownerless: false,
-    ownerless_since: null,
+    without_manager: false,
+    without_manager_since: null,
     created_by: OWNER,
     created_at: AT,
     updated_at: AT,
@@ -137,11 +137,11 @@ function memoryStore(
     listUsable: async () => [],
     count: async () => ({
       all: 1,
-      administered: 0,
+      assigned: 0,
       active: 1,
       draft: 0,
       inactive: 0,
-      ownerless: 0,
+      without_manager: 0,
     }),
     summaries: async () => new Map(),
     get: async () => detail,
@@ -292,11 +292,11 @@ describe("agent service", () => {
         readers.push(reader);
         return {
           all: 0,
-          administered: 0,
+          assigned: 0,
           active: 0,
           draft: 0,
           inactive: 0,
-          ownerless: 0,
+          without_manager: 0,
         };
       },
     });
@@ -445,7 +445,7 @@ describe("agent service", () => {
       connection_id: null,
       settings_label: null,
       settings_model: null,
-      admins: [],
+      managers: [],
       needs_input_count: 0,
       running_count: 0,
       parked_wait_count: 0,
@@ -2113,7 +2113,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       create,
       answers("create", { outcome: "team_empty" }),
       error(
-        "LAST_AGENT_ADMIN",
+        "LAST_AGENT_MANAGER",
         "Nobody manages that team; name a team manager first",
         409,
         { reason_code: "team_without_manager", agent_ids: [] },

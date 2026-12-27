@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { apiName } from "../domain/api-name.ts";
 import {
   ENDING_ASKED_AS_VALUES,
   ENDING_CAUSE_VALUES,
@@ -189,7 +190,7 @@ export const endingNoticeItemSchema = z.object({
   session: z.object({ title: z.string().nullable() }).nullable(),
   // Null for an agent GET /v1/sessions does not name to the caller.
   agent_name: z.string().nullable(),
-  asked_as: z.enum(ENDING_ASKED_AS_VALUES),
+  asked_as: z.enum(ENDING_ASKED_AS_VALUES.map((stored) => apiName(stored))),
   // `wait_expired`: the session is still open; a request in it expired.
   cause: z.enum(ENDING_CAUSE_VALUES),
   ended_at: timestampSchema,

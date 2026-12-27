@@ -1400,7 +1400,7 @@ describe("deleting a hidden conversation after signing in again", () => {
   const begin = (id: string, session = sam.session) =>
     request("POST", START, { body: action(id), cookies: [session] });
   const byPassword = (id: string, current_password: string, who = pat) =>
-    request("POST", `/v1/admin/hidden-conversations/${id}/deletion`, {
+    request("POST", `/v1/workspace/hidden-conversations/${id}/deletion`, {
       body: { reason: "secret", session_count: 0, current_password },
       cookies: [who.session],
     });

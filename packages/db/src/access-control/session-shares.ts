@@ -497,7 +497,7 @@ export function sessionRelationIs(
     case "shared":
       // IS NOT TRUE: a session no person started compares NULL, not false.
       return sql`(${anyOf(sharedWith(viewer))} AND ${anyOf(startedBy(viewer))} IS NOT TRUE)`;
-    case "administered": {
+    case "assigned": {
       const userId = uuidOrNull(viewer.userId);
       if (userId === null) return sql`false`;
       // Qualified by hand: agent_releases has an id of its own.

@@ -20,7 +20,7 @@ export function parseGrantsCommand(argv: string[]): GrantsCommand {
   if (argv[0] === "revoke") {
     throw new Error(
       removedCommand(
-        "The session goes on. A workspace admin stops it with POST /v1/admin/sessions/{session_id}/execution-revocation.",
+        "The session goes on. A workspace admin stops it with POST /v1/workspace/sessions/{session_id}/execution-revocation.",
       ),
     );
   }

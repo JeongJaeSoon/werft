@@ -227,10 +227,10 @@ export const AUTHORIZATION_ACTION_VALUES = [
   "agent.emergency_stop",
   // Turning a stopped agent on again.
   "agent.emergency_resume",
-  "agent.admin.manage",
+  "agent.managers.manage",
   // The workspace's agents no one administers, and naming an admin of one:
   // the workspace's admins.
-  "agent.ownerless.manage",
+  "agent.without_manager.assign",
   // Who may use an agent: its scope and teams.
   "agent.usage.manage",
   // An agent's monthly budget limit and this month's account: read by the
@@ -262,7 +262,7 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // Reading a session outside its share, read-only and with a reason.
   "session.audit_read",
   // Every session's metadata, none of its content.
-  "session.admin_list",
+  "session.workspace_list",
   // One person's conversations and sessions an audit read can open, none of
   // their content. The primary owner's alone.
   "audit_target.list",
@@ -283,7 +283,7 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // and private channel aside: it stops the run and opens no content.
   "session.execution_revoke",
   // Closing a frozen session's open pull requests; it opens no content.
-  "session.admin_close_pull_requests",
+  "session.close_pull_requests",
   // A conversation's topics, threads, summary and turns.
   "conversation.view",
   // A new topic or a thread reply from the web, posted under the person.

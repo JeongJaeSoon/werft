@@ -197,7 +197,7 @@ const ADDED_SAID = {
 
 /** The same of the admins added, each with who added them. */
 function AdminsAdded(props: {
-  added: NonNullable<NonNullable<AuthMeResponse["user"]>["admins_added"]>;
+  added: NonNullable<NonNullable<AuthMeResponse["user"]>["owners_added"]>;
   when: (at: string) => string;
 }) {
   const { t, locale } = useI18n();
@@ -206,15 +206,15 @@ function AdminsAdded(props: {
   if (earlier.length === 0) {
     return t(ADDED_SAID[latest.via][0], {
       when: props.when(latest.at),
-      name: latest.admin_name,
+      name: latest.owner_name,
       by: latest.by_name ?? "",
     });
   }
   return t("shell.adminsAdded.many", {
     count: props.added.length,
     admins: new Intl.ListFormat(locale).format(
-      props.added.map(({ via, admin_name, by_name }) =>
-        t(ADDED_SAID[via][1], { name: admin_name, by: by_name ?? "" }),
+      props.added.map(({ via, owner_name, by_name }) =>
+        t(ADDED_SAID[via][1], { name: owner_name, by: by_name ?? "" }),
       ),
     ),
   });
@@ -393,7 +393,7 @@ export function InstallationNotices() {
     "werft.loginMethodsNoticeClosed",
     changes[0]?.at,
   );
-  const added = user?.admins_added ?? [];
+  const added = user?.owners_added ?? [];
   const closeAdded = useLoginNotice(
     "werft.adminsAddedNoticeClosed",
     added[0]?.at,

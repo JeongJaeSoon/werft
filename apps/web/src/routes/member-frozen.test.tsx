@@ -16,9 +16,9 @@ const MATE_ID = crypto.randomUUID();
 const SESSION = crypto.randomUUID();
 const ENDED_SESSION = crypto.randomUUID();
 const PAGE = `/members/${MATE_ID}/frozen`;
-const LIST = "GET /v1/admin/frozen-sessions";
-const END = `POST /v1/admin/sessions/${SESSION}/terminate`;
-const CLOSE = `POST /v1/admin/sessions/${SESSION}/pull-requests/close`;
+const LIST = "GET /v1/workspace/frozen-sessions";
+const END = `POST /v1/workspace/sessions/${SESSION}/terminate`;
+const CLOSE = `POST /v1/workspace/sessions/${SESSION}/pull-requests/close`;
 const PULL = { number: 7, url: "https://github.com/acme/app/pull/7" };
 
 const row = (

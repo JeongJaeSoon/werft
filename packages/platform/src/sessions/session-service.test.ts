@@ -309,7 +309,7 @@ const ADMIN_TERMINATED = error(
   "FORBIDDEN",
   "An admin terminated this session, so it cannot be resumed; start a new session to carry on",
   403,
-  { reason_code: "admin_terminated" },
+  { reason_code: "terminated" },
 );
 const ADMISSION: [string, string, string, number][] = [
   ["pausing", "SESSION_PAUSED", "Session is pausing", 409],
@@ -664,7 +664,7 @@ const ROWS: Row[] = [
   ["recover", { outcome: "emergency_stopped" }, EMERGENCY_STOPPED],
   workspaceStopped("recover"),
   agentDeleted("recover"),
-  ["recover", { outcome: "admin_terminated" }, ADMIN_TERMINATED],
+  ["recover", { outcome: "terminated" }, ADMIN_TERMINATED],
   [
     "recover",
     { outcome: "not_restore_failed", admissionState: "stopped" },
@@ -757,7 +757,7 @@ const ROWS: Row[] = [
   ["resume", { outcome: "pin_required" }, PIN_NO_RUN],
   ["resume", { outcome: "execution_revoked" }, REVOKED],
   ["resume", { outcome: "source_deleted" }, SESSION_SOURCE_DELETED],
-  ["resume", { outcome: "admin_terminated" }, ADMIN_TERMINATED],
+  ["resume", { outcome: "terminated" }, ADMIN_TERMINATED],
   [
     "resume",
     { outcome: "pending_requests_open", waitingFor: 2 },

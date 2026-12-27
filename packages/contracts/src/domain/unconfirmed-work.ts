@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { UserLocale } from "../access-control/auth.ts";
+import type { ApiName } from "./api-name.ts";
 
 /**
  * Work a session was doing outside Werft as it ended, whose result nobody
@@ -49,7 +50,7 @@ export type EndingCause = (typeof ENDING_CAUSE_VALUES)[number];
 
 type EndingNotice = {
   cause: EndingCause;
-  as: EndingAskedAs;
+  as: EndingAskedAs | ApiName<EndingAskedAs>;
   agentName: string;
   /** Null when its reader cannot see the session now; its title may be none. */
   session: { title: string | null } | null;

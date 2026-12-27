@@ -24,7 +24,7 @@ export type Team = {
 export type TeamLead = { userId: string; displayName: string | null };
 
 /** A team as the list reads it: its active leads, earliest added first. */
-export type TeamListItem = Team & { leads: TeamLead[] };
+export type TeamListItem = Team & { managers: TeamLead[] };
 
 export type TeamMember = {
   userId: string;

@@ -55,7 +55,7 @@ const method = (
 const added = (
   { facts }: Extract<MemberNotice, { kind: "admin_added" }>,
   words: Record<typeof facts.via, (name: string, by: string | null) => string>,
-) => words[facts.via](facts.admin_name, facts.by_name);
+) => words[facts.via](facts.owner_name, facts.by_name);
 
 // Product copy. An admin who revoked a key is only "an admin", and why is
 // left to the console: the reason is free text somebody typed.

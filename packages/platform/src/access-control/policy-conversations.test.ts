@@ -545,12 +545,12 @@ describe("task.spawn", () => {
     ).toMatchObject({ outcome: "allow" });
     expect(
       await decide(member, "task.spawn", PUBLIC, { permissions }),
-    ).toMatchObject({ outcome: "deny", reason_code: "restricted_by_admin" });
+    ).toMatchObject({ outcome: "deny", reason_code: "restricted_by_policy" });
     expect(
       await slackDecide(slackSubject("member", PUBLIC), "task.spawn", PUBLIC, {
         permissions,
       }),
-    ).toMatchObject({ outcome: "deny", reason_code: "restricted_by_admin" });
+    ).toMatchObject({ outcome: "deny", reason_code: "restricted_by_policy" });
   });
 });
 

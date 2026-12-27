@@ -244,7 +244,7 @@ async function setAccess(
             return { outcome: "unchanged", member: memberRecord(target) };
           case "self_protected":
           case "account_disabled":
-          case "last_admin":
+          case "last_owner":
             return { outcome: verdict.reason };
           default:
             throw new Error(`no ${verdict.reason} for a membership's access`);
@@ -264,7 +264,7 @@ async function setAccess(
         isWorkspaceManager(target.role) &&
         otherLiveAdmins.length === 0
       ) {
-        return { outcome: "last_admin" };
+        return { outcome: "last_owner" };
       }
     } else {
       // As memberVerdict says for a membership: it would end this session.
@@ -375,7 +375,7 @@ async function setAccess(
             revoked_linked_accounts: effects.revokedLinkedAccounts,
             sessions_frozen: effects.sessionsFrozen,
             turns_stopped: effects.turnsStopped,
-            agents_left_without_admin: effects.agentsLeftWithoutAdmin.map(
+            agents_left_without_manager: effects.agentsLeftWithoutAdmin.map(
               (agent) => agent.id,
             ),
           }
@@ -403,7 +403,7 @@ export function createPostgresMemberStore(
     // commit is the same rule for any write that got past it.
     setAccess: (input) =>
       setAccess(db, input, surface, onAccessCut).catch((error: unknown) => {
-        if (leftWithoutAdmin(error)) return { outcome: "last_admin" as const };
+        if (leftWithoutAdmin(error)) return { outcome: "last_owner" as const };
         throw error;
       }),
 

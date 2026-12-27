@@ -667,7 +667,7 @@ const takings: Record<string, () => Promise<Taking>> = {
           receiptId: randomUUID(),
           agentId,
           teamId,
-          keep: { admin_user_ids: [idOf(named)] },
+          keep: { manager_user_ids: [idOf(named)] },
         });
         expect(set.outcome).toBe("set");
       },

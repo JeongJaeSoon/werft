@@ -1326,7 +1326,7 @@ describe("설정 탭의 개인 대화 설정", () => {
 
   test("someone who does not manage the agent reads the setting but gets no switch", async () => {
     const { api } = renderAt(TAB, {
-      ...agentServer().routes,
+      ...agentServer({ actions: [] }).routes,
       "GET /v1/auth/me": () => json(200, me(undefined, "member")),
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
       [`GET ${TURNS}`]: () =>

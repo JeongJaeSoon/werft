@@ -69,7 +69,7 @@ export function createConversationRolloutAdmin(
     refused(
       "FORBIDDEN",
       "Only a workspace admin changes the agent's conversation switch",
-      "workspace_admin_required",
+      "owner_required",
     );
 
   return {

@@ -313,7 +313,7 @@ describe("the route template", () => {
             });
             router.get("/agents/counts", (context) => context.json({}));
             router.get("/agents/:id", (context) => context.json({}));
-            router.get("/agents/:id/admins", (context) => context.json({}));
+            router.get("/agents/:id/managers", (context) => context.json({}));
             router.post("/sessions", (context) => context.json({}));
           },
         });
@@ -322,21 +322,21 @@ describe("the route template", () => {
         const asks: [string, string, RequestInit, number, string][] = [
           [
             "refused",
-            `/agents/${AGENT}/admins`,
+            `/agents/${AGENT}/managers`,
             PERSON,
             404,
-            "/agents/:id/admins",
+            "/agents/:id/managers",
           ],
           ["refused itself", `/agents/${AGENT}`, PERSON, 404, "/agents/:id"],
           [
             "served",
-            `/agents/${other}/admins`,
+            `/agents/${other}/managers`,
             PERSON,
             200,
-            "/agents/:id/admins",
+            "/agents/:id/managers",
           ],
           ["served first", "/agents/counts", PERSON, 200, "/agents/counts"],
-          ["401", `/agents/${other}/admins`, {}, 401, "/agents/:id/admins"],
+          ["401", `/agents/${other}/managers`, {}, 401, "/agents/:id/managers"],
           ["401, no `:id`", "/agents/counts", {}, 401, "/agents/counts"],
           [
             "413",
@@ -356,7 +356,7 @@ describe("the route template", () => {
           ],
           [
             "no such method",
-            `/agents/${other}/admins`,
+            `/agents/${other}/managers`,
             { ...PERSON, method: "DELETE" },
             404,
             "/agents/:id/*",

@@ -190,7 +190,7 @@ describe("credential lifetime routes", () => {
         personal_key_max_days: 365,
         agent_key_max_days: null,
         operator_key_max_days: null,
-        org_admin_key_max_days: 1,
+        workspace_key_max_days: 1,
       },
     ]) {
       const asked: unknown[] = [];
@@ -217,7 +217,7 @@ describe("credential lifetime routes", () => {
   for (const invalid of [
     {},
     // The key that calls the admin API on no person's behalf always ends.
-    { org_admin_key_max_days: null },
+    { workspace_key_max_days: null },
     { web_session_max_days: 0 },
     { agent_key_max_days: 366 },
     { personal_key_max_days: 1.5 },

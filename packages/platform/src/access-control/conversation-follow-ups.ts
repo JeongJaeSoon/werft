@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   type AgentId,
+  apiName,
   type SessionId,
   slackMessageUrl,
   type UserId,
@@ -62,7 +63,7 @@ function itemOf(row: FollowUpListed): FollowUpItem {
   return {
     id: row.id,
     state: row.state,
-    end_reason: row.endReason,
+    end_reason: row.endReason && apiName(row.endReason),
     due_at: iso(row.dueAt),
     created_at: iso(row.createdAt),
     ended_at: row.endedAt === null ? null : iso(row.endedAt),

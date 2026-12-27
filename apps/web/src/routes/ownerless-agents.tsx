@@ -7,9 +7,8 @@ import {
 import { Link } from "@tanstack/react-router";
 import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
 import type {
-  AgentAdminKind,
-  AssignOwnerlessAgentAdminResponse,
-  ListOwnerlessAgentsResponse,
+  AssignAgentManagerResponse,
+  ListAgentsWithoutManagerResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
@@ -48,7 +47,7 @@ import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { AgentTabs } from "./agents.tsx";
 
-type Agent = ListOwnerlessAgentsResponse["items"][number]["agent"];
+type Agent = ListAgentsWithoutManagerResponse["items"][number]["agent"];
 
 const ownerlessKey = (client: Parameters<typeof scopedKey>[0]) =>
   scopedKey(client, "ownerless-agents");
@@ -56,14 +55,14 @@ const ownerlessKey = (client: Parameters<typeof scopedKey>[0]) =>
 /** The agents page's second tab: the agents no one administers, and naming an admin. */
 export function OwnerlessAgentsScreen() {
   const { t } = useI18n();
-  if (!useHasPermission("agent.ownerless.manage")) {
+  if (!useHasPermission("agent.without_manager.assign")) {
     return <StatusScreen kind="not-found" />;
   }
   return (
     <ToastProvider dismissLabel={t("common.dismiss")}>
       <Page
         title={t("agents.title")}
-        description={t("ownerlessAgents.description")}
+        description={t("agentsWithoutManager.description")}
       >
         <AgentTabs current="/agents/ownerless" />
         <OwnerlessAgents />
@@ -80,8 +79,8 @@ function OwnerlessAgents() {
     queryKey: ownerlessKey(client),
     queryFn: () =>
       unwrap(
-        client.GET("/v1/ownerless-agents"),
-      ) as Promise<ListOwnerlessAgentsResponse>,
+        client.GET("/v1/agents-without-manager"),
+      ) as Promise<ListAgentsWithoutManagerResponse>,
     retry: false,
   });
 
@@ -95,8 +94,8 @@ function OwnerlessAgents() {
   if (items.length === 0) {
     return (
       <EmptyState
-        title={t("ownerlessAgents.empty")}
-        description={t("ownerlessAgents.emptyHint")}
+        title={t("agentsWithoutManager.empty")}
+        description={t("agentsWithoutManager.emptyHint")}
       />
     );
   }
@@ -104,7 +103,7 @@ function OwnerlessAgents() {
     <div className="flex flex-col gap-4">
       <RowList
         variant="joined"
-        aria-label={t("ownerlessAgents.title")}
+        aria-label={t("agentsWithoutManager.title")}
         // The settings layout zeroes the row inset; a framed list needs it.
         className="[--werft-row-padding-x:var(--werft-space-4)]"
       >
@@ -121,31 +120,31 @@ function OwnerlessAgents() {
             badge={
               <Badge variant="amber">
                 {t(
-                  reason === "no_admin"
-                    ? "ownerlessAgents.reason.no_admin"
-                    : "ownerlessAgents.reason.admins_inactive",
+                  reason === "no_manager"
+                    ? "agentsWithoutManager.reason.no_manager"
+                    : "agentsWithoutManager.reason.managers_inactive",
                 )}
               </Badge>
             }
             description={`${agent.slug} · ${
               // A later reconciler pass marks it; until then there is no date.
-              agent.ownerless_since
-                ? t("ownerlessAgents.since", {
-                    at: formatTimestamp(agent.ownerless_since, locale),
+              agent.without_manager_since
+                ? t("agentsWithoutManager.since", {
+                    at: formatTimestamp(agent.without_manager_since, locale),
                   })
-                : t("ownerlessAgents.sinceUnknown")
+                : t("agentsWithoutManager.sinceUnknown")
             }`}
             actions={
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                aria-label={t("ownerlessAgents.assignFor", {
+                aria-label={t("agentsWithoutManager.assignFor", {
                   name: agent.name,
                 })}
                 onClick={() => setAssigning(agent)}
               >
-                {t("ownerlessAgents.assign")}
+                {t("agentsWithoutManager.assign")}
               </Button>
             }
           />
@@ -153,7 +152,7 @@ function OwnerlessAgents() {
       </RowList>
       {count > items.length ? (
         <Text variant="meta">
-          {t("ownerlessAgents.truncated", { shown: items.length, count })}
+          {t("agentsWithoutManager.truncated", { shown: items.length, count })}
         </Text>
       ) : null}
       <AssignDialog agent={assigning} onClose={() => setAssigning(null)} />
@@ -161,7 +160,8 @@ function OwnerlessAgents() {
   );
 }
 
-type Pick = { kind: AgentAdminKind; id: string; name: string };
+type AdminKind = "users" | "teams";
+type Pick = { kind: AdminKind; id: string; name: string };
 
 function AssignDialog({
   agent,
@@ -202,39 +202,42 @@ function AssignDialog({
       queryClient.invalidateQueries({ queryKey: queryKeysOf(client).agents }),
     ]);
 
-  const assign = useMutation<AssignOwnerlessAgentAdminResponse, ApiError, Pick>(
-    {
-      mutationFn: ({ kind, id }) =>
-        unwrap(
-          client.POST("/v1/ownerless-agents/{id}/admins", {
-            params: { path: { id: agent?.id ?? "" } },
-            body: kind === "users" ? { user_id: id } : { team_id: id },
-          }),
-        ),
-      onMutate: () => setError(null),
-      onSuccess: async (_result, { name }) => {
-        notify(
-          t("ownerlessAgents.assigned", { agent: agent?.name ?? "", name }),
-        );
+  const assign = useMutation<AssignAgentManagerResponse, ApiError, Pick>({
+    mutationFn: ({ kind, id }) =>
+      unwrap(
+        client.POST("/v1/agents-without-manager/{id}/assignment", {
+          params: { path: { id: agent?.id ?? "" } },
+          body: kind === "users" ? { user_id: id } : { team_id: id },
+        }),
+      ),
+    onMutate: () => setError(null),
+    onSuccess: async (_result, { name }) => {
+      notify(
+        t("agentsWithoutManager.assigned", { agent: agent?.name ?? "", name }),
+      );
+      reset();
+      onClose();
+      await refresh();
+    },
+    onError: (failure) => {
+      const text = refusalText(
+        t,
+        failure,
+        "agent.without_manager.assign",
+        role,
+      );
+      if (isApiError(failure, "AGENT_HAS_MANAGER")) {
+        // Someone else named an admin meanwhile. The fresh list drops the
+        // row and the dialog with it, so the notice goes where it stays.
+        notify(text, { tone: "error" });
         reset();
         onClose();
-        await refresh();
-      },
-      onError: (failure) => {
-        const text = refusalText(t, failure, "agent.ownerless.manage", role);
-        if (isApiError(failure, "AGENT_NOT_OWNERLESS")) {
-          // Someone else named an admin meanwhile. The fresh list drops the
-          // row and the dialog with it, so the notice goes where it stays.
-          notify(text, { tone: "error" });
-          reset();
-          onClose();
-          void refresh();
-          return;
-        }
-        setError(text);
-      },
+        void refresh();
+        return;
+      }
+      setError(text);
     },
-  );
+  });
 
   const people =
     members.data?.pages
@@ -279,10 +282,10 @@ function AssignDialog({
         <form className="flex flex-col gap-4" onSubmit={submit}>
           <DialogHeader>
             <DialogTitle>
-              {t("ownerlessAgents.assignFor", { name: agent?.name ?? "" })}
+              {t("agentsWithoutManager.assignFor", { name: agent?.name ?? "" })}
             </DialogTitle>
             <DialogDescription>
-              {t("ownerlessAgents.assignDescription")}
+              {t("agentsWithoutManager.assignDescription")}
             </DialogDescription>
           </DialogHeader>
           {error === null ? null : (
@@ -309,7 +312,7 @@ function AssignDialog({
                 if (teams.hasNextPage) void teams.fetchNextPage();
               }}
               onValueChange={(value, option) => {
-                const [kind, id] = value.split(":") as [AgentAdminKind, string];
+                const [kind, id] = value.split(":") as [AdminKind, string];
                 setPicked({ kind, id, name: option.label });
               }}
               placeholder={t("agentAdmins.pickPlaceholder")}
@@ -342,8 +345,8 @@ function AssignDialog({
               aria-disabled={picked === null || assign.isPending || undefined}
             >
               {assign.isPending
-                ? t("ownerlessAgents.assigning")
-                : t("ownerlessAgents.assign")}
+                ? t("agentsWithoutManager.assigning")
+                : t("agentsWithoutManager.assign")}
             </Button>
           </DialogFooter>
         </form>

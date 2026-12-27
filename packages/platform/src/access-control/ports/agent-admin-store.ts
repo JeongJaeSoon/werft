@@ -1,7 +1,7 @@
 import type {
   AdminSubjectInactiveReason,
   Agent,
-  OwnerlessReason,
+  WithoutManagerReason,
 } from "@werft-ai/contracts";
 import type { TeamActor } from "./team-store.ts";
 
@@ -19,7 +19,7 @@ export type AgentAdmins = {
     teamId: string;
     name: string;
     /** Its active managers' display names, never anything else of them. */
-    memberNames: (string | null)[];
+    managerNames: (string | null)[];
     createdBy: string | null;
     createdAt: Date;
   }[];
@@ -27,14 +27,14 @@ export type AgentAdmins = {
   managingTeam: {
     teamId: string;
     name: string;
-    memberNames: (string | null)[];
+    managerNames: (string | null)[];
   };
 };
 
 /**
  * `subject_not_found`: no live member or live team by that id in the agent's
  * workspace. `unchanged`: already an admin (add) or already not (remove).
- * `last_admin`: the removal would leave an agent of the holding team with no
+ * `last_manager`: the removal would leave an agent of the holding team with no
  * admin row; any other agent's admins are its managing team's members.
  */
 export type AgentAdminChangeResult =
@@ -48,7 +48,7 @@ export type AgentAdminChangeResult =
         | "team_not_allowed"
         /** The holding team of migration 0243, which is added to no agent. */
         | "team_holding"
-        | "last_admin";
+        | "last_manager";
     };
 
 /**
@@ -92,15 +92,15 @@ export interface AgentAdminStore {
     subject: AgentAdminSubject;
   }): Promise<AgentAdminChangeResult>;
   /**
-   * The workspace's agents no one live administers now (`ownerless`),
-   * earliest `ownerless_since` first and those not yet marked last, at most
+   * The workspace's agents no one live administers now (`without_manager`),
+   * earliest `without_manager_since` first and those not yet marked last, at most
    * `limit`, and how many there are.
    */
   listOwnerless(
     workspaceId: string,
     limit: number,
   ): Promise<{
-    items: { agent: Agent; reason: OwnerlessReason }[];
+    items: { agent: Agent; reason: WithoutManagerReason }[];
     count: number;
   }>;
   /**
@@ -114,10 +114,10 @@ export interface AgentAdminStore {
     agentId: string;
     subject: AgentAdminSubject;
   }): Promise<AssignOwnerlessResult>;
-  /** The agents this person administers, directly or through a team. */
+  /** The agents this person manages or whose managing team they are in. */
   listAdministered(
     workspaceId: string,
     userId: string,
     limit: number,
-  ): Promise<Agent[]>;
+  ): Promise<{ agent: Agent; relation: string | null }[]>;
 }

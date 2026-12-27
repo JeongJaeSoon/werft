@@ -57,10 +57,10 @@ import {
 import { CircleAlert, Clock, InfinityIcon, Plus } from "lucide-react";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import {
-  administeredAgentsQuery,
   agentPagesQuery,
   agentSummariesQuery,
   apiKeysQuery,
+  assignedAgentsQuery,
   queryKeysOf,
 } from "../api/queries.ts";
 import {
@@ -271,7 +271,7 @@ function useAdministeredAgents() {
   const { client } = useWerft();
   const everywhere = useHasPermission("api_key.manage");
   return useQuery({
-    ...administeredAgentsQuery(client),
+    ...assignedAgentsQuery(client),
     enabled: !everywhere,
   });
 }
@@ -638,14 +638,14 @@ function KeyList({
                           </Badge>
                         ) : null}
                       </span>
-                      {key.admin_revocation ? (
+                      {key.revoked_by_other ? (
                         <Text
                           as="span"
                           variant="meta"
                           className="whitespace-pre-wrap wrap-anywhere"
                         >
                           {t("apiKeys.revokedByAdmin", {
-                            reason: key.admin_revocation.reason,
+                            reason: key.revoked_by_other.reason,
                           })}
                         </Text>
                       ) : null}

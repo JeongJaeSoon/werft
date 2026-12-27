@@ -66,7 +66,7 @@ function app(cleanups: Partial<SessionCleanupAdminService>) {
   });
 }
 
-describe("GET /v1/admin/session-cleanups", () => {
+describe("GET /v1/workspace/session-cleanups", () => {
   test("answers the list asked for, put-off sessions included", async () => {
     const asked: ListSessionCleanupsQuery[] = [];
     const response = await app({
@@ -74,7 +74,7 @@ describe("GET /v1/admin/session-cleanups", () => {
         asked.push(query);
         return PAGE;
       },
-    }).request("/v1/admin/session-cleanups?state=deferred&limit=10", {
+    }).request("/v1/workspace/session-cleanups?state=deferred&limit=10", {
       headers: owner,
     });
     expect(response.status).toBe(200);
@@ -87,22 +87,25 @@ describe("GET /v1/admin/session-cleanups", () => {
   test("refuses a list it does not have, and a caller who is no admin", async () => {
     const api = app({ list: async () => PAGE });
     for (const query of ["", "?state=purged", "?state=deleted&limit=0"]) {
-      const response = await api.request(`/v1/admin/session-cleanups${query}`, {
-        headers: owner,
-      });
+      const response = await api.request(
+        `/v1/workspace/session-cleanups${query}`,
+        {
+          headers: owner,
+        },
+      );
       expect(response.status, query).toBe(400);
     }
     const forbidden = await app({ list: refused("FORBIDDEN") }).request(
-      "/v1/admin/session-cleanups?state=notified",
+      "/v1/workspace/session-cleanups?state=notified",
       { headers: owner },
     );
     expect(forbidden.status).toBe(403);
   });
 });
 
-describe("POST /v1/admin/session-cleanups/{session_id}/restore", () => {
+describe("POST /v1/workspace/session-cleanups/{session_id}/restore", () => {
   const restore = (api: ReturnType<typeof app>, id: string = SESSION) =>
-    api.request(`/v1/admin/session-cleanups/${id}/restore`, {
+    api.request(`/v1/workspace/session-cleanups/${id}/restore`, {
       method: "POST",
       headers: owner,
     });

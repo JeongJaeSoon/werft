@@ -166,8 +166,8 @@ const ACTION_RESOURCE_KINDS: Record<
   "agent.manage": new Set(["workspace", "agent"]),
   "agent.emergency_stop": new Set(["agent"]),
   "agent.emergency_resume": new Set(["agent"]),
-  "agent.admin.manage": new Set(["agent"]),
-  "agent.ownerless.manage": new Set(["workspace"]),
+  "agent.managers.manage": new Set(["agent"]),
+  "agent.without_manager.assign": new Set(["workspace"]),
   "agent.usage.manage": new Set(["agent"]),
   "agent.budget_read": new Set(["agent", "workspace"]),
   // On the workspace: a budget given with a new agent.
@@ -187,7 +187,7 @@ const ACTION_RESOURCE_KINDS: Record<
   "session.share": new Set(["session"]),
   "session.rename": new Set(["session"]),
   "session.audit_read": new Set(["session", "conversation"]),
-  "session.admin_list": new Set(["workspace"]),
+  "session.workspace_list": new Set(["workspace"]),
   "audit_target.list": new Set(["user"]),
   "audit_slack_text.manage": new Set(["workspace"]),
   "session.cleanup_restore": new Set(["workspace"]),
@@ -195,7 +195,7 @@ const ACTION_RESOURCE_KINDS: Record<
   "conversation.hide_request": new Set(["workspace"]),
   "conversation.delete": new Set(["workspace"]),
   "session.execution_revoke": new Set(["workspace"]),
-  "session.admin_close_pull_requests": new Set(["session"]),
+  "session.close_pull_requests": new Set(["session"]),
   "conversation.view": new Set(["conversation"]),
   "conversation.post": new Set(["conversation"]),
   "task.spawn": new Set(["conversation"]),
@@ -236,7 +236,7 @@ export const AUTHORIZATION_OUTCOME_VALUES = [
 ] as const;
 export const authorizationOutcomeSchema = z.enum(AUTHORIZATION_OUTCOME_VALUES);
 
-export const RESTRICTED_BY_ADMIN_REASON = "restricted_by_admin";
+export const RESTRICTED_BY_ADMIN_REASON = "restricted_by_policy";
 export const AUTHORIZATION_REASON_VALUES = [
   "ok",
   "not_found",
@@ -292,10 +292,12 @@ export const AUTHORIZATION_REASON_VALUES = [
   "conversation_hidden",
   // A member rule the store decides under its row locks, after the role
   // allowed the act: nobody turns off or demotes themselves; the last live
-  // admin stays; so do the primary owner, and whoever alone signs in with a
+  // owner stays; so do the primary owner, and whoever alone signs in with a
   // password while that is closed; a key holds no scope its issuer lacks.
-  // `emergency_admin` is what the rows of earlier releases call the latter.
+  // `last_admin` and `emergency_admin` are what the rows of earlier releases
+  // call `last_owner` and `emergency_login`.
   "self_protected",
+  "last_owner",
   "last_admin",
   "emergency_admin",
   "emergency_login",

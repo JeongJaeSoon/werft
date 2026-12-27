@@ -770,7 +770,7 @@ integration("invite store on PostgreSQL", () => {
     const rows = new Map(
       (await store.listMembers(ws, { limit: 100 })).items.map((row) => [
         row.userId,
-        row.administeredAgents,
+        row.assignedAgents,
       ]),
     );
     expect(rows.get(direct)).toEqual([

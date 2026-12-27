@@ -119,7 +119,7 @@ Another admin can revoke the primary owner's key too. Only a signed-in admin can
 | --- | --- |
 | `403 FORBIDDEN` | A `member` called an admin-only action |
 | `403 SELF_PROTECTED` | Attempted to change your own role or disable yourself |
-| `409 LAST_ADMIN` | Attempted to demote or disable the only `admin` (promote another admin first) |
+| `409 LAST_OWNER` | Attempted to demote or disable the only `admin` (promote another admin first) |
 | `409 ACCOUNT_DISABLED` | Attempted to change role or re-enable a suspended account |
 | `409 MEMBER_DISABLED` | Attempted to change the role of a disabled member (re-enable first) |
 
@@ -145,7 +145,7 @@ Deleting a team archives it (`404` thereafter) and immediately removes its team-
 | --- | --- |
 | `409 ALREADY_EXISTS` | An active team with that name already exists |
 | `409 MEMBER_DISABLED` | Attempted to remove or change the team role of a disabled member |
-| `409 LAST_AGENT_ADMIN` | Attempted to remove the last active member of a live agent's responsible team (`details.agent_ids`) |
+| `409 LAST_AGENT_MANAGER` | Attempted to remove the last active member of a live agent's responsible team (`details.agent_ids`) |
 | `409 TEAM_MANAGES_AGENTS` | Attempted to delete a team that is a live agent's responsible team (`details.agent_ids`; reassign first) |
 
 ## Your name and photo

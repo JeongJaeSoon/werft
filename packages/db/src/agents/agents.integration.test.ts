@@ -474,7 +474,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     ).toEqual([fourth, first]);
   });
 
-  test("counts are the list read to its end and the agents the caller administers now, as /v1/administered-agents lists them", async () => {
+  test("counts are the list read to its end and the agents the caller administers now, as /v1/assigned-agents lists them", async () => {
     const workspaceId = await workspace();
     const owner = await person(workspaceId, "owner");
     const userId = owner.actor?.userId ?? "";
@@ -525,11 +525,11 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     expect(await agentsService.countAgents(owner)).toEqual({
       counts: {
         all: 6,
-        administered: 2,
+        assigned: 2,
         active: 0,
         draft: 6,
         inactive: 0,
-        ownerless: 4,
+        without_manager: 4,
         slack_installed: 0,
         awaiting_budget: 0,
       },
@@ -541,18 +541,21 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     expect(await agentsService.countAgents(owner)).toEqual({
       counts: {
         all: 6,
-        administered: 2,
+        assigned: 2,
         active: 0,
         draft: 5,
         inactive: 1,
-        ownerless: 3,
+        without_manager: 3,
         slack_installed: 0,
         awaiting_budget: 0,
       },
     });
     expect(
       (
-        await agentsService.listAgents(owner, { limit: 50, ownerless: "true" })
+        await agentsService.listAgents(owner, {
+          limit: 50,
+          without_manager: "true",
+        })
       ).items
         .map((agent) => agent.id)
         .sort(),
@@ -567,7 +570,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       200,
     );
     // Created at the same moment: newest first falls back to id, descending.
-    expect(listed.map((agent) => agent.id)).toEqual(
+    expect(listed.map(({ agent }) => agent.id)).toEqual(
       [direct ?? "", viaTeam ?? ""].sort().reverse(),
     );
 
@@ -583,11 +586,11 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       await createPostgresAgentStore(db).count(workspaceId, { userId }),
     ).toEqual({
       all: 0,
-      administered: 0,
+      assigned: 0,
       active: 0,
       draft: 0,
       inactive: 0,
-      ownerless: 0,
+      without_manager: 0,
       slack_installed: 0,
       awaiting_budget: 0,
     });
@@ -597,11 +600,11 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     expect(await agentsService.countAgents(member)).toEqual({
       counts: {
         all: 0,
-        administered: 0,
+        assigned: 0,
         active: 0,
         draft: 0,
         inactive: 0,
-        ownerless: 0,
+        without_manager: 0,
         slack_installed: 0,
         awaiting_budget: 0,
       },
@@ -727,7 +730,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         settings_label: null,
         settings_model: null,
         draft_model: cardWith(longest).model,
-        admins: ["owner", "재무팀"],
+        managers: ["owner", "재무팀"],
         needs_input_count: 0,
         running_count: 0,
         parked_wait_count: 0,
@@ -750,7 +753,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         settings_model: release.settings.runtime_config_snapshot
           .model as string,
         draft_model: null,
-        admins: ["owner"],
+        managers: ["owner"],
         needs_input_count: 0,
         running_count: 0,
         parked_wait_count: 0,

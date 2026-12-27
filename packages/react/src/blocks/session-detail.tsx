@@ -1205,7 +1205,7 @@ function Cost({
   const estimatedCalls = cost.estimated_call_count ?? 0;
   const { usd, count, tokens } = OPERATIONS_MESSAGES[locale].format;
   // Calls an admin set to cost nothing; an older API leaves it out.
-  const zeroed = usage.admin_zeroed;
+  const zeroed = usage.unbilled;
   const amount = (
     <span className="tabular-nums">
       {cost.kind === "unmetered"

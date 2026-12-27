@@ -6,6 +6,7 @@ import { en } from "../i18n/en.ts";
 import { LOCALES } from "../i18n/i18n.tsx";
 import { ja } from "../i18n/ja.ts";
 import { ko } from "../i18n/ko.ts";
+import { assignedAgents } from "../test-support/agent-admins.ts";
 import {
   coAdminMe,
   EMPTY_ACCOUNT,
@@ -356,7 +357,7 @@ describe("who each settings screen opens for", () => {
     ...self,
     permissions: [
       ...self.permissions,
-      "session.admin_list",
+      "session.workspace_list",
       "session.cleanup_restore",
       "conversation.hide",
     ],
@@ -399,7 +400,7 @@ describe("who each settings screen opens for", () => {
       for (const [path] of screens) {
         renderAt(path, {
           "GET /v1/auth/me": () => json(200, self),
-          "GET /v1/administered-agents": () => json(200, { items: agents }),
+          "GET /v1/assigned-agents": () => assignedAgents(agents),
         });
         const refusal = () =>
           document
@@ -447,7 +448,7 @@ describe("the addresses screens had before", () => {
     "GET /v1/auth/me": () =>
       json(200, {
         ...me(),
-        permissions: [...me().permissions, "session.admin_list"],
+        permissions: [...me().permissions, "session.workspace_list"],
       }),
   };
 

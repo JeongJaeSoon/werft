@@ -5,6 +5,7 @@ import {
   type AuthorizationResource,
   RESTRICTED_BY_ADMIN_REASON,
 } from "@werft-ai/contracts";
+import { actionsHeld } from "./action-rules.ts";
 import { type AuthorizationPolicy, type Caller, scopeOf } from "./policy.ts";
 import type { UnrecordedAllow } from "./ports/decision-log.ts";
 import type { ActingManager } from "./ports/identity-store.ts";
@@ -65,6 +66,16 @@ export async function wouldAllow(
     .catch(refusedUnlessUndecided);
   return decision?.outcome === "allow";
 }
+
+const roleOf = ({ subject: { principal } }: Caller) =>
+  principal?.kind === "user" ? principal.role : "";
+
+/** What the caller may do to an agent or a team they are `relation` to. */
+export const actionsOf = (
+  caller: Caller,
+  kind: "agent" | "team",
+  relation: string | null,
+) => actionsHeld(kind, roleOf(caller), relation);
 
 /**
  * Whether the caller, whom `action` lets read an agent's records, reads only

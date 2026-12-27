@@ -515,7 +515,7 @@ async function changeMemberRole(
         isWorkspaceManager(row.role) && live(row) && row.userId !== userId,
     );
     if (isWorkspaceManager(target.role) && otherLiveAdmins.length === 0) {
-      return { outcome: "last_admin" };
+      return { outcome: "last_owner" };
     }
     // They are an admin and the role differs, so this would demote them.
     if (await isPrimaryOwner(tx, userId, actor.workspaceId)) {
@@ -551,11 +551,11 @@ async function changeMemberRole(
   });
 }
 
-type AdministeredAgent = MemberRowRecord["administeredAgents"][number];
+type AdministeredAgent = MemberRowRecord["assignedAgents"][number];
 
 // The agents each person manages (`hasAgentRelation`), by name; `user` for one
 // they are named on, whatever team they are in.
-async function administeredAgents(
+async function assignedAgents(
   db: Database,
   workspaceId: string,
   userIds: string[],
@@ -728,7 +728,7 @@ export function createPostgresInviteStore(db: Database): InviteStore {
       const last = page[page.length - 1];
       const userIds = page.map((row) => row.userId);
       const [administered, teams, activity] = await Promise.all([
-        administeredAgents(db, workspaceId, userIds),
+        assignedAgents(db, workspaceId, userIds),
         teamsOf(db, workspaceId, userIds),
         lastActivity(db, userIds),
       ]);
@@ -747,7 +747,7 @@ export function createPostgresInviteStore(db: Database): InviteStore {
             photoVersion,
             membershipDisabled: membershipDisabledAt !== null,
             accountDisabled: userDisabledAt !== null,
-            administeredAgents: administered.get(row.userId) ?? [],
+            assignedAgents: administered.get(row.userId) ?? [],
             teams: teams.get(row.userId) ?? [],
             lastActiveAt: activity.get(row.userId) ?? null,
           }),
@@ -763,7 +763,7 @@ export function createPostgresInviteStore(db: Database): InviteStore {
     },
     changeMemberRole: (input) =>
       changeMemberRole(db, input).catch((error: unknown) => {
-        if (leftWithoutAdmin(error)) return { outcome: "last_admin" as const };
+        if (leftWithoutAdmin(error)) return { outcome: "last_owner" as const };
         throw error;
       }),
   };

@@ -52,7 +52,7 @@ interface Case {
 const id = () => crypto.randomUUID();
 const revision = { expected_revision: 1 };
 const RECOVERY = [
-  "POST /v1/admin/sessions/{id}/recovery-decisions",
+  "POST /v1/workspace/sessions/{id}/recovery-decisions",
   "POST /v1/sessions/{id}/recovery-decisions",
 ];
 const AUDIT_READ = [
@@ -107,15 +107,15 @@ const CASES: readonly Case[] = [
   },
   {
     routes: [
-      "POST /v1/admin/sessions/{id}/execution-revocation",
-      "POST /v1/admin/sessions/{id}/execution-restore",
+      "POST /v1/workspace/sessions/{id}/execution-revocation",
+      "POST /v1/workspace/sessions/{id}/execution-restore",
     ],
     field: "reason",
     schema: adminSessionExecutionRequestSchema,
     body: {},
   },
   {
-    routes: ["POST /v1/admin/sessions/{id}/terminate"],
+    routes: ["POST /v1/workspace/sessions/{id}/terminate"],
     field: "justification",
     schema: adminTerminateSessionRequestSchema,
     body: revision,
@@ -162,7 +162,7 @@ const CASES: readonly Case[] = [
     body: { request_id: id(), kind: "permission", action: "deny" },
   },
   {
-    routes: ["POST /v1/admin/sessions/{id}/pull-requests/close"],
+    routes: ["POST /v1/workspace/sessions/{id}/pull-requests/close"],
     field: "justification",
     schema: adminClosePullRequestsRequestSchema,
     body: {},

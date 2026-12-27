@@ -6,7 +6,7 @@ import {
   type TempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "../schema.ts";
@@ -173,9 +173,12 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
       .where(eq(memberships.userId, idOf(disabled)));
     const outsider = await person(db, await workspace(), "member");
     const team = await newTeam(owner);
+    // The first one in is its manager, and stays.
+    const lead = await person(db, workspaceId, "member");
+    await member(owner, team.id, lead);
 
     const added = await member(owner, team.id, joiner);
-    expect(added).toMatchObject({ outcome: "added", team: { memberCount: 1 } });
+    expect(added).toMatchObject({ outcome: "added", team: { memberCount: 2 } });
     expect(await member(owner, team.id, joiner)).toMatchObject({
       outcome: "unchanged",
     });
@@ -191,8 +194,11 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
     });
 
     const detail = await teams().get(workspaceId, team.id);
-    expect(detail?.members.map((m) => m.userId)).toEqual([idOf(joiner)]);
-    expect(detail?.members[0]?.addedBy).toBe(idOf(owner));
+    expect(detail?.members.map((m) => m.userId)).toEqual([
+      idOf(lead),
+      idOf(joiner),
+    ]);
+    expect(detail?.members[1]?.addedBy).toBe(idOf(owner));
 
     const written = await db
       .select()
@@ -201,6 +207,7 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
         and(
           eq(receipts.ownerId, workspaceId),
           eq(receipts.operation, "add_team_member"),
+          sql`${receipts.targetRef}->>'user_id' = ${idOf(joiner)}`,
         ),
       );
     expect(written).toHaveLength(1);
@@ -210,6 +217,7 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
       workspace_id: workspaceId,
     });
     expect(written[0]?.result).toEqual({
+      role: "member",
       team_id: team.id,
       team_name: team.name,
     });
@@ -218,7 +226,7 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
 
     expect(await member(owner, team.id, joiner, false)).toMatchObject({
       outcome: "removed",
-      team: { memberCount: 0 },
+      team: { memberCount: 1 },
     });
     expect(await member(owner, team.id, joiner, false)).toMatchObject({
       outcome: "unchanged",
@@ -245,7 +253,12 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
       await db
         .select()
         .from(memberTeamMembers)
-        .where(eq(memberTeamMembers.teamId, team.id)),
+        .where(
+          and(
+            eq(memberTeamMembers.teamId, team.id),
+            eq(memberTeamMembers.userId, idOf(joiner)),
+          ),
+        ),
     ).toHaveLength(2);
   });
 

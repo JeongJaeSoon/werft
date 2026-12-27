@@ -166,7 +166,7 @@ describe("member access", () => {
       "actor_inactive",
       "elsewhere",
       "self_protected",
-      "last_admin",
+      "last_owner",
       "emergency_login",
     ];
     expect(
@@ -179,7 +179,7 @@ describe("member access", () => {
       actor_inactive: "role",
       elsewhere: "role",
       self_protected: "self_protected",
-      last_admin: "last_admin",
+      last_owner: "last_owner",
       emergency_login: "emergency_login",
     });
   });
@@ -220,7 +220,7 @@ describe("member access", () => {
   test("each refusal from the store keeps its own error code", async () => {
     const cases = [
       ["not_found", "NOT_FOUND"],
-      ["last_admin", "LAST_ADMIN"],
+      ["last_owner", "LAST_OWNER"],
       ["elsewhere", "FORBIDDEN"],
       ["self_protected", "SELF_PROTECTED"],
       ["account_disabled", "ACCOUNT_DISABLED"],
@@ -299,9 +299,9 @@ describe("each store outcome keeps its code, words, status and answer byte for b
     ["access", { outcome: "not_found" }, NOT_FOUND],
     [
       "access",
-      { outcome: "last_admin" },
+      { outcome: "last_owner" },
       error(
-        "LAST_ADMIN",
+        "LAST_OWNER",
         "The workspace must keep at least one live admin",
         409,
       ),

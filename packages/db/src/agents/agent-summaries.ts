@@ -182,7 +182,7 @@ export async function agentSummaries(
       : []),
   ];
 
-  const admins = new Map<string, string[]>();
+  const managers = new Map<string, string[]>();
   for (const row of await db
     .select({
       agentId: agentAdmins.agentId,
@@ -198,7 +198,7 @@ export async function agentSummaries(
       ),
     )
     .orderBy(asc(agentAdmins.createdAt), asc(agentAdmins.userId)))
-    push(admins, row.agentId, row.displayName ?? row.email);
+    push(managers, row.agentId, row.displayName ?? row.email);
   for (const row of await db
     .select({ agentId: agentAdminTeams.agentId, name: memberTeams.name })
     .from(agentAdminTeams)
@@ -210,7 +210,7 @@ export async function agentSummaries(
       ),
     )
     .orderBy(asc(agentAdminTeams.createdAt), asc(agentAdminTeams.teamId)))
-    push(admins, row.agentId, row.name);
+    push(managers, row.agentId, row.name);
 
   // GET /v1/sessions' filter and public status, so a card's counts are that
   // list's `?agent_id=&status=` read to the end.
@@ -514,7 +514,7 @@ export async function agentSummaries(
       settings_label: labels.get(version.agentId) ?? null,
       settings_model: models.get(version.agentId) ?? null,
       draft_model: drafts.includes(version.agentId) ? version.model : null,
-      admins: admins.get(version.agentId) ?? [],
+      managers: managers.get(version.agentId) ?? [],
       needs_input_count: live.get(version.agentId)?.needsInput ?? 0,
       running_count: live.get(version.agentId)?.running ?? 0,
       parked_wait_count: parked.get(version.agentId)?.size ?? 0,

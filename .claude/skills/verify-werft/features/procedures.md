@@ -174,7 +174,7 @@ ap_as owner
 ap_web GET /v1/connections
 CARD='{"role":"verify helper","instructions":"Answer briefly.","language":"ko","model":"claude-sonnet-5","capabilities":{"tools":["Read"],"mcp":null,"forbidden":[]},"rules":[]}'
 # Every new agent names a managing team (400 without one) that has an active
-# member (409 LAST_AGENT_ADMIN on an empty one), so the owner joins it first.
+# member (409 LAST_AGENT_MANAGER on an empty one), so the owner joins it first.
 TEAM=$(ap_web POST /v1/teams '{"name":"verify"}' | head -1 | jq -r .team.id)
 ME=$(ap_web GET /v1/auth/me | head -1 | jq -r .user.id)
 ap_web POST "/v1/teams/$TEAM/members" "$(jq -nc --arg u "$ME" '{user_id:$u}')"
@@ -191,9 +191,9 @@ printf 'SETTINGS=%s\n' "$SETTINGS"
 ap_web POST "/v1/agents/$AID/activate" "$(jq -nc --arg s "$SETTINGS" '{settings_id:$s,expected_revision:-1}')"
 ap_web GET "/v1/agents/$AID"
 ap_web GET /v1/agents
-ap_web GET /v1/administered-agents
-ap_web POST "/v1/agents/$AID/admins" "$(jq -nc --arg t "$TID" '{team_id:$t}')"
-ap_web GET "/v1/agents/$AID/admins"
+ap_web GET /v1/assigned-agents
+ap_web POST "/v1/agents/$AID/additional-teams" "$(jq -nc --arg t "$TID" '{team_id:$t}')"
+ap_web GET "/v1/agents/$AID/managers"
 ```
 
 기대: connections 200 `items`(연결마다 모델 목록). agent create 201 `agent`·`versions`. settings 200 `settings.id`. activate 200. 관리 목록에 에이전트가 있고 관리자 목록에 만든 owner와 추가 팀이 있다. 소스: `apps/control-host/src/api/routes/agents/agents.ts`, `agent-identities.ts`, `teams.ts`와 contracts의 access-control 스키마.
@@ -292,7 +292,7 @@ ap_as owner
 ap_get '/v1/sessions?relation=started&q=Verify%20list%20target&status=idle'
 ap_web GET '/v1/sessions/counts?relation=started&q=Verify%20list%20target'
 ap_get '/v1/sessions?relation=shared&q=Verify%20list%20target'
-ap_get '/v1/sessions?relation=administered&q=Verify%20list%20target'
+ap_get '/v1/sessions?relation=assigned&q=Verify%20list%20target'
 ap_get '/v1/sessions?relation=all&q=Verify%20list%20target'
 ap_get '/v1/sessions?relation=invalid'
 ap_get '/v1/sessions?status=closed'
@@ -323,7 +323,7 @@ ap_web GET '/v1/sessions/counts?relation=shared&q=Verify%20renamed%20target'
 ap_as owner
 ap_web POST "/v1/sessions/$SID/share" "$(jq -nc --arg t "$TID" '{scope:"team",team_ids:[$t]}')"
 ap_web POST "/v1/sessions/$SID/share" '{"scope":"workspace"}'
-ap_web GET /v1/admin/sessions
+ap_web GET /v1/workspace/sessions
 ap_web POST "/v1/sessions/$SID/audit-read" '{"justification":"verify audit read"}'
 ap_web GET /v1/takeovers
 ```
@@ -645,7 +645,7 @@ node "$B" "$RUN" open /sessions
 ```sh
 # Actor: owner.
 ap_as owner
-ap_web DELETE "/v1/agents/$AID/admins/teams/$TID"
+ap_web DELETE "/v1/agents/$AID/additional-teams/$TID"
 ap_web DELETE "/v1/agents/$AID"
 ap_web GET /v1/agents
 ap_web DELETE "/v1/teams/$TID/members/$MID"

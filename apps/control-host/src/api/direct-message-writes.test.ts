@@ -182,7 +182,7 @@ function world(
           status: row.status,
           dm_enabled: row.dm_enabled,
           awaiting_budget: row.budget_zero
-            ? { admins: [], more_admins: 0 }
+            ? { owners: [], more_owners: 0 }
             : null,
         },
         active_settings:

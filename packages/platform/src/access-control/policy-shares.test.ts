@@ -782,7 +782,7 @@ describe("the pending requests a viewer is offered (94S-798)", () => {
   });
 });
 
-describe("session.admin_list", () => {
+describe("session.workspace_list", () => {
   test("is an admin's alone", async () => {
     const onWorkspace = { kind: "workspace", id: WORKSPACE } as const;
     const got = await Promise.all(
@@ -796,7 +796,7 @@ describe("session.admin_list", () => {
           "creators_key",
         ] as const
       ).map(async (who) =>
-        (await decide(who, "session.admin_list", onWorkspace)).outcome ===
+        (await decide(who, "session.workspace_list", onWorkspace)).outcome ===
         "allow"
           ? "o"
           : "x",

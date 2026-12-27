@@ -73,7 +73,7 @@ describe("the team page's head", () => {
       json(200, {
         items: [],
         next_cursor: null,
-        workspace_admins: [
+        owners: [
           { display_name: "Ada", primary_owner: true },
           { display_name: null, primary_owner: false },
         ],
@@ -144,7 +144,7 @@ describe("the team page", () => {
       connection_id: null,
       settings_label: null,
       settings_model: null,
-      admins: [],
+      managers: [],
       needs_input_count: 0,
       parked_wait_count: 0,
       slack_action: null,
@@ -201,9 +201,9 @@ describe("the team page", () => {
     display_name: name,
   });
   const LISTED: TeamListItem[] = [
-    { ...support, leads: [] },
-    { ...docs, leads: [] },
-    { ...platform, leads: [lead(LEAD, "박하린"), lead(USER_ID, "김도현")] },
+    { ...support, managers: [] },
+    { ...docs, managers: [] },
+    { ...platform, managers: [lead(LEAD, "박하린"), lead(USER_ID, "김도현")] },
   ];
 
   function open(path: string, who = memberMe()) {
@@ -270,7 +270,7 @@ describe("the team page", () => {
           items: [
             {
               ...docs,
-              leads: [{ user_id: OTHER, display_name: null }],
+              managers: [{ user_id: OTHER, display_name: null }],
             },
           ],
           next_cursor: null,

@@ -237,7 +237,7 @@ describe("an agent's managing team keeps an active member, who administers it", 
     const own = await agentOf(w, team);
     expect((await store.list(w.ws, own))?.managingTeam).toMatchObject({
       teamId: team,
-      memberNames: ["Ada"],
+      managerNames: ["Ada"],
     });
 
     const kept = await agentOf(w, held);
@@ -245,8 +245,8 @@ describe("an agent's managing team keeps an active member, who administers it", 
       .insert(agentAdminTeams)
       .values({ workspaceId: w.ws, agentId: kept, teamId: team });
     const list = await store.list(w.ws, kept);
-    expect(list?.managingTeam.memberNames).toEqual(["Ada"]);
-    expect(list?.teams.map((one) => one.memberNames)).toEqual([["Ada"]]);
+    expect(list?.managingTeam.managerNames).toEqual(["Ada"]);
+    expect(list?.teams.map((one) => one.managerNames)).toEqual([["Ada"]]);
   });
 
   test("a managing team's manager goes only after another manages it, and its last active member not at all, naming the agents", async () => {

@@ -122,7 +122,7 @@ export async function readPersonalNotices(
       })),
     }),
     ...(admins.length > 0 && {
-      admins_added: admins.map(({ at, ...added }) => ({
+      owners_added: admins.map(({ at, ...added }) => ({
         ...added,
         at: at.toISOString(),
       })),

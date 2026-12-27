@@ -16,10 +16,10 @@ export {
   githubRefNamesAgentBranch,
 } from "@werft-ai/contracts/github-rules";
 export {
-  administeredAgentsQuery,
-  agentAdminsQuery,
+  agentAdditionalTeamsQuery,
   agentCountsQuery,
   agentListsFilter,
+  agentManagersQuery,
   agentPagesQuery,
   agentQuery,
   agentSessionListsFilter,
@@ -30,6 +30,7 @@ export {
   answerablePendingRequestsQuery,
   answerListKeys,
   apiKeysQuery,
+  assignedAgentsQuery,
   connectionsQuery,
   consoleFrameFilter,
   consoleFrameKey,

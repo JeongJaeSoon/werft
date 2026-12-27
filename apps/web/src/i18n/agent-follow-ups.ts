@@ -33,7 +33,7 @@ export const agentFollowUpsKo = {
     "이것을 건 턴이 끝나지 못했습니다",
   "agent.followUps.reason.source_deleted": "에이전트가 읽은 글이 지워졌습니다",
   "agent.followUps.reason.agent_stopped": "에이전트가 정지되어 있었습니다",
-  "agent.followUps.reason.no_admin": "에이전트에 관리자가 없었습니다",
+  "agent.followUps.reason.no_manager": "에이전트에 관리자가 없었습니다",
   "agent.followUps.reason.channel_unreachable": "채널에 닿지 못했습니다",
   "agent.followUps.reason.asker_gone":
     "요청한 사람이 에이전트를 쓸 수 없게 됐거나, 비공개 채널에 없었습니다",
@@ -94,7 +94,7 @@ export const agentFollowUpsEn: Record<keyof typeof agentFollowUpsKo, string> = {
   "agent.followUps.reason.source_deleted":
     "A message the agent read was deleted",
   "agent.followUps.reason.agent_stopped": "The agent was stopped",
-  "agent.followUps.reason.no_admin": "The agent had no admin",
+  "agent.followUps.reason.no_manager": "The agent had no admin",
   "agent.followUps.reason.channel_unreachable":
     "The channel could not be reached",
   "agent.followUps.reason.asker_gone":
@@ -157,7 +157,7 @@ export const agentFollowUpsJa: Record<keyof typeof agentFollowUpsKo, string> = {
   "agent.followUps.reason.source_deleted":
     "エージェントが読んだメッセージが削除されました",
   "agent.followUps.reason.agent_stopped": "エージェントが停止していました",
-  "agent.followUps.reason.no_admin": "エージェントに管理者がいませんでした",
+  "agent.followUps.reason.no_manager": "エージェントに管理者がいませんでした",
   "agent.followUps.reason.channel_unreachable": "チャンネルに届きませんでした",
   "agent.followUps.reason.asker_gone":
     "依頼した人がエージェントを使えなくなったか、非公開チャンネルにいませんでした",

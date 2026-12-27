@@ -16,10 +16,10 @@ import {
 import { useRef, useState } from "react";
 import { queryKeysOf } from "../../api/queries.ts";
 import { refusalText, useRole } from "../../auth/guard.tsx";
-import { useAdministersAgent } from "../../components/agent-access.tsx";
+import { useAgentAction } from "../../components/agent-access.tsx";
 import { OutcomeLine } from "../../components/outcome.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
-import { EmergencyStopRow, useCanEmergencyStop } from "./emergency-stop.tsx";
+import { EmergencyStopRow } from "./emergency-stop.tsx";
 import { slackAppQuery, slackKey } from "./slack/queries.ts";
 
 /**
@@ -44,7 +44,7 @@ export function AgentDangerZone({
   const [stopNotice, setStopNotice] = useState<string | null>(null);
   const zone = useRef<HTMLElement>(null);
   const canStop =
-    useCanEmergencyStop(useAdministersAgent()) && agent.status !== "archived";
+    useAgentAction("agent.emergency_stop") && agent.status !== "archived";
   const appRead = useQuery({
     ...slackAppQuery(client, agent.id),
     enabled: confirming,
@@ -87,7 +87,7 @@ export function AgentDangerZone({
       queryClient.removeQueries({ queryKey: keys.agent(agent.id) });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: keys.agents }),
-        queryClient.invalidateQueries({ queryKey: keys.administeredAgents }),
+        queryClient.invalidateQueries({ queryKey: keys.assignedAgents }),
       ]);
       // The list no longer shows it; there is no page left to say more.
       await navigate({ to: "/agents" });
