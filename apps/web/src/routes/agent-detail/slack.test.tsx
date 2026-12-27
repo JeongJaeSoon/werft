@@ -3567,7 +3567,7 @@ describe("Slack management", () => {
     ).toEqual([]);
   });
 
-  test("the overview names the managing team's size and where the agent is connected, and says what it could not read", async () => {
+  test("the overview says where the agent is connected, and says what it could not read", async () => {
     renderAt(`/agents/${AGENT_ID}`, {
       ...routes(APP, true),
       ...agentAdminReads(PATH, () => ({
@@ -3594,7 +3594,6 @@ describe("Slack management", () => {
         }),
       [`GET ${PATH}/github`]: () => apiError(500, "INTERNAL_ERROR", "boom"),
     });
-    await screen.findByText(/\(2명\)$/);
     const list = await screen.findByRole("list", { name: "연결" });
     const lines = () =>
       within(list)

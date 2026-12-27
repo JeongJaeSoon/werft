@@ -88,6 +88,8 @@ const button = (row: HTMLElement | undefined, name: string) =>
 describe("[보안] an agent's secrets", () => {
   test("someone who does not manage the agent reads who may see them, and nothing is asked for", async () => {
     const { api } = open([HOOK], {
+      ...agentServer({ actions: [] }).routes,
+      "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });
     expect(

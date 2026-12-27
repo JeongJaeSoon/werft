@@ -408,7 +408,7 @@ export function createRoutineService(deps: {
             channel.makes &&
             maker &&
             !(await store.teamOf(routine.id)).madeForEarlier));
-      const watches = lookAround && (manager || (maker && pauser && reader));
+      const watches = lookAround && (manager || (maker && pauser));
       const outside = (resumes || watches) && (await outsideOf(routine));
       const resume = resumes && !outside;
       const edit = reader && resume;

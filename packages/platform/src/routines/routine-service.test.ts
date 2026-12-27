@@ -3,6 +3,7 @@ import {
   type AgentGitHubSettingsRow,
   type AuthorizationDecision,
   type AuthorizationRequest,
+  apiName,
   type CreateRoutineRequest,
   createRoutineRequestSchema,
   type EditRoutineRequest,
@@ -1506,11 +1507,18 @@ describe("stopping, turning on again and deleting", () => {
         startIn(BINDING, MAKER),
         startIn(BINDING, READER),
         readAgent(READER),
+        pauseAgent(READER),
         manageAgent(MANAGER),
         resumeAgent(MANAGER),
       ],
       [made],
     );
+    const seen = await service.get(person(READER), made.id, { limit: 20 });
+    expect(seen.routine.allowed).toMatchObject({
+      pause: true,
+      resume: false,
+      delete: false,
+    });
     expect([
       await outcome(service.resume(person(READER), made.id)),
       await outcome(service.remove(person(READER), made.id)),
@@ -2098,7 +2106,7 @@ describe("editing a routine and running it now", () => {
       const { service, judged, ways } = world(manager, [made]);
       judged.block = block;
       expect(await outcome(service.runNow(person(MANAGER), made.id))).toBe(
-        `AGENT_NOT_RUNNABLE ${block}`,
+        `AGENT_NOT_RUNNABLE ${apiName(block)}`,
       );
       expect(ways).toEqual([{ block }]);
     },

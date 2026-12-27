@@ -561,7 +561,7 @@ describe("에이전트 계정 연결", () => {
 
   test("someone who reads the tab but does not manage the agent sees the account and no buttons for it", async () => {
     renderAt(ACCESS, {
-      ...agentServer().routes,
+      ...agentServer({ actions: [] }).routes,
       "GET /v1/auth/me": () => json(200, memberMe()),
       // In no team of the agent's, so not one of its admins.
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),

@@ -241,7 +241,7 @@ describe("an agent's allowed and refused addresses", () => {
 
   test("a member who does not manage the agent asks for none of them", async () => {
     const { api } = renderAt(ACCESS, {
-      ...agentServer().routes,
+      ...agentServer({ actions: [] }).routes,
       "GET /v1/auth/me": () => json(200, me(undefined, "member")),
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });

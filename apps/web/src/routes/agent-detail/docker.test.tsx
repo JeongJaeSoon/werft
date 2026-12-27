@@ -29,7 +29,7 @@ function routes({
   legacy?: boolean;
   configs?: RepositoryConfigStatus[];
 } = {}) {
-  const server = agentServer();
+  const server = agentServer(member ? { actions: [] } : {});
   const patches: unknown[] = [];
   let policy = legacy ? undefined : "repository";
   return {

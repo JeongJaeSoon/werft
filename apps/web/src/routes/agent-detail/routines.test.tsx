@@ -201,7 +201,7 @@ describe("에이전트 상세의 루틴 탭", () => {
 
   test("an agent with none says so, and tells a reader who makes them", async () => {
     renderAt(TAB, {
-      ...agentServer().routes,
+      ...agentServer({ actions: [] }).routes,
       ...memberRoutes,
       [`GET ${LIST}`]: () => listed([], 0, 0),
     });
@@ -228,7 +228,7 @@ describe("에이전트 상세의 루틴 탭", () => {
     const mine = routine({ name: "내 것", created_by_user_id: USER_ID });
     const theirs = routine({ name: "남의 것" });
     renderAt(TAB, {
-      ...agentServer().routes,
+      ...agentServer({ actions: [] }).routes,
       ...memberRoutes,
       [`GET ${LIST}`]: () => listed([mine, theirs]),
     });
