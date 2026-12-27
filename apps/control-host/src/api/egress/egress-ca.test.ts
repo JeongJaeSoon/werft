@@ -169,12 +169,11 @@ describe("the master key behind the authority", () => {
       503,
       "1",
     ]);
-    expect(
-      records.find((record) => record.message === "Leaf not signed")?.fields,
-    ).toEqual({
-      host: "api.example.com",
-      error: "the master key is required",
-    });
+    const said = records.find((record) => record.message === "Leaf not signed");
+    expect([said?.fields, said?.error?.message]).toEqual([
+      { host: "api.example.com" },
+      "the master key is required",
+    ]);
     expect(await rowCount()).toBe(0);
   });
 
@@ -358,7 +357,6 @@ describe("the routes as the server registers them", () => {
       network: async () => ({ network: "public" }),
       objectStoreUrl: null,
       redirectHosts: async () => [],
-      tracing: undefined,
       secretKey: key,
     });
 

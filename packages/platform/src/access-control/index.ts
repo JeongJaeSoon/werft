@@ -50,6 +50,7 @@ export {
   NOT_FOUND,
   OUTRANKED,
   PRIMARY_OWNER,
+  reasonCodeOf,
   SECRET_STORE_OFF,
   SessionServiceError,
   TEAM_HOLDING,

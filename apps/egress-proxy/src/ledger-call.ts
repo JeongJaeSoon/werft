@@ -1,5 +1,6 @@
 import { budgetRefusalLog } from "./authorizer-refusals.ts";
 import { heldForBudget } from "./budget-hold.ts";
+import { NOT_DECIDED } from "./credential-constants.ts";
 import {
   type EgressGrant,
   grantedFor,
@@ -45,7 +46,7 @@ export function heldToGrant(deps: {
         purpose: route.purpose,
         exchange_id: exchangeId,
       });
-      return reply(503, "egress token refused", route.purpose);
+      return reply(503, NOT_DECIDED, route.purpose);
     }
     const held = await grantedCall(grant, route, whole, token, encoding);
     if (held === null || held instanceof Uint8Array) return held;
@@ -75,7 +76,7 @@ export function ledgerCall(call: {
   /** The grant a call that waited goes on, or its refusal. */
   regranted: () => Promise<Response | Regranted>;
 }): LedgerCall {
-  const { grant, purpose, tell, replies, hold } = call;
+  const { grant, purpose, tell: toLedger, replies, hold } = call;
   // The open's body, once sent: a release repeats it.
   let entry: { exchange_id: string } | null = null;
   const entered = () =>
@@ -103,7 +104,7 @@ export function ledgerCall(call: {
         call.opened();
         if (!waited) return null;
         const now = await call.regranted();
-        if (now instanceof Response) tell({ op: "release", ...asked });
+        if (now instanceof Response) toLedger({ op: "release", ...asked });
         return now;
       }
       if (answer === "held") {
@@ -117,7 +118,7 @@ export function ledgerCall(call: {
         return replies.budgetExceededReply();
       }
       // The API may have opened it and lost only its answer.
-      tell({ op: "release", ...asked });
+      toLedger({ op: "release", ...asked });
       return replies.reply(
         503,
         "the usage ledger could not open the call; retry in a few seconds",
@@ -126,11 +127,11 @@ export function ledgerCall(call: {
     },
     release(answer, kept) {
       const told = entered();
-      if (told) tell({ op: "release", ...told }, answer, kept);
+      if (told) toLedger({ op: "release", ...told }, answer, kept);
     },
     cut: async () => {
       const told = entered();
-      return told && tell({ op: "cut", ...told });
+      return told && toLedger({ op: "cut", ...told });
     },
   };
 }

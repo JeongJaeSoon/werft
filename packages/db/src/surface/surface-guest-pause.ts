@@ -173,6 +173,8 @@ const enqueueAdminDms = (
         : "agentAccountGuestsLeftAdmin",
     key: `agent-account-${what}`,
     at: binding.pausedAt,
+    // The channel's settings say it is paused, not that it need not be.
+    ...(what === "left" && { under_stop: "goes" }),
   });
 
 /** The same for anything that befell the channel `at` a time, by `key`. */
@@ -181,7 +183,12 @@ export async function enqueueChannelAdminDms(
   binding: Pick<PausedChannel, "id" | "workspaceId" | "agentId"> & {
     installationId: string;
   },
-  notice: { message: SlackNoticeMessage; key: string; at: Date },
+  notice: {
+    message: SlackNoticeMessage;
+    key: string;
+    at: Date;
+    under_stop?: "goes";
+  },
 ): Promise<void> {
   const admins = await tx
     .select({
@@ -246,6 +253,7 @@ export async function enqueueChannelAdminDms(
           body: {
             text: SLACK_NOTICE_MESSAGES[locale][notice.message],
             locale,
+            ...(notice.under_stop && { under_stop: notice.under_stop }),
             channels_agent_id: binding.agentId,
           },
           // `agentAdminDmHolds` reads the person from the key's third part.

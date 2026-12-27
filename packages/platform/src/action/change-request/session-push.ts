@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PushReasonCode, PushRefusal } from "@werft-ai/contracts";
-import { messageOf } from "@werft-ai/runtime-core";
 import type {
   AuthorizationPolicy,
   SessionToolsGate,
@@ -168,7 +167,7 @@ export function createSessionPush(deps: {
         previous_commit:
           outcome.state === "pushed" ? outcome.previousCommit : null,
         state: outcome.state,
-        error: messageOf(error),
+        error,
       });
     }
     return reason;
@@ -191,7 +190,7 @@ export function createSessionPush(deps: {
     logger.warn("A session's push was not checked", {
       session_id: attempt.sessionId,
       ref,
-      error: messageOf(error),
+      error,
     });
     return null;
   };

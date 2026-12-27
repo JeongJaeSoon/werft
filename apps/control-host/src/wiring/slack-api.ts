@@ -51,7 +51,6 @@ import {
   createTaskClose,
   createTaskProposalListService,
   type DeletionRecords,
-  messageOf,
   type RoutineThreadFinder,
   resolveAgentRelease,
   type SecretKey,
@@ -470,7 +469,7 @@ export function wireSlackChannels(
     secrets: deps.secrets(),
     onError: (error) =>
       deps.logger.warn("Slack token_revoked could not revoke the install", {
-        error: messageOf(error),
+        error,
       }),
   });
   return {

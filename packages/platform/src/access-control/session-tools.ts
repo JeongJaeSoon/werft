@@ -1,4 +1,4 @@
-import { AppError } from "./service-errors.ts";
+import { CodedError } from "./service-errors.ts";
 
 /**
  * A session, or one about to be made under an agent's conversation: it has
@@ -41,8 +41,8 @@ export const SHARED_TOOLS_HINTS: Record<SharedToolsRefusal, string> = {
 };
 
 /** A read made for a session whose channel keeps connected tools off. */
-export class SharedToolsError extends AppError {
+export class SharedToolsError extends CodedError {
   constructor(readonly refused: SharedToolsRefusal) {
-    super("forbidden", SHARED_TOOLS_HINTS[refused]);
+    super("FORBIDDEN", SHARED_TOOLS_HINTS[refused], { reason: refused });
   }
 }

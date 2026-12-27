@@ -1661,7 +1661,7 @@ describe("a session with no restore point", () => {
 });
 
 describe("what its Slack threads hear", () => {
-  test("a turn the stop cut goes the way any ended turn of the thread is answered", async () => {
+  test("[보안] nothing of a turn the stop cut, while it holds or after", async () => {
     const s = await stage();
     const key = { appId: "A0AGSTOP", teamId: "T0AGSTOP" };
     await db.insert(slackApps).values({
@@ -1716,11 +1716,12 @@ describe("what its Slack threads hear", () => {
       .set({ createdAt: new Date(Date.now() - 3_600_000) })
       .where(eq(schema.sessionLinks.id, link.id));
     expect((await stop(s, s.agentAdmin)).outcome).toBe("stopped");
-    const owed = await createPostgresSlackOutboxStore(db).unansweredTurns(50);
-    expect(
-      owed
-        .filter((turn) => turn.sessionId === s.worker.sessionId)
-        .map((turn) => [turn.turnId, turn.state, turn.terminalReason]),
-    ).toEqual([[1, "failed", "emergency_stopped"]]);
+    const owed = () => createPostgresSlackOutboxStore(db).unansweredTurns(50);
+    expect(await turnsOf(s.worker.sessionId)).toMatchObject([
+      { sequence: 1, status: "failed", reason: "emergency_stopped" },
+    ]);
+    expect(await owed()).toEqual([]);
+    expect((await reenable(s, s.agentAdmin)).outcome).toBe("reenabled");
+    expect(await owed()).toEqual([]);
   });
 });

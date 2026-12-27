@@ -13,7 +13,6 @@ export function githubRefused(
     githubRefusalStatus(reason),
     "GITHUB_REFUSED",
     message,
-    false,
     undefined,
     reason,
   );

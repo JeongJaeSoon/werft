@@ -52,7 +52,6 @@ import {
   type LoginMethodStore,
   type LoginSettingsStore,
   MANAGEMENT_ROLES,
-  messageOf,
   NOT_FOUND,
   type PermissionReader,
   PRIMARY_OWNER,
@@ -293,7 +292,7 @@ export function registerPublicAuthRoutes(
       tokenHash === null ||
       !(await signInByPassword.setupLinkIsLive(tokenHash))
     ) {
-      deps.logger?.warn("Bootstrap refused: setup link not live");
+      deps.logger?.info("Bootstrap refused: setup link not live");
       throw invalidSetupLink();
     }
     const parsed = bootstrapRequestSchema.safeParse(raw);
@@ -359,14 +358,14 @@ export function registerPublicAuthRoutes(
       ),
     );
     if (!reset) {
-      deps.logger?.warn("Password reset refused: link invalid or expired");
+      deps.logger?.info("Password reset refused: link invalid or expired");
       throw new SessionServiceError(
         "UNAUTHORIZED",
         "Password reset link is invalid or has expired",
       );
     }
     if (reset.outcome === "withdrawn") {
-      deps.logger?.warn("Password reset refused: link withdrawn");
+      deps.logger?.info("Password reset refused: link withdrawn");
       throw new SessionServiceError(
         "FORBIDDEN",
         "This password reset link was withdrawn: whoever issued it can no longer reset this account. A new link has to come from an admin who may still issue one, or from the operator's recovery command.",
@@ -399,7 +398,7 @@ export function registerPublicAuthRoutes(
     const accepted = passwordLoginAccepted(value);
     if (!accepted) {
       // The guess stays counted, so probing is bounded.
-      deps.logger?.warn("Login failed", { has_user: value.found !== null });
+      deps.logger?.info("Login failed", { has_user: value.found !== null });
       throw new SessionServiceError("UNAUTHORIZED", INVALID_CREDENTIALS);
     }
     const { user, membership, verifiedPasswordHash } = accepted;
@@ -420,7 +419,7 @@ export function registerPublicAuthRoutes(
       // landed, after the checks above. It stays counted and is logged as a
       // wrong password is: neither the answer, the lockout nor the log may
       // say the password was right.
-      deps.logger?.warn("Login failed", { has_user: true });
+      deps.logger?.info("Login failed", { has_user: true });
       throw new SessionServiceError("UNAUTHORIZED", INVALID_CREDENTIALS);
     }
     await reservation.succeeded();
@@ -640,7 +639,7 @@ export function registerPublicAuthRoutes(
 
   type Answer = Awaited<ReturnType<ProviderLogin["finish"]>>;
   const refusedAfterAnswer = (providerId: string, reason: string) =>
-    deps.logger?.warn("Provider sign-in refused", {
+    deps.logger?.info("Provider sign-in refused", {
       provider_id: providerId,
       kind: reason === "provider_off_at_sign_in" ? "not_found" : "rejected",
       reason,
@@ -695,7 +694,7 @@ export function registerPublicAuthRoutes(
       .catch((error: unknown) =>
         deps.logger?.warn("Blank name not filled", {
           user_id: person.userId,
-          error: messageOf(error),
+          error,
         }),
       );
   };
@@ -925,7 +924,7 @@ export function registerPublicAuthRoutes(
       }),
     );
     if (result.outcome === "provider_off") {
-      deps.logger?.warn("Provider sign-in refused", {
+      deps.logger?.info("Provider sign-in refused", {
         provider_id: provider.id,
         kind: "not_found",
         reason: "provider_off_at_sign_in",
@@ -939,7 +938,7 @@ export function registerPublicAuthRoutes(
       throw linkRequired();
     }
     if (result.outcome === "rejected") {
-      deps.logger?.warn("Provider sign-in refused", {
+      deps.logger?.info("Provider sign-in refused", {
         provider_id: provider.id,
         kind: "rejected",
         reason: "no_rule_admits",
@@ -1409,7 +1408,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
         ?.slackAccountOf?.(subject)
         .catch((error: unknown) => {
           deps.logger?.warn("Linked Slack account not read", {
-            error: messageOf(error),
+            error,
           });
           return null;
         });

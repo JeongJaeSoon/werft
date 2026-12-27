@@ -67,7 +67,7 @@ export const entryHostPort = (entry: EgressAllowlistEntry): string =>
 
 type ConsoleRules = {
   resolve: (host: string) => Promise<string[]>;
-  collectorHost: string | null;
+  collectorHost: () => Promise<string | null>;
 };
 
 /**
@@ -76,13 +76,17 @@ type ConsoleRules = {
  */
 function consoleJudge(db: Database, rules: ConsoleRules) {
   let redirect: Promise<string[]> | undefined;
+  let collector: Promise<string | null> | undefined;
   const judged = {
     redirectHosts: () => {
       redirect ??= savedRedirectHosts(db);
       return redirect;
     },
     resolve: rules.resolve,
-    collectorHost: rules.collectorHost,
+    collectorHost: () => {
+      collector ??= rules.collectorHost();
+      return collector;
+    },
   };
   return async (host: string, port: number) => {
     const rule = await egressAddressRefusal(judged, host, port);

@@ -102,7 +102,7 @@ export function slackRoutineResumedLines(deps: {
     } catch (error) {
       deps.logger.warn("Paused routine's line not closed", {
         routine_id: routineId,
-        error: error instanceof Error ? error.message : "error",
+        error,
       });
     }
   };

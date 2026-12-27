@@ -430,14 +430,14 @@ export type RoutinePassDeps = {
   codeChannels: CodeChannelJudge;
   /**
    * One line in the run's thread at `ts`, written once: what it was to do did
-   * not go to the thread's work, for who is in its code channel. `again`:
-   * another run is to come, which asks anew.
+   * not go to the thread's work, `sessionId`, for who is in its code channel.
+   * `again`: another run is to come, which asks anew.
    */
   codeChannelHeld(
     open: Pick<OpenRoutineRun, "routine" | "run">,
     place: RoutineRunPlace,
     ts: string,
-    again: boolean,
+    work: { sessionId: string; again: boolean },
   ): Promise<void>;
   /**
    * Takes [Pause] off the line of a run that is over and says how it came
@@ -599,7 +599,7 @@ export async function runRoutinePass(
     } catch (error) {
       deps.logger.warn("Routine run's line not closed", {
         run_id: runId,
-        error: error instanceof Error ? error.message : "error",
+        error,
       });
     }
   };
@@ -723,7 +723,7 @@ export async function runRoutinePass(
     } catch (error) {
       deps.logger.warn("Routine not taken", {
         routine_id: routine.id,
-        error: error instanceof Error ? error.message : "error",
+        error,
       });
     }
   }
@@ -1049,7 +1049,10 @@ export async function runRoutinePass(
           routine.state === "on" &&
           routine.nextRunAt !== null &&
           !nextFailStreak(routine.consecutiveMisses, "failed").stop;
-        await deps.codeChannelHeld(open, place, threadId, again);
+        await deps.codeChannelHeld(open, place, threadId, {
+          sessionId: work.sessionId,
+          again,
+        });
         await deps.turns.settle(turnId, "refused");
         return fail(run, "code_channel_audience");
       }
@@ -1128,9 +1131,7 @@ export async function runRoutinePass(
     try {
       await step(options.limit);
     } catch (error) {
-      deps.logger.warn(failure, {
-        error: error instanceof Error ? error.message : "error",
-      });
+      deps.logger.warn(failure, { error });
     }
   }
 
@@ -1188,7 +1189,7 @@ export async function runRoutinePass(
         deps.logger.warn("Routine run not advanced", {
           routine_id: run.routineId,
           run_id: run.id,
-          error: error instanceof Error ? error.message : "error",
+          error,
         });
       }
     }

@@ -62,6 +62,7 @@ import {
   stripEngineSignatures,
 } from "./pull-request-text.ts";
 import {
+  githubWriteNotTaken,
   mayDecidePush,
   type PushActor,
   receiptBy,
@@ -212,7 +213,7 @@ export function createPullRequestService(
         fields.reason_code === "agent_deleted"
           ? AGENT_DELETED_REFUSAL
           : message;
-      throw new SessionServiceError(code, said, undefined, {
+      throw githubWriteNotTaken(code, said, {
         ...details,
         refusal,
         receipt_id: receiptId,

@@ -125,7 +125,7 @@ export async function startRoutineProposal(
     .catch((error: unknown) => {
       deps.logger.warn("Started routine proposal's card not closed", {
         ...ids,
-        error: error instanceof Error ? error.message : "error",
+        error,
       });
     });
   return "started";

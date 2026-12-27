@@ -40,5 +40,7 @@ test("each place that decides on a channel's stored sharing alone is one of thes
     "packages/db/src/surface/slack-owner-prompts.ts": 1,
     "packages/db/src/surface/code-channel-links.ts": 1,
     "packages/db/src/surface/slack-channel-left.ts": 1,
+    // The line that it is shared goes to who asked alone, while it still is.
+    "packages/db/src/surface/shared-channel-notices.ts": 1,
   });
 });

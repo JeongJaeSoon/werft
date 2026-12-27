@@ -17,7 +17,6 @@ import {
   type CodeChannelToTell,
   codeChannelKeys,
   type HandoffLineStore,
-  messageOf,
   type SurfaceOutboxWriter,
 } from "@werft-ai/platform";
 import type { SlackCodeChannelApi } from "./slack-code-channel-api.ts";
@@ -155,7 +154,7 @@ export function createSlackCodeChannelPass(
     ...("sessionId" in row && { session_id: row.sessionId }),
     ...(error instanceof SlackApiError
       ? { method: error.method, code: error.code, details: error.details }
-      : { error: messageOf(error) }),
+      : { error }),
   });
 
   async function open(row: CodeChannelToOpen): Promise<void> {

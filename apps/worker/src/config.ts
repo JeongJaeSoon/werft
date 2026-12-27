@@ -28,6 +28,7 @@ import type { WorkspaceQuotaLimits } from "./workspace-quota.ts";
  */
 export type WorkerEnvironment = WorkerObjectStoreEnvironment & {
   HOME?: string | undefined;
+  LOG_FORMAT?: string | undefined;
   LOG_LEVEL?: string | undefined;
   WORKER_BOOTSTRAP_NONCE?: string | undefined;
   WORKER_EGRESS_CREDENTIAL_URL?: string | undefined;

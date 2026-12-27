@@ -15,6 +15,7 @@ import {
   channelContexts,
   conversations,
   createPostgresSlackOutboxStore,
+  createPostgresWorkspaceEmergencyStopStore,
   type Database,
   memberships,
   SLACK_CHANNEL_NOTICE_ATTEMPTS,
@@ -28,6 +29,7 @@ import {
   workspaces,
 } from "@werft-ai/db";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
+import { idOf, person } from "@werft-ai/db/testing/people";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
   createTempDatabase,
@@ -410,6 +412,36 @@ describe(`channel notice sweep on ${ENGINE}`, () => {
     await pass(V1);
     expect((await noticesOf(agent.agentId)).map((row) => row.status)).toEqual([
       "sent",
+    ]);
+  });
+
+  test("[보안] a line an emergency stop ended is told anew once it is over, and none is made while it holds", async () => {
+    const agent = await listening();
+    const told = await channel(agent);
+    await pass(V1);
+    const stops = createPostgresWorkspaceEmergencyStopStore(db);
+    const principal = await person(db, agent.workspaceId, "admin");
+    const by = {
+      principal,
+      workspaceId: agent.workspaceId,
+      actorUserId: idOf(principal),
+      reason: "a drill",
+    };
+    expect((await stops.stop(by)).outcome).toBe("stopped");
+    const untold = await channel(agent);
+    await pass(V1);
+    const rows = async () =>
+      (await noticesOf(agent.agentId)).map(({ channelId, status }) => [
+        channelId,
+        status,
+      ]);
+    expect(await rows()).toEqual([[told.channelId, "failed"]]);
+    expect((await stops.reenable(by)).outcome).toBe("reenabled");
+    await pass(V1);
+    expect(await rows()).toEqual([
+      [told.channelId, "failed"],
+      [told.channelId, "pending"],
+      [untold.channelId, "pending"],
     ]);
   });
 

@@ -392,6 +392,8 @@ describe("settings CLI arguments", () => {
       "createPostgresSettingsDocumentStore",
     ).mockImplementation(() => fakeStore().store as never);
     const stderr = spyOn(console, "error").mockImplementation(() => {});
+    // The command's handlers of what nothing caught are not this run's.
+    const handlers = spyOn(process, "on").mockReturnThis();
     const exitCode = process.exitCode;
     const databaseUrl = process.env.DATABASE_URL;
     process.env.DATABASE_URL = "unused";
@@ -414,6 +416,7 @@ describe("settings CLI arguments", () => {
     } finally {
       command.mockRestore();
       store.mockRestore();
+      handlers.mockRestore();
       stderr.mockRestore();
       // Bun keeps a set exit code when it is set back to undefined.
       process.exitCode = exitCode ?? 0;
@@ -615,6 +618,7 @@ describe("settings CLI faults", () => {
       ),
     );
     const stderr = spyOn(console, "error").mockImplementation(() => {});
+    const handlers = spyOn(process, "on").mockReturnThis();
     const exitCode = process.exitCode;
     const databaseUrl = process.env.DATABASE_URL;
     process.env.DATABASE_URL = "unused";
@@ -626,11 +630,13 @@ describe("settings CLI faults", () => {
         .join("\n");
       expect(process.exitCode).toBe(1);
       expect(printed).not.toContain(planted);
-      expect(printed).toBe(
-        `Error: Failed query: select $1::int4\nparams: ${PARAMS_WITHHELD}\ncode: 22P02`,
-      );
+      expect(JSON.parse(printed).error).toMatchObject({
+        message: `Failed query: select $1::int4\nparams: ${PARAMS_WITHHELD}`,
+        source_code: "22P02",
+      });
     } finally {
       command.mockRestore();
+      handlers.mockRestore();
       stderr.mockRestore();
       // Bun keeps a set exit code when it is set back to undefined.
       process.exitCode = exitCode ?? 0;

@@ -175,7 +175,7 @@ export function registerPublicInviteRoutes(
       );
       reservation = guessed.reservation;
       if (!guessed.value) {
-        deps.logger?.warn("Invite accept refused: wrong password");
+        deps.logger?.info("Invite accept refused: wrong password");
         throw new SessionServiceError("UNAUTHORIZED", ACCEPT_REFUSED);
       }
       account = {
