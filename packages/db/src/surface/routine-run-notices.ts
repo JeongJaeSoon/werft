@@ -1,5 +1,6 @@
 import {
   DEFAULT_USER_LOCALE,
+  type RoutineNotice,
   routineNoticeText,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -23,6 +24,9 @@ export const routineRunNoticeKey = (runId: string) => `routine-run:${runId}`;
 
 /** One "server was down" line per run, under its first line. */
 export const routineRunDownKey = (runId: string) => `routine-run-down:${runId}`;
+
+/** One line per run that was kept from its thread's work. */
+export const routineRunHeldKey = (runId: string) => `routine-run-held:${runId}`;
 
 /** One "paused itself" line per run that paused its routine. */
 export const routinePausedKey = (runId: string) => `routine-paused:${runId}`;
@@ -157,14 +161,21 @@ export function createPostgresRoutinePausedLines(
 }
 
 /**
- * The grey line a run the server let pass leaves in its thread, in the
- * language of its first line, once, with no [Pause] of its own.
+ * The lines a run that did no work leaves in its thread, in the language of
+ * its first line, each once, with no [Pause] of their own: the server let it
+ * pass, or it was kept from its thread's work.
  */
-export function createPostgresRoutineRunDownLines(
+export function createPostgresRoutineRunLines(
   db: Database,
   outbox: Pick<SurfaceOutboxWriter, "enqueue">,
-): RoutinePassDeps["serverDown"] {
-  return async ({ routine, run }, place, ts) => {
+): Pick<RoutinePassDeps, "serverDown" | "codeChannelHeld"> {
+  const post = async (
+    { routine, run }: Parameters<RoutinePassDeps["serverDown"]>[0],
+    place: Parameters<RoutinePassDeps["serverDown"]>[1],
+    ts: string,
+    notice: RoutineNotice,
+    dedupeKey: string,
+  ) => {
     const [first] = rowsOf<{ locale: UserLocale | null }>(
       await db.execute(sql`
         SELECT body->>'locale' AS locale FROM slack_outbox
@@ -183,15 +194,29 @@ export function createPostgresRoutineRunDownLines(
       sessionLinkId: null,
       sessionId: null,
       body: {
-        text: routineNoticeText(locale, {
-          kind: "server_down",
-          name: routine.name,
-          count: 1,
-        }),
+        text: routineNoticeText(locale, notice),
         locale,
       },
-      dedupeKey: routineRunDownKey(run.id),
+      dedupeKey,
     });
+  };
+  return {
+    serverDown: (open, place, ts) =>
+      post(
+        open,
+        place,
+        ts,
+        { kind: "server_down", name: open.routine.name, count: 1 },
+        routineRunDownKey(open.run.id),
+      ),
+    codeChannelHeld: (open, place, ts, again) =>
+      post(
+        open,
+        place,
+        ts,
+        { kind: "code_channel_held", name: open.routine.name, again },
+        routineRunHeldKey(open.run.id),
+      ),
   };
 }
 

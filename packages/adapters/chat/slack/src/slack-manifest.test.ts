@@ -143,7 +143,6 @@ describe("agent app manifest", () => {
         },
         bot_user: { display_name: "release-notes", always_online: true },
         agent_view: { agent_description: "Writes the release notes" },
-        shortcuts: slackAskMenuItems(BOT_SCOPES, "en") ?? [],
         code_channels: { enabled: true },
       },
       oauth_config: {
@@ -170,12 +169,13 @@ describe("agent app manifest", () => {
     expect(Object.keys(manifest.oauth_config.scopes)).toEqual(["bot"]);
   });
 
-  test("the full update manifest carries the events route and the Finalize list", () => {
+  test("the full update manifest carries the events route, the Finalize list and the menu items", () => {
     const manifest = buildAgentAppManifest({
       name: "a",
       botName: "a",
       description: "a",
       redirectUrl: REDIRECT,
+      language: "en",
       eventsUrl: `https://agents.example.ts.net/v1/slack/events/${AGENT}`,
     });
     expect(manifest.settings).toMatchObject({
@@ -188,6 +188,9 @@ describe("agent app manifest", () => {
         request_url: `https://agents.example.ts.net/v1/slack/interactions/${AGENT}`,
       },
     });
+    expect(manifest.features.shortcuts).toEqual(
+      slackAskMenuItems(BOT_SCOPES, "en"),
+    );
   });
 
   test("names and the description are clipped to Slack's limits", () => {

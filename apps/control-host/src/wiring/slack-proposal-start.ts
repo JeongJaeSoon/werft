@@ -89,7 +89,9 @@ export type SlackProposalStartDeps = {
    * who is in its channel, asked where its card tells of another.
    */
   channelReads: Pick<ChannelReadGate, "standing"> &
-    Partial<Pick<ChannelReadAudience, "outsidersIn">>;
+    Partial<Pick<ChannelReadAudience, "outsidersIn">> & {
+      codeChannels: Parameters<typeof startTaskProposal>[0]["codeChannels"];
+    };
   logger: StructuredLogger;
 };
 
@@ -184,6 +186,7 @@ export function slackTaskProposalStarter(
         logger: deps.logger,
         channelReads: deps.channelReads,
         outsidersIn: deps.channelReads.outsidersIn,
+        codeChannels: deps.channelReads.codeChannels,
         async lookAroundTarget(proposal) {
           const of = await lookAroundTargetOf(db, proposal);
           if (of === null) return { kind: "keep" };
