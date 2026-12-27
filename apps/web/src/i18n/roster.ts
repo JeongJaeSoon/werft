@@ -56,7 +56,7 @@ export const rosterEn: Record<keyof typeof rosterKo, string> = {
   "roster.panelClose": "Close",
   "roster.active": "Unfinished sessions {count}",
   "roster.openChat": "Open conversation",
-  "roster.openChatOff": "This agent does not take personal conversations.",
+  "roster.openChatOff": "This agent does not take one-to-one conversations.",
   "roster.openDetail": "View details",
   "roster.model": "Model",
   "roster.team": "Managing team",

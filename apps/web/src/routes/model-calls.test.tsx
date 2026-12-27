@@ -558,6 +558,36 @@ describe("모델 호출 탭", () => {
     expect(within(dialog).queryByRole("heading", heading)).toBeNull();
   });
 
+  test("Slack 대화의 호출은 채널 이름으로, 볼 수 없는 채널이면 비공개 채널이라고만, 이름을 모르면 대화라고 나온다", async () => {
+    const chat = {
+      kind: "m2",
+      session_id: null,
+      conversation_id: crypto.randomUUID(),
+      conversation_kind: "channel",
+      turn_sequence: null,
+      turn_call: null,
+      place_label: null,
+    } as const;
+    const items = [
+      call("14:12:00", { ...chat, place_label: "deploys" }),
+      call("13:30:00", { ...chat, place_private: true }),
+      call("13:10:00", chat),
+    ];
+    at("", { [BASE]: () => json(200, page(items)) });
+    const [, ...rows] = within(await list()).getAllByRole("row");
+    expect(
+      rows.map((row) =>
+        ["#deploys", "비공개 채널", "대화"].map(
+          (place) => within(row).queryAllByText(place).length > 0,
+        ),
+      ),
+    ).toEqual([
+      [true, false, expect.any(Boolean)],
+      [false, true, expect.any(Boolean)],
+      [false, false, true],
+    ]);
+  });
+
   test("볼 수 없는 에이전트는 삭제된 것이라고 하지 않고, 에이전트로 가는 링크도 번호도 없다", async () => {
     const chat = {
       kind: "m2",

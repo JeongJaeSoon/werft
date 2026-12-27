@@ -111,7 +111,7 @@ describe("에이전트 상세의 대화 목록", () => {
       within(list)
         .getAllByRole("columnheader")
         .map((header) => header.textContent),
-    ).toEqual(["시작", "요청자", "결과", "어디서", "자세히"]);
+    ).toEqual(["시각", "누가", "어떻게 됐나", "어디서", "자세히"]);
     const [first, second] = rows as [HTMLElement, HTMLElement];
     expect(first.textContent).toContain("작업 세션으로 넘김");
     expect(first.textContent).toContain("Slack 채널");
@@ -131,6 +131,53 @@ describe("에이전트 상세의 대화 목록", () => {
     expect(second.textContent).toContain("개인 대화");
     expect(within(second).queryAllByRole("link")).toEqual([]);
   });
+
+  test.each([
+    ["ko", "Slack 채널", "비공개 채널", "개인 대화"],
+    ["en", "Slack channel", "Private channel", "One-to-one conversations"],
+    ["ja", "Slackチャンネル", "非公開チャンネル", "1対1の会話"],
+  ] as const)(
+    "in %s a row says its channel by name, a private one the reader is not in as that alone, and one with no name as a channel",
+    async (locale, unnamed, shut, dm) => {
+      const open = { name: "deploys", is_private: false };
+      renderAt(
+        TAB,
+        {
+          ...agentServer().routes,
+          "GET /v1/auth/me": () => json(200, me()),
+          [`GET ${TURNS}`]: () =>
+            json(200, {
+              items: [
+                turn(1, { slack_channel: open }),
+                turn(2, { slack_channel: { name: null, is_private: true } }),
+                turn(3, { slack_channel: null }),
+                turn(4, { place: "dm" }),
+                // What it says may not be shown: nor is where it was.
+                turn(5, {
+                  slack_channel: { name: "secret-ops", is_private: true },
+                  withheld: true,
+                }),
+              ],
+              next_cursor: null,
+            }),
+        },
+        locale,
+      );
+      const places = await waitFor(() => {
+        const rows = document.querySelectorAll("tr[data-state]");
+        expect(rows.length).toBe(4);
+        return [...rows].map((row) => {
+          const cells = within(row as HTMLElement).getAllByRole("cell");
+          const place = cells[3]?.textContent ?? "";
+          // The phone's line under the time says it too.
+          expect(cells[0]?.textContent).toEndWith(` · ${place}`);
+          return place;
+        });
+      });
+      expect(places).toEqual(["Slack #deploys", shut, unnamed, dm]);
+      expect(document.body.textContent).not.toContain("secret-ops");
+    },
+  );
 
   describe("요청자 이름", () => {
     const KIM = crypto.randomUUID();
@@ -175,7 +222,9 @@ describe("에이전트 상세의 대화 목록", () => {
           const found = within(list).getAllByRole("row").slice(1);
           expect(found.length).toBe(asked.length);
           return found.map(
-            (row) => within(row).getAllByRole("cell")[1]?.textContent,
+            (row) =>
+              within(row).getAllByRole("cell")[1]?.querySelector(".truncate")
+                ?.textContent,
           );
         });
         expect(names).toEqual([

@@ -199,8 +199,11 @@ export const modelCallSchema = z
     session_id: sessionIdSchema.nullable(),
     conversation_id: z.uuid().nullable(),
     conversation_kind: conversationKindSchema.nullable(),
-    // The session's title, unless withheld, or the channel's name; else null.
+    // The session's title, unless withheld, or its Slack channel's name as the
+    // reader may see it; else null.
     place_label: z.string().nullable(),
+    // True for a private channel the reader is not in: it has no label.
+    place_private: z.literal(true).optional(),
     // The number of its turn and of the call in it, from 1.
     turn_sequence: countSchema.nullable(),
     turn_call: countSchema.nullable(),

@@ -250,7 +250,9 @@ export async function modelCallNames(
   const ids = sql.param(rows.map(({ exchangeId }) => exchangeId));
   const names = rowsOf<ModelCallNames & { id: string }>(
     await db.execute(sql`SELECT c.exchange_id AS id, a.name AS "agentName",
-        ${servedTitle("s")} AS "sessionTitle", v.channel_name AS "channelName",
+        ${servedTitle("s")} AS "sessionTitle",
+        CASE WHEN v.kind = 'channel' THEN json_build_object(
+          'agentId', v.agent_id, 'channelId', v.channel_id) END AS channel,
         v.kind AS "conversationKind", t.execution_id AS "executionId",
         conversation_calls.conversation_turn_id AS "conversationTurnId",
         (CASE WHEN COALESCE(u.priced_by, conversation_calls.priced_by) = 'unknown' THEN NULL

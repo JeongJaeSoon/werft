@@ -13,6 +13,7 @@ import {
   type ListConversationTurnsResponse,
   type NamedPerson,
   type ReadConversationTurnResponse,
+  type SlackStartChannel,
   slackMessageUrl,
   type TaskProposalView,
 } from "@werft-ai/contracts";
@@ -22,6 +23,7 @@ import type {
   ThreadPostTexts,
 } from "../conversations/ports/thread-post-texts.ts";
 import { hiddenFromAudit } from "./audit-text.ts";
+import type { ConversationChannels } from "./channel-names.ts";
 import {
   type AuthorizationPolicy,
   type Caller,
@@ -133,6 +135,7 @@ export function createConversationTurnListService(deps: {
   postTexts: ThreadPostTexts;
   /** Leaves no author out, and no shared channel: for the audit read alone. */
   auditPostTexts: ThreadPostTexts;
+  channels: ConversationChannels;
 }) {
   const { authorization, agents, store, postTexts, auditPostTexts } = deps;
 
@@ -153,6 +156,20 @@ export function createConversationTurnListService(deps: {
     ...row.item,
     withheld: false,
   });
+
+  const channelsOf = (
+    caller: Caller,
+    agentId: string,
+    rows: readonly StoredConversationTurn[],
+  ) =>
+    deps.channels(
+      caller,
+      rows.map(({ item }) =>
+        item.place === "channel" && item.slack_thread !== null
+          ? { agentId, channelId: item.slack_thread.channel_id }
+          : null,
+      ),
+    );
 
   return {
     async listConversationTurns(
@@ -175,8 +192,11 @@ export function createConversationTurnListService(deps: {
         cursor: query.cursor,
         limit: query.limit,
       });
+      const channels = await channelsOf(caller, agentId, page.items);
       return {
-        items: page.items.map(shown),
+        items: page.items.map((row, index) =>
+          inChannel(shown(row), channels[index] ?? null),
+        ),
         next_cursor: page.nextCursor,
         people: viewer.guest === undefined ? page.people : [],
       };
@@ -212,8 +232,20 @@ export function createConversationTurnListService(deps: {
               })
             ).get(ts),
       );
+      const [channel = null] = await channelsOf(caller, agentId, [row]);
       return {
         ...view,
+        turn: inChannel(view.turn, channel),
+        // Each link names its channel.
+        ...(unseen(channel)
+          ? {
+              slack_only: view.slack_only && { slack: null },
+              messages: view.messages.map((message) => ({
+                ...message,
+                slack: null,
+              })),
+            }
+          : {}),
         channel_reads: await store.channelReads(
           row.item.id,
           await conversationViewerFor(authorization, caller, [agentId]),
@@ -407,6 +439,19 @@ export function createConversationTurnListService(deps: {
 }
 
 const THREADS_AT_ONCE = 8;
+
+/** A private channel the reader is not in: neither its name nor its id goes. */
+const unseen = (channel: SlackStartChannel | null) =>
+  channel !== null && channel.name === null;
+
+const inChannel = (
+  turn: ConversationTurnItem,
+  channel: SlackStartChannel | null,
+): ConversationTurnItem => ({
+  ...turn,
+  slack_thread: unseen(channel) ? null : turn.slack_thread,
+  slack_channel: channel,
+});
 
 // A proposal's words are kept as a reply's answer is.
 const hasAnswer = ({ item }: StoredConversationTurnDetail) =>

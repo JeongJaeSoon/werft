@@ -2154,7 +2154,13 @@ const app = createApiApp({
     registerPauseRoutes(router, sessions);
     registerCloseRoutes(router, sessions);
     registerReceiptRoutes(router, sessions);
-    wireUsageRoutes(router, usage, { db, authorization, catalog, counters });
+    wireUsageRoutes(router, usage, {
+      db,
+      authorization,
+      catalog,
+      counters,
+      startChannels: slackLookups.startChannels,
+    });
     registerInstallationSettingsRoutes(router, settingsTransfer);
     registerSettingsConsoleRoutes(router, settingsConsole);
     registerLoginProviderRoutes(router, providerAdmin);

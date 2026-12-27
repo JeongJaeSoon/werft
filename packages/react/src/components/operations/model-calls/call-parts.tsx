@@ -104,9 +104,11 @@ export function CallPlace({ call }: { readonly call: ModelCall }): ReactNode {
   }
   return (
     <Marked mark={<SlackMark className="size-3.5 flex-none" />}>
-      {call.place_label === null
-        ? m.works.conversation
-        : `#${call.place_label}`}
+      {call.place_private
+        ? m.privateChannel
+        : call.place_label === null
+          ? m.works.conversation
+          : `#${call.place_label}`}
     </Marked>
   );
 }

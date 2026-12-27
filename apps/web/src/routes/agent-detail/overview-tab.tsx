@@ -256,12 +256,20 @@ function Figure({
   );
 }
 
+const shownTime = (session: SessionSummary) =>
+  session.last_event_at ?? session.created_at;
+
 /** The newest sessions created for this agent that the reader can see. */
 function NewestSessions({ agentId }: { readonly agentId: string }) {
   const { t } = useI18n();
   const { client } = useWerft();
   const sessions = useQuery(agentSessionsQuery(client, agentId));
-  const items = sessions.data?.items;
+  // By the time each row shows, which is not what the list is ordered by.
+  const items =
+    sessions.data &&
+    [...sessions.data.items].sort(
+      (a, b) => Date.parse(shownTime(b)) - Date.parse(shownTime(a)),
+    );
   return (
     <Section
       className="min-w-0"
@@ -324,12 +332,7 @@ function RecentSession({ session }: { readonly session: SessionSummary }) {
     (session.title_deleted_at
       ? t("session.sourceDeleted")
       : shortSessionId(session.id));
-  const when = (
-    <TableTime
-      value={session.last_event_at ?? session.created_at}
-      locale={locale}
-    />
-  );
+  const when = <TableTime value={shownTime(session)} locale={locale} />;
   return (
     <TableRow>
       <TableCell summary={when}>

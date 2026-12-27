@@ -120,7 +120,11 @@ describe("createSlackStartChannels", () => {
     ["another failure", new Error(NAME), { reason: "failed" }],
   ])("%s is held private and logged without a name", async (_, error, log) => {
     const { ask, logs } = setup(error);
-    expect(await ask()).toEqual({ name: null, is_private: true });
+    expect(await ask()).toEqual({
+      name: null,
+      is_private: true,
+      unconfirmed: true,
+    });
     expect(logs).toEqual([[expect.any(String), expect.objectContaining(log)]]);
     expect(JSON.stringify(logs)).not.toContain(NAME);
   });
@@ -129,7 +133,11 @@ describe("createSlackStartChannels", () => {
     const { ask, logs } = setup({ name: NAME, isPrivate: false }, "member", {
       token: null,
     });
-    expect(await ask()).toEqual({ name: null, is_private: true });
+    expect(await ask()).toEqual({
+      name: null,
+      is_private: true,
+      unconfirmed: true,
+    });
     expect(logs).toEqual([
       [expect.any(String), expect.objectContaining({ reason: "no_bot_token" })],
     ]);

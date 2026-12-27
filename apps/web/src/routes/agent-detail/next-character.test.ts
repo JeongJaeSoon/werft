@@ -27,7 +27,9 @@ describe("다른 캐릭터", () => {
   });
 
   test("아직 고르지 않았으면 첫 종류를 준다", () => {
-    expect(nextCharacter(undefined, []).kind).toBe(CHARACTER_KINDS[0]);
+    const [first] = CHARACTER_KINDS;
+    expect(first).toBeDefined();
+    expect<string | undefined>(nextCharacter(undefined, []).kind).toBe(first);
   });
 
   test("브라우저에 남은 값은 지금 그리는 캐릭터일 때만 쓴다", () => {

@@ -34,6 +34,7 @@ import {
 import { useRef, useState } from "react";
 import { shownOnly } from "../../api/conversation-lists.ts";
 import { scopedKey } from "../../api/queries.ts";
+import { MemberPhoto } from "../../components/agent-avatar.tsx";
 import {
   CursorListFailure,
   LIST_READ,
@@ -43,11 +44,6 @@ import {
 } from "../../components/list-pages.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { usePeopleNames } from "../../components/people-names.ts";
-import {
-  PHONE_LINE,
-  PHONE_ROW,
-  WRAPPED_CELL,
-} from "../../components/stacked-cells.ts";
 import { useOpened } from "../../components/window-steps.tsx";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 import {
@@ -279,7 +275,8 @@ function TurnTable({
     opened.show(turnId);
   };
   const nameOf = usePeopleNames(people);
-  const format = OPERATIONS_MESSAGES[locale].format;
+  const { usd } = OPERATIONS_MESSAGES[locale].format;
+  const notesOf = (row: Turn) => outcomeNotes(t, row, usd);
   const column = {
     started: t("agent.conversations.column.started"),
     requester: t("agent.conversations.column.requester"),
@@ -288,20 +285,20 @@ function TurnTable({
   };
   return (
     <>
-      <TableContainer label={t("agent.conversations.title")} framed>
+      <TableContainer label={t("agent.conversations.title")}>
         <Table aria-label={t("agent.conversations.title")} stackOnPhone>
           <TableHeader>
             <TableRow>
-              <TableHead scope="col" ratio={0}>
+              <TableHead scope="col" ratio={1}>
                 {column.started}
               </TableHead>
               <TableHead scope="col" ratio={1}>
                 {column.requester}
               </TableHead>
-              <TableHead scope="col" ratio={3}>
+              <TableHead scope="col" ratio={1.4}>
                 {column.outcome}
               </TableHead>
-              <TableHead scope="col" ratio={1}>
+              <TableHead scope="col" ratio={1.2}>
                 {column.place}
               </TableHead>
               <TableHead scope="col" ratio={0}>
@@ -316,7 +313,7 @@ function TurnTable({
               <TableRow
                 key={row.id}
                 data-state={row.state}
-                className={`cursor-pointer ${PHONE_ROW}`}
+                className="cursor-pointer"
                 // A pointer's shortcut; the row's own button is the keyboard's way.
                 onClick={(event) => {
                   if ((event.target as HTMLElement).closest("a, button"))
@@ -329,62 +326,55 @@ function TurnTable({
                   );
                 }}
               >
-                <TableCell className={PHONE_LINE}>
+                {/* On a phone the opened record has the two links. */}
+                <TableCell
+                  summary={
+                    <>
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <Requester row={row} people={people} nameOf={nameOf} />
+                        <span className="min-w-0 truncate">
+                          · {outcomeText(t, row)} · {placeText(t, row)}
+                        </span>
+                      </span>
+                      {notesOf(row).map((note) => (
+                        <span
+                          key={note}
+                          className="mt-1 block whitespace-normal"
+                        >
+                          {note}
+                        </span>
+                      ))}
+                    </>
+                  }
+                >
                   <TableTime value={row.started_at} locale={locale} />
                 </TableCell>
-                <TableCell
-                  keepOnPhone
-                  className={WRAPPED_CELL}
-                  data-label={column.requester}
-                >
-                  {requesterLabel(t, row, nameOf)}
+                <TableCell>
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <Requester row={row} people={people} nameOf={nameOf} />
+                  </span>
                 </TableCell>
-                <TableCell keepOnPhone className={WRAPPED_CELL}>
+                <TableCell className="whitespace-normal wrap-anywhere md:py-2">
                   <RowLines>
-                    <StatusText
-                      status={STATE_DOT[row.state]}
-                      className="whitespace-normal"
-                    >
-                      {row.decision
-                        ? t(DECISION_LABEL[row.decision])
-                        : t(STATE_LABEL[row.state])}
-                    </StatusText>
-                    {row.waiting ? (
-                      <Text variant="meta">
-                        {t(WAITING_LABEL[row.waiting])}
+                    {row.state === "decided" && row.decision ? (
+                      <span>{outcomeText(t, row)}</span>
+                    ) : (
+                      <StatusText
+                        status={STATE_DOT[row.state]}
+                        className="whitespace-normal"
+                      >
+                        {outcomeText(t, row)}
+                      </StatusText>
+                    )}
+                    {notesOf(row).map((note) => (
+                      <Text
+                        key={note}
+                        variant="meta"
+                        className="whitespace-normal"
+                      >
+                        {note}
                       </Text>
-                    ) : null}
-                    {row.limit ? (
-                      <Text variant="meta">
-                        {t("agent.conversations.limitReached", {
-                          limit: t(LIMIT_LABEL[row.limit.reached]),
-                          by: t(LIMIT_SIDE_LABEL[row.limit.by]),
-                        })}
-                      </Text>
-                    ) : null}
-                    {row.refusal ? (
-                      <Text variant="meta" className="whitespace-normal">
-                        {row.refusal === "budget" &&
-                        row.refusal_reserve_cost_usd != null
-                          ? row.budget_held
-                            ? t("agent.conversations.refusal.budgetHeld")
-                            : row.budget_left_usd == null
-                              ? t("agent.conversations.refusal.budgetShort")
-                              : t("agent.conversations.refusal.budgetReserve", {
-                                  cost: format.usd(
-                                    row.refusal_reserve_cost_usd,
-                                  ),
-                                  left: format.usd(row.budget_left_usd),
-                                })
-                          : t(REFUSAL_LABEL[row.refusal])}
-                      </Text>
-                    ) : null}
-                    {!row.limit &&
-                    !row.refusal &&
-                    row.decision &&
-                    row.state !== "decided" ? (
-                      <Text variant="meta">{t(STATE_LABEL[row.state])}</Text>
-                    ) : null}
+                    ))}
                     {row.thread_task_session_id ? (
                       <Link asChild variant="table">
                         <RouterLink
@@ -398,27 +388,22 @@ function TurnTable({
                     ) : null}
                   </RowLines>
                 </TableCell>
-                <TableCell
-                  keepOnPhone
-                  className={WRAPPED_CELL}
-                  data-label={column.place}
-                >
+                <TableCell className="whitespace-normal wrap-anywhere md:py-2">
                   <RowLines>
-                    <span>{t(PLACE_LABEL[row.place])}</span>
+                    <span>{placeText(t, row)}</span>
                     {row.slack_thread ? (
                       <Link
                         href={row.slack_thread.url}
                         target="_blank"
                         rel="noreferrer"
                         variant="table"
-                        className="max-md:mt-2.5 max-md:mb-4"
                       >
                         {t("agent.conversations.slackThread")}
                       </Link>
                     ) : null}
                   </RowLines>
                 </TableCell>
-                <TableCell keepOnPhone className={PHONE_LINE}>
+                <TableCell keepOnPhone>
                   <Button
                     variant="link"
                     size="sm"
@@ -451,6 +436,83 @@ function TurnTable({
           }}
         />
       )}
+    </>
+  );
+}
+
+/** How the turn ended: what it decided, or its state where it did not. */
+const outcomeText = (t: Translate, row: Turn) =>
+  t(row.decision ? DECISION_LABEL[row.decision] : STATE_LABEL[row.state]);
+
+/** What more there is to say of how it ended, a line each. */
+function outcomeNotes(
+  t: Translate,
+  row: Turn,
+  usd: (amount: string) => string,
+): string[] {
+  const notes: string[] = [];
+  if (row.waiting) notes.push(t(WAITING_LABEL[row.waiting]));
+  if (row.limit) {
+    notes.push(
+      t("agent.conversations.limitReached", {
+        limit: t(LIMIT_LABEL[row.limit.reached]),
+        by: t(LIMIT_SIDE_LABEL[row.limit.by]),
+      }),
+    );
+  }
+  if (row.refusal) {
+    notes.push(
+      row.refusal !== "budget" || row.refusal_reserve_cost_usd == null
+        ? t(REFUSAL_LABEL[row.refusal])
+        : row.budget_held
+          ? t("agent.conversations.refusal.budgetHeld")
+          : row.budget_left_usd == null
+            ? t("agent.conversations.refusal.budgetShort")
+            : t("agent.conversations.refusal.budgetReserve", {
+                cost: usd(row.refusal_reserve_cost_usd),
+                left: usd(row.budget_left_usd),
+              }),
+    );
+  }
+  if (!row.limit && !row.refusal && row.decision && row.state !== "decided") {
+    notes.push(t(STATE_LABEL[row.state]));
+  }
+  return notes;
+}
+
+/**
+ * The channel by its name; that it is a private one to who is not in it; and
+ * only that it was a channel where its name is not known or not to be told.
+ */
+function placeText(t: Translate, row: Turn): string {
+  const channel = row.slack_channel;
+  if (row.place !== "channel" || !channel) return t(PLACE_LABEL[row.place]);
+  return channel.name === null
+    ? t("agent.conversations.place.private")
+    : t("agent.conversations.place.named", { channel: channel.name });
+}
+
+function Requester({
+  row,
+  people,
+  nameOf,
+}: {
+  readonly row: Turn;
+  readonly people: readonly NamedPerson[];
+  readonly nameOf: ReadonlyMap<string, string>;
+}) {
+  const { t } = useI18n();
+  const { requester } = row;
+  const person =
+    "user_id" in requester
+      ? people.find(({ user_id }) => user_id === requester.user_id)
+      : undefined;
+  return (
+    <>
+      {person?.display_name ? (
+        <MemberPhoto name={person.display_name} photo={person.photo_url} />
+      ) : null}
+      <span className="truncate">{requesterLabel(t, row, nameOf)}</span>
     </>
   );
 }

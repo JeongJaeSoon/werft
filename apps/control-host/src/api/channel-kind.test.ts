@@ -105,6 +105,7 @@ const turns = () =>
     store: schema.createPostgresConversationTurnListStore(db),
     postTexts: { texts: async () => new Map() },
     auditPostTexts: { texts: async () => new Map() },
+    channels: async (_caller, places) => places.map(() => null),
   });
 
 /** Whether the path shows `who` what was said in the channel. */

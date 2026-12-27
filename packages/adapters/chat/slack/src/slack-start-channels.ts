@@ -105,7 +105,8 @@ export function createSlackStartChannels(deps: {
         question.agentId,
         question.channelId,
       );
-      if (read === "unknown") return { name: null, is_private: true };
+      if (read === "unknown")
+        return { name: null, is_private: true, unconfirmed: true };
       if (!read.isPrivate) return { name: read.name, is_private: false };
       if (question.viewerUserId === null)
         return { name: null, is_private: true };

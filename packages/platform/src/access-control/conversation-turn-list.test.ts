@@ -7,11 +7,15 @@ import {
   conversationInputIdSchema,
   conversationTurnIdSchema,
   INITIATOR_ROOT_KINDS,
+  slackMessageUrl,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import { testCaller, userPrincipal } from "@werft-ai/testkit/callers";
 import type { AgentRecord } from "../agents/ports/agent-store.ts";
 import type { ThreadPostTexts } from "../conversations/ports/thread-post-texts.ts";
+import type { SessionStartChannels } from "../sessions/ports/session-start-channels.ts";
+import { conversationChannels } from "../sessions/session-start-channel-reads.ts";
+import type { ConversationChannels } from "./channel-names.ts";
 import {
   type ConversationTurnListStore,
   createConversationTurnListService,
@@ -34,6 +38,10 @@ const MINA = {
 const auditPostTexts: ThreadPostTexts = {
   texts: () => Promise.reject(new Error("only an audit read asks this")),
 };
+
+/** Slack could say nothing of any channel. */
+const unnamed: ConversationChannels = async (_caller, places) =>
+  places.map(() => null);
 
 function service(allow = true, exists = true, guest = false) {
   const authorized: unknown[] = [];
@@ -80,6 +88,7 @@ function service(allow = true, exists = true, guest = false) {
     },
     postTexts: { texts: async () => new Map() },
     auditPostTexts,
+    channels: unnamed,
   });
   return { list, authorized, paged };
 }
@@ -206,10 +215,20 @@ const caller = (who: Who) =>
     "r",
   );
 
+const CHANNEL_IDS: Record<string, string> = {
+  [PRIVATE]: "G0PRIVATE",
+  [DM]: "D0DIRECT",
+};
+
 type Turn = { id: ConversationTurnId; conversationId: string };
 function turnRow(conversationId: string): StoredConversationTurnDetail {
   const id = conversationTurnIdSchema.parse(randomUUID());
-  const channelId = conversationId === DM ? "D0DIRECT" : "C0PUBLIC";
+  const channelId = CHANNEL_IDS[conversationId] ?? "C0PUBLIC";
+  const thread = {
+    team_id: "T0TEAM",
+    channel_id: channelId,
+    thread_ts: "1764000000.000100",
+  };
   return {
     conversationId,
     item: {
@@ -228,7 +247,10 @@ function turnRow(conversationId: string): StoredConversationTurnDetail {
       output_tokens: 5,
       cost_usd: "0.000100",
       unpriced_calls: 0,
-      slack_thread: null,
+      slack_thread: {
+        ...thread,
+        url: slackMessageUrl(channelId, thread.thread_ts),
+      },
       thread_task_session_id: null,
       place: conversationId === DM ? "dm" : "channel",
       decision_reason: "배포 절차를 물어 답함",
@@ -246,7 +268,17 @@ function turnRow(conversationId: string): StoredConversationTurnDetail {
   };
 }
 
-function world() {
+/** Named as Slack tells of them now, to who is asked for. */
+type Named = SessionStartChannels["named"];
+const namedByKind: Named = async ({ channelId, viewerUserId }) =>
+  channelId === "C0PUBLIC"
+    ? { name: "deploys", is_private: false }
+    : {
+        name: viewerUserId === USERS.channelMember ? "secret-ops" : null,
+        is_private: true,
+      };
+
+function world(named = namedByKind) {
   const rows = new Map<string, StoredConversationTurnDetail>();
   for (const conversationId of [PUBLIC, PRIVATE, DM]) {
     const row = turnRow(conversationId);
@@ -350,6 +382,7 @@ function world() {
     store,
     postTexts,
     auditPostTexts,
+    channels: conversationChannels({ named, botName: async () => null }),
   });
   const turn = (conversationId: string): Turn => {
     const row = rows.get(conversationId);
@@ -408,6 +441,73 @@ describe("which turns are there, by who reads them", () => {
           false,
         ]),
       });
+    }
+  });
+
+  test("a turn names its channel as a session does, and a DM's names none", async () => {
+    const { list } = world();
+    const placesOf = async (who: Who) =>
+      (
+        await list.listConversationTurns(caller(who), AGENT, { limit: 50 })
+      ).items.map((item) => [item.slack_channel, item.slack_thread !== null]);
+    const open = [{ name: "deploys", is_private: false }, true];
+    expect(await placesOf("admin")).toEqual([open]);
+    expect(await placesOf("channelMember")).toEqual([
+      open,
+      [{ name: "secret-ops", is_private: true }, true],
+    ]);
+    expect(await placesOf("self")).toEqual([open, [null, true]]);
+  });
+
+  test("[보안] of a private channel the reader is not in, neither its name nor its id is told, in the list or by id", async () => {
+    // Slack made it private since; no binding says so yet.
+    const { list, turn } = world(async ({ viewerUserId }) => ({
+      name: viewerUserId === USERS.channelMember ? "secret-ops" : null,
+      is_private: true,
+    }));
+    const read = async (who: Who) => [
+      (await list.listConversationTurns(caller(who), AGENT, { limit: 50 }))
+        .items[0],
+      await list.readConversationTurn(caller(who), AGENT, turn(PUBLIC).id),
+    ];
+    for (const who of ["admin", "agentAdmin"] as const) {
+      const [listed, opened] = await read(who);
+      const told = JSON.stringify([listed, opened]);
+      expect(told).not.toContain("C0PUBLIC");
+      expect(told).not.toContain("secret-ops");
+      const place = {
+        slack_channel: { name: null, is_private: true },
+        slack_thread: null,
+      };
+      expect(listed).toMatchObject(place);
+      expect(opened).toMatchObject({
+        turn: place,
+        messages: [{ body: "SECRET MESSAGE", slack: null }],
+      });
+    }
+    for (const seen of await read("channelMember")) {
+      expect(JSON.stringify(seen)).toContain("secret-ops");
+      expect(JSON.stringify(seen)).toContain("C0PUBLIC");
+    }
+  });
+
+  test("a channel Slack can say nothing of keeps its thread and has no name", async () => {
+    for (const named of [
+      async () => ({
+        name: null,
+        is_private: true,
+        unconfirmed: true as const,
+      }),
+      () => Promise.reject(new Error("Slack is away")),
+    ]) {
+      const { items } = await world(named).list.listConversationTurns(
+        caller("admin"),
+        AGENT,
+        { limit: 50 },
+      );
+      expect(items).toMatchObject([
+        { slack_channel: null, slack_thread: { channel_id: "C0PUBLIC" } },
+      ]);
     }
   });
 
@@ -602,6 +702,7 @@ describe("a turn's message as Slack or Werft gives it", () => {
       },
       postTexts: { texts: async () => slack },
       auditPostTexts,
+      channels: unnamed,
     }).readConversationTurn(caller("admin"), AGENT, row.item.id);
   }
 
@@ -695,6 +796,7 @@ describe("a turn's message as Slack or Werft gives it", () => {
           },
         },
         auditPostTexts,
+        channels: unnamed,
       }).readConversationTurn(caller("admin"), AGENT, row.item.id);
     const link = {
       slack: {

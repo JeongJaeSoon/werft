@@ -17,10 +17,12 @@ import {
   type ModelCallSummaryResponse,
   type ModelConnectionState,
   modelCallResultOf,
+  type SlackStartChannel,
 } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
   type Caller,
+  type ConversationChannels,
   requirePermitted,
   SessionServiceError,
 } from "../access-control/index.ts";
@@ -149,11 +151,15 @@ const tokensOf = (tokens: ModelCallTokens) => ({
 const hides = ({ hiddenAgentIds }: ModelCallReader, agentId: string | null) =>
   agentId !== null && hiddenAgentIds.includes(agentId);
 
+/** A call's names with its channel as the reader may see it. */
+type ToldNames = ModelCallNames & { slackChannel: SlackStartChannel | null };
+
 function callOf(
   reader: ModelCallReader,
   row: ModelCallRow,
-  names: ModelCallNames | undefined,
+  names: ToldNames | undefined,
 ) {
+  const channel = names?.slackChannel ?? null;
   return {
     id: row.exchangeId,
     ended_at: iso(row.endedAt),
@@ -167,7 +173,10 @@ function callOf(
     session_id: row.sessionId,
     conversation_id: row.conversationId,
     conversation_kind: names?.conversationKind ?? null,
-    place_label: names?.sessionTitle ?? names?.channelName ?? null,
+    place_label: names?.sessionTitle ?? channel?.name ?? null,
+    ...(channel !== null && channel.name === null
+      ? { place_private: true as const }
+      : {}),
     turn_sequence: row.turnSequence,
     turn_call: row.turnCall,
     tokens:
@@ -300,6 +309,7 @@ function numbersOf(
 export function createModelCallService(deps: {
   authorization: AuthorizationPolicy;
   store: ModelCallStore;
+  channels: ConversationChannels;
   /** The ids of the registered model connections. */
   connectionIds: () => readonly string[];
   /** Derived, never kept: a call cannot be found by one. */
@@ -333,11 +343,29 @@ export function createModelCallService(deps: {
     return modelCallReaderOf(deps, actor, userId, scope);
   }
 
+  const namesOf = async (
+    actor: Caller,
+    rows: readonly ModelCallRow[],
+  ): Promise<Map<string, ToldNames>> => {
+    const names = [...(await store.names(rows))];
+    const channels = await deps.channels(
+      actor,
+      names.map(([, { channel }]) => channel),
+    );
+    return new Map(
+      names.map(([id, of], index) => [
+        id,
+        { ...of, slackChannel: channels[index] ?? null },
+      ]),
+    );
+  };
+
   const callsOf = async (
+    actor: Caller,
     reader: ModelCallReader,
     rows: readonly ModelCallRow[],
   ) => {
-    const names = await store.names(rows);
+    const names = await namesOf(actor, rows);
     return rows.map((row) => callOf(reader, row, names.get(row.exchangeId)));
   };
 
@@ -503,7 +531,7 @@ export function createModelCallService(deps: {
         limit: query.limit,
         ...(query.cursor !== undefined && { after: query.cursor }),
       });
-      return { items: await callsOf(reader, rows), next_cursor: next };
+      return { items: await callsOf(actor, reader, rows), next_cursor: next };
     },
 
     /**
@@ -523,7 +551,7 @@ export function createModelCallService(deps: {
           limit: FILE_CHUNK,
           ...(after !== undefined && { after }),
         });
-        const names = await store.names(rows);
+        const names = await namesOf(actor, rows);
         yield rows.map((row) => {
           const own = names.get(row.exchangeId);
           return {
@@ -546,7 +574,7 @@ export function createModelCallService(deps: {
           ...(query.cursor !== undefined && { after: query.cursor }),
         });
         if (rows.length > 0) {
-          const items = await callsOf(reader, rows);
+          const items = await callsOf(actor, reader, rows);
           return { found, items, next_cursor: next };
         }
       }
@@ -575,7 +603,7 @@ export function createModelCallService(deps: {
         store.near(reader, row, NEAR),
         store.tools(row),
       ]);
-      const names = await store.names([row, ...near.rows]);
+      const names = await namesOf(actor, [row, ...near.rows]);
       const own = names.get(row.exchangeId);
       const turnId = own?.conversationTurnId ?? null;
       const { traceIds } = deps;

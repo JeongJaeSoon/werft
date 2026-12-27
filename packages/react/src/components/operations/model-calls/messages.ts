@@ -40,6 +40,8 @@ export interface ModelCallsMessages {
   readonly hiddenAgent: string;
   readonly noConnection: string;
   readonly noTitle: string;
+  /** A private channel the reader is not in. */
+  readonly privateChannel: string;
   readonly views: Readonly<Record<CallsView, string>>;
   readonly graph: string;
   readonly graphShows: string;
@@ -258,6 +260,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     hiddenAgent: "볼 수 없는 에이전트",
     noConnection: "모르는 연결",
     noTitle: "제목 없는 세션",
+    privateChannel: "비공개 채널",
     views: {
       calls: "호출과 첫 응답",
       tokens: "토큰과 캐시",
@@ -494,6 +497,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     hiddenAgent: "Agent you can't view",
     noConnection: "Unknown connection",
     noTitle: "Untitled session",
+    privateChannel: "Private channel",
     views: { calls: "Calls", tokens: "Tokens", speed: "First response" },
     graph: "Over time",
     graphShows: "What the graph shows",
@@ -731,6 +735,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     hiddenAgent: "表示できないエージェント",
     noConnection: "不明な接続",
     noTitle: "タイトルのないセッション",
+    privateChannel: "非公開チャンネル",
     views: { calls: "呼び出し", tokens: "トークン", speed: "初回応答" },
     graph: "時間ごとの変化",
     graphShows: "グラフに表示するもの",

@@ -209,8 +209,8 @@ export type ModelCallTool = {
 export type ModelCallNames = {
   agentName: string | null;
   sessionTitle: string | null;
-  /** Null too for a channel never renamed: the platform has not its name. */
-  channelName: string | null;
+  /** Where a channel's call was made; the store does not know its name. */
+  channel: { agentId: string; channelId: string } | null;
   conversationKind: "channel" | "dm" | null;
   executionId: string | null;
   conversationTurnId: string | null;

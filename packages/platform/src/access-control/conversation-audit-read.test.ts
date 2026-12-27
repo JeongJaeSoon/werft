@@ -166,6 +166,7 @@ function world(slackTextHidden = false, recordFails = false, ownThreads = 0) {
     store,
     // The usual screens' reads leave people out: an audit read asks none.
     postTexts: { texts: () => Promise.reject(new Error("not asked here")) },
+    channels: () => Promise.reject(new Error("not asked here")),
     auditPostTexts: {
       texts: async ({ posts }) => {
         slackReads.push(posts.map((post) => post.ts));

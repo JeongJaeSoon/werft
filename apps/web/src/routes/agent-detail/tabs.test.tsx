@@ -492,6 +492,12 @@ describe("에이전트 상세 탭", () => {
               status: "running",
               last_event_at: "2026-10-02T00:00:00.000Z",
             }),
+            // Older by its shown time than the one the server lists after it.
+            session("3c4d5e6f-3d1e-4c7a-9b2f-5e6d7c8a9b04", {
+              title: "지난 정리",
+              status: "running",
+              last_event_at: "2026-09-30T00:00:00.000Z",
+            }),
             // A server from before settings labels: no version number stands in.
             session("1a2b3c4d-3d1e-4c7a-9b2f-5e6d7c8a9b02", {
               admission_state: "paused",
@@ -523,6 +529,7 @@ describe("에이전트 상세 탭", () => {
       ["배포 점검", "진행 중", "2026-10-02T00:00:00.000Z"],
       ["1a2b3c4d", "쉬는 중 일시 정지됨", "2026-10-01T00:00:00.000Z"],
       ["2b3c4d5e", "하던 일이 끊김", "2026-10-01T00:00:00.000Z"],
+      ["지난 정리", "진행 중", "2026-09-30T00:00:00.000Z"],
     ]);
     expect(
       within(table)

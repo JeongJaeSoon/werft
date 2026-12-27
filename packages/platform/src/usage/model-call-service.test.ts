@@ -174,6 +174,7 @@ function reading(
       },
       names: async () => new Map(),
     } as Partial<ModelCallStore> as ModelCallStore,
+    channels: async (_caller, places) => places.map(() => null),
     connectionIds: () => [],
     traceIds: { turn: () => "", conversationTurn: () => "" },
     now: () => at(12),

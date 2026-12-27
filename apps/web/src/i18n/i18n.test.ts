@@ -725,6 +725,16 @@ describe("i18n", () => {
     expect(korean.filter((text) => otherSpelling.test(text))).toEqual([]);
   });
 
+  test("English calls a one-to-one conversation by that name alone", () => {
+    const personal = /\bpersonal (conversation|chat)s?\b/i;
+    expect(catalogs.en["roster.openChatOff"]).toBe(
+      "This agent does not take one-to-one conversations.",
+    );
+    expect(
+      Object.values(catalogs.en).filter((text) => personal.test(String(text))),
+    ).toEqual([]);
+  });
+
   test("roles and save points go by one name in Korean and Japanese", () => {
     const old =
       /주 소유자|팀원|(비상|워크스페이스|서버) 관리자|체크포인트|Primary Owner|プライマリオーナー/;

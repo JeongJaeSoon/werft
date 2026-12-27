@@ -24,6 +24,7 @@ import {
   createDatabaseIdentityReader,
   createPostgresDecisionLog,
   createPostgresModelCallStore,
+  createPostgresSessionShareStore,
   createPostgresUsageReader,
   deletedSources,
   events,
@@ -36,6 +37,8 @@ import {
   modelCalls,
   sessionShares,
   sessions,
+  slackInstallations,
+  surfaceBindings,
   toolCalls,
   turns,
   users,
@@ -44,6 +47,7 @@ import {
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
+  conversationChannels,
   createAuthorizationPolicy,
   createModelCallService,
   createUsageService,
@@ -119,6 +123,7 @@ beforeAll(async () => {
   const authorization = createAuthorizationPolicy({
     identity: createDatabaseIdentityReader(db),
     agents: createDatabaseAgentAuthority(db),
+    sessions: createPostgresSessionShareStore(db),
     decisions: createPostgresDecisionLog(db),
   });
   app = createApiApp({
@@ -164,6 +169,18 @@ beforeAll(async () => {
         createModelCallService({
           authorization,
           store: createPostgresModelCallStore(db),
+          channels: conversationChannels({
+            named: async ({ channelId, viewerUserId }) =>
+              channelId === "C0OPEN"
+                ? { name: "deploys", is_private: false }
+                : channelId === "C0GONE"
+                  ? { name: null, is_private: true, unconfirmed: true }
+                  : {
+                      name: viewerUserId === PEOPLE.lead ? "secret-ops" : null,
+                      is_private: true,
+                    },
+            botName: async () => null,
+          }),
           connectionIds: () => ["conn-a", "conn-b", "conn-idle"],
           traceIds: {
             turn: (sessionId, turn) => `trace-${sessionId}-${turn}`,
@@ -197,6 +214,8 @@ beforeEach(async () => {
     modelCallDayHours,
     modelCallDayPlaces,
     modelCallDaySums,
+    surfaceBindings,
+    slackInstallations,
   ]) {
     await db.delete(table);
   }
@@ -394,6 +413,68 @@ async function everything(who: Person, id: string) {
   }
   return answers;
 }
+
+test("a channel's call is named by its channel as a session is, one never renamed too, and a private one's only to who is in it", async () => {
+  const installationId = randomUUID();
+  await db
+    .insert(slackInstallations)
+    .values({ id: installationId, workspaceId, appId: "A0", teamId: "T0TEAM" });
+  const channelCall = async (channelId: string, channelName?: string) => {
+    const id = randomUUID() as ConversationId;
+    // Public as far as the bindings know: Slack is asked what it is now.
+    await db.insert(surfaceBindings).values({
+      id: randomUUID(),
+      workspaceId,
+      agentId: AGENTS.a,
+      installationId,
+      surfaceKind: "public_channel",
+      externalSurfaceId: channelId,
+      mode: "on",
+      ceilingActions: [],
+      ceilingDisclosure: "full",
+    });
+    await db.insert(conversations).values({
+      id,
+      workspaceId,
+      agentId: AGENTS.a,
+      kind: "channel",
+      teamId: "T0TEAM",
+      channelId,
+      ...(channelName === undefined ? {} : { channelName }),
+    });
+    return call({ conversationId: id });
+  };
+  const [open, held, gone] = [
+    await channelCall("C0OPEN"),
+    // The name kept from its last rename is no word on who may read it.
+    await channelCall("G0HELD", "secret-ops"),
+    await channelCall("C0GONE"),
+  ];
+  const told = async (who: Person) => {
+    const { items } = await read(who, `?${EVERY}`, modelCallListResponseSchema);
+    const { call: opened } = await read(
+      who,
+      `/${held}`,
+      modelCallDetailResponseSchema,
+    );
+    const file = await (await get(who, `/file?${EVERY}`)).text();
+    return {
+      places: new Map(
+        items.map((item) => [item.id, [item.place_label, item.place_private]]),
+      ),
+      whole: JSON.stringify([items, opened]) + file,
+    };
+  };
+  const [lead, admin] = [await told("lead"), await told("admin")];
+  expect(lead.places.get(open)).toEqual(["deploys", undefined]);
+  expect(lead.places.get(held)).toEqual(["secret-ops", undefined]);
+  expect(admin.places.get(open)).toEqual(["deploys", undefined]);
+  expect(admin.places.get(held)).toEqual([null, true]);
+  expect(admin.places.get(gone)).toEqual([null, undefined]);
+  expect(admin.whole).toContain("deploys");
+  expect(admin.whole).not.toContain("secret-ops");
+  expect(admin.whole).not.toContain("G0HELD");
+});
 
 test("a call one may not see changes no answer at all, nor does its number answer unlike one there is none of", async () => {
   const it = await calls();

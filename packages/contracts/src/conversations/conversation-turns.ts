@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { auditAuthorKindSchema } from "../access-control/authorization.ts";
+import { slackStartChannelSchema } from "../agents/surfaces.ts";
 import {
   CONVERSATION_CALL_REFUSED_BY_VALUES,
   INITIATOR_VALUES,
@@ -185,6 +186,13 @@ export const conversationTurnItemSchema = z
      */
     thread_task_session_id: sessionIdSchema.nullable(),
     place: z.enum(CONVERSATION_TURN_PLACE_VALUES),
+    /**
+     * Its Slack channel as the reader may see it: `name` null for a private
+     * one they are not in, whose `slack_thread` is null too. Null for a DM
+     * and for a channel Slack could not say anything of; absent from an
+     * older server and an audit read.
+     */
+    slack_channel: slackStartChannelSchema.nullable().optional(),
     /**
      * The one line the agent wrote on why it decided as it did. Null with no
      * decision.
