@@ -7,6 +7,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   apiConnectionStandIn,
+  apiConnectionStandInKey,
   type ClaimInput,
   type CommandSource,
   type EnvironmentRun,
@@ -15,6 +16,7 @@ import {
   mergeWerftConfigs,
   type RepositoryCommandStore,
   repositoryHandover,
+  type SecretBox,
   usableEnv,
   type WorkerBinding,
   type WorkerFence,
@@ -225,6 +227,16 @@ async function isLookAroundTurn(
   const cause = await causeOfTurn(db, { sessionId, turn: { sequence } });
   return causeIsLookAround(db, cause, session.agentId);
 }
+
+/**
+ * What a claim's stand-ins are made with; null for one that takes none. Asked
+ * for before the claim's transaction, which holds rows while it runs.
+ */
+export const claimStandInKey = async (
+  box: SecretBox | null | undefined,
+  { sessionEnvironment }: Pick<ClaimInput, "sessionEnvironment">,
+): Promise<Buffer | null> =>
+  box && sessionEnvironment === true ? apiConnectionStandInKey(box) : null;
 
 /**
  * The gate has already refreshed the branches. Keep only capability flags on

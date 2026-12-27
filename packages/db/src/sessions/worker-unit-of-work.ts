@@ -17,7 +17,6 @@ import {
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
-  apiConnectionStandInKey,
   bootGeneration,
   budgetExceeded,
   type CheckpointChanges,
@@ -232,7 +231,6 @@ import { awaitingInputAt } from "./pending-status.ts";
 import { messageStartsOver, raiseGapOrStartOver } from "./recovery-control.ts";
 import { type FollowSources, followActiveRelease } from "./release-follow.ts";
 import * as repo from "./repository-commands.ts";
-import { finishTurnRepositoryCommands } from "./repository-commands.ts";
 import { releaseLanguageOf } from "./response-language.ts";
 import {
   boundedReason,
@@ -1540,11 +1538,7 @@ export function createPostgresWorkerUnitOfWork(
   return {
     async claimAtomic(input: ClaimInput): Promise<ClaimResult> {
       let releasedAt: Date | null = null;
-      // Before the transaction, which holds rows while it runs.
-      const standInKey =
-        options.secretKey && input.sessionEnvironment === true
-          ? await apiConnectionStandInKey(options.secretKey)
-          : null;
+      const standInKey = await repo.claimStandInKey(options.secretKey, input);
       const claim = db.transaction(async (tx): Promise<ClaimResult> => {
         const [launch] = await tx
           .select()
@@ -2740,11 +2734,10 @@ export function createPostgresWorkerUnitOfWork(
         const succeeded = receiptStatus === "succeeded";
         // A turn that carries on later, or waits for a person after repeated
         // drains, says nothing about the commands.
+        const end = { reason: ended.reason, now };
+        const finish = repo.finishTurnRepositoryCommands;
         if (parked.length === 0 && boundary === null)
-          await finishTurnRepositoryCommands(tx, notices, fence, terminal, {
-            reason: ended.reason,
-            now,
-          });
+          await finish(tx, notices, fence, terminal, end);
         // `result` stays the acceptance response (receiptSchema.result); the
         // turn's own result is read through target_ref.turn_id.
         await tx

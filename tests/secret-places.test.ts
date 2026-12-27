@@ -171,15 +171,20 @@ const PLACES: Readonly<Record<string, Place>> = {
     0,
     "gives a session its stand-ins",
   ),
+  "packages/db/src/sessions/repository-commands.ts": at(
+    0,
+    "takes the key those stand-ins are made with, before the claim",
+  ),
   "apps/control-host/src/api/egress/egress-authorizer.ts": at(
     2,
     "signs the grants for GitHub's MCP server and Werft's own",
   ),
   "apps/control-host/src/api/egress/git-push.ts": at(1, "signs push grants"),
   "apps/control-host/src/wiring/pushes.ts": at(0, "checks push grants"),
-  "apps/control-host/src/api/server.ts": at(
-    4,
-    "Slack's secrets, and the keys of sign-in attempts and login cookies",
+  "apps/control-host/src/api/server.ts": at(1, "Slack's secrets"),
+  "apps/control-host/src/wiring/sign-in.ts": at(
+    3,
+    "the keys of sign-in attempts and login cookies",
   ),
 
   // Slack's work, which opens an app's token or a queued turn.

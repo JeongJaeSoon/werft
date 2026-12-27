@@ -507,10 +507,7 @@ export function createWorkerGateway(
     // the tools it serves, by its own names. Absent, its route is refused and
     // a claim names it with no tools; a worker that announced `werft_mcp` is
     // given it either way.
-    werftMcp?: {
-      grantKey: () => Promise<Uint8Array>;
-      tools: readonly string[];
-    };
+    werftMcp?: Parameters<typeof builtinMcpServers>[0]["werft"];
     // What the grants of a session's own `git push` are signed with. Absent,
     // a push is refused.
     gitPushGrantKey?: () => Promise<Uint8Array>;

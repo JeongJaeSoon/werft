@@ -47,7 +47,7 @@ test("server.ts awaits a dependency before it listens only through startupWait",
     // Its own calls to the object store go through startupWait
     // (deletion-records.test.ts).
     "deletionRecordsAtStart",
-    // Three uses of the key the "key service" wait has just opened.
-    "Promise.all",
+    // Uses of the key the "key service" wait has just opened.
+    "wireSignIn",
   ]);
 });

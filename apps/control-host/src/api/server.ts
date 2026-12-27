@@ -12,7 +12,6 @@ import {
   createPostgresAgentStore,
   createPostgresAgentUsageStore,
   createPostgresAuditRetention,
-  createPostgresAuthAttemptStore,
   createPostgresCallerLimitGate,
   createPostgresCatalogRepositoryStore,
   createPostgresCommitAttributionLedger,
@@ -192,6 +191,7 @@ import {
 import { loadSecretKey, openSecretBox } from "../wiring/secret-box.ts";
 import { wireWorkerSessionFiles } from "../wiring/session-files.ts";
 import { rereadOf, wireSettingsTransfer } from "../wiring/settings-transfer.ts";
+import { wireSignIn } from "../wiring/sign-in.ts";
 import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
 import {
   slackActiveReleaseWarning,
@@ -237,7 +237,6 @@ import {
   isStorageUnavailable,
 } from "./app.ts";
 import { registerAuditLogRoutesOn } from "./audit-log-wiring.ts";
-import { AuthAttemptKeys } from "./auth-attempts.ts";
 import {
   installedAgentDeps,
   installedGatewayRuntimes,
@@ -345,7 +344,6 @@ import {
   internalRouteOriginFromEnv,
   packagesMinReleaseAgeDaysOf,
 } from "./packages-config.ts";
-import { PasswordChecks } from "./password-checks.ts";
 import { registerWorkspaceRoutesOn } from "./personal-mcp-review-wiring.ts";
 import { createApiPool, createProbePool, sizeApiPool } from "./pool.ts";
 import { createProviderAdmin } from "./provider-admin.ts";
@@ -2002,27 +2000,12 @@ if (authorizerListener === undefined) {
   logger.info("Egress authorizer listening", { port: authorizerListener.port });
 }
 const identity = new DatabaseIdentityStore(db);
-// Read once and held: signing in with a password asks for no key again.
-const [attemptKey, loginFlowKey, accountLinkKey] = await Promise.all([
-  secretKey.useKey("auth-attempt-keys"),
-  secretKey.useKey("login-flow-cookie"),
-  secretKey.useKey("account-link-cookie"),
-]);
-// Every replica counts in the same table under the same derived key.
-const passwords = new PasswordChecks({
-  store: createPostgresAuthAttemptStore(db),
-  keys: new AuthAttemptKeys(attemptKey),
-  rules: settings.signIn.rules,
+const { passwords, flowKey, linkKey } = await wireSignIn(
+  db,
+  secretKey,
+  settings.signIn,
   logger,
-  ...(settings.signIn.clientIpHeader === undefined
-    ? {}
-    : { clientIpHeader: settings.signIn.clientIpHeader }),
-});
-if (settings.signIn.clientIpHeader === undefined) {
-  logger.warn(
-    "CLIENT_IP_HEADER is not set: per-network sign-in limits count the socket peer and skip loopback and private peers",
-  );
-}
+);
 // Providers are settings rows; nothing about them is read from the
 // environment. The redirect URIs are built on CONSOLE_ORIGIN itself.
 const loginProviderAdminStore = createPostgresLoginProviderAdminStore(
@@ -2032,7 +2015,7 @@ const loginProviderAdminStore = createPostgresLoginProviderAdminStore(
 const providerLogin = createProviderLogin({
   providers: createPostgresLoginProviderStore(db, secretKey),
   admin: loginProviderAdminStore,
-  flowKey: loginFlowKey,
+  flowKey,
   ...outbound.oidc,
 });
 const providerAdmin = createProviderAdmin({
@@ -2215,7 +2198,7 @@ const app = createApiApp({
     registerRestartRoutes(router, authorization, stops, interrupts);
     registerLinkedAccountRoutes(router, {
       service: linkedAccounts,
-      linkCookies: createAccountLinkCookies(accountLinkKey),
+      linkCookies: createAccountLinkCookies(linkKey),
       github: { oauth: githubOAuth, redirectUri: githubCallback },
       slack:
         consoleOrigin === null
