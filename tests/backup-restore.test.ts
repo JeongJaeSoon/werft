@@ -317,7 +317,7 @@ describe("restore.sh over fake docker and bun", () => {
 case "$*" in
   ${docker}
   *" up -d --wait "*) touch "${fake}/started" ;;
-  *" run --rm -T migrate") cat "${fake}/migrate.log" ;;
+  *" run --rm -T -e INSTALLATION_PROFILE=test migrate") cat "${fake}/migrate.log" ;;
   *__drizzle_migrations*) cat "${fake}/applied" ;;
   *pg_tables*) echo ${tables} ;;
   *"SELECT count(*)"*) echo 0 ;;

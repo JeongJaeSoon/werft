@@ -9,7 +9,10 @@ import {
 const KEY = new Uint8Array(32).fill(3);
 const NOW = 1_800_000_000_000;
 const fenced = { sessionId: "session-1", attemptId: "att_1" };
-const decide = createWerftMcpEgress({ grantKey: KEY, now: () => NOW });
+const decide = createWerftMcpEgress({
+  grantKey: async () => KEY,
+  now: () => NOW,
+});
 const request = (method: string | null, tool: string | null = null) => ({
   server: "werft",
   rpc: { method, tool },

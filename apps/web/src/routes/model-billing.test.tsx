@@ -4,7 +4,14 @@ import type {
   SettingsModelBilling,
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
-import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
+import {
+  apiError,
+  json,
+  KEY_SERVICE_SAID,
+  keyServiceError,
+  me,
+  memberMe,
+} from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
 const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
@@ -230,6 +237,18 @@ describe("모델별 비용", () => {
       ),
     ).toBeTruthy();
     expect(dialog.isConnected).toBe(true);
+  });
+
+  test("키 서비스를 쓸 수 없어 저장하지 못하면 대화상자에 그 까닭을 보인다", async () => {
+    renderAt(PAGE, {
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${CONNECTIONS}`]: () => listed(internal(BEFORE)),
+      [`POST ${BILLING}`]: () => keyServiceError(),
+    });
+    const { user, dialog } = await openCharges();
+    await user.selectOptions(select(dialog, "claude-sonnet-5"), "none");
+    await user.click(within(dialog).getByRole("button", { name: "비용 저장" }));
+    expect(await within(dialog).findByText(KEY_SERVICE_SAID)).toBeTruthy();
   });
 
   test("둘째 모델 저장이 거절되면 설정을 다시 읽어 첫째는 저장된 값으로 보이고 둘째만 바뀐 것으로 남는다", async () => {

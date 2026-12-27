@@ -139,7 +139,7 @@ To write the env file yourself, copy `infra/test-ops.env.example` to `/etc/werft
 | `AWS_REGION`, `S3_BUCKET` | Region and name of the prepared AWS bucket |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Least-privilege API credentials for the bucket |
 
-The api refuses to start if `EGRESS_AUTHORIZER_TOKEN` or `POSTGRES_APP_PASSWORD` is the local-stack default written in `infra/compose.core.yml`. The log names only the variable to change and the command that makes a new value, never the value. Only a test stack with `INSTALLATION_PROFILE=test` is exempt.
+The api refuses to start if `EGRESS_AUTHORIZER_TOKEN` or `POSTGRES_APP_PASSWORD` is the local-stack default written in `infra/compose.core.yml`. The log names only the variable to change and the command that makes a new value, never the value. If the database owner's password, `POSTGRES_PASSWORD`, is blank or that file's default, migrate stops without changing anything. Only a test stack with `INSTALLATION_PROFILE=test` is exempt. On an installation that already runs, follow [the order that changes the password in the database first](/run-server/self-hosting/upgrade-compose#db-소유자-암호의-기본값을-거절하는-릴리스).
 
 Back up `PLATFORM_SECRET_KEY` safely: losing it makes stored credentials unreadable. Do not also set the file path variable `PLATFORM_SECRET_KEY_FILE` (with both set to different values, api and slack do not start). Leave `ANTHROPIC_API_KEY` empty, because you add model keys in the console's model connections after installation.
 

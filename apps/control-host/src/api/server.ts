@@ -11,7 +11,6 @@ import {
   createPostgresAgentStore,
   createPostgresAgentUsageStore,
   createPostgresAuditRetention,
-  createPostgresAuthAttemptStore,
   createPostgresCallerLimitGate,
   createPostgresCatalogRepositoryStore,
   createPostgresCommitAttributionLedger,
@@ -137,7 +136,6 @@ import {
   createWerftMcpServer,
   createWorkerGateway,
   createWorkspaceMcpService,
-  derivedSecretKey,
   publicUpstreamJudge,
   registryCatalog,
   searchPasses,
@@ -187,7 +185,9 @@ import {
   wireBranchHeads,
   wireReleaseInstructions,
 } from "../wiring/release-instructions.ts";
+import { loadSecretKey, openSecretBox } from "../wiring/secret-box.ts";
 import { rereadOf, wireSettingsTransfer } from "../wiring/settings-transfer.ts";
+import { wireSignIn } from "../wiring/sign-in.ts";
 import { startDailySkillCheck } from "../wiring/skill-daily-check.ts";
 import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
 import {
@@ -233,15 +233,14 @@ import {
 import {
   createApiApp,
   createInternalApiApp,
+  isKeyAway,
   isStorageUnavailable,
 } from "./app.ts";
 import { registerAuditLogRoutesOn } from "./audit-log-wiring.ts";
-import { AuthAttemptKeys } from "./auth-attempts.ts";
 import {
   installedAgentDeps,
   installedGatewayRuntimes,
   launchableKindsFromEnv,
-  loadSecretKey,
   restorableRuntimesFromEnv,
   runtimeVersionsFromEnv,
 } from "./catalog-config.ts";
@@ -303,12 +302,13 @@ import {
   connectionNetworkCheck,
   createComponentAddressHandler,
   createDatabaseAddresses,
+  createFirstJudgment,
   createInstallationHosts,
   createInstallationHostsHealth,
   createInstallationStatusReader,
   createProxyAddressReader,
   databaseComponent,
-  INSTALLATION_HOSTS_FIX,
+  hostsHealthLog,
   inspectedByDeployment,
   installationHostNames,
   installationHostsBeat,
@@ -342,7 +342,6 @@ import {
   internalRouteOriginFromEnv,
   packagesMinReleaseAgeDaysOf,
 } from "./packages-config.ts";
-import { PasswordChecks } from "./password-checks.ts";
 import { registerWorkspaceRoutesOn } from "./personal-mcp-review-wiring.ts";
 import { createApiPool, createProbePool, sizeApiPool } from "./pool.ts";
 import { createProviderAdmin } from "./provider-admin.ts";
@@ -486,7 +485,7 @@ const settings = (() => {
     throw error;
   }
 })();
-const secretKey = loadSecretKey(process.env);
+const configuredKey = loadSecretKey(process.env);
 
 // Checked before the pool exists: a bucket that is missing is a startup
 // error, not a warning, unless the operator said there is none.
@@ -557,6 +556,11 @@ await startupWait(
 );
 const databases = apiDatabases(databaseUrl, logger, pool);
 const { db, heartbeatDb, beats, storagePressure, rollouts } = databases;
+const { box: secretKey, trouble: keyServiceTrouble } = await startupWait(
+  "key service",
+  () => openSecretBox(db, configuredKey),
+  isKeyAway,
+);
 const installationConfigStore = installationConfigStoreOf(db);
 const installationConfig = createInstallationConfigSource({
   store: installationConfigStore,
@@ -874,6 +878,7 @@ const installationStatusReader = createInstallationStatusReader({
   status: { profile: installationProfile, no_disk_quota: noDiskQuota },
   // Declared with the hosts below; read only once a request comes.
   installationHosts: () => hostsHealth.state(),
+  keyServiceTrouble,
 });
 const {
   secrets: slackSecrets,
@@ -1008,27 +1013,7 @@ if (databaseHost === null) {
     { component: databaseHost },
   );
 }
-// Since when the hosts cannot be told, and why: past a restart's window an
-// error says what to fix, as every public model call waits on them too.
-const hostsHealth = createInstallationHostsHealth({
-  stuck: (cause, forMs) =>
-    logger.error(
-      "The installation's own addresses have not been told for longer than a restart takes: every public model call, model list read and workspace MCP request waits on them, and a model call fails once the egress proxy stops holding it",
-      {
-        reason_code: "installation_hosts_pending",
-        cause: cause ?? "untold",
-        for_ms: forMs,
-        fix:
-          cause === null
-            ? "the warnings before this line name what did not answer"
-            : INSTALLATION_HOSTS_FIX[cause],
-      },
-    ),
-  recovered: (forMs) =>
-    logger.info("The installation's own addresses are told again", {
-      for_ms: forMs,
-    }),
-});
+const hostsHealth = createInstallationHostsHealth(hostsHealthLog(logger));
 const databaseAddresses =
   databaseHost === null
     ? null
@@ -1165,10 +1150,6 @@ void installationHosts().catch(() => {});
 // has given none for a while still learns the addresses its hosts hold, and
 // so keeps one denied for the five minutes after the name leaves it.
 setInterval(() => void installationHosts().catch(() => {}), 30_000).unref();
-// Untold, they are asked again on the watch's beat rather than half a minute
-// on: a component that reported just after the first ask is not called stuck.
-const hostsBeat = installationHostsBeat(hostsHealth, installationHosts);
-setInterval(() => void hostsBeat(), 5_000).unref();
 // The object store's own grant: its host judged on the hosts' beat, and left
 // off the installation's hosts it denies.
 const objectStoreAt =
@@ -1179,6 +1160,18 @@ const objectStoreAt =
         checkpointStorage.endpoint,
         askInstallationHosts,
       );
+const firstJudgment = createFirstJudgment({
+  hosts: installationHosts,
+  health: hostsHealth,
+  objectStore: objectStoreAt,
+  tellable: proxyAddresses !== null && egressAuthorizer !== null,
+  inspected: inspectedByDeployment(process.env),
+  logger,
+});
+// Untold, they are asked again on the watch's beat rather than half a minute
+// on: a component that reported just after the first ask is not called stuck.
+const hostsBeat = installationHostsBeat(hostsHealth, firstJudgment.ask);
+setInterval(() => void hostsBeat(), 5_000).unref();
 // Where the database could not tell the hosts, a refusal says why.
 const connectionNetworkJudged = connectionNetworkCheck(
   installationHosts,
@@ -1737,7 +1730,7 @@ const workers = createWorkerGateway({
   wakeup: notifier,
   holdUntil: waitWorkerHold(db),
   telemetry,
-  egressTrust: egressTrustSource(db, logger),
+  egressTrust: egressTrustSource(db, secretKey, logger),
   authorization,
   catalog,
   restorableRuntimes: restorableRuntimesFromEnv(process.env),
@@ -1906,6 +1899,7 @@ const authorizerListener =
                     installationHosts: () => installationHosts(),
                     tools,
                     github,
+                    secretKey,
                     objectStoreUrl,
                     token: egressAuthorizer.token,
                   },
@@ -1978,19 +1972,12 @@ if (authorizerListener === undefined) {
   logger.info("Egress authorizer listening", { port: authorizerListener.port });
 }
 const identity = new DatabaseIdentityStore(db);
-// Every replica counts in the same table under the same derived key.
-const passwords = new PasswordChecks({
-  store: createPostgresAuthAttemptStore(db),
-  keys: new AuthAttemptKeys(derivedSecretKey(secretKey, "auth-attempt-keys")),
-  rules: settings.signIn.rules,
+const { passwords, flowKey, linkKey } = await wireSignIn(
+  db,
+  secretKey,
+  settings.signIn,
   logger,
-  clientIpHeader: settings.signIn.clientIpHeader,
-});
-if (settings.signIn.clientIpHeader === undefined) {
-  logger.warn(
-    "CLIENT_IP_HEADER is not set: per-network sign-in limits count the socket peer and skip loopback and private peers",
-  );
-}
+);
 // Providers are settings rows; nothing about them is read from the
 // environment. The redirect URIs are built on CONSOLE_ORIGIN itself.
 const loginProviderAdminStore = createPostgresLoginProviderAdminStore(
@@ -2000,7 +1987,7 @@ const loginProviderAdminStore = createPostgresLoginProviderAdminStore(
 const providerLogin = createProviderLogin({
   providers: createPostgresLoginProviderStore(db, secretKey),
   admin: loginProviderAdminStore,
-  flowKey: derivedSecretKey(secretKey, "login-flow-cookie"),
+  flowKey,
   ...outbound.oidc,
 });
 const providerAdmin = createProviderAdmin({
@@ -2191,9 +2178,7 @@ const app = createApiApp({
     registerRestartRoutes(router, authorization, stops, interrupts);
     registerLinkedAccountRoutes(router, {
       service: linkedAccounts,
-      linkCookies: createAccountLinkCookies(
-        derivedSecretKey(secretKey, "account-link-cookie"),
-      ),
+      linkCookies: createAccountLinkCookies(linkKey),
       github: { oauth: githubOAuth, redirectUri: githubCallback },
       slack:
         consoleOrigin === null
@@ -2248,6 +2233,7 @@ const app = createApiApp({
       authorization,
       network: connectionNetwork,
       objectStoreUrl,
+      secretKey,
     })(router);
     if (skills !== undefined) registerSkillRoutes(router, skills);
     if (skillRepositories !== undefined) {
@@ -2276,7 +2262,9 @@ const app = createApiApp({
         ...(installationConfig.loaded()
           ? []
           : ["installation config not read yet"]),
+        ...firstJudgment.problems(),
       ],
+      authorizationPending: firstJudgment.pending,
     }),
   ),
 });

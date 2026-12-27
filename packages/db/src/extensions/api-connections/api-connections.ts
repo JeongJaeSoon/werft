@@ -7,7 +7,8 @@ import {
   type WorkspaceId,
 } from "@werft-ai/contracts";
 import {
-  type SecretKey,
+  type KeysAtHand,
+  type SecretBox,
   type SecretOwnerRef,
   type SecretSlot,
   secretOwnerRef,
@@ -30,6 +31,7 @@ import {
 import {
   deleteSecretInTx,
   openSecretsOf,
+  transactionWithKeys,
   writeSecretInTx,
 } from "../../secrets/index.ts";
 import type { ApiConnectionPlacement } from "./schema.ts";
@@ -37,6 +39,13 @@ import type { ApiConnectionPlacement } from "./schema.ts";
 // API connections and their keys at two levels (workspace, agent), as stored.
 // Who may write and the receipt are the caller's; every function runs in its
 // caller's transaction. No error or result carries a key value.
+
+/** A transaction that may seal keys: `keys` is null where none can be stored. */
+export const connectionTransaction = <T>(
+  db: Database,
+  box: SecretBox | null,
+  work: (tx: Database, keys: KeysAtHand | null) => Promise<T>,
+): Promise<T> => transactionWithKeys(db, box, work);
 
 /** The levels a key can have: the MCP subjects without the person's. */
 export type ApiConnectionSubject = Exclude<
@@ -218,7 +227,7 @@ export async function createApiConnection(
  */
 export async function putApiConnectionKey(
   tx: Database,
-  key: SecretKey,
+  keys: KeysAtHand,
   input: {
     workspaceId: WorkspaceId;
     connectionId: string;
@@ -280,7 +289,7 @@ export async function putApiConnectionKey(
   for (const fieldNo of fieldNos) {
     await writeSecretInTx(
       tx,
-      key,
+      keys,
       slotOf(workspaceId, connectionId, ref, fieldNo),
       input.values.get(fieldNo) ?? "",
       input.setByUserId,
@@ -295,7 +304,7 @@ export async function putApiConnectionKey(
  */
 export async function readApiConnectionKey(
   db: Database,
-  key: SecretKey,
+  box: SecretBox,
   workspaceId: WorkspaceId,
   connectionId: string,
   subject: ApiConnectionSubject,
@@ -318,9 +327,9 @@ export async function readApiConnectionKey(
       fieldNo,
     ]),
   );
-  const opened = await openSecretsOf(db, key, workspaceId, PURPOSE, [
-    ...owners.keys(),
-  ]);
+  const opened = await box.withKeysAtHand((keys) =>
+    openSecretsOf(db, keys, workspaceId, PURPOSE, [...owners.keys()]),
+  );
   const values = new Map<number, string>();
   for (const [owner, fieldNo] of owners) {
     const value = opened.get(owner);

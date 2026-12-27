@@ -21,6 +21,7 @@ import {
 import {
   AuthorizationUndecidedError,
   InstallationConfigUnavailableError,
+  KeyServiceError,
   SessionServiceError,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
@@ -31,6 +32,7 @@ import {
 } from "./api-reference.ts";
 import {
   BODY_IDLE_TIMEOUT_SECONDS,
+  isKeyAway,
   jsonWithSchema,
   parseJsonBody,
 } from "./app.ts";
@@ -44,6 +46,15 @@ import { recordRouteErrors } from "./route-error-coverage.ts";
 import { bearerFor } from "./test-support/bearer.ts";
 
 const createApiApp = recordRouteErrors("app.test.ts");
+
+test("a start waits out a key service or a database that does not answer, and nothing else", () => {
+  expect(isKeyAway(new KeyServiceError("no_answer"))).toBe(true);
+  expect(
+    isKeyAway(Object.assign(new Error("refused"), { code: "ECONNREFUSED" })),
+  ).toBe(true);
+  expect(isKeyAway(new KeyServiceError("key_disabled"))).toBe(false);
+  expect(isKeyAway(new Error("other"))).toBe(false);
+});
 
 test("serves the generated OpenAPI document without authentication", async () => {
   const response = await createApiApp().request("/v1/openapi.json");
@@ -938,6 +949,42 @@ describe("API validation and errors", () => {
       "the installation settings could not be read",
     );
   });
+
+  test.each([
+    ["no_answer", true],
+    ["no_credentials", true],
+    ["key_disabled", false],
+    ["no_permission", false],
+  ] as const)(
+    "[보안] a key service that says %s answers a 503 that names the key service and not why, retryable: %p",
+    async (reason, retryable) => {
+      const { logger, sink } = loggerWithMemory();
+      const app = createApiApp({
+        logger,
+        registerRoutes(router) {
+          router.get("/stored", () => {
+            throw new KeyServiceError(reason);
+          });
+        },
+      });
+      const response = await app.request("/v1/stored", {
+        headers: { Authorization: bearerFor("local-owner") },
+      });
+      expect(response.status).toBe(503);
+      const { request_id: _, ...error } = apiErrorResponseSchema.parse(
+        await response.json(),
+      ).error;
+      expect(error).toEqual({
+        code: "BACKEND_UNAVAILABLE",
+        message:
+          "A stored credential could not be opened or kept: the key service cannot be used",
+        retryable,
+        details: { reason_code: "key_service" },
+      });
+      const logged = sink.records.find(({ level }) => level === "warn");
+      expect(JSON.stringify(logged)).toContain(reason);
+    },
+  );
 
   test("an unwrapped AuthorizationUndecidedError answers the storage 503 and logs the storage warning", async () => {
     const { logger, sink } = loggerWithMemory();

@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
-import { apiError, json, me, memberMe } from "../../test-support/fake-api.ts";
+import {
+  apiError,
+  json,
+  KEY_SERVICE_SAID,
+  keyServiceError,
+  me,
+  memberMe,
+} from "../../test-support/fake-api.ts";
 import {
   AGENT_LIST,
   AGENT_LOG,
@@ -105,6 +112,13 @@ describe("[보안] an agent's secrets", () => {
     const section = await screen.findByRole("region", { name: "비밀 값" });
     await within(section).findByText("불러오지 못했습니다");
     expect(section.textContent).not.toContain("DEPLOY_HOOK_KEY");
+  });
+
+  test("a list the key service stopped says so", async () => {
+    open([], { [`GET ${AGENT_LIST}`]: () => keyServiceError() }, me());
+    expect(
+      await screen.findByText((text) => text.includes(KEY_SERVICE_SAID)),
+    ).toBeDefined();
   });
 
   test("its own come first and can be changed; the workspace's are marked and have no button", async () => {

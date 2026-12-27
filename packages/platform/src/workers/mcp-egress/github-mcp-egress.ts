@@ -34,7 +34,7 @@ export const GITHUB_MCP_UPSTREAM_PATH = builtinMcpPath(GITHUB_MCP_SERVER);
  */
 export function githubMcpEgress(deps: {
   store: Pick<GitHubMcpStore, "sessionState">;
-  grantKey: Uint8Array;
+  grantKey: () => Promise<Uint8Array>;
   now?: () => number;
 }): BuiltinMcpEgress {
   return {
@@ -89,7 +89,7 @@ export function githubMcpEgress(deps: {
 export function createGitHubMcpEgress(
   deps: {
     store: Pick<GitHubMcpStore, "sessionState">;
-    grantKey: Uint8Array;
+    grantKey: () => Promise<Uint8Array>;
     now?: () => number;
   } & BuiltinMcpAudit,
 ) {

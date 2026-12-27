@@ -52,6 +52,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { KEY_SERVICE_UNUSABLE } from "../api/retry.ts";
 import {
   refusalText,
   useHasPermission,
@@ -66,7 +67,7 @@ import { reasonCode } from "../components/refusal.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { AgentNames } from "../components/using-agents.tsx";
 import { useOpened } from "../components/window-steps.tsx";
-import { useI18n } from "../i18n/i18n.tsx";
+import { errorKey, useI18n } from "../i18n/i18n.tsx";
 import { SECTION_TARGET } from "./agent-detail/slack/shared.ts";
 import { appsKey, gitHubAppsQuery } from "./github-apps-data.ts";
 import {
@@ -242,7 +243,9 @@ function useSetupReturn(onOutcome: OnOutcome) {
           text:
             isApiError(error) && reasonCode(error) === "state_invalid"
               ? t("github.install.stateInvalid")
-              : t("github.install.notRecorded"),
+              : isApiError(error, KEY_SERVICE_UNUSABLE)
+                ? t(errorKey(KEY_SERVICE_UNUSABLE))
+                : t("github.install.notRecorded"),
         }),
     );
   }, [sent, workspaceId, navigate, client, queryClient, onOutcome, t]);

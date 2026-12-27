@@ -6,7 +6,11 @@ import {
   GITHUB_POLICY_CLOSED,
   GITHUB_STAND_IN_NAMES,
 } from "@werft-ai/contracts";
-import { githubStandIn, SecretKey } from "@werft-ai/platform";
+import {
+  apiConnectionStandInKey,
+  githubStandIn,
+  SecretKey,
+} from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
@@ -173,9 +177,8 @@ describe("[보안] the App's name on a session's own requests", () => {
   });
 
   test("the session gets its stand-ins and GitHub's API opens with it; off, neither, and only an allow opens it", async () => {
-    const secretKey = SecretKey.fromHex(
-      randomBytes(32).toString("hex"),
-      "test",
+    const standInKey = await apiConnectionStandInKey(
+      SecretKey.fromHex(randomBytes(32).toString("hex"), "test"),
     );
     const claim = async () =>
       (
@@ -184,7 +187,7 @@ describe("[보안] the App's name on a session's own requests", () => {
           world.scope,
           true,
           false,
-          secretKey,
+          standInKey,
         )
       ).session_environment;
     const [report] = await db
@@ -212,7 +215,7 @@ describe("[보안] the App's name on a session's own requests", () => {
       connectionHeaders: ["authorization"],
     };
 
-    const value = githubStandIn(secretKey, world.sessionId);
+    const value = githubStandIn(standInKey, world.sessionId);
     expect(await claim()).toEqual(
       GITHUB_STAND_IN_NAMES.map((name) => ({
         name,
@@ -220,7 +223,7 @@ describe("[보안] the App's name on a session's own requests", () => {
         source: "api_connection" as const,
       })),
     );
-    expect(githubStandIn(secretKey, randomUUID())).not.toBe(value);
+    expect(githubStandIn(standInKey, randomUUID())).not.toBe(value);
     expect(await find()).toMatchObject(open);
     expect(await find("uploads.github.com")).toEqual({ outcome: "unlisted" });
     // A proxy that asks about no request would send it out unjudged.

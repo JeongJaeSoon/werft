@@ -10,12 +10,17 @@ const SLACK_PLACES: ReadonlySet<ApprovalPlace> = new Set([
   "private_channel",
   "dm",
 ]);
+// A private session is a DM's or the console's, and a routine's run may have
+// lost its thread: only a line told in the thread says to go on there.
+const THREAD_PLACES: ReadonlySet<ApprovalPlace> = new Set([
+  "private_session",
+  "scheduled",
+]);
 
 /**
  * A parked turn's approval wait line for its stage: when its group lapses,
  * as a Slack date each reader sees in their own time zone, and where the
- * work goes on after that, by where the request was asked. A private session
- * is a DM's or the console's: its line told `inThread` says the thread.
+ * work goes on after that, by where the request was asked.
  */
 export function approvalWaitSaid(
   locale: UserLocale,
@@ -47,12 +52,41 @@ export function approvalWaitSaid(
     "{continue}",
     messages[
       SLACK_PLACES.has(input.place) ||
-      (input.place === "private_session" && input.inThread)
+      (THREAD_PLACES.has(input.place) && input.inThread)
         ? "approvalWaitContinueThread"
         : "approvalWaitContinueWeb"
     ],
   );
   return { tells, text };
+}
+
+/**
+ * The direct message calling one person to a request, with when the request
+ * lapses and nothing of the work itself.
+ */
+export const approvalCallDmSaid = (
+  locale: UserLocale,
+  expiresAt: Date,
+): SlackSaid => ({
+  tells: "approvalCallDm",
+  text: SLACK_NOTICE_MESSAGES[locale].approvalCallDm.replaceAll(
+    "{time}",
+    slackDateTime(expiresAt),
+  ),
+});
+
+/**
+ * What the thread's line adds of the people it calls who are not in its
+ * channel: told in a direct message (`dm`), or for its people to invite.
+ */
+export function approvalCallAbsentText(
+  locale: UserLocale,
+  how: "dm" | "invite",
+  names: readonly string[],
+): string {
+  return SLACK_NOTICE_MESSAGES[locale][
+    how === "dm" ? "approvalCallAbsent" : "approvalCallInvite"
+  ].replaceAll("{names}", () => names.join(", "));
 }
 
 /**
