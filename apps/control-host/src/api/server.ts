@@ -1,7 +1,6 @@
 import { EGRESS_TURN_STOPPED_REASON } from "@werft-ai/contracts";
 import {
   agentDeleted,
-  COMPONENT_ADDRESS_TIMES,
   checkStorageCounter,
   closeLostCheckpointNotices,
   createDatabaseAgentAuthority,
@@ -75,19 +74,24 @@ import {
   DatabaseServerAddressesError,
   databaseServerAddresses,
   fillSessionParents,
-  forgetComponentAddresses,
   listGitHubWebhookApps,
   newSessionGitHubReaders,
   openLostCheckpointNotices,
   readSettingsGeneration,
   recordEgressAccess,
   recordPackageHold,
-  reportComponentAddresses,
-  reportedComponentAddresses,
   sessionPackagesSwitch,
   slackAppKind,
   workspaceRepositoryCeiling,
 } from "@werft-ai/db";
+import {
+  COMPONENT_ADDRESS_TIMES,
+  forgetComponentAddresses,
+  keepHostAddresses,
+  recentHostAddresses,
+  reportComponentAddresses,
+  reportedComponentAddresses,
+} from "@werft-ai/db/component-addresses";
 import {
   createLogger,
   createTelemetryPolicy,
@@ -329,6 +333,7 @@ import {
   reportingHostComponents,
   routeComponentAddresses,
   settingsSource,
+  sharedHostAddresses,
 } from "./installation/index.ts";
 import {
   createInstallationConfigAdmin,
@@ -1116,6 +1121,16 @@ const askInstallationHosts = createInstallationHosts({
         ],
   reported: () =>
     reportedComponentAddresses(addressDb, COMPONENT_ADDRESS_TIMES),
+  shared: sharedHostAddresses({
+    write: (answered) => keepHostAddresses(addressDb, answered),
+    recent: (withinMs) => recentHostAddresses(addressDb, withinMs),
+    failed: (error) =>
+      logger.warn(
+        "What the installation's hosts answered was not written for the other API processes; it is tried again with the next answer",
+        // The name alone: a failed query's message spells out its parameters.
+        { error: error instanceof Error ? error.name : "error" },
+      ),
+  }),
   // A name answers only with its own component's processes: a row a killed
   // process of another component left covers nothing under this name.
   ...(reportingComponents === null ? {} : { componentOf: reportingComponents }),
@@ -1771,7 +1786,7 @@ const workers = createWorkerGateway({
   ...(checkpoints.protocol === undefined
     ? {}
     : { checkpointProtocol: checkpoints.protocol }),
-  pending: createPostgresWorkerPendingStore(db),
+  pending: createPostgresWorkerPendingStore(db, logger),
   noApprover: (turn) =>
     turnNoApprover(
       { sessions: sessionShares, channelMembers: slackChannelMembers },
