@@ -710,6 +710,9 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    * a person wrote it, null when the routine is not found.
    */
   outsideRoutine?: { name: string | null; by: "guest" | "unconfirmed" };
+  /** Of a cut-off turn a person goes on from: it may have done something
+   * outside. */
+  reachedOutside?: true;
   /**
    * A failed turn a budget account refused (recordBudgetAccountRefusal):
    * its notice says so in place of "try again". `first`: the session's first

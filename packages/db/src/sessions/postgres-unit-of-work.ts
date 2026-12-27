@@ -1724,12 +1724,11 @@ export function createPostgresSessionReader(
         session.retiredCheckpointRevision,
       );
       return {
-        items: page.map((read) =>
-          summarizeTurn(
-            read,
-            revisions.get(read.turn.id) ?? null,
-            session.agentId,
-          ),
+        items: await Promise.all(
+          page.map((read) => {
+            const revision = revisions.get(read.turn.id) ?? null;
+            return summarizeTurn(db, read, revision, session.agentId);
+          }),
         ),
         next_cursor:
           rows.length > query.limit && last
@@ -1759,6 +1758,7 @@ export function createPostgresSessionReader(
         [row.id],
         session.retiredCheckpointRevision,
       );
+      const revision = revisions.get(row.id) ?? null;
       const parts =
         read.sourceDeletedAt === null
           ? resultParts(row.resultJson)
@@ -1771,7 +1771,7 @@ export function createPostgresSessionReader(
             .limit(1)
         : [];
       return {
-        ...summarizeTurn(read, revisions.get(row.id) ?? null, session.agentId),
+        ...(await summarizeTurn(db, read, revision, session.agentId)),
         result: parts.result,
         usage: parts.usage,
         attempts: attemptRows.map((attempt) => ({

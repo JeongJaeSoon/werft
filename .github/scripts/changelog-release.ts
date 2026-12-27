@@ -1,9 +1,16 @@
 // Collects the changelog fragments (changelog.d/*.md) and CHANGELOG.md's
-// `## 미출시` section into one `## vX.Y.Z` section, then deletes the fragments.
+// `## 미출시` section into one `## vX.Y.Z` section, and the upgrade notes
+// (apps/docs/content/upgrade.d) into the upgrade pages, then deletes both.
 // A release pull request runs it: `bun .github/scripts/changelog-release.ts vX.Y.Z`
 // from the repository root. Every input is checked before anything is written.
 import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  NOTES_DIR,
+  newestFirst,
+  pagesWithNotes,
+  readNotes,
+} from "../../apps/docs/src/lib/upgrade-notes.ts";
 
 // The sections CHANGELOG.md's "쓰는 방식" allows, in the order a version lists them.
 export const SECTIONS = ["보안", "운영자가 할 일"] as const;
@@ -228,7 +235,7 @@ export function fragmentNames(root: string): string[] {
       }
       return name;
     })
-    .sort((a, b) => b.localeCompare(a, "en", { numeric: true }));
+    .sort(newestFirst);
 }
 
 /**
@@ -315,7 +322,24 @@ if (import.meta.main) {
       text: readFileSync(join(root, FRAGMENT_DIR, name), "utf8"),
     }));
     const path = join(root, "CHANGELOG.md");
-    const next = collect(readFileSync(path, "utf8"), fragments, version);
+    const changelog = readFileSync(path, "utf8");
+    const notes = readNotes(root);
+    // Notes that main brought into an open release pull request: the version's
+    // section is made, and its changelog entries were moved there by hand.
+    const late =
+      names.length === 0 &&
+      notes.length > 0 &&
+      /^## (v\S+)$/m.exec(changelog)?.[1] === version;
+    const next = late ? null : collect(changelog, fragments, version);
+    const pages = pagesWithNotes(root, notes, version);
+    for (const [page, text] of pages) writeFileSync(join(root, page), text);
+    for (const { name } of notes)
+      rmSync(join(root, NOTES_DIR, name), { recursive: true });
+    if (pages.size > 0) {
+      console.log(
+        `upgrade pages: ${version} collects the notes of ${notes.length} pull request(s)`,
+      );
+    }
     if (next === null) {
       console.log(
         `nothing to collect: no fragment in ${FRAGMENT_DIR}/ and no entry under "${UNRELEASED}"`,

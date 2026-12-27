@@ -152,6 +152,7 @@ import {
 } from "./budget-notices.ts";
 import { calledMembers } from "./called-people.ts";
 import { askedInOrigin, underEarlierLink } from "./code-channel-links.ts";
+import { cutTurnNotesOf } from "./cut-turn-notes.ts";
 import {
   cardStanding,
   detachLinks,
@@ -183,7 +184,6 @@ import {
 } from "./link-posting.ts";
 import { beginMuted, mutedWorkTakes, passesMute } from "./muted-lines.ts";
 import { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
-import { outsideRoutinesOf } from "./outside-routine-runs.ts";
 import { markFeetDue, postFootOf } from "./post-foot.ts";
 import { progressDue } from "./progress-due.ts";
 import { goOnCard } from "./reasked-cards.ts";
@@ -1363,7 +1363,7 @@ export function createPostgresSlackOutboxStore(
           .filter((row) => row.status === "completed" && row.attemptId !== null)
           .map((row) => row.turnRowId),
       );
-      const outside = await outsideRoutinesOf(db, rows);
+      const cut = await cutTurnNotesOf(db, rows);
       const asked = await askedInOrigin(db, rows);
       return rows.map(
         ({
@@ -1374,7 +1374,7 @@ export function createPostgresSlackOutboxStore(
         }): SurfaceUnansweredTurn => ({
           ...withoutNullNotes(withHowItGoesOn(row)),
           ...asked.get(turnRowId),
-          ...outside.get(turnRowId),
+          ...cut.get(turnRowId),
           state: status === "completed" ? "completed" : "failed",
           events: said
             .filter((event) => event.turnId === turnRowId)

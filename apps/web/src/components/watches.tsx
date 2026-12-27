@@ -72,6 +72,8 @@ const REASON_LABEL = {
   budget_refused: "agent.followUps.reason.budget_refused",
   provider_refused: "agent.followUps.reason.provider_refused",
   waits_for_person: "agent.followUps.reason.waits_for_person",
+  asker_gone: "agent.followUps.reason.asker_gone",
+  thread_left: "agent.followUps.reason.thread_left",
   server_down: "agent.followUps.reason.server_down",
   thread_quiet: "agent.followUps.reason.thread_quiet",
   restarted: "agent.followUps.reason.restarted",

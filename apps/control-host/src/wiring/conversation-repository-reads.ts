@@ -30,6 +30,7 @@ import { wireScheduledWorkTool } from "./scheduled-work-tool.ts";
 import {
   type SlackTimeZoneDeps,
   slackTimeZoneOf,
+  turnClockNotes,
   waitAskerTimeZoneOf,
 } from "./slack-time-zone.ts";
 import { waitReaderOf } from "./waits.ts";
@@ -128,6 +129,7 @@ export function wireConversationReads(
   const workspaceMcp = createPostgresAgentWorkspaceMcpStore(deps.db);
   const sharingOf = turnChannelSharingNow(asks);
   const budgets = createPostgresAgentBudgetStore(deps.db);
+  const timeZoneOf = slackTimeZoneOf(deps);
   return {
     followUpTool: createFollowUpTool({
       store,
@@ -135,6 +137,7 @@ export function wireConversationReads(
       sharingOf,
       budgets,
       chains: { chainOf: (turn) => followUpChain(deps.db, turn) },
+      timeZoneOf: waitAskerTimeZoneOf(deps),
       ...(deps.waking === undefined ? {} : { waking: deps.waking }),
     }),
     waitTool: createConversationWaitTool({
@@ -151,6 +154,7 @@ export function wireConversationReads(
       agents: deps.identities,
       links: createPostgresLinkedAccountStore(deps.db),
       sharingOf,
+      timeZoneOf,
       outsidersIn: deps.channels?.outsidersIn,
     }),
     topicSessionChecks: createTopicSessionChecks({
@@ -167,6 +171,7 @@ export function wireConversationReads(
       },
       allowRequestBytes: (turnId, bytes) =>
         allowTurnRequestBytes(deps.db, turnId, bytes),
+      clockNote: turnClockNotes(deps).ofConversation,
       logger: deps.logger,
     }),
     readTools: createConversationReadTools({
@@ -182,7 +187,7 @@ export function wireConversationReads(
       repositoriesOf: agentRepositoriesOn(deps.db, deps.catalog),
       serversOnOf: agentServersOn(workspaceMcp),
       gate: deps.gate,
-      timeZoneOf: slackTimeZoneOf(deps),
+      timeZoneOf,
       sharingOf,
     }),
     handoffTools: wireConversationHandoffs({

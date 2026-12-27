@@ -225,6 +225,16 @@ The scheduler removes the workspace PVC of an open session whose worker ended mo
 
 For shared support-window and restore principles see [Upgrade compatibility in Single-server upgrade](/run-server/self-hosting/upgrade-compose#업그레이드-호환성); for drain rules see [Execution isolation](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain); for empty-bucket startup checks see [Prepare checkpoint bucket](/run-server/self-hosting/prepare-storage#비워진-bucket) and [Backup and restore](/run-server/self-hosting/backup-and-restore#kubernetes-설치).
 
+<NextRelease />
+
+### The migrations of the release after `v0.6.20` [#v0620-migration]
+
+The migrate Job of the release after `v0.6.20` runs 16 migrations. Before you upgrade, see the tables that can take long and what is deleted in [the section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#v0620-다음-판의-migration).
+
+### The release that changes Slack features and the API [#slack-기능과-api가-바뀌는-릴리스]
+
+After you upgrade to the release after `v0.6.20`, approve each agent's Slack app again. For the new permissions, the addresses to open and the changed API, see [the section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#slack-기능과-api가-바뀌는-릴리스).
+
 ### Release to delete leftover Codex records before [#남은-codex-기록을-먼저-지우는-릴리스]
 
 The migrate Job of the release after `v0.6.20` fails and says how many are left if there are releases or activation events of the retired Codex engine. The table and rows this release deletes are still there at that point. Other migrations of this release that ran first may stay applied, and you do not need to undo them. **Before you upgrade**, count them with the SQL in [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#남은-codex-기록을-먼저-지우는-릴리스), and delete any as it says. For the table and rows this release deletes, see [the section after it](/run-server/self-hosting/upgrade-compose#쓰지-않는-표와-행을-지우는-릴리스).
@@ -239,15 +249,11 @@ From the release after `v0.6.20`, an agent can hand work to another agent. After
 
 ### Release where a session cut off before its save goes on [#저장하지-못한-채-끊긴-세션이-이어-가는-릴리스]
 
-From the release after `v0.6.20`, a session that was cut off before all of its work was saved goes on from its last checkpoint, and an idle worker whose saves keep failing stops without saving. **Upgrade through `v0.6.20`, and do not roll back from this release to anything before `v0.6.20`.** For the reason and what changes after a rollback, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#저장하지-못한-채-끊긴-세션이-이어-가는-릴리스).
-
-### Release that adds switches for channels shared with another organization [#다른-조직과-함께-쓰는-채널을-스위치로-정하는-릴리스]
-
-From `v0.7.0`, connected tools and file uploads work in Slack channels shared with another organization only once they are turned on. For where they are turned on, by whom, and what changes after a rollback, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#다른-조직과-함께-쓰는-채널을-스위치로-정하는-릴리스).
+From the release after `v0.6.20`, a session that was cut off before all of its work was saved goes on from its last checkpoint, and an idle worker whose saves keep failing stops without saving. **Before you start the upgrade, look for sessions that could not be saved.** There are such sessions when `werft_sessions_unsaved` is above 0, and a session opened in Slack also has a notice in its thread. Push the work you want to keep, or let it be saved, first. Changes that were not saved may be lost when the worker is replaced. A session that was never saved does not go on this way: press **Start over** on the screen, and the earlier conversation context is left out. **Upgrade through `v0.6.20`, and do not roll back from this release to anything before `v0.6.20`.** For the reason and what changes after a rollback, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#저장하지-못한-채-끊긴-세션이-이어-가는-릴리스).
 
 ### Release that refuses a workflow run with a masked input [#가려지는-입력이-있는-워크플로-실행을-거절하는-릴리스]
 
-From the release after `v0.6.20`, a GitHub workflow run that asks a person for approval is refused when the approval card would mask any of its input values. A value that is no secret is masked too when its name contains a word such as `token`. **If your agents run workflows, check their input names before you upgrade.** For the names that are masked and what to do, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#가려지는-입력이-있는-워크플로-실행을-거절하는-릴리스).
+From the release after `v0.6.20`, a GitHub workflow run that asks a person for approval is refused when the approval card would mask any of its input values. A value that is no secret is masked too when its name contains a word such as `token` or `api_key` (also written `api-key` or `apiKey`). **If your agents run workflows, check their input names before you upgrade.** For the names that are masked and what to do, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#가려지는-입력이-있는-워크플로-실행을-거절하는-릴리스).
 
 ### Release that puts development tools in the worker image [#worker-이미지에-개발-도구가-들어가는-릴리스]
 
