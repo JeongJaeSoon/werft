@@ -16,6 +16,7 @@ import {
   attempts,
   MAX_SESSION_COST_USD,
   providerUsage,
+  providerUsageColumns,
   sessions,
 } from "../schema.ts";
 
@@ -100,7 +101,7 @@ export async function recordProviderUsageIn(
     });
   if (inserted === undefined) {
     const [stored] = await tx
-      .select()
+      .select(providerUsageColumns)
       .from(providerUsage)
       .where(eq(providerUsage.exchangeId, input.exchangeId));
     if (stored === undefined) return { outcome: "conflict" };
@@ -160,7 +161,7 @@ export async function recordProviderUsageIn(
 async function correctEstimateIn(
   tx: Database,
   input: ProviderUsageInput,
-  estimate: typeof providerUsage.$inferSelect,
+  estimate: Omit<typeof providerUsage.$inferSelect, "firstHeaderMs">,
   call: Partial<typeof providerUsage.$inferInsert>,
   reserved: Parameters<ProviderUsageInput["priceFor"]>[0],
 ): Promise<ProviderUsageResult> {

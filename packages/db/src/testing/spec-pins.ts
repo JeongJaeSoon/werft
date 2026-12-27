@@ -10,7 +10,12 @@ import {
 } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { agentReleases, agents, agentVersions } from "../schema.ts";
+import {
+  agentReleaseColumns,
+  agentReleases,
+  agents,
+  agentVersions,
+} from "../schema.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "./fixture-team.ts";
 
@@ -217,7 +222,7 @@ export async function activatedRelease(
   columns: Partial<typeof agentReleases.$inferInsert> = {},
 ): Promise<string> {
   const [row] = await db
-    .select()
+    .select(agentReleaseColumns)
     .from(agentReleases)
     .where(eq(agentReleases.id, earlier));
   if (!row) throw new Error("release vanished");

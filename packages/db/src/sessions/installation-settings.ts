@@ -16,6 +16,7 @@ import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   catalogRepositories,
+  providerConnectionColumns,
   providerConnections,
   pushRequests,
   type SettingsCredentialSource,
@@ -193,7 +194,7 @@ export function createPostgresInstallationSettingsStore(
             modelRates: ModelRateBook;
           }> = [];
           for (const row of await tx
-            .select()
+            .select(providerConnectionColumns)
             .from(providerConnections)
             .where(isNull(providerConnections.disabledAt))
             .orderBy(asc(providerConnections.id))) {

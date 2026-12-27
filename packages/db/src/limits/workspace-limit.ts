@@ -4,7 +4,11 @@ import {
 } from "@werft-ai/contracts";
 import { and, desc, eq, gte, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { events, sessionEventArchives } from "../schema.ts";
+import {
+  events,
+  sessionEventArchiveColumns,
+  sessionEventArchives,
+} from "../schema.ts";
 import type { ArchiveChunkRow, ArchivedEventCache } from "../sessions/index.ts";
 
 /**
@@ -35,7 +39,7 @@ export async function readWorkspaceLimitMode(
   if (parsed.success) return parsed.data;
   if (classification !== undefined || archive === undefined) return;
   const chunks = await tx
-    .select()
+    .select(sessionEventArchiveColumns)
     .from(sessionEventArchives)
     .where(
       and(

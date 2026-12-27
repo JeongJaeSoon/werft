@@ -30,7 +30,11 @@ import {
   databaseKnowsTimeZone,
 } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
-import { providerConnections, workspaces } from "../schema.ts";
+import {
+  providerConnectionColumns,
+  providerConnections,
+  workspaces,
+} from "../schema.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { createPostgresAchievementRuleStore } from "./achievement-rules.ts";
 import {
@@ -46,12 +50,12 @@ import { sealedLast4 } from "./sealed-last4.ts";
 // The model connection list as the settings file moves it: how a row reads
 // as an entry, and how an added entry is kept and told in its receipt.
 
-type ConnectionRow = typeof providerConnections.$inferSelect;
+type ConnectionRow = Omit<typeof providerConnections.$inferSelect, "autoMode">;
 export type ConnectionAdd = Extract<SettingsImportAdd, { kind: "connection" }>;
 
 /** Every row, disabled ones too: an id is never used again. */
 export async function connectionRowsIn(tx: Database): Promise<ConnectionRow[]> {
-  return tx.select().from(providerConnections);
+  return tx.select(providerConnectionColumns).from(providerConnections);
 }
 
 /** The rows in use, put in a document's entries. */

@@ -65,6 +65,7 @@ import {
   bytea,
   type PersonKind,
   receiptStatus,
+  retireColumns,
   sessionStatus,
   sqlList,
 } from "../schema-shared.ts";
@@ -871,10 +872,7 @@ export const sessionEventArchives = pgTable(
     lastOccurredAt: timestamp("last_occurred_at", {
       withTimezone: true,
     }).notNull(),
-    // Written only by the previous release, which reads the newest chunk's
-    // pair for its session list and merges it into the next chunk. The
-    // defaults are an empty activity over no events, which that release
-    // reads as one with nothing archived. A later migration drops both.
+    // Unused, with activityThrough. Kept while an older image names them.
     activity: jsonb()
       .notNull()
       .default({
@@ -899,6 +897,13 @@ export const sessionEventArchives = pgTable(
       sql`${table.fromId} <= ${table.throughId} AND ${table.eventCount} > 0`,
     ),
   ],
+);
+
+/** `session_event_archives` as reads select it. */
+export const sessionEventArchiveColumns = retireColumns(
+  sessionEventArchives,
+  "activity",
+  "activityThrough",
 );
 
 /**

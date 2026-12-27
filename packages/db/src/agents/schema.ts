@@ -32,7 +32,7 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
-import { sqlList } from "../schema-shared.ts";
+import { retireColumns, sqlList } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 
 export const AGENT_ACTIVATION_EVENT_KINDS = [
@@ -337,8 +337,7 @@ export const agentReleases = pgTable(
       .defaultNow(),
     approvedBy: uuid("approved_by").references(() => users.id),
     approvedAt: timestamp("approved_at", { withTimezone: true }),
-    // No code reads or writes it. It stays until no release in the support
-    // window reads it, then a contract migration drops it with its check.
+    // Unused. Kept while an older image names it.
     note: text(),
     // What a session of the release runs, derived from the columns above
     // and the connection (agents/release-spec.ts): `spec_source` keeps the
@@ -371,6 +370,9 @@ export const agentReleases = pgTable(
     ),
   ],
 );
+
+/** `agent_releases` as reads select it. */
+export const agentReleaseColumns = retireColumns(agentReleases, "note");
 
 export const agentActivationEvents = pgTable(
   "agent_activation_events",

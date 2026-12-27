@@ -84,6 +84,7 @@ import {
   agentActivationEvents,
   agentAdmins,
   agentGitHubSettings,
+  agentReleaseColumns,
   agentReleases,
   agents,
   agentUsage,
@@ -113,7 +114,7 @@ import { earlierInSecond, releaseLabel } from "./release-labels.ts";
 import { agentRepositoryConfigs } from "./repository-configs.ts";
 
 type VersionRow = typeof agentVersions.$inferSelect;
-type ReleaseRow = typeof agentReleases.$inferSelect;
+type ReleaseRow = Omit<typeof agentReleases.$inferSelect, "note">;
 
 const newer = alias(agentReleases, "newer");
 
@@ -211,7 +212,7 @@ async function readReleases(
 ): Promise<ReadRelease[]> {
   const rows = await db
     .select({
-      release: agentReleases,
+      release: agentReleaseColumns,
       earlier: earlierInSecond(agentReleases),
     })
     .from(agentReleases)
