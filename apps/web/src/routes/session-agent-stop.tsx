@@ -244,9 +244,13 @@ export function useAgentStopOnSession(id: string): {
     };
   }
   const channel = session?.emergency_stop_channel;
+  // Lifting the channel's stop is the way on only where it alone holds.
+  const alone = session?.emergency_stop_channel_only === true;
+  const agentUnread = agentId === undefined || agentRead.isError;
   if (
     state !== "held" &&
     channel &&
+    (alone || !(told && agentUnread)) &&
     !ENDED_ADMISSION_STATES.includes(session.admission_state)
   ) {
     const inChannel = t("agent.estop.channelWhy");
@@ -262,7 +266,11 @@ export function useAgentStopOnSession(id: string): {
                 })
           }
           meta={t(
-            paused ? "agent.estop.channelOff" : "agent.estop.channelOffOpen",
+            !alone
+              ? "agent.estop.channelOthers"
+              : paused
+                ? "agent.estop.channelOff"
+                : "agent.estop.channelOffOpen",
           )}
         />
       ),
@@ -274,7 +282,7 @@ export function useAgentStopOnSession(id: string): {
       },
     };
   }
-  if (told && (agentId === undefined || agentRead.isError)) {
+  if (told && agentUnread) {
     // Read off the session, as the agent is not theirs to read. A server
     // older than the field says neither, and the band claims neither.
     const onAgain =

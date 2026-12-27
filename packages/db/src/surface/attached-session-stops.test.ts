@@ -202,18 +202,29 @@ test("its detail names the channel whose stop holds it, while it does", async ()
       place.workspaceId as never,
       parseSessionId(id),
     );
-    return [detail?.emergency_stop_binding_id, detail?.stoppedPlace];
+    return [
+      detail?.emergency_stop_binding_id,
+      detail?.stoppedPlace,
+      detail?.emergency_stop_channel_only,
+    ];
   };
+  const its = [
+    place.bindingId,
+    { agentId: place.agentId, channelId: place.channelId },
+  ];
   await under("channel", async () => {
-    expect(await placeOf(sessionId)).toEqual([
-      place.bindingId,
-      { agentId: place.agentId, channelId: place.channelId },
-    ]);
-    expect(await placeOf(web)).toEqual([null, null]);
+    expect(await placeOf(sessionId)).toEqual([...its, true]);
+    expect(await placeOf(web)).toEqual([null, null, null]);
+    for (const other of ["agent", "workspace"] as const) {
+      await under(other, async () =>
+        expect(await placeOf(sessionId)).toEqual([...its, false]),
+      );
+      expect(await placeOf(sessionId)).toEqual([...its, true]);
+    }
   });
-  expect(await placeOf(sessionId)).toEqual([null, null]);
+  expect(await placeOf(sessionId)).toEqual([null, null, null]);
   await under("agent", async () => {
-    expect(await placeOf(sessionId)).toEqual([null, null]);
+    expect(await placeOf(sessionId)).toEqual([null, null, null]);
   });
 });
 

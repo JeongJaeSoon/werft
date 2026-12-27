@@ -3,7 +3,7 @@
 // person's own one attached to it alike; and what it leaves as it was.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type { PGlite } from "@electric-sql/pglite";
+import type { PGlite, Transaction } from "@electric-sql/pglite";
 import {
   parseAgentId,
   parseSessionId,
@@ -31,7 +31,11 @@ import { idOf, person } from "../testing/people.ts";
 import { partitionedSession, settleSession } from "../testing/sessions.ts";
 import { attachAskedSession } from "./account-ask-pass.ts";
 import { createPostgresCodeChannelStore } from "./code-channels.ts";
-import { emergencyStopHolds, stopAtSend } from "./emergency-stop-hold.ts";
+import {
+  emergencyStopBindingOf,
+  emergencyStopHolds,
+  stopAtSend,
+} from "./emergency-stop-hold.ts";
 import { createPostgresSlackFinishTells } from "./slack-finish-tells.ts";
 import { createPostgresThreadPersonalSessionStore } from "./thread-personal-sessions.ts";
 
@@ -95,13 +99,17 @@ async function sharedIn(threadTs: string): Promise<string> {
 }
 
 /** The person's own session attached to a thread. */
-async function ownIn(channelId: string, threadTs: string): Promise<string> {
+async function ownIn(
+  channelId: string,
+  threadTs: string,
+  by: { agentId: string; installationId: string } = place,
+): Promise<string> {
   const id = await session();
   await createPostgresThreadPersonalSessionStore(db).attach({
     sessionId: parseSessionId(id),
     workspaceId: parseWorkspaceId(place.workspaceId),
-    agentId: parseAgentId(place.agentId),
-    installationId: place.installationId,
+    agentId: parseAgentId(by.agentId),
+    installationId: by.installationId,
     channelId,
     threadTs,
     requesterUserId: parseUserId(requester),
@@ -152,6 +160,12 @@ describe("work that moved to a code channel", () => {
       ["code channel"],
       [],
       { work: true, beside: false },
+    ],
+    [
+      "both stopped",
+      ["channel", "code channel"],
+      [],
+      { work: true, beside: true },
     ],
     [
       "both stopped and the channel turned on",
@@ -219,6 +233,13 @@ describe("work that moved to a code channel", () => {
       expect(await standing(unrelated)).toEqual(
         all(unrelated, { held: false, cut: false }),
       );
+      const left = stop.filter((what) => !turnOn.includes(what));
+      for (const id of Object.values(works)) {
+        const holding = await emergencyStopBindingOf(db, id);
+        expect(holding?.only).toBe(
+          left.length === 0 ? undefined : left.length === 1,
+        );
+      }
     },
   );
 
@@ -240,6 +261,123 @@ describe("work that moved to a code channel", () => {
     expect(await codes()).toEqual(["emergency_stopped", null]);
     await place.stop("channel");
     expect(await codes()).toEqual(["emergency_stopped", "emergency_stopped"]);
+  });
+
+  // Each differs from the stopped agent's work in one thing alone.
+  test.each([
+    ["another agent", async () => otherAgent()],
+    [
+      "another agent the install went on to",
+      async () => ({
+        agentId: (await otherAgent()).agentId,
+        installationId: place.installationId,
+      }),
+    ],
+    [
+      "the agent in another Slack team",
+      async () => ({
+        agentId: place.agentId,
+        installationId: await install(place.agentId, "T2"),
+      }),
+    ],
+  ])(
+    "a person's own sessions with %s go on, whichever of the channels is stopped",
+    async (_name, of) => {
+      await atWork(place.sessionId);
+      const code = await moved();
+      const by = await of();
+      const own = [
+        await ownIn(place.channelId, THREAD, by),
+        await ownIn(CODE, SLACK_CHANNEL_THREAD_TS, by),
+      ];
+      for (const binding of [code, place.bindingId]) {
+        await place.stop("channel", binding);
+        expect(await emergencyStopHolds(db, place.sessionId)).toBe(true);
+        for (const id of own) {
+          expect(await emergencyStopHolds(db, id)).toBe(false);
+          const [turn] = await db
+            .select({ status: schema.turns.status })
+            .from(schema.turns)
+            .where(eq(schema.turns.sessionId, id));
+          expect(turn?.status).toBe("running");
+        }
+        await place.turnOn("channel", binding);
+      }
+    },
+  );
+
+  type PlanNode = {
+    "Relation Name"?: string;
+    "Actual Rows": number;
+    "Actual Loops": number;
+    "Rows Removed by Filter"?: number;
+    Plans?: PlanNode[];
+  };
+  type Planned = { Plan: PlanNode };
+  const linksRead = (node: PlanNode): number =>
+    (node["Relation Name"] === "session_links"
+      ? (node["Actual Rows"] + (node["Rows Removed by Filter"] ?? 0)) *
+        node["Actual Loops"]
+      : 0) + (node.Plans ?? []).reduce((all, of) => all + linksRead(of), 0);
+
+  test("no statement of a stop or its end reads the threads' links once for each of people's own sessions", async () => {
+    await atWork(place.sessionId);
+    const code = await moved();
+    await ownIn(place.channelId, THREAD);
+    const [LINKS, OWN] = [200, 300];
+    const copies = (table: string, over: string, count: number) =>
+      client.query(
+        `INSERT INTO ${table} SELECT (jsonb_populate_record(NULL::${table},
+           to_jsonb(one) || jsonb_build_object(${over}))).*
+         FROM (SELECT * FROM ${table} LIMIT 1) one,
+           generate_series(1, ${count}) n`,
+      );
+    await client.exec("SET session_replication_role = replica");
+    await copies(
+      "session_links",
+      `'id', gen_random_uuid(), 'session_id', gen_random_uuid(),
+       'surface_ref', 'r' || n, 'channel_id', 'C' || n, 'thread_id', n || '.1'`,
+      LINKS,
+    );
+    await copies(
+      "thread_personal_sessions",
+      `'session_id', gen_random_uuid(), 'channel_id', 'C' || n,
+       'thread_ts', n || '.1'`,
+      OWN,
+    );
+    await client.exec("SET session_replication_role = origin; ANALYZE");
+    // Each statement of a transaction is first run for its plan, and undone.
+    const read: number[] = [];
+    const planned = (tx: Transaction): Transaction =>
+      new Proxy(tx, {
+        get(target, name) {
+          const own = Reflect.get(target, name);
+          if (name !== "query") {
+            return typeof own === "function" ? own.bind(target) : own;
+          }
+          return async (...[text, ...rest]: Parameters<typeof tx.query>) => {
+            if (text.includes("thread_personal_sessions")) {
+              await target.exec("SAVEPOINT planned");
+              const { rows } = await target.query<{ "QUERY PLAN": [Planned] }>(
+                `EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) ${text}`,
+                rest[0],
+              );
+              await target.exec("ROLLBACK TO planned; RELEASE planned");
+              for (const plan of rows[0]?.["QUERY PLAN"] ?? []) {
+                read.push(linksRead(plan.Plan));
+              }
+            }
+            return target.query(text, ...rest);
+          };
+        },
+      });
+    const transaction = client.transaction.bind(client);
+    client.transaction = (work) => transaction((tx) => work(planned(tx)));
+    await place.stop("channel", code);
+    await place.turnOn("channel", code);
+    expect(Math.max(...read)).toBeGreaterThanOrEqual(LINKS);
+    // Read once for each of those sessions, it would be OWN times.
+    expect(Math.max(...read)).toBeLessThan((OWN / 10) * LINKS);
   });
 });
 
@@ -266,11 +404,7 @@ test("a message that work is done ends under a stop of any channel its session w
 
 /** Another agent of the workspace, with an install of its own. */
 async function otherAgent() {
-  const [agentId, installationId, app] = [
-    randomUUID(),
-    randomUUID(),
-    `A${randomUUID().slice(0, 8).toUpperCase()}`,
-  ];
+  const agentId = randomUUID();
   // The team that manages it is not under test.
   await client.exec("SET session_replication_role = replica");
   await client.query(
@@ -278,21 +412,29 @@ async function otherAgent() {
      VALUES ($1, $2, 'other', 'Other', gen_random_uuid())`,
     [agentId, place.workspaceId],
   );
+  await client.exec("SET session_replication_role = origin");
+  return { agentId, installationId: await install(agentId, "T1") };
+}
+
+/** An install of the agent's app, made when it has none, in a Slack team. */
+async function install(agentId: string, teamId: string): Promise<string> {
+  const installationId = randomUUID();
   await client.query(
     `INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id,
        client_id, redirect_url)
-     VALUES (gen_random_uuid(), $1, 'agent', $2, 'created', $3, 'x.c',
-       'https://example.invalid/slack/callback')`,
-    [place.workspaceId, agentId, app],
+     SELECT gen_random_uuid(), $1, 'agent', $2, 'created', $3, 'x.c',
+       'https://example.invalid/slack/callback'
+     WHERE NOT EXISTS (SELECT 1 FROM slack_apps WHERE agent_id = $2)`,
+    [place.workspaceId, agentId, `A${randomUUID().slice(0, 8).toUpperCase()}`],
   );
   await client.query(
     `INSERT INTO slack_installations (id, workspace_id, app_id, team_id,
        status, bot_user_id, verified_at)
-     VALUES ($1, $2, $3, 'T1', 'verified', 'UBOT2', now())`,
-    [installationId, place.workspaceId, app],
+     SELECT $1, $2, app_id, $3, 'verified', 'UBOT2', now()
+     FROM slack_apps WHERE agent_id = $4`,
+    [installationId, place.workspaceId, teamId, agentId],
   );
-  await client.exec("SET session_replication_role = origin");
-  return { agentId, installationId };
+  return installationId;
 }
 
 /** Work that is done, whose person is to be told so by a bell on its message. */

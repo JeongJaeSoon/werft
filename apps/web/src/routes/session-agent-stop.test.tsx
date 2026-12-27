@@ -567,6 +567,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
             emergency_stopped: true,
             emergency_stop_binding_id: crypto.randomUUID(),
             emergency_stop_channel: channel,
+            emergency_stop_channel_only: true,
           }),
         ),
       );
@@ -608,6 +609,82 @@ describe("세션 화면의 긴급 정지 띠", () => {
         .length,
     ).toBe(0);
   });
+
+  test.each([
+    ["다른 정지도 잡고 있으면", "paused", false, false, "channel", "others"],
+    [
+      "다른 정지도 잡고 있으면(저장본 없음)",
+      "active",
+      false,
+      false,
+      "channel",
+      "others",
+    ],
+    [
+      "볼 수 없는 에이전트도 멈춰 있으면",
+      "paused",
+      true,
+      false,
+      "agent",
+      "agent",
+    ],
+    [
+      "볼 수 없는 에이전트가 다시 켜져 채널 정지만 남으면",
+      "paused",
+      true,
+      true,
+      "channel",
+      "way",
+    ],
+  ] as const)(
+    "%s(%s) 띠가 채널 정지만 풀면 된다고 말하는 것은 그 정지만 남았을 때다",
+    async (_name, admission_state, unread, only, whose, says) => {
+      const ways = {
+        others: agentEmergencyStopKo["agent.estop.channelOthers"],
+        way: agentEmergencyStopKo["agent.estop.channelOff"],
+        agent: agentEmergencyStopKo["agent.estop.noticeText"],
+      };
+      renderAt(
+        `/sessions/${SESSION_ID}`,
+        routes(
+          agentServer().routes,
+          session({
+            ...heldInChannel,
+            admission_state,
+            pause_reason:
+              admission_state === "paused" ? "emergency_stopped" : null,
+            emergency_stop_binding_id: crypto.randomUUID(),
+            emergency_stop_channel_only: only,
+            ...(unread
+              ? {
+                  agent: null,
+                  agent_emergency_stop: {
+                    stopped_at: AT,
+                    stopped_by: null,
+                    reason: null,
+                  },
+                }
+              : {}),
+          }),
+        ),
+      );
+      const band = await waitFor(() => {
+        const found = document.querySelector<HTMLElement>(
+          "[data-slot=session-stop-band]",
+        );
+        if (!found) throw new Error("no band yet");
+        return found;
+      });
+      const text = band.textContent ?? "";
+      expect(text.includes("#결제-운영")).toBe(whose === "channel");
+      for (const [way, words] of Object.entries(ways)) {
+        expect([way, text.includes(words)]).toEqual([way, way === says]);
+      }
+      expect(text).not.toContain(
+        agentEmergencyStopKo["agent.estop.channelOffOpen"],
+      );
+    },
+  );
 
   test("끝난 세션에는 채널 정지 띠가 없다", async () => {
     const { api } = renderAt(

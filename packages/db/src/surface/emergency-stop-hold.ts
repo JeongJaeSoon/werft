@@ -34,6 +34,8 @@ export type StoppedPlace = {
   channelId: SQL;
   /** Whether the install, an id, is one of them. */
   installed: (installationId: SQL) => SQL;
+  /** The ids of the sessions that work there (`sessionsWorkingIn`), once read. */
+  sessions?: SQL;
 };
 
 // The channel of binding `b`, its install `bi`: one stop covers every install
@@ -51,40 +53,65 @@ export const isIn = (row: SQL, at: StoppedPlace) => sql`(
   ${row}.agent_id = ${at.agentId} AND ${row}.channel_id = ${at.channelId}
   AND ${at.installed(sql`${row}.installation_id`)})`;
 
-/**
- * Whether the person's own session of attachment `row` works in the channel:
- * its thread is there, or the thread's work is or was, having moved to a code
- * channel or come from one. The session is so held wherever that work is.
- */
-export const attachedWorksIn = (row: SQL, at: StoppedPlace) => sql`(
-  ${isIn(row, at)} OR EXISTS (
-    SELECT 1 FROM code_channels mc
-    JOIN session_links ml ON ml.session_id = mc.session_id
-    WHERE mc.agent_id = ${row}.agent_id
-      AND mc.installation_id = ${row}.installation_id
-      AND (mc.channel_id = ${row}.channel_id
-        OR (mc.origin_channel_id = ${row}.channel_id
-          AND mc.origin_thread_ts = ${row}.thread_ts))
-      AND ${isIn(sql.raw("ml"), at)}))`;
+// The person's own sessions `p` of the thread or the code channel (`where`,
+// of the code channel `mc`) that the work of a link `l` is or was in, in the
+// channel of that link: such a session is held wherever the work is.
+const attachedToWork = (where: string, which: SQL) => sql`
+  SELECT p.session_id, l.agent_id, l.installation_id, l.channel_id
+  FROM session_links l JOIN code_channels mc ON mc.session_id = l.session_id
+  JOIN thread_personal_sessions p ON p.agent_id = mc.agent_id
+    AND p.installation_id = mc.installation_id AND ${sql.raw(where)}
+  WHERE ${which}`;
+
+// Each channel a session works in: a thread of it is or was the session's, or
+// has it attached for its requester alone, as has the thread of work that
+// moved to a code channel or came from one, or it is its parent
+// conversation's. `which` picks of the sessions, by their id.
+const workplaces = (which: (session: SQL) => SQL) => sql`(
+  SELECT l.session_id, l.agent_id, l.installation_id, l.channel_id
+  FROM session_links l WHERE ${which(sql.raw("l.session_id"))}
+  UNION ALL SELECT p.session_id, p.agent_id, p.installation_id, p.channel_id
+  FROM thread_personal_sessions p WHERE ${which(sql.raw("p.session_id"))}
+  UNION ALL ${attachedToWork("p.channel_id = mc.channel_id", which(sql.raw("p.session_id")))}
+  UNION ALL ${attachedToWork(
+    "p.channel_id = mc.origin_channel_id AND p.thread_ts = mc.origin_thread_ts",
+    which(sql.raw("p.session_id")),
+  )}
+  UNION ALL SELECT s.id, c.agent_id, i.id, c.channel_id ${fromSessions("s")}
+  JOIN conversations c ON c.id = s.parent_conversation_id
+  JOIN slack_installations i ON i.team_id = c.team_id
+  WHERE ${which(sql.raw("s.id"))})`;
+
+const workplacesOf = (session: SQL) => sql`(
+  SELECT at_work.* FROM (SELECT ${session} AS id OFFSET 0) one
+  CROSS JOIN LATERAL ${workplaces((id) => sql`${id} = one.id`)} at_work)`;
+
+const oneIsIn = (places: SQL, at: StoppedPlace) =>
+  sql`EXISTS (SELECT 1 FROM ${places} wp WHERE ${isIn(sql.raw("wp"), at)})`;
 
 /**
- * Whether the session `session` works in the channel: a thread of it is or was
- * the session's, or it is attached to the thread of such work for its
- * requester alone, or it is its parent conversation's. A stop of the channel
+ * The sessions that work in the channel, read from the channel's work on: what
+ * it costs grows with that, and not with how many sessions people have.
+ */
+export const sessionsWorkingIn = (at: StoppedPlace) =>
+  sql`SELECT wp.session_id FROM ${workplaces(() => sql`true`)} wp
+    WHERE ${isIn(sql.raw("wp"), at)}`;
+
+/**
+ * Whether the session `session` works in the channel: a stop of the channel
  * holds just these sessions.
  */
-export const sessionWorksIn = (session: SQL, at: StoppedPlace) => sql`(EXISTS (
-    SELECT 1 FROM session_links wl
-    WHERE wl.session_id = ${session} AND ${isIn(sql.raw("wl"), at)})
-  OR EXISTS (
-    SELECT 1 FROM thread_personal_sessions wp
-    WHERE wp.session_id = ${session} AND ${attachedWorksIn(sql.raw("wp"), at)})
-  OR EXISTS (
-    SELECT 1 ${fromSessions("s")}
-    JOIN conversations wc ON wc.id = s.parent_conversation_id
-    JOIN slack_installations wi ON wi.team_id = wc.team_id
-    WHERE s.id = ${session} AND wc.agent_id = ${at.agentId}
-      AND wc.channel_id = ${at.channelId} AND ${at.installed(sql`wi.id`)}))`;
+export const sessionWorksIn = (session: SQL, at: StoppedPlace) =>
+  at.sessions === undefined
+    ? oneIsIn(workplacesOf(session), at)
+    : sql`${session} = ANY(${at.sessions})`;
+
+// `works`: the channels of the one session a statement asks every channel of
+// its agent about, so they are read once and not for each of those.
+const WORKS = sql`works`;
+const withWorksOf = (from: SQL, session: SQL, which: SQL) => sql`
+  WITH ${WORKS} AS MATERIALIZED (SELECT its.* FROM ${from}
+    CROSS JOIN LATERAL ${workplacesOf(session)} its WHERE ${which})`;
 
 // The session outbox row `row` is of: its own, its thread's, the one it says is
 // finished, or the ended one it tells a person of who no longer sees it.
@@ -98,11 +125,15 @@ const sessionOf = (row: SQL) => sql`coalesce(${row}.session_id,
 // Outbox row `row`, one of the channel's agent, tells of the channel's work
 // wherever it goes itself: to a person, whose Slack id is then its
 // `channel_id`, or to another channel the same session works in.
-const isOfWorkIn = (row: SQL, at: StoppedPlace) => sql`(
+const isOfWorkIn = (
+  row: SQL,
+  at: StoppedPlace,
+  works = sessionWorksIn(sessionOf(row), at),
+) => sql`(
   (${row}.kind = 'finish_dm'
     AND ${row}.body #>> '{finished,channel_id}' = ${at.channelId}
     AND ${at.installed(sql`${row}.installation_id`)})
-  OR ${sessionWorksIn(sessionOf(row), at)})`;
+  OR ${works})`;
 
 /**
  * Which stops: one of the channel the row goes to, or one that reaches it
@@ -301,7 +332,9 @@ export async function stopLineAtSend(
       SLACK_NOTICE_MESSAGES[notice.locale ?? DEFAULT_USER_LOCALE];
     return { ends: false, text: messages.taskStopOver };
   }
+  const o = sql.raw("o");
   await tx.execute(sql`
+    ${withWorksOf(sql`slack_outbox o`, sessionOf(o), sql`o.id = ${id}::uuid`)}
     SELECT 1
     FROM slack_outbox o
     CROSS JOIN surface_bindings b
@@ -309,7 +342,7 @@ export async function stopLineAtSend(
     WHERE o.id = ${id}::uuid AND b.agent_id = o.agent_id
       -- A revoked one counts while it holds a stop, which outlives it.
       AND (b.revoked_at IS NULL OR b.emergency_stopped_at IS NOT NULL)
-      AND (${isIn(sql.raw("o"), BOUND)} OR ${isOfWorkIn(sql.raw("o"), BOUND)})
+      AND (${isIn(o, BOUND)} OR ${isOfWorkIn(o, BOUND, oneIsIn(WORKS, BOUND))})
     ORDER BY b.id
     FOR SHARE OF b`);
   return { ends: false };
@@ -420,26 +453,41 @@ export async function sessionHeld(
 
 /**
  * The binding whose stop holds a channel the session works in, a live one
- * first: whom to ask to turn it on, and in which channel. Null when no stop
- * holds it.
+ * first: whom to ask to turn it on, and in which channel. `only` when that
+ * channel's stop is all that holds the session: no other channel's does, nor
+ * one of its agent or its workspace. Null when no channel's stop holds it.
  */
 export async function emergencyStopBindingOf(
   db: Database,
   sessionId: string,
-): Promise<{ id: string; place: StartPlace } | null> {
-  const [row] = rowsOf<{ id: string; agent_id: string; channel_id: string }>(
+): Promise<{ id: string; place: StartPlace; only: boolean } | null> {
+  const rows = rowsOf<{
+    id: string;
+    agent_id: string;
+    channel_id: string;
+    team: string;
+    beyond: boolean;
+  }>(
     await db.execute(sql`
       SELECT b.id::text AS id, b.agent_id::text AS agent_id,
-        b.external_surface_id AS channel_id ${fromSessions("s")}
+        b.external_surface_id AS channel_id,
+        coalesce(bi.team_id, bi.id::text) AS team,
+        ${agentOrWorkspaceStopOver(sql.raw("b"))} AS beyond ${fromSessions("s")}
         ${stoppedChannelOf(sessionId)}
-      ORDER BY b.revoked_at IS NOT NULL, b.id
-      LIMIT 1`),
+      ORDER BY b.revoked_at IS NOT NULL, b.id`),
   );
+  const [row] = rows;
   return row === undefined
     ? null
     : {
         id: row.id,
         place: { agentId: row.agent_id, channelId: row.channel_id },
+        only: rows.every(
+          (one) =>
+            !one.beyond &&
+            one.team === row.team &&
+            one.channel_id === row.channel_id,
+        ),
       };
 }
 
@@ -478,13 +526,15 @@ export async function lockWorkBindings(
   tx: Database,
   askId: string,
 ): Promise<void> {
+  const asked = sql`a.id = ${askId}::uuid`;
   await tx.execute(sql`
+    ${withWorksOf(sql`mcp_account_asks a`, sql`a.session_id`, asked)}
     SELECT 1 FROM mcp_account_asks a
     JOIN surface_bindings b ON b.agent_id = a.agent_id
     JOIN slack_installations bi ON bi.id = b.installation_id
-    WHERE a.id = ${askId}::uuid
+    WHERE ${asked}
       AND (b.revoked_at IS NULL OR b.emergency_stopped_at IS NOT NULL)
-      AND ${sessionWorksIn(sql`a.session_id`, BOUND)}
+      AND ${oneIsIn(WORKS, BOUND)}
     ORDER BY b.id
     FOR SHARE OF b`);
 }

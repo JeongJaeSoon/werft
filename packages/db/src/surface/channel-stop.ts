@@ -43,11 +43,11 @@ import { holdWaitsGivenUp, holdWaitsOfStop } from "../waits/index.ts";
 import { lockChannelKind } from "./channel-scope.ts";
 import { markCodeChannelsTold } from "./code-channel-stops.ts";
 import {
-  attachedWorksIn,
   endsUnder,
   endsUnderChannel,
   isIn,
   type StoppedPlace,
+  sessionsWorkingIn,
   sessionWorksIn,
 } from "./emergency-stop-hold.ts";
 import { AFTER_TURN_CLOSED_LINK_GRACE } from "./link-posting.ts";
@@ -205,12 +205,7 @@ export async function stopChannelWork(
     await tx.execute(sql`
       ${open.select}
         AND (
-          ${open.id} IN (
-            SELECT l.session_id FROM session_links l
-            WHERE l.installation_id IN (${installsOf(place.installationIds)})
-              AND l.channel_id = ${place.channelId}
-              AND l.agent_id = ${place.agentId}::uuid
-              AND l.session_id IS NOT NULL)
+          ${open.id} IN (${sessionsWorkingIn(stoppedPlaceOf(place))})
           -- A thread's session made but not yet linked: its link holds the
           -- key the session was made under.
           OR ${open.id} IN (
@@ -222,10 +217,6 @@ export async function stopChannelWork(
               AND l.agent_id = ${place.agentId}::uuid
               AND l.session_id IS NULL
               AND ${made.made})
-          OR ${open.id} IN (
-            SELECT p.session_id FROM thread_personal_sessions p
-            WHERE ${attachedWorksIn(sql.raw("p"), stoppedPlaceOf(place))})
-          OR ${open.parentConversation} IN (${inChannel})
         )
       ${open.order}`),
   ).map((row) => row.id);
@@ -501,7 +492,16 @@ async function cancelStoppedPosts(
     await markUntoldTold(tx, theirs, theirs("w"));
     return cancelled;
   }
-  const place = stoppedPlaceOf(of);
+  const channel = stoppedPlaceOf(of);
+  // The channel's binding is held, so no session begins to work there now.
+  const ids = rowsOf<{ session_id: string | null }>(
+    await tx.execute(sql`${sessionsWorkingIn(channel)}
+      GROUP BY wp.session_id`),
+  ).flatMap((row) => row.session_id ?? []);
+  const place = {
+    ...channel,
+    sessions: sql`${`{${ids.join(",")}}`}::uuid[]`,
+  };
   const cancelled = await cancelPostsOf(
     tx,
     endsUnderChannel(row, place, only),

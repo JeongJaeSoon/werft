@@ -698,6 +698,7 @@ export const createPostgresSessionReader = (
       return {
         ...(held ? actionsWhileHeld(session) : session),
         emergency_stop_binding_id: binding?.id ?? null,
+        emergency_stop_channel_only: binding?.only ?? null,
         stoppedPlace: binding?.place ?? null,
         emergency_stopped: held,
         agent_emergency_stop: stop,
