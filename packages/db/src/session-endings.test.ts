@@ -2051,7 +2051,7 @@ describe("a turn its worker ended on a request that expired", () => {
     ]);
   });
 
-  test("a person no longer a member is told nowhere, and the agent's admin is, though the thread has a line", async () => {
+  test("a person no longer a member is told nowhere, and the thread calls the agent's admin instead", async () => {
     const w = await world();
     await linkSlack(w, w.requester);
     await linkSlack(w, w.admin);
@@ -2060,9 +2060,11 @@ describe("a turn its worker ended on a request that expired", () => {
     await calling(s);
     await leaves(w, w.requester);
     await expire(s);
-    expect((await lines(w)).map(({ to }) => to)).toEqual([slackIdOf(w.admin)]);
+    expect(await inTheThread(w)).toEqual([SAID.approvalWaitCut]);
+    expect(await lines(w)).toEqual([]);
     expect(await inbox(w, w.requester)).toEqual([]);
-    await slackRefuses(w, "approval_dm");
+    expect(await inbox(w, w.admin)).toEqual([]);
+    await slackRefuses(w, "failure_notice");
     expect(await inbox(w, w.admin)).toHaveLength(1);
   });
 
@@ -2124,7 +2126,7 @@ describe("a turn its worker ended on a request that expired", () => {
     expect(await inbox(w, w.requester)).toEqual([]);
   });
 
-  test("the agent's admins are told once each when who asked is no longer a member, the expired request first", async () => {
+  test("the agent's admins are told once each, by the expired request's line, when who asked is no longer a member", async () => {
     const w = await world();
     await linkSlack(w, w.admin);
     const s = await working(w);
@@ -2132,18 +2134,7 @@ describe("a turn its worker ended on a request that expired", () => {
     await leaves(w, w.requester);
     await expire(s);
     expect(await lines(w)).toEqual([
-      {
-        to: slackIdOf(w.admin),
-        text: endingNoticeText(DEFAULT_USER_LOCALE, {
-          cause: "wait_expired",
-          as: "agent_admin",
-          agentName: "builder",
-          session: { title: "Fix the build" },
-          sessionId: s.sessionId,
-          endedAt: "",
-          kinds: [],
-        }),
-      },
+      { to: slackIdOf(w.admin), text: SAID.approvalWaitCut },
     ]);
   });
 

@@ -1,4 +1,6 @@
 export {
+  approvalStageTold,
+  enqueueApprovalCall,
   enqueueApprovalWaitDm,
   enqueueApprovalWaitLine,
 } from "./approval-wait-notices.ts";

@@ -143,6 +143,8 @@ import {
 import { enqueueAddressRequestsCancelledDms } from "./surface/address-requests-cancelled-notices.ts";
 import { agentLaterWork } from "./surface/agent-later-work.ts";
 import {
+  approvalStageTold,
+  enqueueApprovalCall,
   enqueueApprovalWaitDm,
   enqueueApprovalWaitLine,
 } from "./surface/approval-wait-notices.ts";
@@ -507,7 +509,12 @@ const approvalWaitDeps = (
   const members = createChannelMemberStoreWith(db);
   return {
     subjects: (input) => members.subject(input),
-    notices: { line: enqueueApprovalWaitLine, dm: enqueueApprovalWaitDm },
+    notices: {
+      told: approvalStageTold,
+      line: enqueueApprovalWaitLine,
+      call: enqueueApprovalCall,
+      dm: enqueueApprovalWaitDm,
+    },
     members: {
       async answerMembership(question) {
         const subject = await members.subject(question);

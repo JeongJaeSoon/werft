@@ -1,5 +1,7 @@
 import {
+  approvalCallDmSaid,
   approvalWaitSaid,
+  DEFAULT_USER_LOCALE,
   parseSessionId,
   type SessionId,
   type SlackSaid,
@@ -10,12 +12,14 @@ import {
   type ApprovalReminderRecipient,
   type ApprovalReminderStage,
   type ApproverCandidate,
+  approvalKeptToChannels,
+  approvalThreadSays,
   approversOf,
   reminderRecipients,
   remindersDue,
   requesterAt,
 } from "@werft-ai/platform";
-import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import {
   approverCandidatePages,
   createPostgresSessionShareStore,
@@ -23,7 +27,7 @@ import {
 } from "../access-control/index.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { pendingRequests, sessions } from "../schema.ts";
+import { pendingRequests, sessions, users } from "../schema.ts";
 
 /** Where a person's Slack account is, in the agent's live install. */
 export type ApprovalWaitSubjects = (input: {
@@ -32,58 +36,63 @@ export type ApprovalWaitSubjects = (input: {
   userId: string;
 }) => Promise<{ installationId: string; slackUserId: string } | null>;
 
-/** One person told of one group's stage. */
+/** One stage of one group, and its words in each language. */
 export type ApprovalWaitNotice = {
   sessionId: string;
   turnRowId: number;
   stage: ApprovalReminderStage;
-  recipient: ApprovalReminderRecipient;
-  /** The words in each language; the row takes its reader's. */
   said: (locale: UserLocale) => SlackSaid;
 };
 
+type Channel = { agentId: string; channelId: string };
+
+/** Someone a thread's line calls by name. */
+export type ApprovalWaitCallee = ApprovalReminderRecipient & {
+  name: string;
+  slackUserId: string;
+  /** The direct message that calls them where the thread does not. */
+  dm: SlackSaid & { locale: UserLocale };
+};
+
 /**
- * Slack's part, in the pass's transaction: the line in the session's thread
- * ("no_thread" when it has none to take it), and the direct message from the
- * agent's app to the person's linked account.
+ * Slack's part, in the pass's transaction: whether the stage was told
+ * already; the line in the session's thread to one person, and the one that
+ * calls several ("no_thread" when it has none to take it); and the direct
+ * message from the agent's app to the person's linked account.
  */
 export type ApprovalWaitNotices = {
+  told(tx: Database, stage: Omit<ApprovalWaitNotice, "said">): Promise<boolean>;
   line(
     tx: Database,
-    notice: ApprovalWaitNotice,
+    notice: ApprovalWaitNotice & { recipient: ApprovalReminderRecipient },
+  ): Promise<"enqueued" | "duplicate" | "no_thread">;
+  call(
+    tx: Database,
+    notice: ApprovalWaitNotice & {
+      people: readonly ApprovalWaitCallee[];
+      /** The private channels the work is kept to. */
+      keptTo: readonly Channel[];
+    },
   ): Promise<"enqueued" | "duplicate" | "no_thread">;
   dm(
     tx: Database,
     notice: ApprovalWaitNotice & {
+      recipient: ApprovalReminderRecipient;
+      locale: UserLocale;
       workspaceId: string;
       agentId: string;
       subject: { installationId: string; slackUserId: string };
-      /**
-       * The private channels the person's membership is checked in by the
-       * sender before it goes: the cached list could not say. Absent when it
-       * did.
-       */
-      memberOf?: { agentId: string; channelId: string }[];
+      /** Private channels: it goes only to a member of each, asked as it is sent. */
+      memberOf: readonly Channel[];
     },
   ): Promise<"enqueued" | "duplicate" | "no_app">;
 };
 
-// A line in the session's own thread reaches only the people of its
-// channel, so the channel's membership does not hold it back.
+// Who may answer is asked of everyone the table names: who of them is in the
+// channel decides only where each is reached.
 const inThread: AnswerMembershipCheck = {
   answerMembership: async () => "member",
 };
-
-// A cold cached list counts its person in; the direct message then carries
-// the channels and Slack's own list decides before it goes.
-const unlessRefused = (
-  members: AnswerMembershipCheck,
-): AnswerMembershipCheck => ({
-  answerMembership: async (question) => {
-    const answer = await members.answerMembership(question);
-    return answer === "unconfirmed" ? "member" : answer;
-  },
-});
 
 // A parked request of a timed park its group still waits on.
 const waitingRow = and(
@@ -104,9 +113,9 @@ type WaitDeps = {
 };
 
 /**
- * Who a group's stages go to, among who may answer its request where it was
- * asked, and where each can be reached. Slack's rows only, no session state,
- * so the reminders read it outside the session's lock.
+ * Who each of a group's stages goes to, among who may answer its request
+ * where it was asked, and where each can be reached. Slack's rows only, no
+ * session state, so the reminders read it outside the session's lock.
  */
 async function recipientsOf(
   db: Database,
@@ -115,63 +124,109 @@ async function recipientsOf(
   stages: readonly ApprovalReminderStage[],
 ) {
   const shares = createPostgresSessionShareStore(db);
+  // All of them: the place names only those whoever answers has to be in.
+  let channels: Channel[] = [];
   const at = await turnRowPlace(
     db,
-    (owner, session) => shares.privateChannels(owner, session),
+    async (owner, session) => {
+      const places = await shares.privateChannels(owner, session);
+      channels = places.map(({ agentId, channelId }) => ({
+        agentId,
+        channelId,
+      }));
+      return places;
+    },
     turnRowId,
   );
   if (at === null || at.workspaceId === null || at.agentId === null) {
     return null;
   }
+  const { place, workspaceId, agentId } = at;
+  const keptTo = approvalKeptToChannels(place, channels) ? channels : [];
   const requesterUserId = requesterAt(at);
   const candidates: ApproverCandidate[] = [];
   for await (const page of approverCandidatePages(
     db,
-    at.workspaceId,
-    at.agentId,
+    workspaceId,
+    agentId,
     requesterUserId,
   )) {
     candidates.push(...page);
   }
-  const [inChannel, anywhere, unconfirmed] = await Promise.all([
-    approversOf(at, candidates, inThread),
-    approversOf(at, candidates, deps.members),
-    approversOf(at, candidates, unlessRefused(deps.members)),
-  ]);
-  const among = (people: typeof anywhere, userId: string) =>
-    people.some((person) => person.userId.toLowerCase() === userId);
-  const channels = at.channels.map((channel) => ({
-    agentId: channel.agentId,
-    channelId: channel.channelId,
+  const approvers = await approversOf(at, candidates, inThread);
+  const told = stages.map((stage) => ({
+    stage,
+    recipients: reminderRecipients(stage, {
+      place,
+      requesterUserId,
+      approvers,
+    }),
   }));
-  const workspaceId = at.workspaceId;
-  const agentId = at.agentId;
-  const sends = await Promise.all(
-    stages.flatMap((stage) =>
-      reminderRecipients(stage, {
-        place: at.place,
-        requesterUserId,
-        approvers: inChannel,
-      }).map(async (recipient) => ({
-        stage,
-        recipient,
-        direct: among(unconfirmed, recipient.userId),
-        memberOf: among(anywhere, recipient.userId) ? undefined : channels,
-        subject: await deps.subjects({
-          workspaceId,
-          agentId,
-          userId: recipient.userId,
-        }),
-      })),
+  const ids = [
+    ...new Set(
+      told.flatMap(({ recipients }) => recipients.map(({ userId }) => userId)),
+    ),
+  ];
+  const named =
+    ids.length === 0
+      ? []
+      : await db
+          .select({
+            userId: users.id,
+            name: users.displayName,
+            locale: users.locale,
+          })
+          .from(users)
+          .where(inArray(users.id, ids));
+  const people = new Map(
+    await Promise.all(
+      named.map(async ({ userId, name, locale }) => {
+        const subject = await deps.subjects({ workspaceId, agentId, userId });
+        const answers =
+          subject === null
+            ? []
+            : await Promise.all(
+                keptTo.map((channel) =>
+                  deps.members.answerMembership({
+                    workspaceId,
+                    ...channel,
+                    userId,
+                  }),
+                ),
+              );
+        const person = {
+          name,
+          locale: (locale as UserLocale | null) ?? DEFAULT_USER_LOCALE,
+          subject,
+          // Known to be outside a private channel: not even asked of Slack.
+          outside: answers.some(
+            (answer) => answer !== "member" && answer !== "unconfirmed",
+          ),
+        };
+        return [userId as string, person] as const;
+      }),
     ),
   );
-  return { place: at.place, workspaceId, agentId, sends };
+  return {
+    place,
+    workspaceId,
+    agentId,
+    keptTo,
+    stages: told.map(({ stage, recipients }) => ({
+      stage,
+      people: recipients.flatMap((recipient) => {
+        const person = people.get(recipient.userId);
+        return person === undefined ? [] : [{ recipient, ...person }];
+      }),
+    })),
+  };
 }
 
 /**
- * Writes each line: the requester's in the session's thread, or else, as
- * everyone else's, a direct message to a person with a linked Slack
- * account. True when a row went in, which says nothing of who can read it.
+ * Tells each stage once, where the request was asked: in the session's
+ * thread, or, with none to take it, each person with a linked Slack account
+ * in a direct message (`approvalThreadSays`). True when a row went in, which
+ * says nothing of who can read it.
  */
 async function tell(
   tx: Database,
@@ -187,48 +242,66 @@ async function tell(
     ) => SlackSaid;
   },
 ): Promise<boolean> {
+  const { workspaceId, agentId, place, keptTo, stages } = input.to;
   let wrote = false;
-  for (const { stage, recipient, direct, memberOf, subject } of input.to
-    .sends) {
-    const row = {
+  for (const { stage, people } of stages) {
+    const at = {
       sessionId: input.sessionId,
       turnRowId: input.turnRowId,
       stage,
-      recipient,
-      said: (locale: UserLocale) => input.said(stage, locale, false),
     };
-    if (recipient.as === "requester") {
-      const line = await notices.line(tx, {
-        ...row,
-        said: (locale) => input.said(stage, locale, true),
+    const recipients = people.map(({ recipient }) => recipient);
+    const [first] = recipients;
+    if (first === undefined || (await notices.told(tx, at))) continue;
+    const said = (locale: UserLocale) => input.said(stage, locale, false);
+    const inThread = {
+      ...at,
+      said: (locale: UserLocale) => input.said(stage, locale, true),
+    };
+    const callees = people.flatMap(({ recipient, name, locale, subject }) =>
+      subject === null
+        ? []
+        : [
+            {
+              ...recipient,
+              name,
+              slackUserId: subject.slackUserId,
+              dm: { ...said(locale), locale },
+            },
+          ],
+    );
+    // No one to call by name: the requester still reads the thread.
+    if (callees.length === 0 && first.as !== "requester") continue;
+    const line =
+      approvalThreadSays(place, stage, recipients) === "line"
+        ? await notices.line(tx, { ...inThread, recipient: first })
+        : await notices.call(tx, { ...inThread, people: callees, keptTo });
+    if (line === "enqueued") wrote = true;
+    if (line !== "no_thread") continue;
+    for (const { recipient, locale, subject, outside } of people) {
+      if (subject === null || outside) continue;
+      const dm = await notices.dm(tx, {
+        ...at,
+        said,
+        recipient,
+        locale,
+        workspaceId,
+        agentId,
+        subject,
+        memberOf: keptTo,
       });
-      if (line === "enqueued") wrote = true;
-      if (line !== "no_thread") continue;
+      if (dm === "enqueued") wrote = true;
     }
-    if (!direct || subject === null) continue;
-    const dm = await notices.dm(tx, {
-      ...row,
-      workspaceId: input.to.workspaceId,
-      agentId: input.to.agentId,
-      subject,
-      ...(memberOf === undefined ? {} : { memberOf }),
-    });
-    if (dm === "enqueued") wrote = true;
   }
   return wrote;
 }
 
 /**
  * The reconciler's pass over turns parked on the clock whose requests still
- * wait: each group gets the line of the stage it is at (`remindersDue`),
- * once per stage and person: the requester in the session's thread, or
- * else in a direct message, and the agent's admins in a direct message, for
- * a person with a linked Slack account. Who is told is who may answer the
- * request where it was asked (`approversOf`), a private channel's members
- * as the cached list reads them (`members`); one it cannot say of yet gets
- * the direct message with the channels, for the sender to ask Slack before
- * it goes.
- * Returns the sessions told anything (a dry run: those with a group due).
+ * wait: each group is told the stage it is at (`remindersDue`), once, to who
+ * may answer the request where it was asked (`approversOf`,
+ * `reminderRecipients`). Returns the sessions told anything (a dry run: those
+ * with a group due).
  */
 export async function remindParkedGroups(
   db: Database,
@@ -294,12 +367,15 @@ export async function remindParkedGroups(
         turnRowId,
         to,
         said: (stage, locale, inThread) =>
-          approvalWaitSaid(locale, {
-            stage: stage === "parked" || stage === "last" ? stage : "reminder",
-            expiresAt: group.expiresAt,
-            place: to.place,
-            inThread,
-          }),
+          inThread
+            ? approvalWaitSaid(locale, {
+                stage:
+                  stage === "parked" || stage === "last" ? stage : "reminder",
+                expiresAt: group.expiresAt,
+                place: to.place,
+                inThread,
+              })
+            : approvalCallDmSaid(locale, group.expiresAt),
       });
     });
     if (sent) told.add(parseSessionId(group.sessionId));

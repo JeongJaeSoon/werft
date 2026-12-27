@@ -87,7 +87,7 @@ afterEach(async () => {
  * workspace owner each with a linked Slack account, and someone else.
  * `channel` is where the turn was asked: `web` (the console) or `slack`
  * with no channel (a DM, held to its requester). `thread` gives the
- * session a Slack thread.
+ * session a Slack thread, in its `conversation` if it has one.
  */
 async function world(input: {
   channel: "web" | "slack";
@@ -261,6 +261,7 @@ async function world(input: {
   if (!turn) throw new Error("no turn");
   const turnRowId = turn.id;
   let linkId: string | null = null;
+  const threadChannel = input.conversation ? "C0CHAN" : "D0DM";
   if (input.thread) {
     linkId = crypto.randomUUID();
     await db.insert(sessionLinks).values({
@@ -270,8 +271,8 @@ async function world(input: {
       sessionId,
       installationId,
       surfaceBindingId: crypto.randomUUID(),
-      surfaceRef: `slack:${team}:D0DM:${THREAD}`,
-      channelId: "D0DM",
+      surfaceRef: `slack:${team}:${threadChannel}:${THREAD}`,
+      channelId: threadChannel,
       threadId: THREAD,
       openedByTs: THREAD,
       agentId,
@@ -384,20 +385,10 @@ describe("a console session's parked turn", () => {
     });
     const said = (stage: string, userId: string) =>
       undated((byKey[w.keyOf(stage, userId)]?.body as { text: string }).text);
-    expect(said("parked", w.requester)).toBe(
-      TEXT.approvalWaitParked.replace(
-        "{continue}",
-        TEXT.approvalWaitContinueWeb,
-      ),
-    );
-    expect(said("first", w.admin)).toBe(TEXT.approvalWaitReminder);
-    expect(said("day_1", w.admin)).toBe(TEXT.approvalWaitReminder);
-    expect(said("last", w.requester)).toBe(
-      TEXT.approvalWaitLastDay.replace(
-        "{continue}",
-        TEXT.approvalWaitContinueWeb,
-      ),
-    );
+    // The same fixed words at each stage, with nothing of the work.
+    expect(said("parked", w.requester)).toBe(TEXT.approvalCallDm);
+    expect(said("first", w.admin)).toBe(TEXT.approvalCallDm);
+    expect(said("last", w.requester)).toBe(TEXT.approvalCallDm);
     const channels = new Set((await w.rows()).map((row) => row.channelId));
     expect([...channels].sort()).toEqual(["U0ADM", "U0REQ"]);
   });
@@ -618,10 +609,17 @@ describe("a parked turn of a session kept private", () => {
     expect(await w.rows()).toEqual([]);
   });
 
-  test("a DM's session, shared as it opens, goes on in its thread; one from the console, on the web", async () => {
-    for (const [channel, thread, goesOn] of [
-      ["slack", true, TEXT.approvalWaitContinueThread],
-      ["web", false, TEXT.approvalWaitContinueWeb],
+  test("a DM's session, shared as it opens, is told in its thread; one from the console, in a DM", async () => {
+    for (const [channel, thread, said] of [
+      [
+        "slack",
+        true,
+        TEXT.approvalWaitParked.replace(
+          "{continue}",
+          TEXT.approvalWaitContinueThread,
+        ),
+      ],
+      ["web", false, TEXT.approvalCallDm],
     ] as const) {
       const w = await world({ channel, thread });
       await db.insert(sessionShares).values({
@@ -636,9 +634,7 @@ describe("a parked turn of a session kept private", () => {
       expect(rows.map((row) => row.dedupeKey)).toEqual([
         w.keyOf("parked", w.requester, thread),
       ]);
-      expect(undated((rows[0]?.body as { text: string }).text)).toBe(
-        TEXT.approvalWaitParked.replace("{continue}", goesOn),
-      );
+      expect(undated((rows[0]?.body as { text: string }).text)).toBe(said);
     }
   });
 
@@ -958,7 +954,7 @@ describe("a private channel session's parked turn, its admin's DM", () => {
     });
   });
 
-  test("a warm list that holds the admin writes the DM with nothing left to ask", async () => {
+  test("a warm list that holds the admin still has the sender ask, as they may leave before it goes", async () => {
     const w = await world({
       channel: "slack",
       conversation: "private",
@@ -967,7 +963,10 @@ describe("a private channel session's parked turn, its admin's DM", () => {
     await cache(w, ["U0ADM", "U0REQ"]);
     const row = await adminRow(w);
     expect(row?.kind).toBe("approval_dm");
-    expect(row?.body.member_of).toBeUndefined();
+    expect(row?.body.member_of).toEqual({
+      user_id: w.admin,
+      channels: [{ agent_id: w.agentId, channel_id: "C0CHAN" }],
+    });
   });
 
   test("a warm list without the admin writes no DM for them", async () => {
@@ -978,6 +977,177 @@ describe("a private channel session's parked turn, its admin's DM", () => {
     });
     await cache(w, ["U0REQ"]);
     expect(await adminRow(w)).toBeUndefined();
+  });
+});
+
+describe("a channel's parked turn, in the thread it was asked in", () => {
+  type World = Awaited<ReturnType<typeof world>>;
+  const inChannel = (conversation: "public" | "private", thread = true) =>
+    world({ channel: "slack", conversation, thread });
+  const pass = async (w: World, since: number) => {
+    await w.parkedAgo(since);
+    await remindParkedGroups(db, ON);
+    return w.rows();
+  };
+  const calledIn = (row: Awaited<ReturnType<World["rows"]>>[number]) =>
+    row.body.calls?.people.map(({ user_id }) => user_id).sort();
+  const byRoutine = (w: World) =>
+    db
+      .update(turns)
+      .set({ requesterKind: "routine", requesterId: crypto.randomUUID() })
+      .where(eq(turns.id, w.turnRowId));
+  const closeThread = (w: World) =>
+    db
+      .update(sessionLinks)
+      .set({ closedAt: new Date(), closedReason: "abandoned" })
+      .where(eq(sessionLinks.sessionId, w.sessionId));
+
+  test("four hours on it calls the agent's admins there, then once a day the requester too, and writes no one a DM", async () => {
+    const w = await inChannel("public");
+    for (const since of [MINUTE, 5 * HOUR, 6 * HOUR, 30 * HOUR]) {
+      await pass(w, since);
+    }
+    const rows = await w.rows();
+    expect(rows.map((row) => [row.dedupeKey, calledIn(row)])).toEqual([
+      // The card there mentioned the requester already.
+      [w.keyOf("parked", w.requester, true), undefined],
+      [w.keyOf("first", w.linkId ?? "", true), [w.admin]],
+      [w.keyOf("day_1", w.linkId ?? "", true), [w.admin, w.requester].sort()],
+    ]);
+    for (const row of rows) {
+      expect(row).toMatchObject({
+        kind: "failure_notice",
+        channelId: "C0CHAN",
+        threadTs: THREAD,
+      });
+    }
+    expect(rows[1]?.body.calls).toMatchObject({
+      people: [{ slack_user_id: "U0ADM", as: "agent_admin" }],
+      kept_to: [],
+    });
+  });
+
+  test("a routine's work has no requester: its park calls the agent's admins", async () => {
+    const w = await inChannel("public");
+    await byRoutine(w);
+    const rows = await pass(w, MINUTE);
+    expect(rows.map((row) => [row.channelId, calledIn(row)])).toEqual([
+      ["C0CHAN", [w.admin]],
+    ]);
+  });
+
+  test("a private channel's work, a routine's too, names the channel it is kept to", async () => {
+    for (const routine of [false, true]) {
+      const w = await inChannel("private");
+      if (routine) await byRoutine(w);
+      const rows = await pass(w, 5 * HOUR);
+      const call = rows.find((row) => row.dedupeKey.includes(":first:"));
+      expect(call?.body.calls?.kept_to).toEqual([
+        { agent_id: w.agentId, channel_id: "C0CHAN" },
+      ]);
+      expect(rows.map((row) => row.kind)).not.toContain("approval_dm");
+    }
+  });
+
+  test("with its thread gone the people it would call get a DM, of a private channel only as its members", async () => {
+    for (const conversation of ["public", "private"] as const) {
+      for (const routine of [false, true]) {
+        const w = await inChannel(conversation);
+        if (routine) await byRoutine(w);
+        await closeThread(w);
+        const rows = await pass(w, 5 * HOUR);
+        const dm = rows.find(
+          (row) => row.dedupeKey === w.keyOf("first", w.admin),
+        );
+        expect(dm).toMatchObject({ kind: "approval_dm", channelId: "U0ADM" });
+        expect(dm?.body.member_of?.channels).toEqual(
+          conversation === "private"
+            ? [{ agent_id: w.agentId, channel_id: "C0CHAN" }]
+            : undefined,
+        );
+      }
+    }
+  });
+
+  test("a stage told in the thread is not told again in DMs once the thread is gone", async () => {
+    const w = await inChannel("public");
+    const before = await pass(w, 5 * HOUR);
+    await closeThread(w);
+    expect(await pass(w, 6 * HOUR)).toHaveLength(before.length);
+  });
+
+  test("a DM written while the channel was public does not go once it is private, unless the work is one person's own", async () => {
+    const statusAfter = async (own: "none" | "handed" | "private") => {
+      const w = await inChannel("public", false);
+      if (own === "handed") {
+        await db
+          .update(sessions)
+          .set({ handedByAgentId: crypto.randomUUID() })
+          .where(eq(sessions.id, w.sessionId));
+      }
+      if (own === "private") {
+        await db.insert(sessionShares).values({
+          sessionId: w.sessionId,
+          ownerId: w.workspaceId,
+          workspaceId: w.workspaceId,
+          scope: "private",
+        });
+      }
+      await pass(w, MINUTE);
+      await db
+        .update(surfaceBindings)
+        .set({ surfaceKind: "private_channel" })
+        .where(eq(surfaceBindings.workspaceId, w.workspaceId));
+      await createPostgresSlackOutboxStore(db).closeUnaddressed();
+      return (await w.rows()).map((row) => [row.kind, row.status]);
+    };
+    expect(await statusAfter("none")).toEqual([["approval_dm", "failed"]]);
+    expect(await statusAfter("handed")).toEqual([["approval_dm", "pending"]]);
+    expect(await statusAfter("private")).toEqual([["approval_dm", "pending"]]);
+  });
+});
+
+describe("once one person has answered, the calls to the others", () => {
+  test("the thread's call and each sent DM are taken up to be closed, and not before", async () => {
+    for (const thread of [true, false]) {
+      const w = await world({
+        channel: thread ? "slack" : "web",
+        ...(thread && { conversation: "public" }),
+        thread,
+      });
+      await w.parkedAgo(30 * HOUR);
+      await remindParkedGroups(db, ON);
+      await db
+        .update(slackOutbox)
+        .set({ status: "sent", slackTs: THREAD, sentAt: new Date() })
+        .where(eq(slackOutbox.sessionId, w.sessionId));
+      const { cards } = createPostgresSlackOutboxStore(db);
+      if (!cards) throw new Error("no cards");
+      const take = async () => {
+        await cards.markDue();
+        return cards.claim({ limit: 10, leaseMs: 30_000, graceMs: 0 });
+      };
+      expect(await take()).toEqual([]);
+      await db
+        .update(pendingRequests)
+        .set({ resolvedAt: new Date(), answeredAt: new Date() })
+        .where(eq(pendingRequests.sessionId, w.sessionId));
+      const taken = await take();
+      expect(taken.map((claim) => claim.dedupeKey).sort()).toEqual(
+        (thread
+          ? [w.keyOf("day_1", w.linkId ?? "", true)]
+          : [
+              w.keyOf("parked", w.requester),
+              w.keyOf("day_1", w.requester),
+              w.keyOf("day_1", w.admin),
+            ]
+        ).sort(),
+      );
+      for (const claim of taken) {
+        expect(claim.body.called).toBe(true);
+        expect(await cards.turnWaits(claim)).toBe(false);
+      }
+    }
   });
 });
 
