@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import {
   createRowDelivery,
   createSlackBotApi,
@@ -13,6 +13,7 @@ import {
 } from "@werft-ai/db";
 import { manyThreads } from "@werft-ai/db/testing/many-threads";
 import { createLogger } from "@werft-ai/observability";
+import { SecretKey } from "@werft-ai/platform";
 import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import {
   createTempDatabase,
@@ -22,6 +23,7 @@ import {
 import { and, count, eq, like } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { slackOutboxSharing } from "../wiring/channel-reading.ts";
 
 /**
  * A pass with dozens of posts waiting and fresh statistics, which PostgreSQL
@@ -163,7 +165,12 @@ integration("an outbox pass over a backlog on PostgreSQL", () => {
       outbox: createPostgresSlackOutboxStore(db),
       slack: api,
       botToken,
-      sharingOf: async () => null,
+      // As the role judges it: no one has said who shares the channel.
+      sharingOf: slackOutboxSharing({
+        db,
+        secretKey: SecretKey.fromHex(randomBytes(32).toString("hex"), "test"),
+        slack: api,
+      }),
       logger: createLogger({ sinks: [] }),
       consoleOrigin: null,
       batchSize: 10,

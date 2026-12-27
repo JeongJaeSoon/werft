@@ -1,4 +1,4 @@
-import type { Caller } from "@werft-ai/platform";
+import type { Caller, SessionLinkRecord } from "@werft-ai/platform";
 import { SlackInboundDeferred } from "./slack-inbox.ts";
 import type { SlackThreadNoticeRecord } from "./slack-notice-sink.ts";
 import { sessionUrl } from "./slack-outbox-render.ts";
@@ -40,6 +40,23 @@ export async function leaveShared(
     }),
   );
   throw new SlackInboundDeferred(0);
+}
+
+/**
+ * A message found its thread's link, and hearing who shares the channel since
+ * took the thread from its work (`detachChannelThreads`): it is looked at
+ * again, as a message of a thread with no work.
+ */
+export async function leaveDetached(
+  deps: Pick<SlackSessionHandlerDeps, "threadSessions">,
+  found: Pick<SessionLinkRecord, "id" | "installationId" | "surfaceRef"> | null,
+): Promise<void> {
+  if (found === null) return;
+  const { installationId, surfaceRef } = found;
+  const now = await deps.threadSessions.route(installationId, surfaceRef);
+  if (now !== "revoked" && now.link?.id !== found.id) {
+    throw new SlackInboundDeferred(0);
+  }
 }
 
 /** Once a link; the session left is named to a writer who may read it. */

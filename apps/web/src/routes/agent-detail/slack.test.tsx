@@ -186,7 +186,7 @@ const openSettings = async (
     await screen.findByRole("button", { name: `${channel} 메뉴` }),
   );
   await user.click(await screen.findByRole("menuitem", { name: "채널 설정" }));
-  return screen.findByRole("dialog", { name: `${channel} 설정` });
+  return screen.findByRole("dialog", { name: `${channel} · 채널 설정` });
 };
 
 describe("Slack management", () => {

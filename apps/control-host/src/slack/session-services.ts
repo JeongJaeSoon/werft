@@ -60,6 +60,16 @@ export function slackSessionServices(deps: {
     connect: () => deps.pool.connect(),
     logger,
   });
+  const place = wireSlackSessionPlace({
+    apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(environment),
+    ...send,
+    appStore: createPostgresSlackAppStore(db, deps.secretKey),
+    secrets: () => createPostgresSecretStore(db, deps.secretKey),
+    bindings: createPostgresSurfaceBindingStore(db),
+    db,
+    members: channelMembers,
+    logger,
+  });
   const sessions = createSessionService({
     originWording: slackOriginWording,
     authorization,
@@ -78,16 +88,8 @@ export function slackSessionServices(deps: {
     extensions: extensionDepsFor(db),
     callerLimits: createPostgresCallerLimitGate(db, logger),
     limits: installationConfigOf(db, logger).sessionLimits,
-    place: wireSlackSessionPlace({
-      apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(environment),
-      ...send,
-      appStore: createPostgresSlackAppStore(db, deps.secretKey),
-      secrets: () => createPostgresSecretStore(db, deps.secretKey),
-      bindings: createPostgresSurfaceBindingStore(db),
-      db,
-      members: channelMembers,
-      logger,
-    }),
+    place,
+    tools: place.tools,
   });
   return {
     authorization,

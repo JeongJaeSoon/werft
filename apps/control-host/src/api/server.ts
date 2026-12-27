@@ -280,7 +280,6 @@ import {
 import { extensionDepsFor, skillStoresFor } from "./extension-deps.ts";
 import {
   egressTrustSource,
-  installationHostsHeldRecorder,
   repositorySkillGate,
   turnHandOut,
   workerAnswerLogs,
@@ -718,6 +717,7 @@ const sessionPlace = wireSlackSessionPlace({
   bindings: surfaceBindingStore,
   members: slackChannelMembers,
 });
+const { tools } = sessionPlace;
 const githubSettingsStore = createPostgresGitHubSettingsStore(db);
 const extensionDeps = extensionDepsFor(db);
 const agents = createAgentService({
@@ -761,6 +761,7 @@ const sessions = createSessionService({
   launchable: (spec) => launchableKind(spec.runtime.kind),
   limits: installationConfig.sessionLimits,
   place: sessionPlace,
+  tools,
   fleet: createPostgresSessionFleet(db),
 });
 const sessionOutputs = createSessionOutputService({
@@ -1487,6 +1488,7 @@ const repositoryAttachments = createRepositoryAttachmentService({
 });
 const githubMcp = createGitHubMcpServer({
   store: githubMcpStore,
+  tools,
   authorization,
   ...githubMcpLogs(logger),
   services: (bound) => ({
@@ -1503,6 +1505,7 @@ const pushes = wirePushes({
   gate: github,
   installations: githubResolver,
   sessions: githubMcpStore,
+  tools,
   git: {
     maxGitMemoryBytes: checkpointGitMemoryBytes,
     internalOrigins: internalRouteOrigin === null ? [] : [internalRouteOrigin],
@@ -1521,7 +1524,7 @@ const outcomeRefresher = createOutcomeRefresher({
   resolver: githubResolver,
   logger,
 }).start();
-const dueReads = startDueReads(db, github, slackChannelMembers, logger);
+const dueReads = startDueReads(db, github, tools, slackChannelMembers, logger);
 const handoffs = wireHandoffs(db, {
   sessions,
   controls: sessionControls,
@@ -1606,6 +1609,7 @@ const werftMcpServerParts = werftMcpParts(
     { ...slackReads, slack: slackBotApi, access },
     installationConfig,
     github,
+    tools,
     slackChannelKinds,
     slackFiles.tool,
   ),
@@ -1695,6 +1699,7 @@ const conversationTurnQueue = turnQueueOn(db);
 const conversationReadToolStore = createPostgresConversationReadToolStore(db);
 const conversationReads = wireConversationReads({
   ...slackReads,
+  tools,
   ...proposalStarts,
   store: conversationReadToolStore,
   slack: slackBotApi,
@@ -1756,7 +1761,7 @@ const workers = createWorkerGateway({
   github,
   attachments: repositoryAttachmentStore,
   repositoryPins: repositoryPinStore,
-  ...workerStores(db, logger),
+  ...workerStores(db, logger, tools),
   memory: agentMemory,
   ...slackFiles.gateway,
   attribution: {
@@ -1775,7 +1780,7 @@ const workers = createWorkerGateway({
     ...wireMcpEgress(db, logger, access),
     credentialFor: workspaceMcp.credentialFor,
     publicUpstream: { judge: publicUpstreamJudge(connectionNetwork) },
-    observePlace: sessionPlace,
+    tools,
   },
   privateUpstream: {
     deny: installationHosts,
@@ -1789,11 +1794,6 @@ const workers = createWorkerGateway({
         : null;
     },
   },
-  onInstallationHostsHeld: installationHostsHeldRecorder(db, logger),
-  onMcpReceiptError: (error) =>
-    logger.error("MCP refusal receipt not recorded", {
-      error: error instanceof Error ? error.name : "error",
-    }),
   ...workerAnswerLogs(logger),
   onTurnStopped: (refused) =>
     logger.info("Egress refused: turn stopped", {
@@ -1906,7 +1906,7 @@ const authorizerListener =
                     db,
                     logger,
                     installationHosts: () => installationHosts(),
-                    observePlace: sessionPlace,
+                    tools,
                     github,
                     objectStoreUrl,
                     token: egressAuthorizer.token,

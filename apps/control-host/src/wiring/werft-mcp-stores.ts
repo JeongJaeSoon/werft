@@ -49,6 +49,7 @@ export function werftMcpStores(
   config: Pick<ReturnType<typeof createInstallationConfigSource>, "get">,
   github: Pick<GitHubConversationReadGate, "conversationRead"> &
     Parameters<typeof waitReaderOf>[1],
+  tools: Parameters<typeof waitReaderOf>[2],
   sharing: WerftMcpPartDeps["channels"]["sharing"],
   files: ReturnType<typeof wireSlackFiles>["tool"],
 ): WerftMcpPartDeps {
@@ -58,7 +59,7 @@ export function werftMcpStores(
     authorization: access.authorization,
     channels: { sharing, guests: access.channelGuests },
     ...wireWerftMcpStores(db),
-    waitReader: waitReaderOf(db, github),
+    waitReader: waitReaderOf(db, github, tools),
     waitEndTextOf: waitEndTextIn(waitAskerTimeZoneOf(reads)),
     // How long a proposal opened now stays open, read as each one opens.
     lookAroundProposals: createPostgresLookAroundProposals(db, {

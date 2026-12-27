@@ -1211,6 +1211,8 @@ export const SCHEDULED_WORK_REFUSAL_VALUES = [
   // Whether they are a member of the workspace could not be told, or they
   // are not.
   "person_unconfirmed",
+  // Another organization shares the channel, or Slack would not say.
+  "shared_channel",
   // Nothing with that id is told of where the turn is.
   "not_found",
   "account_not_linked",

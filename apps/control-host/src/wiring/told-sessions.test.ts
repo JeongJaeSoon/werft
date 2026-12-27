@@ -363,8 +363,11 @@ async function pass(beforeBegin?: (text: string) => Promise<void>) {
       notifiable: { notify: send },
       approvable: { requestDecision: send },
     } as unknown as RowDelivery,
-    sharingOf: async () =>
-      slack.shared === null ? null : slack.shared ? "external" : "internal",
+    // A shared channel lets the agent answer, and nothing more.
+    sharingOf: async (_row, use) =>
+      use === "call" || slack.shared === false
+        ? "internal"
+        : slack.shared && "external",
     members: wireSlackChannelMembers({
       ...deps,
       store: createPostgresChannelMemberStore(db),

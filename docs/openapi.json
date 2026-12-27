@@ -5880,6 +5880,52 @@
         ],
         "additionalProperties": false
       },
+      "SharedChannelsRequest": {
+        "type": "object",
+        "properties": {
+          "shared_channel_calls": {
+            "type": "boolean"
+          },
+          "shared_channel_tools": {
+            "type": "boolean"
+          },
+          "shared_channel_files": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "shared_channel_calls",
+          "shared_channel_tools",
+          "shared_channel_files"
+        ],
+        "additionalProperties": false
+      },
+      "SharedChannelsResponse": {
+        "type": "object",
+        "properties": {
+          "shared_channel_calls": {
+            "type": "boolean"
+          },
+          "shared_channel_tools": {
+            "type": "boolean"
+          },
+          "shared_channel_files": {
+            "type": "boolean"
+          },
+          "receipt_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "required": [
+          "shared_channel_calls",
+          "shared_channel_tools",
+          "shared_channel_files",
+          "receipt_id"
+        ],
+        "additionalProperties": false
+      },
       "AgentWebSearchRequest": {
         "type": "object",
         "properties": {
@@ -8010,6 +8056,12 @@
             ]
           },
           "agent_account": {
+            "type": "boolean"
+          },
+          "shared_tools": {
+            "type": "boolean"
+          },
+          "shared_files": {
             "type": "boolean"
           },
           "home": {
@@ -21944,6 +21996,18 @@
                     "default": true,
                     "type": "boolean"
                   },
+                  "shared_channel_calls": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "shared_channel_tools": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "shared_channel_files": {
+                    "default": false,
+                    "type": "boolean"
+                  },
                   "achievement_judge": {
                     "type": "object",
                     "properties": {
@@ -22037,6 +22101,9 @@
                   "channel_history_days",
                   "channel_history_posts",
                   "channel_search",
+                  "shared_channel_calls",
+                  "shared_channel_tools",
+                  "shared_channel_files",
                   "achievement_judge"
                 ],
                 "additionalProperties": false
@@ -27509,6 +27576,7 @@
               "set_agent_public_web_read",
               "set_new_agent_packages",
               "set_channel_reading",
+              "set_shared_channels",
               "set_agent_channel_search",
               "set_personal_mcp_review_all",
               "rename_workspace",
@@ -28288,6 +28356,18 @@
                     "default": true,
                     "type": "boolean"
                   },
+                  "shared_channel_calls": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "shared_channel_tools": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "shared_channel_files": {
+                    "default": false,
+                    "type": "boolean"
+                  },
                   "achievement_judge": {
                     "type": "object",
                     "properties": {
@@ -28381,6 +28461,9 @@
                   "channel_history_days",
                   "channel_history_posts",
                   "channel_search",
+                  "shared_channel_calls",
+                  "shared_channel_tools",
+                  "shared_channel_files",
                   "achievement_judge"
                 ],
                 "additionalProperties": false
@@ -43752,6 +43835,18 @@
                         "default": true,
                         "type": "boolean"
                       },
+                      "shared_channel_calls": {
+                        "default": true,
+                        "type": "boolean"
+                      },
+                      "shared_channel_tools": {
+                        "default": false,
+                        "type": "boolean"
+                      },
+                      "shared_channel_files": {
+                        "default": false,
+                        "type": "boolean"
+                      },
                       "achievement_judge": {
                         "type": "object",
                         "properties": {
@@ -43845,6 +43940,9 @@
                       "channel_history_days",
                       "channel_history_posts",
                       "channel_search",
+                      "shared_channel_calls",
+                      "shared_channel_tools",
+                      "shared_channel_files",
                       "achievement_judge"
                     ],
                     "additionalProperties": false
@@ -77866,6 +77964,12 @@
                 "external_shared": {
                   "type": "boolean"
                 },
+                "shared_tools": {
+                  "type": "boolean"
+                },
+                "shared_files": {
+                  "type": "boolean"
+                },
                 "revision": {
                   "type": "integer",
                   "minimum": 0,
@@ -85823,7 +85927,8 @@
                         "person",
                         "misses",
                         "ignored",
-                        "managing_team_changed"
+                        "managing_team_changed",
+                        "channel_shared"
                       ]
                     },
                     {
@@ -86965,7 +87070,8 @@
                       "person",
                       "misses",
                       "ignored",
-                      "managing_team_changed"
+                      "managing_team_changed",
+                      "channel_shared"
                     ]
                   },
                   {
@@ -87581,7 +87687,8 @@
                       "person",
                       "misses",
                       "ignored",
-                      "managing_team_changed"
+                      "managing_team_changed",
+                      "channel_shared"
                     ]
                   },
                   {
@@ -88208,7 +88315,8 @@
                       "person",
                       "misses",
                       "ignored",
-                      "managing_team_changed"
+                      "managing_team_changed",
+                      "channel_shared"
                     ]
                   },
                   {
@@ -89074,7 +89182,8 @@
                       "person",
                       "misses",
                       "ignored",
-                      "managing_team_changed"
+                      "managing_team_changed",
+                      "channel_shared"
                     ]
                   },
                   {
@@ -90205,6 +90314,12 @@
               "external_shared": {
                 "type": "boolean"
               },
+              "shared_tools": {
+                "type": "boolean"
+              },
+              "shared_files": {
+                "type": "boolean"
+              },
               "revision": {
                 "type": "integer",
                 "minimum": 0,
@@ -90575,6 +90690,12 @@
                 ]
               },
               "external_shared": {
+                "type": "boolean"
+              },
+              "shared_tools": {
+                "type": "boolean"
+              },
+              "shared_files": {
                 "type": "boolean"
               },
               "revision": {
@@ -90949,6 +91070,12 @@
                 ]
               },
               "external_shared": {
+                "type": "boolean"
+              },
+              "shared_tools": {
+                "type": "boolean"
+              },
+              "shared_files": {
                 "type": "boolean"
               },
               "revision": {
@@ -91866,6 +91993,9 @@
                       "channel_history_days": 7,
                       "channel_history_posts": 50,
                       "channel_search": true,
+                      "shared_channel_calls": true,
+                      "shared_channel_tools": false,
+                      "shared_channel_files": false,
                       "achievement_judge": {
                         "connection_id": null,
                         "threshold": 0.9,
@@ -98166,6 +98296,335 @@
                 },
                 "schema": {
                   "$ref": "#/components/schemas/ChannelReadingResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "- `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "PAYLOAD_TOO_LARGE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workspaces/{id}/shared-channels": {
+      "post": {
+        "operationId": "setSharedChannels",
+        "tags": [
+          "Workspace settings"
+        ],
+        "summary": "Set what agents may do in Slack channels shared with another organization (admin)",
+        "description": "`shared_channel_calls` (true at first) is whether members may call agents in Slack channels shared with another organization; while false, no agent posts anything there, routine results included, and only the person who called is told. `shared_channel_tools` (false at first) is whether an agent's admins may turn on connected tools for such a channel: MCP servers, GitHub and API connections, on the workspace's own accounts alone. `shared_channel_files` (false at first) is the same for the files an agent made. Both are then turned on channel by channel (`shared_tools` and `shared_files` in PATCH /v1/agents/{id}/slack-bindings), and neither holds while `shared_channel_calls` is false. A channel keeps its own values while the workspace has them off. A channel with an invitation to another organization still pending counts as shared, and so does one Slack does not answer about. Applies from the next call. Writes a `set_shared_channels` receipt with the values before and after. The current values are in `workspace.settings` of GET /v1/auth/me.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The workspace's id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "shared_channel_calls": true,
+                "shared_channel_tools": true,
+                "shared_channel_files": false
+              },
+              "schema": {
+                "$ref": "#/components/schemas/SharedChannelsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved; the values as stored and the receipt's id.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "shared_channel_calls": true,
+                  "shared_channel_tools": true,
+                  "shared_channel_files": false,
+                  "receipt_id": "019a0000-0000-7000-8000-0000000000c3"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/SharedChannelsResponse"
                 }
               }
             }
@@ -120940,6 +121399,9 @@
                       "channel_history_days": 7,
                       "channel_history_posts": 50,
                       "channel_search": true,
+                      "shared_channel_calls": true,
+                      "shared_channel_tools": false,
+                      "shared_channel_files": false,
                       "achievement_judge": {
                         "connection_id": null,
                         "threshold": 0.9,
@@ -176245,7 +176707,7 @@
           "Agents"
         ],
         "summary": "Change some settings of one bound Slack channel",
-        "description": "Changes only the settings the body names on the live binding of `channel_id` in the agent's Slack app install; every setting left out keeps what the server holds when it saves, so a change made from an old reading never puts back what someone else changed since. At least one of `mode`, `listen`, `report_mode`, `agent_account` and `home` is named (400 otherwise). Each means what it means in the PUT, and is allowed, refused and recorded the same way: the same people may send it, `home: true` moves the agent's home here, turning an emergency-stopped channel on needs a `reason`, and it writes the same receipts. `ceiling` cannot be changed here and is kept. A channel with no live binding answers 404: bind it with the PUT. The DM row is not changed here (`PUT /v1/agents/{id}/dm/settings`).\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Changes only the settings the body names on the live binding of `channel_id` in the agent's Slack app install; every setting left out keeps what the server holds when it saves, so a change made from an old reading never puts back what someone else changed since. At least one of `mode`, `listen`, `report_mode`, `agent_account`, `shared_tools`, `shared_files` and `home` is named (400 otherwise). The first four and `home` mean what they mean in the PUT, and are allowed, refused and recorded the same way: the same people may send them, `home: true` moves the agent's home here, turning an emergency-stopped channel on needs a `reason`, and it writes the same receipts. `shared_tools` and `shared_files` are what the agent may do while another organization shares the channel: use connected tools (MCP servers, GitHub and API connections), and post the files it made. Turning one on answers 400 with `details.reason_code` `channel_not_shared` where no other organization shares the channel, `sharing_unknown` where Slack does not say who shares it, and `workspace_off` while the workspace does not allow it (POST /v1/workspaces/{id}/shared-channels). Both go back to false whenever an organization is invited to the channel or joins it, when Slack reports a change of the sharing without saying who shares it, and when the sharing ends. `ceiling` cannot be changed here and is kept. A channel with no live binding answers 404: bind it with the PUT. The DM row is not changed here (`PUT /v1/agents/{id}/dm/settings`).\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []

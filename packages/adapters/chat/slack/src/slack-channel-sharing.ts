@@ -1,6 +1,6 @@
 import {
   SLACK_CHANNEL_SHARING_EVENT_TYPES,
-  type SlackChannelSharing,
+  type SlackChannelShares,
 } from "@werft-ai/contracts";
 import type {
   AgentIdentityStore,
@@ -90,19 +90,20 @@ export function createSlackChannelSharingReader(deps: {
       const token = await slackBotToken(deps.secrets, workspaceId, app.id);
       if (token === null) return null;
       const askedAt = new Date();
-      let sharing: SlackChannelSharing;
+      let shares: SlackChannelShares;
       try {
-        sharing = await deps.slack.channelSharing(token, channelId);
+        shares = await deps.slack.channelSharing(token, channelId);
       } catch {
         return null;
       }
       const held = await deps.bindings.recordExternalShared(
         agentId,
         channelId,
-        sharing === "external",
+        shares.sharing === "external",
         askedAt,
+        shares.organizations,
       );
-      return held ?? sharing;
+      return held ?? shares.sharing;
     },
   };
 }

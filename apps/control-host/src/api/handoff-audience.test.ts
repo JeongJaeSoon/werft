@@ -13,6 +13,7 @@ import * as schema from "@werft-ai/db";
 import {
   agents,
   createPostgresSessionShareStore,
+  createPostgresSessionToolsStore,
   createPostgresWorkspaceMcpEgressStore,
   type Database,
   memberTeamMembers,
@@ -130,7 +131,10 @@ async function callOf(sessionId: SessionId, agentId: string) {
     server: "tracker",
   });
   if (state === null) throw new Error("the session calls no server");
-  return state;
+  const tools = await createPostgresSessionToolsStore(db).placeOf({
+    sessionId,
+  });
+  return { ...state, tools };
 }
 
 const teamOf = async (agentId: string): Promise<string> => {
@@ -259,8 +263,8 @@ describe.each(["session", "thread"] as const)(
         const sessionId = await handedInChannel(
           both ? [giver.agentId, receiver.agentId] : [giver.agentId],
         );
-        const { place } = await callOf(sessionId, receiver.agentId);
-        expect(place).toBe("internal");
+        const { tools } = await callOf(sessionId, receiver.agentId);
+        expect(tools).toBe("open");
       },
     );
 
@@ -293,9 +297,9 @@ describe.each(["session", "thread"] as const)(
       const { giver, receiver } = world;
       const sessionId = await handedInChannel([giver.agentId], true);
       const own = await callOf(world.giverSessionId, giver.agentId);
-      const { place } = await callOf(sessionId, receiver.agentId);
-      expect(place).toBe(own.place);
-      expect(place).not.toBe("internal");
+      const { tools } = await callOf(sessionId, receiver.agentId);
+      expect(tools).toBe(own.tools);
+      expect(tools).toBe("workspace_off");
     });
   },
 );

@@ -86,6 +86,8 @@ function recordOf(which: keyof typeof BINDINGS): SurfaceBindingRecord {
     memoryWritePolicy: "deny",
     agentAccount: false,
     agentAccountGuestPausedAt: null,
+    sharedTools: false,
+    sharedFiles: false,
     status: "ready",
     approvedAt: null,
     membership: null,
