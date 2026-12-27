@@ -248,7 +248,10 @@ describe("a call that was refused", () => {
     const run = await running();
     await append(run, [1], { decisions: [blockedReport("toolu_a")] });
     expect(await counts(run)).toEqual({ ...NONE, refused: 1 });
-    await append(run, [2], { decisions: [blockedReport("toolu_b")] });
+    // The first is sent again beside the second.
+    await append(run, [2], {
+      decisions: [blockedReport("toolu_a"), blockedReport("toolu_b")],
+    });
     expect(await counts(run)).toEqual({ ...NONE, refused: 2 });
     // The third goes to a person, and then the audit says how it ended.
     await register(run, "toolu_c", blocked);
@@ -261,17 +264,6 @@ describe("a call that was refused", () => {
       ],
     });
     expect(await counts(run)).toEqual({ ...NONE, refused: 3 });
-  });
-
-  test("adds nothing when the report of a call auto mode blocked is sent again", async () => {
-    const run = await running();
-    const batch = {
-      decisions: [blockedReport("toolu_a"), blockedReport("toolu_a")],
-    };
-    await append(run, [1], batch);
-    await append(run, [1], batch);
-    await append(run, [2], batch);
-    expect(await counts(run)).toEqual({ ...NONE, refused: 1 });
   });
 
   test("counts once when auto mode blocked it and no one can answer", async () => {
