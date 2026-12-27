@@ -37,6 +37,8 @@
 | `turns` | 일 | 세션이 무엇을 부탁받았고 턴이 어떻게 끝났나 | 글을 비우고 남김 | 세션·turn·입력·receipt·도구·PR·사용량 원장 |
 | `events` | 일 | 턴에서 에이전트가 차례로 한 말과 일 | 지움 | 세션 이벤트 |
 | `conversation_turns` | 일 | 대화가 무엇을 물었고 무엇을 답받았나 | 남김 | 대화 턴·허가 |
+| `agent_handoffs` | 일 | 어느 에이전트가 누구에게 무슨 일을 맡겼고 어떻게 끝났나 | 글을 비우고 남김 | 맡긴 일과 주고받은 글 |
+| `handoff_messages` | 일 | 맡긴 일을 두고 두 에이전트가 무엇을 주고받았나 | 해당 없음 | 맡긴 일과 주고받은 글 |
 | `model_calls` | 모델 호출 | 호출이 어떻게 끝났고 얼마나 걸렸나 | 남김 | 모델 호출의 결과와 걸린 시간 |
 | `provider_usage` | 비용 | 세션의 호출이 얼마였나 | 남김 | 세션·turn·입력·receipt·도구·PR·사용량 원장 |
 | `conversation_calls` | 비용 | 대화의 호출이 얼마였나 | 해당 없음 | 세션·turn·입력·receipt·도구·PR·사용량 원장 |
@@ -62,6 +64,7 @@
 | 에이전트가 그 채널에서 끼어든 글의 기록 | `conversation_engagements` |
 | 채널 요약과 그 이력 | `channel_summaries`와 딸린 줄 |
 | 대화 턴과 일을 시작한 루틴 턴. 대기 줄, 그 턴이 제안한 작업, 그 턴이 걸어 둔 기다림도 함께 | `conversation_turns`, `conversation_turn_queue`, `task_proposals`, `agent_waits` |
+| 그 턴이 다른 에이전트에게 맡긴 일의 글. 행은 남기고 맡긴 일은 끝냄 | `agent_handoffs`, `handoff_messages` |
 | 둘러보기 루틴이 그 채널에 올렸거나 올릴 제안 | `task_proposals` |
 | 위의 턴과 제안이 Slack에 올린 글과 올리려던 글의 발송 줄 | `slack_outbox` |
 | 아직 읽지 않은 판단 버퍼 | `conversation_inputs` |

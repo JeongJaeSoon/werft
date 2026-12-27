@@ -75,6 +75,9 @@ async function owner(state = "exited"): Promise<Owner> {
     branch: "main",
     repositoryId: "app",
     checkpointRevision: 1,
+    leaseEpoch: 1,
+    executionGeneration: 1,
+    authRevision: 1,
   });
   await db.insert(attempts).values({
     id: attemptId,
@@ -97,6 +100,13 @@ async function opened(
   const ledger = createProviderExchangeLedger(db, {
     admits: async () => () => true,
   });
+  const itsAttempt = eq(attempts.id, who.attemptId);
+  const [ended] = await db
+    .select({ state: attempts.state })
+    .from(attempts)
+    .where(itsAttempt);
+  // Opened while the attempt still ran, whatever became of it since.
+  await db.update(attempts).set({ state: "running" }).where(itsAttempt);
   expect(
     await ledger.open({
       exchangeId,
@@ -105,6 +115,7 @@ async function opened(
       ...(options.budget === undefined ? {} : { budget: options.budget }),
     }),
   ).toEqual({ outcome: "created" });
+  await db.update(attempts).set({ state: ended?.state }).where(itsAttempt);
   if (options.expired !== false) {
     await db
       .update(providerExchanges)
@@ -194,6 +205,22 @@ describe("settling the calls of ended attempts", () => {
     const who = await owner("exited");
     await opened(who);
     await settle();
+    // The session's next attempt opens it.
+    const attemptId = `att-${crypto.randomUUID()}`;
+    await db
+      .update(sessions)
+      .set({ leaseEpoch: 2 })
+      .where(eq(sessions.id, who.sessionId));
+    await db.insert(attempts).values({
+      id: attemptId,
+      sessionId: who.sessionId,
+      executionId: `exec-${attemptId}`,
+      leaseEpoch: 2,
+      executionGeneration: 1,
+      authRevision: 1,
+      state: "running",
+      leaseExpiresAt: new Date("2030-01-01T00:00:00Z"),
+    });
     const judged: HeldSpend[] = [];
     const next = createProviderExchangeLedger(db, {
       admits: async () => (held) => {
@@ -203,7 +230,8 @@ describe("settling the calls of ended attempts", () => {
     });
     await next.open({
       exchangeId: crypto.randomUUID(),
-      ...who,
+      sessionId: who.sessionId,
+      attemptId,
       reserve: RESERVE,
     });
     expect(judged.map((held) => [held.costUsd, held.reserves.length])).toEqual([

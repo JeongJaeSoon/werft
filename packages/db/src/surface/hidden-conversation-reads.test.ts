@@ -51,6 +51,7 @@ import { createPostgresWaitListStore } from "../waits/wait-list.ts";
 import { createPostgresBoundReplyStore } from "./bound-replies.ts";
 import { createPostgresConversationHiding } from "./conversation-hiding.ts";
 import { createPostgresJudgmentReviewStore } from "./judgment-review.ts";
+import { createPostgresScheduledWork } from "./scheduled-work.ts";
 import { createPostgresShadowDayResultStore } from "./shadow-day-results.ts";
 
 // Two threads of one channel with the same things in both: each read shows
@@ -255,6 +256,8 @@ const READS: Record<string, () => Promise<unknown>> = {
     const store = createPostgresFollowUpStore(db);
     return Promise.all(all.map(({ id }) => store.find(world.workspaceId, id)));
   },
+  "what an agent is to look back at, as it is asked in words": () =>
+    createPostgresScheduledWork(db).lookBacks(world.workspaceId, world.agentId),
   "the stopped waits a person is told of": () =>
     createPostgresStoppedWaitStore(db).list({
       workspaceId: world.workspaceId as WorkspaceId,

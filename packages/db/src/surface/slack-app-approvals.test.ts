@@ -1,6 +1,11 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import {
+  BOT_SCOPES,
+  missingSlackFeatures,
+  SLACK_FEATURES,
+} from "@werft-ai/contracts";
 import { type Caller, SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
@@ -167,6 +172,34 @@ test("someone who is not a workspace admin is listed the agents they administer,
   expect(await names(member)).toBeNull();
 });
 
+test("an app that lacks the channel search alone waits for approval only while its workspace and its agent both have the search on", async () => {
+  const { agentId, slackAppId } = await agentApp("notes");
+  const search: readonly string[] = SLACK_FEATURES.channel_search.scopes;
+  await db
+    .update(slackApps)
+    .set({ botScopes: BOT_SCOPES.filter((scope) => !search.includes(scope)) })
+    .where(eq(slackApps.id, slackAppId));
+  const missing = async (workspaceOn: boolean, agentOn: boolean) => {
+    await db
+      .update(workspaces)
+      .set({ settings: { channel_search: workspaceOn } })
+      .where(eq(workspaces.id, workspaceId));
+    await db
+      .update(agents)
+      .set({ channelSearchOff: !agentOn })
+      .where(eq(agents.id, agentId));
+    const [app] = (await approvals().listApprovals(workspaceId, null)) ?? [];
+    if (app === undefined) throw new Error("the app is not listed");
+    return missingSlackFeatures(app);
+  };
+  expect(await missing(true, true)).toEqual([
+    { feature: "channel_search", scopes: [...search] },
+  ]);
+  expect(await missing(true, false)).toEqual([]);
+  expect(await missing(false, true)).toEqual([]);
+  expect(await missing(false, false)).toEqual([]);
+});
+
 test("an app comes with its team, its last turn a person called and who approved it", async () => {
   const { agentId, slackAppId } = await agentApp("notes");
   const at = new Date("2026-12-01T00:00:00Z");
@@ -187,6 +220,7 @@ test("an app comes with its team, its last turn a person called and who approved
     agent: { id: agentId, name: "notes" },
     teamName: "fixture team",
     botScopes: ["chat:write"],
+    featureSettings: ["channel_search"],
     lastUsedAt: null,
     lastStarted: { at, by: { userId: idOf(admin), displayName: "admin" } },
     lastApproved: { at, by: null },

@@ -63,6 +63,8 @@ export type PrivateChannelPlace = {
   channelId: string;
   /** No binding names the channel's kind: held private all the same. */
   kindUnknown?: true;
+  /** Of a code channel: where its work came from, and is still heard. */
+  openedFromChannelId?: string;
 };
 
 /** Where a request was asked, which decides who may answer it. */
@@ -147,6 +149,8 @@ export type SetSessionShareResult =
   | { outcome: "not_found" | "invalid_target" | "actor_inactive" }
   /** A preview session, which no one widens past its creator. */
   | { outcome: "preview_fixed" }
+  /** Handed work, seen as the session that handed it on is. */
+  | { outcome: "handed_fixed" }
   /** A private_channel session, whose channel alone says who sees it. */
   | { outcome: "channel_fixed" }
   /**
@@ -212,6 +216,15 @@ export interface SessionShareStore {
   publicChannels(
     ownerId: string,
     sessionId: string | null,
+  ): Promise<PrivateChannelPlace[]>;
+  /**
+   * The code channels the session's work went to and was not brought back
+   * from, whatever channel it came from. Asked for an answer by someone who is
+   * no member, or not known to be one.
+   */
+  codeChannels(
+    ownerId: string,
+    sessionId: string,
   ): Promise<PrivateChannelPlace[]>;
   /** The request as the approver table reads it; null when not the session's. */
   requestPlace(

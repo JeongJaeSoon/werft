@@ -5,6 +5,7 @@ import {
 import { sql } from "drizzle-orm";
 import { sqlLiterals } from "../sql-literals.ts";
 import type { Expression, SessionAlias } from "./session-fragments.ts";
+import { endedByPerson } from "./session-projections.ts";
 import { lastTurnSequence } from "./turn-projections.ts";
 import { contextOfRow, unanswered } from "./unanswered.ts";
 
@@ -63,6 +64,30 @@ export const endedTurnMark = (session: Expression) => sql`(
   SELECT 'idle:' || et.sequence || CASE et.status WHEN 'completed' THEN '' ELSE ':cut' END
   FROM turns et WHERE et.session_id = ${session}
   ORDER BY et.sequence DESC LIMIT 1)`;
+
+/**
+ * Whether the work of `session`, now closed, was done by then: its last turn
+ * completed, no person's stop stood, and it waited for nothing outside, whose
+ * wait the close ends (`place_gone`).
+ */
+const doneWhenClosed = (id: Expression) => sql`(
+  (${endedTurnMark(id)}) NOT LIKE '%:cut'
+  AND NOT EXISTS (${personStop(id)})
+  AND NOT EXISTS (SELECT 1 FROM agent_waits cw WHERE cw.session_id = ${id}
+    AND (cw.state <> 'ended' OR cw.end_reason = 'place_gone')))`;
+
+/**
+ * How a closed `session` ended, as a mark: :cancelled for one cancelled, or
+ * ended by a person, before its work was done; :abandoned for one the system
+ * closed for want of a recovery decision; or none. What was done stays so,
+ * though its pull request is closed or its thread put away later.
+ */
+export const closedReasonMark = (session: SessionAlias, id: Expression) =>
+  sql`CASE WHEN (${session}.task_closed_reason = 'cancelled'
+        OR (${session}.task_closed_reason IS NULL AND ${endedByPerson(session)}))
+      AND ${doneWhenClosed(id)} IS NOT TRUE
+      THEN ':cancelled'
+    WHEN ${session}.task_closed_reason = 'abandoned' THEN ':abandoned' ELSE '' END`;
 
 /**
  * Whether the next message starts `session` over (messageStartsOver), so no

@@ -1,3 +1,4 @@
+import { judgeEntryRequest } from "@werft-ai/system/entry-rules";
 import type { Socket, TCPSocketListener } from "bun";
 import { interfaceAddresses, ownAddress } from "./address-report.ts";
 import { createAdmission, createWaitRoom } from "./admission.ts";
@@ -736,23 +737,16 @@ export async function startEgressProxy(
     // Not a destination: a request sent through this proxy to one of its
     // own listeners would arrive there as the proxy's, not as the client's.
     const refuseOwn = (address: string | null): void => {
+      const unread = "this proxy's own addresses could not be read";
       state.exchange?.end("upstream_failed");
       logger[address === null ? "warn" : "info"]("Egress denied", {
         host: request.host,
         method: request.kind,
         port: request.port,
-        reason:
-          address === null
-            ? "this proxy's own addresses could not be read"
-            : `${address} is this proxy's own`,
+        reason: address === null ? unread : `${address} is this proxy's own`,
       });
       if (address === null) {
-        reply(
-          socket,
-          503,
-          "this proxy's own addresses could not be read",
-          "retry-after: 1\r\n",
-        );
+        reply(socket, 503, unread, "retry-after: 1\r\n");
       } else {
         reply(socket, 403, "egress denied: the destination is this proxy");
       }
@@ -793,6 +787,8 @@ export async function startEgressProxy(
           client: state.remote,
           request,
           head,
+          beyondRules:
+            inspect !== null && !judgeEntryRequest(inspect.rules, request).pass,
         },
         slots,
       );

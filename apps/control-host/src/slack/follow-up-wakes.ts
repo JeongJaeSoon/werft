@@ -77,7 +77,7 @@ export function createFollowUpWakes({
     followUp: FollowUpRecord,
     input: Pick<
       FollowUpWakeInput,
-      "block" | "asker" | "sharing" | "dryRun" | "claimMs"
+      "attempt" | "block" | "asker" | "sharing" | "dryRun" | "claimMs"
     >,
   ): Promise<FollowUpWake>;
 }): FollowUpPassDeps["wake"] {
@@ -87,6 +87,7 @@ export function createFollowUpWakes({
     if (!how.late) return wake(due, how);
     const { block, asker, sharing } = how.place;
     const closed = await late(due.followUp, {
+      attempt: how.attempt,
       block,
       asker,
       sharing,
@@ -99,7 +100,7 @@ export function createFollowUpWakes({
 }
 
 /**
- * How what is armed in a thread, a follow-up or a wait, wakes the agent there
+ * How a follow-up, a wait or handed work that came back wakes the agent there
  * when it is due: judged where its conditions are, and when it wakes, the
  * agent's own turn written with its permit (root none, the agent's account)
  * and queued under its id and this attempt, so its thread's line holds one
@@ -111,7 +112,10 @@ export function createFollowUpWakes({
  */
 export function createThreadWakes(
   deps: ThreadWakeDeps,
-  tools: Pick<ConversationRuntimeTurn, "follow_up_tools" | "wait_tools">,
+  tools: Pick<
+    ConversationRuntimeTurn,
+    "follow_up_tools" | "wait_tools" | "handoff_tools"
+  >,
 ) {
   const now = deps.now ?? (() => new Date());
   return async (
@@ -119,6 +123,7 @@ export function createThreadWakes(
     how: Omit<Parameters<FollowUpPassDeps["wake"]>[1], "late">,
   ): Promise<FollowUpWoke> => {
     const judged = {
+      attempt: how.attempt,
       block: how.place.block,
       asker: how.place.asker,
       sharing: how.place.sharing,
@@ -309,7 +314,7 @@ export function slackFollowUpWakes(deps: SlackWakeDeps) {
 }
 
 /**
- * Runs the follow-ups' step, or the thread waits': a step that fails is
+ * Runs a step that wakes agents in threads: one that fails is
  * logged and leaves the pass's other steps theirs.
  */
 export async function slackFollowUpStep(

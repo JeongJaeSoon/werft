@@ -6,6 +6,7 @@ import {
   type PendingQuestion,
   type PostSessionAnswerRequest,
   type ReceiptActor,
+  writesToAgent,
 } from "@werft-ai/contracts";
 import {
   type CallerLimitDimension,
@@ -102,7 +103,18 @@ export type ParkExpiryFacts = {
   group: "waiting" | "answered" | "expired";
   // A person acted on the session: an answer, or their new input.
   woken?: boolean;
+  // Every request of it asks to write to another agent (`asksOnlyToWrite`).
+  onlyToWrite?: boolean;
 };
+
+/**
+ * Whether all the parked turn waits for is to write to another agent, which
+ * its own agent does without: unanswered, nothing is sent and it goes on.
+ */
+export const asksOnlyToWrite = (rows: readonly { payload: unknown }[]) =>
+  rows.every(({ payload }) =>
+    writesToAgent((payload as { tool?: string }).tool ?? ""),
+  );
 
 /**
  * What the platform closing its own park (an answer, a person's input, an
@@ -112,6 +124,7 @@ export type ParkExpiryFacts = {
  * group on. A system park carries on a group a person answered, and an
  * all-expired one only once a person acts on the session: until then it
  * stays paused, its requests still answerable, holding no execution slot.
+ * One that asked only to write to another agent goes on without it at once.
  * A person's pause, or any other state, holds.
  */
 export function parkExpiryOutcome(facts: ParkExpiryFacts): "carry_on" | "hold" {
@@ -122,7 +135,9 @@ export function parkExpiryOutcome(facts: ParkExpiryFacts): "carry_on" | "hold" {
   ) {
     return "hold";
   }
-  return facts.group === "answered" || facts.woken === true
+  return facts.group === "answered" ||
+    facts.woken === true ||
+    facts.onlyToWrite === true
     ? "carry_on"
     : "hold";
 }
@@ -287,11 +302,12 @@ async function expireLapsedParked(
  * answers is queued behind what the session already holds (turns run in
  * sequence order, which checkpoint coverage relies on), its allows become
  * grants, and a session the park paused goes `resuming` once no group is
- * left. A group that only expired under a system park stays paused until a
- * person answers it, writes to the session or resumes it, and then carries
- * on with the denials; under a pause a person took over it stays until they
- * resume it (parkExpiryOutcome). A person's input wakes only a park nothing
- * of which is still open. The caller holds the session row lock.
+ * left. A group that only expired under a system park stays paused, unless it
+ * only asked to write to another agent, until a person answers it, writes to
+ * the session or resumes it, and then carries on with the denials; under a
+ * pause a person took over it stays until they resume it (parkExpiryOutcome).
+ * A person's input wakes only a park nothing of which is still open. The
+ * caller holds the session row lock.
  */
 export async function closeParkedGroup(
   tx: Database,
@@ -389,6 +405,7 @@ export async function closeParkedGroup(
       pauseReason: session.pauseReason,
       group: state,
       woken,
+      onlyToWrite: asksOnlyToWrite(group.rows),
     });
     if (outcome === "hold") {
       if (parkedBySystem) held.push(group.turnRowId);
@@ -549,6 +566,7 @@ async function continueParkedTurn(
   const [parkedTurn] = await tx
     .select({
       sequence: turns.sequence,
+      askedSequence: turns.askedSequence,
       actorId: turns.actorId,
       requesterKind: turns.requesterKind,
       requesterId: turns.requesterId,
@@ -607,6 +625,7 @@ async function continueParkedTurn(
               turn: String(parkedTurn.sequence),
               reason: "continuation",
             }),
+      askedSequence: parkedTurn?.askedSequence ?? parkedTurn?.sequence ?? null,
       sources: await sources.continuedSources(tx, session.id),
       textAuthors: [],
       // Back from a person's answer, someone waits on it as on a message of

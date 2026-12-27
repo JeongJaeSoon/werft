@@ -32,6 +32,7 @@ export function createAgentBudgetAlertService(deps: {
           agent_id: alert.agentId.toLowerCase(),
           agent_name: alert.agentName,
           percent: alert.line,
+          ...(alert.short ? { short: true } : {}),
           period_start: alert.periodStart,
           reached_at: alert.createdAt.toISOString(),
         });

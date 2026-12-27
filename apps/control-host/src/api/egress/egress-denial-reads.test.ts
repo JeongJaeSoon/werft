@@ -221,6 +221,7 @@ afterEach(async () => {
 // Every row here was reported with no reason: the address was off the lists.
 const OFF_THE_LISTS = {
   reasons: ["not_listed" as const],
+  last_reason: "not_listed" as const,
   methods: [],
   hints: [],
 };

@@ -81,15 +81,13 @@ const HAND_WRITTEN = [
   "function agent_identities_refuse_system_app() trigger language plpgsql volatility=v parallel=u body md5 3e76c7b5c2e0737902a4253dbdaabb59",
   // 0137, 0139, 0255: agent versions, releases and their audit rows are
   // insert-only; a release takes its first approval and its first spec.
-  // 0415: a Codex release and the activation events naming one are
-  // deletable only under a transaction setting no app code sets any more.
-  "function agent_releases_approve_once() trigger language plpgsql volatility=v parallel=u body md5 c34abd8ed0fd35add6c094f0a3cbfaa3",
+  "function agent_releases_approve_once() trigger language plpgsql volatility=v parallel=u body md5 db737d5f3eaabc9ffd18e671ab6bd4da",
   // Which team managed an agent when, written as the agent's team changes.
   "function agent_team_periods_follow() trigger language plpgsql volatility=v parallel=u body md5 e4f99e7ce5596bb4335e755a94c1c96c",
   // 0442: a set_agent_workspace_mcp receipt, whichever release wrote it,
   // carries its word into the off pairs.
   "function agent_workspace_mcp_receipt_word() trigger language plpgsql volatility=v parallel=u body md5 5928f62983394c4dd1c2eab6714ec4fb",
-  "function agents_reject_mutation() trigger language plpgsql volatility=v parallel=u body md5 7add215661caea2fd338fff2ea18d091",
+  "function agents_reject_mutation() trigger language plpgsql volatility=v parallel=u body md5 f434237a3126c21bab918af2558fbc88",
   // An agent is made with an admin row; checked at commit.
   "function agents_start_with_admin() trigger language plpgsql volatility=v parallel=u body md5 dbbc9dfae62c0f6988a6c3ff88729d5f",
   // 0255: a restore names only checkpoints it verified.
@@ -132,9 +130,6 @@ const HAND_WRITTEN = [
   "function checkpoints_forget_bundle_verdicts() trigger language plpgsql volatility=v parallel=u body md5 51ee9d3f7a50cb11454d910627e52424",
   // 0143: an agent identity's credential name is never an agent's.
   "function credential_bindings_exclusive_target() trigger language plpgsql volatility=v parallel=u body md5 55270e3870adbfee5a5edd2ab0daf6a8",
-  // 0508: a row an older image takes from the old allowed addresses takes the
-  // host:port's allows out of every bundle of its workspace.
-  "function egress_destination_removed() trigger language plpgsql volatility=v parallel=u body md5 9593cca6b075475e0ffe3375bad973c6",
   // 0634: an inbound event row changes once, to how it ended.
   "function inbound_events_settle_once() trigger language plpgsql volatility=v parallel=u body md5 b8119fa46401f7e43eced61a86712379",
   // 0410: the two procfs files that list the database server's addresses,
@@ -296,14 +291,21 @@ const HAND_WRITTEN = [
   "trigger CREATE TRIGGER tool_calls_count_update AFTER UPDATE ON public.tool_calls REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION tool_call_outcomes_move() enabled=O",
   "trigger CREATE TRIGGER turns_settled_count_truncate AFTER TRUNCATE ON public.turns FOR EACH STATEMENT EXECUTE FUNCTION turn_settled_totals_clear() enabled=O",
   "trigger CREATE TRIGGER worker_credentials_carried_binding BEFORE INSERT ON public.worker_credentials FOR EACH ROW WHEN ((new.purpose = 'repository'::text)) EXECUTE FUNCTION worker_credentials_carried_binding() enabled=O",
-  "trigger CREATE TRIGGER workspace_egress_destinations_removed AFTER DELETE ON public.workspace_egress_destinations FOR EACH ROW EXECUTE FUNCTION egress_destination_removed() enabled=O",
   "trigger CREATE TRIGGER workspace_mcp_connections_checked_server BEFORE INSERT OR UPDATE OF state ON public.workspace_mcp_connections FOR EACH ROW EXECUTE FUNCTION workspace_mcp_connections_checked_server() enabled=O",
   "trigger CREATE TRIGGER workspaces_hold_primary_owner AFTER INSERT OR UPDATE OF primary_owner_user_id ON public.workspaces FOR EACH ROW WHEN ((new.primary_owner_user_id IS NOT NULL)) EXECUTE FUNCTION workspaces_hold_primary_owner() enabled=O",
   "trigger CREATE TRIGGER workspaces_put_off_deletions AFTER UPDATE OF primary_owner_user_id ON public.workspaces FOR EACH ROW WHEN ((old.primary_owner_user_id IS DISTINCT FROM new.primary_owner_user_id)) EXECUTE FUNCTION workspaces_put_off_deletions() enabled=O",
 ];
 
+// To be dropped soon. schema.ts declares none of it, so no statement names it;
+// it stays until every release that may run beside a migration has stopped
+// naming it too. v0.6.20 still reads and writes the caller limits' whole row.
+// The migration that drops it deletes this list.
+const TO_BE_DROPPED = [
+  "column agent_caller_limits.credentials_deny text[] not null default '{}'::text[]",
+];
+
 // Sorted as readCatalog returns its lines.
-const MIGRATIONS_ONLY = [...HAND_WRITTEN].sort();
+const MIGRATIONS_ONLY = [...HAND_WRITTEN, ...TO_BE_DROPPED].sort();
 
 // The same 0549 CHECK as schema.ts declares it, without the NOT VALID the
 // migration leaves it with.

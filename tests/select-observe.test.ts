@@ -140,6 +140,7 @@ describe("newList", () => {
       "packages/client/src/boundary.test.ts",
       "packages/core/src/boundary.test.ts",
       "packages/core/src/schemas/schemas.test.ts",
+      "packages/db/src/access-control/read-scope.test.ts",
       "packages/db/src/sessions/closed-session.test.ts",
       "packages/platform/src/catalog/small-call.test.ts",
       "packages/platform/src/checkpoints/hold-release-paths.test.ts",
@@ -861,8 +862,12 @@ const NOT_THE_CHECKOUT: Record<string, string> = {
     "lists the temporary workspace and home it installs bundles into",
   "apps/worker/src/instruction-files.test.ts":
     "git ls-files in the temporary repository it builds",
+  "apps/worker/src/package-managers.test.ts":
+    "readdir of its own temporary workspace and home",
   "apps/worker/src/session-checkpoints.test.ts":
     "readdir of its own temporary workspace",
+  "apps/worker/src/turn-files.test.ts":
+    "lists the temporary directory it lays a turn's files out in",
   "apps/worker/src/workspace-capture.test.ts":
     "git ls-files in the temporary repository it captures",
   "apps/worker/src/workspace.test.ts":

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
 import type { HiddenWork, SurfaceInboundClaim } from "@werft-ai/platform";
 import {
   adminHiddenLineKey,
@@ -19,7 +20,10 @@ describe("a post in a thread an admin hid", () => {
    * The handler with what it reads up to the hiding. It is given nothing to
    * judge, hold or start a turn with, so to go on past it throws.
    */
-  async function receive(event: Record<string, unknown>) {
+  async function receive(
+    event: Record<string, unknown>,
+    inCodeChannel = false,
+  ) {
     const lines: SlackThreadNoticeRecord[] = [];
     const asked: unknown[] = [];
     const handler = createSlackSessionHandler({
@@ -51,7 +55,7 @@ describe("a post in a thread an admin hid", () => {
       boundReplies: {
         hiddenByAdmin: async (thread: unknown) => {
           asked.push(thread);
-          return hiding;
+          return { id: hiding, inCodeChannel };
         },
       },
       notices: {
@@ -100,6 +104,30 @@ describe("a post in a thread an admin hid", () => {
         onceKey: adminHiddenLineKey(hiding),
       },
     ]);
+  });
+
+  test("in a code channel of it the words are others and name no channel, once whatever thread it is asked in", async () => {
+    const lines = [];
+    for (const thread_ts of ["1.0", "5.0"]) {
+      const told = await receive(
+        { type: "app_mention", text: `<@${BOT}> go on`, thread_ts },
+        true,
+      );
+      lines.push(...told.lines);
+    }
+    expect(lines.map((line) => line.notice)).toEqual([
+      { message: "codeChannelHidden" },
+      { message: "codeChannelHidden" },
+    ]);
+    const keys = new Set(lines.map((line) => line.onceKey));
+    expect([...keys]).toEqual([adminHiddenLineKey(hiding, "C1")]);
+    // The thread it came from is still told its own.
+    expect(keys.has(adminHiddenLineKey(hiding))).toBe(false);
+    for (const locale of ["ko", "en", "ja"] as const) {
+      expect(SLACK_NOTICE_MESSAGES[locale].codeChannelHidden).not.toMatch(
+        /[#<]|https?:|\{/,
+      );
+    }
   });
 
   test("a bot is told nothing", async () => {

@@ -219,7 +219,7 @@ done
 
 첫 설치가 이미지 경로·pull 권한 오류로 실패하면 값을 고치고 같은 명령을 다시 실행한다. Deployment가 이미 생긴 뒤 worker 이미지를 바꿨다면 업그레이드 검사 규칙이 적용되므로, 세션이 없다면 [Kubernetes 중지·제거](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거)로 정리한 뒤 다시 시작한다.
 
-3. 선택: 첫 세션 시작 지연을 줄이려면 worker 이미지를 노드에 미리 받아 둔다(이미지는 수백 MB이며 이미 있는 이미지는 다시 받지 않는다). values에 `worker.prePull.enabled: true`를 두면 chart가 worker 노드(`worker.nodeSelector`·`worker.tolerations` 대상)마다 DaemonSet Pod를 띄워 이미지를 받고, 업그레이드 시에도 새 이미지를 받는다.
+3. 선택: 첫 세션 시작 지연을 줄이려면 worker 이미지를 노드에 미리 받아 둔다(받는 크기는 약 750 MB, 푼 크기는 약 1.9 GB이며 이미 있는 이미지는 다시 받지 않는다). values에 `worker.prePull.enabled: true`를 두면 chart가 worker 노드(`worker.nodeSelector`·`worker.tolerations` 대상)마다 DaemonSet Pod를 띄워 이미지를 받고, 업그레이드 시에도 새 이미지를 받는다.
 
 ```bash
 kubectl -n werft rollout status ds/werft-worker-prepull --timeout=600s

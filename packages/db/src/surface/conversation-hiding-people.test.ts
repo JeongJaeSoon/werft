@@ -18,9 +18,15 @@ import { createDatabaseIdentityReader } from "../access-control/identity-reader.
 import { createPostgresSessionShareStore } from "../access-control/session-shares.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import {
+  allowCodeChannels,
+  begunWork,
+  moveWork,
+} from "../testing/code-channel-hiding.ts";
 import { putWords } from "../testing/conversation-words.ts";
 import { joinFixtureTeam } from "../testing/fixture-team.ts";
 import {
+  besideAgent,
   HIDING_CHANNEL,
   type HidingWorld,
   hidingDm,
@@ -184,6 +190,37 @@ test("a conversation is placed by its thread, and its channel named only to who 
     { kind: "channel", channel_name: "support", thread_url },
     { kind: "channel", channel_name: null, thread_url },
   ]);
+});
+
+test("the link to any message of a code channel finds the thread its work came from", async () => {
+  await allowCodeChannels(db, world);
+  const threadTs = `${1700010000 + ++threads}.000100`;
+  const work = await begunWork(db, world, threadTs);
+  await moveWork(db, world, work, "C0CODE");
+  const { sessionId } = await hidingThread(
+    db,
+    await besideAgent(db, world),
+    "1700020000.000100",
+    world.member,
+    "C0CODE",
+  );
+  for (const pasted of [
+    "https://acme.slack.com/archives/C0CODE/p1700020000000900?thread_ts=1700020000.000100&cid=C0CODE",
+    "https://acme.slack.com/archives/C0CODE/p1700020001000200",
+  ]) {
+    const found = await service.preview(world.admin, pasted);
+    if (found.state !== "shown") throw new Error(found.state);
+    expect(found.conversation).toMatchObject({
+      topic_id: work.topicId,
+      place: {
+        thread_url: `https://slack.com/archives/${HIDING_CHANNEL}/p${threadTs.replace(".", "")}`,
+      },
+    });
+    expect(found.conversation?.sessions.map(({ id }) => String(id))).toEqual([
+      work.sessionId,
+      sessionId,
+    ]);
+  }
 });
 
 test("a routine made there is named only to who may see its agent, and work nobody knows the end of is told of", async () => {

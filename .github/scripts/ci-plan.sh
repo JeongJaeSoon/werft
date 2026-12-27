@@ -31,15 +31,16 @@ files=
 observed=
 count=0
 
-# A changelog fragment, which a release pull request moves into CHANGELOG.md.
-# The release lookup reads CHANGELOG.md, which stays outside the prose list.
+# A changelog fragment or an upgrade note, which a release pull request moves
+# into CHANGELOG.md and the upgrade pages. The release lookup reads
+# CHANGELOG.md, which stays outside the prose list.
 # A deleted fragment is not one: deleting the last fragment left behind can
 # make main's head releasable, and a retry needs that push's image chain,
 # which images.yml skips for prose.
 is_fragment_path() {
   case "$1" in
     changelog.d/*/*) return 1 ;;
-    changelog.d/?*.md) [ -e "$1" ] ;;
+    changelog.d/?*.md | apps/docs/content/upgrade.d/*.mdx) [ -e "$1" ] ;;
     *) return 1 ;;
   esac
 }
@@ -51,7 +52,7 @@ is_fragment_path() {
 is_doc_path() {
   is_fragment_path "$1" && return 0
   case "$1" in
-    THIRD_PARTY_NOTICES.md | CHANGELOG.md) return 1 ;;
+    THIRD_PARTY_NOTICES.md | CHANGELOG.md | apps/docs/content/upgrade.d/*) return 1 ;;
     README.md) return 0 ;;
     docs/*.md | apps/docs/content/*.mdx) return 0 ;;
     .claude/* | .github/ISSUE_TEMPLATE/*) return 0 ;;

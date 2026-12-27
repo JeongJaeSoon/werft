@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
+import type { EntryRule } from "@werft-ai/system/entry-rules";
 import { ForgeCredentialError } from "../../action/ports/forge.ts";
 import { GitHubGateError } from "../../github/ports/github-gate.ts";
 import { SecretKey } from "../../secrets/secret-cipher.ts";
@@ -43,8 +44,10 @@ const field = (
   connectionId: randomUUID(),
   agentId: null,
   opensAddress: true,
+  openedBy: [],
   methods: null,
   pathPatterns: [],
+  followsAllowed: false,
   fieldNo: 1,
   placement: "bearer",
   paramName: null,
@@ -52,6 +55,13 @@ const field = (
   fakeLength: null,
   ...overrides,
 });
+
+const ALLOWED: EntryRule = { kind: "allow", methods: null, pathPatterns: [] };
+const READS = {
+  kind: "allow",
+  methods: ["GET", "HEAD", "OPTIONS"],
+  pathPatterns: [],
+} satisfies EntryRule;
 
 const standInOf = (of: ApiConnectionRequestField) =>
   apiConnectionStandIn(secretKey, { sessionId: caller.sessionId, ...of }, of);
@@ -65,8 +75,8 @@ function setUp(options: {
   holds?: string;
   record?: () => Promise<string>;
   refused?: () => Promise<void>;
-  /** Whether an allowed address opens the host by itself. */
-  allowed?: boolean;
+  /** The allowed addresses that open the host by themselves. */
+  allowed?: EntryRule[];
   /** Whether a block row covers the address. */
   blocked?: () => Promise<boolean>;
   /** What asking Slack about the session's channels does. */
@@ -89,7 +99,7 @@ function setUp(options: {
         ? null
         : { ...caller, ...options.caller, ...options.callerOf?.(tokenHash) },
     fields: async () => options.fields,
-    allowedApart: async () => options.allowed ?? false,
+    allowedApart: async () => options.allowed ?? null,
     key: async ({ level }) => {
       read.push(level);
       const values = options.keys?.[level];
@@ -147,6 +157,8 @@ test("each refusal is kept for the session's list under its own word, and a sess
   const shutSent = { authorization: `Bearer ${standInOf(shut)}` };
   const limited = field({ methods: ["GET"], pathPatterns: ["^/v1/"] });
   const limitedSent = { authorization: `Bearer ${standInOf(limited)}` };
+  const follows = field({ ...READS, followsAllowed: true });
+  const followsSent = { authorization: `Bearer ${standInOf(follows)}` };
   type Case = [
     Parameters<typeof setUp>[0],
     Record<string, string>,
@@ -176,11 +188,19 @@ test("each refusal is kept for the session's list under its own word, and a sess
     [{ fields: [shut] }, {}, {}, "keyless"],
     // An address no allowed address covers, as the lists' own refusals say it.
     [{ fields: [shut] }, shutSent, {}, undefined],
-    [{ fields: [limited] }, limitedSent, {}, "method"],
+    [{ fields: [limited] }, limitedSent, {}, "key_rules"],
     [
       { fields: [limited] },
       limitedSent,
       { methods: ["GET"], path: "/v2/things" },
+      "key_rules",
+    ],
+    [{ fields: [follows], allowed: [READS] }, followsSent, {}, "method"],
+    [{ fields: [follows] }, followsSent, {}, "method"],
+    [
+      { fields: [follows], allowed: [{ ...ALLOWED, pathPatterns: ["^/v2/"] }] },
+      followsSent,
+      {},
       "path",
     ],
     [
@@ -303,7 +323,10 @@ test("[보안] an empty key header goes out only where the address is allowed ap
     });
   }
   expect(closed.rows).toEqual([]);
-  const { ask, rows, read } = setUp({ fields: [field()], allowed: true });
+  const { ask, rows, read } = setUp({
+    fields: [field()],
+    allowed: [ALLOWED],
+  });
   expect(await ask({ authorization: "" })).toEqual({
     decision: "allow",
     headers: {},
@@ -374,7 +397,7 @@ test("[보안] a connection that opens no address sends its key only where the a
     reason: "not_connected",
   });
   expect([blocked.rows, blocked.read]).toEqual([[], []]);
-  const allowed = setUp({ fields: [closed], keys, allowed: true });
+  const allowed = setUp({ fields: [closed], keys, allowed: [ALLOWED] });
   expect(await allowed.ask(sent)).toMatchObject({ decision: "allow" });
   expect(allowed.read).toEqual(["agent"]);
 });
@@ -402,10 +425,10 @@ test("a connection takes only its own level's key, methods and paths", async () 
     fields: [limited],
     keys: { agent: new Map([[1, realValue()]]) },
   });
-  expect(await ask(sent)).toEqual({ decision: "deny", reason: "method" });
+  expect(await ask(sent)).toEqual({ decision: "deny", reason: "key_rules" });
   expect(await ask(sent, { methods: ["GET"], path: "/v2/things" })).toEqual({
     decision: "deny",
-    reason: "path",
+    reason: "key_rules",
   });
   expect(await ask(sent, { methods: ["GET"], path: "/v1/../v2" })).toEqual({
     decision: "deny",
@@ -846,13 +869,19 @@ describe("[보안] a session's own requests to GitHub's API", () => {
         "github_read_only",
       ],
       // The server may hold more than its API: only that is opened.
-      ["another page of the server", ours, "GET", "/acme/app/settings", "path"],
+      [
+        "another page of the server",
+        ours,
+        "GET",
+        "/acme/app/settings",
+        "github_api_only",
+      ],
       [
         "a request with no stand-in",
         {},
         "GET",
         "/api/v3/repos/acme/app",
-        "keyless",
+        "github_api_only",
       ],
     ] as const)(
       "%s is refused, and no token is asked for",

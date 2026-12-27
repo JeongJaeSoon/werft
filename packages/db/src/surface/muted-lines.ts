@@ -84,6 +84,7 @@ export const mutedWorkTakes = (row: SQL) => sql`(
     OR ${row}.dedupe_key LIKE 'checkpoint-not-saved:%'
     OR ${row}.dedupe_key LIKE 'checkpoint-failing:%'
     OR ${row}.dedupe_key LIKE 'checkpoint-unsaved:%'
+    OR ${row}.dedupe_key LIKE 'checkpoint-waits:%'
     OR ${row}.dedupe_key LIKE 'requests-cancelled:%'
     OR ${row}.dedupe_key LIKE 'remote-base-refused:%'))
   OR (${row}.kind = 'failure_notice'

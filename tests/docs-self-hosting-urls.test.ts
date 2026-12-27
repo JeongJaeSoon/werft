@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { remarkHeading } from "fumadocs-core/mdx-plugins";
 import remarkGfm from "remark-gfm";
@@ -7,6 +7,7 @@ import remarkMdx from "remark-mdx";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { type Move, moves } from "../apps/docs/src/lib/redirects";
+import { readDocsPage } from "./docs-page.ts";
 import guideTargets from "./fixtures/self-hosting-guide-targets.json";
 import pages from "./fixtures/self-hosting-pages.json";
 import baseline from "./fixtures/self-hosting-public-urls.json";
@@ -28,7 +29,7 @@ function readPage(path: string, locale: string) {
   const localized = `${base}.${locale}.mdx`;
   const source =
     locale !== "ko" && existsSync(localized) ? localized : `${base}.mdx`;
-  return readFileSync(source, "utf8");
+  return readDocsPage(source);
 }
 
 const inspected = new Map<

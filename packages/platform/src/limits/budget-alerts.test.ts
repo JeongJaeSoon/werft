@@ -7,7 +7,7 @@ const lines = (input: {
   rootKind: BudgetRootKind;
   spent: number;
   reserved?: number;
-  refused?: boolean;
+  short?: boolean;
   limit?: BudgetLimit | null;
 }) =>
   budgetAlertLines({
@@ -18,8 +18,10 @@ const lines = (input: {
       reserved: { costUsd: 0, tokens: 0 },
     },
     reserved: { costUsd: input.reserved ?? 0, tokens: 0 },
-    refusedByBudget: input.refused ?? false,
-  });
+    refusedShort: input.short ?? false,
+  }).map(({ line, short }) => (short ? `${line} short` : `${line}`));
+
+const PEOPLE = ["user", "key", "slack_bot"] as const;
 
 describe("budgetAlertLines", () => {
   test("a held reserve that stays under 80% reaches no line", () => {
@@ -28,32 +30,40 @@ describe("budgetAlertLines", () => {
   });
 
   test("a held reserve that takes the account to 80% reaches 80 only", () => {
-    expect(lines({ rootKind: "user", spent: 7, reserved: 1 })).toEqual([80]);
-    expect(lines({ rootKind: "key", spent: 7.5, reserved: 2.4 })).toEqual([80]);
+    expect(lines({ rootKind: "user", spent: 7, reserved: 1 })).toEqual(["80"]);
+    expect(lines({ rootKind: "key", spent: 7.5, reserved: 2.4 })).toEqual([
+      "80",
+    ]);
   });
 
-  test("the agent's own call refused by the budget is 80, though the account is under it", () => {
-    expect(lines({ rootKind: "none", spent: 6, refused: true })).toEqual([80]);
+  test("the agent's own call refused for its size under 80% stops short of 80, and past it is at 80", () => {
+    expect(lines({ rootKind: "none", spent: 6, short: true })).toEqual([
+      "80 short",
+    ]);
+    expect(lines({ rootKind: "none", spent: 8 })).toEqual(["80"]);
   });
 
-  test("a call others asked for, refused by the budget, is 100, with 80 when the account is past it", () => {
-    for (const rootKind of ["user", "key", "slack_bot"] as const) {
-      expect(lines({ rootKind, spent: 9, refused: true })).toEqual([80, 100]);
-      expect(lines({ rootKind, spent: 5, refused: true })).toEqual([100]);
+  test("a call others asked for, refused for its size, stops short of 100, with 80 when the account is past it", () => {
+    for (const rootKind of PEOPLE) {
+      expect(lines({ rootKind, spent: 9, short: true })).toEqual([
+        "80",
+        "100 short",
+      ]);
+      expect(lines({ rootKind, spent: 5, short: true })).toEqual(["100 short"]);
     }
   });
 
-  test("the agent's own call refused once the account is at the whole budget is both", () => {
-    expect(lines({ rootKind: "none", spent: 10, refused: true })).toEqual([
-      80, 100,
-    ]);
+  test("a call refused once the account is at the whole budget is at both, whoever asked", () => {
+    for (const rootKind of [...PEOPLE, "none"] as const) {
+      expect(lines({ rootKind, spent: 10 })).toEqual(["80", "100"]);
+    }
   });
 
   test("a budget of 0, or none, reaches no line, refused or not", () => {
     for (const limit of [null, { costUsd: 0 }]) {
-      for (const refused of [true, false]) {
+      for (const short of [true, false]) {
         for (const rootKind of ["none", "user"] as const) {
-          expect(lines({ rootKind, spent: 100, refused, limit })).toEqual([]);
+          expect(lines({ rootKind, spent: 100, short, limit })).toEqual([]);
         }
       }
     }

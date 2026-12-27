@@ -16,9 +16,10 @@ import {
   type ConversationTurnDecision,
   type ConversationTurnLimit,
   type ConversationTurnResult,
-  FOLLOW_UP_WAKING,
+  SCHEDULED_WORK_TOOL,
 } from "@werft-ai/contracts";
 import { CONVERSATION_WAIT_TOOL } from "@werft-ai/contracts/conversation-waits";
+import { FOLLOW_UP_TOOL } from "@werft-ai/contracts/follow-ups";
 import type {
   AgentInputAttachment,
   RuntimeModule,
@@ -33,7 +34,10 @@ import {
 } from "./conversation-tools.ts";
 import type { PermitRelay } from "./permit-relay.ts";
 import type { TopicSession, TopicSessions } from "./topic-sessions.ts";
-import type { ConversationRepositoryReadToolName } from "./turn-source.ts";
+import type {
+  ConversationActingTool,
+  ConversationRepositoryReadToolName,
+} from "./turn-source.ts";
 
 /** Runs one conversation turn to its end; never throws for a turn that failed. */
 export interface ConversationTurnRunner {
@@ -81,9 +85,24 @@ export function turnChannelReadTools(
   return CHANNEL_READ_TOOL_VALUES.filter((tool) => named.has(tool));
 }
 
-/** Whether a turn's engine is given the tool to wait with. */
-const turnWaits = (turn: ConversationRuntimeTurn) =>
-  turn.wait_tools?.includes(CONVERSATION_WAIT_TOOL) === true;
+/** The tools a turn acts with before it decides, as far as named. */
+export const turnActingTools = (
+  turn: ConversationRuntimeTurn,
+): ConversationActingTool[] => [
+  ...(turn.follow_up_tools?.includes(FOLLOW_UP_TOOL)
+    ? ([FOLLOW_UP_TOOL] as const)
+    : []),
+  ...(turn.wait_tools?.includes(CONVERSATION_WAIT_TOOL)
+    ? ([CONVERSATION_WAIT_TOOL] as const)
+    : []),
+  ...(turn.scheduled_work_tools?.includes(SCHEDULED_WORK_TOOL)
+    ? ([SCHEDULED_WORK_TOOL] as const)
+    : []),
+];
+
+/** The tools a turn's engine hands work on with: all the turn carries. */
+const turnHandoffTools = (turn: ConversationRuntimeTurn) =>
+  turn.handoff_tools ?? [];
 
 /** The tools a turn's engine is started with. */
 export function turnTools(turn: ConversationRuntimeTurn): string[] {
@@ -93,7 +112,8 @@ export function turnTools(turn: ConversationRuntimeTurn): string[] {
     ...[
       ...turnRepositoryReadTools(turn),
       ...turnChannelReadTools(turn),
-      ...(turnWaits(turn) ? [CONVERSATION_WAIT_TOOL] : []),
+      ...turnActingTools(turn),
+      ...turnHandoffTools(turn).map(({ name }) => name),
       ...turnDecisionTools(turn),
     ].map((tool) => `mcp__${CONVERSATION_TOOL_SERVER}__${tool}`),
   ];
@@ -104,12 +124,20 @@ export function turnTools(turn: ConversationRuntimeTurn): string[] {
  * prompt. The agent's own instructions come later, in the turn's input, and
  * win where the two differ.
  */
-export const CONVERSATION_TURN_INSTRUCTIONS =
-  "Each turn ends with one call to a decision tool, also after reading with the read tools. Text written outside a decision tool reaches nobody: an answer goes in reply's body. A line that starts with \u{1F4CE} names the files attached to a message. They cannot be opened: when the request needs what is in them, say so and ask for it in words.";
+const EVERY_TURN_INSTRUCTIONS =
+  "Each turn ends with one call to a decision tool, also after reading with the read tools. Text written outside a decision tool reaches nobody: an answer goes in reply's body. A line that starts with \u{1F4CE} names the files attached to a message.";
+
+export const CONVERSATION_TURN_INSTRUCTIONS = `${EVERY_TURN_INSTRUCTIONS} They cannot be opened: when the request needs what is in them, say so and ask for it in words.`;
+
+/** The same where the agent's Slack app may read files. */
+export const FILES_IN_TASKS_INSTRUCTIONS = `${EVERY_TURN_INSTRUCTIONS} They cannot be opened here, only in a task: when the request needs what is in them, start a task or pass it to the one at work.`;
 
 /** Added for a turn that proposes tasks and drafts no routine: one nobody called. */
 export const UNCALLED_TURN_INSTRUCTIONS =
   "Nobody called you in this turn, so it cannot set up anything that runs at a set time or again and again, and neither can a task you propose. When that is what someone here wants of you, propose no task for it and do not say you will do it or that you cannot: reply in one or two sentences, asking them to mention you and say it again, since you can draft the routine once they do. Promise nothing else that this turn's tools cannot do. Write what you post in the language of the message you answer.";
+
+/** The same for a turn that may set one more look at its thread. */
+export const UNCALLED_FOLLOW_UP_INSTRUCTIONS = `Nobody called you in this turn. The one thing it can set for later is one more look at this thread, with ${FOLLOW_UP_TOOL}. It cannot set up anything that runs again and again, and neither can a task you propose: when someone here wants that, propose no task for it and ask them in one or two sentences to mention you and say it again, since you can draft the routine once they do. Promise nothing else that this turn's tools cannot do. Write what you post in the language of this thread.`;
 
 /** Sent once, in the same turn, when the engine ended it with no decision. */
 export const DECISION_ASKED_AGAIN =
@@ -126,8 +154,8 @@ const bytesOf = (text: string) => utf8.encode(JSON.stringify(text)).length;
 const TURN_OVERHEAD_BYTES = 1_024;
 
 // The engine was started on one model, provider, output cap and set of
-// decision, wait, repository and channel read tools: a turn on others starts
-// its own, so no turn is given a tool its requester is not.
+// decision, acting, handoff, repository and channel read tools: a turn on
+// others starts its own, so no turn is given a tool its requester is not.
 const startedFor = (turn: ConversationRuntimeTurn) =>
   JSON.stringify([
     turn.model,
@@ -137,24 +165,27 @@ const startedFor = (turn: ConversationRuntimeTurn) =>
     turnDecisionTools(turn),
     turnRepositoryReadTools(turn),
     turnChannelReadTools(turn),
-    turnWaits(turn),
+    turnActingTools(turn),
+    turn.tasks_read_files === true,
+    turnHandoffTools(turn),
   ]);
 
 /**
- * What a turn that can answer is told of a later time while nothing wakes it
- * at one: to promise no such thing, and what to do instead, naming only the
- * tools in `tools`. Null once follow-ups are woken, for a turn that only
+ * What a turn that can answer is told of a later time when it was not given
+ * the follow-up tool: to promise no such thing, and what to do instead, naming
+ * only the tools in `tools`. Null for a turn with that tool, for one that only
  * works or stays quiet, and for one nobody called, which is told its own
  * (`UNCALLED_TURN_INSTRUCTIONS`).
  */
-export function laterInstructions(
-  tools: readonly string[],
-  waking: typeof FOLLOW_UP_WAKING = FOLLOW_UP_WAKING,
-): string | null {
+export function laterInstructions(tools: readonly string[]): string | null {
   const has = (tool: string) =>
     tools.includes(`mcp__${CONVERSATION_TOOL_SERVER}__${tool}`);
   const drafts = has("propose_routine");
-  if (waking === "on" || !has("reply") || (has("propose_task") && !drafts)) {
+  if (
+    has(FOLLOW_UP_TOOL) ||
+    !has("reply") ||
+    (has("propose_task") && !drafts)
+  ) {
     return null;
   }
   return [
@@ -178,11 +209,21 @@ export function turnInstructions(turn: ConversationRuntimeTurn) {
   const decisions = turnDecisionTools(turn);
   const later = laterInstructions(turnTools(turn));
   return [
-    { text: CONVERSATION_TURN_INSTRUCTIONS },
+    {
+      text: turn.tasks_read_files
+        ? FILES_IN_TASKS_INSTRUCTIONS
+        : CONVERSATION_TURN_INSTRUCTIONS,
+    },
     ...(later === null ? [] : [{ text: later }]),
     ...(decisions.includes("propose_task") &&
     !decisions.includes("propose_routine")
-      ? [{ text: UNCALLED_TURN_INSTRUCTIONS }]
+      ? [
+          {
+            text: turnActingTools(turn).includes(FOLLOW_UP_TOOL)
+              ? UNCALLED_FOLLOW_UP_INSTRUCTIONS
+              : UNCALLED_TURN_INSTRUCTIONS,
+          },
+        ]
       : []),
     ...(turnRepositoryReadTools(turn).length === 0
       ? []
@@ -405,7 +446,8 @@ export function createConversationTurnRunner(deps: {
                   turnDecisionTools(turn),
                   turnRepositoryReadTools(turn),
                   turnChannelReadTools(turn),
-                  turnWaits(turn),
+                  turnActingTools(turn),
+                  turnHandoffTools(turn),
                 ),
               ],
             },

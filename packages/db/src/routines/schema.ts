@@ -1,4 +1,5 @@
 import type {
+  AnswerChannelsRead,
   ConversationId,
   ConversationTopicId,
   ConversationTurnId,
@@ -11,6 +12,7 @@ import type {
 } from "@werft-ai/contracts";
 import type {
   ConversationRoutineDraft,
+  LookAroundPlaceRead,
   RoutinePausedReason,
   RoutineRunState,
   RoutineState,
@@ -120,6 +122,9 @@ export const routines = pgTable(
     // on a routine from before they were kept, whose maker wrote them.
     instructionsByUserId: uuid("instructions_by_user_id"),
     instructionsByKind: text("instructions_by_kind").$type<PersonKind>(),
+    // The channels a search found the posts in that the instructions were
+    // written from; null once a person changes them.
+    foundBySearch: jsonb("found_by_search").$type<AnswerChannelsRead>(),
     // Counts the saves of what a person edits, so one of an older read is
     // refused.
     revision: integer().notNull().default(0),
@@ -202,6 +207,8 @@ export const routineProposals = pgTable(
     threadTs: text("thread_ts"),
     // The model's reading of the routine, its schedule as the server read it.
     draft: jsonb().$type<ConversationRoutineDraft>().notNull(),
+    // As its routine keeps it.
+    foundBySearch: jsonb("found_by_search").$type<AnswerChannelsRead>(),
     state: text().$type<RoutineProposalState>().notNull(),
     openedAt: timestamp("opened_at", { withTimezone: true })
       .notNull()
@@ -314,6 +321,9 @@ export const routineRuns = pgTable(
       .$type<LookAroundTargetKey[]>()
       .notNull()
       .default(sql`'[]'::jsonb`),
+    // A look-around run only: which places it read, as judged once it was
+    // over; null until then, and on one an older release ended.
+    placeReads: jsonb("place_reads").$type<LookAroundPlaceRead[]>(),
   },
   (table) => [
     unique("routine_runs_scheduled_uniq").on(
@@ -326,6 +336,7 @@ export const routineRuns = pgTable(
     index("routine_runs_session_idx")
       .on(table.sessionId)
       .where(sql`${table.sessionId} IS NOT NULL`),
+    index("routine_runs_ended_idx").on(table.endedAt),
     check(
       "routine_runs_state_check",
       sql`${table.state} IN (${sql.raw(sqlList(ROUTINE_RUN_STATE_VALUES))}) AND (${table.state} = 'open') = (${table.endedAt} IS NULL)`,

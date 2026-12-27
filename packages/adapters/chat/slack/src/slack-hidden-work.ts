@@ -32,11 +32,16 @@ export function hiddenWorkNotice(
 
 /**
  * The once-key of the line a thread an admin hid is told: once a hiding, by
- * whichever of its agents hears a post first. The outbox lets a row of this
- * key alone go to a hidden thread (packages/db hidden-threads.ts).
+ * whichever of its agents hears a post first, and once in each code channel
+ * its work was moved to, whatever thread there it is asked in. The outbox lets
+ * a row of this key alone go to a hidden thread (packages/db
+ * hidden-threads.ts).
  */
-export const adminHiddenLineKey = (hiddenId: string): string =>
-  `hidden_thread:${hiddenId}`;
+export const adminHiddenLineKey = (
+  hiddenId: string,
+  codeChannelId?: string,
+): string =>
+  `hidden_thread:${hiddenId}${codeChannelId === undefined ? "" : `:${codeChannelId}`}`;
 
 /** The earliest of a post's ts and those of the posts it goes with. */
 export function earliestTs(ts: string, others: readonly string[]): string {
@@ -94,8 +99,17 @@ export async function tellHiddenThread(
       threadTs,
       sessionId: null,
       sessionLinkId: null,
-      notice: { message: "writeInNewThread" },
-      onceKey: adminHiddenLineKey(hiding),
+      // A code channel's names no other channel: who reads it may not be in
+      // the one the work came from.
+      ...(hiding.inCodeChannel
+        ? {
+            notice: { message: "codeChannelHidden" },
+            onceKey: adminHiddenLineKey(hiding.id, channelId),
+          }
+        : {
+            notice: { message: "writeInNewThread" },
+            onceKey: adminHiddenLineKey(hiding.id),
+          }),
       readerSlackUserId: post.slackUserId,
     });
     return true;

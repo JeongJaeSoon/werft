@@ -134,7 +134,16 @@ function harness(options: {
     async decisionTool() {
       return { outcome: "turn_not_held" };
     },
+    async followUpTool() {
+      return { outcome: "turn_not_held" };
+    },
     async waitTool() {
+      return { outcome: "turn_not_held" };
+    },
+    async scheduledWorkTool() {
+      return { outcome: "turn_not_held" };
+    },
+    async handoffTool() {
       return { outcome: "turn_not_held" };
     },
     async beat(leases, signal) {
@@ -789,7 +798,16 @@ describe("ConversationHost", () => {
         async decisionTool() {
           return { outcome: "turn_not_held" };
         },
+        async followUpTool() {
+          return { outcome: "turn_not_held" };
+        },
         async waitTool() {
+          return { outcome: "turn_not_held" };
+        },
+        async scheduledWorkTool() {
+          return { outcome: "turn_not_held" };
+        },
+        async handoffTool() {
           return { outcome: "turn_not_held" };
         },
         async beat() {

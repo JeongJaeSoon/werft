@@ -344,6 +344,9 @@ export const AUTHORIZATION_REASON_VALUES = [
   // An approval that is only for a member to give, whatever rights the
   // person asking holds.
   "member_approval_only",
+  // An answer to work in a code channel, by someone not known to be in both
+  // that channel and the one the work came from.
+  "code_channel_only",
   // A Slack Connect user from another organization, whatever the guest
   // setting says: they are no member of this workspace to link.
   "external_user",

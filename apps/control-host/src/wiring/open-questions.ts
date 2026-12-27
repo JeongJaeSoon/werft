@@ -5,6 +5,7 @@ import {
   findAgentSlackApp,
   inboundEventTime,
   turnsAskedBy,
+  waitsSaid,
 } from "@werft-ai/db";
 import type { OpenQuestions, SecretStore } from "@werft-ai/platform";
 import {
@@ -73,6 +74,8 @@ export function slackOpenQuestions(deps: {
           .flatMap(({ askedTs, answeredTs }) => [askedTs, answeredTs])
           .filter((posted) => posted !== null),
       );
+      // That it waits for their answer leaves its question the last it wrote.
+      const waits = await waitsSaid(db, topicId);
       const exchange = await slackQuestionTo(
         deps.slack,
         token,
@@ -83,7 +86,7 @@ export function slackOpenQuestions(deps: {
           slackUserId: replier,
         },
         turns,
-        deleted,
+        [...deleted, ...waits],
       );
       if (typeof exchange === "string") return exchange;
       const questionTs = exchange.posts.at(-1)?.ts ?? "";

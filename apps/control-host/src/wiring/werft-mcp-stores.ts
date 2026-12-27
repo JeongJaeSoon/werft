@@ -6,12 +6,19 @@ import {
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  type createWerftMcpServer,
   type GitHubConversationReadGate,
   lookAroundChangeReader,
   lookAroundTargetReader,
+  waitEndTextIn,
 } from "@werft-ai/platform";
 import type { WerftMcpPartDeps } from "../api/routes/extensions/builtin/werft-mcp.ts";
 import type { createInstallationConfigSource } from "./installation-config.ts";
+import type { wireSlackFiles } from "./session-files.ts";
+import {
+  type SlackTimeZoneDeps,
+  waitAskerTimeZoneOf,
+} from "./slack-time-zone.ts";
 import { waitReaderOf } from "./waits.ts";
 import { wireWerftMcpStores } from "./werft-mcp.ts";
 
@@ -31,17 +38,28 @@ export function wireLookAroundTargetReader(
   });
 }
 
-/** What the built-in `werft` server's parts read from the database. */
+/** What the built-in `werft` server's parts read, and who allows a call. */
 export function werftMcpStores(
-  db: Database,
+  reads: SlackTimeZoneDeps & {
+    logger: StructuredLogger;
+    access: Pick<WerftMcpPartDeps, "authorization"> & {
+      channelGuests: WerftMcpPartDeps["channels"]["guests"];
+    };
+  },
   config: Pick<ReturnType<typeof createInstallationConfigSource>, "get">,
   github: Pick<GitHubConversationReadGate, "conversationRead"> &
     Parameters<typeof waitReaderOf>[1],
-  logger: StructuredLogger,
-): Omit<WerftMcpPartDeps, "authorization"> {
+  sharing: WerftMcpPartDeps["channels"]["sharing"],
+  files: ReturnType<typeof wireSlackFiles>["tool"],
+): WerftMcpPartDeps {
+  const { access, db, logger } = reads;
   return {
+    ...files,
+    authorization: access.authorization,
+    channels: { sharing, guests: access.channelGuests },
     ...wireWerftMcpStores(db),
     waitReader: waitReaderOf(db, github),
+    waitEndTextOf: waitEndTextIn(waitAskerTimeZoneOf(reads)),
     // How long a proposal opened now stays open, read as each one opens.
     lookAroundProposals: createPostgresLookAroundProposals(db, {
       openForMs: async () =>
@@ -56,3 +74,19 @@ export function werftMcpStores(
     logger,
   };
 }
+
+/** Logs a failed call, without its message: that can carry what a part read. */
+export const werftMcpFaultLog =
+  (
+    logger: Pick<StructuredLogger, "error">,
+  ): NonNullable<
+    Parameters<typeof createWerftMcpServer>[0]["onInternalError"]
+  > =>
+  (error, { method, name, call }) =>
+    logger.error("Werft MCP call failed", {
+      session_id: call.sessionId,
+      mcp_call_id: call.requestId,
+      method,
+      name,
+      error: error instanceof Error ? error.name : "error",
+    });

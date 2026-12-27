@@ -86,6 +86,25 @@ describe("meteredCallRefusal", () => {
     });
   });
 
+  test("a call refused for the budget logs what it needed, what was spent and what other calls held", () => {
+    const refusal = meteredCallRefusal({
+      outcome: "refused",
+      permitId: randomUUID(),
+      rootKind: "user",
+      accountId: randomUUID() as BudgetAccountId,
+      by: "budget",
+      held: true,
+      amounts: { reserveUsd: 6, spentUsd: 1, heldUsd: 6, limitUsd: 10 },
+    });
+    expect(refusal.fields).toMatchObject({
+      budget_reason: "held",
+      reserve_usd: 6,
+      budget_spent_usd: 1,
+      budget_held_usd: 6,
+      budget_limit_usd: 10,
+    });
+  });
+
   test("a model of unknown price is refused for its price, with no account when there is none", () => {
     const permitId = randomUUID();
     const refusal = meteredCallRefusal({

@@ -14,6 +14,7 @@ import {
 import type { ReactNode } from "react";
 import { type Locale, type Translate, useI18n } from "../i18n/i18n.tsx";
 import {
+  names,
   neverUsed,
   type Secret,
   secretAddress,
@@ -42,6 +43,9 @@ export interface SecretRow {
   readonly actions?: ReactNode;
 }
 
+/** How many agents a note names; the rest are a number. */
+const NAMED = 3;
+
 const lastText = (t: Translate, locale: Locale, { secret, state }: SecretRow) =>
   state?.label ??
   (secret.last_used_on === null
@@ -50,8 +54,11 @@ const lastText = (t: Translate, locale: Locale, { secret, state }: SecretRow) =>
 
 export function SecretsTable({
   rows,
+  requests,
 }: {
   readonly rows: readonly SecretRow[];
+  /** Which requests a secret goes with, where the list tells it. */
+  readonly requests?: ((secret: Secret) => string) | undefined;
 }) {
   const { t, locale } = useI18n();
   return (
@@ -65,6 +72,11 @@ export function SecretsTable({
             <TableHead scope="col" ratio={3}>
               {t("secrets.column.address")}
             </TableHead>
+            {requests ? (
+              <TableHead scope="col" ratio={2}>
+                {t("secrets.requestsFor")}
+              </TableHead>
+            ) : null}
             <TableHead scope="col" ratio={1.2}>
               {t("secrets.column.last")}
             </TableHead>
@@ -101,6 +113,20 @@ export function SecretsTable({
                 t("secrets.unused", {
                   address: unused.map(secretAddress).join(", "),
                 }),
+              ...secret.hosts.map(
+                ({ unused_for: agents = [], ...host }) =>
+                  agents.length > 0 &&
+                  t("secrets.unusedFor", {
+                    address: secretAddress(host),
+                    agents:
+                      agents.length > NAMED
+                        ? t("secrets.agentsMore", {
+                            agents: names(agents.slice(0, NAMED)),
+                            count: agents.length - NAMED,
+                          })
+                        : names(agents),
+                  }),
+              ),
               missing &&
                 t(actions ? "secrets.noValue" : "secrets.noValue.workspace"),
               ...(row.notes ?? []),
@@ -113,7 +139,12 @@ export function SecretsTable({
                   className="py-2 whitespace-normal"
                   summary={
                     <span className="wrap-anywhere whitespace-normal">
-                      {[secretAddresses(secret), last, changed].join(" · ")}
+                      {[
+                        secretAddresses(secret),
+                        ...(requests ? [requests(secret)] : []),
+                        last,
+                        changed,
+                      ].join(" · ")}
                     </span>
                   }
                 >
@@ -138,6 +169,11 @@ export function SecretsTable({
                     {secretAddresses(secret)}
                   </Code>
                 </TableCell>
+                {requests ? (
+                  <TableCell className="py-2 wrap-anywhere whitespace-normal">
+                    {requests(secret)}
+                  </TableCell>
+                ) : null}
                 <TableCell>
                   {state ? (
                     <Badge variant={state.variant}>{state.label}</Badge>

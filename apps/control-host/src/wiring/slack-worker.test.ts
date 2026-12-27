@@ -141,6 +141,10 @@ describe("wireSlackInbound", () => {
       apiUrl,
       fetch: slackFetch(tracer),
       secrets: { get: async () => token },
+      codeChannels: {
+        store: { channelOf: async () => null },
+        gate: {},
+      },
       identities: {
         resolveSlackEvent: async () => ({
           status: "resolved",

@@ -524,6 +524,11 @@ describe("conversation turns over the memory queue", () => {
   });
 
   test("a turn queued with follow-up tools carries them only to a runtime that said it takes them, each field on its own", async () => {
+    const HANDS_ON = {
+      name: "hand_work",
+      description: "Hands work on.",
+      input_schema: { type: "object" },
+    };
     const taken = async (
       takes: readonly string[] | undefined,
       followUps: readonly string[] | undefined,
@@ -538,6 +543,9 @@ describe("conversation turns over the memory queue", () => {
           repository_read_tools: ["list_repositories"],
           channel_read_tools: ["read_channel"],
           wait_tools: ["wait_for"],
+          tasks_read_files: true,
+          scheduled_work_tools: ["scheduled_work"],
+          handoff_tools: [HANDS_ON],
           ...(followUps === undefined
             ? {}
             : { follow_up_tools: [...followUps] }),
@@ -579,10 +587,24 @@ describe("conversation turns over the memory queue", () => {
     expect(
       (await taken(["channel_read_tools"], tools)).channel_read_tools,
     ).toEqual(["read_channel"]);
+    // Nor that its tasks read files.
+    expect(followUpsOnly).not.toHaveProperty("tasks_read_files");
+    expect((await taken(["tasks_read_files"], tools)).tasks_read_files).toBe(
+      true,
+    );
     // Nor the wait tool.
     expect(followUpsOnly).not.toHaveProperty("wait_tools");
-    expect((await taken(["wait_tools"], tools)).wait_tools).toEqual([
-      "wait_for",
+    const waitsOnly = await taken(["wait_tools"], tools);
+    expect(waitsOnly.wait_tools).toEqual(["wait_for"]);
+    // Nor the scheduled work tool, either way.
+    expect(waitsOnly).not.toHaveProperty("scheduled_work_tools");
+    const workOnly = await taken(["scheduled_work_tools"], tools);
+    expect(workOnly.scheduled_work_tools).toEqual(["scheduled_work"]);
+    expect(workOnly).not.toHaveProperty("wait_tools");
+    // Nor the tools that hand work on.
+    expect(followUpsOnly).not.toHaveProperty("handoff_tools");
+    expect((await taken(["handoff_tools"], tools)).handoff_tools).toEqual([
+      HANDS_ON,
     ]);
     // A turn queued with none has none, whatever its runtime takes.
     expect(await taken(["follow_up_tools"], undefined)).not.toHaveProperty(

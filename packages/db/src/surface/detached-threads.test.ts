@@ -884,6 +884,24 @@ describe("the agent's emoji on the message that asked", () => {
     expect((await markOf())?.placed).toEqual([]);
   });
 
+  test.each([
+    ["completed", "white_check_mark"],
+    ["running", "none"],
+  ] as const)(
+    "of work cancelled while its last turn was %s, it reads %s",
+    async (status, wanted) => {
+      await asked(work, { status, settled: false });
+      await client.query(
+        "UPDATE slack_request_marks SET shown = NULL, placed = '{}'",
+      );
+      await client.query(
+        "UPDATE sessions SET admission_state = 'closed', task_closed_reason = 'cancelled' WHERE id = $1",
+        [work.session],
+      );
+      expect(await oneDue()).toMatchObject({ wanted, final: true });
+    },
+  );
+
   test("one a try was putting on as the thread was left comes off once that try is over", async () => {
     await asked(work, { status: "completed", settled: false });
     await client.query(

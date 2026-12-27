@@ -31,7 +31,10 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createPostgresAgentAdminStore } from "../access-control/agent-admins.ts";
 import { createDatabaseIdentityReader } from "../access-control/identity-reader.ts";
-import { createPostgresSessionReader } from "../index.ts";
+import {
+  createPostgresAgentStore,
+  createPostgresSessionReader,
+} from "../index.ts";
 import * as schema from "../schema.ts";
 import {
   agentActivationEvents,
@@ -72,7 +75,6 @@ import {
   testSessionCatalog,
   testToolCatalogs,
 } from "../testing/spec-pins.ts";
-import { createPostgresAgentStore } from "./agents.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 const PAGE = { limit: 50 };

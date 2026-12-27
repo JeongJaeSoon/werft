@@ -249,14 +249,21 @@ describe("워크스페이스 설정", () => {
   test.each([
     ["어드민", adminMe],
     ["구성원", memberMe],
-  ])("Slack 화면에는 %s에게 켜고 끄는 스위치가 없다", async (_, who) => {
-    renderAt("/settings/workspace/integrations/slack", {
-      "GET /v1/auth/me": () => json(200, who()),
-    });
-    await screen.findByRole("region", { name: "Slack" });
-    expect(screen.queryAllByRole("switch")).toHaveLength(0);
-    expect(screen.queryAllByText(/게스트/)).toHaveLength(0);
-  });
+  ])(
+    "Slack 화면에서 %s에게 보이는 스위치는 채널 검색 하나다",
+    async (_, who) => {
+      renderAt("/settings/workspace/integrations/slack", {
+        "GET /v1/auth/me": () => json(200, who()),
+      });
+      await screen.findByRole("region", { name: "Slack" });
+      expect(
+        screen
+          .getAllByRole("switch")
+          .map((toggle) => toggle.getAttribute("aria-label")),
+      ).toEqual(["모든 공개 채널에서 찾기"]);
+      expect(screen.queryAllByText(/게스트/)).toHaveLength(0);
+    },
+  );
 
   test("스위치는 설정 행 컨트롤 칸의 마지막이고, 읽지 않는 켜짐·꺼짐 글자가 바로 앞에 있다", async () => {
     renderAt(NETWORK_ACCESS, {
@@ -1483,7 +1490,7 @@ describe("워크스페이스 설정", () => {
     expect(screen.queryByText(START)).toBeNull();
     expect(
       screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent),
-    ).toEqual(["Slack 채널 읽기", "Slack"]);
+    ).toEqual(["Slack 채널 읽기", "Slack 채널 검색", "Slack"]);
     expect(
       api.calls.filter((c) => c.path.endsWith("/slack/config-token")),
     ).toHaveLength(0);

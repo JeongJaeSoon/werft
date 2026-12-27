@@ -23,7 +23,8 @@ import type { SessionCloseParticipation } from "./close-participation.ts";
  * - unanswered_input: a thread it had still keeps the input of a message
  *   never answered.
  * - open_wait: a wait it has armed is open and not past its end date, however
- *   far off that is: a person set it.
+ *   far off that is: a person set it. Or its agent is still to look at its
+ *   thread again.
  */
 export const cleanupKeep = (close: SessionCloseParticipation) => sql`CASE
   WHEN ${sessionHiddenByAdmin(sql`s.id`)} THEN 'hidden'
@@ -42,7 +43,7 @@ export const cleanupKeep = (close: SessionCloseParticipation) => sql`CASE
     THEN 'running'
   WHEN s.admission_state = 'recovery_required' THEN 'recovery'
   WHEN ${close.keepsUnansweredInput("s")} THEN 'unanswered_input'
-  WHEN ${close.hasOpenWait("s")} THEN 'open_wait'
+  WHEN ${close.hasOpenWait("s")} OR ${close.isLookedBackAt("s")} THEN 'open_wait'
   ELSE 'none' END`;
 
 /** What keeps session `sessionId` from the cleanup; null for no such session. */

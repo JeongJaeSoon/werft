@@ -299,7 +299,11 @@ describe("open task proposals, as the list shows them", () => {
       authorization,
       proposals,
       channelNames,
-    }).list(person(MEMBER), { unposted: "true", limit: 10 });
+    }).list(person(MEMBER), {
+      routine_id: crypto.randomUUID(),
+      unposted: "true",
+      limit: 10,
+    });
     expect(asked).toMatchObject([{ unposted: true }]);
     expect(page.items).toMatchObject([
       {
@@ -321,16 +325,32 @@ describe("open task proposals, as the list shows them", () => {
         ],
       },
     ]);
-    const page = await createTaskProposalListService({
+    const asked: (readonly string[])[] = [];
+    const service = createTaskProposalListService({
       authorization,
       proposals,
-      channelNames,
-    }).list(person(MEMBER), { limit: 10 });
-    expect(page.items[0]?.looked_at).toEqual([
+      channelNames: (caller, agentId, ids) => {
+        asked.push(ids);
+        return channelNames(caller, agentId, ids);
+      },
+    });
+    const lookedAt = async (query: { routine_id?: string }) =>
+      (await service.list(person(MEMBER), { ...query, limit: 10 })).items[0]
+        ?.looked_at;
+    expect(await lookedAt({ routine_id: crypto.randomUUID() })).toEqual([
       { channel_id: "C0SUPPORT", name: "support" },
       { channel_id: "C0CLOSED", name: null, is_private: true },
       { channel_id: "C0NEVER", name: null },
     ]);
+    expect(asked).toEqual([["C0SUPPORT", "C0CLOSED"]]);
+    // A list of every routine's names none, and asks about none.
+    expect(await lookedAt({})).toEqual(
+      ["C0SUPPORT", "C0CLOSED", "C0NEVER"].map((channel_id) => ({
+        channel_id,
+        name: null,
+      })),
+    );
+    expect(asked).toHaveLength(1);
   });
 
   test("a key is refused before anything is read, whoever made it", async () => {

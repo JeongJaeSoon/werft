@@ -8,10 +8,11 @@ import {
   TURN_STORAGE_UNAVAILABLE_REASON,
   TURN_WORKER_DRAINED_REASON,
   TURN_WORKER_GONE_REASON,
-  type TurnEventMessageKey,
   type TurnSummary,
+  type UserLocale,
 } from "@werft-ai/contracts";
 import type { SessionEventFrame } from "../sessions.ts";
+import type { BlockText } from "./text.ts";
 
 /** The words of a cut-off turn whose reason has its own; each view words the rest. */
 export function cutOffReasonWords(reason: string | null | undefined) {
@@ -27,17 +28,23 @@ export function cutOffReasonWords(reason: string | null | undefined) {
   return undefined;
 }
 
-/** Why the model gave a failed turn no answer, by the turn's error code. */
-const MODEL_FAILURES: Partial<Record<string, TurnEventMessageKey>> = {
-  PROVIDER_BUSY: "session.event.modelFailed.busy",
-  PROVIDER_FAILED: "session.event.modelFailed.error",
-  PROVIDER_INTERRUPTED: "session.event.modelFailed.interrupted",
-  PROVIDER_REFUSED: "session.event.modelFailed.refused",
-  PROVIDER_UNREACHED: "session.event.modelFailed.unreached",
-};
-
-export const modelFailureKey = ({ status, error_code }: TurnSummary) =>
-  status === "failed" ? MODEL_FAILURES[error_code ?? ""] : undefined;
+/**
+ * What to know of a cut-off turn, under it; empty for nothing. `goesOn`: its
+ * continue button is there.
+ */
+export const cutTurnNotes = (
+  of: {
+    workerGone: boolean | undefined;
+    outside: boolean | undefined;
+    goesOn: boolean;
+  },
+  t: BlockText,
+  locale: UserLocale,
+): string =>
+  [
+    ...(of.workerGone ? [t("session.event.workerGoneNote")] : []),
+    ...(of.outside && of.goesOn ? [t("session.event.cutTurnOutsideNote")] : []),
+  ].join(locale === "ja" ? "" : " ");
 
 /**
  * Where one turn of the session stands. A turn is a step: the API has no plan,

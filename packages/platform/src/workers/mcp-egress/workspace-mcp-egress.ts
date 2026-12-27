@@ -144,6 +144,8 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
       forRequester = false,
     ): Promise<McpEgressDecision> => {
       const status = request.regrant ? "unknown" : "failed";
+      const called =
+        request.rpc.method === "tools/call" ? request.rpc.tool : null;
       const connection =
         used === null
           ? { connection_generation: state.connection?.generation ?? null }
@@ -157,6 +159,9 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
           why,
           state.turnId,
           status,
+          // One of its own beside the turn's refused connecting: only a
+          // call is told to who asked.
+          ...(called === null ? [] : ["tools/call"]),
         ]),
       );
       const refused = await recordAndRefuse<
@@ -178,6 +183,7 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
             server_id: request.server,
             workspace_server_id: state.serverId,
             ...connection,
+            ...(called === null ? {} : { tool: called }),
             reason: why,
             ...(forRequester ? { for_requester: true } : {}),
             ...state.routine,

@@ -63,7 +63,6 @@ const CONFIG: InstallationConfig = {
   slack_events_agent_per_minute: unsaved(600),
   slack_events_bot_per_minute: unsaved(120),
   slack_close_links: unsaved(true),
-  workspace_reuse: unsaved(true),
   turn_stall_after_sec: unsaved(1800),
   queue_owner_share_percent: unsaved(25),
   queue_slot_hold_sec: unsaved(90),
@@ -232,6 +231,7 @@ describe("installation config routes", () => {
     [{ judgment_buffer_limit_per_channel: 100 }, ""],
     [{ queue_long_share_percent: 70 }, ""],
     [{ timed_park_enabled: true }, ""],
+    [{ workspace_reuse: false }, ""],
     // Light checkpoints are closed in this build; no setting opens them.
     [{ checkpoint_light_write_enabled: true }, ""],
     // The status is the deployment's, not a setting.

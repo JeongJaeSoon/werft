@@ -23,6 +23,7 @@ import {
 } from "@werft-ai/contracts";
 import type {
   AgentIdentityStore,
+  CodeChannelStore,
   SearchPasses,
   SecretStore,
   SurfaceAppEvents,
@@ -38,6 +39,7 @@ import {
   type SurfaceInstallStore,
 } from "@werft-ai/platform";
 import { z } from "zod";
+import { placeInCodeChannel } from "./slack-code-channel-events.ts";
 import { agentForSlackEvent } from "./slack-decision.ts";
 import { heldSlackText } from "./slack-entities.ts";
 import { slackConversationKey } from "./slack-inbox.ts";
@@ -606,6 +608,8 @@ export function createSlackEventsService(deps: {
   people: Pick<SurfacePeopleKindStore, "applyChange">;
   /** Seals what a call lets the app search with, before anything is stored. */
   searchPasses: Pick<SearchPasses, "seal">;
+  /** Has what is said in a code channel read as said in its one thread. */
+  codeChannels?: Pick<CodeChannelStore, "isOpen">;
   ackDeadlineMs?: number;
   now?: () => Date;
 }) {
@@ -1036,7 +1040,7 @@ export function createSlackEventsService(deps: {
     // settles an app whose challenge was never seen here.
     next("mark_verified");
     await reached();
-    const envelope: SlackEventCallback = callback.data;
+    let envelope: SlackEventCallback = callback.data;
     const ids = { eventId: envelope.event_id, teamId: envelope.team_id };
     next("seen");
     if (await deps.inbox.seen(envelope.api_app_id, envelope.event_id)) {
@@ -1044,6 +1048,15 @@ export function createSlackEventsService(deps: {
     }
 
     next("classify");
+    if (deps.codeChannels !== undefined) {
+      const app = { appId: envelope.api_app_id, teamId: envelope.team_id };
+      const event = await placeInCodeChannel(
+        deps.codeChannels,
+        app,
+        envelope.event,
+      );
+      envelope = { ...envelope, event };
+    }
     const classified = await classify(agentId, app, envelope, () =>
       run?.signal.throwIfAborted(),
     );

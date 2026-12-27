@@ -17,6 +17,7 @@ import {
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import type { SessionInputParticipation } from "../sessions/index.ts";
+import { attachAskedSession } from "./account-ask-pass.ts";
 import {
   channelEmergencyStopped,
   lockChannelBindingsBeforeSession,
@@ -172,6 +173,8 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
       }
     },
 
+    attachAsked: attachAskedSession,
+
     async handedOnEnded(tx, from) {
       return (
         from.conversationTurnId !== undefined &&
@@ -196,14 +199,17 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
     // session: nothing goes in, a continuation included, until it is undone.
     sessionHeld,
 
-    async inputSources(tx, { workspaceId, sessionId, from }) {
+    async inputSources(tx, { workspaceId, sessionId, from, readBefore }) {
       // The turn would carry a source Slack deleted: its own message, one an
       // earlier turn of the session came from, or one the conversation turn
       // that handed it on read.
       const sources = await newTurnSources(tx, {
         sessionId,
         slackMessage: from?.origin?.place ?? null,
-        carried: from?.origin?.part.sources ?? null,
+        carried:
+          from?.origin?.part.sources ??
+          (readBefore as ReadBefore | undefined)?.restsOn ??
+          null,
       });
       if (
         workspaceId !== null &&

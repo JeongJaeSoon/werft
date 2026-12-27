@@ -49,6 +49,8 @@ export type Finding = {
 export type Exception = {
   id: string;
   package: string;
+  /** The one copy in an image it covers (image-scan.sh); no lockfile's. */
+  path?: string;
   reason: string;
   /** YYYY-MM-DD, the last day it applies. */
   expires: string;
@@ -163,6 +165,7 @@ export function applyExceptions(
       (entry) =>
         entry.id === finding.id &&
         entry.package === finding.package &&
+        entry.path === undefined &&
         entry.expires >= today,
     );
     return match ? { ...finding, excepted: match.reason } : finding;

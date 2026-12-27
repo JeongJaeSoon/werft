@@ -196,7 +196,10 @@ export const SLACK_FEATURE_ID_VALUES = [
   "reactions",
   "direct_messages",
   "files",
+  "send_files",
   "quick_asks",
+  "code_channels",
+  "channel_search",
 ] as const;
 export const slackFeatureIdSchema = z.enum(SLACK_FEATURE_ID_VALUES);
 export type SlackFeatureId = z.infer<typeof slackFeatureIdSchema>;

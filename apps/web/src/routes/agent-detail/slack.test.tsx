@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import type { components } from "@werft-ai/client";
 import { READ_ONCE_MORE_MS } from "@werft-ai/core";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
@@ -23,7 +23,6 @@ import { expectStackGap } from "../../test-support/stack-gap.ts";
 const { act, cleanup, renderAt, screen, waitFor, within } = await appHarness();
 // After the harness: the module pulls in @werft-ai/ui, which needs the DOM.
 const { UNVERIFIED_POLL_MS } = await import("./slack/shared.ts");
-const { channelSearch } = await import("../channel-search-open.ts");
 const PATH = `/v1/agents/${AGENT_ID}`;
 const DETAIL = `/agents/${AGENT_ID}?tab=slack`;
 const ID = "00000000-0000-4000-8000-000000000001";
@@ -511,6 +510,7 @@ describe("Slack management", () => {
       "Slack",
       "대화",
       "채널",
+      "Slack 채널 검색",
       "판단 기록",
       "Slack 앱 생성",
       "Slack 앱",
@@ -2186,6 +2186,7 @@ describe("Slack management", () => {
     expect(headings).toEqual([
       "대화",
       "채널",
+      "Slack 채널 검색",
       "판단 기록",
       "Slack 앱 생성",
       "Slack 앱",
@@ -2796,12 +2797,7 @@ describe("Slack management", () => {
 
   describe("[보안] the agent's search of public channels", () => {
     const SEARCH = `${PATH}/channel-search`;
-    const shipped = channelSearch.open;
-    afterEach(() => {
-      channelSearch.open = shipped;
-    });
     const shown = async (extra: Parameters<typeof renderAt>[1] = {}) => {
-      channelSearch.open = true;
       const { api } = renderAt(DETAIL, { ...routes(APP, true), ...extra });
       const box = await screen.findByRole("region", {
         name: "Slack 채널 검색",
@@ -2812,16 +2808,22 @@ describe("Slack management", () => {
       return { api, box, toggle };
     };
 
-    test("no switch shows while the apps Werft makes do not ask for the search", async () => {
-      channelSearch.open = false;
-      const { api } = renderAt(DETAIL, routes(APP, true));
-      await screen.findByRole("list", { name: "연결된 채널" });
-      expect(document.body.textContent).not.toContain("Slack 채널 검색");
-      expect(api.calls.some((call) => call.path === SEARCH)).toBe(false);
+    test("turned off, it says turning it on takes one more approval of the app; on, it does not", async () => {
+      const text = "켠 뒤에 앱을 한 번 더 승인해야 검색합니다.";
+      for (const off of [true, false]) {
+        const { box } = await shown({
+          [`GET ${SEARCH}`]: () =>
+            json(200, {
+              channel_search_off: off,
+              workspace_channel_search: true,
+            }),
+        });
+        expect(box.textContent?.includes(text)).toBe(off);
+        cleanup();
+      }
     });
 
     test("one that could not be read says so, with no switch", async () => {
-      channelSearch.open = true;
       renderAt(DETAIL, {
         ...routes(APP, true),
         [`GET ${SEARCH}`]: () => apiError(500, "INTERNAL", "boom", true),
@@ -3523,7 +3525,7 @@ describe("Slack management", () => {
           .map((link) => link.textContent),
       ).toEqual([
         "Slack",
-        ...(installed ? ["대화", "채널", "판단 기록"] : []),
+        ...(installed ? ["대화", "채널", "Slack 채널 검색", "판단 기록"] : []),
         "Slack 앱 생성",
         "Slack 앱",
         ...(app ? ["위험 구역"] : []),

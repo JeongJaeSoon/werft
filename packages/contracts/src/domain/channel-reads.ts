@@ -98,6 +98,11 @@ export const answerChannelsReadSchema = z
     search: z.array(channelReadFromSchema),
     /** Absent when `search` is empty. */
     found_at: timestampSchema.optional(),
+    /**
+     * The search was an earlier turn's of the same conversation, not of the
+     * turn what this is of was made in.
+     */
+    in_conversation: z.literal(true).optional(),
   })
   .strict();
 export type AnswerChannelsRead = z.infer<typeof answerChannelsReadSchema>;

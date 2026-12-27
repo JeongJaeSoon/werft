@@ -2,9 +2,7 @@ import {
   type AgentRelease,
   type BindingListen,
   CONVERSATION_TURN_LIMIT_VALUES,
-  type ConversationCallClass,
   type ConversationCallId,
-  type ConversationCallKey,
   type ConversationId,
   type ConversationJudgmentId,
   type ConversationKind,
@@ -34,6 +32,7 @@ import type { ConversationTurnOutcome } from "../ports/conversation-turn-queue.t
 import { hashToken } from "../token-hash.ts";
 import type { ConversationTurnSurfaceSubject } from "./conversation-tasks.ts";
 import type {
+  ConversationCallFor,
   ConversationCallIssue,
   ConversationCallStore,
   ConversationMentionTurnIssue,
@@ -228,33 +227,30 @@ export function createConversationCalls(deps: {
   catalog: Pick<SessionCatalog, "connections">;
 }) {
   return {
-    async issue(input: {
-      workspaceId: string;
-      agentId: string;
-      conversationId: ConversationId;
-      topicId: ConversationTopicId | null;
-      callClass: ConversationCallClass;
-      /** The agent's active release (an agent_releases id). */
-      releaseId: string | null;
-      /** Unique in the agent with `attempt`; a retry takes the next attempt. */
-      callKey: ConversationCallKey;
-      attempt: number;
-      root: BudgetRoot;
-      connectionId: string;
-      model: string;
-      maxTokens: number;
-      maxRequestBytes: number;
-    }): Promise<ConversationCallIssued> {
+    async issue(
+      input: ConversationCallFor & {
+        workspaceId: string;
+        agentId: string;
+        root: BudgetRoot;
+        connectionId: string;
+        model: string;
+        maxTokens: number;
+        maxRequestBytes: number;
+      },
+    ): Promise<ConversationCallIssued> {
       for (const [name, value] of [
         ["maxTokens", input.maxTokens],
         ["maxRequestBytes", input.maxRequestBytes],
-        ["attempt", input.attempt],
+        ["attempt", input.attempt ?? 1],
       ] as const) {
         if (!Number.isSafeInteger(value) || value < 1) {
           throw new RangeError(`${name} must be a positive integer: ${value}`);
         }
       }
-      if (!input.callKey.endsWith(`:${input.callClass}`)) {
+      if (
+        input.conversationId !== null &&
+        !input.callKey.endsWith(`:${input.callClass}`)
+      ) {
         throw new RangeError(
           `call key ${input.callKey} is not of class ${input.callClass}`,
         );

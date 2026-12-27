@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, test } from "bun:test";
-import { scopesForRole } from "@werft-ai/contracts";
+import { SLACK_CHANNEL_THREAD_TS, scopesForRole } from "@werft-ai/contracts";
 import type {
   SurfaceBindingRecord,
   SurfacePersonKind,
@@ -44,6 +44,8 @@ function world(
     linkTo?: string;
     withSecret?: boolean;
     ackDeadlineMs?: number;
+    /** The channel work was moved to. */
+    codeChannel?: string;
     // Each call of the method waits for this before it reaches the store.
     hold?: {
       seen?: Promise<void>;
@@ -136,6 +138,9 @@ function world(
     ...(options.ackDeadlineMs === undefined
       ? {}
       : { ackDeadlineMs: options.ackDeadlineMs }),
+    codeChannels: {
+      isOpen: async (_app, channelId) => channelId === options.codeChannel,
+    },
     apps: apps.store,
     identities: {
       ...identities.store,
@@ -573,6 +578,35 @@ describe("Slack events service", () => {
         "stopWord" in row ? row.stopWord : undefined,
       ),
     ).toEqual([true, true, undefined, undefined]);
+  });
+
+  test("all said in a code channel, and its stop, is kept as one conversation", async () => {
+    const w = world({ codeChannel: "C0CODE" });
+    await w.install();
+    w.readyChannels.set("C0CODE", "public_channel");
+    const said = [
+      { ...MENTION, channel: "C0CODE", type: "message", text: "and the docs" },
+      { ...MENTION, channel: "C0CODE", thread_ts: "1761300000.000050" },
+      {
+        type: "agent_session_stopped",
+        channel: "C0CODE",
+        thread_ts: "1761300000.000050",
+        user: "U0PRESSER",
+        streaming_message_ts: [],
+        event_ts: "1761300001.000100",
+      },
+    ];
+    for (const [i, fields] of said.entries()) {
+      await w.service.receive(
+        w.signed(w.event(fields, { eventId: `Ev0CODE${i}` })),
+      );
+    }
+    const keys = [...w.inbox.rows.values()].map((row) =>
+      "conversationKey" in row ? row.conversationKey : undefined,
+    );
+    expect(keys).toEqual(
+      said.map(() => `${APP_ROW}:C0CODE:${SLACK_CHANNEL_THREAD_TS}`),
+    );
   });
 
   test("Slack's own stop button on a thread is kept for its thread, and is a stop", async () => {

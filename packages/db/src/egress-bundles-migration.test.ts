@@ -181,10 +181,16 @@ describe("moving the allowed addresses into bundles", () => {
     );
   });
 
-  test("the old table is left as it was", async () => {
-    const { rows: old } = await client.query<{ n: number }>(
-      "SELECT count(*)::int AS n FROM workspace_egress_destinations",
+  test("the old table goes later with its trigger and function, and takes no entry along", async () => {
+    const { rows: old } = await client.query<{ names: number }>(
+      `SELECT (SELECT count(*) FROM pg_class WHERE relname = 'workspace_egress_destinations')::int
+         + (SELECT count(*) FROM pg_trigger WHERE tgname = 'workspace_egress_destinations_removed')::int
+         + (SELECT count(*) FROM pg_proc WHERE proname = 'egress_destination_removed')::int AS names`,
     );
-    expect(old[0]?.n).toBe(rows.length);
+    expect(old[0]?.names).toBe(0);
+    const { rows: entries } = await client.query<{ n: number }>(
+      "SELECT count(*)::int AS n FROM egress_bundle_entries",
+    );
+    expect(entries[0]?.n).toBe(rows.length);
   });
 });

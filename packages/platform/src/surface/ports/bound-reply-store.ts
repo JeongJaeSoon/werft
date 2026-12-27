@@ -31,6 +31,9 @@ export type TaskReplyRoute =
   | { edited: string }
   | { stopped: { stopTs: string; heldInputId: ConversationInputId } };
 
+/** The route of a reply a work's turn takes. */
+export type TakenReplyRoute = Exclude<TaskReplyRoute, { stopped: unknown }>;
+
 /** A reply in a thread whose work is going on, as the receive path read it. */
 export type TaskReply = ChannelConversationKey & {
   /** The inbox claim it came by: a claim lost writes nothing. */
@@ -159,14 +162,15 @@ export interface BoundReplyStore {
   ): Promise<HiddenWork | null>;
   /**
    * What names the hiding, when an admin hid the thread or the work of its
-   * last link; null when neither is hidden. Nothing of a post there reaches
-   * the session or a conversation turn.
+   * last link, or `inCodeChannel` the work the channel was opened for; null
+   * when none is hidden. Nothing of a post there reaches the session or a
+   * conversation turn.
    */
   hiddenByAdmin(thread: {
     installationId: string;
     channelId: string;
     threadTs: string;
-  }): Promise<string | null>;
+  }): Promise<{ id: string; inCodeChannel: boolean } | null>;
   /**
    * Marks the thread line of a stop (its outbox row, by `dedupeKey`) with
    * where the replies the stop leaves unheard begin (`ts`) and the session's

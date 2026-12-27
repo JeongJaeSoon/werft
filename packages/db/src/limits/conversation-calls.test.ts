@@ -18,6 +18,7 @@ import {
   createConversationCalls,
   createWorkerGateway,
   hashConversationCallToken,
+  NO_CONVERSATION,
   type ProviderUsage,
   reservationTokens,
   type SessionCatalog,
@@ -332,6 +333,44 @@ describe("a conversation call's reservation", () => {
     expect(await db.select().from(providerUsage)).toEqual([]);
     expect(await db.select().from(sessions)).toEqual([]);
     expect((await grant(call.token, exchange)).outcome).toBe("invalid_token");
+  });
+
+  test("a call of no conversation is on the agent's budget, up to where its own work stops, and refused at none", async () => {
+    const { agentId } = await agentOf();
+    const own = () =>
+      calls().issue({
+        workspaceId: WORKSPACE,
+        agentId,
+        ...NO_CONVERSATION,
+        root: { kind: "none" },
+        connectionId: CONNECTION,
+        ...LIMITS,
+      });
+    const budget = (costUsd: number) =>
+      saveBudgetLimit(db, WORKSPACE, { kind: "agent", agentId }, { costUsd });
+
+    await budget(0);
+    expect(await own()).toMatchObject({ outcome: "refused", by: "budget" });
+    await budget(RESERVE.costUsd * 2);
+    const call = await own();
+    if (call.outcome !== "issued") throw new Error(call.outcome);
+    expect(await callOf(call.callId)).toMatchObject({
+      state: "reserved",
+      rootKind: "none",
+      ...NO_CONVERSATION,
+    });
+    expect(await own()).toMatchObject({ outcome: "refused", by: "budget" });
+
+    const exchange = crypto.randomUUID();
+    await grant(call.token, exchange);
+    expect(await settle(call.callId, exchange)).toMatchObject({
+      outcome: "settled",
+      costUsd: BILLED,
+    });
+    expect(await accountOf(agentId)).toMatchObject({
+      reservedCostUsd: 0,
+      spentCostUsd: BILLED,
+    });
   });
 
   test("a call the provider answered 429, settled at no tokens, leaves no reservation: the next call is not refused for budget", async () => {

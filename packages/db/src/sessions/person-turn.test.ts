@@ -452,6 +452,23 @@ describe("whether a requester is a person who sent the input", () => {
     }
   });
 
+  test("not what another agent wrote for the person, who waits on it all the same", () => {
+    const flagsVia = (via: unknown[]) =>
+      turnPersonFlags({
+        requesterKind: "user",
+        requesterAuth: { method: "web_session", via },
+        handedOn: false,
+      });
+    expect(flagsVia([{ agent_id: "a" }])).toEqual({
+      sentByPerson: false,
+      fromPersonMessage: true,
+    });
+    expect(flagsVia([])).toEqual({
+      sentByPerson: true,
+      fromPersonMessage: false,
+    });
+  });
+
   test("not a person's turn carried on from another", () => {
     expect(
       personTurn({

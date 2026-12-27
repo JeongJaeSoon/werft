@@ -35,10 +35,11 @@ const REFUSALS: Record<string, string> = {
   foreign_key: "this address takes only the key Werft gave the session",
   keyless:
     "this address is open only to requests that carry the key Werft gave the session",
+  key_rules: "the key of this address is set not to go with this request",
   look_around: "no key is used in a look-around run",
   two_connections: "the request names the keys of two connections",
-  method: "the connection does not allow this method",
-  path: "the connection does not allow this path",
+  method: "this method is not allowed for this address",
+  path: "this path is not allowed for this address",
   traversal:
     "the path has a dot or empty segment, a backslash or an encoded separator",
   place: "no key is used where guests or other organizations take part",
@@ -46,6 +47,8 @@ const REFUSALS: Record<string, string> = {
   key_unusable: "the stored key cannot be used",
   github_read_only:
     "this session's GitHub token only reads; push with git, and use the github tools for pull requests, reviews, merges and workflow runs",
+  github_api_only:
+    "only API requests with the token Werft gave the session go out to this GitHub server; use the gh command",
   github_unavailable:
     "no GitHub App token could be issued for this session's repositories; an agent administrator can check the GitHub App and its installation",
   access_lost: "whoever asked for this work can no longer use this session",
@@ -64,6 +67,8 @@ export type ConnectionQuestion = {
   };
   /** The request head as it would go upstream. */
   head: string;
+  /** The address's rules leave it out: told, so an older API refuses it. */
+  beyondRules?: boolean;
 };
 
 export type ConnectionAnswer =
@@ -151,6 +156,7 @@ export function createConnectionRequests(options: {
           raw_path: rawPath,
           recorded_path: maskedTarget(host, rawPath, line.split(" ")[1] ?? ""),
           headers: values,
+          ...(question.beyondRules ? { beyond_rules: true } : {}),
         }),
         redirect: "error",
         signal: AbortSignal.timeout(ASK_TIMEOUT_MS),

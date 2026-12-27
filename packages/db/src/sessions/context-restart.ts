@@ -15,7 +15,6 @@ import type { SessionRow } from "./fence.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
 import { RESTORE_FAILURES_CLEARED } from "./restore-failures.ts";
-import { workspaceReuseOn } from "./workspace-stamp.ts";
 import { pointerWorkspace, volumeIsStale } from "./workspace-volume.ts";
 
 /**
@@ -175,8 +174,7 @@ export function holdsWorkspaceRestore(
 
 /**
  * What a claim hands its worker of the seal on `session`: only to one that
- * asks, for the revision it restores, on the image that made it, and only
- * while the installation has reuse on.
+ * asks, for the revision it restores, on the image that made it.
  */
 export async function reusableStamp(
   tx: Database,
@@ -196,8 +194,7 @@ export async function reusableStamp(
     input.restore?.revision !== stamp.revision ||
     input.restore.manifest_sha256 !== stamp.manifestSha256 ||
     input.image !== stamp.image ||
-    session.revision !== stamp.sessionRevision ||
-    !(await workspaceReuseOn(tx))
+    session.revision !== stamp.sessionRevision
   ) {
     return undefined;
   }

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  type AnswerChannelsRead,
   type LookAroundSource,
   type ReceiptOperation,
   type RoutineKind,
@@ -76,6 +77,7 @@ import {
   writeSucceededReceipt,
 } from "../succeeded-receipt.ts";
 import { emptyFindings } from "./look-around-channels.ts";
+import { leftNoPlaceToLookAt } from "./look-around-reads.ts";
 import {
   lockedTeamStands,
   routineTeamOf,
@@ -108,6 +110,7 @@ type RoutineRow = {
   created_by_user_id: string | null;
   name: string;
   instructions: string;
+  found_by_search: AnswerChannelsRead | null;
   schedule: RoutineSchedule;
   time_zone: RoutineTimeZone;
   installation_id: string;
@@ -165,6 +168,7 @@ function routineOf(row: RoutineRow): RoutineRecord {
     createdByUserId: row.created_by_user_id,
     name: row.name,
     instructions: row.instructions,
+    foundBySearch: row.found_by_search,
     schedule: row.schedule,
     timeZone: row.time_zone,
     installationId: row.installation_id,
@@ -303,11 +307,13 @@ async function recordResult(
       RETURNING *`),
   );
   if (counted === undefined) throw new Error("routine store: held row lost");
-  // One with a time was edited to it since the run opened.
+  // One with a time was edited to it since the run opened; one already ended
+  // was, with its agent, while the run was open.
   if (
     counted.schedule.kind === "once" &&
     counted.next_run_at === null &&
-    counted.state !== "deleted"
+    counted.state !== "deleted" &&
+    counted.state !== "ended"
   ) {
     return {
       routine: await moveRoutine(
@@ -344,13 +350,14 @@ export async function insertRoutine(
     await executor.execute(sql`
       INSERT INTO routines (id, workspace_id, agent_id, created_by_user_id,
         name, instructions, instructions_by_user_id, instructions_by_kind,
-        schedule, time_zone, installation_id,
+        found_by_search, schedule, time_zone, installation_id,
         channel_id, thread_ts, run_token_max, kind, sources, state,
         next_run_at, maker_checked, created_at)
       VALUES (${input.id}::uuid, ${input.workspaceId}::uuid,
         ${input.agentId}::uuid, ${input.createdByUserId}::uuid,
         ${input.name}, ${input.instructions},
         ${kind && input.createdByUserId}::uuid, ${kind},
+        ${input.foundBySearch ? JSON.stringify(input.foundBySearch) : null}::jsonb,
         ${JSON.stringify(input.schedule)}::jsonb, ${input.timeZone},
         ${input.installationId}::uuid, ${input.channelId},
         ${input.threadTs}, ${input.runTokenMax}::bigint, ${input.kind},
@@ -567,7 +574,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
               SELECT 1 FROM task_proposals p
               WHERE p.routine_run_id = u.id
                 AND p.withdrawn_reason IN (${UNPOSTED_REASONS_SQL}))
-              AND u.unread_targets = '[]'
+              AND u.unread_targets = '[]' AND ${leftNoPlaceToLookAt}
             THEN u.marks END AS marks
           FROM routine_runs u
           WHERE u.routine_id = ${routineId}::uuid AND u.state = 'ended'
@@ -770,6 +777,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           paused_for_input: boolean;
           proposals: RoutineRunRead["proposals"];
           channels: RoutineRunRead["channels"];
+          place_reads: RoutineRunRead["placeReads"];
           cursor_at: string;
         }
       >(
@@ -864,6 +872,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
             pausedForInput: row.paused_for_input,
             proposals: row.proposals,
             channels: row.channels,
+            placeReads: row.place_reads,
           }),
         ),
         nextCursor:
@@ -1091,6 +1100,8 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
             UPDATE routines SET name = ${name}, instructions = ${instructions},
               instructions_by_user_id = ${audit.principal.actor?.userId ?? null}::uuid,
               instructions_by_kind = ${kind},
+              found_by_search = CASE WHEN instructions = ${instructions}
+                THEN found_by_search END,
               schedule = ${JSON.stringify(times.schedule)}::jsonb,
               time_zone = ${times.timeZone},
               next_run_at = ${instant(times.nextRunAt)}::timestamptz,

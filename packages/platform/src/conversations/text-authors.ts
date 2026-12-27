@@ -2,6 +2,7 @@ import {
   SLACK_USER_KIND_VALUES,
   slackScopeSegmentSchema,
   slackTsSchema,
+  TURN_FILE_HELD_VALUES,
   turnFileIdSchema,
 } from "@werft-ai/contracts";
 import { z } from "zod";
@@ -41,7 +42,8 @@ export const writtenPostSchema = z
     writer: postWriterSchema,
     /**
      * What was attached to a post the input asks with: a session that takes
-     * the post may read them. Left out for a post that is only read.
+     * the post may read them, but for one `held`, which it only names. Left
+     * out for a post that is only read.
      */
     files: z
       .array(
@@ -49,6 +51,7 @@ export const writtenPostSchema = z
           .object({
             id: turnFileIdSchema,
             name: z.string().min(1).max(255).nullable(),
+            held: z.enum(TURN_FILE_HELD_VALUES).optional(),
           })
           .strict(),
       )

@@ -105,6 +105,7 @@ type Queued = {
   memoryAccess?: MemoryAccess;
   preface?: { agents_md: string | null };
   refusedCalls?: RefusedCall[];
+  clockNote?: string;
 };
 /** ISO times the input says it was queued at and first handed out at. */
 type Queue = { at: string; deliveredAt: string };
@@ -335,6 +336,7 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
       memoryAccess?: MemoryAccess;
       preface?: { agents_md: string | null };
       refusedCalls?: RefusedCall[];
+      clockNote?: string;
     } = {},
   ): string {
     const turnId = String(this.nextTurn);
@@ -358,6 +360,9 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
       ...(options.refusedCalls === undefined
         ? {}
         : { refusedCalls: options.refusedCalls }),
+      ...(options.clockNote === undefined
+        ? {}
+        : { clockNote: options.clockNote }),
     });
     for (const wake of this.waiting.splice(0)) wake();
     return turnId;
@@ -571,6 +576,9 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
               ...(next.refusedCalls === undefined
                 ? {}
                 : { refused_calls: next.refusedCalls }),
+              ...(next.clockNote === undefined
+                ? {}
+                : { clock_note: next.clockNote }),
               ...(this.stallAfterSec === undefined
                 ? {}
                 : { stall_after_sec: this.stallAfterSec }),

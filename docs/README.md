@@ -21,6 +21,7 @@
 | --- | --- |
 | [모듈 지도](architecture/modules.md) | 층, import 방향, 이름 규칙, 폴더의 소속 |
 | [권한 판정](architecture/permissions.md) | 권한이 정해지는 순서와 동작을 더하는 법 |
+| [코드 채널](architecture/code-channels.md) | 옮긴 일의 내용이 나갈 수 있는 자리와 자리마다의 판정 |
 | [워크스페이스 설정](architecture/settings.md) | 설정의 정의, 새 설정을 더하는 법, 설정 목록 |
 | [표 주인](architecture/table-owners.md) | DB 표마다 어느 폴더가 쓰기를 맡는지 |
 | [기록](architecture/records.md) | 일어난 일을 남기는 표의 목록, 무엇을 찾을 때 어디를 보는지, 새 기록을 더하는 법 |
@@ -38,3 +39,4 @@
 | [기능별 확인 map](../.claude/skills/verify-werft/features/README.md) | 기능마다의 진입점과 확인 방법 |
 | [CI check 목록](ci/checks.md) | 필수 check와 그 밖의 gate, push 전에 돌릴 것 |
 | [변경 기록 조각](../changelog.d/README.md) | 설치하는 사람이 알아야 할 변경을 적는 법 |
+| [릴리스 조각](ci/release-fragments.md) | 업그레이드 문서의 할 일과 worker 규약 예외를 PR마다 자기 파일에 쓰는 법, 이미 써 둔 브랜치가 옮기는 법 |

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { channelNameWithheldSchema } from "../agents/surfaces.ts";
+import { answerChannelsReadSchema } from "../domain/channel-reads.ts";
 import { slackChannelIdSchema } from "../domain/conversation.ts";
 import { costUsdSchema } from "../domain/cost.ts";
 import { routineScheduleSchema } from "../domain/routine-schedule.ts";
@@ -36,7 +37,13 @@ const repositorySource = <K extends "code" | "issues" | "ci">(kind: K) =>
 const connectorSource = z
   .object({ kind: z.literal("connector"), server_id: z.uuid() })
   .strict();
-const pastTasksSource = z.object({ kind: z.literal("past_tasks") }).strict();
+const pastTasksSource = z
+  .object({ kind: z.literal("past_tasks") })
+  .strict()
+  .meta({
+    description:
+      "The record of the agent's past tasks. No run can read it yet: it is taken and kept, and each run records it as not read.",
+  });
 
 /**
  * A place a look-around routine watches, as a request to make one names it.
@@ -199,6 +206,10 @@ export const routineSchema = z
     name: z.string(),
     /** Null for a caller who may start work in its channel but not read the agent. */
     instructions: z.string().nullable(),
+    found_by_search: answerChannelsReadSchema.nullable().optional().meta({
+      description:
+        "The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field.",
+    }),
     schedule: routineScheduleSchema,
     time_zone: z.string(),
     channel_id: z.string(),
@@ -344,6 +355,21 @@ export const routineRunSchema = z
           .strict(),
       )
       .optional(),
+    unread_places: z
+      .array(
+        z
+          .object({
+            source_id: z.uuid(),
+            // LookAroundUnread, or one a later release added; none for a guest.
+            reason: z.string().optional(),
+          })
+          .strict(),
+      )
+      .optional()
+      .meta({
+        description:
+          "The places the run did not read, as the server judged from what the run asked for once it was over: `refused` (GitHub refused the reads), `failed`, `not_read` (it asked for nothing there, said once every record of the run is in), `turned_off` (the agent's settings no longer let it), `not_yet` (`past_tasks`, which no run can read yet) or a channel's own reason. A guest, or someone who cannot be confirmed as a member, gets no `reason`, and no channel or workspace MCP server. A place it cannot tell of is left out. Absent until the run was judged, on a `task` routine's run, on one that failed for another reason, and from an older server. A later release may add a reason.",
+      }),
     github_write_blocked_at: timestampSchema.nullable().default(null).meta({
       deprecated: true,
       description:

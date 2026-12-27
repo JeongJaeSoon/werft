@@ -39,9 +39,11 @@ export type EgressForwardAnswer =
       reads_only?: true;
       /**
        * The agent's API connections have keys for this address: each request
-       * is asked about, with the values of these headers.
+       * is asked about, with the values of these headers. With
+       * `asks_beyond_rules` so is one the address's allows leave out, which a
+       * connection may open itself; a block refuses it unasked.
        */
-      connection?: { headers: string[] };
+      connection?: { headers: string[]; asks_beyond_rules?: true };
       /**
        * The address's entries, when one names methods or paths: only to a
        * proxy that holds them, which judges each request by them.
@@ -375,7 +377,14 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
           ...(found.readsOnly ? { reads_only: true as const } : {}),
           ...(found.connectionHeaders === undefined
             ? {}
-            : { connection: { headers: found.connectionHeaders } }),
+            : {
+                connection: {
+                  headers: found.connectionHeaders,
+                  ...(judged.rules === undefined
+                    ? {}
+                    : { asks_beyond_rules: true as const }),
+                },
+              }),
           // `find` names rules only to a proxy that said it holds them.
           ...(judged.rules === undefined
             ? {}

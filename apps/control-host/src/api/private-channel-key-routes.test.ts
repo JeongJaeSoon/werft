@@ -39,6 +39,7 @@ import {
   registerSessionAttributionRoutes,
   registerSessionOutcomeRoutes,
 } from "./routes/github/github-work.ts";
+import { registerSessionHandoffRoutes } from "./routes/handoffs/session-handoffs.ts";
 import { registerSessionAchievementRoutes } from "./routes/sessions/achievements.ts";
 import { registerCloseRoutes } from "./routes/sessions/close.ts";
 import { registerEgressAccessRoutes } from "./routes/sessions/egress-accesses.ts";
@@ -207,6 +208,10 @@ function app(reached: Record<string, unknown> = {}) {
         authorization,
         reader: store("reader"),
       });
+      registerSessionHandoffRoutes(router, {
+        authorization,
+        handoffs: store("handoffs"),
+      });
       registerSessionShareRoutes(
         router,
         createSessionShareService({
@@ -330,6 +335,7 @@ const ROUTES: Record<string, Call> = {
   listSessionTurns: {},
   getSessionTurn: {},
   listSessionTurnToolCalls: {},
+  listSessionHandoffs: {},
   continueSessionTurn: {},
   streamSessionEvents: {},
   listPendingRequests: {},

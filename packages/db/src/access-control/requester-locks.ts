@@ -8,7 +8,16 @@ import {
   type SessionReachAct,
   type UsageReading,
 } from "@werft-ai/platform";
-import { and, arrayContains, asc, eq, inArray, isNull, ne } from "drizzle-orm";
+import {
+  and,
+  arrayContains,
+  asc,
+  eq,
+  inArray,
+  isNull,
+  ne,
+  sql,
+} from "drizzle-orm";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -35,7 +44,9 @@ import { routineOnFor } from "./identity-reader.ts";
 import { lockActorAccount } from "./people-locks.ts";
 import {
   behindPrivateChannel,
+  giverSession,
   inPublicChannel,
+  shareScope,
   usageReachesPublicly,
 } from "./session-shares.ts";
 import { openedToTeam } from "./session-team.ts";
@@ -622,17 +633,29 @@ export async function lockSessionReach(
   const manager = requester.role !== null && MANAGERS.includes(requester.role);
 
   // Read under the session row, which a share change now takes first.
-  const [share] = await tx
-    .select({ scope: sessionShares.scope })
-    .from(sessionShares)
-    .where(eq(sessionShares.sessionId, session.id))
-    .limit(1);
-  const scope = share?.scope ?? "workspace";
   const [door] = await tx
-    .select({ behind: behindPrivateChannel, open: inPublicChannel })
+    .select({
+      scope: sql<string>`${shareScope}`,
+      behind: behindPrivateChannel,
+      open: inPublicChannel,
+      handedFrom: sessions.handedFromSessionId,
+    })
     .from(sessions)
     .where(eq(sessions.id, session.id))
     .limit(1);
+  const scope = door?.scope ?? "workspace";
+  // Work another session handed on is seen by whoever sees that one too. It
+  // hands nothing on itself, so this goes one step. Whether they may use the
+  // giver's agent is the policy's call, made just before.
+  if (door?.handedFrom != null) {
+    const giver = await giverSession(tx, door.handedFrom);
+    if (
+      giver === undefined ||
+      (await lockSessionReach(tx, requester, giver, true)) !== "ok"
+    ) {
+      return "not_found";
+    }
+  }
   const targets =
     scope === "people" || scope === "team"
       ? await tx

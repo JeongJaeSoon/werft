@@ -316,10 +316,10 @@ describe("look-around runs as the console reads them", () => {
     const runMarked = async (mark: string) => {
       const runId = await run(routine.id);
       const marks = [{ sourceId: "s", mark }];
-      await client.query("UPDATE routine_runs SET marks = $2 WHERE id = $1", [
-        runId,
-        JSON.stringify(marks),
-      ]);
+      await client.query(
+        "UPDATE routine_runs SET marks = $2, place_reads = '[]' WHERE id = $1",
+        [runId, JSON.stringify(marks)],
+      );
       return { runId, marks };
     };
     await runMarked("older");

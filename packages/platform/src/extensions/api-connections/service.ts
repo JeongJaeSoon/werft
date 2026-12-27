@@ -4,6 +4,7 @@ import type {
   ListApiConnectionsResponse,
   PutApiConnectionKeyRequest,
   PutApiConnectionKeyResponse,
+  UpdateApiConnectionRequest,
 } from "@werft-ai/contracts";
 import {
   ACTOR_INACTIVE,
@@ -32,6 +33,20 @@ type Result<T, Fault extends string = never> =
   | { saved: T }
   | { refused: Refusal | Fault };
 
+/** The requests a connection's key goes with, as they are stored. */
+export type ApiConnectionRules = EgressEntryRules & { followsAllowed: boolean };
+
+/** With no methods and no paths named, the key also goes as is allowed apart. */
+export function apiConnectionRulesOf(
+  named: Parameters<typeof egressEntryRulesOf>[0],
+): ApiConnectionRules {
+  const rules = egressEntryRulesOf(named);
+  return {
+    ...rules,
+    followsAllowed: named.methods == null && rules.pathPatterns.length === 0,
+  };
+}
+
 // A write names its level: the workspace's (null) or one agent's. It finds
 // only that level's connections.
 export interface ApiConnectionStore {
@@ -39,7 +54,7 @@ export interface ApiConnectionStore {
     caller: Caller,
     agentId: string | null,
     request: CreateApiConnectionRequest,
-    rules: EgressEntryRules,
+    rules: ApiConnectionRules,
   ): Promise<
     Result<
       { id: string },
@@ -50,6 +65,12 @@ export interface ApiConnectionStore {
       | "credential_route_host"
     >
   >;
+  /** Changes which requests a connection of the workspace's goes with. */
+  setRules(
+    caller: Caller,
+    connectionId: string,
+    rules: ApiConnectionRules,
+  ): Promise<Result<{ id: string }>>;
   putKey(
     caller: Caller,
     agentId: string | null,
@@ -171,7 +192,22 @@ export function createApiConnectionService(deps: {
           caller,
           agentId,
           request,
-          egressEntryRulesOf(request),
+          apiConnectionRulesOf(request),
+        ),
+      );
+    },
+
+    async update(
+      caller: Caller,
+      connectionId: string,
+      request: UpdateApiConnectionRequest,
+    ) {
+      await requireManager(caller, null);
+      return savedValue(
+        await store.setRules(
+          caller,
+          connectionId,
+          apiConnectionRulesOf(request),
         ),
       );
     },

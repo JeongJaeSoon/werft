@@ -413,17 +413,6 @@ export const INSTALLATION_CONFIG = installationSettings({
     applies: "now",
   },
   /**
-   * Whether a session that rested comes back to the workspace volume it left
-   * where that still matches its checkpoint; off, no volume is marked and no
-   * mark is used. Read at each claim and each exit. Removed next release.
-   */
-  workspace_reuse: {
-    schema: z.boolean(),
-    default: true,
-    applies: "next_session",
-    move: { file: false, why: "retired", ticket: "94S-3817" },
-  },
-  /**
    * A turn that goes this long with no model request and no tool output is
    * ended `turn_stalled`; its session takes the next input. Handed to the
    * worker with each turn, so a change reaches the next turn. Not counted

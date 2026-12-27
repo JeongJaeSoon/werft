@@ -14,6 +14,7 @@ import {
   createAuthorizationPolicy,
   createPendingRequestService,
   type IdentityReader,
+  type LinkedSurfaceKindCheckable,
   type PendingRequestStore,
   type SessionViewer,
   viewerFor,
@@ -245,6 +246,38 @@ async function ask(
   return ids;
 }
 
+/** The session's work moved from `origin` to the code channel `code`; its install. */
+async function toCodeChannel(
+  w: World,
+  session: string,
+  origin: string,
+  code: string,
+  originPrivate = true,
+): Promise<string> {
+  const installation = randomUUID();
+  await client.exec("SET session_replication_role = replica");
+  await client.query(
+    `INSERT INTO code_channels (id, workspace_id, agent_id, session_id,
+       installation_id, origin_link_id, origin_channel_id, origin_thread_ts,
+       origin_private, requested_slack_user_id, locale, state, channel_id,
+       conversation_id, link_id, opened_at)
+     VALUES (gen_random_uuid(), $1, $2, $3, $4, gen_random_uuid(), $5, '900.1',
+       $6, 'U1', 'en', 'open', $7, gen_random_uuid(), gen_random_uuid(),
+       now())`,
+    [
+      w.workspaceId,
+      w.agentId,
+      session,
+      installation,
+      origin,
+      originPrivate,
+      code,
+    ],
+  );
+  await client.exec("SET session_replication_role = DEFAULT");
+  return installation;
+}
+
 /** One more open request on the turn `ask` made the session. */
 async function askAgain(sessionId: string) {
   const [turn] = await db
@@ -325,9 +358,11 @@ function wire(
   on: Database = db,
   members: readonly string[] | ChannelMemberCheckable = [],
   identity: IdentityReader = createDatabaseIdentityReader(on),
+  linkedSlack?: LinkedSurfaceKindCheckable,
 ) {
   const authorization = createAuthorizationPolicy({
     identity,
+    ...(linkedSlack && { linkedSlack }),
     agents: createDatabaseAgentAuthority(on),
     sessions: createPostgresSessionShareStore(on),
     channelMembers:
@@ -993,6 +1028,119 @@ describe("the counts judge each request as its own decision does", () => {
     expect(counted).toEqual({ requester: 1, admin: 1 });
   });
 
+  test("work moved to a code channel waits on those in both channels, counted, listed and answered alike", async () => {
+    const w = await world();
+    const moved = async (place: "private_channel" | "scheduled") => {
+      const [session] = await ask(w, w.people.requester, place);
+      await toCodeChannel(w, session as string, "C0PRIV", `C0CODE_${place}`);
+    };
+    await moved("private_channel");
+    await moved("scheduled");
+    const { requester, admin, agentAdmin } = w.people;
+    const { service, store, authorization } = wire(
+      db,
+      channelsOf({
+        C0PRIV: [requester, admin, agentAdmin],
+        C0CODE_private_channel: [requester],
+        C0CODE_scheduled: [requester, agentAdmin],
+      }),
+    );
+    const seen: Record<string, unknown> = {};
+    for (const person of ["requester", "admin", "agentAdmin"] as const) {
+      const caller = callerOf(w, person);
+      const { items, session_count } = await service.listAnswerable(caller);
+      expect(await judgedOneByOne(authorization, store, caller)).toBe(
+        session_count as number,
+      );
+      const { together, alone } = await bothWays(
+        authorization,
+        store,
+        w.workspaceId,
+        caller,
+      );
+      expect(together).toEqual(alone);
+      seen[person] = [items.length, session_count];
+    }
+    expect(seen).toEqual({
+      requester: [1, 1],
+      admin: [0, 0],
+      agentAdmin: [1, 1],
+    });
+  });
+
+  test("a routine's request in a code channel is approved by its agent's admin while in both channels", async () => {
+    const w = await world();
+    const { requester, agentAdmin } = w.people;
+    const [session] = await ask(w, requester, "scheduled");
+    await toCodeChannel(w, session as string, "C0PRIV", "C0CODE");
+    const caller = callerOf(w, "agentAdmin");
+    const approved = async (inCode: string[]) => {
+      const { authorization, store } = wire(
+        db,
+        channelsOf({ C0PRIV: [agentAdmin], C0CODE: inCode }),
+      );
+      const { alone } = await bothWays(
+        authorization,
+        store,
+        w.workspaceId,
+        caller,
+      );
+      return Object.values(alone);
+    };
+    expect(await approved([])).toEqual([false]);
+    expect(await approved([agentAdmin])).toEqual([true]);
+  });
+
+  test("a public channel's work in a code channel waits on a member anywhere, on anyone else in both channels", async () => {
+    const w = await world();
+    const { requester, admin } = w.people;
+    const listed: Record<string, string> = {};
+    for (const code of ["C0IN", "C0OUT"]) {
+      const [session] = await ask(w, requester, "console");
+      listed[session as string] = code;
+      const installation = await toCodeChannel(
+        w,
+        session as string,
+        "C0PUBLIC",
+        code,
+        false,
+      );
+      await client.exec("SET session_replication_role = replica");
+      await client.query(
+        `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+           installation_id, external_surface_id, surface_kind, status, mode,
+           ceiling_actions, ceiling_disclosure, external_shared,
+           external_shared_at)
+         VALUES (gen_random_uuid(), $1, $2, 'slack', $3, 'C0PUBLIC',
+           'public_channel', 'ready', 'on', '{}', 'full', false, now())`,
+        [w.workspaceId, w.agentId, installation],
+      );
+      await client.exec("SET session_replication_role = DEFAULT");
+    }
+    const waiting = async (
+      kind: "member" | "unconfirmed",
+      channels: Record<string, string[]>,
+    ) => {
+      const { service, store, authorization } = wire(
+        db,
+        channelsOf(channels),
+        undefined,
+        { kindOf: async () => ({ kind, external: false }) },
+      );
+      const caller = callerOf(w, "admin");
+      const { items } = await service.listAnswerable(caller);
+      expect(await judgedOneByOne(authorization, store, caller)).toBe(
+        items.length,
+      );
+      return items.map((item) => listed[item.session_id]).sort();
+    };
+    expect(await waiting("member", {})).toEqual(["C0IN", "C0OUT"]);
+    expect(
+      await waiting("unconfirmed", { C0PUBLIC: [admin], C0IN: [admin] }),
+    ).toEqual(["C0IN"]);
+    expect(await waiting("unconfirmed", { C0IN: [admin] })).toEqual([]);
+  });
+
   test("two agents, a person administering one: only that agent's request", async () => {
     const w = await world();
     const second = { ...w, ...(await addAgent(db, w.workspaceId)) };
@@ -1105,9 +1253,9 @@ describe("what the count reads", () => {
       rows: 2_000,
       answerable: 2_000,
     });
-    // The two halves of the open requests, their places, the caller read
-    // again, whether they are the primary owner, and whether they administer
-    // the one agent the requests are of.
-    expect(one.statements).toBe(6);
+    // The two halves of the open requests, their places, the code channels,
+    // the caller read again, whether they are the primary owner, and whether
+    // they administer the one agent the requests are of.
+    expect(one.statements).toBe(7);
   }, 120_000);
 });

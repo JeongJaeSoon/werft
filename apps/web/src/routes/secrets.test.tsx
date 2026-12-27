@@ -3,6 +3,7 @@ import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID } from "../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import {
+  older,
   requestLine,
   shared,
   WORKSPACE_LIST,
@@ -24,6 +25,9 @@ const routes = (connections: List, destinations: readonly unknown[] = []) => ({
   "GET /v1/workspace/egress-destinations": () =>
     json(200, { items: destinations }),
 });
+const SEVEN = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
+/** As the list tells of one that goes with every request. */
+const EVERY = { methods: null, follows_allowed: false };
 const allowed = (host: string) => ({
   id: crypto.randomUUID(),
   agent_id: null,
@@ -83,6 +87,7 @@ describe("[보안] the workspace's secrets", () => {
               closes_on_delete: true,
             },
           ],
+          ...EVERY,
           last_used_on: "2026-12-09",
           updated_by: null,
           updated_by_name: null,
@@ -93,15 +98,17 @@ describe("[보안] the workspace's secrets", () => {
     const cells = (row: HTMLElement | undefined) =>
       within(row as HTMLElement)
         .getAllByRole("cell")
-        .slice(1, 4)
+        .slice(1, 5)
         .map((cell) => cell.textContent);
     expect(cells(report)).toEqual([
       "report.example.com",
+      "읽기만",
       "없음",
       "12월 2일 · 정서윤",
     ]);
     expect(cells(sentry)).toEqual([
       "sentry.example.com:8443",
+      "모든 요청",
       "12월 9일",
       "12월 2일 · 알 수 없음",
     ]);
@@ -152,6 +159,7 @@ describe("[보안] the workspace's secrets", () => {
                 ...sent,
               },
             ],
+            methods: null,
           },
         },
       ]);
@@ -257,6 +265,128 @@ describe("[보안] the workspace's secrets", () => {
     );
   });
 
+  test("a new one is attached to reads, each choice with what it does, or to every request once picked", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes([]),
+      [`POST ${WORKSPACE_LIST}`]: () => json(201, { id: ID }),
+    });
+    const { user, dialog, field, save } = await openAdd();
+    const group = within(dialog).getByRole("radiogroup", { name: "붙는 요청" });
+    const radio = (name: string) => within(group).getByRole("radio", { name });
+    expect(radio("읽기만").getAttribute("aria-checked")).toBe("true");
+    expect(group.textContent).toContain(
+      '가져오는 요청(GET, HEAD, OPTIONS)에만 붙습니다. "외부 사이트 접속"에서 이 주소를 더 넓게 허용했다면 그 요청에도 붙습니다.',
+    );
+    expect(group.textContent).toContain(
+      "보내거나 바꾸는 요청(POST 등)에도 붙습니다.",
+    );
+    await user.type(field("이름"), "BILLING_API_KEY");
+    await user.type(field("값"), typed);
+    await user.type(field("주소"), "billing.example.com");
+    await user.click(radio("모든 요청"));
+    await save();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(
+      api.calls.find(({ method }) => method === "POST")?.body,
+    ).toMatchObject({ methods: SEVEN });
+  });
+
+  for (const [now, over, picked, methods] of [
+    ["읽기만", {}, "모든 요청", SEVEN],
+    ["모든 요청", EVERY, "읽기만", null],
+  ] as const)
+    test(`one attached to ${now} is changed to ${picked} with no value typed`, async () => {
+      const { api } = renderAt(PAGE, {
+        ...routes([
+          shared("SENTRY_TOKEN", "sentry.example.com", { id: ID, ...over }),
+        ]),
+        [`PATCH ${WORKSPACE_LIST}/${ID}`]: () => json(200, { id: ID }),
+      });
+      const { user, dialog } = await openChange("SENTRY_TOKEN");
+      expect(dialog.textContent).toContain(
+        "바꾼 것은 다음 요청부터 적용됩니다. 지금 값은 볼 수 없습니다.",
+      );
+      expect(dialog.textContent).toContain(
+        "비워 두면 지금 값을 그대로 씁니다.",
+      );
+      const radio = (name: string) =>
+        within(dialog).getByRole("radio", { name });
+      expect(radio(now).getAttribute("aria-checked")).toBe("true");
+      await user.click(radio(picked));
+      await user.click(within(dialog).getByRole("button", { name: "저장" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(
+        api.calls
+          .filter(({ method }) => method !== "GET")
+          .map(({ method, body }) => [method, body]),
+      ).toEqual([["PATCH", { methods }]]);
+    });
+
+  test("[보안] limits set through the API are shown, kept while no choice is made even as a new value is saved, and gone once one is", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes([
+        shared("SENTRY_TOKEN", "sentry.example.com", {
+          id: ID,
+          methods: ["GET", "POST"],
+          path_patterns: ["^/api/"],
+          follows_allowed: false,
+        }),
+      ]),
+      [`PUT ${WORKSPACE_LIST}/${ID}/key`]: () => json(200, { version: 2 }),
+      [`PATCH ${WORKSPACE_LIST}/${ID}`]: () => json(200, { id: ID }),
+    });
+    const [row] = await rows();
+    expect(row?.textContent).toContain("GET, POST · ^/api/");
+    const writes = () =>
+      api.calls
+        .filter(({ method }) => method !== "GET")
+        .map(({ method, body }) => [method, body]);
+
+    const first = await openChange("SENTRY_TOKEN");
+    for (const says of [
+      "지금은 이 메서드에만 붙습니다: GET, POST",
+      "지금은 이 경로에만 붙습니다: ^/api/",
+      '고르지 않고 저장하면 그대로 둡니다. "읽기만"이나 "모든 요청"을 고르면 이 제한은 없어집니다.',
+    ])
+      expect(first.dialog.textContent).toContain(says);
+    for (const radio of within(first.dialog).getAllByRole("radio"))
+      expect(radio.getAttribute("aria-checked")).toBe("false");
+    await first.user.type(
+      within(first.dialog).getByLabelText("새 값"),
+      `${typed}{Enter}`,
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const valueSaved = ["PUT", { fields: [{ field_no: 1, value: typed }] }];
+    expect(writes()).toEqual([valueSaved]);
+
+    const { user, dialog } = await openChange("SENTRY_TOKEN");
+    await user.click(within(dialog).getByRole("radio", { name: "읽기만" }));
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(writes()).toEqual([valueSaved, ["PATCH", { methods: null }]]);
+  });
+
+  test("an API that tells no methods shows no column and no choice, and asks for a value", async () => {
+    renderAt(
+      PAGE,
+      routes([
+        shared("SENTRY_TOKEN", "sentry.example.com", {
+          methods: undefined,
+          path_patterns: undefined,
+          follows_allowed: undefined,
+        }),
+      ]),
+    );
+    await rows();
+    expect(screen.queryByText("붙는 요청")).toBeNull();
+    const { user, dialog } = await openChange("SENTRY_TOKEN");
+    expect(within(dialog).queryByRole("radio")).toBeNull();
+    await user.click(
+      within(dialog).getByRole("button", { name: "새 값 저장" }),
+    );
+    expect(dialog.textContent).toContain("8자에서 4096자까지");
+  });
+
   test("one with no value says so in the list, where a value is entered, and before it is deleted", async () => {
     renderAt(
       PAGE,
@@ -298,6 +428,111 @@ describe("[보안] the workspace's secrets", () => {
     ]);
   });
 
+  test("an older API's list, which does not say what a delete closes, is not shown even where answers are not held to the contract", async () => {
+    renderAt(
+      PAGE,
+      routes([older(shared("SENTRY_TOKEN", "sentry.example.com")) as never]),
+      "ko",
+      "warn",
+    );
+    await screen.findByText("불러오지 못했습니다");
+    expect(document.body.textContent).not.toContain("SENTRY_TOKEN");
+  });
+
+  /** What deleting each one is said to do. */
+  const said = async (name: string) => {
+    const { user, dialog } = await openChange(name);
+    await user.click(within(dialog).getByRole("button", { name: "삭제" }));
+    const confirm = await screen.findByRole("dialog", {
+      name: `${name} 비밀 값을 삭제할까요?`,
+    });
+    const lines = consequences(confirm);
+    await user.click(within(confirm).getByRole("button", { name: "취소" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    return lines;
+  };
+
+  test("deleting always says what becomes of the address: shut to new agents only, or unchanged", async () => {
+    const host = {
+      host: "api.example.com",
+      port: 443,
+      closes_on_delete: false,
+    };
+    renderAt(
+      PAGE,
+      routes([
+        shared("NEW_KEY", host.host, {
+          hosts: [{ ...host, closes_to_new_agents: true }],
+        }),
+        shared("SAME_KEY", host.host, { hosts: [host] }),
+      ]),
+    );
+    const every = "모든 에이전트가 다음 요청부터 이 값을 쓰지 못합니다.";
+    const none = "최근 7일에 쓴 에이전트가 없습니다.";
+    expect(await said("NEW_KEY")).toEqual([
+      every,
+      none,
+      "api.example.com 주소는 지금 있는 에이전트에게는 다른 설정으로도 열려 있어 닫히지 않습니다. 나중에 만드는 에이전트에게는 닫힙니다.",
+    ]);
+    expect(await said("SAME_KEY")).toEqual([
+      every,
+      none,
+      "api.example.com 주소의 접속 허용은 그대로입니다.",
+    ]);
+  });
+
+  test.each([
+    [
+      "ko",
+      "ghe.example.com 주소로 가는 요청에는 Werft가 관리하는 자격 증명이 붙어, 이 값은 쓰이지 않습니다.",
+      "ghe.example.com 주소로 가는 요청에 Werft가 관리하는 자격 증명이 붙어, 이 값을 쓰지 않는 에이전트: ",
+      " 외 4개",
+    ],
+    [
+      "en",
+      "Werft attaches credentials of its own to requests to ghe.example.com, so this value is not used.",
+      "Werft attaches credentials of its own to requests to ghe.example.com, so this value is not used by: ",
+      " and 4 more",
+    ],
+    [
+      "ja",
+      "ghe.example.com へのリクエストには Werft が管理する認証情報が付くため、この値は使われません。",
+      "ghe.example.com へのリクエストに Werft が管理する認証情報が付くため、この値を使わないエージェント: ",
+      " ほか4件",
+    ],
+  ] as const)(
+    "a value not used at a GitHub Enterprise Server's address is listed with the reason, for all or by up to three names (%s)",
+    async (locale, unused, unusedFor, more) => {
+      const agents = ["가", "나", "다", "라", "마", "바", "사"].map((name) => ({
+        agent_id: crypto.randomUUID(),
+        name,
+      }));
+      const host = {
+        host: "ghe.example.com",
+        port: 443,
+        closes_on_delete: true,
+      };
+      renderAt(
+        PAGE,
+        routes([
+          shared("ALL_TOKEN", host.host, {
+            hosts: [{ ...host, unused: true }],
+          }),
+          shared("THREE_TOKEN", host.host, {
+            hosts: [{ ...host, unused_for: agents.slice(0, 3) }],
+          }),
+          shared("SEVEN_TOKEN", host.host, {
+            hosts: [{ ...host, unused_for: agents }],
+          }),
+        ]),
+        locale,
+      );
+      await screen.findByText(unused);
+      await screen.findByText(`${unusedFor}가, 나, 다`);
+      await screen.findByText(`${unusedFor}가, 나, 다${more}`);
+    },
+  );
+
   test("deleting an address that stays open to some agents says it closes and names them, and one never used says that", async () => {
     const agent = { agent_id: crypto.randomUUID(), name: "배포 지기" };
     const host = { host: "api.github.com", port: 443, closes_on_delete: false };
@@ -313,17 +548,6 @@ describe("[보안] the workspace's secrets", () => {
       ]),
     );
     expect((await rows())[1]?.textContent).toContain("안 씀");
-    const said = async (name: string) => {
-      const { user, dialog } = await openChange(name);
-      await user.click(within(dialog).getByRole("button", { name: "삭제" }));
-      const confirm = await screen.findByRole("dialog", {
-        name: `${name} 비밀 값을 삭제할까요?`,
-      });
-      const lines = consequences(confirm);
-      await user.click(within(confirm).getByRole("button", { name: "취소" }));
-      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-      return lines;
-    };
     expect(await said("GITHUB_KEY")).toEqual([
       "모든 에이전트가 다음 요청부터 이 값을 쓰지 못합니다.",
       "최근 7일에 쓴 에이전트가 없습니다.",
@@ -367,7 +591,7 @@ describe("[보안] the workspace's secrets", () => {
       "모든 에이전트가 다음 요청부터 이 값을 쓰지 못합니다.",
       "최근 7일에 쓴 에이전트: 문서 지기, 리뷰 도우미",
       "같은 이름의 비밀 값을 따로 둔 에이전트는 그대로입니다: 결제 담당",
-      "이 값으로 열린 주소에 자기 값을 보내던 에이전트는 더 이상 보내지 못합니다: 배포 지기 (sentry.example.com)",
+      "이 값으로만 열린 요청에 자기 값을 붙여 보내던 에이전트는 그 요청을 더 이상 보내지 못합니다: 배포 지기 (sentry.example.com)",
       "이 값으로 열린 sentry.example.com도 닫힙니다. 따로 허용한 주소는 그대로입니다.",
     ]);
     expect(api.calls.some(({ method }) => method === "DELETE")).toBe(false);

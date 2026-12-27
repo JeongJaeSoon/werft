@@ -35,6 +35,15 @@ export async function deleteChannelEngagements(
   ).map((row) => row.ts);
 }
 
+/**
+ * The post a person's turn `t` was asked in, by its ts: of an answer to a
+ * question back, the one its request was first made in.
+ */
+export const turnAskedTs = (t: SQL) =>
+  sql`COALESCE(${t}.slack_subject ->> 'firstAskedTs',
+    (SELECT min(e.ts) FROM conversation_engagements e
+    WHERE e.conversation_turn_id = ${t}.id AND e.kind = 'mention'))`;
+
 /** Whether the agent took the Slack post into a session or a turn already. */
 export async function postEngaged(
   db: Database,

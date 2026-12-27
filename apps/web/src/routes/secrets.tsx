@@ -24,6 +24,7 @@ import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { networkAccessQuery } from "./network-access.tsx";
+import { allowedText } from "./network-access-rules.tsx";
 import { SecretRequests } from "./secret-requests.tsx";
 import { secretName, workspaceSecretsQuery } from "./secrets-data.ts";
 import { useSecretDialogs } from "./secrets-dialogs.tsx";
@@ -89,7 +90,7 @@ function Secrets() {
         <TabsList
           variant="line"
           aria-label={t("secrets.title")}
-          className="w-auto justify-start overflow-x-auto border-b max-md:-mx-4 max-md:px-4 md:w-full"
+          className="w-auto justify-start overflow-x-auto overflow-y-hidden border-b max-md:-mx-4 max-md:px-4 md:w-full"
         >
           <TabsTrigger value="list">{t("secrets.title")}</TabsTrigger>
           <TabsTrigger value="requests">
@@ -108,6 +109,12 @@ function Secrets() {
             <EmptyState framed title={t("secrets.empty.workspace")} />
           ) : (
             <SecretsTable
+              // An older API does not tell it.
+              requests={
+                secrets.some(({ methods }) => methods !== undefined)
+                  ? (secret) => allowedText(t, secret)
+                  : undefined
+              }
               rows={secrets.map((secret) => ({
                 secret,
                 actions: (

@@ -26,15 +26,18 @@ function turnCall(
 ) {
   const issued: { pricedBy: string; unmetered: boolean }[] = [];
   const held: unknown[] = [];
+  const waits: unknown[] = [];
   const calls = {
     peekTurnCall: async () => ({ connectionId: "conn-1" }),
     async authorizeTurnCallAtomic(input: {
+      waitsForBudget?: boolean;
       reserveFor: (permit: Record<string, unknown>) => {
         reserve: unknown;
         unmetered: boolean;
         pricedBy: string;
       } | null;
     }) {
+      waits.push(input.waitsForBudget);
       const asked = input.reserveFor({
         connectionId: "conn-1",
         model: UNPRICED,
@@ -87,13 +90,22 @@ function turnCall(
       leaseTtlMs: 30_000,
     },
   });
-  const ask = () =>
+  const ask = (more: { waitsForBudget?: boolean } = {}) =>
     instance.authorizeMeteredCallEgress({
+      ...more,
       token: `${CONVERSATION_TURN_PERMIT_TOKEN_PREFIX}${crypto.randomUUID()}`,
       exchange_id: EXCHANGE,
     });
-  return { ask, issued, held };
+  return { ask, issued, held, waits };
 }
+
+test("whether the proxy holds a turn's call for its budget reaches the store as it was said, and is no when it was not", async () => {
+  const turn = turnCall("private");
+  await turn.ask({ waitsForBudget: true });
+  await turn.ask({ waitsForBudget: false });
+  await turn.ask();
+  expect(turn.waits).toEqual([true, undefined, undefined]);
+});
 
 test("on a public connection a turn's call for a model nothing prices is refused for its price, and nothing is held", async () => {
   const turn = turnCall("public");

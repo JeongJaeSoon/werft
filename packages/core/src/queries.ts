@@ -30,6 +30,7 @@ import type {
   ListRepositoryDockerNoticesResponse,
   ListSessionCheckpointsResponse,
   ListSessionEgressDenialsResponse,
+  ListSessionHandoffsResponse,
   ListSessionOutcomesResponse,
   ListSessionPushesResponse,
   ListSessionsResponse,
@@ -270,6 +271,7 @@ export function queryKeysOf(client: ApiClient) {
     answerablePendingRequests: [s, "pending-requests"] as const,
     sessionTurns: (id: string) => [s, "sessions", id, "turns"] as const,
     sessionRestarts: (id: string) => [s, "sessions", id, "restarts"] as const,
+    sessionHandoffs: (id: string) => [s, "sessions", id, "handoffs"] as const,
     sessionCheckpoints: (id: string) =>
       [s, "sessions", id, "checkpoints"] as const,
     sessionEgressDenials: (id: string) =>
@@ -1010,6 +1012,28 @@ export function sessionRestartsQuery(client: ApiClient, id: string) {
       unwrap(
         client.GET("/v1/sessions/{id}/restarts", { params: { path: { id } } }),
       ) as Promise<ListSessionRestartsResponse>,
+  );
+}
+
+/**
+ * The work the session was handed and handed on, read again while any of it
+ * goes on: the other session's events are not this one's. An API key gets 403.
+ */
+export function sessionHandoffsQuery(client: ApiClient, id: string) {
+  return queryOptions(
+    queryKeysOf(client).sessionHandoffs(id),
+    () =>
+      unwrap(
+        client.GET("/v1/sessions/{id}/handoffs", { params: { path: { id } } }),
+      ) as Promise<ListSessionHandoffsResponse>,
+    {
+      refetchInterval: ({ state: { data } }) =>
+        [data?.received, ...(data?.given ?? [])].some(
+          (one) => one && one.state !== "ended",
+        )
+          ? LIVE_REFETCH_MS
+          : false,
+    },
   );
 }
 

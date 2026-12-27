@@ -129,6 +129,11 @@ export const dmTurnSchema = z
      */
     budget_short: z.literal(true).optional(),
     /**
+     * With `budget_short`, other calls held what the call needed until its
+     * wait ended. Never from an older server.
+     */
+    budget_held: z.literal(true).optional(),
+    /**
      * With `budget_short`, that cost and what was left of the budget, for
      * who may read the agent's budget. Null otherwise; absent from an older
      * server.

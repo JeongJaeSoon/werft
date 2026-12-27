@@ -30,7 +30,7 @@ export function InputView({
   const details = request.summary?.details ?? [];
   const raw = (
     <CodeBlock className="max-h-60 overflow-y-auto">
-      {inputText(request.input)}
+      {inputText(request.input, request.tool)}
     </CodeBlock>
   );
   return (

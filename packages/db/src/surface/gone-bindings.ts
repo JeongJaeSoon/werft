@@ -2,17 +2,35 @@ import type {
   RemoveGoneBindingResult,
   SurfaceBindingAdmin,
 } from "@werft-ai/platform";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 import { callerHoldsRight } from "../access-control/index.ts";
 import { UUID } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agents, surfaceBindings } from "../schema.ts";
+import { closedAs } from "./attached-outbox-rows.ts";
 import {
   bindingColumns,
   recordOf,
   writeReceipt,
 } from "./surface-binding-record.ts";
+
+/**
+ * Closes every row waiting for a channel an admin gave up, those of `still`
+ * aside.
+ */
+export const closeWaitingOf = (
+  tx: Database,
+  channel: { installationId: string | null; channelId: string | null },
+  still: SQL = sql`FALSE`,
+) =>
+  tx.execute(sql`
+    UPDATE slack_outbox
+    SET status = 'failed', error_code = ${closedAs(sql.raw("slack_outbox"))},
+      claim_token = NULL, lease_expires_at = NULL
+    WHERE installation_id = ${channel.installationId}
+      AND channel_id = ${channel.channelId}
+      AND status = 'pending' AND NOT ${still}`);
 
 export async function removeGoneBinding(
   db: Database,
@@ -71,13 +89,7 @@ export async function removeGoneBinding(
     if (!row)
       throw new Error(`surface binding ${bindingId} vanished in its tx`);
     // The live row was what held the channel's waiting posts back.
-    await tx.execute(sql`
-      UPDATE slack_outbox
-      SET status = 'failed', error_code = 'not_addressed',
-        claim_token = NULL, lease_expires_at = NULL
-      WHERE installation_id = ${row.installationId}
-        AND channel_id = ${row.channelId}
-        AND status = 'pending'`);
+    await closeWaitingOf(tx, row);
     const receiptId = await writeReceipt(
       tx,
       input.principal,

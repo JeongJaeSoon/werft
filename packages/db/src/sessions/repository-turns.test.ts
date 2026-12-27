@@ -439,6 +439,7 @@ async function keyedConnection(sessionId: string) {
       name: "Service",
       methods: null,
       pathPatterns: [],
+      followsAllowed: false,
       createdByUserId: null,
       hosts: [{ host: "api.example.invalid", port: 443 }],
       fields: [

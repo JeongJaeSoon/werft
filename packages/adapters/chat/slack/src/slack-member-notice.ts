@@ -17,7 +17,6 @@ import {
   classifySlackSendResult,
   SLACK_SEND_MAX_ATTEMPTS,
 } from "./slack-send-result.ts";
-import { slackSystemSender } from "./slack-sender-name.ts";
 import { SLACK_TOKEN_REVOKED_CODES } from "./slack-token-gone.ts";
 
 const SETTINGS_PATH = "/settings/workspace/integrations/slack";
@@ -375,6 +374,7 @@ type SendDeps = {
 };
 type NoticeLogger = Pick<SlackInboxLogger, "warn">;
 
+// Under no name of its own: the app's, which its DM is listed by.
 async function post(
   deps: SendDeps,
   claim: MemberNoticeClaim,
@@ -384,7 +384,6 @@ async function post(
     const response = await deps.slack.postMessage(token, {
       channelId: claim.slackUserId,
       threadTs: "",
-      username: slackSystemSender(claim.workspaceName),
       ...slackMemberNoticeMessage(claim, deps.consoleOrigin),
     });
     return slackMemberNoticeSettle(claim.attempts, response);

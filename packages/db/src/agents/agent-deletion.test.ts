@@ -6,6 +6,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
+  createPostgresAgentStore,
   createPostgresGitHubGateStore,
   createPostgresPendingRequests,
   createPostgresPushTargets,
@@ -27,7 +28,6 @@ import {
   sendInput,
 } from "../testing/sessions.ts";
 import { makeFixtureRelease, TEST_MODEL } from "../testing/spec-pins.ts";
-import { createPostgresAgentStore } from "./agents.ts";
 
 // Deleting an agent leaves its sessions to be read: what runs or waits in
 // them ends saying so, and nothing puts one of them back to work.
