@@ -62,14 +62,7 @@ export const DEFAULT_REGRANT_GRACE_MS = 90_000;
  * contracts' copy.
  */
 export const EGRESS_EXCHANGES_AT_ONCE = 32;
-/**
- * The built-in MCP server's restart window: connection-stage failures are
- * dialled again, each time from a fresh lookup, until this budget is spent.
- * A dial is cut at the budget's end, so the wait stays under three seconds
- * plus the lookups.
- */
-export const BUILTIN_RETRY_BUDGET_MS = 3_000;
-export const BUILTIN_RETRY_BACKOFF_MS = [200, 400, 800];
+/** How long the API may take to accept a call it serves itself. */
 export const BUILTIN_CONNECT_TIMEOUT_MS = 500;
 export const BUILTIN_RETRY_AFTER_SECONDS = 5;
 /**

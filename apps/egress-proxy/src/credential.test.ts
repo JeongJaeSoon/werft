@@ -7279,14 +7279,20 @@ describe("startCredentialProxy", () => {
           });
         /** A proxy whose authorizer tells its hosts as `hosts` answers. */
         function asking(
-          grant: () => Record<string, unknown>,
+          /** Null for a refusal. */
+          grant: () => Record<string, unknown> | null,
           hosts: () => Response,
         ) {
           const lines: string[] = [];
           const recorded: unknown[] = [];
           let told = 0;
           const auth = authorizer(
-            () => Response.json(grant()),
+            () => {
+              const answer = grant();
+              return answer === null
+                ? new Response("no", { status: 403 })
+                : Response.json(answer);
+            },
             undefined,
             undefined,
             () => {
@@ -7376,13 +7382,12 @@ describe("startCredentialProxy", () => {
         );
 
         test.skipIf(lan === undefined)(
-          "a model call waits for an authorizer that cannot tell them yet, holding no connection open, and goes, or is refused, by what it then tells",
+          "a model call waits for an authorizer that cannot tell them yet, holding no connection open, and goes, or is refused, by a grant asked for and the hosts told after it",
           async () => {
-            // What is told after the wait, and at the next connection.
-            for (const { waited, stood, status, asked } of [
-              { waited: "postgres", stood: "postgres", status: 200, asked: 5 },
-              { waited: lan ?? "", stood: "", status: 403, asked: 4 },
-              { waited: "postgres", stood: lan ?? "", status: 403, asked: 5 },
+            for (const { regranted, stood, status, asked } of [
+              { regranted: true, stood: "postgres", status: 200, asked: 4 },
+              { regranted: true, stood: lan ?? "", status: 403, asked: 4 },
+              { regranted: false, stood: "postgres", status: 403, asked: 3 },
             ]) {
               let open = 0;
               let written = 0;
@@ -7407,22 +7412,23 @@ describe("startCredentialProxy", () => {
               try {
                 const openAt: number[] = [];
                 const { auth, server, told } = asking(
-                  () => granted(up.port, { recheck: true }),
                   () => {
                     openAt.push(open);
-                    if (openAt.length < 4) {
-                      return new Response("away", { status: 503 });
-                    }
-                    return Response.json({
-                      deny: [openAt.length === 4 ? waited : stood],
-                    });
+                    return openAt.length < 4 || regranted
+                      ? granted(up.port, { recheck: true })
+                      : null;
                   },
+                  () =>
+                    openAt.length < 4
+                      ? new Response("away", { status: 503 })
+                      : Response.json({ deny: [stood] }),
                 );
                 expect((await messages(server.port)).status).toBe(status);
                 expect(written).toBe(status === 200 ? 1 : 0);
-                expect(auth.asked).toHaveLength(1);
                 expect(told()).toBe(asked);
-                expect(openAt.slice(1, 4)).toEqual([0, 0, 0]);
+                expect(openAt).toEqual([0, 0, 0, 0]);
+                // One exchange, however often its grant was asked for.
+                expect(new Set(auth.exchanges).size).toBe(1);
               } finally {
                 up.stop(true);
               }
@@ -7431,50 +7437,122 @@ describe("startCredentialProxy", () => {
         );
 
         test.skipIf(lan === undefined)(
-          "a model call told its hosts at every wait and at no connection is refused once its waits together spend the hold",
+          "a model call granted after every wait and told its hosts at no connection is refused once its waits together spend the hold",
           async () => {
-            let open = 0;
-            let written = 0;
-            const up = Bun.listen({
-              hostname: "0.0.0.0",
-              port: 0,
-              socket: {
-                open() {
-                  open += 1;
-                },
-                close() {
-                  open -= 1;
-                },
-                data(socket) {
-                  written += 1;
-                  socket.end(
-                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 2\r\n\r\n{}",
-                  );
-                },
+            const up = inside();
+            const from = performance.now();
+            // Tells them ten holds later, so a call whose every wait is a
+            // hold of its own ends there, answered.
+            const { auth, server } = asking(
+              () => granted(up.port, { recheck: true }),
+              () =>
+                performance.now() - from < 2_000
+                  ? new Response("away", { status: 503 })
+                  : Response.json({ deny: ["postgres"] }),
+            );
+            expect((await messages(server.port)).status).toBe(503);
+            expect(auth.asked.length).toBeGreaterThan(2);
+            expect(up.seen).toEqual([]);
+          },
+        );
+
+        const HELD: Array<[string, string, RequestInit]> = [
+          [
+            "a model call",
+            "/provider/v1/messages",
+            {
+              method: "POST",
+              headers: { "x-api-key": WORKER_TOKEN },
+              body: '{"model":"m"}',
+            },
+          ],
+          [
+            "an MCP tool call",
+            "/mcp/fake",
+            {
+              method: "POST",
+              headers: {
+                authorization: `Bearer ${WORKER_TOKEN}`,
+                "content-type": "application/json",
               },
-            });
-            try {
-              const from = performance.now();
-              const waits: number[] = [];
-              // Tells at a connection too ten holds later, so a call whose
-              // every wait is a hold of its own ends there, answered.
+              body: TOOLS_CALL,
+            },
+          ],
+          [
+            "a git read",
+            "/repository/info/refs?service=git-upload-pack",
+            { headers: { authorization: `Bearer ${WORKER_TOKEN}` } },
+          ],
+          [
+            "a package read",
+            "/packages/npm/left-pad",
+            { headers: { authorization: `Bearer ${WORKER_TOKEN}` } },
+          ],
+        ];
+        test.skipIf(lan === undefined).each(HELD)(
+          "%s that waited goes on the grant asked for after the wait, or is refused by it",
+          async (_, path, init) => {
+            const key = crypto.randomUUID();
+            for (const regranted of [true, false]) {
+              const before = inside();
+              const up = inside();
+              let waited = false;
               const { auth, server } = asking(
-                () => granted(up.port, { recheck: true }),
                 () => {
-                  const at = performance.now() - from;
-                  if (open > 0 && at < 2_000) {
-                    return new Response("away", { status: 503 });
-                  }
-                  if (open === 0) waits.push(at);
-                  return Response.json({ deny: ["postgres"] });
+                  if (!waited) return granted(before.port, { recheck: true });
+                  if (!regranted) return null;
+                  const grant = granted(up.port, { recheck: true });
+                  const headers = [["authorization", `Bearer ${key}`]];
+                  return { ...grant, upstream: { ...grant.upstream, headers } };
+                },
+                () => {
+                  if (waited) return Response.json({ deny: ["postgres"] });
+                  waited = true;
+                  return new Response("away", { status: 503 });
                 },
               );
-              expect((await messages(server.port)).status).toBe(503);
-              expect(waits.length).toBeGreaterThan(1);
-              expect(written).toBe(0);
-              expect(auth.asked).toHaveLength(1);
-            } finally {
-              up.stop(true);
+              const response = await fetch(
+                `http://127.0.0.1:${server.port}${path}`,
+                init,
+              );
+              await response.text();
+              expect(response.status).toBe(regranted ? 200 : 403);
+              expect(before.seen).toEqual([]);
+              expect(up.seen.map((sent) => sent.authorization)).toEqual(
+                regranted ? [`Bearer ${key}`] : [],
+              );
+              expect(auth.asked).toHaveLength(2);
+            }
+          },
+        );
+
+        test.skipIf(lan === undefined)(
+          "a model call that waited with its ledger entry open keeps the one entry, and gives it back when it is refused",
+          async () => {
+            for (const regranted of [true, false]) {
+              const up = inside(() =>
+                Response.json({ usage: { input_tokens: 1, output_tokens: 1 } }),
+              );
+              let waited = false;
+              const { auth, server } = asking(
+                () =>
+                  waited && !regranted
+                    ? null
+                    : granted(up.port, { recheck: true }),
+                () => {
+                  if (waited) return Response.json({ deny: ["postgres"] });
+                  waited = true;
+                  return new Response("away", { status: 503 });
+                },
+              );
+              const response = await messages(server.port);
+              await response.text();
+              expect(response.status).toBe(regranted ? 200 : 403);
+              expect(up.seen).toHaveLength(regranted ? 1 : 0);
+              if (!regranted) await until(() => auth.ledgered.length === 2);
+              expect(auth.ledgered.map(({ op }) => op)).toEqual(
+                regranted ? ["open"] : ["open", "release"],
+              );
             }
           },
         );
@@ -8672,6 +8750,7 @@ describe("startCredentialProxy", () => {
             }
             return host === "127.0.0.1" ? ["127.0.0.1"] : [];
           },
+          undecidedHold: { ms: 2_000, backoffMs: [20] },
         });
       };
       const post = (port: number) =>
@@ -8690,8 +8769,6 @@ describe("startCredentialProxy", () => {
         servers.push(api);
         const port = api.port ?? 0;
         const server = viaProxy(api, () => {
-          // Down for the first dial and the retry after 200 ms, back for
-          // the one after 600 ms.
           api.stop(true);
           setTimeout(() => {
             api = listen(port, hits, () => {});
@@ -8710,8 +8787,8 @@ describe("startCredentialProxy", () => {
         const started = Date.now();
         const response = await post(viaProxy(api, () => api.stop(true)).port);
         expect(response.status).toBe(503);
-        expect(response.headers.get("retry-after")).toBe("5");
-        expect(await response.text()).toContain("retry in a few seconds");
+        expect(response.headers.get("retry-after")).not.toBeNull();
+        expect(await response.text()).toStartWith("authorizer_unreachable: ");
         expect(Date.now() - started).toBeLessThan(3_500);
         expect(hits).toEqual([]);
       });
@@ -8727,13 +8804,17 @@ describe("startCredentialProxy", () => {
             lookups++;
             if (lookups === 1) {
               api.stop(true);
+              // A server is back on the old address soon after.
+              setTimeout(() => {
+                api = listen(port, hits, () => {});
+                servers.push(api);
+              }, 100);
               return ["127.0.0.1"];
             }
-            // The name now points outside; a server is back on the old address.
-            api = listen(port, hits, () => {});
-            servers.push(api);
+            // The name now points outside.
             return ["8.8.8.8"];
           },
+          undecidedHold: { ms: 2_000, backoffMs: [20] },
         });
         const response = await post(server.port);
         expect(response.status).toBe(403);

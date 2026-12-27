@@ -39,8 +39,6 @@ import {
 } from "./credential-bodies.ts";
 import {
   BUILTIN_CONNECT_TIMEOUT_MS,
-  BUILTIN_RETRY_BACKOFF_MS,
-  BUILTIN_RETRY_BUDGET_MS,
   DEFAULT_AUTHORIZE_TIMEOUT_MS,
   DEFAULT_BODY_STALL_MS,
   DEFAULT_CREDENTIAL_PORT,
@@ -147,7 +145,6 @@ import {
   callerWaitsReply,
   caughtRounds,
   DEFAULT_UNDECIDED_BACKOFF_MS,
-  decidedWithin,
   grantBody,
   heldGradeOf,
   holdClock,
@@ -720,51 +717,33 @@ export function startCredentialProxy(
     // that origin is not it.
     const retryable =
       grant.builtin && (route.purpose === "mcp" || route.push === true);
-    const deadline = Date.now() + BUILTIN_RETRY_BUDGET_MS;
-    const dialUpstream = () =>
-      dialable(
-        grant.upstream,
-        retryable ? null : upstreamPolicy(grant, options.policy),
-        route.purpose,
-        who,
-        signal,
-        registeredPrivate(grant)
-          ? () => [...(grant.deny ?? []), ...(since?.denied() ?? [])]
-          : null,
-        registeredPublicDeny(grant)
-          ? () => [...(grant.deny ?? []), ...(since?.denied() ?? [])]
-          : null,
-      );
+    const denied = () => [...(grant.deny ?? []), ...(since?.denied() ?? [])];
     // Opened already only by a call that waited, going on its new grant.
-    let first = await dialUpstream().catch((error: unknown) => {
+    const at = await dialable(
+      grant.upstream,
+      retryable ? null : upstreamPolicy(grant, options.policy),
+      route.purpose,
+      who,
+      signal,
+      registeredPrivate(grant) ? denied : null,
+      registeredPublicDeny(grant) ? denied : null,
+    ).catch((error: unknown) => {
       ledger?.release();
       throw error;
     });
-    // The built-in server's name stops resolving while its container is
-    // replaced; that is the same restart window as a refused connection.
-    for (
-      let tried = 0;
-      retryable &&
-      first instanceof Response &&
-      first.status === 502 &&
-      !signal.aborted;
-      tried++
-    ) {
-      const backoff = BUILTIN_RETRY_BACKOFF_MS[tried];
-      if (backoff === undefined || Date.now() + backoff > deadline) {
+    if (at instanceof Response) {
+      // The built-in server's name stops resolving while its container is
+      // replaced; that is the same restart window as a refused connection.
+      if (retryable && at.status === 502 && !signal.aborted) {
+        await at.body?.cancel();
         since?.unsent?.();
         return builtinUnavailable();
       }
-      await first.body?.cancel();
-      await untilEnded(Bun.sleep(backoff), signal);
-      first = await dialUpstream();
-    }
-    if (first instanceof Response) {
       ledger?.release();
-      return first;
+      return at;
     }
     const upstream = grant.upstream;
-    const fields = { ...who, host: first.host, port: first.port };
+    const fields = { ...who, host: at.host, port: at.port };
     const packages =
       route.registry === undefined || packageOf === undefined
         ? null
@@ -777,8 +756,6 @@ export function startCredentialProxy(
             session: packageOf,
           });
     if (packages instanceof Response) return packages;
-    // Where the request went, for what else is asked of the same registry.
-    let dialled = first;
     const trimmed = upstream.pathname.replace(/\/$/, "");
     // As Git LFS finds the endpoint from a remote URL; GitHub answers a batch
     // at the URL without `.git` with a 422.
@@ -854,7 +831,6 @@ export function startCredentialProxy(
         body,
         signal,
       };
-      let at = first;
       sentAt = performance.now();
       if (modelCall) {
         const { model } = unbilledUsage(sent);
@@ -863,96 +839,74 @@ export function startCredentialProxy(
           options.reportModelCall,
         );
       }
-      for (let tried = 0; ; tried++) {
-        // Nothing is awaited between this and the connection starting: the
-        // body and the ledger were waited for since the upstream was judged.
-        const late = at.refusal?.();
-        if (late != null) {
-          ledger?.release();
-          return refusedPrivate(late, fields, route.purpose);
-        }
-        const self = at.own?.();
-        if (self != null) {
-          ledger?.release();
-          return refusedOwn(self, fields, route.purpose);
-        }
-        const theirs = at.installation?.();
-        if (theirs != null) {
-          ledger?.release();
-          return refusedInstallation(theirs, fields, route.purpose);
-        }
-        if (
-          (at.refusal !== undefined || at.own !== undefined) &&
-          since?.unsure()
-        ) {
-          ledger?.release();
-          logger.warn("Credential route held: its grant could not be renewed", {
-            ...fields,
-          });
+      // Nothing is awaited between this and the connection starting: the
+      // body and the ledger were waited for since the upstream was judged.
+      const late = at.refusal?.();
+      if (late != null) {
+        ledger?.release();
+        return refusedPrivate(late, fields, route.purpose);
+      }
+      const self = at.own?.();
+      if (self != null) {
+        ledger?.release();
+        return refusedOwn(self, fields, route.purpose);
+      }
+      const theirs = at.installation?.();
+      if (theirs != null) {
+        ledger?.release();
+        return refusedInstallation(theirs, fields, route.purpose);
+      }
+      if (
+        (at.refusal !== undefined || at.own !== undefined) &&
+        since?.unsure()
+      ) {
+        ledger?.release();
+        logger.warn("Credential route held: its grant could not be renewed", {
+          ...fields,
+        });
+        return undecidedReply(route.purpose);
+      }
+      since?.sending?.(true);
+      written = true;
+      response = await send(
+        upstream,
+        at,
+        call,
+        retryable ? BUILTIN_CONNECT_TIMEOUT_MS : undefined,
+        askedAtConnection(at, since?.again, grant.recheck === true),
+      ).catch((error: unknown) => {
+        written = !wroteNothing(error);
+        throw error;
+      });
+    } catch (error) {
+      // Only a connection that never took a byte is made again, by the caller
+      // and on a grant of its own: this one was given before the wait.
+      const untold = error instanceof UnrenewedAtConnection;
+      if (untold) {
+        logger.warn(
+          "Credential route held: the installation's addresses could not be told at the connection",
+          { ...fields },
+        );
+      }
+      if (!signal.aborted && !written) {
+        if (untold && since?.unsent !== undefined) {
+          since.sending?.(false);
+          since.unsent();
           return undecidedReply(route.purpose);
         }
-        try {
-          since?.sending?.(true);
-          written = true;
-          response = await send(
-            upstream,
-            at,
-            call,
-            retryable
-              ? Math.max(
-                  1,
-                  Math.min(BUILTIN_CONNECT_TIMEOUT_MS, deadline - Date.now()),
-                )
-              : undefined,
-            askedAtConnection(at, since?.again, grant.recheck === true),
-          );
-          dialled = at;
-          break;
-        } catch (error) {
-          written = !wroteNothing(error);
-          if (error instanceof UnrenewedAtConnection) {
-            // Waited for with no connection open, which an upstream closes
-            // when it stays silent, and judged afresh on the next one.
-            since?.sending?.(false);
-            if (!(await since?.told?.())) throw error;
-            const next = await dialUpstream();
-            if (next instanceof Response) {
-              ledger?.release();
-              return next;
-            }
-            at = next;
-            continue;
-          }
-          // Only a connection that never took a byte is dialled again, and
-          // against a fresh lookup: the replaced container has a new address.
-          if (!retryable || !failedBeforeRequest(error) || signal.aborted) {
-            throw error;
-          }
-          const backoff = BUILTIN_RETRY_BACKOFF_MS[tried];
-          if (backoff === undefined || Date.now() + backoff > deadline) {
-            logger.warn("Credential route upstream unavailable", {
-              ...fields,
-              error,
-            });
-            since?.unsent?.();
-            return builtinUnavailable();
-          }
-          await untilEnded(Bun.sleep(backoff), signal);
-          const again = await dialUpstream();
-          if (again instanceof Response) {
-            // Only a lookup that came back empty keeps the address judged
-            // before; a refusal (an address that turned public) ends it.
-            if (again.status !== 502) return again;
-            await again.body?.cancel();
-          } else at = again;
+        if (retryable && failedBeforeRequest(error)) {
+          logger.warn("Credential route upstream unavailable", {
+            ...fields,
+            error,
+          });
+          since?.sending?.(false);
+          since?.unsent?.();
+          return builtinUnavailable();
         }
       }
-    } catch (error) {
       record?.unanswered({
         ended: signal.aborted,
-        held:
-          error instanceof RefusedAtConnection ||
-          error instanceof UnrenewedAtConnection,
+        held: error instanceof RefusedAtConnection || untold,
         sent: written,
       });
       if (!written) since?.sending?.(false);
@@ -962,13 +916,7 @@ export function startCredentialProxy(
       if (error instanceof RefusedAtConnection) {
         return refusedPrivate(error.verdict, fields, route.purpose);
       }
-      if (error instanceof UnrenewedAtConnection) {
-        logger.warn(
-          "Credential route held: the installation's addresses could not be told at the connection",
-          { ...fields },
-        );
-        return undecidedReply(route.purpose);
-      }
+      if (untold) return undecidedReply(route.purpose);
       // The stall ended the exchange: its signal carries it to whatever
       // the upstream call was waiting on, a write that is not draining too.
       if (signal.reason instanceof BodyStalledError) {
@@ -1100,7 +1048,8 @@ export function startCredentialProxy(
         route.purpose,
       );
     }
-    const own = { upstream, at: dialled, grant };
+    // Where the request went, for what else is asked of the same registry.
+    const own = { upstream, at, grant };
     const answered = await packages?.answer(response, headers, own, signal);
     if (answered != null) return answered;
     const guarded =
@@ -1674,13 +1623,13 @@ export function startCredentialProxy(
         const renewed = async () => {
           const bearer = options.authorizer.token;
           const now = await deniedNow(privateDenyUrl, bearer, askMs);
-          if (ended || now === null) return { kind: "undecided" } as const;
+          if (ended || now === null) return false;
           for (const host of now) deniedSince.add(host);
-          return { kind: "granted" } as const;
+          return true;
         };
-        let untoldAt: number | undefined;
         let unsent = false;
-        const sent = () =>
+        let unsentAt: number | undefined;
+        const once = () =>
           exchange(
             going,
             route,
@@ -1690,29 +1639,23 @@ export function startCredentialProxy(
             whole,
             streamed,
             exchangeId,
-            ledger,
+            // Opened once for an exchange, however often it is sent for.
+            ledger && opened ? { ...ledger, open: async () => null } : ledger,
             {
               denied: () => [...deniedSince],
               unsure: () => unsure,
-              again: async () => (await renewed()).kind === "granted",
-              // Held as its grant is: an API that is being replaced tells
-              // its hosts again within seconds, and a conversation's engine
-              // sends no second try.
-              told: async () => {
-                if (!HELD_PURPOSES.has(purpose)) return false;
-                untoldAt ??= performance.now();
-                const ms = holdMs - (performance.now() - untoldAt);
-                const hold = { ms, backoffMs };
-                const held = await decidedWithin(renewed, hold, clock);
-                return held.kind === "granted";
-              },
+              again: renewed,
               line: waited.take,
               sending: (may) => {
                 mayHaveGone = may;
               },
-              unsent: () => {
-                unsent = true;
-              },
+              ...(HELD_PURPOSES.has(purpose)
+                ? {
+                    unsent: () => {
+                      unsent = true;
+                    },
+                  }
+                : {}),
               caught: (provider) => {
                 const kept = rounds.caught(provider, grant.providerLine);
                 // Handed on, its next try stands where this call stood.
@@ -1725,6 +1668,31 @@ export function startCredentialProxy(
               : undefined,
             mcpRefusal(question.rpc as McpCall),
           );
+        // The API went away between the grant and the call, none of which was
+        // written: it goes on a grant asked for now, or not at all. A
+        // conversation's engine sends no second try.
+        const sent = async (): Promise<Response> => {
+          let response = await once();
+          for (let tried = 0; unsent; tried += 1) {
+            unsentAt ??= clock.now();
+            const left = holdMs - (clock.now() - unsentAt);
+            const backoff = backoffMs[Math.min(tried, backoffMs.length - 1)];
+            if (left > 0) await clock.sleep(Math.min(backoff ?? 0, left));
+            if (left <= 0 || ends.aborted) break;
+            unsent = false;
+            await response.body?.cancel();
+            const now = await regranted();
+            if (now instanceof Response) {
+              ledger?.release();
+              return now;
+            }
+            whole = now.body === null ? came : Promise.resolve(now.body);
+            response = await once();
+          }
+          if (unsent) ledger?.release();
+          unsent = false;
+          return response;
+        };
         // The exchange a caught busy answer ended is over: the call waits its
         // turn and goes as a new one, with its own ledger entry and regrants.
         const askedAgain = async (waitMs: number) => {
@@ -1743,16 +1711,7 @@ export function startCredentialProxy(
           watchGrant(grant);
           return null;
         };
-        const sentAt = clock.now();
-        let response = await answeredInLine(sent, rounds.taken, askedAgain);
-        // The API went away between the grant and a call it serves itself,
-        // none of which was written: it goes on a grant asked for now.
-        while (unsent && !ends.aborted && clock.now() - sentAt < holdMs) {
-          unsent = false;
-          await response.body?.cancel();
-          const now = await regranted();
-          response = now instanceof Response ? now : await sent();
-        }
+        const response = await answeredInLine(sent, rounds.taken, askedAgain);
         answered = true;
         if (ends.aborted) release();
         // A body that fails before its first chunk is answered as an

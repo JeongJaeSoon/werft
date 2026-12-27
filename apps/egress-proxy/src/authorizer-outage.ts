@@ -61,17 +61,9 @@ export type OutageWait = {
   ended: () => boolean;
 };
 
+/** An answer that says it is none. */
 const marked = (answer: unknown): boolean =>
   typeof answer === "object" && answer !== null && "unanswered" in answer;
-
-/**
- * {@link throughOutage} for one request, its wait given. An answer marked
- * `unanswered` is none unless the caller says how to tell.
- */
-export type HeldWhile = <A>(
-  ask: () => Promise<A>,
-  unanswered?: (answer: A) => boolean,
-) => Promise<A>;
 
 /**
  * Asks about one credential request, and holds it while no answer comes, a
@@ -109,19 +101,10 @@ export function createDecided(
 export function createClientHolds(hold: EgressProxyOptions["undecidedHold"]) {
   const outages = createOutages(hold?.ms);
   const backoffMs = hold?.backoffMs ?? DEFAULT_UNDECIDED_BACKOFF_MS;
-  /** `again` runs after each ask without an answer, before the next. */
-  return (asker: string, ended: () => boolean, again: () => void): HeldWhile =>
-    async <A>(
-      ask: () => Promise<A>,
-      unanswered: (answer: A) => boolean = marked,
-    ) => {
-      const none = (answer: A) => {
-        if (!unanswered(answer)) return false;
-        again();
-        return true;
-      };
+  return (asker: string, ended: () => boolean) =>
+    async <A>(ask: () => Promise<A>): Promise<A> => {
       const wait = { outages, asker, backoffMs, sleep: Bun.sleep, ended };
-      return (await throughOutage(ask, none, wait)).answer;
+      return (await throughOutage(ask, marked, wait)).answer;
     };
 }
 

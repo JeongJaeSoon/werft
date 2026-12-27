@@ -523,7 +523,7 @@ describe("while the authorizer gives no answer", () => {
   const ALLOWED = { status: 200, body: { decision: "allow" } };
   /** Each question a request to a destination waits on, and its answers. */
   const ASKED: Array<
-    [string, string, Question, granted: Served, refused: Served, dials: number]
+    [string, string, Question, granted: Served, refused: Served, dials: boolean]
   > = [
     [
       "off the lists",
@@ -531,7 +531,7 @@ describe("while the authorizer gives no answer", () => {
       "forward",
       { status: 200, body: PUBLIC },
       { status: 200, body: NOT_LISTED },
-      0,
+      false,
     ],
     [
       "on the lists",
@@ -539,7 +539,7 @@ describe("while the authorizer gives no answer", () => {
       "mark",
       ALLOWED,
       { status: 200, body: { decision: "deny", reason: "stale" } },
-      0,
+      false,
     ],
     [
       "in the internal network, connected to and not yet told so",
@@ -547,7 +547,7 @@ describe("while the authorizer gives no answer", () => {
       "privateDeny",
       { status: 200, body: { deny: ["db.internal"] } },
       { status: 200, body: { deny: ["db.internal", "10.0.0.7"] } },
-      1,
+      true,
     ],
   ];
 
@@ -570,14 +570,17 @@ describe("while the authorizer gives no answer", () => {
         const said = tunnel.send(connect(to));
         return { tunnel, said };
       };
+      // One asked about once connected is dialled at each try, and no more.
+      const dialledFor = (tries: number) =>
+        expect(dialled).toHaveLength(dials ? tries : 0);
 
       test("the request waits with nothing opened, and opens once when it is allowed", async () => {
         const { tunnel, said } = await sent();
         await tunnel.until(() => asked >= 3);
-        expect(dialled).toHaveLength(dials);
+        dialledFor(asked);
         answer = granted;
         expect(await said).toBe("HTTP/1.1 200 Connection Established\r\n\r\n");
-        expect(dialled).toHaveLength(1);
+        expect(dialled).toHaveLength(dials ? asked : 1);
         tunnel.socket.end();
       });
 
@@ -586,7 +589,7 @@ describe("while the authorizer gives no answer", () => {
         await tunnel.until(() => asked >= 3);
         answer = refused;
         expect(await said).toStartWith("HTTP/1.1 403");
-        expect(dialled).toHaveLength(dials);
+        dialledFor(asked);
         asked = 0;
         expect(await (await sent()).said).toStartWith("HTTP/1.1 403");
         expect(asked).toBe(1);
@@ -597,7 +600,7 @@ describe("while the authorizer gives no answer", () => {
         const { said } = await sent();
         expect(await said).toStartWith("HTTP/1.1 503");
         expect(performance.now() - from).toBeGreaterThanOrEqual(480);
-        expect(dialled).toHaveLength(dials);
+        dialledFor(asked);
       });
 
       test("a client that hangs up is asked about no more", async () => {
@@ -610,8 +613,39 @@ describe("while the authorizer gives no answer", () => {
         answer = granted;
         await Bun.sleep(100);
         expect(asked).toBe(before);
-        expect(dialled).toHaveLength(dials);
+        dialledFor(before);
       });
+    },
+  );
+
+  test.each([
+    ["not allowed", { status: 200, body: NOT_LISTED }, 403, ["10.0.0.7"]],
+    [
+      "allowed, now at a public address,",
+      { status: 200, body: { ...PRIVATE, network: "public" } },
+      403,
+      ["10.0.0.7"],
+    ],
+    ["allowed", { status: 200, body: PRIVATE }, 200, ["10.0.0.7", "10.0.0.7"]],
+  ] as const)(
+    "a request to the internal network that waited is judged again from its start: %s after the wait",
+    async (_, then, status, dials) => {
+      let waited = false;
+      authority.forward = () =>
+        waited ? { ...then } : { status: 200, body: PRIVATE };
+      authority.privateDeny = () => {
+        if (waited) return { status: 200, body: { deny: ["db.internal"] } };
+        waited = true;
+        return { status: 503 };
+      };
+      received.length = 0;
+      const answer = await (await client(holding.port)).send(
+        `GET http://nas.corp/act HTTP/1.1\r\nhost: nas.corp\r\nproxy-authorization: ${basic(mint("egressTraceId"))}`,
+      );
+      expect(answer).toStartWith(`HTTP/1.1 ${status} `);
+      expect(dialled).toEqual([...dials]);
+      expect(received).toHaveLength(status === 200 ? 1 : 0);
+      expect(authority.asked).toHaveLength(2);
     },
   );
 

@@ -5,7 +5,6 @@ import {
   READ_ONLY_METHODS,
 } from "@werft-ai/system/entry-rules";
 import type { Socket } from "bun";
-import type { HeldWhile } from "./authorizer-outage.ts";
 import { withDeadline } from "./deadline.ts";
 import {
   denialHintOf,
@@ -288,12 +287,6 @@ export type InterceptDeps = ReadDeps & {
    * the release that comes; null once `gone` aborts or none may wait.
    */
   room(gone: AbortSignal): Promise<(() => void) | null>;
-  reply(
-    socket: Socket<ClientState>,
-    status: number,
-    message: string,
-    head?: string,
-  ): void;
   drop(socket: Socket<ClientState>): void;
   /** How the client's socket is heard: the TLS socket is heard the same. */
   heard: {
@@ -354,7 +347,7 @@ export function dialVerified(
  * requests read as a plain request's are. Nothing is dialled here.
  */
 export function createInterceptor(deps: InterceptDeps) {
-  const { logger, reply, drop } = deps;
+  const { logger, drop } = deps;
 
   /** The client was shown the certificate and did not finish: told once. */
   function handshakeFailed(state: ClientState, why: string): void {
@@ -397,12 +390,15 @@ export function createInterceptor(deps: InterceptDeps) {
     opened: UnlistedOpen,
     rules: readonly EntryRule[],
     left: () => number,
-    held: HeldWhile,
-  ): Promise<void> {
+  ): Promise<UnlistedReply | null> {
     const state = socket.data;
     const closed = (): boolean => socket.data.phase === "closed";
     const { host, port } = request;
-    const again = "retry-after: 1\r\n";
+    const later = {
+      kind: "reply",
+      status: 503,
+      head: "retry-after: 1\r\n",
+    } as const;
     const gone = new AbortController();
     state.wait = gone;
     const timer = setTimeout(() => gone.abort(), Math.max(0, left()));
@@ -412,27 +408,22 @@ export function createInterceptor(deps: InterceptDeps) {
     const slot = state.slot;
     if (closed() || slot === null) {
       extra?.();
-      return;
+      return null;
     }
     if (extra === null) {
-      reply(socket, 503, "proxy is at its connection limit", again);
-      return;
+      return { ...later, message: "proxy is at its connection limit" };
     }
-    state.slot = () => {
+    const leaf = await withDeadline(
+      deps.leaves.get(host),
+      left(),
+      "the certificate took too long",
+    ).catch(() => null);
+    if (closed()) {
       extra();
-      slot();
-    };
-    const leaf = await held(
-      () =>
-        withDeadline(
-          deps.leaves.get(host),
-          left(),
-          "the certificate took too long",
-        ).catch(() => null),
-      (answer) => answer === null,
-    );
-    if (closed()) return;
+      return null;
+    }
     if (leaf === null || leaf === "refused") {
+      extra();
       logger.warn("Egress denied", {
         host,
         port,
@@ -440,22 +431,22 @@ export function createInterceptor(deps: InterceptDeps) {
         reason: leaf === null ? "leaf_unread" : "leaf_refused",
         list: "workspace",
       });
-      if (leaf === null) {
-        reply(
-          socket,
-          503,
-          "this address's certificate could not be had",
-          again,
-        );
-      } else {
-        reply(
-          socket,
-          403,
-          `egress denied: this address's entries name methods or paths, and no certificate is made for it (${describe({ host, port })})`,
-        );
-      }
-      return;
+      return leaf === null
+        ? {
+            ...later,
+            message: "this address's certificate could not be had",
+            unanswered: true,
+          }
+        : {
+            kind: "reply",
+            status: 403,
+            message: `egress denied: this address's entries name methods or paths, and no certificate is made for it (${describe({ host, port })})`,
+          };
     }
+    state.slot = () => {
+      extra();
+      slot();
+    };
     // What came behind the CONNECT was read off the socket already, and
     // cannot be handed to the TLS that starts on it now.
     if (state.early.length > 0) {
@@ -464,7 +455,7 @@ export function createInterceptor(deps: InterceptDeps) {
         port,
       });
       drop(socket);
-      return;
+      return null;
     }
     inspectedCount += 1;
     state.inspect = {
@@ -526,6 +517,7 @@ export function createInterceptor(deps: InterceptDeps) {
       );
       drop(secure);
     }, deps.handshakeTimeoutMs);
+    return null;
   }
 
   return { begin, refuse };

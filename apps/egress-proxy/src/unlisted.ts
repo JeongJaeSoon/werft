@@ -15,8 +15,10 @@ import {
   decideEgress,
   type EgressDecision,
   type EgressResolver,
+  NOT_ALLOWLISTED,
 } from "./policy.ts";
-import { describe, loggedHost } from "./proxy-words.ts";
+import type { Inspected } from "./proxy-state.ts";
+import { describe, loggedHost, refusalWords } from "./proxy-words.ts";
 import type { ProxyAuthorization } from "./request.ts";
 
 /**
@@ -92,6 +94,32 @@ export type Unlisted = (
   client: string,
   left: () => number,
 ) => Promise<UnlistedReply | UnlistedOpen>;
+
+/**
+ * An inspected connection judged as its CONNECT was, for a request inside it
+ * that waited: what it is sent by is as allowed now, or it is not sent.
+ */
+export async function judgeAgain(
+  judge: Unlisted,
+  inspect: Inspected,
+  client: string,
+  left: () => number,
+): Promise<UnlistedReply | null> {
+  const { host, port, proxyAuthorization, token } = inspect;
+  const verdict = await judge(
+    { kind: "connect", host, port, proxyAuthorization },
+    { allowed: false, failure: "denied", reason: NOT_ALLOWLISTED },
+    token,
+    refusalWords({ host, port }, NOT_ALLOWLISTED, true),
+    client,
+    left,
+  );
+  if (verdict.kind === "reply") return verdict;
+  inspect.opened = verdict;
+  inspect.decision = verdict.decision;
+  inspect.rules = verdict.rules ?? EVERY_REQUEST;
+  return null;
+}
 
 export function createUnlisted(options: {
   logger: ProxyLogger;
