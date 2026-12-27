@@ -256,6 +256,16 @@ From this release, a session that was cut off before all of its work was saved a
 - If a session was waiting for a person's message when you rolled back to `v0.6.20`, leave it as it is until you upgrade again. It then goes on with the next message. If you press **Start over** in the meantime, it starts without the earlier conversation. After any other recovery decision, it may not go on from its last checkpoint even once you upgrade.
 - To hear early of sessions that cannot be saved, set an alert on `werft_sessions_unsaved`.
 
+<a id="가려지는-입력이-있는-워크플로-실행을-거절하는-릴리스" />
+#### Release that refuses a workflow run with a masked input
+
+From this release, the server computes the value that identifies a tool approval. A GitHub workflow run that asks a person for approval is refused, without posting a card, when the approval card would mask any of its input values ([tool calls a person approved](/integrations/github#approved-tool-calls)).
+
+- **A value that is no secret can be blocked too, because of its input's name.** A value is masked, whatever it is, when the name contains `token`, `secret`, `password`, `credential`, `cookie`, `authorization`, `api_key`, `access_key` or `private_key`, or is `home` or ends with `_home`. Names such as `max_tokens` and `token_count` count. A value shaped like a key or a token is masked as well.
+- **If your agents run workflows, check the input names of `workflow_dispatch` before you upgrade.** Rename such an input in the repository's workflow file, or have a person run that workflow on GitHub. Use the new name everywhere else that calls the workflow.
+- A blocked call is refused again with the same input. The agent is told which field was masked and that a person can run it on GitHub.
+- This change has no database migration, and you can roll back to `v0.6.20`.
+
 <a id="v0619-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.19`
 
