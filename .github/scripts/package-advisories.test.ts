@@ -53,15 +53,18 @@ describe("what an advisory gives the list", () => {
   });
 
   test("only a reviewed critical or high advisory gives its fix", () => {
-    const of = (database_specific: OsvAdvisory["database_specific"]) =>
-      linesOf(advisory("GHSA-1", fixed, { database_specific }), "npm");
+    const of = (database_specific?: OsvAdvisory["database_specific"]) =>
+      linesOf(
+        advisory("GHSA-1", fixed, database_specific && { database_specific }),
+        "npm",
+      );
     expect(of(reviewed)).toMatchObject([
       { kind: "fix", version: "1.2.3", id: "GHSA-1" },
     ]);
     expect(of({ github_reviewed: true, severity: "CRITICAL" })).toHaveLength(1);
     expect(of({ github_reviewed: true, severity: "MODERATE" })).toEqual([]);
     expect(of({ github_reviewed: false, severity: "HIGH" })).toEqual([]);
-    expect(of(undefined)).toEqual([]);
+    expect(of()).toEqual([]);
   });
 
   test("another ecosystem's package in the same advisory is not taken", () => {
