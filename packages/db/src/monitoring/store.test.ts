@@ -319,6 +319,9 @@ test("a sender's token names its service until it runs out, and is stored by has
   expect(
     JSON.stringify(await db.select().from(telemetrySenderTokens)),
   ).not.toContain(token);
+  // Another process's new token takes no other away.
+  await issueTelemetrySenderToken(db, "werft-reconciler", 60_000);
+  expect(await telemetrySenderOf(db, token)).toBe("werft-slack");
 
   await db
     .update(telemetrySenderTokens)

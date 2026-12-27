@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { SENT_TEXT_FIELDS, sentFields } from "./sent-fields.ts";
+import { SENT_TEXT_FIELDS, sentError, sentFields } from "./sent-fields.ts";
 
 const SAID = "what the user wrote";
 
@@ -40,6 +40,19 @@ describe("[보안] a line's fields on their way out", () => {
       for (const name of names)
         expect([name, sentFields({ [name]: value })]).toEqual([name, {}]);
     expect(sentFields({ user_id: "someone", host: "a.example/b" })).toEqual({});
+  });
+
+  test("an error's names go only while they are names", () => {
+    const names = {
+      kind: SAID,
+      code: SAID,
+      category: SAID,
+      source: SAID,
+      source_code: SAID,
+    };
+    expect(
+      sentError({ ...names, message: SAID, causes: [names], stack: SAID }),
+    ).toEqual({ "error.type": "Error", "exception.type": "Error" });
   });
 
   test("a repository's name, a host and another service's ids go", () => {

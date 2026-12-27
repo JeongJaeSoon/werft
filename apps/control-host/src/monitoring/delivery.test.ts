@@ -193,6 +193,31 @@ describe("[보안] where an address typed in the console may lead", () => {
     expect(net.received).toEqual([]);
   });
 
+  test("a tool in the cloud is sent nothing over plain http or without its key, and nobody is without one that does not open", async () => {
+    const net = world();
+    const datadog = { destination: "datadog", site: "us5.datadoghq.com" };
+    const plain = {
+      destination: "grafana_cloud",
+      endpoint: "http://collector.corp:4318",
+      instance_id: "1",
+    };
+    const reasons = [];
+    for (const to of [
+      receiver(plain as MonitoringTarget, { credential }),
+      receiver(datadog as MonitoringTarget, { credential: null }),
+      receiver(custom("http://collector.corp:4318"), {
+        credential: "unreadable",
+      }),
+    ])
+      reasons.push(reasonOf(await net.deliverFrom()(to, "logs", BODY)));
+    expect(reasons).toEqual([
+      "https_required",
+      "credential_required",
+      "credential_unreadable",
+    ]);
+    expect(net.received).toEqual([]);
+  });
+
   test("a tool in the cloud whose name answers an internal address is sent nothing", async () => {
     const net = world();
     net.names.set("otlp.us5.datadoghq.com", [PRIVATE_ADDRESS]);
@@ -353,6 +378,8 @@ describe("the collector the environment names", () => {
       const net = world();
       net.own = ["db", "172.18.0.2", "otel-collector"];
       net.names.set(new URL(endpoint).hostname, addresses);
+      // One that would take what is sent to it.
+      net.names.set("elsewhere", [PUBLIC_ADDRESS]);
       const environment = env(endpoint);
       const carried = receiver(custom(endpoint), {
         environmentUrl: environment?.storedUrl ?? null,
@@ -460,6 +487,12 @@ describe("the collector the environment names", () => {
       BODY,
       "w1",
     );
+    // It is the traces' alone.
+    await deliver(
+      { ...carried, credential: { headers: { "X-Key": "stored" } } },
+      "logs",
+      BODY,
+    );
     expect(
       net.received.map(({ headers }) => [
         headers["x-scope-orgid"],
@@ -473,6 +506,7 @@ describe("the collector the environment names", () => {
       // Typed in the console, at the environment's own address.
       ["tenant-w1", undefined],
       [undefined, undefined],
+      [undefined, "stored"],
     ]);
   });
 });

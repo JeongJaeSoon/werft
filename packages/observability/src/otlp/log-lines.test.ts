@@ -58,7 +58,8 @@ describe("[보안] a worker's line on its way out", () => {
         event: "turn.failed",
         message: SAID,
         session_id: "s-1",
-        error,
+        // Another service's names are not the worker's to hand over.
+        error: { ...error, source: "one-word", source_code: "one-word" },
       }),
     ).toEqual({
       timestamp: AT,

@@ -67,7 +67,9 @@ test("[보안] the address stored and shown holds nothing the environment put in
     endpoint: "https://collector.example.com/in",
   });
   // Sent all the same, as before.
-  expect(collector.url).toContain(`token=${token}`);
+  expect(collector.url).toBe(
+    `https://collector.example.com/in/v1/traces?token=${token}`,
+  );
   expect(Object.keys(collector.headers).sort()).toEqual([
     "authorization",
     "x-key",

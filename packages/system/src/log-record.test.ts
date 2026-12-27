@@ -131,6 +131,10 @@ describe("an error in a log line", () => {
     expect(error.causes?.[0]).not.toHaveProperty("message");
     expect(JSON.stringify(error)).not.toContain(value);
     expect(withheldParams(failed.message)).toEndWith("[params withheld]");
+    // Held in another field, alone, in a list or by its text, it is shown the
+    // same.
+    const fields = { first: failed, all: [failed], text: failed.message };
+    expect(JSON.stringify(record({ fields }))).not.toContain(value);
   });
 
   test("a secret in a cause is masked as one in the message is", () => {

@@ -1331,6 +1331,10 @@ describe("log lines", () => {
       "service.name": "werft-scheduler",
       "service.instance.id": instance,
     });
+    await handler(postLines(line(), "own", { [INSTANCE_HEADER]: SAID }));
+    expect(lines[1]?.[1]).toMatchObject({
+      "service.instance.id": "werft-scheduler",
+    });
   });
 
   test("[보안] what a worker wrote goes out in no field or error of another process's line", async () => {

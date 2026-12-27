@@ -297,6 +297,19 @@ describe("connecting", () => {
     expect(await kept()).toEqual({ value });
   });
 
+  test("a kept key that no longer opens is asked for, and nothing is sent without it", async () => {
+    await api().connect({ target: CUSTOM, credential: newKey() });
+    asked();
+    const another = SecretKey.fromHex(randomBytes(32).toString("hex"), "test");
+    store = createPostgresMonitoringStore(db, () => another);
+    expect(await api().connect({ target: CUSTOM })).toEqual({
+      outcome: "refused",
+      field: "credential",
+      reason: "credential_unreadable",
+    });
+    expect(asked()).toEqual([]);
+  });
+
   test("an address of the internal network with the header left out has none, whatever another had", async () => {
     const { connect } = api();
     const value = newKey();
@@ -358,12 +371,23 @@ describe("connecting", () => {
 
   test("a request that cannot be one is 400, before anything is sent", async () => {
     const { ask } = api();
+    const statuses: number[] = [];
     for (const body of [
+      // It goes before the key in one header, parted by a colon.
+      {
+        target: { ...GRAFANA, instance_id: "1:2" },
+        signals: ["logs"],
+        credential: newKey(),
+      },
       { target: CUSTOM, signals: [] },
       { target: CUSTOM, signals: ["logs", "logs"] },
       { target: { ...CUSTOM, endpoint: "collector.corp" }, signals: ["logs"] },
       {
         target: { ...CUSTOM, endpoint: "http://u:p@collector.corp" },
+        signals: ["logs"],
+      },
+      {
+        target: { ...CUSTOM, endpoint: "http://collector.corp/?key=k" },
         signals: ["logs"],
       },
       {
@@ -373,7 +397,8 @@ describe("connecting", () => {
       },
       { target: CUSTOM, signals: ["logs"], credential: "two\nlines" },
     ])
-      expect((await ask("PUT", body)).status).toBe(400);
+      statuses.push((await ask("PUT", body)).status);
+    expect(statuses).toEqual(statuses.map(() => 400));
     expect(asked()).toEqual([]);
   });
 
