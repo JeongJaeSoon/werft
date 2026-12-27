@@ -75,6 +75,7 @@ const REFUSALS = {
   already_stopped: () => bindingError("REVISION_CONFLICT", "alreadyStopped"),
   external_shared: () => bindingError("BAD_REQUEST", "agentAccountExternal"),
   not_shared: () => bindingError("BAD_REQUEST", "notShared"),
+  sharing_unknown: () => bindingError("BAD_REQUEST", "sharedUseUnknown"),
   workspace_off: () => bindingError("BAD_REQUEST", "sharedUseOff"),
   outranked: OUTRANKED,
   actor_inactive: ACTOR_INACTIVE,
@@ -299,7 +300,8 @@ export function createSurfaceBindingService(deps: {
     // account is for the agent's own people, so it is turned on only where
     // Slack says no other organization shares the channel and no guest is
     // in it. What is turned on for a shared channel is turned on for the
-    // organizations Slack names now, which the save then reads.
+    // organizations Slack names now, which the save then reads: refused
+    // where it does not answer.
     const sharing =
       request.channel_id !== null &&
       (request.listen === "free" ||
@@ -331,6 +333,9 @@ export function createSurfaceBindingService(deps: {
             : "agentAccountGuestUnknown",
         );
       }
+    }
+    if ((request.shared_tools || request.shared_files) && sharing === null) {
+      throw REFUSALS.sharing_unknown();
     }
     const externalShared = sharing === "external";
     if (externalShared && request.listen === "free") {

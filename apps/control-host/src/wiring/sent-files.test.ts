@@ -98,7 +98,8 @@ async function sharedNow(shared: typeof slack.shared) {
 async function sharedBefore(files = false) {
   slack.shared = true;
   await client.exec(
-    `UPDATE surface_bindings SET external_shared = true, shared_files = ${files};
+    `UPDATE surface_bindings SET external_shared = true, shared_files = ${files},
+       shared_organizations = '{T0OTHER}';
      UPDATE workspaces SET settings = settings || '{"shared_channel_files": true}'`,
   );
 }
@@ -122,6 +123,7 @@ const answerOf = async (method: string, body: Record<string, unknown>) => {
           is_private: false,
           is_ext_shared: slack.shared === true,
           is_pending_ext_shared: slack.shared === "invited",
+          connected_team_ids: slack.shared === true ? ["T0OTHER"] : [],
         },
       });
     case "conversations.members":

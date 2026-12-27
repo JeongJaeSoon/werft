@@ -653,7 +653,7 @@ describe("a change of some settings", () => {
     });
   });
 
-  test("tools and files turn on only in a shared channel, and only those the workspace allows", async () => {
+  test("tools and files turn on only in a channel shared with organizations Slack named, and only those the workspace allows", async () => {
     const allow = (tools: boolean, files: boolean) =>
       client.query("UPDATE workspaces SET settings = $2 WHERE id = $1", [
         workspaceId,
@@ -666,6 +666,16 @@ describe("a change of some settings", () => {
     await allow(true, true);
     expect(await outcomes()).toEqual(["not_shared", "not_shared"]);
     await seat("mention", true);
+    const named = (organizations: string[] | null) =>
+      client.query(
+        "UPDATE surface_bindings SET shared_organizations = $2 WHERE agent_id = $1",
+        [agentId, organizations],
+      );
+    for (const nobody of [null, []]) {
+      await named(nobody);
+      expect(await outcomes()).toEqual(["sharing_unknown", "sharing_unknown"]);
+    }
+    await named(["T2"]);
     expect(await outcomes()).toEqual(["set", "set"]);
     await allow(true, false);
     expect(await outcomes()).toEqual(["set", "workspace_off"]);

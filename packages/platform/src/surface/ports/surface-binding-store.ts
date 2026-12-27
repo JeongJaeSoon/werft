@@ -198,9 +198,10 @@ export type SetSurfaceBindingResult =
   // The agent's account asked for where Slack last said another organization
   // shares the channel.
   | { outcome: "external_shared" }
-  // Tools or files asked for in a channel not shared, or while the workspace
-  // has them off.
+  // Tools or files asked for in a channel not shared, in one Slack did not
+  // say who shares, or while the workspace has them off.
   | { outcome: "not_shared" }
+  | { outcome: "sharing_unknown" }
   | { outcome: "workspace_off" }
   | { outcome: "actor_inactive" }
   | { outcome: "outranked" };
@@ -561,7 +562,8 @@ export interface SurfaceBindingStore {
    * `organizations` did not name before: connected tools and files are off
    * there again, the agent's routines that post there are paused, and the
    * threads of its sessions there are detached, with whoever asked for each
-   * open one told. `organizations` is left out where Slack was not asked.
+   * open one told. `organizations` is left out where Slack did not say who
+   * shares it, which is taken as one more organization.
    * What the binding holds then: this answer, or a newer one it kept; null
    * with no live binding.
    */

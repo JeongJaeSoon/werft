@@ -111,8 +111,9 @@ function gateway(
     ...(options.githubPackages === undefined
       ? {}
       : { githubPackages: { store: options.githubPackages } }),
-    connectedToolsRefusal: async ({ sessionId, attemptId }) => {
+    connectedToolsRefusal: async ({ sessionId, attemptId }, asks) => {
       expect([sessionId, attemptId]).toEqual([SESSION, ATTEMPT]);
+      expect(asks).toBe(started === "packages" ? "packages" : "repository");
       return options.toolsRefused ?? null;
     },
     options: {

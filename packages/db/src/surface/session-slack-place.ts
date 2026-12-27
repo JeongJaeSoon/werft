@@ -4,6 +4,7 @@ import {
   type SessionToolsPlace,
   type SharedChannelSwitches,
   sharedChannelRefusal,
+  sharingHeard,
 } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
@@ -375,15 +376,16 @@ function toolsIn(
   if (place === "internal") return "open";
   if (place !== "external") return place;
   const refused = sharedChannelRefusal("tools", {
-    sharing: "external",
+    sharing: sharingHeard(
+      { externalShared: true, heardAt: channel?.externalSharedAt ?? null },
+      now,
+    ),
     workspace,
     channel: { tools: channel?.sharedTools === true, files: false },
   });
-  if (refused !== null) {
-    return refused === "workspace_off" ? refused : "channel_off";
-  }
-  const heardAt = channel?.externalSharedAt?.getTime() ?? 0;
-  return now - heardAt > SLACK_CHANNEL_INTERNAL_FRESH_MS ? "stale" : "shared";
+  if (refused === null) return "shared";
+  if (refused === "unconfirmed") return "stale";
+  return refused === "workspace_off" ? refused : "channel_off";
 }
 
 type PlaceInput = {

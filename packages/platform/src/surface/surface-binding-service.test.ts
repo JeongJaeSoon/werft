@@ -320,6 +320,23 @@ describe("a change of some of a Slack channel's settings", () => {
     }
   });
 
+  test("neither is turned on while Slack does not say who shares it, and either is turned off", async () => {
+    for (const named of ["shared_tools", "shared_files"] as const) {
+      const { bindings, changes } = changing(null);
+      const save = (on: boolean) =>
+        bindings.patchSlackBinding(caller, AGENT, {
+          channel_id: "C0OPS",
+          [named]: on,
+        });
+      expect(
+        await save(true).catch((error: SessionServiceError) => error.details),
+      ).toEqual({ reason_code: "sharing_unknown" });
+      expect(changes).toEqual([]);
+      await save(false);
+      expect(changes).toHaveLength(1);
+    }
+  });
+
   test("it refuses what the whole save refuses, before the store", async () => {
     const shared = changing("external");
     const guest = changing("internal", "present");

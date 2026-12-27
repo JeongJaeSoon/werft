@@ -39,6 +39,7 @@ export const savedOver = {
   emergencyStoppedBy: surfaceBindings.emergencyStoppedBy,
   emergencyStopReason: surfaceBindings.emergencyStopReason,
   externalShared: surfaceBindings.externalShared,
+  sharedOrganizations: surfaceBindings.sharedOrganizations,
   sharedTools: surfaceBindings.sharedTools,
   sharedFiles: surfaceBindings.sharedFiles,
 };
@@ -144,13 +145,16 @@ export const agentAccountOn = () => sql<boolean>`(
  * channel has (a new row is set by no one). The agent account is never turned
  * on where Slack last said another organization shares the channel, and turning
  * it on is the one thing that ends a pause a guest caused. Connected tools and
- * files are turned on only there, and only as far as the workspace allows.
+ * files are turned on only there, for the organizations Slack named, and only
+ * as far as the workspace allows.
  */
 export async function switchesWrite(
   tx: Database,
   workspaceId: string,
   sent: Pick<SaveInput, "agentAccount" | "sharedTools" | "sharedFiles">,
-  current: { externalShared: boolean } | undefined,
+  current:
+    | { externalShared: boolean; sharedOrganizations: string[] | null }
+    | undefined,
 ): Promise<
   | {
       agentAccount?: boolean;
@@ -158,7 +162,13 @@ export async function switchesWrite(
       sharedTools?: boolean;
       sharedFiles?: boolean;
     }
-  | { outcome: "external_shared" | "not_shared" | "workspace_off" }
+  | {
+      outcome:
+        | "external_shared"
+        | "not_shared"
+        | "sharing_unknown"
+        | "workspace_off";
+    }
 > {
   const { agentAccount, sharedTools, sharedFiles } = sent;
   if (agentAccount && current?.externalShared === true) {
@@ -166,6 +176,9 @@ export async function switchesWrite(
   }
   if (sharedTools || sharedFiles) {
     if (!current?.externalShared) return { outcome: "not_shared" };
+    if (!current.sharedOrganizations?.length) {
+      return { outcome: "sharing_unknown" };
+    }
     const allowed = await workspaceSharedChannelUses(tx, workspaceId);
     if ((sharedTools && !allowed.tools) || (sharedFiles && !allowed.files)) {
       return { outcome: "workspace_off" };

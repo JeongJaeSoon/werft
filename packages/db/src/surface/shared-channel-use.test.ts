@@ -217,16 +217,21 @@ describe("another organization comes to share a channel", () => {
     await setBinding({ sharedTools: true, sharedFiles: true });
     await db
       .update(routines)
-      .set({ state: "on", pausedReason: null })
+      .set({ state: "on", pausedReason: null, resumedAt: new Date() })
       .where(eq(routines.agentId, world.agentId));
     await db
       .update(sessionLinks)
       .set({ revokedAt: null, closedAt: null, closedReason: null });
   };
+  const routineNow = async () => {
+    const [row] = await db.select({ id: routines.id }).from(routines);
+    if (row === undefined) throw new Error("no routine");
+    const store = createPostgresRoutineStore(db);
+    const routine = await store.find(world.workspaceId, row.id);
+    return { id: row.id, store, why: routine?.pausedReason ?? routine?.state };
+  };
   const state = async () => {
-    const [routine] = await db
-      .select({ state: routines.state, reason: routines.pausedReason })
-      .from(routines);
+    const { why } = await routineNow();
     const [link] = await db
       .select({ revokedAt: sessionLinks.revokedAt })
       .from(sessionLinks);
@@ -234,7 +239,7 @@ describe("another organization comes to share a channel", () => {
     return {
       tools,
       files,
-      routine: routine?.reason ?? routine?.state,
+      routine: why,
       detached: link?.revokedAt != null,
     };
   };
@@ -292,23 +297,67 @@ describe("another organization comes to share a channel", () => {
     expect((await state()).detached).toBe(true);
   });
 
-  test("one that leaves, or word of a share that names no organization, stops nothing", async () => {
+  test("one that leaves stops nothing", async () => {
     await hear(true, at(-500), ["T2", "T3"]);
     await inUse();
     await hear(true, at(-400), ["T2"]);
-    await hear(true, at(-300));
     expect(await state()).toEqual(GOES_ON);
     expect((await readBinding()).organizations).toEqual(["T2"]);
   });
 
-  test("a channel shared since before the organizations were kept goes on until one more joins", async () => {
+  test("word of a share that does not say who joined stops all of it, and whoever is named next counts as new", async () => {
+    await hear(true, at(-500), ["T2"]);
+    await inUse();
+    await hear(true, at(-400));
+    expect(await state()).toEqual(STOPPED);
+    expect((await readBinding()).organizations).toEqual([]);
+
+    await inUse();
+    await hear(true, at(-300), ["T2"]);
+    expect(await state()).toEqual(STOPPED);
+
+    // An answer that names nobody any more says as little.
+    await inUse();
+    await hear(true, at(-200), []);
+    expect(await state()).toEqual(STOPPED);
+    await inUse();
+    await hear(true, at(-100), []);
+    expect(await state()).toEqual(GOES_ON);
+  });
+
+  test("a channel shared since before the organizations were kept goes on until one more joins, with tools and files off", async () => {
     await setBinding({ externalShared: true, sharedOrganizations: null });
     await inUse();
     await hear(true, at(-500), ["T2"]);
-    expect(await state()).toEqual(GOES_ON);
+    expect(await state()).toEqual({ ...GOES_ON, tools: false, files: false });
     expect((await readBinding()).since).toBeNull();
+    await inUse();
     await hear(true, at(-400), ["T2", "T3"]);
     expect(await state()).toEqual(STOPPED);
+  });
+
+  test("such a channel stops too on word of a share that does not say who joined", async () => {
+    await setBinding({ externalShared: true, sharedOrganizations: null });
+    await inUse();
+    await hear(true, at(-500));
+    expect(await state()).toEqual(STOPPED);
+  });
+
+  test("a routine it stopped is stored with a reason the release before reads, and is told as the share's until it is turned on", async () => {
+    await inUse();
+    await hear(true, at(-500), ["T2"]);
+    const { id, store } = await routineNow();
+    const stored = async () => {
+      const [row] = await db
+        .select({ reason: routines.pausedReason })
+        .from(routines);
+      return [row?.reason, (await routineNow()).why];
+    };
+    expect(await stored()).toEqual(["person", "channel_shared"]);
+    await store.resume(id, Date.now() + 86_400_000, true);
+    expect(await stored()).toEqual([null, "on"]);
+    await store.pause(id, "person");
+    expect(await stored()).toEqual(["person", "person"]);
   });
 
   test("a share that ended turns tools and files off, so the next finds neither on", async () => {

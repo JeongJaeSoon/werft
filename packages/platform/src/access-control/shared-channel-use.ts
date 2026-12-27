@@ -33,8 +33,10 @@ export type SharedChannelUse = keyof typeof SWITCH_OF;
 /**
  * Whether sharing with another organization keeps an agent from `use` in a
  * channel: null when it does not, and the person's and the agent's own
- * permissions decide as anywhere. A channel Slack did not tell about
- * (`sharing` null) is taken as shared. The one place that decides it.
+ * permissions decide as anywhere. A channel whose sharing is not known now
+ * (`sharing` null: neither `sharingHeard` nor Slack tells) is taken as shared,
+ * and what was turned on for who shared it is `unconfirmed`. The one place
+ * that decides it.
  */
 export function sharedChannelRefusal(
   use: SharedChannelUse,
@@ -43,12 +45,14 @@ export function sharedChannelRefusal(
     workspace: SharedChannelSwitches;
     channel: ChannelSwitches;
   },
-): "never" | "workspace_off" | "channel_off" | null {
+): "never" | "workspace_off" | "channel_off" | "unconfirmed" | null {
   if (channel.sharing === "internal") return null;
   const needed = SWITCH_OF[use];
   if (needed === null) return "never";
   if (!channel.workspace.calls || !channel.workspace[needed]) {
     return "workspace_off";
   }
-  return needed === "calls" || channel.channel[needed] ? null : "channel_off";
+  if (needed === "calls") return null;
+  if (!channel.channel[needed]) return "channel_off";
+  return channel.sharing === null ? "unconfirmed" : null;
 }

@@ -386,7 +386,11 @@ export interface RoutineStore {
   /** The session a run would join; null when there is none. */
   joinedSession(sessionId: string): Promise<RoutineJoinedSession | null>;
   /** `on` to `paused`. */
-  pause(routineId: string, reason: RoutinePausedReason): Promise<RoutineRecord>;
+  /** Never `channel_shared`: recording a share pauses its channel's routines. */
+  pause(
+    routineId: string,
+    reason: Exclude<RoutinePausedReason, "channel_shared">,
+  ): Promise<RoutineRecord>;
   /**
    * `paused` to `on` from `nextRunAt`, with no misses in a row. The maker
    * counts as asked for only when `makerChecked`; otherwise the flag stays.

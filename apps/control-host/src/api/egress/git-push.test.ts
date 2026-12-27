@@ -1589,6 +1589,11 @@ describe("a session's own git push", () => {
         { toolsRefused: "shared_tools_channel_off" },
         "shared with another organization",
       ],
+      [
+        "it has them off and the session's folder is being brought back, before any turn",
+        { toolsRefused: "shared_tools_channel_off", state: { turnId: null } },
+        "shared with another organization",
+      ],
       ["a look-around run asks", { state: { readsOnly: true } }, "only reads"],
       ["no turn runs", { state: { turnId: null } }, "only while a turn runs"],
       ["nobody stands behind it", { state: { actor: null } }, "does not reach"],

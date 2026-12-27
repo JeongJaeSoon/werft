@@ -17,7 +17,7 @@ test("each place that decides on a channel's stored sharing alone is one of thes
   );
   expect(Object.fromEntries(deciding)).toEqual({
     // Reads the word for the decision, or for the settings themselves.
-    "packages/platform/src/surface/channel-sharing-now.ts": 1,
+    "packages/platform/src/surface/channel-sharing-now.ts": 2,
     "packages/adapters/chat/slack/src/slack-decision.ts": 1,
     "packages/adapters/chat/slack/src/slack-session-place.ts": 1,
     "packages/db/src/surface/shared-channel-sql.ts": 2,

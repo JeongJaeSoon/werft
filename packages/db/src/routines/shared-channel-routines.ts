@@ -1,10 +1,30 @@
+import type { RoutinePausedReason } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
+import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import type { StoredPausedReason } from "./schema.ts";
 
 // Routines that post in a channel stop when another organization comes to
 // share it: an admin of the agent reads what each says there, and turns on
 // the ones they want.
+
+/** Why a routine is paused, as it is stored (`ROUTINE_PAUSED_REASON_VALUES`). */
+export type StoredPause = {
+  paused_reason: StoredPausedReason | null;
+  channel_shared_at: Date | string | null;
+  resumed_at: Date | string | null;
+};
+
+/** Why it is, as it is told: a share since it was last turned on, or as stored. */
+export function pausedReasonOf(row: StoredPause): RoutinePausedReason | null {
+  const { paused_reason: stored, channel_shared_at: shared } = row;
+  return stored === "person" &&
+    shared !== null &&
+    new Date(shared) > new Date(row.resumed_at ?? 0)
+    ? "channel_shared"
+    : stored;
+}
 
 type Channel = { agentId: string; channelId: string };
 
@@ -21,14 +41,15 @@ export async function lockRoutinesOfChannel(
   );
 }
 
-/** Stops them; answers how many. */
+/** Stops them (`ROUTINE_PAUSED_REASON_VALUES`); answers how many. */
 export async function pauseRoutinesOfChannel(
   tx: Database,
   channel: Channel,
 ): Promise<number> {
   return rowsOf(
     await tx.execute(sql`
-      UPDATE routines SET state = 'paused', paused_reason = 'channel_shared'
+      UPDATE routines SET state = 'paused', paused_reason = 'person',
+        channel_shared_at = ${DB_NOW}
       WHERE ${onIn(channel)} RETURNING id`),
   ).length;
 }

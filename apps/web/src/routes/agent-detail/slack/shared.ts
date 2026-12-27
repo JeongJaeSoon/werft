@@ -117,6 +117,8 @@ export function slackReason(error: unknown, t: Translate): string | undefined {
     if (reason === "external_shared_channel")
       return t("agentSlack.listen.sharedOnly");
     if (reason === "channel_not_shared") return t("sharedChannels.notShared");
+    if (reason === "sharing_unknown")
+      return t("slack.agentAccount.sharingUnknown");
     if (reason === "workspace_off") return t("sharedChannels.workspaceOff");
   }
   if (

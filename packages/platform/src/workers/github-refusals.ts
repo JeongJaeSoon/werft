@@ -23,16 +23,16 @@ export function githubRefused(
  * Why the attempt may not clone, fetch or read GitHub's packages for the
  * channel its session is in; null when it may.
  */
-export type ConnectedToolsRefusal = (attempt: {
-  sessionId: string;
-  attemptId: string;
-}) => Promise<SharedToolsRefusal | null>;
+export type ConnectedToolsRefusal = (
+  attempt: { sessionId: string; attemptId: string },
+  asks: "repository" | "packages",
+) => Promise<SharedToolsRefusal | null>;
 
 /** Refuses GitHub's credential where the session's channel keeps it off. */
 export async function requireConnectedTools(
   refusalOf: ConnectedToolsRefusal | undefined,
-  attempt: Parameters<ConnectedToolsRefusal>[0],
+  ...asked: Parameters<ConnectedToolsRefusal>
 ): Promise<void> {
-  const refused = (await refusalOf?.(attempt)) ?? null;
+  const refused = (await refusalOf?.(...asked)) ?? null;
   if (refused !== null) githubRefused(refused, SHARED_TOOLS_HINTS[refused]);
 }

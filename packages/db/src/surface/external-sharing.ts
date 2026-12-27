@@ -25,18 +25,22 @@ type Heard = {
 };
 
 /**
- * Whether a channel heard shared now is one more organization's than before:
- * it was not shared, or Slack names one it did not. A channel whose
- * organizations were never named is not known to have changed.
+ * Whether a channel heard shared now is taken as one more organization's than
+ * before: it was not shared, Slack names one it did not, or who shares it is
+ * not told (`organizations` undefined, or none where some were named). Where
+ * they were never named at all, the first names are of those who were there.
  */
-const newlyShared = (
+function newlyShared(
   before: Heard,
   organizations: readonly string[] | undefined,
-) =>
-  !before.shared ||
-  (before.organizations !== null &&
-    organizations !== undefined &&
-    organizations.some((named) => !before.organizations?.includes(named)));
+): boolean {
+  if (!before.shared || organizations === undefined) return true;
+  const named = before.organizations;
+  if (named === null) return false;
+  return organizations.length === 0
+    ? named.length > 0
+    : organizations.some((one) => !named.includes(one));
+}
 
 /** What was heard of who shares a channel, on its live Slack binding. */
 export function externalSharingRecords(db: Database): SurfaceExternalShares {
@@ -81,13 +85,13 @@ export function externalSharingRecords(db: Database): SurfaceExternalShares {
           .set({
             externalShared: shared,
             externalSharedAt: at,
-            ...(organizations === undefined
-              ? {}
-              : { sharedOrganizations: [...organizations] }),
+            // None while who shares it is not told, so whoever is named next
+            // counts as new.
+            sharedOrganizations: [...(organizations ?? [])],
             // This database's clock, as turns and waits are dated by.
             ...(begins ? { sharedSince: DB_NOW } : {}),
-            // Turned on for the organizations there were, never for another.
-            ...(begins || !shared
+            // Turned on for the organizations named then, never for another.
+            ...(begins || !shared || before.organizations === null
               ? { sharedTools: false, sharedFiles: false }
               : {}),
           })

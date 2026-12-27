@@ -120,11 +120,35 @@ describe("whether sharing keeps an agent from something in a channel", () => {
   test("one last heard shared stays so while Slack does not answer", async () => {
     const { ask } = setup({
       said: null,
+      channel: NONE,
       heard: {
         externalShared: true,
         ageMs: SLACK_CHANNEL_INTERNAL_FRESH_MS + 1,
       },
     });
     expect(await ask("recall")).toBe("external");
+    expect(await ask("tools")).toBe("external");
+  });
+
+  test("tools and files that are on go on for five minutes after Slack said who shares the channel, and no longer until it says so again", async () => {
+    const answers = async (
+      ageMs: number,
+      said: SlackChannelSharing | null = null,
+    ) => {
+      const { ask } = setup({ said, heard: { externalShared: true, ageMs } });
+      return [await ask("tools"), await ask("files"), await ask("call")];
+    };
+    const minute = 60_000;
+    expect(await answers(minute)).toEqual(Array(3).fill("internal"));
+    expect(await answers(60 * minute)).toEqual([null, null, "internal"]);
+    expect(await answers(60 * minute, "external")).toEqual(
+      Array(3).fill("internal"),
+    );
+  });
+
+  test("what is on for a channel never heard of is not known", async () => {
+    const { ask } = setup({ said: null });
+    expect(await ask("tools")).toBeNull();
+    expect(await ask("files")).toBeNull();
   });
 });

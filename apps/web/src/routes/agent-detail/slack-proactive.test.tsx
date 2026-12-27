@@ -900,32 +900,41 @@ describe("A channel shared with another organization", () => {
     ).toBe("/settings/workspace/integrations/slack#slack-shared");
   });
 
-  test("a switch the workspace turned off meanwhile stays off and says why", async () => {
-    renderAt(
-      DETAIL,
-      allowing(
-        [true, true, true],
-        routes({
-          items: () => [shared()],
-          extra: {
-            [`PATCH ${PATH}/slack-bindings`]: () =>
-              apiError(400, "BAD_REQUEST", "internal message", false, {
-                reason_code: "workspace_off",
-              }),
-          },
-        }),
-      ),
-    );
-    const user = await setupUser();
-    const settings = await openSettings(user, "C5");
-    const files = within(settings).getByRole("switch", FILES);
-    await user.click(files);
-    const alert = await within(settings).findByRole("alert");
-    expect(alert.textContent).toBe(LOCKED);
-    expect(files.getAttribute("aria-checked")).toBe("false");
-    expect(files.getAttribute("aria-invalid")).toBe("true");
-    expect(files.getAttribute("aria-describedby")).toContain(alert.id);
-  });
+  test.each([
+    ["workspace_off", LOCKED],
+    [
+      "sharing_unknown",
+      "Slack이 이 채널의 외부 공유 여부를 알려주지 않아 켜지 않았습니다. 잠시 뒤 다시 시도하세요.",
+    ],
+  ])(
+    "a switch refused as %s stays off and says why",
+    async (reason_code, why) => {
+      renderAt(
+        DETAIL,
+        allowing(
+          [true, true, true],
+          routes({
+            items: () => [shared()],
+            extra: {
+              [`PATCH ${PATH}/slack-bindings`]: () =>
+                apiError(400, "BAD_REQUEST", "internal message", false, {
+                  reason_code,
+                }),
+            },
+          }),
+        ),
+      );
+      const user = await setupUser();
+      const settings = await openSettings(user, "C5");
+      const files = within(settings).getByRole("switch", FILES);
+      await user.click(files);
+      const alert = await within(settings).findByRole("alert");
+      expect(alert.textContent).toBe(why);
+      expect(files.getAttribute("aria-checked")).toBe("false");
+      expect(files.getAttribute("aria-invalid")).toBe("true");
+      expect(files.getAttribute("aria-describedby")).toContain(alert.id);
+    },
+  );
 
   test("turned back on after hearing nothing, it hears mentions", async () => {
     const { api } = renderAt(

@@ -2082,7 +2082,8 @@ export function createWorkerGateway(
             "GitHub Packages are not served here",
           );
         }
-        await requireConnectedTools(deps.connectedToolsRefusal, result);
+        const refusalOf = deps.connectedToolsRefusal;
+        await requireConnectedTools(refusalOf, result, "packages");
         const decision = await decideGitHubPackages({
           sessionId: result.sessionId,
           attemptId: result.attemptId,
@@ -2253,7 +2254,8 @@ export function createWorkerGateway(
           ),
         );
       }
-      await requireConnectedTools(deps.connectedToolsRefusal, result);
+      const refusalOf = deps.connectedToolsRefusal;
+      await requireConnectedTools(refusalOf, result, "repository");
       // A session started without a repository reaches only the ones it
       // attached.
       if (result.repository === null) {
