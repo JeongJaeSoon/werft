@@ -92,7 +92,16 @@ export const workspacePermissionsSchema = permissionPolicySnapshotSchema.extend(
         primary_owner: z.literal(true).optional(),
       }),
     ),
-    teams: z.array(z.strictObject({ id: teamIdSchema, name: z.string() })),
+    teams: z.array(
+      z.strictObject({
+        id: teamIdSchema,
+        name: z.string(),
+        member_ids: z.array(userIdSchema).optional().meta({
+          description:
+            "The active people in the team now: whom an assignment to it reaches. Absent from a server older than the field.",
+        }),
+      }),
+    ),
     /**
      * Deactivated members and archived teams the saved policy still names.
      * Their assignments apply again once they are active.

@@ -20,7 +20,7 @@ function managersOf(
 ): (string | null)[] {
   const named = [
     ...managing_team.manager_names,
-    ...managers.map((user) => user.display_name ?? user.email),
+    ...managers.map((user) => user.display_name ?? user.email ?? null),
     ...additional_teams.flatMap((team) => team.manager_names),
   ];
   return [...new Set(named)];

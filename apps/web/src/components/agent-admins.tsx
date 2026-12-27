@@ -265,7 +265,7 @@ function AdminList({
             member.disabled_at === null && !userIds.has(member.user_id),
         ) ?? [])
     : [...mates.values()].filter((member) =>
-        `${member.display_name ?? ""} ${member.email}`
+        `${member.display_name ?? ""} ${member.email ?? ""}`
           .toLowerCase()
           .includes(q?.toLowerCase() ?? ""),
       );
@@ -277,8 +277,8 @@ function AdminList({
   const options = [
     ...people.map((member) => ({
       value: `users:${member.user_id}`,
-      label: member.display_name ?? member.email,
-      description: member.email,
+      label: member.display_name ?? member.email ?? t("agentAdmins.unnamed"),
+      ...(member.email && { description: member.email }),
     })),
     ...groups.map((row) => ({
       value: `teams:${row.id}`,
@@ -371,11 +371,11 @@ function AdminList({
       remove: undefined,
     })),
     ...named.map((user) => {
-      const name = user.display_name ?? user.email;
+      const name = user.display_name ?? user.email ?? t("agentAdmins.unnamed");
       return {
         key: `u:${user.user_id}`,
         name,
-        detail: user.display_name === null ? null : user.email,
+        detail: user.display_name === null ? null : (user.email ?? null),
         how: t("agentAdmins.direct"),
         remove: removeButton("users", user.user_id, name),
       };

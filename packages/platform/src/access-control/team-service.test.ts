@@ -234,7 +234,7 @@ function recordingStore() {
     },
     async get(_workspaceId, teamId) {
       calls.push(`get:${teamId}`);
-      return { ...TEAM_ROW, members: PEOPLE };
+      return { ...TEAM_ROW, members: PEOPLE, hasAssignment: true };
     },
     async listJoined(workspaceId, userId, query) {
       calls.push(`joined:${workspaceId}:${userId}:${JSON.stringify(query)}`);
@@ -501,7 +501,7 @@ describe("agent.managers.manage by role", () => {
       authorization: createAuthorizationPolicy({ agents }),
       store,
     });
-    return { service, changed };
+    return { service, changed, store };
   }
 
   for (const who of ["admin"] as const) {
@@ -586,6 +586,46 @@ describe("agent.managers.manage by role", () => {
     expect(changed).toEqual([]);
   });
 
+  test("the emails of an agent's managers are an owner's to read, whatever is asked", async () => {
+    const admins = {
+      ...NO_ADMINS,
+      users: [
+        {
+          userId: USERS.agent_admin,
+          email: "named@example.com",
+          displayName: null,
+          createdBy: null,
+          createdAt: new Date("2026-10-11T00:00:00Z"),
+        },
+      ],
+    };
+    const { store } = agentAdmins();
+    const changed = async () => ({ outcome: "added" as const, admins });
+    const service = createAgentAdminService({
+      authorization: createAuthorizationPolicy({ agents }),
+      store: {
+        ...store,
+        list: async () => admins,
+        add: changed,
+        remove: changed,
+      },
+    });
+    for (const [who, email] of [
+      ["admin", "named@example.com"],
+      ["agent_admin", undefined],
+      ["team_manager", undefined],
+    ] as const) {
+      for (const read of [
+        service.listAgentManagers(caller(who), AGENT),
+        service.addAgentManager(caller(who), AGENT, USERS.member),
+        service.removeAgentManager(caller(who), AGENT, USERS.member),
+      ]) {
+        const { managers } = await read;
+        expect(managers.map((one) => one.email)).toEqual([email]);
+      }
+    }
+  });
+
   test("only a person lists the agents they administer", async () => {
     const { service } = agentAdmins();
     expect(await service.listAssignedAgents(caller("member"))).toEqual({
@@ -595,6 +635,27 @@ describe("agent.managers.manage by role", () => {
       await refusal(service.listAssignedAgents(keyCaller())),
     ).toMatchObject({ code: "FORBIDDEN" });
   });
+});
+
+test("a team manager refused for the team's assignment is told why and whom to ask", async () => {
+  const { store } = recordingStore();
+  const refused = async () => ({ outcome: "team_has_assignment" as const });
+  const teams = createTeamService({
+    authorization: createAuthorizationPolicy({ agents, identity: keys }),
+    store: { ...store, addMember: refused, removeMember: refused },
+  });
+  const who = caller("team_manager");
+  for (const call of [
+    () => teams.addTeamMember(who, TEAM, { user_id: USERS.member }),
+    () => teams.removeTeamMember(who, TEAM, USERS.member),
+  ]) {
+    const error = await call().catch((thrown) => thrown);
+    expect(error).toMatchObject({
+      code: "FORBIDDEN",
+      details: { reason_code: "team_has_assignment" },
+    });
+    expect(error.message).toContain("ask an owner");
+  }
 });
 
 describe("every member reads the teams (item 2014)", () => {
@@ -608,7 +669,6 @@ describe("every member reads the teams (item 2014)", () => {
     revision: 1,
     managing_slack_channel_id: null,
   };
-  // What main answered an admin and the team's own members, byte for byte.
   const PHOTO_URL = `/v1/members/${USERS.team_member}/photo?v=a1`;
   const WHOLE = {
     ...TEAM_VIEW,
@@ -634,6 +694,10 @@ describe("every member reads the teams (item 2014)", () => {
       },
     ],
   };
+  const IN_TEAM = {
+    ...WHOLE,
+    members: WHOLE.members.map(({ email: _, ...member }) => member),
+  };
   const PUBLIC = {
     ...TEAM_VIEW,
     members: [
@@ -646,18 +710,22 @@ describe("every member reads the teams (item 2014)", () => {
     ],
   };
 
-  test("an admin and the team's own member read the whole team as before", async () => {
-    const actions: Record<"admin" | "team_member", AuthorizationAction[]> = {
-      admin: ["team.members.manage", "team.channel.manage"],
-      // The first of the team's people here, its manager.
-      team_member: ["team.members.manage", "team.channel.manage"],
-    };
-    for (const who of ["admin", "team_member"] as const) {
+  test("an owner reads the whole team, and its own people all but the emails", async () => {
+    const actions: AuthorizationAction[] = [
+      "team.members.manage",
+      "team.channel.manage",
+    ];
+    // `team_member` is the first of the team's people here, its manager.
+    for (const [who, view] of [
+      ["admin", WHOLE],
+      ["team_member", IN_TEAM],
+    ] as const) {
       const s = services();
-      expect(await s.teams.getTeam(caller(who), TEAM)).toEqual({
-        ...WHOLE,
-        actions: actions[who],
-      });
+      const read = await s.teams.getTeam(caller(who), TEAM);
+      expect(read).toEqual({ ...view, actions, has_assignment: true });
+      expect(JSON.stringify(read).includes("@example.com")).toBe(
+        who === "admin",
+      );
       expect(s.calls).toEqual([`get:${TEAM}`]);
     }
   });
@@ -736,6 +804,7 @@ describe("every member reads the teams (item 2014)", () => {
           ...TEAM_ROW,
           id: teamId,
           members: PEOPLE,
+          hasAssignment: true,
         }),
         isMember: async (_workspaceId, teamId, userId) =>
           userId === USERS.member && teamId !== THIRD,
@@ -747,11 +816,11 @@ describe("every member reads the teams (item 2014)", () => {
     ).toEqual([TEAM, SECOND, THIRD]);
     // The rows of this store do not name them, and `actions` reads the rows.
     expect(await teams.getTeam(person, TEAM)).toEqual({
-      ...WHOLE,
+      ...IN_TEAM,
       actions: [],
     });
     expect(await teams.getTeam(person, SECOND)).toEqual({
-      ...WHOLE,
+      ...IN_TEAM,
       actions: [],
       id: SECOND,
     });

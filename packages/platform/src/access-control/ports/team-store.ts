@@ -38,7 +38,11 @@ export type TeamMember = {
   disabledAt: Date | null;
 };
 
-export type TeamDetail = Team & { members: TeamMember[] };
+export type TeamDetail = Team & {
+  members: TeamMember[];
+  /** The permissions name the team: only an owner adds or removes its people. */
+  hasAssignment: boolean;
+};
 
 /**
  * Who is changing a team. Each write re-reads, under a share lock, that this
@@ -87,6 +91,8 @@ export type DeleteTeamResult =
  * `unchanged`: already in (add) or already out (remove); no receipt.
  * `member_disabled`: the person's membership or account is off, so a remove
  * or a role change on them is refused and nothing is written.
+ * `team_has_assignment`: the team has a role or a permission assigned and the
+ * actor is no owner; add and remove alone answer it.
  */
 export type TeamMembershipResult =
   | { outcome: "added" | "removed" | "changed" | "unchanged"; team: Team }
@@ -97,7 +103,8 @@ export type TeamMembershipResult =
         | "not_member"
         | "actor_inactive"
         | "last_team_manager"
-        | "member_disabled";
+        | "member_disabled"
+        | "team_has_assignment";
     };
 
 export interface TeamStore {

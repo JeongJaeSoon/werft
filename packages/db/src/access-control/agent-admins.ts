@@ -41,6 +41,7 @@ import {
   type TeamKind,
   withoutManager,
 } from "./relations.ts";
+import { shownName } from "./user-names.ts";
 
 /**
  * Whether `teamId` may become an agent's managing team for this actor: any live
@@ -114,7 +115,7 @@ async function listAdmins(
     .select({
       userId: agentAdmins.userId,
       email: users.email,
-      displayName: users.displayName,
+      displayName: shownName(users),
       createdBy: agentAdmins.createdBy,
       createdAt: agentAdmins.createdAt,
     })
@@ -157,7 +158,7 @@ async function listAdmins(
     .select({
       teamId: memberTeamMembers.teamId,
       role: memberTeamMembers.role,
-      name: users.displayName,
+      name: shownName(users),
     })
     .from(memberTeamMembers)
     .innerJoin(users, eq(users.id, memberTeamMembers.userId))

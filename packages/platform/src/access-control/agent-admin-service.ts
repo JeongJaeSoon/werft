@@ -16,7 +16,11 @@ import type {
   AgentAdminSubject,
   AgentAdmins,
 } from "./ports/agent-admin-store.ts";
-import { actionsOf, requirePermitted } from "./require-permitted.ts";
+import {
+  actionsOf,
+  requirePermitted,
+  wouldAllow,
+} from "./require-permitted.ts";
 import {
   AGENT_HAS_MANAGER,
   LAST_AGENT_MANAGER,
@@ -75,11 +79,11 @@ export function accepted<R extends { outcome: string }>(
 // it has. An owner or one of the agent's managers names them
 // (`agent.managers.manage`).
 
-function managersView(admins: AgentAdmins): AgentManagersView {
+function managersView(admins: AgentAdmins, emails: boolean): AgentManagersView {
   return {
     managers: admins.users.map((user) => ({
       user_id: user.userId,
-      email: user.email,
+      ...(emails && { email: user.email }),
       display_name: user.displayName,
       created_by: user.createdBy,
       created_at: user.createdAt.toISOString(),
@@ -131,6 +135,13 @@ export function createAgentAdminService(deps: {
 
   const onOwnerless = (caller: Caller) =>
     requirePermitted(authorization, caller, "agent.without_manager.assign", {
+      kind: "workspace",
+      id: caller.ownerId,
+    });
+
+  // Emails are for those who read the member list.
+  const readsEmails = (caller: Caller) =>
+    wouldAllow(authorization, caller, "member.manage", {
       kind: "workspace",
       id: caller.ownerId,
     });
@@ -192,7 +203,7 @@ export function createAgentAdminService(deps: {
   ): Promise<AgentManagersChangeResponse> {
     const subject = { kind: "user", id: userId } as const;
     const { admins, receipt_id } = await change(caller, agentId, subject, add);
-    return { ...managersView(admins), receipt_id };
+    return { ...managersView(admins, await readsEmails(caller)), receipt_id };
   }
 
   async function changeTeam(
@@ -222,7 +233,10 @@ export function createAgentAdminService(deps: {
   return {
     /** The people named to the agent, and only they. */
     listAgentManagers: async (caller: Caller, agentId: string) =>
-      managersView(await readAdmins(caller, agentId)),
+      managersView(
+        await readAdmins(caller, agentId),
+        await readsEmails(caller),
+      ),
 
     /** The agent's managing team and the teams added to it. */
     listAgentAdditionalTeams: async (caller: Caller, agentId: string) =>

@@ -116,6 +116,21 @@ async function latest(
   };
 }
 
+/**
+ * Whether the policy names the team in an assignment. A write that depends on
+ * a "no" holds the team's row for update, which `replace` below waits for.
+ */
+export async function teamHasAssignment(
+  db: Database,
+  workspaceId: string,
+  teamId: string,
+): Promise<boolean> {
+  const { current } = await latest(db, workspaceId);
+  return current.policy.assignments.some(
+    ({ target }) => target.kind === "team" && target.id === teamId,
+  );
+}
+
 function liveTeams(workspaceId: string) {
   return and(
     eq(memberTeams.workspaceId, workspaceId),
@@ -203,7 +218,30 @@ export function createPostgresPermissionStore(db: Database): PermissionStore {
         .orderBy(asc(users.displayName), asc(users.id));
       const people = everyone.filter((person) => person.live);
       const teams = await db
-        .select({ id: memberTeams.id, name: memberTeams.name })
+        .select({
+          id: memberTeams.id,
+          name: memberTeams.name,
+          member_ids: sql<string[]>`array(${db
+            .select({ id: memberTeamMembers.userId })
+            .from(memberTeamMembers)
+            .innerJoin(users, eq(users.id, memberTeamMembers.userId))
+            .innerJoin(
+              memberships,
+              and(
+                eq(memberships.workspaceId, memberTeamMembers.workspaceId),
+                eq(memberships.userId, memberTeamMembers.userId),
+              ),
+            )
+            .where(
+              and(
+                eq(memberTeamMembers.teamId, memberTeams.id),
+                isNull(memberTeamMembers.removedAt),
+                isNull(memberships.disabledAt),
+                isNull(users.disabledAt),
+              ),
+            )
+            .orderBy(asc(users.displayName), asc(users.id))})`,
+        })
         .from(memberTeams)
         .where(liveTeams(workspaceId))
         .orderBy(asc(memberTeams.name), asc(memberTeams.id));
@@ -282,6 +320,7 @@ export function createPostgresPermissionStore(db: Database): PermissionStore {
           workspaceId,
           "no key update",
         );
+        // Also waits out a team manager changing the people of a team it names.
         const live = await tx
           .select({ id: memberTeams.id })
           .from(memberTeams)

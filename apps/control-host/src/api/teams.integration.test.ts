@@ -285,11 +285,15 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
       { id: teamId, name: "research admins", role: "manager" },
     ]);
     expect(await myTeams(admin)).toEqual([]);
-    // The member reads their own team whole, read only; any other team by
-    // its public view.
+    // The member reads their own team whole but for the emails, which are an
+    // owner's; any other team by its public view.
     const own = await send("GET", `/v1/teams/${teamId}`, member);
     expect(own.status).toBe(200);
-    expect(teamDetailSchema.parse(await own.json())).toEqual(detail);
+    expect(detail.members.every((one) => one.email)).toBe(true);
+    expect(detail.has_assignment).toBe(false);
+    expect(teamDetailSchema.parse(await own.json()).members).toEqual(
+      detail.members.map(({ email: _, ...one }) => one),
+    );
     const elsewhere = await send("POST", "/v1/teams", owner, {
       name: "elsewhere",
     });

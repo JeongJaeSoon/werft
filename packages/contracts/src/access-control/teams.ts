@@ -61,7 +61,10 @@ export const teamViewSchema = z
 export const teamMemberViewSchema = z
   .object({
     user_id: userIdSchema,
-    email: z.string(),
+    email: z.string().optional().meta({
+      description:
+        "Only for those who read the member list (`member.manage`); absent for anyone else.",
+    }),
     display_name: z.string().nullable(),
     photo_url: photoUrlSchema,
     role: teamMemberRoleSchema,
@@ -80,6 +83,10 @@ const teamActionsSchema = heldActionsSchema.optional().meta({
 export const teamDetailSchema = teamViewSchema
   .extend({
     actions: teamActionsSchema,
+    has_assignment: z.boolean().optional().meta({
+      description:
+        "Whether the workspace's permissions give this team a role or a permission of its own. Only a workspace owner then adds or removes its people. Told to those who hold `team.members.manage`.",
+    }),
     members: z.array(teamMemberViewSchema),
   })
   .strict();
@@ -141,6 +148,9 @@ export const teamChangeResponseSchema = z
 export const deleteTeamResponseSchema = z
   .object({ receipt_id: receiptIdSchema })
   .strict();
+
+/** `reason_code` of the 403 to a team manager who adds or removes someone there. */
+export const TEAM_HAS_ASSIGNMENT = "team_has_assignment";
 
 export const TEAM_SEARCH_MAX_CHARS = 200;
 export const listTeamsQuerySchema = paginationQuerySchema.extend({
@@ -216,7 +226,10 @@ export const agentManagersViewSchema = z
         z
           .object({
             user_id: userIdSchema,
-            email: z.string(),
+            email: z.string().optional().meta({
+              description:
+                "Only for those who read the member list (`member.manage`); absent for anyone else.",
+            }),
             display_name: z.string().nullable(),
             created_by: userIdSchema.nullable(),
             created_at: timestampSchema,

@@ -21,6 +21,7 @@ import {
   agentsHeldBy,
   insideAgent,
   sessionVisibleTo,
+  shownName,
   turnPlacesWithoutChannels,
 } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
@@ -182,12 +183,11 @@ export async function agentSummaries(
       : []),
   ];
 
-  const managers = new Map<string, string[]>();
+  const managers = new Map<string, (string | null)[]>();
   for (const row of await db
     .select({
       agentId: agentAdmins.agentId,
-      email: users.email,
-      displayName: users.displayName,
+      name: shownName(users),
     })
     .from(agentAdmins)
     .innerJoin(users, eq(users.id, agentAdmins.userId))
@@ -198,7 +198,7 @@ export async function agentSummaries(
       ),
     )
     .orderBy(asc(agentAdmins.createdAt), asc(agentAdmins.userId)))
-    push(managers, row.agentId, row.displayName ?? row.email);
+    push(managers, row.agentId, row.name);
   for (const row of await db
     .select({ agentId: agentAdminTeams.agentId, name: memberTeams.name })
     .from(agentAdminTeams)

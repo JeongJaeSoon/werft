@@ -55,8 +55,10 @@ import { lockPeople } from "./people-locks.ts";
 import {
   lockPermissionRevision,
   notifyPermissionChange,
+  teamHasAssignment,
 } from "./permission-store.ts";
 import { teamRelationOf } from "./relations.ts";
+import { shownName } from "./user-names.ts";
 
 // Teams. Lock order, everywhere here: the people involved (users, then
 // memberships, in user_id order), the team, then team member rows — the order
@@ -160,7 +162,8 @@ async function lockTeamToChange(
     await lockPermissionRevision(tx, actor.workspaceId, "no key update");
   }
   const team = await lockLiveTeam(tx, actor.workspaceId, teamId);
-  if (!roleHolds(me.role, action)) {
+  const byRole = roleHolds(me.role, action);
+  if (!byRole) {
     const needed = needsOf(action)?.team;
     const held =
       team === null
@@ -172,7 +175,7 @@ async function lockTeamToChange(
   }
   return team === null
     ? { outcome: "not_found" as const }
-    : { outcome: "locked" as const, team, people };
+    : { outcome: "locked" as const, team, people, byRole };
 }
 
 async function lockLiveTeam(tx: Database, workspaceId: string, teamId: string) {
@@ -591,6 +594,7 @@ export function createPostgresTeamStore(db: Database): TeamStore {
             .set({ role: input.role })
             .where(eq(memberTeamMembers.id, current.id));
           await bumpRevision(tx, team.id);
+          await notifyPermissionChange(tx, actor.workspaceId);
           await insertPrincipalReceipt(tx, actor.principal, {
             id: input.receiptId,
             ownerId: actor.principal.ownerId,
@@ -646,7 +650,7 @@ export function createPostgresTeamStore(db: Database): TeamStore {
           // team of the page, not a read for each.
           managers: sql<TeamLead[]>`(
             SELECT coalesce(json_agg(json_build_object(
-                'userId', l.user_id, 'displayName', lu.display_name)
+                'userId', l.user_id, 'displayName', ${shownName({ displayName: sql`lu.display_name`, email: sql`lu.email` })})
               ORDER BY l.added_at, l.user_id), '[]'::json)
             FROM ${memberTeamMembers} AS l
             JOIN ${memberships} AS lms
@@ -702,7 +706,7 @@ export function createPostgresTeamStore(db: Database): TeamStore {
     async workspaceAdmins(workspaceId) {
       return db
         .select({
-          displayName: users.displayName,
+          displayName: shownName(users),
           primaryOwner: sql<boolean>`coalesce(${workspaces.primaryOwnerUserId} = ${users.id}, false)`,
         })
         .from(memberships)
@@ -751,7 +755,7 @@ export function createPostgresTeamStore(db: Database): TeamStore {
             .select({
               userId: memberTeamMembers.userId,
               email: users.email,
-              displayName: users.displayName,
+              displayName: shownName(users),
               photoVersion: userPhotos.version,
               role: sql<TeamMemberRole>`${memberTeamMembers.role}`,
               addedBy: memberTeamMembers.addedBy,
@@ -790,7 +794,11 @@ export function createPostgresTeamStore(db: Database): TeamStore {
               disabledAt: membershipDisabledAt ?? accountDisabledAt,
             }),
           );
-          return { ...(await teamOf(tx, row)), members };
+          return {
+            ...(await teamOf(tx, row)),
+            members,
+            hasAssignment: await teamHasAssignment(tx, workspaceId, row.id),
+          };
         },
         { isolationLevel: "repeatable read", accessMode: "read only" },
       );
@@ -818,7 +826,13 @@ async function changeMember(
       { others: [userId], adding: add },
     );
     if (locked.outcome !== "locked") return locked;
-    const { team, people } = locked;
+    const { team, people, byRole } = locked;
+    // Its people are who the assignment reaches, so they are the owners' to
+    // choose, as the assignment is. A save that names the team share-locks
+    // its row, so the answer holds until this commits.
+    if (!byRole && (await teamHasAssignment(tx, actor.workspaceId, team.id))) {
+      return { outcome: "team_has_assignment" };
+    }
     const [current] = await tx
       .select({ id: memberTeamMembers.id, role: memberTeamMembers.role })
       .from(memberTeamMembers)

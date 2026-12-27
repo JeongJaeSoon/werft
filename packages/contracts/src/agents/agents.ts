@@ -492,8 +492,8 @@ export const agentSummarySchema = z
      * null. Absent from a server older than the field.
      */
     draft_model: z.string().min(1).nullable().optional(),
-    /** Named agent managers by display name (email when they have none), then additional teams by name. */
-    managers: z.array(z.string()),
+    /** Named agent managers by display name (null for one who has none), then additional teams by name. */
+    managers: z.array(z.string().nullable()),
     /**
      * The agent's sessions the caller can see, by the status
      * GET /v1/sessions shows them in.

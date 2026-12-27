@@ -13517,7 +13517,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Read custom roles, assignments and the permission matrix",
     description:
-      "Signed-in workspace admins (`member.manage`). Returns the current revision, base role rules, active members and teams. `inactive_targets` names the deactivated members and archived teams that still have an assignment. Only actions marked `assignable` accept overrides. On a matrix row, `primary_owner` requires the workspace's primary owner. On a member, it identifies that person. Private resources also require a visibility check.",
+      "Signed-in workspace admins (`member.manage`). Returns the current revision, base role rules, active members and teams, each team with the ids of the active people in it (`member_ids`). `inactive_targets` names the deactivated members and archived teams that still have an assignment. Only actions marked `assignable` accept overrides. On a matrix row, `primary_owner` requires the workspace's primary owner. On a member, it identifies that person. Private resources also require a visibility check.",
     auth: "session",
     success: {
       status: 200,
@@ -13527,7 +13527,13 @@ export const API_ROUTE_DECLARATIONS = [
       example: {
         revision: 1,
         policy: EXAMPLE_POLICY,
-        teams: [],
+        teams: [
+          {
+            id: EXAMPLE_TEAM.id,
+            name: EXAMPLE_TEAM.name,
+            member_ids: [EXAMPLE_USER_ID],
+          },
+        ],
         users: [
           {
             id: EXAMPLE_USER_ID,
@@ -13746,7 +13752,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Teams",
     summary: "A team and its members",
     description:
-      "An admin, and a person in the team now, read all of it (`TeamDetail`), read only: changing it stays with admins. Any other member reads its public view (`TeamPublicDetail`): the active people in it, each by `user_id`, `display_name` and `role` alone.",
+      "An owner, and a person in the team now, read all of it (`TeamDetail`); `email` is for owners alone. Any other member reads its public view (`TeamPublicDetail`): the active people in it, each by `user_id`, `display_name` and `role` alone.",
     scope: "read",
     auth: "session",
     success: {
@@ -13894,7 +13900,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Teams",
     summary: "Add a member of the workspace to a team",
     description:
-      "Owners and the team's own managers. No invite and no acceptance: the person is in the team at once, as `role` (`member` when left out). In a team nobody active manages, whoever is added becomes its `manager` whatever `role` says. A disabled member is not found. Writes an `add_team_member` receipt naming the person, unless they already were in (`receipt_id` null).",
+      "Owners and the team's own managers. While the team has a role or a permission assigned (`GET /v1/workspace/permissions`), only owners: a team manager gets 403 FORBIDDEN with `details.reason_code: team_has_assignment` and asks an owner. No invite and no acceptance: the person is in the team at once, as `role` (`member` when left out). In a team nobody active manages, whoever is added becomes its `manager` whatever `role` says. A disabled member is not found. Writes an `add_team_member` receipt naming the person, unless they already were in (`receipt_id` null).",
     auth: "session",
     body: "AddTeamMemberRequest",
     requestExample: { user_id: EXAMPLE_TEAM_MEMBER_ID },
@@ -13914,7 +13920,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Teams",
     summary: "Take a member out of a team",
     description:
-      "Owners and the team's own managers. What the person held through the team ends from their next request. A disabled member is not changed: 409 MEMBER_DISABLED, nothing written; reactivate them first. Taking out the last active member of a team that manages a live agent answers 409 LAST_AGENT_MANAGER with those agents in `details.agent_ids`, nothing written; add another member first. Taking out the team's last active manager while other active members stay answers 409 LAST_TEAM_MANAGER, nothing written; make one of them a manager first. Writes a `remove_team_member` receipt naming the person, unless they were not in (`receipt_id` null).",
+      "Owners and the team's own managers, themselves too. While the team has a role or a permission assigned (`GET /v1/workspace/permissions`), only owners: a team manager gets 403 FORBIDDEN with `details.reason_code: team_has_assignment` and asks an owner. What the person held through the team ends from their next request. A disabled member is not changed: 409 MEMBER_DISABLED, nothing written; reactivate them first. Taking out the last active member of a team that manages a live agent answers 409 LAST_AGENT_MANAGER with those agents in `details.agent_ids`, nothing written; add another member first. Taking out the team's last active manager while other active members stay answers 409 LAST_TEAM_MANAGER, nothing written; make one of them a manager first. Writes a `remove_team_member` receipt naming the person, unless they were not in (`receipt_id` null).",
     auth: "session",
     success: {
       status: 200,

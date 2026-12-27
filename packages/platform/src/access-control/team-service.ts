@@ -17,6 +17,7 @@ import type {
   TeamView,
   UpdateTeamRequest,
 } from "@werft-ai/contracts";
+import { TEAM_HAS_ASSIGNMENT } from "@werft-ai/contracts";
 import type { AuthorizationPolicy, Caller } from "./policy.ts";
 import { photoUrlOf } from "./ports/profile-store.ts";
 import type {
@@ -56,6 +57,13 @@ const REFUSALS = {
       "The caller may no longer change this team",
       undefined,
       { reason_code: "role" },
+    ),
+  team_has_assignment: () =>
+    new SessionServiceError(
+      "FORBIDDEN",
+      "This team has a role or a permission assigned, so only a workspace owner adds or removes its people; ask an owner",
+      undefined,
+      { reason_code: TEAM_HAS_ASSIGNMENT },
     ),
   name_taken: () =>
     new SessionServiceError(
@@ -121,12 +129,12 @@ function teamListItemView(team: TeamListItem): TeamListItemView {
   };
 }
 
-function detailView(team: TeamDetail): TeamDetailView {
+function detailView(team: TeamDetail, emails: boolean): TeamDetailView {
   return {
     ...teamView(team),
     members: team.members.map((member) => ({
       user_id: member.userId,
-      email: member.email,
+      ...(emails && { email: member.email }),
       display_name: member.displayName,
       ...photoUrlOf(member.userId, member.photoVersion),
       role: member.role,
@@ -282,6 +290,10 @@ export function createTeamService(deps: {
       const whole =
         member ||
         (await wouldAllow(authorization, caller, "team.manage", workspace));
+      // Emails are for those who read the member list.
+      const emails =
+        whole &&
+        (await wouldAllow(authorization, caller, "member.manage", workspace));
       if (!whole) {
         await requirePermitted(
           authorization,
@@ -296,9 +308,13 @@ export function createTeamService(deps: {
         team.members.find(
           (one) => one.userId === userId && one.disabledAt === null,
         )?.role ?? null;
+      const actions = actionsOf(caller, "team", relation);
       return {
-        ...(whole ? detailView(team) : publicDetailView(team)),
-        actions: actionsOf(caller, "team", relation),
+        ...(whole ? detailView(team, emails) : publicDetailView(team)),
+        actions,
+        ...(actions.includes("team.members.manage") && {
+          has_assignment: team.hasAssignment,
+        }),
       };
     },
 

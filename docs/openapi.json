@@ -8363,6 +8363,15 @@
                 },
                 "name": {
                   "type": "string"
+                },
+                "member_ids": {
+                  "description": "The active people in the team now: whom an assignment to it reaches. Absent from a server older than the field.",
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
                 }
               },
               "required": [
@@ -48661,7 +48670,10 @@
                     "managers": {
                       "type": "array",
                       "items": {
-                        "type": "string"
+                        "type": [
+                          "string",
+                          "null"
+                        ]
                       }
                     },
                     "needs_input_count": {
@@ -58803,6 +58815,10 @@
               ]
             }
           },
+          "has_assignment": {
+            "description": "Whether the workspace's permissions give this team a role or a permission of its own. Only a workspace owner then adds or removes its people. Told to those who hold `team.members.manage`.",
+            "type": "boolean"
+          },
           "members": {
             "type": "array",
             "items": {
@@ -58814,6 +58830,7 @@
                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                 },
                 "email": {
+                  "description": "Only for those who read the member list (`member.manage`); absent for anyone else.",
                   "type": "string"
                 },
                 "display_name": {
@@ -58865,7 +58882,6 @@
               },
               "required": [
                 "user_id",
-                "email",
                 "display_name",
                 "role",
                 "added_by",
@@ -59419,6 +59435,7 @@
                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                 },
                 "email": {
+                  "description": "Only for those who read the member list (`member.manage`); absent for anyone else.",
                   "type": "string"
                 },
                 "display_name": {
@@ -59447,7 +59464,6 @@
               },
               "required": [
                 "user_id",
-                "email",
                 "display_name",
                 "created_by",
                 "created_at"
@@ -59476,6 +59492,7 @@
                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                 },
                 "email": {
+                  "description": "Only for those who read the member list (`member.manage`); absent for anyone else.",
                   "type": "string"
                 },
                 "display_name": {
@@ -59504,7 +59521,6 @@
               },
               "required": [
                 "user_id",
-                "email",
                 "display_name",
                 "created_by",
                 "created_at"
@@ -202225,7 +202241,7 @@
           "Members"
         ],
         "summary": "Read custom roles, assignments and the permission matrix",
-        "description": "Signed-in workspace admins (`member.manage`). Returns the current revision, base role rules, active members and teams. `inactive_targets` names the deactivated members and archived teams that still have an assignment. Only actions marked `assignable` accept overrides. On a matrix row, `primary_owner` requires the workspace's primary owner. On a member, it identifies that person. Private resources also require a visibility check.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "description": "Signed-in workspace admins (`member.manage`). Returns the current revision, base role rules, active members and teams, each team with the ids of the active people in it (`member_ids`). `inactive_targets` names the deactivated members and archived teams that still have an assignment. Only actions marked `assignable` accept overrides. On a matrix row, `primary_owner` requires the workspace's primary owner. On a member, it identifies that person. Private resources also require a visibility check.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -202264,7 +202280,15 @@
                       }
                     ]
                   },
-                  "teams": [],
+                  "teams": [
+                    {
+                      "id": "019a0000-0000-7000-8000-00000000b0a1",
+                      "name": "research admins",
+                      "member_ids": [
+                        "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
+                      ]
+                    }
+                  ],
                   "users": [
                     {
                       "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
@@ -204305,7 +204329,7 @@
           "Teams"
         ],
         "summary": "A team and its members",
-        "description": "An admin, and a person in the team now, read all of it (`TeamDetail`), read only: changing it stays with admins. Any other member reads its public view (`TeamPublicDetail`): the active people in it, each by `user_id`, `display_name` and `role` alone.\n\n**Auth:** console only (cookie session); not for external callers; scope `sessions:read`.",
+        "description": "An owner, and a person in the team now, read all of it (`TeamDetail`); `email` is for owners alone. Any other member reads its public view (`TeamPublicDetail`): the active people in it, each by `user_id`, `display_name` and `role` alone.\n\n**Auth:** console only (cookie session); not for external callers; scope `sessions:read`.",
         "x-scope": "sessions:read",
         "security": [
           {
@@ -205822,7 +205846,7 @@
           "Teams"
         ],
         "summary": "Add a member of the workspace to a team",
-        "description": "Owners and the team's own managers. No invite and no acceptance: the person is in the team at once, as `role` (`member` when left out). In a team nobody active manages, whoever is added becomes its `manager` whatever `role` says. A disabled member is not found. Writes an `add_team_member` receipt naming the person, unless they already were in (`receipt_id` null).\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Owners and the team's own managers. While the team has a role or a permission assigned (`GET /v1/workspace/permissions`), only owners: a team manager gets 403 FORBIDDEN with `details.reason_code: team_has_assignment` and asks an owner. No invite and no acceptance: the person is in the team at once, as `role` (`member` when left out). In a team nobody active manages, whoever is added becomes its `manager` whatever `role` says. A disabled member is not found. Writes an `add_team_member` receipt naming the person, unless they already were in (`receipt_id` null).\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -206156,7 +206180,7 @@
           "Teams"
         ],
         "summary": "Take a member out of a team",
-        "description": "Owners and the team's own managers. What the person held through the team ends from their next request. A disabled member is not changed: 409 MEMBER_DISABLED, nothing written; reactivate them first. Taking out the last active member of a team that manages a live agent answers 409 LAST_AGENT_MANAGER with those agents in `details.agent_ids`, nothing written; add another member first. Taking out the team's last active manager while other active members stay answers 409 LAST_TEAM_MANAGER, nothing written; make one of them a manager first. Writes a `remove_team_member` receipt naming the person, unless they were not in (`receipt_id` null).\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Owners and the team's own managers, themselves too. While the team has a role or a permission assigned (`GET /v1/workspace/permissions`), only owners: a team manager gets 403 FORBIDDEN with `details.reason_code: team_has_assignment` and asks an owner. What the person held through the team ends from their next request. A disabled member is not changed: 409 MEMBER_DISABLED, nothing written; reactivate them first. Taking out the last active member of a team that manages a live agent answers 409 LAST_AGENT_MANAGER with those agents in `details.agent_ids`, nothing written; add another member first. Taking out the team's last active manager while other active members stay answers 409 LAST_TEAM_MANAGER, nothing written; make one of them a manager first. Writes a `remove_team_member` receipt naming the person, unless they were not in (`receipt_id` null).\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []

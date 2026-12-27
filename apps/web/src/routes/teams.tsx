@@ -680,6 +680,8 @@ function TeamMembers({
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const role = useRole();
+  const nameOf = (member: TeamMember) =>
+    member.display_name ?? member.email ?? t("agentAdmins.unnamed");
   const [removing, setRemoving] = useState<TeamMember | null>(null);
   const [promoting, setPromoting] = useState<TeamMember | null>(null);
   const [query, setQuery] = useState("");
@@ -704,7 +706,7 @@ function TeamMembers({
     onSuccess: async (_result, { member, role: next }) => {
       notify(
         t("teams.roleChanged", {
-          name: member.display_name ?? member.email,
+          name: nameOf(member),
           role: t(`teams.role.${next}`),
         }),
       );
@@ -727,9 +729,7 @@ function TeamMembers({
       ),
     onSettled: () => setRemoving(null),
     onSuccess: async (_result, member) => {
-      notify(
-        t("teams.memberRemoved", { name: member.display_name ?? member.email }),
-      );
+      notify(t("teams.memberRemoved", { name: nameOf(member) }));
       await refreshTeam(queryClient, client, team.id);
     },
     // The confirmation has closed: the person reads why it did not happen.
@@ -851,7 +851,7 @@ function TeamMembers({
               }
             >
               {shown.map((member) => {
-                const name = member.display_name ?? member.email;
+                const name = nameOf(member);
                 const inactive = member.disabled_at !== null;
                 const status = (
                   <StatusText status={inactive ? "failed" : "done"}>
@@ -967,7 +967,7 @@ function TeamMembers({
           if (!open) setRemoving(null);
         }}
         title={t("teams.removeMemberTitle", {
-          name: removing?.display_name ?? removing?.email ?? "",
+          name: removing ? nameOf(removing) : "",
           team: team.name,
         })}
         consequence={t("teams.removeMemberConsequence")}
@@ -985,7 +985,7 @@ function TeamMembers({
           if (!open && !changeRole.isPending) setPromoting(null);
         }}
         title={t("teams.promoteTitle", {
-          name: promoting?.display_name ?? promoting?.email ?? "",
+          name: promoting ? nameOf(promoting) : "",
         })}
         consequence={t("teams.promoteConsequence")}
         confirmLabel={t("teams.promoteConfirm")}

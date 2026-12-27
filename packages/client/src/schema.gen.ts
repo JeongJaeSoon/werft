@@ -7681,7 +7681,7 @@ export interface paths {
         };
         /**
          * Read custom roles, assignments and the permission matrix
-         * @description Signed-in workspace admins (`member.manage`). Returns the current revision, base role rules, active members and teams. `inactive_targets` names the deactivated members and archived teams that still have an assignment. Only actions marked `assignable` accept overrides. On a matrix row, `primary_owner` requires the workspace's primary owner. On a member, it identifies that person. Private resources also require a visibility check.
+         * @description Signed-in workspace admins (`member.manage`). Returns the current revision, base role rules, active members and teams, each team with the ids of the active people in it (`member_ids`). `inactive_targets` names the deactivated members and archived teams that still have an assignment. Only actions marked `assignable` accept overrides. On a matrix row, `primary_owner` requires the workspace's primary owner. On a member, it identifies that person. Private resources also require a visibility check.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -7825,7 +7825,7 @@ export interface paths {
         };
         /**
          * A team and its members
-         * @description An admin, and a person in the team now, read all of it (`TeamDetail`), read only: changing it stays with admins. Any other member reads its public view (`TeamPublicDetail`): the active people in it, each by `user_id`, `display_name` and `role` alone.
+         * @description An owner, and a person in the team now, read all of it (`TeamDetail`); `email` is for owners alone. Any other member reads its public view (`TeamPublicDetail`): the active people in it, each by `user_id`, `display_name` and `role` alone.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -7905,7 +7905,7 @@ export interface paths {
         put?: never;
         /**
          * Add a member of the workspace to a team
-         * @description Owners and the team's own managers. No invite and no acceptance: the person is in the team at once, as `role` (`member` when left out). In a team nobody active manages, whoever is added becomes its `manager` whatever `role` says. A disabled member is not found. Writes an `add_team_member` receipt naming the person, unless they already were in (`receipt_id` null).
+         * @description Owners and the team's own managers. While the team has a role or a permission assigned (`GET /v1/workspace/permissions`), only owners: a team manager gets 403 FORBIDDEN with `details.reason_code: team_has_assignment` and asks an owner. No invite and no acceptance: the person is in the team at once, as `role` (`member` when left out). In a team nobody active manages, whoever is added becomes its `manager` whatever `role` says. A disabled member is not found. Writes an `add_team_member` receipt naming the person, unless they already were in (`receipt_id` null).
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -7928,7 +7928,7 @@ export interface paths {
         post?: never;
         /**
          * Take a member out of a team
-         * @description Owners and the team's own managers. What the person held through the team ends from their next request. A disabled member is not changed: 409 MEMBER_DISABLED, nothing written; reactivate them first. Taking out the last active member of a team that manages a live agent answers 409 LAST_AGENT_MANAGER with those agents in `details.agent_ids`, nothing written; add another member first. Taking out the team's last active manager while other active members stay answers 409 LAST_TEAM_MANAGER, nothing written; make one of them a manager first. Writes a `remove_team_member` receipt naming the person, unless they were not in (`receipt_id` null).
+         * @description Owners and the team's own managers, themselves too. While the team has a role or a permission assigned (`GET /v1/workspace/permissions`), only owners: a team manager gets 403 FORBIDDEN with `details.reason_code: team_has_assignment` and asks an owner. What the person held through the team ends from their next request. A disabled member is not changed: 409 MEMBER_DISABLED, nothing written; reactivate them first. Taking out the last active member of a team that manages a live agent answers 409 LAST_AGENT_MANAGER with those agents in `details.agent_ids`, nothing written; add another member first. Taking out the team's last active manager while other active members stay answers 409 LAST_TEAM_MANAGER, nothing written; make one of them a manager first. Writes a `remove_team_member` receipt naming the person, unless they were not in (`receipt_id` null).
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -11519,6 +11519,8 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 name: string;
+                /** @description The active people in the team now: whom an assignment to it reaches. Absent from a server older than the field. */
+                member_ids?: string[];
             }[];
             inactive_targets?: {
                 target: {
@@ -19541,7 +19543,7 @@ export interface components {
                      */
                     release_model?: string | null;
                     draft_model?: string | null;
-                    managers: string[];
+                    managers: (string | null)[];
                     needs_input_count: number;
                     running_count: number;
                     parked_wait_count: number;
@@ -21480,10 +21482,13 @@ export interface components {
             managing_slack_channel_id?: string | null;
             /** @description The actions the caller may take on this team now. A screen offers these and no others; each act is still judged when it is asked for. Absent from a server older than the field. */
             actions?: ("workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.managers.manage" | "agent.without_manager.assign" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.workspace_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review")[];
+            /** @description Whether the workspace's permissions give this team a role or a permission of its own. Only a workspace owner then adds or removes its people. Told to those who hold `team.members.manage`. */
+            has_assignment?: boolean;
             members: {
                 /** Format: uuid */
                 user_id: string;
-                email: string;
+                /** @description Only for those who read the member list (`member.manage`); absent for anyone else. */
+                email?: string;
                 display_name: string | null;
                 /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none, and from an API older than this field. */
                 photo_url?: string;
@@ -21586,7 +21591,8 @@ export interface components {
             managers: {
                 /** Format: uuid */
                 user_id: string;
-                email: string;
+                /** @description Only for those who read the member list (`member.manage`); absent for anyone else. */
+                email?: string;
                 display_name: string | null;
                 created_by: string | null;
                 /** Format: date-time */
@@ -21598,7 +21604,8 @@ export interface components {
             managers: {
                 /** Format: uuid */
                 user_id: string;
-                email: string;
+                /** @description Only for those who read the member list (`member.manage`); absent for anyone else. */
+                email?: string;
                 display_name: string | null;
                 created_by: string | null;
                 /** Format: date-time */
@@ -82209,7 +82216,15 @@ export interface operations {
                      *           }
                      *         ]
                      *       },
-                     *       "teams": [],
+                     *       "teams": [
+                     *         {
+                     *           "id": "019a0000-0000-7000-8000-00000000b0a1",
+                     *           "name": "research admins",
+                     *           "member_ids": [
+                     *             "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
+                     *           ]
+                     *         }
+                     *       ],
                      *       "users": [
                      *         {
                      *           "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
