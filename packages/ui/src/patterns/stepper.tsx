@@ -16,12 +16,8 @@ import { TOUCH_CLASS } from "../foundations/touch.ts";
  * user may go back or forward to is the screen's decision, passed in as
  * `disabled`; without `onStepSelect` the steps are only a progress display.
  *
- * A finished step says so in words, never with a symbol. From `sm` up the
- * status word sits on its own 20px line under the name, so every step is the
- * same height; below `sm` it follows the name on the same line.
- *
- * The steps pack at the start, joined by short fixed lines: spread across a
- * wide page, the first and last numbers ended up at opposite edges.
+ * The steps are one line of numbered names over a rule. Their order says
+ * which are behind the reader; a screen reader is told so in a word.
  */
 
 export interface StepperStep {
@@ -29,7 +25,7 @@ export interface StepperStep {
   readonly label: ReactNode;
   readonly description?: ReactNode | undefined;
   readonly disabled?: boolean | undefined;
-  /** A word shown after the name, e.g. "선택". A finished step shows `completedLabel` instead. */
+  /** A word shown after the name, e.g. "선택". A finished step says `completedLabel` instead. */
   readonly status?: ReactNode | undefined;
 }
 
@@ -39,7 +35,7 @@ export interface StepperProps {
   /** Names the step list for screen readers, e.g. "에이전트 만들기 단계". */
   readonly label: string;
   readonly onStepSelect?: ((id: string) => void) | undefined;
-  /** Shown after each step before the current one. */
+  /** Said after each step before the current one. */
   readonly completedLabel?: string | undefined;
   readonly className?: string | undefined;
 }
@@ -89,7 +85,7 @@ export function Stepper({
 
   return (
     <nav aria-label={label} data-slot="stepper" className={className}>
-      <ol className="flex flex-col gap-5 break-keep sm:flex-row sm:flex-wrap sm:items-start sm:gap-3">
+      <ol className="flex flex-wrap items-center gap-x-5 gap-y-1 break-keep border-b pb-3 text-control">
         {steps.map((step, index) => {
           const state: StepState =
             index < currentIndex
@@ -98,57 +94,39 @@ export function Stepper({
                 ? "current"
                 : "upcoming";
           const status = state === "complete" ? completedLabel : step.status;
-          const last = index === steps.length - 1;
           const body = (
             <>
-              <StepIndicator state={state} number={index + 1} />
-              <span className="flex min-w-0 items-start gap-2 sm:flex-col sm:gap-0">
-                <span className="flex min-w-0 flex-col">
-                  <span className="whitespace-nowrap font-medium text-control leading-6">
-                    {step.label}
-                  </span>
-                  {step.description ? (
-                    <span className="text-caption text-muted-foreground">
-                      {step.description}
-                    </span>
-                  ) : null}
-                </span>
-                {status ? (
-                  <span
-                    data-slot="stepper-step-status"
-                    className={cn(
-                      // leading-6 below sm puts the word's centre on the name line.
-                      "whitespace-nowrap text-caption leading-6 sm:leading-5",
-                      state === "complete"
-                        ? "text-(color:--werft-tone-success-fg)"
-                        : "text-muted-foreground",
-                    )}
-                  >
-                    <span className="sr-only">, </span>
-                    {status}
-                  </span>
-                ) : (
-                  // Keeps every step the same height from sm up.
-                  <span
-                    aria-hidden="true"
-                    data-slot="stepper-step-status"
-                    className="hidden h-5 sm:block"
-                  />
-                )}
+              <span>
+                {index + 1}. {step.label}
               </span>
+              {status ? (
+                <span
+                  data-slot="stepper-step-status"
+                  className={
+                    state === "complete"
+                      ? "sr-only"
+                      : "font-normal text-caption"
+                  }
+                >
+                  <span className="sr-only">, </span>
+                  {status}
+                </span>
+              ) : null}
+              {step.description ? (
+                <span className="font-normal text-caption">
+                  {step.description}
+                </span>
+              ) : null}
             </>
           );
-          const itemClass = cn(
-            "flex min-w-0 items-start gap-2 sm:shrink-0",
-            state === "upcoming" ? "text-muted-foreground" : "text-foreground",
+          const stepClass = cn(
+            "inline-flex min-w-0 items-baseline gap-1.5",
+            state === "current"
+              ? "font-medium text-foreground"
+              : "text-muted-foreground",
           );
           return (
-            <li
-              key={step.id}
-              data-slot="stepper-step"
-              data-state={state}
-              className="flex items-center gap-3 sm:items-start"
-            >
+            <li key={step.id} data-slot="stepper-step" data-state={state}>
               {onStepSelect ? (
                 <button
                   type="button"
@@ -163,9 +141,9 @@ export function Stepper({
                   onKeyDown={(event) => moveFocus(event, step.id)}
                   onClick={() => onStepSelect(step.id)}
                   className={cn(
-                    itemClass,
+                    stepClass,
                     TOUCH_CLASS,
-                    "cursor-pointer rounded-control text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-50",
+                    "rounded-control text-start enabled:cursor-pointer enabled:hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
                   )}
                 >
                   {body}
@@ -173,53 +151,15 @@ export function Stepper({
               ) : (
                 <div
                   aria-current={state === "current" ? "step" : undefined}
-                  className={itemClass}
+                  className={stepClass}
                 >
                   {body}
                 </div>
-              )}
-              {last ? null : (
-                <span
-                  aria-hidden="true"
-                  data-slot="stepper-connector"
-                  className={cn(
-                    // Through the circle's centre, 12px from the top.
-                    "hidden h-px w-8 shrink-0 sm:mt-3 sm:block sm:-translate-y-1/2",
-                    state === "complete"
-                      ? "bg-(color:--werft-tone-success-border)"
-                      : "bg-border",
-                  )}
-                />
               )}
             </li>
           );
         })}
       </ol>
     </nav>
-  );
-}
-
-function StepIndicator({
-  state,
-  number,
-}: {
-  readonly state: StepState;
-  readonly number: number;
-}): JSX.Element {
-  return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        "grid size-6 shrink-0 place-content-center rounded-full border font-medium text-caption",
-        state === "complete" &&
-          "border-(color:--werft-tone-success-border) bg-(color:--werft-tone-success-bg) text-(color:--werft-tone-success-fg)",
-        state === "current" &&
-          "border-primary bg-primary text-primary-foreground ring-[3px] ring-primary/25",
-        state === "upcoming" &&
-          "border-(color:--werft-tone-neutral-border) bg-card text-muted-foreground",
-      )}
-    >
-      {number}
-    </span>
   );
 }

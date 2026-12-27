@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentCharacter } from "@werft-ai/contracts";
 import { CHARACTER_KINDS } from "@werft-ai/ui";
-import { nextCharacter } from "./next-character.ts";
+import { characterIn, nextCharacter } from "./next-character.ts";
 
 const BOAT: AgentCharacter = { kind: "boat", color: "red" };
 
@@ -24,5 +24,22 @@ describe("다른 캐릭터", () => {
     expect(taken.color).not.toBe(free.color);
     // The same color on another kind is no clash.
     expect(nextCharacter(BOAT, [{ ...free, kind: "crane" }])).toEqual(free);
+  });
+
+  test("아직 고르지 않았으면 첫 종류를 준다", () => {
+    expect(nextCharacter(undefined, []).kind).toBe(CHARACTER_KINDS[0]);
+  });
+
+  test("브라우저에 남은 값은 지금 그리는 캐릭터일 때만 쓴다", () => {
+    expect(characterIn({ ...BOAT })).toEqual(BOAT);
+    for (const value of [
+      undefined,
+      null,
+      "boat",
+      { ...BOAT, kind: "ufo" },
+      { ...BOAT, color: "plaid" },
+      { kind: "boat" },
+    ])
+      expect(characterIn(value)).toBeUndefined();
   });
 });

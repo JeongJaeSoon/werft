@@ -34,7 +34,7 @@ const { act, render, renderAt, screen, waitFor, within } = await appHarness();
 // it, and its dialogs then never reach the page.
 const { agentRefusal } = await import("../components/agent-refusal.ts");
 const { translate } = await import("../i18n/i18n.tsx");
-const { formatSettingLabel } = await import("@werft-ai/ui");
+const { CHARACTER_KINDS, formatSettingLabel } = await import("@werft-ai/ui");
 const { createBrowserHistory } = await import("@tanstack/react-router");
 const { App } = await import("../app.tsx");
 const { createServices } = await import("../services.tsx");
@@ -102,7 +102,7 @@ const STEP_NO = {
   "채널 연결": 4,
 } as const;
 const atStep = (label: keyof typeof STEP_NO) =>
-  waitFor(() => expect(currentStep()).toBe(`${STEP_NO[label]}${label}`));
+  waitFor(() => expect(currentStep()).toBe(`${STEP_NO[label]}. ${label}`));
 const posted = (api: Api, path: string) =>
   api.calls.find((c) => c.method === "POST" && c.path === path)?.body;
 const publishButton = (dialog: ReturnType<typeof within>) =>
@@ -1980,7 +1980,7 @@ describe("새 에이전트", () => {
 
     await atStep("하는 일");
     expect(
-      screen.getByRole("button", { name: /^이름\s*, 완료$/ }),
+      screen.getByRole("button", { name: /^1\. 이름\s*, 완료$/ }),
     ).toBeDefined();
     // How the agent works is written later, in its settings tab.
     expect(screen.queryByLabelText("역할")).toBeNull();
@@ -2036,8 +2036,11 @@ describe("새 에이전트", () => {
     ).toBeDefined();
     // Channels open once the agent is published.
     expect(
-      (screen.getByRole("button", { name: /^채널 연결/ }) as HTMLButtonElement)
-        .disabled,
+      (
+        screen.getByRole("button", {
+          name: /^4\. 채널 연결/,
+        }) as HTMLButtonElement
+      ).disabled,
     ).toBe(true);
 
     await user.type(
@@ -2151,7 +2154,7 @@ describe("새 에이전트", () => {
     await services.queryClient.refetchQueries({ queryKey: ["me"] });
     await screen.findByRole("button", { name: /^Mate · / });
     const name = (await screen.findByLabelText("이름")) as HTMLInputElement;
-    expect(currentStep()).toBe("1이름");
+    expect(currentStep()).toBe("1. 이름");
     expect(name.value).toBe("");
     expect((screen.getByLabelText("식별자") as HTMLInputElement).value).toBe(
       "",
@@ -2179,7 +2182,7 @@ describe("새 에이전트", () => {
     expect(slug.value).toBe("");
     await user.click(screen.getByRole("button", { name: "다음" }));
     await waitFor(() => expect(slug.getAttribute("aria-invalid")).toBe("true"));
-    expect(currentStep()).toBe("1이름");
+    expect(currentStep()).toBe("1. 이름");
   });
 
   test("시험 대화에서 내가 보낸 말은 오른쪽에 그린다", async () => {
@@ -2239,7 +2242,7 @@ describe("새 에이전트", () => {
       ),
     );
     expect(api.calls.some((c) => c.method === "POST")).toBe(false);
-    expect(currentStep()).toBe("2하는 일");
+    expect(currentStep()).toBe("2. 하는 일");
   });
 
   test("하는 일까지 마치고 나가면 에이전트는 목록에 초안으로 남는다", async () => {
@@ -2389,7 +2392,7 @@ describe("새 에이전트", () => {
     expect(
       (
         screen.getByRole("button", {
-          name: /^하는 일\s*, 완료$/,
+          name: /^2\. 하는 일\s*, 완료$/,
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(false);
@@ -2561,7 +2564,9 @@ describe("새 에이전트", () => {
     await waitFor(() =>
       expect(document.activeElement?.textContent).toBe("하는 일"),
     );
-    await user.click(screen.getByRole("button", { name: /^이름\s*, 완료$/ }));
+    await user.click(
+      screen.getByRole("button", { name: /^1\. 이름\s*, 완료$/ }),
+    );
     await atStep("이름");
     await waitFor(() => expect(document.activeElement?.tagName).toBe("H2"));
     expect(document.activeElement?.textContent).toBe("이름");
@@ -2594,7 +2599,7 @@ describe("새 에이전트", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(
       "이 식별자는 다른 에이전트가 이미 씁니다. '이름' 단계로 돌아가 식별자를 바꾸세요.",
     );
-    expect(currentStep()).toBe("2하는 일");
+    expect(currentStep()).toBe("2. 하는 일");
   });
 
   test("카드의 금지 목록에 든 MCP 도구로 거절되면 도구별 차단으로 가라는 문구를 보인다", async () => {
@@ -2616,7 +2621,7 @@ describe("새 에이전트", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(
       "MCP 도구는 카드에서 막을 수 없습니다. 설정 > MCP 서버에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
     );
-    expect(currentStep()).toBe("2하는 일");
+    expect(currentStep()).toBe("2. 하는 일");
   });
 
   test("모델 목록을 읽는 동안과 못 읽었을 때는 이유를 보이고 만들지 못하게 한다", async () => {
@@ -2683,7 +2688,7 @@ describe("새 에이전트: 첫 릴리스", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(
       "에이전트는 저장했지만 첫 설정을 만들지 못했습니다: 켜진 연결이 아닙니다. 저장을 다시 누르면 같은 에이전트를 고쳐 다시 시도합니다.",
     );
-    expect(currentStep()).toBe("2하는 일");
+    expect(currentStep()).toBe("2. 하는 일");
     expect(server.detail().agent.active_settings_id).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "저장하고 시험하기" }));
@@ -3145,7 +3150,7 @@ describe("게시 전 에이전트", () => {
     });
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: "다시 시도" }));
-    const edit = screen.getByRole("button", { name: "이름 바꾸기" });
+    const edit = screen.getByRole("button", { name: "이름 변경" });
     edit.focus();
     expect(document.activeElement === edit).toBe(true);
     answer();
@@ -3544,7 +3549,7 @@ describe("게시 전 에이전트", () => {
       formatSettingLabel(unused?.label ?? "missing"),
     );
     expect(
-      within(tab).getByRole("columnheader", { name: "언제" }),
+      within(tab).getByRole("columnheader", { name: "저장 시각" }),
     ).toBeDefined();
     expect(tab.textContent).not.toMatch(/버전|v\d|이 설정 쓰기|쓴 적 없음/);
     const actions = (row: Element | undefined) =>
@@ -3892,9 +3897,9 @@ describe("에이전트 상세", () => {
         apiError(503, "BACKEND_UNAVAILABLE", "The catalog cannot be read"),
     });
     const user = await setupUser();
-    const change = await screen.findByRole("button", { name: "설명 바꾸기" });
+    const change = await screen.findByRole("button", { name: "설명 변경" });
     await user.click(change);
-    const dialog = await screen.findByRole("dialog", { name: "설명 바꾸기" });
+    const dialog = await screen.findByRole("dialog", { name: "설명 변경" });
     await user.type(within(dialog).getByLabelText("설명"), ` ${DESCRIPTION}`);
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     expect(
@@ -3917,7 +3922,7 @@ describe("에이전트 상세", () => {
         apiError(403, "FORBIDDEN", "not an admin"),
     });
     const user = await setupUser();
-    const change = await screen.findByRole("button", { name: "이름 바꾸기" });
+    const change = await screen.findByRole("button", { name: "이름 변경" });
     await user.click(change);
     const unchanged = await screen.findByRole("dialog");
     await user.click(within(unchanged).getByRole("button", { name: "저장" }));
@@ -3973,7 +3978,7 @@ describe("에이전트 상세", () => {
       within(table)
         .getAllByRole("columnheader")
         .map((header) => header.textContent),
-    ).toEqual(["언제", "누가", "무엇", "되돌리기"]);
+    ).toEqual(["저장 시각", "만든 사람", "바뀐 것", "되돌리기"]);
     expect(screen.queryByRole("button", { name: "새 릴리스" })).toBeNull();
     for (const label of ["모델 연결", "저장소", "메모", "버전"])
       expect(screen.queryByLabelText(label)).toBeNull();
@@ -4979,9 +4984,7 @@ describe("편집 중 다른 곳의 저장", () => {
       },
     });
     const user = await setupUser();
-    await user.click(
-      await screen.findByRole("button", { name: "이름 바꾸기" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "이름 변경" }));
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText("이름"), " 2");
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
@@ -5247,6 +5250,36 @@ describe("새 에이전트: 브라우저 history", () => {
     await user.clear(await field());
     await user.type(await field(), "70");
     expect(unloadBlocked()).toBe(true);
+  });
+
+  test("고른 캐릭터는 새로고침 뒤에도 남아 만들 때 함께 보낸다", async () => {
+    const { api, reload } = openInBrowser("/agents/new", {
+      ...meOk,
+      ...agentServer().routes,
+    });
+    const user = await setupUser();
+    const group = await screen.findByRole("group", { name: "캐릭터" });
+    // Nothing is chosen for the person: the server gives one.
+    expect(group.querySelector("[data-slot=character]")).toBeNull();
+    await user.click(
+      within(group).getByRole("button", { name: "캐릭터 고르기" }),
+    );
+    await user.click(
+      within(group).getByRole("button", { name: "다른 캐릭터" }),
+    );
+    const kind = group.querySelector<HTMLElement>("[data-slot=character]")
+      ?.dataset.kind;
+    expect(kind).toBe(CHARACTER_KINDS[1]);
+    await toJobStep(user);
+    await waitFor(() => expect(stepsInState()).toContain("job"));
+
+    reload();
+    await atStep("하는 일");
+    await fillJob(user);
+    await atStep("시험");
+    expect(posted(api, "/v1/agents")).toMatchObject({
+      character: { kind, color: expect.any(String) },
+    });
   });
 
   test("담당 팀을 묻기 전에 남겨 둔 하는 일 단계는 새로고침 뒤 처음부터 연다", async () => {

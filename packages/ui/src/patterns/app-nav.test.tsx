@@ -807,7 +807,7 @@ describe("AppNav", () => {
     ).toContain("group-data-[collapsed=true]/app-nav:overflow-visible");
   });
 
-  test("접은 배지는 0이면 그리지 않고, 펼친 줄은 0도 그린다", () => {
+  test("0은 접은 배지로도 펼친 줄로도 그리지 않고, 읽는 이름에만 둔다", () => {
     const row = (
       <AppNavItem
         count={0}
@@ -850,8 +850,8 @@ describe("AppNav", () => {
     expect(
       open
         .getByRole("link", { name: "수신함 답변 대기 없음" })
-        .querySelector("[data-slot=item-count]")?.textContent,
-    ).toBe("0");
+        .querySelector("[data-slot=item-count]"),
+    ).toBeNull();
   });
 
   test("고르지 않은 전환 칸은 보통 굵기의 흐린 글자이고 아이콘 선은 줄과 같다", () => {

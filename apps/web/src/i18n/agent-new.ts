@@ -59,8 +59,9 @@ export const agentNewKo = {
     "담당 팀 {team}에 아직 관리 채널이 없습니다. 이 에이전트의 게시 안내가 올라갈 채널을 정해야 게시할 수 있습니다. 채널 ID(C나 G로 시작)나 채널 링크를 붙여 넣어도 정할 수 있고, 비공개 채널은 이렇게만 정할 수 있습니다.",
   "agents.publish.inviteHint":
     "게시하면 앱이 공개 채널에는 알아서 들어가 안내를 올립니다. 비공개 채널이거나 사람이 앱을 내보낸 공개 채널이면 앱이 만들어진 뒤 그 채널에서 /invite @{agent} 해야 올라가고, 그때까지 안내는 보류됩니다.",
-  "agents.summary.title": "만드는 에이전트",
-  "agents.summary.none": "아직 없음",
+  "agents.flow.character": "캐릭터 고르기",
+  "agents.flow.characterHint":
+    "이름 옆에 보이는 그림입니다. 고르지 않으면 만들 때 자동으로 정해집니다.",
   "agents.summary.state": "상태",
   "agents.summary.next.name":
     "다음: 하는 일을 정하고 저장합니다. 저장해도 게시되지 않습니다.",
@@ -148,8 +149,9 @@ export const agentNewEn: Record<keyof typeof agentNewKo, string> = {
     "The responsible team {team} has no managing channel yet. Name the channel this agent's publication notice goes to before publishing. You can also paste a channel ID (it starts with C or G) or a channel link; a private channel can only be named this way.",
   "agents.publish.inviteHint":
     "Once published, the app joins a public channel by itself and posts the notice. For a private channel, or a public channel a person removed the app from, run /invite @{agent} there after the app is made; the notice is held until then.",
-  "agents.summary.title": "Agent being made",
-  "agents.summary.none": "Not yet",
+  "agents.flow.character": "Choose a character",
+  "agents.flow.characterHint":
+    "The picture beside its name. Leave it and one is chosen when the agent is made.",
   "agents.summary.state": "State",
   "agents.summary.next.name":
     "Next: set what it does and save. Saving does not publish it.",
@@ -236,8 +238,9 @@ export const agentNewJa: Record<keyof typeof agentNewKo, string> = {
     "担当チーム {team} にはまだ管理チャンネルがありません。公開する前に、このエージェントの公開のお知らせを投稿するチャンネルを指定してください。チャンネル ID（C または G で始まる）かチャンネルのリンクを貼り付けても指定でき、非公開チャンネルはこの方法でのみ指定できます。",
   "agents.publish.inviteHint":
     "公開すると、アプリは公開チャンネルには自動で参加してお知らせを投稿します。非公開チャンネル、または人がアプリを外した公開チャンネルの場合は、アプリが作られた後にそのチャンネルで /invite @{agent} を実行してください。それまでお知らせは保留されます。",
-  "agents.summary.title": "作成中のエージェント",
-  "agents.summary.none": "未設定",
+  "agents.flow.character": "キャラクターを選ぶ",
+  "agents.flow.characterHint":
+    "名前の横に出る絵です。選ばない場合は、作成時に自動で決まります。",
   "agents.summary.state": "状態",
   "agents.summary.next.name":
     "次: 役割を決めて保存します。保存しても公開はされません。",
