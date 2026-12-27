@@ -320,7 +320,8 @@ export const workspaceMcpKo = {
     "주소의 ? 뒤가 비어 있는 서버입니다. MCP 서버 화면에서 넣고 연결하세요.",
   "workspaceMcp.error.token_required":
     "이 서버에 연결하려면 token이 필요합니다.",
-  "agentWorkspaceMcp.title": "워크스페이스 MCP 서버",
+  "agentWorkspaceMcp.title": "MCP 서버",
+  "agentWorkspaceMcp.column.on": "사용",
   "agentWorkspaceMcp.description":
     "워크스페이스에 등록한 MCP 서버는 기본으로 씁니다. 이 에이전트가 쓰지 않을 것은 끕니다.",
   "agentWorkspaceMcp.empty":
@@ -716,7 +717,8 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.error.address_unfinished":
     "This server's address is missing what follows the ?. Enter it on the MCP servers page and connect.",
   "workspaceMcp.error.token_required": "Connecting this server needs a token.",
-  "agentWorkspaceMcp.title": "Workspace MCP servers",
+  "agentWorkspaceMcp.title": "MCP servers",
+  "agentWorkspaceMcp.column.on": "Use",
   "agentWorkspaceMcp.description":
     "This agent uses every MCP server of the workspace. Turn off the ones it should not use.",
   "agentWorkspaceMcp.empty":
@@ -1122,7 +1124,8 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "アドレスの ? より後ろが入っていないサーバーです。MCP サーバー画面で入力して接続してください。",
   "workspaceMcp.error.token_required":
     "このサーバーに接続するには token が必要です。",
-  "agentWorkspaceMcp.title": "ワークスペースの MCP サーバー",
+  "agentWorkspaceMcp.title": "MCP サーバー",
+  "agentWorkspaceMcp.column.on": "使用",
   "agentWorkspaceMcp.description":
     "ワークスペースに登録した MCP サーバーは既定で使います。このエージェントが使わないものはオフにします。",
   "agentWorkspaceMcp.empty":

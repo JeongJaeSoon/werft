@@ -46,7 +46,7 @@ export const agentAdminsKo = {
   "managingTeam.title": "담당 팀",
   "managingTeam.andUsers": "담당 팀과 쓸 수 있는 사람",
   "managingTeam.intro":
-    "담당 팀 구성원 모두가 이 에이전트를 관리합니다. 담당 팀은 늘 하나이고 바꿀 수만 있으며, 활성 구성원이 한 명 이상 있어야 합니다.",
+    "이 에이전트를 맡은 팀입니다. 늘 하나이고, 활성 구성원이 한 명 이상 있어야 합니다.",
   "managingTeam.noActiveMember":
     "이 담당 팀에는 활성 구성원이 없어 이 에이전트를 관리할 사람이 없습니다. 팀에 구성원을 추가하세요.",
   "managingTeam.pick": "담당 팀으로 정할 팀",
@@ -136,7 +136,7 @@ export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
   "managingTeam.title": "Responsible team",
   "managingTeam.andUsers": "Responsible team and who can use it",
   "managingTeam.intro":
-    "Every member of the responsible team manages this agent. An agent always has one responsible team, which can be changed but not cleared, and that team must keep at least one active member.",
+    "The team in charge of this agent. There is always one, with at least one active member.",
   "managingTeam.noActiveMember":
     "This responsible team has no active member, so no one manages this agent. Add a member to the team.",
   "managingTeam.pick": "Team to make the responsible team",
@@ -225,7 +225,7 @@ export const agentAdminsJa: Record<keyof typeof agentAdminsKo, string> = {
   "managingTeam.title": "担当チーム",
   "managingTeam.andUsers": "担当チームと使える人",
   "managingTeam.intro":
-    "担当チームのメンバー全員がこのエージェントを管理します。担当チームは常に1つで、変更のみでき、有効なメンバーが1人以上必要です。",
+    "このエージェントを受け持つチームです。常に1つで、有効なメンバーが1人以上必要です。",
   "managingTeam.noActiveMember":
     "この担当チームには有効なメンバーがいないため、このエージェントを管理する人がいません。チームにメンバーを追加してください。",
   "managingTeam.pick": "担当チームにするチーム",

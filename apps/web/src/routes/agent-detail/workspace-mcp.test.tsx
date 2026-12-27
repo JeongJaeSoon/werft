@@ -41,9 +41,31 @@ function server(
 }
 
 const section = async () =>
-  (
-    await screen.findByRole("heading", { name: "워크스페이스 MCP 서버" })
-  ).closest("section") as HTMLElement;
+  (await screen.findByRole("heading", { name: "MCP 서버" })).closest(
+    "section",
+  ) as HTMLElement;
+const closedSection = section;
+
+/** The server's row, and with it what is open under it. */
+const rowText = (mcp: HTMLElement, name: string) => {
+  const row = within(mcp)
+    .getAllByRole("row")
+    .find((item) => item.textContent?.startsWith(name)) as HTMLElement;
+  const under = row.nextElementSibling;
+  return `${row.textContent}${under?.id ? under.textContent : ""}`;
+};
+
+/** The section with every server open. */
+const openedSection = async () => {
+  const mcp = await closedSection();
+  await within(mcp).findAllByRole("switch");
+  const user = await setupUser();
+  for (const button of within(mcp).queryAllByRole("button", {
+    expanded: false,
+  }))
+    await user.click(button);
+  return mcp;
+};
 
 const puts = (api: {
   calls: { method: string; path: string; body: unknown }[];
@@ -71,15 +93,11 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
         }),
     });
     const user = await setupUser();
-    const mcp = await section();
-    const row = (name: string) =>
-      within(mcp)
-        .getAllByRole("listitem")
-        .find((item) => item.textContent?.includes(name)) as HTMLElement;
+    const mcp = await openedSection();
     await within(mcp).findByRole("switch", { name: "srv-2 켜기" });
     expect(mcp.textContent).not.toContain("등록한 서버가 없습니다");
-    expect(row("srv-1").textContent).toContain("Owner의 외부 계정으로 동작");
-    expect(row("srv-3").textContent).toContain(
+    expect(rowText(mcp, "srv-1")).toContain("Owner의 외부 계정으로 동작");
+    expect(rowText(mcp, "srv-3")).toContain(
       "연결 전에는 도구가 보이지 않습니다.",
     );
     await user.click(within(mcp).getByRole("switch", { name: "srv-2 켜기" }));
@@ -109,15 +127,11 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
     });
     const mcp = await section();
     await within(mcp).findByRole("switch", { name: "srv-1 켜기" });
-    const row = (name: string) =>
-      within(mcp)
-        .getAllByRole("listitem")
-        .find((item) => item.textContent?.includes(name)) as HTMLElement;
-    expect(row("srv-1").textContent).toContain(
+    expect(rowText(mcp, "srv-1")).toContain(
       "서버를 2 MiB까지 차례대로 싣는데, 이 서버 앞에서 가득 차 이번 세션에는 빠집니다.",
     );
-    expect(row("srv-2").textContent).not.toContain("2 MiB");
-    expect(row("srv-3").textContent).not.toContain("2 MiB");
+    expect(rowText(mcp, "srv-2")).not.toContain("2 MiB");
+    expect(rowText(mcp, "srv-3")).not.toContain("2 MiB");
   });
 
   test("every server is on by default; turning one off sends the rest", async () => {
@@ -241,7 +255,7 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
     await waitFor(() =>
       expect(within(mcp).queryAllByRole("switch")).toHaveLength(0),
     );
-    expect(mcp.textContent).toMatch(/권한/);
+    await waitFor(() => expect(mcp.textContent).toMatch(/권한/));
   });
 });
 
@@ -260,10 +274,7 @@ describe("에이전트 계정 연결", () => {
     connected_at: null,
     ...over,
   });
-  const rowIn = (mcp: HTMLElement, name: string) =>
-    within(mcp)
-      .getAllByRole("listitem")
-      .find((item) => item.textContent?.includes(name)) as HTMLElement;
+  const section = openedSection;
   const writes = (api: {
     calls: { method: string; path: string; body: unknown }[];
   }) => api.calls.filter((c) => c.method !== "GET");
@@ -288,29 +299,44 @@ describe("에이전트 계정 연결", () => {
     });
     const mcp = await section();
     await within(mcp).findByRole("switch", { name: "srv-1 켜기" });
-    const first = rowIn(mcp, "srv-1");
-    expect(first.textContent).toContain(
-      workspaceMcpKo["agentMcpConnection.title"],
-    );
-    expect(first.textContent).toContain("Ada이(가) 연결함");
-    expect(first.textContent).toContain(
-      workspaceMcpKo["workspaceMcp.auth.bearer"],
-    );
-    expect(first.textContent).toContain(
-      `${workspaceMcpKo["workspaceMcp.lastFour"]} x9k2`,
-    );
-    expect(first.textContent).toContain(USE);
+    const first = rowText(mcp, "srv-1");
+    expect(first).toContain(workspaceMcpKo["agentMcpConnection.title"]);
+    expect(first).toContain("Ada이(가) 연결함");
+    expect(first).toContain(workspaceMcpKo["workspaceMcp.auth.bearer"]);
+    expect(first).toContain(`${workspaceMcpKo["workspaceMcp.lastFour"]} x9k2`);
+    expect(first).toContain(USE);
     expect(
-      within(first).getByRole("button", {
+      within(mcp).getByRole("button", {
         name: ko("agentMcpConnection.tokenFor", "srv-1"),
       }),
     ).toBeDefined();
     expect(
-      within(first).getByRole("button", {
+      within(mcp).getByRole("button", {
         name: ko("agentMcpConnection.disconnectFor", "srv-1"),
       }),
     ).toBeDefined();
-    expect(rowIn(mcp, "srv-2").textContent).not.toContain(USE);
+    expect(rowText(mcp, "srv-2")).not.toContain(USE);
+  });
+
+  test("a server whose account must be connected again is open from the start; the others wait for a press", async () => {
+    renderAt(ACCESS, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${SERVERS}`]: () =>
+        json(200, {
+          items: [
+            server(1, { agent_connection: own({ state: "active" }) }),
+            server(2, { agent_connection: own({ state: "needs_reauth" }) }),
+          ],
+        }),
+    });
+    const mcp = await closedSection();
+    const expanded = async (name: string) =>
+      (await within(mcp).findByRole("button", { name })).getAttribute(
+        "aria-expanded",
+      );
+    expect(await expanded("srv-1")).toBe("false");
+    expect(await expanded("srv-2")).toBe("true");
   });
 
   test("a server that takes both offers the token before the sign-in; one that takes a token alone offers no sign-in", async () => {
@@ -396,7 +422,7 @@ describe("에이전트 계정 연결", () => {
       });
       const mcp = await section();
       await within(mcp).findByRole("switch", { name: "srv-1 켜기" });
-      const text = rowIn(mcp, "srv-1").textContent ?? "";
+      const text = rowText(mcp, "srv-1");
       expect(text).toContain(says);
       expect(text).not.toContain(not);
       cleanup();
@@ -444,7 +470,7 @@ describe("에이전트 계정 연결", () => {
     expect(writes(api).map((c) => [c.method, c.path, c.body])).toEqual([
       ["PUT", `${SERVERS}/${id(1)}/token`, { token: value }],
     ]);
-    expect(rowIn(mcp, "srv-1").textContent).toContain("Owner이(가) 연결함");
+    expect(rowText(mcp, "srv-1")).toContain("Owner이(가) 연결함");
     await waitFor(() =>
       expect(services.queryClient.getMutationCache().getAll()).toEqual([]),
     );

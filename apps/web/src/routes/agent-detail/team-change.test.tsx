@@ -400,7 +400,7 @@ describe("담당 팀이 바뀌며 끊긴 연결", () => {
     expect(within(secrets).getAllByText("hooks.example.com:443")).toHaveLength(
       2,
     );
-    const row = (await screen.findByText("10.20.4.18:8443")).closest("li");
+    const row = (await screen.findByText("10.20.4.18:8443")).closest("tr");
     expect(row?.textContent).toContain("끊김");
   });
 

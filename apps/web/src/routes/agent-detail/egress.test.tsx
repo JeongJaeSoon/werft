@@ -65,7 +65,7 @@ describe("an agent's allowed and refused addresses", () => {
             }),
     });
     const allowed = await section("허용 주소");
-    const rows = await within(allowed).findByRole("list", {
+    const rows = await within(allowed).findByRole("table", {
       name: "허용 주소",
     });
     expect(rows.textContent).toContain("api.example.com:443");
@@ -76,7 +76,7 @@ describe("an agent's allowed and refused addresses", () => {
     expect(within(allowed).queryByRole("button")).toBeNull();
 
     const refused = await section("막힌 기록");
-    const lines = await within(refused).findByRole("list", {
+    const lines = await within(refused).findByRole("table", {
       name: "막힌 기록",
     });
     expect(lines.textContent).toContain("api.other.com:8443");
@@ -110,10 +110,10 @@ describe("an agent's allowed and refused addresses", () => {
         }),
     });
     const refused = await section("막힌 기록");
-    const lines = await within(refused).findByRole("list", {
+    const lines = await within(refused).findByRole("table", {
       name: "막힌 기록",
     });
-    const [model, other] = within(lines).getAllByRole("listitem");
+    const [model, other] = within(lines).getAllByRole("row").slice(1);
     expect(model?.textContent).toContain(
       "웹 검색이 꺼진 에이전트의 모델 요청에 웹 검색 도구가 들어 있었음",
     );
@@ -147,14 +147,16 @@ describe("an agent's allowed and refused addresses", () => {
         }),
     });
     const rows = within(
-      await within(await section("허용 주소")).findByRole("list", {
+      await within(await section("허용 주소")).findByRole("table", {
         name: "허용 주소",
       }),
-    ).getAllByRole("listitem");
+    )
+      .getAllByRole("row")
+      .slice(1);
     expect(within(rows[0] as HTMLElement).getByText("차단")).toBeDefined();
     expect(rows[1]?.textContent).toContain("차단이 앞섬");
     const refused = await section("막힌 기록");
-    const lines = await within(refused).findByRole("list", {
+    const lines = await within(refused).findByRole("table", {
       name: "막힌 기록",
     });
     expect(lines.textContent).toContain("어드민이 차단한 주소");
@@ -228,8 +230,10 @@ describe("an agent's allowed and refused addresses", () => {
     });
     const allowed = await section("허용 주소");
     const rows = within(
-      await within(allowed).findByRole("list", { name: "허용 주소" }),
-    ).getAllByRole("listitem");
+      await within(allowed).findByRole("table", { name: "허용 주소" }),
+    )
+      .getAllByRole("row")
+      .slice(1);
     const UNNARROWED =
       "같은 주소에 모든 요청을 경로 없이 허용하는 줄이 있어 이 줄의 좁히기가 적용되지 않습니다. 요청은 한 줄이라도 허용하면 지나갑니다.";
     expect(
@@ -245,7 +249,7 @@ describe("an agent's allowed and refused addresses", () => {
       "GET /v1/auth/me": () => json(200, me(undefined, "member")),
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });
-    await screen.findByRole("heading", { name: "워크스페이스 MCP 서버" });
+    await screen.findByRole("heading", { name: "MCP 서버" });
     expect(screen.queryByRole("heading", { name: "막힌 기록" })).toBeNull();
     expect(
       api.calls.filter(
@@ -362,10 +366,8 @@ describe("[보안] a refused line offers the button only where allowing the addr
     }),
   });
   const only = async () => {
-    const rows = await within(await section("막힌 기록")).findAllByRole(
-      "listitem",
-    );
-    return rows[0] as HTMLElement;
+    const rows = await within(await section("막힌 기록")).findAllByRole("row");
+    return rows[1] as HTMLElement;
   };
   const button = { name: "docs.example.com:443 허용 요청" };
 
@@ -436,8 +438,10 @@ describe("asking the workspace admins to allow a refused address", () => {
     );
     const refused = await section("막힌 기록");
     const rows = within(
-      await within(refused).findByRole("list", { name: "막힌 기록" }),
-    ).getAllByRole("listitem");
+      await within(refused).findByRole("table", { name: "막힌 기록" }),
+    )
+      .getAllByRole("row")
+      .slice(1);
     await waitForText(rows[0], "요청함");
     expect(rows[1]?.textContent).toContain("허용됨");
     expect(rows[2]?.textContent).toContain("돌려보냄");
@@ -468,8 +472,10 @@ describe("asking the workspace admins to allow a refused address", () => {
     );
     const refused = await section("막힌 기록");
     const [row] = within(
-      await within(refused).findByRole("list", { name: "막힌 기록" }),
-    ).getAllByRole("listitem");
+      await within(refused).findByRole("table", { name: "막힌 기록" }),
+    )
+      .getAllByRole("row")
+      .slice(1);
     await waitForText(row, "담당 팀이 바뀌어 취소됨");
     expect(
       within(refused).getByRole("button", {
@@ -493,12 +499,16 @@ describe("asking the workspace admins to allow a refused address", () => {
     });
     const refused = await section("막힌 기록");
     const rows = within(
-      await within(refused).findByRole("list", { name: "막힌 기록" }),
-    ).getAllByRole("listitem");
+      await within(refused).findByRole("table", { name: "막힌 기록" }),
+    )
+      .getAllByRole("row")
+      .slice(1);
     await waitForText(rows[1], "요청 없음");
     expect(rows[0]?.textContent).toContain("요청함");
     expect(rows[2]?.textContent).toContain("요청함");
-    expect(refused.textContent?.split("요청 없음")).toHaveLength(2);
+    expect(
+      rows.filter((row) => row.textContent?.includes("요청 없음")),
+    ).toHaveLength(1);
   });
 
   test("a failed read of the requests claims no state, and asking still works", async () => {
@@ -528,8 +538,10 @@ describe("asking the workspace admins to allow a refused address", () => {
     );
     const refused = await section("막힌 기록");
     const rows = within(
-      await within(refused).findByRole("list", { name: "막힌 기록" }),
-    ).getAllByRole("listitem");
+      await within(refused).findByRole("table", { name: "막힌 기록" }),
+    )
+      .getAllByRole("row")
+      .slice(1);
     await waitForText(rows[0], "withdrawn");
     expect(rows[1]?.textContent).toContain("docs.example.com:443");
   });
@@ -549,7 +561,8 @@ describe("asking the workspace admins to allow a refused address", () => {
       await screen.findByText("api.other.com:8443 허용을 요청했습니다."),
     ).toBeDefined();
     const refused = await section("막힌 기록");
-    expect(await within(refused).findByText("요청함")).toBeDefined();
+    // In its column, and in the line that stands for it on a phone.
+    expect(await within(refused).findAllByText("요청함")).toHaveLength(2);
     expect(
       within(refused).queryByRole("button", {
         name: "api.other.com:8443 허용 요청",
@@ -692,7 +705,7 @@ describe("[보안] a workspace admin allowing a refused address on the agent's t
       ],
     ]);
     const refused = await section("막힌 기록");
-    expect(await within(refused).findByText("허용됨")).toBeDefined();
+    expect(await within(refused).findAllByText("허용됨")).toHaveLength(2);
     expect(
       within(refused)
         .getAllByRole("button", { name: /허용하기$/ })
@@ -730,7 +743,7 @@ describe("[보안] a workspace admin allowing a refused address on the agent's t
       [`POST ${decision(open.id)}`]: () =>
         json(200, asked("api.other.com", 8443, "allowed")),
     });
-    await screen.findByText("요청함");
+    await screen.findAllByText("요청함");
     await allow("api.other.com:8443");
     await waitForText(document.body, "허용했습니다");
     expect(posts(api)).toEqual([
@@ -748,7 +761,7 @@ describe("[보안] a workspace admin allowing a refused address on the agent's t
       [`POST ${DESTINATIONS}`]: () =>
         json(201, destination("api.other.com", AGENT_ID)),
     });
-    await screen.findByText("돌려보냄");
+    await screen.findAllByText("돌려보냄");
     await allow("api.other.com:8443");
     await waitForText(document.body, "허용했습니다");
     expect(posts(api)).toEqual([
@@ -802,7 +815,7 @@ describe("[보안] a workspace admin allowing a refused address on the agent's t
         json(200, { items: [destination("docs.example.com", null)] }),
     });
     const refused = await section("막힌 기록");
-    await screen.findByText("허용됨");
+    await screen.findAllByText("허용됨");
     expect(
       await within(refused).findAllByRole("button", { name: /허용하기$/ }),
     ).toHaveLength(3);

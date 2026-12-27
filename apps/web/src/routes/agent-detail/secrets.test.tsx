@@ -279,8 +279,8 @@ describe("[보안] an agent's secrets", () => {
       for (const word of ["막힌", "막힘", "허용", "값 없음", "값을 넣으세요"])
         expect(row.textContent).not.toContain(word);
     }
-    const list = await screen.findByRole("list", { name: "허용 주소" });
-    expect(list.textContent).not.toContain("붙는 비밀 값");
+    const list = await screen.findByRole("table", { name: "허용 주소" });
+    expect(list.textContent).not.toContain("붙는 비밀 값:");
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "SERVER_TOKEN 변경" }));
     const dialog = await screen.findByRole("dialog", { name: "SERVER_TOKEN" });
@@ -459,9 +459,10 @@ describe("[보안] an agent's secrets", () => {
       },
     );
     await rows();
-    const list = await screen.findByRole("list", { name: "허용 주소" });
-    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
-    expect(list.textContent).not.toContain("비밀 값");
+    const list = await screen.findByRole("table", { name: "허용 주소" });
+    const allowed = within(list).getAllByRole("row").slice(1);
+    expect(allowed).toHaveLength(1);
+    expect(allowed[0]?.textContent).not.toContain("비밀 값");
   });
 
   test("the allowed addresses name the secrets that go there, and those a secret alone opened", async () => {
@@ -471,12 +472,13 @@ describe("[보안] an agent's secrets", () => {
           items: [destination("hooks.example.com"), destination("npm.example")],
         }),
     });
-    const list = await screen.findByRole("list", { name: "허용 주소" });
+    const list = await screen.findByRole("table", { name: "허용 주소" });
     await waitFor(() =>
-      expect(within(list).getAllByRole("listitem")).toHaveLength(4),
+      expect(within(list).getAllByRole("row")).toHaveLength(5),
     );
     const lines = within(list)
-      .getAllByRole("listitem")
+      .getAllByRole("row")
+      .slice(1)
       .map((item) => item.textContent ?? "");
     expect(lines[0]).toContain("붙는 비밀 값: DEPLOY_HOOK_KEY");
     expect(lines[1]).not.toContain("붙는 비밀 값");

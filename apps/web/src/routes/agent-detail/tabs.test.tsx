@@ -278,15 +278,15 @@ describe("에이전트 상세 탭", () => {
       "위험 구역",
     ]);
     await user.click(screen.getByRole("tab", { name: "권한" }));
+    // The fake answers no read of who may use it, so only the team is named.
     expect(await headings()).toEqual(["담당 팀", "에이전트 관리자"]);
     await user.click(screen.getByRole("tab", { name: "연결" }));
     expect(await headings()).toEqual([
-      "워크스페이스 MCP 서버",
+      "MCP 서버",
       "허용 주소",
       "막힌 기록",
       "비밀 값",
-      "웹 검색",
-      "공개 웹 읽기",
+      "웹 검색·읽기",
     ]);
   });
 
