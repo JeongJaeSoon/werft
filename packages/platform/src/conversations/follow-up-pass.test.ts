@@ -444,8 +444,8 @@ describe("what is read of a due follow-up's place", () => {
           return world.member ?? "member";
         },
       },
-      sharingOf: async (channel) => {
-        asked.push(["sharing", channel]);
+      sharingOf: async (channel, use) => {
+        asked.push(["sharing", channel, use]);
         return world.sharing === undefined ? "internal" : world.sharing;
       },
     });
@@ -494,8 +494,15 @@ describe("what is read of a due follow-up's place", () => {
           externalShared: false,
           sharingObservedAt: HEARD_AT,
         }),
+        "call",
       ]);
     }
+  });
+
+  test("one that brings what a connected tool found is judged as using it", async () => {
+    const { read, asked } = placesOf();
+    await read(dueOf(), "tools");
+    expect(asked[0]).toEqual(["sharing", expect.anything(), "tools"]);
   });
 
   test("with no binding there is no channel to ask of, and it is not known", async () => {

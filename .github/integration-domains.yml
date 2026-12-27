@@ -223,7 +223,7 @@ domains:
       - tests/until.
     shards: 2
     weights:
-      apps/control-host/src/wiring/sent-files.test.ts: 163
+      apps/control-host/src/wiring/sent-files.test.ts: 204
       apps/control-host/src/main.test.ts: 142
       apps/control-host/src/wiring/after-turn-replies.test.ts: 98
       apps/control-host/src/wiring/told-sessions.test.ts: 96
@@ -314,7 +314,7 @@ domains:
       apps/web/src/routes/settings-skill-repositories.test.tsx: 27
       apps/web/src/routes/agent-detail/github.test.tsx: 27
       apps/control-host/src/slack/budget-refusal-place.test.ts: 26
-      apps/control-host/src/slack/handoff-wakes.test.ts: 23
+      apps/control-host/src/slack/handoff-wakes.test.ts: 29
       apps/control-host/src/slack/web-turn-endings.test.ts: 17
     reads_tree:
       - apps/web/src/routes/workspace-shell-split.test.tsx
@@ -808,6 +808,7 @@ domains:
       - tests/server-auth-wiring.
       - tests/server-file-read.
       - tests/server-heartbeat-wiring.
+      - tests/shared-channel-decisions.
       - tests/slack-data-page.
       - tests/slack-event-judgement.
       - tests/slack-notice-setting-labels.

@@ -65,6 +65,7 @@ import { sessionListEn } from "./session-list.ts";
 import { sessionTaskEn } from "./session-task.ts";
 import { settingsEn } from "./settings.ts";
 import { settingsTransferEn } from "./settings-transfer.ts";
+import { sharedChannelsEn } from "./shared-channels.ts";
 import { shellEn } from "./shell.ts";
 import { skillLibraryEn } from "./skill-library.ts";
 import { skillRepositoriesEn } from "./skill-repositories.ts";
@@ -426,7 +427,7 @@ export const slackEn = {
   "slack.inactive": "Inactive",
   "slack.channelMenu": "{channel} menu",
   "slack.channelSettings": "Channel settings",
-  "slack.channelSettingsOf": "{channel} settings",
+  "slack.channelSettingsOf": "{channel} · Channel settings",
   "slack.emergencyStop.action": "Emergency stop",
   "slack.emergencyStop.lift": "Lift the emergency stop",
   "slack.emergencyStop.badge": "Emergency-stopped",
@@ -544,6 +545,7 @@ export const en: Record<MessageKey, string> = {
   ...skillReviewEn,
   ...agentSkillsEn,
   ...agentSlackEn,
+  ...sharedChannelsEn,
   ...skillRepositoryWaitEn,
   ...githubEn,
   ...githubDeliveriesEn,

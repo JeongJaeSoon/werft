@@ -154,7 +154,7 @@ curl -sS "$API/v1/sessions/$SID/pull-requests/7/comments" \
 
 ## 세션 안의 `gh`와 `git push` [#session-github]
 
-에이전트의 GitHub가 켜져 있으면 에이전트는 `gh`, 스크립트, `git`으로도 GitHub를 쓴다. 공유 세션과 개인 세션(DM, 나만 보기)이 같고, `github.com`과 GitHub Enterprise Server가 같다. GitHub에 보이는 이름은 작성용 GitHub App이고, 진짜 token은 세션 안에 들어가지 않는다.
+에이전트의 GitHub가 켜져 있으면 에이전트는 `gh`, 스크립트, `git`으로도 GitHub를 쓴다. 공유 세션과 개인 세션(DM, 나만 보기)이 같고, `github.com`과 GitHub Enterprise Server가 같다. GitHub에 보이는 이름은 작성용 GitHub App이고, 진짜 token은 세션 안에 들어가지 않는다. [다른 조직과 함께 쓰는 채널](/integrations/slack#shared-channels)의 세션에서는 **연결한 도구 쓰기**가 켜져 있을 때만 GitHub를 쓴다. 저장소를 clone하고 fetch하는 것도 같다.
 
 | 동작 | GitHub에 보이는 이름 | 키가 붙는 곳 | 기록 | 막는 것 |
 | --- | --- | --- | --- | --- |

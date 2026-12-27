@@ -75,7 +75,8 @@ export function slackThreadWaitWakes(
     })(due, {
       attempt: 1,
       dryRun: false,
-      place: await placeOf(due),
+      // What GitHub said is what a connected tool found.
+      place: await placeOf(due, due.repositoryId === null ? "call" : "tools"),
       text: due.text,
     });
     return did.as ?? (woke.outcome === "queued" ? "queued" : null);

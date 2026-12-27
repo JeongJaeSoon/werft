@@ -1211,6 +1211,8 @@ export const SCHEDULED_WORK_REFUSAL_VALUES = [
   // Whether they are a member of the workspace could not be told, or they
   // are not.
   "person_unconfirmed",
+  // Another organization shares the channel, or Slack would not say.
+  "shared_channel",
   // Nothing with that id is told of where the turn is.
   "not_found",
   "account_not_linked",
@@ -1300,6 +1302,19 @@ export const conversationHandoffToolResponseSchema = z.discriminatedUnion(
 );
 export type ConversationHandoffToolResponse = z.infer<
   typeof conversationHandoffToolResponseSchema
+>;
+
+/**
+ * A tool's refusal as a runtime reads it when the tool's own schema does not
+ * take it: a later control host may give a reason this release does not know,
+ * or a field beside it, which is dropped.
+ */
+export const conversationToolRefusalReadSchema = z.object({
+  outcome: z.literal("refused"),
+  reason: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/),
+});
+export type ConversationToolRefusalRead = z.infer<
+  typeof conversationToolRefusalReadSchema
 >;
 
 export const CONVERSATION_RUNTIME_ROUTE_PREFIX = "/conversation-runtime";

@@ -250,7 +250,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   skill_repository_skills:
     "path name description license tree_sha passed_tree_sha listing_issues last_gate notice",
   surface_bindings:
-    "external_surface_id ceiling_actions ceiling_disclosure membership membership_error emergency_stop_reason emergency_stop_prior_mode listen_changed_via",
+    "external_surface_id ceiling_actions ceiling_disclosure membership membership_error emergency_stop_reason emergency_stop_prior_mode listen_changed_via shared_organizations",
 
   // The workspace, its people and its connections.
   api_connection_fields: "env_name placement param_name fake_prefix",

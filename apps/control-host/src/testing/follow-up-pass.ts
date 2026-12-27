@@ -8,6 +8,7 @@ import {
   followUpDueSince,
 } from "@werft-ai/db/testing/follow-ups";
 import {
+  type ChannelSharingNow,
   type FollowUpPassDeps,
   type FollowUpRecord,
   runFollowUpPass,
@@ -23,6 +24,7 @@ import { MINUTE, type Thread, type WokenTurnWorld } from "./woken-turns.ts";
 export function followUpPass(
   w: WokenTurnWorld,
   between: () => Promise<unknown> = async () => undefined,
+  sharingOf: ChannelSharingNow = async () => "internal",
 ) {
   const followUps = schema.createPostgresToldFollowUps(w.db);
   const wakeDeps = {
@@ -36,7 +38,7 @@ export function followUpPass(
       membership: async () => "member",
       slackMembership: async () => "member",
     },
-    sharingOf: async () => "internal",
+    sharingOf,
   });
   const deps: FollowUpPassDeps = {
     store: followUps,

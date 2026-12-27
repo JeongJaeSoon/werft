@@ -260,6 +260,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // How a workspace's agents read Slack channels, changed; the result holds
   // the values before and after.
   "set_channel_reading",
+  // What agents may do in Slack channels shared with another organization,
+  // changed; the result holds the values before and after.
+  "set_shared_channels",
   // One agent's search of public channels turned off or back on; the result
   // holds the value before and after.
   "set_agent_channel_search",
@@ -642,6 +645,11 @@ export const receiptReadSchema = receiptSchema.extend({
     .nullable(),
 });
 export const getReceiptResponseSchema = receiptReadSchema;
+// One receipt of a list. The list is picked by operations this version knows,
+// but one stored code it does not list must not fail the others with it.
+export const receiptListItemSchema = receiptSchema.extend({
+  error: receiptReadSchema.shape.error,
+});
 
 export const receiptAcceptedResponseSchema = z.object({
   receipt_id: receiptIdSchema,
@@ -690,6 +698,7 @@ export type ReceiptResourceTarget = z.infer<typeof receiptResourceTargetSchema>;
 export type ReceiptTarget = z.infer<typeof receiptTargetSchema>;
 export type Receipt = z.infer<typeof receiptSchema>;
 export type ReceiptRead = z.infer<typeof receiptReadSchema>;
+export type ReceiptListItem = z.infer<typeof receiptListItemSchema>;
 export type ReceiptAcceptedResponse = z.infer<
   typeof receiptAcceptedResponseSchema
 >;
