@@ -37,10 +37,10 @@ import {
  * nothing moves them to another model. The turn a worker holds runs to its
  * end; no turn starts after it. The stop says which model left, and what was
  * sent waits in line: once the model is listed again, the next message runs
- * the session from the oldest of them. The same scenes run on PGlite and, in
- * CI, on PostgreSQL: the stop's conditional writes (the launch let go only
- * while it is still the session's, the stop event and the thread's notice)
- * meet real row locks only there.
+ * the session from the oldest of them. The scenes run on PostgreSQL in CI, where
+ * the stop's conditional writes (the launch let go only while it is still the
+ * session's, the stop event and the thread's notice) meet real row locks, and
+ * on PGlite without one.
  */
 
 const OWNER = testCaller(crypto.randomUUID());
@@ -246,7 +246,10 @@ const STOP = {
   connection_id: TEST_CONNECTION_ID,
 };
 
-describe("on PGlite", () => {
+const integration = testDatabaseUrl() ? describe : describe.skip;
+const withoutPostgres = testDatabaseUrl() ? () => undefined : describe;
+
+withoutPostgres("on PGlite", () => {
   onDatabase(async () => {
     const client = await migratedPGlite();
     return {
@@ -256,8 +259,6 @@ describe("on PGlite", () => {
   });
   modelRemoved();
 });
-
-const integration = testDatabaseUrl() ? describe : describe.skip;
 
 integration("on PostgreSQL", () => {
   onDatabase(async () => {

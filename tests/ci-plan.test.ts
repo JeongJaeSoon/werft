@@ -1939,7 +1939,7 @@ describe("the declared rules choose a pull request's integration domains when th
   // files are in ci-plan.declaration.test.ts.
 
   // A module loaded inside a function, which no process that only imports
-  // the file loads (tests/module-load.ts), still decides what a test runs.
+  // the file loads (tests/module-load.test.ts), still decides what a test runs.
   test("the file graph follows what a module loads, not what only types it", () => {
     // Bare names no workspace has, so this file's own reach takes none.
     const text = [

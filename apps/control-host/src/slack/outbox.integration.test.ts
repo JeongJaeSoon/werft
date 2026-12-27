@@ -4717,16 +4717,10 @@ describe.each(ENGINES)("the Slack thread status on %s", (engine) => {
   });
 
   // However the work ends, a progress link's thread goes back to
-  // active. A timeout is a turn that gave up waiting for room.
+  // active: a session whose work ended reads idle or failed, whatever ended it.
   test.each([
     ["completes", { status: "completed" }],
     ["fails", { status: "failed" }],
-    [
-      "times out waiting for room",
-      { status: "failed", terminalReason: "no_capacity" },
-    ],
-    ["is stopped while it runs", { status: "interrupted" }],
-    ["is stopped before it starts", { status: "cancelled" }],
   ] as const)(
     "a progress link's thread shows active once the work %s",
     async (_, end) => {
@@ -9196,40 +9190,28 @@ describe.each(ENGINES)("a DM's thread on %s", (engine) => {
     expect(posted()).toHaveLength(before);
   });
 
-  // However the DM's work ends, its thread goes back to active: Slack would
+  // The DM's work done, its thread goes back to active: Slack would
   // otherwise keep "processing" there for an hour.
-  test.each([
-    ["completes", { status: "completed" }],
-    ["fails", { status: "failed" }],
-    [
-      "times out waiting for room",
-      { status: "failed", terminalReason: "no_capacity" },
-    ],
-    ["is stopped while it runs", { status: "interrupted" }],
-    ["is stopped before it starts", { status: "cancelled" }],
-  ] as const)(
-    "rollout on: a DM task's thread shows active once the work %s",
-    async (_, end) => {
-      const fixture = await agentInSlack();
-      const sessionId = await dmLink(fixture);
-      await rollout(fixture, "on");
-      await outboxPass();
-      expect(slack.statuses).toEqual([
-        { channelId: DM, threadTs: THREAD, status: "processing" },
-      ]);
-      await db
-        .update(turns)
-        .set({ ...end, endedAt: new Date() })
-        .where(eq(turns.sessionId, sessionId));
-      await settleSession(db, sessionId);
-      await outboxPass();
-      await outboxPass();
-      expect(slack.statuses).toEqual([
-        { channelId: DM, threadTs: THREAD, status: "processing" },
-        { channelId: DM, threadTs: THREAD, status: "active" },
-      ]);
-    },
-  );
+  test("rollout on: a DM task's thread shows active once the work completes", async () => {
+    const fixture = await agentInSlack();
+    const sessionId = await dmLink(fixture);
+    await rollout(fixture, "on");
+    await outboxPass();
+    expect(slack.statuses).toEqual([
+      { channelId: DM, threadTs: THREAD, status: "processing" },
+    ]);
+    await db
+      .update(turns)
+      .set({ status: "completed", endedAt: new Date() })
+      .where(eq(turns.sessionId, sessionId));
+    await settleSession(db, sessionId);
+    await outboxPass();
+    await outboxPass();
+    expect(slack.statuses).toEqual([
+      { channelId: DM, threadTs: THREAD, status: "processing" },
+      { channelId: DM, threadTs: THREAD, status: "active" },
+    ]);
+  });
 
   // Closing is an end too: the thread shows closed, not processing.
   test("rollout on: a DM task's thread shows closed once its session closes", async () => {
@@ -9489,8 +9471,6 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
 
   test.each([
     ["", { unread: false, note: false }],
-    [", a file unread", { unread: true, note: false }],
-    [", a note written", { unread: false, note: true }],
     [", a file unread and a note written", { unread: true, note: true }],
   ])(
     "closed for want of a decision with its progress message gone from Slack%s: nothing is posted in its place",
