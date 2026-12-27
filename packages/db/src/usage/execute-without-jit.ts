@@ -1,6 +1,6 @@
 import type { SQL } from "drizzle-orm";
-import { type Database, withoutJit } from "../queries.ts";
-import { rowsOf } from "../statement-rows.ts";
+import type { Database } from "../queries.ts";
+import { rowsOf, withoutJit } from "../statement-rows.ts";
 
 /**
  * Runs one read with JIT off. On a long period compiling takes longer than the

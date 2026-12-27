@@ -22,9 +22,9 @@ import {
   timelineBound,
 } from "../cursors.ts";
 import { dbNow } from "../db-clock.ts";
-import { type Database, withoutJit } from "../queries.ts";
+import type { Database } from "../queries.ts";
 import { pendingRequests, sessions, turns } from "../schema.ts";
-import { rowsOf } from "../statement-rows.ts";
+import { rowsOf, withoutJit } from "../statement-rows.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 
 type EventRow = {
