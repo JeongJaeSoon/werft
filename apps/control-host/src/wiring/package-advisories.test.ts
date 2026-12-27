@@ -10,6 +10,7 @@ import {
   packAdvisoryList,
   writeAdvisoryList,
 } from "@werft-ai/system/package-advisories";
+import { startFakeEndlessFile } from "@werft-ai/testkit/fakes/endless-file";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -137,26 +138,16 @@ test.each([
 );
 
 test("a published file past the size a list can have is read no further", async () => {
-  let sent = 0;
-  const server = Bun.serve({
-    port: 0,
-    fetch: () =>
-      new Response(
-        new ReadableStream({
-          pull(stream) {
-            sent += 1;
-            stream.enqueue(new Uint8Array(1024 * 1024));
-          },
-        }),
-      ),
-  });
+  const file = startFakeEndlessFile();
   try {
-    expect(
-      await pass({ bundled: listOf(2, 20), url: server.url.href }),
-    ).toEqual({ fetched: 0, at: DAY(2), warnings: 1 });
-    expect(sent).toBeLessThan(200);
+    expect(await pass({ bundled: listOf(2, 20), url: file.url })).toEqual({
+      fetched: 0,
+      at: DAY(2),
+      warnings: 1,
+    });
+    expect(file.sentMiB()).toBeLessThan(200);
   } finally {
-    await server.stop(true);
+    file.stop();
   }
 }, 20_000);
 
