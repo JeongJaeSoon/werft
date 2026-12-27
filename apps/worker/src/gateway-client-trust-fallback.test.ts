@@ -862,10 +862,11 @@ describe("claim against a control-host older than user_env", () => {
     "workspace_reuse",
     "attached_environment",
     "session_allow_rules",
+    "agent_memory_folders",
   ] as const;
 
-  test("the table of keys refused alone has twenty-one rows", () => {
-    expect(REFUSED_ALONE).toHaveLength(21);
+  test("the table of keys refused alone has twenty-two rows", () => {
+    expect(REFUSED_ALONE).toHaveLength(22);
   });
 
   test.each(REFUSED_ALONE)(
