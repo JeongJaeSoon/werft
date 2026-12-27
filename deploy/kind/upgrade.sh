@@ -23,7 +23,9 @@
 #                        control plane, then the worker list; the Kubernetes
 #                        upgrade page of the docs site). Both sessions come
 #                        through, with as many session and checkpoint rows,
-#                        and run on. The rollback and list steps need one
+#                        and run on. It ends with a helm rollback to the
+#                        release, which must answer on the upgraded database.
+#                        The other rollback and the list steps need one
 #                        release on both sides and run only without it.
 #                        Web DM turns are sent all through the upgrade and a
 #                        restart of the egress proxies after it; each sent
@@ -300,6 +302,18 @@ settle_receipt() {
     sleep 1
   done
   fail "${what} receipt ended ${status}"
+}
+# pause_session <id>: paused, and its worker Pod gone.
+pause_session() {
+  local paused _
+  paused="$(post "/v1/sessions/$1/pause" "$(jq -nc --argjson r "$(get "/v1/sessions/$1" | jq .revision)" '{expected_revision: $r, reason: "upgrade test"}')")"
+  settle_receipt "$(echo "$paused" | jq -r .receipt_id)" pause
+  wait_session "paused" '.admission_state == "paused"' "$1"
+  for _ in $(seq 1 60); do
+    [ -z "$(worker_pods "$1")" ] && return
+    sleep 1
+  done
+  fail "$1 is paused and still has a worker Pod"
 }
 
 # S1 waits for an approval (its worker stays); S2 finishes turn 1 and is paused
@@ -743,6 +757,72 @@ if [ -n "$FROM_RELEASE" ]; then
   [ "$(agent_packages | jq -c --argjson b "$packages_before" 'with_entries(select(.key | in($b)))')" = "$packages_before" ] ||
     fail "the default changed an agent that existed: $(agent_packages)"
   pass
+
+  # The database stays as this checkout's migrate left it: a rollback runs no
+  # hook, so the release's roles must start on it as it is.
+  step "helm rollback to ${FROM_RELEASE}"
+  # Their idle workers hold memory the rollout's surge Pods need.
+  pause_session "$s2"
+  pause_session "$s5"
+  checkpoint_rollback="$(get "/v1/sessions/${s2}" | jq '.durability.checkpoint_revision')"
+  event_ids "$s2" >"$work/ids-s2-rollback"
+  rows_before="$(rows)"
+  # The docs' direct check, since no hook judges a rollback.
+  direct="$(k exec "deploy/${fullname}-api" -- env \
+    UPGRADE_DEPLOYED_WORKER_IMAGES="$(env_of scheduler WORKER_IMAGES)" \
+    UPGRADE_DEPLOYED_WORKER_GATEWAY_URL="$(env_of scheduler WORKER_GATEWAY_URL)" \
+    WORKER_GATEWAY_URL="$(env_of scheduler WORKER_GATEWAY_URL)" \
+    WORKER_IMAGES="$old_workers" \
+    bun run apps/control-host/src/cli/upgrade-check.ts 2>&1 | jq -c 'select(.verdict?)' 2>/dev/null || true)"
+  echo "direct check before the rollback: ${direct}"
+  echo "$direct" | jq -e '.verdict == "proceed" and .affected == []' >/dev/null ||
+    fail "the direct check from this checkout to ${FROM_RELEASE} did not say proceed"
+  hook_uids() { k get "job/${fullname}-upgrade-check" "job/${fullname}-migrate" -o jsonpath='{.items[*].metadata.uid}'; }
+  hooks_before="$(hook_uids)"
+  helm rollback "$RELEASE" "$base" --namespace "$NAMESPACE" --wait --timeout 10m
+  rollout
+  k rollout status "deploy/${fullname}-conversation-runtime" --timeout=600s
+  helm history "$RELEASE" --namespace "$NAMESPACE"
+  [ "$(hook_uids)" = "$hooks_before" ] || fail "a hook Job was created by the rollback"
+  for component in api scheduler reconciler; do
+    [ "$(image_of "$component")" = "$old_api" ] || fail "the ${component} runs $(image_of "$component") after the rollback"
+  done
+  [ "$(image_of egress-proxy)" = "$old_proxy" ] || fail "the egress proxy runs $(image_of egress-proxy) after the rollback"
+  [ "$(env_of scheduler WORKER_IMAGES)" = "$old_workers" ] || fail "the rollback left the workers at $(env_of scheduler WORKER_IMAGES)"
+  [ "$(rows)" = "$rows_before" ] || fail "the rollback left $(rows) session and checkpoint rows, not ${rows_before}"
+  # Waits for /readyz, which the release answers only on migrations it accepts.
+  open_api
+  echo "${FROM_RELEASE} is ready on the upgraded database: api ${old_api}, no hook ran, rows ${rows_before}"
+
+  old_worker="$(jq -r '.[0].image' <<<"$old_workers")"
+  prefix_kept "$s2" "$work/ids-s2-rollback"
+  resumed="$(post "/v1/sessions/${s2}/resume" "$(jq -nc --argjson r "$(get "/v1/sessions/${s2}" | jq .revision)" '{expected_revision: $r}')")"
+  settle_receipt "$(jq -r .receipt_id <<<"$resumed")" resume
+  wait_session "active" '.admission_state == "active"' "$s2"
+  [ "$(get "/v1/receipts/$(jq -r .receipt_id <<<"$resumed")" | jq '.result.checkpoint_revision')" = "$checkpoint_rollback" ] ||
+    fail "S2 did not resume from the checkpoint it paused at on this checkout"
+  post "/v1/sessions/${s2}/messages" "$(jq -nc --arg m 'GATE-SPEC {"id":"rollback-fourth","steps":[],"final":"turn four done"}' '{message: $m}')" >/dev/null
+  wait_turn "$s2" 4
+  [ "$(pod_image "$s2")" = "$old_worker" ] || fail "S2 runs $(pod_image "$s2"), not ${FROM_RELEASE}'s worker"
+  echo "S2 resumed from this checkout's checkpoint and ran turn 4 on ${FROM_RELEASE}'s worker"
+  pause_session "$s2"
+  s6="$(new_session '{"id":"rollback-new","steps":[],"final":"rollback turn done"}')"
+  wait_turn "$s6" 1
+  [ "$(pod_image "$s6")" = "$old_worker" ] || fail "a new session runs $(pod_image "$s6"), not ${FROM_RELEASE}'s worker"
+  echo "a new session ran its turn on ${FROM_RELEASE}'s worker"
+
+  body="$(jq -nc '{topic_id: null, client_message_id: "rollback-dm", body: ("GATE-SPEC " + ({id: "rollback-dm", steps: [{tool: "mcp__conversation__reply", input: {body: "rollback answer", reason: "asked"}}], final: "done"} | tojson))}')"
+  dm="$(console POST "/v1/agents/${agent}/dm/messages" "$body")"
+  replies=0
+  for _ in $(seq 1 60); do
+    replies="$(console GET "/v1/agents/${agent}/dm/topics/$(jq -r .topic_id <<<"$dm")" |
+      jq --argjson m "$dm" '[.messages[] | select(.id == $m.id) | .turns[] | select(.state == "ended" and .answer != null)] | length')"
+    [ "$replies" = 0 ] || break
+    sleep 2
+  done
+  [ "$replies" = 1 ] || fail "a DM sent after the rollback has ${replies} answers, not one"
+  echo "a DM sent after the rollback was answered by ${FROM_RELEASE}"
+  pass
   exit 0
 fi
 
@@ -950,18 +1030,6 @@ rendered() { jq -c '[.images.workers[] | {image: "\(.repository)@\(.digest)", re
 # The list as WORKER_IMAGES spells it: the chart's toJson sorts the keys.
 as_env() { jq -cS . <<<"$1"; }
 
-# pause_session <id>: paused, and its worker Pod gone.
-pause_session() {
-  local paused _
-  paused="$(post "/v1/sessions/$1/pause" "$(jq -nc --argjson r "$(get "/v1/sessions/$1" | jq .revision)" '{expected_revision: $r, reason: "list test"}')")"
-  settle_receipt "$(echo "$paused" | jq -r .receipt_id)" pause
-  wait_session "paused" '.admission_state == "paused"' "$1"
-  for _ in $(seq 1 60); do
-    [ -z "$(worker_pods "$1")" ] && return
-    sleep 1
-  done
-  fail "$1 is paused and still has a worker Pod"
-}
 # S1 is done but its idle worker still holds memory a runner-sized node needs
 # for S3's worker and S2's next one.
 pause_session "$s1"
