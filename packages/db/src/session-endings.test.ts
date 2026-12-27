@@ -1518,24 +1518,26 @@ describe("who is told", () => {
     ]);
   });
 
-  test("where only Slack can say they are still a member, the message has Slack asked first", async () => {
-    const w = await world();
-    await linkSlack(w, w.requester);
-    const s = await working(w);
-    await inPrivateChannel(s, null);
-    await called(s, await trackerServer(w), "create_issue");
-    await end(s, "terminate");
-    await pass();
-    const [dm] = await dmsOf(w);
-    expect(dm).toMatchObject({
-      sessionId: s.sessionId,
-      body: {
-        member_of: {
-          user_id: idOf(w.requester),
-          channels: [{ agent_id: w.agentId, channel_id: "C0PRIVATE" }],
+  test("a private channel's work has Slack asked first, whether or not they were known as a member when it was written", async () => {
+    for (const known of [false, true]) {
+      const w = await world();
+      await linkSlack(w, w.requester);
+      const s = await working(w);
+      await inPrivateChannel(s, known ? [slackIdOf(w.requester)] : null);
+      await called(s, await trackerServer(w), "create_issue");
+      await end(s, "terminate");
+      await pass();
+      const [dm] = await dmsOf(w);
+      expect(dm).toMatchObject({
+        sessionId: s.sessionId,
+        body: {
+          member_of: {
+            user_id: idOf(w.requester),
+            channels: [{ agent_id: w.agentId, channel_id: "C0PRIVATE" }],
+          },
         },
-      },
-    });
+      });
+    }
   });
 });
 
