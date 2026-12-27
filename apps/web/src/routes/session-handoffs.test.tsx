@@ -242,8 +242,8 @@ describe("the session that handed work on", () => {
     );
     const said = [...handed.querySelectorAll<HTMLElement>("[data-side]")];
     expect(said.map((one) => one.dataset.side)).toEqual([
-      "self",
-      "self",
+      "other",
+      "other",
       "other",
     ]);
     // Among several agents, a request names whom it asks.
@@ -411,7 +411,8 @@ describe("the session that handed work on", () => {
 
   test("reads as in progress while an answer is awaited, and idle when a person is", async () => {
     const head = async () =>
-      (await screen.findByRole("heading", { level: 1 })).textContent;
+      (await screen.findByRole("heading", { level: 1 })).closest("header")
+        ?.textContent;
     open({ given: [docs()] });
     await line();
     expect(await head()).toContain("진행 중");
@@ -526,11 +527,11 @@ describe("the session that was handed work", () => {
   });
   const byAgent = [turn("1", 1, "<handoff>전달용 글</handoff>", true)];
 
-  test("draws the request on the right as its giver's and takes no message from a person", async () => {
+  test("draws the request on the left as its giver's and takes no message from a person", async () => {
     open({ received }, { turns: byAgent });
     const asked = await screen.findByText("PR 1234를 리뷰해 주세요.");
     const bubble = asked.closest<HTMLElement>("[data-side]");
-    expect(bubble?.dataset.side).toBe("self");
+    expect(bubble?.dataset.side).toBe("other");
     expect(bubble?.textContent).toContain("배포 도우미");
     expect(
       screen.getByText("어느 브랜치인가요?").closest<HTMLElement>("[data-side]")

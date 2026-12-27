@@ -1,9 +1,9 @@
 export const workspaceMcpKo = {
   "settings.mcp.pageDescription":
-    "에이전트가 부르는 원격 MCP 서버입니다. 어드민이 등록하고 인증합니다.",
+    "에이전트가 쓸 외부 도구를 연결합니다. 여기에 등록한 서버는 모든 에이전트가 기본으로 씁니다.",
   "workspaceMcp.title": "워크스페이스 서버",
   "workspaceMcp.description":
-    "어드민이 등록하고 인증한 서버입니다. 모든 에이전트가 기본으로 이 연결 하나로 부르고, token은 에이전트에게 보이지 않습니다.",
+    "어드민이 등록하고 인증합니다. token은 에이전트에게 보이지 않습니다.",
   "workspaceMcp.add": "서버 등록",
   "workspaceMcp.empty": "등록한 서버가 없습니다.",
   "workspaceMcp.auth.oauth": "OAuth",
@@ -47,9 +47,9 @@ export const workspaceMcpKo = {
   "workspaceMcp.actingAs.title": "이 계정으로 동작함",
   "workspaceMcp.actingAs.noneTitle": "자격 없이 호출함",
   "workspaceMcp.actingAs.oauth":
-    "에이전트의 호출은 {name}이(가) 동의 화면에서 로그인한 외부 계정으로 실행되고, 외부 서비스에 그 계정으로 기록됩니다.",
+    "에이전트의 호출은 동의 화면에서 로그인한 외부 계정으로 실행되고, 외부 서비스에 그 계정으로 기록됩니다. 로그인한 사람: {name}",
   "workspaceMcp.actingAs.bearer":
-    "에이전트의 호출은 {name}이(가) 넣은 token을 발급한 계정으로 실행되고, 외부 서비스에 그 계정으로 기록됩니다.",
+    "에이전트의 호출은 넣은 token을 발급한 계정으로 실행되고, 외부 서비스에 그 계정으로 기록됩니다. 넣은 사람: {name}",
   "workspaceMcp.actingAs.none":
     "인증 없이 부르는 서버입니다. 에이전트의 호출에 누구의 계정이나 자격도 실리지 않습니다.",
   "workspaceMcp.actingAs.unknown": "알 수 없는 사용자",
@@ -63,7 +63,7 @@ export const workspaceMcpKo = {
   "workspaceMcp.reconnect": "다시 연결",
   "workspaceMcp.reconnectFor": "{name} 다시 연결",
   "workspaceMcp.connecting": "인가 서버로 이동하는 중…",
-  "workspaceMcp.connected": "{name}을(를) 연결했습니다.",
+  "workspaceMcp.connected": "{name} 서버를 연결했습니다.",
   "workspaceMcp.disconnect": "끊기",
   "workspaceMcp.disconnectFor": "{name} 연결 끊기",
   "workspaceMcp.disconnectTitle": "{name} 연결 끊기",
@@ -86,24 +86,24 @@ export const workspaceMcpKo = {
   "workspaceMcp.client": "client 설정",
   "workspaceMcp.clientFor": "{name} client 설정",
   "workspaceMcp.useToken": "token으로 바꾸기",
-  "workspaceMcp.useTokenFor": "{name}을(를) token으로 바꾸기",
+  "workspaceMcp.useTokenFor": "{name} 서버를 token으로 바꾸기",
   "workspaceMcp.useTokenBody":
     "워크스페이스가 OAuth로 붙인 연결을 이 token으로 바꿉니다. 앞 로그인은 지우고 인가 서버에 폐기를 요청합니다. 에이전트는 이 token을 발급한 계정으로 동작합니다.",
   "workspaceMcp.useOauth": "OAuth로 바꾸기",
-  "workspaceMcp.useOauthFor": "{name}을(를) OAuth로 바꾸기",
+  "workspaceMcp.useOauthFor": "{name} 서버를 OAuth로 바꾸기",
   "workspaceMcp.accepted": "받는 방식",
-  "workspaceMcp.acceptedFor": "{name}이(가) 받는 방식 변경",
-  "workspaceMcp.accepted.title": "{name}이(가) 받는 인증 방식",
+  "workspaceMcp.acceptedFor": "{name} 서버가 받는 방식 변경",
+  "workspaceMcp.accepted.title": "{name} 서버가 받는 인증 방식",
   "workspaceMcp.accepted.body":
     "이 서버에 연결할 때 쓸 수 있는 방식을 고릅니다. 방식을 빼면 그 방식으로 붙은 연결이 모두 끊깁니다.",
   "workspaceMcp.accepted.wouldDisconnect":
     "저장하면 연결 {count}개가 끊깁니다. 끊고 저장하려면 한 번 더 누르세요.",
   "workspaceMcp.accepted.confirm": "끊고 저장",
-  "workspaceMcp.accepted.saved": "{name}이(가) 받는 방식을 바꿨습니다.",
-  "workspaceMcp.accepted.unchanged": "{name}이(가) 받는 방식은 그대로입니다.",
+  "workspaceMcp.accepted.saved": "{name} 서버가 받는 방식을 바꿨습니다.",
+  "workspaceMcp.accepted.unchanged": "{name} 서버가 받는 방식은 그대로입니다.",
   "workspaceMcp.layers": "연결 단위",
   "workspaceMcp.layersFor": "{name}의 연결 단위 변경",
-  "workspaceMcp.layers.title": "{name}이(가) 받는 연결 단위",
+  "workspaceMcp.layers.title": "{name} 서버가 받는 연결 단위",
   "workspaceMcp.layers.body":
     "이 서버의 연결을 누구의 것으로 둘 수 있는지 고릅니다. 단위를 끄면 그 단위의 연결이 모두 끊기고 저장한 비밀값이 지워집니다.",
   "workspaceMcp.layers.saved": "{name}의 연결 단위를 바꿨습니다.",
@@ -128,7 +128,7 @@ export const workspaceMcpKo = {
   "workspaceMcp.deleteTitle": "{name} 삭제",
   "workspaceMcp.deleteConsequence":
     "서버와 연결, 저장한 비밀 값을 모두 지우고 인가 서버에 token 철회를 요청합니다. 모든 에이전트에서도 빠집니다. 되돌릴 수 없습니다.",
-  "workspaceMcp.deleted": "{name}을(를) 삭제했습니다.",
+  "workspaceMcp.deleted": "{name} 서버를 삭제했습니다.",
   "workspaceMcp.register.title": "원격 MCP 서버 등록",
   "workspaceMcp.register.description":
     "URL을 넣고 탐색하면 서버가 요구하는 인증을 보여 줍니다. 등록한 URL은 바꿀 수 없습니다.",
@@ -164,11 +164,11 @@ export const workspaceMcpKo = {
   "workspaceMcp.register.submit": "등록",
   "workspaceMcp.register.submitting": "등록하는 중…",
   "workspaceMcp.registered.oauth":
-    "{name}을(를) 등록했습니다. 연결을 눌러 인가 서버에 로그인하세요.",
+    "{name} 서버를 등록했습니다. 연결을 눌러 인가 서버에 로그인하세요.",
   "workspaceMcp.registered.manual":
-    "{name}을(를) 등록했습니다. client 설정에서 client를 넣은 뒤 연결하세요.",
-  "workspaceMcp.registered.bearer": "{name}을(를) 등록하고 연결했습니다.",
-  "workspaceMcp.registered.none": "{name}을(를) 인증 없이 등록했습니다.",
+    "{name} 서버를 등록했습니다. client 설정에서 client를 넣은 뒤 연결하세요.",
+  "workspaceMcp.registered.bearer": "{name} 서버를 등록하고 연결했습니다.",
+  "workspaceMcp.registered.none": "{name} 서버를 인증 없이 등록했습니다.",
   "workspaceMcp.error.ALREADY_EXISTS":
     "이미 쓰는 이름입니다. 이 워크스페이스의 다른 서버가 쓰고 있습니다.",
   "workspaceMcp.error.MCP_SERVER_QUOTA_EXCEEDED":
@@ -320,7 +320,8 @@ export const workspaceMcpKo = {
     "주소의 ? 뒤가 비어 있는 서버입니다. MCP 서버 화면에서 넣고 연결하세요.",
   "workspaceMcp.error.token_required":
     "이 서버에 연결하려면 token이 필요합니다.",
-  "agentWorkspaceMcp.title": "워크스페이스 MCP 서버",
+  "agentWorkspaceMcp.title": "MCP 서버",
+  "agentWorkspaceMcp.column.on": "사용",
   "agentWorkspaceMcp.description":
     "워크스페이스에 등록한 MCP 서버는 기본으로 씁니다. 이 에이전트가 쓰지 않을 것은 끕니다.",
   "agentWorkspaceMcp.empty":
@@ -365,7 +366,7 @@ export const workspaceMcpKo = {
     "에이전트 계정을 켠 채널의 호출은 이 계정으로 나갑니다. DM과, 나만 보거나 담당 팀만 보는 웹 세션은 말을 보탠 사람이 모두 담당 팀, 에이전트 관리자, 워크스페이스 어드민일 때만 이 계정을 씁니다. 나머지는 워크스페이스 연결로 나갑니다.",
   "agentMcpConnection.notTaken":
     "이 서버는 에이전트 계정을 받지 않습니다. 워크스페이스 어드민이 서버 설정에서 정합니다.",
-  "agentMcpConnection.connectedBy": "{name}이(가) 연결함",
+  "agentMcpConnection.connectedBy": "연결한 사람: {name}",
   "agentMcpConnection.signIn": "내 계정으로 로그인",
   "agentMcpConnection.signInFor": "{name}의 에이전트 계정을 내 계정으로 로그인",
   "agentMcpConnection.signInTitle":
@@ -394,10 +395,10 @@ export const workspaceMcpKo = {
 
 export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "settings.mcp.pageDescription":
-    "Remote MCP servers agents call, registered and signed in to by the workspace's admins.",
+    "Connect outside tools for agents. Every agent uses the servers registered here by default.",
   "workspaceMcp.title": "Workspace servers",
   "workspaceMcp.description":
-    "Servers an admin registered and signed in to. Every agent calls it through this one connection by default and never sees its token.",
+    "Admins register them and sign in. Agents never see the token.",
   "workspaceMcp.add": "Register server",
   "workspaceMcp.empty": "No servers registered.",
   "workspaceMcp.auth.oauth": "OAuth",
@@ -716,7 +717,8 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.error.address_unfinished":
     "This server's address is missing what follows the ?. Enter it on the MCP servers page and connect.",
   "workspaceMcp.error.token_required": "Connecting this server needs a token.",
-  "agentWorkspaceMcp.title": "Workspace MCP servers",
+  "agentWorkspaceMcp.title": "MCP servers",
+  "agentWorkspaceMcp.column.on": "Use",
   "agentWorkspaceMcp.description":
     "This agent uses every MCP server of the workspace. Turn off the ones it should not use.",
   "agentWorkspaceMcp.empty":
@@ -796,10 +798,10 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
 
 export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "settings.mcp.pageDescription":
-    "エージェントが呼ぶリモート MCP サーバーです。管理者が登録して認証します。",
+    "エージェントが使う外部ツールを接続します。ここに登録したサーバーは、すべてのエージェントが既定で使います。",
   "workspaceMcp.title": "ワークスペースのサーバー",
   "workspaceMcp.description":
-    "管理者が登録して認証したサーバーです。すべてのエージェントが既定でこの接続ひとつで呼び、token はエージェントに見えません。",
+    "管理者が登録して認証します。token はエージェントに見えません。",
   "workspaceMcp.add": "サーバーを登録",
   "workspaceMcp.empty": "登録したサーバーはありません。",
   "workspaceMcp.auth.oauth": "OAuth",
@@ -1122,7 +1124,8 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "アドレスの ? より後ろが入っていないサーバーです。MCP サーバー画面で入力して接続してください。",
   "workspaceMcp.error.token_required":
     "このサーバーに接続するには token が必要です。",
-  "agentWorkspaceMcp.title": "ワークスペースの MCP サーバー",
+  "agentWorkspaceMcp.title": "MCP サーバー",
+  "agentWorkspaceMcp.column.on": "使用",
   "agentWorkspaceMcp.description":
     "ワークスペースに登録した MCP サーバーは既定で使います。このエージェントが使わないものはオフにします。",
   "agentWorkspaceMcp.empty":

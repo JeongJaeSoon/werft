@@ -75,7 +75,7 @@ export type GridTableNarrowAt = keyof typeof NARROW;
 // stacked, the header kept for screen readers only and every column shown.
 const CARDS = {
   table:
-    "[@container(max-width:640px)]:flex [@container(max-width:640px)]:flex-col [@container(max-width:640px)]:gap-3 [@container(max-width:640px)]:rounded-none [@container(max-width:640px)]:border-0 [@container(max-width:640px)]:bg-transparent",
+    "[@container(max-width:640px)]:flex [@container(max-width:640px)]:flex-col [@container(max-width:640px)]:gap-3 [@container(max-width:640px)]:rounded-none [@container(max-width:640px)]:border-0 [@container(max-width:640px)]:bg-transparent [@container(max-width:640px)]:shadow-none",
   header: "[@container(max-width:640px)]:sr-only",
   row: "[@container(max-width:640px)]:flex [@container(max-width:640px)]:flex-col [@container(max-width:640px)]:items-stretch [@container(max-width:640px)]:gap-2 [@container(max-width:640px)]:py-[var(--werft-row-padding-y)] [@container(max-width:640px)]:rounded-card [@container(max-width:640px)]:border [@container(max-width:640px)]:bg-card [@container(max-width:640px)]:last:border-b",
   start:
@@ -266,7 +266,7 @@ export function GridTable({
         // the gap matches the rows' own, used when a row leaves the subgrid.
         "grid min-w-0 grid-cols-[var(--grid-table-columns)] gap-x-4 *:col-span-full",
         narrow,
-        framed && "rounded-card border bg-card",
+        framed && "rounded-card bg-card shadow-card",
         className,
       )}
       style={
@@ -323,7 +323,7 @@ export function GridTableHeader({
       className={cn(
         ROW,
         narrow?.header ?? narrow?.row,
-        "min-h-[var(--werft-row-head-min-height)] rounded-t-card bg-surface-sunken py-[var(--werft-row-head-padding-y)] font-medium text-caption text-subtle-foreground",
+        "min-h-[var(--werft-row-head-min-height)] py-[var(--werft-row-head-padding-y)] font-medium text-caption text-muted-foreground",
         className,
       )}
       {...props}

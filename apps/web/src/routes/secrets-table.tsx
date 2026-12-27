@@ -6,12 +6,14 @@ import {
   TableBody,
   TableCell,
   TableContainer,
+  TableFacts,
   TableHead,
   TableHeader,
   TableRow,
   Text,
 } from "@werft-ai/ui";
 import type { ReactNode } from "react";
+import { MemberPhoto } from "../components/agent-avatar.tsx";
 import { type Locale, type Translate, useI18n } from "../i18n/i18n.tsx";
 import {
   names,
@@ -22,7 +24,7 @@ import {
   secretName,
   withoutValue,
 } from "./secrets-data.ts";
-import { changedText } from "./secrets-dialogs.tsx";
+import { changedOn, changedText } from "./secrets-dialogs.tsx";
 
 /** A UTC date, as the day it names wherever it is read. */
 export const dayText = (day: string, locale: Locale) =>
@@ -132,20 +134,19 @@ export function SecretsTable({
               ...(row.notes ?? []),
             ].filter(Boolean);
             const last = lastText(t, locale, { secret, state });
-            const changed = changedText(t, locale, secret);
             return (
               <TableRow key={secret.id}>
                 <TableCell
                   className="py-2 whitespace-normal"
                   summary={
-                    <span className="wrap-anywhere whitespace-normal">
-                      {[
+                    <TableFacts
+                      facts={[
                         secretAddresses(secret),
-                        ...(requests ? [requests(secret)] : []),
-                        last,
-                        changed,
-                      ].join(" · ")}
-                    </span>
+                        requests?.(secret),
+                        state ? last : `${t("secrets.column.last")} ${last}`,
+                        `${t("secrets.column.changed")} ${changedText(t, locale, secret)}`,
+                      ]}
+                    />
                   }
                 >
                   <span className="flex flex-wrap items-center gap-2">
@@ -181,7 +182,20 @@ export function SecretsTable({
                     last
                   )}
                 </TableCell>
-                <TableCell>{changed}</TableCell>
+                <TableCell>
+                  <span className="flex items-center gap-1.5">
+                    {changedOn(locale, secret.updated_at)} ·
+                    {secret.updated_by_name === null ? null : (
+                      <MemberPhoto
+                        name={secret.updated_by_name}
+                        photo={secret.updated_by_photo_url}
+                      />
+                    )}
+                    <span className="min-w-0 truncate">
+                      {secret.updated_by_name ?? t("secrets.unknownPerson")}
+                    </span>
+                  </span>
+                </TableCell>
                 <TableCell variant="actions" keepOnPhone>
                   {actions}
                 </TableCell>

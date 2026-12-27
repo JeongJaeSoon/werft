@@ -1,30 +1,34 @@
 import type { UsageToolsResponse } from "@werft-ai/contracts";
 import {
-  BarChart,
   GridTable,
   GridTableCell,
   GridTableColumnHeader,
   GridTableHeader,
   GridTableRow,
-  niceMax,
-  SegmentedControl,
-  SegmentedControlItem,
   StatValue,
   Text,
 } from "@werft-ai/ui";
-import { ChartColumn, Table } from "lucide-react";
+import { ChartColumn } from "lucide-react";
 import { type JSX, useState } from "react";
 
+import { useWerft } from "../../provider.tsx";
+import { type ChartOrTable, ChartTableSwitch } from "./cost-table.tsx";
 import type { UsageToolCallsMessages } from "./messages.ts";
 import { Box, Value } from "./placeholders.tsx";
+import {
+  groupRows,
+  hatchNote,
+  sessionMeasure,
+  UsageBars,
+  type UsageRow,
+} from "./usage-bars.tsx";
 import { UsageCard } from "./usage-card.tsx";
+import { USAGE_COST_TREND_MESSAGES } from "./usage-cost-trend-messages.ts";
 import { hourLabel, monthDay } from "./usage-trend.tsx";
 import { useOperationsMessages } from "./use-messages.ts";
 
 type Day = NonNullable<UsageToolsResponse["per_day"]>[number];
 type Hour = NonNullable<UsageToolsResponse["per_hour"]>[number];
-
-export type UsageToolCallsView = "chart" | "table";
 
 // A BarChart's height with its x labels. The table's box (max-h-55.5) is this
 // plus the figure's line, so switching views keeps the card's height.
@@ -34,63 +38,80 @@ const CHART_HEIGHT = "calc(var(--spacing) * 45.5)";
 // at a time, and a longer one in weeks.
 const DAILY_DAYS = 31;
 
-export interface ToolCallsBucket {
-  /** The bucket's first and last UTC date. */
-  readonly first: string;
-  readonly last: string;
-  readonly days: number;
-  readonly calls: number;
-  readonly failed: number;
+const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
+
+function callsRow(
+  key: string,
+  label: string,
+  { calls, failed }: { readonly calls: number; readonly failed: number },
+  open: boolean,
+): UsageRow {
+  return {
+    key,
+    label,
+    tick: label,
+    from: label,
+    to: label,
+    days: 1,
+    sessions: 0,
+    parts: [failed],
+    rest: calls - failed,
+    total: calls,
+    open,
+    short: false,
+    unreported: false,
+  };
 }
 
 /**
- * The period's days grouped as bucket=auto groups a series: each day up to
- * 31 days, past that weeks counted back from the last day, so the first
- * week may be shorter. Oldest first.
+ * The period's calls grouped as bucket=auto groups a series, `parts` holding
+ * the failures: each hour when hours came, each day up to 31 days, past that
+ * weeks counted back from the last day, so the first week may be shorter.
+ * Oldest first.
  */
-export function toolCallBuckets(perDay: readonly Day[]): {
-  readonly week: boolean;
-  readonly buckets: readonly ToolCallsBucket[];
-} {
+export function toolCallRows(
+  perDay: readonly Day[],
+  perHour?: readonly Hour[] | undefined,
+  refreshedAt?: string | undefined,
+): { readonly unit: "hour" | "day" | "week"; readonly rows: UsageRow[] } {
+  // An API from before the time leaves every bucket closed.
+  const read = Date.parse(refreshedAt ?? "");
+  if (perHour) {
+    return {
+      unit: "hour",
+      rows: perHour.map((hour) =>
+        callsRow(
+          hour.since,
+          hourLabel(hour.since),
+          hour,
+          Date.parse(hour.since) + HOUR_MS > read,
+        ),
+      ),
+    };
+  }
+  const days = perDay.map((day) =>
+    callsRow(
+      day.date,
+      monthDay(day.date),
+      day,
+      Date.parse(day.date) + DAY_MS > read,
+    ),
+  );
   // A count of dates is the period's length only because the tabs' periods
   // start and end at UTC midnight.
-  const week = perDay.length > DAILY_DAYS;
-  const size = week ? 7 : 1;
-  const buckets: ToolCallsBucket[] = [];
-  perDay.forEach((day, index) => {
-    const open = buckets.at(-1);
-    if (open === undefined || (perDay.length - index) % size === 0) {
-      buckets.push({
-        first: day.date,
-        last: day.date,
-        days: 1,
-        calls: day.calls,
-        failed: day.failed,
-      });
-      return;
-    }
-    buckets[buckets.length - 1] = {
-      first: open.first,
-      last: day.date,
-      days: open.days + 1,
-      calls: open.calls + day.calls,
-      failed: open.failed + day.failed,
-    };
-  });
-  return { week, buckets };
+  return days.length > DAILY_DAYS
+    ? { unit: "week", rows: groupRows(days, 7) }
+    : { unit: "day", rows: days };
 }
-
-/** A day, or a week's first and last day so a short first week reads short. */
-const bucketLabel = (bucket: ToolCallsBucket) =>
-  bucket.days === 1
-    ? monthDay(bucket.first)
-    : `${monthDay(bucket.first)}–${monthDay(bucket.last)}`;
 
 export interface UsageToolCallsCardProps {
   /** GET /v1/usage/tools `per_day`, oldest first; undefined while read. */
   readonly perDay: readonly Day[] | undefined;
   /** The same answer's `per_hour`, drawn in place of the days when it came. */
   readonly perHour?: readonly Hour[] | undefined;
+  /** The same answer's `refreshed_at`: a bucket not over by then is hatched. */
+  readonly refreshedAt?: string | undefined;
   readonly messages?: Partial<UsageToolCallsMessages> | undefined;
 }
 
@@ -102,33 +123,21 @@ export interface UsageToolCallsCardProps {
 export function UsageToolCallsCard({
   perDay,
   perHour,
+  refreshedAt,
   messages: override,
 }: UsageToolCallsCardProps): JSX.Element {
+  const { locale } = useWerft();
   const { messages, format } = useOperationsMessages(
     "usageToolCalls",
     override,
   );
-  const [view, setView] = useState<UsageToolCallsView>("chart");
+  const [view, setView] = useState<ChartOrTable>("chart");
   const days = perDay ?? [];
-  const { week, buckets } = perHour
-    ? {
-        week: false,
-        buckets: perHour.map(({ since, ...counts }) => ({
-          first: since,
-          last: since,
-          days: 1,
-          ...counts,
-        })),
-      }
-    : toolCallBuckets(days);
-  const calls = buckets.reduce((sum, bucket) => sum + bucket.calls, 0);
-  const failed = buckets.reduce((sum, bucket) => sum + bucket.failed, 0);
-  const byFirst = new Map(buckets.map((bucket) => [bucket.first, bucket]));
-  const labelOf = (first: string) => {
-    if (perHour) return hourLabel(first);
-    const bucket = byFirst.get(first);
-    return bucket ? bucketLabel(bucket) : monthDay(first);
-  };
+  const { unit, rows } = toolCallRows(days, perHour, refreshedAt);
+  const week = unit === "week";
+  const failedOf = (row: UsageRow) => row.parts[0] ?? 0;
+  const calls = rows.reduce((sum, row) => sum + row.total, 0);
+  const failed = rows.reduce((sum, row) => sum + failedOf(row), 0);
   const label = perHour
     ? messages.chartHours(perHour.length)
     : messages.chart(days.length, week);
@@ -136,29 +145,17 @@ export function UsageToolCallsCard({
     <UsageCard
       card="toolCalls"
       title={messages.title}
+      note={
+        view === "chart"
+          ? hatchNote(rows, USAGE_COST_TREND_MESSAGES[locale])
+          : undefined
+      }
       views={
-        <SegmentedControl
-          aria-label={messages.view}
-          value={view}
-          onValueChange={(next) => setView(next as UsageToolCallsView)}
-        >
-          {(
-            [
-              ["chart", messages.chartView, ChartColumn],
-              ["table", messages.tableView, Table],
-            ] as const
-          ).map(([value, name, Icon]) => (
-            <SegmentedControlItem
-              key={value}
-              value={value}
-              aria-label={name}
-              title={name}
-              className="px-2"
-            >
-              <Icon aria-hidden="true" />
-            </SegmentedControlItem>
-          ))}
-        </SegmentedControl>
+        <ChartTableSwitch
+          view={view}
+          onViewChange={setView}
+          icon={ChartColumn}
+        />
       }
     >
       {view === "chart" ? (
@@ -181,26 +178,16 @@ export function UsageToolCallsCard({
           {perDay === undefined ? (
             <Box chart height={CHART_HEIGHT} />
           ) : (
-            <BarChart
+            <UsageBars
+              dated
+              rows={rows}
+              unit={unit}
               label={label}
-              data={buckets.map((bucket) => ({
-                x: bucket.first,
-                y: bucket.calls,
-              }))}
-              // A quarter of the top is a whole number of calls.
-              yMax={
-                Math.ceil(niceMax(buckets.map((bucket) => bucket.calls)) / 4) *
-                4
-              }
-              formatX={labelOf}
-              formatY={format.count}
-              formatTip={(d) =>
-                messages.tip(
-                  labelOf(d.x),
-                  format.count(d.y),
-                  format.count(byFirst.get(d.x)?.failed ?? 0),
-                )
-              }
+              measure={{
+                ...sessionMeasure(format),
+                text: (value) => messages.called(format.count(value)),
+              }}
+              detail={(row) => messages.failed(format.count(failedOf(row)))}
             />
           )}
         </div>
@@ -231,18 +218,18 @@ export function UsageToolCallsCard({
               ) : null}
               <GridTableColumnHeader>{messages.calls}</GridTableColumnHeader>
             </GridTableHeader>
-            {[...buckets].reverse().map((bucket) => (
-              <GridTableRow key={bucket.first}>
+            {[...rows].reverse().map((row) => (
+              <GridTableRow key={row.key}>
                 <GridTableCell className="tabular-nums">
-                  {labelOf(bucket.first)}
+                  {row.label}
                 </GridTableCell>
                 {week ? (
                   <GridTableCell className="tabular-nums">
-                    {messages.dayCount(bucket.days)}
+                    {messages.dayCount(row.days)}
                   </GridTableCell>
                 ) : null}
                 <GridTableCell className="tabular-nums">
-                  {format.count(bucket.calls)}
+                  {format.count(row.total)}
                 </GridTableCell>
               </GridTableRow>
             ))}

@@ -27,12 +27,12 @@ describe("Stepper", () => {
       "upcoming",
     ]);
     const current = [...document.querySelectorAll('[aria-current="step"]')];
-    expect(current.map((node) => node.textContent)).toEqual(["2모델"]);
-    // The word is on screen now, not only for screen readers.
+    expect(current.map((node) => node.textContent)).toEqual(["2. 모델"]);
+    // The order tells the eye; the word is for screen readers.
     const done = items[0]?.querySelector('[data-slot="stepper-step-status"]');
     expect(done?.textContent).toBe(", 완료");
     expect(done?.getAttribute("aria-hidden")).toBeNull();
-    expect(done?.closest(".sr-only")).toBeNull();
+    expect(done?.closest(".sr-only")).not.toBeNull();
     // Display only: nothing to tab to.
     expect(document.querySelectorAll("button")).toHaveLength(0);
   });
@@ -52,34 +52,30 @@ describe("Stepper", () => {
     );
     const statuses = getAllByRole("listitem").map((item) => {
       const node = item.querySelector('[data-slot="stepper-step-status"]');
-      return [node?.textContent, node?.getAttribute("aria-hidden")];
+      return [node?.textContent, node?.classList.contains("sr-only")];
     });
     expect(statuses).toEqual([
-      [", done", null],
-      [", 선택", null],
-      // A step without a status keeps an empty line that readers skip.
-      ["", "true"],
+      [", done", true],
+      [", 선택", false],
+      [undefined, undefined],
     ]);
     // Name first, then status, in reading order.
     const first = getAllByRole("listitem")[0];
-    expect(first?.textContent).toBe("1이름, done");
+    expect(first?.textContent).toBe("1. 이름, done");
   });
 
-  test("연결선은 마지막 단계 뒤에 없고 끝난 구간만 success 색이다", () => {
-    render(<Stepper label="만들기 단계" steps={STEPS} currentStepId="tools" />);
-    const lines = [
-      ...document.querySelectorAll('[data-slot="stepper-connector"]'),
-    ];
-    expect(lines).toHaveLength(3);
-    expect(lines.every((line) => line.getAttribute("aria-hidden"))).toBe(true);
+  test("지금 단계만 진한 글자이고 나머지는 흐리다", () => {
+    const { getAllByRole } = render(
+      <Stepper label="만들기 단계" steps={STEPS} currentStepId="tools" />,
+    );
     expect(
-      lines.map((line) =>
-        line.className.includes("--werft-tone-success-border"),
+      getAllByRole("listitem").map((item) =>
+        item.firstElementChild?.classList.contains("text-muted-foreground"),
       ),
-    ).toEqual([true, true, false]);
+    ).toEqual([true, true, false, true]);
   });
 
-  test("단계는 시작에 모이고 연결선은 짧은 고정 길이다", () => {
+  test("단계는 시작에 모인다", () => {
     const { getAllByRole } = render(
       <Stepper label="만들기 단계" steps={STEPS} currentStepId="model" />,
     );
@@ -92,32 +88,19 @@ describe("Stepper", () => {
       );
     expect(grows(document.querySelector("ol"))).toBe(false);
     for (const item of getAllByRole("listitem")) {
-      const step = item.firstElementChild;
       expect(grows(item)).toBe(false);
-      expect(grows(step)).toBe(false);
-      expect(grows(step?.querySelector(":scope > span:nth-child(2)"))).toBe(
-        false,
-      );
-    }
-    const lines = [
-      ...document.querySelectorAll('[data-slot="stepper-connector"]'),
-    ];
-    expect(lines).toHaveLength(3);
-    for (const line of lines) {
-      expect(classes(line)).toContain("w-8");
-      expect(classes(line)).toContain("shrink-0");
-      expect(grows(line)).toBe(false);
+      expect(grows(item.firstElementChild)).toBe(false);
     }
   });
 
-  test("끝난 단계 원에 기호 없이 번호가 남는다", () => {
+  test("끝난 단계에 기호 없이 번호가 남는다", () => {
     render(
       <Stepper label="만들기 단계" steps={STEPS} currentStepId="review" />,
     );
-    const circles = [
+    const names = [
       ...document.querySelectorAll("li > div > span:first-child"),
     ].map((node) => node.textContent);
-    expect(circles).toEqual(["1", "2", "3", "4"]);
+    expect(names).toEqual(["1. 기본 정보", "2. 모델", "3. 도구", "4. 검토"]);
     expect(document.querySelector("svg")).toBeNull();
   });
 

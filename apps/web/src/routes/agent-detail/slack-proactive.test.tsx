@@ -961,14 +961,14 @@ describe("A channel shared with another organization", () => {
     );
   });
 
-  test("on a phone the settings of any channel close with the button beside the title, and give the menu its focus back", async () => {
+  test("on a phone the settings of any channel rise from the bottom, close with their one button and give the menu its focus back", async () => {
     setViewport({ width: 390, height: 844 });
     try {
       renderAt(DETAIL, routes({ items: () => [shared(), channel("C6")] }));
       const user = await setupUser();
       for (const id of ["C5", "C6"]) {
         const settings = await openSettings(user, id);
-        expect(settings.getAttribute("data-side")).toBe("bottom");
+        expect(settings.getAttribute("data-phone-window")).toBe("sheet");
         await user.click(
           within(settings).getByRole("button", { name: "닫기" }),
         );

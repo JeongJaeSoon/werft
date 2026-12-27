@@ -107,7 +107,7 @@ export function UsageInitiatorSplit({
     <GridTableRow key={key} className={THIN}>
       <GridTableCell className={cn(nested && "ps-4 text-subtle-foreground")}>
         {typeof label === "string" ? (
-          <span className="truncate" title={label}>
+          <span className="truncate max-md:whitespace-normal" title={label}>
             {label}
           </span>
         ) : (
@@ -155,9 +155,7 @@ export function UsageInitiatorSplit({
     <UsageCard
       card="initiator"
       title={messages.title}
-      description={
-        threeParts ? messages.descriptionThree : messages.description
-      }
+      description={threeParts ? messages.descriptionThree : undefined}
     >
       <GridTable aria-label={messages.title} {...table}>
         {parts.flatMap(([key, label, usd]) => [
@@ -204,7 +202,8 @@ export function UsageInitiatorSplit({
           {unknownLine}
         </Text>
       ) : null}
-      {loading || conversation ? (
+      {/* A conversation call may cost nothing: three empty bars say nothing. */}
+      {talkTotal > 0 ? (
         <>
           <Text as="p" variant="meta" id={kindsId} className="px-4">
             {messages.kinds}

@@ -30,7 +30,7 @@ export function OpenSession({
 }) {
   const { t } = useI18n();
   return (
-    <div>
+    <div data-window-answers>
       <Button asChild size="sm">
         <Link to="/sessions/$id" params={{ id: sessionId }} onClick={onOpen}>
           {t("inbox.stopped.open")}

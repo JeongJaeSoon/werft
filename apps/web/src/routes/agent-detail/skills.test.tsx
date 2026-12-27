@@ -356,7 +356,7 @@ describe("에이전트의 스킬", () => {
     expect(
       (await within(await section()).findByRole("alert")).textContent,
     ).toBe(
-      "pdf은(는) 꺼져 있어 바꾸지 않았습니다. 켠 뒤 현재 버전을 따라가게 하세요.",
+      "pdf 스킬은 꺼져 있어 바꾸지 않았습니다. 켠 뒤 현재 버전을 따라가게 하세요.",
     );
     expect(held.puts).toEqual([]);
     await waitFor(() =>

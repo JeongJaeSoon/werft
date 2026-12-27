@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { focusManager } from "@tanstack/react-query";
 import type { AuthMeResponse, SessionSummary } from "@werft-ai/contracts";
-import { avatarTone, avatarVariants } from "@werft-ai/ui";
+import { avatarVariants } from "@werft-ai/ui";
 import { json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
@@ -86,10 +86,7 @@ describe("the admin sessions table's columns", () => {
     show([session]);
     await rowOf(session);
     const table = screen.getByRole("table", { name: "세션 표" });
-    // The page's frame fills its place, and the rows stack on a phone.
-    expect(classes(table.closest("[data-slot=table-container]"))).toContain(
-      "w-full",
-    );
+    // The rows stack on a phone.
     expect(table.getAttribute("data-stack")).toBe("true");
     const heads = Array.from(table.querySelectorAll("thead th"));
     expect(heads.map((th) => th.getAttribute("data-ratio"))).toEqual([
@@ -239,7 +236,7 @@ describe("the admin sessions table's columns", () => {
     expect(classes(gone)).not.toContain("font-mono");
   });
 
-  test("the agent: a square avatar in its name's tone, the name cut short, none in grey; preview and archived badges", async () => {
+  test("the agent: letters on a square when the agents are not read, the name cut short, none in grey; preview and archived badges", async () => {
     const withAgent = summary({
       title: "보관된 에이전트",
       agent: agent(true),
@@ -249,10 +246,7 @@ describe("the admin sessions table's columns", () => {
     show([withAgent, without]);
     const cell = cellsOf(await rowOf(withAgent))[1] as HTMLElement;
     const avatar = cell.querySelector("[data-slot=avatar]");
-    for (const token of avatarVariants({
-      shape: "square",
-      tone: avatarTone(AGENT),
-    }).split(" ")) {
+    for (const token of avatarVariants({ shape: "square" }).split(" ")) {
       expect(classes(avatar)).toContain(token);
     }
     expect(avatar?.textContent).toBe("RH");
@@ -275,7 +269,7 @@ describe("the admin sessions table's columns", () => {
     const preview = within(cellsOf(await rowOf(withAgent))[0] as HTMLElement)
       .getAllByText("미리보기")
       .find((element) => element.getAttribute("data-slot") === "badge");
-    for (const token of ["bg-(color:--werft-tone-violet-bg)", "shrink-0"]) {
+    for (const token of ["bg-(color:--werft-tone-neutral-bg)", "shrink-0"]) {
       expect(classes(preview)).toContain(token);
     }
     const none = within(
@@ -496,7 +490,8 @@ describe("the admin sessions table's status", () => {
       "*:mr-1.5",
       "*:last:mr-0",
     ]);
-    expect(parts.textContent).toBe("실패 복구 필요·Release helper·김하나");
+    // A photo's initials, "하나", are hidden from screen readers.
+    expect(parts.textContent).toBe("실패 복구 필요·Release helper·하나김하나");
     // The phone has no columns: the start and the cost take a line of their own.
     const second = line?.children[1];
     expect(second?.querySelector("time")?.getAttribute("datetime")).toBe(
@@ -514,7 +509,7 @@ describe("the admin sessions table's status", () => {
       ["·", "true"],
       [AGENT, null],
       ["·", "true"],
-      ["김하나", null],
+      ["하나김하나", null],
     ]);
   });
 
@@ -670,18 +665,7 @@ describe("the admin sessions table in other languages", () => {
       Array.from(table.querySelectorAll("tfoot td")).map(
         (cell) => cell.textContent,
       ),
-    ).toEqual([
-      "このページ 1件",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "費用合計",
-      "費用合計 $0.25",
-      "",
-    ]);
+    ).toEqual(["", "", "", "", "", "", "", "費用合計", "費用合計 $0.25", ""]);
   });
 
   test("in en its sum line is English", async () => {
@@ -694,7 +678,7 @@ describe("the admin sessions table in other languages", () => {
         (cell) => cell.textContent,
       ),
     ).toEqual([
-      "1 on this page",
+      "",
       "",
       "",
       "",

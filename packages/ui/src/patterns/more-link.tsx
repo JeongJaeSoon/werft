@@ -1,4 +1,4 @@
-import { ArrowRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import {
   cloneElement,
   isValidElement,
@@ -19,7 +19,7 @@ type MoreLinkShape =
   | {
       /** `control`: 13px, as on the home and agent overview sections. */
       readonly size: "control";
-      /** A trailing 14px arrow, kept on the text's line. */
+      /** A trailing 14px chevron, kept on the text's line. */
       readonly arrow?: boolean | undefined;
     };
 
@@ -38,7 +38,7 @@ export function MoreLink({
   ...props
 }: MoreLinkProps): JSX.Element {
   const icon = arrow ? (
-    <ArrowRight className="size-3.5" aria-hidden="true" />
+    <ChevronRight className="size-3.5" aria-hidden="true" />
   ) : null;
   // A router link's children may be a function of its state.
   const content = !icon
@@ -58,8 +58,8 @@ export function MoreLink({
         size === "caption"
           ? "whitespace-nowrap font-normal text-caption leading-4"
           : arrow
-            ? "inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-(color:--werft-color-link) text-control"
-            : "text-control",
+            ? "inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-normal text-description"
+            : "font-normal text-description",
         className,
       )}
     >

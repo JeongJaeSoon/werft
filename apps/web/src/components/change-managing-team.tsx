@@ -45,12 +45,6 @@ import { type ReactNode, type RefObject, useId, useState } from "react";
 import { queryKeysOf } from "../api/queries.ts";
 import { refusalText, useRole } from "../auth/guard.tsx";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
-import {
-  objectParticle,
-  subjectParticle,
-  topicParticle,
-  towardsParticle,
-} from "../i18n/korean-particle.ts";
 import { addressOf } from "../routes/egress-allow-requests-data.ts";
 import { FormError } from "./auth-page.tsx";
 import { LoadFailure } from "./load-failure.tsx";
@@ -86,13 +80,6 @@ interface Group {
   readonly kind: KeepKind;
   readonly title: string;
   readonly items: readonly Item[];
-}
-
-/** Names with the Korean particle a sentence needs; bare in other languages. */
-export function useNamed() {
-  const { locale } = useI18n();
-  return (name: string, particle: (name: string) => string) =>
-    locale === "ko" ? `${name}${particle(name)}` : name;
 }
 
 /**
@@ -137,7 +124,7 @@ export function ChangeManagingTeam({
         <SheetContent
           title={t("teamChange.title")}
           closeLabel={t("common.close")}
-          className="max-h-[90dvh] [--werft-control-height:--spacing(11)]"
+          closeButton={false}
         >
           {body}
         </SheetContent>
@@ -187,7 +174,6 @@ function ChangeForm({
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const role = useRole();
-  const named = useNamed();
   const selectId = useId();
   const [teamId, setTeamId] = useState("");
   const [chosen, setChosen] = useState(NONE);
@@ -232,11 +218,7 @@ function ChangeForm({
     onSettled: () => onBusy(false),
     onSuccess: async (_answer, { team: to }) => {
       onClose();
-      notify(
-        t("managingTeam.saved", {
-          toTowards: named(to.name, towardsParticle),
-        }),
-      );
+      notify(t("managingTeam.saved", { to: to.name }));
       // It touches the agent's connections, routines, keys, admins, requests
       // and who sees them: every read on the screen but this form's own, which
       // is still closing and has nothing left to ask.
@@ -315,14 +297,16 @@ function ChangeForm({
         <Skeleton lines={4} label={t("teamChange.loading")} />
       )}
       {change.error ? <FormError>{refusal(change.error)}</FormError> : null}
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={!preview.data || change.isPending}>
+      <div data-window-foot className="flex flex-wrap gap-2">
+        <Button
+          type="submit"
+          className="max-md:order-last"
+          disabled={!preview.data || change.isPending}
+        >
           {change.isPending
             ? t("managingTeam.saving")
             : team
-              ? t("teamChange.submit", {
-                  toTowards: named(team.name, towardsParticle),
-                })
+              ? t("teamChange.submit")
               : t("teamChange.submitEmpty")}
         </Button>
         <Button
@@ -428,10 +412,10 @@ function Consequences({
   readonly onToggle: (kind: KeepKind, id: string, on: boolean) => void;
 }) {
   const { t, locale } = useI18n();
-  const named = useNamed();
   const { from, to, connections: own, admins, api_keys: keys } = preview;
-  const toSubject = named(to.name, subjectParticle);
-  const fromTopic = named(from.name, topicParticle);
+  // "연결 3개를", "사람 2명을": a count's last word decides its particle.
+  const asObject = (items: string) =>
+    locale === "ko" ? `${items}${items.endsWith("명") ? "을" : "를"}` : items;
   const keep = keepOf(preview, chosen);
   const cut = (kind: KeepKind, all: readonly unknown[]) =>
     all.length - (keep[kind]?.length ?? 0);
@@ -515,7 +499,7 @@ function Consequences({
             title={
               cuts === ""
                 ? t("teamChange.cutNothing")
-                : t("teamChange.cut", { items: named(cuts, objectParticle) })
+                : t("teamChange.cut", { items: asObject(cuts) })
             }
             hint={t("teamChange.cutHint")}
             choose={t("teamChange.chooseCut")}
@@ -525,7 +509,7 @@ function Consequences({
               chosen={chosen}
               disabled={disabled}
               onToggle={onToggle}
-              note={t("teamChange.keepNote", { toSubject })}
+              note={t("teamChange.keepNote", { to: to.name })}
             />
           </Line>
         ) : null}
@@ -533,7 +517,7 @@ function Consequences({
           <Line
             icon={Repeat}
             title={t("teamChange.routines", { count: preview.routines_on })}
-            hint={t("teamChange.routinesHint", { toSubject })}
+            hint={t("teamChange.routinesHint", { to: to.name })}
           />
         ) : null}
         {preview.waiting_requests > 0 ? (
@@ -564,7 +548,7 @@ function Consequences({
                     users + teams > 0
                       ? "teamChange.removesNamed"
                       : "teamChange.removes",
-                    { items: named(removes, objectParticle) },
+                    { items: asObject(removes) },
                   )
             }
             hint={revoked > 0 ? t("teamChange.keysHint") : undefined}
@@ -584,11 +568,11 @@ function Consequences({
             preview.from_team_may_use
               ? "teamChange.fromMayUse"
               : "teamChange.fromMayNot",
-            { fromTopic },
+            { from: from.name },
           )}
         />
       </Part>
-      <Part title={t("teamChange.sees", { toSubject })}>
+      <Part title={t("teamChange.sees", { to: to.name })}>
         <Line
           icon={Eye}
           title={
@@ -699,7 +683,7 @@ function Line({
         <div
           id={panelId}
           hidden={!open}
-          className="col-span-2 col-start-2 mt-2 rounded-card bg-surface-sunken p-4"
+          className="col-span-2 col-start-2 mt-2 rounded-card border bg-card p-4"
         >
           {children}
         </div>

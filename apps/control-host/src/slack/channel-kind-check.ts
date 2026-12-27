@@ -25,8 +25,11 @@ import type { InstallationConfigSource } from "../wiring/installation-config.ts"
 import { slackApiOptions } from "../wiring/slack-api.ts";
 
 const CLAIM_KEY = "slack_channel_kind_check_claim";
-/** Under Slack's 50 `conversations.info` calls a minute. */
-export const CHANNEL_KIND_CHECK_SPACING_MS = 1_200;
+/**
+ * At most 30 `conversations.info` calls a minute: Slack allows an app some 50,
+ * and the rest is for the questions people and turns wait on.
+ */
+export const CHANNEL_KIND_CHECK_SPACING_MS = 2_000;
 /** Below the shortest interval, so a run ends before the next one is due. */
 export const CHANNEL_KIND_CHECK_RUN_LIMIT_MS = 50 * 60_000;
 

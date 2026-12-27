@@ -5,13 +5,7 @@ import type {
   PermissionPolicy,
   WorkspacePermissions,
 } from "@werft-ai/contracts";
-import {
-  Avatar,
-  avatarInitials,
-  avatarTone,
-  Badge,
-  StatusText,
-} from "@werft-ai/ui";
+import { Avatar, Badge, personInitials, StatusText } from "@werft-ai/ui";
 import type { ReactNode } from "react";
 import { reasonKey } from "../../components/refusal.ts";
 import {
@@ -133,10 +127,7 @@ export function TargetName({
 }) {
   return (
     <span className="inline-flex max-w-full min-w-0 items-center gap-2">
-      <Avatar
-        initials={avatarInitials(facts.name)}
-        tone={avatarTone(facts.target.id)}
-      />
+      <Avatar initials={personInitials(facts.name)} />
       <bdi className="truncate font-medium text-foreground">{facts.name}</bdi>
       {children}
     </span>

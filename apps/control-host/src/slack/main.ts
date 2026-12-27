@@ -158,6 +158,7 @@ import {
   installationConfigOf,
 } from "../wiring/installation-config.ts";
 import { wireLookAroundRuns } from "../wiring/look-around-watch.ts";
+import { hearingPrivateChannels } from "../wiring/private-channel-heard.ts";
 import { releaseStartRefusalIn } from "../wiring/release-startable.ts";
 import type { RoleTelemetry } from "../wiring/role-telemetry.ts";
 import { wireRoutineRunPlaces } from "../wiring/routine-run-places.ts";
@@ -1126,8 +1127,6 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
   tracerOnce ??= slackTracer(environment, telemetry);
   const otel = await tracerOnce;
   const tracer = otel ?? noopTracer;
-  const send = slackSend(otel);
-  const calling = { apiUrl: slackApiUrlFrom(environment), ...send };
   const passOver = new AbortController();
   try {
     await requireDeletionsReplayed(db);
@@ -1136,6 +1135,14 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
     const started = Date.now();
     const deadline = started + settings.passBudgetMs;
     const { secretKey } = slackRoleStartup(environment);
+    const calling = hearingPrivateChannels({
+      db,
+      secretKey,
+      logger,
+      apiUrl: slackApiUrlFrom(environment),
+      ...slackSend(otel),
+    });
+    const send = { fetch: calling.fetch };
     // The pass's one read of the console's settings: the inbox's wait now,
     // the outbox's hold and switch from the same.
     const config = installationConfigOf(db, logger);
@@ -1178,15 +1185,16 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
       botToken,
       delivery,
       foot,
-    } = wireSlackOutbound(
-      slackOutboundDeps(otel, {
+    } = wireSlackOutbound({
+      ...slackOutboundDeps(otel, {
         posts: outbox,
-        apiUrl: slackApiUrlFrom(environment),
+        apiUrl: calling.apiUrl,
         secrets,
         consoleOrigin,
         logger,
       }),
-    );
+      ...send,
+    });
     // Before the outbox: a turn that ended sets its thread back now.
     const mentions = await slackMentionTurnEndings({
       consoleOrigin,

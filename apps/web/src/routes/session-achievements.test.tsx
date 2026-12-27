@@ -188,7 +188,7 @@ describe("session achievements", () => {
     expect(pr.getAttribute("href")).toBe(PR_URL);
     expect(pr.getAttribute("target")).toBe("_blank");
 
-    expect(document_?.textContent).toContain("확인 필요설계 문서 작성document");
+    expect(document_?.textContent).toContain("확인 대기설계 문서 작성document");
     expect(document_?.textContent).toContain(
       "근거 out/payment-retry.md (에이전트가 쓴 파일이라 확인 필요)",
     );
@@ -215,7 +215,7 @@ describe("session achievements", () => {
       }),
     ).toEqual([
       ["done", "집계됨"],
-      ["wait", "확인 필요"],
+      ["wait", "확인 대기"],
       ["idle", "거절됨"],
     ]);
 

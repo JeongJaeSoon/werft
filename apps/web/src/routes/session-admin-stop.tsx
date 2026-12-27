@@ -109,7 +109,7 @@ function AdminStopDialog({ session }: { readonly session: SessionSummary }) {
         role="alertdialog"
         // Marked important: the shared dialog's own size is not a utility. The
         // two buttons stay side by side on a phone, as the design draws them.
-        className="w-full! p-6! sm:max-w-130 [&_[data-slot=dialog-footer]]:flex-row [&_[data-slot=dialog-footer]]:justify-end"
+        className="w-full! md:p-6! sm:max-w-130 [&_[data-slot=dialog-footer]]:flex-row [&_[data-slot=dialog-footer]]:justify-end"
         busy={stop.isPending}
         onConfirm={confirm}
       >

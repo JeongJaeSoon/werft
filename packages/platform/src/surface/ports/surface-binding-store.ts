@@ -71,13 +71,17 @@ export type ChannelKindChanged = ChannelScopePlan & {
  * receipt carries the same `ref`.
  */
 export type ChannelScopeChange = {
-  /** The scheduled check's run (`run_id`), or the Slack event (`event_id`). */
+  /**
+   * The scheduled check's run or the answer Slack gave (`run_id`), or the
+   * Slack event (`event_id`).
+   */
   ref: { run_id: string } | { event_id: string };
   reason:
     | "slack_channel_converted"
     | "slack_message_channel_kind"
+    | "slack_answered_private"
     | "daily_channel_kind_check";
-  by: "slack_event" | "scheduled_check";
+  by: "slack_event" | "slack_answer" | "scheduled_check";
   /** Read after `kindNow`: the kind did not come from Slack (no install or no bot token). */
   noInstall(): boolean;
 };

@@ -13,6 +13,10 @@ import { PGlite } from "@electric-sql/pglite";
 
 const close = PGlite.prototype.close;
 PGlite.prototype.close = async function (this: PGlite) {
-  await close.call(this);
-  (this as unknown as { mod?: unknown }).mod = undefined;
+  try {
+    await close.call(this);
+  } finally {
+    // An engine that stopped halfway may not shut down either.
+    (this as unknown as { mod?: unknown }).mod = undefined;
+  }
 };

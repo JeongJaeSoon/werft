@@ -102,13 +102,10 @@ const headLine = () =>
   document.querySelector<HTMLElement>("[data-slot=session-meta]");
 
 /** A link among words: underlined faintly at rest, in full under the pointer. */
-const FAINT_UNDERLINE = [
+const HEAD_LINK = [
   "text-(color:--werft-color-link)",
-  "underline",
-  "decoration-1",
-  "decoration-link/40",
-  "underline-offset-2",
-  "hover:decoration-link",
+  "hover:underline",
+  "focus-visible:underline",
 ];
 
 const follows = (earlier: Element, later: Element) =>
@@ -131,7 +128,7 @@ describe("세션 화면: 갈라진 세션", () => {
     const line = headLine();
     if (!line) throw new Error("no head line");
     expect(line.textContent).toBe(
-      "에이전트 결제 봇·결제 웹훅 조사에서 갈라짐·저장 지점 #3·여기서 갈라진 세션 v2 브랜치에도 고치기",
+      "결제 봇·결제 웹훅 조사에서 갈라짐·저장 지점 #3·여기서 갈라진 세션 v2 브랜치에도 고치기",
     );
     // The agent's link comes once its page is known to be readable.
     await within(line).findByRole("link", { name: "결제 봇" });
@@ -164,13 +161,13 @@ describe("세션 화면: 갈라진 세션", () => {
     const info = document.querySelector<HTMLElement>(
       "[data-slot=session-info]",
     ) as HTMLElement;
+    // Coloured, and underlined once pointed at.
     for (const link of [
       ...links,
       within(info).getByRole("link", { name: "결제 봇" }),
     ]) {
-      expect([...link.classList]).toEqual(
-        expect.arrayContaining(FAINT_UNDERLINE),
-      );
+      expect([...link.classList]).toEqual(expect.arrayContaining(HEAD_LINK));
+      expect(link.classList.contains("underline")).toBe(false);
     }
   });
 
@@ -199,7 +196,7 @@ describe("세션 화면: 갈라진 세션", () => {
     await heading();
     await waitFor(() =>
       expect(headLine()?.textContent).toBe(
-        "에이전트 결제 봇·여기서 갈라진 세션 v2 브랜치에도 고치기·공유 범위: 만든 사람만 보기",
+        "결제 봇·여기서 갈라진 세션 v2 브랜치에도 고치기·공유 범위: 만든 사람만 보기",
       ),
     );
   });
@@ -219,7 +216,7 @@ describe("세션 화면: 갈라진 세션", () => {
     const line = headLine();
     if (!line) throw new Error("no head line");
     expect(line.textContent).toBe(
-      "에이전트 결제 봇·볼 수 없는 세션에서 갈라짐·저장 지점 #2",
+      "결제 봇·볼 수 없는 세션에서 갈라짐·저장 지점 #2",
     );
     expect(line.querySelector('a[href^="/sessions/"]')).toBeNull();
 
@@ -241,17 +238,13 @@ describe("세션 화면: 갈라진 세션", () => {
       ],
     });
     await heading();
-    expect(headLine()?.textContent).toBe(
-      "에이전트 결제 봇·여기서 갈라진 세션 2개",
-    );
+    expect(headLine()?.textContent).toBe("결제 봇·여기서 갈라진 세션 2개");
     expect(screen.queryByRole("region", { name: "갈라져 나온 곳" })).toBeNull();
 
     const count = screen.getByRole("button", {
       name: "여기서 갈라진 세션 2개",
     });
-    expect([...count.classList]).toEqual(
-      expect.arrayContaining(FAINT_UNDERLINE),
-    );
+    expect([...count.classList]).toEqual(expect.arrayContaining(HEAD_LINK));
     await user.click(count);
     expect(
       screen.getByRole("tab", { name: "상세" }).getAttribute("aria-selected"),
@@ -318,7 +311,7 @@ describe("세션 화면: 갈라진 세션", () => {
     });
     await heading();
     expect(headLine()?.textContent).toBe(
-      "에이전트 결제 봇·여기서 갈라진 세션 20개 이상",
+      "결제 봇·여기서 갈라진 세션 20개 이상",
     );
     await user.click(
       screen.getByRole("button", { name: "여기서 갈라진 세션 20개 이상" }),
@@ -332,7 +325,7 @@ describe("세션 화면: 갈라진 세션", () => {
   test("갈라진 곳도 갈라진 세션도 없으면 머리 줄 부분도 묶음도 없고, 상세 탭은 값 목록부터 보인다", async () => {
     at({ forked_from: null, forks: [] }, "?tab=info");
     await heading();
-    expect(headLine()?.textContent).toBe("에이전트 결제 봇");
+    expect(headLine()?.textContent).toBe("결제 봇");
     expect(
       screen
         .getAllByRole("tab")
@@ -383,7 +376,7 @@ describe("세션 화면: 이름 바꾸기", () => {
     // A bordered button with its word alone, right beside the title.
     expect(button.textContent).toBe("이름 바꾸기");
     expect(button.querySelector("svg")).toBeNull();
-    expect(button.classList.contains("border-border")).toBe(true);
+    expect(button.dataset.variant).toBe("outline");
     expect(button.closest("dd")?.textContent?.endsWith("이름 바꾸기")).toBe(
       true,
     );

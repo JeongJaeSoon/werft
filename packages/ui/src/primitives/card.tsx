@@ -26,8 +26,8 @@ export function Card({
     <div
       data-slot="card"
       className={cn(
-        "flex flex-col gap-3 rounded-card border bg-card py-4 text-card-foreground",
-        variant === "inset" && "gap-2 bg-muted/40 p-3",
+        "flex flex-col gap-3 rounded-card bg-card py-4 text-card-foreground",
+        variant === "inset" ? "gap-2 bg-surface-sunken p-3" : "shadow-card",
         flush && (variant === "inset" ? "gap-0 p-0" : "gap-0 py-0"),
         className,
       )}
@@ -59,7 +59,7 @@ export function CardTitle({
   return (
     <div
       data-slot="card-title"
-      className={cn("font-medium text-body leading-5", className)}
+      className={cn("font-semibold text-control leading-5", className)}
       {...props}
     />
   );

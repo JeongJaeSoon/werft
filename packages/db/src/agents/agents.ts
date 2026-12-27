@@ -96,6 +96,7 @@ import {
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { destroyAgentSlackAppSecrets } from "../surface/index.ts";
+import { newCharacter, redrawCharacter } from "./agent-character.ts";
 import { type AgentLaterWork, stopForDeletion } from "./agent-deletion.ts";
 import {
   agentOf,
@@ -109,12 +110,11 @@ import {
   awaitingBudget,
   readBudgetZeroReader,
 } from "./awaiting-budget.ts";
-import { agentReleaseColumns } from "./live-columns.ts";
+import { agentReleaseColumns, type ReleaseRow } from "./live-columns.ts";
 import { earlierInSecond, releaseLabel } from "./release-labels.ts";
 import { agentRepositoryConfigs } from "./repository-configs.ts";
 
 type VersionRow = typeof agentVersions.$inferSelect;
-type ReleaseRow = Omit<typeof agentReleases.$inferSelect, "note">;
 
 const newer = alias(agentReleases, "newer");
 
@@ -431,6 +431,8 @@ export async function lockAgent(
       packagesEnabled: agents.packagesEnabled,
       securityLevel: agents.securityLevel,
       dockerPolicy: agents.dockerPolicy,
+      characterKind: agents.characterKind,
+      characterColor: agents.characterColor,
     })
     .from(agents)
     .where(
@@ -768,6 +770,7 @@ export function createPostgresAgentStore(
             slug: input.slug,
             name: input.name,
             description: input.description ?? null,
+            ...(await newCharacter(tx, input, agentId)),
             managingTeamId: input.managingTeam.id.toLowerCase(),
             packagesEnabled,
             conversationShadowAwaitsInvite: true,
@@ -880,6 +883,8 @@ export function createPostgresAgentStore(
             .returning({ id: agents.id });
           changed ||= described.length > 0;
         }
+        const redrawn = await redrawCharacter(tx, agent, input.character);
+        changed ||= redrawn !== null;
         let packages: boolean | null = null;
         if (input.packagesEnabled !== undefined) {
           const flipped = await tx
@@ -1036,10 +1041,12 @@ export function createPostgresAgentStore(
             ...(packages === null &&
             level === null &&
             docker === null &&
-            account === null
+            account === null &&
+            redrawn === null
               ? {}
               : {
                   result: {
+                    ...redrawn,
                     ...(account === null
                       ? {}
                       : { agent_account_public_channels: account }),

@@ -44,7 +44,7 @@ describe("Button", () => {
     expect(render1("outline")).toContain("border");
   });
 
-  test("danger는 채우지 않고 빨간 글자와 테두리로 그린다", () => {
+  test("danger는 채우지 않고 다른 단추와 같은 가장자리에 글자만 빨갛다", () => {
     const { getByRole } = render(
       <Button type="button" variant="danger">
         취소
@@ -52,7 +52,7 @@ describe("Button", () => {
     );
     const classes = getByRole("button").className.split(" ");
     expect(classes).toContain("text-destructive");
-    expect(classes).toContain("border-[var(--werft-tone-danger-border)]");
+    expect(classes).toContain("shadow-control");
     expect(classes).toContain("hover:bg-[var(--werft-tone-danger-bg)]");
     expect(classes).toContain("bg-card");
   });
@@ -68,14 +68,15 @@ describe("Button", () => {
     );
   });
 
-  test("outline은 연한 테두리에 hover 바탕을 쓴다", () => {
+  test("outline은 가장자리를 컨트롤 그림자로 그리고 hover 바탕을 쓴다", () => {
     const { getByRole } = render(
       <Button type="button" variant="outline">
         세션 목록
       </Button>,
     );
     const classes = getByRole("button").className.split(" ");
-    expect(classes).toContain("border-border");
+    expect(classes).toContain("border-transparent");
+    expect(classes).toContain("shadow-control");
     expect(classes).toContain("hover:bg-hover");
     expect(classes).not.toContain("border-input");
   });
@@ -142,7 +143,7 @@ describe("Button", () => {
     const link = container.querySelector("a");
     expect(container.querySelector("button")).toBeNull();
     expect(link?.getAttribute("data-slot")).toBe("button");
-    expect(link?.className.split(" ")).toContain("border-border");
+    expect(link?.className.split(" ")).toContain("shadow-control");
   });
 
   test("motion-reduce에서 transition을 끈다", () => {
@@ -213,7 +214,7 @@ describe("포커스", () => {
     ]);
   });
 
-  test("입력 칸은 네 변 모두 border-input 테두리를 두고 hover에 진해진다", () => {
+  test("입력 칸은 단추와 같은 가장자리를 두고 hover에 진해진다", () => {
     const { container } = render(
       <>
         <Input aria-label="이름" />
@@ -226,9 +227,8 @@ describe("포커스", () => {
         container
           .querySelector(`[data-slot="${slot}"]`)
           ?.className.split(" ") ?? [];
-      expect(classes).toContain("border-input");
-      expect(classes).not.toContain("border-border-strong");
-      expect(classes).not.toContain("border-b-input");
+      expect(classes).toContain("border-transparent");
+      expect(classes).toContain("shadow-control");
       // Hover only on an enabled, valid field: the red edge and a withheld
       // field keep their look under the pointer.
       expect(classes).toContain(

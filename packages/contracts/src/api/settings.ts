@@ -665,7 +665,7 @@ export const INSTALLATION_CONFIG = installationSettings({
       .int()
       .min(1)
       .max(7 * 24),
-    default: 24,
+    default: 1,
     applies: "next_run",
   },
 });

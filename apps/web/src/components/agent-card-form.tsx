@@ -127,11 +127,11 @@ export function modelOptions(
 }
 
 /**
- * The card around an agent form: a fixed 8px from label to control and from
- * control to hint, so a long hint does not open a wider gap than a short one.
+ * An agent form: a fixed 8px from label to control and from control to hint,
+ * so a long hint does not open a wider gap than a short one.
  */
 export const AGENT_FORM =
-  "flex w-full flex-col gap-4 rounded-card border bg-card p-4 [&_[data-slot=field-description]]:mt-0! [&_[data-slot=field][data-orientation=vertical]]:gap-2";
+  "flex w-full flex-col gap-4 [&_[data-slot=field-description]]:mt-0! [&_[data-slot=field][data-orientation=vertical]]:gap-2";
 
 export const CARD_ERROR_FIELDS = [
   "model",

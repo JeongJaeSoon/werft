@@ -23,6 +23,7 @@ import {
   REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
 } from "../../auth/limits.ts";
 import { useManagesAgent } from "../../components/agent-access.tsx";
+import { MemberPhoto } from "../../components/agent-avatar.tsx";
 import { usePeopleNames } from "../../components/people-names.ts";
 import { settingsLine } from "../../components/settings-id.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
@@ -155,6 +156,9 @@ export function SettingsHistory({
   const used = everUsed(detail);
   const labels = used.flatMap((item) => (item.label ? [item.label] : []));
   const names = usePeopleNames(detail.people);
+  const people = new Map(
+    (detail.people ?? []).map((person) => [person.user_id, person]),
+  );
   const activity = useAgentGitHubActivity(detail.agent.id, shown);
   const entries: Entry[] = [
     ...used.map(
@@ -223,7 +227,9 @@ export function SettingsHistory({
                   {t("agent.settingsHistory.colWhat")}
                 </TableHead>
                 <TableHead scope="col" ratio={0} variant="actions">
-                  {t("agent.settingsHistory.colActions")}
+                  <span className="sr-only">
+                    {t("agent.settingsHistory.colActions")}
+                  </span>
                 </TableHead>
               </TableRow>
             </TableHeader>
@@ -269,6 +275,9 @@ export function SettingsHistory({
                   settings: name,
                   connection: item.connection_id,
                 });
+                const maker = item.created_by
+                  ? people.get(item.created_by)
+                  : undefined;
                 const by = item.created_by
                   ? (names.get(item.created_by) ??
                     t("agent.settingsHistory.byMember"))
@@ -279,9 +288,7 @@ export function SettingsHistory({
                   <span className="flex flex-wrap items-center gap-2 tabular-nums">
                     {name}
                     {active ? (
-                      <Badge variant="green">
-                        {t("agent.settingsHistory.active")}
-                      </Badge>
+                      <Badge>{t("agent.settingsHistory.active")}</Badge>
                     ) : null}
                   </span>
                 );
@@ -290,7 +297,17 @@ export function SettingsHistory({
                     <TableCell className="whitespace-normal py-2 max-md:hidden">
                       {when}
                     </TableCell>
-                    <TableCell className="max-md:hidden">{by}</TableCell>
+                    <TableCell className="max-md:hidden">
+                      <span className="flex min-w-0 items-center gap-2">
+                        {maker ? (
+                          <MemberPhoto
+                            name={maker.display_name ?? by}
+                            photo={maker.photo_url}
+                          />
+                        ) : null}
+                        <span className="truncate">{by}</span>
+                      </span>
+                    </TableCell>
                     <TableCell className="whitespace-normal py-2">
                       <div className="flex min-w-0 flex-col gap-[var(--werft-row-line-gap)]">
                         {/* A phone drops the first two columns. */}

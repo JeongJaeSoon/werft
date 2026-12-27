@@ -1,9 +1,8 @@
 import { z } from "zod";
-import { displayNameSchema } from "../../access-control/workspaces.ts";
 import {
   agentIdSchema,
+  personSchema,
   timestampSchema,
-  userIdSchema,
 } from "../../shared/index.ts";
 import {
   CONFIG_TOKEN_STATE_VALUES,
@@ -31,10 +30,7 @@ export const slackAppApprovalStateSchema = z.enum(
 export const slackAppApprovalStepSchema = z
   .object({
     at: timestampSchema,
-    by: z
-      .object({ user_id: userIdSchema, display_name: displayNameSchema })
-      .strict()
-      .nullable(),
+    by: personSchema.nullable(),
   })
   .strict();
 

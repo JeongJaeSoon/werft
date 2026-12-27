@@ -293,7 +293,7 @@ describe("에이전트 명단 (/dm)", () => {
     expect(picks()).toEqual(["true", undefined]);
     const grounds = () =>
       rows().map((row) =>
-        row.className.split(/\s+/).includes("@min-[70rem]:[&>td]:bg-active"),
+        row.className.split(/\s+/).includes("@min-[70rem]:[&>td]:bg-picked"),
       );
     expect(grounds()).toEqual([true, false]);
     (rowLink("리뷰 도우미").closest("tr") as HTMLElement).click();
@@ -601,18 +601,16 @@ describe("에이전트 명단 (/dm)", () => {
     }
   });
 
-  test("탭 사이는 20px(gap-5)이고 탭 한 칸은 38px 높이에 옆 여백 2px다", async () => {
+  test("탭 줄은 다른 화면과 같은 공용 모양이고 탭 사이는 20px(gap-5)이다", async () => {
     const { idle } = four();
     renderAt("/dm", server({ agents: [idle] }));
     await rowNames();
     const nav = await screen.findByRole("navigation", {
       name: "에이전트 상태",
     });
-    expect(nav.className.split(/\s+/)).toContain("[&_ul]:gap-5");
-    const tab = within(nav).getByRole("link", { name: /전체/ });
-    const tokens = tab.className.split(/\s+/);
-    expect(tokens).toContain("group-data-[variant=line]/tabs-list:h-9.5");
-    expect(tokens).toContain("group-data-[variant=line]/tabs-list:px-0.5");
+    const list = within(nav).getByRole("list");
+    expect(list.dataset.variant).toBe("line");
+    expect(list.className.split(/\s+/)).toContain("gap-5");
   });
 
   test("폰 상세의 키-값 목록은 시안 값(줄 6px, 칸 16px)이고 넓은 화면은 칸 24px를 지킨다", async () => {
@@ -655,11 +653,12 @@ describe("에이전트 명단 (/dm)", () => {
       screen.getAllByRole("columnheader").map((head) => head.dataset.ratio),
     ).toEqual(["2", "3", "0.8", "0.6", "1"]);
 
-    // 표: 390 "상태 · 소개"의 · 좌우 6px, 소개 칸은 옅은 글자색.
-    const dot = [...document.querySelectorAll('span[aria-hidden="true"]')].find(
-      (span) => span.textContent === "·" && tokens(span).includes("mx-1.5"),
-    );
-    expect(dot).toBeDefined();
+    // 표: 390 "상태 · 소개", 소개 칸은 옅은 글자색.
+    expect(
+      rowLink("리뷰 도우미")
+        .closest("td")
+        ?.querySelector("[data-slot=table-summary]")?.textContent,
+    ).toEndWith(` · ${about}`);
     const intro = [...screen.getByRole("table").querySelectorAll("td")].find(
       (cell) => cell.textContent === about,
     );
@@ -802,9 +801,9 @@ describe("에이전트 명단 (/dm)", () => {
   });
 
   for (const [locale, text] of [
-    ["ko", "내가 쓸 수 있는 에이전트입니다. 줄을 고르면 상세가 보입니다."],
-    ["en", "Agents you can use. Pick a row to see its details."],
-    ["ja", "あなたが使えるエージェントです。行を選ぶと詳細が表示されます。"],
+    ["ko", "내가 쓸 수 있는 에이전트입니다."],
+    ["en", "Agents you can use."],
+    ["ja", "あなたが使えるエージェントです。"],
   ] as const) {
     test(`the roster says agents you can use: ${locale}`, async () => {
       renderAt("/dm", server({ agents: [four().idle] }), locale);

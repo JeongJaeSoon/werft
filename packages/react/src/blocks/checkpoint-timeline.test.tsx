@@ -162,13 +162,16 @@ describe("저장 지점 타임라인의 쪽 읽기", () => {
     expect(moreButton()).toBeUndefined();
   });
 
-  test("저장 지점이 없으면 빈 글을 보인다", async () => {
-    const { view } = renderTimeline({ "": page([]) });
-    await waitFor(() =>
-      expect(view.container.textContent).toContain(
-        "아직 저장 지점이 없습니다.",
-      ),
-    );
+  test("저장 지점이 없으면 제목도 없고, 하나라도 있으면 제목이 나온다", async () => {
+    const none = renderTimeline({ "": page([]) });
+    await waitFor(() => expect(none.urls.length).toBe(1));
+    await act(async () => {});
+    expect(none.view.container.textContent).toBe("");
+    none.view.unmount();
+
+    const { view, rows } = renderTimeline({ "": page(range(1, 1)) });
+    await waitFor(() => expect(rows().length).toBe(1));
+    expect(view.container.querySelector("h2")?.textContent).toBe("저장 지점");
   });
 });
 
@@ -957,16 +960,14 @@ describe("저장소 없는 세션의 안내 칸이 서는 때", () => {
     );
   });
 
-  test("저장소가 없어도 저장 지점이 없으면 안내 칸 대신 빈 글만 있다", async () => {
-    const { view } = renderTimeline({ "": page([]) }, { repository: false });
-    await waitFor(() =>
-      expect(view.container.textContent).toContain(
-        "아직 저장 지점이 없습니다.",
-      ),
+  test("저장소가 없어도 저장 지점이 없으면 안내 칸도 없다", async () => {
+    const { view, urls } = renderTimeline(
+      { "": page([]) },
+      { repository: false },
     );
-    expect(view.container.textContent).not.toContain(
-      "저장소 없는 세션은 바뀐 파일을 세지 않습니다.",
-    );
+    await waitFor(() => expect(urls.length).toBe(1));
+    await act(async () => {});
+    expect(view.container.textContent).toBe("");
   });
 
   test("안내 칸은 글색이 foreground이고 바탕이 중립 톤이며, 설명 줄은 muted다", async () => {
@@ -1168,8 +1169,8 @@ describe("읽기 실패와 더 보기", () => {
       expect(failed.view.container.textContent).toContain("error"),
     );
     expect(failed.rows().length).toBe(0);
-    expect(failed.view.container.textContent).not.toContain(
-      "아직 저장 지점이 없습니다.",
+    expect(failed.view.container.querySelector("h2")?.textContent).toBe(
+      "저장 지점",
     );
     failed.view.unmount();
 

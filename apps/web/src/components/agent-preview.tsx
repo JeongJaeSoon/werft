@@ -17,6 +17,7 @@ import {
 } from "@werft-ai/core";
 import { useSessionEvents, useSessionTurns, useWerft } from "@werft-ai/react";
 import { SessionChat, StreamRestMark } from "@werft-ai/react/blocks";
+import { TalkState } from "@werft-ai/react/components";
 import {
   Button,
   ConfirmDialog,
@@ -29,6 +30,7 @@ import {
   FieldError,
   FieldLabel,
   formatSettingLabel,
+  LINK_TOUCH_CLASS,
   Text,
   Textarea,
 } from "@werft-ai/ui";
@@ -41,10 +43,9 @@ import {
   useState,
 } from "react";
 import { queryKeysOf, teamQuery } from "../api/queries.ts";
-import { useRole } from "../auth/guard.tsx";
+import { useMe, useRole } from "../auth/guard.tsx";
 import { MESSAGE_MAX_BYTES } from "../auth/limits.ts";
 import { useI18n } from "../i18n/i18n.tsx";
-import { objectParticle } from "../i18n/korean-particle.ts";
 import { agentRefusal } from "./agent-refusal.ts";
 import { published } from "./agent-state.tsx";
 import { FormError } from "./auth-page.tsx";
@@ -126,6 +127,7 @@ export function PreviewChat({
   readonly agentName: string;
 }) {
   const { t } = useI18n();
+  const me = useMe()?.user?.id;
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const role = useRole();
@@ -262,21 +264,27 @@ export function PreviewChat({
             onWake={events.wake}
             turns={turns.data?.items}
             agentName={agentName}
-            working={
+            viewerUserId={me}
+            after={
               status === "running" ||
               status === "queued" ||
-              status === "needs_input"
+              status === "needs_input" ? (
+                <TalkState agent={{ name: agentName }} state={status}>
+                  <output>
+                    {t(
+                      status === "needs_input"
+                        ? "agents.preview.needsInput"
+                        : (`sessions.status.${status}` as const),
+                    )}
+                  </output>
+                </TalkState>
+              ) : null
             }
           />
-          {status === "needs_input" ? (
-            <Text variant="sub" role="status">
-              {t("agents.preview.needsInput")}
-            </Text>
-          ) : null}
           <Link
             to="/sessions/$id"
             params={{ id: sessionId }}
-            className="self-start text-link underline-offset-2 hover:underline"
+            className={`${LINK_TOUCH_CLASS} self-start text-link underline-offset-2 hover:underline`}
           >
             {t("agents.preview.openSession")}
           </Link>
@@ -443,7 +451,7 @@ export function PublishDialog({
   readonly busy: boolean;
   readonly onConfirm: () => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const { client } = useWerft();
   const role = useRole();
   const id = useId();
@@ -508,12 +516,7 @@ export function PublishDialog({
       {/* The app is made after publishing, so whether it is in the channel is
           not yet known: say what a private channel needs. */}
       {read.data?.managing_slack_channel_id === undefined ? null : (
-        <Text variant="meta">
-          {t("agents.publish.inviteHint", {
-            // Korean marks the name as the object with a particle it decides.
-            agent: locale === "ko" ? `${agent}${objectParticle(agent)}` : agent,
-          })}
-        </Text>
+        <Text variant="meta">{t("agents.publish.inviteHint", { agent })}</Text>
       )}
       {failure === null ? null : <FormError>{failure}</FormError>}
     </ConfirmDialog>
