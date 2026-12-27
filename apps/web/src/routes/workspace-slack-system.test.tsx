@@ -5,6 +5,8 @@ import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   apiError,
   json,
+  KEY_SERVICE_SAID,
+  keyServiceError,
   me,
   memberMe,
   RECEIPT_ID,
@@ -452,6 +454,13 @@ describe("back from Slack's approval", () => {
     expect(posts(api, COMPLETE).map((call) => call.body)).toEqual([
       { state: "state1", error: "access_denied" },
     ]);
+  });
+
+  test("an install the key service kept from being stored says so", async () => {
+    back("state=state1&code=abc", () => keyServiceError());
+    expect(
+      await screen.findByText((text) => text.includes(KEY_SERVICE_SAID)),
+    ).toBeTruthy();
   });
 
   test("an address cut short is sent nowhere", async () => {

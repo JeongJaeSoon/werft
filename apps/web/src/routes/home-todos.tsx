@@ -34,6 +34,7 @@ import {
   scopedKey,
 } from "../api/queries.ts";
 import { useHasPermission, useRole } from "../auth/guard.tsx";
+import { useInstallationStatusRead } from "../components/installation-notices.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import {
   SLACK_APPROVALS_PATH,
@@ -203,6 +204,7 @@ export function useHomeTodos(now: number, live = true) {
   const egressRead = useQuery(openEgressRequestsQuery(client, manages));
   const limits = useInstallationLimits(operator);
   const overdue = useSlackOverduePurges();
+  const installation = useInstallationStatusRead();
   const connections = useQuery(
     settingsConnectionsQuery(
       client,
@@ -278,6 +280,26 @@ export function useHomeTodos(now: number, live = true) {
       link: (
         <Link to="/settings/workspace/integrations/slack">
           {t("workspace.slackOverdue.open")}
+        </Link>
+      ),
+    });
+
+  const keyTrouble =
+    manages && !installation.isError
+      ? installation.data?.key_service_trouble
+      : undefined;
+  if (keyTrouble)
+    todos.push({
+      id: "key-service",
+      title: t("home.todo.keyService"),
+      note: t("home.todo.keyServiceSince", {
+        since: formatRelativeTime(keyTrouble.since, locale, now, {
+          inSentence: true,
+        }),
+      }),
+      link: (
+        <Link to="/settings/workspace/model-connections">
+          {t("home.todo.toConnections")}
         </Link>
       ),
     });
@@ -594,6 +616,7 @@ export function useHomeTodos(now: number, live = true) {
     keys,
     linked,
     overdue.read,
+    installation,
     connections,
     costs,
     alerts,

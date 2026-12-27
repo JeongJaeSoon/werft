@@ -16,4 +16,7 @@
    - ja: `暗号化キーを AWS KMS に移した設置は、戻す前に同じコマンドで[キーを先に移します](/run-server/self-hosting/encryption-key#앞선-판으로-되돌리기)。`
 4. `kubernetes`와 `single-server`의 `PLATFORM_SECRET_KEY` 줄에서 이 문서로 링크합니다.
 5. `apps/control-host/src/wiring/secret-box.ts`의 `PLATFORM_SECRET_KEY is required` 글에 KMS 키의 주소도 받는다고 더합니다.
-6. 이 절과 `tests/docs-unpublished.test.ts`를 지우고, `changelog.d`에 조각을 둡니다.
+6. `apps/control-host/src/cli/master-key-rewrap.ts`의 `USAGE`에서 `Each file holds one key, 64 hex characters`를 고칩니다. 파일에는 64자 16진수 키나 KMS 키의 주소가 들어갑니다. 5의 글과 이 글이 두 모양을 함께 보입니다.
+7. AI 모델 화면의 키 서비스 안내(`apps/web/src/components/installation-notices.tsx`의 `KeyServiceNotice`) 끝에 이 문서로 가는 링크를 답니다. 같은 파일의 디스크 안내(`DiskQuotaNotice`)와 같은 모양입니다.
+8. 이 문서의 "설정에서 어드민에게 까닭이 보인다"를 "현황의 할 일과 AI 모델 화면에서 어드민에게 이유가 보인다"로 고칩니다. en, ja도 같이 고칩니다.
+9. 이 절과 `tests/docs-unpublished.test.ts`를 지우고, `changelog.d`에 조각을 둡니다.

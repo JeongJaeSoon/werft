@@ -69,6 +69,8 @@ export const homeKo = {
     "다음 달 1일에 풀리고, 그 전에는 월 예산을 올리면 풀립니다.",
   "home.todo.budgetPace": "이 속도면 {date}에 다 씁니다.",
   "home.todo.toBudget": "예산 보기",
+  "home.todo.keyService": "저장한 비밀 값을 여는 AWS KMS 키를 쓸 수 없습니다",
+  "home.todo.keyServiceSince": "{since}부터 쓸 수 없습니다.",
   "home.todo.keyRefused": "{id} 연결의 키가 거절되고 있습니다",
   "home.todo.modelsRefused":
     "{id} 연결에서 이 모델이 거절되고 있습니다: {models}",
@@ -205,6 +207,9 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
     "It lifts on the 1st of next month, or sooner when the monthly budget is raised.",
   "home.todo.budgetPace": "At this pace it runs out on {date}.",
   "home.todo.toBudget": "Open budget",
+  "home.todo.keyService":
+    "The AWS KMS key that opens stored credentials cannot be used",
+  "home.todo.keyServiceSince": "First seen {since}.",
   "home.todo.keyRefused": "The key of connection {id} is being refused",
   "home.todo.modelsRefused":
     "Models being refused on connection {id}: {models}",
@@ -348,6 +353,8 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
     "翌月1日に解除されます。それより前でも月間予算を上げると解除されます。",
   "home.todo.budgetPace": "このペースでは{date}に使い切ります。",
   "home.todo.toBudget": "予算を開く",
+  "home.todo.keyService": "保存した認証情報を開く AWS KMS のキーを使えません",
+  "home.todo.keyServiceSince": "{since}から使えません。",
   "home.todo.keyRefused": "接続 {id} のキーが拒否されています",
   "home.todo.modelsRefused":
     "接続 {id} で次のモデルが拒否されています: {models}",

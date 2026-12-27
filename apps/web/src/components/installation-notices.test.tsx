@@ -579,8 +579,8 @@ describe("the note for a key service that does not open stored credentials", () 
     ["no_answer", "부터 답하지 않습니다.", "다시 연결되면"],
     ["no_credentials", "로그인하지 못해", "다시 연결되면"],
     ["key_disabled", "키가 꺼져 있거나 삭제될 예정", "키를 다시 쓸 수 있게"],
-    ["key_missing", "키를 찾을 수 없습니다", "키를 다시 쓸 수 있게"],
-    ["no_permission", "쓸 권한이 서버에 없습니다", "키를 다시 쓸 수 있게"],
+    ["key_missing", "부터 찾을 수 없습니다", "키를 다시 쓸 수 있게"],
+    ["no_permission", "부터 서버에 없습니다", "키를 다시 쓸 수 있게"],
     ["refused", "요청을 거절합니다", "키를 다시 쓸 수 있게"],
   ])(
     "%s is told on the model connections with what follows from it",
@@ -648,7 +648,18 @@ describe("the note for an installation without a disk quota", () => {
       });
     }
 
-    for (const path of ["/", "/agents", "/account"]) {
+    test(`an ${role} is not shown it on /, whose to-dos ask for the status`, async () => {
+      const { api, services } = renderAt(
+        "/",
+        answers("production", signedInAs),
+      );
+      await shell();
+      await waitFor(() => expect(asked(api)).toBe(true));
+      await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+      expect(quotaNote() === null).toBe(true);
+    });
+
+    for (const path of ["/agents", "/account"]) {
       test(`an ${role} is not shown it on ${path}, and the status is not asked for`, async () => {
         const { api } = renderAt(path, answers("production", signedInAs));
         await shell();

@@ -10,6 +10,8 @@ import {
 import {
   apiError,
   json,
+  KEY_SERVICE_SAID,
+  keyServiceError,
   me,
   memberMe,
   STORE_OFF,
@@ -3804,6 +3806,17 @@ describe("Slack management", () => {
       absent: ["비밀 저장소"],
     },
   ];
+  test.each([true, false])(
+    "names the key service that opens stored credentials, not a code (retryable: %p)",
+    async (retryable) => {
+      renderAt(DETAIL, {
+        ...routes(),
+        [`GET ${PATH}/slack/app`]: () => keyServiceError(retryable),
+      });
+      expect(await screen.findByText(KEY_SERVICE_SAID)).toBeDefined();
+      expect(document.body.textContent).not.toContain("코드:");
+    },
+  );
   test("the refused app reads are eleven rows", () => {
     expect(REFUSED_APP_READS).toHaveLength(11);
   });

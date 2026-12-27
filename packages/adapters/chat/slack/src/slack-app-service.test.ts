@@ -13,6 +13,7 @@ import {
   type Caller,
   callerFor,
   createAuthorizationPolicy,
+  KeyServiceError,
 } from "@werft-ai/platform";
 import { refusal } from "@werft-ai/platform/testing/refusal";
 import {
@@ -1266,6 +1267,20 @@ describe("Slack app service", () => {
     expect(apps.cleanups.size).toBe(0);
     expect((await create()).slack_app.app_id).toBe("A0FAKE2");
     expect([...slack.state.apps.keys()]).toEqual(["A0FAKE2"]);
+  });
+
+  test("an app whose secrets the key service cannot seal is taken out of Slack, and the key service is named", async () => {
+    const { service, apps, slack } = await setup();
+    apps.store.finishCreate = () =>
+      Promise.reject(new KeyServiceError("key_disabled"));
+    const failed = await service
+      .createAgentApp(user("admin"), AGENT, { replace_uncertain: false })
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    expect(failed).toBeInstanceOf(KeyServiceError);
+    expect([...slack.state.apps.keys()]).toEqual([]);
   });
 
   test("an app that cannot be recorded with the database away is still taken out of Slack, and its row stays uncertain", async () => {

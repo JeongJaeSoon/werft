@@ -50,10 +50,10 @@ const dateAndTime = (locale: string, at: string) =>
 const NOTICE_HEIGHT = "--werft-shell-notice-h";
 
 /** What the server tells the people who run the installation (admins) of it. */
-function useInstallationStatus(): InstallationStatus | undefined {
+export function useInstallationStatusRead() {
   const { client } = useWerft();
   const manages = useHasPermission("workspace.manage");
-  const status = useQuery({
+  return useQuery({
     queryKey: scopedKey(client, "installation-status"),
     queryFn: () =>
       unwrap(
@@ -65,7 +65,11 @@ function useInstallationStatus(): InstallationStatus | undefined {
     retry: false,
     refetchInterval: (query) => installationStatusRefetchMs(query.state.error),
   });
-  return manages ? status.data : undefined;
+}
+
+function useInstallationStatus(): InstallationStatus | undefined {
+  const status = useInstallationStatusRead();
+  return useHasPermission("workspace.manage") ? status.data : undefined;
 }
 
 const KEY_SERVICE_TEXT = {

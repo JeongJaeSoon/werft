@@ -160,7 +160,7 @@ export async function openSecretBox(
   if (custody.next !== null) {
     throw new MasterKeyError(
       "master_key_moving",
-      `stored values are being moved to another key and are not all under one yet. Keep the api and slack roles stopped and run master-key-rewrap again as it was, or with the two keys swapped to go back; then set ${SECRET_KEY_SETTING} to the key they were moved to`,
+      `stored values are being moved to another key and are not all under one yet. Keep the api and slack roles stopped. If master-key-rewrap is still running, let it finish; if it stopped, run it again as it was, or with the two keys swapped to go back. Then set ${SECRET_KEY_SETTING} to the new key, or to the old one if you went back`,
     );
   }
   const notInUse = (under: string) =>
@@ -169,7 +169,7 @@ export async function openSecretBox(
       `${SECRET_KEY_SETTING} holds another key than the one stored values are under, which is ${under}. Set that one again, or stop the api and slack roles and move the values with master-key-rewrap first`,
     );
   if (key.kind === "key") {
-    if (custody.now !== null) throw notInUse("a key service's key");
+    if (custody.now !== null) throw notInUse("an AWS KMS key");
     return { box: key.key, trouble: async () => null };
   }
   const wrapper = await wrapperOf(key.ref);
@@ -179,7 +179,7 @@ export async function openSecretBox(
     ({ custody } = await readKeyCustody(db));
   }
   if (custody.now?.keyRef !== key.ref) {
-    throw notInUse("another key service's key");
+    throw notInUse("another AWS KMS key");
   }
   const box = wrappedKeyBox(wrapper, custody.now.workKey);
   // Asked before anything is served: an installation that cannot open its

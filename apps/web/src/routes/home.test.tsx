@@ -1283,6 +1283,103 @@ describe("현황", () => {
     },
   );
 
+  const keyTrouble = () => ({
+    "GET /v1/installation-status": () =>
+      json(200, {
+        profile: "production",
+        no_disk_quota: false,
+        key_service_trouble: {
+          reason: "key_disabled",
+          since: beforeMidday(3),
+        },
+      }),
+  });
+
+  test.each([
+    [
+      "ko",
+      "할 일",
+      "저장한 비밀 값을 여는 AWS KMS 키를 쓸 수 없습니다",
+      "3시간 전부터 쓸 수 없습니다.",
+    ],
+    [
+      "en",
+      "To do",
+      "The AWS KMS key that opens stored credentials cannot be used",
+      "First seen 3 hr ago.",
+    ],
+    [
+      "ja",
+      "やること",
+      "保存した認証情報を開く AWS KMS のキーを使えません",
+      "3 時間前から使えません。",
+    ],
+  ] as const)(
+    "[보안] a key service that cannot be used is a to-do of an admin above the refused keys, in %s",
+    async (locale, name, title, since) => {
+      setSystemTime(midday);
+      renderAt(
+        "/",
+        {
+          ...routes(),
+          ...settingsReads([
+            {
+              ...CONNECTION,
+              refusals: [{ model: null, since: beforeMidday(5) }],
+            },
+          ]),
+          ...keyTrouble(),
+        },
+        locale,
+      );
+      const todo = await region(name);
+      expect(await within(todo).findByText(title)).toBeTruthy();
+      expect(within(todo).getByText(since)).toBeTruthy();
+      await waitFor(() =>
+        expect(
+          within(todo)
+            .getAllByRole("listitem")
+            .map((item) => [
+              item.textContent?.includes(title),
+              item.querySelector("a")?.getAttribute("href"),
+            ]),
+        ).toEqual([
+          [true, "/settings/workspace/model-connections"],
+          [false, "/settings/workspace/model-connections"],
+        ]),
+      );
+    },
+  );
+
+  test("[보안] an admin who becomes a member is no longer told of the key service", async () => {
+    let signedIn = me(undefined, "admin");
+    const { services } = renderAt("/", {
+      ...routes(),
+      "GET /v1/auth/me": () => json(200, signedIn),
+      ...keyTrouble(),
+    });
+    await screen.findByText(
+      "저장한 비밀 값을 여는 AWS KMS 키를 쓸 수 없습니다",
+    );
+    signedIn = memberMe();
+    await act(() => services.queryClient.invalidateQueries());
+    await waitFor(() => expect(document.body.textContent).not.toContain("KMS"));
+  });
+
+  test("[보안] a member is not told of the key service, and the status is not asked for", async () => {
+    const { api, services } = renderAt("/", {
+      ...routes(),
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      ...keyTrouble(),
+    });
+    await screen.findByRole("heading", { name: "현황" });
+    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+    expect(document.body.textContent).not.toContain("KMS");
+    expect(
+      api.calls.some((call) => call.path === "/v1/installation-status"),
+    ).toBe(false);
+  });
+
   test("an agent under its own-work stop is no to-do", async () => {
     const { api } = renderAt("/", {
       ...routes(),

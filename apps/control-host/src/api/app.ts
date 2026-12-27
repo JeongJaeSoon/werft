@@ -727,12 +727,15 @@ function useErrorHandlers(
         method: context.req.method,
         path: context.req.path,
       });
+      // Whoever asked reads this; why the key service is not usable is for
+      // admins, in the installation's status.
       return errorResponse(
         context,
         503,
         "BACKEND_UNAVAILABLE",
-        `A stored credential could not be opened or kept: ${error.message}`,
+        "A stored credential could not be opened or kept: the key service cannot be used",
         !error.refused,
+        { reason_code: "key_service" },
       );
     }
     // The key lookup in the auth middleware runs before any route, so a

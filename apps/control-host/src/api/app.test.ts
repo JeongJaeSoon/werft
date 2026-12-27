@@ -926,7 +926,7 @@ describe("API validation and errors", () => {
     ["key_disabled", false],
     ["no_permission", false],
   ] as const)(
-    "a key service that says %s answers a 503 with that cause, retryable: %p",
+    "[보안] a key service that says %s answers a 503 that names the key service and not why, retryable: %p",
     async (reason, retryable) => {
       const { logger, sink } = loggerWithMemory();
       const app = createApiApp({
@@ -941,12 +941,18 @@ describe("API validation and errors", () => {
         headers: { Authorization: bearerFor("local-owner") },
       });
       expect(response.status).toBe(503);
-      const { error } = apiErrorResponseSchema.parse(await response.json());
-      expect(error).toMatchObject({ code: "BACKEND_UNAVAILABLE", retryable });
-      expect(error.message).toBe(
-        `A stored credential could not be opened or kept: ${new KeyServiceError(reason).message}`,
-      );
-      expect(sink.records.map(({ level }) => level)).toContain("warn");
+      const { request_id: _, ...error } = apiErrorResponseSchema.parse(
+        await response.json(),
+      ).error;
+      expect(error).toEqual({
+        code: "BACKEND_UNAVAILABLE",
+        message:
+          "A stored credential could not be opened or kept: the key service cannot be used",
+        retryable,
+        details: { reason_code: "key_service" },
+      });
+      const logged = sink.records.find(({ level }) => level === "warn");
+      expect(JSON.stringify(logged)).toContain(reason);
     },
   );
 

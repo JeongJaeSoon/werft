@@ -116,12 +116,22 @@ test("what keeps the key service from being used is told while it does, to an ad
     reason: "key_disabled",
     since: "2026-12-27T00:00:00.000Z",
   });
+  // Refused before the key service is asked, and the refusal tells nothing.
+  const refused = await watching.read(person("member")).then(
+    () => null,
+    (error: unknown) => error,
+  );
+  if (!(refused instanceof SessionServiceError)) throw new Error("allowed");
+  expect(refused.code).toBe("FORBIDDEN");
+  expect(
+    JSON.stringify([refused.message, refused.details]).includes("key_"),
+  ).toBe(false);
+  expect(asked).toBe(1);
   trouble = null;
   expect(await watching.read(person("admin"))).toEqual({
     profile: "production",
     no_disk_quota: false,
   });
-  expect(await outcome(watching.read(person("member")))).toBe("FORBIDDEN");
   expect(asked).toBe(2);
 });
 
