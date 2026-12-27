@@ -1,9 +1,11 @@
 export type TextLanguage = "ko" | "en" | "ja";
 
 // What says nothing of the language around it: code, a link, a Slack control,
-// and a name with a path, a dot, a number or an underscore in it.
-const NOT_PROSE =
-  /```[\s\S]*?```|`[^`]*`|<[^<>\n]*>|https?:\/\/\S+|[\w.#@/-]*[\d_./#@][\w.#@/-]*/g;
+// and a name with a path, a dot, a number or an underscore in it. A name is
+// read whole and judged after, so a long one takes no longer than its length.
+const CODE_OR_NAME =
+  /```[\s\S]*?```|`[^`]*`|<[^<>\n]*>|https?:\/\/\S+|[\w.#@/-]+/g;
+const NOT_A_WORD = /[^A-Za-z-]/;
 const HANGUL = /\p{Script=Hangul}+/gu;
 const JAPANESE = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}ー]+/gu;
 const LATIN = /[A-Za-z][A-Za-z'’-]*/g;
@@ -21,7 +23,9 @@ const count = (text: string, pattern: RegExp) =>
  * run of theirs weighs two Latin words.
  */
 export function textLanguage(text: string): TextLanguage | null {
-  const prose = text.slice(0, LANGUAGE_READ_MAX).replace(NOT_PROSE, " ");
+  const prose = text
+    .slice(0, LANGUAGE_READ_MAX)
+    .replace(CODE_OR_NAME, (part) => (NOT_A_WORD.test(part) ? " " : part));
   const korean = count(prose, HANGUL);
   const japanese = count(prose, JAPANESE);
   const latin = count(prose, LATIN);

@@ -1,5 +1,10 @@
 import type { SurfaceOutboxBody, SurfaceOutboxClaim } from "@werft-ai/platform";
-import { inOneLimit, maskForReader, type TextLanguage } from "@werft-ai/system";
+import {
+  checkedAside,
+  inOneLimit,
+  maskForReader,
+  type TextLanguage,
+} from "@werft-ai/system";
 
 /** What Slack opens or sends back in a block, never read as text. */
 const NOT_WORDS: ReadonlySet<string> = new Set([
@@ -40,19 +45,21 @@ function maskedBlocks(value: unknown, language?: TextLanguage | null): unknown {
  *
  * Throws `SecretFilterError` when a text could not be checked: nothing is sent.
  */
-export function slackMaskedCall(body: object): Record<string, unknown> {
-  const masked: Record<string, unknown> = { ...body };
-  inOneLimit(() => {
+export const slackMaskedCall = (
+  body: object,
+): Promise<Record<string, unknown>> =>
+  checkedAside(() => {
+    const masked: Record<string, unknown> = { ...body };
     for (const part of READ_PARTS) {
       if (part in masked) masked[part] = maskedBlocks(masked[part]);
     }
+    return masked;
   });
-  return masked;
-}
 
 /**
  * `body` with the secrets in its words hidden, in its reader's language.
- * Throws as `slackMaskedCall` does, and the row is tried again.
+ * Throws as `slackMaskedCall` does, and the row is tried again. Call it, and
+ * whatever else masks a card, in `checkedAside`.
  */
 export function slackMaskedBody(body: SurfaceOutboxBody): SurfaceOutboxBody {
   // The link is Werft's own, and its blocks hold what their buttons send back.

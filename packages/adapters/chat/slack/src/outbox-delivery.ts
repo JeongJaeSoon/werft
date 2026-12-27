@@ -25,6 +25,7 @@ import {
   SURFACE_PROGRESS_STOPPED_CODE,
   SURFACE_RATE_LIMITED_CODE,
 } from "@werft-ai/platform";
+import { checkedAside } from "@werft-ai/system";
 import { slackAiLabelSuffix } from "./slack-ai-label.ts";
 import {
   SlackApiError,
@@ -225,12 +226,12 @@ export const slackShowsNothing = (text: string, guard: SlackTextGuard) =>
  * its Markdown here, and again on the text Slack reads once rendered (the
  * render can join pieces), every way it goes out after.
  */
-function guardedRow(
+async function guardedRow(
   unmasked: Pick<SurfaceOutboxClaim, "kind" | "channelId" | "body"> & {
     conversationScope?: SurfaceOutboxClaim["conversationScope"];
   },
 ) {
-  const row = slackMaskedRow(unmasked);
+  const row = await checkedAside(() => slackMaskedRow(unmasked));
   const { guard: rowGuard, dropped } = slackOutboxGuard({
     ...row,
     conversationScope: row.conversationScope ?? null,
@@ -292,14 +293,14 @@ function guardedRow(
 }
 
 /** A sent reply as it is drawn again, with the line it should carry now. */
-export function slackReplyAgain(
+export async function slackReplyAgain(
   row: Pick<SurfaceOutboxClaim, "channelId" | "body"> & {
     conversationScope?: SurfaceOutboxClaim["conversationScope"];
   },
   foot: SurfaceOutboxBody["foot"] | null,
   aiLabel: SurfaceAiLabel | undefined,
-): { text: string; blocks: unknown[] } {
-  const guarded = guardedRow({ ...row, kind: "reply" });
+): Promise<{ text: string; blocks: unknown[] }> {
+  const guarded = await guardedRow({ ...row, kind: "reply" });
   const { foot: _, link_url, ...said } = guarded.body;
   const linked =
     foot?.link || link_url === undefined ? said : { ...said, link_url };
@@ -624,7 +625,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
 
   const deliver = async (input: RowDeliveryInput): Promise<DeliveryOutcome> => {
     const { row, attempts } = input;
-    const { guard, dropped, body: said, words } = guardedRow(row);
+    const { guard, dropped, body: said, words } = await guardedRow(row);
     let claim = { ...row, body: said };
     const logDropped = () => {
       if (dropped.size === 0) return;

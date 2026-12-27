@@ -11,6 +11,7 @@ import type {
   SurfaceToldPlace,
 } from "@werft-ai/platform";
 import { SURFACE_CARD_SETTLE_WINDOW_MS } from "@werft-ai/platform";
+import { checkedAside } from "@werft-ai/system";
 import { publicChannelsOf } from "./channel-read-audience.ts";
 import { slackReplyAgain } from "./outbox-delivery.ts";
 import { slackAiLabelSuffix, withSlackAiLabel } from "./slack-ai-label.ts";
@@ -98,7 +99,8 @@ async function drawChoice(
   consoleOrigin: string | null,
   publicOnly: (channelIds: readonly string[]) => Promise<string[]>,
 ): Promise<DrawnCard | "keep" | null> {
-  const claim = { ...row, body: slackMaskedBody(row.body) };
+  const body = await checkedAside(() => slackMaskedBody(row.body));
+  const claim = { ...row, body };
   // Redrawn in the scope the card was first drawn in.
   const { guard } = slackOutboxGuard({
     kind: "input_notice",
@@ -266,7 +268,7 @@ async function drawChoice(
   if (card === null) return null;
   const result = slackSettledResult(card.display);
   if (result !== null) {
-    const settled = slackSettledCard(card, guard);
+    const settled = await checkedAside(() => slackSettledCard(card, guard));
     return settled === null ? null : { rendered: result, ...settled };
   }
   // A push card left from an earlier version: its request
@@ -294,7 +296,7 @@ async function drawReply(
   if (now === null) return null;
   return {
     rendered: now.rendered,
-    ...slackReplyAgain(claim, now.foot, claim.aiLabel),
+    ...(await slackReplyAgain(claim, now.foot, claim.aiLabel)),
     whole: true,
   };
 }

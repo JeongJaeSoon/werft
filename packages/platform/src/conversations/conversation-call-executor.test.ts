@@ -5,7 +5,7 @@ import {
   conversationIdSchema,
   conversationTopicIdSchema,
 } from "@werft-ai/contracts";
-import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
+import { fakeSecret, whileChecksFail } from "@werft-ai/testkit/secret-shapes";
 import {
   OutboundRefusedError,
   type OutboundRequest,
@@ -168,6 +168,23 @@ describe("createConversationCallExecutor", () => {
       callId: CALL_ID,
       value: "쓸 키는 [가린 키: GitHub]입니다",
     });
+  });
+
+  test("an answer there was no time to check here is given, with its secret hidden", async () => {
+    const pat = fakeSecret("github-pat");
+    const prose = "An ordinary line of an answer.\n".repeat(200);
+    const { executor, requests, logs } = harness({});
+    const long = { ...request, parse: () => `${prose}${pat}` };
+    const answer = await whileChecksFail(() => executor.run(long));
+    expect(JSON.stringify(answer).includes(pat)).toBe(false);
+    expect(answer).toEqual({
+      outcome: "answered",
+      callId: CALL_ID,
+      value: `${prose}[Hidden key: GitHub]`,
+    });
+    // The model was not asked a second time for it.
+    expect(requests).toHaveLength(1);
+    expect(logs).toEqual([]);
   });
 
   test("an answer that could not be checked reaches nobody and is asked for again", async () => {

@@ -205,7 +205,9 @@ export function slackCaller(options?: SlackApiOptions) {
   ): Promise<T> {
     const form = init.body instanceof FormData;
     const json = !form && !(init.body instanceof URLSearchParams);
-    const jsonBody = json ? JSON.stringify(slackMaskedCall(init.body)) : "";
+    const jsonBody = json
+      ? JSON.stringify(await slackMaskedCall(init.body))
+      : "";
     let response: Response;
     try {
       response = await fetchImpl(`${apiUrl}/${method}`, {
@@ -293,7 +295,9 @@ function slackSender(options?: SlackApiOptions) {
     body: Record<string, unknown>,
     personsWords = false,
   ): Promise<SlackSendResponse> {
-    const sent = JSON.stringify(personsWords ? body : slackMaskedCall(body));
+    const sent = JSON.stringify(
+      personsWords ? body : await slackMaskedCall(body),
+    );
     let response: Response;
     try {
       response = await fetchImpl(`${apiUrl}/${method}`, {

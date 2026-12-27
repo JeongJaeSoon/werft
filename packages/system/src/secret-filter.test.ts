@@ -5,11 +5,16 @@ import {
   fakeOfEveryRule,
   fakeSecret,
   fakeWerftToken,
+  whileChecksFail,
+  whileFinding,
+  workFor,
 } from "@werft-ai/testkit/secret-shapes";
 import {
   type Found,
   findLiterals,
   findSecrets,
+  INLINE_LIMIT_MS,
+  inOneLimit,
   rulePathOf,
   SecretFilterError,
   type SecretUse,
@@ -416,6 +421,41 @@ describe("the place of a file", () => {
         findSecrets(text, "code", rulePathOf(path)).map(({ rule }) => rule),
       ]).toEqual([name, expect.arrayContaining([name])]);
     }
+  });
+});
+
+describe("the time of a direct search", () => {
+  const long = `${"word ".repeat(2_000)}${fakeSecret("github-pat")}`;
+
+  test("does not count a stop of the machine: the search is made again", async () => {
+    const found = findSecrets(long, "answer");
+    expect(found).not.toEqual([]);
+    expect(await whileChecksFail(() => findSecrets(long, "answer"), 3)).toEqual(
+      found,
+    );
+    // One that keeps standing still is told, and not waited for.
+    await expect(
+      whileChecksFail(async () => findSecrets(long, "answer"), 4),
+    ).rejects.toMatchObject({ code: "TIME_LIMIT" });
+  });
+
+  test("ends once the thread has worked that long, over all in one limit", async () => {
+    // The rules are loaded once, by a search of their own.
+    findSecrets("a", "answer");
+    let searches = 0;
+    const work = () => {
+      searches += 1;
+      workFor(INLINE_LIMIT_MS);
+      throw new SecretFilterError("TIME_LIMIT", "worked all of its time");
+    };
+    await whileFinding(work, () =>
+      inOneLimit(() => {
+        for (const text of [long, `${long} again`, "short"]) {
+          expect(() => findSecrets(text, "answer")).toThrow(SecretFilterError);
+        }
+      }),
+    );
+    expect(searches).toBe(1);
   });
 });
 

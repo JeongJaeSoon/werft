@@ -200,6 +200,8 @@ const RULES: readonly Rule[] = [
     // written in a command (`printf "a: b\npassword: value\n"`).
     regex: `(?i)${SECRET_NAME}${NAMES}${OPENS}(${WORD_CHARACTER}{6,})`,
     except: IN_PROSE,
+    // The query of an address: the package's rule ends the value at its `&`.
+    exceptAround: "^[\\w -]+=[^&=]*(?:&[\\w.-]+=[^&=]*)+$",
   },
   {
     id: "inline-header",

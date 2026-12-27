@@ -47,6 +47,7 @@ import {
   type SessionService,
   SessionServiceError,
 } from "@werft-ai/platform";
+import { checkedAside } from "@werft-ai/system";
 import { createMcpAskPress, type McpAsks } from "./slack-account-ask-press.ts";
 import { slackAiLabelSuffix, withSlackAiLabel } from "./slack-ai-label.ts";
 import { createAlonePress } from "./slack-alone-press.ts";
@@ -383,10 +384,8 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         });
         return;
       }
-      const card = slackSettledCard(
-        posted,
-        cardGuard(pressed, posted.conversationScope),
-      );
+      const guard = cardGuard(pressed, posted.conversationScope);
+      const card = await checkedAside(() => slackSettledCard(posted, guard));
       if (card === null) return;
       const { text, blocks, foot } = card;
       await deps.slack.updateMessage(pressed.botToken, {
@@ -915,11 +914,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         await tellShared(pressed, value.s);
         return ok("refused:session_shared");
       }
-      const view = slackQuestionView(
-        questions,
-        metadata,
-        pressed.locale,
-        cardGuard(pressed, posted?.conversationScope),
+      const guard = cardGuard(pressed, posted?.conversationScope);
+      const view = await checkedAside(() =>
+        slackQuestionView(questions, metadata, pressed.locale, guard),
       );
       if (view === null) {
         await show(copy.unavailable);

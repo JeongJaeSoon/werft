@@ -1,10 +1,47 @@
 import { describe, expect, test } from "bun:test";
 import { sessionEventSchema } from "@werft-ai/contracts";
-import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
+import {
+  fakeSecret,
+  whileChecksFail,
+  whileChecksTake,
+} from "@werft-ai/testkit/secret-shapes";
 
 import { approvalView, frameFromNativeMessage, sdkAnswers } from "./mapper.ts";
 
 describe("native SDK message mapping", () => {
+  test("an answer is kept on a slow or halting machine, and left out unchecked", async () => {
+    const pat = fakeSecret("github-pat");
+    const prose = "An ordinary line of an answer.\n".repeat(200);
+    const shown = (...texts: string[]) =>
+      JSON.stringify(
+        frameFromNativeMessage(
+          {
+            type: "assistant",
+            message: {
+              content: texts.map((text) => ({ type: "text", text })),
+            },
+          },
+          "correlation-1",
+          "cursor",
+        ),
+      );
+    const answer = () => shown(`${prose}${pat}`, `${prose}${pat} again`);
+    answer();
+    for (const said of [
+      await whileChecksTake(40, answer),
+      await whileChecksFail(answer, 3),
+    ]) {
+      expect(said.includes(pat)).toBe(false);
+      expect(said).toContain("[Hidden key: GitHub] again");
+      expect(said).not.toContain("could not be checked");
+    }
+
+    // Past the size the filter takes, which it answers with an error.
+    const unchecked = shown("a ".repeat(17 * 1024 * 1024));
+    expect(unchecked.length).toBeLessThan(10_000);
+    expect(unchecked).toContain("could not be checked for secrets");
+  });
+
   test("projects assistant blocks and preserves correlation fields", () => {
     const frame = frameFromNativeMessage(
       {

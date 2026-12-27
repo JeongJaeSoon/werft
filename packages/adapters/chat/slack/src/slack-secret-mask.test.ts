@@ -7,7 +7,11 @@ import type {
   SurfacePromptCard,
 } from "@werft-ai/platform";
 import { SecretFilterError } from "@werft-ai/system";
-import { fakeSecret, unsaid } from "@werft-ai/testkit/secret-shapes";
+import {
+  fakeSecret,
+  unsaid,
+  whileChecksFail,
+} from "@werft-ai/testkit/secret-shapes";
 import { createRowDelivery } from "./outbox-delivery.ts";
 import { createSlackBotApi } from "./slack-config-api.ts";
 import { slackQuestionView, slackSettledCard } from "./slack-prompts.ts";
@@ -174,6 +178,19 @@ describe("what the outbox posts", () => {
     expect(outcome).toBeInstanceOf(SecretFilterError);
     expect(calls).toEqual([]);
     expect(begun).toBe(false);
+  });
+
+  test("a text there was no time to check here is posted all the same, with its secret hidden", async () => {
+    const pat = fakeSecret("github-pat");
+    const text = `${"An ordinary line of an answer.\n".repeat(200)}${pat}`;
+    const { calls, begun } = await whileChecksFail(() =>
+      deliver(rowOf("reply", { locale: "en", text })),
+    );
+    expect(begun).toBe(true);
+    const said = JSON.stringify(calls);
+    expect(said.includes(pat)).toBe(false);
+    expect(said).toContain("An ordinary line of an answer.");
+    expect(said).toContain("[Hidden key: GitHub]");
   });
 
   test("Werft's link and what a button sends back stay as they are", () => {

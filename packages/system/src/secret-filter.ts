@@ -44,8 +44,9 @@ export type FindSecretsOptions = {
 };
 
 /**
- * The longest one search, or all that `inOneLimit` holds, keeps the thread it
- * runs on. An ordinary text of 40 KB takes some 2 ms.
+ * The most work one search, or all that `inOneLimit` holds, does on the thread
+ * it runs on. An ordinary text of 40 KB takes some 2 ms. Time the thread stood
+ * still, waiting for a CPU, is not counted: it says nothing of the text.
  */
 export const INLINE_LIMIT_MS = 30;
 /** For a whole file or known values, on a thread that serves no requests. */
@@ -56,6 +57,8 @@ export const FILE_LIMIT_MS = 5_000;
  */
 const SHORT_TEXT = 4 * 1024;
 const SHORT_TEXT_LIMIT_MS = 1_000;
+/** How often a search that was held up by the machine is made in all. */
+const TRIES = 4;
 /** What the package takes at most; to hand it more only costs the copy. */
 const MOST_LENGTH = 16 * 1024 * 1024;
 
@@ -114,21 +117,82 @@ function searchInline(text: string, options: FindOptions): Found[] {
     throw new SecretFilterError("INPUT_TOO_LARGE", "the text is too long");
   }
   const by = filterOfWerft();
-  const left = shared?.left ?? INLINE_LIMIT_MS;
-  if (left <= 0) {
-    throw new SecretFilterError(
-      "TIME_LIMIT",
-      "the texts before it took it all",
-    );
+  const budget = shared ?? { left: INLINE_LIMIT_MS };
+  for (let tries = 1; ; tries++) {
+    if (budget.left <= 0) {
+      throw new SecretFilterError("TIME_LIMIT", "no time is left for the text");
+    }
+    // The package goes by the clock on the wall, so a stop of the machine runs
+    // it out too. What the thread worked meanwhile tells the two apart.
+    const limit =
+      text.length <= SHORT_TEXT
+        ? Math.max(SHORT_TEXT_LIMIT_MS, budget.left)
+        : budget.left;
+    const before = threadWorkMs();
+    try {
+      return search(by, text, { ...options, timeLimitMs: limit });
+    } catch (error) {
+      const heldUp = ranOutOfTime(error) && threadWorkMs() - before < limit / 2;
+      if (!heldUp || tries === TRIES) throw error;
+    } finally {
+      budget.left -= threadWorkMs() - before;
+    }
   }
-  const started = performance.now();
+}
+
+function threadWorkMs(): number {
+  const { user, system } = process.threadCpuUsage();
+  return (user + system) / 1_000;
+}
+
+export const ranOutOfTime = (error: unknown): boolean =>
+  error instanceof SecretFilterError && error.code === "TIME_LIMIT";
+
+/** One call of `findSecrets`, for another thread to make. */
+export type SecretQuery = {
+  readonly text: string;
+  readonly use: SecretUse;
+  readonly path?: string;
+};
+
+/** What another thread found, for `findSecrets` to answer from. */
+export class FoundElsewhere {
+  readonly #found = new Map<string, Found[]>();
+
+  #keyOf = ({ text, use, path = "" }: SecretQuery) =>
+    `${use}\n${path}\n${text}`;
+
+  add(query: SecretQuery, found: Found[]): void {
+    this.#found.set(this.#keyOf(query), found);
+  }
+
+  of(query: SecretQuery): Found[] | undefined {
+    return this.#found.get(this.#keyOf(query));
+  }
+}
+
+let elsewhere: { found: FoundElsewhere; missing: SecretQuery[] } | undefined;
+
+/**
+ * Runs `run` with every search it makes answered from `found`, and none made
+ * here. Gives its value only when `found` had them all; else what it lacks,
+ * and whatever `run` made of the gaps is dropped, an error included.
+ */
+export function answeredFrom<T>(
+  found: FoundElsewhere,
+  run: () => T,
+): { readonly value: T } | { readonly missing: readonly SecretQuery[] } {
+  const missing: SecretQuery[] = [];
+  const outer = elsewhere;
+  elsewhere = { found, missing };
   try {
-    return search(by, text, {
-      ...options,
-      timeLimitMs: text.length <= SHORT_TEXT ? SHORT_TEXT_LIMIT_MS : left,
-    });
+    const value = run();
+    return missing.length === 0 ? { value } : { missing };
+  } catch (error) {
+    if (missing.length === 0) throw error;
+    return { missing };
   } finally {
-    if (shared !== undefined) shared.left -= performance.now() - started;
+    elsewhere = outer;
   }
 }
 
@@ -144,7 +208,13 @@ export function findSecrets(
 ): Found[] {
   // A rule may go by the path alone, whatever the file holds.
   if (text === "" && path === undefined) return [];
-  const where = path === undefined ? {} : { path };
+  const where: { path?: string } = path === undefined ? {} : { path };
+  if (elsewhere !== undefined && timeLimitMs === undefined) {
+    const query = { text, use, ...where };
+    const known = elsewhere.found.of(query);
+    if (known === undefined) elsewhere.missing.push(query);
+    return known ?? [];
+  }
   const found = (
     timeLimitMs === undefined
       ? searchInline(text, where)

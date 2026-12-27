@@ -54,7 +54,17 @@ test("a text to another agent that could not be checked is neither sent nor aske
     turn: { asker: { userId, auth: null } },
     written: { request: text },
   } as never;
-  await expect(
-    hold.unasked({ sessionId: randomUUID() } as never, writing),
-  ).rejects.toThrow(failed);
+  const call = { sessionId: randomUUID() } as never;
+  await expect(hold.unasked(call, writing)).rejects.toThrow(failed);
+
+  // One there was only no time for here is judged as at any other time.
+  const plain = {
+    ...(writing as object),
+    written: { request: "Read the notes.\n".repeat(400) },
+  } as never;
+  const judged = await hold.unasked(call, plain);
+  expect(judged).not.toBeNull();
+  expect(await whileChecksFail(() => hold.unasked(call, plain))).toEqual(
+    judged,
+  );
 });

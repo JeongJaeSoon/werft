@@ -3,9 +3,16 @@ import {
   fakeSecret,
   slowToSearch,
   unsaid,
+  whileChecksFail,
 } from "@werft-ai/testkit/secret-shapes";
 import { maskSecretShapes } from "./redaction.ts";
-import { maskSecretShapesAside } from "./secret-mask-aside.ts";
+import { SecretFilterError } from "./secret-filter.ts";
+import { maskForReader } from "./secret-mask.ts";
+import {
+  checkedAside,
+  maskSecretShapesAside,
+  type SearchThread,
+} from "./secret-mask-aside.ts";
 
 const pat = fakeSecret("github-pat");
 
@@ -63,3 +70,42 @@ test("a text that cannot be checked on the thread either is thrown", async () =>
     code: "INPUT_TOO_LARGE",
   });
 });
+
+const prose = "An ordinary line of an answer.\n".repeat(200);
+
+test("a text this thread has no time for arrives, with its secret hidden", async () => {
+  const shown = await whileChecksFail(() =>
+    checkedAside(() => maskForReader({ a: prose, b: [`${prose}${pat}`] })),
+  );
+  expect(unsaid(JSON.stringify(shown), pat)).toBe(
+    JSON.stringify({ a: prose, b: [`${prose}[Hidden key: GitHub]`] }),
+  );
+});
+
+test("a text masked, cut and masked again is checked in each of its forms", async () => {
+  const shown = await whileChecksFail(() =>
+    checkedAside(() => {
+      const cut = maskForReader(`${prose}${pat}`).slice(prose.length - 5);
+      return maskForReader(`${cut} and ${pat}`);
+    }),
+  );
+  expect(unsaid(shown, pat)).toBe(
+    "wer.\n[Hidden key: GitHub] and [Hidden key: GitHub]",
+  );
+});
+
+test.each([
+  ["runs out of its time", { answer: { failed: "TIME_LIMIT" } }],
+  ["is ended", { unanswered: "timeout" }],
+  ["breaks", { unanswered: "broke" }],
+  ["leaves a text out of its answer", { answer: { found: [] } }],
+] satisfies [string, Awaited<ReturnType<SearchThread["run"]>>][])(
+  "nothing is given when the thread %s as well",
+  async (_, said) => {
+    const thread: SearchThread = { run: async () => said };
+    const shown = whileChecksFail(() =>
+      checkedAside(() => maskForReader(`${prose}${pat}`), thread),
+    );
+    await expect(shown).rejects.toBeInstanceOf(SecretFilterError);
+  },
+);

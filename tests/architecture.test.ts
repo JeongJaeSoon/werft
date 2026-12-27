@@ -5423,6 +5423,7 @@ describe("architecture", () => {
       await namesImported(join(root, claudeAdapter, "src/mapper.ts"), system),
     ).toEqual([
       "countSecretShapes",
+      "inOneLimit",
       "maskForReader",
       "maskOrWithhold",
       "redactValue",

@@ -33,14 +33,54 @@ export function slowToSearch(length: number): string {
 export const unsaid = (text: string, value: string): string =>
   text.replaceAll(value, "<the value, still there>");
 
-/** Runs `run` while every check for secrets runs out of its time. */
-export async function whileChecksFail<T>(
+/**
+ * Runs `run` while the checks for secrets on this thread, or the first `times`
+ * of them, run out of their time with no work done, as on a machine that
+ * stands still.
+ */
+export function whileChecksFail<T>(
+  run: () => T | Promise<T>,
+  times = Number.POSITIVE_INFINITY,
+): Promise<T> {
+  const { find } = Filter.prototype;
+  let failed = 0;
+  return whileFinding(function (this: Filter, ...asked) {
+    if (failed++ < times) {
+      throw new SecretFilterError("TIME_LIMIT", "made to fail by a test");
+    }
+    return find.apply(this, asked);
+  }, run);
+}
+
+/** Runs `run` while each check on this thread works `ms` longer than it needs. */
+export function whileChecksTake<T>(
+  ms: number,
   run: () => T | Promise<T>,
 ): Promise<T> {
   const { find } = Filter.prototype;
-  Filter.prototype.find = () => {
-    throw new SecretFilterError("TIME_LIMIT", "made to fail by a test");
+  return whileFinding(function (this: Filter, ...asked) {
+    workFor(ms);
+    return find.apply(this, asked);
+  }, run);
+}
+
+/** Keeps the thread at work for `ms`, a stop of the machine not counted. */
+export function workFor(ms: number): void {
+  const worked = () => {
+    const { user, system } = process.threadCpuUsage();
+    return (user + system) / 1_000;
   };
+  const until = worked() + ms;
+  while (worked() < until);
+}
+
+/** Runs `run` with `finding` in place of the search of every filter here. */
+export async function whileFinding<T>(
+  finding: Filter["find"],
+  run: () => T | Promise<T>,
+): Promise<T> {
+  const { find } = Filter.prototype;
+  Filter.prototype.find = finding;
   try {
     return await run();
   } finally {

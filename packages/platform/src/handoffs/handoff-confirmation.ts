@@ -5,7 +5,7 @@ import {
   CONFIRMED_HAND_OFF_TOOL,
 } from "@werft-ai/contracts";
 import { approvalInputHash } from "@werft-ai/runtime-core";
-import { holdsUnseen, maskForReader } from "@werft-ai/system";
+import { checkedAside, holdsUnseen, maskForReader } from "@werft-ai/system";
 import type { WerftMcpCall } from "../extensions/index.ts";
 import { type GivingPlace, refused } from "./giving-tools.ts";
 import type { HandoffConfirmationStore } from "./ports/handoff-confirmations.ts";
@@ -58,8 +58,10 @@ export function handoffConfirmation(store: HandoffConfirmationStore): {
     const asker = turn.asker?.userId;
     if (awaiting.some((userId) => userId !== asker)) return refused(NOT_THEIRS);
     if (Object.values(written).some(holdsUnseen)) return refused(UNSEEN);
-    const shown = JSON.stringify(maskForReader(written));
-    return shown === JSON.stringify(written) ? "ask" : refused(HIDDEN);
+    const shown = await checkedAside(() => maskForReader(written));
+    return JSON.stringify(shown) === JSON.stringify(written)
+      ? "ask"
+      : refused(HIDDEN);
   };
   return {
     async unasked({ sessionId }, writing) {

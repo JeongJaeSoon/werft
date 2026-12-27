@@ -3,23 +3,18 @@ import { Worker } from "node:worker_threads";
 /** How long past its limit a run may take to say so before its thread goes. */
 const STOP_GRACE_MS = 500;
 
-export class AsideThreadError extends Error {
-  constructor(readonly reason: "timeout" | "broke") {
-    super(`the thread ${reason === "timeout" ? "ran past its limit" : reason}`);
-    this.name = "AsideThreadError";
-  }
-}
+/** What a thread answered, or why no answer came. */
+export type ThreadAnswer<Answer> =
+  | { readonly answer: Answer }
+  | { readonly unanswered: "timeout" | "broke" };
 
 export type AsideThread<Request, Answer> = {
-  /**
-   * One at a time: the caller holds the others back. Rejects with
-   * `AsideThreadError` when no answer came.
-   */
+  /** One at a time: the caller holds the others back. */
   run(
     request: Request,
     limitMs: number,
     transfer?: ArrayBuffer[],
-  ): Promise<Answer>;
+  ): Promise<ThreadAnswer<Answer>>;
 };
 
 /**
@@ -44,7 +39,7 @@ export function asideThread<Request, Answer>(
   let idle: Worker | undefined = start();
   return {
     run(request, limitMs, transfer = []) {
-      return new Promise((resolve, reject) => {
+      return new Promise((resolve) => {
         const worker = idle ?? start();
         idle = undefined;
         worker.ref();
@@ -55,16 +50,16 @@ export function asideThread<Request, Answer>(
           worker.off("message", answered);
           idle = next();
         };
-        const stop = (reason: AsideThreadError["reason"]) => {
+        const stop = (unanswered: "timeout" | "broke") => {
           void worker.terminate().catch(() => undefined);
           end(start);
-          reject(new AsideThreadError(reason));
+          resolve({ unanswered });
         };
         const broke = () => stop("broke");
         const answered = (answer: Answer) => {
           worker.unref();
           end(() => worker);
-          resolve(answer);
+          resolve({ answer });
         };
         const timer = setTimeout(
           () => stop("timeout"),

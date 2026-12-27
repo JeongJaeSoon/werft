@@ -3,7 +3,11 @@ import type {
   BudgetRootKind,
   ConversationCallId,
 } from "@werft-ai/contracts";
-import { maskForReader, SecretFilterError } from "@werft-ai/system";
+import {
+  checkedAside,
+  maskForReader,
+  SecretFilterError,
+} from "@werft-ai/system";
 import {
   type SmallCallAnswerSchema,
   smallCallBody,
@@ -264,9 +268,11 @@ export function createConversationCallExecutor(deps: {
       if (value === null) {
         return failed({ outcome: "malformed", callId, retryable: true });
       }
+      const answer = value;
       try {
         // Before it is kept: the web, Slack and a task's card all read it.
-        return { outcome: "answered", callId, value: maskForReader(value) };
+        const shown = await checkedAside(() => maskForReader(answer));
+        return { outcome: "answered", callId, value: shown };
       } catch (error) {
         if (!(error instanceof SecretFilterError)) throw error;
         // It may hold a secret, so nobody gets it; the call is made again.

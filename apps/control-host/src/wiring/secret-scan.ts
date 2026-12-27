@@ -7,12 +7,7 @@ import {
   type SecretScanner,
   type SecretScanResult,
 } from "@werft-ai/platform";
-import {
-  AsideThreadError,
-  asideThread,
-  breathe,
-  INLINE_LIMIT_MS,
-} from "@werft-ai/system";
+import { asideThread, breathe, INLINE_LIMIT_MS } from "@werft-ai/system";
 import { boundedTurns } from "./bounded-process.ts";
 import { failed, scanFiles } from "./secret-scan-files.ts";
 import type { ScanRequest } from "./secret-scan-thread.ts";
@@ -51,18 +46,15 @@ export function scanThread(
       const sent = files.map((file) =>
         "bytes" in file ? { ...file, bytes: new Uint8Array(file.bytes) } : file,
       );
-      try {
-        return await thread.run(
-          { files: sent, timeLimitMs },
-          timeLimitMs,
-          sent.flatMap((file) => ("bytes" in file ? [file.bytes.buffer] : [])),
-        );
-      } catch (error) {
-        if (!(error instanceof AsideThreadError)) throw error;
-        return error.reason === "timeout"
-          ? failed("timeout", `over ${timeLimitMs}ms`)
-          : failed("tool_failed", "thread error");
-      }
+      const said = await thread.run(
+        { files: sent, timeLimitMs },
+        timeLimitMs,
+        sent.flatMap((file) => ("bytes" in file ? [file.bytes.buffer] : [])),
+      );
+      if ("answer" in said) return said.answer;
+      return said.unanswered === "timeout"
+        ? failed("timeout", `over ${timeLimitMs}ms`)
+        : failed("tool_failed", "thread error");
     },
   };
 }

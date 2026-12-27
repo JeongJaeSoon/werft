@@ -1,49 +1,85 @@
-import {
-  type AsideThread,
-  AsideThreadError,
-  asideThread,
-} from "./aside-thread.ts";
+import { type AsideThread, asideThread } from "./aside-thread.ts";
 import { maskSecretShapes } from "./redaction.ts";
-import { inOneLimit, SecretFilterError } from "./secret-filter.ts";
-import type { MaskAnswer, MaskRequest } from "./secret-mask-thread.ts";
+import {
+  answeredFrom,
+  FoundElsewhere,
+  inOneLimit,
+  ranOutOfTime,
+  SecretFilterError,
+  type SecretQuery,
+} from "./secret-filter.ts";
+import type { SearchAnswer, SearchRequest } from "./secret-mask-thread.ts";
 
-/** The most characters that are tried on the thread that serves requests. */
-const INLINE_LENGTH = 256 * 1024;
 const LIMIT_MS = 4_000;
+/**
+ * A text masked, cut and masked again asks for a second search that only the
+ * first one's answer tells. No caller goes deeper than this.
+ */
+const ROUNDS = 4;
 
-let thread: AsideThread<MaskRequest, MaskAnswer> | undefined;
+export type SearchThread = Pick<
+  AsideThread<SearchRequest, SearchAnswer>,
+  "run"
+>;
+
+let own: SearchThread | undefined;
 let turn: Promise<unknown> = Promise.resolve();
 
-/**
- * `texts` through `maskSecretShapes`, for texts that may be large. What takes
- * longer than a request may hold its thread goes to a thread of its own, so a
- * file is not refused for being slow to read.
- *
- * Throws `SecretFilterError` when one of them could not be checked.
- */
-export async function maskSecretShapesAside(
-  texts: readonly string[],
-): Promise<string[]> {
-  if (texts.reduce((sum, { length }) => sum + length, 0) <= INLINE_LENGTH) {
-    try {
-      return inOneLimit(() => texts.map(maskSecretShapes));
-    } catch (error) {
-      const slow =
-        error instanceof SecretFilterError && error.code === "TIME_LIMIT";
-      if (!slow) throw error;
-    }
-  }
-  const answer = turn.then(() => {
-    thread ??= asideThread(new URL("./secret-mask-thread.ts", import.meta.url));
-    return thread.run({ texts, limitMs: LIMIT_MS }, LIMIT_MS);
+async function searchedBy(
+  thread: SearchThread | undefined,
+  queries: readonly SecretQuery[],
+): Promise<SearchAnswer> {
+  const run = turn.then(() => {
+    own ??= asideThread<SearchRequest, SearchAnswer>(
+      new URL("./secret-mask-thread.ts", import.meta.url),
+    );
+    return (thread ?? own).run({ queries, limitMs: LIMIT_MS }, LIMIT_MS);
   });
-  turn = answer.catch(() => undefined);
-  const said = await answer.catch((error) => {
-    if (!(error instanceof AsideThreadError)) throw error;
-    return {
-      failed: error.reason === "timeout" ? "TIME_LIMIT" : "CRASH",
-    } as const;
-  });
-  if ("masked" in said) return said.masked;
-  throw new SecretFilterError(said.failed, "the thread could not check a text");
+  turn = run.catch(() => undefined);
+  const said = await run;
+  if ("answer" in said) return said.answer;
+  return { failed: said.unanswered === "timeout" ? "TIME_LIMIT" : "CRASH" };
 }
+
+/**
+ * What `run` gives, where the searches it makes may take longer than a request
+ * may hold its thread: those go to a thread of their own then, so a text is
+ * not lost for the time its check takes. `run` is called again with their
+ * answers, so it does nothing but work out its value.
+ *
+ * Throws `SecretFilterError` when a text could not be checked there either:
+ * the caller sends nothing of it.
+ */
+export async function checkedAside<T>(
+  run: () => T,
+  thread?: SearchThread,
+): Promise<T> {
+  try {
+    return inOneLimit(run);
+  } catch (error) {
+    if (!ranOutOfTime(error)) throw error;
+  }
+  const found = new FoundElsewhere();
+  for (let round = 0; round <= ROUNDS; round++) {
+    const answered = answeredFrom(found, run);
+    if ("value" in answered) return answered.value;
+    if (round === ROUNDS) break;
+    const said = await searchedBy(thread, answered.missing);
+    if ("failed" in said) {
+      throw new SecretFilterError(
+        said.failed,
+        "the thread could not check a text",
+      );
+    }
+    answered.missing.forEach((query, at) => {
+      const of = said.found[at];
+      if (of !== undefined) found.add(query, of);
+    });
+  }
+  throw new SecretFilterError("TIME_LIMIT", "the texts kept changing");
+}
+
+/** `texts` through `maskSecretShapes`, for texts that may be large. */
+export const maskSecretShapesAside = (
+  texts: readonly string[],
+): Promise<string[]> => checkedAside(() => texts.map(maskSecretShapes));
