@@ -32,7 +32,7 @@ import {
   INVITE_TOKEN_LENGTH,
   PASSWORD_MIN_LENGTH,
 } from "../auth/limits.ts";
-import { AuthPage, FormError } from "../components/auth-page.tsx";
+import { AuthActions, AuthPage, FormError } from "../components/auth-page.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
@@ -77,37 +77,35 @@ export function InviteScreen() {
     );
   } else if (viewer.data) {
     // One workspace per installation: anyone signed in is already a member.
-    body = (
-      <StatusScreen
-        kind="custom"
+    return (
+      <AuthPage
         status="invite-member"
         title={t("invite.member.title")}
-        body={t("invite.member.body", {
+        description={t("invite.member.body", {
           workspace: viewer.data.workspace?.name ?? "",
           email: viewer.data.user?.email ?? "",
         })}
-        actions={
-          <>
-            <Link className={buttonVariants()} to="/">
-              {t("invite.member.home")}
-            </Link>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={logout.isPending}
-              once={true}
-              onClick={() => logout.mutate()}
-            >
-              {t("invite.member.switch")}
-            </Button>
-            {logout.error ? (
-              <FormError>
-                {t("common.logoutFailed")} {t(errorKey(logout.error.code))}
-              </FormError>
-            ) : null}
-          </>
-        }
-      />
+      >
+        <AuthActions>
+          <Link className={buttonVariants()} to="/">
+            {t("invite.member.home")}
+          </Link>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={logout.isPending}
+            once={true}
+            onClick={() => logout.mutate()}
+          >
+            {t("invite.member.switch")}
+          </Button>
+        </AuthActions>
+        {logout.error ? (
+          <FormError>
+            {t("common.logoutFailed")} {t(errorKey(logout.error.code))}
+          </FormError>
+        ) : null}
+      </AuthPage>
     );
   } else if (
     // A link cut short or made up has a token the server can only call an
@@ -115,28 +113,35 @@ export function InviteScreen() {
     token.length < INVITE_TOKEN_LENGTH.min ||
     token.length > INVITE_TOKEN_LENGTH.max
   ) {
-    body = (
-      <StatusScreen
-        kind="custom"
-        status="invite-invalid"
-        alert
-        title={t("invite.invalid.title")}
-        body={t("invite.invalid.body")}
-        actions={<LoginLink />}
-      />
-    );
-  } else body = <AcceptFlow key={token} token={token} />;
+    return <InviteUnusable why="invalid" />;
+  } else return <AcceptFlow key={token} token={token} />;
 
   return <AuthPage title={t("invite.title")}>{body}</AuthPage>;
 }
 
-/** The way on from an invite that cannot be accepted, for whoever has an account. */
-function LoginLink() {
+const UNUSABLE = {
+  invalid: ["invite.invalid.title", "invite.invalid.body"],
+  expired: ["invite.expired.title", "invite.expired.body"],
+  used: ["invite.used.title", "invite.used.body"],
+} as const;
+
+/** An invite that cannot be accepted, and the way on for whoever has an account. */
+function InviteUnusable({ why }: { readonly why: keyof typeof UNUSABLE }) {
   const { t } = useI18n();
+  const [title, body] = UNUSABLE[why];
   return (
-    <Link className={buttonVariants()} to="/login">
-      {t("invite.login")}
-    </Link>
+    <AuthPage
+      status={`invite-${why}`}
+      alert
+      title={t(title)}
+      description={t(body)}
+    >
+      <AuthActions>
+        <Link className={buttonVariants()} to="/login">
+          {t("invite.login")}
+        </Link>
+      </AuthActions>
+    </AuthPage>
   );
 }
 
@@ -237,35 +242,13 @@ function AcceptFlow({ token }: { readonly token: string }) {
 
   const signUp = useProviderStart(token, setEnded);
 
-  if (ended === "INVITE_EXPIRED") {
-    return (
-      <StatusScreen
-        kind="custom"
-        status="invite-expired"
-        alert
-        title={t("invite.expired.title")}
-        body={t("invite.expired.body")}
-        actions={<LoginLink />}
-      />
-    );
-  }
-  if (ended === "INVITE_USED") {
-    return (
-      <StatusScreen
-        kind="custom"
-        status="invite-used"
-        alert
-        title={t("invite.used.title")}
-        body={t("invite.used.body")}
-        actions={<LoginLink />}
-      />
-    );
-  }
+  if (ended === "INVITE_EXPIRED") return <InviteUnusable why="expired" />;
+  if (ended === "INVITE_USED") return <InviteUnusable why="used" />;
   // While passwords are closed an invite sets none, whoever it is for: the
   // providers are the only way in, at whichever step the answer arrived.
   if (methods.data?.password === "emergency_only") {
     return (
-      <div className="flex flex-col gap-3">
+      <AuthPage title={t("invite.title")}>
         {/* Taking the place of steps someone was in, it takes the keyboard
             their field gave up and is read with its reason. */}
         <StepHeading
@@ -305,38 +288,43 @@ function AcceptFlow({ token }: { readonly token: string }) {
         ) : (
           <ProviderSignUp {...signUp} lead />
         )}
-      </div>
+      </AuthPage>
     );
   }
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: the handler only watches focus from the controls inside
-    <div className="contents" onFocus={() => setTouched(true)}>
-      <FunnelResetNotice funnel={funnel} />
-      <Stepper label={t("invite.steps")} {...stepper} />
-      <funnel.Render
-        account={({ history }) => (
-          <>
-            <AccountStep
+    <AuthPage
+      title={t("invite.title")}
+      description={funnel.step === "account" ? t("invite.intro") : undefined}
+    >
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the handler only watches focus from the controls inside */}
+      <div className="contents" onFocus={() => setTouched(true)}>
+        <FunnelResetNotice funnel={funnel} />
+        <Stepper label={t("invite.steps")} {...stepper} />
+        <funnel.Render
+          account={({ history }) => (
+            <>
+              <AccountStep
+                focus={moved || retried}
+                // The page is on its way to a provider: not to a password too.
+                held={signUp.held}
+                onPick={(account) => void history.push("password", { account })}
+              />
+              <ProviderSignUp {...signUp} />
+            </>
+          )}
+          password={({ context, history }) => (
+            <PasswordStep
+              account={context.account}
               focus={moved || retried}
-              // The page is on its way to a provider: not to a password too.
-              held={signUp.held}
-              onPick={(account) => void history.push("password", { account })}
+              pending={accept.isPending}
+              send={send}
+              onBack={() => void history.back()}
             />
-            <ProviderSignUp {...signUp} />
-          </>
-        )}
-        password={({ context, history }) => (
-          <PasswordStep
-            account={context.account}
-            focus={moved || retried}
-            pending={accept.isPending}
-            send={send}
-            onBack={() => void history.back()}
-          />
-        )}
-      />
-    </div>
+          )}
+        />
+      </div>
+    </AuthPage>
   );
 }
 
@@ -353,7 +341,6 @@ function AccountStep({
   const questionId = useId();
   return (
     <section className="flex flex-col gap-3" aria-labelledby={questionId}>
-      <p className="m-0">{t("invite.intro")}</p>
       <StepHeading focus={focus} id={questionId}>
         {t("invite.account.question")}
       </StepHeading>

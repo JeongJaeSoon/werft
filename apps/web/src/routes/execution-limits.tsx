@@ -21,6 +21,7 @@ import {
   FieldLabel,
   formatTimestamp,
   Input,
+  MoreLink,
   NativeSelect,
   NativeSelectOption,
   Page,
@@ -179,9 +180,9 @@ function SessionRules() {
         description={t("limits.section.share.description")}
         actions={
           readsUse ? (
-            <TextLink asChild>
+            <MoreLink asChild size="control" arrow>
               <Link to="/operations">{t("limits.running")}</Link>
-            </TextLink>
+            </MoreLink>
           ) : null
         }
         rows={
@@ -246,9 +247,9 @@ function SessionRules() {
         title={t("limits.section.clean")}
         actions={
           listsCleanups ? (
-            <TextLink asChild>
+            <MoreLink asChild size="control" arrow>
               <Link to="/sessions/cleanups">{t("limits.cleanups")}</Link>
-            </TextLink>
+            </MoreLink>
           ) : null
         }
         rows={rows(SECTION_ROWS.clean)}
@@ -304,6 +305,13 @@ function numberText(
 ): string {
   if (rule.zero && value === 0) return zeroText(t, name);
   const { count, unit } = inUnits(rule, value);
+  if (unit === "usd")
+    return new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency: "USD",
+      currencyDisplay: "narrowSymbol",
+      maximumFractionDigits: 20,
+    }).format(count);
   return t(`limits.unit.${unit}`, {
     value: new Intl.NumberFormat(locale, { maximumFractionDigits: 20 }).format(
       count,
@@ -399,6 +407,7 @@ function LimitRow({
   return (
     <>
       <SettingRow
+        stackOnPhone={!flips}
         title={title}
         description={t(`limits.${name}.hint`)}
         badge={
@@ -466,7 +475,7 @@ function LimitRow({
               <Text
                 as="span"
                 variant="sub"
-                className="max-w-32 text-right wrap-anywhere sm:max-w-none"
+                className="wrap-anywhere sm:text-right"
               >
                 {blocked ? t("limits.none") : valueText(name, value)}
               </Text>
@@ -830,6 +839,7 @@ function TurnsRow({ config }: { readonly config: InstallationConfig }) {
         ];
   return (
     <SettingRow
+      stackOnPhone
       title={t("limits.conversationTurns.title")}
       description={t("limits.conversationTurns.hint")}
       meta={lines.filter(Boolean).map((line) => (

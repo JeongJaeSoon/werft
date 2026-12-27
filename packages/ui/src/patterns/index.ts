@@ -38,7 +38,6 @@ export {
 export {
   type BrandMarkProps,
   GitHubMark,
-  GoogleDriveMark,
   SlackMark,
 } from "./brand-marks.tsx";
 export {

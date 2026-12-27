@@ -21,7 +21,7 @@ export const outputsKo = {
     "워크스페이스 성과 규칙으로 판정한 것입니다. PR·리뷰가 근거인 성과는 바로 집계되고, out/ 파일이나 대화가 근거인 성과는 확인해야 집계됩니다.",
   "session.achievements.state.auto": "집계됨",
   "session.achievements.state.confirmed": "확인됨",
-  "session.achievements.state.needs_review": "확인 필요",
+  "session.achievements.state.needs_review": "확인 대기",
   "session.achievements.state.rejected": "거절됨",
   "session.achievements.probability": "정의에 맞을 확률 {probability}",
   "session.achievements.probabilityThreshold":
@@ -117,7 +117,7 @@ export const outputsJa: Record<keyof typeof outputsKo, string> = {
     "ワークスペースの成果ルールで判定したものです。PR・レビューが根拠の成果はすぐに集計され、out/ ファイルや会話が根拠の成果は確認すると集計されます。",
   "session.achievements.state.auto": "集計済み",
   "session.achievements.state.confirmed": "確認済み",
-  "session.achievements.state.needs_review": "要確認",
+  "session.achievements.state.needs_review": "確認待ち",
   "session.achievements.state.rejected": "却下",
   "session.achievements.probability": "定義に合う確率 {probability}",
   "session.achievements.probabilityThreshold":

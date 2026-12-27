@@ -27,6 +27,7 @@ import {
   Combobox,
   ConfirmDialog,
   CopyButton,
+  cn,
   EmptyState,
   Field,
   FieldContent,
@@ -657,7 +658,9 @@ function KeyList({
                       ) : null}
                     </RowLines>
                   </TableCell>
-                  <TableCell>{scopes}</TableCell>
+                  <TableCell className={cn(TWO_LINES, "whitespace-normal")}>
+                    {scopes}
+                  </TableCell>
                   <TableCell variant="nowrap" className={TWO_LINES}>
                     <TableTime
                       value={key.created_at}

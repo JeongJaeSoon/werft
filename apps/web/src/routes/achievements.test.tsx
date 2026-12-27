@@ -259,8 +259,8 @@ describe("성과", () => {
     ]);
     // A first cell's text ends in its phone line (shown only under 768px).
     expect(rowsOf("규칙별")).toEqual([
-      ["머지된 PR v2구분 개발·성과 71", "개발", "71", "0"],
-      ["설계 문서 작성 v3구분 문서·성과 2", "문서", "2", "3"],
+      ["머지된 PR v2구분 개발·성과 71", "개발", "71", "—"],
+      ["설계 문서 작성 v3구분 문서·성과 2·확인 대기 3", "문서", "2", "3"],
     ]);
     expect(rowsOf("에이전트별")).toEqual([
       ["backend-fixer성과 52·성과당 $5.54", "52", "121", "$288.10", "$5.54"],
@@ -268,16 +268,16 @@ describe("성과", () => {
     ]);
     expect(rowsOf("최근 성과")).toEqual([
       [
-        "오늘 11:055분 전확인 필요·결제 실패 시 주문이 두 번 생긴다",
+        "오늘 11:055분 전확인 대기 · backend-fixer · 결제 실패 시 주문이 두 번 생긴다 · 설계 문서 작성 · out/payment-retry.md",
         "backend-fixer",
         "결제 실패 시 주문이 두 번 생긴다",
         "설계 문서 작성",
         "Luna",
-        "확인 필요",
+        "확인 대기",
         "out/payment-retry.md",
       ],
       [
-        "오늘 11:037분 전집계됨·결제 실패 시 주문이 두 번 생긴다",
+        "오늘 11:037분 전집계됨 · backend-fixer · 결제 실패 시 주문이 두 번 생긴다 · 머지된 PR · acme/shop#412",
         "backend-fixer",
         "결제 실패 시 주문이 두 번 생긴다",
         "머지된 PR",
@@ -295,8 +295,8 @@ describe("성과", () => {
         (status) => [status.getAttribute("data-status"), status.textContent],
       ),
     ).toEqual([
-      ["wait", "확인 필요"],
-      ["wait", "확인 필요"],
+      ["wait", "확인 대기"],
+      ["wait", "확인 대기"],
       ["done", "집계됨"],
       ["done", "집계됨"],
     ]);
@@ -311,13 +311,14 @@ describe("성과", () => {
           .querySelector("table")
           ?.hasAttribute("data-stack"),
       ).toBe(true);
-    // How many wait for review, beside the recent list's title.
-    const waiting = screen
-      .getAllByRole("region", { name: "최근 성과" })[0]
-      ?.querySelector("[data-slot=item-count]");
-    expect(waiting?.textContent).toBe("3");
-    expect(waiting?.getAttribute("data-tone")).toBe("attention");
-    expect(screen.getByText("확인 필요 3건").className).toContain("sr-only");
+    // How many wait is the top card's to say: beside this title the figure
+    // read as the list's length.
+    expect(screen.getByText("확인 대기 3 · 거절 2")).toBeDefined();
+    expect(
+      screen
+        .getAllByRole("region", { name: "최근 성과" })[0]
+        ?.querySelector("[data-slot=item-count]"),
+    ).toBeNull();
     // Number columns end, header and cells alike, in tabular figures; every
     // other header and cell starts.
     for (const [name, variants] of [
@@ -364,11 +365,15 @@ describe("성과", () => {
       }
     }
     expect(
-      screen.getByRole("link", { name: /acme\/shop#412/ }).getAttribute("href"),
-    ).toBe("https://github.com/acme/shop/pull/412");
-    expect(screen.getByText("out/payment-retry.md").closest("a") === null).toBe(
-      true,
-    );
+      within(recent)
+        .getAllByRole("link", { name: /acme\/shop#412/ })
+        .map((link) => link.getAttribute("href")),
+    ).toEqual(Array(2).fill("https://github.com/acme/shop/pull/412"));
+    expect(
+      within(recent)
+        .getAllByText("out/payment-retry.md")
+        .map((text) => text.closest("a")),
+    ).toEqual([null, null]);
     expect(
       screen
         .getAllByRole("link", { name: "결제 실패 시 주문이 두 번 생긴다" })[0]
@@ -507,23 +512,6 @@ describe("성과", () => {
     expect(
       api.calls.find((call) => call.path === "/v1/usage/outcomes")?.search,
     ).toStartWith("?scope=me&");
-  });
-
-  test("확인 필요가 0이면 최근 성과 제목 옆에 개수가 없다", async () => {
-    setSystemTime(NOW);
-    renderAt("/achievements", {
-      "GET /v1/auth/me": () => json(200, me()),
-      ...routes,
-      "GET /v1/usage/achievements": () =>
-        json(200, { ...FIGURES, needs_review_count: 0 }),
-    });
-    await screen.findByText("확인 대기 0 · 거절 2");
-    expect(
-      screen
-        .getAllByRole("region", { name: "최근 성과" })[0]
-        ?.querySelector("[data-slot=item-count]"),
-    ).toBeNull();
-    expect(screen.queryByText("확인 필요 0건")).toBeNull();
   });
 
   test("비용이 덜 모였으면 세션 비용과 성과당 비용 카드에 사용량 화면의 안내를 붙인다", async () => {
@@ -705,8 +693,11 @@ describe("성과", () => {
     ]);
     // The counts sit beside the link, not in its name.
     expect(
-      screen.getByRole("link", { name: "acme/shop#409" }).getAttribute("href"),
-    ).toBe("https://github.com/acme/shop/pull/409");
+      screen
+        .getAllByRole("link", { name: "acme/shop#409" })
+        .map((link) => link.getAttribute("href")),
+      // A phone's line and the cell.
+    ).toEqual(Array(2).fill("https://github.com/acme/shop/pull/409"));
   });
 
   test("en: 최근 성과의 PR 줄 근거 뒤 같은 줄에 파일 변경 수", async () => {
@@ -850,15 +841,6 @@ describe("성과", () => {
     ]);
   });
 
-  test("확인 필요가 1건이면 제목 옆에 1과 '확인 필요 1건'이 있다", async () => {
-    await renderRecent(FIGURES.recent, { needs_review_count: 1 });
-    const count = screen
-      .getAllByRole("region", { name: "최근 성과" })[0]
-      ?.querySelector("[data-slot=item-count]");
-    expect(count?.textContent).toBe("1");
-    expect(screen.getByText("확인 필요 1건").className).toContain("sr-only");
-  });
-
   test("에이전트가 null인 최근 성과 줄의 에이전트 칸은 '에이전트 없음'이다", async () => {
     const [first] = FIGURES.recent;
     await renderRecent([{ ...first, agent_id: null, agent_name: null }]);
@@ -887,7 +869,7 @@ describe("성과", () => {
   test("최근 성과 설명 글은 제목에서 4px 내려 앉고 줄 높이가 20px이다", async () => {
     await renderRecent(FIGURES.recent);
     const note = screen
-      .getAllByText(/^확인 필요 성과는 /)
+      .getAllByText(/^확인 대기 성과는 /)
       .at(-1) as HTMLElement;
     const classes = note.className.split(/\s+/);
     expect(classes).toContain("mt-1");
@@ -1011,7 +993,7 @@ describe("성과", () => {
     ).toBeTruthy();
     expect(
       screen.getByText(
-        "要確認の成果は、管理者とそのエージェントの管理者が確認します。閲覧できないセッションの費用も合計に含まれます。",
+        "確認待ちの成果は、管理者とそのエージェントの管理者が確認します。閲覧できないセッションの費用も合計に含まれます。",
       ),
     ).toBeTruthy();
     expect(
@@ -1037,7 +1019,7 @@ describe("성과", () => {
 
   test.each([
     ["en", "Automatic", ["Needs review", "Counted", "Rejected"]],
-    ["ja", "自動認定", ["要確認", "集計済み", "却下"]],
+    ["ja", "自動認定", ["確認待ち", "集計済み", "却下"]],
   ] as const)(
     "%s: 최근 성과의 판정 태그와 상태 글이 시안 글이다",
     async (locale, always, [needsReview, counted, rejected]) => {

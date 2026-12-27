@@ -146,6 +146,7 @@ export function MenuLink({
 
 /** Who is signed in: name, address and role, leading to their account. */
 function Person() {
+  const { t } = useI18n();
   const me = useMe();
   const label = useOwnRoleLabel();
   const name = me?.user?.display_name ?? me?.workspace?.name ?? "";
@@ -155,7 +156,12 @@ function Person() {
       chevron={true}
       lead={<MyAvatar />}
       title={name}
-      description={me?.user?.email}
+      description={
+        <>
+          {me?.user?.email}
+          <span className="block">{t("shell.more.note.account")}</span>
+        </>
+      }
       end={label ? <Badge variant="gray">{label}</Badge> : undefined}
     >
       <Link to="/account">{name}</Link>

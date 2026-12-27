@@ -68,6 +68,7 @@ import {
   isAccountPath,
   isWorkPath,
   SESSION_PATH,
+  startsConversations,
   useInboxCount,
   useWorkAgents,
 } from "../components/work-nav.tsx";
@@ -183,7 +184,8 @@ function LocaleSwitch() {
   const { t, locale, setLocale } = useI18n();
   return (
     <Field orientation="horizontal" className="w-auto gap-2">
-      <FieldLabel>{t("common.language")}</FieldLabel>
+      {/* Each choice is its language's own name. */}
+      <FieldLabel className="sr-only">{t("common.language")}</FieldLabel>
       <NativeSelect
         value={locale}
         onChange={(event) => setLocale(event.target.value as Locale)}
@@ -266,8 +268,9 @@ function AuthedShell() {
             slotRef={setPhoneSlot}
             // A phone's header starts a new conversation on the work side's
             // screens, the agent roster too, as the design draws it: it has
-            // no sidebar to hold the button.
-            work={isWorkPath(pathname)}
+            // no sidebar to hold the button. The account page and the teams
+            // are settings, where the design draws none.
+            work={startsConversations(pathname)}
           />
         ) : null}
         <AppSidebar

@@ -57,6 +57,12 @@ export function isWorkPath(pathname: string): boolean {
   );
 }
 
+/** The work side's screens whose phone header has the new-conversation button. */
+export const startsConversations = (pathname: string): boolean =>
+  isWorkPath(pathname) &&
+  !isAccountPath(pathname) &&
+  !/^\/teams(\/|$)/.test(pathname);
+
 /** "My account", its pages, and where Slack and GitHub return to it. */
 export const isAccountPath = (pathname: string): boolean =>
   /^\/(account|settings\/linked-accounts)(\/|$)/.test(pathname);
