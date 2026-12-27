@@ -136,6 +136,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
       remote_base_restore: true,
       workspace_reuse: true,
       file_check: true,
+      grant_folder: true,
     });
   });
 
@@ -184,6 +185,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         remote_base_restore: true,
         workspace_reuse: true,
         file_check: true,
+        grant_folder: true,
       },
       {
         approval_remember: true,
@@ -220,6 +222,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         remote_base_restore: true,
         workspace_reuse: true,
         file_check: true,
+        grant_folder: true,
       },
     ]);
   });
@@ -280,6 +283,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         remote_base_restore: true,
         workspace_reuse: true,
         file_check: true,
+        grant_folder: true,
       },
       {
         approval_remember: true,
@@ -316,6 +320,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         remote_base_restore: true,
         workspace_reuse: true,
         file_check: true,
+        grant_folder: true,
       },
       {
         approval_remember: true,
@@ -352,6 +357,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         remote_base_restore: true,
         workspace_reuse: true,
         file_check: true,
+        grant_folder: true,
       },
     ]);
   });
@@ -451,6 +457,7 @@ describe("claim against a control-host older than user_env", () => {
         remote_base_restore: true,
         workspace_reuse: true,
         file_check: true,
+        grant_folder: true,
       },
       {
         approval_remember: true,
@@ -488,6 +495,7 @@ describe("claim against a control-host older than user_env", () => {
         remote_base_restore: true,
         workspace_reuse: true,
         file_check: true,
+        grant_folder: true,
       },
     ]);
   });
@@ -537,6 +545,7 @@ describe("claim against a control-host older than user_env", () => {
         remote_base_restore: true,
         workspace_reuse: true,
         file_check: true,
+        grant_folder: true,
       },
       {
         approval_remember: true,
@@ -573,6 +582,7 @@ describe("claim against a control-host older than user_env", () => {
         remote_base_restore: true,
         workspace_reuse: true,
         file_check: true,
+        grant_folder: true,
       },
     ]);
   });
@@ -640,6 +650,7 @@ describe("claim against a control-host older than user_env", () => {
         remote_base_restore: true,
         workspace_reuse: true,
         file_check: true,
+        grant_folder: true,
       },
       {
         approval_remember: true,
@@ -677,6 +688,7 @@ describe("claim against a control-host older than user_env", () => {
         remote_base_restore: true,
         workspace_reuse: true,
         file_check: true,
+        grant_folder: true,
       },
       {
         approval_remember: true,
@@ -714,6 +726,7 @@ describe("claim against a control-host older than user_env", () => {
         remote_base_restore: true,
         workspace_reuse: true,
         file_check: true,
+        grant_folder: true,
       },
       {
         approval_remember: true,
@@ -750,6 +763,7 @@ describe("claim against a control-host older than user_env", () => {
         remote_base_restore: true,
         workspace_reuse: true,
         file_check: true,
+        grant_folder: true,
       },
     ]);
   });
@@ -799,6 +813,7 @@ describe("claim against a control-host older than user_env", () => {
         remote_base_restore: true,
         workspace_reuse: true,
         file_check: true,
+        grant_folder: true,
       },
       {
         approval_remember: true,
@@ -836,6 +851,7 @@ describe("claim against a control-host older than user_env", () => {
         remote_base_restore: true,
         workspace_reuse: true,
         file_check: true,
+        grant_folder: true,
       },
     ]);
   });
@@ -863,10 +879,27 @@ describe("claim against a control-host older than user_env", () => {
     "attached_environment",
     "session_allow_rules",
     "agent_memory_folders",
+    "grant_folder",
   ] as const;
 
-  test("the table of keys refused alone has twenty-two rows", () => {
-    expect(REFUSED_ALONE).toHaveLength(22);
+  test("the table of keys refused alone has twenty-three rows", () => {
+    expect(REFUSED_ALONE).toHaveLength(23);
+  });
+
+  test("a control-host that knows neither agent_memory_folders nor grant_folder is claimed again without both", async () => {
+    const { gateway, sent } = gatewayAgainst((request) =>
+      lacks(request, "agent_memory_folders") && lacks(request, "grant_folder")
+        ? json(200, claimAnswer)
+        : badRequest(refusing("agent_memory_folders", "grant_folder")),
+    );
+    await gateway.bootstrapClaim(withUserEnv);
+    expect(sent).toHaveLength(2);
+    const [first, second] = sent.map(
+      (entry) => entry.body.capabilities as Record<string, unknown>,
+    );
+    const { agent_memory_folders, grant_folder, ...rest } = first ?? {};
+    expect([agent_memory_folders, grant_folder]).toEqual([true, true]);
+    expect(second).toEqual(rest);
   });
 
   test.each(REFUSED_ALONE)(

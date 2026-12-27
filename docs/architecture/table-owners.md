@@ -201,6 +201,7 @@
 | `hidden_sessions` | `sessions` | Kiel. 관리자가 대화와 함께 숨긴 세션. 숨긴 대화마다 한 줄이고, 줄이 하나라도 있으면 숨겨진다 |
 | `installation_component_addresses` | `sessions` | Kiel |
 | `installation_config` | `sessions` | Kiel |
+| `installation_host_addresses` | `sessions` | Kiel. 설치 자신의 호스트 이름이 답한 주소와 마지막으로 답한 때. API가 물을 때마다 쓰고, 5분 안의 것은 모든 API가 함께 읽는다 |
 | `neutral_field_progress` | `sessions` | Kiel |
 | `no_approver_notices` | `sessions` | Kiel |
 | `outcome_refresh_quotas` | `sessions` | Kiel |
@@ -225,6 +226,7 @@
 | `session_repository_attachments` | `sessions` | Kiel |
 | `session_repository_commands` | `sessions` | Kiel |
 | `session_repository_pins` | `sessions` | Kiel |
+| `session_signal_windows` | `sessions` | Kiel. 세션마다 한 행. 지금 10분 창에서 막히거나 가려진 것의 수(`sessions/signal-windows.ts`) |
 | `session_stops` | `sessions` | Kiel |
 | `session_title_requests` | `sessions` | Kiel |
 | `sessions` | `sessions` | Kiel |

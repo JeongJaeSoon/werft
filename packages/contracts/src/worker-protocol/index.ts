@@ -4,10 +4,7 @@ import { repositoryAttachFailureSchema } from "../action/github-mcp.ts";
 import { mcpServerIdSchema } from "../agents/agents.ts";
 import { absentWorkspaceMcpShape } from "../agents/session-extensions.ts";
 import { surfaceKindSchema } from "../agents/surfaces.ts";
-import {
-  postSessionAnswerRequestSchema,
-  rememberRuleSchema,
-} from "../api/answer.ts";
+import { postSessionAnswerRequestSchema } from "../api/answer.ts";
 import {
   approvalCheckpointFailureSchema,
   sessionEventVariants,
@@ -15,7 +12,8 @@ import {
 import { MAX_TURN_SECONDS_MAX } from "../api/installation-config.ts";
 import {
   pendingQuestionSchema,
-  permissionClassifierSchema,
+  type permissionClassifierSchema,
+  workingFolderSchema,
 } from "../api/pending.ts";
 import {
   PERMISSION_RULE_MAX_LENGTH,
@@ -49,7 +47,6 @@ import {
   opaqueCursorSchema,
   repositoryPinCommitSchema,
   requestIdSchema,
-  requiredUnknownSchema,
   revisionSchema,
   sha256HexSchema,
   timestampSchema,
@@ -78,6 +75,7 @@ import {
   cancelledRequestSchema,
   controlIntentSchema,
 } from "./pending-control.ts";
+import { permissionRequestSchema } from "./permission-request.ts";
 import {
   replacedBaseSchema,
   stashLeftOutSchema,
@@ -790,6 +788,11 @@ function sourced<V extends (typeof v)[keyof typeof v]>(variant: V) {
   return variant.extend({
     source_sequence: z.number().int().positive().max(INT4_MAX),
     occurred_at: timestampSchema,
+    // How many values shaped like a credential the worker masked out of what
+    // it sends here. Counted for the agent's admins and never part of the
+    // event a client reads. A server older than the field drops it, and an
+    // older worker leaves it out.
+    masked_secrets: z.number().int().positive().max(INT4_MAX).optional(),
   });
 }
 export const workerEventSchema = z.discriminatedUnion("event", [
@@ -828,28 +831,7 @@ export const registerPendingRequestSchema = workerScopeSchema
     request_id: requestIdSchema,
     input_hash: sha256HexSchema,
     request: z.discriminatedUnion("kind", [
-      z
-        .object({
-          kind: z.literal("permission"),
-          tool: z.string().min(1),
-          input: requiredUnknownSchema,
-          // The rules the engine proposed to keep allowing for the session,
-          // already filtered and redacted by the run. Stored with the row for
-          // the card and for checking an answer's `remember`; never part of
-          // what the API lists. An older worker leaves it out, and that
-          // request offers nothing.
-          remember_offer: z.array(rememberRuleSchema).min(1).optional(),
-          // The run hands an allow's `reason` to the model. Without it the
-          // server refuses an allow with a reason rather than drop the text.
-          accepts_note: z.literal(true).optional(),
-          // Auto mode refused the call: `blocked` by its verdict, or
-          // `unavailable` when it gave none. The person may let the same call
-          // through once; never for the session.
-          classifier: permissionClassifierSchema.optional(),
-          // The run's permission policy (`policy_digest` on a grant).
-          policy_digest: sha256HexSchema.optional(),
-        })
-        .strict(),
+      permissionRequestSchema,
       z
         .object({
           kind: z.literal("question"),
@@ -1320,6 +1302,8 @@ export const allowCheckRequestSchema = workerScopeSchema
     request_id: requestIdSchema,
     tool_call_id: z.string().min(1).max(512),
     input_hash: sha256HexSchema,
+    // Where the call is made, for a grant that named its `folder`.
+    folder: workingFolderSchema.optional(),
   })
   .strict();
 export const allowCheckResponseSchema = z

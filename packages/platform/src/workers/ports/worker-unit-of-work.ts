@@ -617,6 +617,8 @@ export type ToolAuditOutcome = {
   duplicates: number;
   conflicts: number;
   unverified: number;
+  /** Of `inserted`, the calls refused as none the agent is permitted. */
+  notPermitted: number;
 };
 
 export type CommitEventsInput = {

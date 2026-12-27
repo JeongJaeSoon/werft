@@ -56,7 +56,7 @@ const PERMISSION = {
   requestId: REQUEST,
   tool: "Bash",
   input: { command: "bun run release" },
-  context: null,
+  context: {},
   expiresAt: EXPIRES,
 } as unknown as AskedRequest;
 

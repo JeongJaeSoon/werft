@@ -93,6 +93,31 @@ export function maskSecretShapes(text: string): string {
 }
 
 /**
+ * How many credential-shaped values the strings anywhere in `value` hold, as
+ * `maskSecretShapes` takes them. What only a name or a place says is a secret
+ * (`token: …`, `Bearer …`, a URL's login) is not counted: ordinary words are
+ * masked by those too.
+ */
+export function countSecretShapes(value: unknown): number {
+  if (typeof value === "string") {
+    let count = 0;
+    let left = value;
+    for (const shape of SECRET_SHAPES) {
+      left = left.replace(shape, () => {
+        count += 1;
+        return REDACTED;
+      });
+    }
+    return count;
+  }
+  if (value === null || typeof value !== "object") return 0;
+  return Object.values(value).reduce<number>(
+    (sum, entry) => sum + countSecretShapes(entry),
+    0,
+  );
+}
+
+/**
  * `text` as a log or an event shows it: `maskSecretShapes`, and the value
  * after a sensitive name. A `name=value` loses just its value when the value
  * visibly ends, and a JSON key just its string, between the quotes. Otherwise (`name: value`, escapes, a value on the next line)

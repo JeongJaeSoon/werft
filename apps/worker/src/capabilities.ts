@@ -102,4 +102,6 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   // sent-files.ts checks the files a turn's agent picked to send, once the
   // turn is finalized.
   file_check: true,
+  // takeGrant spends a grant that names a `folder` only on the call made there.
+  grant_folder: true,
 };

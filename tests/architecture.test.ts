@@ -5421,7 +5421,7 @@ describe("architecture", () => {
       ).toContain("logRecord");
     expect(
       await namesImported(join(root, claudeAdapter, "src/mapper.ts"), system),
-    ).toEqual(["redactValue"]);
+    ).toEqual(["countSecretShapes", "redactValue"]);
     expect(
       await namesImported(join(root, platform, "src/text-checks.ts"), system),
     ).toEqual(expect.arrayContaining(["maskSecretShapes"]));
