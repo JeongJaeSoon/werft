@@ -4,7 +4,7 @@ import {
   RESPONSE_LANGUAGE_VALUES,
   type UserLocale,
 } from "@werft-ai/contracts";
-import { textLanguage } from "@werft-ai/platform";
+import { textLanguage } from "@werft-ai/system";
 import { type SQL, sql } from "drizzle-orm";
 import { wokenTurns } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";

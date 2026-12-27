@@ -17,7 +17,7 @@ import type { SecretScrubber } from "./secret-scrubber.ts";
 // An id or name that either masking would change held a secret, or looks like
 // one; the allowed alphabet alone lets a token through.
 function unmasked(scrubber: SecretScrubber, text: string): boolean {
-  return scrubber.scrub(text) === text && sanitizeText(text) === text;
+  return scrubber.forLog(text) === text && sanitizeText(text) === text;
 }
 
 export type ToolAuditCollectorOptions = {

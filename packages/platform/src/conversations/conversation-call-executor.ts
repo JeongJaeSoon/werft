@@ -3,6 +3,7 @@ import type {
   BudgetRootKind,
   ConversationCallId,
 } from "@werft-ai/contracts";
+import { maskForReader, SecretFilterError } from "@werft-ai/system";
 import {
   type SmallCallAnswerSchema,
   smallCallBody,
@@ -106,7 +107,8 @@ export type ConversationCallResult<T> =
       /** A 503 that turned the call away for load (busy503). */
       busy?: true;
     }
-  // Not JSON, not a Messages answer, or text `parse` did not take.
+  // Not JSON, not a Messages answer, text `parse` did not take, or an answer
+  // that could not be checked for secrets.
   | { outcome: "malformed"; callId: ConversationCallId; retryable: true };
 
 type Logger = {
@@ -262,7 +264,18 @@ export function createConversationCallExecutor(deps: {
       if (value === null) {
         return failed({ outcome: "malformed", callId, retryable: true });
       }
-      return { outcome: "answered", callId, value };
+      try {
+        // Before it is kept: the web, Slack and a task's card all read it.
+        return { outcome: "answered", callId, value: maskForReader(value) };
+      } catch (error) {
+        if (!(error instanceof SecretFilterError)) throw error;
+        // It may hold a secret, so nobody gets it; the call is made again.
+        deps.logger.warn("Conversation answer not checked for secrets", {
+          call_id: callId,
+          code: error.code,
+        });
+        return failed({ outcome: "malformed", callId, retryable: true });
+      }
     },
   };
 }

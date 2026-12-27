@@ -11,7 +11,7 @@ const base = {
     endpoint: "https://api.anthropic.com",
     auth: {
       kind: "egress_token" as const,
-      token: ["wec", "one-call"].join("_"),
+      token: `wec_${crypto.randomUUID()}`,
       transport: "http://egress-proxy:3129/provider",
     },
     principal: { ownerScope: "owner" },

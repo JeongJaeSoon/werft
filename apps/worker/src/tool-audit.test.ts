@@ -7,13 +7,13 @@ import {
   toolDecisionReportSchema,
 } from "@werft-ai/contracts";
 import type { ObservedToolDecision } from "@werft-ai/runtime-core";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 
 import type { BoundRequest } from "./pending-requests.ts";
 import { SecretScrubber } from "./secret-scrubber.ts";
 import { ToolAuditCollector } from "./tool-audit.ts";
 
-// Built at run time so no secret-shaped literal sits in the source.
-const SECRET = ["synthetic", "worker", "token", "0123456789"].join("-");
+const SECRET = crypto.randomUUID();
 
 function rig(
   options: {
@@ -95,7 +95,7 @@ describe("ToolAuditCollector", () => {
 
   test("an id or a name shaped like a credential is not kept even when the claim never named it", () => {
     // Fits the id alphabet and is in no claim; only the text masking sees it.
-    const token = ["ghp", "A".repeat(36)].join("_");
+    const token = fakeSecret("github-pat");
     const { collector, sent } = rig();
     collector.observe(decision({ toolUseId: token, tool: token }));
     const [entry] = sent;
@@ -151,6 +151,14 @@ describe("ToolAuditCollector", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]?.report.input_sha256).toBeUndefined();
     expect(sent[0]?.report.input_bytes).toBeUndefined();
+  });
+
+  test("a call whose input could not be checked for secrets is recorded, with no hash of it", () => {
+    const { collector, sent } = rig();
+    const command = "a ".repeat(17 * 1024 * 1024);
+    collector.observe(decision({ input: { command } }));
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.report.input_sha256).toBeUndefined();
   });
 
   test("nothing is recorded outside a turn, and a failing queue changes nothing", () => {

@@ -17,6 +17,7 @@ import {
   type RuntimeEvent,
   type TurnEnded,
 } from "@werft-ai/runtime-core";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 
 import {
   ClaudeAgentRuntime,
@@ -333,7 +334,9 @@ describe("claudeContractRun", () => {
     });
 
     test("offers nothing when redaction would change a proposed rule", async () => {
-      const secretive = [{ toolName: "Bash", ruleContent: "echo password: *" }];
+      const secretive = [
+        { toolName: "Bash", ruleContent: `echo ${fakeSecret("github-pat")}:*` },
+      ];
       const { script, request } = await asked(secretive);
       expect(request).not.toHaveProperty("rememberOffer");
       script.end();
@@ -497,7 +500,7 @@ describe("claudeContractRun", () => {
     const events = run.events()[Symbol.asyncIterator]();
     const ask = (id: string, tool: string, input: Record<string, unknown>) =>
       script.ask(id, new AbortController().signal, tool, input);
-    const masked = "Wi-Fi password: ask the desk\nTwo people join in April";
+    const masked = `Key ${fakeSecret("github-pat")} at the desk\nTwo people join in April`;
     const refused = await ask("toolu_1", "mcp__werft__post_to_thread", {
       text: masked,
     });
@@ -748,6 +751,31 @@ describe("claudeContractRun", () => {
       optionKind: "allow_once",
     });
     expect(await other).toHaveProperty("behavior", "allow");
+    script.end();
+  });
+
+  test("asks nobody about a call whose arguments could not be checked for secrets, and does not run it", async () => {
+    const script = scriptedDriver();
+    let onPermission: RuntimeHooks["onPermission"] | undefined;
+    const run = claudeContractRun((hooks) => {
+      onPermission = hooks.onPermission;
+      return script.start(hooks);
+    });
+    const events = run.events()[Symbol.asyncIterator]();
+    script.push(toolUseFrame("toolu_a"));
+    await collect(events, 2);
+    const decision = await onPermission?.({
+      held: true,
+      input: { command: "a ".repeat(17 * 1024 * 1024) },
+      requestId: "toolu_a",
+      signal: new AbortController().signal,
+      tool: "Bash",
+      toolUseId: "toolu_a",
+    });
+    expect(decision).toMatchObject({
+      behavior: "deny",
+      message: expect.stringContaining("nobody was asked"),
+    });
     script.end();
   });
 
@@ -1617,8 +1645,7 @@ describe("the judgment a person's answer comes to", () => {
   });
 
   test("the observer gets the arguments as the events show them, never the raw secret", async () => {
-    // Assembled at run time so no secret-shaped literal sits in the source.
-    const secret = ["sk", "ant", "api03", "SYNTHETIC".repeat(5)].join("-");
+    const secret = fakeSecret("anthropic-api-key");
     const { observed } = await answered(
       "toolu_s",
       (r) => ({

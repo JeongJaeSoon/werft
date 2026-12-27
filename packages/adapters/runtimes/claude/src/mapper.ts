@@ -6,7 +6,7 @@ import {
   sessionEventSchema,
 } from "@werft-ai/contracts";
 import { CLAUDE_AGENT_SDK_VERSION } from "@werft-ai/runtime-claude-codec";
-import { redactValue } from "@werft-ai/system";
+import { maskForReader, maskOrWithhold, redactValue } from "@werft-ai/system";
 
 import type {
   AgentFrame,
@@ -50,9 +50,10 @@ export function isEngineInit(message: NativeSdkMessage): boolean {
 export function sanitizeNativeMessage(
   message: NativeSdkMessage,
 ): NativeSdkMessage {
-  return redactValue(message);
+  return maskOrWithhold(message);
 }
 
+/** A tool's input as the audit record has it. */
 export function redactToolInput(
   input: Record<string, unknown>,
 ): Record<string, unknown> {
@@ -191,7 +192,8 @@ export const QUESTION_TOOL = "AskUserQuestion";
  * What people are shown of an approval request, redacted. Redaction keeps the
  * shape, so question and option ids still name the unredacted questions an
  * answer is turned back into. A question with nothing to show is asked as a
- * permission.
+ * permission. Throws `SecretFilterError` when the input could not be checked:
+ * nobody is asked about what they cannot be shown.
  */
 export function approvalView(
   tool: string,
@@ -203,11 +205,11 @@ export function approvalView(
   return questions === null
     ? {
         kind: "permission",
-        display: redactValue(input),
+        display: maskForReader(input),
       }
     : {
         kind: "question",
-        questions: redactValue(questions),
+        questions: maskForReader(questions),
       };
 }
 
@@ -217,7 +219,7 @@ export function approvalView(
  * run's own copy, never from this one.
  */
 export function rememberView(rules: readonly EngineRule[]): EngineRule[] {
-  return redactValue(rules.map((rule) => ({ ...rule })));
+  return maskForReader(rules.map((rule) => ({ ...rule })));
 }
 
 /** The SDK takes answers on the tool input, keyed by each question as asked. */
@@ -322,7 +324,7 @@ function toolCatalog(
 }
 
 function descriptionLine(text: string): string | undefined {
-  const line = redactValue(text)
+  const line = maskOrWithhold(text)
     .replace(/[\p{Cc}\s]+/gu, " ")
     .trim();
   const points = [...line];

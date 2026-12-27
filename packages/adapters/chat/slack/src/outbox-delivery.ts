@@ -47,6 +47,7 @@ import {
 } from "./slack-outbox-render.ts";
 import type { SlackPostFootReader } from "./slack-post-foot.ts";
 import { SLACK_REACTION_NAME } from "./slack-reaction.ts";
+import { slackMaskedRow } from "./slack-secret-mask.ts";
 import {
   classifySlackSendResult,
   SLACK_SEND_MAX_ATTEMPTS,
@@ -220,15 +221,16 @@ export const slackShowsNothing = (text: string, guard: SlackTextGuard) =>
   !isBlank(text) && isBlank(slackOutboxText({ text: guard(text) }, guard));
 
 /**
- * The row with the one guard its text goes through: on its Markdown here, and
- * again on the text Slack reads once rendered (the render can join pieces),
- * every way it goes out after.
+ * The row with its secrets hidden and the one guard its text goes through: on
+ * its Markdown here, and again on the text Slack reads once rendered (the
+ * render can join pieces), every way it goes out after.
  */
 function guardedRow(
-  row: Pick<SurfaceOutboxClaim, "kind" | "channelId" | "body"> & {
+  unmasked: Pick<SurfaceOutboxClaim, "kind" | "channelId" | "body"> & {
     conversationScope?: SurfaceOutboxClaim["conversationScope"];
   },
 ) {
+  const row = slackMaskedRow(unmasked);
   const { guard: rowGuard, dropped } = slackOutboxGuard({
     ...row,
     conversationScope: row.conversationScope ?? null,
@@ -404,6 +406,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     const response = await deps.slack.postMessage(botToken, {
       ...target,
       ...metadata,
+      personsWords: true,
       username: sender.username,
       ...(iconUrl === null ? {} : { iconUrl }),
     });
@@ -413,6 +416,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     return deps.slack.postMessage(botToken, {
       ...target,
       ...metadata,
+      personsWords: true,
       text: slackInstructionFallbackText(
         claim.body,
         text,

@@ -5,6 +5,7 @@ import {
   conversationIdSchema,
   conversationTopicIdSchema,
 } from "@werft-ai/contracts";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import {
   OutboundRefusedError,
   type OutboundRequest,
@@ -20,7 +21,7 @@ import {
 import type { ConversationCalls } from "./conversation-calls.ts";
 
 const CALL_ID = conversationCallIdSchema.parse(crypto.randomUUID());
-const TOKEN = ["wec", "one-call"].join("_");
+const TOKEN = `wec_${crypto.randomUUID()}`;
 // Words that must reach no log: the prompt's and the answer's.
 const PROMPT = "prompt-text-that-stays-private";
 const ANSWER = "answer-text-that-stays-private";
@@ -149,6 +150,38 @@ describe("createConversationCallExecutor", () => {
     ]);
     expect(logs).toEqual([]);
     expect(givenUp).toEqual([]);
+  });
+
+  test("a secret in an answer is hidden before anyone keeps it", async () => {
+    const pat = fakeSecret("github-pat");
+    const { executor } = harness({
+      answer: () =>
+        answered(
+          200,
+          messagesAnswer(`<decision>쓸 키는 ${pat}입니다</decision>`),
+        ),
+    });
+    expect(await executor.run(request)).toEqual({
+      outcome: "answered",
+      callId: CALL_ID,
+      value: "쓸 키는 [가린 키: GitHub]입니다",
+    });
+  });
+
+  test("an answer that could not be checked reaches nobody and is asked for again", async () => {
+    // Past the size the filter takes, which it answers with an error.
+    const { executor, logs, counted } = harness({});
+    const unread = { ...request, parse: () => "a ".repeat(17 * 1024 * 1024) };
+    expect(await executor.run(unread)).toEqual({
+      outcome: "malformed",
+      callId: CALL_ID,
+      retryable: true,
+    });
+    expect(counted).toEqual([CALL_ID]);
+    expect(logs[0]).toEqual({
+      message: "Conversation answer not checked for secrets",
+      fields: { call_id: CALL_ID, code: "INPUT_TOO_LARGE" },
+    });
   });
 
   test("a refused reservation never calls the provider", async () => {

@@ -16,6 +16,7 @@ import {
   slackMessageUrl,
 } from "@werft-ai/contracts";
 import type { ConversationRepositoryRead } from "@werft-ai/contracts/repository-reads";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import {
   type GitHubConversationReadGate,
   GitHubGateError,
@@ -1327,7 +1328,7 @@ describe("read_task_progress", () => {
   });
 
   test("a secret-shaped value in what the task said, its error or its name is masked", async () => {
-    const token = ["ghp", crypto.randomUUID().replaceAll("-", "")].join("_");
+    const token = fakeSecret("github-pat");
     const s = setup(btw());
     s.state.threadTask = taskOf({ title: `use ${token}` });
     s.state.events = [
@@ -1366,7 +1367,7 @@ describe("read_task_progress", () => {
   });
 
   test("a secret across the 500-character cut is masked before the cut, so no piece of it is left", async () => {
-    const token = ["ghp", crypto.randomUUID().replaceAll("-", "")].join("_");
+    const token = fakeSecret("github-pat");
     // The secret starts at character 491: cut first, its first ten
     // characters would stay, too short for its shape to be masked.
     const before = `${"a".repeat(489)} `;

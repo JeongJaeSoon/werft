@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ObservedToolDecision } from "@werft-ai/runtime-core";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import type { ClaudeRuntimeConfig, PermissionMode } from "./config.ts";
 import { buildSdkOptions } from "./runtime.ts";
 import { TurnLedger } from "./turn-ledger.ts";
@@ -170,8 +171,7 @@ describe("tool decisions the adapter reports", () => {
   });
 
   test("the input the observer gets is redacted, never the raw secret", async () => {
-    // Assembled at run time so no secret-shaped literal sits in the source.
-    const secret = ["sk", "ant", "api03", "SYNTHETIC".repeat(5)].join("-");
+    const secret = fakeSecret("anthropic-api-key");
     const command = `curl -H "x-api-key: ${secret}" https://example.invalid`;
     const { observed, hook, ask } = rig(configOf());
     await ask("WebFetch", { command }, "toolu_1");

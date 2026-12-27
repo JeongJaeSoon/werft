@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import { z } from "zod";
 import { MASKED } from "../../text-checks.ts";
 import { WERFT_MCP_INSTRUCTIONS } from "./instructions.ts";
@@ -15,8 +16,7 @@ import {
 } from "./server.ts";
 
 const GRANT = { sessionId: "session-1", attemptId: "att_1" };
-// Built here, so no file holds a value shaped like a credential.
-const TOKEN = `gh${"p"}_${"A1b2C3d4".repeat(5)}`;
+const TOKEN = fakeSecret("github-pat");
 
 test("a delivery exposes one write tool and only fixed outcomes cross its boundary", async () => {
   let delivered = false;

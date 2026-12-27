@@ -49,7 +49,7 @@ export type ThreadPostTarget = {
  * `unreviewed`: the session posts after its requester's review now, and the
  * attempt's engine listed the tool when it did not, so nobody was asked
  * about this call. `masked`: part of the text is hidden wherever a person is
- * shown it (`redactValue`), so nobody could read all that would be posted.
+ * shown it (`maskForReader`), so nobody could read all that would be posted.
  * `unseen`: the text holds characters a person does not see, or that change
  * the order they read it in (`holdsUnseen`).
  * `unapproved`: the session posts after its requester's review, and no

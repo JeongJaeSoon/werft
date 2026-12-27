@@ -1,17 +1,18 @@
 import { describe, expect, test } from "bun:test";
+import { fakeSecret, fakeWerftToken } from "@werft-ai/testkit/secret-shapes";
 import { MASKED, maskSecrets, maskSecretsIn } from "./text-checks.ts";
 
-// Built here, so no file holds a value shaped like a credential.
-const tail = "A1b2C3d4".repeat(5);
 const shaped = [
-  `gh${"p"}_${tail}`,
-  `gh${"s"}_${tail}`,
-  `github${"_pat"}_${tail}`,
-  `xo${"xb"}-${"1234567890".repeat(2)}-abc`,
-  `xa${"pp"}-1-${tail}`,
-  `s${"k"}-${tail}`,
-  `AK${"IA"}${"ABCDEFGH".repeat(2)}`,
-  `we${"p"}_${tail}`,
+  ...[
+    "github-pat",
+    "github-app-token",
+    "github-fine-grained-pat",
+    "slack-bot-token",
+    "slack-app-token",
+    "short-openai-key",
+    "aws-access-token",
+  ].map((name) => fakeSecret(name)),
+  fakeWerftToken("wep_"),
 ];
 
 describe("maskSecrets", () => {
@@ -23,27 +24,24 @@ describe("maskSecrets", () => {
     }
   });
 
-  test("keeps the word Bearer and the rest of a URL, and takes the value and the login", () => {
-    expect(maskSecrets(`Authorization: Bearer ${tail}`)).toBe(
+  test("keeps the word Bearer and the rest of a URL, and takes the value and the password", () => {
+    const value = fakeSecret("token");
+    expect(maskSecrets(`Authorization: Bearer ${value}`)).toBe(
       `Authorization: Bearer ${MASKED}`,
     );
-    expect(maskSecrets("https://user:hunter2@example.test/path?q=1")).toBe(
-      `https://${MASKED}@example.test/path?q=1`,
+    expect(maskSecrets(`https://user:${value}@example.test/path?q=1`)).toBe(
+      `https://user:${MASKED}@example.test/path?q=1`,
     );
   });
 
   test("takes a private key block whole, even one cut short", () => {
-    const begin = `-----BEGIN ${"PRIVATE"} KEY-----`;
-    const end = `-----END ${"PRIVATE"} KEY-----`;
-    expect(maskSecrets(`a\n${begin}\nMIIB\nabcd\n${end}\nb`)).toBe(
-      `a\n${MASKED}\nb`,
-    );
-    expect(maskSecrets(`a\n${begin}\nMIIB`)).toBe(`a\n${MASKED}`);
+    const key = fakeSecret("private-key").trimEnd();
+    expect(maskSecrets(`a\n${key}\nb`)).toBe(`a\n${MASKED}\nb`);
+    const cut = key.slice(0, key.lastIndexOf("\n"));
+    expect(maskSecrets(`a\n${cut}`)).toBe(`a\n${MASKED}`);
   });
 
   test("takes every token the platform mints, by its shape and whatever its prefix", () => {
-    // 32 random bytes in base64url are 43 characters.
-    const minted = `${tail}xY9`;
     for (const prefix of [
       "aps",
       "apr",
@@ -58,7 +56,8 @@ describe("maskSecrets", () => {
       "zz",
       "next",
     ]) {
-      expect(maskSecrets(`a ${prefix}_${minted} b`)).toBe(`a ${MASKED} b`);
+      const minted = fakeWerftToken(`${prefix}_`);
+      expect(maskSecrets(`a ${minted} b`)).toBe(`a ${MASKED} b`);
     }
   });
 

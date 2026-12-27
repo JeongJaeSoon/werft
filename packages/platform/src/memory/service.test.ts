@@ -9,6 +9,7 @@ import {
   type SessionId,
   type WorkspaceId,
 } from "@werft-ai/contracts";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import { MASKED } from "../text-checks.ts";
 import type {
   CheckedMemoryFile,
@@ -18,8 +19,7 @@ import type {
 } from "./ports/memory-store.ts";
 import { createMemoryService } from "./service.ts";
 
-// Built here, so no file holds a value shaped like a credential.
-const token = `gh${"p"}_${"A1b2C3d4".repeat(5)}`;
+const token = fakeSecret("github-pat");
 
 const workspaceId = "11111111-1111-4111-8111-111111111111" as WorkspaceId;
 const agentId = "22222222-2222-4222-8222-222222222222" as AgentId;

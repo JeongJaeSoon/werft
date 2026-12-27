@@ -45,6 +45,7 @@ import {
   slackRoutineDraftOf,
   slackStartedRoutineProposalMessage,
 } from "./slack-routine-proposal.ts";
+import { slackMaskedBody } from "./slack-secret-mask.ts";
 import { slackSettledResult } from "./slack-settled-result.ts";
 import {
   slackExpiredTaskProposalMessage,
@@ -93,10 +94,11 @@ type DrawnCard = {
  */
 async function drawChoice(
   store: SurfaceCardSettleStore,
-  claim: SurfaceCardClaim,
+  row: SurfaceCardClaim,
   consoleOrigin: string | null,
   publicOnly: (channelIds: readonly string[]) => Promise<string[]>,
 ): Promise<DrawnCard | "keep" | null> {
+  const claim = { ...row, body: slackMaskedBody(row.body) };
   // Redrawn in the scope the card was first drawn in.
   const { guard } = slackOutboxGuard({
     kind: "input_notice",

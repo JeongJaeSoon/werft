@@ -418,7 +418,7 @@ export class WorkerHost {
           // The session's: a worker started ahead of it booted under another.
           generation: claim.execution_generation,
         },
-        masker: { mask: (text) => this.scrubber.scrub(text) },
+        masker: { mask: (text) => this.scrubber.forLog(text) },
       });
       if (this.tracing !== undefined) {
         this.options.gateway.useTraceparent?.(() =>
@@ -3006,7 +3006,7 @@ export class WorkerHost {
       ...this.scope,
       turn_id: null,
       // The session shows it when a restore keeps failing.
-      reason: this.scrubber.scrub(this.stopping?.reason ?? "loop ended"),
+      reason: this.scrubber.forReader(this.stopping?.reason ?? "loop ended"),
       ...(unsaved && { unsaved }),
     };
     // A startup a signal cut short is not a failed one.

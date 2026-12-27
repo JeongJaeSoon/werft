@@ -12,6 +12,7 @@ import { z } from "zod";
 import { rateLimitedBy, SlackApiError } from "./slack-api-error.ts";
 import { threadOfPermalink } from "./slack-message-place.ts";
 import { postWithFiles } from "./slack-post-files.ts";
+import { slackMaskedCall } from "./slack-secret-mask.ts";
 import {
   type SlackThreadApi,
   type SlackThreadMessage,
@@ -204,6 +205,7 @@ export function slackCaller(options?: SlackApiOptions) {
   ): Promise<T> {
     const form = init.body instanceof FormData;
     const json = !form && !(init.body instanceof URLSearchParams);
+    const jsonBody = json ? JSON.stringify(slackMaskedCall(init.body)) : "";
     let response: Response;
     try {
       response = await fetchImpl(`${apiUrl}/${method}`, {
@@ -223,7 +225,7 @@ export function slackCaller(options?: SlackApiOptions) {
           init.body instanceof FormData
             ? init.body
             : json
-              ? JSON.stringify(init.body)
+              ? jsonBody
               : init.body.toString(),
         signal: AbortSignal.timeout(timeoutMs),
       });
@@ -289,7 +291,9 @@ function slackSender(options?: SlackApiOptions) {
     method: string,
     botToken: string,
     body: Record<string, unknown>,
+    personsWords = false,
   ): Promise<SlackSendResponse> {
+    const sent = JSON.stringify(personsWords ? body : slackMaskedCall(body));
     let response: Response;
     try {
       response = await fetchImpl(`${apiUrl}/${method}`, {
@@ -298,7 +302,7 @@ function slackSender(options?: SlackApiOptions) {
           Authorization: `Bearer ${botToken}`,
           "Content-Type": "application/json; charset=utf-8",
         },
-        body: JSON.stringify(body),
+        body: sent,
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (error) {
@@ -695,6 +699,8 @@ export interface SlackBotSender {
         event_type: string;
         event_payload: Record<string, string>;
       };
+      /** A person's own words, posted under their name and left as written. */
+      personsWords?: true;
     },
   ): Promise<SlackSendResponse>;
   /**
@@ -1400,7 +1406,7 @@ export function createSlackBotApi(
     },
 
     postMessage(botToken, input) {
-      return send("chat.postMessage", botToken, {
+      const body = {
         channel: input.channelId,
         ...slackThreadField(input.threadTs),
         text: input.text,
@@ -1411,7 +1417,8 @@ export function createSlackBotApi(
         link_names: false,
         unfurl_links: false,
         unfurl_media: false,
-      });
+      };
+      return send("chat.postMessage", botToken, body, input.personsWords);
     },
 
     editMessage(botToken, input) {

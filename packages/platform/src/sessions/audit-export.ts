@@ -133,7 +133,7 @@ const SCALAR = /-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null/y;
 
 /**
  * An audit line as the platform's redaction shows it (`redactValue`: what
- * logs and session events go through), written from the line's own text. A
+ * logs and telemetry go through), written from the line's own text. A
  * string is the redacted one; a number, true, false or null is copied as the
  * line has it, so a number no JavaScript number holds keeps the digits the
  * database printed. No rule of its own: what is hidden is what `redactValue`
