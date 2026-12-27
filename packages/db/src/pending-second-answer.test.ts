@@ -57,7 +57,10 @@ const CATALOG: SessionCatalog = testSessionCatalog({
   },
 });
 
-const QUESTION: RegisterPendingRequest["request"] = {
+const QUESTION: Extract<
+  RegisterPendingRequest["request"],
+  { kind: "question" }
+> = {
   kind: "question",
   questions: [
     {
@@ -308,5 +311,143 @@ describe.each([
     expect(await refusal(answer(sessionId, second))).toEqual(EXPIRED);
     expect(await written(sessionId, requestId)).toEqual(before);
     expect((await stored(requestId))?.receiptId).toBe(accepted.receipt_id);
+  });
+});
+
+describe("what the session lists of its requests", () => {
+  const service = () =>
+    createPendingRequestService({
+      authorization: databasePolicy(db),
+      store: createPostgresPendingRequests(db),
+    });
+  const reasonOf = (work: Promise<unknown>) =>
+    work.then(
+      () => null,
+      (error: SessionServiceError) =>
+        (error.details as { reason_code?: string } | null)?.reason_code,
+    );
+
+  test("an open one says what an allow for the session stops asking about", async () => {
+    const { sessionId } = await askingSession(REMEMBERED_PERMISSION);
+    const { items, settled } = await service().listPendingRequests(
+      owner,
+      sessionId,
+    );
+    expect(items).toEqual([
+      expect.objectContaining({
+        answerable: true,
+        session_allow: [{ tool_name: "Bash", rule_content: "ls:*" }],
+      }),
+    ]);
+    expect(settled).toBeUndefined();
+  });
+
+  test("a call auto mode refused offers no such allow", async () => {
+    const { sessionId } = await askingSession({
+      ...REMEMBERED_PERMISSION,
+      classifier: { verdict: "blocked", reason: "it reaches outside" },
+    });
+    const [item] = (await service().listPendingRequests(owner, sessionId))
+      .items;
+    expect(item).not.toHaveProperty("session_allow");
+  });
+
+  test.each([
+    [
+      REMEMBERED_PERMISSION,
+      { decision: "allow" },
+      "allowed",
+      "already_allowed",
+    ],
+    [
+      REMEMBERED_PERMISSION,
+      { decision: "allow", remember: "session" },
+      "allowed_session",
+      "already_allowed_session",
+    ],
+    [REMEMBERED_PERMISSION, { decision: "deny" }, "denied", "already_denied"],
+  ] as const)(
+    "a decided one says how, who and when, and a later answer how it was decided: %#",
+    async (request, decided, outcome, reason) => {
+      const { sessionId, requestId } = await askingSession(request);
+      await answer(sessionId, {
+        request_id: requestId,
+        kind: "permission",
+        ...decided,
+      });
+      const { items, settled } = await service().listPendingRequests(
+        owner,
+        sessionId,
+      );
+      expect(items).toEqual([]);
+      expect(settled).toEqual([
+        {
+          request: expect.objectContaining({
+            request_id: requestId,
+            answerable: false,
+            input: { command: "ls" },
+          }),
+          outcome,
+          decided_at: expect.any(String),
+          decided_by: expect.objectContaining({ user_id: owner.actor?.userId }),
+        },
+      ]);
+      expect(settled?.[0]?.request).not.toHaveProperty("session_allow");
+      expect(
+        await reasonOf(
+          answer(sessionId, {
+            request_id: requestId,
+            kind: "permission",
+            decision: "allow",
+          }),
+        ),
+      ).toBe(reason);
+    },
+  );
+
+  test("an answered question says what was picked and never what was typed", async () => {
+    const question = {
+      ...QUESTION,
+      questions: QUESTION.questions.map((item) => ({
+        ...item,
+        allow_free_text: true,
+      })),
+    };
+    const { sessionId, requestId } = await askingSession(question);
+    const typed = `typed ${crypto.randomUUID()}`;
+    await answer(sessionId, {
+      request_id: requestId,
+      kind: "question",
+      answers: [
+        { question_id: "q0", selected_option_ids: ["q0o1"], free_text: typed },
+      ],
+    });
+    const listed = await service().listPendingRequests(owner, sessionId);
+    expect(listed.settled?.[0]).toMatchObject({
+      outcome: "answered",
+      answers: [
+        { question_id: "q0", selected_option_ids: ["q0o1"], typed: true },
+      ],
+    });
+    expect(JSON.stringify(listed)).not.toContain(typed);
+  });
+
+  test("someone who may not read the session is told none of it", async () => {
+    const { sessionId, requestId } = await askingSession(PERMISSION);
+    await answer(sessionId, {
+      request_id: requestId,
+      kind: "permission",
+      decision: "allow",
+    });
+    const stranger = await newWorkspaceAdmin(db);
+    await expect(
+      service().listPendingRequests(stranger, sessionId),
+    ).rejects.toBeInstanceOf(SessionServiceError);
+    expect(
+      await createPostgresPendingRequests(db).listSettled(
+        stranger.ownerId,
+        sessionId,
+      ),
+    ).toEqual([]);
   });
 });

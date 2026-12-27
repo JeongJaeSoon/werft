@@ -11,8 +11,13 @@ import {
   pendingQuestionSchema,
   permissionClassifierSchema,
   presentPendingRequest,
+  rememberRuleSchema,
+  SETTLED_REQUESTS_MAX,
+  type SettledRequest,
   sessionMessageSchema,
+  THREAD_POST_REQUEST_TOOL,
   WRITES_TO_AGENT,
+  writesToAgent,
 } from "@werft-ai/contracts";
 import type {
   AnswerRequestInput,
@@ -30,12 +35,14 @@ import {
 import {
   and,
   asc,
+  desc,
   eq,
   gt,
   inArray,
   isNotNull,
   isNull,
   max,
+  notInArray,
   or,
   type SQL,
   sql,
@@ -49,6 +56,7 @@ import {
   lockApprover,
   lockPreviewFeed,
   lockRequester,
+  namedPeople,
   ownerPrivateChannels,
   requestPlace,
   turnPlacesWithoutChannels,
@@ -134,7 +142,7 @@ type StoredPayload =
       kind: "permission";
       tool: string;
       input: NonNullable<unknown> | null;
-      /** The rules the run offered to keep for the session; never listed by the API. */
+      /** The rules the run offered to keep for the session. */
       remember_offer?: PendingRememberRule[];
       /** Auto mode refused the call; listed as it is. */
       classifier?: unknown;
@@ -501,12 +509,23 @@ function publicPendingRequest(row: {
   const classifier = permissionClassifierSchema.safeParse(
     payload.classifier,
   ).data;
+  const offer = rememberRuleSchema
+    .array()
+    .min(1)
+    .safeParse(payload.remember_offer).data;
+  // A call auto mode refused is allowed once; what is written to an agent or
+  // to the thread is read each time.
+  const lasts =
+    classifier === undefined &&
+    !writesToAgent(payload.tool) &&
+    payload.tool !== THREAD_POST_REQUEST_TOOL;
   return {
     ...base,
     kind: "permission",
     tool: payload.tool,
     input: payload.input,
     ...(classifier === undefined ? {} : { classifier }),
+    ...(offer !== undefined && lasts ? { session_allow: offer } : {}),
   };
 }
 
@@ -582,12 +601,13 @@ const OLDEST_FIRST = [
   asc(pendingRequests.requestId),
 ] as const;
 
-// The requests a client can still answer under `where`, oldest first.
+// The requests under `where`, oldest first unless said otherwise.
 function openRows(
   db: Database,
   sources: PendingRequestSources,
   where: SQL | undefined,
   limit?: number,
+  order: readonly SQL[] = OLDEST_FIRST,
 ) {
   const query = openFrom(
     db
@@ -606,6 +626,12 @@ function openRows(
         expiresAt: pendingRequests.expiresAt,
         parkAt: pendingRequests.parkAt,
         parkedAt: pendingRequests.parkedAt,
+        workspaceId: sessions.workspaceId,
+        answer: pendingRequests.answer,
+        answeredBy: pendingRequests.answeredBy,
+        answeredAt: pendingRequests.answeredAt,
+        resolvedAt: pendingRequests.resolvedAt,
+        settledReason: pendingRequests.settledReason,
         admission: sessions.admissionState,
         pauseReason: sessions.pauseReason,
         held: sql<boolean>`(${heldAfterExpiry(DB_NOW)})`,
@@ -620,7 +646,7 @@ function openRows(
       .$dynamic(),
     sources,
     where,
-  ).orderBy(...OLDEST_FIRST);
+  ).orderBy(...order);
   return limit === undefined ? query : query.limit(limit);
 }
 
@@ -754,6 +780,69 @@ const ownedRequest = (ownerId: string, sessionId: string, requestId: string) =>
 /** Another's denial stopped its turn: an answer it had was dropped unused. */
 const besideDenied = (row: { settledReason: string | null }) =>
   row.settledReason === REQUEST_CANCELLED_BY_DENIAL;
+
+type AnsweredRow = Pick<
+  typeof pendingRequests.$inferSelect,
+  "answer" | "answeredBy" | "answeredAt" | "resolvedAt" | "settledReason"
+>;
+
+function deciderOf(row: AnsweredRow): string | null {
+  const id = (row.answeredBy as { actor_user_id?: unknown } | null)
+    ?.actor_user_id;
+  return besideDenied(row) || typeof id !== "string" ? null : id;
+}
+
+/** How a request was settled. A typed answer's text is never here. */
+function settledAs(
+  row: AnsweredRow,
+): Pick<SettledRequest, "outcome" | "decided_at" | "answers"> {
+  const at = (besideDenied(row) ? row.resolvedAt : row.answeredAt) as Date;
+  const decided_at = at.toISOString();
+  if (besideDenied(row)) {
+    return { outcome: "cancelled_beside_denied", decided_at };
+  }
+  const answer = row.answer as {
+    decision?: unknown;
+    remember?: unknown;
+    answers?: unknown;
+  };
+  if (Array.isArray(answer.answers)) {
+    return {
+      outcome: "answered",
+      decided_at,
+      answers: pickedAnswers(answer.answers),
+    };
+  }
+  if (answer.decision !== "allow") return { outcome: "denied", decided_at };
+  return {
+    outcome: answer.remember === "session" ? "allowed_session" : "allowed",
+    decided_at,
+  };
+}
+
+/** What each question was answered with; only whether one was typed. */
+const pickedAnswers = (
+  answers: readonly {
+    question_id?: unknown;
+    selected_option_ids?: unknown;
+    free_text?: unknown;
+  }[],
+) =>
+  answers.flatMap((item) =>
+    typeof item?.question_id === "string"
+      ? [
+          {
+            question_id: item.question_id,
+            selected_option_ids: Array.isArray(item.selected_option_ids)
+              ? item.selected_option_ids.filter(
+                  (id): id is string => typeof id === "string",
+                )
+              : [],
+            typed: typeof item.free_text === "string" && item.free_text !== "",
+          },
+        ]
+      : [],
+  );
 
 type PendingRequestSources = Pick<
   SessionSourceParticipation,
@@ -919,25 +1008,7 @@ export function createPostgresPendingRequests(
       // Only whether a typed answer was given: its text stays off the card.
       const answers =
         state === "answered" && Array.isArray(answer?.answers)
-          ? answer.answers.flatMap((item) =>
-              typeof item?.question_id === "string"
-                ? [
-                    {
-                      question_id: item.question_id,
-                      selected_option_ids: Array.isArray(
-                        item.selected_option_ids,
-                      )
-                        ? item.selected_option_ids.filter(
-                            (id): id is string => typeof id === "string",
-                          )
-                        : [],
-                      typed:
-                        typeof item.free_text === "string" &&
-                        item.free_text !== "",
-                    },
-                  ]
-                : [],
-            )
+          ? pickedAnswers(answer.answers)
           : [];
       return { ...base, kind: "question", questions: questions.data, answers };
     },
@@ -961,6 +1032,7 @@ export function createPostgresPendingRequests(
       // One read per reason, so each item says which stop cancelled it.
       const listed = [];
       for (const reason of REQUEST_STOP_REASONS) {
+        if (reason === REQUEST_CANCELLED_BY_DENIAL) continue;
         const rows = await openRows(
           db,
           sources,
@@ -978,6 +1050,60 @@ export function createPostgresPendingRequests(
         }
       }
       return listed.sort((a, b) => a.created_at.localeCompare(b.created_at));
+    },
+
+    async listSettled(ownerId, sessionId) {
+      const beside = eq(
+        pendingRequests.settledReason,
+        REQUEST_CANCELLED_BY_DENIAL,
+      );
+      const rows = await openRows(
+        db,
+        sources,
+        and(
+          eq(pendingRequests.sessionId, sessionId),
+          eq(sessions.ownerId, ownerId),
+          or(
+            beside,
+            and(
+              isNotNull(pendingRequests.answeredAt),
+              or(
+                isNull(pendingRequests.settledReason),
+                notInArray(pendingRequests.settledReason, [
+                  ...REQUEST_STOP_REASONS,
+                ]),
+              ),
+              sql`NOT (${closedWithWait(db)})`,
+            ),
+          ),
+        ),
+        SETTLED_REQUESTS_MAX,
+        [
+          desc(
+            sql`coalesce(${pendingRequests.answeredAt}, ${pendingRequests.resolvedAt})`,
+          ),
+          desc(pendingRequests.requestId),
+        ],
+      );
+      if (rows.length === 0) return [];
+      const people = new Map(
+        (
+          await namedPeople(
+            db,
+            rows[0]?.workspaceId ?? "",
+            rows.map((row) => deciderOf(row)),
+          )
+        ).map((person) => [person.user_id as string, person]),
+      );
+      return Promise.all(
+        rows.reverse().map(async (row): Promise<SettledRequest> => {
+          return {
+            request: await listedRequest(db, row),
+            ...settledAs(row),
+            decided_by: people.get(deciderOf(row) ?? "") ?? null,
+          };
+        }),
+      );
     },
 
     async listOpenAcross(ownerId, viewer, limit, requestIds) {

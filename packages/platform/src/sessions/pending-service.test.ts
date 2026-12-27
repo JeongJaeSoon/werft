@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import type { PendingRequest, StoppedWaitItem } from "@werft-ai/contracts";
+import type {
+  AuthorizationRequest,
+  PendingRequest,
+  StoppedWaitItem,
+} from "@werft-ai/contracts";
 import type { AuthorizationPolicy, Caller } from "../access-control/index.ts";
 import { createPendingRequestService } from "./pending-service.ts";
 import type { PendingRequestStore } from "./ports/pending-requests.ts";
@@ -97,5 +101,48 @@ describe("listAnswerable", () => {
     expect(read.items).toHaveLength(100);
     expect(read.more).toBe(true);
     expect(asked).toHaveLength(100);
+  });
+});
+
+describe("an allow for the whole session", () => {
+  const rules = [{ tool_name: "Bash", rule_content: "ls:*" }];
+  const listed = async (may: { once: boolean; lasting: boolean }) => {
+    const authorization = {
+      async authorize({ action, resource }: AuthorizationRequest) {
+        const allowed =
+          action === "session.read" ||
+          ("lasting" in resource && resource.lasting === true
+            ? may.lasting
+            : may.once);
+        return { outcome: allowed ? "allow" : "deny", decision_id: "d" };
+      },
+    } as unknown as AuthorizationPolicy;
+    const { items } = await createPendingRequestService({
+      authorization,
+      store: {
+        listOpen: async () => [{ ...request("req_a"), session_allow: rules }],
+        listStopCancelled: async () => [],
+        listSettled: async () => [],
+      } as unknown as PendingRequestStore,
+    }).listPendingRequests(
+      { ownerId: "w", subject: {} } as unknown as Caller,
+      SESSION,
+    );
+    return items;
+  };
+
+  test("is offered to whoever may give it", async () => {
+    expect(await listed({ once: true, lasting: true })).toEqual([
+      { ...request("req_a"), answerable: true, session_allow: rules },
+    ]);
+  });
+
+  test("is not told to someone who may allow only this call, nor to one who may not answer", async () => {
+    expect(await listed({ once: true, lasting: false })).toEqual([
+      { ...request("req_a"), answerable: true },
+    ]);
+    expect(await listed({ once: false, lasting: true })).toEqual([
+      { ...request("req_a"), answerable: false },
+    ]);
   });
 });

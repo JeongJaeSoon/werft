@@ -304,6 +304,21 @@ test("the other requests of the turn close with it, one allowed but not handed o
       details: { reason_code: "beside_denied" },
     });
   }
+  const listed = await service().listPendingRequests(owner, worker.sessionId);
+  expect(
+    listed.settled?.map((item) => [
+      item.request.request_id,
+      item.outcome,
+      item.decided_by?.user_id,
+    ]),
+  ).toEqual(
+    expect.arrayContaining([
+      [denied, "denied", owner.actor?.userId],
+      [open, "cancelled_beside_denied", undefined],
+      [allowed, "cancelled_beside_denied", undefined],
+    ]),
+  );
+  expect(listed.cancelled).toBeUndefined();
   const [receipt] = await db
     .select()
     .from(receipts)

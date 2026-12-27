@@ -11,6 +11,7 @@ import {
   type PostSessionAnswerRequest,
   type PostSessionAnswerResponse,
   type RegisterPendingRequest,
+  type SettledRequest,
   type SurfaceKind,
   TURN_AGENT_DELETED_REASON,
   TURN_CONVERSATION_HIDDEN_REASON,
@@ -271,12 +272,24 @@ export interface PendingRequestStore {
   ): Promise<PendingRequest[] | null>;
   /**
    * The session's requests an emergency stop of its agent or its workspace
-   * cancelled, each with which.
+   * cancelled, each with which. One closed by a denial beside it is settled.
    */
   listStopCancelled(
     ownerId: string,
     sessionId: string,
-  ): Promise<(PendingRequest & { closed_reason: RequestStopReason })[]>;
+  ): Promise<
+    (PendingRequest & {
+      closed_reason: Exclude<
+        RequestStopReason,
+        typeof REQUEST_CANCELLED_BY_DENIAL
+      >;
+    })[]
+  >;
+  /**
+   * The session's requests a person decided and those a denial beside them
+   * closed, the latest SETTLED_REQUESTS_MAX, oldest first.
+   */
+  listSettled(ownerId: string, sessionId: string): Promise<SettledRequest[]>;
   /**
    * The owner's open requests across their sessions, oldest first, at most
    * `limit`, of `requestIds` alone when given; whether the caller may see or
