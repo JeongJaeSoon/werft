@@ -14,7 +14,11 @@ import {
   FOLLOW_UP_CHANNEL,
   FOLLOW_UP_TEAM,
 } from "@werft-ai/db/testing/follow-ups";
-import { ASK_GIVER_TOOL, callerFor } from "@werft-ai/platform";
+import {
+  ASK_GIVER_TOOL,
+  callerFor,
+  READ_HANDOFFS_TOOL,
+} from "@werft-ai/platform";
 import { slackCodeChannelStep } from "../slack/code-channels.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import { wireOutboxReadChecks } from "../wiring/channel-reading.ts";
@@ -99,6 +103,8 @@ export async function codeChannelHandoffs(
     archived: [] as string[],
     /** Whether it takes an edit of a line. */
     edits: true,
+    /** What the api writes down as it asks who shares a session's channels. */
+    heard: async (): Promise<unknown> => undefined,
   };
   const answer = async (input: string | URL, init?: RequestInit) => {
     if (!slack.up) return new Response(null, { status: 503 });
@@ -127,8 +133,13 @@ export async function codeChannelHandoffs(
   };
   const { authorization } = wireAuthorization(deps);
   const sessions = handoffSessions(w.db, { authorization });
+  const place = {
+    observe: async () => {
+      await slack.heard();
+    },
+  };
   /** The api's pass over the handoffs. */
-  const apiPass = () => passOf(w.db, sessions).runOnce();
+  const apiPass = () => passOf(w.db, sessions, [], place).runOnce();
 
   let sent = 0;
   /** One pass of the Slack role over the outbox; what it posted, in order. */
@@ -354,6 +365,16 @@ export async function codeChannelHandoffs(
           .then(apiPass),
       ),
 
+    /** What the session's running turn reads of what it handed on. */
+    reads: (sessionId: SessionId, id?: HandoffId) =>
+      callTool(
+        w.db,
+        { sessions, place },
+        sessionId,
+        READ_HANDOFFS_TOOL,
+        id === undefined ? {} : { handoff_id: id },
+      ).then(({ text }) => text),
+
     apiPass,
 
     /** The Slack role's pass over the code channels, a while later. */
@@ -364,6 +385,7 @@ export async function codeChannelHandoffs(
       await slackCodeChannelStep(
         {
           ...deps,
+          secretKey: w.secretKey,
           outbox: schema.createPostgresSlackOutboxStore(w.db),
           botToken: async () => randomUUID(),
           consoleOrigin: CONSOLE,

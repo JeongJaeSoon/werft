@@ -201,6 +201,31 @@ describe("the activity tab's record", () => {
     expect(rows[1]?.under.startsWith("배포 지기 · ")).toBe(true);
   });
 
+  test("files of an answer that did not reach Slack have a line of their own", () => {
+    const { rows } = record({
+      turns: [
+        turn("1", "2026-12-19T01:00:00.000Z", {
+          unsent_files: [{ path: "out/a.csv", reason: "unchecked" }],
+        }),
+      ],
+      events: [
+        frame("e1", "2026-12-19T01:01:00.000Z", {
+          event: "assistant",
+          data: { type: "assistant", text: "만들었습니다" },
+        }),
+        frame("e2", "2026-12-19T01:02:00.000Z", {
+          event: "result",
+          data: { type: "result" },
+        }),
+      ],
+    });
+    expect(rows.map((row) => row.what)).toEqual([
+      "Slack에 올리지 못한 파일",
+      "답함",
+      "세션 시작",
+    ]);
+  });
+
   test("a run of tool calls counts its calls, one or many", () => {
     const one = record({
       events: [toolUse("t1", "2026-12-19T01:01:00.000Z", "c1")],
