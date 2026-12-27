@@ -75,7 +75,6 @@ const CATALOG = {
 } satisfies SessionCatalog;
 const ROW: AgentGitHubSettingsRow = {
   repositories: ["web"],
-  pushApproval: false,
   features: { ...GITHUB_FEATURES_NONE },
   actionsAllow: [],
   startRepositoryId: null,

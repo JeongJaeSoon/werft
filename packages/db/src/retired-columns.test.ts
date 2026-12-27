@@ -4,7 +4,9 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { getTableName } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { agentReleaseColumns } from "./agents/live-columns.ts";
+import { agentGitHubSettingsColumns } from "./github/live-columns.ts";
 import {
+  agentGitHubSettings,
   agentReleases,
   providerConnections,
   providerUsage,
@@ -27,6 +29,7 @@ afterAll(async () => {
 });
 
 test.each([
+  [agentGitHubSettings, agentGitHubSettingsColumns, ["push_approval"]],
   [agentReleases, agentReleaseColumns, ["note"]],
   [providerConnections, providerConnectionColumns, ["auto_mode"]],
   [providerUsage, providerUsageColumns, ["first_header_ms"]],

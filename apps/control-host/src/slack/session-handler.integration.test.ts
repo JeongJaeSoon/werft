@@ -2317,7 +2317,6 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
       agentId: fixture.agentId,
       workspaceId: fixture.workspaceId,
       repositories: [],
-      pushApproval: true,
       features: { unreadable: true } as never,
       actionsAllow: [],
     });
