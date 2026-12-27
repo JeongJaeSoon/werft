@@ -418,13 +418,18 @@ type GitHubMcpToolDefinition = {
  */
 export const GITHUB_MCP_TOOLS = {
   open_pull_request: {
-    arguments: openPullRequestRequestSchema,
+    arguments: openPullRequestRequestSchema.safeExtend({
+      wait_for_review: z.boolean().optional().meta({
+        description:
+          "False only when the person said not to wait for its reviews.",
+      }),
+    }),
     output: actionResultSchema(openPullRequestResponseSchema),
     feature: null,
     actionClass: "pull_request.write",
     writesAtOnce: true,
     description:
-      "Open a pull request from a branch this session pushed with `git push`, or return the one already open for that branch (`created` false, its content unchanged). `head` is the branch, by its short name, and `repository_id` the repository, by the id `list_repositories` gives; without it, the session's own. It opens only while GitHub holds the branch at a commit this session pushed to it: a branch this session has not pushed is refused with `not_pushed`, and one that has moved to another commit since with `head_moved`. `base` is the branch to merge into, given only when the person said which one. Without it the pull request goes into the branch registered for the repository, or stays on the one it is open into. A `base` the repository does not have is refused with `base_not_found`, and one other than the branch an open pull request is into with `base_differs`, its `number`, `url` and `base` in `details`; neither opens or changes a pull request. Content fields: `title`; `summary` (what changed and why, a few sentences); `changes` (one change per item); `rationale` (the reason for the change); `testing` (how it was checked); `notes` (what a reviewer needs to know); `related` (issues: `number`, optional `repository_id`, `closes` to close it on merge). `body` is the whole body as one text and cannot be combined with the fields above.",
+      "Open a pull request from a branch this session pushed with `git push`, or return the one already open for that branch (`created` false, its content unchanged). `head` is the branch, by its short name, and `repository_id` the repository, by the id `list_repositories` gives; without it, the session's own. It opens only while GitHub holds the branch at a commit this session pushed to it: a branch this session has not pushed is refused with `not_pushed`, and one that has moved to another commit since with `head_moved`. `base` is the branch to merge into, given only when the person said which one. Without it the pull request goes into the branch registered for the repository, or stays on the one it is open into. A `base` the repository does not have is refused with `base_not_found`, and one other than the branch an open pull request is into with `base_differs`, its `number`, `url` and `base` in `details`; neither opens or changes a pull request. Content fields: `title`; `summary` (what changed and why, a few sentences); `changes` (one change per item); `rationale` (the reason for the change); `testing` (how it was checked); `notes` (what a reviewer needs to know); `related` (issues: `number`, optional `repository_id`, `closes` to close it on merge). `body` is the whole body as one text and cannot be combined with the fields above. Where it can, Werft then goes on with each review of the pull request it opened, in this session, and tells the people in a line of its own that it does: the answer to them does not say so. With `wait_for_review` false it does not.",
     refusals: [
       ...PULL_REQUEST_REFUSALS,
       ...TEXT_REFUSALS,
@@ -453,13 +458,13 @@ export const GITHUB_MCP_TOOLS = {
     refusalOverrides: { forge_failed: actionRefusalSpec("github") },
   },
   comment_pull_request: {
-    arguments: commentPullRequestRequestSchema.extend(pullRequestNumber),
+    arguments: commentPullRequestRequestSchema.safeExtend(pullRequestNumber),
     output: actionResultSchema(commentPullRequestResponseSchema),
     feature: null,
     actionClass: "pull_request.write",
     writesAtOnce: true,
     description:
-      "Comment on a pull request this session opened or took over. `number` is the pull request's, and `repository_id` its repository; without it, the session's own. Every call posts a new comment; with `marker`, the comment this session posted with the same `marker` is edited instead.",
+      "Comment on a pull request this session opened or took over. `number` is the pull request's, and `repository_id` its repository; without it, the session's own. Every call posts a new comment; with `marker`, the comment this session posted with the same `marker` is edited instead. With `in_reply_to`, the id of a review's comment on a line, it answers in that comment's thread; of a comment that is itself an answer, the id is its `in_reply_to_id`.",
     refusals: [...PULL_REQUEST_REFUSALS, ...TEXT_REFUSALS, "no_pull_request"],
   },
   close_other_pull_request: {

@@ -119,6 +119,7 @@ function server(
         receipt_id: RECEIPT,
       }),
     },
+    followReviews: async () => {},
     githubWork: {
       dispatch: answer({
         receipt_id: RECEIPT,

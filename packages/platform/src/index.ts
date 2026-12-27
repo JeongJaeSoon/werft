@@ -276,6 +276,7 @@ export * from "./waits/ports/session-restart-store.ts";
 export * from "./waits/ports/wait-arm-store.ts";
 export * from "./waits/ports/wait-author-store.ts";
 export * from "./waits/ports/wait-list-store.ts";
+export * from "./waits/follow-reviews.ts";
 export * from "./waits/session-restarts.ts";
 export * from "./waits/wait-end.ts";
 export * from "./waits/wait-github-read.ts";

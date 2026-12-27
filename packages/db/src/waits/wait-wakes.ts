@@ -96,6 +96,7 @@ import {
   dropOpenEvent,
   isSessionWait,
   isTopicWait,
+  isUnasked,
   moveWait,
   recordOf,
   type SessionWait,
@@ -332,7 +333,7 @@ async function expiredNotice(
  * is told by its last turn's reply, one whose push was cancelled by the line
  * the push has of its own, and one whose session closed, that rests on a
  * deleted post or in a channel the agent is out of, or whose end date passed
- * while an emergency stop held it, by no one.
+ * while an emergency stop held it or no person had asked for it, by no one.
  */
 export async function endWait(
   tx: Database,
@@ -343,7 +344,11 @@ export async function endWait(
 ): Promise<void> {
   await moveWait(tx, wait.workspaceId, wait.id, { to: "ended", reason, now });
   if (reason === "expired" && !heldByStop(wait)) {
-    await tellStopped(tx, wait, await expiredNotice(tx, wait), parts, now);
+    const notice = await expiredNotice(tx, wait);
+    // No person asked for it and nothing was left undone: its line says so.
+    const quiet =
+      isUnasked(wait) && notice.is === "expired" && notice.while === "waiting";
+    if (!quiet) await tellStopped(tx, wait, notice, parts, now);
   }
   if (
     reason === "asker_gone" ||
@@ -492,13 +497,15 @@ export function createPostgresWaitReadStore(
   /** What to read of the wait now, or null when it went no further. */
   async function lookOf(
     due: Leased,
-    { target, baseline }: SessionWait,
+    wait: SessionWait,
   ): Promise<DueWait["look"] | null> {
+    const { target, baseline } = wait;
     const { kind, repositoryId } = target;
     const readAt = (subject: WaitSubject) => ({
       at: "github" as const,
       target: { kind, repositoryId, ...subject },
       baseline,
+      unasked: isUnasked(wait),
     });
     const readOf = (pullRequestNumber: number) => readAt({ pullRequestNumber });
     if (target.commitSha) return readAt({ commitSha: target.commitSha });
@@ -570,6 +577,7 @@ export function createPostgresWaitReadStore(
           at: "github",
           target: { kind, repositoryId, pullRequestNumber },
           baseline: wait.baseline,
+          unasked: false,
         },
       };
     }
@@ -649,6 +657,11 @@ export function createPostgresWaitReadStore(
         }
         if (reading.kind === "refused") {
           return endWait(tx, wait, "repository_gone", parts, now);
+        }
+        if (reading.kind === "over") {
+          const { workspaceId, id } = wait;
+          await dropOpenEvent(tx, workspaceId, id, "target_ended", now);
+          return endWait(tx, wait, "done", parts, now);
         }
         const events = createPostgresInboundEventStore(tx);
         const { open, ended } = await events.ofWait(wait.workspaceId, wait.id);
@@ -845,7 +858,12 @@ async function queueWokenTurn(
     requesterAuth,
   };
   const message = waitTurnInput(
-    { ...wait.target, note: wait.note, createdAt: wait.createdAt },
+    {
+      ...wait.target,
+      note: wait.note,
+      unasked: isUnasked(wait),
+      createdAt: wait.createdAt,
+    },
     event,
   );
   const [last] = await tx
@@ -1017,8 +1035,19 @@ async function afterWokenTurn(
     case "completed":
     case "failed": {
       if (turn.cause === null) {
-        await endWait(tx, wait, "done", parts, now);
-        return "ended";
+        if (!wait.followsReviews) {
+          await endWait(tx, wait, "done", parts, now);
+          return "ended";
+        }
+        // The next review, read now: one may have come while this one was
+        // dealt with.
+        await moveWait(tx, wait.workspaceId, wait.id, {
+          to: "waiting",
+          nextCheckAt: now,
+          dealtWith: true,
+          failureShapes: nextFailureShapes(shapes, { kind: "turn_done" }),
+        });
+        return "waiting";
       }
       const refusal = refusalOf(turn);
       if (refusal !== null) {
@@ -1428,10 +1457,16 @@ export async function shortWaitUntil(
 
 /**
  * Whether session `s` has a wait open: its work goes on once the wait does,
- * so a merged pull request does not close it before.
+ * so a merged pull request does not close it before. One no person asked for
+ * counts only while its turn is at work, or `unaskedToo`.
  */
-export const sessionHasOpenWait = (session: "s"): SQL<boolean> =>
+export const sessionHasOpenWait = (
+  session: "s",
+  unaskedToo = false,
+): SQL<boolean> =>
   sql<boolean>`EXISTS (
     SELECT 1 FROM agent_waits w
     WHERE w.session_id = ${sql.raw(session)}.id AND w.state <> 'ended'
+      AND (${unaskedToo} OR w.state = 'waking'
+        OR NOT (w.follows_reviews AND w.note IS NULL))
       AND w.expires_at > now())`;

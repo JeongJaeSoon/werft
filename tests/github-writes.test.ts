@@ -160,6 +160,7 @@ const FORGE: Record<keyof GitHubApi, "read" | "write"> = {
   isAncestor: "read",
   getPullRequest: "read",
   listPullRequestReviews: "read",
+  reviewHasComments: "read",
   getRepositoryPermission: "read",
   itemState: "read",
   lastChangedItem: "read",
@@ -179,6 +180,7 @@ const FORGE: Record<keyof GitHubApi, "read" | "write"> = {
   updatePullRequest: "write",
   mergePullRequest: "write",
   upsertComment: "write",
+  replyToReviewComment: "write",
   dispatchWorkflow: "write",
   rerunWorkflow: "write",
   submitReview: "write",
@@ -438,6 +440,7 @@ describe("what a caller writes to GitHub", () => {
       [`${ACTION}/change-request/pull-request-service.ts`]: [
         "createPullRequest",
         "mergePullRequest",
+        "replyToReviewComment",
         "updatePullRequest",
         "upsertComment",
       ],

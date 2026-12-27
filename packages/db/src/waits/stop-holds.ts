@@ -15,7 +15,11 @@ import {
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { wokenTurnCause } from "./held-cause.ts";
-import type { SessionWait, TopicWait } from "./wait-store.ts";
+import {
+  reviewDealtWith,
+  type SessionWait,
+  type TopicWait,
+} from "./wait-store.ts";
 
 // The waits an emergency stop holds. Turning on again what was stopped lifts
 // none of them: each goes on once a person who may have the agent work there
@@ -77,6 +81,12 @@ export async function holdWaitsOfStop<T>(
   await tx.execute(sql`
     UPDATE agent_waits w SET ${HOLD_FOR_STOP}
     WHERE ${open} AND NOT ${wokenTurnDone}`);
+  // One that follows reviews is not over with the one it dealt with.
+  await tx.execute(sql`
+    UPDATE agent_waits SET ${HOLD_FOR_STOP}, note = NULL,
+      baseline = ${reviewDealtWith}
+    WHERE id IN (SELECT w.id FROM agent_waits w
+      WHERE ${open} AND w.follows_reviews AND ${wokenTurnDone})`);
   return ended;
 }
 

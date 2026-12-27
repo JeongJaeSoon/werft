@@ -44,7 +44,8 @@ export type ConversationWaitArm =
         | "tool_not_allowed"
         | "audience_unconfirmed"
         | "cancelled_by_person"
-        | "past_end";
+        | "past_end"
+        | "task_follows_reviews";
     }
   // The turn ended, or the lease is no longer the holder's.
   | { outcome: "unknown_turn" | "not_holder" };

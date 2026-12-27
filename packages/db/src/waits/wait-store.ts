@@ -61,6 +61,8 @@ export type WaitRecord = {
   target: WaitTarget;
   baseline: Record<string, number>;
   note: string | null;
+  /** Armed by the server on a pull request its session opened. */
+  followsReviews: boolean;
   state: WaitState;
   askedBy: WaitAsker;
   toldAt: Date | null;
@@ -97,6 +99,11 @@ export const isSessionWait = (wait: WaitRecord): wait is SessionWait =>
 export const isTopicWait = (wait: WaitRecord): wait is TopicWait =>
   "topicId" in wait.place;
 
+/** Whether no person asked for what the wait waits for now. */
+export const isUnasked = (
+  wait: Pick<WaitRecord, "followsReviews" | "note">,
+): boolean => wait.followsReviews && wait.note === null;
+
 /** The baseline of a wait for a reply: posts after `at` count. */
 export const repliesSince = (at: Date) => ({ since: at.getTime() });
 
@@ -126,6 +133,7 @@ export type WaitRow = {
   slack_thread_key: string | null;
   baseline: Record<string, number>;
   note: string | null;
+  follows_reviews: boolean;
   state: WaitState;
   asked_by_kind: WaitAsker["kind"];
   asked_by_id: string;
@@ -201,6 +209,7 @@ export function recordOf(row: WaitRow): WaitRecord {
     target: targetOf(row),
     baseline: row.baseline,
     note: row.note,
+    followsReviews: row.follows_reviews,
     state: row.state,
     askedBy: { kind: row.asked_by_kind, id: row.asked_by_id },
     toldAt: atOrNull(row.told_at),
@@ -234,6 +243,8 @@ export type WaitArmInput = {
   target: WaitTarget;
   baseline: Record<string, number>;
   note: string | null;
+  /** What a new row starts with; one armed again keeps its own. */
+  followsReviews?: boolean;
   askedBy: WaitAsker;
   /** The end date as armed; see `expiresAtOnArm` for what it is. */
   expiresAt: Date;
@@ -249,6 +260,20 @@ export type WaitArmInput = {
   /** Given by a person arming again a wait a restart ended. */
   rearmed?: { from: WaitId; askerRoot: PushRoot };
 };
+
+/**
+ * The review the row's wait woke a turn for last, as the baseline the next
+ * one is told from. By when it came where its event does not say when it was
+ * submitted, as the version before this one wrote it.
+ */
+export const reviewDealtWith = sql`coalesce((
+  SELECT jsonb_build_object('review_id', (e.facts ->> 'review_id')::float8,
+    'submitted_at', coalesce((e.facts ->> 'submitted_at')::float8,
+      floor(extract(epoch FROM e.received_at) * 1000)))
+  FROM inbound_events e
+  WHERE e.target_id = agent_waits.id AND e.state = 'delivered'
+    AND e.facts ->> 'review_id' IS NOT NULL
+  ORDER BY e.settled_at DESC LIMIT 1), agent_waits.baseline)`;
 
 /**
  * A wait that waits again is under no emergency stop's hold, and does not say
@@ -294,7 +319,7 @@ export async function armWait(
       INSERT INTO agent_waits (id, workspace_id, agent_id, session_id,
         armed_turn_sequence, topic_id, armed_turn_id, source_ts, target_kind, repository_id,
         pull_request_number, commit_sha, push_intent_id, push_branch, slack_thread_key,
-        baseline, note, state,
+        baseline, note, follows_reviews, state,
         asked_by_kind, asked_by_id, failure_shapes, expires_at, next_check_at,
         created_at, rearmed_from, asker_root)
       VALUES (${input.id}::uuid, ${input.workspaceId}::uuid,
@@ -304,7 +329,7 @@ export async function armWait(
         ${number}::integer, ${pullRequest?.commitSha ?? null},
         ${pullRequest?.push?.intentId ?? null}::uuid,
         ${pullRequest?.push?.branch ?? null}, ${thread},
-        ${JSON.stringify(input.baseline)}::jsonb, ${input.note}, 'waiting',
+        ${JSON.stringify(input.baseline)}::jsonb, ${input.note}, ${input.followsReviews ?? false}, 'waiting',
         ${input.askedBy.kind}, ${input.askedBy.id},
         ${textArrayLiteral(input.failureShapes ?? [])}, ${timestamp(input.expiresAt)},
         ${timestampOrNull(input.nextCheckAt)}, ${timestamp(input.now)},
@@ -318,7 +343,9 @@ export async function armWait(
         commit_sha = EXCLUDED.commit_sha,
         push_intent_id = EXCLUDED.push_intent_id,
         push_branch = EXCLUDED.push_branch,
-        baseline = EXCLUDED.baseline,
+        -- A review one that follows them has yet to go on with is still to come.
+        baseline = CASE WHEN agent_waits.follows_reviews AND agent_waits.state <> 'waking'
+          THEN agent_waits.baseline ELSE EXCLUDED.baseline END,
         note = EXCLUDED.note,
         state = 'waiting', ${LEAVES_STOP},
         asked_by_kind = CASE WHEN ${input.byWokenTurn} THEN agent_waits.asked_by_kind ELSE EXCLUDED.asked_by_kind END,
@@ -374,7 +401,12 @@ export async function listOpenWaitsOfPlace(
  */
 export type WaitMove = { failureShapes?: readonly string[] } & (
   | { to: "waking"; now: Date }
-  | { to: "waiting"; nextCheckAt: Date | null }
+  | {
+      to: "waiting";
+      nextCheckAt: Date | null;
+      /** Its woken turn dealt with a review, and it goes on with the next. */
+      dealtWith?: true;
+    }
   | {
       to: "held";
       reason: WaitHeldReason;
@@ -392,7 +424,13 @@ function moveColumns(move: WaitMove): SQL {
         author_check_at = NULL, author_checks = 0`;
     case "waiting":
       return sql`state = 'waiting', ${LEAVES_STOP},
-        next_check_at = ${timestampOrNull(move.nextCheckAt)}`;
+        next_check_at = ${timestampOrNull(move.nextCheckAt)}
+        ${
+          // What a person asked of that review is done with it.
+          move.dealtWith
+            ? sql`, note = NULL, baseline = ${reviewDealtWith}`
+            : sql``
+        }`;
     case "held":
       return sql`state = 'held', held_reason = ${move.reason},
         held_at = ${timestamp(move.now)},

@@ -10449,6 +10449,8 @@ export interface components {
             body: string;
             /** @description The comment the session posted with the same marker is edited, and no second one posted. Left out, every call posts a comment of its own. */
             marker?: string;
+            /** @description The id of a review's comment on a line: the comment is posted as an answer in its thread. Not with `marker`. */
+            in_reply_to?: number;
         };
         DispatchWorkflowRequest: {
             workflow: string;

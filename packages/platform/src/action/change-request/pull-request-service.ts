@@ -39,6 +39,7 @@ import type {
   PullRequestReadable,
   PullRequestWritable,
   RepositoryReadable,
+  ReviewCommentRepliable,
 } from "../ports/capabilities.ts";
 import {
   ForgeCredentialError,
@@ -143,6 +144,7 @@ type PullRequestForge = PullRequestReadable &
   PullRequestWritable &
   PullRequestMergeable &
   Commentable &
+  ReviewCommentRepliable &
   RepositoryReadable;
 
 type Fields = Partial<PullRequestReceiptResult>;
@@ -1048,15 +1050,15 @@ export function createPullRequestService(
       let comment: { id: number; url: string; created: boolean };
       await call.recheck();
       try {
-        comment = await forge.upsertComment(
-          number,
-          hidden,
-          cleanBody(
-            stripEngineSignatures(body.body),
-            forge.maxBodyLength - (hidden === null ? 0 : hidden.length + 2),
-            redact,
-          ),
+        const text = cleanBody(
+          stripEngineSignatures(body.body),
+          forge.maxBodyLength - (hidden === null ? 0 : hidden.length + 2),
+          redact,
         );
+        comment =
+          body.in_reply_to === undefined
+            ? await forge.upsertComment(number, hidden, text)
+            : await forge.replyToReviewComment(number, body.in_reply_to, text);
       } catch (error) {
         if (error instanceof GitHubGateError) {
           return await refusedByGate(error, call.refuse);

@@ -181,6 +181,8 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     },
     listPullRequestFiles: unused,
     listPullRequestReviews: unused,
+    reviewHasComments: unused,
+    replyToReviewComment: unused,
     getRepositoryPermission: unused,
     listWorkflowRunJobs: unused,
     readJobLog: unused,
@@ -307,6 +309,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
           return answer("merge", actor, sessionId, await readBody(), number);
         },
       },
+      followReviews: async () => {},
       githubWork: createGitHubWorkService({
         authorization,
         gate,

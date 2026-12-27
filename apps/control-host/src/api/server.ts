@@ -65,6 +65,7 @@ import {
   createPostgresTaskCloses,
   createPostgresTimelineStore,
   createPostgresTurnInterrupts,
+  createPostgresWaitArmStore,
   createPostgresWebFetchPreflightSetting,
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
@@ -111,6 +112,7 @@ import {
   createCatalogRegistry,
   createConversationRuntimeTurns,
   createExtensionBundleService,
+  createFollowReviews,
   createGitHubAppService,
   createGitHubMcpServer,
   createGitHubPackagesService,
@@ -1509,6 +1511,10 @@ const repositoryAttachments = createRepositoryAttachmentService({
   context: githubGateStore,
   catalog,
 });
+const followReviews = createFollowReviews({
+  store: createPostgresWaitArmStore(db),
+  logger,
+});
 const githubMcp = createGitHubMcpServer({
   store: githubMcpStore,
   authorization,
@@ -1517,6 +1523,7 @@ const githubMcp = createGitHubMcpServer({
     pullRequests: pullRequestsFor(bound),
     githubWork: githubWorkFor(bound),
     attachments: repositoryAttachments,
+    followReviews,
   }),
 });
 const pushes = wirePushes({

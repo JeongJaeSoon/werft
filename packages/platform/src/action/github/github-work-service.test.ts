@@ -129,6 +129,12 @@ function harness(
     listPullRequestReviews: async () => {
       throw new Error("not used");
     },
+    reviewHasComments: async () => {
+      throw new Error("not used");
+    },
+    replyToReviewComment: async () => {
+      throw new Error("not used");
+    },
     getRepositoryPermission: async () => {
       throw new Error("not used");
     },

@@ -42,12 +42,22 @@ export const GITHUB_TOOL_HANDLERS: ToolHandlers = {
     });
   },
 
-  open_pull_request: async ({ services, actor, sessionId }, body) =>
-    done(
-      await services.pullRequests.open(actor, sessionId, {
-        readBody: async () => body,
-      }),
-    ),
+  open_pull_request: async (
+    { services, actor, sessionId, attemptId },
+    { wait_for_review = true, ...body },
+  ) => {
+    const opened = await services.pullRequests.open(actor, sessionId, {
+      readBody: async () => body,
+    });
+    if (opened.created && wait_for_review) {
+      const { repository_id, number } = opened.pull_request;
+      await services.followReviews(
+        { sessionId, attemptId },
+        { repositoryId: repository_id, pullRequestNumber: number },
+      );
+    }
+    return done(opened);
+  },
 
   update_pull_request: async (
     { services, actor, sessionId },

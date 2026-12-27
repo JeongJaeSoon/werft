@@ -171,6 +171,7 @@ const unusedServices = {
     review: unused,
   },
   attachments: { list: unused, attach: unused },
+  followReviews: async () => {},
 };
 
 let client: PGlite;

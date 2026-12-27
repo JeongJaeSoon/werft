@@ -491,6 +491,16 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
         created: !known,
       };
     },
+    replyToReviewComment: async (number, commentId, body) => {
+      world.calls.push(`reply ${number} ${commentId}`);
+      fail("comment");
+      world.comments.push({ marker: null, body });
+      return {
+        id: 98,
+        url: `https://github.com/acme/app/pull/${number}#discussion_r98`,
+        created: true,
+      };
+    },
     dispatchWorkflow: unused,
     itemState: unused,
     lastChangedItem: unused,
@@ -506,6 +516,7 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
     submitReview: unused,
     listPullRequestFileStatuses: unused,
     listPullRequestReviews: unused,
+    reviewHasComments: unused,
     getRepositoryPermission: unused,
     listWorkflowRunJobs: unused,
     readJobLog: unused,

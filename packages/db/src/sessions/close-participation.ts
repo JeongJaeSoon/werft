@@ -27,9 +27,10 @@ export type SessionCloseParticipation = {
   keepsUnansweredInput(session: "s"): SQL;
   /**
    * Whether the session waits for something outside to carry on (boolean),
-   * which its pull requests then do not close it before.
+   * which its pull requests then do not close it before. One no person asked
+   * for counts only while it is at work, or `unaskedToo`.
    */
-  hasOpenWait(session: "s"): SQL;
+  hasOpenWait(session: "s", unaskedToo?: boolean): SQL;
   /** Whether the session was handed to no thread of its own (boolean). */
   notHandedOff(session: "s"): SQL;
   /** When it was handed to its first thread of its own (null for never). */

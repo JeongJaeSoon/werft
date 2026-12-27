@@ -65,6 +65,8 @@ export type GitHubPullRequestReview = {
   /** GitHub's word for it: `APPROVED`, `CHANGES_REQUESTED`, `COMMENTED`, `DISMISSED`. */
   state: string;
   submittedAt: Date;
+  /** Whether it says anything as a whole, apart from its comments on lines. */
+  hasBody: boolean;
 };
 
 /** What a person may do in a repository, by every way they were given it. */
@@ -233,6 +235,8 @@ export interface GitHubApi {
     number: number,
     page: number,
   ): Promise<{ reviews: GitHubPullRequestReview[]; more: boolean }>;
+  /** Whether a review comments on any line. One request, as above. */
+  reviewHasComments(number: number, reviewId: number): Promise<boolean>;
   /**
    * The highest permission `login` has in the repository. GitHub names the
    * maintain role `write` and the triage role `read`. One request, as above.
@@ -269,6 +273,12 @@ export interface GitHubApi {
   upsertComment(
     number: number,
     marker: string | null,
+    body: string,
+  ): Promise<ForgeComment>;
+  /** Answers a review's comment on a line, in that comment's own thread. */
+  replyToReviewComment(
+    number: number,
+    commentId: number,
     body: string,
   ): Promise<ForgeComment>;
   /**

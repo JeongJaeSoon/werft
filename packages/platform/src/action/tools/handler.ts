@@ -23,6 +23,11 @@ export type GitHubMcpServices = {
     "dispatch" | "hasBranch" | "rerun" | "review"
   >;
   attachments: Pick<RepositoryAttachmentService, "list" | "attach">;
+  /** Has the session go on with the reviews of a pull request it opened. */
+  followReviews: (
+    call: { sessionId: string; attemptId: string },
+    pullRequest: { repositoryId: string; pullRequestNumber: number },
+  ) => Promise<void>;
 };
 
 /** What a handler needs of one call; nothing in it is chosen by the model. */

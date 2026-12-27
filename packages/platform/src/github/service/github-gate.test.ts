@@ -133,6 +133,8 @@ function fakeApi(): GitHubApi {
     },
     listPullRequestFiles: unused,
     listPullRequestReviews: unused,
+    reviewHasComments: unused,
+    replyToReviewComment: unused,
     getRepositoryPermission: unused,
     listWorkflowRunJobs: unused,
     readJobLog: unused,

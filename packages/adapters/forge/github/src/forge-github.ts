@@ -658,6 +658,23 @@ export function createGitHubConnection(
             }),
         );
       },
+      async replyToReviewComment(number, commentId, body) {
+        return await call("pull request review reply", async () => {
+          const { data } = await write(
+            "POST /repos/{owner}/{repo}/pulls/{pull_number}/comments/{comment_id}/replies",
+            {
+              ...target,
+              pull_number: number,
+              comment_id: commentId,
+              body,
+              headers,
+              // As above: a blind retry would post it twice.
+              request: { retries: 0 },
+            },
+          );
+          return { id: Number(data.id), url: data.html_url, created: true };
+        });
+      },
       async dispatchWorkflow(input) {
         const { status, data } = await sentBefore(
           input.sendBefore,

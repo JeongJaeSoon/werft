@@ -18,6 +18,8 @@ const REQUESTS = {
     "mergePullRequest",
   "POST /repos/{owner}/{repo}/issues/{issue_number}/comments": "upsertComment",
   "PATCH /repos/{owner}/{repo}/issues/comments/{comment_id}": "upsertComment",
+  "POST /repos/{owner}/{repo}/pulls/{pull_number}/comments/{comment_id}/replies":
+    "replyToReviewComment",
   "POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches":
     "dispatchWorkflow",
   "POST /repos/{owner}/{repo}/actions/runs/{run_id}/rerun": "rerunWorkflow",
@@ -51,6 +53,7 @@ const METHODS: Record<
   listPullRequestFileStatuses: "read",
   listPullRequestFiles: "read",
   listPullRequestReviews: "read",
+  reviewHasComments: "read",
   getRepositoryPermission: "read",
   getWorkflowRun: "read",
   listWorkflowRunJobs: "read",
@@ -87,6 +90,7 @@ const METHODS: Record<
     (api) => api.upsertComment(7, "<!-- first -->", "text"),
     (api) => api.upsertComment(7, "<!-- marked -->", "text"),
   ],
+  replyToReviewComment: [(api) => api.replyToReviewComment(7, 5, "text")],
   dispatchWorkflow: [
     (api) =>
       api.dispatchWorkflow({
