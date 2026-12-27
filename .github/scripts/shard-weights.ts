@@ -6,14 +6,16 @@
 // runs (default: the last --limit successful main push runs of ci.yml), takes
 // each test file's median time, and for every domain prints the fewest shards
 // whose slowest shard stays within --target seconds (default 300), as YAML for
-// .github/integration-domains.yml. A domain that cannot get under --max
+// .github/integration-domains.yml. A shard runs its files in the domain's
+// `processes` side by side: it takes as long as its longest file, or as their
+// sum over the processes if that is more. A domain that cannot get under --max
 // (default 360) with the shards it could use is reported on stderr and exits 1.
 // Files under WEIGHT_FLOOR seconds count as 1s, as integration-jobs.ts does.
 
 import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { shardFiles } from "./integration-jobs.ts";
+import { readJobs, shardFiles } from "./integration-jobs.ts";
 
 const WEIGHT_FLOOR = 15;
 
@@ -57,26 +59,28 @@ export function domainMedians(
   return result;
 }
 
-/** The slowest shard's seconds when `files` are dealt into `shards` by `weights`. */
+/** The slowest shard's seconds when its files are dealt by `weights`. */
 export function slowest(
   seconds: Map<string, number>,
   shards: number,
+  processes: number,
   weights: Record<string, number>,
 ): number {
   const owned = [...seconds.keys()].sort();
   let worst = 0;
   for (let shard = 1; shard <= shards; shard++) {
-    const sum = shardFiles(owned, shards, shard, weights).reduce(
-      (total, file) => total + (seconds.get(file) ?? 0),
-      0,
+    const times = shardFiles(owned, shards, shard, weights).map(
+      (file) => seconds.get(file)!,
     );
-    worst = Math.max(worst, sum);
+    const sum = times.reduce((a, b) => a + b, 0);
+    worst = Math.max(worst, sum / processes, ...times);
   }
   return worst;
 }
 
 export function plan(
   seconds: Map<string, number>,
+  processes: number,
   target: number,
   max: number,
 ): {
@@ -90,22 +94,27 @@ export function plan(
     if (s >= WEIGHT_FLOOR) weights[file] = Math.round(s);
   }
   const total = [...seconds.values()].reduce((a, b) => a + b, 0);
+  // No split makes a shard quicker than its longest file.
+  const goal = Math.max(target, ...seconds.values());
   let best = { shards: 1, worst: seconds.size === 0 ? 0 : Infinity };
   for (
-    let shards = Math.max(1, Math.min(seconds.size, Math.ceil(total / target)));
+    let shards = Math.max(
+      1,
+      Math.min(seconds.size, Math.ceil(total / processes / goal)),
+    );
     shards <= seconds.size;
     shards++
   ) {
-    const worst = slowest(seconds, shards, weights);
+    const worst = slowest(seconds, shards, processes, weights);
     best = { shards, worst };
-    if (worst <= target) break;
+    if (worst <= goal) break;
   }
   return { ...best, weights, ok: best.worst <= max };
 }
 
 export function yaml(domain: string, p: ReturnType<typeof plan>): string {
   const lines = [`${domain}:`, `  shards: ${p.shards}`];
-  if (p.shards > 1 && Object.keys(p.weights).length > 0) {
+  if (Object.keys(p.weights).length > 0) {
     lines.push("  weights:");
     for (const [file, s] of Object.entries(p.weights)) {
       lines.push(`    ${file}: ${s}`);
@@ -136,13 +145,14 @@ export function parseArgs(argv: string[]) {
 /** The report for every domain; `err` lists those that cannot get under max. */
 export function render(
   runs: Map<string, Map<string, number>[]>,
+  processes: Map<string, number>,
   target: number,
   max: number,
 ): { out: string[]; err: string[] } {
   const out: string[] = [];
   const err: string[] = [];
   for (const [domain, seconds] of [...domainMedians(runs)].sort()) {
-    const p = plan(seconds, target, max);
+    const p = plan(seconds, processes.get(domain)!, target, max);
     const total = [...seconds.values()].reduce((a, b) => a + b, 0);
     out.push(
       `# ${domain}: ${Math.round(total)}s of tests in ${seconds.size} files, ` +
@@ -224,7 +234,14 @@ function main(argv: string[]): number {
       runs.set(domain, [...(runs.get(domain) ?? []), report]);
     }
   }
-  const { out, err } = render(runs, target, max);
+  const declared = readJobs(
+    readFileSync(
+      join(import.meta.dir, "..", "integration-domains.yml"),
+      "utf8",
+    ),
+  );
+  const processes = new Map(declared.map((j) => [j.domain, j.processes]));
+  const { out, err } = render(runs, processes, target, max);
   for (const line of out) console.log(line);
   for (const line of err) console.error(line);
   return err.length > 0 ? 1 : 0;

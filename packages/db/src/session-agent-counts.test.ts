@@ -223,8 +223,12 @@ test("the agents a member may not see stand in one row, and no part of the answe
   }
 });
 
-test("the rows add up to the counts, for each reader and filter", async () => {
-  for (const userId of [member, colleague])
+test.each([
+  ["a member", () => member],
+  ["a colleague", () => colleague],
+])(
+  "the rows add up to the counts for %s, whatever the filter",
+  async (_, userId) => {
     for (const filter of [
       {},
       { status: "idle" },
@@ -233,7 +237,7 @@ test("the rows add up to the counts, for each reader and filter", async () => {
       // Naming a hidden agent finds none of its sessions.
       { agent_id: secrets[0]?.id },
     ] as CountSessionsQuery[]) {
-      const { agents = [], counts } = await count(userId, {
+      const { agents = [], counts } = await count(userId(), {
         ...filter,
         by: "agent",
       });
@@ -242,7 +246,7 @@ test("the rows add up to the counts, for each reader and filter", async () => {
           agents.reduce((sum, row) => sum + row.sessions[status], 0),
           `${JSON.stringify(filter)} ${status}`,
         ).toBe(counts[status]);
-      expect(await count(userId, filter)).toEqual({
+      expect(await count(userId(), filter)).toEqual({
         counts,
         total: Object.entries(counts).reduce(
           (sum, [status, n]) => sum + (status === "cut_off" ? 0 : n),
@@ -250,6 +254,10 @@ test("the rows add up to the counts, for each reader and filter", async () => {
         ),
       });
     }
+  },
+);
+
+test("naming a hidden agent gives no row", async () => {
   expect(
     (await count(member, { agent_id: secrets[0]?.id, by: "agent" })).agents,
   ).toEqual([]);

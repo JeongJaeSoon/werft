@@ -104,11 +104,5 @@ export async function appHarness() {
     return { api, history, services, container, left };
   }
 
-  // Testing Library's own `screen` is bound to the document that existed when
-  // it was first imported, which in a multi-file run is an earlier file's.
-  // These queries look the body up on every call instead.
-  const screen = new Proxy(testing.screen, {
-    get: (_target, key) => Reflect.get(testing.within(document.body), key),
-  });
-  return { ...testing, screen, renderAt };
+  return { ...testing, renderAt };
 }

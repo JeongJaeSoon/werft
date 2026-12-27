@@ -582,44 +582,48 @@ test("an agent's id and its name find its calls for one told of it", async () =>
   }
 });
 
-test("[보안] a session's title is told and looked through as the sessions list serves it, from the days added up and from the calls", async () => {
-  const source = { team_id: "T1", channel_id: "C1", ts: "1700000001.000001" };
-  const made = await session("lead", "Zebra stripes");
-  const given = await session("lead", "Yellow submarine");
-  for (const sessionId of [made, given]) {
-    await db.insert(turns).values({
-      sessionId,
-      sequence: 1,
-      message: "go",
-      status: "completed",
-      actorId: PEOPLE.lead,
-      sources: { direct: [source], inherited: [] },
-    });
-    for (const day of [0, 2, 3]) {
-      await call({ sessionId, endedAt: ago(day * DAY + HOUR) });
+test.each([
+  ["the calls", false],
+  ["the days added up", true],
+])(
+  "[보안] a session's title is told and looked through as the sessions list serves it, from %s",
+  async (_, added) => {
+    const source = { team_id: "T1", channel_id: "C1", ts: "1700000001.000001" };
+    const made = await session("lead", "Zebra stripes");
+    const given = await session("lead", "Yellow submarine");
+    for (const sessionId of [made, given]) {
+      await db.insert(turns).values({
+        sessionId,
+        sequence: 1,
+        message: "go",
+        status: "completed",
+        actorId: PEOPLE.lead,
+        sources: { direct: [source], inherited: [] },
+      });
+      for (const day of [0, 2, 3]) {
+        await call({ sessionId, endedAt: ago(day * DAY + HOUR) });
+      }
     }
-  }
-  await db
-    .update(sessions)
-    .set({ titleSource: "generated" })
-    .where(eq(sessions.id, made));
-  const [ofMade = ""] = (
-    await read("lead", `/find?number=${made}`, modelCallFindResponseSchema)
-  ).items.map(({ id }) => id);
-  // A lead's calls are read one by one, and an admin's month from its days.
-  const month = (who: Person, query: string) =>
-    keptBy(who, query, ["all"], ["30d"]);
-  const answers = async (who: Person) => ({
-    zebra: await month(who, "q=zebra"),
-    yellow: (await month(who, "q=yellow")).join(),
-    none: await month(who, "q=no-such-name"),
-    everywhere: [
-      ...(await month(who, "")),
-      await (await get(who, `/find?number=${made}`)).text(),
-      await (await get(who, `/${ofMade}`)).text(),
-    ].join(),
-  });
-  for (const added of [false, true]) {
+    await db
+      .update(sessions)
+      .set({ titleSource: "generated" })
+      .where(eq(sessions.id, made));
+    const [ofMade = ""] = (
+      await read("lead", `/find?number=${made}`, modelCallFindResponseSchema)
+    ).items.map(({ id }) => id);
+    // A lead's calls are read one by one, and an admin's month from its days.
+    const month = (who: Person, query: string) =>
+      keptBy(who, query, ["all"], ["30d"]);
+    const answers = async (who: Person) => ({
+      zebra: await month(who, "q=zebra"),
+      yellow: (await month(who, "q=yellow")).join(),
+      none: await month(who, "q=no-such-name"),
+      everywhere: [
+        ...(await month(who, "")),
+        await (await get(who, `/find?number=${made}`)).text(),
+        await (await get(who, `/${ofMade}`)).text(),
+      ].join(),
+    });
     if (added) await addUpModelCallDays(db, { budgetMs: 60_000 });
     for (const who of ["lead", "admin"] as const) {
       await db.delete(deletedSources);
@@ -642,11 +646,9 @@ test("[보안] a session's title is told and looked through as the sessions list
       expect(after.everywhere).toContain("Yellow");
       expect(after.everywhere).toContain(ofMade);
     }
-  }
-  expect((await db.select().from(modelCallAddedDays)).length).toBeGreaterThan(
-    0,
-  );
-});
+    expect((await db.select().from(modelCallAddedDays)).length > 0).toBe(added);
+  },
+);
 
 test("recording began, for everyone and whatever they pick, with the workspace's own first call", async () => {
   const since = async (who: Person, query = "scope=all&period=24h") =>
