@@ -315,13 +315,12 @@ export function createToolDispatcher(deps: {
     const unapproved = await callApproved(deps, {
       grant,
       tool,
-      args,
+      // An object: every tool's schema, which it just passed, is one.
+      args: (args ?? {}) as Record<string, unknown>,
       requestId,
     });
     if (unapproved !== null) {
-      return toolAnswer(
-        refused(refusalOf(tool, "forbidden", { reason_code: unapproved })),
-      );
+      return toolAnswer(refused(refusalOf(tool, "forbidden", unapproved)));
     }
     const actor = actorFor(state.ownerId, state.actor, requestId);
     const { sessionId } = grant;
