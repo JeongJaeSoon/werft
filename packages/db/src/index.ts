@@ -29,6 +29,7 @@ import { conversationTurnRuns } from "./conversations/handoff-turns.ts";
 import { createPostgresTopicHandoffWakes as createTopicHandoffWakesWith } from "./conversations/handoff-wakes.ts";
 import { rewrapInstallationMasterKeyWith } from "./conversations/master-key-rewrap.ts";
 import { conversationSessionSourceParticipation as sessionSources } from "./conversations/session-source-participation.ts";
+import { sortMemory } from "./conversations/sort-memory.ts";
 import {
   conversationIsDm,
   timelineReplies,
@@ -361,6 +362,7 @@ export * from "./memory/access-settings.ts";
 export * from "./memory/deletion-replay.ts";
 export * from "./memory/memory-store.ts";
 export * from "./memory/refusal-list.ts";
+export { createPostgresMemoryUnplacedStore } from "./memory/unplaced-files.ts";
 export * from "./migration-head.ts";
 export {
   type AppliedMigration,
@@ -907,6 +909,12 @@ export const createPostgresMemoryStore = (
   merge?: Parameters<typeof createMemoryStoreWith>[3],
 ) =>
   createMemoryStoreWith(db, slackSessionPlaceParticipation, deletions, merge);
+
+/** `sortMemory`, by the same Slack channels. */
+export const sortAgentMemory = (
+  db: Database,
+  slack: Parameters<typeof sortMemory>[2],
+) => sortMemory(db, slackSessionPlaceParticipation, slack);
 
 /** The Slack channels a session's answers land in, to ask Slack about. */
 export const createPostgresSessionPlaceChannels =

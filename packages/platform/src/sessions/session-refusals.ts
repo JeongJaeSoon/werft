@@ -10,6 +10,7 @@ import {
   callerLimitedMessage,
   EXECUTION_REVOKED,
   NOT_FOUND,
+  SESSION_VIEW_ONLY,
   SessionServiceError,
   WORKSPACE_RECLAIMING,
 } from "../access-control/index.ts";
@@ -272,6 +273,7 @@ export function sessionRefusals(
     emergency_stopped: sessionEmergencyStopped,
     source_deleted: sessionSourceDeleted,
     actor_inactive: ACTOR_INACTIVE,
+    view_only: SESSION_VIEW_ONLY,
     pin_required: () =>
       new SessionServiceError(
         "UNSUPPORTED_CAPABILITY",

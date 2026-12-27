@@ -2554,9 +2554,6 @@ export function createWorkerGateway(
                 : undefined;
               const contentMode = await deps.telemetry?.contentMode();
               const starts = await work.startCommands?.(fence.sessionId);
-              const told = result.input
-                ? await turnTold(deps, fence.sessionId, result.input.turnId)
-                : undefined;
               return {
                 ...(starts?.length ? { start_commands: [...starts] } : {}),
                 input: result.input
@@ -2576,14 +2573,13 @@ export function createWorkerGateway(
                       ...(contentMode === undefined
                         ? {}
                         : { content_mode: contentMode }),
-                      memory_access: result.input.memoryAccess,
                       ...(stallAfterSec === undefined
                         ? {}
                         : { stall_after_sec: stallAfterSec }),
                       // Sent to every worker: an older one drops it.
                       preface: result.input.preface,
                       refused_calls: result.input.refusedCalls,
-                      ...told,
+                      ...(await turnTold(deps, fence.sessionId, result.input)),
                     }
                   : null,
                 lease_expires_at: result.leaseExpiresAt.toISOString(),

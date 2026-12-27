@@ -41,6 +41,7 @@ export {
   requireSessionRead,
   unlessUnseen,
   wouldAllow,
+  wouldDecide,
 } from "./require-permitted.ts";
 export {
   ACTOR_INACTIVE,
@@ -53,6 +54,7 @@ export {
   PRIMARY_OWNER,
   reasonCodeOf,
   SECRET_STORE_OFF,
+  SESSION_VIEW_ONLY,
   SessionServiceError,
   TEAM_HOLDING,
   TEAM_NOT_ALLOWED,

@@ -66,6 +66,17 @@ flowchart TD
 
 일을 맡길 때 플랫폼이 세션에 쓰는 글에는 에이전트의 이름 대신 id 표지(`agentMark`)를 저장한다. 턴을 읽을 때 `agentsNamedIn`이 같은 판정으로 아는 사람에게만 지금 이름을 채우고, 엔진에 줄 때는 늘 채운다. 맡기는 도구의 호출과 결과는 엔진이 낸 그대로 저장되므로, 이벤트를 읽을 때 `withoutUnseenCalls`가 알려지지 않은 에이전트가 든 호출의 내용을 뺀다. 일이 시작하지 못했어도 같다.
 
+## 보기만 하는 사람
+
+세션을 보는 사람이 보기만 하는지는 저장소의 `shareAccess`(`session-share-store.ts`)가 답한다. `view`라고 답하면 `policy.ts`의 `decide`가 입력, 제어(중단 포함), 복구 결정, 이름 바꾸기를 `share_view_only`로 거절하고, 세션 상세의 `view_only`가 참이 된다. 거절하는 동작은 `action-rules.ts`의 `viewOnlyRefused`가 정한다. 지금 `view`라고 답하는 까닭은 하나다. 세션이 에이전트 기억의 담당 팀 폴더나 "나" 폴더를 한 번이라도 받았고, 보는 사람이 그 폴더를 읽을 수 없을 때다(`memory-folder-readers.ts`의 `sessionsOnlyViewedBy`, [기억의 폴더](permissions.md#기억의-폴더)).
+
+- 세션의 주인(시작한 사람, 사람이 없으면 시작한 키)도 같다. 말을 보낼 때마다, 그 세션의 리마인드와 지켜보는 일이 깨어날 때마다 다시 보므로, 폴더를 다시 볼 수 있게 되면 이어 간다. 주인은 보기만 되어도 자기 세션을 멈추고 끝낼 수 있다(`session_act`의 `interrupt`와 `stop`).
+- 읽기, 승인과 질문 카드는 그대로다. Slack 스레드는 채널의 규칙을 따른다.
+- 승인할 수 있는 사람이어도 이 세션에서 GitHub에 쓰지 못한다. push, PR, 리뷰, 워크플로가 모두 그렇다(`requireGitHubWrite`).
+- 어드민이 사유를 적고 하는 제어와 복구 결정은 된다. 사유로 열리지 않는 비공개 채널의 세션에서는 안 된다.
+
+보기만 되는 까닭을 더할 때는 `shareAccess`의 답에 더한다. 이 판정은 쓰기 전에 하므로, 값을 저장하는 쪽은 잠근 뒤의 재확인(`lockSessionWriter`, 메시지 받기, 이름 바꾸기)과 기다리거나 도는 입력의 판정(`submitterStands`)에도 같은 답을 넣는다. `/v1/sessions/{id}` 아래에 쓰는 길을 더하면 `private-channel-key-routes.test.ts`가 이 판정을 지나는지 본다.
+
 ## 경우별 답
 
 김도현이 시작한 대화를 다른 사람이 볼 때다. 이서연은 그 에이전트를 쓸 수 있는 동료다.

@@ -7,7 +7,6 @@ import {
   ENDED_ATTEMPT_STATES,
   MODEL_NOT_ALLOWED_EVENT_CODE,
   type ModelCutCause,
-  memoryAccessSchema,
   TURN_INPUT_WAIT_EXPIRED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
@@ -225,6 +224,7 @@ import {
 } from "./legacy-configs.ts";
 import { recordTurnStart } from "./look-around-interjection.ts";
 import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
+import { memoryColumns, memoryHandedTo } from "./memory-turns.ts";
 import { parkAndRedraw, parkSession } from "./park-and-redraw.ts";
 import { endExpiredWait, settleContinuationInputs } from "./parked-group.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
@@ -2111,7 +2111,12 @@ export function createPostgresWorkerUnitOfWork(
         });
         if (handoff === "lease_expired") return { outcome: handoff };
         if (handoff === "revoked") return none;
-        const { delivered, memoryAccess, preface } = handoff;
+        // Left queued: this worker goes, and the one started for the turn is
+        // handed its memory.
+        if (handoff === "other_memory") {
+          return { ...none, draining: true as const };
+        }
+        const { delivered, memory, preface } = handoff;
         let deliveryStartedAt = turn.deliveryStartedAt ?? now;
         if (!redelivery) {
           await recordCutOff(tx, turn.id, delivered.record);
@@ -2130,7 +2135,7 @@ export function createPostgresWorkerUnitOfWork(
               attemptId: fence.attemptId,
               startedAt: now,
               deliveryStartedAt: DB_NOW,
-              ...(memoryAccess === null ? {} : { memoryAccess }),
+              ...memoryColumns(memory),
             })
             .where(and(eq(turns.id, turn.id), eq(turns.status, "queued")))
             .returning({ at: turns.deliveryStartedAt });
@@ -2187,12 +2192,7 @@ export function createPostgresWorkerUnitOfWork(
             actorId: turn.actorId,
             traceContext: turn.traceContext,
             ...(redelivery ? {} : { queuedAt: turn.createdAt }),
-            // A turn an older API handed out was never judged: its place is
-            // not known, so the folder stays closed to it.
-            memoryAccess:
-              memoryAccess ??
-              memoryAccessSchema.nullable().parse(turn.memoryAccess) ??
-              "off",
+            ...(await memoryHandedTo(tx, turn, memory)),
             ...(preface === undefined ? {} : { preface }),
             refusedCalls: await standingRefusals(tx, turn),
           },

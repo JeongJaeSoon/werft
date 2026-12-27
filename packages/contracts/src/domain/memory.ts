@@ -2,15 +2,36 @@ import { z } from "zod";
 import { defineSettings } from "../shared/setting-definition.ts";
 
 /**
- * Only `agent` is written: one memory folder per agent. The other scopes stay
- * because the table's CHECK still names them.
+ * `folder` is a file of one of an agent's memory folders. `agent` is one from
+ * before an agent had several, which a release from then still reads: in a
+ * folder once where it was learned is known, else in none and read by no
+ * session. The other scopes stay because the table's CHECK still names them.
  */
 export const MEMORY_SCOPE_VALUES = [
   "session",
   "personal",
   "agent",
   "workspace",
+  "folder",
 ] as const;
+
+/**
+ * Whose memory a folder of an agent holds: everyone's in the workspace, its
+ * managing team's, one person's, a private channel's, or that of a channel
+ * people from outside are in. The same channel has both of the last two when
+ * people from outside came or went.
+ */
+export const MEMORY_FOLDER_KIND_VALUES = [
+  "everyone",
+  "team",
+  "person",
+  "channel",
+  "shared_channel",
+] as const;
+export type MemoryFolderKind = (typeof MEMORY_FOLDER_KIND_VALUES)[number];
+
+/** What a worker names a folder: a directory of the memory it lays out. */
+export const memoryFolderNameSchema = z.string().regex(/^[a-z]{1,32}$/);
 
 /**
  * An agent's files use `active`, `quarantined` and `deleted`; the CHECK

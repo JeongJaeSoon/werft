@@ -36,7 +36,7 @@ import {
   MEMORY_HARVEST_REFUSAL_REASON_VALUES,
   MEMORY_HARVEST_TURN_REFUSAL_VALUES,
   memoryAccessSchema,
-  memoryPathSchema,
+  memoryFolderNameSchema,
 } from "../domain/memory.ts";
 import { AGENT_DESCRIPTION_MAX_LENGTH } from "../shared/agent-card.ts";
 import { workspaceEnforceSchema } from "../shared/execution.ts";
@@ -69,6 +69,7 @@ import {
   imageRuntimeClaimSchema,
   restorableRuntimesSchema,
 } from "./image-runtime.ts";
+import { memoryFoldersMountSchema } from "./memory-files.ts";
 import { nextInputStops, unsavedTurnSchema } from "./next-input-stops.ts";
 import {
   cancelledRequestSchema,
@@ -109,6 +110,7 @@ export * from "./claim-git-identity.ts";
 export * from "./claim-session.ts";
 export * from "./image-packages.ts";
 export * from "./image-runtime.ts";
+export * from "./memory-files.ts";
 export * from "./pending-control.ts";
 export * from "./ready-left-out.ts";
 export * from "./repository-pins.ts";
@@ -719,6 +721,10 @@ export const nextInputResponseSchema = z.object({
       // an older API handed out, whose place nobody judged. Absent from a
       // control host that predates it; the worker then keeps the folder closed.
       memory_access: memoryAccessSchema.optional(),
+      // The one folder of `/memory-files`' `folders` a `read_write` turn
+      // writes: the worker opens no other. Absent for any other turn, and
+      // from a control host that predates it, whose folder is one whole.
+      memory_folder: memoryFolderNameSchema.optional(),
       // How long this turn may go with no model request and no tool output
       // before the worker ends it `turn_stalled`, read again every turn so a
       // saved change needs no new launch. Absent from a control host that
@@ -1141,18 +1147,8 @@ export const protectedCommitsResponseSchema = z
   })
   .strict();
 
-// One file of an agent's memory folder as an attempt mounts it: its path
-// under the folder, and the revision its body is.
-export const memoryFolderFileSchema = z.object({
-  path: memoryPathSchema,
-  revision: z.number().int().positive(),
-  body_sha256: sha256HexSchema,
-  body: z.string(),
-});
-// The agent's memory folder as it stands now, for the attempt to lay out
-// before its engine starts; the server keeps which revisions it handed over.
-// Empty while the agent's memory is off. Called only by a worker that
-// announced `agent_memory`, on a claim that carried it.
+// Called only by a worker that announced `agent_memory`, on a claim that
+// carried it.
 export const memoryFilesRequestSchema = workerScopeSchema.strict();
 
 /** How many files a turn hands in without their bodies, at most. */
@@ -1176,8 +1172,7 @@ export const memoryDroppedSchema = z.object({
   paths: z.array(memoryHarvestPathSchema).max(MEMORY_DROPPED_MAX_PATHS),
   more: z.number().int().min(0).max(MEMORY_DROPPED_MORE_MAX),
 });
-export const memoryFilesResponseSchema = z.object({
-  files: z.array(memoryFolderFileSchema),
+export const memoryFilesResponseSchema = memoryFoldersMountSchema.extend({
   dropped: memoryDroppedSchema.optional(),
 });
 // What a turn that ended changed in the agent's memory folder, handed in by

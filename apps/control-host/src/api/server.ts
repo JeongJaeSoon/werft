@@ -37,7 +37,6 @@ import {
   createPostgresLoginSettingsStore,
   createPostgresMcpEgressStore,
   createPostgresMemberStore,
-  createPostgresMemoryStore,
   createPostgresProfileStore,
   createPostgresPullRequests,
   createPostgresRepositoryAttachments,
@@ -121,7 +120,6 @@ import {
   createInterruptService,
   createInviteService,
   createMemberService,
-  createMemoryService,
   createOutcomeRefresher,
   createPullRequestService,
   createRepositoryAttachmentService,
@@ -221,6 +219,7 @@ import {
   STOP_UNSAID,
   startAddressReports,
 } from "./address-reports.ts";
+import { startAgentMemory } from "./agent-memory.ts";
 import { agentSettingRoutes } from "./agent-setting-routes.ts";
 import { ambiguousPathGuard } from "./ambiguous-path.ts";
 import { apiCounters, countingFront, serveApiMetrics } from "./api-metrics.ts";
@@ -1710,14 +1709,11 @@ const conversationReads = wireConversationReads({
   agents,
   identities: slackIdentityStore,
 });
-const agentMemory = createMemoryService(
-  createPostgresMemoryStore(db, deletionRecords),
-  sessionPlace,
-);
+const agentMemory = startAgentMemory(db, deletionRecords, sessionPlace, logger);
 const conversationTurns = createConversationRuntimeTurns({
   queue: conversationTurnQueue,
   beats: turnQueueOn(heartbeatDb),
-  memory: agentMemory.conversationFolder,
+  memory: agentMemory.conversationFolders,
   earlierReads: conversationReadToolStore.earlierReads,
   wakeup: conversationTurnNotifier,
   ...turnHandOut(db, conversationCallStore),
