@@ -10,6 +10,9 @@ import { runIoCommand, runParsedDatabaseCommand } from "./database-command.ts";
 import { exitWithJob } from "./one-shot-job.ts";
 import { failedQuery } from "./test-support/failed-query.ts";
 
+// Made before anything listens: the first fake of a run prints its seed.
+const secret = fakeSecrets()[0]?.value ?? "";
+
 describe("a failed query no command caught", () => {
   const exitCode = process.exitCode;
   const databaseUrl = process.env.DATABASE_URL;
@@ -88,19 +91,18 @@ describe("a failed query no command caught", () => {
   });
 
   test("what a command prints to a person is masked as a log line is", async () => {
-    const value = fakeSecrets()[0]?.value ?? "";
     await runParsedDatabaseCommand(
       "parsed-command",
       () => {
-        throw new Error(`unknown option ${value}`);
+        throw new Error(`unknown option ${secret}`);
       },
       async () => {},
     );
     await runIoCommand("io-command", async (_argv, io) => {
-      io.err(`note: ${value}`);
+      io.err(`note: ${secret}`);
       return 1;
     });
-    expect(unsaid(printed(), value)).toBe(
+    expect(unsaid(printed(), secret)).toBe(
       `unknown option ${REDACTED}\nnote: ${REDACTED}`,
     );
   });
