@@ -1208,6 +1208,33 @@ describe("an emergency stop", () => {
     },
   );
 
+  test.each([...WHAT])(
+    "of the %s holds a wait of a shared channel too, and once a person calls there the sharing ends it",
+    async (what) => {
+      const { thread } = await waitingThread();
+      await reads();
+      const lines = await said(thread);
+      sharing = "external";
+      await emergency(what, "stop");
+      expect(await pass()).toEqual(QUIET);
+      expect(await waits()).toEqual([expect.objectContaining(STOPPED)]);
+      await emergency(what, "lift");
+      expect(await pass()).toEqual(QUIET);
+      expect(await said(thread)).toEqual(lines);
+      await called(thread);
+      await pass();
+      await reads();
+      await pass();
+      expect(await waits()).toEqual([
+        expect.objectContaining({
+          state: "ended",
+          end_reason: "channel_shared",
+        }),
+      ]);
+      expect(await turnCount()).toBe(0);
+    },
+  );
+
   test("a wait set once it is lifted, a new one or the same again, goes on by itself", async () => {
     const { thread } = await waitingThread();
     await emergency("agent", "stop");

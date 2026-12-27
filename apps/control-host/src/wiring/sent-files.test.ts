@@ -281,7 +281,8 @@ beforeEach(async () => {
       emergency_stopped_at = NULL,
       emergency_stopped_by = NULL, emergency_stop_reason = NULL;
     UPDATE workspaces
-      SET settings = settings - 'kill_switch' - 'shared_channel_files';
+      SET settings = settings - 'kill_switch' - 'shared_channel_files'
+        - 'shared_channel_calls';
     UPDATE surface_bindings
       SET external_shared = false, external_shared_at = now(), mode = 'on',
         shared_files = false, shared_since = NULL, shared_organizations = NULL,
@@ -1241,6 +1242,65 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
       expect(posts().join()).not.toContain("파일");
       expect(await kept(at)).toEqual([
         { path: "out/plan.csv", reason: "secret" },
+      ]);
+    });
+
+    test.each([
+      ["neither", false, true, null],
+      ["the stop", true, true, "emergency_stopped"],
+      ["calls turned off", false, false, "channel_shared"],
+      ["both", true, false, "emergency_stopped"],
+    ] as const)(
+      `in a shared channel, with %s of an emergency stop of the ${whose} and calls turned off there, an answer and its files go only with neither`,
+      async (_name, stopped, on, code) => {
+        await sharedBefore(true);
+        const calls = (are: boolean) =>
+          client.query(
+            "UPDATE workspaces SET settings = settings || $1::jsonb",
+            [JSON.stringify({ shared_channel_calls: are })],
+          );
+        const at = await work();
+        await answered(at, { "out/a.csv": "clear" });
+        await calls(on);
+        if (stopped) expect((await stop()).outcome).toBe("stopped");
+        await settle(3);
+        const went = code === null ? 1 : 0;
+        // A channel's stop says so in one line, where the agent may post.
+        const lines = whose === "channel" && stopped && on ? 1 : 0;
+        expect([posts().length, shown().length]).toEqual([went + lines, went]);
+        // The end of either brings back nothing it kept.
+        if (stopped) expect((await reenable()).outcome).toBe("reenabled");
+        await calls(true);
+        await settle(3);
+        expect([posts().length, shown().length]).toEqual([went + lines, went]);
+        const { rows } = await client.query<{ error_code: string | null }>(
+          "SELECT error_code FROM slack_outbox WHERE dedupe_key = $1",
+          [`reply:${at.link}:1`],
+        );
+        expect(rows).toEqual([{ error_code: code }]);
+      },
+    );
+
+    test(`an emergency stop of the ${whose} as Slack says who shares the channel keeps the files, however it is shared`, async () => {
+      await sharedBefore(true);
+      const at = await work();
+      await answered(at, { "out/a.csv": "clear" });
+      await pass();
+      await step();
+      expect(methods()).toContain("bytes");
+      let stops = 0;
+      slack.answers["conversations.info"] = [
+        async () => {
+          await stop();
+          stops += 1;
+          return answerOf("conversations.info", { channel: HERE });
+        },
+      ];
+      await settle();
+      expect(stops).toBe(1);
+      expect(shown()).toEqual([]);
+      expect(await kept(at)).toEqual([
+        { path: "out/a.csv", reason: "stopped" },
       ]);
     });
   }

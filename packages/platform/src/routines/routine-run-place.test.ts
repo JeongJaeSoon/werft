@@ -279,6 +279,20 @@ describe("routineRunPlaces", () => {
       "agent_stopped",
     ],
     [
+      "the same, with another organization sharing it",
+      {
+        sharing: "external",
+        binding: {
+          emergencyStop: {
+            stoppedAt: new Date(),
+            stoppedBy: null,
+            reason: "x",
+          },
+        },
+      },
+      "agent_stopped",
+    ],
+    [
       "an agent no one administers",
       { agent: { status: "active", ownerless: true } },
       "no_agent_admin",

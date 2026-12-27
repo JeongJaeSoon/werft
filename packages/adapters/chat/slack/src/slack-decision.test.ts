@@ -778,6 +778,15 @@ describe("the channel's sharing, told before a session's MCP calls are judged on
         actorUserId: null,
         notice: { message: "sharedChannelOff" },
       });
+      // One the agent is stopped in refuses first, whoever shares it.
+      const stopped = input(slackUser("U0B"), {
+        binding: { sharedCalls: true, mode: "off" },
+        observeSharing,
+      });
+      expect((await judge(stopped)).decision).toMatchObject({
+        outcome: "deny",
+        reason_code: "surface_ceiling",
+      });
     },
   );
 

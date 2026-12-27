@@ -464,6 +464,31 @@ describe("waking a due follow-up", () => {
     expect(await ownTurns()).toEqual([]);
   });
 
+  test("an emergency stop in a channel drops it whoever shares the channel, and once over the sharing is judged", async () => {
+    const stopped = (is: boolean) =>
+      client.query(
+        `UPDATE surface_bindings SET mode = $2,
+           emergency_stopped_at = CASE WHEN $3 THEN now() END,
+           emergency_stop_reason = CASE WHEN $3 THEN 'stop' END WHERE id = $1`,
+        [place.bindingId, is ? "off" : "on", is],
+      );
+    const next = async (n: number) =>
+      due({ topic: await followUpThread(db, world, `1700000000.00091${n}`) });
+    for (const [n, sharing] of (["external", null] as const).entries()) {
+      await stopped(true);
+      expect(await wake(await next(2 * n), { sharing })).toEqual(
+        dropped("agent_stopped"),
+      );
+      await stopped(false);
+      expect(await wake(await next(2 * n + 1), { sharing })).toEqual(
+        sharing === null
+          ? { outcome: "wait", on: "sharing" }
+          : dropped("channel_shared"),
+      );
+    }
+    expect(await ownTurns()).toEqual([]);
+  });
+
   test.each([
     [
       "the channel archived",
