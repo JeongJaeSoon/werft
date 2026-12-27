@@ -1,17 +1,19 @@
-import type { ProxyLogger } from "./logger.ts";
-import { createReportLine } from "./report-line.ts";
+import type { ProxyLogger } from "../logger.ts";
+import { createReportLine } from "../report-line.ts";
 
-/** A download the packages route refused for its release's age. */
+/** What the packages route refused to give a session, and why. */
 export type PackageHold = {
   /** The packages token the refused request carried. */
   token: string;
   attemptId: string | null;
   registry: string;
   package: string;
+  /** `*` when the package itself was refused, every version of it. */
   version: string;
-  publishedAt: string;
-  minReleaseAgeDays: number;
-};
+} & (
+  | { publishedAt: string; minReleaseAgeDays: number }
+  | { advisoryId: string }
+);
 
 export const PACKAGE_HOLDS_PATH = "/package-holds";
 
@@ -61,8 +63,12 @@ export function createPackageHoldReporter(options: {
           registry: hold.registry,
           package: hold.package,
           version: hold.version,
-          published_at: hold.publishedAt,
-          min_release_age_days: hold.minReleaseAgeDays,
+          ...("advisoryId" in hold
+            ? { reason: "known_malware", advisory_id: hold.advisoryId }
+            : {
+                published_at: hold.publishedAt,
+                min_release_age_days: hold.minReleaseAgeDays,
+              }),
         }),
         redirect: "error",
         signal: AbortSignal.timeout(timeoutMs),

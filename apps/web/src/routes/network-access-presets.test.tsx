@@ -101,28 +101,23 @@ async function importSets(names: readonly string[], scope?: string) {
 }
 
 describe("허용 주소 [묶음 가져오기]", () => {
-  test("새 버전을 기다리는 기간이 적용되지 않는다는 말은 그런 세 묶음에만 붙는다", async () => {
+  test("패키지 레지스트리 묶음은 없고, 남은 묶음에는 새 버전을 기다리는 기간이 적용되지 않는다는 말이 붙는다", async () => {
     renderAt(PAGE, routes([]));
     const user = await setupUser();
     await user.click(
       await screen.findByRole("button", { name: "묶음 가져오기" }),
     );
     const dialog = await screen.findByRole("dialog", { name: "묶음 가져오기" });
-    const said = within(dialog).getAllByText(
-      /새 버전을 기다리는 기간이 적용되지 않습니다/,
-    );
-    expect(said.map((line) => line.textContent?.split(" ")[0])).toEqual([
-      "Cargo",
-      "Maven",
-      "GitHub",
-    ]);
+    expect(within(dialog).getAllByRole("checkbox")).toHaveLength(1);
+    within(dialog).getByRole("checkbox", { name: "GitHub downloads" });
+    within(dialog).getByText(/새 버전을 기다리는 기간이 적용되지 않습니다/);
   });
 
   test("다른 탭에서 가져와도 허용 주소 탭으로 옮겨 저장 전 줄을 보인다", async () => {
     renderAt(`${PAGE}?tab=web`, routes([]));
-    await importSets(["npm"]);
+    await importSets(["GitHub downloads"]);
     expect(within(await pendingList()).getAllByRole("listitem")).toHaveLength(
-      1,
+      2,
     );
     expect(
       screen
@@ -134,16 +129,14 @@ describe("허용 주소 [묶음 가져오기]", () => {
   test("[보안] 고른 묶음의 주소가 '저장 전' 줄로 들어오고, 이때 서버에는 아무것도 보내지 않는다", async () => {
     const { api } = renderAt(PAGE, routes([]));
     await screen.findByText("허용한 주소가 없습니다.");
-    await importSets(["npm", "PyPI"]);
+    await importSets(["GitHub downloads"]);
     const rows = within(await pendingList()).getAllByRole("listitem");
     expect(rows.map((row) => row.querySelector("code")?.textContent)).toEqual([
-      "registry.npmjs.org:443",
-      "pypi.org:443",
-      "files.pythonhosted.org:443",
+      "codeload.github.com:443",
+      "*.githubusercontent.com:443",
     ]);
     expect(rows[0]?.textContent).toContain("저장 전");
-    expect(rows[0]?.textContent).toContain("묶음: npm");
-    expect(rows[1]?.textContent).toContain("묶음: PyPI");
+    expect(rows[0]?.textContent).toContain("묶음: GitHub downloads");
     expect(rows[0]?.textContent).toContain("워크스페이스 전체");
     expect(posts(api.calls)).toEqual([]);
     // The saved table is still empty: nothing is open.
@@ -152,12 +145,14 @@ describe("허용 주소 [묶음 가져오기]", () => {
 
   test("뺀 줄은 보내지 않고, 고친 줄은 고친 값으로, 남은 줄만 묶음 이름과 함께 저장한다", async () => {
     const { api } = renderAt(PAGE, routes([]));
-    const user = await importSets(["PyPI", "Go modules"], AGENT);
+    const user = await importSets(["GitHub downloads"], AGENT);
     await user.click(
-      await screen.findByRole("button", { name: "sum.golang.org:443 빼기" }),
+      await screen.findByRole("button", {
+        name: "*.githubusercontent.com:443 빼기",
+      }),
     );
     await user.click(
-      screen.getByRole("button", { name: "pypi.org:443 고치기" }),
+      screen.getByRole("button", { name: "codeload.github.com:443 고치기" }),
     );
     const edit = await screen.findByRole("dialog", {
       name: "저장 전 줄 고치기",
@@ -167,33 +162,19 @@ describe("허용 주소 [묶음 가져오기]", () => {
     await user.type(port, "8443");
     await user.click(within(edit).getByRole("button", { name: "고치기" }));
     expect(posts(api.calls)).toEqual([]);
-    await user.click(screen.getByRole("button", { name: "저장 (3줄)" }));
+    await user.click(screen.getByRole("button", { name: "저장 (1줄)" }));
     expect(
       await screen.findByText(
-        "3줄을 저장했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
+        "1줄을 저장했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
       ),
     ).toBeDefined();
     expect(posts(api.calls)).toEqual([
       {
-        host: "pypi.org",
+        host: "codeload.github.com",
         port: 8443,
         agent_id: AGENT,
         methods: READ_ONLY,
-        preset: "pypi",
-      },
-      {
-        host: "files.pythonhosted.org",
-        port: 443,
-        agent_id: AGENT,
-        methods: READ_ONLY,
-        preset: "pypi",
-      },
-      {
-        host: "proxy.golang.org",
-        port: 443,
-        agent_id: AGENT,
-        methods: READ_ONLY,
-        preset: "go",
+        preset: "github_content",
       },
     ]);
     expect(screen.queryByRole("list", { name: "저장 전 줄" })).toBe(null);
@@ -258,18 +239,21 @@ describe("허용 주소 [묶음 가져오기]", () => {
         return json(201, row);
       },
     } as never);
-    const user = await importSets(["npm"]);
-    await user.click(await screen.findByRole("button", { name: "저장 (1줄)" }));
+    const user = await importSets(["GitHub downloads"]);
+    await user.click(await screen.findByRole("button", { name: "저장 (2줄)" }));
     await screen.findByText(
-      "1줄을 저장했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
+      "2줄을 저장했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
     );
     expect(screen.queryByRole("list", { name: "저장 전 줄" })).toBe(null);
     expect(screen.queryByText(/저장하지 못했습니다/)).toBe(null);
   });
 
   test("표에 이미 있는 같은 줄은 '이미 있음'으로 보이고 저장하지 않는다", async () => {
-    const { api } = renderAt(PAGE, routes([destination({ host: "pypi.org" })]));
-    const user = await importSets(["PyPI"]);
+    const { api } = renderAt(
+      PAGE,
+      routes([destination({ host: "codeload.github.com" })]),
+    );
+    const user = await importSets(["GitHub downloads"]);
     const rows = within(await pendingList()).getAllByRole("listitem");
     const status = (row: HTMLElement | undefined) => {
       const text = row?.querySelector("[data-slot=status-text]");
@@ -283,17 +267,17 @@ describe("허용 주소 [묶음 가져오기]", () => {
     );
     expect(posts(api.calls)).toEqual([
       {
-        host: "files.pythonhosted.org",
+        host: "*.githubusercontent.com",
         port: 443,
         methods: READ_ONLY,
-        preset: "pypi",
+        preset: "github_content",
       },
     ]);
   });
 
   test("모두 버리기는 아무것도 보내지 않고 저장 전 줄을 없앤다", async () => {
     const { api } = renderAt(PAGE, routes([]));
-    const user = await importSets(["npm"]);
+    const user = await importSets(["GitHub downloads"]);
     await pendingList();
     await user.click(screen.getByRole("button", { name: "모두 버리기" }));
     expect(screen.queryByRole("list", { name: "저장 전 줄" })).toBe(null);
@@ -310,24 +294,24 @@ describe("허용 주소 [묶음 가져오기]", () => {
 });
 
 describe("저장 전 줄의 '이미 있음'은 범위·주소·규칙이 모두 같은 저장된 줄만", () => {
-  const pypi = (agentId: string | null) => {
-    const row = presetRows(["pypi"], agentId)[0];
-    if (row === undefined) throw new Error("the PyPI set has no rows");
+  const codeload = (agentId: string | null) => {
+    const row = presetRows(["github_content"], agentId)[0];
+    if (row === undefined) throw new Error("the GitHub set has no rows");
     return row;
   };
-  const saved = destination({ host: "pypi.org" });
+  const saved = destination({ host: "codeload.github.com" });
 
   test("같은 범위·주소·메서드·경로면 이미 있음이고, 고친 host의 대소문자·공백은 따지지 않는다", () => {
-    expect(savedTwin(pypi(null), [saved])).toBe(saved);
-    expect(savedTwin({ ...pypi(null), host: " PyPI.ORG " }, [saved])).toBe(
-      saved,
-    );
+    expect(savedTwin(codeload(null), [saved])).toBe(saved);
+    expect(
+      savedTwin({ ...codeload(null), host: " CodeLoad.GitHub.COM " }, [saved]),
+    ).toBe(saved);
   });
 
   test("일곱 메서드 전부로 고친 줄은 메서드를 걸지 않은 저장 줄과 같다", () => {
-    const open = destination({ host: "pypi.org", methods: null });
+    const open = destination({ host: "codeload.github.com", methods: null });
     const all = {
-      ...pypi(null),
+      ...codeload(null),
       rules: { choice: "all", custom: [], patterns: "" },
     } as const;
     expect(savedTwin(all, [open])).toBe(open);
@@ -335,17 +319,20 @@ describe("저장 전 줄의 '이미 있음'은 범위·주소·규칙이 모두 
   });
 
   test("[보안] 워크스페이스 줄이 있어도 에이전트 범위로 가져온 같은 주소는 이미 있음이 아니다", () => {
-    expect(savedTwin(pypi(AGENT), [saved])).toBe(undefined);
+    expect(savedTwin(codeload(AGENT), [saved])).toBe(undefined);
   });
 
   test("[보안] 메서드·포트·경로가 하나라도 다르면 이미 있음이 아니다", () => {
     for (const other of [
-      destination({ host: "pypi.org", methods: ["GET"] }),
-      destination({ host: "pypi.org", methods: null }),
-      destination({ host: "pypi.org", port: 8443 }),
-      destination({ host: "pypi.org", path_patterns: ["/simple/**"] }),
+      destination({ host: "codeload.github.com", methods: ["GET"] }),
+      destination({ host: "codeload.github.com", methods: null }),
+      destination({ host: "codeload.github.com", port: 8443 }),
+      destination({
+        host: "codeload.github.com",
+        path_patterns: ["/simple/**"],
+      }),
     ]) {
-      expect(savedTwin(pypi(null), [other])).toBe(undefined);
+      expect(savedTwin(codeload(null), [other])).toBe(undefined);
     }
   });
 });

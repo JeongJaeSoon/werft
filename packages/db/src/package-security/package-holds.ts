@@ -1,15 +1,19 @@
 import { createHash } from "node:crypto";
-import { and, eq, gt, isNull } from "drizzle-orm";
+import type { PackageHoldOutcome, PackageHoldReport } from "@werft-ai/platform";
+import { eq } from "drizzle-orm";
 import {
   agentIdOfRelease,
   agentStatusOfRelease,
   packagesEnabledOfRelease,
 } from "../agents/index.ts";
-import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { attempts, receipts, sessions, workerCredentials } from "../schema.ts";
-import { creatorOf } from "./mcp-egress.ts";
-import { insertReceipt, unlinkedReceipt } from "./receipt-writes.ts";
+import { receipts, sessions } from "../schema.ts";
+import {
+  creatorOf,
+  insertReceipt,
+  unlinkedReceipt,
+} from "../sessions/index.ts";
+import { sessionOfPackagesToken } from "./packages-token.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -45,32 +49,17 @@ export async function sessionPackagesSwitch(
   };
 }
 
-export type PackageHoldReport = {
-  /** sha256 of the packages token the refused request carried. */
-  tokenHash: Uint8Array;
-  registry: string;
-  package: string;
-  version: string;
-  publishedAt: Date;
-  minReleaseAgeDays: number;
-};
-
-export type PackageHoldOutcome =
-  | { outcome: "recorded"; receiptId: string }
-  | { outcome: "duplicate" }
-  /** Unknown, revoked, expired, or a token of another purpose. */
-  | { outcome: "invalid_token" };
-
 /**
  * One attempt's hold of one release is one receipt, however often the
  * download is tried. RFC 9562 version 8 bits, or the receipt route would not
  * read it as an id.
  */
 function receiptIdOf(attemptId: string, report: PackageHoldReport): string {
+  const of = [attemptId, report.registry, report.package, report.version];
+  // Known to be malicious only after it was held for its age: two receipts.
+  if ("advisoryId" in report) of.push("known_malware");
   const bytes = createHash("sha256")
-    .update(
-      [attemptId, report.registry, report.package, report.version].join("\0"),
-    )
+    .update(of.join("\0"))
     .digest()
     .subarray(0, 16);
   bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x80;
@@ -79,43 +68,49 @@ function receiptIdOf(attemptId: string, report: PackageHoldReport): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
 
+/** Why it was refused, for the receipt's result and its message. */
+function refusalOf(report: PackageHoldReport) {
+  if ("advisoryId" in report) {
+    const what =
+      report.version === "*"
+        ? report.package
+        : `${report.package}@${report.version}`;
+    return {
+      result: { advisory_id: report.advisoryId, reason_code: "known_malware" },
+      message: `${what} is known to be malicious (${report.advisoryId})`,
+    };
+  }
+  const { publishedAt, minReleaseAgeDays: days } = report;
+  const availableAt = new Date(
+    publishedAt.getTime() + days * DAY_MS,
+  ).toISOString();
+  return {
+    result: {
+      published_at: publishedAt.toISOString(),
+      available_at: availableAt,
+      min_release_age_days: days,
+      reason_code: "release_too_new",
+    },
+    message: `${report.package}@${report.version} is held until ${availableAt}: releases are taken once they are ${days} days old`,
+  };
+}
+
 /**
- * Keeps a download the packages route refused for its release's age as a
- * failed `fetch_package` receipt on the session, in the shape a GitHub
- * Packages refusal has: who asked, the package and version, and why.
+ * Keeps a download the packages route refused, for its release's age or as
+ * known to be malicious, as a failed `fetch_package` receipt on the session,
+ * in the shape a GitHub Packages refusal has: who asked, the package and
+ * version, and why.
  */
 export async function recordPackageHold(
   db: Database,
   report: PackageHoldReport,
 ): Promise<PackageHoldOutcome> {
-  const [row] = await db
-    .select({
-      attemptId: workerCredentials.attemptId,
-      sessionId: sessions.id,
-      ownerId: sessions.ownerId,
-      releaseId: sessions.agentReleaseId,
-      agentId: agentIdOfRelease(sessions.agentReleaseId),
-      createdByUserId: sessions.createdByUserId,
-      createdByApiKeyId: sessions.createdByApiKeyId,
-    })
-    .from(workerCredentials)
-    .innerJoin(attempts, eq(attempts.id, workerCredentials.attemptId))
-    .innerJoin(sessions, eq(sessions.id, attempts.sessionId))
-    .where(
-      and(
-        eq(workerCredentials.tokenHash, report.tokenHash),
-        eq(workerCredentials.purpose, "packages"),
-        isNull(workerCredentials.revokedAt),
-        gt(workerCredentials.expiresAt, DB_NOW),
-      ),
-    )
-    .limit(1);
-  if (!row) return { outcome: "invalid_token" };
+  const row = await sessionOfPackagesToken(db, report.tokenHash, {
+    ended: "refused",
+  });
+  if (row === null) return { outcome: "invalid_token" };
   const agentId = row.agentId ?? null;
-  const publishedAt = report.publishedAt.toISOString();
-  const availableAt = new Date(
-    report.publishedAt.getTime() + report.minReleaseAgeDays * DAY_MS,
-  ).toISOString();
+  const why = refusalOf(report);
   const id = receiptIdOf(row.attemptId, report);
   const inserted = await insertReceipt(
     db,
@@ -134,15 +129,9 @@ export async function recordPackageHold(
         registry: report.registry,
         package: report.package,
         version: report.version,
-        published_at: publishedAt,
-        available_at: availableAt,
-        min_release_age_days: report.minReleaseAgeDays,
-        reason_code: "release_too_new",
+        ...why.result,
       },
-      error: {
-        code: "FORBIDDEN",
-        message: `${report.package}@${report.version} is held until ${availableAt}: releases are taken once they are ${report.minReleaseAgeDays} days old`,
-      },
+      error: { code: "FORBIDDEN", message: why.message },
       actor: creatorOf(row, agentId),
     }),
   )

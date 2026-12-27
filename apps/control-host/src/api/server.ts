@@ -78,8 +78,6 @@ import {
   openLostCheckpointNotices,
   readSettingsGeneration,
   recordEgressAccess,
-  recordPackageHold,
-  sessionPackagesSwitch,
   slackAppKind,
   workspaceRepositoryCeiling,
 } from "@werft-ai/db";
@@ -87,6 +85,7 @@ import {
   forgetComponentAddresses,
   reportComponentAddresses,
 } from "@werft-ai/db/component-addresses";
+import { sessionPackagesSwitch } from "@werft-ai/db/package-security";
 import {
   createLogger,
   createTelemetryPolicy,
@@ -181,6 +180,7 @@ import { startLookAroundMarks } from "../wiring/look-around-watch.ts";
 import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
 import { connectMonitoring, startMonitoring } from "../wiring/monitoring.ts";
 import { wireOutbound } from "../wiring/outbound.ts";
+import { wirePackageSecurity } from "../wiring/package-security.ts";
 import { wirePushes, wireWrittenTextCheck } from "../wiring/pushes.ts";
 import {
   wireBranchHeads,
@@ -273,10 +273,6 @@ import {
 } from "./egress/egress-authorizer.ts";
 import { egressDestinationRoutes } from "./egress/egress-destination-routes.ts";
 import { routeEgressReports } from "./egress/egress-forward.ts";
-import {
-  createPackageHoldHandler,
-  routePackageHolds,
-} from "./egress/package-holds.ts";
 import { extensionDepsFor, skillStoresFor } from "./extension-deps.ts";
 import {
   egressTrustSource,
@@ -1870,6 +1866,13 @@ const workers = createWorkerGateway({
 // Shared by every listener below, so the count is the process's.
 const ambiguousPaths = ambiguousPathGuard(logger);
 const counters = apiCounters(logger);
+const packageSecurity = wirePackageSecurity({
+  db,
+  logger,
+  gate: github,
+  minReleaseAgeDays: packagesMinReleaseAgeDaysOf(installationConfig),
+  blocked: counters.packagesBlocked.add,
+});
 const monitoring = connectMonitoring({
   db,
   databaseUrl,
@@ -1895,12 +1898,8 @@ const authorizerListener =
           monitoring.withEgressLogs(
             { token: egressAuthorizer.token },
             pushes.route(
-              routePackageHolds(
-                createPackageHoldHandler({
-                  record: (report) => recordPackageHold(db, report),
-                  logger,
-                  token: egressAuthorizer.token,
-                }),
+              packageSecurity.route(
+                { token: egressAuthorizer.token },
                 routeEgressReports(
                   {
                     db,
@@ -2361,6 +2360,7 @@ onStopSignals(
       ],
       [
         ...pushes.loops,
+        ...packageSecurity.loops,
         { name: "outcome-refresher", close: () => outcomeRefresher.stop() },
         ...dueReads,
         ...slackFiles.loops,

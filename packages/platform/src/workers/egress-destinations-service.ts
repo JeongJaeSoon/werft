@@ -18,6 +18,7 @@ import {
 } from "../access-control/index.ts";
 import { installationHostsRefusal } from "../extensions/index.ts";
 import { egressEntryRulesOf } from "./egress-entry-rules.ts";
+import { PUBLIC_PACKAGE_HOSTS } from "./package-registries.ts";
 
 export { egressHostsOpening } from "@werft-ai/system";
 
@@ -41,8 +42,8 @@ export type EgressDestinationServiceDeps = {
    * Which host:port pairs a credential is carried to for the workspace. An
    * allowed address for one is saved and listed with `notice`
    * `credential_route`: the credential route keeps serving it, and only a
-   * model connection's endpoint also opens for a session's own calls. Left
-   * out, none is marked.
+   * model connection's endpoint also opens for a session's own calls. A
+   * public package registry's is `packages_route`. Left out, none is marked.
    */
   routedHosts?: (
     workspaceId: string,
@@ -268,7 +269,11 @@ const viewOf = (
         },
   created_at: record.createdAt.toISOString(),
   ...(routed?.(record.host, record.port) === true
-    ? { notice: "credential_route" as const }
+    ? {
+        notice: PUBLIC_PACKAGE_HOSTS.includes(record.host)
+          ? ("packages_route" as const)
+          : ("credential_route" as const),
+      }
     : {}),
   ...(record.kind !== "block" && direct?.(record.host, record.port) === true
     ? { direct_calls: true as const }
