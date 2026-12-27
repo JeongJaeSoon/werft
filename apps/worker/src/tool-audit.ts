@@ -3,6 +3,7 @@ import {
   auditIdOf,
   canonicalJsonOfJson,
   INVALID_TOOL_NAME,
+  type RuntimeConfig,
   type ToolDecisionReport,
 } from "@werft-ai/contracts";
 import { sanitizeText } from "@werft-ai/observability";
@@ -31,7 +32,11 @@ export class ToolAuditCollector implements ToolDecisionObserver {
   private ordinalTurn: string | null = null;
   private ordinal = 0;
 
-  constructor(private readonly options: ToolAuditCollectorOptions) {}
+  constructor(
+    /** The claim's: what its server takes on a report. */
+    private readonly config: Pick<RuntimeConfig, "classifier_blocked">,
+    private readonly options: ToolAuditCollectorOptions,
+  ) {}
 
   observe(decision: ObservedToolDecision): void {
     try {
@@ -78,6 +83,10 @@ export class ToolAuditCollector implements ToolDecisionObserver {
       ...(rules === undefined
         ? {}
         : { approval_rules: rules.map(rememberRuleOnWire) }),
+      ...(decision.classifierBlocked === true &&
+      this.config.classifier_blocked === true
+        ? { classifier_blocked: true }
+        : {}),
     };
   }
 

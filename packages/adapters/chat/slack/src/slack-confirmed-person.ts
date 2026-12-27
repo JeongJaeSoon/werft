@@ -8,7 +8,6 @@ import {
   type Caller,
   callerFor,
   type LinkedAccountStore,
-  messageOf,
 } from "@werft-ai/platform";
 import type { SlackBotApi } from "./slack-config-api.ts";
 
@@ -57,7 +56,7 @@ export async function confirmSlackPerson(
   } catch (error) {
     deps.logger.warn("Slack person not confirmed", {
       workspace_id: asked.workspaceId,
-      error: messageOf(error),
+      error,
     });
     return { kind: "unconfirmed" };
   }

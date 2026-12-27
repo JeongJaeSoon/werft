@@ -14,10 +14,10 @@ export const agentSkillsKo = {
   "agentSkills.actions": "더 보기",
   "agentSkills.menu": "{name} 메뉴",
   "agentSkills.remove": "빼기",
-  "agentSkills.removeTitle": "{name}을(를) 이 에이전트에서 뺄까요?",
+  "agentSkills.removeTitle": "{name} 스킬을 이 에이전트에서 뺄까요?",
   "agentSkills.removeConsequence":
     "목록에서 사라지고 고른 버전도 남지 않습니다. 잠깐 쓰지 않으려면 빼지 말고 스위치를 끄세요. 끈 스킬은 목록에 남아 다시 켤 수 있고, 이 에이전트가 쓰지 못하게 막아 둡니다.",
-  "agentSkills.removed": "{name}을(를) 뺐습니다.",
+  "agentSkills.removed": "{name} 스킬을 뺐습니다.",
   "agentSkills.add": "스킬 추가",
   "agentSkills.addDescription":
     "추가하면 바로 켜지고 다음 메시지부터 쓸 수 있습니다.",
@@ -29,15 +29,15 @@ export const agentSkillsKo = {
   "agentSkills.pick": "고르세요",
   "agentSkills.save": "지정",
   "agentSkills.saving": "지정하는 중…",
-  "agentSkills.saved": "{name}을(를) 지정했습니다.",
+  "agentSkills.saved": "{name} 스킬을 지정했습니다.",
   "agentSkills.addSubmit": "추가",
   "agentSkills.adding": "추가하는 중…",
-  "agentSkills.added": "{name}을(를) 추가했습니다.",
+  "agentSkills.added": "{name} 스킬을 추가했습니다.",
   "agentSkills.changed": "{name} 설정을 저장했습니다.",
   "agentSkills.gone":
-    "{name}은(는) 그사이 이 에이전트에서 빠져 바꾸지 않았습니다. 쓰려면 다시 추가하세요.",
+    "{name} 스킬은 그사이 이 에이전트에서 빠져 바꾸지 않았습니다. 쓰려면 다시 추가하세요.",
   "agentSkills.followOff":
-    "{name}은(는) 꺼져 있어 바꾸지 않았습니다. 켠 뒤 현재 버전을 따라가게 하세요.",
+    "{name} 스킬은 꺼져 있어 바꾸지 않았습니다. 켠 뒤 현재 버전을 따라가게 하세요.",
   "agentSkills.hidden": "어드민이 숨김",
   "agentSkills.hiddenNote":
     "이 스킬은 워크스페이스 설정에서 꺼져 있습니다. 세션은 다음 턴부터 이 스킬 없이 돕니다.",
@@ -45,7 +45,7 @@ export const agentSkillsKo = {
   "agentSkills.withdrawnNote":
     "이 스킬의 저장소가 제거되었습니다. 세션은 다음 턴부터 이 스킬 없이 돕니다.",
   "newSession.skillRequiredUnsupported":
-    "이 에이전트의 엔진은 스킬을 받지 않는데 {name} 스킬이 필수로 지정되어 있습니다. 에이전트나 워크스페이스의 스킬 지정에서 {name}을(를) 빼야 세션을 시작할 수 있습니다.",
+    "이 에이전트의 엔진은 스킬을 받지 않는데 {name} 스킬이 필수로 지정되어 있습니다. 에이전트나 워크스페이스의 스킬 지정에서 {name} 스킬을 빼야 세션을 시작할 수 있습니다.",
   "newSession.skillRefused":
     "{name} 스킬을 이 세션에 줄 수 없어 시작할 수 없습니다. 에이전트의 설정 탭에서 지정을 확인하세요.",
   "newSession.skillsUnsupported":

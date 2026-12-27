@@ -271,40 +271,47 @@ exit 1
     },
   );
 
-  bundleTest(
-    "checks the manifest against the bundle's release before docker",
-    () => {
-      const deploy = (patch: (m: Record<string, unknown>) => void) => {
-        const file = join(work, "deploy.json");
-        const m = {
-          source_commit: manifest.commit,
-          images: {
-            control_host: pinned("control-host"),
-            worker: pinned("worker"),
-            egress_proxy: pinned("egress-proxy"),
-          },
-          settings_digest: `sha256:${"4".repeat(64)}`,
-        };
-        patch(m);
-        writeFileSync(file, JSON.stringify(m));
-        return sh(["bash", script(), "preflight", file], {
-          cwd: work,
-          env: env(),
-        });
+  describe("checks the manifest against the bundle's release before docker", () => {
+    const deploy = (patch: (m: Record<string, unknown>) => void) => {
+      const file = join(work, "deploy.json");
+      const m = {
+        source_commit: manifest.commit,
+        images: {
+          control_host: pinned("control-host"),
+          worker: pinned("worker"),
+          egress_proxy: pinned("egress-proxy"),
+        },
+        settings_digest: `sha256:${"4".repeat(64)}`,
       };
+      patch(m);
+      writeFileSync(file, JSON.stringify(m));
+      return sh(["bash", script(), "preflight", file], {
+        cwd: work,
+        env: env(),
+      });
+    };
+
+    bundleTest("another worker image is refused", () => {
       const other = deploy((m) => {
         (m.images as Record<string, string>).worker =
           `${manifest.images.worker?.image}@sha256:${"d".repeat(64)}`;
       });
       expect(other.exitCode).toBe(1);
       expect(other.stderr).toContain("this bundle's release names");
+    });
+
+    bundleTest("another commit is refused", () => {
       const commit = deploy((m) => {
         m.source_commit = "f".repeat(40);
       });
       expect(commit.exitCode).toBe(1);
       expect(commit.stderr).toContain("this bundle is");
-      // The matching manifest passes the bundle checks and the manifest
-      // validation, run by the control-host image, and stops at the daemon.
+    });
+
+    // The matching manifest passes the bundle checks and the manifest
+    // validation, run by the control-host image, and stops at the daemon.
+    bundleTest("the release's own gets as far as the daemon", () => {
+      rmSync(calls, { force: true });
       const same = deploy(() => {});
       expect(same.stderr).toContain("cannot reach the Docker daemon");
       const helper = readFileSync(calls, "utf8")
@@ -313,8 +320,8 @@ exit 1
       expect(helper).toContain("--network none");
       expect(helper).toContain("--entrypoint bun");
       expect(helper).toContain(pinned("control-host"));
-    },
-  );
+    });
+  });
 
   bundleTest("refuses a changed or an extra file", () => {
     const copy = join(work, "copy");

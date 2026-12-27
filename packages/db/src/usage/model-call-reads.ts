@@ -34,6 +34,7 @@ import {
   named,
   readPeriod,
   seenInDays,
+  wantedOf,
 } from "./model-call-month.ts";
 import {
   type Calls,
@@ -107,10 +108,12 @@ const keptByOthers = (reader: ModelCallReader, filter: ModelCallFilter): SQL =>
 export const keptBy = (
   reader: ModelCallReader,
   filter: ModelCallFilter,
-): SQL =>
-  filter.text === undefined
+): SQL => {
+  const wanted = wantedOf(filter);
+  return wanted === undefined
     ? keptByOthers(reader, filter)
-    : sql`${keptByOthers(reader, filter)} AND ${named(reader, filter.text)}`;
+    : sql`${keptByOthers(reader, filter)} AND ${named(reader, wanted)}`;
+};
 
 // To ten milliseconds, so that a period's calls share few enough waits to be
 // counted by them: sorting each call's own takes longer than all the rest.
@@ -281,7 +284,7 @@ export async function modelCallSummary(
     reader,
     { ...period, daily: period.daily === true && ofWholeDays },
     figures,
-    { text: filter.text, inPlace: inPlaceOf(filter), onUnlike },
+    { wanted: wantedOf(filter), inPlace: inPlaceOf(filter), onUnlike },
   );
   const of = (part: (typeof rows)[number]["part"]) =>
     rows.filter((row) => row.part === part);
@@ -362,7 +365,7 @@ export async function modelCallTook(
       ),
       unlike: 0,
     }),
-    { text: filter.text, inPlace: inPlaceOf(filter) },
+    { wanted: wantedOf(filter), inPlace: inPlaceOf(filter) },
   );
   return row?.ms ?? null;
 }
@@ -652,7 +655,7 @@ export async function modelCallPage(
   if (inDays) {
     // For one who sees little, a look at each call of the period is long.
     const rows = await oneMoment(db, async (tx) => {
-      const seen = await seenInDays(tx, reader, period, filter.text);
+      const seen = await seenInDays(tx, reader, period, wantedOf(filter));
       return (
         seen &&
         planned<ModelCallRow>(

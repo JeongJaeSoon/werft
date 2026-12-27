@@ -2,7 +2,7 @@ import {
   AGENT_BUDGET_ALERT_NOTICE,
   type AgentBudgetAlertLine,
   DEFAULT_USER_LOCALE,
-  SLACK_NOTICE_MESSAGES,
+  slackNoticeSaid,
 } from "@werft-ai/contracts";
 import {
   asWerftNotice,
@@ -52,11 +52,12 @@ export async function enqueueSlackBudgetNotices(deps: {
       sessionId: null,
       sessionLinkId: null,
       body: asWerftNotice({
-        text: SLACK_NOTICE_MESSAGES[locale][
-          AGENT_BUDGET_ALERT_NOTICE[target.line][
-            target.short ? "short" : "reached"
-          ]
-        ],
+        ...slackNoticeSaid(locale, {
+          message:
+            AGENT_BUDGET_ALERT_NOTICE[target.line][
+              target.short ? "short" : "reached"
+            ],
+        }),
         locale,
       }),
       dedupeKey: slackBudgetNoticeDedupeKey(target),

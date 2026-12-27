@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
@@ -121,6 +121,7 @@ describe("conversation turns (0345)", () => {
     return id;
   }
 
+  afterEach(() => client.close());
   beforeEach(async () => {
     client = await migratedPGlite();
     db = drizzle(client, { schema }) as unknown as Database;

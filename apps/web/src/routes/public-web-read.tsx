@@ -4,9 +4,7 @@ import { useWerft } from "@werft-ai/react";
 import {
   ConfirmDialog,
   FieldError,
-  RowList,
   SettingRow,
-  SettingsSection,
   StatusText,
   Switch,
   Text,
@@ -21,7 +19,6 @@ import {
 } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import type { Outcome } from "../components/outcome.tsx";
-import { StatusScreen } from "../components/status-screen.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 
 /** What the switch opens and what it leaves alone. */
@@ -71,7 +68,6 @@ function ConfirmOn({
           <li>{t("publicWebRead.confirm.exfiltration")}</li>
           <li>{t("publicWebRead.confirm.certificate")}</li>
           <li>{t("publicWebRead.confirm.shell")}</li>
-          <li>{t("publicWebRead.confirm.packageAge")}</li>
         </ul>
       }
       busy={busy}
@@ -196,72 +192,69 @@ export function AgentPublicWebRead({ agentId }: { readonly agentId: string }) {
     },
     onSettled: () => setConfirming(false),
   });
-  const title = t("publicWebRead.title");
   const label = t("publicWebRead.agent.label");
-  const body = (() => {
-    if (read.isPending) return <StatusScreen kind="loading" />;
-    if (read.isError)
-      return (
-        <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
-      );
-    const { public_web_read, workspace_public_web_read } = read.data;
-    const on = workspace_public_web_read || public_web_read;
-    const why = workspace_public_web_read
-      ? t("publicWebRead.agent.workspaceOn")
-      : admin
-        ? null
-        : t("publicWebRead.agent.adminOnly");
+  if (read.isPending) return <SettingRow title={label} />;
+  if (read.isError)
     return (
-      <RowList variant="joined" aria-label={title}>
-        <SettingRow
-          title={label}
-          status={<State on={on} />}
-          meta={
-            <>
-              {why === null ? null : (
-                <Text as="span" variant="meta" id={`${notesId}-why`}>
-                  {why}
-                </Text>
-              )}
-              <Notes id={notesId} />
-              {save.error ? (
-                <FieldError>
-                  {refusalText(t, save.error, "workspace.manage", role)}
-                </FieldError>
-              ) : null}
-              <output
-                aria-live="polite"
-                className={notice ? "text-control" : "sr-only"}
-              >
-                {notice}
-              </output>
-            </>
-          }
-          control={
-            <Switch
-              checked={on}
-              aria-label={label}
-              aria-describedby={`${why === null ? "" : `${notesId}-why `}${notesId}`}
-              aria-disabled={save.isPending || undefined}
-              disabled={!admin || workspace_public_web_read}
-              onCheckedChange={(next) =>
-                next ? setConfirming(true) : save.mutate(false)
-              }
-            />
-          }
-        />
-      </RowList>
+      <SettingRow
+        title={label}
+        meta={
+          <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
+        }
+      />
     );
-  })();
+  const { public_web_read, workspace_public_web_read } = read.data;
+  const on = workspace_public_web_read || public_web_read;
+  const why = workspace_public_web_read
+    ? t("publicWebRead.agent.workspaceOn")
+    : admin
+      ? null
+      : t("publicWebRead.agent.adminOnly");
   return (
-    <SettingsSection title={title}>
-      {body}
+    <>
+      <SettingRow
+        title={label}
+        status={<State on={on} />}
+        meta={
+          <>
+            {why === null ? null : (
+              <Text as="span" variant="meta" id={`${notesId}-why`}>
+                {why}
+              </Text>
+            )}
+            <Notes id={notesId} />
+            {save.error ? (
+              <FieldError>
+                {refusalText(t, save.error, "workspace.manage", role)}
+              </FieldError>
+            ) : null}
+            <output
+              aria-live="polite"
+              className={notice ? "text-control" : "sr-only"}
+            >
+              {notice}
+            </output>
+          </>
+        }
+        control={
+          <Switch
+            checked={on}
+            aria-label={label}
+            aria-describedby={`${why === null ? "" : `${notesId}-why `}${notesId}`}
+            aria-disabled={save.isPending || undefined}
+            disabled={!admin || workspace_public_web_read}
+            onCheckedChange={(next) =>
+              next ? setConfirming(true) : save.mutate(false)
+            }
+          />
+        }
+      />
       <ConfirmOn
         open={confirming}
         busy={save.isPending}
         onClose={() => setConfirming(false)}
         onConfirm={() => save.mutate(true)}
       />
-    </SettingsSection>
+    </>
   );
 }

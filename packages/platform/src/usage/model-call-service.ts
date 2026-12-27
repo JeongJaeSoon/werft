@@ -17,11 +17,14 @@ import {
   type ModelCallSummaryResponse,
   type ModelConnectionState,
   modelCallResultOf,
+  type SlackStartChannel,
 } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
   type Caller,
+  type ConversationChannels,
   requirePermitted,
+  type SearchedChannels,
   SessionServiceError,
 } from "../access-control/index.ts";
 import { modelCallReaderOf } from "./model-call-reader.ts";
@@ -149,11 +152,15 @@ const tokensOf = (tokens: ModelCallTokens) => ({
 const hides = ({ hiddenAgentIds }: ModelCallReader, agentId: string | null) =>
   agentId !== null && hiddenAgentIds.includes(agentId);
 
+/** A call's names with its channel as the reader may see it. */
+type ToldNames = ModelCallNames & { slackChannel: SlackStartChannel | null };
+
 function callOf(
   reader: ModelCallReader,
   row: ModelCallRow,
-  names: ModelCallNames | undefined,
+  names: ToldNames | undefined,
 ) {
+  const channel = names?.slackChannel ?? null;
   return {
     id: row.exchangeId,
     ended_at: iso(row.endedAt),
@@ -167,7 +174,10 @@ function callOf(
     session_id: row.sessionId,
     conversation_id: row.conversationId,
     conversation_kind: names?.conversationKind ?? null,
-    place_label: names?.sessionTitle ?? names?.channelName ?? null,
+    place_label: names?.sessionTitle ?? channel?.name ?? null,
+    ...(channel !== null && channel.name === null
+      ? { place_private: true as const }
+      : {}),
     turn_sequence: row.turnSequence,
     turn_call: row.turnCall,
     tokens:
@@ -297,9 +307,16 @@ function numbersOf(
   ];
 }
 
+export type ModelCallFileChunk = {
+  calls: { call: ModelCall; costUsd: string | null }[];
+  gap: { channels_unconfirmed?: true };
+};
+
 export function createModelCallService(deps: {
   authorization: AuthorizationPolicy;
   store: ModelCallStore;
+  channels: ConversationChannels;
+  channelsSearched: SearchedChannels;
   /** The ids of the registered model connections. */
   connectionIds: () => readonly string[];
   /** Derived, never kept: a call cannot be found by one. */
@@ -333,11 +350,61 @@ export function createModelCallService(deps: {
     return modelCallReaderOf(deps, actor, userId, scope);
   }
 
+  /**
+   * The filter of `query`, its text looked for in the names the caller is
+   * told. `gap` says that some of the channels of the period could not be
+   * named: whatever the text, so that it never tells what one is called.
+   */
+  const filterFor = async (
+    actor: Caller,
+    reader: ModelCallReader,
+    query: Parameters<typeof filterOf>[0],
+    period: ModelCallPeriod,
+  ): Promise<{
+    filter: ModelCallFilter;
+    gap: { channels_unconfirmed?: true };
+  }> => {
+    const filter = filterOf(query);
+    if (filter.text === undefined) return { filter, gap: {} };
+    const text = filter.text.toLowerCase();
+    const calling = await store.channelsCalling(reader, period);
+    const named = await deps.channelsSearched(actor, calling);
+    return {
+      filter: {
+        ...filter,
+        channelsNamed: calling.flatMap(({ id }, index) =>
+          named[index]?.name?.toLowerCase().includes(text) ? [id] : [],
+        ),
+      },
+      gap: calling.some((_, index) => !named[index])
+        ? { channels_unconfirmed: true }
+        : {},
+    };
+  };
+
+  const namesOf = async (
+    actor: Caller,
+    rows: readonly ModelCallRow[],
+  ): Promise<Map<string, ToldNames>> => {
+    const names = [...(await store.names(rows))];
+    const channels = await deps.channels(
+      actor,
+      names.map(([, { channel }]) => channel),
+    );
+    return new Map(
+      names.map(([id, of], index) => [
+        id,
+        { ...of, slackChannel: channels[index] ?? null },
+      ]),
+    );
+  };
+
   const callsOf = async (
+    actor: Caller,
     reader: ModelCallReader,
     rows: readonly ModelCallRow[],
   ) => {
-    const names = await store.names(rows);
+    const names = await namesOf(actor, rows);
     return rows.map((row) => callOf(reader, row, names.get(row.exchangeId)));
   };
 
@@ -349,8 +416,9 @@ export function createModelCallService(deps: {
       const { reader } = await readerFor(actor, query.scope);
       const readAt = now();
       const { picked, buckets } = periodOf(query, readAt);
+      const { filter, gap } = await filterFor(actor, reader, query, picked);
       const [summary, recordedSince] = await Promise.all([
-        store.summary(reader, picked, filterOf(query), buckets),
+        store.summary(reader, picked, filter, buckets),
         store.recordedSince(reader.workspaceId),
       ]);
       const { counts } = summary;
@@ -401,6 +469,7 @@ export function createModelCallService(deps: {
           connections: counts.connections.map(choiceOf),
           kinds: counts.kinds.map(choiceOf),
         },
+        ...gap,
       };
     },
 
@@ -410,7 +479,8 @@ export function createModelCallService(deps: {
     ): Promise<ModelCallDurationResponse> {
       const { reader } = await readerFor(actor, query.scope);
       const { picked } = periodOf(query, now());
-      return { p50_ms: await store.took(reader, picked, filterOf(query)) };
+      const { filter, gap } = await filterFor(actor, reader, query, picked);
+      return { p50_ms: await store.took(reader, picked, filter), ...gap };
     },
 
     async getModelCallConnections(
@@ -466,7 +536,10 @@ export function createModelCallService(deps: {
         until: whole.since,
       });
       const spells = modelCallSpells(busyHours, whole);
-      const { results: _, ...filter } = filterOf(query);
+      const {
+        filter: { results: _, ...filter },
+        gap,
+      } = await filterFor(actor, reader, query, whole);
       const counts = await store.busy(reader, spells, filter, whole.until);
       return {
         spells: spells
@@ -489,6 +562,7 @@ export function createModelCallService(deps: {
               : [];
           })
           .sort((a, b) => (a.until < b.until ? 1 : -1)),
+        ...gap,
       };
     },
 
@@ -498,39 +572,45 @@ export function createModelCallService(deps: {
     ): Promise<ModelCallListResponse> {
       const { reader } = await readerFor(actor, query.scope);
       const { picked } = periodOf(query, now());
-      const { rows, next } = await store.page(reader, picked, filterOf(query), {
+      const { filter, gap } = await filterFor(actor, reader, query, picked);
+      const { rows, next } = await store.page(reader, picked, filter, {
         sort: query.sort,
         limit: query.limit,
         ...(query.cursor !== undefined && { after: query.cursor }),
       });
-      return { items: await callsOf(reader, rows), next_cursor: next };
+      const items = await callsOf(actor, reader, rows);
+      return { items, next_cursor: next, ...gap };
     },
 
     /**
      * Each call of the period and what it cost, a chunk at a time. Whose they
-     * may be is asked anew for each: a right lost meanwhile ends there.
+     * may be is asked anew for each: a right lost meanwhile ends there. The
+     * last says whether any of them had a `gap`.
      */
     async *exportModelCalls(
       actor: Caller,
       query: ModelCallSummaryQuery,
-    ): AsyncGenerator<{ call: ModelCall; costUsd: string | null }[]> {
+    ): AsyncGenerator<ModelCallFileChunk> {
       const { picked } = periodOf(query, now());
-      const filter = filterOf(query);
       let after: string | undefined;
+      let anyGap: ModelCallFileChunk["gap"] = {};
       do {
         const { reader } = await readerFor(actor, query.scope);
+        const { filter, gap } = await filterFor(actor, reader, query, picked);
+        anyGap = { ...anyGap, ...gap };
         const { rows, next } = await store.chunk(reader, picked, filter, {
           limit: FILE_CHUNK,
           ...(after !== undefined && { after }),
         });
-        const names = await store.names(rows);
-        yield rows.map((row) => {
+        const names = await namesOf(actor, rows);
+        const calls = rows.map((row) => {
           const own = names.get(row.exchangeId);
           return {
             call: callOf(reader, row, own),
             costUsd: own?.costUsd ?? null,
           };
         });
+        yield { calls, gap: next === null ? anyGap : {} };
         after = next ?? undefined;
       } while (after !== undefined);
     },
@@ -546,7 +626,7 @@ export function createModelCallService(deps: {
           ...(query.cursor !== undefined && { after: query.cursor }),
         });
         if (rows.length > 0) {
-          const items = await callsOf(reader, rows);
+          const items = await callsOf(actor, reader, rows);
           return { found, items, next_cursor: next };
         }
       }
@@ -575,7 +655,7 @@ export function createModelCallService(deps: {
         store.near(reader, row, NEAR),
         store.tools(row),
       ]);
-      const names = await store.names([row, ...near.rows]);
+      const names = await namesOf(actor, [row, ...near.rows]);
       const own = names.get(row.exchangeId);
       const turnId = own?.conversationTurnId ?? null;
       const { traceIds } = deps;

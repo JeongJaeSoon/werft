@@ -318,11 +318,15 @@ describe("the Werft app in the Slack settings", () => {
       within(table)
         .getAllByRole("row")
         .slice(1)
-        .map((row) =>
-          within(row)
-            .getAllByRole("cell")
-            .map((cell) => cell.textContent),
-        ),
+        .map((row) => {
+          const [what, ...rest] = within(row).getAllByRole("cell");
+          // A phone has the other two cells in one line under the first.
+          const phone = what?.querySelector("[data-slot=table-summary]");
+          expect(phone?.textContent).toBe(
+            rest.map((cell) => cell.textContent).join(" · "),
+          );
+          return [what?.firstChild, ...rest].map((part) => part?.textContent);
+        }),
     ).toEqual([
       [
         "어드민이 개인 API 키를 폐기함",
@@ -352,6 +356,11 @@ describe("the Werft app in the Slack settings", () => {
         "대화 숨기기 부탁이 옴",
         "부탁한 사람이 아닌 어드민 모두",
         "세션 > 숨긴 대화",
+      ],
+      [
+        "새 버전에서 승인할 Slack 앱이 생김",
+        "그 앱을 승인할 수 있는 사람(어드민, 에이전트 관리자)",
+        "에이전트 > Slack 앱 승인",
       ],
     ]);
   });

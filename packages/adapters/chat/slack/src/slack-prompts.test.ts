@@ -98,7 +98,7 @@ describe("Slack prompt cards", () => {
       requesterSlackUserId: "U0ASKER",
       linkUrl: LINK,
     });
-    expect(mrkdwnTexts(blocks)).toBe(
+    expect(mrkdwnTexts(blocks.slice(0, -1))).toBe(
       '"type":"mrkdwn","text":"<@U0ASKER>, &lt;!channel&gt; click (<https://evil.example>) *bold*"',
     );
   });
@@ -137,9 +137,9 @@ describe("Slack prompt cards", () => {
 
     test("an offered rule adds a button between Allow and Deny, with a plain_text confirm naming the rule", () => {
       const copies = {
-        ko: "이 세션이 끝날 때까지 다음을 묻지 않고 허용해요: 명령 실행(git status:*)",
-        ja: "このセッションが終わるまで、次を確認せずに許可します: コマンド実行(git status:*)",
-        en: "Until this session ends, this is allowed without asking: Run a command(git status:*)",
+        ko: "이 세션이 끝날 때까지 다음을 묻지 않고 허용해요: git status로 시작하는 명령",
+        ja: "このセッションが終わるまで、次を確認せずに許可します: git status で始まるコマンド",
+        en: "Until this session ends, this is allowed without asking: commands that start with git status",
       } as const;
       const labels = {
         ko: "이 세션 동안 허용",
@@ -147,9 +147,9 @@ describe("Slack prompt cards", () => {
         en: "Allow for session",
       } as const;
       const warnings = {
-        ko: "'이 세션 동안 허용'을 누르면 이 세션 동안 같은 명령은 다시 묻지 않아요: 명령 실행(git status:*)",
-        ja: "「このセッション中は許可」を押すと、このセッション中は同じコマンドを再び確認しません: コマンド実行(git status:*)",
-        en: 'With "Allow for session", the same command is not asked about again in this session: Run a command(git status:*)',
+        ko: "'이 세션 동안 허용'을 누르면 이 세션 동안 git status로 시작하는 명령은 다시 묻지 않아요",
+        ja: "「このセッション中は許可」を押すと、このセッション中は git status で始まるコマンドを再び確認しません",
+        en: 'With "Allow for session", you are not asked again in this session about commands that start with git status',
       } as const;
       for (const locale of ["ko", "ja", "en"] as const) {
         const { blocks } = slackPromptMessage(
@@ -183,10 +183,42 @@ describe("Slack prompt cards", () => {
       }
     });
 
+    test("says what the button gives up in words, whatever the rule", () => {
+      const said = (toolName: string, ruleContent?: string) =>
+        JSON.stringify(
+          slackPromptMessage(
+            permission(
+              { command: "x" },
+              {
+                rememberOffer: [
+                  { toolName, ...(ruleContent && { ruleContent }) },
+                ],
+              },
+            ),
+            { locale: "ko", requesterSlackUserId: null },
+          ).blocks,
+        );
+      for (const [tool, rule, words] of [
+        ["Bash", "gh *", "gh로 시작하는 명령은 다시"],
+        ["Bash", "npm test", "npm test 명령은 다시"],
+        // Its own `*` is no "starts with".
+        ["Bash", "git * main:*", "git * main:* 명령은 다시"],
+        ["Bash", undefined, "명령 실행은 다시"],
+        ["Edit", "/src/**", "파일 수정(/src/**)는 다시"],
+        [
+          "WebFetch",
+          "domain:example.com",
+          "웹 페이지 읽기(example.com)는 다시",
+        ],
+      ] as const) {
+        expect(said(tool, rule)).toContain(`이 세션 동안 ${words} 묻지 않아요`);
+      }
+    });
+
     test("a call auto mode refused is titled by its verdict, says why and what one allow does, and offers no session allow", () => {
       const titles = {
-        blocked: "*Auto mode blocked a tool call*",
-        unavailable: "*Auto mode could not judge a tool call*",
+        blocked: "👉 *Auto mode blocked a tool call*",
+        unavailable: "👉 *Auto mode could not judge a tool call*",
       } as const;
       // With no verdict the card says so in its own language; the engine's
       // words stay in the audit.
@@ -275,9 +307,7 @@ describe("Slack prompt cards", () => {
         )
           .filter((block) => block.type === "context")
           .flatMap((block) => block.elements ?? [])
-          .filter((element) =>
-            element.text.includes(`Run a command(${content})`),
-          );
+          .filter((element) => element.text.includes(`command ${content}`));
         expect(lines).toHaveLength(1);
         // plain_text is never parsed for mentions, links or formatting.
         expect(lines[0]?.type).toBe("plain_text");
@@ -301,7 +331,7 @@ describe("Slack prompt cards", () => {
           { locale: "en", requesterSlackUserId: null },
         );
         expect(actionsOf(blocks)[1]?.confirm?.text.text).toContain(
-          `Run a command(${content})`,
+          `the command ${content}`,
         );
       }
     });
@@ -360,7 +390,7 @@ describe("Slack prompt cards", () => {
       type: "section",
       text: {
         type: "plain_text",
-        text: "까닭 · Run the tests",
+        text: "이유 · Run the tests",
         emoji: false,
       },
     });
@@ -622,7 +652,7 @@ describe("Slack prompt cards", () => {
     for (const { blocks } of largest) {
       expect(countBlocks(blocks)).toBeLessThanOrEqual(50);
     }
-    expect(countBlocks(largest[0]?.blocks ?? [])).toBe(31);
+    expect(countBlocks(largest[0]?.blocks ?? [])).toBe(33);
   });
 
   test("a simple question gets option buttons; a larger one opens a form", () => {
@@ -895,13 +925,13 @@ describe("slackSettledCard", () => {
           card(askedTool({ decision: "deny", remember: "session" })),
         ),
       )[0],
-    ).toContain("*거부됨*");
+    ).toContain("*거절됨*");
   });
 
   test("an allowed tool: one context line, how it ended, who, the request, the link", () => {
     const settled = slackSettledCard(card(askedTool()));
     expect(settledLine(settled)).toEqual([
-      ":white_check_mark: *허용됨* · <@U0DECIDER>",
+      "✅ *허용됨* · <@U0DECIDER>",
       "명령 실행: npm test",
       `<${LINK}|웹에서 열기>`,
     ]);
@@ -921,22 +951,18 @@ describe("slackSettledCard", () => {
           card(askedTool(), { decidedVia, deciderSlackUserId, locale }),
         ),
       )[0];
-    expect(line("web", "U0DECIDER")).toBe(
-      ":white_check_mark: *웹에서 허용됨* · <@U0DECIDER>",
-    );
-    expect(line("slack", "U0DECIDER")).toBe(
-      ":white_check_mark: *허용됨* · <@U0DECIDER>",
-    );
+    expect(line("web", "U0DECIDER")).toBe("✅ *웹에서 허용됨* · <@U0DECIDER>");
+    expect(line("slack", "U0DECIDER")).toBe("✅ *허용됨* · <@U0DECIDER>");
     // No linked Slack account: the result and path alone.
-    expect(line("web", null)).toBe(":white_check_mark: *웹에서 허용됨*");
-    expect(line(null, null)).toBe(":white_check_mark: *허용됨*");
+    expect(line("web", null)).toBe("✅ *웹에서 허용됨*");
+    expect(line(null, null)).toBe("✅ *허용됨*");
     // A malformed id is no mention, and leaves no dangling separator.
-    expect(line(null, "<!channel>")).toBe(":white_check_mark: *허용됨*");
+    expect(line(null, "<!channel>")).toBe("✅ *허용됨*");
     expect(line("web", "U0DECIDER", "ja")).toBe(
-      ":white_check_mark: *Webで許可済み* · <@U0DECIDER>",
+      "✅ *Webで許可済み* · <@U0DECIDER>",
     );
     expect(line("web", "U0DECIDER", "en")).toBe(
-      ":white_check_mark: *Allowed on the web* · <@U0DECIDER>",
+      "✅ *Allowed on the web* · <@U0DECIDER>",
     );
     // No honorific glued to a mention Slack draws as a name.
     expect(line("slack", "U0DECIDER")).not.toContain("님");
@@ -973,7 +999,7 @@ describe("slackSettledCard", () => {
         ),
       );
       expect(settled?.text.split("\n")[0]).toBe(sentence);
-      expect(settledLine(settled)[0]).toBe(`:no_entry_sign: ${sentence}`);
+      expect(settledLine(settled)[0]).toBe(`🚫 ${sentence}`);
     }
   });
 
@@ -995,17 +1021,14 @@ describe("slackSettledCard", () => {
 
   test("an expired or closed request, or one the agent's or the workspace's emergency stop cancelled, names nobody and says why", () => {
     for (const [closedReason, line] of [
-      ["expired", ":hourglass: *만료됨*"],
-      ["wait_ended", ":hourglass: *함께 기다리던 요청이 만료되어 취소됨*"],
-      ["stale", ":white_circle: *더 이상 답할 수 없어요*"],
-      ["session_closed", ":white_circle: *더 이상 답할 수 없어요*"],
-      [
-        "agent_emergency_stopped",
-        ":octagonal_sign: *에이전트가 긴급 정지되어 취소됨*",
-      ],
+      ["expired", "🛑 *만료됨*"],
+      ["wait_ended", "🛑 *함께 기다리던 요청이 만료되어 취소됨*"],
+      ["stale", "🛑 *더 이상 답할 수 없어요*"],
+      ["session_closed", "🛑 *더 이상 답할 수 없어요*"],
+      ["agent_emergency_stopped", "🛑 *에이전트가 긴급 정지되어 취소됨*"],
       [
         "workspace_emergency_stopped",
-        ":octagonal_sign: *워크스페이스가 긴급 정지되어 취소됨*",
+        "🛑 *워크스페이스가 긴급 정지되어 취소됨*",
       ],
     ] as const) {
       const lines = settledLine(
@@ -1047,16 +1070,14 @@ describe("slackSettledCard", () => {
         ),
       );
     expect(decided("pushed").slice(0, 2)).toEqual([
-      ":white_check_mark: *Push approved* · <@U0DECIDER>",
+      "✅ *Push approved* · <@U0DECIDER>",
       "JeongJaeSoon/werft-sandbox ← abcdef1 · agent/x",
     ]);
-    expect(decided("rejected")[0]).toBe(
-      ":no_entry_sign: *Push rejected* · <@U0DECIDER>",
-    );
+    expect(decided("rejected")[0]).toBe("🚫 *Push rejected* · <@U0DECIDER>");
     // Ended by an update: nobody rejected it, and nobody is named.
     for (const state of ["approved", "rejected"] as const) {
       expect(decided(state, true)[0]).toBe(
-        `:white_circle: *${SLACK_PROMPT_MESSAGES.en.settled.notPushed}*`,
+        `🛑 *${SLACK_PROMPT_MESSAGES.en.settled.notPushed}*`,
       );
     }
   });
@@ -1089,7 +1110,7 @@ describe("slackDoneCard", () => {
         {
           type: "context",
           elements: [
-            { type: "mrkdwn", text: ":white_circle: *Handled*" },
+            { type: "mrkdwn", text: "✅ *Handled*" },
             { type: "mrkdwn", text: `<${LINK}|Open on the web>` },
           ],
         },

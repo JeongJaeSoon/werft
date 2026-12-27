@@ -1,6 +1,5 @@
 import type {
   MemberLimitsResponse,
-  SecurityLevel,
   UsageSeatTimeResponse,
   UsageSessionsResponse,
   UsageSummaryResponse,
@@ -15,6 +14,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  TableTime,
   Text,
 } from "@werft-ai/ui";
 import type { JSX, ReactElement, ReactNode } from "react";
@@ -23,10 +23,10 @@ import { useWerft } from "../../provider.tsx";
 import { shortSessionId } from "../session/session-overview.tsx";
 import { COST_CARDS_MESSAGES } from "./cost-cards-messages.ts";
 import { OPERATIONS_MESSAGES } from "./messages.ts";
+import { PersonName } from "./person-name.tsx";
 import { Rows, Value } from "./placeholders.tsx";
 import { RUNNING_NOW_MESSAGES } from "./running-now-messages.ts";
 import { UsageCard } from "./usage-card.tsx";
-import { UsageMeter } from "./usage-meter.tsx";
 
 /** Model names under the count of $0 calls; the rest are counted. */
 const ZEROED_MODELS_SHOWN = 3;
@@ -76,17 +76,15 @@ export function CostReviewCard({
   return (
     <UsageCard
       card="review"
-      title={
-        <>
-          {messages.title}
-          {found > 0 ? (
-            <ItemCount
-              count={found}
-              countLabel={messages.found(found)}
-              tone="attention"
-            />
-          ) : null}
-        </>
+      title={messages.title}
+      aside={
+        found > 0 ? (
+          <ItemCount
+            count={found}
+            countLabel={messages.found(found)}
+            tone="attention"
+          />
+        ) : null
       }
       note={messages.note}
     >
@@ -150,12 +148,14 @@ export function CostliestSessionsCard({
   const messages = COST_CARDS_MESSAGES[locale].topSessions;
   const words = RUNNING_NOW_MESSAGES[locale].seats;
   const { format } = OPERATIONS_MESSAGES[locale];
-  const day = new Intl.DateTimeFormat(locale, {
-    month: "short",
-    day: "numeric",
-  });
+  // Said only beside a cost it explains.
+  const missing = sessions?.some((session) => !session.cost_complete);
   return (
-    <UsageCard card="topSessions" title={messages.title} note={messages.note}>
+    <UsageCard
+      card="topSessions"
+      title={messages.title}
+      note={missing ? messages.note : undefined}
+    >
       {error ? (
         <div className="px-4">{error}</div>
       ) : (
@@ -197,11 +197,22 @@ export function CostliestSessionsCard({
                     ? usd
                     : messages.atLeast(usd);
                   const runTime = format.elapsed(session.run_seconds * 1000);
-                  const startedAt = day.format(Date.parse(session.created_at));
+                  const person = session.created_by;
+                  const startedAt = (
+                    <TableTime
+                      value={session.created_at}
+                      locale={locale}
+                      dateAlone
+                    />
+                  );
                   return (
                     <TableRow key={session.session_id}>
                       <TableCell
-                        summary={[agent, cost, runTime, startedAt].join(" · ")}
+                        summary={
+                          <>
+                            {[agent, cost, runTime].join(" · ")} · {startedAt}
+                          </>
+                        }
                       >
                         {renderLink({
                           to: "session",
@@ -219,7 +230,11 @@ export function CostliestSessionsCard({
                         {agent}
                       </TableCell>
                       <TableCell>
-                        {session.created_by?.display_name ?? words.byAgent}
+                        {person ? (
+                          <PersonName person={person} />
+                        ) : (
+                          words.byAgent
+                        )}
                       </TableCell>
                       <TableCell variant="numeric">{cost}</TableCell>
                       <TableCell variant="numeric">
@@ -294,110 +309,22 @@ export interface SeatTimeCardProps {
   readonly error?: ReactNode | undefined;
 }
 
-const secondsOf = (rows: readonly SeatTimeRow[]) =>
-  rows.reduce((sum, row) => sum + row.seat_seconds, 0);
-
-/**
- * A share of the whole time as a bar, with the time after it: whole hours, and
- * minutes under an hour so a short use is no "0".
- */
-function SeatHours({
-  name,
-  seconds,
-  whole,
-}: {
-  readonly name: string;
-  readonly seconds: number;
-  readonly whole: number;
-}) {
-  const { locale } = useWerft();
-  const messages = COST_CARDS_MESSAGES[locale].seatTime;
-  const { format } = OPERATIONS_MESSAGES[locale];
-  return (
-    <span className="grid min-w-40 grid-cols-[minmax(--spacing(12),1fr)_--spacing(18)] items-center gap-2">
-      <UsageMeter
-        value={seconds}
-        max={whole || 1}
-        label={messages.share(name)}
-      />
-      <span className="text-right tabular-nums">
-        {seconds > 0 && seconds < 3600
-          ? format.duration(seconds)
-          : messages.hours(format.count(Math.round(seconds / 3600)))}
-      </span>
-    </span>
-  );
-}
-
-/** How long workers held seats at each isolation level. */
-export function SeatTimeByLevelCard({
-  rows,
-  error,
-}: SeatTimeCardProps): JSX.Element {
-  const { locale } = useWerft();
-  const messages = COST_CARDS_MESSAGES[locale].seatTime;
-  const at = (level: SecurityLevel) =>
-    rows?.filter((row) => row.isolation_level === level) ?? [];
-  const levels: readonly SecurityLevel[] = [
-    "highest",
-    "standard",
-    // Only an installation without the standard runtime has it.
-    ...(at("reduced").length > 0 ? ["reduced" as const] : []),
-  ];
-  return (
-    <UsageCard card="seatLevels" title={messages.byLevel} note={messages.note}>
-      {error ? (
-        <div className="px-4">{error}</div>
-      ) : (
-        <TableContainer label={messages.byLevel}>
-          <Table
-            compact
-            stackOnPhone
-            aria-busy={rows === undefined || undefined}
-          >
-            <TableHeader>
-              <TableRow>
-                <TableHead scope="col">{messages.level}</TableHead>
-                <TableHead scope="col">{messages.time}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              <Rows items={rows && levels} columns={2} empty={messages.empty}>
-                {(level) => (
-                  <TableRow key={level}>
-                    <TableCell>{messages.levels[level]}</TableCell>
-                    <TableCell keepOnPhone>
-                      <SeatHours
-                        name={messages.levels[level]}
-                        seconds={secondsOf(at(level))}
-                        whole={secondsOf(rows ?? [])}
-                      />
-                    </TableCell>
-                  </TableRow>
-                )}
-              </Rows>
-            </TableBody>
-          </Table>
-        </TableContainer>
-      )}
-    </UsageCard>
-  );
-}
-
 /** How long each team's agents held seats, a row per isolation level. */
-export function SeatTimeByTeamCard({
-  rows,
-  error,
-}: SeatTimeCardProps): JSX.Element {
+export function SeatTimeCard({ rows, error }: SeatTimeCardProps): JSX.Element {
   const { locale } = useWerft();
   const messages = COST_CARDS_MESSAGES[locale].seatTime;
   const { format, usageCostTable } = OPERATIONS_MESSAGES[locale];
+  // Whole hours, and minutes under an hour so a short use is no "0".
+  const hours = (seconds: number) =>
+    seconds > 0 && seconds < 3600
+      ? format.duration(seconds)
+      : messages.hours(format.count(Math.round(seconds / 3600)));
   return (
-    <UsageCard card="seatTeams" title={messages.byTeam}>
+    <UsageCard card="seatTime" title={messages.time} note={messages.note}>
       {error ? (
         <div className="px-4">{error}</div>
       ) : (
-        <TableContainer label={messages.byTeam}>
+        <TableContainer label={messages.time}>
           <Table
             compact
             stackOnPhone
@@ -410,7 +337,9 @@ export function SeatTimeByTeamCard({
                 <TableHead scope="col" variant="numeric">
                   {messages.agents}
                 </TableHead>
-                <TableHead scope="col">{messages.time}</TableHead>
+                <TableHead scope="col" variant="numeric">
+                  {messages.time}
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -428,12 +357,8 @@ export function SeatTimeByTeamCard({
                       </TableCell>
                       <TableCell>{level}</TableCell>
                       <TableCell variant="numeric">{agents}</TableCell>
-                      <TableCell keepOnPhone>
-                        <SeatHours
-                          name={`${team} ${level}`}
-                          seconds={row.seat_seconds}
-                          whole={secondsOf(rows ?? [])}
-                        />
+                      <TableCell variant="numeric" keepOnPhone>
+                        {hours(row.seat_seconds)}
                       </TableCell>
                     </TableRow>
                   );

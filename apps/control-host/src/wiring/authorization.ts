@@ -45,7 +45,7 @@ export function wireLinkedSlackKinds(deps: {
   fetch?: typeof fetch;
   appStore: SurfaceAppStore;
   secrets: SecretStoreSource;
-  logger: Pick<StructuredLogger, "warn">;
+  logger: Pick<StructuredLogger, "info" | "warn">;
 }) {
   return createSlackLinkedKinds({
     accounts: createPostgresLinkedSlackAccountStore(deps.db),

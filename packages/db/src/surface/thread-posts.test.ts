@@ -23,7 +23,10 @@ import { reopenClosedByOlderImage } from "./attached-outbox-rows.ts";
 import { unpostedAttachedTurns } from "./silent-attached-turns.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import { createPostgresThreadPersonalSessionStore } from "./thread-personal-sessions.ts";
-import { threadPostsLine } from "./thread-post-words.ts";
+import {
+  threadPostsLine,
+  threadPostsParticipation,
+} from "./thread-post-words.ts";
 import { createPostgresThreadPostStore } from "./thread-posts.ts";
 
 // [Security] A personal session attached to a thread posts its results to
@@ -224,7 +227,7 @@ const toOwner = (of: { sessionId: string }, dedupeKey: string) => ({
   surfaceUserId: "U0MINJI",
   sessionId: of.sessionId,
   sessionLinkId: null,
-  body: { text: "A line." },
+  body: { tells: "account.silent" as const, text: "A line." },
   dedupeKey,
 });
 
@@ -360,12 +363,24 @@ describe("a post of a session attached to a thread", () => {
     const unsent = async (
       code: string,
       of: { sessionId: string; attemptId: string },
+      text = "The summary.",
     ) => {
-      expect(await post(of, "The summary.")).toBe("posted");
+      expect(await post(of, text)).toBe("posted");
       const [row, ...more] = await claimed();
       if (row === undefined) throw new Error("the post was not claimed");
       expect(more).toEqual([]);
       await outbox().settle(row, { status: "failed", errorCode: code });
+    };
+    /** The session's next turn runs, the one before it over. */
+    const laterTurn = async (of: { sessionId: string; attemptId: string }) => {
+      await client.query(
+        "UPDATE turns SET status = 'completed', ended_at = now() WHERE session_id = $1",
+        [of.sessionId],
+      );
+      await client.query(
+        "INSERT INTO turns (session_id, sequence, message, status, attempt_id) VALUES ($1, 2, 'post it again', 'running', $2)",
+        [of.sessionId, of.attemptId],
+      );
     };
     const ends = async () =>
       (
@@ -431,6 +446,49 @@ describe("a post of a session attached to a thread", () => {
         ["failed", "posted_again"],
         ["pending", null],
       ]);
+    });
+
+    test("as an emergency stop ended it, goes anew from a later turn, once, and not from its own", async () => {
+      const of = await session();
+      await unsent("emergency_stopped", of);
+      expect(await post(of, "The summary.")).toBe("undelivered");
+      expect(await claimed()).toEqual([]);
+
+      await laterTurn(of);
+      const told = () =>
+        threadPostsParticipation.threadPosts(
+          db,
+          { ...of, sequence: 3 },
+          { attemptId: of.attemptId, through: 2 },
+        );
+      expect(await told()).toContain("| The summary.");
+      expect(await post(of, "The summary.")).toBe("posted");
+      expect(await post(of, "The summary.")).toBe("duplicate");
+      expect(await ends()).toEqual([
+        ["failed", "posted_again"],
+        ["pending", null],
+      ]);
+      // It is on its way: the agent is told of it no more.
+      expect(await told()).toBeNull();
+    });
+
+    test("as an emergency stop ended it, goes from a later turn only on an approval where posts are reviewed", async () => {
+      const of = await session();
+      await unsent("emergency_stopped", of);
+      await laterTurn(of);
+      await reviewAll(true);
+      expect(await post(of, "The summary.")).toBe("undelivered");
+      expect(await ends()).toEqual([["failed", "emergency_stopped"]]);
+      await approve(of, "The summary.");
+      expect(await post(of, "The summary.")).toBe("posted");
+    });
+
+    test("for another reason, does not go from a later turn by itself, though a stop ended another post", async () => {
+      const of = await session();
+      await unsent("ratelimited", of);
+      await unsent("emergency_stopped", of, "The figures.");
+      await laterTurn(of);
+      expect(await post(of, "The summary.")).toBe("undelivered");
     });
 
     test("goes once with an older image closing rows beside this one", async () => {
@@ -1160,6 +1218,7 @@ describe("the way a session posts, worked out again at every call", () => {
         session_id: of.sessionId,
         session_link_id: null,
         body: {
+          tells: "account.changed",
           text: "올리는 방식이 바뀌어서 이번 답은 올리지 않았어요. 다시 부탁하면 먼저 보여 드릴게요.",
           locale: "ko",
         },

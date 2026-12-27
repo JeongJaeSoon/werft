@@ -8,6 +8,7 @@ import {
 } from "@werft-ai/testkit/postgres";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { staleAgentApp } from "../testing/stale-agent-app.ts";
 import { main } from "./main.ts";
 import { memberNoticeWorld } from "./test-support/member-notices.ts";
 
@@ -49,6 +50,18 @@ describe.skipIf(testDatabaseUrl() === undefined)("member notices", () => {
       expect(w.told(w.from)).toHaveLength(1);
       expect(w.told(w.to)).toHaveLength(7);
       expect(new Set(await w.statuses())).toEqual(new Set(["sent"]));
+    });
+  }, 60_000);
+
+  test("several `slack` roles of a new version at once tell each admin of the apps to approve once", async () => {
+    await withPools(4, async (dbs) => {
+      const w = await world(dbs[0]);
+      for (let i = 0; i < 3; i += 1) await staleAgentApp(dbs[0], w.workspaceId);
+      await Promise.all(dbs.map((db) => step(db)));
+      await step(dbs[0]);
+      expect(w.told(w.from)).toHaveLength(1);
+      expect(w.told(w.to)).toHaveLength(1);
+      expect(await w.statuses()).toEqual(["sent", "sent"]);
     });
   }, 60_000);
 

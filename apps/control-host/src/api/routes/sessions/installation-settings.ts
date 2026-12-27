@@ -24,6 +24,7 @@ import { z } from "zod";
 import {
   type ApiRouter,
   apiRoute,
+  callerTakingCopy,
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
@@ -40,7 +41,9 @@ export function registerInstallationSettingsRoutes(
   settings: Pick<SettingsTransferService, "export" | "import" | "todo">,
 ) {
   apiRoute(router, "exportInstallationSettings", async (context) => {
-    const exported = await mapped(() => settings.export(context.get("caller")));
+    const exported = await mapped(() =>
+      settings.export(callerTakingCopy(context)),
+    );
     return jsonWithSchema(context, exportSettingsResponseSchema, exported);
   });
 

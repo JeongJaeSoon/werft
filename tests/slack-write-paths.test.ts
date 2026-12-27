@@ -19,6 +19,8 @@ test("each outbox row that names no session is one of these", () => {
     // conversation, which its channel reads.
     [`${slack}/slack-budget-notice.ts`]: 1,
     [`${slack}/slack-channel-notice.ts`]: 1,
+    // Which agent an emoji was for, to whoever put it on.
+    [`${slack}/slack-emoji-ask.ts`]: 1,
     // Asks for a new thread, and says nothing of the hidden one.
     [`${slack}/slack-hidden-work.ts`]: 1,
     // To the one who asked to be told: a link, sent while they may open it.
@@ -45,7 +47,7 @@ test("each outbox row that names no session is one of these", () => {
     [`${db}/follow-up-notices.ts`]: 1,
     // The second names the places a run did not read, and nothing it read.
     [`${db}/look-around-posts.ts`]: 2,
-    [`${db}/mention-turn-retries.ts`]: 1,
+    [`${db}/mention-turn-retries.ts`]: 2,
     [`${db}/muted-lines.ts`]: 2,
     [`${db}/routine-proposals.ts`]: 1,
     [`${db}/routine-run-notices.ts`]: 3,
@@ -57,6 +59,9 @@ test("each outbox row that names no session is one of these", () => {
     [`${db}/handoff-lines.ts`]: 1,
     // That a stop word ended work handed on, and nothing of the work.
     [`${slack}/slack-stop-request.ts`]: 1,
+    // To each admin of the agent: counts, and the session only to one sure to
+    // be able to open it.
+    [`${db}/session-signals-notices.ts`]: 1,
     // Of the agent and its channels.
     [`${db}/isolation-lowered-notices.ts`]: 1,
     [`${db}/repository-docker-notices.ts`]: 1,
@@ -72,7 +77,8 @@ test("each writer of outbox rows past the store is one of these", () => {
     [`${db}/action-notices.ts`]: 2,
     [`${db}/address-requests-cancelled-notices.ts`]: 1,
     [`${db}/approval-wait-notices.ts`]: 2,
-    [`${db}/channel-stop.ts`]: 2,
+    [`${db}/channel-stop.ts`]: 4,
+    [`${db}/code-channel-stops.ts`]: 1,
     // The last edit of a progress post its work left, and a code channel's
     // last answer again for the thread it came from.
     [`${db}/code-channels.ts`]: 2,
@@ -88,6 +94,7 @@ test("each writer of outbox rows past the store is one of these", () => {
     [`${db}/outside-stop-notices.ts`]: 1,
     [`${db}/repository-docker-notices.ts`]: 1,
     [`${db}/session-cleanup-notice.ts`]: 2,
+    [`${db}/session-signals-notices.ts`]: 1,
     [`${db}/shared-channel-notices.ts`]: 1,
     [`${db}/slack-channel-notices.ts`]: 1,
     // An input's mirror again, as it was.
@@ -96,11 +103,35 @@ test("each writer of outbox rows past the store is one of these", () => {
     [`${db}/slack-thread-conversation.ts`]: 1,
     [`${db}/surface-binding-listen.ts`]: 1,
     [`${db}/surface-guest-pause.ts`]: 2,
+    // Told already, for a stop met it first: never sent.
+    [`${db}/silent-attached-turns.ts`]: 1,
     // What a personal session posts to the thread it is attached to, and why
     // one was held back, to its requester alone.
     [`${db}/thread-posts.ts`]: 2,
     // Names its session and link.
     [`${db}/wait-notices.ts`]: 1,
+  });
+});
+
+// `surfaceOutboxSaid` and a `SurfaceOutboxEntry` (`rowOf`) both make the row
+// name its notice; the store's own `enqueue` takes nothing but the latter.
+test("each row written past the store says which notice it is, but for one that says nothing new", () => {
+  const written = uses(/insert\(slackOutbox\)|INSERT INTO slack_outbox\b/g);
+  const said = uses(/\bsurfaceOutboxSaid\(|\browOf\(/g);
+  expect(
+    Object.fromEntries(
+      Object.entries(written)
+        .map(([path, rows]) => [path, rows - (said[path] ?? 0)] as const)
+        .filter(([, rows]) => rows > 0),
+    ),
+  ).toEqual({
+    // Told already, with no words: never sent.
+    [`${db}/channel-stop.ts`]: 3,
+    [`${db}/code-channel-stops.ts`]: 1,
+    [`${db}/silent-attached-turns.ts`]: 1,
+    // A row already written, again as it was.
+    [`${db}/code-channels.ts`]: 1,
+    [`${db}/slack-input-mirrors.ts`]: 1,
   });
 });
 
@@ -113,10 +144,12 @@ test("each call that writes in Slack is one of these", () => {
     // Windows over the Home tab, to a presser confirmed at the press.
     [`${slack}/slack-home-press.ts`]: 4,
     [`${slack}/slack-emoji-ask.ts`]: 1,
+    // Takes its question down from the direct message once it is answered.
+    [`${slack}/slack-emoji-pick.ts`]: 1,
     // The window of an exchange: only the work its presser may see.
     [`${slack}/slack-handoff-line.ts`]: 3,
     [`${slack}/slack-owner-card.ts`]: 3,
-    // `postAgentEphemeral` and the post in it, for the callers listed here.
+    // `postWerftEphemeral` and the post in it, for the callers listed here.
     [`${slack}/slack-sender-name.ts`]: 2,
     // The workspace's own app, to one member of their own account.
     [`${slack}/slack-member-notice.ts`]: 1,

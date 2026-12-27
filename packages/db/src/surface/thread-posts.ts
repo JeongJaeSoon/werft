@@ -10,6 +10,7 @@ import {
 import {
   personalPostMode,
   type StoredSourceSet,
+  surfaceOutboxSaid,
   THREAD_POST_REQUEST_TOOL,
   THREAD_POST_TOOL,
   type ThreadPostMode,
@@ -48,6 +49,7 @@ import {
 } from "./attached-outbox-rows.ts";
 import { sessionNoticeLocale } from "./notice-locale.ts";
 import { channelGuestsNow, sessionSlackPlace } from "./session-slack-place.ts";
+import { stoppedInEarlierTurn } from "./stopped-thread-posts.ts";
 
 const sha256 = (text: string) =>
   createHash("sha256").update(text).digest("hex");
@@ -268,13 +270,19 @@ async function tellRequesterUnreviewed(
       agentId: to.agentId,
       slackAppId: to.slackAppId,
       installationId: to.installationId,
-      kind: "notice",
+      ...surfaceOutboxSaid({
+        kind: "notice",
+        body: {
+          tells: "account.changed",
+          text: slackOwnAccountText(locale, "changed"),
+          locale,
+        },
+      }),
       channelId: to.channelId,
       threadTs: to.threadTs,
       slackUserId: to.requesterSlackUserId,
       sessionId: held.sessionId,
       sessionLinkId: null,
-      body: { text: slackOwnAccountText(locale, "changed"), locale },
       dedupeKey: `thread_post_unreviewed:${held.sessionId}:${held.attemptId}:${held.turnId ?? "-"}`,
     })
     .onConflictDoNothing({ target: slackOutbox.dedupeKey })
@@ -414,9 +422,16 @@ export function createPostgresThreadPostStore(db: Database): ThreadPostStore {
         if (before !== null && before !== "not_sent") return before;
         const reviewed = await requesterApproved(tx, to, input);
         // One that never got to Slack goes again only on a new approval, as
-        // a row of its own.
+        // a row of its own; one an emergency stop ended, where posts need no
+        // approval, also from a later turn, whose person can have asked.
         if (before === "not_sent") {
-          if (!reviewed) return "undelivered";
+          if (
+            !reviewed &&
+            (mode === "review" ||
+              !(await stoppedInEarlierTurn(tx, dedupeKey, turnId)))
+          ) {
+            return "undelivered";
+          }
           await retireUnsent(tx, dedupeKey);
         }
         if (mode === "review" && !reviewed) {
@@ -435,21 +450,23 @@ export function createPostgresThreadPostStore(db: Database): ThreadPostStore {
             agentId: to.agentId,
             slackAppId: to.slackAppId,
             installationId: to.installationId,
-            kind: "thread_post",
+            ...surfaceOutboxSaid({
+              kind: "thread_post",
+              body: {
+                text: input.text,
+                ...made.foot,
+                ...(to.locale === null ? {} : { locale: to.locale }),
+                // Nobody read it first: a guest who comes in before it is
+                // sent stops it.
+                ...(reviewed ? {} : { members_only: true as const }),
+              },
+            }),
             channelId: to.channelId,
             threadTs: to.threadTs,
             slackUserId: null,
             sessionId,
             // The session has no link: the thread is its attachment's.
             sessionLinkId: null,
-            body: {
-              text: input.text,
-              ...made.foot,
-              ...(to.locale === null ? {} : { locale: to.locale }),
-              // Nobody read it first: a guest who comes in before it is
-              // sent stops it.
-              ...(reviewed ? {} : { members_only: true as const }),
-            },
             sources: made.sources,
             sourcesTurn: turnId === null ? null : Number(turnId),
             dedupeKey,

@@ -1,11 +1,10 @@
 import { z } from "zod";
 
 import {
+  personSchema,
   receiptIdSchema,
   timestampSchema,
-  userIdSchema,
 } from "../shared/index.ts";
-import { displayNameSchema } from "./workspaces.ts";
 
 export const SECRET_PURPOSE_VALUES = [
   "slack_config_token",
@@ -31,8 +30,10 @@ export const SECRET_PURPOSE_VALUES = [
   "mcp_bearer_token",
   // One key field of an API connection, at one level.
   "api_connection_key",
+  // What the server's monitoring data is sent with.
+  "monitoring_credential",
 ] as const;
-export const secretPurposeSchema = z.enum(SECRET_PURPOSE_VALUES);
+export type SecretPurpose = (typeof SECRET_PURPOSE_VALUES)[number];
 
 export const SECRET_VALUE_MIN_LENGTH = 8;
 export const SECRET_VALUE_MAX_LENGTH = 4096;
@@ -54,10 +55,7 @@ export const slackSecretSummarySchema = z
     last4: z.string().length(4).nullable(),
     updated_at: timestampSchema.nullable(),
     /** The console user who last set it; null once that account is gone. */
-    updated_by: z
-      .object({ user_id: userIdSchema, display_name: displayNameSchema })
-      .strict()
-      .nullable(),
+    updated_by: personSchema.nullable(),
   })
   .strict();
 
@@ -69,7 +67,6 @@ export const deleteSlackSecretResponseSchema = z
   .object({ receipt_id: receiptIdSchema })
   .strict();
 
-export type SecretPurpose = z.infer<typeof secretPurposeSchema>;
 export type SlackSecretSummary = z.infer<typeof slackSecretSummarySchema>;
 export type PutSlackSecretResponse = z.infer<
   typeof putSlackSecretResponseSchema

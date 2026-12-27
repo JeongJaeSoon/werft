@@ -10,6 +10,7 @@ import {
 } from "react";
 
 import { cn } from "../foundations/cn.ts";
+import { TOUCH_CLASS } from "../foundations/touch.ts";
 import { ItemCount, type ItemCountTone } from "./item-count.tsx";
 
 /*
@@ -27,7 +28,7 @@ import { ItemCount, type ItemCountTone } from "./item-count.tsx";
 // The default TabsList colours its track and thumb from the same tokens
 // (segment-track, segment-thumb, shadow-segment-thumb); its radius and
 // padding are its own.
-const segmentTrackClassName =
+export const segmentTrackClassName =
   // w-fit: as a flex item in a column, stretch would carry the track past
   // the last item to the column's edge. 2px padding around 28px items makes
   // the 32px control height.
@@ -49,11 +50,11 @@ function stackWhenBroken(track: HTMLElement): void {
     track.dataset.stacked = "";
   }
 }
-// Item height, side padding and text size per track size. `sm` is a 28px
-// track around 24px items: 12px text, 8px sides.
+// Item height and side padding per track size. `sm` is the 28px track of a card
+// or a toolbar. On a phone both are 36px, and pressable over a thumb's 44px.
 const segmentItemSizeClassNames = {
-  default: "h-[var(--werft-control-height-sm)] px-3 text-control",
-  sm: "h-6 px-2 text-caption",
+  default: "h-[var(--werft-control-height-sm)] px-3 max-md:h-8",
+  sm: "h-6 px-2 max-md:h-8",
 } as const;
 
 export type SegmentedControlSize = keyof typeof segmentItemSizeClassNames;
@@ -185,7 +186,7 @@ export type SegmentedControlItemProps = Omit<
   "type" | "value" | "aria-pressed"
 > & {
   readonly value: string;
-  /** Drawn after the label, 0 included; omit for no count. */
+  /** Drawn after the label; a 0 is only said. */
   readonly count?: number | string | undefined;
   /**
    * Screen-reader text for the count, e.g. "3개 실행 중". Without it the
@@ -223,8 +224,11 @@ export function SegmentedControlItem({
         if (!event.defaultPrevented) group.onValueChange(value);
       }}
       className={cn(
-        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-[var(--werft-radius-sm)] border-0 bg-transparent font-normal text-muted-foreground transition-[color,background-color,box-shadow] hover:text-foreground motion-reduce:transition-none",
+        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-[var(--werft-radius-sm)] border-0 bg-transparent font-normal text-description text-muted-foreground transition-[color,background-color,box-shadow] hover:text-foreground motion-reduce:transition-none",
         segmentItemSizeClassNames[group.size],
+        TOUCH_CLASS,
+        // Stacked one to a line, the lines stand a thumb apart.
+        "in-data-stacked:max-md:h-11",
         // Only the picked item is medium, so an item sized by its words is a
         // little wider while picked.
         "aria-pressed:bg-segment-thumb aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:shadow-segment-thumb",

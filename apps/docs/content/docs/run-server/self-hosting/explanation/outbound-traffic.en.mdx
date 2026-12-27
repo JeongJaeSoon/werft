@@ -87,14 +87,14 @@ If the WebFetch pre-check is on and `api.anthropic.com` is not allowed, WebFetch
 | Item | Public package registries | GitHub Packages | Container images |
 | --- | --- | --- | --- |
 | Who starts it | Install commands in the session | Install commands in the session | The node's container runtime or the Docker daemon (pre-pull included) |
-| Where to | `registry.npmjs.org`, `rubygems.org`, `proxy.golang.org`, `sum.golang.org`, `pypi.org`, `files.pythonhosted.org`, and the configured package download addresses | `npm.pkg.github.com`, `rubygems.pkg.github.com` | The chart's image repositories (default `ghcr.io`); the Compose PostgreSQL image comes from Docker Hub |
+| Where to | `registry.npmjs.org`, `rubygems.org`, `proxy.golang.org`, `sum.golang.org`, `pypi.org`, `files.pythonhosted.org`, `index.crates.io`, `static.crates.io`, `repo.maven.apache.org`, and the configured package download addresses | `npm.pkg.github.com`, `rubygems.pkg.github.com` | The chart's image repositories (default `ghcr.io`); the Compose PostgreSQL image comes from Docker Hub |
 | Path | The packages path on egress proxy `3129` (`GET`, `HEAD`) | The packages path on egress proxy `3129` | Direct from the node. It does not pass the egress proxy. |
 | Who attaches the key | There is no key. | The egress proxy attaches the registered bot classic PAT. | `images.pullSecrets` |
 | What is recorded (where to see it) | Access record (`route: packages`), failed `fetch_package` receipts, egress proxy log | `fetch_github_package` receipts (success and refusal) | Nothing is kept in Werft. Cluster or daemon records: not confirmed |
 | On or off by default | Set for each agent. [A workspace switch](/agents/network-access#package-registries) gives new agents their value: on in a new installation, off in one upgraded from an earlier version. | Off. A token and an allowlist must be registered. | On. The installation needs it. Pre-pull is off. |
 | How an agent admin or an admin turns it off | Turn off "Package registries" in the agent's **Settings**. | Delete the token or the allowlist. | It is not turned off. Switch to an internal mirror. |
 
-New versions from public registries are served after `7` days by default. The period still applies when a public registry's address is among the allowed addresses. It does not apply to downloads from anywhere else, such as crates.io, Maven Central or GitHub. Registry redirects are followed only to places listed in [package download addresses](/run-server/self-hosting/reference/configuration), and the default list is empty.
+New versions from public registries are served after `7` days by default. [Some versions do not wait, and some are always refused](/run-server/self-hosting/explanation/isolation#새-버전-대기-기간과-lockfile-보호). A public registry's address does not open directly even as an allowed address. The period does not apply to downloads from anywhere else, such as GitHub. Registry redirects are followed only to places listed in [package download addresses](/run-server/self-hosting/reference/configuration), and the default list is empty.
 
 **Installations that use an internal mirror**
 
@@ -112,8 +112,8 @@ Traffic that servers such as api, scheduler, reconciler and slack start regardle
 | Path | Direct from the server. Model judgments and title generation pass the egress proxy. |
 | Who attaches the key | The server attaches credentials stored in the database or in the installation's Secret. |
 | What is recorded (where to see it) | Server process logs, and the audit log for administrative actions. A record of each outbound request: not confirmed |
-| On or off by default | The database and object store are needed for the installation. The rest go out only when the integration is set up. |
-| How an administrator turns it off | Do not set up the integration, or delete it. |
+| On or off by default | The database and object store are needed for the installation. The list of malicious packages is fetched from the start. The rest go out only when the integration is set up. |
+| How an administrator turns it off | Do not set up the integration, or delete it. No setting turns off fetching the list of malicious packages; if a firewall blocks it, Werft goes on blocking by the list it has. |
 
 When you narrow a firewall or security group, fill in the addresses your installation really uses in the list below.
 
@@ -124,12 +124,13 @@ When you narrow a firewall or security group, fill in the addresses your install
 | Out | scheduler | Kubernetes API or Docker socket | Cluster setting | Always |
 | Out | api | OIDC issuer of SSO (discovery, key, token) | Usually `443` | When SSO is set up |
 | Out | server | `github.com`, `api.github.com` (App token issue, account link, package token check, GitHub tools and push) | `443` | When a GitHub App or GitHub token is registered |
+| Out | api | `raw.githubusercontent.com` (the list of packages known to be malicious; it is only fetched, and nothing about the installation is sent. [`PACKAGE_ADVISORIES_URL`](/run-server/self-hosting/reference/configuration) changes the address) | `443` | Every 6 hours; 30 minutes after a failure |
 | Out | api, slack | `slack.com` | `443` | When the Slack app is installed |
 | Out | api | `files.slack.com` | `443` | When a task reads a file attached in Slack or posts one it made |
 | Out | api | `hooks.slack.com` | `443` | When the question of which agent to ask with an emoji is removed after the pick |
 | Out | api | Model list of a model connection (`GET /v1/models`) | Port of the connection address | When the list is read in the console |
 | Out | api | Workspace MCP server (connection check and sign-in) | Port of the server URL | When an MCP server is registered |
-| Out | server | `OTEL_EXPORTER_OTLP_ENDPOINT` | Port of the address | When trace export is set up |
+| Out | api | The destination connected under [Monitoring](/run-server/self-hosting/observability#모니터링-연동) (logs, metrics, traces) | Port of the address | When a monitoring tool is connected |
 | Out | egress proxy | The targets of the four categories above, and DNS | Ports of the targets | As much as agents use |
 | In | GitHub | The api webhook address | Port of the entry point | When a GitHub App is registered |
 | In | Slack | The api events and interactions addresses (Socket Mode is not used) | Port of the entry point | When the Slack app is installed |

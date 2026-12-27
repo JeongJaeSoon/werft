@@ -16,7 +16,11 @@ import {
   startedSessionsQuery,
 } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
-import { piledCountText, shortSessionId } from "@werft-ai/react/components";
+import {
+  AgentFace,
+  piledCountText,
+  shortSessionId,
+} from "@werft-ai/react/components";
 import {
   AppNavGroup,
   AppNavItem,
@@ -27,7 +31,7 @@ import { Bot, ChevronRight, Inbox, List } from "lucide-react";
 import { agentsQuery } from "../api/queries.ts";
 import { useCan, useHasPermission, useMe } from "../auth/guard.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
-import { AgentTile, HiddenAgentTile } from "./agent-avatar.tsx";
+import { HiddenAgentTile } from "./agent-avatar.tsx";
 import { listedAgentState, RosterStateDot } from "./agent-state.tsx";
 import { useInboxProposals } from "./inbox-proposals.ts";
 import { NewConversation } from "./new-conversation.tsx";
@@ -52,6 +56,12 @@ export function isWorkPath(pathname: string): boolean {
     SESSION_PATH.test(pathname)
   );
 }
+
+/** The work side's screens whose phone header has the new-conversation button. */
+export const startsConversations = (pathname: string): boolean =>
+  isWorkPath(pathname) &&
+  !isAccountPath(pathname) &&
+  !/^\/teams(\/|$)/.test(pathname);
 
 /** "My account", its pages, and where Slack and GitHub return to it. */
 export const isAccountPath = (pathname: string): boolean =>
@@ -390,7 +400,7 @@ export function WorkNavList({
           <AppNavItem
             key={agent.id}
             only="open"
-            icon={<AgentTile name={agent.name} />}
+            icon={<AgentFace agent={agent} />}
             end={<RosterStateDot agent={agent} />}
             title={agent.name}
             asChild={true}
@@ -464,7 +474,7 @@ function SessionNavRow({
         session.agent_hidden ? (
           <HiddenAgentTile />
         ) : (
-          <AgentTile name={session.agent?.name ?? ""} />
+          <AgentFace agent={session.agent ?? { name: "" }} />
         )
       }
       end={<SessionStateDot session={session} />}

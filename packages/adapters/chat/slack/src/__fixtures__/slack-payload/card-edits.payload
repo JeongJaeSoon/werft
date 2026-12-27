@@ -13,7 +13,7 @@
           {
             "elements": [
               {
-                "text": ":white_check_mark: *Allowed for session on the web* · <@U0DECIDER>",
+                "text": "✅ *Allowed for session on the web* · <@U0DECIDER>",
                 "type": "mrkdwn"
               },
               {
@@ -47,7 +47,7 @@
           {
             "elements": [
               {
-                "text": ":white_circle: *Handled*",
+                "text": "✅ *Handled*",
                 "type": "mrkdwn"
               }
             ],

@@ -1,5 +1,6 @@
 import type { StructuredLogger } from "@werft-ai/observability";
 import type {
+  SearchedStartChannels,
   SecretStore,
   SessionStartChannels,
   SurfaceAppStore,
@@ -17,7 +18,7 @@ export function slackStartChannels(deps: {
   secrets: () => SecretStore;
   members: Parameters<typeof createSlackStartChannels>[0]["members"];
   logger: StructuredLogger;
-}): SessionStartChannels {
+}): SessionStartChannels & SearchedStartChannels {
   const asked = {
     apps: deps.appStore,
     secrets: deps.secrets(),

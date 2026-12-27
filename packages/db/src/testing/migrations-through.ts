@@ -33,3 +33,20 @@ export function migrationsWhere(
   }
   return folder;
 }
+
+/**
+ * A copy of the migrations folder that ends at `lastTag` (or just before it,
+ * with `exclusive`). The caller removes it.
+ */
+export function migrationsThrough(
+  lastTag: string,
+  options: { exclusive?: boolean } = {},
+): string {
+  const last = readJournal(MIGRATIONS_FOLDER).find(
+    ({ tag }) => tag === lastTag,
+  );
+  if (!last) throw new Error(`no migration ${lastTag}`);
+  return migrationsWhere(({ idx }) =>
+    options.exclusive === true ? idx < last.idx : idx <= last.idx,
+  );
+}

@@ -31,6 +31,7 @@ export async function surfacePromptOf(
     questions?: unknown;
     remember_offer?: unknown;
     classifier?: unknown;
+    folder?: unknown;
   };
   if (stored.kind !== "permission" || typeof stored.tool !== "string") {
     const questions = pendingQuestionSchema
@@ -52,12 +53,11 @@ export async function surfacePromptOf(
     requestId,
     tool: stored.tool,
     input,
-    context: await toolSummaryContext(
-      db,
-      request.sessionId,
-      stored.tool,
+    context: await toolSummaryContext(db, request.sessionId, {
+      tool: stored.tool,
       input,
-    ),
+      folder: stored.folder,
+    }),
     ...rememberOfferOf(stored.remember_offer),
     ...classifierOf(stored.classifier),
     expiresAt: expiresAt.toISOString(),

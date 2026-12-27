@@ -22,6 +22,7 @@ import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
+import { TAB_ROW } from "../components/tab-row.ts";
 import { useI18n } from "../i18n/i18n.tsx";
 import { networkAccessQuery } from "./network-access.tsx";
 import { allowedText } from "./network-access-rules.tsx";
@@ -69,6 +70,9 @@ function Secrets() {
     ),
     onOutcome: setOutcome,
   });
+  const [before, between, after] = t("secrets.elsewhere").split(
+    /\{(?:mcp|integrations)\}/,
+  );
   return (
     <Page
       title={t("secrets.title")}
@@ -90,7 +94,7 @@ function Secrets() {
         <TabsList
           variant="line"
           aria-label={t("secrets.title")}
-          className="w-auto justify-start overflow-x-auto overflow-y-hidden border-b max-md:-mx-4 max-md:px-4 md:w-full"
+          className={TAB_ROW}
         >
           <TabsTrigger value="list">{t("secrets.title")}</TabsTrigger>
           <TabsTrigger value="requests">
@@ -131,19 +135,19 @@ function Secrets() {
             />
           )}
           <Text variant="meta">
-            {t("secrets.onlyOne")} {t("secrets.elsewhere.mcp")}{" "}
+            {t("secrets.onlyOne")} {before}
             <Link asChild>
               <RouterLink to="/settings/workspace/mcp-servers">
                 {t("settings.mcp.nav")}
               </RouterLink>
             </Link>
-            {" · "}
-            {t("secrets.elsewhere.integrations")}{" "}
+            {between}
             <Link asChild>
               <RouterLink to="/settings/workspace/integrations/slack">
                 {t("integrations.nav")}
               </RouterLink>
             </Link>
+            {after}
           </Text>
         </TabsContent>
         <TabsContent

@@ -28,7 +28,7 @@ export interface AmbiguousPathGuard {
  * decodes it, so it is refused before any routing on every listener.
  */
 export function ambiguousPathGuard(
-  logger: Pick<StructuredLogger, "warn">,
+  logger: Pick<StructuredLogger, "info">,
 ): AmbiguousPathGuard {
   let total = 0;
   return {
@@ -38,7 +38,7 @@ export function ambiguousPathGuard(
         const path = new URL(request.url).pathname;
         if (!ENCODED_BACKSLASH.test(path)) return fetch(request, ...rest);
         total += 1;
-        logger.warn("Request refused: its path holds an encoded backslash", {
+        logger.info("Request refused: its path holds an encoded backslash", {
           event: "api.request.rejected_ambiguous_path",
           listener,
           path: path.slice(0, LOGGED_PATH_CHARS),

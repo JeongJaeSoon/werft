@@ -521,7 +521,7 @@ export function wiredProposalPresses(
       }),
       channelSharing: async () => {
         if (sharing === null) throw new Error("no answer");
-        return sharing;
+        return { sharing, organizations: [] };
       },
       botUserOf: async () => "U0BOT",
       postEphemeral: async (

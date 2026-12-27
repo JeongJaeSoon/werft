@@ -15,6 +15,7 @@ import { dirname, join, sep } from "node:path";
 import {
   BundleArchiveError,
   bundleDigest,
+  CodedError,
   unpackBundleTar,
   type WorkerGatewayClient,
   WorkerGatewayRequestError,
@@ -28,10 +29,9 @@ const RETRY_INITIAL_MS = 500;
 const RETRY_MAX_MS = 8_000;
 
 /** A bundle that cannot be published; retrying the same bytes would not help. */
-export class ExtensionBundleError extends Error {
+export class ExtensionBundleError extends CodedError {
   constructor(message: string) {
-    super(message);
-    this.name = "ExtensionBundleError";
+    super("EXTENSION_INVALID", message);
   }
 }
 

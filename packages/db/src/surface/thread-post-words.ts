@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { linkDetached } from "./detached-threads.ts";
+import { stoppedThreadPostsLine } from "./stopped-thread-posts.ts";
 
 /** The newest posts told of; the older ones are in the thread to be read. */
 const POSTS_TOLD = 10;
@@ -65,4 +66,14 @@ export async function threadPostsLine(
   ].join("\n");
 }
 
-export const threadPostsParticipation = { threadPosts: threadPostsLine };
+export const threadPostsParticipation = {
+  // A session that answers in a thread has the first, one attached to it the
+  // second: said until posted anew, so whichever turns the engine holds.
+  threadPosts: async (
+    tx: Database,
+    turn: { sessionId: string; sequence: number },
+    held: { attemptId: string; through: number },
+  ) =>
+    (await threadPostsLine(tx, turn, held)) ??
+    (await stoppedThreadPostsLine(tx, turn)),
+};

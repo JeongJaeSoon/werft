@@ -4,7 +4,6 @@ import {
   type InstallationConfigEntries,
   type InstallationConfigKey,
   type InstallationConfigValues,
-  installationConfigEnvOf,
   installationConfigRemovedEnvOf,
 } from "@werft-ai/contracts";
 import {
@@ -13,11 +12,7 @@ import {
   INSTALLATION_CONFIG_LEGACY_KEYS,
   type InstallationConfigStore,
 } from "@werft-ai/db";
-import type {
-  ContentSettings,
-  IngestSizes,
-  StructuredLogger,
-} from "@werft-ai/observability";
+import type { IngestSizes, StructuredLogger } from "@werft-ai/observability";
 import {
   CATALOG_REFRESH_MS,
   type ExecutionSeats,
@@ -40,53 +35,21 @@ export const INSTALLATION_CONFIG_TIMING = {
   maxStaleMs: 60_000,
 };
 
-const SETTINGS_PAGE = "Settings > System > Session rules";
-
-/** A carried variable as the API read it: the package age took digits alone. */
-const envValueOf = (key: InstallationConfigKey, raw: string): unknown =>
-  key === "packages_min_release_age_days" && /^\d{1,4}$/.test(raw)
-    ? Number(raw)
-    : raw;
-
 /**
- * Migrate's step over the old env variables, before any role starts; no role
- * reads one. A key still carried takes a valid value in while it has none
- * saved. A wrong one is kept as a row no rule accepts, which every role reads
- * as blocked until an admin saves a value, rather than running under a
- * default nobody chose. Any other variable still set is only named as
- * ignored. A blank one was set by nobody: Compose passes `${X:-}` through.
- * The warnings never carry a value.
+ * Migrate's word on the old env variables still set: no role reads one, and
+ * none is carried in. A blank one was set by nobody: Compose passes `${X:-}`
+ * through. The warning never carries a value.
  */
-export async function carryInstallationConfig(
+export function removedSettingsIn(
   env: Record<string, string | undefined>,
-  store: Pick<InstallationConfigStore, "importValue">,
-): Promise<string[]> {
-  const warnings: string[] = [];
-  const ignored: string[] = [];
-  for (const key of INSTALLATION_CONFIG_KEYS) {
-    const carried = installationConfigEnvOf(key);
-    const name = carried ?? installationConfigRemovedEnvOf(key);
-    const raw = name === undefined ? undefined : env[name]?.trim();
-    if (name === undefined || !raw) continue;
-    if (carried === undefined) {
-      ignored.push(name);
-      continue;
-    }
-    const parsed = INSTALLATION_CONFIG[key].schema.safeParse(
-      envValueOf(key, raw),
-    );
-    const value = parsed.success ? parsed.data : { refused_env: name };
-    if (!(await store.importValue(key, value))) ignored.push(name);
-    else
-      warnings.push(
-        parsed.success
-          ? `${name} was carried into ${SETTINGS_PAGE} and is no longer read; remove it`
-          : `${name} was not carried in: it is outside what ${SETTINGS_PAGE} accepts. Until a value is saved there, what it sets is refused; then remove it`,
-      );
-  }
-  if (ignored.length > 0)
-    warnings.push(`Ignored removed settings: ${ignored.join(", ")}`);
-  return warnings;
+): string[] {
+  const ignored = INSTALLATION_CONFIG_KEYS.flatMap((key) => {
+    const name = installationConfigRemovedEnvOf(key);
+    return name !== undefined && env[name]?.trim() ? [name] : [];
+  });
+  return ignored.length > 0
+    ? [`Ignored removed settings: ${ignored.join(", ")}`]
+    : [];
 }
 
 /** One read of every key; a decision takes all it needs from one. */
@@ -365,22 +328,12 @@ export function createInstallationConfigSource(options: {
       };
     },
 
-    /** What a worker's spans may carry, both from one read. */
-    async traceContent(): Promise<ContentSettings> {
-      const read = readOf(await saved());
-      return {
-        mode: read.get("trace_content_mode"),
-        maxBytes: read.get("trace_content_bytes"),
-      };
-    },
-
     /** The sizes the trace ingest takes, all from one read. */
     async ingestSizes(): Promise<IngestSizes> {
       const read = readOf(await saved());
       return {
         maxRequestBytes: read.get("trace_ingest_request_bytes"),
         maxBytesPerMinute: read.get("trace_ingest_bytes_per_minute"),
-        maxBytesPerTrace: read.get("trace_bytes_per_trace"),
       };
     },
 

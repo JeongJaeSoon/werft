@@ -13,8 +13,8 @@ import type {
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
-  Badge,
   Button,
+  Code,
   ConfirmDialog,
   CopyButton,
   cn,
@@ -26,15 +26,15 @@ import {
   FieldError,
   FieldLabel,
   FormActions,
-  formatTimestamp,
+  formatTableDateTime,
   Input,
   IntegrationHeader,
   Link,
   RowListItem,
-  RowMenu,
-  RowMenuItem,
+  SettingRow,
   SettingsSection,
   Skeleton,
+  StatusText,
   Steps,
   Text,
 } from "@werft-ai/ui";
@@ -68,6 +68,7 @@ import { IntegrationSections, sectionTarget } from "./integration-sections.tsx";
 import { IntegrationsLayout } from "./integrations.tsx";
 import { ChannelReading, ChannelSearch } from "./workspace-channel-reading.tsx";
 import { type OnOutcome, SECTIONS } from "./workspace-settings.tsx";
+import { SharedChannels } from "./workspace-shared-channels.tsx";
 import {
   agentSlackApps,
   SlackApps,
@@ -141,11 +142,16 @@ function WorkspaceSlackScreen() {
     unready && apps.status === "success" && apps.data.items.length === 0;
   const start = tokenOnly && token.data?.state === "unset";
   const ready = !tokenOnly && !deciding;
-  const settingKeys = ["slack-reading", "slack-search"] as const;
+  const settingKeys = [
+    "slack-reading",
+    "slack-search",
+    "slack-shared",
+  ] as const;
   const settings = (
     <>
       <ChannelReading onOutcome={setOutcome} />
       <ChannelSearch onOutcome={setOutcome} />
+      <SharedChannels onOutcome={setOutcome} />
     </>
   );
   return (
@@ -204,8 +210,8 @@ export function WorkspaceSlackRoute() {
 }
 
 /**
- * Back to the button that opened the form, else the menu, else the token's
- * heading once neither is on the page any more.
+ * Back to the button that opened the form, else the token's heading once that
+ * button is not on the page any more.
  */
 const focusFirst = (...refs: RefObject<HTMLElement | null>[]) =>
   refs
@@ -248,10 +254,8 @@ function SlackCard({
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  // The visible register button, when the row has one.
+  // The button that registers or replaces the token, while no form is open.
   const actionRef = useRef<HTMLButtonElement>(null);
-  // The ⋯ button the form or the delete dialog was opened from.
-  const menuRef = useRef<HTMLButtonElement | null>(null);
   const tokenHeadingRef = useRef<HTMLHeadingElement>(null);
   const wasEditing = useRef(false);
   // Saving or deleting can swap the button that held the focus for another.
@@ -266,7 +270,7 @@ function SlackCard({
       wasEditing.current &&
       document.activeElement === document.body
     )
-      focusFirst(actionRef, menuRef, tokenHeadingRef);
+      focusFirst(actionRef, tokenHeadingRef);
     wasEditing.current = editing;
   }, [editing]);
   useEffect(() => {
@@ -276,7 +280,7 @@ function SlackCard({
       // Only when the focus went with what was swapped out (or sits in the
       // closing delete dialog), not when the user moved elsewhere.
       if (focusLeftBehind(after === "delete"))
-        focusFirst(actionRef, menuRef, tokenHeadingRef);
+        focusFirst(actionRef, tokenHeadingRef);
     }
   }, [summary?.state]);
 
@@ -392,17 +396,6 @@ function SlackCard({
           })
         : " ";
 
-  const onEdit = (menu: HTMLButtonElement | null) => {
-    menuRef.current = menu;
-    setEditing(true);
-  };
-  // The token goes from the page's danger zone; with no menu behind it, focus
-  // returns to the token's button or heading.
-  const onDelete = () => {
-    menuRef.current = null;
-    setDeleting(true);
-  };
-
   // Apart from the token: it decides where events enter, token or not.
   const events = canSetEvents ? (
     <SlackEventsSetting onOutcome={onOutcome} onSaved={refresh} />
@@ -441,12 +434,6 @@ function SlackCard({
             titleRef={tokenHeadingRef}
             title={t("workspace.tokenSection")}
             description={t("workspace.tokenSectionHint")}
-            foot={
-              // Says what the row's "last token check" means; no token, no check.
-              summary?.updated_at ? (
-                <Text variant="meta">{t("workspace.tokenHint")}</Text>
-              ) : undefined
-            }
             rows={
               token.isPending || deciding ? (
                 <RowListItem>
@@ -475,7 +462,7 @@ function SlackCard({
                   summary={summary}
                   editing={editing}
                   actionRef={actionRef}
-                  onEdit={onEdit}
+                  onEdit={() => setEditing(true)}
                   form={form}
                   locale={locale}
                 />
@@ -509,6 +496,11 @@ function SlackCard({
         icon={SlackMark}
         title="Slack"
         titleId={titleId}
+        status={
+          summary?.state === "active" ? (
+            <StatusText status="done">{t("slackSystem.connected")}</StatusText>
+          ) : undefined
+        }
         summary={status}
         description={t("workspace.slackCardHint")}
       />
@@ -531,7 +523,7 @@ function SlackCard({
               description={t("workspace.tokenDeleteHint")}
               actionLabel={t("workspace.delete")}
               disabled={remove.isPending}
-              onAction={onDelete}
+              onAction={() => setDeleting(true)}
             />
           ) : null}
         </DangerZone>
@@ -568,30 +560,33 @@ function SlackAddresses({
       titleAs="h3"
       title={t("workspace.addressesTitle")}
       description={t("workspace.addressesHint")}
-      box
-    >
-      <AddressField
-        label={t("workspace.addressRedirect")}
-        value={urls.redirect_url}
-        unset={t("workspace.addressNoConsole")}
-        onOutcome={onOutcome}
-      />
-      <AddressField
-        label={t("workspace.addressEvents")}
-        value={urls.events_url_template}
-        unset={t(
-          urls.redirect_url === null
-            ? "workspace.addressNoConsole"
-            : "workspace.addressNoHttps",
-        )}
-        hint={t("workspace.addressEventsHint")}
-        onOutcome={onOutcome}
-      />
-    </SettingsSection>
+      rows={
+        <>
+          <AddressRow
+            label={t("workspace.addressRedirect")}
+            value={urls.redirect_url}
+            unset={t("workspace.addressNoConsole")}
+            hint={t("workspace.addressRedirectHint")}
+            onOutcome={onOutcome}
+          />
+          <AddressRow
+            label={t("workspace.addressEvents")}
+            value={urls.events_url_template}
+            unset={t(
+              urls.redirect_url === null
+                ? "workspace.addressNoConsole"
+                : "workspace.addressNoHttps",
+            )}
+            hint={t("workspace.addressEventsHint")}
+            onOutcome={onOutcome}
+          />
+        </>
+      }
+    />
   );
 }
 
-function AddressField({
+function AddressRow({
   label,
   value,
   unset,
@@ -601,37 +596,43 @@ function AddressField({
   readonly label: string;
   readonly value: string | null;
   readonly unset: string;
-  readonly hint?: string;
+  readonly hint: string;
   readonly onOutcome: OnOutcome;
 }) {
   const { t } = useI18n();
-  const fieldRef = useRef<HTMLInputElement>(null);
-  if (value === null) {
-    return (
-      <Field>
-        <FieldLabel>{label}</FieldLabel>
-        <Text variant="sub">{unset}</Text>
-      </Field>
-    );
-  }
+  const addressRef = useRef<HTMLElement>(null);
+  if (value === null) return <SettingRow title={label} description={unset} />;
   return (
-    <Field>
-      <FieldLabel>{label}</FieldLabel>
-      <div className="flex flex-col gap-2 sm:flex-row">
-        <Input
-          ref={fieldRef}
-          className="font-mono sm:flex-1"
-          type="text"
-          readOnly
-          value={value}
-          onFocus={(event) => event.target.select()}
-        />
+    <SettingRow
+      title={label}
+      stackOnPhone
+      meta={
+        <>
+          <Code
+            ref={addressRef}
+            tabIndex={-1}
+            className="outline-none"
+            // Where the browser refuses the clipboard, the address is left
+            // selected for the reader to copy.
+            onFocus={(event) =>
+              getSelection()?.selectAllChildren(event.currentTarget)
+            }
+          >
+            {value}
+          </Code>
+          <Text as="span" variant="meta">
+            {hint}
+          </Text>
+        </>
+      }
+      actions={
         <CopyButton
           value={value}
           variant="outline"
+          size="sm"
           label={t("workspace.addressCopy")}
           description={label}
-          fallbackField={fieldRef}
+          fallbackField={addressRef}
           onResult={(worked) =>
             onOutcome(
               worked
@@ -640,16 +641,15 @@ function AddressField({
             )
           }
         />
-      </div>
-      {hint ? <FieldDescription>{hint}</FieldDescription> : null}
-    </Field>
+      }
+    />
   );
 }
 
 /**
  * The token as one row of the card, like a GitHub App's: its details, the
- * state on the right, then the ⋯ menu. A token that cannot make apps puts
- * its register button where the menu would lead.
+ * state on the right, then the button that registers or replaces it.
+ * Deleting it lives in the page's danger zone.
  */
 function TokenRow({
   summary,
@@ -662,38 +662,40 @@ function TokenRow({
   readonly summary: SlackConfigTokenSummary | undefined;
   readonly editing: boolean;
   readonly actionRef: RefObject<HTMLButtonElement | null>;
-  readonly onEdit: (menu: HTMLButtonElement | null) => void;
+  readonly onEdit: () => void;
   readonly form: ReactNode;
   readonly locale: ReturnType<typeof useI18n>["locale"];
 }) {
   const { t } = useI18n();
-  const active = summary?.state === "active";
   const line = tokenLine(summary, t, locale);
   return (
     <RowListItem className="flex-col flex-nowrap items-stretch gap-2">
-      <div className="flex min-w-0 items-center gap-3">
-        <div className="flex min-w-0 flex-1 flex-col">
+      {/* A phone puts the state and the button under the words. */}
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-1 flex-col max-sm:basis-full">
           <Text as="span" weight="medium" truncate>
             {t("workspace.token")}
           </Text>
           {line ? <Text variant="meta">{line}</Text> : null}
         </div>
-        <TokenBadge summary={summary} />
-        {active || editing ? null : (
+        <TokenState summary={summary} />
+        {editing ? null : (
           <Button
             ref={actionRef}
             type="button"
             size="sm"
-            onClick={() => onEdit(null)}
+            variant={summary?.state === "active" ? "outline" : "default"}
+            onClick={onEdit}
           >
             {t(
-              summary?.state === "needs_reentry"
-                ? "workspace.tokenReenter"
-                : "workspace.tokenAdd",
+              summary?.state === "active"
+                ? "workspace.tokenReplace"
+                : summary?.state === "needs_reentry"
+                  ? "workspace.tokenReenter"
+                  : "workspace.tokenAdd",
             )}
           </Button>
         )}
-        {active ? <TokenMenu onEdit={onEdit} /> : null}
       </div>
       {summary?.state === "needs_reentry" ? (
         <Text className="text-(color:--werft-tone-danger-fg)">
@@ -702,27 +704,6 @@ function TokenRow({
       ) : null}
       {form}
     </RowListItem>
-  );
-}
-
-/**
- * Replacing a working token, behind the row's ⋯. Deleting it lives in the
- * page's danger zone.
- */
-function TokenMenu({
-  onEdit,
-}: {
-  readonly onEdit: (menu: HTMLButtonElement | null) => void;
-}) {
-  const { t } = useI18n();
-  return (
-    <RowMenu label={t("workspace.tokenMenu")}>
-      {(close) => (
-        <RowMenuItem onSelect={() => onEdit(close())}>
-          {t("workspace.tokenReplace")}
-        </RowMenuItem>
-      )}
-    </RowMenu>
   );
 }
 
@@ -819,19 +800,23 @@ function TokenForm({
   );
 }
 
-function TokenBadge({
+function TokenState({
   summary,
 }: {
   readonly summary: SlackConfigTokenSummary | undefined;
 }) {
   const { t } = useI18n();
   if (summary?.state === "active") {
-    return <Badge variant="green">{t("workspace.tokenActive")}</Badge>;
+    return <StatusText status="done">{t("workspace.tokenActive")}</StatusText>;
   }
   if (summary?.state === "needs_reentry") {
-    return <Badge variant="red">{t("workspace.tokenNeedsReentry")}</Badge>;
+    return (
+      <StatusText status="failed">
+        {t("workspace.tokenNeedsReentry")}
+      </StatusText>
+    );
   }
-  return <Badge>{t("workspace.tokenUnset")}</Badge>;
+  return <StatusText status="idle">{t("workspace.tokenUnset")}</StatusText>;
 }
 
 function tokenLine(
@@ -841,7 +826,9 @@ function tokenLine(
 ): string | undefined {
   if (summary?.state === "unset") return t("workspace.tokenUnsetHint");
   if (!summary?.updated_at) return undefined;
-  const at = formatTimestamp(summary.updated_at, locale);
+  const at = formatTableDateTime(summary.updated_at, locale, {
+    now: Date.now(),
+  });
   // updated_at moves on every successful exchange with Slack, registering or
   // the automatic refresh; updated_by stays the last person who registered.
   return [

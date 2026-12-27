@@ -91,6 +91,12 @@ export const BUDGET_EXCEEDED = "BUDGET_EXCEEDED";
 export const BUDGET_EXCEEDED_ERROR_CODE = "budget_exceeded";
 // The authorizer's reason_code for a call of a turn a person stopped.
 export const TURN_STOPPED = "turn_stopped";
+// The authorizer's reason_code for a question under another bearer than its
+// own: this proxy's is out of step, and the worker's token was not judged.
+export const PROXY_TOKEN_REFUSED = "proxy_token_refused";
+/** What a worker is told when the authorizer's answer was no decision and asking again does not mend it. */
+export const NOT_DECIDED =
+  "egress authorization unavailable: the authorizer's answer could not be used, so the call was not sent";
 // The authorizer's reason_code for a public registry the agent has off.
 export const PACKAGES_OFF = "packages_off";
 /**

@@ -1,6 +1,10 @@
 import { isIP } from "node:net";
 import { networkInterfaces } from "node:os";
-import { INSPECTED_COMPONENT, REPORTING_COMPONENTS } from "@werft-ai/db";
+import {
+  type HostAddress,
+  INSPECTED_COMPONENT,
+  REPORTING_COMPONENTS,
+} from "@werft-ai/db/component-addresses";
 import { connectionHost } from "@werft-ai/db/pool";
 import { resolveEveryTime } from "@werft-ai/system";
 import type { Lookup } from "../oidc/provider-http.ts";
@@ -382,6 +386,18 @@ export function createInstallationHosts(deps: {
    * still reporting covers any name.
    */
   componentOf?: ReadonlyMap<string, string>;
+  /**
+   * What the names answered with, kept where every API process reads it: one
+   * that just started has not asked before, and what a name answered another
+   * a moment ago may still be the installation's. `keep` takes what one
+   * call's questions were answered with and is not waited on; `recent` only
+   * ever adds to the list, and unreadable leaves none. What is read under
+   * the left-out name of `InstallationHostsExcept` is left out with it.
+   */
+  shared?: {
+    keep: (answered: readonly HostAddress[]) => void;
+    recent: () => Promise<readonly HostAddress[]>;
+  };
   /** The component this process is of. `api` when left out. */
   self?: string;
   /** Told once each time a name answers with an address no report holds. */
@@ -641,6 +657,15 @@ export function createInstallationHosts(deps: {
         ask(name, absentOk, leftOut, key === skipped ? () => {} : note),
       ),
     );
+    deps.shared?.keep(
+      wired.flatMap(({ name }, index) =>
+        (known.get(name)?.answers ?? [])
+          .filter(({ question }) => question === asked[index]?.question)
+          .flatMap(({ keys }) =>
+            keys.map((address) => ({ host: name, address })),
+          ),
+      ),
+    );
     if (!configured || before === null) return null;
     // What the left-out name answered this call's own question with: read
     // of its container in its place, that is left out with it. Anything
@@ -660,19 +685,24 @@ export function createInstallationHosts(deps: {
       typeof address === "string" &&
       left.has(answerKey(address) ?? "");
     // After the names: a report that landed while they were asked counts.
-    const reported =
-      deps.reported === undefined
-        ? []
-        : await deps.reported().catch(() => null);
+    const [reported, shared] = await Promise.all([
+      deps.reported === undefined ? [] : deps.reported().catch(() => null),
+      deps.shared === undefined ? [] : deps.shared.recent().catch(() => null),
+    ]);
+    const elsewhere = shared
+      ?.filter(({ host }) => hostKey(host) !== skipped)
+      .map(({ address }) => address);
+    note(elsewhere);
     for (const { addresses, component } of reported ?? []) {
       if (Array.isArray(addresses)) {
         note(addresses.filter((address) => !leftOut(component, address)));
       }
     }
-    if (reported === null) return null;
-    const hosts = new Set<string>(
-      wired.flatMap(({ key }) => (key === skipped ? [] : [key])),
-    );
+    if (reported === null || elsewhere === undefined) return null;
+    const hosts = new Set<string>([
+      ...wired.flatMap(({ key }) => (key === skipped ? [] : [key])),
+      ...elsewhere,
+    ]);
     // This process's, and those of the processes still reporting: what a
     // name in `reporting` may answer with.
     const held = new Set<string>();

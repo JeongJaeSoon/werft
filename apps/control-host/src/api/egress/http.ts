@@ -10,7 +10,9 @@ export function problem(
   code: ApiErrorCode,
   message: string,
 ): Response {
-  return problemResponse(status, code, message, { retryable: false });
+  return problemResponse(status, code, message, {
+    retryCase: "egress_decided",
+  });
 }
 
 /**
@@ -24,7 +26,6 @@ export function undecided(
   headers: Record<string, string> = {},
 ): Response {
   return problemResponse(503, "BACKEND_UNAVAILABLE", message, {
-    retryable: true,
     details: reasonCode === undefined ? null : { reason_code: reasonCode },
     headers: { "retry-after": "1", ...headers },
   });

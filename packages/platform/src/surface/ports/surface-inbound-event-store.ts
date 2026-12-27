@@ -6,7 +6,7 @@ import type {
   SlackInboundDropReason,
   ThreadReplyRule,
 } from "@werft-ai/contracts";
-import type { SurfaceOutboxEntry } from "../../ports/surface-outbox-store.ts";
+import type { SurfaceOutboxEntry } from "../../ports/surface-outbox-said.ts";
 
 /** How posts that waited too long end: how old, and the line for their writers. */
 export type SurfaceInboundExpiry = {

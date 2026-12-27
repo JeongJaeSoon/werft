@@ -269,6 +269,7 @@ describe("the channels of a look-around run on PostgreSQL", () => {
     });
     if (admitted.outcome !== "admitted") throw new Error("not admitted");
     const reads = createChannelReads({
+      timeZoneOf: async () => null,
       gate: {
         judge: async (_turn, channelId) => ({
           outcome: "open",

@@ -221,6 +221,25 @@ test("a channel waiting for approval is counted for those who may approve it, ap
   });
 });
 
+test("a channel the agent was taken out of while it waited is no longer counted", async () => {
+  const { a, people } = await viewers();
+  const [left] = await db
+    .select({ id: surfaceBindings.id })
+    .from(surfaceBindings)
+    .where(eq(surfaceBindings.agentId, a))
+    .limit(1);
+  await db
+    .update(surfaceBindings)
+    .set({ status: "revoked", revokedAt: new Date() })
+    .where(eq(surfaceBindings.id, left?.id ?? ""));
+  const summaries = await agentSummaries(db, workspaceId, [a], {
+    userId: people.owner.userId,
+    apiKeyId: null,
+    agentIds: [],
+  });
+  expect(summaries.get(a)?.pending_channel_count).toBe(1);
+});
+
 test("the agents counted for a person are the agents binding.approve lets them approve", async () => {
   const { a, b, people } = await viewers();
   const policy = createAuthorizationPolicy({

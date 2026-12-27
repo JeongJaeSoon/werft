@@ -22,6 +22,11 @@ import {
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
+  makeFixtureRelease,
+  SESSION_PIN_SQL_COLUMNS,
+  sessionPinSqlValues,
+} from "@werft-ai/db/testing/spec-pins";
+import {
   type AgentRecord,
   type AuthorizationPolicy,
   type Caller,
@@ -257,7 +262,16 @@ describe("erasing an earlier revision of an agent's memory file", () => {
       [1, "# Other\n- one\n", "clean", null],
       [2, "# Other\n- two\n", "clean", null],
     ]);
+    const releaseId = await makeFixtureRelease(db, { workspaceId });
+    await pool.query("UPDATE agent_releases SET agent_id = $2 WHERE id = $1", [
+      releaseId,
+      agents.a,
+    ]);
     await pool.exec("SET session_replication_role = origin");
+    await pool.query(
+      `INSERT INTO sessions (id, owner_id, workspace_id, agent_release_id, repository_mode, ${SESSION_PIN_SQL_COLUMNS}) VALUES ($1, $2::text, $2::uuid, $3, 'none', ${sessionPinSqlValues()})`,
+      [session, workspaceId, releaseId],
+    );
   }, 120_000);
 
   afterAll(async () => {

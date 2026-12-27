@@ -3,6 +3,7 @@ import {
   type AuthorizationRequest,
   type AuthorizationSubject,
   INSTALLATION_SESSION_SCOPE_VALUES,
+  type SlackChannelSharing,
   type SlackEventAgent,
   type SlackEventDropReason,
   type SlackEventKey,
@@ -87,7 +88,7 @@ export type SlackInput = {
    * found by the next input, before the session's MCP calls are judged on
    * it. A failure leaves the channel unconfirmed.
    */
-  observeSharing?: (agentId: string) => Promise<unknown>;
+  observeSharing?: (agentId: string) => Promise<SlackChannelSharing | null>;
   /**
    * Refused before the policy for this reason: the request is judged as
    * nothing, and the deny is kept and told as the policy's would be.
@@ -142,18 +143,23 @@ export function approvalRefusedFor(
 
 /**
  * Why a [Continue] started no turn: a later one already went on from it, or
- * what to say where Slack edited or deleted its message since; null for any
- * other error.
+ * what to say where Slack edited or deleted its message since, or who asks may
+ * only view the session; null for any other error.
  */
 export function continueRefusedFor(
   error: unknown,
-): "superseded" | "continueEdited" | "continueDeleted" | null {
+): "superseded" | "continueEdited" | "continueDeleted" | "workViewOnly" | null {
   if (!(error instanceof SessionServiceError)) return null;
   if (error.code === "CONTROL_SUPERSEDED") return "superseded";
   if (error.code === "SOURCE_DELETED") return "continueDeleted";
-  return reasonCodeOf(error.details) === "source_edited"
-    ? "continueEdited"
-    : null;
+  switch (reasonCodeOf(error.details)) {
+    case "source_edited":
+      return "continueEdited";
+    case "share_view_only":
+      return "workViewOnly";
+    default:
+      return null;
+  }
 }
 
 /**
@@ -355,17 +361,30 @@ export async function authorizeSlackInput(
           },
     request_id: input.requestId,
   } satisfies AuthorizationRequest;
-  const { refuse } = deps.authorization;
-  if (input.refuse !== undefined && refuse === undefined) {
-    // A refusal that would go unkept: the caller's type asks for refuse.
-    throw new Error("this authorization policy keeps no refusal");
-  }
-  const decision =
-    input.refuse === undefined || refuse === undefined
+  const refused = (reason: "surface_mismatch" | "shared_channel_off") => {
+    const { refuse } = deps.authorization;
+    // A refusal that would go unkept.
+    if (!refuse) throw new Error("this authorization policy keeps no refusal");
+    return refuse(request, reason);
+  };
+  let decision =
+    input.refuse === undefined
       ? await deps.authorization.authorize(request)
-      : await refuse(request, input.refuse);
+      : await refused(input.refuse);
   if (decision.outcome === "allow" && binding !== null && !input.channel.dm) {
-    await input.observeSharing?.(agentId).catch(() => undefined);
+    // A press asks no one: what was last heard of the channel holds.
+    const sharing =
+      input.observeSharing === undefined
+        ? binding.externalShared === true
+          ? "external"
+          : "internal"
+        : await input.observeSharing(agentId).catch(() => null);
+    const asksWork =
+      input.action === "session.submit" &&
+      !("sessionAct" in resource && resource.sessionAct === "control");
+    if (asksWork && sharing !== "internal" && binding.sharedCalls === false) {
+      decision = await refused("shared_channel_off");
+    }
   }
   return {
     status: "decided",

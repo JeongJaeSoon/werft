@@ -26,11 +26,11 @@ Achievement rules require an enabled decision model (`openai_decisions` connecti
 
 1. As a workspace admin, open **Achievements > Achievement rules** and click **Set up decision model** in the header.
 2. Enter the endpoint (default `https://api.openai.com`) and OpenAI API key, then save. The key is stored encrypted with only its last four characters shown; rotate keys, disable, or re-enable in the same dialog.
-3. If the judging settings have no Luna connection selected, the first connection created is selected automatically. This connection is used only for judging and never runs agents.
+3. If **AI that judges** has no connection selected, the first connection created is selected automatically. This connection is used only for judging and never runs agents.
 
 Enabling a decision model does not retroactively judge past sessions; counting starts from evidence created or changed afterward (PR state changes, new reviews, newly finished conversation turns, and first-uploaded `out/` files). Disabling all decision models and re-enabling later resumes from that point while preserving existing rules and achievements.
 
-If no Luna connection is selected or the selected one is disabled, Luna rules stay as "no judge". Judgment calls pass through the egress proxy, so operator settings must allow `api.openai.com:443` ([Configuration reference](/run-server/self-hosting/reference/configuration)).
+If no connection is selected or the selected one is disabled, rules judged by AI stay as "no judge". Judgment calls pass through the egress proxy, so operator settings must allow `api.openai.com:443` ([Configuration reference](/run-server/self-hosting/reference/configuration)).
 
 ## Create categories, types, and rules
 
@@ -45,28 +45,28 @@ Editing a rule creates a new version while leaving previously counted achievemen
 | Judging mode | Behavior | Cost |
 | --- | --- | --- |
 | Count at once (`always`) | Counts matching evidence unconditionally the first time it appears | None |
-| Luna (`luna`) | Sends definition and evidence to `gpt-6-luna`; counts when "yes" probability meets threshold (default `0.9`) | Per judgment |
+| Judged by AI (`luna`) | Sends definition and evidence to `gpt-6-luna`; counts when "yes" probability meets threshold (default `0.9`) | Per judgment |
 
 Luna generates no text—only `yes`/`no` and a probability stored as "probability it fits the definition". When evidence changes (such as a PR merge), Luna re-evaluates the session's pairs unless the full input (rule version, evidence, threshold) matches the prior judgment. Confirmed or rejected achievements never change on re-judgment.
 
 ### Judging triggers and limits
 
-Configure these in the judging settings card on **Achievement rules**. Sessions without evidence are skipped. Judgments run 2 minutes after the last trigger and the judge polls every 30 seconds, so achievements typically appear 2 to 3 minutes after a trigger.
+Configure these under **AI judging** on **Achievement rules**. Sessions without evidence are skipped. Judgments run 2 minutes after the last trigger and the judge polls every 30 seconds, so achievements typically appear 2 to 3 minutes after a trigger.
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| When evidence appears or changes | On | Triggers on PR open/merge, review submission, or `out/` files |
-| Every N turns | Off | Triggers every 5–100 turns (applies only with conversation rules) |
-| When the session stops | Off | Triggers once on waiting, pause, or close |
+| Judge when evidence appears or changes | On | Triggers on PR open/merge, review submission, or `out/` files |
+| Judge every few turns | Off | Triggers every 5–100 turns (applies only with conversation rules) |
+| Judge when the session stops | Off | Triggers once on waiting, pause, or close |
 | Send conversation | Last 20 turns | Conversation input for conversation rules (none or last 20 turns, max 16,000 tokens, no tool results) |
-| Daily budget | $1 | Daily workspace Luna cost cap (defers Luna to 00:00 UTC next day; `always` continues) |
-| Per session | 20 | Maximum Luna-calling judgments per session (`always` excluded) |
+| Judging cost per day (USD) | $1 | Daily workspace Luna cost cap (defers Luna to 00:00 UTC next day; `always` continues) |
+| Most judgments per session | 20 | Maximum Luna-calling judgments per session (`always` excluded) |
 
 Failed judgments (error, 10-second timeout, or malformed response) retry up to three times after 1, 5, and 30 minutes. Persistent failures show their reason on the session detail, where admins can trigger a manual re-judgment.
 
 ## Data sent to OpenAI and cost
 
-Only Luna rules send data to OpenAI. Each rule is paired with each piece of matching evidence for one question, routed through the egress proxy which attaches the connection key.
+Only rules judged by AI send data to OpenAI. Each rule is paired with each piece of matching evidence for one question, routed through the egress proxy which attaches the connection key.
 
 | Evidence kind | Sent to OpenAI |
 | --- | --- |

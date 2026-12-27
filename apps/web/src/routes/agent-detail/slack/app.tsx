@@ -5,6 +5,7 @@ import {
   Code,
   DangerZone,
   FieldError,
+  MoreLink,
   RelativeTime,
   RowAction,
   RowListItem,
@@ -14,6 +15,7 @@ import {
   SettingRow,
   SettingsSection,
   Skeleton,
+  StatusText,
   Text,
 } from "@werft-ai/ui";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
@@ -30,7 +32,7 @@ import {
   EVENTS_BADGE,
   SECTION,
   SECTION_TARGET,
-  STATE_BADGE,
+  STATE_DOT,
   slackFailure,
   slackState,
 } from "./shared.ts";
@@ -126,16 +128,18 @@ export function SlackTokenSection({ slack }: { readonly slack: SlackApp }) {
       tabIndex={-1}
       className={SECTION_TARGET}
       titleAs="h3"
-      title={t("workspace.tokenSection")}
+      title={t("slack.creation")}
       badge={
         slack.app.isPending ? (
           <Skeleton className="h-4 w-20" label={t("status.loading.title")} />
         ) : state === "active" ? (
-          <Badge variant="green">{t("workspace.tokenActive")}</Badge>
+          <StatusText status="done">{t("workspace.tokenActive")}</StatusText>
         ) : state === "needs_reentry" ? (
-          <Badge variant="red">{t("workspace.tokenNeedsReentry")}</Badge>
+          <StatusText status="failed">
+            {t("workspace.tokenNeedsReentry")}
+          </StatusText>
         ) : state === "unset" ? (
-          <Badge>{t("workspace.tokenUnset")}</Badge>
+          <StatusText status="idle">{t("workspace.tokenUnset")}</StatusText>
         ) : null
       }
       description={
@@ -146,11 +150,11 @@ export function SlackTokenSection({ slack }: { readonly slack: SlackApp }) {
       }
       actions={
         manageWorkspace ? (
-          <RowAction asChild>
+          <MoreLink asChild size="control" arrow>
             <RouterLink to="/settings/workspace/integrations/slack">
               {t("slack.tokenManage")}
             </RouterLink>
-          </RowAction>
+          </MoreLink>
         ) : stateHint ? (
           // Only a known missing or unusable token; an unread or older
           // answer says nothing about it.
@@ -282,13 +286,17 @@ export function SlackAppSection({
       className="whitespace-nowrap"
     />
   );
-  const badge =
+  const status =
     record.state === "creating" ? (
-      <Badge>{t("workspace.slackAppsCreating")}</Badge>
+      <StatusText status="run">{t("workspace.slackAppsCreating")}</StatusText>
     ) : record.state === "deleting" ? (
-      <Badge variant="red">{t("workspace.slackAppsDeleting")}</Badge>
+      <StatusText status="failed">
+        {t("workspace.slackAppsDeleting")}
+      </StatusText>
     ) : (
-      <Badge variant={STATE_BADGE[state]}>{t(`slack.state.${state}`)}</Badge>
+      <StatusText status={STATE_DOT[state]}>
+        {t(`slack.state.${state}`)}
+      </StatusText>
     );
   // Slack sends the check to an installed app only, and a server that cannot
   // compute the address has none to send.
@@ -303,7 +311,7 @@ export function SlackAppSection({
     rows: (
       <SettingRow
         title={appName}
-        badge={badge}
+        status={status}
         description={
           <span className="flex flex-wrap items-center gap-x-1.5">
             {record.app_id ? (

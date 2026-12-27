@@ -103,6 +103,8 @@ type TurnDecision = {
   decision: string;
   evidence_ref: string | null;
   reason: string;
+  /** When a turn that had already ended was decided on (turnClock). */
+  decided_at?: string;
   /** A start_fresh's, read by the first delivery and answer after it. */
   outside_unknown?: boolean;
 };

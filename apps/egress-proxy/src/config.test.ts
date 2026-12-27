@@ -11,6 +11,7 @@ describe("egressProxyConfigFromEnv", () => {
         WORKER_GATEWAY_URL: "http://host.docker.internal:3000",
         EGRESS_PROXY_HOST: "127.0.0.1",
         EGRESS_PROXY_PORT: "8080",
+        LOG_FORMAT: "text",
         LOG_LEVEL: "warn",
       }),
     ).toEqual({
@@ -19,6 +20,7 @@ describe("egressProxyConfigFromEnv", () => {
       credential: null,
       gateway: { host: "host.docker.internal", port: 3000 },
       hostname: "127.0.0.1",
+      logFormat: "text",
       logLevel: "warn",
       port: 8080,
       removed: [],
@@ -94,10 +96,13 @@ describe("egressProxyConfigFromEnv", () => {
     });
   });
 
-  test("a level that names none fails at startup instead of logging at info", () => {
+  test("a level or a format that names none fails at startup instead of taking the default", () => {
     expect(() =>
       egressProxyConfigFromEnv({ ...GATEWAY, LOG_LEVEL: "verbose" }),
     ).toThrow('LOG_LEVEL must be one of debug|info|warn|error, got "verbose"');
+    expect(() =>
+      egressProxyConfigFromEnv({ ...GATEWAY, LOG_FORMAT: "yaml" }),
+    ).toThrow('LOG_FORMAT must be one of json|text, got "yaml"');
   });
 
   test("the body room variables set only the rooms they name, and a value that is no positive whole number fails at startup", () => {

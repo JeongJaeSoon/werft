@@ -2,8 +2,8 @@ import {
   type ConversationTurnId,
   DEFAULT_USER_LOCALE,
   formatSurfaceRef,
-  SLACK_NOTICE_MESSAGES,
   type SlackNotice,
+  slackNoticeSaid,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
@@ -143,7 +143,7 @@ import {
   createSlackEnqueueErrors,
   drainSlackInbox,
   drainSlackOutbox,
-  postAgentEphemeral,
+  postWerftEphemeral,
   type SlackAudienceCache,
   type SlackInboundHandler,
   type SlackInboxDrain,
@@ -158,7 +158,9 @@ import {
   installationConfigOf,
 } from "../wiring/installation-config.ts";
 import { wireLookAroundRuns } from "../wiring/look-around-watch.ts";
+import { hearingPrivateChannels } from "../wiring/private-channel-heard.ts";
 import { releaseStartRefusalIn } from "../wiring/release-startable.ts";
+import type { RoleTelemetry } from "../wiring/role-telemetry.ts";
 import { wireRoutineRunPlaces } from "../wiring/routine-run-places.ts";
 import {
   slackApiOptions,
@@ -367,7 +369,7 @@ export async function slackRoutineStep(
     return null;
   } catch (error) {
     logger.warn("Slack routine runs pass failed", {
-      error: error instanceof Error ? error.message : "error",
+      error,
     });
     return error instanceof InstallationConfigUnavailableError ? error : null;
   }
@@ -619,9 +621,7 @@ export async function tellSlackRequester(
   notice: SlackNotice,
 ): Promise<boolean> {
   const slackUserId = task.subject?.slackUserId;
-  if (slackUserId === undefined || task.thread.appId === null) {
-    return false;
-  }
+  if (slackUserId === undefined || task.thread.appId === null) return false;
   try {
     const token = await deps.botToken(task.workspaceId, task.thread.appId);
     if (token === null) return false;
@@ -635,8 +635,8 @@ export async function tellSlackRequester(
         surfaceUserId: slackUserId,
       })) ?? DEFAULT_USER_LOCALE;
     const { message, ...link } = notice;
-    const from = { botToken: token, agentId: task.agentId };
-    const sent = await postAgentEphemeral(deps, from, {
+    const from = { botToken: token, agentId: task.agentId, locale };
+    const sent = await postWerftEphemeral(deps, from, {
       channelId: task.thread.channelId,
       userId: slackUserId,
       // Asked in the channel itself: nobody has opened its thread yet.
@@ -645,7 +645,7 @@ export async function tellSlackRequester(
           ? ""
           : task.thread.threadTs,
       ...slackWerftNoticeEphemeral(
-        { text: SLACK_NOTICE_MESSAGES[locale][message], locale, ...link },
+        { ...slackNoticeSaid(locale, { message }), locale, ...link },
         task.thread.channelId,
       ),
     });
@@ -743,6 +743,7 @@ export function slackConversationTasks(deps: {
         slackUserId,
         reason,
         notice,
+        unasked: true,
         onceKey: `${task.thread.installationId}:${formatSurfaceRef(task.thread.channelId, task.thread.threadTs)}:${slackUserId}`,
       });
     },
@@ -1029,7 +1030,7 @@ function nextStatusesFirst(): boolean {
   statusesFirst = !statusesFirst;
   return statusesFirst;
 }
-// Built once per pass child; each pass sends what it drew before it ends.
+// Built once per pass child, and sends in the background: no pass waits for it.
 let tracerOnce: Promise<OtelTracer | undefined> | undefined;
 
 /** What the pass's Slack calls send through: a CLIENT span each while tracing is on. */
@@ -1047,7 +1048,10 @@ export function slackOutboundDeps(
 }
 
 /** What a pass child opens at its first pass and keeps for the next ones. */
-function openSlackRole(environment: Environment) {
+function openSlackRole(
+  environment: Environment,
+  telemetry: RoleTelemetry | null,
+) {
   const logger = roleLogger(environment);
   const pool = createEnforcedPool(
     queueDatabaseUrl(environment),
@@ -1073,10 +1077,12 @@ function openSlackRole(environment: Environment) {
     db,
     registry,
     catalog: slackCatalog(db, environment, registry),
-    /** Sends the last of what its passes told. */
+    telemetry,
+    /** Sends the last of what its passes told and drew. */
     async close() {
       await pool.end();
       await notices.close();
+      await flushSlackSpans(await tracerOnce?.catch(() => undefined));
     },
   };
 }
@@ -1085,8 +1091,9 @@ type SlackRole = ReturnType<typeof openSlackRole>;
 /** One pass alone: what it opened ends with it. */
 export async function main(
   environment: Environment = process.env,
+  telemetry: RoleTelemetry | null = null,
 ): Promise<SlackInboxDrain> {
-  const role = openSlackRole(environment);
+  const role = openSlackRole(environment, telemetry);
   try {
     return await slackPass(role);
   } finally {
@@ -1102,8 +1109,9 @@ let kept: SlackRole | undefined;
  */
 export async function servedPass(
   environment: Environment = process.env,
+  telemetry: RoleTelemetry | null = null,
 ): Promise<void> {
-  kept ??= openSlackRole(environment);
+  kept ??= openSlackRole(environment, telemetry);
   try {
     await slackPass(kept);
   } catch (error) {
@@ -1114,13 +1122,11 @@ export async function servedPass(
 }
 
 async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
-  const { environment, logger, pool, db, registry, catalog } = role;
+  const { environment, logger, pool, db, registry, catalog, telemetry } = role;
   const settings = slackRoleSettings();
-  tracerOnce ??= slackTracer(environment);
+  tracerOnce ??= slackTracer(environment, telemetry);
   const otel = await tracerOnce;
   const tracer = otel ?? noopTracer;
-  const send = slackSend(otel);
-  const calling = { apiUrl: slackApiUrlFrom(environment), ...send };
   const passOver = new AbortController();
   try {
     await requireDeletionsReplayed(db);
@@ -1129,6 +1135,14 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
     const started = Date.now();
     const deadline = started + settings.passBudgetMs;
     const { secretKey } = slackRoleStartup(environment);
+    const calling = hearingPrivateChannels({
+      db,
+      secretKey,
+      logger,
+      apiUrl: slackApiUrlFrom(environment),
+      ...slackSend(otel),
+    });
+    const send = { fetch: calling.fetch };
     // The pass's one read of the console's settings: the inbox's wait now,
     // the outbox's hold and switch from the same.
     const config = installationConfigOf(db, logger);
@@ -1171,15 +1185,16 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
       botToken,
       delivery,
       foot,
-    } = wireSlackOutbound(
-      slackOutboundDeps(otel, {
+    } = wireSlackOutbound({
+      ...slackOutboundDeps(otel, {
         posts: outbox,
-        apiUrl: slackApiUrlFrom(environment),
+        apiUrl: calling.apiUrl,
         secrets,
         consoleOrigin,
         logger,
       }),
-    );
+      ...send,
+    });
     // Before the outbox: a turn that ended sets its thread back now.
     const mentions = await slackMentionTurnEndings({
       consoleOrigin,
@@ -1469,6 +1484,5 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
     return drain;
   } finally {
     passOver.abort();
-    await flushSlackSpans(otel);
   }
 }

@@ -9,6 +9,7 @@ import {
   timestampSchema,
   turnIdSchema,
 } from "../shared/ids.ts";
+import { photoUrlSchema } from "../shared/named-person.ts";
 
 // One request to an API connection's address: who asked, whose key went out,
 // where to and how it ended. Never a key, a stand-in, a query value, a header
@@ -43,6 +44,7 @@ export const egressRequestSchema = z.object({
   requester_id: z.string().nullable(),
   /** Null when the requester is no person of this installation. */
   requester_name: z.string().nullable(),
+  requester_photo_url: photoUrlSchema,
   /** Null for a request that names no connection. */
   connection_id: z.uuid().nullable(),
   /** Null once the connection is deleted. */
@@ -89,6 +91,7 @@ export const egressRequestFileQuerySchema = listEgressRequestsQuerySchema
 export const egressRequesterSchema = z.object({
   requester_id: z.string(),
   requester_name: z.string(),
+  requester_photo_url: photoUrlSchema,
 });
 
 /**

@@ -132,12 +132,12 @@ describe("a row for a person", () => {
   };
 
   for (const kind of PERSON_KINDS) {
-    test(`${kind} is posted once in the app's DM, under the agent's name`, async () => {
+    test(`${kind} is posted once in the app's DM, under Werft's name`, async () => {
       const sent = await opening(null, person(kind));
       expect(sent.outcome.kind).toBe("sent");
       expect(sent.calls).toEqual(["conversations.open", "chat.postMessage"]);
       expect(sent.posted).toEqual(["D0PERSON"]);
-      expect(sent.names).toEqual(["Notes Agent"]);
+      expect(sent.names).toEqual(["Werft · Notes Agent"]);
     });
 
     test(`${kind} is posted once to the user id when no DM opens`, async () => {
@@ -145,7 +145,7 @@ describe("a row for a person", () => {
         const sent = await opening(error, person(kind));
         expect(sent.outcome.kind).toBe("sent");
         expect(sent.posted).toEqual(["U0PERSON"]);
-        expect(sent.names).toEqual(["Notes Agent"]);
+        expect(sent.names).toEqual(["Werft · Notes Agent"]);
       }
     });
   }

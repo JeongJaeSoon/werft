@@ -76,7 +76,7 @@ import {
   lockCallerLimit,
   lockPreviewManager,
   lockRequester,
-  lockSessionReach,
+  lockSessionWriting,
   lockStartPermission,
   lockWritePermission,
   pinnedLimitOf,
@@ -408,12 +408,7 @@ export function createPostgresSessionUnitOfWork(
         if (
           forkSource !== undefined &&
           // A fork runs its source's agent, whose use is held above.
-          (await lockSessionReach(
-            tx,
-            requester,
-            forkSource,
-            usage?.allowed === true,
-          )) !== "ok"
+          (await lockSessionWriting(tx, requester, forkSource, usage)) !== "ok"
         ) {
           return { outcome: "fork_not_copied", status: null };
         }
@@ -814,16 +809,8 @@ export function createPostgresSessionUnitOfWork(
               session.workspaceId,
               limitedAgentId,
             )));
-        if (
-          (await lockSessionReach(
-            tx,
-            requester,
-            session,
-            usage?.allowed === true,
-          )) !== "ok"
-        ) {
-          return { outcome: "not_found" };
-        }
+        const sends = await lockSessionWriting(tx, requester, session, usage);
+        if (sends !== "ok") return { outcome: sends };
         // Said only to someone who sees the session.
         if (
           (session.handedByAgentId === null) !==

@@ -1,6 +1,7 @@
 import type { SessionRuntime } from "@werft-ai/contracts";
 
 import type { AgentRuntime, RuntimeStart } from "./agent-runtime.ts";
+import { CodedError } from "./app-error.ts";
 import type {
   CheckpointCodec,
   RestorableRuntime,
@@ -39,6 +40,8 @@ export type RuntimeProcessObserver = {
     signal: NodeJS.Signals | number | null,
   ): void;
   onSpawn(pid: number): void;
+  /** The engine is being stopped, as it could not be kept from being read. */
+  onUnprotected?(error: Error): void;
 };
 
 /** What the host lends every runtime it creates. */
@@ -113,12 +116,16 @@ export interface RuntimeModule {
   transcriptsDirectory(stateDir: string): string;
 }
 
-export class UnsupportedRuntime extends Error {
-  override readonly name = "UnsupportedRuntime";
+export class UnsupportedRuntime extends CodedError {
+  constructor(message: string) {
+    super("RUNTIME_UNAVAILABLE", message);
+  }
 }
 
-export class RuntimeMismatch extends Error {
-  override readonly name = "RuntimeMismatch";
+export class RuntimeMismatch extends CodedError {
+  constructor(message: string) {
+    super("RUNTIME_UNAVAILABLE", message);
+  }
 }
 
 export class RuntimeRegistry {

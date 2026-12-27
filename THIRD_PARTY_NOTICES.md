@@ -156,8 +156,6 @@ Apache-2.0 패키지가 NOTICE 파일을 싣고 있으면 그 전문을 아래 "
 | @opentelemetry/api | 1.9.0 | Apache-2.0 | control-host, worker |
 | @opentelemetry/api-logs | 0.223.0 | Apache-2.0 | control-host, worker |
 | @opentelemetry/core | 2.12.0 | Apache-2.0 | control-host, worker |
-| @opentelemetry/exporter-trace-otlp-proto | 0.223.0 | Apache-2.0 | control-host, worker |
-| @opentelemetry/otlp-exporter-base | 0.223.0 | Apache-2.0 | control-host, worker |
 | @opentelemetry/otlp-transformer | 0.223.0 | Apache-2.0 | control-host, worker |
 | @opentelemetry/resources | 2.12.0 | Apache-2.0 | control-host, worker |
 | @opentelemetry/sdk-logs | 0.223.0 | Apache-2.0 | control-host, worker |
@@ -266,6 +264,7 @@ Apache-2.0 패키지가 NOTICE 파일을 싣고 있으면 그 전문을 아래 "
 | gopd | 1.2.0 | MIT | worker |
 | has-symbols | 1.1.0 | MIT | worker |
 | hasown | 2.0.4 | MIT | worker |
+| highlight.js | 11.12.0 | BSD-3-Clause | control-host |
 | hono | 4.13.26 | MIT | control-host, worker |
 | http-errors | 2.0.1 | MIT | worker |
 | iconv-lite | 0.7.3 | MIT | worker |
@@ -363,6 +362,7 @@ Apache-2.0 패키지가 NOTICE 파일을 싣고 있으면 그 전문을 아래 "
 | ts-algebra | 2.0.0 | MIT | worker |
 | tslib | 2.8.1 | 0BSD | control-host, worker |
 | type-is | 2.1.0 | MIT | worker |
+| unbash | 6.0.6 | ISC | control-host |
 | undici-types | 8.9.0 | MIT | control-host |
 | universal-github-app-jwt | 2.2.2 | MIT | control-host |
 | universal-user-agent | 7.0.3 | ISC | control-host |
@@ -435,6 +435,14 @@ SOFTWARE.
 - **출처.** AffectUI가 MIT로 공개한 무료 컴포넌트. 지금은 옮겨 온 파일이 없다.
 - **라이선스.** MIT. 첫 조각을 들일 때 upstream LICENSE 원문을 저작권 줄까지 그대로 `apps/web/src/vendor/affectui/free/LICENSE`에 복사한다.
 - **쓰임.** 그대로 옮긴 파일은 위 폴더에 두며, 웹 콘솔이 import하면 control-host 이미지의 웹 bundle에 들어간다. Radix와 werft 토큰으로 다시 짠 파일은 packages/ui에 둘 수 있고, 파일 머리에 이 LICENSE를 가리키는 고지 한 줄을 둔다.
+
+### 패키지 보안 목록 (`package-advisories-v1.gz`, control-host와 egress-proxy)
+
+악성으로 알려진 패키지 버전과, 심각·높음 취약점을 고친 버전의 목록이다. 이미지에 들어가고, 설치한 Werft가 6시간마다 새것을 받는다. OSV(https://osv.dev)가 내는 파일에서 패키지 이름, 버전, 권고 번호만 뽑아 만든다. 줄마다 권고 번호가 있어 어디서 온 것인지 알 수 있다.
+
+- `MAL-`: OpenSSF Malicious Packages, Apache-2.0, https://github.com/ossf/malicious-packages
+- `GHSA-`: GitHub Advisory Database, CC BY 4.0(https://creativecommons.org/licenses/by/4.0/), https://github.com/github/advisory-database
+- OSV가 함께 싣는 PyPI Advisory Database(https://github.com/pypa/advisory-database)와 Go Vulnerability Database(https://github.com/golang/vulndb)도 CC BY 4.0이다.
 
 ## NOTICE 전문
 

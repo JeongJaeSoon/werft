@@ -10,6 +10,7 @@ export * from "./input-origin.ts";
 export * from "./isolation-check.ts";
 export * from "./look-around-unread-notices.ts";
 export * from "./memory.ts";
+export * from "./memory-unplaced.ts";
 export * from "./model-call.ts";
 export * from "./progress-note.ts";
 export * from "./recovery-labels.ts";
@@ -17,16 +18,22 @@ export * from "./routine-schedule.ts";
 export * from "./sent-file.ts";
 export * from "./settings-file.ts";
 export * from "./slack-budget-notices.ts";
+export { slackCutOffWords } from "./slack-cut-off-words.ts";
 export * from "./slack-cut-turn-outside.ts";
 export * from "./slack-dated-notices.ts";
 export * from "./slack-emoji.ts";
 export * from "./slack-filled-notices.ts";
 export * from "./slack-handoff-line.ts";
-export { slackMcpRefusalText } from "./slack-mcp-refusal.ts";
+export { slackMcpRefusalSaid } from "./slack-mcp-refusal.ts";
 export * from "./slack-notice.ts";
+export * from "./slack-notice-kinds.ts";
 export * from "./slack-notices.ts";
 export * from "./slack-own-account.ts";
-export { ownAccountsUnusedText } from "./slack-own-account-notice.ts";
+export { ownAccountsUnusedLines } from "./slack-own-account-notice.ts";
+export {
+  type SlackPublicLine,
+  slackPublicLineText,
+} from "./slack-public-lines.ts";
 export * from "./slack-restart-notice.ts";
 export * from "./slack-routine-notice.ts";
 export * from "./slack-scheduled-line.ts";

@@ -1,9 +1,4 @@
-import type {
-  ContentMode,
-  ContentSettings,
-  SamplerKind,
-  TracingSettings,
-} from "./config.ts";
+import type { SamplerKind, TracingSettings } from "./config.ts";
 
 /**
  * What the API tells a worker about tracing. Shaped like the worker protocol's
@@ -15,7 +10,7 @@ export type ClaimTelemetry =
   | {
       readonly enabled: true;
       readonly ingest_url: string;
-      readonly content_mode: ContentMode;
+      readonly content_mode: "metadata";
       readonly content_max_bytes: number;
       readonly sampler: SamplerKind;
       readonly sampler_arg: number;
@@ -23,53 +18,39 @@ export type ClaimTelemetry =
 
 export interface TelemetryPolicy {
   /** The `telemetry` block of a bootstrap claim. */
-  claim(workspaceContentMode?: ContentMode): Promise<ClaimTelemetry>;
-  /** The `content_mode` of a nextInput; undefined while tracing is off. */
-  contentMode(
-    workspaceContentMode?: ContentMode,
-  ): Promise<ContentMode | undefined>;
+  claim(): Promise<ClaimTelemetry>;
+  /** The `content_mode` of a nextInput; undefined while nothing is sent. */
+  contentMode(): Promise<"metadata" | undefined>;
 }
-
-/** A workspace can only lower the installation's ceiling, never raise it. */
-export function effectiveContentMode(
-  installation: ContentMode,
-  workspace: ContentMode | undefined,
-): ContentMode {
-  return installation === "metadata" || workspace === "metadata"
-    ? "metadata"
-    : "full";
-}
-
-// Spans carry no content while the settings cannot say they may: a blocked
-// or unreadable key closes what it sets, never the claim it rides on.
-const CLOSED: ContentSettings = { mode: "metadata", maxBytes: 1 };
 
 /**
- * `settings` is what `parseTracingSettings` returned: undefined means off.
- * `installation.traceContent` is read at each claim and input.
+ * Tells a worker to send while the installation sends its logs or its traces
+ * somewhere, `wanted` asked at each claim and input. What it draws never
+ * holds the words of a conversation or of code: no setting raises that.
  */
 export function createTelemetryPolicy(
-  settings: TracingSettings | undefined,
-  installation: { traceContent: () => Promise<ContentSettings> },
+  settings: Pick<TracingSettings, "ingest" | "sampler">,
+  wanted: (signal: "logs" | "traces") => boolean,
 ): TelemetryPolicy {
-  const contentNow = () => installation.traceContent().catch(() => CLOSED);
+  const { ingest, sampler } = settings;
   return {
-    async claim(workspaceContentMode) {
-      if (settings === undefined) return { enabled: false };
-      const { mode, maxBytes } = await contentNow();
+    async claim() {
+      const traces = wanted("traces");
+      if (ingest.url === undefined || !(traces || wanted("logs")))
+        return { enabled: false };
       return {
         enabled: true,
-        ingest_url: settings.ingest.url,
-        content_mode: effectiveContentMode(mode, workspaceContentMode),
-        content_max_bytes: maxBytes,
-        sampler: settings.sampler.kind,
-        sampler_arg: settings.sampler.ratio,
+        ingest_url: ingest.url,
+        content_mode: "metadata",
+        content_max_bytes: 1,
+        sampler: traces ? sampler.kind : "always_off",
+        sampler_arg: traces ? sampler.ratio : 0,
       };
     },
-    async contentMode(workspaceContentMode) {
-      if (settings === undefined) return undefined;
-      const { mode } = await contentNow();
-      return effectiveContentMode(mode, workspaceContentMode);
+    async contentMode() {
+      return ingest.url !== undefined && (wanted("traces") || wanted("logs"))
+        ? "metadata"
+        : undefined;
     },
   };
 }

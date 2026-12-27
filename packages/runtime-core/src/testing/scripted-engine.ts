@@ -11,6 +11,8 @@ export type ScriptedPermission = {
   requestId: string;
   tool: string;
   toolUseId: string;
+  /** Where the call was made, as an adapter names it. */
+  folder?: string | null;
   /** Auto mode refused the call: the ask a refusal hook makes. */
   classifier?: PermissionClassifier;
   /** An ask no grant or session allow may answer. */

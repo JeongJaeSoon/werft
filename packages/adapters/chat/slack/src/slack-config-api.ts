@@ -1,10 +1,10 @@
 import {
   isChannelThread,
   type SlackChannel,
-  type SlackChannelSharing,
+  type SlackChannelShares,
   type SlackUser,
   type SurfaceChannelKind,
-  slackChannelSharingOf,
+  slackChannelSharesOf,
   slackPermalinkSchema,
 } from "@werft-ai/contracts";
 import type { CreatedSurfaceApp, RotatedConfigToken } from "@werft-ai/platform";
@@ -553,7 +553,7 @@ export interface SlackChannelSharingApi {
   channelSharing(
     botToken: string,
     channelId: string,
-  ): Promise<SlackChannelSharing>;
+  ): Promise<SlackChannelShares>;
 }
 
 export type SlackChannelMembership = {
@@ -597,7 +597,7 @@ export interface SlackBotApi {
   channelPlace?(
     botToken: string,
     channelId: string,
-  ): Promise<{ kind: SurfaceChannelKind; sharing: SlackChannelSharing }>;
+  ): Promise<{ kind: SurfaceChannelKind } & SlackChannelShares>;
   /** `conversations.info`: what kind of place the channel is. */
   channelKind(botToken: string, channelId: string): Promise<SurfaceChannelKind>;
   /**
@@ -621,6 +621,11 @@ export interface SlackBotApi {
   updateMessage?(
     botToken: string,
     input: { channelId: string; ts: string; text: string; blocks: unknown[] },
+  ): Promise<void>;
+  /** `chat.delete` of a message the bot posted. */
+  removeMessage?(
+    botToken: string,
+    input: { channelId: string; ts: string },
   ): Promise<void>;
   /** `views.open` with the `trigger_id` of a press made seconds ago. */
   openView?(
@@ -738,7 +743,7 @@ export interface SlackBotSender {
   userImage(botToken: string, userId: string): Promise<string | null>;
   /**
    * `chat.postEphemeral`; Slack's `message_ts` comes back as `ts`. `username`
-   * as `postMessage` takes it.
+   * and `iconUrl` as `postMessage` takes them.
    */
   postEphemeral(
     botToken: string,
@@ -749,6 +754,7 @@ export interface SlackBotSender {
       threadTs: string;
       text: string;
       username?: string;
+      iconUrl?: string;
       blocks?: unknown[];
     },
   ): Promise<SlackSendResponse>;
@@ -843,6 +849,8 @@ const conversationInfoAnswer = z.object({
     is_archived: z.boolean().optional(),
     is_ext_shared: z.boolean().optional(),
     is_pending_ext_shared: z.boolean().optional(),
+    connected_team_ids: z.array(z.string()).optional().catch(undefined),
+    pending_connected_team_ids: z.array(z.string()).optional().catch(undefined),
   }),
 });
 
@@ -1220,7 +1228,7 @@ export function createSlackBotApi(
         { token: botToken, body: new URLSearchParams({ channel: channelId }) },
         conversationInfoAnswer,
       );
-      return slackChannelSharingOf(channel);
+      return slackChannelSharesOf(channel);
     },
 
     async channelPlace(botToken, channelId) {
@@ -1235,7 +1243,7 @@ export function createSlackBotApi(
           : channel.is_private || channel.is_mpim
             ? "private_channel"
             : "public_channel",
-        sharing: slackChannelSharingOf(channel),
+        ...slackChannelSharesOf(channel),
       };
     },
 
@@ -1359,6 +1367,11 @@ export function createSlackBotApi(
       );
     },
 
+    async removeMessage(token, { channelId, ts }) {
+      const body = { channel: channelId, ts };
+      await call("chat.delete", { token, body }, z.object({}));
+    },
+
     async openView(botToken, input) {
       const { view } = await call(
         "views.open",
@@ -1471,6 +1484,7 @@ export function createSlackBotApi(
         ...slackThreadField(input.threadTs),
         text: input.text,
         ...(input.username === undefined ? {} : { username: input.username }),
+        ...(input.iconUrl === undefined ? {} : { icon_url: input.iconUrl }),
         ...(input.blocks === undefined ? {} : { blocks: input.blocks }),
         link_names: false,
       });

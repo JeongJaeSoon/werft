@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import {
+  quotedText,
   type SessionEvent,
   THREAD_POST_REQUEST_TOOL,
   type TurnCompactionReport,
@@ -47,7 +48,7 @@ import {
   servedMcpTools,
   type ToolDecisionObserver,
 } from "@werft-ai/runtime-core";
-import { holdsUnseen } from "@werft-ai/system";
+import { holdsUnseen, redactValue } from "@werft-ai/system";
 
 import type { ClaudeRuntimeConfig, RuntimeProfile } from "./config.ts";
 import type {
@@ -94,6 +95,14 @@ const CANCELLED: Record<CancelReason, string> = {
   expired: "No answer arrived in time",
   refused: "The answer could not be applied",
 };
+
+function shownFolder(folder: string | null) {
+  const shown = redactValue(folder);
+  return {
+    folder: shown,
+    ...(shown === folder ? {} : { folderHidden: true as const }),
+  };
+}
 
 export type ClaudeProfileConfig = Pick<
   Extract<ClaudeRuntimeConfig, { mode: "new" }>,
@@ -741,6 +750,9 @@ class ClaudeContractRun implements AgentRun {
       inputHash,
       askedAt,
       ...view,
+      ...(view.kind === "permission" && request.folder !== undefined
+        ? shownFolder(request.folder)
+        : {}),
       ...(view.kind === "permission" && shown.length > 0
         ? { rememberOffer: shown }
         : {}),
@@ -900,13 +912,21 @@ class ClaudeContractRun implements AgentRun {
     // The mapper gives each content block an event of its own, so a call is
     // named right after the one that carries it and stored no later.
     const unplaced = [...calls];
-    const events = frame.events.flatMap((event): RuntimeEvent[] => {
+    const { maskedSecrets } = frame;
+    const events = frame.events.flatMap((event, index): RuntimeEvent[] => {
       const carried = unplaced.findIndex(
         (call) => call.toolCallId === toolCallIdOf(event),
       );
       const [call] = carried === -1 ? [] : unplaced.splice(carried, 1);
       return [
-        { type: "public", event, ...(inputs === undefined ? {} : { inputs }) },
+        {
+          type: "public",
+          event,
+          ...(inputs === undefined ? {} : { inputs }),
+          ...(index > 0 || maskedSecrets === undefined
+            ? {}
+            : { maskedSecrets }),
+        },
         ...(call === undefined
           ? []
           : [{ type: "tool.called", ...call } satisfies RuntimeEvent]),
@@ -1081,7 +1101,7 @@ function personDenial(reason: string | undefined): string {
   const said = reason?.trim() ?? "";
   return said === ""
     ? "The user denied this request without giving a reason."
-    : `The user denied this request. Their reason: ${said}`;
+    : `The user denied this request. Their reason: ${quotedText(said)}`;
 }
 
 function toolCallIdOf(event: SessionEvent): string | undefined {

@@ -8,6 +8,7 @@ import {
 import { cn } from "../foundations/cn.ts";
 import { Field, FieldDescription, FieldLabel } from "../primitives/field.tsx";
 import { RowListItem } from "../primitives/row-list.tsx";
+import { Switch } from "../primitives/switch.tsx";
 
 export type SettingRowProps = Omit<ComponentProps<"li">, "title"> & {
   readonly title: ReactNode;
@@ -16,7 +17,10 @@ export type SettingRowProps = Omit<ComponentProps<"li">, "title"> & {
   readonly description?: ReactNode | undefined;
   /** Lines under the description, such as a value or a time. */
   readonly meta?: ReactNode | undefined;
-  /** Words for the control's state, before it. Not part of its name; hidden below 640px. */
+  /**
+   * Words for the control's state, before it. Not part of its name; hidden
+   * below 640px, and beside a switch the reader can press, which says it.
+   */
   readonly status?: ReactNode | undefined;
   /**
    * One form control (Switch, NativeSelect). The title becomes its name and
@@ -33,13 +37,22 @@ export type SettingRowProps = Omit<ComponentProps<"li">, "title"> & {
 };
 
 const TITLE = "m-0 font-medium text-control leading-5";
-const DESCRIPTION = "m-0 text-control text-muted-foreground leading-5";
+const DESCRIPTION = "m-0 text-description text-muted-foreground leading-5";
 
 // A control keeps an id its caller gave it, so the title must point there
 // instead of at the Field's generated one.
 function ownId(control: ReactNode): string | undefined {
   if (!isValidElement<{ id?: unknown }>(control)) return undefined;
   return typeof control.props.id === "string" ? control.props.id : undefined;
+}
+
+/** A switch that can be pressed shows its own state; a disabled one looks alike. */
+function saysItself(control: ReactNode): boolean {
+  return (
+    isValidElement<{ disabled?: unknown }>(control) &&
+    control.type === Switch &&
+    !control.props.disabled
+  );
 }
 
 /**
@@ -55,13 +68,14 @@ export function SettingRow({
   badge,
   description,
   meta,
-  status,
+  status: words,
   control,
   actions,
   stackOnPhone = false,
   className,
   ...props
 }: SettingRowProps): JSX.Element {
+  const status = saysItself(control) ? null : words;
   const labelled = control !== undefined && control !== null;
   const below = Boolean(description) || (meta !== undefined && meta !== null);
   const body = (
@@ -79,7 +93,7 @@ export function SettingRow({
       {below ? (
         <span
           // Beside the control, a long address must break, not run under it.
-          className="col-start-1 row-start-2 flex min-w-0 flex-col gap-[var(--werft-row-line-gap)] wrap-anywhere leading-4"
+          className="col-start-1 row-start-2 flex min-w-0 flex-col gap-[var(--werft-row-line-gap)] wrap-anywhere leading-4 max-md:leading-5"
         >
           {description ? (
             labelled ? (

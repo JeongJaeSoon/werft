@@ -32,7 +32,7 @@ function points(values: readonly number[]): string[] {
   });
 }
 
-/** A trend line with the area under it, no axes. */
+/** A trend line ending in a dot, no axes. */
 export function Sparkline({
   values,
   label,
@@ -47,21 +47,24 @@ export function Sparkline({
       data-slot="sparkline"
       viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
       preserveAspectRatio="none"
-      className={cn("block h-8 w-full", className)}
+      className={cn("block h-8 w-full overflow-visible", className)}
       {...props}
     >
       {line.length > 0 ? (
         <>
-          <polygon
-            className="fill-chart-track stroke-none"
-            points={`0,${HEIGHT} ${line.join(" ")} ${WIDTH},${HEIGHT}`}
-          />
           <polyline
-            className="fill-none stroke-2 stroke-chart-mark"
+            className="fill-none stroke-[1.5] stroke-chart-mark"
             strokeLinejoin="round"
             strokeLinecap="round"
             vectorEffect="non-scaling-stroke"
             points={line.join(" ")}
+          />
+          {/* A round cap on no length: a dot the stretched box keeps round. */}
+          <path
+            className="fill-none stroke-[7] stroke-foreground"
+            strokeLinecap="round"
+            vectorEffect="non-scaling-stroke"
+            d={`M${line.at(-1)}h0`}
           />
         </>
       ) : null}

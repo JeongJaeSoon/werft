@@ -9,11 +9,14 @@ outcome: "単一サーバー Docker ホストの既存 workspace を移行する
 
 ## 作業内容 [#무엇을-하게-되나]
 
-Docker 運用者が、単一サーバーホスト上で旧 quota 設定のまま作成された workspace volume を原本保持のまま現在の quota 契約へ移行するか、Docker daemon の worker ネットワークアドレスプールを他設置・LAN・VPN と衝突しないよう拡張します。
+単一サーバーの Docker ホストで、次のどちらかを行います。旧 quota 設定で作成した workspace volume を、原本を保持したまま現在の quota 契約へ移します。または、worker ネットワークのアドレスプールを、他の設置・LAN・VPN と重ならないように広げます。
 
 ## 準備 [#준비물]
 
-- **workspace 移行**: 対象 volume を掴むコンテナがないこと（停止中コンテナ含む、実行中なら先に pause）。セッションが `closed` でなく未完了の回収 claim がないこと、quota preflight（`verifyWorkspaceQuota`）が通ることが必要です。helper イメージは digest 固定で daemon に事前 pull しておきます（既定 `DEFAULT_MIGRATION_HELPER_IMAGE`、`--helper-image` または `EXECUTION_WORKSPACE_MIGRATION_IMAGE` で変更）。
+- **workspace 移行**
+  - 対象セッションに付いたコンテナがないこと。停止中のコンテナも残せません。実行中なら先に pause します。
+  - セッションが `closed` でなく、未完了の回収 claim がなく、quota preflight（`verifyWorkspaceQuota`）が通ること。
+  - digest で固定した helper イメージが daemon にあること。既定は `DEFAULT_MIGRATION_HELPER_IMAGE` で、`--helper-image` か `EXECUTION_WORKSPACE_MIGRATION_IMAGE` で変えます。
 - **アドレスプール拡張**: Docker daemon 管理権限、保守時間、同一ホスト上の全 compose project と合意した非重複 CIDR、各設置の `EXECUTION_INSTALLATION_ID` と `EXECUTION_SLOT_LIMIT` の一覧。
 
 ## 手順 [#단계]
@@ -37,18 +40,18 @@ docker exec "$SCHEDULER_CONTAINER" \
 コマンドは scheduler pass lock を取得し、次の順で実行します。
 
 1. 現在の quota 契約で新 volume を作成し、`werft.migration-source` と `werft.migration-source-created-at` label を付与します。
-2. 停止状態の pin コンテナ（`werft-ws-migrate-pin-`）で原本を読み取り専用で保持して GC 回収を防いだうえ、ネットワークなしの helper コンテナ（`CHOWN`・`DAC_OVERRIDE`・`FOWNER`・`FSETID` のみ）が `cp -a` でコピーします。
-3. 両者の経路集合・種別・mode・uid/gid・symlink 先・通常ファイルサイズ・秒単位 mtime・SHA-256 を照合します（xattr・ACL・ディレクトリサイズ/時刻は非比較、busybox `cp -a` では hard link は別ファイルになります）。
-4. 一致し他のコピーやコンテナ占有がなければ helper・pin を削除した後に原本を削除します。次の scheduler pass が新 volume で worker を起動します。
+2. 停止状態の pin コンテナ（`werft-ws-migrate-pin-`）で原本を読み取り専用で保持し、GC の回収を防ぎます。そのあと、ネットワークのない helper コンテナが `cp -a` でコピーします。このコンテナの権限は `CHOWN`・`DAC_OVERRIDE`・`FOWNER`・`FSETID` だけです。
+3. 両者のパスの集合・種別・mode・uid/gid・symlink 先・通常ファイルのサイズ・秒単位の mtime・SHA-256 を照合します。xattr・ACL・ディレクトリのサイズと時刻は照合しません。busybox の `cp -a` を使うため、hard link は別のファイルになります。
+4. 一致し、他のコピーやコンテナが原本を使っていなければ、helper と pin を片付けてから原本を削除します。次の scheduler pass が新しい volume で worker を起動します。
 
-コピー失敗（quota 超過など）、不一致、タイムアウト（`--deadline-sec`、既定 3600 秒）、lock 喪失時は原本・pin・helper がすべて保持されます。再実行すると新しい pin で原本を保護したうえで未完了コピーを片付けて最初からコピーします。
+コピー失敗（quota 超過など）、不一致、タイムアウト（`--deadline-sec`、既定 3600 秒）、lock 喪失が起きると、原本・pin・helper をすべて残します。再実行すると、新しい pin で原本を保護し、未完了のコピーを片付けてから最初からコピーします。
 
 ### 2. worker ネットワークアドレスプールの拡張 [#2-worker-네트워크-주소-풀-확장]
 
-Docker 既定アドレスプールは計 31 subnet（`172.17.0.0/16`〜`172.31.0.0/16` の 15 個 + `192.168.0.0/16` の `/20` 16 個）で、`docker0` と compose `default` を除くと約 30 個未満しか残りません。worker 実行 1 つがネットワーク 1 つを使うため同時使用数は `EXECUTION_SLOT_LIMIT`（既定 10）と一致し、プールは daemon 全体で全プロジェクトが共有します。
+Docker の既定アドレスプールは 31 subnet です（`172.17.0.0/16`〜`172.31.0.0/16` の 15 個と `192.168.0.0/16` の `/20` 16 個）。`docker0` と compose の `default` ネットワークを除くと 30 個に届きません。worker の実行 1 つがネットワーク 1 つを使うため、同時に `EXECUTION_SLOT_LIMIT`（既定 10）個まで使います。このプールは同じ daemon の全プロジェクトで共有します。
 
-1. LAN・VPN と重複しない帯域で `/etc/docker/daemon.json` の `default-address-pools` を広げます（例：`{"default-address-pools":[{"base":"10.210.0.0/16","size":24}]}` は `/24` が 256 個）。`size` を `/28` のように小さくしすぎると同一 daemon の他自動ネットワークもコンテナ 13 台制限を受けます。
-2. Docker daemon を再起動して適用します（既存ネットワークは変更されません）。複数設置で同一 daemon を共有する場合は設置ごとに固有の `EXECUTION_INSTALLATION_ID` と専用 egress proxy を用意します。
+1. LAN・VPN と重ならない帯域で `/etc/docker/daemon.json` の `default-address-pools` を広げます。たとえば `{"default-address-pools":[{"base":"10.210.0.0/16","size":24}]}` は `/24` が 256 個です。`size` を `/28` のように小さくしすぎると、同じ daemon の他の自動ネットワークもコンテナ 13 台までしか受け付けません。
+2. Docker daemon を再起動して新しいプールを適用します。既存のネットワークは変わりません。同じ daemon を複数の設置で共有する場合は、設置ごとに固有の `EXECUTION_INSTALLATION_ID` と専用の egress proxy を用意します。
 3. 再起動後、この設置で稼働中の egress proxy の healthcheck と worker ネットワークの label を確認します。
 
 ```bash
@@ -60,11 +63,11 @@ docker network ls --filter label=werft.worker-network=true \
   --format '{{.Name}} {{.Labels}}'
 ```
 
-プール枯渇時、Werft は `LAUNCH_FAILED` にせず `wait_reason: waiting_for_capacity` で待機し scheduler ログに `Execution waiting for room; nothing was built` を記録します。ネットワーク回収は `terminate` と 5 秒ごとの scheduler pass の `reconcileNetworks` の二重で行われ、proxy が再作成されても次の pass で再接続されます。
+アドレスプールが尽きても、Werft は `LAUNCH_FAILED` で失敗させず、`wait_reason: waiting_for_capacity` で待ちます。scheduler ログには `Execution waiting for room; nothing was built` が残ります。ネットワークは `terminate` が回収し、5 秒ごとの scheduler pass の `reconcileNetworks` がもう一度回収します。proxy が作り直されると、次の pass で接続し直します。
 
 ## worker コンテナを止めるとき [#worker-컨테이너를-멈출-때]
 
-worker コンテナは作成時に `StopTimeout` で停止シグナル後 120 秒を受け取ります。`docker stop`、`docker restart`、ホストのメンテナンスで止めても、worker は処理中のターンを最大 100 秒待って完了し、checkpoint を残してから解放します。`docker stop -t` でより短い値を渡すとその分早く SIGKILL が届き、ターンが途中で切れます。この値を設定する前に起動したコンテナは、次の launch まで Docker 既定の 10 秒のままです。
+worker コンテナは停止シグナルのあと 120 秒を受け取ります（`StopTimeout`）。`docker stop`、`docker restart`、ホストのメンテナンスで止めても、worker は処理中のターンを最大 100 秒待って終え、checkpoint を残してから止まります。`docker stop -t` でより短い値を渡すと、その分早く SIGKILL が届き、ターンが途中で切れます。この値ができる前に起動したコンテナは、次の launch まで Docker 既定の 10 秒のままです。
 
 ## 確認 [#확인]
 
@@ -73,9 +76,9 @@ worker コンテナは作成時に `StopTimeout` で停止シグナル後 120 �
 
 ## よくある問題 [#자주-막히는-곳]
 
-- **移行が拒否される**: コンテナが原本 volume を掴んでいる、pass lock が使用中、または回収 claim が残っていると拒否されます。原本名の volume が再作成されて作成時刻が異なる場合、コピー側が唯一の正常データである可能性があるため自動削除せず拒否します（手動比較して整理）。
-- **外部プロジェクトによるプール枯渇**: 同一 daemon の他プロジェクトがプールを占有していると Werft worker が終わっても空きが戻らないため、プールを広げるか外部ネットワークを整理します。
-- **不明なメンバー検知**: worker ネットワークに未知のコンテナが接続されている場合、痕跡保持のため外さずにこの設置の proxy のみ切り離して `networksFailed` を報告します。`docker network inspect <name>` で調査後に片付けます。
+- **移行が拒否される**: コンテナが原本 volume を使っている、pass lock が使用中、または回収 claim が残っていると拒否します。原本の名前の volume が作り直されて作成時刻が変わっている場合も拒否します。コピー側が唯一の正常なデータである可能性があるため、自動では削除しません。自分で比較してから片付けます。
+- **外部プロジェクトによるプール枯渇**: 同じ daemon の他プロジェクトがプールを埋めると、Werft の worker が終わってもアドレスは戻りません。プールを広げるか、外部ネットワークを整理します。
+- **不明なメンバー検知**: worker ネットワークに知らないコンテナが接続されている場合、痕跡を残すためそのコンテナは外しません。この設置の proxy だけを外して `networksFailed` を報告します。`docker network inspect <name>` で調べてから片付けます。
 
 ## 元に戻す [#되돌리기]
 

@@ -7,6 +7,7 @@ import {
   RequestCard,
   Text,
   type TimestampLocale,
+  TOUCH_CLASS,
 } from "@werft-ai/ui";
 import { ChevronRight, ShieldCheck } from "lucide-react";
 import { type JSX, type ReactNode, useId, useState } from "react";
@@ -19,7 +20,7 @@ import {
 } from "./classifier-note.tsx";
 import { useExpired, useExpiryFocus } from "./expiry.ts";
 import { readWhole } from "./input-text.ts";
-import { InputView, type InputViewNames } from "./input-view.tsx";
+import { FolderLine, InputView, type InputViewNames } from "./input-view.tsx";
 import { RequestNotice } from "./request-notice.tsx";
 import { ToAgentNote } from "./to-agent-note.tsx";
 
@@ -146,6 +147,7 @@ export function ApprovalCard({
           )}
         </div>
       ) : null}
+      <FolderLine request={request} names={messages.inputNames} />
       <ToAgentNote tool={request.tool} note={messages.toAgent} />
       <ClassifierNote
         classifier={request.classifier}
@@ -153,7 +155,7 @@ export function ApprovalCard({
       />
       <FieldError>{error}</FieldError>
       {expired ? null : (
-        <div className="mt-1 flex flex-wrap items-center gap-2">
+        <div className="mt-1 flex flex-wrap items-center gap-2 max-md:gap-y-4">
           {/* While sending, not `disabled`: Chrome takes focus off a disabled
               button, and the keyboard would lose its place. */}
           <Button
@@ -221,7 +223,10 @@ export function ApprovalCard({
           inputOpen || expired ? "flex" : "hidden",
         )}
       >
-        <InputView request={request} names={messages.inputNames} />
+        <InputView
+          request={request}
+          names={{ ...messages.inputNames, folder: undefined }}
+        />
       </div>
     </RequestCard>
   );
@@ -244,7 +249,10 @@ function InputToggle({
       aria-expanded={open}
       aria-controls={controls}
       onClick={onToggle}
-      className="inline-flex items-center gap-1 rounded-control py-px text-caption text-muted-foreground hover:text-foreground"
+      className={cn(
+        TOUCH_CLASS,
+        "inline-flex items-center gap-1 rounded-control py-px text-caption text-muted-foreground hover:text-foreground",
+      )}
     >
       <ChevronRight
         className={cn(

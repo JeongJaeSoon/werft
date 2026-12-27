@@ -237,6 +237,7 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
           audience,
           readers: deps.homeReaders,
           notices: deps.notices,
+          outbox: deps.welcomeOutbox,
           slack: slackApi,
           botToken,
           logger: deps.logger,

@@ -14,6 +14,7 @@ import type {
 } from "@werft-ai/platform";
 import { slackMadeFromSearchLine } from "./slack-channels-read-line.ts";
 import { button, escapeMrkdwn, mention, plain } from "./slack-prompts.ts";
+import { slackSigned } from "./slack-werft-said.ts";
 
 /**
  * A routine as a person asked for it in a thread, before anyone turned it
@@ -540,7 +541,10 @@ export const slackExpiredRoutineProposalMessage = (input: OverCard) =>
 
 /** The same card once the routine ended with its deleted agent. */
 export const slackEndedRoutineProposalMessage = (input: OverCard) =>
-  overMessage(input, COPY[input.locale].ended);
+  overMessage(
+    input,
+    slackSigned("schedule.routine_stopped", COPY[input.locale].ended),
+  );
 
 /**
  * The same card once someone turned the routine on: the draft, and one line

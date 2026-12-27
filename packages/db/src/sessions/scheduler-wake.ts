@@ -11,8 +11,9 @@ export const SCHEDULER_WAKE_CHANNEL = "scheduler_wake";
 
 /**
  * Why the scheduler was woken. `queued`: a session joined the line for a
- * worker. `released`: a worker gave its binding up, so its execution is
- * about to end and its slot can go back. No ids: the pass reads its tables.
+ * worker, or the repository config its launch waited on was read.
+ * `released`: a worker gave its binding up, so its execution is about to end
+ * and its slot can go back. No ids: the pass reads its tables.
  */
 export type SchedulerWake = "queued" | "released";
 

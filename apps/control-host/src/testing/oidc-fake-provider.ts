@@ -119,7 +119,7 @@ export async function fakeProvider(
     userinfo: null,
     challenge: null,
     request: async (url, init) => {
-      const body = init.body ?? "";
+      const body = typeof init.body === "string" ? init.body : "";
       provider.calls.push({
         url,
         method: init.method ?? "GET",

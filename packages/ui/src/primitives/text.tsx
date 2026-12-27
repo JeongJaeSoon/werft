@@ -3,24 +3,21 @@ import type { ComponentProps, JSX } from "react";
 import { cn } from "../foundations/cn.ts";
 import { withLeading } from "./leading.ts";
 
-// "body" here is 13px, which is Tailwind's `text-control`: the `text-body` key
-// is the 14px section size.
 const TEXT_VARIANT = {
-  // 13px on a 20px line.
+  // The text itself, 14px on a 20px line.
   body: { size: "text-control", leading: "leading-5", tone: "text-foreground" },
+  // Notes, 13px on the same line: what explains the line above.
   sub: {
-    size: "text-control",
+    size: "text-description",
     leading: "leading-5",
     tone: "text-muted-foreground",
   },
-  // 12px, line 1.5.
+  // When and who.
   meta: {
-    size: "text-caption",
-    leading: "leading-normal",
+    size: "text-description",
+    leading: "leading-5",
     tone: "text-subtle-foreground",
   },
-  // Counts and marks; the line comes from the parent.
-  "2xs": { size: "text-2xs", leading: "", tone: "text-subtle-foreground" },
 } as const;
 
 export type TextProps = ComponentProps<"p"> & {
@@ -28,7 +25,7 @@ export type TextProps = ComponentProps<"p"> & {
   readonly variant?: keyof typeof TEXT_VARIANT | undefined;
   /** 500 in the foreground colour. */
   readonly weight?: "medium" | undefined;
-  /** The mono face at 12px, on the variant's line. */
+  /** The mono face at 13px, on the variant's line. */
   readonly mono?: boolean | undefined;
   /** Figures of one width, for columns of numbers. */
   readonly numeric?: boolean | undefined;
@@ -54,7 +51,7 @@ export function Text({
       className={withLeading(
         cn(
           "m-0",
-          mono ? "font-mono text-caption" : size,
+          mono ? "font-mono text-description" : size,
           weight === "medium" ? "font-medium text-foreground" : "font-normal",
           weight === "medium" ? null : tone,
           numeric && "tabular-nums",

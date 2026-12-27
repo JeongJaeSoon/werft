@@ -219,8 +219,8 @@ async function press(
       },
       botToken: async () => "token",
       localeOf: async () => "en",
-      tell: async (_pressed, text, _link, blocks) => {
-        lines.push(text);
+      tell: async (_pressed, said, _link, blocks) => {
+        lines.push(said.text);
         shown.push(blocks);
       },
       edit: async () => {},

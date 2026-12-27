@@ -9,7 +9,7 @@ outcome: "保持範囲を確認し、Compose または Kubernetes 設置を停�
 
 ## 作業内容 [#무엇을-하게-되나]
 
-設置運用者が実行中セッションを安全に片付けたうえで、Docker Compose 設置を停止・再起動・初期化するか、Kubernetes の Helm リリースを削除して残存リソース範囲を確認します。
+実行中のセッションを安全に片付けたうえで、Docker Compose 設置を停止・再起動・初期化するか、Kubernetes の Helm リリースを削除します。そのあと、何が残るかを確認します。
 
 ## 準備 [#준비물]
 
@@ -20,7 +20,7 @@ outcome: "保持範囲を確認し、Compose または Kubernetes 設置を停�
 
 ### 1. Compose の停止・再起動・削除 [#1-compose-중지재시작제거]
 
-1. `scripts/test-ops.sh status` でサービス状態と未回収 checkpoint 数を確認します（取得不可を 0 と解釈しないこと）。
+1. `scripts/test-ops.sh status` でサービス状態と未回収 checkpoint 数を確認します。数を取得できなかったことを 0 と見なさないでください。
 2. データを保持して停止するには `stop`、同じ volume で再起動するか変更した env 値を反映するには `start` を実行します。
 
 ```bash
@@ -28,13 +28,22 @@ scripts/test-ops.sh stop
 scripts/test-ops.sh start
 ```
 
-`stop` は api・slack・scheduler・reconciler・maintenance と worker のコンテナ・ネットワークを削除し、DB・workspace の volume は残します。`start` は `current.json` の release をそのまま起動し healthcheck を待ちます。設置済みホストでの `deploy` は拒否され、`pending.json` が残っている場合は `start` も拒否されるため、同じ release ファイルで `upgrade` を再実行して解消します。
+`stop` は api・slack・scheduler・reconciler・maintenance と worker のコンテナ・ネットワークを削除し、DB・workspace の volume は残します。`start` は `current.json` の release をそのまま起動し、healthcheck を待ちます。
 
-ホスト再起動時は `restart: unless-stopped` のコンテナが Docker とともに自動起動し、事前に止めていた場合は `start` で起動します。ただし LocalStack 試用設置はメモリ保存のため再起動で object を失うので、文脈を保つには [計画再起動手順](/run-server/self-hosting/try-locally#자주-막히는-곳) に従います。
+設置済みのホストでは `deploy` を拒否します。`pending.json` が残っている場合は `start` も拒否するため、同じ release ファイルで `upgrade` を再実行して解消します。
 
-設置直後・1 時間後・業務終了前に、`status` とログ、ディスク・inode 空き（20% 未満になる前に対応）、自動バックアップと [GC dry-run](/run-server/self-hosting/backup-and-restore)、[key 失効連絡](/run-server/self-hosting/users-and-keys)、[セッションルール](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)（セッション費用既定 25 USD）、[Datadog 監視](/run-server/self-hosting/observability#3-datadog-agent-감시-구성)を確認します。
+ホストを再起動すると、`restart: unless-stopped` のコンテナは Docker とともに自動で起動します。事前に止めていた場合は `start` で起動します。LocalStack の試用設置は object をメモリに置くため、再起動すると失います。文脈を保つには[計画再起動手順](/run-server/self-hosting/try-locally#자주-막히는-곳)に従います。
 
-3. **設置の削除（`reset`）**: `reset` は停止コマンドではなく、この設置のコンテナ、ネットワーク、volume を削除します。DB にあったセッション・会話・API key と作業スペース、LocalStack の object も一緒に消え、元に戻せません。[バックアップ](/run-server/self-hosting/backup-and-restore)と別環境での復元を確認した後にのみ実行します。
+設置直後、1 時間後、業務終了前に次を確認します。
+
+- `status` とログ
+- ディスク・inode の空き。20% を下回る前に対応します
+- 自動バックアップと [GC dry-run](/run-server/self-hosting/backup-and-restore)
+- [key 失効連絡](/run-server/self-hosting/users-and-keys)
+- [セッションルール](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)（セッション費用の既定 25 USD）
+- [Datadog 監視](/run-server/self-hosting/observability#3-datadog-agent-감시-구성)
+
+3. **設置の削除（`reset`）**: `reset` は停止コマンドではありません。この設置のコンテナ、ネットワーク、volume を削除します。DB にあったセッション・会話・API key と作業スペース、LocalStack の object も一緒に消え、元に戻せません。[バックアップ](/run-server/self-hosting/backup-and-restore)と別環境での復元を確認した後にのみ実行します。
 
 **`reset` は S3 bucket の object、秘密の設定ファイル、バックアップを削除しません。** S3 を使う設置では、会話の原文、checkpoint、成果物が bucket にそのまま残ります。これらも削除するには、`reset` を実行する前に[削除する場所の一覧](#after-reset)を作ります。
 
@@ -55,7 +64,11 @@ scripts/test-ops.sh reset --yes
 | `/var/lib/werft/test-ops/` の残り | 配備・アップグレード・復元訓練の記録 | 不要なら削除します。もう一度配備するときに使う `reset-<時刻>.json` もここにあります |
 | 取得したイメージ | Werft のプログラム | 別の設置が使っていないことを確認し、`docker image rm` で削除します |
 
-**下のコマンドは元に戻せません。** 2 の一覧に入った object は、以前の version まですべて消えます。復元に使うバックアップを残すかどうかを先に決めます。1–3 には `aws` CLI と `jq`、そしてこの bucket の version の一覧、legal hold の解除、version の削除ができる AWS の資格情報が必要です。1–3 は同じシェルで続けて実行します。`TEST_OPS_PROJECT`、`TEST_OPS_ENV_FILE`、`TEST_OPS_STATE_DIR` を変えた設置では、コマンドの名前とパスもその値に変えます。
+**下のコマンドは元に戻せません。** 2 の一覧に入った object は、以前の version まですべて消えます。復元に使うバックアップを残すかどうかを先に決めます。
+
+- 1–3 には `aws` CLI と `jq`、そしてこの bucket の version の一覧、legal hold の解除、version の削除ができる AWS の資格情報が必要です。
+- 1–3 は同じシェルで続けて実行します。
+- `TEST_OPS_PROJECT`、`TEST_OPS_ENV_FILE`、`TEST_OPS_STATE_DIR` を変えた設置では、コマンドの名前とパスもその値に変えます。
 
 1. **`reset` を実行する前に**、この設置のセッションとワークスペースから、削除する場所の一覧を作ります。object の名前には設置の名前がなく、セッションとワークスペースの id だけがあります。`reset` が DB を削除した後は、この一覧を作れません。一覧を作った後に新しいセッションを始めた場合は、作り直します。**この DB を別のサーバーに移し、同じ bucket を使い続けている設置がある場合は、1–3 のコマンドを使いません。** 移した設置ではセッションとワークスペースの id がそのままなので、この一覧はその設置が今使っている場所そのものです。
 
@@ -130,7 +143,7 @@ printf '%s\n' sessions/ session-archive/ workspaces/ deletions/ >"$REMOVE_DIR/pr
 
 ### 2. Kubernetes の停止と削除 [#2-kubernetes-중지와-제거]
 
-1. 新規セッション受付を止め、進行中 turn を完了させます。scheduler だけ止めても worker Pod は終了しないため、セッション終了・checkpoint 状況と worker 不在を先に確認します。
+1. 新規セッションの受付を止め、進行中の turn を完了させます。scheduler だけを止めても worker Pod は終了しません。セッションが終了または checkpoint 済みで、残っている worker がないことを先に確認します。
 2. Helm release を削除します。
 
 ```bash

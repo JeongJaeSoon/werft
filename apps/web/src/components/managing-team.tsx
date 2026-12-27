@@ -6,7 +6,7 @@ import {
   Alert,
   AlertDescription,
   RowAction,
-  SettingsSection,
+  SettingRow,
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
@@ -39,7 +39,7 @@ export function useTeamChoices() {
   };
 }
 
-export function ManagingTeam({
+export function ManagingTeamRow({
   agent,
   manages,
   notify,
@@ -50,30 +50,31 @@ export function ManagingTeam({
 }) {
   const { t } = useI18n();
   return (
-    <SettingsSection
+    <SettingRow
       title={t("managingTeam.title")}
       description={t("managingTeam.intro")}
-    >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <TextLink asChild className="[overflow-wrap:anywhere]">
-          <RouterLink
-            to="/members/teams/$teamId"
-            params={{ teamId: agent.managing_team_id }}
+      stackOnPhone={true}
+      actions={
+        <>
+          <TextLink
+            asChild
+            className="text-control text-muted-foreground [overflow-wrap:anywhere]"
           >
-            {agent.managing_team_name}
-          </RouterLink>
-        </TextLink>
-        {manages ? <ChangeTeam agent={agent} notify={notify} /> : null}
-      </div>
-      <NoActiveMemberNotice teamId={agent.managing_team_id} />
-      {manages ? (
-        <Text variant="meta">{t("managingTeam.audience")}</Text>
-      ) : null}
-    </SettingsSection>
+            <RouterLink
+              to="/members/teams/$teamId"
+              params={{ teamId: agent.managing_team_id }}
+            >
+              {agent.managing_team_name}
+            </RouterLink>
+          </TextLink>
+          {manages ? <ChangeTeam agent={agent} notify={notify} /> : null}
+        </>
+      }
+    />
   );
 }
 
-function NoActiveMemberNotice({ teamId }: { readonly teamId: string }) {
+export function NoActiveMemberNotice({ teamId }: { readonly teamId: string }) {
   const { t } = useI18n();
   const { client } = useWerft();
   const everywhere = useHasPermission("team.manage");

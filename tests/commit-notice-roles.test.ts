@@ -83,6 +83,14 @@ const TELLS_INSIDE: Record<string, [opens: number, why: string]> = {
     1,
     "operator command",
   ],
+  "apps/control-host/src/wiring/monitoring.ts": [
+    1,
+    "a reader of the figures sent to a monitoring tool, on a read-only pool of its own",
+  ],
+  "apps/control-host/src/wiring/role-telemetry.ts": [
+    1,
+    "a role's own sender token, on a pool open for that one statement; tells nothing",
+  ],
   "packages/db/src/migrate.ts": [
     1,
     "one-shot job: notes a new database, tells nothing",

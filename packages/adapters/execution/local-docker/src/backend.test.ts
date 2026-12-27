@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash, randomBytes } from "node:crypto";
 import {
+  ExecutionConflictError,
   type ExecutionResources,
   ExecutionRoomError,
   HighestRuntimeUnavailableError,
   hashWorkerToken,
+  IsolationContractError,
   isolationNetworkOf,
   type LaunchIntent,
   LaunchOutcomeUnknownError,
@@ -15,9 +17,6 @@ import {
 import {
   containerNameFor,
   ENV,
-  ExecutionConflictError,
-  GatewayModeUnsupportedError,
-  IsolationContractError,
   isolationStampFor,
   LABELS,
   LocalDockerBackend,
@@ -41,7 +40,10 @@ import {
   DockerClient,
   DockerTimeoutError,
 } from "./docker-client.ts";
-import type { NetworkReadingLog } from "./network-checks.ts";
+import {
+  GatewayModeUnsupportedError,
+  type NetworkReadingLog,
+} from "./network-checks.ts";
 import { OFF_QUOTA } from "./testing.ts";
 import { INODE_HELPER_LABEL } from "./workspace-inodes.ts";
 
@@ -974,7 +976,9 @@ const VOLUME_LABELS = volumeLabelsOf(naming("test-a"));
 beforeEach(() => {
   docker = new FakeDocker();
   docker.start();
-  backend = new LocalDockerBackend(configFor(docker.host));
+  backend = new LocalDockerBackend(configFor(docker.host), undefined, {
+    nameClashWaitMs: 20,
+  });
   nonceIssues = 0;
 });
 
@@ -1100,14 +1104,15 @@ test("hands the worker no OTEL_* key even when the scheduler's own environment h
   }
 });
 
-test("hands the worker the scheduler's LOG_LEVEL without changing the isolation stamp", () => {
+test("hands the worker the scheduler's LOG_LEVEL and LOG_FORMAT without changing the isolation stamp", () => {
   const intent = intentFor();
   const base = configFor("unix:///fake.sock");
   const without = workerEnvironmentFor(base, intent, "nonce-abc");
-  expect(without.some((entry) => entry.startsWith("LOG_LEVEL="))).toBe(false);
-  const quiet = { ...base, logLevel: "warn" };
+  expect(without.some((entry) => entry.startsWith("LOG_"))).toBe(false);
+  const quiet = { ...base, logFormat: "text", logLevel: "warn" };
   expect(workerEnvironmentFor(quiet, intent, "nonce-abc")).toEqual([
     ...without,
+    "LOG_FORMAT=text",
     "LOG_LEVEL=warn",
   ]);
   expect(isolationStampFor(quiet)).toBe(isolationStampFor(base));
@@ -1608,6 +1613,38 @@ describe("LocalDockerBackend.ensureExecution", () => {
       IsolationContractError,
     );
   });
+
+  test.each(["appears", "is let go"])(
+    "a name taken before its container shows is looked at again until it %s",
+    async (then) => {
+      const intent = intentFor();
+      const name = containerNameFor(intent, "test-a");
+      const holder = await createBodyOf(intent);
+      docker.conflictEveryCreate = true;
+      let looks = 0;
+      docker.before = (asked) => {
+        if (asked.path !== `/containers/${name}/json`) return;
+        if (workerCreates(docker).length === 0) return;
+        looks += 1;
+        if (looks < 3) return;
+        docker.conflictEveryCreate = false;
+        if (then === "appears" && looks === 3) docker.add(name, holder);
+      };
+      const patient = new LocalDockerBackend(
+        configFor(docker.host),
+        undefined,
+        { nameClashWaitMs: 100 },
+      );
+
+      expect(await patient.ensureExecution(intent)).toMatchObject({
+        created: then === "is let go",
+        state: "running",
+      });
+      expect(looks).toBeGreaterThanOrEqual(3);
+      expect(workerCreates(docker)).toHaveLength(then === "appears" ? 1 : 2);
+      expect(docker.containers.size).toBe(1);
+    },
+  );
 
   test("a name another launcher keeps taking is a conflict, not a loop", async () => {
     const intent = intentFor();
