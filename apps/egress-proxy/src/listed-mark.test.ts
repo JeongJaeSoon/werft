@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { mint } from "@werft-ai/system/wire-values";
 import type {
   ForwardAddressQuestion,
   ForwardAllow,
@@ -16,7 +17,7 @@ const silent: ProxyLogger = {
   warn() {},
 };
 
-const token = `wed_${crypto.randomUUID()}`;
+const token = mint("egressTraceId");
 const LISTED: EgressDecision = {
   allowed: true,
   addresses: ["93.184.216.40"],

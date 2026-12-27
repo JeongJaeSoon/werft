@@ -1,4 +1,4 @@
-import { isWireValue, WIRE_VALUES } from "@werft-ai/system/wire-values";
+import { WIRE_VALUES } from "@werft-ai/system/wire-values";
 import type { ProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
 
@@ -56,10 +56,13 @@ export function reportedMethodOf(method: string | undefined) {
 }
 
 const BASIC = /^basic +([A-Za-z0-9+/]+={0,2})$/i;
-const MAX_TOKEN_LENGTH = 512;
 // What the worker writes (runtime-core/src/egress-trace.ts).
 const TRACE_AS_USER = WIRE_VALUES.egressTraceId.prefix;
 const TRACE_PASSWORD = "none";
+// A prefix still read and 32 random bytes in base64url, as `mint` writes them.
+const TRACE_ID = new RegExp(
+  `^(?:${[TRACE_AS_USER, ...WIRE_VALUES.egressTraceId.reads].join("|")})[A-Za-z0-9_-]{43}$`,
+);
 // Whose password a trace id of the former shape is.
 const FORMER_USER = "werft";
 
@@ -91,8 +94,7 @@ export function egressTraceIdOf(field: string | undefined): string | undefined {
       : user?.startsWith(TRACE_AS_USER) && password === TRACE_PASSWORD
         ? user
         : null;
-  if (token === null || token.length > MAX_TOKEN_LENGTH) return undefined;
-  return isWireValue("egressTraceId", token) ? token : undefined;
+  return token !== null && TRACE_ID.test(token) ? token : undefined;
 }
 
 function decodeURIComponentOrNull(value: string): string | null {

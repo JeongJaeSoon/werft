@@ -9,6 +9,7 @@ import {
 import { createHash, X509Certificate } from "node:crypto";
 import net from "node:net";
 import tls from "node:tls";
+import { mint } from "@werft-ai/system/wire-values";
 import type { AccessCounts, AccessKey } from "./access-report.ts";
 import { createConnectionRequests } from "./connection-request.ts";
 import {
@@ -59,7 +60,7 @@ const egress = testAuthority("test egress authority");
 const roots = testAuthority("test public root");
 const site = roots.server("api.example.com");
 
-const token = `wed_${crypto.randomUUID().replaceAll("-", "")}`;
+const token = mint("egressTraceId");
 const basic = (password: string) => `Basic ${btoa(`werft:${password}`)}`;
 
 const READ_ONLY = {

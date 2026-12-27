@@ -6,6 +6,7 @@ import {
   expect,
   test,
 } from "bun:test";
+import { mint } from "@werft-ai/system/wire-values";
 import { startFakeEgressAuthorizer } from "@werft-ai/testkit/fakes/egress-authorizer";
 import { clientHello } from "@werft-ai/testkit/tls-client-hello";
 import type { Socket, TCPSocketListener } from "bun";
@@ -38,7 +39,7 @@ const silent: ProxyLogger = {
   warn() {},
 };
 
-const TOKEN = `wed_${"a".repeat(24)}`;
+const TOKEN = mint("egressTraceId");
 const basic = (password: string) => `Basic ${btoa(`werft:${password}`)}`;
 // Without `keep-alive` the proxy does not keep the upstream connection.
 const ANSWER =
