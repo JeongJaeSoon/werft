@@ -531,6 +531,7 @@ describe("PendingRequestRegistry", () => {
           remote_base_restore: true,
           workspace_reuse: true,
           file_check: true,
+          grant_folder: true,
         });
       }
     });
