@@ -65,7 +65,7 @@
 | --- | --- |
 | 에이전트가 그 채널에서 끼어든 글의 기록 | `conversation_engagements` |
 | 채널 요약과 그 이력 | `channel_summaries`와 딸린 줄 |
-| 대화 턴과 일을 시작한 루틴 턴. 대기 줄, 그 턴이 제안한 작업, 그 턴이 걸어 둔 기다림도 함께 | `conversation_turns`, `conversation_turn_queue`, `task_proposals`, `agent_waits` |
+| 대화 턴과 일을 시작한 루틴 턴. 대기 줄, 주제의 엔진 장부, 그 턴이 제안한 작업, 그 턴이 걸어 둔 기다림도 함께 | `conversation_turns`, `conversation_turn_queue`, `conversation_topic_sessions`, `task_proposals`, `agent_waits` |
 | 그 턴이 다른 에이전트에게 맡긴 일의 글. 행은 남기고 맡긴 일은 끝냄 | `agent_handoffs`, `handoff_messages` |
 | 둘러보기 루틴이 그 채널에 올렸거나 올릴 제안 | `task_proposals` |
 | 위의 턴과 제안이 Slack에 올린 글과 올리려던 글의 발송 줄 | `slack_outbox` |

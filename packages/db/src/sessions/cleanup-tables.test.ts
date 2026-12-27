@@ -52,6 +52,7 @@ const NO_RECORDS = [
   "budget_reservations",
   "channel_introductions",
   "conversation_follow_ups",
+  "conversation_topic_sessions",
   "conversation_topics",
   "conversation_turn_channel_reads",
   "conversation_turn_permits",
