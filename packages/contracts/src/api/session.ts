@@ -757,6 +757,10 @@ export const sessionSummarySchema = z.object({
     description:
       "What the session has cost so far. Told to whoever started it, its agent's admins and managing team, and workspace admins; absent for anyone else, and from a server older than the field.",
   }),
+  asked_person: z.boolean().optional().meta({
+    description:
+      "Whether the session asked a person for a permission or an answer since `finished_since`. Present only in a list read with it.",
+  }),
   last_event_at: timestampSchema.nullable(),
   created_at: timestampSchema,
   updated_at: timestampSchema,
@@ -1114,10 +1118,10 @@ const sessionStatusCountsSchema = z.object({
 const PILED_COUNTS = `\`queued\`, \`running\` and \`needs_input\` are counted to the end. \`failed\`, \`stopped\`, \`cut_off\` and the rest of \`idle\` are each counted up to ${SESSION_COUNT_EXACT_UP_TO + 1}. Any figure above ${SESSION_COUNT_EXACT_UP_TO} means more than ${SESSION_COUNT_EXACT_UP_TO}.`;
 export const countSessionsResponseSchema = z.object({
   counts: sessionStatusCountsSchema.meta({
-    description: `Counts by status across all pages of GET /v1/sessions with the same \`status\`, \`admission_state\`, \`relation\`, \`agent_id\`, \`requester_departed\` and \`q\` filters. Statuses excluded by the filters count as zero. ${PILED_COUNTS}`,
+    description: `Counts by status across all pages of GET /v1/sessions with the same \`status\`, \`admission_state\`, \`relation\`, \`agent_id\`, \`requester_departed\`, \`finished_since\`, \`failed_since\`, \`long_wait\` and \`q\` filters. Statuses excluded by the filters count as zero. ${PILED_COUNTS}`,
   }),
   out_of_view: sessionStatusCountsSchema.optional().meta({
-    description: `For a workspace admin, the same counts of the workspace's sessions the caller cannot read and \`counts\` leaves out: others' private sessions and those of private channels the caller is not in, narrowed by the same filters. Numbers only. ${PILED_COUNTS} Present only to an admin and only with no \`q\`, since a count of unreadable sessions matching \`q\` would tell whether their titles hold it. Absent from a server older than the field.`,
+    description: `For a workspace admin, the same counts of the workspace's sessions the caller cannot read and \`counts\` leaves out: others' private sessions and those of private channels the caller is not in, narrowed by the same filters. Numbers only. ${PILED_COUNTS} Present only to an admin and only with no \`q\`, since a count of unreadable sessions matching \`q\` would tell whether their titles hold it. Nor is it present with \`finished_since\`, \`failed_since\` or \`long_wait\`. Absent from a server older than the field.`,
   }),
   total: sessionCountSchema.meta({
     description: `The counts added up, \`cut_off\` once: above ${SESSION_COUNT_EXACT_UP_TO} it means more than ${SESSION_COUNT_EXACT_UP_TO}.`,

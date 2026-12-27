@@ -37,6 +37,7 @@ import {
   createPostgresLoginSettingsStore,
   createPostgresMcpEgressStore,
   createPostgresMemberStore,
+  createPostgresOverviewStore,
   createPostgresProfileStore,
   createPostgresPullRequests,
   createPostgresRepositoryAttachments,
@@ -96,6 +97,7 @@ import {
   type AuthorizationPolicy,
   CATALOG_REFRESH_MS,
   conversationCallGates,
+  conversationChannels,
   createAchievementRuleService,
   createAgentCallerLimitsService,
   createAgentGitHubService,
@@ -120,6 +122,7 @@ import {
   createInviteService,
   createMemberService,
   createOutcomeRefresher,
+  createOverviewService,
   createPullRequestService,
   createRepositoryAttachmentService,
   createSessionAchievementService,
@@ -421,6 +424,7 @@ import {
 } from "./routes/sessions/installation-settings.ts";
 import { registerInterruptRoutes } from "./routes/sessions/interrupt.ts";
 import { registerSessionOutputRoutes } from "./routes/sessions/outputs.ts";
+import { registerOverviewRoutes } from "./routes/sessions/overview.ts";
 import { registerPauseRoutes } from "./routes/sessions/pause.ts";
 import { registerPendingRoutes } from "./routes/sessions/pending.ts";
 import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
@@ -2131,6 +2135,14 @@ const app = createApiApp({
       handoffs: handoffs.reader,
     });
     registerSessionShareRoutes(router, shares, sessions);
+    registerOverviewRoutes(
+      router,
+      createOverviewService({
+        authorization,
+        store: createPostgresOverviewStore(db),
+        channels: conversationChannels(slackLookups.startChannels),
+      }),
+    );
     registerTimelineRoutes(
       router,
       createTimelineService({

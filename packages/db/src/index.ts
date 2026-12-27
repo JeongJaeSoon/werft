@@ -28,6 +28,11 @@ import {
 import { conversationTurnRuns } from "./conversations/handoff-turns.ts";
 import { createPostgresTopicHandoffWakes as createTopicHandoffWakesWith } from "./conversations/handoff-wakes.ts";
 import { rewrapInstallationMasterKeyWith } from "./conversations/master-key-rewrap.ts";
+import {
+  lastReplyAt,
+  overviewReplies,
+  overviewReplyCounts,
+} from "./conversations/overview-replies.ts";
 import { conversationSessionSourceParticipation as sessionSources } from "./conversations/session-source-participation.ts";
 import { sortMemory } from "./conversations/sort-memory.ts";
 import {
@@ -66,6 +71,7 @@ import type { Database } from "./queries.ts";
 import { routineCutTurnRequester } from "./routines/cut-turn-requester.ts";
 import { readStartingRoutines } from "./routines/index.ts";
 import { routineRunTokens } from "./routines/run-token-pause.ts";
+import { stoppedRoutines } from "./routines/stopped-routines.ts";
 import {
   countRoutinesOn,
   countRoutinesStoppedByTeam,
@@ -111,6 +117,7 @@ import {
 } from "./sessions/ended-attempt-exchanges.ts";
 import { createPostgresEndingNoticeStore as createEndingNoticeStoreWith } from "./sessions/ending-rows.ts";
 import { createPostgresTurnInterrupts as createTurnInterruptsWith } from "./sessions/interrupt-control.ts";
+import { createOverviewStoreWith } from "./sessions/overview-reads.ts";
 import { expireParkedGroups as expireParkedGroupsWith } from "./sessions/parked-group.ts";
 import { createPostgresWorkerPendingStore as createWorkerPendingStoreWith } from "./sessions/pending-control.ts";
 import { createPostgresPendingRequests as createPendingRequestsWith } from "./sessions/pending-requests.ts";
@@ -930,6 +937,16 @@ export const createPostgresSessionToolsStore = (db: Database) => ({
   attemptRestores: (attempt: Parameters<typeof attemptRestores>[1]) =>
     attemptRestores(db, attempt),
 });
+
+/** The overview: a day's results, and what stands now. */
+export const createPostgresOverviewStore = (db: Database) =>
+  createOverviewStoreWith(db, {
+    sources: sessionSources,
+    replyCounts: overviewReplyCounts,
+    lastReplyAt,
+    replies: overviewReplies,
+    stoppedRoutines,
+  });
 
 /** The home timeline: no event of a session asked for outside a public channel. */
 export const createPostgresTimelineStore = (db: Database) =>

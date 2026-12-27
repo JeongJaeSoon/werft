@@ -31,6 +31,7 @@ import type { Database } from "../queries.ts";
 import { agentReleases, agents, events, sessions, turns } from "../schema.ts";
 import { rowsOf, withoutJit } from "../statement-rows.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
+import { FAILED, FINISHED, restsSince, waitsLong } from "./day-outcomes.ts";
 import { answerableRefs, openPlaces } from "./pending-requests.ts";
 import { publicStatusOfSessionIs } from "./pending-status.ts";
 import { requesterDeparted } from "./requester-departed.ts";
@@ -102,6 +103,13 @@ function filterSessions(
             ),
         ),
     query.requester_departed === undefined ? undefined : requesterDeparted(db),
+    query.finished_since === undefined
+      ? undefined
+      : restsSince(db, FINISHED, query.finished_since),
+    query.failed_since === undefined
+      ? undefined
+      : restsSince(db, FAILED, query.failed_since),
+    query.long_wait === undefined ? undefined : waitsLong(db),
     query.relation === undefined || query.relation === "all"
       ? undefined
       : sessionRelationIs(db, viewer, query.relation),

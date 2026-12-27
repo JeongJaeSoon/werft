@@ -388,6 +388,16 @@ describe("GET /v1/sessions/counts with the fleet", () => {
       expect(counts).not.toHaveProperty("out_of_view");
       expect(read).toEqual([]);
     });
+
+    test.each([
+      { finished_since: "2026-10-12T00:00:00Z" },
+      { failed_since: "2026-10-12T00:00:00Z" },
+      { long_wait: "true" },
+    ] as const)("an admin who counts %o gets none", async (query) => {
+      const { counts, read } = await countsWith(true, query);
+      expect(counts).not.toHaveProperty("out_of_view");
+      expect(read).toEqual([]);
+    });
   });
 });
 
