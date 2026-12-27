@@ -12,7 +12,6 @@ const PERIODS = [
 
 const NO_COMMIT = /^0+$/;
 
-/** How a branch came to be as it is, as one grant reads it. */
 export function historyReadsOf(
   client: Octokit,
   target: { owner: string; repo: string },

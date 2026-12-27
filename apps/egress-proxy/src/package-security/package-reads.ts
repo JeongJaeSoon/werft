@@ -64,10 +64,8 @@ import {
 
 type Unowned<T> = T extends unknown ? Omit<T, "token" | "attemptId"> : never;
 
-/** A registry as one exchange may read it: its base, address and headers. */
 export type RegistryAt = { upstream: URL; at: Dialable; grant: EgressGrant };
 
-/** What a packages request needs of the session it came from. */
 export type PackageSession = {
   onRefused(hold: Unowned<PackageHold>): void;
   onInstalled(install: Unowned<PackageInstall>): void;
@@ -76,9 +74,7 @@ export type PackageSession = {
   registryAt(registry: string, path: string): Promise<RegistryAt | null>;
 };
 
-/** One packages request, from before it goes upstream to its answer. */
 export type PackageExchange = {
-  /** Makes the request's headers ask for what the judgment needs. */
   ask(headers: Headers): void;
   /** The answer for the worker; null when the registry's is relayed as is. */
   answer(
@@ -117,7 +113,6 @@ export function createPackageReads(
   const goRetractionsMs =
     options.goRetractionsTimeoutMs ?? DEFAULT_GO_RETRACTIONS_TIMEOUT_MS;
 
-  /** A document of a registry, parsed; null if it could not be had. */
   async function readAt<T>(
     { upstream, at, grant }: RegistryAt,
     path: string,
@@ -309,7 +304,6 @@ export function createPackageReads(
     return reply(502, UNCHECKED, "packages");
   }
 
-  /** Logs and reports a version refused, and the refusal. */
   function refuse(
     { registry, name, wait }: PackageJudge,
     version: string | undefined,

@@ -100,7 +100,6 @@ jobs:
           commit="$(jq -n --arg message "$MESSAGE" --arg tree "$tree" \
             '{message: $message, tree: $tree, parents: []}' \
             | gh api "repos/${GH_REPO}/git/commits" --input - --jq .sha)"
-          # The branch is there from the first run on.
           if gh api "repos/${GH_REPO}/git/ref/heads/${BRANCH}" --silent 2>ref.err; then
             gh api -X PATCH "repos/${GH_REPO}/git/refs/heads/${BRANCH}" \
               -f sha="$commit" -F force=true --silent

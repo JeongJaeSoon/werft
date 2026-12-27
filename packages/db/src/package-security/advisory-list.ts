@@ -5,7 +5,6 @@ import { packageAdvisoryList } from "./schema.ts";
 
 const list = packageAdvisoryList;
 
-/** When the list in use was made, or null while there is none. */
 export async function readPackageAdvisoryListAt(
   db: Database,
 ): Promise<Date | null> {

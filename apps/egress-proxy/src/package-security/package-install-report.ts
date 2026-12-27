@@ -2,9 +2,7 @@ import type { ProxyLogger } from "../logger.ts";
 import { later } from "../unawaited.ts";
 import type { EarlyWay } from "./judge.ts";
 
-/** A package file the route gave a session. */
 export type PackageInstall = {
-  /** The packages token the request carried. */
   token: string;
   attemptId: string | null;
   registry: string;

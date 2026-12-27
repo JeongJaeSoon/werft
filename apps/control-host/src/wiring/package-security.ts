@@ -61,7 +61,6 @@ export async function defaultBranchVersionsOfToken(
   );
 }
 
-/** What the server does for the checks and records of public packages. */
 export function wirePackageSecurity(deps: Deps & { blocked(): void }) {
   const { db, logger } = deps;
   const advisories = startPackageAdvisories({

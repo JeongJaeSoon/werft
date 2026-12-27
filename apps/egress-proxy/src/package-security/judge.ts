@@ -4,7 +4,6 @@ import type {
 } from "@werft-ai/system/package-advisories";
 import type { DefaultBranchVersions } from "./default-branch.ts";
 
-/** What a registry says of one version. */
 export type Release = {
   /** When it was published, in ms; undefined when that cannot be read. */
   at?: number | undefined;

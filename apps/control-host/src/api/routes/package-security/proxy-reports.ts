@@ -20,7 +20,6 @@ import { listenerProblem } from "../../listener-problem.ts";
 export const PACKAGE_SECURITY_PATHS = {
   /** A download it refused, for its release's age or as malicious. */
   holds: "/package-holds",
-  /** The versions a session took. */
   installs: "/package-installs",
   /** The list of known-malicious packages it judges by. */
   advisories: "/package-advisories",
@@ -101,7 +100,6 @@ export function routePackageSecurity(
   const problem = (status: number, code: ApiErrorCode, message: string) =>
     listenerProblem(logger, status, code, message);
 
-  /** The body as `schema` reads it, or the refusal to answer with. */
   async function bodyOf<T>(
     request: Request,
     schema: z.ZodType<T>,

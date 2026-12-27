@@ -27,7 +27,6 @@ const MAX_UNPACKED_BYTES = 512 * 1024 * 1024;
 
 export type AdvisoryCounts = Record<PackageEcosystem, number>;
 
-/** One line of the list. */
 export type AdvisoryLine = {
   ecosystem: PackageEcosystem;
   /** As `packageNameKey` writes it. */
