@@ -253,6 +253,8 @@ class Scene {
   readonly #published = new Set<string>();
   /** Where resets and drops stop: at or above it is `large.bin`. */
   #floor = "";
+  /** The commit that brought `large.bin`. */
+  #large: string | undefined;
 
   constructor(readonly start: Start) {
     scenes += 1;
@@ -378,6 +380,7 @@ class Scene {
       await this.#at("add", "--all");
       await this.#at("commit", "--quiet", "-m", "large");
       this.#floor = (await this.#at("rev-parse", "HEAD")).trim();
+      this.#large = this.#floor;
       await this.#push("main", false);
     }
   }
@@ -703,9 +706,14 @@ class Scene {
       await rm(this.workspace, { force: true, recursive: true });
       await mkdir(this.workspace);
     }
-    // Only a light save can hold less than `large.bin`, and only once the
-    // session has left what was saved whole.
-    if (limited && light && this.start.large) {
+    // Only a light save can hold less than `large.bin`, and only while the
+    // remote has it: with nobody to leave it to, a refusal is the answer.
+    if (
+      limited &&
+      light &&
+      this.#large !== undefined &&
+      (await this.#remoteReaches(this.#large, "main"))
+    ) {
       this.#limit = LIMIT;
     }
     this.#light = light || this.#limit !== undefined;
@@ -803,10 +811,10 @@ class Scene {
     await this.#beganAsClone();
   }
 
-  async #remoteReaches(commit: string) {
+  async #remoteReaches(commit: string, branch = "") {
     const listed = await git(
       this.origin,
-      ...["for-each-ref", `--contains=${commit}`, "refs/heads/"],
+      ...["for-each-ref", `--contains=${commit}`, `refs/heads/${branch}`],
     ).catch(() => "");
     return listed !== "";
   }
