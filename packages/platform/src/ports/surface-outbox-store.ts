@@ -64,10 +64,10 @@ export type SurfacePromptCard = {
  * `reply`: a turn's answer in its thread. `failure_notice`: a server line in
  * a thread for everyone there: a turn the model could not finish, a reply
  * whose send nobody can vouch for, a bot's mention the thread's bot-turn
- * limit stopped (no session then when the agent has none there), a worker's
- * wait for room, or a stop's answer. Nothing counts a failure by the kind,
- * only by how its send went. `input_notice`: a request the session waits on,
- * with the buttons that settle it. `notice`: a refusal, ephemeral to the
+ * limit stopped (no session then when the agent has none there), or a stop's
+ * answer. Nothing counts a failure by the kind, only by how its send went.
+ * `input_notice`: a request the session waits on, with the buttons that
+ * settle it. `notice`: a refusal, ephemeral to the
  * person who typed. `welcome`: a deployment's one message in the agent's home
  * channel, outside any thread (`threadTs` is ""). `instruction`: an input sent
  * from the web or the API, shown in the thread ahead of its answer.
@@ -897,12 +897,14 @@ export type SurfaceBudgetNoticeTarget = {
 };
 
 /**
- * A live linked session whose worker has waited for room past the notice
- * threshold, and the launch that waits: its thread hears of each wait once.
+ * A request a person made in Slack that has not started a while after it
+ * could: its thread hears of it once. `over`, it started or never will, and
+ * the line saying so is still up.
  */
-export type SurfaceCapacityWait = SurfaceLinkedTurnTarget & {
-  executionId: string;
-  generation: number;
+export type SurfaceLateStart = SurfaceLinkedTurnTarget & {
+  /** The line's key, one per thread and request: `start_late:<link>:<turn>`. */
+  lineKey: string;
+  over: boolean;
 };
 
 /**
@@ -1294,14 +1296,10 @@ export interface SurfaceOutboxStore {
     after?: string,
   ): Promise<SurfaceAfterTurnReply[]>;
   /**
-   * Live linked sessions whose worker has waited at least `waitedMs` for
-   * room no node has, and whose thread was not told of that wait
-   * (`slackCapacityWaitDedupeKey`).
+   * The late starts live threads were not told of, but in one keeping a
+   * progress message, which says so itself; and those told of that are over.
    */
-  capacityWaits?(
-    limit: number,
-    waitedMs: number,
-  ): Promise<SurfaceCapacityWait[]>;
+  lateStarts?(limit: number): Promise<SurfaceLateStart[]>;
   /**
    * Live primary links that keep a progress message (`report_mode`
    * progress) and have a thread, whose message is owed an update: its
@@ -1428,7 +1426,7 @@ export type SurfaceOutboxDue = Pick<
   | "dropInputMirror"
   | "unansweredTurns"
   | "afterTurnReplies"
-  | "capacityWaits"
+  | "lateStarts"
   | "progressDue"
   | "workReportsDue"
   | "unnoticedChannels"

@@ -25,6 +25,7 @@ import {
   firstTurnStartedAt,
   joinSession,
   lastTurnSequence,
+  lateStarts,
   personStop,
   personStopMark,
   pickedUpMark,
@@ -38,6 +39,7 @@ import {
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { linkMovable } from "./code-channel-links.ts";
+import { START_LATE_MS } from "./late-starts.ts";
 import { endsProgressMessage, keepsProgressMessage } from "./link-posting.ts";
 import { sessionNoticeLocale } from "./notice-locale.ts";
 import { unreadFileCount } from "./session-files.ts";
@@ -236,6 +238,8 @@ export async function progressDue(
             ) || coalesce(':' || (${answererOf(db, link, session)}), '') END,
             CASE WHEN ${providerThrottledNow(sessionCallTarget(row))} THEN 'provider_wait:' || substring(${unfinishedTurnMark(session)} FROM '^running:(.*)$') END, -- a running turn while the provider's 429 still says to wait
             ${pickedUpMark(row, session)},
+            (SELECT 'start_late:' || ls.turn FROM (${lateStarts(START_LATE_MS)}) ls
+             WHERE ls.session_id = ${session}),
             -- A stored needs_input from before reads like running.
             ${unfinishedTurnMark(session)},
             -- Nothing unfinished: only a message Slack holds is told so, so a first post still waiting is not overtaken by it.

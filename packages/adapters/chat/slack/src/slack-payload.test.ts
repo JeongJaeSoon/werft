@@ -1205,7 +1205,7 @@ describe("Slack payload fixtures: what the drain sends", () => {
         claim({
           kind: "failure_notice",
           body: {
-            text: `<@U0ASKER> ${SLACK_NOTICE_MESSAGES.ja.capacityWait}`,
+            text: `<@U0ASKER> ${SLACK_NOTICE_MESSAGES.ja.startLate}`,
             locale: "ja",
             link_url: LINK,
             mention_user_ids: ["U0ASKER"],

@@ -106,7 +106,7 @@
           {
             "elements": [
               {
-                "text": "ℹ️ <@U0ASKER> サーバーの空きを待っています。空きが出しだい始めます\n\n<https://console.example/sessions/019a0000|Webで開く>",
+                "text": "ℹ️ <@U0ASKER> 開始が遅れています。準備ができしだい始めます\n\n<https://console.example/sessions/019a0000|Webで開く>",
                 "type": "mrkdwn",
                 "verbatim": true
               }
@@ -116,7 +116,7 @@
         ],
         "channelId": "C0OPS",
         "iconUrl": "https://jeongjaesoon.github.io/werft/werft-notice-512.png",
-        "text": "<@U0ASKER> サーバーの空きを待っています。空きが出しだい始めます\n\n<https://console.example/sessions/019a0000|Webで開く>",
+        "text": "<@U0ASKER> 開始が遅れています。準備ができしだい始めます\n\n<https://console.example/sessions/019a0000|Webで開く>",
         "threadTs": "100.000100",
         "username": "Werft"
       }

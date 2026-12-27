@@ -67,9 +67,9 @@ import {
 } from "./slack-may-tell.ts";
 import {
   enqueueSlackAfterTurnReplies,
-  enqueueSlackCapacityWaits,
   enqueueSlackInputMirrors,
   enqueueSlackInstructions,
+  enqueueSlackLateStarts,
   enqueueSlackProgress,
   enqueueSlackPrompts,
   enqueueSlackTurnAnswers,
@@ -800,8 +800,7 @@ export async function drainSlackOutbox(
       dmOpenWait: deps.dmOpenWait ?? { until: 0, streak: 0 },
       now,
     });
-    // Before the answers: a wait that ran out is told before its failure.
-    drain.enqueued += await enqueueSlackCapacityWaits({
+    drain.enqueued += await enqueueSlackLateStarts({
       outbox: deps.outbox,
       each,
       consoleOrigin: deps.consoleOrigin,

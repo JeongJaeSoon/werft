@@ -39,7 +39,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "원래 글이 바뀌어 이어서 할 수 없어요. 필요한 내용을 새로 적어 주세요.",
   continueDeleted:
     "원래 글이 지워져 이어서 할 수 없어요. 필요한 내용을 새로 적어 주세요.",
-  capacityWait: "서버에 빈 곳을 기다리는 중이에요. 빈 곳이 나면 바로 시작해요",
+  startLate: "시작이 늦어지고 있어요. 준비되면 바로 시작해요",
   // A notify_only thread's one start line, never edited.
   workStarted: "작업을 시작했어요",
   // A person needed where no card asks: a request the thread
@@ -571,7 +571,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "元のメッセージが編集されたため、続けられません。必要な内容を新しく送ってください。",
     continueDeleted:
       "元のメッセージが削除されたため、続けられません。必要な内容を新しく送ってください。",
-    capacityWait: "サーバーの空きを待っています。空きが出しだい始めます",
+    startLate: "開始が遅れています。準備ができしだい始めます",
     workStarted: "作業を始めました",
     needsPersonInput:
       "回答が必要なリクエストがあります。セッションで回答してください",
@@ -952,8 +952,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "The original message was edited, so it can't be continued. Send what you need as a new message.",
     continueDeleted:
       "The original message was deleted, so it can't be continued. Send what you need as a new message.",
-    capacityWait:
-      "Waiting for free server capacity. It starts as soon as capacity frees up",
+    startLate:
+      "This is taking a while to start. It begins as soon as it's ready",
     workStarted: "Started working on this",
     needsPersonInput:
       "A request is waiting for your answer. Answer it in the session",

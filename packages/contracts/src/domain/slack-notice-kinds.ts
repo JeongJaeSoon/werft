@@ -236,7 +236,7 @@ export const SLACK_NOTICE_KINDS = {
 
   // A mention's answer, and the wait for it.
   mentionRetrying: going("waiting"),
-  capacityWait: going("waiting"),
+  startLate: going("waiting"),
   mentionFailed: log("not_done"),
   mentionTooLarge: log("not_done"),
   mentionProviderRefused: log("not_done"),

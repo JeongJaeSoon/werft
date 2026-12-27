@@ -557,6 +557,23 @@ const rows = () => db.select().from(slackOutbox).orderBy(asc(slackOutbox.seq));
 const posted = () =>
   slack.messages.filter((message) => message.method === "chat.postMessage");
 
+/** The session's first turn, waiting `seconds` for a worker by now. */
+async function waitedToStart(sessionId: string, seconds: number) {
+  const since = sql`now() - make_interval(secs => ${seconds})`;
+  await db
+    .update(turns)
+    .set({ createdAt: since })
+    .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)));
+  // A link hears only of turns asked since it was made.
+  await db
+    .update(sessionLinks)
+    .set({ createdAt: since })
+    .where(eq(sessionLinks.sessionId, sessionId));
+  await db.execute(
+    sql`UPDATE unassigned_sessions SET signaled_at = ${since} WHERE session_id = ${sessionId}`,
+  );
+}
+
 type PlanNode = {
   "Node Type": string;
   "Relation Name"?: string;
@@ -1135,59 +1152,83 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     expect((await rows()).map((row) => row.kind)).toEqual(["failure_notice"]);
   });
 
-  test("a worker waiting for room is told in its thread once, past 30 seconds", async () => {
-    const fixture = await agentInSlack();
-    await mention(fixture, THREAD);
-    const sessionId = await sessionOf(fixture);
-    const launch = await launchSession(db, {
-      sessionId,
-      backend: "kubernetes",
-    });
-    const waitingFor = (ms: number) =>
+  describe("a request that starts late", () => {
+    const LATE = SLACK_NOTICE_MESSAGES.ko.startLate;
+    const lines = () => posted().map(({ text }) => text.split("\n")[0]);
+    const started = (sessionId: string) =>
       db
-        .update(workerLaunches)
-        .set({ capacityWaitSince: new Date(Date.now() - ms) })
-        .where(eq(workerLaunches.executionId, launch.executionId));
+        .update(turns)
+        .set({ status: "running", startedAt: sql`now()` })
+        .where(eq(turns.sessionId, sessionId));
+    const editsDue = async () => {
+      await db
+        .update(slackOutbox)
+        .set({ nextAttemptAt: sql`now()` })
+        .where(eq(slackOutbox.kind, "progress"));
+      await db.execute(
+        sql`UPDATE slack_outbox_rate_blocks SET blocked_until = now() - interval '1 second'`,
+      );
+    };
 
-    await waitingFor(5_000);
-    await outboxPass();
-    expect(posted()).toEqual([]);
+    test("is told in its thread once, past a minute, and the line goes once it starts", async () => {
+      const fixture = await agentInSlack();
+      await mention(fixture, THREAD);
+      const sessionId = await sessionOf(fixture);
+      const taken = slack.deletions.length;
+      await waitedToStart(sessionId, 50);
+      await outboxPass();
+      expect(lines()).toEqual([]);
 
-    // Claimed before the scheduler cleared the wait: no notice.
-    await db.insert(attempts).values({
-      id: "attempt-claimed",
-      sessionId,
-      executionId: launch.executionId,
-      leaseEpoch: 0,
-      executionGeneration: launch.generation,
-      authRevision: 0,
-      state: "running",
-      leaseExpiresAt: new Date(Date.now() + 60_000),
+      await waitedToStart(sessionId, 61);
+      await outboxPass();
+      await outboxPass();
+      expect(lines()).toEqual([LATE]);
+      expect(slack.deletions.slice(taken)).toEqual([]);
+
+      // Slack refuses the removal for now: it is asked again.
+      await started(sessionId);
+      slack.failures.set("chat.delete", "internal_error");
+      await editsDue();
+      await outboxPass();
+      expect(slack.deletions.slice(taken)).toEqual([]);
+      slack.failures.clear();
+      await editsDue();
+      await outboxPass();
+      await editsDue();
+      await outboxPass();
+      expect(slack.deletions.slice(taken)).toEqual([
+        { channelId: CHANNEL, ts: posted()[0]?.ts as string },
+      ]);
+      expect(lines()).toEqual([LATE]);
     });
-    await db
-      .update(workerLaunches)
-      .set({ claimedAttemptId: "attempt-claimed" })
-      .where(eq(workerLaunches.executionId, launch.executionId));
-    await waitingFor(31_000);
-    await outboxPass();
-    expect(posted()).toEqual([]);
-    await db
-      .update(workerLaunches)
-      .set({ claimedAttemptId: null })
-      .where(eq(workerLaunches.executionId, launch.executionId));
 
-    await outboxPass();
-    await outboxPass();
-    expect(posted().map((message) => message.text)).toEqual([
-      `${SLACK_NOTICE_MESSAGES.ko.capacityWait}\n\n<${CONSOLE}/sessions/${sessionId}|${SLACK_OUTBOX_MESSAGES.ko.link}>`,
-    ]);
-    expect((await rows()).map((row) => row.dedupeKey)).toEqual([
-      expect.stringMatching(
-        new RegExp(
-          `^capacity_wait:.+:${launch.executionId}:${launch.generation}$`,
-        ),
-      ),
-    ]);
+    test("that starts before the line went is told nothing", async () => {
+      const fixture = await agentInSlack();
+      await mention(fixture, THREAD);
+      const sessionId = await sessionOf(fixture);
+      await waitedToStart(sessionId, 61);
+      await outboxPass({ botToken: null });
+      await started(sessionId);
+      const taken = slack.deletions.length;
+      await editsDue();
+      await outboxPass();
+      expect(lines()).toEqual([]);
+      expect(slack.deletions).toHaveLength(taken);
+    });
+
+    test("leaves no such line in a thread muted since", async () => {
+      const fixture = await agentInSlack();
+      await mention(fixture, THREAD);
+      const sessionId = await sessionOf(fixture);
+      await waitedToStart(sessionId, 61);
+      await outboxPass();
+      const taken = slack.deletions.length;
+      await db.update(sessionLinks).set({ muted: true });
+      await started(sessionId);
+      await editsDue();
+      await outboxPass();
+      expect(slack.deletions).toHaveLength(taken + 1);
+    });
   });
 
   test("a turn that found no room ends with the no-room notice", async () => {
@@ -7807,12 +7848,32 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
     },
   );
 
-  test("a worker waiting for room shows the wait as the message, with no notice of its own", async () => {
+  test("a late start is said by the message itself: one post, whatever it says next", async () => {
+    const fixture = await agentInSlack();
+    await mention(fixture, THREAD);
+    const sessionId = await sessionOf(fixture);
+    await db.update(sessionLinks).set({ reportMode: "progress" });
+    await outboxPass();
+    await waitedToStart(sessionId, 61);
+    await intervalOver();
+    await outboxPass();
+    await setTurn(sessionId, "running");
+    await intervalOver();
+    await outboxPass();
+    expect(postedLines()).toEqual([werftWord("queued")]);
+    expect(slack.updates.map(({ text }) => text.split("\n")[0])).toEqual([
+      werftWord("startLate"),
+      werftWord("running"),
+    ]);
+  });
+
+  test("a worker waiting for room shows the wait as the message, with no line on the late start", async () => {
     const fixture = await agentInSlack();
     await mention(fixture, THREAD);
     const sessionId = await sessionOf(fixture);
     await db.update(sessionLinks).set({ reportMode: "progress" });
     await setTurn(sessionId, "queued");
+    await waitedToStart(sessionId, 61);
     const launch = await launchSession(db, {
       sessionId,
       backend: "kubernetes",
@@ -7853,25 +7914,16 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
     expect(postedLines()).toEqual([werftWord("running")]);
   });
 
-  test("a per_step link gets no progress message: a post per turn, and the wait's own notice", async () => {
+  test("a per_step link gets no progress message: a post per turn, and a late start's own line", async () => {
     const fixture = await agentInSlack();
     await mention(fixture, THREAD);
     const sessionId = await sessionOf(fixture);
-    await setTurn(sessionId, "running");
-    const launch = await launchSession(db, {
-      sessionId,
-      backend: "kubernetes",
-    });
-    await db
-      .update(workerLaunches)
-      .set({ capacityWaitSince: new Date(Date.now() - 31_000) })
-      .where(eq(workerLaunches.executionId, launch.executionId));
+    await waitedToStart(sessionId, 61);
     await outboxPass();
     await endTurn(sessionId, 1, "completed", [[text("Done.")]]);
     await outboxPass();
-    expect(await progressRows()).toEqual([]);
     expect(slack.updates).toEqual([]);
-    expect(postedLines()).toEqual([ko.capacityWait, "Done."]);
+    expect(postedLines()).toEqual([ko.startLate, "Done."]);
   });
 
   test("an update that waited is not sent once the link stops keeping a progress message", async () => {
@@ -7935,25 +7987,16 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
     ]);
   });
 
-  test("a mirror link on progress keeps the wait's own notice: it has no progress message", async () => {
+  test("a mirror link on progress is told of a late start in a line: it has no progress message", async () => {
     const fixture = await agentInSlack();
     await mention(fixture, THREAD);
     const sessionId = await sessionOf(fixture);
     await db
       .update(sessionLinks)
       .set({ reportMode: "progress", role: "mirror" });
-    await setTurn(sessionId, "queued");
-    const launch = await launchSession(db, {
-      sessionId,
-      backend: "kubernetes",
-    });
-    await db
-      .update(workerLaunches)
-      .set({ capacityWaitSince: new Date(Date.now() - 31_000) })
-      .where(eq(workerLaunches.executionId, launch.executionId));
+    await waitedToStart(sessionId, 61);
     await outboxPass();
-    expect(await progressRows()).toEqual([]);
-    expect(postedLines()).toEqual([ko.capacityWait]);
+    expect(postedLines()).toEqual([ko.startLate]);
   });
 
   // A thread whose link and channel pick none reports by its

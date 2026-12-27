@@ -233,7 +233,7 @@ describe(`the AI line a row reads on ${ENGINE}`, () => {
       [`reply:${LINK}:3`, 3, null],
       // Rows that are no one turn's result, even with its sources.
       [`uncertain:${crypto.randomUUID()}`, 1, null],
-      [`capacity_wait:${LINK}:execution:1`, null, null],
+      [`work_start:${LINK}`, null, null],
       [`thread_notice:${crypto.randomUUID()}`, null, null],
       [`notice:${crypto.randomUUID()}`, null, null],
     ];

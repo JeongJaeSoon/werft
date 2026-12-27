@@ -25,7 +25,7 @@ import {
 } from "@werft-ai/contracts";
 import type {
   SurfaceAfterTurnReply,
-  SurfaceCapacityWait,
+  SurfaceLateStart,
   SurfaceOutboxBody,
   SurfaceOutboxDue,
   SurfaceOutboxEntry,
@@ -511,7 +511,7 @@ export function slackThreadNoticeEntry(
   };
 }
 
-/** How long a worker waits for room before its thread hears of it. */
+/** How long a worker waits for room before a progress message says so. */
 export const SLACK_CAPACITY_WAIT_NOTICE_MS = 30_000;
 
 /** A progress link's one progress message, for the task's whole life. */
@@ -532,7 +532,7 @@ export function slackProgressDedupeKey(
  * Puts up, or updates, each progress link's progress message when what it
  * should show changed: the first update posts it in the link's thread, the
  * start notice of the work, and later ones edit it in place, which notifies
- * no one. A worker's wait for room shows there instead of its own notice.
+ * no one. A late start shows there instead of in a line of its own.
  */
 export async function enqueueSlackProgress(deps: {
   outbox: Pick<SurfaceOutboxDue, "progressDue"> &
@@ -693,65 +693,55 @@ export async function enqueueSlackWorkReports(deps: {
   });
 }
 
-/** One notice per thread per launch that waits: a wait is told once. */
-export function slackCapacityWaitDedupeKey(
-  sessionLinkId: string,
-  executionId: string,
-  generation: number,
-): string {
-  return `capacity_wait:${sessionLinkId}:${executionId}:${generation}`;
-}
+const lateStartRow = (start: SurfaceLateStart) => ({
+  kind: "progress" as const,
+  dedupeKey: start.over ? `${start.lineKey}:over` : start.lineKey,
+  progressKey: start.lineKey,
+});
 
 /**
- * Tells each thread, once, that its session's worker waits for room. Nothing
- * says when room is found; if none is, the failed turns' notice says so.
+ * Tells each thread, once, that what a person asked for there starts late, and
+ * takes the line down once it started or never will. The removal names no
+ * session, so a mute or a closed thread since leaves no such line up.
  */
-export async function enqueueSlackCapacityWaits(deps: {
-  outbox: Pick<SurfaceOutboxDue, "capacityWaits"> &
+export async function enqueueSlackLateStarts(deps: {
+  outbox: Pick<SurfaceOutboxDue, "lateStarts"> &
     Pick<SurfaceOutboxWriter, "enqueue">;
   each?: SlackEnqueueEach;
   consoleOrigin: string | null;
   limit: number;
 }): Promise<number> {
-  const capacityWaits = deps.outbox.capacityWaits;
-  if (capacityWaits === undefined) return 0;
-  const keyOf = (wait: SurfaceCapacityWait) =>
-    slackCapacityWaitDedupeKey(
-      wait.sessionLinkId,
-      wait.executionId,
-      wait.generation,
-    );
-  const put = async (wait: SurfaceCapacityWait) => {
-    const link_url = sessionUrl(deps.consoleOrigin, wait.sessionId);
-    const locale = wait.locale ?? DEFAULT_USER_LOCALE;
+  const lateStarts = deps.outbox.lateStarts;
+  if (lateStarts === undefined) return 0;
+  const put = async (start: SurfaceLateStart) => {
+    const link_url = sessionUrl(deps.consoleOrigin, start.sessionId);
+    const locale = start.locale ?? DEFAULT_USER_LOCALE;
     await deps.outbox.enqueue({
-      workspaceId: wait.workspaceId,
-      agentId: wait.agentId,
-      appId: wait.slackAppId,
-      installationId: wait.installationId,
-      // A thread notice for everyone there, like a failed turn's.
-      kind: "failure_notice",
-      channelId: wait.channelId,
-      threadTs: wait.threadTs,
+      ...lateStartRow(start),
+      workspaceId: start.workspaceId,
+      agentId: start.agentId,
+      appId: start.slackAppId,
+      installationId: start.installationId,
+      channelId: start.channelId,
+      threadTs: start.threadTs,
       surfaceUserId: null,
-      sessionId: wait.sessionId,
-      sessionLinkId: wait.sessionLinkId,
-      body: {
-        ...slackNoticeSaid(locale, { message: "capacityWait" }),
+      ...(start.over
+        ? { sessionId: null, sessionLinkId: null }
+        : { sessionId: start.sessionId, sessionLinkId: start.sessionLinkId }),
+      body: asWerftNotice({
+        ...slackNoticeSaid(locale, { message: "startLate" }),
         locale,
         ...(link_url === undefined ? {} : { link_url }),
-      },
-      dedupeKey: keyOf(wait),
+        ...(start.over ? { remove_post: true } : {}),
+      }),
     });
     return true;
   };
   return (deps.each ?? enqueueEachOrThrow)({
-    name: "capacity_waits",
+    name: "late_starts",
     limit: deps.limit,
-    read: (limit) =>
-      capacityWaits.call(deps.outbox, limit, SLACK_CAPACITY_WAIT_NOTICE_MS),
-    endsAs: (wait) =>
-      endedRow(wait, { kind: "failure_notice", dedupeKey: keyOf(wait) }),
+    read: (limit) => lateStarts.call(deps.outbox, limit),
+    endsAs: (start) => endedRow(start, lateStartRow(start)),
     put,
   });
 }

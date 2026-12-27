@@ -191,9 +191,8 @@ const HELD = [
     key: `failure:${LINK}:2`,
     body: { progress_only: true },
   },
-  // A stop said in the thread itself, a wait for room, an action's result.
+  // A stop said in the thread itself, an action's result.
   { kind: "failure_notice", key: "thread_notice:stopped-1" },
-  { kind: "failure_notice", key: `capacity_wait:${LINK}:exec:0` },
   { kind: "action_notice", key: "action:push-1:succeeded" },
   { kind: "model_notice", key: "model_cut:notice-1" },
 ];

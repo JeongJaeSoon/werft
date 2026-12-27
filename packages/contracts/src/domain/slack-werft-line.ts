@@ -11,6 +11,7 @@ export type SlackWerftWord =
   | "running"
   | "updated"
   | "capacityWait"
+  | "startLate"
   | "providerWait"
   | "answerWait"
   | "answerWaitOf"
@@ -53,6 +54,7 @@ const ko = {
   running: "진행 중",
   updated: "{at} 업데이트",
   capacityWait: "서버의 빈 곳을 기다리는 중",
+  startLate: "시작이 늦어지는 중",
   providerWait: "모델 회사 한도로 잠시 기다리는 중",
   answerWait: "답 기다림",
   answerWaitOf: "{name} 님 답 기다림",
@@ -102,6 +104,7 @@ export const SLACK_WERFT_LINE: Readonly<
     running: "進行中",
     updated: "{at} 更新",
     capacityWait: "サーバーの空きを待っています",
+    startLate: "開始が遅れています",
     providerWait: "モデル提供元の上限により少し待っています",
     answerWait: "回答待ち",
     answerWaitOf: "{name} さんの回答待ち",
@@ -144,6 +147,7 @@ export const SLACK_WERFT_LINE: Readonly<
     running: "In progress",
     updated: "Updated {at}",
     capacityWait: "Waiting for room on the server",
+    startLate: "Taking a while to start",
     providerWait: "Waiting a moment on the model provider's limit",
     answerWait: "Waiting for an answer",
     answerWaitOf: "Waiting for {name}'s answer",

@@ -270,25 +270,28 @@ describe("a post that throws as it is queued", () => {
 
   test("holds the later posts of its thread, whatever step finds them", async () => {
     throwing.add("reply:a:1");
-    const later = { ...place("a"), executionId: "exec-1", generation: 1 };
+    const asked = "needs_person:a:needs_input:1:1";
+    const later = {
+      ...place("a"),
+      report: "needs_input" as const,
+      turnId: 1,
+      round: 1,
+      requesterSlackUserId: null,
+    };
     const due = {
       unansweredTurns: answersOf([turn("a", 1), turn("a", 2), turn("b")]),
-      capacityWaits: async () =>
-        rows.has("capacity_wait:a:exec-1:1") ? [] : [later],
+      workReportsDue: async () => (rows.has(asked) ? [] : [later]),
     };
     // Found before the answer threw, so ahead of it.
-    expect((await pass(due)).posted).toEqual([
-      "capacity_wait:a:exec-1:1",
-      "reply:b:1",
-    ]);
-    rows.delete("capacity_wait:a:exec-1:1");
-    sent.delete("capacity_wait:a:exec-1:1");
+    expect((await pass(due)).posted).toEqual([asked, "reply:b:1"]);
+    rows.delete(asked);
+    sent.delete(asked);
     now += 10 * SECOND;
     expect((await pass(due)).posted).toEqual([]);
     throwing.clear();
     now += 20 * SECOND;
     expect((await pass(due)).posted).toEqual(["reply:a:1", "reply:a:2"]);
-    expect((await pass(due)).posted).toEqual(["capacity_wait:a:exec-1:1"]);
+    expect((await pass(due)).posted).toEqual([asked]);
   });
 
   test("is sent before what another flow queued in its thread after it threw", async () => {
@@ -526,10 +529,10 @@ describe("a post of every step", () => {
       },
       { dropInputMirror: async (id) => dropped.push(id) > 0 },
     ),
-    step("capacityWaits", "capacity_wait:a:exec-1:1", {
+    step("lateStarts", "start_late:a:1", {
       ...place("a"),
-      executionId: "exec-1",
-      generation: 1,
+      lineKey: "start_late:a:1",
+      over: false,
     }),
     step("progressDue", "progress:a:1:running:1", {
       ...place("a"),

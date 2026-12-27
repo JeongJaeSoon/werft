@@ -18,11 +18,9 @@ import type { Database } from "../queries.ts";
 import {
   attempts,
   events,
-  executions,
   pendingRequests,
   sessions,
   turns,
-  workerLaunches,
 } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -709,24 +707,6 @@ export const pendingRequestsJoined = () => ({
 export const attemptsJoined = () => ({
   table: sql`${attempts}`,
   id: columnAsJoined(attempts.id),
-});
-
-/** The worker_launches table as a builder statement joins it, and its columns. */
-export const workerLaunchesJoined = () => ({
-  table: sql`${workerLaunches}`,
-  executionId: columnAsJoined(workerLaunches.executionId),
-  generation: columnAsJoined(workerLaunches.generation),
-  sessionId: columnAsJoined(workerLaunches.sessionId),
-  slotReleasedAt: columnAsJoined(workerLaunches.slotReleasedAt),
-  claimedAttemptId: columnAsJoined(workerLaunches.claimedAttemptId),
-  capacityWaitSince: columnAsJoined(workerLaunches.capacityWaitSince),
-});
-
-/** The executions table as a builder statement joins it, and its columns. */
-export const executionsJoined = () => ({
-  table: sql`${executions}`,
-  id: columnAsJoined(executions.id),
-  desiredState: columnAsJoined(executions.desiredState),
 });
 
 /**
