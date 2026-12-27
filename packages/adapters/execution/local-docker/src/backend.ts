@@ -53,6 +53,10 @@ import {
 import {
   apiAtLeast,
   assertOnlyOn,
+  GATEWAY_MODE,
+  GATEWAY_MODE_MIN_API,
+  GATEWAY_MODE_OPTION,
+  GatewayModeUnsupportedError,
   membersFrom,
   type NetworkReadingLog,
   onlyOnProblem,
@@ -175,18 +179,6 @@ export { ENV, NO_PROXY_VALUE } from "@werft-ai/contracts/execution";
  * worker image's cooperation.
  */
 export const ISOLATION_CONTRACT = 7;
-
-/**
- * Without it even an internal bridge holds an address for the host (the
- * IPAM gateway), and whatever the host serves on that address or on a
- * wildcard is one hop from the worker, proxy or not. `isolated` leaves the
- * host no address on the network at all. Docker 28 (API 1.48) is the first
- * to know the mode.
- */
-export const GATEWAY_MODE_OPTION =
-  "com.docker.network.bridge.gateway_mode_ipv4";
-export const GATEWAY_MODE = "isolated";
-const GATEWAY_MODE_MIN_API = [1, 48] as const;
 
 /**
  * What goes in the label: the contract version and a fingerprint of the
@@ -412,23 +404,6 @@ export class NetworkIsolationError extends CodedError {
     readonly reason: string,
   ) {
     super("ISOLATION_FAILED", `Worker network ${network} ${reason}`);
-  }
-}
-
-/**
- * The daemon predates the gateway mode that keeps the host off a worker's
- * network. Refused rather than warned about: without it every host process
- * on a wildcard address is inside the worker's reach, and nothing here
- * could tell which of those matter. No opt-out yet — no supported target
- * runs Docker older than 28; one that has to is the trigger for adding it.
- */
-export class GatewayModeUnsupportedError extends CodedError {
-  constructor(readonly apiVersion: string) {
-    super(
-      "EXECUTION_UNSUPPORTED",
-      `Docker API ${apiVersion} cannot give a worker network ${GATEWAY_MODE_OPTION}=${GATEWAY_MODE}; ` +
-        `Docker 28 (API ${GATEWAY_MODE_MIN_API.join(".")}) or later is required`,
-    );
   }
 }
 

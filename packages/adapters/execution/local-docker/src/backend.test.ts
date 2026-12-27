@@ -17,7 +17,6 @@ import {
 import {
   containerNameFor,
   ENV,
-  GatewayModeUnsupportedError,
   isolationStampFor,
   LABELS,
   LocalDockerBackend,
@@ -41,7 +40,10 @@ import {
   DockerClient,
   DockerTimeoutError,
 } from "./docker-client.ts";
-import type { NetworkReadingLog } from "./network-checks.ts";
+import {
+  GatewayModeUnsupportedError,
+  type NetworkReadingLog,
+} from "./network-checks.ts";
 import { OFF_QUOTA } from "./testing.ts";
 import { INODE_HELPER_LABEL } from "./workspace-inodes.ts";
 
