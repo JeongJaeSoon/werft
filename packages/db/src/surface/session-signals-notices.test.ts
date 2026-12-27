@@ -353,9 +353,16 @@ describe("whether the message names the session", () => {
       body: { text: "told", session_id: world.sessionId },
       dedupeKey: `session-signals:${world.sessionId}:not-a-person:1`,
     };
-    const { body } = await withoutClosedSession(db, row);
-    expect(body).toMatchObject({ text: "told" });
-    expect("session_id" in body).toBe(false);
+    const unread = new Proxy({} as typeof db, {
+      get() {
+        throw new Error("the database cannot be read");
+      },
+    });
+    for (const reader of [db, unread]) {
+      const { body } = await withoutClosedSession(reader, row);
+      expect(body).toMatchObject({ text: "told" });
+      expect("session_id" in body).toBe(false);
+    }
     // Any other message keeps the session it names.
     const other = { ...row, dedupeKey: "isolation-lowered:x" };
     expect(await withoutClosedSession(db, other)).toBe(other);
