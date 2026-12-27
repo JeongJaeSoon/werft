@@ -292,6 +292,14 @@ class Scene {
     await writeFile(join(at, path), `${who}-${this.#words}\n`);
   }
 
+  /** A host that cannot save untracked files gets them tracked. */
+  async #trackWhereUnreadable(...paths: string[]) {
+    for (const path of procfs ? [] : paths) {
+      const tracked = await this.#try("ls-files", "--error-unmatch", path);
+      if (tracked === undefined) await this.#at("add", path);
+    }
+  }
+
   async #commit(at: string, path: string, who: "own" | "theirs") {
     await this.#write(at, path, who);
     await git(at, "add", "--all");
@@ -461,11 +469,7 @@ class Scene {
       case "edit":
         await this.#write(this.workspace, step.file, "own");
         await this.#write(this.workspace, "new.txt", "own");
-        for (const path of procfs ? [] : [step.file, "new.txt"]) {
-          const tracked = await this.#try("ls-files", "--error-unmatch", path);
-          if (tracked === undefined) await this.#at("add", path);
-        }
-        return;
+        return this.#trackWhereUnreadable(step.file, "new.txt");
       case "stage":
         await this.#write(this.workspace, "a.txt", "own");
         await this.#at("add", "a.txt");
@@ -523,6 +527,7 @@ class Scene {
         return;
       case "stash":
         await this.#write(this.workspace, "b.txt", "own");
+        await this.#trackWhereUnreadable("b.txt");
         await this.#try("stash", "push", "--quiet");
         return;
       case "tag":
@@ -668,9 +673,13 @@ class Scene {
       "refs/heads/",
     );
     const elsewhere = new Map<string, Set<string>>();
-    for (const line of branches.trim().split("\n")) {
-      const [name = ""] = line.split(" ");
-      if (name === "" || name === branch) continue;
+    // What HEAD builds on is told with HEAD's own commits.
+    const apart = await this.#at(
+      ...["for-each-ref", "--format=%(refname:short)", "--no-merged=HEAD"],
+      "refs/heads/",
+    );
+    for (const name of apart.trim().split("\n")) {
+      if (name === "") continue;
       const text = await this.#try("grep", "-h", "-e", "-", name, "--");
       elsewhere.set(name, tokensOf(text ?? ""));
     }

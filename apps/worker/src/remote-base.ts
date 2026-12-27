@@ -119,9 +119,10 @@ async function fetchCommits(
   );
   if (byId.code === 0) return true;
   if (!NOT_BY_ID.test(byId.stderr)) throw remoteFailure(byId.stderr.trim());
-  // Whole history here: the commit is rarely a branch's tip.
+  // Whole history here: the commit is rarely a branch's tip. The fetch above
+  // may have brought the commits that are one, and left `into` shallow there.
   const branches = await fetch(
-    [options.filter],
+    [options.filter, options.depth && "--depth=2147483647"],
     ["+refs/heads/*:refs/remote-branches/*"],
   );
   if (branches.code !== 0) throw remoteFailure(branches.stderr.trim());
