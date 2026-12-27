@@ -102,7 +102,7 @@ const SLACK_FOLDER_COPY: Readonly<
     outside: "作業スペースの外",
   },
   en: {
-    label: "Working folder",
+    label: "Folder",
     root: "Top folder of the workspace",
     outside: "Outside the workspace",
   },

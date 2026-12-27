@@ -723,7 +723,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "you can carry on by writing in the session.",
   "session.answer.input": "Show input",
   "session.input.tool": "Tool",
-  "session.input.folder": "Working folder",
+  "session.input.folder": "Folder",
   "session.input.folderRoot": "Top folder of the workspace",
   "session.input.folderOutside": "Outside the workspace",
   "session.input.change": "Change",
