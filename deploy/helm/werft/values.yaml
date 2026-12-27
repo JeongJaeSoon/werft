@@ -691,9 +691,10 @@ ingress:
   #  - host: agent-platform.example.com
   tls: []
   console:
-    # Routes "/" (the web console the api serves) and answers /internal with
-    # an ALB fixed-response 404 ahead of it; needs className alb. Read
-    # the access page of the docs site (access) before turning it on.
+    # Routes "/" (the web console the api serves); needs className. On alb a
+    # fixed-response 404 for /internal comes ahead of it; on any other
+    # controller the api answers that 404 itself. Read the access page of
+    # the docs site (access) before turning it on.
     enabled: false
 
 networkPolicy:

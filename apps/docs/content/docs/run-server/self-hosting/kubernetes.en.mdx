@@ -147,7 +147,7 @@ The API opens provider, repository, and bucket hosts by the connection, reposito
 
 Each worker Pod reserves `worker.memoryMb` (default 4608MiB), so concurrent sessions are roughly node allocatable / `worker.memoryMb` (about two on a single 16GiB allocatable node). For smaller nodes or trials, see [Small nodes and trial installations](/run-server/self-hosting/capacity#작은-노드와-시험-설치); `helm` also prints this calculation in NOTES after install.
 
-Set the console's public origin under `api.extraEnv` as `CONSOLE_ORIGIN` (`scheme://host[:port]`): the Ingress host for an AWS internal ALB, or the reverse proxy address from [step 5](#5-aws-밖-클러스터의-콘솔-접속) on other clusters.
+Set the console's public origin under `api.extraEnv` as `CONSOLE_ORIGIN` (`scheme://host[:port]`): the Ingress host if you open the console through an Ingress, or otherwise the reverse proxy address from [step 5](#5-aws-밖-클러스터의-콘솔-접속).
 
 ```yaml
 api:
@@ -235,9 +235,29 @@ sudo crictl pull '<worker-image>'
 
 ### 5. Console access outside AWS [#5-aws-밖-클러스터의-콘솔-접속]
 
-On AWS, open the console with [Kubernetes: internal ALB](/run-server/self-hosting/access#kubernetes-내부망-alb). The chart renders the console Ingress (`ingress.console.enabled`) only when `ingress.className` is `alb`; on other clusters (k3s, GKE, etc.), enabling `ingress.enabled` forwards only `/v1`, `/docs`, `/healthz`, and `/readyz` without opening `/`.
+On AWS, open the console with [Kubernetes: internal ALB](/run-server/self-hosting/access#kubernetes-내부망-alb). On other clusters (k3s, GKE, etc.), open it through the cluster's Ingress controller, or without an Ingress through a port-forward and a reverse proxy.
 
-Outside AWS, the supported console path runs a persistent loopback port-forward via systemd on a host that can reach the cluster, behind a TLS reverse proxy that blocks `/internal`. Writing a custom console Ingress is unsupported because controllers differ in how they block `/internal` (for example, k3s's default Traefik).
+**Through an Ingress controller.** In your per-install values file, set `ingress.className` to the controller's IngressClass name and turn the console on. `kubectl get ingressclass` lists the names (k3s defaults to `traefik`). The chart refuses to render if the name is empty.
+
+```yaml
+ingress:
+  enabled: true
+  className: traefik
+  hosts:
+    - host: <console-host>
+  tls:
+    - hosts: [<console-host>]
+      secretName: <tls-secret>
+  console:
+    enabled: true
+```
+
+- Set `CONSOLE_ORIGIN` in step 3 to `https://<console-host>`. The controller must pass the `Host` header through unchanged.
+- To keep event streams (SSE) from being cut, turn response buffering off and set the idle timeout to at least 300 seconds. How to do so depends on the controller; put any annotations it needs in `ingress.annotations`.
+- Keep this entrance reachable from the internal network only. Open the public entrance that Slack calls separately, as in [Public entrance: open only the Slack paths](/run-server/self-hosting/access#공개-입구-slack-경로만-열기).
+- The workers' `/internal` is served only on port 3200 of `werft-api-internal`, which this Ingress does not point to. After applying, confirm that `curl -si -X POST https://<console-host>/internal/worker/x` returns `404`. Unlike with ALB, api itself answers, so the `content-type` is `application/json`.
+
+**Through a port-forward and a reverse proxy.** Run a persistent loopback port-forward via systemd on a host that can reach the cluster, behind a TLS reverse proxy that blocks `/internal`.
 
 1. Save `/etc/systemd/system/werft-console.service`, replacing `<kubectl>` with the path from `command -v kubectl` and `<kubeconfig>` with your kubeconfig path (`/etc/rancher/k3s/k3s.yaml` on k3s).
 
@@ -271,7 +291,7 @@ done
 curl --max-time 10 -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/readyz
 ```
 
-3. For the front TLS reverse proxy, use the console entrance `server` block in [Public entrance: open only the Slack paths](/run-server/self-hosting/access#공개-입구-slack-경로만-열기) with upstream `127.0.0.1:3000`. The proxy blocks `/internal`, preserves `Host`, and disables SSE buffering; set its https origin as `CONSOLE_ORIGIN` in step 3. On ALB, any other controller, or a standalone proxy, also block requests whose path contains a backslash (`\`) or `%5C` with `400` (Bun rewrites raw backslashes to `/`, which can turn `/x/..\internal/x` into `/internal/x`).
+3. For the front TLS reverse proxy, use the console entrance `server` block in [Public entrance: open only the Slack paths](/run-server/self-hosting/access#공개-입구-slack-경로만-열기) with upstream `127.0.0.1:3000`. The proxy blocks `/internal`, preserves `Host`, and disables SSE buffering; set its https origin as `CONSOLE_ORIGIN` in step 3. This proxy also blocks requests whose path contains a backslash (`\`) or `%5C` with `400` (Bun rewrites raw backslashes to `/`, which can turn `/x/..\internal/x` into `/internal/x`).
 
 ### 6. Stronger isolation (gVisor and Kata, optional) [#6-더-강한-격리gvisor-선택]
 

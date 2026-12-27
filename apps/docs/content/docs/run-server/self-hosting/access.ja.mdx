@@ -133,7 +133,7 @@ helm upgrade --install werft deploy/helm/werft \
 
 Webコンソールは api の 3000 番で配信され、`ingress.console.enabled: true`（既定 `false`）を有効にすると Ingress が `/`（Prefix）を api Service へ転送します。chart は `/` の前に `/internal`（Prefix）規則を置き、`alb.ingress.kubernetes.io/actions.block-internal` の fixed-response（`404`、`text/plain`）で遮断します。AWS Load Balancer Controller は長い Prefix を先に評価するため `/internal` 配下は ALB が `404` を返し、`render-check` が規則順と api Service `http`（3000）宛先を検査します。
 
-この遮断規則は ALB 専用のため、`ingress.className` が `alb` でない場合や `/internal` を迂回し得る annotation（`alb.ingress.kubernetes.io/` の `actions.*`・`conditions.*`・`transforms.*`・`group.*`、`kubernetes.io/ingress.class`）が `ingress.annotations` にある場合、chart は render を拒否します。コンソールを有効化する際は、`alb` IngressClass の `IngressClassParams` が他 Ingress との group 共有を強制していないかも確認します（**AWS 専用**）。
+この遮断規則は `ingress.className` が `alb` のときだけ作られます。ほかの controller でコンソールを開く方法は [AWS 外クラスタでのコンソール接続](/run-server/self-hosting/kubernetes#5-aws-밖-클러스터의-콘솔-접속) にあります。`ingress.className` が空の場合や `/internal` を迂回し得る annotation（`alb.ingress.kubernetes.io/` の `actions.*`・`conditions.*`・`transforms.*`・`group.*`、`kubernetes.io/ingress.class`）が `ingress.annotations` にある場合、chart は render を拒否します。コンソールを有効化する際は、`alb` IngressClass の `IngressClassParams` が他 Ingress との group 共有を強制していないかも確認します（**AWS 専用**）。
 
 1. 環境別 values ファイルでコンソール Ingress を有効化して適用します（無効にすると `/` と `/internal` の規則が両方外れ、`/v1`・`/docs`・`/healthz`・`/readyz` は残ります）。
 

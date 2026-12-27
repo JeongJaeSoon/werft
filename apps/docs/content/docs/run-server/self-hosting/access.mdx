@@ -133,7 +133,7 @@ helm upgrade --install werft deploy/helm/werft \
 
 웹 콘솔은 api가 3000번에서 서빙하며, `ingress.console.enabled: true`(기본 `false`)를 켜면 Ingress가 `/`(Prefix)를 api Service로 보낸다. chart는 `/` 앞에 `/internal`(Prefix) 규칙을 두고 `alb.ingress.kubernetes.io/actions.block-internal`의 fixed-response(`404`, `text/plain`)로 차단한다. AWS Load Balancer Controller는 긴 Prefix를 먼저 평가하므로 `/internal`과 하위 경로는 ALB가 `404`로 답하며, `render-check`가 이 규칙 순서와 api Service `http`(3000) 대상을 검사한다.
 
-이 차단 규칙은 ALB 전용이므로 `ingress.className`이 `alb`가 아니거나 `/internal`을 우회할 수 있는 annotation(`alb.ingress.kubernetes.io/`의 `actions.*`·`conditions.*`·`transforms.*`·`group.*`, `kubernetes.io/ingress.class`)이 `ingress.annotations`에 있으면 chart가 render를 거부한다. 콘솔을 켤 때는 `alb` IngressClass의 `IngressClassParams`가 다른 Ingress와 같은 group을 강제하지 않는지도 확인한다(**AWS 전용**).
+이 차단 규칙은 `ingress.className`이 `alb`일 때만 만들어진다. 다른 controller로 콘솔을 여는 방법은 [AWS 밖 클러스터의 콘솔 접속](/run-server/self-hosting/kubernetes#5-aws-밖-클러스터의-콘솔-접속)에 있다. `ingress.className`이 비어 있거나 `/internal`을 우회할 수 있는 annotation(`alb.ingress.kubernetes.io/`의 `actions.*`·`conditions.*`·`transforms.*`·`group.*`, `kubernetes.io/ingress.class`)이 `ingress.annotations`에 있으면 chart가 render를 거부한다. 콘솔을 켤 때는 `alb` IngressClass의 `IngressClassParams`가 다른 Ingress와 같은 group을 강제하지 않는지도 확인한다(**AWS 전용**).
 
 1. 설치별 values 파일에 콘솔 Ingress를 추가해 적용한다(끄면 `/`와 `/internal` 규칙이 함께 빠지고 `/v1`·`/docs`·`/healthz`·`/readyz`는 유지된다).
 

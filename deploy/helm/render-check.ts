@@ -1290,7 +1290,9 @@ const PUBLIC_PATHS = [
 // With the web console on, "/" would match /internal too, so an ALB
 // fixed-response 404 on /internal has to come first. The controller ranks
 // the longer Prefix first anyway; the spec order holds that on its face.
-const CONSOLE_PATHS = ["Prefix /internal", ...PUBLIC_PATHS, "Prefix /"];
+// Any other controller sends it on, to a port that has no /internal route.
+const OTHER_CONSOLE_PATHS = [...PUBLIC_PATHS, "Prefix /"];
+const CONSOLE_PATHS = ["Prefix /internal", ...OTHER_CONSOLE_PATHS];
 const ALB_ACTION = "alb.ingress.kubernetes.io/actions.";
 const BLOCK_ACTION = {
   type: "fixed-response",
@@ -1355,10 +1357,11 @@ function checkIngress(
     if (ingress.spec.defaultBackend !== undefined) {
       fail("a default backend routes every path");
     }
-    if (console && ingress.spec.ingressClassName !== "alb") {
-      fail("the console needs ingressClassName alb");
+    const alb = ingress.spec.ingressClassName === "alb";
+    if (console && !ingress.spec.ingressClassName) {
+      fail("the console needs an ingressClassName");
     }
-    const blockAction = `${ALB_ACTION}block-internal`;
+    const blockAction = alb ? `${ALB_ACTION}block-internal` : undefined;
     for (const key of Object.keys(annotations)) {
       if (console && key !== blockAction && ROUTE_OVERRIDE.test(key)) {
         fail(`${key} can route /internal past the 404`);
@@ -1368,7 +1371,7 @@ function checkIngress(
       const paths: IngressPath[] = rule.http?.paths ?? [];
       let blocked = false;
       for (const path of paths) {
-        if (blocksInternal(annotations, path)) {
+        if (alb && blocksInternal(annotations, path)) {
           blocked = true;
           continue;
         }
@@ -1379,12 +1382,14 @@ function checkIngress(
         }
         if (
           ("/internal/".startsWith(p) || p.startsWith("/internal")) &&
-          !blocked
+          !blocked &&
+          !(console && !alb && p === "/")
         ) {
           fail(`${p} routes /internal`);
         }
       }
-      const want = console ? CONSOLE_PATHS : PUBLIC_PATHS;
+      const onConsole = alb ? CONSOLE_PATHS : OTHER_CONSOLE_PATHS;
+      const want = console ? onConsole : PUBLIC_PATHS;
       const got = paths.map((p) => `${p.pathType} ${p.path}`);
       if (JSON.stringify(got) !== JSON.stringify(want)) {
         fail(`paths ${JSON.stringify(got)} are not ${JSON.stringify(want)}`);
@@ -2000,7 +2005,7 @@ const MUST_FAIL: [string, string[], RegExp][] = [
     /codexSandbox\.localhostProfile is removed with the Codex engine: delete codexSandbox from the values, then upgrade/,
   ],
   [
-    "the console on a controller other than the ALB",
+    "the console with no controller named",
     [
       "-f",
       ciDigests,
@@ -2011,7 +2016,7 @@ const MUST_FAIL: [string, string[], RegExp][] = [
       "--set",
       "ingress.console.enabled=true",
     ],
-    /ingress\.console\.enabled needs ingress\.className alb/,
+    /ingress\.console\.enabled needs ingress\.className: name the controller/,
   ],
   ...[
     "alb.ingress.kubernetes.io/conditions.block-internal",
@@ -3653,6 +3658,23 @@ errors.push(
   ),
   ...checkIngress("aws example", awsRender(), true, false),
   ...checkIngress("aws example, console on", consoleRender(), true, true),
+  ...["traefik", "nginx"].flatMap((name) =>
+    checkIngress(
+      `console on ${name}`,
+      render([
+        "-f",
+        ciDigests,
+        "--set",
+        "ingress.enabled=true,ingress.console.enabled=true",
+        "--set",
+        `ingress.className=${name}`,
+        "--set",
+        "ingress.hosts[0].host=agent-platform.example.com",
+      ]),
+      true,
+      true,
+    ),
+  ),
 );
 // The chart cannot render these, so break a good render by hand.
 const CONSOLE_BREAKS: [string, (ingress: Manifest) => void, string][] = [
@@ -3706,11 +3728,18 @@ const CONSOLE_BREAKS: [string, (ingress: Manifest) => void, string][] = [
     "/internal routes /internal",
   ],
   [
-    "another controller",
+    "the ALB's own 404 on another controller",
     ({ spec }) => {
       spec.ingressClassName = "nginx";
     },
-    "the console needs ingressClassName alb",
+    "/internal routes /internal",
+  ],
+  [
+    "no controller named",
+    ({ spec }) => {
+      delete spec.ingressClassName;
+    },
+    "the console needs an ingressClassName",
   ],
   ...[
     "alb.ingress.kubernetes.io/conditions.block-internal",
