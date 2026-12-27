@@ -436,6 +436,7 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
     },
 
     async answerAgain(post) {
+      if (rowsOf(await db.execute(answeredOf(post))).length > 0) return true;
       // Due now, `resumeAnswers` judges it again under the gate as it is then,
       // unless the post is too old or deleted by then.
       const rows = rowsOf(

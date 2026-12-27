@@ -555,13 +555,8 @@ const objectStoreUrl =
       `https://${checkpointObjectStoreHost(checkpointStorage)}`);
 
 const counters = apiCounters(logger);
-const pool = createApiPool(
-  databaseUrl,
-  logger,
-  undefined,
-  tracer,
-  counters.dbConnectionWaits.observe,
-);
+const onWait = counters.dbConnectionWaits.observe;
+const pool = createApiPool(databaseUrl, logger, undefined, tracer, onWait);
 // Before anything below reads it: the passes that run once per start leave
 // what they could not read to the next start.
 await startupWait(

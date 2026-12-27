@@ -233,9 +233,10 @@ export interface BoundReplyStore {
     post: BoundReplyPost,
   ): Promise<{ sessionId: string | null; spokeUnanswered: boolean } | null>;
   /**
-   * Has the post, which M1 spoke to and nothing answered, judged again now
-   * that its work is closed, as an answer that never started is. False: its
-   * text is gone, or something came of it after all.
+   * Has the post, which M1 spoke to, judged again now that its work is
+   * closed, as an answer that never started is, unless an unasked turn
+   * answered it since (`answeredUnasked`). False: its text is gone, so
+   * nothing answers it.
    */
   answerAgain(post: BoundReplyPost): Promise<boolean>;
   /**
