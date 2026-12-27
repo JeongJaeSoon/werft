@@ -205,8 +205,8 @@ test("before-head passes over a release that holds HEAD, and one that is not pub
     expect(before(none)).toMatchObject({ code: 1, out: "" });
   }
   expect(run(clone, script, "newest").out).toBe("v0.3.0");
-  const published = [...withReleases(older), script, "newest-published"];
-  expect(run(clone, ...published).out).toBe("v0.3.0");
+  const drafted = withReleases({ ...older, "v0.3.0": "draft" });
+  expect(run(clone, ...drafted, script, "newest-published").out).toBe("v0.1.0");
 });
 
 test("k8s-upgrade.yml starts from before-head's answer, and stops without one", () => {
