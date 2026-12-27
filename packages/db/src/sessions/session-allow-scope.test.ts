@@ -13,7 +13,7 @@ import type {
   WorkerGateway,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresWorkerPendingStore } from "../index.ts";
 import type { Database } from "../queries.ts";
@@ -322,6 +322,15 @@ test("a merge, and closing somebody else's pull request, has none: it covers no 
     await db
       .update(pendingRequests)
       .set({ tool })
+      .where(eq(pendingRequests.requestId, kept.id));
+    expect(await checks(run, kept, call(), tool)).toEqual(ASKED_AGAIN);
+    // Or from a worker that named its tool in what it asked alone.
+    await db
+      .update(pendingRequests)
+      .set({
+        tool: null,
+        payload: sql`${pendingRequests.payload} || ${JSON.stringify({ tool })}::jsonb`,
+      })
       .where(eq(pendingRequests.requestId, kept.id));
     expect(await checks(run, kept, call(), tool)).toEqual(ASKED_AGAIN);
   }

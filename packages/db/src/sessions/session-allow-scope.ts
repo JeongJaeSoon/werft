@@ -39,7 +39,11 @@ export function sessionAllowLasts(
   },
 ): SQL | undefined {
   return and(
-    notInArray(pendingRequests.tool, [...TOOLS_ALLOWED_ONE_CALL_AT_A_TIME]),
+    // An older worker names the tool in what it asks alone.
+    notInArray(
+      sql`coalesce(${pendingRequests.tool}, ${pendingRequests.payload} ->> 'tool', '')`,
+      [...TOOLS_ALLOWED_ONE_CALL_AT_A_TIME],
+    ),
     // The worker said the run never took it: it allowed nothing.
     or(
       isNull(pendingRequests.settledOutcome),
