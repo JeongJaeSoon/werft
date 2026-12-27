@@ -443,8 +443,10 @@ async function doneWithBell(at: {
   installationId: string;
   channelId: string;
   ts: string;
+  teamId?: string;
 }) {
   const id = await session();
+  const teamId = at.teamId ?? "T1";
   await client.query(
     `UPDATE turns SET status = 'completed', slack_message = NULL,
        ended_at = now() - interval '1 hour' WHERE session_id = $1`,
@@ -454,23 +456,31 @@ async function doneWithBell(at: {
   await client.query(
     `INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
        channel_id, ts, kind, session_id)
-     VALUES ($1, $2, 'T1', $3, $4, 'mention', $5)`,
-    [place.workspaceId, at.agentId, at.channelId, at.ts, id],
+     VALUES ($1, $2, $6, $3, $4, 'mention', $5)`,
+    [place.workspaceId, at.agentId, at.channelId, at.ts, id, teamId],
   );
   await client.query(
     `INSERT INTO slack_request_marks (workspace_id, agent_id, installation_id,
        team_id, channel_id, ts, ask_ts, shown, placed)
-     VALUES ($1, $2, $3, 'T1', $4, $5, $5, 'eyes', '{eyes}')`,
-    [place.workspaceId, at.agentId, at.installationId, at.channelId, at.ts],
+     VALUES ($1, $2, $3, $6, $4, $5, $5, 'eyes', '{eyes}')`,
+    [
+      place.workspaceId,
+      at.agentId,
+      at.installationId,
+      at.channelId,
+      at.ts,
+      teamId,
+    ],
   );
   await createPostgresSlackFinishTells(db).tellWhenDone({
     workspaceId: place.workspaceId,
-    teamId: "T1",
+    teamId,
     channelId: at.channelId,
     agentId: at.agentId,
     ts: at.ts,
     slackUserId: "U0MINJI",
   });
+  return id;
 }
 
 test.each([...STOP_REACHES])(
@@ -478,19 +488,58 @@ test.each([...STOP_REACHES])(
   async (reach) => {
     const own = place;
     const other = await otherAgent();
-    const there = "C0OTHER";
-    await doneWithBell({ ...own, ts: "1.1" });
-    await doneWithBell({ ...own, channelId: there, ts: "2.2" });
-    await doneWithBell({ ...other, channelId: own.channelId, ts: "3.3" });
-    const told = async () =>
-      (await createPostgresSlackFinishTells(db).due(20))
-        .map(({ ts }) => ts)
-        .sort();
-    expect(await told()).toEqual(["1.1", "2.2", "3.3"]);
+    const { channelId } = own;
+    // Each differs from the first in one thing alone.
+    const ts = "1.1";
+    const bells = {
+      done: { ...own, ts },
+      ofAnotherChannel: { ...own, channelId: "C0OTHER", ts },
+      ofAnotherAgent: { ...other, channelId, ts },
+      inAnotherTeam: {
+        agentId: own.agentId,
+        installationId: await install(own.agentId, "T2"),
+        teamId: "T2",
+        channelId,
+        ts,
+      },
+      ofAnotherMessage: { ...own, ts: "2.2" },
+    };
+    for (const [name, at] of Object.entries(bells)) {
+      const id = await doneWithBell(at);
+      if (name === "ofAnotherMessage") await atWork(id);
+    }
+    const waiting = async () => {
+      const rows = await db.select().from(schema.slackFinishTells);
+      return Object.entries(bells)
+        .filter(([, at]) =>
+          rows.some(
+            (row) =>
+              row.agentId === at.agentId &&
+              row.teamId === ("teamId" in at ? at.teamId : "T1") &&
+              row.channelId === at.channelId &&
+              row.ts === at.ts,
+          ),
+        )
+        .map(([name]) => name);
+    };
+    expect(await waiting()).toEqual(Object.keys(bells));
     await place.stop(reach);
     await place.turnOn(reach);
-    expect(await told()).toEqual(
-      { channel: ["2.2", "3.3"], agent: ["3.3"], workspace: [] }[reach],
+    expect(await waiting()).toEqual(
+      {
+        channel: [
+          "ofAnotherChannel",
+          "ofAnotherAgent",
+          "inAnotherTeam",
+          "ofAnotherMessage",
+        ],
+        agent: ["ofAnotherAgent", "ofAnotherMessage"],
+        workspace: ["ofAnotherMessage"],
+      }[reach],
+    );
+    // All of those but the work that was still going on.
+    expect(await createPostgresSlackFinishTells(db).due(20)).toHaveLength(
+      { channel: 3, agent: 1, workspace: 0 }[reach],
     );
   },
 );

@@ -38,6 +38,7 @@ import {
   stoppableThread,
 } from "../testing/emergency-stops.ts";
 import { settleSession } from "../testing/sessions.ts";
+import { tellHeldSharedChannelNotices } from "./shared-channel-notices.ts";
 import { createPostgresSlackFinishTells } from "./slack-finish-tells.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import { slackRequestMarksDue } from "./slack-request-marks.ts";
@@ -633,6 +634,15 @@ describe("[보안] the line of a channel shared with another organization", () =
       });
       expect(await stateOf(line)).toEqual(ENDED);
       expect(await takenByPass()).not.toContain(line);
+      // Nor with a post elsewhere: of another agent, channel or workspace.
+      for (const elsewhere of [
+        { agentId: randomUUID() },
+        { channelId: "C0OTHER" },
+        { workspaceId: randomUUID() },
+      ]) {
+        await tellHeldSharedChannelNotices(db, { ...place, ...elsewhere });
+        expect([elsewhere, await stateOf(line)]).toEqual([elsewhere, ENDED]);
+      }
 
       const first = await post("reply", { claimed: true });
       expect(await begin(first)).not.toBe(false);

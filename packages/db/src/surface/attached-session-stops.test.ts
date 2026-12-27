@@ -228,17 +228,18 @@ test("its detail names the channel whose stop holds it, while it does", async ()
   });
 });
 
+/** Which turns of the session the console marks as having a post kept back. */
+const marksOf = async (id: string) =>
+  (
+    await reader().listTurns(place.workspaceId as never, parseSessionId(id), {
+      limit: 10,
+    })
+  )?.items.map((turn) => turn.thread_posts_stopped);
+
 test.each([...STOP_REACHES])(
   "a post a stop of the %s kept from the thread is marked on its turn and told to the agent with each later turn, and never goes by itself",
   async (reach) => {
-    const read = async () =>
-      (
-        await reader().listTurns(
-          place.workspaceId as never,
-          parseSessionId(sessionId),
-          { limit: 10 },
-        )
-      )?.items.map((turn) => turn.thread_posts_stopped);
+    const read = () => marksOf(sessionId);
     const told = (sequence: number) =>
       threadPostsParticipation.threadPosts(db, { sessionId, sequence });
 
@@ -258,12 +259,14 @@ test.each([...STOP_REACHES])(
     }
     // Not to the turn that made it, nor to another of the person's sessions.
     expect(await told(1)).toBeNull();
+    const another = await attachedTo("C0OTHER");
     expect(
       await threadPostsParticipation.threadPosts(db, {
-        sessionId: await attachedTo("C0OTHER"),
+        sessionId: another,
         sequence: 2,
       }),
     ).toBeNull();
+    expect(await marksOf(another)).toEqual([undefined]);
 
     const outbox = createPostgresSlackOutboxStore(db);
     await outbox.closeUnaddressed();
@@ -281,15 +284,21 @@ test("a post lost another way is not marked as a stop's, and one of a deleted me
   expect(await told()).toBeNull();
 
   const ts = "100.2";
+  const sources = {
+    direct: [{ team_id: "T1", channel_id: "C1", ts }],
+    inherited: [],
+  };
+  await db
+    .update(schema.turns)
+    .set({ sources })
+    .where(eq(schema.turns.sessionId, sessionId));
   await threadPost({
     status: "failed",
     errorCode: "emergency_stopped",
-    sources: {
-      direct: [{ team_id: "T1", channel_id: "C1", ts }],
-      inherited: [],
-    },
+    sources,
   });
   expect(await told()).not.toBeNull();
+  expect(await marksOf(sessionId)).toEqual([true]);
   await db.insert(schema.deletedSources).values({
     workspaceId: place.workspaceId,
     teamId: "T1",
@@ -299,6 +308,7 @@ test("a post lost another way is not marked as a stop's, and one of a deleted me
   });
   try {
     expect(await told()).toBeNull();
+    expect(await marksOf(sessionId)).toEqual([undefined]);
   } finally {
     await db.delete(schema.deletedSources);
   }

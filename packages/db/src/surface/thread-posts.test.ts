@@ -358,8 +358,9 @@ describe("a post of a session attached to a thread", () => {
     const unsent = async (
       code: string,
       of: { sessionId: string; attemptId: string },
+      text = "The summary.",
     ) => {
-      expect(await post(of, "The summary.")).toBe("posted");
+      expect(await post(of, text)).toBe("posted");
       const [row, ...more] = await claimed();
       if (row === undefined) throw new Error("the post was not claimed");
       expect(more).toEqual([]);
@@ -473,9 +474,10 @@ describe("a post of a session attached to a thread", () => {
       expect(await post(of, "The summary.")).toBe("posted");
     });
 
-    test("for another reason, does not go from a later turn by itself", async () => {
+    test("for another reason, does not go from a later turn by itself, though a stop ended another post", async () => {
       const of = await session();
       await unsent("ratelimited", of);
+      await unsent("emergency_stopped", of, "The figures.");
       await laterTurn(of);
       expect(await post(of, "The summary.")).toBe("undelivered");
     });

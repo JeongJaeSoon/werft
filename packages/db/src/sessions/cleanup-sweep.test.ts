@@ -577,6 +577,19 @@ describe("a notice's days", () => {
       expect((await rowOf(sessionId))?.slack_notice).toBe("sent");
     });
 
+    test("a notice whose days run already is not let go", async () => {
+      const sessionId = await idleSession(40 * DAY);
+      await fixtureSessionThread(db, sessionId);
+      await toldAndSent(sessionId, 30);
+      await db.execute(sql`
+        UPDATE slack_outbox SET status = 'failed',
+          error_code = 'emergency_stopped'
+        WHERE session_id = ${sessionId}::uuid`);
+      await pass(HOUR);
+      expect(await run(30)).toMatchObject({ released: 0 });
+      expect((await rowOf(sessionId))?.slack_notice).toBe("sent");
+    });
+
     test("a session with no thread is told on the console's list as ever", async () => {
       const sessionId = await idleSession(40 * DAY);
       const [agent] = await db.select().from(schema.agents);
