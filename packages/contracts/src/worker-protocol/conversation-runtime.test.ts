@@ -441,7 +441,7 @@ const turn = {
     endpoint: "https://api.anthropic.com",
     auth: {
       kind: "egress_token",
-      token: ["wec", "one-call-token"].join("_"),
+      token: `wec_${crypto.randomUUID()}`,
     },
   },
   call: { max_tokens: 2_048 },

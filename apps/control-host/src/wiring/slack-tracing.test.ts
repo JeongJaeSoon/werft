@@ -219,9 +219,7 @@ describe("tracedSlackInbound", () => {
 
   test("a failure's message reaches the span only through the redaction", async () => {
     const { tracer, spans } = recordingTracer();
-    const token = ["xoxb", "1234567890", randomBytes(8).toString("hex")].join(
-      "-",
-    );
+    const token = `xoxb-1234567890-${randomBytes(8).toString("hex")}`;
     const password = randomBytes(8).toString("hex");
     await expect(
       tracedSlackInbound(tracer, async () => {

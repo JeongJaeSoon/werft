@@ -1546,7 +1546,7 @@ describe("startCredentialProxy", () => {
     const server = proxy(withPort.url, up.port, {
       reportDenial: (denial) => reports.push(denial),
     });
-    const sent = ["call", crypto.randomUUID()].join("-");
+    const sent = crypto.randomUUID();
     const searching = JSON.stringify({
       model: "m",
       messages: [],
@@ -1593,7 +1593,7 @@ describe("startCredentialProxy", () => {
     const server = proxy(withPort.url, up.port, {
       reportDenial: (denial) => reports.push(denial),
     });
-    const own = ["call", crypto.randomUUID()].join("-");
+    const own = crypto.randomUUID();
     const refused = await messages(server.port, {
       headers: { "x-api-key": own, "content-encoding": "gzip" },
       body: '{"model":"m","messages":[]}',
@@ -1619,7 +1619,7 @@ describe("startCredentialProxy", () => {
     );
     const server = proxy(withPort.url, up.port);
     const response = await messages(server.port, {
-      headers: { "x-api-key": ["call", crypto.randomUUID()].join("-") },
+      headers: { "x-api-key": crypto.randomUUID() },
       body: JSON.stringify({
         model: "m",
         messages: [],
@@ -1658,7 +1658,7 @@ describe("startCredentialProxy", () => {
     );
     const server = proxy(withPort.url, up.port);
     const response = await messages(server.port, {
-      headers: { "x-api-key": ["call", crypto.randomUUID()].join("-") },
+      headers: { "x-api-key": crypto.randomUUID() },
     });
     expect(response.status).not.toBe(200);
     expect(up.seen).toHaveLength(0);

@@ -52,7 +52,7 @@ describe("startTelemetryIngest", () => {
   }
 
   test("with nothing in the environment it listens, logs its port, and opens the conversation lane only with the runtime on", async () => {
-    const bearer = ["runtime", "bearer", "ingest", "b".repeat(24)].join("-");
+    const bearer = `runtime-${crypto.randomUUID()}`;
     await createPostgresConversationRuntimeTokenStore(db).enroll({
       tokenHash: hashToken(bearer),
       seat: "runtime-0",

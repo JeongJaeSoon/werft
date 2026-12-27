@@ -48,7 +48,7 @@ import {
   UNCALLED_TURN_INSTRUCTIONS,
 } from "./turn-runner.ts";
 
-const TOKEN = ["wec", "one-call-token"].join("_");
+const TOKEN = `wec_${crypto.randomUUID()}`;
 const BUILTIN = ["Bash", "Edit", "Read", "Write"];
 
 let root: string;

@@ -15181,7 +15181,7 @@ describe.each(ENGINES)(
             endpoint: "https://api.anthropic.com",
             auth: {
               kind: "egress_token",
-              token: ["wec", randomUUID()].join("_"),
+              token: `wec_${randomUUID()}`,
             },
           },
           call: { max_tokens: 256 },

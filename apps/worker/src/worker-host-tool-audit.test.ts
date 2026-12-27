@@ -34,7 +34,7 @@ const timeouts: WorkerTimeouts = {
 };
 
 // Built at run time so no secret-shaped literal sits in the source.
-const SECRET = ["synthetic", "host", "secret", "0123456789"].join("-");
+const SECRET = crypto.randomUUID();
 
 function setup(config: Partial<RuntimeConfig> = {}) {
   const gateway = new FakeWorkerGateway({
