@@ -39,15 +39,35 @@ async function turn(input: {
   permissionMode: PermissionMode;
   query: string;
   tool: string;
+  /** The agent's saved tool list. */
+  saved?: string[];
+  /** What a provider that takes no tool search answers a request that uses it. */
+  refusal?: string;
 }) {
   isolated = await createIsolatedWorkspace({ prefix: "tool-search-" });
   const { home, workspace } = isolated;
   const bearer = crypto.randomUUID();
   connected = await startFakeMcp({ bearer, marker: "m1" });
-  model = startFakeAnthropicServer((_request, index) => {
-    if (index === 0) return toolReply("ToolSearch", { query: input.query });
-    return index === 1 ? toolReply(input.tool, {}) : textReply("done");
-  });
+  const { refusal } = input;
+  let answered = 0;
+  model = startFakeAnthropicServer(
+    () => {
+      const index = answered++;
+      if (index === 0) return toolReply("ToolSearch", { query: input.query });
+      return index === 1 ? toolReply(input.tool, {}) : textReply("done");
+    },
+    refusal === undefined
+      ? {}
+      : {
+          failWith: ({ body }) =>
+            (refusal.startsWith("messages.")
+              ? /"tool_reference"/
+              : /"defer_loading"/
+            ).test(JSON.stringify(body))
+              ? { status: 400, type: "invalid_request_error", message: refusal }
+              : undefined,
+        },
+  );
   const runtime = new ClaudeSdkRuntime({
     endpoints: [model.url],
     models: [MODEL],
@@ -70,8 +90,9 @@ async function turn(input: {
         principal: { ownerScope: "owner-a" },
       },
       settingSources: [],
-      tools: [],
-      servedTools: [WHOAMI],
+      ...(input.saved === undefined
+        ? { tools: [], servedTools: [WHOAMI] }
+        : { tools: input.saved }),
       identities: { mcpServers: { fake: "binding-1" } },
       mcpServers: {
         fake: remoteMcpRelay({
@@ -143,6 +164,36 @@ describe("a session's MCP tools behind tool search, against the actual SDK", () 
     expect(requests[1]).toContain(DEFINITION);
     expect(asked).toEqual([WHOAMI]);
   }, 90_000);
+
+  test("an agent whose saved list names no search has it all the same", async () => {
+    const { requests, ran } = await turn({
+      permissionMode: "bypassPermissions",
+      query: `select:${WHOAMI}`,
+      tool: WHOAMI,
+      saved: ["Read", WHOAMI],
+    });
+    expect(requests[0]).not.toContain(DEFINITION);
+    expect(requests[1]).toContain(DEFINITION);
+    expect(ran).toBe(1);
+  }, 90_000);
+
+  test.each([
+    "tools.1.custom.defer_loading: Extra inputs are not permitted",
+    "messages.2.content.0: Input tag 'tool_reference' found using 'type' does not match any of the expected tags",
+  ])(
+    "a provider that takes no search gets every definition, and the turn goes on: %s",
+    async (refusal) => {
+      const { requests, ran } = await turn({
+        permissionMode: "bypassPermissions",
+        query: `select:${WHOAMI}`,
+        tool: WHOAMI,
+        refusal,
+      });
+      expect(requests.at(-1)).toContain(DEFINITION);
+      expect(ran).toBe(1);
+    },
+    90_000,
+  );
 
   test("a tool the run leaves out is not found, and a call to it does not leave", async () => {
     const { requests, ran } = await turn({

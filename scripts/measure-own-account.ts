@@ -304,8 +304,11 @@ const GITHUB_TOOLS = [
 ] as const;
 
 /** The built-in `github` server's words, over a GitHub that only notes. */
-function githubServer(seen: Seen) {
-  const tools = describeTools(GITHUB_TOOLS).map(
+export function githubServer(
+  seen: Seen,
+  names: Parameters<typeof describeTools>[0] = GITHUB_TOOLS,
+) {
+  const tools = describeTools(names).map(
     ({ name, description, inputSchema }) => ({
       name,
       description,
