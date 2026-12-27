@@ -139,6 +139,8 @@ import {
   deleteConversationRuntimeTokenResponseSchema,
   deleteEgressDestinationResponseSchema,
   deleteGitHubAppResponseSchema,
+  deleteMemoryUnplacedFilesRequestSchema,
+  deleteMemoryUnplacedFilesResponseSchema,
   deleteRoutineResponseSchema,
   deleteSlackAppResponseSchema,
   deleteSlackSecretResponseSchema,
@@ -284,6 +286,7 @@ import {
   listMemoryHarvestRefusalsResponseSchema,
   listMemoryHeldRevisionsQuerySchema,
   listMemoryHeldRevisionsResponseSchema,
+  listMemoryUnplacedFilesResponseSchema,
   listMyLoginMethodsResponseSchema,
   listMyTeamsQuerySchema,
   listMyTeamsResponseSchema,
@@ -342,8 +345,14 @@ import {
   memoryHeldRevisionParamsSchema,
   memoryHeldRevisionResponseSchema,
   memoryIndexResponseSchema,
+  memoryUnplacedFileParamsSchema,
+  memoryUnplacedFileResponseSchema,
   modelCallIdParamsSchema,
   monitoringResponseSchema,
+  moveMemoryFilesBackRequestSchema,
+  moveMemoryFilesBackResponseSchema,
+  moveMemoryUnplacedFilesRequestSchema,
+  moveMemoryUnplacedFilesResponseSchema,
   myLoginMethodParamsSchema,
   newAgentPackagesRequestSchema,
   newAgentPackagesResponseSchema,
@@ -377,6 +386,8 @@ import {
   previewConversationHidingQuerySchema,
   previewConversationHidingResponseSchema,
   previewManagingTeamChangeQuerySchema,
+  previewMemoryUnplacedFilesRequestSchema,
+  previewMemoryUnplacedFilesResponseSchema,
   previewRoutineRequestSchema,
   providerLoginCallbackRequestSchema,
   providerLoginCallbackResponseSchema,
@@ -443,7 +454,7 @@ import {
   readyResponseSchema,
   receiptAcceptedResponseSchema,
   receiptIdParamsSchema,
-  receiptSchema,
+  receiptListItemSchema,
   recheckSlackAppEventsResponseSchema,
   recoveryDecisionRequestSchema,
   recoveryDecisionResponseSchema,
@@ -540,6 +551,8 @@ import {
   settingsTodoSchema,
   setupLinkCheckRequestSchema,
   shadowDayResultsSchema,
+  sharedChannelsRequestSchema,
+  sharedChannelsResponseSchema,
   skillAttachmentResponseSchema,
   skillDefaultInstallResponseSchema,
   skillListSchema,
@@ -834,6 +847,8 @@ const requestComponents = {
   AgentPublicWebRead: agentPublicWebReadSchema,
   ChannelReadingRequest: channelReadingRequestSchema,
   ChannelReadingResponse: channelReadingResponseSchema,
+  SharedChannelsRequest: sharedChannelsRequestSchema,
+  SharedChannelsResponse: sharedChannelsResponseSchema,
   AgentWebSearchRequest: agentWebSearchRequestSchema,
   AgentChannelSearchRequest: agentChannelSearchRequestSchema,
   WorkspaceEmergencyStopRequest: workspaceEmergencyStopRequestSchema,
@@ -996,7 +1011,7 @@ const responseComponents = {
   ResumeSessionResponse: resumeSessionResponseSchema,
   RecoveryDecisionResponse: recoveryDecisionResponseSchema,
   TerminateSessionResponse: terminateSessionResponseSchema,
-  Receipt: receiptSchema,
+  Receipt: receiptListItemSchema,
   ReceiptRead: getReceiptResponseSchema,
   BootstrapResponse: bootstrapResponseSchema,
   LoginResponse: loginResponseSchema,
@@ -1306,6 +1321,12 @@ const responseComponents = {
   ListMemoryHeldRevisionsResponse: listMemoryHeldRevisionsResponseSchema,
   MemoryHeldRevisionResponse: memoryHeldRevisionResponseSchema,
   MemoryIndexResponse: memoryIndexResponseSchema,
+  ListMemoryUnplacedFilesResponse: listMemoryUnplacedFilesResponseSchema,
+  MemoryUnplacedFileResponse: memoryUnplacedFileResponseSchema,
+  PreviewMemoryUnplacedFilesResponse: previewMemoryUnplacedFilesResponseSchema,
+  MoveMemoryUnplacedFilesResponse: moveMemoryUnplacedFilesResponseSchema,
+  MoveMemoryFilesBackResponse: moveMemoryFilesBackResponseSchema,
+  DeleteMemoryUnplacedFilesResponse: deleteMemoryUnplacedFilesResponseSchema,
   AgentMemoryAccessResponse: agentMemoryAccessResponseSchema,
   AgentDmSettings: agentDmSettingsSchema,
   AgentWebSearch: agentWebSearchSchema,
@@ -1334,6 +1355,10 @@ const responseComponents = {
   RoutineDetail: routineDetailSchema,
   DeleteRoutineResponse: deleteRoutineResponseSchema,
   PutAgentMemoryAccessRequest: putAgentMemoryAccessRequestSchema,
+  PreviewMemoryUnplacedFilesRequest: previewMemoryUnplacedFilesRequestSchema,
+  MoveMemoryUnplacedFilesRequest: moveMemoryUnplacedFilesRequestSchema,
+  MoveMemoryFilesBackRequest: moveMemoryFilesBackRequestSchema,
+  DeleteMemoryUnplacedFilesRequest: deleteMemoryUnplacedFilesRequestSchema,
   MemoryCeiling: memoryCeilingSchema,
   EraseMemoryRevisionResponse: eraseMemoryRevisionResponseSchema,
   GetSlackInstructionsHeadResponse: getSlackInstructionsHeadResponseSchema,
@@ -2151,6 +2176,9 @@ const EXAMPLE_WORKSPACE = {
     channel_history_days: 7,
     channel_history_posts: 50,
     channel_search: true,
+    shared_channel_calls: true,
+    shared_channel_tools: false,
+    shared_channel_files: false,
     achievement_judge: {
       connection_id: null,
       threshold: 0.9,
@@ -3363,6 +3391,36 @@ export const API_ROUTE_DECLARATIONS = [
         channel_history_days: 7,
         channel_history_posts: 50,
         channel_search: true,
+        receipt_id: "019a0000-0000-7000-8000-0000000000c3",
+      },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/workspaces/{id}/shared-channels",
+    operationId: "setSharedChannels",
+    tag: "Workspace settings",
+    summary:
+      "Set what agents may do in Slack channels shared with another organization (admin)",
+    description:
+      "`shared_channel_calls` (true at first) is whether members may call agents in Slack channels shared with another organization; while false, no agent posts anything there, routine results included, and only the person who called is told. `shared_channel_tools` (false at first) is whether an agent's admins may turn on connected tools for such a channel: MCP servers, GitHub and API connections, on the workspace's own accounts alone. `shared_channel_files` (false at first) is the same for the files an agent made. Both are then turned on channel by channel (`shared_tools` and `shared_files` in PATCH /v1/agents/{id}/slack-bindings), and neither holds while `shared_channel_calls` is false. A channel keeps its own values while the workspace has them off. A channel with an invitation to another organization still pending counts as shared, and so does one Slack does not answer about. Applies from the next call. Writes a `set_shared_channels` receipt with the values before and after. The current values are in `workspace.settings` of GET /v1/auth/me.",
+    auth: "session",
+    body: "SharedChannelsRequest",
+    requestExample: {
+      shared_channel_calls: true,
+      shared_channel_tools: true,
+      shared_channel_files: false,
+    },
+    success: {
+      status: 200,
+      schema: "SharedChannelsResponse",
+      description: "Saved; the values as stored and the receipt's id.",
+      example: {
+        shared_channel_calls: true,
+        shared_channel_tools: true,
+        shared_channel_files: false,
         receipt_id: "019a0000-0000-7000-8000-0000000000c3",
       },
     },
@@ -7228,7 +7286,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Pending requests",
     summary: "Open requests you may answer",
     description:
-      "Lists the open permission and question requests of your workspace that you may answer, oldest first, each with its session's id and title. Who may answer depends on where the session was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), the agent's admins and the workspace's admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. The session need not be shared with you: the list shows its title and the request, nothing else of it. Answer with `POST /v1/sessions/{id}/answers`. `stopped_waits` lists waits you asked for that will not go on by themselves, longest stopped first and at most 100. Its `reason` says why: `same_failure` (woken turns failed the same way three times), `budget` (the agent's monthly budget ran short), `expired` (the end date passed), `asker_gone` (you may no longer give the agent work) or `needs_person` (what it waited for happened, and it goes on once you write in the session). For `same_failure`, `held_cause` is there when the turns were refused the model: `budget` (the agent's monthly budget), `session_limit`, `unknown_price`, `limits` (more than one of them) or `mixed` (some were refused and some failed). Only waits of sessions with no Slack thread are listed, because a thread is told there. A wait leaves the list once you mark it with POST /v1/waits/{wait_id}/seen, once it goes on or is turned off, or once the session waits on the same pull request again after it ended. `session_endings` lists the sessions cut off while they were doing work you had asked for (`asked_as` `requester`), or that an agent you administer was doing on its own or for a person who is no longer a member (`agent_admin`), or was doing so for an agent with no admin when you administer the workspace (`workspace_admin`), whose result nobody could confirm. `cause` says what cut it off: `closed` (a person ended the session; GET /v1/sessions/{id} names the work in `unconfirmed_work`), `wait_expired` (a request its turn waited on expired with no answer; the session is still open), `cut_off` (its turn was cut off midway; the session is still open, and goes on from its last save once you write in it) or `saves_failing` (nothing was cut off yet: the open session cannot be saved, and its unsaved work is given up if that goes on; `work_kinds` is empty). Only those Slack could not tell you of are listed, and one told to you as an admin only while you still are that admin. `ended_at` is when the session was first asked to end or the turn ended, and `session` is null for one you cannot see now: as an admin you then get the kinds of the work in `work_kinds`, which is empty otherwise, and `session_id` is null. `agent_name` is null for an agent you are not told of by name. One leaves the list once you mark it with POST /v1/session-endings/{id}/seen. Both fields are absent from a server older than them. The call changes nothing.",
+      "Lists the open permission and question requests of your workspace that you may answer, oldest first, each with its session's id and title. Who may answer depends on where the session was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), the agent's admins and the workspace's admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. The session need not be shared with you: the list shows its title and the request, nothing else of it. Answer with `POST /v1/sessions/{id}/answers`. `stopped_waits` lists waits you asked for that will not go on by themselves, longest stopped first and at most 100. Its `reason` says why: `same_failure` (woken turns failed the same way three times), `budget` (the agent's monthly budget ran short), `expired` (the end date passed), `asker_gone` (you may no longer use the agent or the session) or `needs_person` (what it waited for happened, and it goes on once you write in the session). For `same_failure`, `held_cause` is there when the turns were refused the model: `budget` (the agent's monthly budget), `session_limit`, `unknown_price`, `limits` (more than one of them) or `mixed` (some were refused and some failed). Only waits of sessions with no Slack thread are listed, because a thread is told there. A wait leaves the list once you mark it with POST /v1/waits/{wait_id}/seen, once it goes on or is turned off, or once the session waits on the same pull request again after it ended. `session_endings` lists the sessions cut off while they were doing work you had asked for (`asked_as` `requester`), or that an agent you administer was doing on its own or for a person who is no longer a member (`agent_admin`), or was doing so for an agent with no admin when you administer the workspace (`workspace_admin`), whose result nobody could confirm. `cause` says what cut it off: `closed` (a person ended the session; GET /v1/sessions/{id} names the work in `unconfirmed_work`), `wait_expired` (a request its turn waited on expired with no answer; the session is still open), `cut_off` (its turn was cut off midway; the session is still open, and goes on from its last save once you write in it) or `saves_failing` (nothing was cut off yet: the open session cannot be saved, and its unsaved work is given up if that goes on; `work_kinds` is empty). Only those Slack could not tell you of are listed, and one told to you as an admin only while you still are that admin. `ended_at` is when the session was first asked to end or the turn ended, and `session` is null for one you cannot see now: as an admin you then get the kinds of the work in `work_kinds`, which is empty otherwise, and `session_id` is null. `agent_name` is null for an agent you are not told of by name. One leaves the list once you mark it with POST /v1/session-endings/{id}/seen. Both fields are absent from a server older than them. The call changes nothing.",
     scope: "read",
     auth: "session",
     success: {
@@ -11083,7 +11141,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "What agents are watching, newest first",
     description:
-      "Two kinds of row in one list, told apart by `type`. A `follow_up` is a time an agent set to look at a Slack thread again, with the fields of GET /v1/agents/{id}/follow-ups except `withheld`. A `wait` is something the agent waits for (`target`): on GitHub, the checks of a commit (`target.commit_sha`) or, where that is null, of a pull request's newest commit, a review of a pull request, or its merge; or, with `target.kind` `slack_reply`, a member's reply in the Slack thread it was set in, where `repository`, `pull_request_number`, `commit_sha`, `branch` and `url` are null. When it happens, the server starts the next turn of the session it was set in. One set in a Slack thread by an agent called there has a null `session_id`: the agent goes on in that thread (`slack_thread`), with no session. On GitHub, `target.pull_request_number` is null where the commit has no pull request; on a wait armed before an update it can also be a push whose pull request was never opened, and `target.branch` names its branch then. A wait in `state` `held` stopped for its `held_reason`. It goes on once someone writes in the session or the thread (`same_failure`), once the agent has monthly budget again (`budget`), once the session limit is raised (`session_limit`), or once the session itself runs again after it was stopped or waited for a person's answer (`work_stopped`). One an emergency stop of the agent, the channel or the workspace holds (`emergency_stopped`) does not go on when the stop is lifted: it does once a person who may give the agent that work calls it in the thread, or writes in the session or resumes it, and it then reads how things stand once. Its `expires_at` runs on meanwhile; past it the wait ends as `expired`, still with that `held_reason`, and no one is told. For `same_failure`, `held_cause` is there when its turns were refused the model: `budget` (the agent's monthly budget), `session_limit`, `unknown_price`, `limits` (more than one of them) or `mixed` (some were refused and some failed). An `ended` one has its `end_reason`: `done` (the turn it started did not wait again), `expired`, `cancelled_by_person`, `cancelled_by_agent`, `push_cancelled` (the turn that asked for the push did not complete), `place_gone` (its session closed, or in a thread the post that asked was deleted or the agent left the channel), `channel_shared` (another organization shares the thread's channel now), `repository_gone` (the agent may no longer read the repository for the thread), `asker_gone` (the person who asked may no longer give the agent work), `needs_person` or `restarted` (a person started the session over; GET /v1/sessions/{id}/restarts lists it to be armed again). Take any other reason or cause as unknown. A wait that ended with `needs_person` told the person who asked that its thing happened: someone not known to be a member took part in the session, so the agent goes on only once a member writes. `connection_refused` is true on a `waiting` one whose thing happened while the model provider refuses the connection the session would call: it goes on by itself once the connection works again. Newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100); pass `next_cursor` back as `cursor`, null on the last page, and a cursor that does not decode answers 400. `state` is `open` (the default) or `ended`. With `agent_id`, the list is that agent's: the workspace's admins, the agent's admins and its managing team's members see what anyone asked for, and anyone else who may see the agent sees the follow-ups of the conversations they may view and the waits they asked for. Rows set in a direct message are listed only to its person, and rows set in a private channel only to its current members, whatever the caller's role. Any other row the caller may not see is left out the same way: it is not in the page, in the counts or behind a cursor. A channel's members are confirmed with Slack in the background, so a member's first read may leave its rows out and one a few seconds later list them. An agent the caller may not see answers 404. With `session_id`, whoever may read that session sees all of its rows, whoever asked for them and also when they may not see its agent: the waits armed in it, and the follow-ups of the Slack thread it is the newest session of. A session the caller may not read is refused as GET /v1/sessions/{id} refuses it. `agent_id` and `session_id` together answer 400. With neither, the list is what the caller asked for, whichever the agent; follow-ups of an agent or a conversation they may no longer see, and waits of a session they may no longer read, are left out. A wait's `agent_id` is null for an agent the caller is not told of. Cancel a follow-up with POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel and a wait with POST /v1/waits/{wait_id}/cancel. A wait ends at `expires_at` if nothing happens. Its `note` is what the agent wrote it does next, kept only while open. Its `events` are the last 50 things that came in for it, oldest first, and what became of each: `delivered` started the turn `turn_id` of the session (null where the agent went on in a thread), `dropped` woke no one for its `drop_reason`, and `received` is kept until the wait goes on. A `drop_reason` is `not_repository_writer` (a review by someone who may not write to the repository), `not_a_person` (a bot's review, or a reply by a guest or someone of another organization), `already_a_turn` (the reply started a turn of its own, and the wait ended with it), `superseded` (the agent set the same wait again before going on from it, or a reply came before a person had it go on after an emergency stop), `target_ended` or `expired` (the wait ended first), `asker_gone` (the person who asked lost their access), or `needs_person` (the person who asked was told instead); take any other value as unknown. An event carries `checks` (how many failed, and the names of the first 20), `review` (its author and its state as GitHub names it) or `merged` (false when the pull request was closed unmerged), by its `kind`, or `push_failure` when the push the wait was on did not go through. `open_count` and `ended_count` count the rows the caller sees in each state, whatever the page holds. Signed in; API keys are refused. It changes nothing.",
+      "Two kinds of row in one list, told apart by `type`. A `follow_up` is a time an agent set to look at a Slack thread again, with the fields of GET /v1/agents/{id}/follow-ups except `withheld`. A `wait` is something the agent waits for (`target`): on GitHub, the checks of a commit (`target.commit_sha`) or, where that is null, of a pull request's newest commit, a review of a pull request, or its merge; or, with `target.kind` `slack_reply`, a member's reply in the Slack thread it was set in, where `repository`, `pull_request_number`, `commit_sha`, `branch` and `url` are null. When it happens, the server starts the next turn of the session it was set in. One set in a Slack thread by an agent called there has a null `session_id`: the agent goes on in that thread (`slack_thread`), with no session. On GitHub, `target.pull_request_number` is null where the commit has no pull request; on a wait armed before an update it can also be a push whose pull request was never opened, and `target.branch` names its branch then. A wait in `state` `held` stopped for its `held_reason`. It goes on once someone writes in the session or the thread (`same_failure`), once the agent has monthly budget again (`budget`), once the session limit is raised (`session_limit`), or once the session itself runs again after it was stopped or waited for a person's answer (`work_stopped`). One an emergency stop of the agent, the channel or the workspace holds (`emergency_stopped`) does not go on when the stop is lifted: it does once a person who may give the agent that work calls it in the thread, or writes in the session or resumes it, and it then reads how things stand once. Its `expires_at` runs on meanwhile; past it the wait ends as `expired`, still with that `held_reason`, and no one is told. For `same_failure`, `held_cause` is there when its turns were refused the model: `budget` (the agent's monthly budget), `session_limit`, `unknown_price`, `limits` (more than one of them) or `mixed` (some were refused and some failed). An `ended` one has its `end_reason`: `done` (the turn it started did not wait again), `expired`, `cancelled_by_person`, `cancelled_by_agent`, `push_cancelled` (the turn that asked for the push did not complete), `place_gone` (its session closed, or in a thread the post that asked was deleted or the agent left the channel), `channel_shared` (another organization shares the thread's channel now), `repository_gone` (the agent may no longer read the repository for the thread), `asker_gone` (the person who asked may no longer use the agent or the session), `needs_person` or `restarted` (a person started the session over; GET /v1/sessions/{id}/restarts lists it to be armed again). Take any other reason or cause as unknown. A wait that ended with `needs_person` told the person who asked that its thing happened: someone not known to be a member took part in the session, so the agent goes on only once a member writes. `connection_refused` is true on a `waiting` one whose thing happened while the model provider refuses the connection the session would call: it goes on by itself once the connection works again. Newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100); pass `next_cursor` back as `cursor`, null on the last page, and a cursor that does not decode answers 400. `state` is `open` (the default) or `ended`. With `agent_id`, the list is that agent's: the workspace's admins, the agent's admins and its managing team's members see what anyone asked for, and anyone else who may see the agent sees the follow-ups of the conversations they may view and the waits they asked for. Rows set in a direct message are listed only to its person, and rows set in a private channel only to its current members, whatever the caller's role. Any other row the caller may not see is left out the same way: it is not in the page, in the counts or behind a cursor. A channel's members are confirmed with Slack in the background, so a member's first read may leave its rows out and one a few seconds later list them. An agent the caller may not see answers 404. With `session_id`, whoever may read that session sees all of its rows, whoever asked for them and also when they may not see its agent: the waits armed in it, and the follow-ups of the Slack thread it is the newest session of. A session the caller may not read is refused as GET /v1/sessions/{id} refuses it. `agent_id` and `session_id` together answer 400. With neither, the list is what the caller asked for, whichever the agent; follow-ups of an agent or a conversation they may no longer see, and waits of a session they may no longer read, are left out. A wait's `agent_id` is null for an agent the caller is not told of. Cancel a follow-up with POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel and a wait with POST /v1/waits/{wait_id}/cancel. A wait ends at `expires_at` if nothing happens. Its `note` is what the agent wrote it does next, kept only while open. Its `events` are the last 50 things that came in for it, oldest first, and what became of each: `delivered` started the turn `turn_id` of the session (null where the agent went on in a thread), `dropped` woke no one for its `drop_reason`, and `received` is kept until the wait goes on. A `drop_reason` is `not_repository_writer` (a review by someone who may not write to the repository), `not_a_person` (a bot's review, or a reply by a guest or someone of another organization), `already_a_turn` (the reply started a turn of its own, and the wait ended with it), `superseded` (the agent set the same wait again before going on from it, or a reply came before a person had it go on after an emergency stop), `target_ended` or `expired` (the wait ended first), `asker_gone` (the person who asked lost their access), or `needs_person` (the person who asked was told instead); take any other value as unknown. An event carries `checks` (how many failed, and the names of the first 20), `review` (its author and its state as GitHub names it) or `merged` (false when the pull request was closed unmerged), by its `kind`, or `push_failure` when the push the wait was on did not go through. `open_count` and `ended_count` count the rows the caller sees in each state, whatever the page holds. Signed in; API keys are refused. It changes nothing.",
     auth: "session",
     query: "ListWatchesQuery",
     success: {
@@ -11660,6 +11718,195 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errors: [401, 403, 404, 409, 503],
     errorCodes: { 409: ["MEMORY_REVISION_CURRENT"] },
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/memory/unplaced",
+    operationId: "listMemoryUnplacedFiles",
+    tag: "Agents",
+    summary: "The agent's memory files that no folder could be chosen for",
+    description:
+      "The files of the agent's memory from before it had folders that are in none of them, newest first, all in one answer (an agent had one folder of at most 200 files). No session reads them until someone who manages the agent moves them to a folder. `revision` is the file's current one, which moving and deleting name. `name` and `description` are those of the file's front matter, null for none. `movable` is false for a file that can only be read and deleted for now. A file the caller may not be told of is not in the list and is not counted. No body: read one file at a time with `GET /v1/agents/{id}/memory/unplaced/{document_id}`. Admins and the agent's admins; API keys are refused. It changes nothing.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "ListMemoryUnplacedFilesResponse",
+      description: "The files in no folder.",
+      example: {
+        files: [
+          {
+            document_id: "019a0000-0000-7000-8000-0000000000d1",
+            path: "notice-tone.md",
+            revision: 3,
+            name: "How notices are written",
+            description: "Short, never an apology first",
+            movable: true,
+          },
+        ],
+      },
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/memory/unplaced/{document_id}",
+    operationId: "getMemoryUnplacedFile",
+    tag: "Agents",
+    summary: "One memory file that is in no folder, with its body",
+    description:
+      "A file `GET /v1/agents/{id}/memory/unplaced` lists, with its `body` as it stands, front matter included. 404 when it is in a folder by now, is gone, or is not the caller's to see. Admins and the agent's admins; API keys are refused. It changes nothing.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "MemoryUnplacedFileResponse",
+      description: "The file and its body.",
+      example: {
+        document_id: "019a0000-0000-7000-8000-0000000000d1",
+        path: "notice-tone.md",
+        revision: 3,
+        name: "How notices are written",
+        description: "Short, never an apology first",
+        movable: true,
+        body: "---\nname: How notices are written\ndescription: Short, never an apology first\n---\n- One thing in each sentence\n",
+      },
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/memory/unplaced/preview",
+    operationId: "previewMemoryUnplacedFiles",
+    tag: "Agents",
+    summary: "Who would hear memory files, and which sessions have them",
+    description:
+      "What to know before moving or deleting the files of `document_ids`. `destinations` are the folders they can be moved to: `everyone`'s, used when the agent answers any member, and the managing `team`'s, used only when it answers those inside the agent; the team's is left out while no team manages the agent. `people_count` counts those who would hear the files there, and `people` names the first 20 of them. `running_sessions` counts the sessions running now that were handed one of the files: each knows it until it ends. An id that is not the caller's to see counts for nothing. Admins and the agent's admins; API keys are refused. It changes nothing.",
+    auth: "session",
+    idempotent: false,
+    body: "PreviewMemoryUnplacedFilesRequest",
+    requestExample: {
+      document_ids: ["019a0000-0000-7000-8000-0000000000d1"],
+    },
+    success: {
+      status: 200,
+      schema: "PreviewMemoryUnplacedFilesResponse",
+      description: "The folders, who hears them, and the running sessions.",
+      example: {
+        destinations: [
+          {
+            kind: "team",
+            team_id: "019a0000-0000-7000-8000-0000000000c1",
+            team_name: "Payments",
+            people_count: 1,
+            people: [
+              {
+                id: "019a0000-0000-7000-8000-0000000000a1",
+                name: "Dana Kim",
+              },
+            ],
+          },
+        ],
+        running_sessions: 0,
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/memory/unplaced/move",
+    operationId: "moveMemoryUnplacedFiles",
+    tag: "Agents",
+    summary: "Move memory files that are in no folder to one",
+    description:
+      "Puts files in the folder of `everyone` or of the managing `team`, which sessions that start from then on read there. Each file is judged on its own and answered in the order given: one that was moved has the `receipt_id` of its `move_memory_file` receipt, which `POST /v1/agents/{id}/memory/unplaced/move-back` takes; one that was left as it was says why in `refused`: `changed` (it has another current revision than the `revision` given), `not_found` (in a folder by now, gone, or not the caller's to see), `not_movable`, `name_taken` (the folder has a file of its path) or `no_room`. The file's text and revisions are not touched. A `team_id` that is not the team managing the agent now is 409 `REVISION_CONFLICT` with `details.reason_code` `team_changed`, and nothing is moved. Admins and the agent's admins; API keys are refused.",
+    auth: "session",
+    idempotent: false,
+    body: "MoveMemoryUnplacedFilesRequest",
+    requestExample: {
+      to: { kind: "team", team_id: "019a0000-0000-7000-8000-0000000000c1" },
+      files: [
+        { document_id: "019a0000-0000-7000-8000-0000000000d1", revision: 3 },
+      ],
+    },
+    success: {
+      status: 200,
+      schema: "MoveMemoryUnplacedFilesResponse",
+      description: "What became of each file.",
+      example: {
+        files: [
+          {
+            document_id: "019a0000-0000-7000-8000-0000000000d1",
+            receipt_id: "019a0000-0000-7000-8000-0000000000f1",
+            refused: null,
+          },
+        ],
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      REVISION_CONFLICT:
+        "Here another team manages the agent now (`details.reason_code: team_changed`).",
+    },
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/memory/unplaced/move-back",
+    operationId: "moveMemoryFilesBack",
+    tag: "Agents",
+    summary: "Take moved memory files out of the folder again",
+    description:
+      "Undoes moves by their `receipt_ids`: each file is in no folder again, and a `move_memory_file_back` receipt records it. A file written since it was moved, or moved again, stays where it is and is answered `changed`; one that is gone, or not the caller's to see, `not_found`. Answers already given are not taken back, and a session running now knows the file until it ends. Admins and the agent's admins; API keys are refused.",
+    auth: "session",
+    idempotent: false,
+    body: "MoveMemoryFilesBackRequest",
+    requestExample: {
+      receipt_ids: ["019a0000-0000-7000-8000-0000000000f1"],
+    },
+    success: {
+      status: 200,
+      schema: "MoveMemoryFilesBackResponse",
+      description: "What became of each move.",
+      example: {
+        files: [
+          {
+            receipt_id: "019a0000-0000-7000-8000-0000000000f1",
+            refused: null,
+          },
+        ],
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/memory/unplaced/delete",
+    operationId: "deleteMemoryUnplacedFiles",
+    tag: "Agents",
+    summary: "Delete memory files that are in no folder, for good",
+    description:
+      "Deletes the files with every revision; there is no way back. Each is answered in the order given: null in `refused` for one that is deleted, `changed` for one with another current revision than the `revision` given, `not_found` for one in a folder by now, gone, or not the caller's to see. A `purge_memory_file` receipt records each, with its id and a hash of its body, never its text or path. A session running now that was handed the file knows it until it ends, and what it makes of the file is not taken. The deletion is first recorded in the object store, so that it is made again when a database backup from before it is restored; when that record cannot be written, nothing is deleted and the answer is 503 `BACKEND_UNAVAILABLE` with `details.reason_code` `deletion_record_not_written`, or `deletion_record_unconfirmed` when it is not known whether the store has it. Admins and the agent's admins; API keys are refused.",
+    auth: "session",
+    idempotent: false,
+    body: "DeleteMemoryUnplacedFilesRequest",
+    requestExample: {
+      files: [
+        { document_id: "019a0000-0000-7000-8000-0000000000d1", revision: 3 },
+      ],
+    },
+    success: {
+      status: 200,
+      schema: "DeleteMemoryUnplacedFilesResponse",
+      description: "What became of each file.",
+      example: {
+        files: [
+          {
+            document_id: "019a0000-0000-7000-8000-0000000000d1",
+            refused: null,
+          },
+        ],
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
   },
   {
     method: "get",
@@ -12414,7 +12661,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Change some settings of one bound Slack channel",
     description:
-      "Changes only the settings the body names on the live binding of `channel_id` in the agent's Slack app install; every setting left out keeps what the server holds when it saves, so a change made from an old reading never puts back what someone else changed since. At least one of `mode`, `listen`, `report_mode`, `agent_account` and `home` is named (400 otherwise). Each means what it means in the PUT, and is allowed, refused and recorded the same way: the same people may send it, `home: true` moves the agent's home here, turning an emergency-stopped channel on needs a `reason`, and it writes the same receipts. `ceiling` cannot be changed here and is kept. A channel with no live binding answers 404: bind it with the PUT. The DM row is not changed here (`PUT /v1/agents/{id}/dm/settings`).",
+      "Changes only the settings the body names on the live binding of `channel_id` in the agent's Slack app install; every setting left out keeps what the server holds when it saves, so a change made from an old reading never puts back what someone else changed since. At least one of `mode`, `listen`, `report_mode`, `agent_account`, `shared_tools`, `shared_files` and `home` is named (400 otherwise). The first four and `home` mean what they mean in the PUT, and are allowed, refused and recorded the same way: the same people may send them, `home: true` moves the agent's home here, turning an emergency-stopped channel on needs a `reason`, and it writes the same receipts. `shared_tools` and `shared_files` are what the agent may do while another organization shares the channel: use connected tools (MCP servers, GitHub and API connections), and post the files it made. Turning one on answers 400 with `details.reason_code` `channel_not_shared` where no other organization shares the channel, `sharing_unknown` where Slack does not say who shares it, and `workspace_off` while the workspace does not allow it (POST /v1/workspaces/{id}/shared-channels). Both go back to false whenever an organization is invited to the channel or joins it, when Slack reports a change of the sharing without saying who shares it, and when the sharing ends. `ceiling` cannot be changed here and is kept. A channel with no live binding answers 404: bind it with the PUT. The DM row is not changed here (`PUT /v1/agents/{id}/dm/settings`).",
     auth: "session",
     body: "PatchSlackBindingRequest",
     success: { status: 200, schema: "PutSlackBindingResponse" },
@@ -16307,6 +16554,8 @@ function paramsSchemaFor(path: string): z.ZodObject {
     path === "/v1/agents/{id}/memory/revisions/{document_id}/{revision}/erase"
   )
     return eraseMemoryRevisionParamsSchema;
+  if (path === "/v1/agents/{id}/memory/unplaced/{document_id}")
+    return memoryUnplacedFileParamsSchema;
   if (path === "/v1/agents/{id}/dm/topics/{topic_id}") {
     return dmTopicParamsSchema;
   }

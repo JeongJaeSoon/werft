@@ -23,7 +23,11 @@ describe("styles.css", () => {
     expect(css).toMatch(
       /html \{\s*\/\*[^*]*\*\/\s*@variant md \{\s*scrollbar-gutter: stable;\s*\}/,
     );
-    expect(css.match(/scrollbar-gutter/g)).toHaveLength(1);
+    // Nor under a dialog, whose overlay would stop short of it.
+    expect(css).toMatch(
+      /html:has\(> body\[data-scroll-locked\]\) \{\s*scrollbar-gutter: auto;/,
+    );
+    expect(css.match(/scrollbar-gutter/g)).toHaveLength(2);
   });
 
   test("below 768 the focus scrolls clear of the phone's header and tab lines", () => {

@@ -42,10 +42,12 @@ export type RoutineWeekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
  * its instructions is a guest, or could not be told to be a member: none runs
  * until a member reads and saves them.
  *
- * Only a look-around routine's runs have the last five: `channel_shared`,
- * another organization shares its channel or is invited to;
- * `sharing_unconfirmed`, Slack would not say whether one does, asked again at
- * its next time; `unchanged`, no
+ * `channel_shared`, another organization shares its channel or is invited to,
+ * where no look-around runs, and no other routine while calling agents there
+ * is turned off; `sharing_unconfirmed`, Slack would not say whether one does,
+ * asked again at its next time.
+ *
+ * Only a look-around routine's runs have the last three: `unchanged`, no
  * place it watches changed since its last run that went through, so no run
  * opened; `source_unreadable`, a place it watches is no longer one the agent
  * may read; `awaited_input`, its run asked a person something, which a run

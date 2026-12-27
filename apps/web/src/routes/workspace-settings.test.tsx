@@ -244,17 +244,23 @@ describe("워크스페이스 설정", () => {
     ["어드민", adminMe],
     ["구성원", memberMe],
   ])(
-    "Slack 화면에서 %s에게 보이는 스위치는 채널 검색 하나다",
+    "Slack 화면에서 %s에게 보이는 스위치는 채널 검색 하나와 함께 쓰는 채널의 셋이다",
     async (_, who) => {
       renderAt("/settings/workspace/integrations/slack", {
         "GET /v1/auth/me": () => json(200, who()),
       });
       await screen.findByRole("region", { name: "Slack" });
+      const named = [
+        "들어가지 않은 공개 채널에서도 찾기",
+        "에이전트 부르기",
+        "연결한 도구 쓰기",
+        "파일 올리기",
+      ].map((name) => screen.getByRole("switch", { name }));
       expect(
         screen
           .getAllByRole("switch")
-          .map((toggle) => toggle.getAttribute("aria-label")),
-      ).toEqual(["들어가지 않은 공개 채널에서도 찾기"]);
+          .map((toggle) => named.findIndex((one) => one === toggle)),
+      ).toEqual([0, 1, 2, 3]);
       expect(screen.queryAllByText(/게스트/)).toHaveLength(0);
     },
   );
@@ -1519,7 +1525,12 @@ describe("워크스페이스 설정", () => {
     expect(screen.queryByText(START)).toBeNull();
     expect(
       screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent),
-    ).toEqual(["Slack 채널 읽기", "공개 채널 검색", "Slack"]);
+    ).toEqual([
+      "Slack 채널 읽기",
+      "공개 채널 검색",
+      "다른 조직과 함께 쓰는 채널",
+      "Slack",
+    ]);
     expect(
       api.calls.filter((c) => c.path.endsWith("/slack/config-token")),
     ).toHaveLength(0);

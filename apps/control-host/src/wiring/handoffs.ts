@@ -15,7 +15,6 @@ import {
   type SurfaceAppStore,
   sourceSetOf,
   storedSourceSet,
-  turnChannelSharingNow,
 } from "@werft-ai/platform";
 import { slackCarriedAuthors } from "./carried-authors.ts";
 import { agentSlackBotToken, createSlackBotApi } from "./chat-slack.ts";
@@ -64,13 +63,11 @@ type ConversationDeps = Parameters<typeof createConversationHandoffTools>[0];
 
 /** The same tools as a conversation's turn calls them. */
 export function wireConversationHandoffs({
-  sharing,
   slack,
   turns,
   ...deps
-}: Pick<ConversationDeps, "agents" | "channelReads"> & {
+}: Pick<ConversationDeps, "agents" | "channelReads" | "sharingOf"> & {
   turns: ReturnType<typeof createPostgresConversationReadToolStore>;
-  sharing: Parameters<typeof turnChannelSharingNow>[0]["sharing"];
   slack: Parameters<typeof slackApiOptions>[0] & {
     db: Database;
     appStore: SurfaceAppStore;
@@ -84,7 +81,6 @@ export function wireConversationHandoffs({
     turns,
     handing: createPostgresConversationHandingStore(db),
     handoffs: handoffStore(db, logger),
-    sharingOf: turnChannelSharingNow({ store: turns, sharing }),
     carriedAuthors: slackCarriedAuthors({
       db,
       slack: createSlackBotApi(slackApiOptions(slack)),

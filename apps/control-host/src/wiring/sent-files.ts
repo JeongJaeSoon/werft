@@ -13,7 +13,7 @@ import {
 import type { createCheckpointObjectStore } from "@werft-ai/storage";
 import {
   slackOutboxSharing,
-  slackThreadSharing,
+  slackThreadFiles,
   type wireChannelReadAudience,
   wireOutboxReadChecks,
 } from "./channel-reading.ts";
@@ -41,13 +41,12 @@ const TURNS_AT_ONCE = 3;
 const LEASE_MS = 10 * 60_000;
 
 /**
- * The files agents send to Slack: what the agent's tool picks them with, once
- * no other organization shares the thread's channel, and the worker gateway
- * has them checked by. None where the install keeps no objects, as a session's
- * files are not kept there.
+ * The files agents send to Slack: what the agent's tool picks them with, and
+ * what the worker gateway has them checked by. None where the install keeps no
+ * objects, as a session's files are not kept there.
  */
 export function wireSentFiles(
-  deps: Parameters<typeof slackThreadSharing>[0],
+  deps: Parameters<typeof slackThreadFiles>[0],
   outputs: Pick<SessionOutputSource, "readOutputs">,
   objects: SentFileObjects | undefined,
 ): {
@@ -56,15 +55,13 @@ export function wireSentFiles(
 } {
   if (objects === undefined) return { tool: {}, gateway: {} };
   const store = createPostgresSentFiles(deps.db);
-  const sharingOf = slackThreadSharing(deps);
+  const sharingOf = slackThreadFiles(deps);
   const pick: FileSender["pick"] = async (call, paths) => {
     const linkId = await store.linkOf(call);
-    if (linkId !== null) {
-      const sharing = await sharingOf(linkId);
-      if (sharing === "external") return "shared";
-      if (sharing === null) return "unconfirmed";
-    }
-    return store.pick(call, paths);
+    const sharing = linkId === null ? "internal" : await sharingOf(linkId);
+    const answer = await store.pick(call, paths);
+    if (answer !== "picked" || sharing === "internal") return answer;
+    return sharing === "external" ? "shared" : "unconfirmed";
   };
   return {
     tool: { fileSender: { availableTo: store.availableTo, pick } },

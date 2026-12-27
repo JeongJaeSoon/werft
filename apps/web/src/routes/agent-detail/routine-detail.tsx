@@ -120,6 +120,7 @@ const RUN_STATE_UNKNOWN: StateView = {
 const PAUSED_REASON = {
   person: "agent.routines.paused.person",
   managing_team_changed: "agent.routines.paused.managing_team_changed",
+  channel_shared: "agent.routines.paused.channel_shared",
   misses: "agent.routines.paused.misses",
   ignored: "agent.routines.paused.ignored",
 } as const satisfies Record<NonNullable<Routine["paused_reason"]>, MessageKey>;

@@ -404,6 +404,7 @@ export function createSlackCodeChannelPass(
     // It says what the session did, so who reads there is judged as for its
     // answers, whatever kind of channel the work came from.
     const may =
+      (await deps.sharingOf(row, "tools")) === "internal" &&
       (await deps.codeChannels.ofLink(row.linkId)) === "yes" &&
       (row.told === null || (await mayTell(row.told)) === "yes");
     if (!may) return store.retry(row.id, PULL_REQUEST_AGAIN_MS);

@@ -7,15 +7,13 @@ audience: "First-time installers"
 outcome: "An agent on a newly installed server answers a Slack mention"
 ---
 
-The current Linux worker image verifies Claude engine memory protection before sending model credentials. This protection does not require host Yama settings.
-
 ## What you will do [#무엇을-하게-되나]
 
-First-time installers install a new Werft server, configure the first admin, a model connection, an agent, and a Slack app in order, and receive the first reply to a Slack channel mention. This page covers only the overall sequence and what to prepare for each step; detailed commands and screens live on each linked page. Because you install from the release bundle or the published chart, no repository checkout is required.
+Install the server, set up the first admin, a model connection, an agent, and a Slack app in order, and get the first reply to a Slack mention. This page covers only the order and what to prepare; the commands and screens are on the linked pages. You install from the release bundle or the published chart, so no repository checkout is required.
 
 ## Before you begin [#준비물]
 
-The model key and Slack token are pasted into the console by hand, so decide who owns each step before starting.
+People issue the model key and Slack token and enter them in the console by hand, so decide who owns each step first.
 
 | What to prepare | Step | Who |
 | --- | --- | --- |
@@ -29,7 +27,7 @@ The model key and Slack token are pasted into the console by hand, so decide who
 | Public Slack channel where the agent answers | 7, 9 | Agent manager |
 | Werft account and Slack account for the person mentioning the agent | 8, 9 | Person who mentions |
 
-Slack event URLs are derived from `CONSOLE_ORIGIN`, so it must be an https address. If Slack events arrive at a different public address than the console, open that public entrance in step 2 and save its address after step 3.
+Slack event URLs are derived from `CONSOLE_ORIGIN`, so use an https address. To receive events at a different address than the console, open the public entrance in step 2 and save its address after step 3.
 
 ## Steps [#단계]
 
@@ -39,17 +37,17 @@ Choose the path that matches your environment in [Choose an install method](/run
 
 1. For a single server, finish [Prepare an XFS disk](/run-server/self-hosting/prepare-storage#1-xfs-디스크-준비-단일-서버) and [Prepare the checkpoint bucket](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비), then follow [Single-server install](/run-server/self-hosting/single-server).
 2. For Kubernetes, follow [Kubernetes install](/run-server/self-hosting/kubernetes). On a trial cluster with no production data, [Trial database and object store for the chart](/run-server/self-hosting/try-locally#3-chart-시험용-db와-object-store) sets up the database, bucket, and chart together.
-3. Set `CONSOLE_ORIGIN` during this step: in [step 2, secrets and settings document](/run-server/self-hosting/single-server#2-비밀과-설정-문서) for a single server, or in `api.extraEnv` under [step 3, per-install values](/run-server/self-hosting/kubernetes#3-설치별-values) for Kubernetes (`values-test.yaml` for a trial install). Install and sign-in still work without it, but the console cannot create Slack apps.
+3. Set `CONSOLE_ORIGIN` during this step: in [step 2, secrets and settings document](/run-server/self-hosting/single-server#2-비밀과-설정-문서) for a single server, or in `api.extraEnv` under [step 3, per-install values](/run-server/self-hosting/kubernetes#3-설치별-values) for Kubernetes (`values-test.yaml` for a trial install). Installing and signing in work without it, but the console cannot create Slack apps.
 
-Continue once `/readyz` returns `200` as shown in the install page's verification section.
+Continue once `/readyz` returns `200`.
 
 ### 2. Console entrance and Slack public entrance [#2-콘솔-입구와-slack-공개-입구]
 
-Open the two entrances separately by following [Configure user access paths](/run-server/self-hosting/access).
+Open the two entrances separately, following [Configure user access paths](/run-server/self-hosting/access).
 
 1. Expose the console only through an SSH tunnel or an entrance inside a VPN or IP allowlist.
-2. Expose only the two paths Slack calls on a public https entrance as described in [Public entrance: open only the Slack paths](/run-server/self-hosting/access#공개-입구-slack-경로만-열기). Keep them separate instead of publishing the entire api port, which risks exposing the worker-only `/internal` paths.
-3. If the public entrance's DNS name differs from `CONSOLE_ORIGIN`, save the address for Slack notifications as described in that section after creating the admin in step 3 and before step 5.
+2. Open only the two paths Slack calls on a public https entrance, as described in [Public entrance: open only the Slack paths](/run-server/self-hosting/access#공개-입구-slack-경로만-열기). Publishing the entire api port risks exposing the worker-only `/internal` paths.
+3. If the public entrance's DNS name differs from `CONSOLE_ORIGIN`, save the address for Slack notifications as that section describes, after creating the admin in step 3 and before step 5.
 
 ### 3. First admin [#3-첫-admin]
 
@@ -63,16 +61,16 @@ Follow [Console connections and model lists](/run-server/self-hosting/model-conn
 
 ### 5. Slack app creation token [#5-slack-앱-생성-토큰]
 
-The console needs a workspace App Configuration Token to create an agent's Slack app. As an admin, open **Settings > Connections & tools > App integrations > Slack**, choose **Register token** under **Token that makes Slack apps**, and complete these steps:
+The console needs a workspace App Configuration Token to create an agent's Slack app. As an admin, open **Settings > Connections & tools > App integrations > Slack** and choose **Register token** under **Token that makes Slack apps**.
 
 1. Open `api.slack.com/apps` and choose **Generate Token** for this Slack workspace under App Configuration Tokens.
 2. Paste the Refresh Token starting with `xoxe-1-` (not the Access Token) and choose **Register**.
 
-The server immediately exchanges it with Slack for a fresh token, so the pasted value cannot be reused. The Slack user who generated the token becomes a collaborator on apps created by the console. Continue once **Token verified** appears.
+The server immediately exchanges it with Slack for a new token, so the pasted value cannot be reused. The Slack user who issued the token becomes a collaborator on the apps the console creates. Continue once **Token verified** appears.
 
 ### 6. Create an agent [#6-에이전트-만들기]
 
-A fresh installation has no teams, and every agent requires a managing team, so create a team first. See [Create an agent](/agents/create) for an agent's saved settings and current settings.
+Every agent needs a managing team and a fresh installation has none, so create a team first. See [Create an agent](/agents/create) for how saved settings differ from current settings.
 
 1. Open **Members > Teams** and choose **Create team** (if no team exists yet, the **Go to teams** button on the new agent screen opens the same page).
 2. Open **Agents**, choose **New agent**, and set a name and managing team.
@@ -87,11 +85,11 @@ In the **Connect channel** step or the agent detail's **Slack** tab, follow step
 1. Choose **Create and install Slack app** and approve the install on Slack's consent screen.
 2. Back in Werft, pick a public channel under **Choose a home channel**.
 
-Use a public channel for the first check because the server joins the bot automatically. A private channel requires inviting the bot in Slack with `/invite @<agent slug>` and having an agent manager approve the channel, and cannot be set as the home channel before approval. Continue once the **Slack** card badge shows **Connected** and **Event Request URL** under **Addresses for a Slack app** is verified.
+Use a public channel for the first check, because the server adds the bot to it automatically. A private channel works only after you invite the bot in Slack with `/invite @<agent slug>` and an agent manager approves the channel; until then it cannot be the home channel. Continue once the **Slack** card badge shows **Connected** and **Event Request URL** under **Addresses for a Slack app** is verified.
 
 ### 8. Link a Slack account [#8-slack-계정-연결]
 
-An agent answers mentions only from Slack users linked to a Werft account. Unlinked users receive a prompt and link to connect their account instead of a reply.
+An agent answers mentions only from Slack users linked to a Werft account. Anyone else gets a notice and a link to connect their account instead of a reply.
 
 1. Sign in to the console as the person who will mention the agent, open **Connected accounts** from the user menu, choose **Connect Slack account**, and approve in Slack.
 2. Use the admin account for the first check. For other teammates, invite them under [Members](/members) first and add them to the agent's managing team.
@@ -100,23 +98,23 @@ Continue once the Slack row under **Connected accounts** shows **Connected**. Se
 
 ### 9. Mention the agent in Slack [#9-slack에서-멘션]
 
-Post a message containing `@<agent slug>` in the home channel. The agent replies in a thread on that message, and follow-up replies in the same thread continue the session without another mention. To let the agent answer mentions from another bot, add that bot to the allowed bot list as described under "Mentions from another bot" in [Slack](/integrations/slack).
+Post a message containing `@<agent slug>` in the home channel. The agent replies in that message's thread, and later replies in the thread continue the same session without another mention. To let the agent answer another bot, add that bot to the list as described under "Mentions from another bot" in [Slack](/integrations/slack).
 
 ## Verify [#확인]
 
-Your first install is complete when the agent posts a reply in the mention's thread. The same conversation appears in the web console's session view with a **View in Slack** link ("Link to the original Slack message" in [Slack](/integrations/slack)). Because `/readyz` returning `200` does not test model calls, this reply also confirms that model calls work with the key from step 4.
+Your first install is done when the agent replies in the mention's thread. `/readyz` returning `200` does not test model calls, so this reply is what confirms that they work with the key from step 4. The same conversation also appears in the web console's session view with a **View in Slack** link ("Link to the original Slack message" in [Slack](/integrations/slack)).
 
 ## Troubleshooting [#자주-막히는-곳]
 
-- **Create and install Slack app is disabled**: Read the reason shown below the button. Return to step 5 if the token is missing or needs re-registration, or set `CONSOLE_ORIGIN` in step 1 if the console address is unknown.
-- **Event Request URL stays pending or fails registration**: Slack cannot reach the public entrance. Fix the public entrance from step 2, then choose **Recheck** in the **Slack** tab.
-- **No reply after mentioning the agent**: Check in the **Slack** tab's channel table that the channel is connected and **Enabled** is on; for a private channel, verify the bot was invited and approved by an agent manager. The **Slack action needed** link on the agents list shows remaining items.
-- **Reply asks to connect an account instead**: The mentioning user's Slack account is not linked to Werft. Complete step 8.
-- **Error saying no usable key exists for the model connection**: Add a valid key to the model connection from step 4.
+- **Create and install Slack app is disabled**: Read the reason below the button. Return to step 5 if the token is missing or must be registered again, or set `CONSOLE_ORIGIN` from step 1 if the console address is unknown.
+- **Event Request URL stays pending or fails registration**: Slack could not reach the public entrance. Fix the entrance from step 2, then choose **Recheck** in the **Slack** tab.
+- **No reply after mentioning the agent**: In the **Slack** tab's channel table, check the connection state and the **Enabled** switch. For a private channel, also check the bot invitation and the agent manager's approval. The **Slack action needed** link on the agents list collects what is left to do.
+- **Reply asks to connect an account instead**: The mentioning user's Slack account is not linked to Werft. Do step 8.
+- **Error saying no usable key exists for the model connection**: Add a usable key to the model connection from step 4.
 
 ## Roll back [#되돌리기]
 
-To undo only the Slack setup, disconnect or delete the app under **Danger zone** in the agent's **Slack** tab ([Connect Slack in the console](/integrations/slack)). To stop or remove the server, follow [Stop, restart, and remove Compose](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거) for a single server or [Stop and remove Kubernetes](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거) for Kubernetes.
+To undo only the Slack setup, disconnect or delete the app under **Danger zone** in the agent's **Slack** tab ([Connect Slack in the console](/integrations/slack)). To stop or remove the server, follow [Stop, restart, and remove Compose](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거) or [Stop and remove Kubernetes](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거).
 
 ## Next steps [#다음에-읽을-곳]
 

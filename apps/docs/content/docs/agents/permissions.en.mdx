@@ -206,7 +206,7 @@ The agent's settings go over as they are. Connections, API keys and separately a
 | API keys | Revoked. Only the ones you pick stay | Cannot see them | Sees the keys that are left and revokes them |
 | Routines | Go over, paused | Their creator can pause and delete their own, not turn them on | Checks what each does and where it reports, then turns it on |
 | Waiting approvals, questions and address requests | Cancelled, and whoever asked is told | Is told | Cannot see them |
-| The agent's memory | Goes over | Hears it in answers, cannot see the files | Sees and edits it |
+| The agent's memory | Everyone's memory goes over and the former team's is locked. People's and channels' memory stays | Hears everyone's memory in answers, cannot see the files | Sees and edits everyone's memory. Its own team memory starts anew |
 | Past sessions shared with the responsible team | Stay with the team of that time | Sees them as before | Cannot see them |
 | "Only me" sessions, sessions shared with chosen people or teams | Stay | As chosen | As chosen |
 | Direct messages | Stay | Only the person in them | Cannot see them |
@@ -344,8 +344,11 @@ Depending on the place, a workspace MCP server is called with the workspace's co
 
 | Place | Reason (`reason`) |
 | --- | --- |
-| Slack channel shared with another organization or with a pending invitation to one, or turn requested by a Slack guest | `mcp_place_external` |
-| Place where Slack has not yet confirmed external sharing or the requester | `mcp_place_unconfirmed` |
+| [Channel shared with another organization](/integrations/slack#shared-channels), with **Use connected tools** off in workspace settings | `shared_tools_workspace_off` |
+| Channel shared with another organization, with **Use connected tools** off in the channel's settings | `shared_tools_channel_off` |
+| Channel where Slack has not confirmed within five minutes whether another organization shares it, or who does | `shared_tools_unconfirmed` |
+| Turn requested by a Slack guest or a person of another organization | `mcp_place_external` |
+| Turn whose requester Slack has not yet confirmed | `mcp_place_unconfirmed` |
 | Work a guest or an unconfirmed person took part in, until the run doing that work ends | `attempt_outside_requester` |
 | Turn the agent carried on by itself, with no member writing, in work a guest or an unconfirmed person took part in | `session_outside_requester` |
 | Tool call before the first turn starts (connecting and listing tools still work) | `attempt_no_turn` |
@@ -356,7 +359,9 @@ Whoever asked, whoever answered the agent's question, and whoever wrote a messag
 - Messages from the agent and from bots of the same workspace do not count. A message from another organization's bot counts as one from that organization's people. When Slack does not say whose bot it is, it is taken as the workspace's own only in a channel no other organization shares.
 - Messages read by an older release that did not keep writers do not count.
 
-The tools of the built-in `github` server are refused for the same reasons (`forbidden`, `details.reason_code`). `list_repositories` and `attach_repository`, which list and attach an allowed repository, and clone, fetch and LFS work as usual.
+The tools of the built-in `github` server are refused for the same reasons (`forbidden`, `details.reason_code`). `list_repositories` and `attach_repository`, which list and attach an allowed repository, and clone, fetch and LFS are refused only for the reasons that start with `shared_tools_`. A session that already has a repository cannot fetch or push it either once the channel's tools are off. Only while an idle session's working folder is being restored, before its next turn starts, are the repositories the session already had fetched again, and even then not one the agent can no longer use.
+
+In a channel shared with another organization that has tools on, only the workspace's connection is used, never the agent's account or your own.
 
 When someone these refusals do not apply to asks next, a new worker takes that turn and starts without them. Background work the earlier turn left ends, and the conversation says so in one line. If the working folder cannot be saved, the worker stays and keeps refusing until the next turn.
 

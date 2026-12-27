@@ -68,6 +68,7 @@ import { IntegrationSections, sectionTarget } from "./integration-sections.tsx";
 import { IntegrationsLayout } from "./integrations.tsx";
 import { ChannelReading, ChannelSearch } from "./workspace-channel-reading.tsx";
 import { type OnOutcome, SECTIONS } from "./workspace-settings.tsx";
+import { SharedChannels } from "./workspace-shared-channels.tsx";
 import {
   agentSlackApps,
   SlackApps,
@@ -141,11 +142,16 @@ function WorkspaceSlackScreen() {
     unready && apps.status === "success" && apps.data.items.length === 0;
   const start = tokenOnly && token.data?.state === "unset";
   const ready = !tokenOnly && !deciding;
-  const settingKeys = ["slack-reading", "slack-search"] as const;
+  const settingKeys = [
+    "slack-reading",
+    "slack-search",
+    "slack-shared",
+  ] as const;
   const settings = (
     <>
       <ChannelReading onOutcome={setOutcome} />
       <ChannelSearch onOutcome={setOutcome} />
+      <SharedChannels onOutcome={setOutcome} />
     </>
   );
   return (

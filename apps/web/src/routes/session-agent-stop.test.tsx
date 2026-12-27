@@ -213,6 +213,33 @@ describe("세션 화면의 긴급 정지 띠", () => {
     }
   });
 
+  test("다시 켠 뒤에도 보기만 할 수 있는 사람에게는 [다시 시작]이 까닭과 함께 꺼진다", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      routes(
+        agentServer().routes,
+        session({
+          agent_emergency_stop: STOPPED,
+          controllable: true,
+          view_only: true,
+        }),
+      ),
+    );
+    const band = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>(
+        "[data-status=agent-on-again]",
+      );
+      if (!found) throw new Error("no band yet");
+      return found;
+    });
+    const resume = within(band).getByRole("button", { name: "다시 시작" });
+    expect(resume.hasAttribute("disabled")).toBe(true);
+    expect(
+      document.getElementById(resume.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toContain("보기만 할 수 있습니다. 새 세션을 시작하세요.");
+  });
+
   test("the emergency stop band holds a disabled restart and its long note sits under the composer", async () => {
     renderAt(
       `/sessions/${SESSION_ID}`,

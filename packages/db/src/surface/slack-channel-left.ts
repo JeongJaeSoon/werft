@@ -89,3 +89,22 @@ export const channelReadByMembersNow = (
           ON k.installation_id = mc.installation_id
           AND k.slack_user_id = m.id
         WHERE k.kind IS DISTINCT FROM 'member')))`;
+
+/**
+ * True when someone in the channel is known to be a guest or of another
+ * organization, on the list and kinds `channelReadByMembersNow` goes by.
+ */
+export const channelHasOutsiderNow = (
+  installationId: SQL,
+  channelId: SQL,
+) => sql<boolean>`EXISTS (
+  SELECT 1 FROM slack_channel_member_cache mc
+  JOIN slack_people_reads pr ON pr.installation_id = mc.installation_id
+  JOIN slack_people_kinds k ON k.installation_id = mc.installation_id
+    AND k.slack_user_id = ANY(mc.member_ids) AND k.kind <> 'member'
+  WHERE mc.installation_id = ${installationId}
+    AND mc.channel_id = ${channelId}
+    AND mc.fetched_at > statement_timestamp()
+      - make_interval(secs => ${SLACK_MEMBER_CACHE_TTL_MS / 1000})
+    AND pr.read_at > statement_timestamp()
+      - make_interval(secs => ${SLACK_PEOPLE_KINDS_MAX_AGE_MS / 1000}))`;
