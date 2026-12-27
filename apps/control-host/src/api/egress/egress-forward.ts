@@ -182,7 +182,7 @@ export function createEgressForwardHandler(deps: {
       return Response.json(answer);
     } catch (error) {
       deps.logger.warn("Egress trace ID bind not answered", {
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
       return unavailable("The token could not be bound");
     } finally {
@@ -213,7 +213,7 @@ export function createEgressForwardHandler(deps: {
       return Response.json(answer);
     } catch (error) {
       deps.logger.warn("Egress identity question not answered", {
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
       return unavailable("The token's attempt could not be read");
     } finally {
@@ -253,7 +253,7 @@ export function createEgressForwardHandler(deps: {
       deps.logger.warn("Forward mark not written", {
         host,
         port,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
       return unavailable("The turn could not be marked");
     } finally {
@@ -354,7 +354,7 @@ export function createEgressForwardHandler(deps: {
       deps.logger.warn("Forward question not answered", {
         host,
         port,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
       return unavailable("The allowed addresses could not be read");
     } finally {
@@ -402,7 +402,7 @@ export function routeEgressReports(
     recordDenial: record,
     recordFailed: (error) =>
       logger.warn("Egress denial not recorded", {
-        error: error instanceof Error ? error.message : String(error),
+        error,
       }),
   });
   const forward = createEgressForwardHandler({ service, logger, token });

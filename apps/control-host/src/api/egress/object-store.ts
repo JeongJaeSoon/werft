@@ -18,6 +18,11 @@ export async function authorizeObjectStore(
       503,
       "BACKEND_UNAVAILABLE",
       "This API has no object store to sign for",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      "object_store_unset",
     );
   }
   const signed = await deps.objectStore.sign(request.request, access.scope);
@@ -69,7 +74,6 @@ async function objectStoreMark(
     throw unanswerable(
       "The object store's address is not judged yet, so the object store is not reached; try again",
       OBJECT_STORE_UNJUDGED,
-      true,
     );
   }
   if (
@@ -87,7 +91,6 @@ async function objectStoreMark(
     throw unanswerable(
       "The installation's own addresses could not be told, so the object store is not reached; try again",
       reason,
-      true,
     );
   }
   return {

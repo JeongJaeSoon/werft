@@ -16,10 +16,7 @@ import {
   requirePermitted,
   SessionServiceError,
 } from "../access-control/index.ts";
-import {
-  installationHostsRetry,
-  installationHostsUnknown,
-} from "../extensions/index.ts";
+import { installationHostsRefusal } from "../extensions/index.ts";
 import { egressEntryRulesOf } from "./egress-entry-rules.ts";
 
 export { egressHostsOpening } from "@werft-ai/system";
@@ -66,11 +63,11 @@ export type EgressDestinationServiceDeps = {
   /** A name's addresses as it answers now. */
   resolve: (host: string) => Promise<string[]>;
   /**
-   * The trace collector's host as a host key, null with tracing off.
-   * Workers send spans through the ingest listener; a direct route would
-   * hand a compromised worker the collector, on any port.
+   * The host the server's monitoring data goes to as a host key, null while
+   * it goes nowhere. Workers send spans through the ingest listener; a
+   * direct route would hand a compromised worker the collector, on any port.
    */
-  collectorHost?: string | null;
+  collectorHost?: () => Promise<string | null>;
   newId?: () => string;
 };
 
@@ -149,7 +146,8 @@ export async function egressAddressRefusal(
   }
   const host = egressHostOf(text);
   if (host === null) return { refused: "host_invalid" };
-  if (host === rules.collectorHost) return { refused: "trace_collector_host" };
+  if (host === (await rules.collectorHost?.()))
+    return { refused: "trace_collector_host" };
   if (
     redirectHostOverlaps(await rules.redirectHosts(), [{ host, port }]).length >
     0
@@ -352,6 +350,7 @@ export function createEgressDestinationService(
           "The address's name did not resolve; nothing was saved",
           undefined,
           { reason_code: "unreachable" },
+          "address_unresolved",
         );
       }
       if (verdict.problem === "address_not_allowed") {
@@ -360,16 +359,10 @@ export function createEgressDestinationService(
           "No allowed address may resolve to a metadata, loopback, link-local or unspecified address, or to one of this installation's own; nothing was saved",
         );
       }
-      const unknown = installationHostsUnknown(
-        verdict.cause,
-        verdict.problem === "installation_hosts_pending",
-      );
-      const retry = installationHostsRetry(verdict.cause);
-      throw new SessionServiceError(
-        "BACKEND_UNAVAILABLE",
-        `${unknown.charAt(0).toUpperCase()}${unknown.slice(1)}; nothing was saved${retry === undefined ? "" : ", try again"}`,
-        retry,
-        { reason_code: verdict.problem },
+      throw installationHostsRefusal(
+        { ...verdict, problem: verdict.problem },
+        (unknown) =>
+          `${unknown.charAt(0).toUpperCase()}${unknown.slice(1)}; nothing was saved`,
       );
     }
     if (verdict.network === "private" && !acknowledged) {

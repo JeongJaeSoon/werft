@@ -140,7 +140,7 @@ export async function reensure(
           summary.reconcileFailed.push(ref);
           logger.error("Reconciling execution failed; row left as is", {
             ...fieldsOf(ref),
-            error: messageOf(error),
+            error,
             session_id: execution.sessionId,
           });
         }
@@ -182,7 +182,7 @@ async function rebuild(
     summary.failedLaunches.push(ref);
     logger.error("Re-creating execution resource failed", {
       ...fieldsOf(ref),
-      error: messageOf(error),
+      error,
       session_id: execution.sessionId,
     });
     if (countsAsLaunchFailure(error)) {
@@ -790,7 +790,7 @@ async function startOf(
     // the backoff this failure starts allows.
     logger.error("Launching execution failed; intent kept for retry", {
       ...fieldsOf(ref),
-      error: messageOf(error),
+      error,
       session_id: sessionId,
     });
     if (countsAsLaunchFailure(error)) {
@@ -861,7 +861,7 @@ export async function fillSlots(ctx: PassContext): Promise<number> {
     if ("unresolved" in available) {
       summary.imageUnresolved = true;
       logger.error("Worker image could not be pinned; nothing admitted", {
-        error: messageOf(available.error),
+        error: available.error,
         image: available.unresolved,
       });
       return null;

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { ProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
+import { unawaited } from "./unawaited.ts";
 
 /** Where an exchange went, and whose attempt it was. */
 export type AccessKey = {
@@ -203,8 +204,11 @@ export function startAccessReports(options: {
       skip -= 1;
       return;
     }
-    sending ??= drain().finally(() => {
-      sending = null;
+    unawaited(options.logger, "access counts", () => {
+      sending ??= drain().finally(() => {
+        sending = null;
+      });
+      return sending;
     });
   }, options.intervalMs ?? INTERVAL_MS);
   timer.unref();

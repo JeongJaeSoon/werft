@@ -3,6 +3,7 @@ import { type BoundaryStopAsk, isOwnStop } from "./boundary-stop.ts";
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
 import type { WorkerTimeouts } from "./config.ts";
 import type { EngineExitWatch } from "./engine-processes.ts";
+import { messageOf } from "./message-of.ts";
 
 /**
  * How long an interrupted turn's capture gets once the engine has stopped.
@@ -85,7 +86,7 @@ async function uncoveredNow(
   try {
     return await stopBlocked(host);
   } catch (error) {
-    return `The workspace could not be judged: ${error instanceof Error ? error.message : String(error)}`;
+    return `The workspace could not be judged: ${messageOf(error)}`;
   }
 }
 

@@ -158,8 +158,11 @@ describe("the proxy's ask for a leaf certificate", () => {
       const text = await response.text();
       expect(text).not.toContain(why);
       expect(
-        records.find((record) => record.message === "Leaf not signed")?.fields,
-      ).toEqual({ host: "api.example.com", error: why });
+        records.find((record) => record.message === "Leaf not signed"),
+      ).toMatchObject({
+        error: { message: why },
+        fields: { host: "api.example.com" },
+      });
     }
   });
 });

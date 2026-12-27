@@ -1,10 +1,9 @@
 import type { SlackChannelSharing } from "@werft-ai/contracts";
-import {
-  type ChannelReadAudience,
-  type ChannelReadGate,
-  messageOf,
-  type SurfaceOutboxClaim,
-  type SurfaceToldPlace,
+import type {
+  ChannelReadAudience,
+  ChannelReadGate,
+  SurfaceOutboxClaim,
+  SurfaceToldPlace,
 } from "@werft-ai/platform";
 import type { SlackChannelMembers } from "./slack-channel-members.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
@@ -110,7 +109,7 @@ export const createSlackMayTell =
       );
     } catch (error) {
       deps.logger.warn("Not judged whether a session may speak in Slack", {
-        error: messageOf(error),
+        error,
       });
       return "unknown";
     }

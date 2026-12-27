@@ -6,7 +6,7 @@ import {
   type SecurityLevel,
   type WorkerRuntime,
 } from "@werft-ai/contracts";
-import { AppError } from "@werft-ai/runtime-core";
+import { CodedError } from "@werft-ai/runtime-core";
 import {
   MAX_PROVIDER_RETRIES,
   MAX_TURN_SECONDS_CEILING,
@@ -543,12 +543,12 @@ export class LaunchSpecMismatchError extends Error {
  * Nothing is built: a launch is never run in a weaker fence than it asked
  * for. It fails as any launch that cannot be built does.
  */
-export class HighestRuntimeUnavailableError extends AppError {
+export class HighestRuntimeUnavailableError extends CodedError {
   readonly reason = "highest_unavailable" as const;
 
   constructor(ref: ExecutionRef) {
     super(
-      "unavailable",
+      "RUNTIME_UNAVAILABLE",
       `Execution ${ref.executionId} generation ${ref.generation} asks for the highest runtime and this installation has none (highest_unavailable)`,
     );
   }
