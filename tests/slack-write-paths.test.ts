@@ -72,7 +72,8 @@ test("each writer of outbox rows past the store is one of these", () => {
     [`${db}/action-notices.ts`]: 2,
     [`${db}/address-requests-cancelled-notices.ts`]: 1,
     [`${db}/approval-wait-notices.ts`]: 2,
-    [`${db}/channel-stop.ts`]: 2,
+    [`${db}/channel-stop.ts`]: 4,
+    [`${db}/code-channel-stops.ts`]: 1,
     // The last edit of a progress post its work left, and a code channel's
     // last answer again for the thread it came from.
     [`${db}/code-channels.ts`]: 2,
@@ -96,6 +97,8 @@ test("each writer of outbox rows past the store is one of these", () => {
     [`${db}/slack-thread-conversation.ts`]: 1,
     [`${db}/surface-binding-listen.ts`]: 1,
     [`${db}/surface-guest-pause.ts`]: 2,
+    // Told already, for a stop met it first: never sent.
+    [`${db}/silent-attached-turns.ts`]: 1,
     // What a personal session posts to the thread it is attached to, and why
     // one was held back, to its requester alone.
     [`${db}/thread-posts.ts`]: 2,

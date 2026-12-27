@@ -116,6 +116,7 @@ import type { SessionThreadNotices } from "./sessions/thread-notices.ts";
 import { unsavedAtPoll } from "./sessions/unsaved-leave.ts";
 import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { createPostgresSlackOutboxStore } from "./surface/slack-outbox.ts";
+import { createPostgresSurfaceBindingStore } from "./surface/surface-bindings.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import {
   fixtureTeam,
@@ -1861,6 +1862,102 @@ describe("a turn its worker ended on a request that expired", () => {
       { cause: "wait_expired", session: { title: "Fix the build" } },
     ]);
   });
+
+  test.each<
+    [
+      string,
+      (s: Working) => Promise<unknown>,
+      (s: Working) => Promise<unknown>,
+      unknown,
+    ]
+  >([
+    [
+      "a request that expired",
+      (s) => expire(s),
+      async (s) =>
+        (
+          await db
+            .select({ payload: events.payload })
+            .from(events)
+            .where(
+              and(
+                eq(events.sessionId, s.sessionId),
+                sql`${events.payload}->>'subtype' = 'input_wait'`,
+              ),
+            )
+        ).map(({ payload }) => (payload as { stage: string }).stage),
+      ["ended"],
+    ],
+    [
+      "work an ended session left unconfirmed",
+      async (s) => {
+        await end(s, "terminate");
+        await pass();
+      },
+      async (s) =>
+        (await unconfirmedWorkOf(db, s.sessionId)).map(({ kind }) => kind),
+      ["tool"],
+    ],
+  ])(
+    "[보안] the direct message of %s goes neither under an emergency stop of the session's channel nor after it; the session and the inbox say it",
+    async (_, happen, inSession, says) => {
+      const w = await world();
+      await linkSlack(w, w.requester);
+      const s = await working(w);
+      await inPrivateChannel(s, []);
+      await inThread(s);
+      await calling(s);
+      await happen(s);
+      const dms = () =>
+        db
+          .select({
+            id: slackOutbox.id,
+            to: slackOutbox.channelId,
+            status: slackOutbox.status,
+            code: slackOutbox.errorCode,
+          })
+          .from(slackOutbox)
+          .where(
+            and(
+              eq(slackOutbox.agentId, w.agentId),
+              eq(slackOutbox.kind, "approval_dm"),
+            ),
+          );
+      const to = slackIdOf(w.requester);
+      expect(await dms()).toMatchObject([{ to, status: "pending" }]);
+
+      const [bound] = await db
+        .select({ id: surfaceBindings.id })
+        .from(surfaceBindings)
+        .where(eq(surfaceBindings.agentId, w.agentId));
+      const channel = {
+        principal: await person(db, w.workspaceId, "admin"),
+        workspaceId: w.workspaceId,
+        agentId: w.agentId,
+        bindingId: String(bound?.id),
+        reason: "a drill",
+      };
+      const channels = createPostgresSurfaceBindingStore(db);
+      const goes = async () => {
+        const [dm] = await dms();
+        const claimed = await createPostgresSlackOutboxStore(db).claim({
+          limit: 100,
+          leaseMs: 60_000,
+        });
+        return claimed.some(({ id }) => id === dm?.id);
+      };
+      const ended = [{ to, status: "failed", code: "emergency_stopped" }];
+      expect((await channels.emergencyStop(channel)).outcome).toBe("stopped");
+      expect(await goes()).toBe(false);
+      expect(await dms()).toMatchObject(ended);
+      expect((await channels.endEmergencyStop(channel)).outcome).toBe("ended");
+      expect(await goes()).toBe(false);
+      expect(await dms()).toMatchObject(ended);
+
+      expect(await inbox(w, w.requester)).toHaveLength(1);
+      expect(await inSession(s)).toEqual(says);
+    },
+  );
 
   test("a line in the thread its person is in tells them, and is in the inbox instead when Slack did not take it", async () => {
     const w = await world();

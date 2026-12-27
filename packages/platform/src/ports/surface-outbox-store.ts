@@ -309,6 +309,54 @@ export function surfaceOutboxKindsSentBy<S extends SurfaceOutboxSend>(
 }
 
 /**
+ * What an emergency stop over a row makes of it, by kind. `ends`: it does not
+ * go, then or once the stop is over. `edits`: the same while Slack holds no
+ * post of its message; an edit of one it holds goes, and puts up no post in
+ * its place. `goes`: the stop's own line. A line of Werft's own (`look`
+ * `notice`) of an `ends` kind can be let through one by one (`under_stop`);
+ * the agent's words never are. A new kind has to say which.
+ */
+export const SURFACE_OUTBOX_UNDER_STOP = {
+  instruction: "ends",
+  reply: "ends",
+  notice: "ends",
+  failure_notice: "ends",
+  input_notice: "ends",
+  welcome: "ends",
+  action_notice: "ends",
+  model_notice: "ends",
+  input_mirror: "ends",
+  channel_notice: "ends",
+  progress: "edits",
+  reaction: "ends",
+  conversation_reply: "ends",
+  emergency_stop_notice: "goes",
+  approval_dm: "ends",
+  task_proposal: "ends",
+  routine_notice: "ends",
+  routine_proposal: "ends",
+  channel_introduction: "ends",
+  publish_notice: "ends",
+  channel_scope_notice: "ends",
+  agent_admin_dm: "ends",
+  listen_change: "ends",
+  publish_dm: "ends",
+  look_around_post: "ends",
+  look_around_proposal: "ends",
+  budget_notice: "ends",
+  finish_dm: "ends",
+  thread_post: "ends",
+  handoff_line: "edits",
+  file_post: "ends",
+} as const satisfies SurfaceOutboxUnderStopTable;
+
+/** Every kind's word; a kind without one does not compile. */
+export type SurfaceOutboxUnderStopTable = Record<
+  SurfaceOutboxKind,
+  "ends" | "edits" | "goes"
+>;
+
+/**
  * The sends a reaction gets, its lease running out included: asking again
  * is safe (Slack answers `already_reacted` to one it holds).
  */
@@ -369,6 +417,14 @@ export type SurfaceOutboxBody = {
   blocks?: unknown[];
   /** A line of Werft's own in a kind that is otherwise the agent's words. */
   look?: "notice";
+  /**
+   * On a line of Werft's own (`surfaceOutboxLook` `notice`): an emergency stop
+   * of its agent or workspace does not end it. `goes`: the one answer to what
+   * a person just did in Slack, or word no other place has. `only`: it says
+   * the agent is stopped, so it ends unsent once the stop is over. A stop of
+   * its channel ends either.
+   */
+  under_stop?: "goes" | "only";
   /**
    * On a `reply` or `conversation_reply`, set by the store: no person asked
    * for it (a routine's report, the agent speaking first), so a long one may
@@ -479,6 +535,11 @@ export type SurfaceOutboxBody = {
   wait_id?: WaitId;
   /** The line ends in a link to its row's session. */
   opens_session?: true;
+  /**
+   * On a line of a thread its row names no session of: the work it tells of,
+   * which goes on elsewhere. An emergency stop there ends the line.
+   */
+  work_session_id?: string;
   /**
    * On an `agent_admin_dm` that a repository file turned Docker on: the agent
    * its [Block] names and its link opens.

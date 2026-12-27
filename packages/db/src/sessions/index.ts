@@ -82,6 +82,7 @@ export {
   cutOffWork,
   type EndingMessages,
   type EndingNoticeOf,
+  sessionOfEnding,
 } from "./ending-rows.ts";
 export { enqueueWithin } from "./enqueue.ts";
 export { eventWithNeutralFields } from "./event-payload.ts";
