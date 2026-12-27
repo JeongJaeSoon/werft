@@ -19,6 +19,7 @@ export const KEY_ROUTES = {
   getSessionUsage: PERSONAL_AND_AGENT,
   listSessionOutputs: PERSONAL_AND_AGENT,
   downloadSessionOutput: PERSONAL_AND_AGENT,
+  downloadSessionFile: PERSONAL_AND_AGENT,
   appendSessionMessage: PERSONAL_AND_AGENT,
   listSessionTurns: PERSONAL_AND_AGENT,
   getSessionTurn: PERSONAL_AND_AGENT,

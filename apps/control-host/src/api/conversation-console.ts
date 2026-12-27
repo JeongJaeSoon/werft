@@ -10,6 +10,7 @@ import {
   createPostgresDirectMessageReadStore,
   createPostgresFollowUpStore,
   createPostgresJudgmentReviewStore,
+  createPostgresMessageFiles,
   createPostgresSessionRestartStore,
   createPostgresWaitListStore,
   releasedDeletions,
@@ -164,6 +165,7 @@ export function conversationConsoleRoutes(deps: {
     conversations: createPostgresConversationStore(db),
     dms,
     inputs: createPostgresConversationInputStore(db),
+    files: createPostgresMessageFiles(db),
     turns: webTurns,
   });
   return {

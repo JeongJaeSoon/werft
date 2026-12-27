@@ -589,8 +589,9 @@ export const conversationRuntimeTurnSchema = z
       .max(32)
       .optional(),
     /**
-     * A task reads the files attached to the messages it is given: the agent's
-     * Slack app holds the permission. Absent, nothing can open them. Only in a
+     * A task reads the files attached to the messages it is given: a web
+     * message's, or a Slack one's when the agent's Slack app holds the
+     * permission. Absent, nothing can open them. Only in a
      * turn handed to a runtime that said it takes the field (`takes`).
      */
     tasks_read_files: z.literal(true).optional(),

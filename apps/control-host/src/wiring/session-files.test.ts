@@ -85,7 +85,12 @@ function stage(
         stored.set(key, bytes as Uint8Array);
         return { outcome: "created" } as never;
       },
+      stream: () => {
+        throw new Error("no upload is read");
+      },
     },
+    // The console's uploads are the message file service's own tests.
+    sent: { ofSession: async () => null, markStored: async () => {} },
     apps: {
       findForAgent: async () =>
         ({

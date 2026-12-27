@@ -57,10 +57,14 @@ export function wireSentFiles(
   const store = createPostgresSentFiles(deps.db);
   const sharingOf = slackThreadFiles(deps);
   const pick: FileSender["pick"] = async (call, paths) => {
-    const linkId = await store.linkOf(call);
+    const linkOf = async () => (await store.goesTo(call))?.linkId ?? null;
+    const linkId = await linkOf();
     const sharing = linkId === null ? "internal" : await sharingOf(linkId);
     const answer = await store.pick(call, paths);
-    if (answer !== "picked" || sharing === "internal") return answer;
+    if (answer !== "picked") return answer;
+    // What Slack just said of its sharing may have ended the thread's part.
+    if (linkId === null || (await linkOf()) === null) return "console";
+    if (sharing === "internal") return answer;
     return sharing === "external" ? "shared" : "unconfirmed";
   };
   return {

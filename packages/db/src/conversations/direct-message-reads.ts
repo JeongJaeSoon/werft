@@ -12,6 +12,7 @@ import {
   type DmHiddenTopic,
   type DmMessage,
   type DmNotStartedReason,
+  type DmTaskRefused,
   type DmTopicItem,
   type DmTurn,
   type DmTurnEndReason,
@@ -33,6 +34,7 @@ import {
 } from "../cursors.ts";
 import type { Database } from "../queries.ts";
 import {
+  filesOfInputs,
   fromSessions,
   sessionAlias,
   sessionCleanedUp,
@@ -192,6 +194,7 @@ function turnOf(
     answer:
       row.decision === "reply" ? (answers.get(row.id)?.text ?? null) : null,
     channels_read: reads.get(row.id) ?? null,
+    ...(row.task_refused === null ? {} : { task_refused: row.task_refused }),
   };
 }
 
@@ -282,6 +285,7 @@ type TopicTurnRow = TurnRow & {
   refusal_reserve_cost_usd: string | null;
   budget_left_usd: string | null;
   budget_held: boolean | null;
+  task_refused: DmTaskRefused | null;
   topic_id: ConversationTopicId;
   us: string;
   engaged_channel_id: string | null;
@@ -320,6 +324,15 @@ const shownTopic = (input: {
   AND tp.conversation_id = ${input.conversationId}::uuid
   AND NOT ${topicHidden("tp")}`;
 
+/**
+ * The turn `ct` has something still to come: its answer, or the session a web
+ * message's decision asked for, or why there is none.
+ */
+const TURN_OPEN = sql`(ct.origin = 'm2' AND (ct.state = 'running' OR (
+  ct.state = 'decided' AND ct.decision = 'spawn_task'
+  AND ct.slack_installation_id IS NULL AND ct.requester_kind = 'user'
+  AND ct.task_effect IS NULL)))`;
+
 /** Those of `topicIds` that are the conversation's. */
 async function topicHeads(
   db: Database,
@@ -337,8 +350,7 @@ async function topicHeads(
         ${SLACK_ROOT_ONLY} AS slack_root,
         ${taskSession(db, person)} AS task_session_id,
         EXISTS (SELECT 1 FROM conversation_turns ct
-          WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
-            AND ct.state = 'running') AS open
+          WHERE ct.topic_id = tp.id AND ${TURN_OPEN}) AS open
       FROM conversation_topics tp
       ${OWN_TOPIC}
       WHERE tp.id = ANY(${`{${topicIds.join(",")}}`}::uuid[])
@@ -378,7 +390,7 @@ async function placedMessages(
   );
   const turnRows = rowsOf<TopicTurnRow>(
     await db.execute(sql`
-      SELECT ${TURN_COLUMNS}, ct.topic_id,
+      SELECT ${TURN_COLUMNS}, ct.topic_id, ct.task_refused,
         (SELECT p.refused_reserve_cost_usd::text
           FROM conversation_turn_permits p
           WHERE p.turn_id = ct.id AND p.refusal = 'budget'
@@ -509,23 +521,25 @@ async function placedMessages(
   return placed.sort(compare);
 }
 
-/** The page's messages, each web one with its text. */
+/** The page's messages, each web one with its text and files. */
 async function withBodies(
   db: Database,
   page: readonly Placed[],
 ): Promise<DmMessage[]> {
-  const texts = await inputTexts(
-    db,
-    page.flatMap(({ message }) =>
-      message.source === "web" && message.id !== null ? [message.id] : [],
-    ),
+  const web = page.flatMap(({ message }) =>
+    message.source === "web" && message.id !== null ? [message.id] : [],
   );
+  const texts = await inputTexts(db, web);
+  const sent = await filesOfInputs(db, web);
   return page.map(({ message }) => {
     if (message.source !== "web" || message.id === null) return message;
     const body = texts.get(message.id);
-    return body === undefined
-      ? { ...message, body_state: "unavailable" }
-      : { ...message, body };
+    const files = sent.get(message.id);
+    return {
+      ...message,
+      ...(body === undefined ? { body_state: "unavailable" } : { body }),
+      ...(files && { files }),
+    };
   });
 }
 
@@ -644,8 +658,7 @@ export function createPostgresDirectMessageReadStore(
               ) AS first_other_at,
               ${taskSession(db, person)} AS task_session_id,
               EXISTS (SELECT 1 FROM conversation_turns ct
-                WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
-                  AND ct.state = 'running') AS open,
+                WHERE ct.topic_id = tp.id AND ${TURN_OPEN}) AS open,
               lt.id AS last_id, lt.created_at AS last_created_at,
               lt.ended_at AS last_ended_at, lt.state AS last_state,
               lt.decision AS last_decision, lt.end_reason AS last_end_reason,
@@ -794,7 +807,7 @@ export function createPostgresDirectMessageReadStore(
           SELECT EXISTS (SELECT 1 FROM conversation_turns ct
             WHERE ct.workspace_id = ${input.workspaceId}::uuid
               AND ct.conversation_id = ${input.conversationId}::uuid
-              AND ct.origin = 'm2' AND ct.state = 'running') AS open`),
+              AND ${TURN_OPEN}) AS open`),
       );
       const [oldest] = page;
       return {

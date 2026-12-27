@@ -78,6 +78,8 @@ export type ToldChannels = { channels: readonly string[] | null };
  */
 export type AcceptSessionTask = {
   requestText: string;
+  /** The web message it was asked in; absent, the one its surface takes. */
+  inputId?: string;
   interpretation: TaskInterpretation;
   closing: TaskClosing;
 };
@@ -102,7 +104,20 @@ export type WokenBy =
   | { method: "handoff_turn"; handoff_turn_id: string }
   | Pick<Extract<RequesterAuth, { method: "wait" }>, "method" | "wait_id">;
 
+/**
+ * The sender's own uploads an input takes, in the order they are shown.
+ * `ofInputs`: they came with DM messages of theirs, whose words name them in
+ * `message` already; otherwise the write puts their names under it.
+ */
+export type InputFiles = { ids: readonly string[]; ofInputs?: true };
+
+/** Its files' names do not fit under the message. */
+export type MessageTooLargeRefusal = { outcome: "message_too_large" };
+/** A file is not the sender's to send, or a message has it already. */
+export type FileUnavailableRefusal = { outcome: "file_unavailable" };
+
 export type AcceptSessionInput = {
+  files?: InputFiles;
   principal: Principal;
   wokenBy?: WokenBy;
   idempotencyKey: string;
@@ -236,6 +251,8 @@ export type AcceptSessionResult =
   | { outcome: "source_deleted" }
   /** An admin emergency-stopped the agent where the input came from. */
   | { outcome: "emergency_stopped" }
+  | FileUnavailableRefusal
+  | MessageTooLargeRefusal
   | InputLimitRefusal;
 
 /**
@@ -259,6 +276,7 @@ export type HandedReturn = {
 };
 
 export type AppendMessageInput = {
+  files?: InputFiles;
   principal: Principal;
   wokenBy?: WokenBy;
   sessionId: string;
@@ -353,6 +371,8 @@ export type AppendMessageResult =
    * all. Nothing is recorded.
    */
   | { outcome: "source_deleted"; sessionStopped?: true }
+  | FileUnavailableRefusal
+  | MessageTooLargeRefusal
   | InputLimitRefusal;
 
 // Storage rows carry the session's spec source; the service turns it into

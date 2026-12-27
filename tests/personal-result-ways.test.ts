@@ -507,7 +507,7 @@ test("with a link to the thread its reply still does not go, while the session i
   expect(await goes("reply")).toBe(true);
 });
 
-test("attached to a thread it has no tool for files there; with a link to one it has", async () => {
+test("attached to a thread it reads no files there, and hands its own to the console; with a link to one it does both there", async () => {
   await client.query(
     "INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id, client_id, redirect_url, bot_scopes) VALUES ($1, $2, 'agent', $3, 'created', 'A0APP', 'A0APP.c', 'https://example.invalid/slack/callback', ARRAY['files:read', 'files:write'])",
     [APP, WORKSPACE, AGENT],
@@ -518,10 +518,13 @@ test("attached to a thread it has no tool for files there; with a link to one it
   );
   const call = { sessionId: SESSION as string, attemptId: "att" };
   const tools = async () => ({
-    send: await createPostgresSentFiles(db).availableTo(call),
+    send: await createPostgresSentFiles(db).goesTo(call),
     read: (await createPostgresThreadFiles(db).threadOf(call)) !== null,
   });
-  expect(await tools()).toEqual({ send: false, read: false });
+  expect(await tools()).toEqual({ send: { linkId: null }, read: false });
   await link();
-  expect(await tools()).toEqual({ send: true, read: true });
+  expect(await tools()).toEqual({
+    send: { linkId: LINK as string },
+    read: true,
+  });
 });

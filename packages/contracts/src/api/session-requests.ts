@@ -1,10 +1,18 @@
 import { z } from "zod";
 import {
+  FILE_IDS_DESCRIPTION,
+  messageFileIdsSchema,
+} from "../domain/message-files.ts";
+import {
   agentIdSchema,
   agentReleaseIdSchema,
   paginationQuerySchema,
 } from "../shared/index.ts";
-import { messageInputSchema } from "../shared/message-text.ts";
+import {
+  MESSAGE_BLANK,
+  messageWithFilesInputSchema,
+  saysSomething,
+} from "../shared/message-text.ts";
 import { newSessionShareScopeSchema } from "../shared/session-share-scope.ts";
 import {
   ADDITIONAL_REPOSITORY_ID_PATTERN,
@@ -77,7 +85,10 @@ export const createSessionFieldsSchema = z.strictObject(
         description:
           "Accepted and ignored: a skill is on or off for the agent, and every session of the agent, from the web, Slack or the API, gets the same skills. The session runs with the bundles its workspace and agent require, unless one is forbidden; a required one that cannot be given refuses the create with `UNSUPPORTED_CAPABILITY`, `details.reason_code` naming why (`required_removed`, `required_replaced`, `forbidden_revived`, `bundle_not_approved`, `no_current_version`, `skill_name_collision`, `feature_unsupported`) and `details.bundle` the bundle name. An attachment that follows a skill's current version uses the version current at create. The resolved list is fixed at create and returned as `extensions`.",
       }),
-    message: messageInputSchema,
+    message: messageWithFilesInputSchema,
+    file_ids: messageFileIdsSchema.optional().meta({
+      description: FILE_IDS_DESCRIPTION,
+    }),
     agent_id: agentIdSchema.optional().meta({
       description:
         "The agent the session runs, as `id` from `GET /v1/agents`. The session starts on the agent's settings as they are now, the last saved; a save made later reaches it from its next turn. Required, but for a preview, which sends `settings_id` instead. An agent in another workspace, one the caller may not use, one not there, or one with no settings in use yet answers 404, as settings that are not there do.",
@@ -117,6 +128,7 @@ export const createSessionFieldsSchema = z.strictObject(
 );
 
 export const createSessionRequestSchema = createSessionFieldsSchema
+  .refine(saysSomething, MESSAGE_BLANK)
   .refine((body) => body.preview === true || body.agent_id !== undefined, {
     message: "Send agent_id",
     path: ["agent_id"],

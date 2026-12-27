@@ -26,6 +26,7 @@ import {
   emptyAchievementsOf,
   emptyFailuresOf,
   endWorkspaceRetention,
+  forgetFilesOfInputs,
   insertSystemReceipt,
   lockSessionForControl,
 } from "../sessions/index.ts";
@@ -158,6 +159,8 @@ async function deleteContents(
     tx,
     sql`SELECT ct.id FROM conversation_turns ct WHERE ct.topic_id IN (${topics})`,
   );
+  // Those a session took go with its purge.
+  await forgetFilesOfInputs(tx, inputs);
   await deleteTopicContents(tx, topics, sessionIds);
   await forgetNotesOf(tx, sessionIds);
   await emptyAchievementsOf(tx, sessionIds);

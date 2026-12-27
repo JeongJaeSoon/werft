@@ -6,7 +6,6 @@ import {
 import type { RepositoryReadLocation } from "@werft-ai/contracts/repository-reads";
 import {
   CARD_DONE_WHEN,
-  NO_PROPOSAL_NOTES,
   PROPOSED_TASK_LINE,
   proposedHead,
   readPlacesBlock,

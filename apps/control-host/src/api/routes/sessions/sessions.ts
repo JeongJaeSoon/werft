@@ -11,6 +11,7 @@ import {
   listSessionsResponseSchema,
   listTurnsQuerySchema,
   listTurnsResponseSchema,
+  messageInputSchema,
   postSessionMessageRequestSchema,
   postSessionMessageResponseSchema,
   recoveryDecisionRequestSchema,
@@ -54,8 +55,11 @@ function requestTraceContext(): { traceContext?: string } {
 // preview's settings, by a settings id. Taken for one release, and from a
 // signed-in console alone.
 const formerConsoleStartSchema = createSessionFieldsSchema
-  .omit({ agent_id: true, settings_id: true })
-  .extend({ agent_release_id: agentReleaseIdSchema });
+  .omit({ agent_id: true, settings_id: true, file_ids: true })
+  .extend({
+    agent_release_id: agentReleaseIdSchema,
+    message: messageInputSchema,
+  });
 
 async function startOf(
   context: Context<ApiEnvironment>,

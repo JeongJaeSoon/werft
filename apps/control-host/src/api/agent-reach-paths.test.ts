@@ -287,6 +287,7 @@ function dmService() {
     conversations: schema.createPostgresConversationStore(db),
     dms: schema.createPostgresDirectMessageReadStore(db),
     inputs: schema.createPostgresConversationInputStore(db),
+    files: schema.createPostgresMessageFiles(db),
     turns: { start: async () => ({ outcome: "duplicate" }) },
   });
 }

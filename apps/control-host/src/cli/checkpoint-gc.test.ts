@@ -118,6 +118,7 @@ const completed = (dryRun: boolean, purged: number) => ({
     purged: 0,
     sessions: 0,
     settled: 0,
+    uploads: 0,
   },
 });
 

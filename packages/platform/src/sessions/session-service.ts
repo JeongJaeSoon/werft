@@ -148,6 +148,7 @@ export function createSessionService(deps: SessionServiceDeps) {
         idempotencyKey: input.idempotencyKey,
         payloadHash: payloadHash(input.body),
         message: input.body.message,
+        ...(input.body.file_ids && { files: { ids: input.body.file_ids } }),
         limits: await inputLimits(),
         callerSubject: actor.subject,
         ...(handoffAnswer !== undefined && {

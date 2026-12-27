@@ -6,6 +6,7 @@ import {
   parseUserId,
   type ResendDmMirrorResponse,
   scopesForRole,
+  textWithFileNames,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import {
@@ -22,7 +23,11 @@ import {
   SessionServiceError,
 } from "../access-control/index.ts";
 import type { AgentRecord, AgentStore } from "../agents/ports/agent-store.ts";
-import { agentBudgetZeroError } from "../sessions/index.ts";
+import {
+  agentBudgetZeroError,
+  fileUnavailable,
+  type MessageFileStore,
+} from "../sessions/index.ts";
 import type { ConversationInputStore } from "./ports/conversation-input-store.ts";
 import type { ConversationStore } from "./ports/conversation-store.ts";
 import type { DirectMessageReadStore } from "./ports/direct-message-read-store.ts";
@@ -171,6 +176,7 @@ export function createDirectMessageWriteService(deps: {
   conversations: Pick<ConversationStore, "findOrCreateConversation">;
   dms: Pick<DirectMessageReadStore, "dmConversation">;
   inputs: ConversationInputStore;
+  files: Pick<MessageFileStore, "namesOf">;
   turns: WebInputTurns;
 }) {
   const { authorization } = deps;
@@ -219,15 +225,25 @@ export function createDirectMessageWriteService(deps: {
     ): Promise<PostDmMessageResponse> {
       const principal = await person(caller);
       const request = await body();
+      const workspaceId = caller.ownerId;
+      const fileIds = request.file_ids ?? [];
+      const names =
+        fileIds.length === 0
+          ? []
+          : await deps.files.namesOf(
+              { workspaceId, userId: principal.id },
+              fileIds,
+            );
+      if (names === null) throw fileUnavailable();
+      const text = textWithFileNames(request.body, names);
       // The receipt's own checks, before a conversation row is made for it.
       const invalid = invalidWebInputField({
         clientMessageId: request.client_message_id,
-        body: request.body,
+        body: text,
       });
       if (invalid !== null) {
         throw new SessionServiceError("BAD_REQUEST", `Invalid ${invalid}`);
       }
-      const workspaceId = caller.ownerId;
       const { record, reach } = await dmReach(
         deps,
         workspaceId,
@@ -260,7 +276,8 @@ export function createDirectMessageWriteService(deps: {
         place: { kind: "dm" },
         topicId: request.topic_id,
         clientMessageId: request.client_message_id,
-        body: request.body,
+        body: text,
+        fileIds,
       });
       switch (received.outcome) {
         case "taken":
@@ -289,7 +306,7 @@ export function createDirectMessageWriteService(deps: {
         case "conflict":
           throw new SessionServiceError(
             "IDEMPOTENCY_CONFLICT",
-            "This client_message_id was sent before with another body or topic_id",
+            "This client_message_id was sent before with another body, file_ids or topic_id",
           );
         case "invalid":
           throw new SessionServiceError(
@@ -302,6 +319,8 @@ export function createDirectMessageWriteService(deps: {
               throw dmOff();
             case "topic_not_found":
               throw NOT_FOUND();
+            case "file_unavailable":
+              throw fileUnavailable();
             case "not_allowed":
             case "not_member":
             case "unlinked":

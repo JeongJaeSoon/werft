@@ -10,6 +10,7 @@ import {
 } from "../domain/conversation.ts";
 import { costUsdSchema } from "../domain/cost.ts";
 import { CONVERSATION_DELETION_VALUES } from "../domain/hidden-conversations.ts";
+import { messageFileSchema } from "../domain/message-files.ts";
 import {
   agentIdSchema,
   pageSchema,
@@ -103,6 +104,20 @@ export const DM_NOT_STARTED_REASON_VALUES = [
 ] as const;
 export type DmNotStartedReason = (typeof DM_NOT_STARTED_REASON_VALUES)[number];
 
+/**
+ * Why the work a web message asked for did not start; the message and its
+ * files stay in the DM. `no_right`: its person may not start the agent's
+ * sessions. `budget`: the agent has none left for the month. `stopped`: an
+ * emergency stop is on. `failed`: any other reason.
+ */
+export const DM_TASK_REFUSED_VALUES = [
+  "no_right",
+  "budget",
+  "stopped",
+  "failed",
+] as const;
+export type DmTaskRefused = (typeof DM_TASK_REFUSED_VALUES)[number];
+
 /** Characters of a web message's first line a topic's preview keeps. */
 export const DM_TOPIC_PREVIEW_CHARS = 200;
 
@@ -147,6 +162,11 @@ export const dmTurnSchema = z
      * older server.
      */
     channels_read: answerChannelsReadSchema.nullable().optional(),
+    /**
+     * A `spawn_task` decision that opened no session: why. Absent otherwise,
+     * and from an older server.
+     */
+    task_refused: z.enum(DM_TASK_REFUSED_VALUES).optional(),
   })
   .strict();
 
@@ -171,12 +191,20 @@ export const dmMessageSchema = z
       .object({ reason: z.enum(DM_NOT_STARTED_REASON_VALUES) })
       .strict()
       .nullable(),
+    /**
+     * The files sent with a web message, whose names are the last line of
+     * `body`. Absent when there are none, and from an older server.
+     */
+    files: z.array(messageFileSchema).min(1).optional(),
     /** Its tries, first first. */
     turns: z.array(dmTurnSchema),
   })
   .strict();
 
-/** Some turn of it waits or runs: the web reads it again until none does. */
+/**
+ * Some turn of it waits or runs, or decided on a session not opened yet: the
+ * web reads it again until none does.
+ */
 const openSchema = z.boolean();
 
 /**

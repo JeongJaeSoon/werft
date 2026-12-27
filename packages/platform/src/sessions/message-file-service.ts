@@ -1,0 +1,187 @@
+import { createHash, randomUUID } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { join } from "node:path";
+import {
+  type MessageFile,
+  messageFileName,
+  TURN_FILE_MAX_BYTES,
+  TURN_FILES_OBJECT_DIRECTORY,
+} from "@werft-ai/contracts";
+import type { CheckpointObjectStore } from "@werft-ai/runtime-core";
+import {
+  type Caller,
+  consoleSessionRequired,
+  consoleUserOf,
+  NOT_FOUND,
+  SessionServiceError,
+} from "../access-control/index.ts";
+import {
+  sessionObjectPrefix,
+  UPLOADS_OBJECT_PREFIX,
+} from "../checkpoints/index.ts";
+import { createSpoolDirectories, spoolBody } from "../disk-spool.ts";
+import type {
+  HandedFileReader,
+  MessageFileStore,
+  StoredMessageFile,
+} from "./ports/message-files.ts";
+import type { SessionService } from "./session-service.ts";
+
+const uploadKey = (file: { workspaceId: string; id: string }) =>
+  `${UPLOADS_OBJECT_PREFIX}${file.workspaceId}/${file.id}`;
+
+type Objects = Pick<CheckpointObjectStore, "putImmutable" | "stream">;
+
+/**
+ * Has the session's own prefix, the only one its worker reads, hold the file,
+ * and says where. The upload is let go of by the next collection.
+ */
+export async function keepMessageFile(
+  deps: { store: Pick<MessageFileStore, "markStored">; objects: Objects },
+  sessionId: string,
+  file: StoredMessageFile,
+): Promise<string> {
+  const key = `${sessionObjectPrefix(sessionId)}${TURN_FILES_OBJECT_DIRECTORY}/${file.id}.bin`;
+  if (file.stored) return key;
+  const from = uploadKey(file);
+  const put = await deps.objects.putImmutable(key, {
+    bytes: file.bytes,
+    sha256: file.sha256,
+    async *open() {
+      const upload = await deps.objects.stream(from);
+      if (upload === undefined) throw new Error("an upload is not in store");
+      yield* upload;
+    },
+  });
+  if (put.outcome === "conflict") {
+    throw new Error("another file is stored under an upload's name");
+  }
+  await deps.store.markStored(file.id);
+  return key;
+}
+
+/** The store's chunks hold only until the next; an answer queues them. */
+async function* copied(body: AsyncIterable<Uint8Array>) {
+  for await (const chunk of body) yield chunk.slice();
+}
+
+const tooLarge = () =>
+  new SessionServiceError(
+    "PAYLOAD_TOO_LARGE",
+    `A file is ${TURN_FILE_MAX_BYTES / (1024 * 1024)} MB at most`,
+  );
+
+/**
+ * Files people send with their messages in the console, and those a session
+ * gives back: its messages' own and what its agent handed over. Whoever may
+ * read the session may read them, and is refused as `getSession` refuses.
+ */
+export function createMessageFileService(deps: {
+  sessions: Pick<SessionService, "getSession">;
+  store: MessageFileStore;
+  handed: HandedFileReader;
+  objects: Objects;
+  /** A directory on a disk with room for a few files. */
+  tempRoot: string;
+  maxBytes?: number;
+}) {
+  const { store, objects } = deps;
+  const maxBytes = deps.maxBytes ?? TURN_FILE_MAX_BYTES;
+  const withDirectory = createSpoolDirectories(deps.tempRoot, "message-file");
+
+  return {
+    /** Refuses before a byte is read, with what is known by then. */
+    uploader(
+      actor: Caller,
+      file: { name: string; bytes: number | null },
+    ): (body: AsyncIterable<Uint8Array>) => Promise<MessageFile> {
+      const user = consoleUserOf(actor);
+      if (user === null) {
+        throw consoleSessionRequired(
+          "Only a person signed in to the console uploads a file",
+        );
+      }
+      const name = messageFileName(file.name);
+      if (name === null) {
+        throw new SessionServiceError("BAD_REQUEST", "The file needs a name");
+      }
+      if (file.bytes !== null && file.bytes > maxBytes) throw tooLarge();
+      return (body) =>
+        withDirectory(async (directory) => {
+          const path = join(directory, "file");
+          const hash = createHash("sha256");
+          let bytes = 0;
+          // One past the limit is read on to its end, and no more of it kept.
+          const counted = async function* () {
+            for await (const chunk of body) {
+              bytes += chunk.byteLength;
+              if (bytes > maxBytes) continue;
+              hash.update(chunk);
+              yield chunk;
+            }
+          };
+          const fits = await spoolBody(counted(), { directory, path });
+          if (bytes > maxBytes) throw tooLarge();
+          if (!fits) {
+            throw new SessionServiceError(
+              "BACKEND_UNAVAILABLE",
+              "The server has no room for the file now; try again",
+              { afterSeconds: 10 },
+            );
+          }
+          const added = {
+            id: randomUUID().replaceAll("-", ""),
+            workspaceId: actor.ownerId,
+            userId: user.id,
+            name,
+            bytes,
+            sha256: hash.digest("hex"),
+          };
+          await store.add(added);
+          const put = await objects.putImmutable(uploadKey(added), {
+            bytes,
+            sha256: added.sha256,
+            open: () => createReadStream(path),
+          });
+          if (put.outcome !== "created") {
+            throw new Error("an upload's name was taken already");
+          }
+          return { id: added.id, name, bytes };
+        });
+    },
+
+    async open(
+      actor: Caller,
+      sessionId: string,
+      fileId: string,
+    ): Promise<{
+      path: string;
+      bytes: number;
+      body: AsyncIterable<Uint8Array>;
+    }> {
+      await deps.sessions.getSession(actor, sessionId);
+      const sent = await store.ofSession(sessionId, fileId);
+      const file =
+        sent === null
+          ? await deps.handed.handed(sessionId, fileId)
+          : {
+              path: sent.name,
+              bytes: sent.bytes,
+              object: {
+                key: await keepMessageFile(deps, sessionId, sent),
+                version: null,
+              },
+            };
+      const body =
+        file &&
+        (await objects.stream(
+          file.object.key,
+          file.object.version ?? undefined,
+        ));
+      if (!file || !body) throw NOT_FOUND();
+      return { path: file.path, bytes: file.bytes, body: copied(body) };
+    },
+  };
+}
+
+export type MessageFileService = ReturnType<typeof createMessageFileService>;

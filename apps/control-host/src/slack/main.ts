@@ -53,6 +53,7 @@ import {
   createPostgresTurnInterrupts,
   createPostgresUnsureAnswerStore,
   createPostgresWaitAuthorStore,
+  createPostgresWebTasks,
   type Database,
   dropUnopenedSessionLink,
   endShadowDays,
@@ -99,6 +100,7 @@ import {
   type SurfaceOutboxWriter,
   settingsView,
   spawnConversationTask,
+  spawnWebTask,
   withConsoleRepositories,
 } from "@werft-ai/platform";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -674,6 +676,7 @@ export function slackConversationTasks(deps: {
   fetch?: typeof fetch;
 }): {
   spawn(turnId: ConversationTurnId): Promise<ConversationTaskOutcome>;
+  spawnWeb(turnId: ConversationTurnId): Promise<ConversationTaskOutcome>;
   route(turnId: ConversationTurnId): Promise<ConversationRouteOutcome>;
 } {
   const { db, logger } = deps;
@@ -748,6 +751,13 @@ export function slackConversationTasks(deps: {
       });
     },
   };
+  const webTasks = {
+    ...tasks,
+    sessions,
+    store: createPostgresWebTasks(db),
+    roleOf: (userId: string, workspaceId: string) =>
+      findLiveRole(db, userId, workspaceId),
+  };
   const routes = {
     ...shared,
     codeChannels: codeChannels.gate,
@@ -755,6 +765,7 @@ export function slackConversationTasks(deps: {
   };
   return {
     spawn: (turnId) => spawnConversationTask(tasks, turnId),
+    spawnWeb: (turnId) => spawnWebTask(webTasks, turnId),
     route: (turnId) => routeConversationTurn(routes, turnId),
   };
 }

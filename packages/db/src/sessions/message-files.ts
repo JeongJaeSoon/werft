@@ -1,0 +1,267 @@
+import {
+  fitsMessage,
+  MESSAGE_FILES_MAX,
+  type MessageFile,
+  textWithFileNames,
+  UPLOAD_KEPT_HOURS,
+} from "@werft-ai/contracts";
+import type {
+  AppendMessageInput,
+  FileUnavailableRefusal,
+  InputFiles,
+  MessageFileStore,
+  MessageTooLargeRefusal,
+  StoredMessageFile,
+  TurnRecord,
+} from "@werft-ai/platform";
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { messageFiles as f } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
+
+type Owner = { workspaceId: string; userId: string };
+
+// What a person may still send: their own upload, in the workspace they made
+// it in, that no message took.
+const ownUnsent = ({ workspaceId, userId }: Owner) =>
+  and(
+    eq(f.workspaceId, workspaceId),
+    eq(f.userId, userId),
+    isNull(f.sessionId),
+  );
+
+/**
+ * Holds the files a message takes and gives their names in its order; null
+ * when one is not its sender's to send, or a message has it already. With
+ * `ofInputs`, the files wait with DM messages of theirs, not unsent.
+ */
+export async function lockMessageFiles(
+  tx: Database,
+  owner: Owner,
+  ids: readonly string[],
+  { ofInputs }: Pick<InputFiles, "ofInputs"> = {},
+): Promise<string[] | null> {
+  if (ids.length === 0) return [];
+  const rows = await tx
+    .select({ id: f.id, name: f.name })
+    .from(f)
+    .where(
+      and(
+        inArray(f.id, [...ids]),
+        ownUnsent(owner),
+        ofInputs ? isNotNull(f.inputId) : isNull(f.inputId),
+      ),
+    )
+    // In id order, so two messages naming the same files wait, not deadlock.
+    .orderBy(asc(f.id))
+    .for("update");
+  const names = new Map(rows.map(({ id, name }) => [id, name]));
+  const found = ids.flatMap((id) => names.get(id) ?? []);
+  return found.length === ids.length ? found : null;
+}
+
+/** Gives files `lockMessageFiles` holds to the session turn, or DM message. */
+export async function attachMessageFiles(
+  tx: Database,
+  ids: readonly string[],
+  to: { inputId: string } | { sessionId: string; turnSequence: number },
+): Promise<void> {
+  for (const [at, id] of ids.entries()) {
+    await tx
+      .update(f)
+      .set({ ...to, position: at + 1 })
+      .where(eq(f.id, id));
+  }
+}
+
+/**
+ * An input's message as its turn takes it, its files' names under it, and
+ * how the files are given to that turn; or why the input is refused. Before
+ * the first write of an acceptance, as a refusal commits.
+ */
+export async function messageWithFiles(
+  tx: Database,
+  input: Pick<AppendMessageInput, "files" | "message" | "principal">,
+): Promise<
+  | {
+      message: string;
+      attach(to: { sessionId: string; turnSequence: number }): Promise<void>;
+    }
+  | FileUnavailableRefusal
+  | MessageTooLargeRefusal
+> {
+  const { files, message } = input;
+  if (files === undefined || files.ids.length === 0) {
+    return { message, attach: async () => {} };
+  }
+  const { userId, workspaceId } = input.principal.actor ?? {};
+  const names =
+    userId && workspaceId
+      ? await lockMessageFiles(tx, { userId, workspaceId }, files.ids, files)
+      : null;
+  if (names === null) return { outcome: "file_unavailable" };
+  const named = files.ofInputs ? message : textWithFileNames(message, names);
+  if (!fitsMessage(named)) return { outcome: "message_too_large" };
+  return {
+    message: named,
+    attach: (to) => attachMessageFiles(tx, files.ids, to),
+  };
+}
+
+/** The files of DM messages, by the input that brought them. */
+export async function filesOfInputs(
+  db: Database,
+  inputIds: readonly string[],
+): Promise<ReadonlyMap<string, MessageFile[]>> {
+  const files = new Map<string, MessageFile[]>();
+  if (inputIds.length === 0) return files;
+  const rows = await db
+    .select({ inputId: f.inputId, id: f.id, name: f.name, bytes: f.bytes })
+    .from(f)
+    .where(inArray(f.inputId, [...inputIds]))
+    .orderBy(asc(f.position));
+  for (const { inputId, ...file } of rows) {
+    if (inputId === null) continue;
+    files.set(inputId, [...(files.get(inputId) ?? []), file]);
+  }
+  return files;
+}
+
+/**
+ * The files of these DM messages that no session has yet, in the messages'
+ * order: the newest a session's message can take.
+ */
+export async function untakenFilesOf(
+  db: Database,
+  inputIds: readonly string[],
+): Promise<string[]> {
+  if (inputIds.length === 0) return [];
+  const rows = await db
+    .select({ id: f.id, inputId: f.inputId })
+    .from(f)
+    .where(and(inArray(f.inputId, [...inputIds]), isNull(f.sessionId)))
+    .orderBy(asc(f.position));
+  return inputIds
+    .flatMap((inputId) => rows.filter((row) => row.inputId === inputId))
+    .map(({ id }) => id)
+    .slice(-MESSAGE_FILES_MAX);
+}
+
+/** Lets go of the files of DM messages being deleted that no session has. */
+export async function forgetFilesOfInputs(
+  tx: Database,
+  inputIds: ReturnType<typeof sql>,
+): Promise<void> {
+  await tx
+    .delete(f)
+    .where(and(isNull(f.sessionId), sql`${f.inputId} IN ${inputIds}`));
+}
+
+/**
+ * Of the turn `t`, the one whose message it runs: its own, or the lost turn's
+ * whose input it took over.
+ */
+export const messageTurnIs = (
+  t: ReturnType<typeof sql>,
+  sequence: ReturnType<typeof sql>,
+) => sql`(${t}.sequence = ${sequence} OR (${t}.prepended_turn = ${sequence}
+  AND ${t}.prepend_skip_reason IN ('continuation', 'retry')))`;
+
+/** The turns with the files their message was sent with. */
+export async function withMessageFiles<T extends TurnRecord>(
+  db: Database,
+  sessionId: string,
+  records: T[],
+): Promise<T[]> {
+  const rows = rowsOf<{
+    sequence: number;
+    id: string;
+    name: string;
+    bytes: number;
+  }>(
+    await db.execute(sql`
+      SELECT t.sequence, m.id, m.name, m.bytes::float8 AS bytes
+      FROM message_files m
+      JOIN turns t ON t.session_id = m.session_id
+        AND ${messageTurnIs(sql`t`, sql`m.turn_sequence`)}
+      WHERE m.session_id = ${sessionId}::uuid
+      ORDER BY m.position`),
+  );
+  if (rows.length === 0) return records;
+  return records.map((turn) => {
+    const files = rows
+      .filter(({ sequence }) => sequence === Number(turn.turn_id))
+      .map(({ id, name, bytes }) => ({ id, name, bytes }));
+    return files.length === 0 || turn.source_deleted_at !== null
+      ? turn
+      : { ...turn, files };
+  });
+}
+
+export function createPostgresMessageFiles(db: Database): MessageFileStore {
+  return {
+    async add(file) {
+      await db.insert(f).values(file);
+    },
+
+    async namesOf({ workspaceId, userId }, ids) {
+      const rows = await db
+        .select({ id: f.id, name: f.name })
+        .from(f)
+        .where(
+          and(
+            inArray(f.id, [...ids]),
+            eq(f.workspaceId, workspaceId),
+            eq(f.userId, userId),
+          ),
+        );
+      const names = new Map(rows.map(({ id, name }) => [id, name]));
+      const found = ids.flatMap((id) => names.get(id) ?? []);
+      return found.length === ids.length ? found : null;
+    },
+
+    async ofSession(sessionId, fileId): Promise<StoredMessageFile | null> {
+      const [row] = await db
+        .select()
+        .from(f)
+        .where(and(eq(f.id, fileId), eq(f.sessionId, sessionId)));
+      return row === undefined
+        ? null
+        : {
+            id: row.id,
+            workspaceId: row.workspaceId,
+            name: row.name,
+            bytes: row.bytes,
+            sha256: row.sha256,
+            stored: row.storedAt !== null,
+          };
+    },
+
+    async markStored(fileId) {
+      await db
+        .update(f)
+        .set({ storedAt: sql`now()` })
+        .where(and(eq(f.id, fileId), isNotNull(f.sessionId)));
+    },
+
+    async dropUnsent({ dryRun }) {
+      const unsent = and(
+        isNull(f.sessionId),
+        isNull(f.inputId),
+        sql`${f.createdAt} < now() - make_interval(hours => ${UPLOAD_KEPT_HOURS})`,
+      );
+      return dryRun
+        ? db.$count(f, unsent)
+        : (await db.delete(f).where(unsent).returning({ id: f.id })).length;
+    },
+
+    async waiting(ids) {
+      if (ids.length === 0) return new Set();
+      const rows = await db
+        .select({ id: f.id })
+        .from(f)
+        .where(and(inArray(f.id, [...ids]), isNull(f.storedAt)));
+      return new Set(rows.map(({ id }) => id));
+    },
+  };
+}

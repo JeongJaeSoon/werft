@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { tmpdir } from "node:os";
 import {
   type AuthorizationReason,
   CSRF_HEADER_NAME,
@@ -15,6 +16,7 @@ import {
   createInterruptService,
   createLaunchRecordReadService,
   createMemberService,
+  createMessageFileService,
   createPendingRequestService,
   createPullRequestService,
   createSessionAchievementService,
@@ -49,6 +51,7 @@ import { registerCloseRoutes } from "./routes/sessions/close.ts";
 import { registerEgressAccessRoutes } from "./routes/sessions/egress-accesses.ts";
 import { registerSessionEgressDenialRoutes } from "./routes/sessions/egress-denials.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
+import { registerMessageFileRoutes } from "./routes/sessions/files.ts";
 import { registerInterruptRoutes } from "./routes/sessions/interrupt.ts";
 import { registerLaunchRecordRoutes } from "./routes/sessions/launch-records.ts";
 import { registerSessionOutputRoutes } from "./routes/sessions/outputs.ts";
@@ -216,6 +219,14 @@ function app(reached: Record<string, unknown> = {}) {
           source: store("outputs"),
         }),
       );
+      registerMessageFileRoutes(
+        router,
+        createMessageFileService({
+          sessions: session,
+          store: store("messageFiles"),
+          tempRoot: tmpdir(),
+        } as never),
+      );
       registerTurnToolCallRoutes(router, {
         authorization,
         reader: store("reader"),
@@ -352,6 +363,7 @@ const ROUTES: Record<string, Call> = {
   getSessionUsage: {},
   listSessionOutputs: {},
   downloadSessionOutput: {},
+  downloadSessionFile: {},
   listSessionCheckpoints: {},
   appendSessionMessage: { body: { message: "hello" } },
   listSessionTurns: {},
@@ -405,6 +417,7 @@ const PARAMS: Record<string, string> = {
   run_id: "1",
   number: "1",
   path: "report.txt",
+  file_id: "f1",
 };
 
 const declared = API_ROUTE_DECLARATIONS.filter(

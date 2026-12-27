@@ -2,6 +2,7 @@
 // only the names other domains use, not a barrel over the directory.
 
 export { createGate } from "./bundle-throttle.ts";
+export { UPLOADS_OBJECT_PREFIX } from "./checkpoint-collector.ts";
 export type { RestorePlanResult } from "./checkpoint-restore.ts";
 export type {
   CheckpointRequestDecision,

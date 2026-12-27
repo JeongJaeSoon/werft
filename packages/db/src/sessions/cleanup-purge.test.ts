@@ -331,6 +331,11 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
       link_id, position, path)
     VALUES (gen_random_uuid(), ${id}, 1, ${attemptId}, gen_random_uuid(), 1,
       ${words})`);
+  await db.execute(sql`
+    INSERT INTO message_files (id, workspace_id, user_id, name, bytes, sha256,
+      session_id, turn_sequence, position)
+    VALUES (replace(gen_random_uuid()::text, '-', ''), gen_random_uuid(),
+      gen_random_uuid(), ${words}, 1, 'sha', ${id}, 1, 1)`);
 
   await db.execute(sql`
     INSERT INTO control_intents (id, session_id, kind, target_turn_id,

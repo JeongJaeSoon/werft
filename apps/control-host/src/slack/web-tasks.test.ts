@@ -1,0 +1,291 @@
+// What a web DM message's turn does with work it finds, as the console and the
+// Slack role wire it: the message taken with its files, its turn queued, leased,
+// decided and ended by the real stores, and its task judged by the real policy
+// and made by the real session service. The engine is a stand-in.
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import {
+  clientMessageIdSchema,
+  type DmMessage,
+  scopesForRole,
+} from "@werft-ai/contracts";
+import * as schema from "@werft-ai/db";
+import { teamPerson } from "@werft-ai/db/testing/people";
+import { setWaitBudget } from "@werft-ai/db/testing/waits";
+import {
+  callerFor,
+  createConversationCalls,
+  createDirectMessageWriteService,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { installedRuntimeKinds } from "../api/catalog-config.ts";
+import { createWebInputConversationTurns } from "../api/conversation-runtime.ts";
+import {
+  REPLY,
+  SPAWN,
+  type WokenTurnWorld,
+  wokenTurnWorld,
+} from "../testing/woken-turns.ts";
+import { wireAuthorization } from "../wiring/authorization.ts";
+
+let w: WokenTurnWorld;
+let me: string;
+
+beforeAll(async () => {
+  w = await wokenTurnWorld(await migratedPGlite());
+}, 60_000);
+
+afterAll(async () => {
+  await w.client.close();
+});
+
+const callerOf = (userId: string) =>
+  callerFor(
+    {
+      kind: "user",
+      id: userId,
+      workspace_id: w.world.workspaceId,
+      role: "member",
+      scopes: [...scopesForRole("member")],
+    },
+    { kind: "web" },
+    randomUUID(),
+  );
+
+const files = () => schema.createPostgresMessageFiles(w.db);
+
+async function uploaded(name: string, userId = me): Promise<string> {
+  const id = randomUUID().replaceAll("-", "");
+  await files().add({
+    id,
+    workspaceId: w.world.workspaceId,
+    userId,
+    name,
+    bytes: 10,
+    sha256: "a".repeat(64),
+  });
+  return id;
+}
+
+/** The message as the console's route takes it. */
+function post(
+  body: string,
+  fileIds: string[] = [],
+  topicId: string | null = null,
+) {
+  const { db } = w;
+  const agents = schema.createPostgresAgentStore(db);
+  const service = createDirectMessageWriteService({
+    authorization: wireAuthorization({
+      db,
+      apiUrl: "http://slack.invalid/api",
+      appStore: {} as never,
+      secrets: () => ({}) as never,
+      logger: w.logger,
+    }).authorization,
+    agents,
+    usage: schema.createDatabaseAgentAuthority(db),
+    conversations: schema.createPostgresConversationStore(db),
+    dms: schema.createPostgresDirectMessageReadStore(db),
+    inputs: schema.createPostgresConversationInputStore(db),
+    files: files(),
+    turns: createWebInputConversationTurns({
+      calls: createConversationCalls({
+        store: schema.createPostgresConversationCalls(db),
+        catalog: w.catalog,
+      }),
+      queue: schema.createPostgresConversationTurnQueue(db, w.secretKey),
+      agents,
+      rollouts: { rolloutOf: (place) => schema.rolloutOf(db, place) },
+      catalog: w.catalog,
+      runtimeKinds: installedRuntimeKinds,
+    }),
+  });
+  return service.post(callerOf(me), w.world.agentId, async () => ({
+    topic_id: topicId as never,
+    client_message_id: clientMessageIdSchema.parse(`web-${randomUUID()}`),
+    body,
+    file_ids: fileIds,
+  }));
+}
+
+type Read = {
+  open: boolean;
+  messages: (DmMessage & { session_ids: string[] })[];
+};
+
+/** The person's DM as the console reads it, oldest first. */
+const dm = async () => (await dmRead()).messages;
+
+async function dmRead(): Promise<Read> {
+  const reads = schema.createPostgresDirectMessageReadStore(w.db);
+  const conversationId = await reads.dmConversation({
+    workspaceId: w.world.workspaceId,
+    agentId: w.world.agentId,
+    personUserId: me,
+  });
+  if (conversationId === null) return { open: false, messages: [] };
+  return (await reads.messages({
+    workspaceId: w.world.workspaceId,
+    conversationId,
+    limit: 50,
+  } as never)) as never;
+}
+
+const sessionOf = async (id: string | undefined) =>
+  (
+    await w.client.query<{
+      title: string;
+      scope: string;
+      created_by_user_id: string;
+      message: string;
+      files: string[];
+      links: number;
+    }>(
+      `SELECT s.title, s.created_by_user_id, t.message,
+         (SELECT scope FROM session_shares sh WHERE sh.session_id = s.id) AS scope,
+         (SELECT array_agg(f.name ORDER BY f.position) FROM message_files f
+           WHERE f.session_id = s.id AND f.turn_sequence = 1) AS files,
+         (SELECT count(*)::int FROM session_links l
+           WHERE l.session_id = s.id) AS links
+       FROM sessions s JOIN turns t ON t.session_id = s.id AND t.sequence = 1
+       WHERE s.id = $1`,
+      [id],
+    )
+  ).rows[0];
+
+const sessions = async () =>
+  (await w.client.query("SELECT 1 FROM sessions")).rows.length;
+
+/** A new member of the agent's team for the test, and a clean budget. */
+async function someone() {
+  me = await teamPerson(w.db, w.world.workspaceId);
+  await setWaitBudget(w.db, w.world as never, 10);
+}
+
+test("a task a message with files asks for opens a session its person alone sees, with the message and its files as its first turn", async () => {
+  await someone();
+  const report = await uploaded("매출.xlsx");
+  const notes = await uploaded("notes.txt");
+  await post("이 파일을 정리해 줘", [report, notes]);
+  const { turn } = await w.runNext(SPAWN);
+  expect(turn.input.text).toBe(
+    "이 파일을 정리해 줘\n\n📎 매출.xlsx, notes.txt",
+  );
+  expect(turn.decision_tools).toEqual(["reply", "spawn_task", "no_reply"]);
+  expect(turn.tasks_read_files).toBe(true);
+  // Nothing is a session's yet: the files wait with the message.
+  expect((await dm()).at(-1)).toMatchObject({
+    session_ids: [],
+    files: [{ name: "매출.xlsx" }, { name: "notes.txt" }],
+  });
+  // The console reads on until the session it is to show is there.
+  expect((await dmRead()).open).toBe(true);
+
+  expect(await w.endings()).toMatchObject({ failed: 0, spawned: 1 });
+  expect((await dmRead()).open).toBe(false);
+  const [message] = (await dm()).slice(-1);
+  expect(message?.turns).toMatchObject([{ decision: "spawn_task" }]);
+  expect(message?.turns[0]?.task_refused).toBeUndefined();
+  expect(message?.session_ids).toHaveLength(1);
+  const session = await sessionOf(message?.session_ids[0]);
+  expect(session).toMatchObject({
+    scope: "private",
+    created_by_user_id: me,
+    files: ["매출.xlsx", "notes.txt"],
+    links: 0,
+  });
+  expect(session?.message).toStartWith(
+    "이 파일을 정리해 줘\n\n📎 매출.xlsx, notes.txt\n\n",
+  );
+  expect(session?.message).toContain("Goal: fix the red check");
+
+  // Ended once: another pass opens nothing more.
+  const before = await sessions();
+  expect(await w.endings()).toMatchObject({ failed: 0, spawned: 0 });
+  expect(await sessions()).toBe(before);
+});
+
+test("a file sent in an earlier message of the topic goes with the task a later one asks for, and once", async () => {
+  await someone();
+  const first = await post("", [await uploaded("early.csv")]);
+  await w.runNext(REPLY);
+  await w.endings();
+  await post("그 파일을 요약해 줘", [], first.topic_id);
+  await w.runNext(SPAWN);
+  await w.endings();
+  await post("다시 해 줘", [], first.topic_id);
+  await w.runNext(SPAWN);
+  await w.endings();
+  const [, asked, again] = await dm();
+  expect((await sessionOf(asked?.session_ids[0]))?.files).toEqual([
+    "early.csv",
+  ]);
+  expect((await sessionOf(again?.session_ids[0]))?.files).toBeNull();
+});
+
+test("[보안] a person's files never go with another's message, nor twice with their own", async () => {
+  await someone();
+  const theirs = await uploaded(
+    "theirs.csv",
+    await teamPerson(w.db, w.world.workspaceId),
+  );
+  const mine = await uploaded("mine.csv");
+  const refused = {
+    code: "REQUEST_STALE",
+    details: { reason_code: "file_unavailable" },
+  };
+  await expect(post("read it", [theirs])).rejects.toMatchObject(refused);
+  await expect(post("read it", [mine, theirs])).rejects.toMatchObject(refused);
+  expect(await dm()).toEqual([]);
+  await post("read it", [mine]);
+  await expect(post("again", [mine])).rejects.toMatchObject(refused);
+  expect(await dm()).toHaveLength(1);
+  await w.runNext(REPLY);
+  await w.endings();
+});
+
+const REFUSALS: [string, string, () => Promise<unknown>][] = [
+  ["a budget of 0", "budget", () => setWaitBudget(w.db, w.world as never, 0)],
+  [
+    "a member no longer in the workspace",
+    "no_right",
+    () =>
+      w.client.query(
+        "UPDATE memberships SET disabled_at = now() WHERE user_id = $1",
+        [me],
+      ),
+  ],
+  [
+    "a stop of the agent after it decided",
+    "stopped",
+    () =>
+      schema.createPostgresAgentEmergencyStopStore(w.db).stop({
+        workspaceId: w.world.workspaceId,
+        agentId: w.world.agentId,
+        principal: w.admin,
+        reason: "made up",
+      }),
+  ],
+];
+test.each(REFUSALS)(
+  "after %s no session opens, and the DM keeps the message and its files and says why: %s",
+  async (_, why, change) => {
+    await someone();
+    const file = await uploaded("kept.csv");
+    await post("이 파일을 읽어 줘", [file]);
+    await w.runNext(SPAWN);
+    const before = await sessions();
+    await change();
+    expect(await w.endings()).toMatchObject({ failed: 0, spawned: 0 });
+    expect(await sessions()).toBe(before);
+    const { open, messages } = await dmRead();
+    expect(open).toBe(false);
+    expect(messages.at(-1)).toMatchObject({
+      body: "이 파일을 읽어 줘\n\n📎 kept.csv",
+      files: [{ id: file, name: "kept.csv" }],
+      session_ids: [],
+      turns: [{ decision: "spawn_task", task_refused: why }],
+    });
+  },
+);

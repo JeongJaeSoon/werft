@@ -5,6 +5,10 @@ import {
   conversationInputSlackMirrorSchema,
   conversationTopicIdSchema,
 } from "../domain/conversation.ts";
+import {
+  FILE_IDS_DESCRIPTION,
+  messageFileIdsSchema,
+} from "../domain/message-files.ts";
 import { agentIdSchema } from "../shared/ids.ts";
 import { CONVERSATION_TURN_TEXT_MAX } from "../worker-protocol/conversation-turn.ts";
 import { DM_NOT_STARTED_REASON_VALUES } from "./direct-messages.ts";
@@ -24,13 +28,17 @@ export const postDmMessageRequestSchema = z
     /** Null opens a new topic. */
     topic_id: conversationTopicIdSchema.nullable(),
     client_message_id: clientMessageIdSchema,
-    body: z
-      .string()
-      .min(1)
-      .max(CONVERSATION_TURN_TEXT_MAX)
-      .refine(storesAsSent),
+    /** Blank only with files, whose names count toward its length. */
+    body: z.string().max(CONVERSATION_TURN_TEXT_MAX).refine(storesAsSent),
+    file_ids: messageFileIdsSchema
+      .optional()
+      .meta({ description: FILE_IDS_DESCRIPTION }),
   })
-  .strict();
+  .strict()
+  .refine(({ body, file_ids }) => body !== "" || (file_ids?.length ?? 0) > 0, {
+    message: "Message is blank",
+    path: ["body"],
+  });
 
 export const postDmMessageResponseSchema = z
   .object({

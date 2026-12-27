@@ -12,17 +12,23 @@ import { diskRoom } from "@werft-ai/system";
 export const PUSH_SPACE_BYTES = 8 * 1024 ** 3;
 
 /**
- * Where a session's push is held while it is checked and sent, under
- * `PUSH_SCRATCH_DIR`. The installations name a directory on the disk there,
- * since their /tmp is memory or small.
+ * A directory for bodies on their way through, under `PUSH_SCRATCH_DIR`. The
+ * installations name one on the disk there, since their /tmp is memory or
+ * small.
  */
+export function scratchDirectory(
+  environment: Readonly<Record<string, string | undefined>>,
+  name: string,
+): string {
+  const path = join(environment.PUSH_SCRATCH_DIR?.trim() || tmpdir(), name);
+  mkdirSync(path, { recursive: true });
+  return path;
+}
+
+/** Where a session's push is held while it is checked and sent. */
 export function pushSpaceFromEnv(
   environment: Readonly<Record<string, string | undefined>>,
 ) {
-  const tempRoot = join(
-    environment.PUSH_SCRATCH_DIR?.trim() || tmpdir(),
-    "werft-session-pushes",
-  );
-  mkdirSync(tempRoot, { recursive: true });
+  const tempRoot = scratchDirectory(environment, "werft-session-pushes");
   return { tempRoot, roomOf: () => diskRoom(tempRoot, PUSH_SPACE_BYTES) };
 }

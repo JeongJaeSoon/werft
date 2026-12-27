@@ -178,6 +178,7 @@ import { wireHandoffs } from "../wiring/handoffs.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
 import { startLookAroundMarks } from "../wiring/look-around-watch.ts";
 import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
+import { wireMessageFiles } from "../wiring/message-files.ts";
 import { connectMonitoring, startMonitoring } from "../wiring/monitoring.ts";
 import { wireOutbound } from "../wiring/outbound.ts";
 import { wirePackageSecurity } from "../wiring/package-security.ts";
@@ -415,6 +416,7 @@ import {
 } from "./routes/sessions/achievements.ts";
 import { registerCloseRoutes } from "./routes/sessions/close.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
+import { registerMessageFileRoutes } from "./routes/sessions/files.ts";
 import {
   registerInstallationSettingsRoutes,
   registerSettingsConsoleRoutes,
@@ -1595,6 +1597,7 @@ const githubMcpGrantKey =
 const werftVersion = werftVersionOf(process.env);
 // Kept in the checkpoint bucket; without one the routes are absent.
 const skillObjects = extensionBundleObjects(checkpointStorage);
+const messageFiles = wireMessageFiles(db, sessions, skillObjects, process.env);
 const slackFiles = wireSlackTurns(
   { ...slackReads, slack: slackBotApi, access, consoleOrigin, secretKey },
   checkpoints.outputs,
@@ -2122,6 +2125,9 @@ const app = createApiApp({
     registerAgentPullRequestRoutes(router, agentPullRequest);
     registerSessionRoutes(router, sessions);
     registerSessionOutputRoutes(router, sessionOutputs);
+    if (messageFiles !== undefined) {
+      registerMessageFileRoutes(router, messageFiles);
+    }
     registerTurnToolCallRoutes(router, {
       authorization,
       reader: sessionReader,
