@@ -17,7 +17,6 @@ import { taskClosedReasonSchema } from "../domain/task.ts";
 import { unconfirmedWorkSchema } from "../domain/unconfirmed-work.ts";
 import {
   agentIdSchema,
-  formerly,
   pageSchema,
   personSchema,
   photoUrlSchema,
@@ -30,7 +29,6 @@ import {
   timestampSchema,
   turnIdSchema,
   userIdSchema,
-  withFormerNames,
   workspaceLimitModeSchema,
 } from "../shared/index.ts";
 import {
@@ -602,36 +600,18 @@ export const sessionSummarySchema = z.object({
       id: agentIdSchema,
       name: z.string().min(1),
       settings_version_no: z.number().int().positive(),
-      release_version_no: formerly(
-        z.number().int().positive(),
-        "settings_version_no",
-      ),
       // Null from a server before the field, for the rollout reason above.
       settings_label: releaseLabelSchema.nullable().default(null),
-      release_label: formerly(releaseLabelSchema.nullable(), "settings_label"),
       // Null from a server before the field, for the same rollout reason.
       settings_is_active: z.boolean().nullable().default(null),
-      release_is_active: formerly(z.boolean().nullable(), "settings_is_active"),
       // Null from a server before the field, for the same rollout reason.
       settings_unapplied_reason: z
         .enum(RELEASE_UNAPPLIED_REASONS)
         .nullable()
         .default(null),
-      release_unapplied_reason: formerly(
-        z.enum(RELEASE_UNAPPLIED_REASONS).nullable(),
-        "settings_unapplied_reason",
-      ),
       // Null from a server before the field, for the same rollout reason.
       archived: z.boolean().nullable().default(null),
     })
-    .overwrite(
-      withFormerNames({
-        settings_version_no: "release_version_no",
-        settings_label: "release_label",
-        settings_is_active: "release_is_active",
-        settings_unapplied_reason: "release_unapplied_reason",
-      }),
-    )
     .nullable()
     .default(null)
     .meta({
@@ -818,11 +798,11 @@ export const sessionTaskSchema = z.object({
   }),
   closed_reason: taskClosedReasonSchema.nullable().meta({
     description:
-      "Why the task closed: `completed`, `cancelled`, `failed` or `abandoned`. Null while it is open, and while a close drains.",
+      "Why the task closed: `completed`, `cancelled`, `failed` or `abandoned`. Null while it is open, while a close drains, and when the close gave no reason, as a person's through the API does.",
   }),
   closed_by: z.enum(TASK_CLOSED_BY_VALUES).nullable().meta({
     description:
-      "Who closed it, by kind: `requester` (a person who may control the session), `pull_request_event`, `idle_rule` (its time rules) or `operator`. Null without `closed_reason`, and when the close's record does not say.",
+      "Who closed it, by kind: `requester` (a person who may control the session), `pull_request_event`, `idle_rule` (its time rules) or `operator`. Null until it is closed, and when the close's record does not say.",
   }),
   closed_at: timestampSchema.nullable().optional().meta({
     description:

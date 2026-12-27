@@ -60,6 +60,18 @@ export async function notifyAfterCommit(
   );
 }
 
+/**
+ * Tells `channel` on one of `db`'s own connections, past any sink: how a
+ * listener on another connection proves that notices reach it.
+ */
+export async function tellChannel(
+  db: Database,
+  channel: string,
+  payload: string,
+): Promise<void> {
+  await db.execute(sql`SELECT pg_notify(${channel}, ${payload})`);
+}
+
 /** `db` itself, its transactions' notices sent through `sink` once committed. */
 export function sendNoticesAfterCommit<D extends Database>(
   db: D,

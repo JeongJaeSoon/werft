@@ -14,6 +14,7 @@ import {
   workspaceMcpConnections,
   workspaceMcpServers,
 } from "../../schema.ts";
+import { receiptReadFromRow } from "../../sessions/receipt-reads.ts";
 import {
   githubSkillWithoutSource,
   newAgent as makeAgent,
@@ -271,7 +272,7 @@ describe("default installs reach only agents created after them", () => {
     expect((await setServer(w, randomUUID(), false)).outcome).toBe("not_found");
     expect(await defaults().names(w.ws)).toEqual(new Set(["research"]));
     const written = await db
-      .select({ result: receipts.result })
+      .select()
       .from(receipts)
       .where(
         and(
@@ -279,8 +280,20 @@ describe("default installs reach only agents created after them", () => {
           eq(receipts.operation, "set_skill_default_install"),
         ),
       );
-    expect(written.map((row) => row.result)).toEqual([
-      { name: "research", before: false, after: true },
+    // As GET /v1/receipts/{id} reads it.
+    expect(
+      written.map(receiptReadFromRow).map(({ target_ref, result }) => ({
+        target_ref,
+        result,
+      })),
+    ).toEqual([
+      {
+        target_ref: {
+          resource: { kind: "skill", id: "research" },
+          workspace_id: w.ws,
+        },
+        result: { name: "research", before: false, after: true },
+      },
     ]);
   });
 

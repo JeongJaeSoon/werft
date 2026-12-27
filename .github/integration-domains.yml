@@ -280,6 +280,7 @@ domains:
       - tests/interrupt-flow.
       - tests/lease-clock.
       - tests/park-resume-flow.
+      - tests/session-turn-clock.
       - tests/tool-call-audit.
       - tests/turn-trace-context.
   # Slack and the contracts, clients and web apps that consume the API.
@@ -756,12 +757,8 @@ domains:
     processes: 1
     shards: 2
     weights:
-      tests/module-load.slice-1.test.ts: 71
+      tests/module-load.test.ts: 75
       tests/architecture.test.ts: 71
-      tests/module-load.slice-2.test.ts: 69
-      tests/module-load.slice-4.test.ts: 68
-      tests/module-load.slice-5.test.ts: 68
-      tests/module-load.slice-3.test.ts: 67
     paths:
       - apps/control-host/src/api/openapi.test.ts
       - packages/client/src/schema.gen.test.ts
