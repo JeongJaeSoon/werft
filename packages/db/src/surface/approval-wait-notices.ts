@@ -39,7 +39,7 @@ const turnOf = (row: SQL) => sql`split_part(${row}.dedupe_key, ':', 2)::bigint`;
  * private channels of the work (`member_of`) the sender asks Slack before it
  * goes.
  */
-export const approvalWaits = (db: Database, row: SQL) => sql`(
+const approvalWaits = (db: Database, row: SQL) => sql`(
   ${row}.dedupe_key ~ '^approval_wait:[0-9]+:[a-z0-9_]+:[0-9a-f-]{36}(:|$)'
   AND (split_part(${row}.dedupe_key, ':', 3) = 'expired' OR ${parkedGroupWaits(
     sql`${row}.session_id`,
@@ -53,10 +53,14 @@ export const approvalWaits = (db: Database, row: SQL) => sql`(
  * takes an answer, past its expiry and under a person's pause too, and the
  * person of a direct message may still give it.
  */
-export const approvalCallStands = (db: Database, row: SQL) => sql`(
+const approvalCallStands = (db: Database, row: SQL) => sql`(
   EXISTS (${answerableInParkedTurn(db, turnOf(row), sql`${row}.session_id`)})
   AND (${row}.kind <> 'approval_dm' OR ${approvalDmRecipientHolds(db, row)})
 )`;
+
+/** Whether an approval wait's row, `sent` or still to go, holds. */
+export const approvalRowHolds = (db: Database, row: SQL, sent: boolean) =>
+  sent ? approvalCallStands(db, row) : approvalWaits(db, row);
 
 /**
  * The outbox row `row` is a thread's line of an approval wait that ended with

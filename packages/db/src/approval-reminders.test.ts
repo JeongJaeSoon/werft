@@ -1042,7 +1042,8 @@ describe("a channel's parked turn, in the thread it was asked in", () => {
       channel_id,
     }));
   const byChannel = (channels: { channel_id: string }[] | undefined) =>
-    channels?.toSorted((a, b) => a.channel_id.localeCompare(b.channel_id));
+    channels &&
+    [...channels].sort((a, b) => a.channel_id.localeCompare(b.channel_id));
 
   test("four hours on it calls the agent's admins there, then once a day the requester too, and writes no one a DM", async () => {
     const w = await inChannel("public");
