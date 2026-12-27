@@ -68,7 +68,9 @@ function release(root: string) {
 const read = (root: string, file: string) =>
   readFileSync(join(root, PAGES, file), "utf8");
 const pages = (root: string) =>
-  readdirSync(join(root, PAGES)).map((file) => [file, read(root, file)]);
+  readdirSync(join(root, PAGES)).map(
+    (file) => [file, read(root, file)] as const,
+  );
 
 const compose = (title: string) => `#### ${title}\n\n\`vPREVIOUS\` ${title}\n`;
 const through = "`vPREVIOUS`을 거쳐 올린다.\n\n";
@@ -131,16 +133,12 @@ describe("the next release's upgrade notes", () => {
       ...each("94S-1/upgrade-compose", through + compose("새 일")),
       ...each("94S-1/upgrade-kubernetes", "### 노드\n\n글\n"),
     });
-    const shown = pages(root).map(([file = "", text = ""]) => [
-      file,
+    const shown = pages(root).map(([file, text]) =>
       withNextRelease(root, `content/docs/${file}`, text),
-    ]);
+    );
     release(root);
     expect(shown).toEqual(
-      pages(root).map(([file, text = ""]) => [
-        file,
-        text.replace("<NextRelease />", ""),
-      ]),
+      pages(root).map(([, text]) => text.replace("<NextRelease />", "")),
     );
   });
 
@@ -223,7 +221,7 @@ describe("the next release's upgrade notes", () => {
   });
 
   test("every upgrade page has the place the notes go", () => {
-    for (const [file = ""] of pages(repository({}))) {
+    for (const [file] of pages(repository({}))) {
       expect(read(repo, file).match(/^<NextRelease \/>$/gm)).toHaveLength(1);
     }
   });
