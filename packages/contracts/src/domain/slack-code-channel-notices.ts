@@ -23,6 +23,7 @@ const ko = {
   routineCodeChannelHeldLast:
     "'{name}' 루틴이 이번 회차에 할 일을 작업에 전하지 않았어요. 코드 채널에 있는 사람이 모두 이 채널에도 있을 때만 여기에서 내용을 주고받아요. 필요하면 코드 채널에 직접 써 주세요.",
   codeChannelDone: "코드 채널로 옮긴 작업이 끝났어요.",
+  codeChannelEndedOnWeb: "코드 채널로 옮긴 작업을 사람이 웹에서 끝냈어요.",
   codeChannelPullRequest: "PR을 열었어요.",
   codeChannelCancelled: "코드 채널로 옮긴 작업이 취소됐어요.",
   codeChannelLeftIdle: "코드 채널로 옮긴 작업이 활동이 없어 닫혔어요.",
@@ -90,6 +91,8 @@ export const SLACK_CODE_CHANNEL_NOTICES = {
     routineCodeChannelHeldLast:
       "ルーティン「{name}」の今回の実行では、行うことを作業に渡していません。コードチャンネルにいる人が全員このチャンネルにもいるときだけ、ここで内容をやり取りします。必要なら、コードチャンネルに直接書いてください。",
     codeChannelDone: "コードチャンネルに移した作業が終わりました。",
+    codeChannelEndedOnWeb:
+      "コードチャンネルに移した作業は、ウェブから手動で終了されました。",
     codeChannelPullRequest: "PR を開きました。",
     codeChannelCancelled: "コードチャンネルに移した作業は取り消されました。",
     codeChannelLeftIdle:
@@ -148,6 +151,8 @@ export const SLACK_CODE_CHANNEL_NOTICES = {
     routineCodeChannelHeldLast:
       "This run of the routine '{name}' did not pass its task on to the work. I pass things on from here only while everyone in the code channel is in this channel too. If it is still needed, please write it in the code channel.",
     codeChannelDone: "The work moved to a code channel is done.",
+    codeChannelEndedOnWeb:
+      "The work moved to a code channel was ended by someone on the web.",
     codeChannelPullRequest: "I opened a pull request.",
     codeChannelCancelled: "The work moved to a code channel was cancelled.",
     codeChannelLeftIdle:

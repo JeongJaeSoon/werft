@@ -231,7 +231,9 @@ export const taskCloseReason = (session: SessionAlias) =>
  * as a recovery decision. Not a terminate it was resumed after, which only
  * stopped it on an older image.
  */
-export const endedByPerson = (session: SessionAlias) =>
+export const endedByPerson = (session: SessionAlias) => endedBy(session, sql``);
+
+const endedBy = (session: SessionAlias, who: SQL) =>
   sql`EXISTS (
         SELECT 1 FROM idempotency_keys k
         JOIN receipts r ON r.id = k.receipt_id
@@ -240,13 +242,25 @@ export const endedByPerson = (session: SessionAlias) =>
           AND (k.operation = ${TERMINATE} AND r.status <> 'failed'
             OR k.operation = ${RECOVERY_DECISION}
               AND r.result ->> 'resulting_admission_state' = 'closed')
-          AND NOT EXISTS (
+          ${who}AND NOT EXISTS (
             SELECT 1 FROM idempotency_keys k2
             JOIN receipts r2 ON r2.id = k2.receipt_id
             WHERE k2.principal = k.principal
               AND k2.operation = ${RESUME}
               AND k2.resource = k.resource
               AND r2.created_at > r.created_at))`;
+
+/**
+ * What `taskCloseReason` calls abandoned, told apart: `abandoned` for a task
+ * its time rules closed, `ended_on_web` for a session a signed-in person
+ * ended, and `completed` for any other, as nothing says why.
+ */
+export const leftReason = (session: SessionAlias) =>
+  sql`CASE WHEN ${session}.task_closed_reason = 'abandoned' THEN 'abandoned'
+          WHEN ${endedBy(
+            session,
+            sql`AND r.actor -> 'principal' ->> 'kind' = 'user' `,
+          )} THEN 'ended_on_web' ELSE 'completed' END`;
 
 /**
  * Why the task session `sessionId` names closed, as `taskCloseReason` reads

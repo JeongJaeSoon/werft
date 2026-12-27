@@ -317,7 +317,8 @@ export function createSlackCodeChannelPass(deps: {
     if (told === "waiting") return store.retry(row.id, END_LOOK_MS);
     if (told === "none") {
       const queued =
-        row.reason === "completed" && (await store.queueResult(row.id));
+        (row.reason === "completed" || row.reason === "ended_on_web") &&
+        (await store.queueResult(row.id));
       if (!queued) {
         await line(
           row,
@@ -478,6 +479,7 @@ export function createSlackCodeChannelPass(deps: {
 
 const ENDED = {
   completed: "codeChannelDone",
+  ended_on_web: "codeChannelEndedOnWeb",
   cancelled: "codeChannelCancelled",
   abandoned: "codeChannelLeftIdle",
   failed: "codeChannelFailed",

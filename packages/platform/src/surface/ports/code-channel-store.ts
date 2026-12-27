@@ -65,7 +65,11 @@ export type CodeChannelToTell = CodeChannelPlace & {
 export type CodeChannelToEnd = CodeChannelPlace & {
   channelId: string;
   linkId: string;
-  reason: "completed" | "cancelled" | "failed" | "abandoned";
+  /**
+   * `ended_on_web`: a person ended the session there. `abandoned`: its time
+   * rules closed it. `completed` also when nothing says why it ended.
+   */
+  reason: "completed" | "cancelled" | "failed" | "abandoned" | "ended_on_web";
   attempts: number;
 };
 
