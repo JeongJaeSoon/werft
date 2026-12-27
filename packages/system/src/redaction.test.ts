@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { fakeSecrets } from "@werft-ai/testkit/secret-shapes";
+import { fakeSecret, fakeSecrets } from "@werft-ai/testkit/secret-shapes";
 
 import {
   maskSecretShapes,
@@ -9,6 +9,7 @@ import {
   sanitizeFields,
   sanitizeText,
 } from "./redaction.ts";
+import { SecretFilterError } from "./secret-filter.ts";
 import { SecretScrubber } from "./secret-scrubber.ts";
 import { WIRE_VALUES, type WireValueShape } from "./wire-values.ts";
 
@@ -78,10 +79,9 @@ describe("masking", () => {
 
   test("a value glued to letters or digits is part of a word, not a credential", () => {
     const masked: string[] = [];
-    // Not the fine-grained token: its own `pat_` tail reads as a platform token
-    // after the underscore.
+    // Not GitHub's and Slack's: their prefixes are found inside a word too.
     for (const fake of secretShapes()) {
-      if (fake.shape === "github_fine_grained") continue;
+      if (/^(?:github|slack)/.test(fake.shape)) continue;
       for (const lead of ["ab", "9", "Q"]) {
         if (sanitizeText(`${lead}${fake.value}`) !== `${lead}${fake.value}`) {
           masked.push(`${fake.shape} after ${lead}`);
@@ -108,8 +108,12 @@ describe("masking", () => {
       ]) {
         for (const [index, encode] of encoded.entries()) {
           const shown = sanitizeText(`${encode(`${lead}${value}&next=1`)} end`);
-          const kept = `${encode(lead)}${REDACTED}${encode("&next=1")} end`;
-          if (shown !== kept) leaked.push(`${shape} after ${lead}, ${index}`);
+          // Behind an encoded `token=` nothing says where the value ends, so
+          // the encoded address goes with it.
+          const kept = lead.endsWith("token=")
+            ? !shown.includes(value) && shown.endsWith(" end")
+            : shown === `${encode(lead)}${REDACTED}${encode("&next=1")} end`;
+          if (!kept) leaked.push(`${shape} after ${lead}, ${index}`);
         }
       }
     }
@@ -224,16 +228,64 @@ describe("masking", () => {
     }
   });
 
-  test("a sensitive name or Bearer glued to letters or digits is part of a word, its value stays", () => {
+  test("a value after a name that ends in a sensitive one is masked, and Bearer inside a word is part of it", () => {
     const word = crypto.randomUUID();
-    const said: string[] = [];
     for (const lead of ["ab", "9", "Q"]) {
       for (const name of ["token", "secret", "password", "api_key"]) {
-        said.push(`${lead}${name}=${word} next`, `${lead}${name}: ${word}`);
+        expect(sanitizeText(`${lead}${name}=${word} next`)).toBe(
+          `${lead}${name}=${REDACTED} next`,
+        );
       }
-      said.push(`${lead}Bearer ${word}`);
+      expect(sanitizeText(`${lead}Bearer ${word}`)).toBe(
+        `${lead}Bearer ${word}`,
+      );
     }
-    expect(said.map((text) => sanitizeText(text))).toEqual(said);
+  });
+
+  test("a text that could not be checked leaves the log line, and is thrown at who hands it on", () => {
+    // Longer than the filter takes.
+    const long = "a ".repeat(17 * 1024 * 1024);
+    expect(sanitizeText(long)).toBe(
+      "[text withheld: secret check failed, INPUT_TOO_LARGE]",
+    );
+    expect(sanitizeFields({ note: long, code: "kept" })).toEqual({
+      note: "[text withheld: secret check failed, INPUT_TOO_LARGE]",
+      code: "kept",
+    });
+    expect(() => maskSecretShapes(long)).toThrow(SecretFilterError);
+  });
+
+  test("a key that counts tokens keeps a value written as a string, the key of a token does not", () => {
+    const counts = {
+      max_tokens: "4096",
+      maxTokens: "4096",
+      "max-output-tokens": "4096",
+      max_completion_tokens: "4096",
+      cache_read_input_tokens: "12",
+      token_count: "7",
+      tokenCount: "7",
+      total_token_count: "7",
+      token_limit: "none",
+      budget_tokens: "1024",
+    };
+    expect(redactValue(counts)).toEqual(counts);
+    for (const key of [
+      "access_token",
+      "api-key",
+      "apiKey",
+      "tokens",
+      "refresh_tokens",
+      "input_token",
+      "max_token_secret",
+      "token_count_secret",
+      "client_secret",
+      "GH_TOKEN",
+    ]) {
+      expect(redactValue({ [key]: "word" })).toEqual({ [key]: REDACTED });
+    }
+    // The name keeps no key from being seen by its shape.
+    const key = fakeSecret("github-pat");
+    expect(redactValue({ max_tokens: key })).toEqual({ max_tokens: REDACTED });
   });
 
   test("a JSON string under a sensitive key is masked, the quotes and the other keys stay", () => {

@@ -1,74 +1,36 @@
 /**
- * What the platform keeps out of its logs, its session events and what it
- * hands an agent: values shaped like a credential, the login in a URL, the
- * value after a sensitive name and the values of sensitive keys. Each takes
- * only what it points at; the words around stay. The log also leaves out
- * message bodies unless asked for them.
+ * What the platform keeps out of its logs, its audit export, its telemetry and
+ * what it hands an agent. The shapes of secrets are `secret-filter.ts`'s; here
+ * is what belongs to those texts alone: the value after a sensitive name to
+ * the end of the text, the values of sensitive keys, and the message bodies a
+ * log leaves out unless asked for them. What a person reads is masked by
+ * `secret-mask.ts`.
  *
- * Imports only the list of the platform's own values, so the egress proxy,
- * whose image installs nothing, copies the two files in and runs the same
- * rules.
+ * Imports only files beside it, so the egress proxy copies them in and runs
+ * the same rules.
  */
-import { WIRE_VALUES, type WireValueShape } from "./wire-values.ts";
+import {
+  findSecrets,
+  replaceSecrets,
+  SecretFilterError,
+} from "./secret-filter.ts";
 
 export const REDACTED = "[REDACTED]";
-
-// The prefixes of the platform's own values that are longer than the form
-// below allows for.
-const LONG_PREFIXES = Object.values<WireValueShape>(WIRE_VALUES)
-  .filter(({ masked }) => masked)
-  .flatMap(({ prefix, reads = [] }) => [prefix, ...reads])
-  .filter((prefix) => prefix.length >= 5);
-
-// Whole values that are a credential by their shape: GitHub, Slack, npm, model
-// provider, Google and AWS keys, the platform's own tokens, its built-in MCP
-// servers' grant (`v1.<JSON in base64url>.<signature>`), a JWT, a private key
-// block. A platform token is a prefix and 32 random bytes in base64url. The
-// prefix is a short lowercase word and `_`, whatever the word, or one of
-// `LONG_PREFIXES`; after it come 40 characters or more with a capital in
-// them, which an id (`att_<uuid>`), a cookie's name (`werft_session`) or a
-// long snake_case name is not. Every pattern reads its input once: no two
-// repeats in one can share a character, and the lookahead is bounded. The
-// shapes that span other shapes go first: a JWT's parts can read as a
-// platform token, and a key block holds anything.
-// A value or a name starts after anything but a letter or a digit, written
-// `(?<![A-Za-z0-9])` in every pattern below, and a value of fixed length ends
-// before one, written `(?![A-Za-z0-9])`. `\b` is neither: `_` is a word
-// character, so it sees no edge in `E_<value>_next`. A platform token and a
-// grant also start after a percent-encoded character, encoded once or twice
-// (`%3D`, `%253D`): both travel in addresses.
-const SECRET_SHAPES: readonly RegExp[] = [
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
-  /(?<=^|[^A-Za-z0-9]|%(?:25)?[0-9A-Fa-f]{2})v1\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
-  /(?<![A-Za-z0-9])eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g,
-  /(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{20,})(?![A-Za-z0-9])/g,
-  /(?<![A-Za-z0-9])x(?:ox[abeoprs]|app)-[A-Za-z0-9-]{10,}/g,
-  /(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}/g,
-  /(?<![A-Za-z0-9])A[KS]IA[0-9A-Z]{16}(?![A-Za-z0-9])/g,
-  /(?<![A-Za-z0-9])AIza[A-Za-z0-9_-]{35}(?![A-Za-z0-9])/g,
-  /(?<![A-Za-z0-9])npm_[A-Za-z0-9]{36}(?![A-Za-z0-9])/g,
-  new RegExp(
-    `(?<=^|[^A-Za-z0-9]|%(?:25)?[0-9A-Fa-f]{2})(?:[a-z]{2,4}_|${LONG_PREFIXES.join("|")})(?=[a-z0-9_-]{0,42}[A-Z])[A-Za-z0-9_-]{40,}`,
-    "g",
-  ),
-];
-// The value after `Bearer`; the word stays. `<token>` in prose is no value.
-const BEARER = /(?<![A-Za-z0-9])(bearer\s+)[A-Za-z0-9._~+/=-]+/gi;
-// Only the login goes: the rest of the URL is what says which call failed.
-// Up to the authority's last `@`, as a URL parser reads an unescaped one in
-// the password. The scheme is bounded so a long dotted word cannot make
-// this quadratic.
-const URL_LOGIN = /(?<![A-Za-z0-9])([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/?#]*@/gi;
 
 /** The first and last line of a private key block, for text cut into lines. */
 export const PRIVATE_KEY_BEGIN = /-----BEGIN [A-Z ]*PRIVATE KEY-----/;
 export const PRIVATE_KEY_END = /-----END [A-Z ]*PRIVATE KEY-----/;
 
 // Names whose value is a secret. A key holding a number or a boolean keeps
-// it: `input_tokens: 345` is a count. Paths are not secrets: an approval has
-// to say which file it touches.
+// it: `input_tokens: 345` is a count. Neither is a `tokenizer` a token, nor a
+// path a secret: an approval has to say which file it touches.
 const SENSITIVE_KEY =
-  /authorization|cookie|token|secret|password|credential|api[-_]?key|access[-_]?key|private[-_]?key|(?:^|_)home$/i;
+  /authorization|cookie|token(?!i[sz])|secret|password|credential|api[-_]?key|access[-_]?key|private[-_]?key|(?:^|_)home$/i;
+// The part of a key that counts tokens, in snake_case: `max_tokens`,
+// `cache_read_input_tokens`, `token_count`. A caller may write the count as a
+// string.
+const TOKEN_COUNT =
+  /(?<![a-z0-9])(?:(?:max|min|total|num)(?:_[a-z]+)?_tokens?|(?:input|output|prompt|completion|reasoning|thinking|cached?|used|remaining|budget)_tokens|tokens?_(?:count|limit|budget|usage|used|size|window))(?![a-z0-9])/g;
 // The same names written in text, `name=value`, `name: value` or a JSON
 // key, `"name": "value"`.
 const SENSITIVE_NAME =
@@ -85,22 +47,33 @@ const MESSAGE_BODY_CAMEL = /[a-z0-9](?:Body|Content|Prompt|Transcript)s?$/;
 
 export type LogFields = Readonly<Record<string, unknown>>;
 
-/** `text` with every credential-shaped value and every URL login replaced. */
+/**
+ * `text` with every value replaced that its shape alone gives away. Throws
+ * `SecretFilterError` when it could not be checked: nothing of it may be
+ * handed on then.
+ */
 export function maskSecretShapes(text: string): string {
-  let masked = text.replace(URL_LOGIN, `$1${REDACTED}@`);
-  for (const shape of SECRET_SHAPES) masked = masked.replace(shape, REDACTED);
-  return masked.replace(BEARER, `$1${REDACTED}`);
+  return replaceSecrets(text, findSecrets(text, "shapes"), () => REDACTED);
 }
 
 /**
- * `text` as a log or an event shows it: `maskSecretShapes`, and the value
+ * `text` as a log shows it: what `findSecrets` takes for a log, and the value
  * after a sensitive name. A `name=value` loses just its value when the value
- * visibly ends, and a JSON key just its string, between the quotes. Otherwise (`name: value`, escapes, a value on the next line)
- * nothing after the name says where the value ends, so the rest of the text
- * goes.
+ * visibly ends, and a JSON key just its string, between the quotes. Otherwise
+ * (`name: value`, escapes, a value on the next line) nothing after the name
+ * says where the value ends, so the rest of the text goes.
+ *
+ * Never throws, since the line has to be written whatever is in it. A text
+ * that could not be checked is left out, and the reason stands in its place.
  */
 export function sanitizeText(value: string): string {
-  const text = maskSecretShapes(value);
+  let text: string;
+  try {
+    text = replaceSecrets(value, findSecrets(value, "log"), () => REDACTED);
+  } catch (error) {
+    if (!(error instanceof SecretFilterError)) throw error;
+    return `[text withheld: secret check failed, ${error.code}]`;
+  }
   let shown = "";
   let from = 0;
   for (const name of text.matchAll(SENSITIVE_NAME)) {
@@ -133,53 +106,62 @@ export function sanitizeText(value: string): string {
   return shown + text.slice(from);
 }
 
-function sensitive(key: string, value: unknown): boolean {
-  return (
-    SENSITIVE_KEY.test(key) &&
-    value !== null &&
-    typeof value !== "number" &&
-    typeof value !== "boolean"
-  );
+function sensitiveKey(key: string): boolean {
+  if (!SENSITIVE_KEY.test(key)) return false;
+  const words = key
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replaceAll("-", "_")
+    .toLowerCase();
+  return SENSITIVE_KEY.test(words.replace(TOKEN_COUNT, ""));
 }
 
-function isMessageBody(key: string): boolean {
-  return MESSAGE_BODY_KEY.test(key) || MESSAGE_BODY_CAMEL.test(key);
+const sensitive = (key: string, value: unknown): boolean =>
+  value !== null &&
+  typeof value !== "number" &&
+  typeof value !== "boolean" &&
+  sensitiveKey(key);
+
+export type TreeMask = {
+  readonly text: (text: string) => string;
+  /** What stands for the value of a sensitive key. */
+  readonly hidden: () => string;
+  /** Whether a key is left out with its value. */
+  readonly omit?: (key: string) => boolean;
+};
+
+/** `value` with every string and the value of every sensitive key masked. */
+export function maskTree<T>(value: T, mask: TreeMask): T {
+  const walk = (held: unknown): unknown => {
+    if (typeof held === "string") return mask.text(held);
+    if (Array.isArray(held)) return held.map(walk);
+    if (held === null || typeof held !== "object") return held;
+    const masked: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(held)) {
+      if (sensitive(key, item)) masked[key] = mask.hidden();
+      else if (mask.omit?.(key) !== true) masked[key] = walk(item);
+    }
+    return masked;
+  };
+  return walk(value) as T;
 }
 
-function sanitizeValue(value: unknown, includeMessageBodies: boolean): unknown {
-  if (typeof value === "string") return sanitizeText(value);
-  if (Array.isArray(value)) {
-    return value.map((entry) => sanitizeValue(entry, includeMessageBodies));
-  }
-  if (value !== null && typeof value === "object") {
-    return sanitizeFields(
-      value as Readonly<Record<string, unknown>>,
-      includeMessageBodies,
-    );
-  }
-  return value;
-}
+const isMessageBody = (key: string): boolean =>
+  MESSAGE_BODY_KEY.test(key) || MESSAGE_BODY_CAMEL.test(key);
 
 /**
  * `fields` with each sensitive key's value replaced and every string in them
  * through `sanitizeText`. Message bodies are left out unless
- * `includeMessageBodies`: a log asks for them only when it needs them, and a
- * session event is the body itself.
+ * `includeMessageBodies`: a log asks for them only when it needs them.
  */
 export function sanitizeFields(
   fields: LogFields,
   includeMessageBodies = false,
 ): LogFields {
-  const sanitized: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(fields)) {
-    if (sensitive(key, value)) {
-      sanitized[key] = REDACTED;
-      continue;
-    }
-    if (!includeMessageBodies && isMessageBody(key)) continue;
-    sanitized[key] = sanitizeValue(value, includeMessageBodies);
-  }
-  return sanitized;
+  return maskTree(fields, {
+    text: sanitizeText,
+    hidden: () => REDACTED,
+    ...(includeMessageBodies ? {} : { omit: isMessageBody }),
+  });
 }
 
 /**
@@ -203,7 +185,7 @@ export function maskedQuery(query: string): string {
     .join("&");
 }
 
-/** Any value as a session event shows it: `sanitizeFields` with every body kept. */
+/** Any value as an exported record shows it: `sanitizeFields`, every body kept. */
 export function redactValue<T>(value: T): T {
-  return sanitizeValue(value, true) as T;
+  return maskTree(value, { text: sanitizeText, hidden: () => REDACTED });
 }

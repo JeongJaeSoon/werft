@@ -357,6 +357,9 @@
     "packages/system": {
       "name": "@werft-ai/system",
       "version": "0.0.0",
+      "dependencies": {
+        "@94soon/secret-filter": "0.4.0",
+      },
       "devDependencies": {
         "@werft-ai/testkit": "workspace:*",
       },
@@ -365,6 +368,7 @@
       "name": "@werft-ai/testkit",
       "version": "0.0.0",
       "dependencies": {
+        "@94soon/secret-filter": "0.4.0",
         "@aws-sdk/client-s3": "^3.888.0",
         "@electric-sql/pglite": "0.3.10",
         "@modelcontextprotocol/sdk": "1.32.1",
@@ -422,6 +426,8 @@
     "ws": "8.23.0",
   },
   "packages": {
+    "@94soon/secret-filter": ["@94soon/secret-filter@0.4.0", "", {}, "sha512-Ji05P2FwJ+Q6ycO9pJXFDpsU435VRTKuxFHtkX7Bleirda4/Pej25Tf74RfHHCWJMyHnaAvidvHyDYqbfyCXCQ=="],
+
     "@ai-sdk/gateway": ["@ai-sdk/gateway@3.0.13", "", { "dependencies": { "@ai-sdk/provider": "3.0.2", "@ai-sdk/provider-utils": "4.0.5", "@vercel/oidc": "3.1.0" }, "peerDependencies": { "zod": "^3.25.76 || ^4.1.8" } }, "sha512-g7nE4PFtngOZNZSy1lOPpkC+FAiHxqBJXqyRMEG7NUrEVZlz5goBdtHg1YgWRJIX776JTXAmbOI5JreAKVAsVA=="],
 
     "@ai-sdk/provider": ["@ai-sdk/provider@3.0.2", "", { "dependencies": { "json-schema": "^0.4.0" } }, "sha512-HrEmNt/BH/hkQ7zpi2o6N3k1ZR1QTb7z85WYhYygiTxOQuaml4CMtHCWRbric5WPU+RNsYI7r1EpyVQMKO1pYw=="],

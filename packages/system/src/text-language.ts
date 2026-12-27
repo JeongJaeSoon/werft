@@ -1,4 +1,5 @@
-import type { UserLocale } from "@werft-ai/contracts";
+/** One of the console's languages. */
+export type TextLanguage = "ko" | "en" | "ja";
 
 // What says nothing of the language around it: code, a link, a Slack control,
 // and a name with a path, a dot, a number or an underscore in it.
@@ -20,7 +21,7 @@ const count = (text: string, pattern: RegExp) =>
  * script; null when it does not say. Korean and Japanese text carries English names, so each
  * run of theirs weighs two Latin words.
  */
-export function textLanguage(text: string): UserLocale | null {
+export function textLanguage(text: string): TextLanguage | null {
   const prose = text.slice(0, LANGUAGE_READ_MAX).replace(NOT_PROSE, " ");
   const korean = count(prose, HANGUL);
   const japanese = count(prose, JAPANESE);

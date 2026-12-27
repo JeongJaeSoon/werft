@@ -1,0 +1,257 @@
+/**
+ * What Werft adds to the rules of `@94soon/secret-filter`, in the format of
+ * gitleaks with `class` added: the values Werft makes itself, by the list in
+ * `wire-values.ts`, and forms of known keys that the package takes only at
+ * their full length or before certain characters.
+ *
+ * A rule of class `guess` here is for logs alone (`secret-filter.ts`): it
+ * hides more than a person reading an answer should lose.
+ *
+ * The patterns are read as Go reads them, without lookaround. A value or a
+ * name starts after anything but a letter or a digit. `\b` is not that: `_`
+ * is a word character, so it sees no edge in `E_<value>`.
+ */
+import { WIRE_VALUES, type WireValueShape } from "./wire-values.ts";
+
+const START = "(?:^|[^0-9A-Za-z])";
+const END = "(?:[^0-9A-Za-z]|$)";
+// Werft's own values travel in addresses, percent-encoded once or twice.
+const START_IN_ADDRESS = "(?:^|[^0-9A-Za-z]|%(?:25)?[0-9A-Fa-f]{2})";
+
+// ASCII without spaces, quotes and what stands around a value.
+const WORD_CHARACTER = "[!#-&(-;=?-\\[\\]-_a-~]";
+const SECRET_NAME =
+  "(?:token|secret|password|credential|(?:api|access|private)[_-]?key)";
+// Words and what joins them: `the.session-token`, `Set by the server.`
+const WORD = "(?:[A-Z]?[a-z]{1,15}|[A-Z]{1,15})";
+const WORDS = `^${WORD}(?:[^0-9A-Za-z]+${WORD})*[^0-9A-Za-z]*$`;
+
+// Where a value goes, as code and templates write it: `${input.token}`,
+// `{{ token }}`, `$TOKEN`, `<your-token>`. The reference has to be all there is,
+// so that no value hides behind one, nor as the default of one
+// (`${TOKEN:-value}`). `${await` is one that goes on after a space.
+const NAME = "[A-Za-z_$][0-9A-Za-z_$]*";
+const PATH = `${NAME}(?:\\??\\.${NAME})*(?:\\((?:${NAME}(?:\\.${NAME})*)?\\))?`;
+const REFERENCE = `(?:\\$\\{(?:${PATH}\\}|await$)|\\{\\{ ?${PATH} ?\\}\\}|\\$${NAME}|<[A-Za-z][A-Za-z _-]{0,30}>)[^0-9A-Za-z]*$`;
+
+// A token is a prefix and 32 random bytes in base64url. A short lowercase word
+// and `_` is one whatever the word, so a version hides what a later one makes.
+const PREFIX = `(?:[a-z]{2,4}_|${Object.values<WireValueShape>(WIRE_VALUES)
+  .filter(({ masked }) => masked)
+  .flatMap(({ prefix, reads = [] }) => [prefix, ...reads])
+  .filter((prefix) => prefix.length >= 5)
+  .join("|")})`;
+
+type Rule = {
+  readonly id: string;
+  readonly description: string;
+  readonly regex: string;
+  readonly class: "key" | "assigned" | "guess";
+  readonly keywords?: readonly string[];
+  /** What the found value is not, when it matches one of these. */
+  readonly except?: readonly string[];
+};
+
+const RULES: readonly Rule[] = [
+  {
+    id: "werft-token",
+    description: "Token of Werft",
+    class: "key",
+    regex: `${START_IN_ADDRESS}(${PREFIX}[0-9A-Za-z_-]{40,})`,
+    // Random bytes have a capital early. An id, the name of a cookie and a
+    // long snake_case name have none.
+    except: [`^${PREFIX}[0-9a-z_-]{40,42}$`, `^${PREFIX}[0-9a-z_-]{43}`],
+  },
+  {
+    id: "werft-mcp-grant",
+    description: "Grant of Werft for a built-in MCP server",
+    class: "key",
+    keywords: ["v1.eyj"],
+    regex: `${START_IN_ADDRESS}(v1\\.eyJ[0-9A-Za-z_-]{8,}\\.[0-9A-Za-z_-]{8,})`,
+  },
+  {
+    id: "vendor-prefix",
+    description: "Token with the prefix of a known vendor",
+    class: "key",
+    keywords: [
+      "ghp_",
+      "gho_",
+      "ghu_",
+      "ghs_",
+      "ghr_",
+      "github_pat_",
+      "xoxa-",
+      "xoxb-",
+      "xoxe-",
+      "xoxo-",
+      "xoxp-",
+      "xoxr-",
+      "xoxs-",
+      "xapp-",
+      "sk-",
+      "k_live_",
+      "k_test_",
+    ],
+    regex: `${START}(gh[opusr]_[0-9A-Za-z_]{16,}|github_pat_[0-9A-Za-z_]{20,}|x(?:ox[abeoprs]|app)-[0-9A-Za-z-]{10,}|sk-[0-9A-Za-z_-]{16,}|[rs]k_(?:live|test)_[0-9A-Za-z]{10,})`,
+  },
+  {
+    id: "vendor-length",
+    description: "Token with the prefix and the length of a known vendor",
+    class: "key",
+    keywords: ["a3t", "akia", "asia", "abia", "acca", "aiza", "npm_"],
+    regex: `${START}((?:A3T[0-9A-Z]|A[BKS]IA|ACCA)[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|npm_[0-9A-Za-z]{36})${END}`,
+  },
+  {
+    id: "web-token",
+    description: "JSON Web Token",
+    class: "key",
+    keywords: ["ey"],
+    // Text in base64url starts with `ey` when it is JSON. With no `J` behind it
+    // the second part has to start so as well.
+    regex: `${START}(eyJ[0-9A-Za-z_-]{8,}\\.[0-9A-Za-z_-]{8,}\\.[0-9A-Za-z_-]*|ey[0-9A-Za-z]{17,}\\.ey[0-9A-Za-z/\\\\_-]{17,}\\.[0-9A-Za-z/\\\\_-]*=*)`,
+  },
+  {
+    id: "private-key-block",
+    description: "Private key, also one that is cut off",
+    class: "key",
+    keywords: ["private key-----"],
+    regex:
+      "(-----BEGIN [A-Z ]*PRIVATE KEY-----(?s:.*?)(?:-----END [A-Z ]*PRIVATE KEY-----|\\z))",
+  },
+  {
+    id: "url-token",
+    description: "Token as the login of an address",
+    class: "key",
+    keywords: ["://"],
+    // With a password too short to be one, or none, the user is the token; so is
+    // a user too long to be a name.
+    regex: `(?i)${START}[a-z][a-z0-9+.-]{0,31}://(?:([^\\s/?#:@"'\`<>]{6,})(?::(?:[^\\s/?#@"'\`<>]{0,5}|x-oauth-basic))?|([^\\s/?#:@"'\`<>]{20,}):[^\\s/?#@"'\`<>]+)@`,
+    // A name such as `git@` or `first.last@`, and the shell's `${image%%@*}`.
+    except: [WORDS, `^${REFERENCE}`, "^\\$\\{[A-Za-z_][0-9A-Za-z_]*%+$"],
+  },
+  {
+    id: "bracketed-value",
+    description: "Value in angle brackets where a secret goes",
+    class: "key",
+    keywords: ["<"],
+    regex: `(?i)(?:${START}bearer\\s+|${SECRET_NAME}"?[ \\t]*[:=][ \\t]*|://(?:[^\\s/?#:@"'\`<>]*:)?)<([^\\s<>"'\`]{8,})>`,
+    except: [WORDS],
+  },
+  {
+    id: "bearer-value",
+    description: "Value after the word Bearer, of any characters",
+    class: "key",
+    keywords: ["bearer"],
+    regex: `(?i)${START}bearer\\s+(${WORD_CHARACTER}{6,})`,
+    except: [WORDS, `^${REFERENCE}`],
+  },
+  {
+    id: "header-value",
+    description: "Value of the header Authorization or Cookie, or of its name",
+    class: "assigned",
+    keywords: ["authorization", "cookie"],
+    // The value alone on its line, or right behind the name.
+    regex: `(?im)(?:^[ \\t]*(?:[<>*+-][ \\t]+)?[\\w-]*(?:authorization|cookie):[ \\t]*([!-~][ -~]*?)[ \\t]*\\r?$|${START}[\\w-]*(?:authorization|cookie)=["']?([^\\s"'\\\\$\`&;|<>()]{4,})|["'][\\w-]*(?:authorization|cookie)\\\\?["'][ \\t]*:[ \\t]*\\\\?"((?:\\\\[^"]|[^"\\\\\\n])+))`,
+    except: [WORDS, `^(?:(?i:bearer|basic) )?${REFERENCE}`],
+  },
+  {
+    id: "named-value",
+    description: "One word of random characters behind a secret name",
+    class: "assigned",
+    keywords: ["token", "secret", "password", "credential", "key"],
+    // Alone on its line, also behind a marker, right behind the name when it
+    // starts with `=`, or in the shell's `$'…'`.
+    regex: `(?im)(?:^[ \\t]*[\\w.-]*${SECRET_NAME}"?[ \\t]*:[ \\t]*(${WORD_CHARACTER}{8,}?),?[ \\t]*\\r?$|^[ \\t]*[\\w.-]*${SECRET_NAME}"?[ \\t]*:[ \\t]*\\[[^\\]\\n]{1,40}\\][ \\t]+(\\S{6,})[ \\t]*\\r?$|${SECRET_NAME}=(=[0-9a-z_=+/-]{16,})|${SECRET_NAME}=\\$'([^'\\n]{4,})')`,
+    // A word, a reference to a value kept elsewhere, an address.
+    except: [WORDS, `^${REFERENCE}`, "^[a-z][a-z0-9+.-]{0,31}://[^@]*$"],
+  },
+  {
+    id: "quoted-header",
+    description: "Value of a header with a secret name, quoted as one word",
+    class: "assigned",
+    keywords: [
+      "authorization",
+      "cookie",
+      "token",
+      "secret",
+      "password",
+      "credential",
+      "key",
+    ],
+    regex: `(?i)(?:'[\\w-]*(?:authorization|cookie|${SECRET_NAME}):[ \\t]*([^'\\n]{6,})'|"[\\w-]*(?:authorization|cookie|${SECRET_NAME}):[ \\t]*((?:\\\\[^\\n]|[^"\\\\\\n]){6,})")`,
+    // What follows Bearer has rules of its own, which leave the word.
+    except: [WORDS, "^(?i:bearer) ", `^(?:(?i:basic) )?${REFERENCE}`],
+  },
+  {
+    id: "next-line-value",
+    description: "One word on the line below a secret name",
+    class: "assigned",
+    keywords: ["token", "secret", "password", "credential", "key"],
+    regex: `(?i)${SECRET_NAME}"?[ \\t]*(?::[ \\t]*[|>][+-]?[ \\t]*\\r?\\n((?:[ \\t]+[^\\s]+[ \\t]*(?:\\r?\\n|\\z))+)|[:=][ \\t]*\\r?\\n[ \\t]*(\\S{6,})[ \\t]*(?:\\r?\\n|\\z))`,
+    // Words, or a setting of its own.
+    except: [
+      `^[^0-9A-Za-z]*${WORDS.slice(1)}`,
+      `^${REFERENCE}`,
+      "^(?:[A-Z][0-9A-Z_]*|[a-z][0-9a-z_.-]*)(?::$|=[^=])",
+    ],
+  },
+  {
+    id: "log-url-login",
+    description: "Login of an address",
+    class: "guess",
+    keywords: ["://"],
+    // Up to the authority's last `@`, as a URL parser reads an unescaped one
+    // in the password.
+    regex: `(?i)${START}[a-z][a-z0-9+.-]{0,31}://([^\\s/?#]*)@`,
+  },
+  {
+    id: "log-bearer",
+    description: "Any word after Bearer",
+    class: "guess",
+    keywords: ["bearer"],
+    regex: `(?i)${START}bearer\\s+([0-9A-Za-z._~+/=-]+)`,
+  },
+];
+
+// A marker and nothing else: whole, or its first word where a rule reads up to
+// a space. A word may stand before it (`Bearer`).
+const HIDDEN =
+  "^(?:[A-Za-z]+ )?\\[(?:REDACTED|가린(?: 값| 키: [^\\]]*)?|Hidden(?: value| key: [^\\]]*)?|伏せた(?:値|キー:(?: [^\\]]*)?))\\]?[^0-9A-Za-z]*$";
+
+/** The package's own rules that take whatever stands behind a name. */
+const READS_A_NAME = [
+  "assigned-value",
+  "assigned-member",
+  "assigned-line",
+  "assigned-fallback",
+  "bearer-token",
+  "url-login",
+  "url-login-with-at",
+];
+
+const list = (values: readonly string[]) =>
+  `[${values.map((value) => `'''${value}'''`).join(", ")}]`;
+
+/** The rules above as the package reads them. */
+export const WERFT_RULES = [
+  "title = 'werft'",
+  ...RULES.map((rule) =>
+    [
+      "[[rules]]",
+      `id = '${rule.id}'`,
+      `description = '${rule.description}'`,
+      `class = '${rule.class}'`,
+      `regex = '''${rule.regex}'''`,
+      ...(rule.keywords === undefined
+        ? []
+        : [`keywords = ${list(rule.keywords)}`]),
+      ...(rule.except === undefined
+        ? []
+        : ["[[rules.allowlists]]", `regexes = ${list(rule.except)}`]),
+    ].join("\n"),
+  ),
+  // What stands where a secret was (`secret-mask.ts`), so that masking twice
+  // changes nothing. No rule of gitleaks is among these: what it finds stays
+  // found.
+  `[[allowlists]]\ndescription = 'Hidden already'\ntargetRules = ${list([...RULES.map(({ id }) => id), ...READS_A_NAME])}\nregexes = ${list([HIDDEN])}`,
+].join("\n\n");
