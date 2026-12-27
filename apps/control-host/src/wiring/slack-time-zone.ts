@@ -2,6 +2,7 @@ import { type Database, slackAskerOf, slackIdOfWaitAsker } from "@werft-ai/db";
 import {
   clockOfConversationTurn,
   clockOfSessionTurn,
+  type TurnClockRead,
 } from "@werft-ai/db/turn-clock";
 import {
   type ConversationToolTurn,
@@ -79,18 +80,21 @@ export function turnClockNotes(
 ) {
   const personZone = waitAskerTimeZoneOf(deps);
   const noteOn = async (
-    reading: ReturnType<typeof clockOfSessionTurn>,
+    reading: Promise<TurnClockRead>,
+    turn: { session_id?: string; turn_id: string },
   ): Promise<string> => {
     const zone = reading
-      .then((clock) =>
-        clock === null
-          ? null
-          : "timeZone" in clock
-            ? clock.timeZone
-            : personZone(clock.person),
-      )
+      .then((clock) => {
+        if (clock === "turn_not_found") {
+          deps.logger.warn("Turn not found for its time zone: told UTC", turn);
+          return null;
+        }
+        if (clock === null) return null;
+        return "timeZone" in clock ? clock.timeZone : personZone(clock.person);
+      })
       .catch((error: unknown) => {
         deps.logger.warn("Time zone of a turn not read", {
+          ...turn,
           error: error instanceof Error ? error.name : "error",
         });
         return null;
@@ -108,8 +112,11 @@ export function turnClockNotes(
   };
   return {
     ofSession: (sessionId: string, turnId: string) =>
-      noteOn(clockOfSessionTurn(deps.db, { sessionId, turnId })),
+      noteOn(clockOfSessionTurn(deps.db, { sessionId, turnId }), {
+        session_id: sessionId,
+        turn_id: turnId,
+      }),
     ofConversation: (turnId: string) =>
-      noteOn(clockOfConversationTurn(deps.db, turnId)),
+      noteOn(clockOfConversationTurn(deps.db, turnId), { turn_id: turnId }),
   };
 }
