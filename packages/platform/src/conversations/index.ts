@@ -6,6 +6,7 @@ export {
   type ConversationTaskDraft,
   type ConversationTurnSurfaceSubject,
   callerOf,
+  fitsSessionMessage,
   RETRYABLE_SESSION_CODES,
 } from "./conversation-tasks.ts";
 export { messageOrigin } from "./message-origin.ts";

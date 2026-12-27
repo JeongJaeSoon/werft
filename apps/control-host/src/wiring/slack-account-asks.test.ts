@@ -38,6 +38,7 @@ async function read(message: Record<string, string>) {
         asked.push(input);
         return {
           messages: [{ ts: TS, user: "U0MINJI", text: "내 일정 알려 줘" }],
+          nextCursor: null,
         };
       },
       userInfo: async () => {
@@ -71,8 +72,13 @@ test.each([
 ] as const)(
   "the request is read where it was written: %s",
   async (_name, message, channelId, threadTs) => {
-    expect(await read({ ...message })).toEqual([
-      expect.objectContaining({ channelId, threadTs, oldest: TS, latest: TS }),
-    ]);
+    const [post, ...earlier] = await read({ ...message });
+    expect(post).toMatchObject({ channelId, threadTs, oldest: TS, latest: TS });
+    // What they wrote before it is read in a thread alone.
+    expect(earlier).toEqual(
+      threadTs === ROOT
+        ? [expect.objectContaining({ channelId, threadTs, latest: TS })]
+        : [],
+    );
   },
 );
