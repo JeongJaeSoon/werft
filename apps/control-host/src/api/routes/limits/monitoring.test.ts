@@ -412,6 +412,7 @@ describe("connecting", () => {
           target: { ...CUSTOM, endpoint: "http://other.corp:4318" },
           signals: ["logs"],
           credential: null,
+          includeContent: false,
           ifRevision: null,
           audit: {
             userId: people.admin,

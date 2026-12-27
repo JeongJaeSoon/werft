@@ -180,6 +180,7 @@ export function createMonitoringService(deps: {
 
       const saved = await store.save({
         ...change,
+        includeContent: false,
         ifRevision: before?.revision ?? null,
         audit,
       });

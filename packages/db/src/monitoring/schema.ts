@@ -1,6 +1,7 @@
 import type {
   MonitoringFailureReason,
   MonitoringSignal,
+  MonitoringSource,
   MonitoringTarget,
 } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
@@ -18,16 +19,19 @@ import {
 } from "drizzle-orm/pg-core";
 
 /**
- * Where one source's monitoring data goes. `werft` is the server's own. A
- * row once made stays: with no target it is disconnected, and says that the
+ * Where one source's monitoring data goes. `werft` is the server's own, the
+ * other an engine's by its runtime kind. A row once made stays: with no
+ * target it is disconnected, and the server's then says that the
  * environment's collector was carried over, or passed over, already.
  */
 export const monitoringConnections = pgTable(
   "monitoring_connections",
   {
-    source: text().$type<"werft">().primaryKey(),
+    source: text().$type<MonitoringSource>().primaryKey(),
     target: jsonb().$type<MonitoringTarget>(),
     signals: text().array().$type<MonitoringSignal[]>().notNull(),
+    /** Whether the words of conversations and code go too: an engine's alone. */
+    includeContent: boolean("include_content").notNull().default(false),
     /**
      * The whole traces address as the environment spelled it, while the
      * connection is the one carried over from there; null once it is saved
@@ -48,7 +52,11 @@ export const monitoringConnections = pgTable(
   (table) => [
     check(
       "monitoring_connections_source_check",
-      sql`${table.source} = 'werft'`,
+      sql`${table.source} IN ('werft', 'claude_agent_sdk')`,
+    ),
+    check(
+      "monitoring_connections_content_check",
+      sql`NOT (${table.source} = 'werft' AND ${table.includeContent})`,
     ),
     check(
       "monitoring_connections_signals_check",
@@ -62,7 +70,7 @@ export const monitoringSignalStates = pgTable(
   "monitoring_signal_states",
   {
     source: text()
-      .$type<"werft">()
+      .$type<MonitoringSource>()
       .notNull()
       .references(() => monitoringConnections.source),
     signal: text().$type<MonitoringSignal>().notNull(),
@@ -89,7 +97,7 @@ export const monitoringSignalStates = pgTable(
  */
 export const monitoringMetricTurns = pgTable("monitoring_metric_turns", {
   source: text()
-    .$type<"werft">()
+    .$type<MonitoringSource>()
     .primaryKey()
     .references(() => monitoringConnections.source),
   revision: integer().notNull(),

@@ -3,6 +3,7 @@ import {
   MONITORING_SIGNAL_VALUES,
   type MonitoringFailureReason,
   type MonitoringSignal,
+  type MonitoringSource,
   type MonitoringTarget,
   parseRequestId,
 } from "@werft-ai/contracts";
@@ -27,8 +28,6 @@ import {
   secretOwnerWorkspace,
 } from "../sessions/index.ts";
 
-const SOURCE = "werft" as const;
-
 /**
  * What the data is sent with: the one value a destination asks for, or the
  * whole headers of an address that names its own.
@@ -51,6 +50,8 @@ export type MonitoringRecord = {
   target: MonitoringTarget;
   /** In the order the console lists them. */
   signals: MonitoringSignalRecord[];
+  /** Whether the words of conversations and code go too: an engine's alone. */
+  includeContent: boolean;
   /** The traces address as the environment spelled it, of one carried over. */
   environmentUrl: string | null;
   hasCredential: boolean;
@@ -83,6 +84,7 @@ export type MonitoringStore = {
   save(change: {
     target: MonitoringTarget;
     signals: readonly MonitoringSignal[];
+    includeContent: boolean;
     credential: MonitoringCredential | "keep" | null;
     ifRevision: number | null;
     audit: MonitoringAudit;
@@ -139,9 +141,9 @@ export const carriedUrlAfter = (
     ? before.environmentUrl
     : null;
 
-const slotIn = (workspaceId: string) => ({
+const slotOf = (source: MonitoringSource) => (workspaceId: string) => ({
   workspaceId,
-  owner: { kind: "monitoring" as const, id: SOURCE },
+  owner: { kind: "monitoring" as const, id: source },
   purpose: "monitoring_credential" as const,
 });
 
@@ -150,28 +152,42 @@ const parseCredential = (sealed: string): MonitoringCredential =>
 
 /** What a receipt says of a connection: never the key, nor any part of it. */
 const briefOf = (
-  row: { target: MonitoringTarget | null; signals: string[] } | undefined,
-) => (row?.target ? { target: row.target, signals: row.signals } : null);
+  row:
+    | {
+        target: MonitoringTarget | null;
+        signals: string[];
+        includeContent: boolean;
+      }
+    | undefined,
+) =>
+  row?.target
+    ? {
+        target: row.target,
+        signals: row.signals,
+        ...(row.includeContent ? { include_content: true } : {}),
+      }
+    : null;
 
 const ordered = (signals: readonly MonitoringSignal[]) =>
   MONITORING_SIGNAL_VALUES.filter((signal) => signals.includes(signal));
 
-/** Where the server's data goes, for who only asks that; null for nowhere. */
-export async function readMonitoringTarget(
+/** Where any source's data goes, for who only asks that. */
+export async function readMonitoringTargets(
   db: Database,
-): Promise<MonitoringTarget | null> {
-  const [row] = await db
+): Promise<MonitoringTarget[]> {
+  const rows = await db
     .select({ target: monitoringConnections.target })
-    .from(monitoringConnections)
-    .where(eq(monitoringConnections.source, SOURCE));
-  return row?.target ?? null;
+    .from(monitoringConnections);
+  return rows.flatMap(({ target }) => target ?? []);
 }
 
 export function createPostgresMonitoringStore(
   db: Database,
   /** Asked at each sealing; throws where the server has none. */
   key: () => SecretKey,
+  source: MonitoringSource = "werft",
 ): MonitoringStore {
+  const slotIn = slotOf(source);
   const keyOrNull = () => {
     try {
       return key();
@@ -187,7 +203,7 @@ export function createPostgresMonitoringStore(
     const [row] = await tx
       .select()
       .from(monitoringConnections)
-      .where(eq(monitoringConnections.source, SOURCE));
+      .where(eq(monitoringConnections.source, source));
     return row;
   };
 
@@ -235,14 +251,14 @@ export function createPostgresMonitoringStore(
     const [row] = await tx
       .select()
       .from(monitoringConnections)
-      .where(eq(monitoringConnections.source, SOURCE));
+      .where(eq(monitoringConnections.source, source));
     if (!row?.target) return null;
     const states = await tx
       .select()
       .from(monitoringSignalStates)
       .where(
         and(
-          eq(monitoringSignalStates.source, SOURCE),
+          eq(monitoringSignalStates.source, source),
           eq(monitoringSignalStates.revision, row.revision),
         ),
       );
@@ -263,6 +279,7 @@ export function createPostgresMonitoringStore(
               : null,
         };
       }),
+      includeContent: row.includeContent,
       environmentUrl: row.environmentUrl,
       hasCredential: row.hasCredential,
       revision: row.revision,
@@ -299,7 +316,7 @@ export function createPostgresMonitoringStore(
         { isolationLevel: "repeatable read", accessMode: "read only" },
       ),
 
-    save({ target, signals, credential, ifRevision, audit }) {
+    save({ target, signals, includeContent, credential, ifRevision, audit }) {
       return db.transaction(async (tx) => {
         await holdManager(tx, audit);
         const before = await locked(tx);
@@ -328,12 +345,13 @@ export function createPostgresMonitoringStore(
         const values = {
           target,
           signals: ordered(signals),
+          includeContent,
           environmentUrl: carriedUrlAfter(before, { target, credential }),
           hasCredential,
         };
         const [saved] = await tx
           .insert(monitoringConnections)
-          .values({ source: SOURCE, ...values })
+          .values({ source, ...values })
           .onConflictDoUpdate({
             target: monitoringConnections.source,
             set: {
@@ -350,16 +368,17 @@ export function createPostgresMonitoringStore(
         // Each signal's test went through a moment ago.
         await tx
           .delete(monitoringSignalStates)
-          .where(eq(monitoringSignalStates.source, SOURCE));
+          .where(eq(monitoringSignalStates.source, source));
         await tx.insert(monitoringSignalStates).values(
           values.signals.map((signal) => ({
-            source: SOURCE,
+            source,
             signal,
             revision: saved.revision,
             lastSentAt: DB_NOW,
           })),
         );
         await receipt(tx, audit, "connect_monitoring", {
+          source,
           ...briefOf(values),
           credential_changed: credentialChanged,
           previous: briefOf(before),
@@ -380,13 +399,15 @@ export function createPostgresMonitoringStore(
           .update(monitoringConnections)
           .set({
             target: null,
+            includeContent: false,
             environmentUrl: null,
             hasCredential: false,
             revision: before.revision + 1,
             updatedAt: DB_NOW,
           })
-          .where(eq(monitoringConnections.source, SOURCE));
+          .where(eq(monitoringConnections.source, source));
         await receipt(tx, audit, "disconnect_monitoring", {
+          source,
           previous: briefOf(before),
         });
         return true;
@@ -408,7 +429,7 @@ export function createPostgresMonitoringStore(
           );
         }
         await tx.insert(monitoringConnections).values({
-          source: SOURCE,
+          source,
           target,
           signals,
           environmentUrl: url,
@@ -425,6 +446,7 @@ export function createPostgresMonitoringStore(
           },
           status: "succeeded",
           result: {
+            source,
             target,
             signals,
             credential_changed: headers !== null,
@@ -447,7 +469,7 @@ export function createPostgresMonitoringStore(
         SELECT source, ${signal}, revision, ${sentAt}::timestamptz, ${failedAt}::timestamptz,
                ${failure?.reason ?? null}::text, ${failure?.status ?? null}::integer
           FROM monitoring_connections
-         WHERE source = ${SOURCE} AND revision = ${revision}
+         WHERE source = ${source} AND revision = ${revision}
            AND target IS NOT NULL AND ${signal} = ANY (signals)
         ON CONFLICT (source, signal) DO UPDATE
            SET last_sent_at = coalesce(
@@ -475,7 +497,7 @@ export function createPostgresMonitoringStore(
             .from(monitoringConnections)
             .where(
               and(
-                eq(monitoringConnections.source, SOURCE),
+                eq(monitoringConnections.source, source),
                 eq(monitoringConnections.revision, revision),
                 isNotNull(monitoringConnections.target),
               ),
@@ -504,7 +526,7 @@ export function createPostgresMonitoringStore(
         .set({ told })
         .where(
           and(
-            eq(monitoringMetricTurns.source, SOURCE),
+            eq(monitoringMetricTurns.source, source),
             eq(monitoringMetricTurns.turn, turn),
           ),
         )

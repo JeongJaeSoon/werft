@@ -25,7 +25,7 @@ import {
   requireSignInAdmin,
   SessionServiceError,
 } from "@werft-ai/platform";
-import { monitoringHost } from "../monitoring/destinations.ts";
+import { monitoringHosts } from "../monitoring/destinations.ts";
 import type { InstallationConfigSource } from "../wiring/installation-config.ts";
 import type { CheckpointStorageConfig } from "./checkpoints.ts";
 import {
@@ -105,7 +105,7 @@ export function installationConfigStoreOf(db: Database) {
   const rules = {
     resolve: async (host: string) =>
       (await freshLookup(host)).map((answer) => answer.address),
-    collectorHost: () => monitoringHost(db),
+    collectorHosts: () => monitoringHosts(db),
   };
   return {
     ...createPostgresInstallationConfigStore(db),

@@ -1,5 +1,9 @@
 import { z } from "zod";
 import { timestampSchema } from "../shared/index.ts";
+import type { runtimeKindSchema } from "../shared/runtime-kind.ts";
+
+/** Whose data a connection sends: the server's own, or an engine's. */
+export type MonitoringSource = "werft" | z.infer<typeof runtimeKindSchema>;
 
 /** What is sent, in the order the console lists it. */
 export const MONITORING_SIGNAL_VALUES = ["logs", "metrics", "traces"] as const;

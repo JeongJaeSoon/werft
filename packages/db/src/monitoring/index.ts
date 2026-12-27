@@ -13,5 +13,5 @@ export {
   type MonitoringSignalRecord,
   type MonitoringStore,
   type OpenMonitoringRecord,
-  readMonitoringTarget,
+  readMonitoringTargets,
 } from "./store.ts";

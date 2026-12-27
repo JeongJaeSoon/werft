@@ -26,6 +26,7 @@ const connectionOf = (
     lastSentAt: null,
     failure: null,
   })),
+  includeContent: false,
   environmentUrl: null,
   hasCredential: false,
   credential: null,

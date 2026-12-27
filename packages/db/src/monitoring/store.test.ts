@@ -23,6 +23,7 @@ import {
 import {
   createPostgresMonitoringStore,
   type MonitoringStore,
+  readMonitoringTargets,
 } from "./store.ts";
 
 let client: PGlite;
@@ -47,6 +48,7 @@ const save = (change: Partial<Parameters<MonitoringStore["save"]>[0]> = {}) =>
   store.save({
     target: target(),
     signals: ["traces", "logs"],
+    includeContent: false,
     credential: { value: newToken() },
     ifRevision: null,
     audit: audit(),
@@ -331,4 +333,64 @@ test("a sender's token names its service until it runs out, and is stored by has
   expect(
     (await db.select().from(telemetrySenderTokens)).map((row) => row.service),
   ).toEqual(["werft-scheduler"]);
+});
+
+test("an engine's connection and the server's are apart, credential and all", async () => {
+  const key = newKey();
+  const server = createPostgresMonitoringStore(db, () => key);
+  const engine = createPostgresMonitoringStore(
+    db,
+    () => key,
+    "claude_agent_sdk",
+  );
+  const [serverValue, engineValue] = [newToken(), newToken()];
+  const change = {
+    signals: ["traces"] as const,
+    ifRevision: null,
+  };
+  await server.save({
+    ...change,
+    target: target(),
+    includeContent: false,
+    credential: { value: serverValue },
+    audit: audit(),
+  });
+  expect(await engine.read()).toBeNull();
+  await engine.save({
+    ...change,
+    target: target("https://engine.example.invalid/otlp"),
+    includeContent: true,
+    credential: { value: engineValue },
+    audit: audit(),
+  });
+
+  expect(await server.open()).toMatchObject({
+    includeContent: false,
+    credential: { value: serverValue },
+  });
+  expect(await engine.open()).toMatchObject({
+    includeContent: true,
+    credential: { value: engineValue },
+  });
+  expect(
+    (await readMonitoringTargets(db)).map((one) =>
+      "endpoint" in one ? one.endpoint : null,
+    ),
+  ).toEqual(
+    expect.arrayContaining([
+      "https://otlp.example.invalid/otlp",
+      "https://engine.example.invalid/otlp",
+    ]),
+  );
+
+  await engine.disconnect(audit());
+  expect(await engine.read()).toBeNull();
+  expect(await server.open()).toMatchObject({
+    credential: { value: serverValue },
+  });
+});
+
+test("the server's own data is never set to carry words", async () => {
+  await expect(save({ includeContent: true })).rejects.toThrow();
+  expect(await store.read()).toBeNull();
 });
