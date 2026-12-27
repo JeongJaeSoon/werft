@@ -9,7 +9,7 @@ import {
   waitEvent,
   watchServer,
 } from "../test-support/fake-watches.ts";
-import { workSession } from "../test-support/fake-work.ts";
+import { workSession, workSessionDetail } from "../test-support/fake-work.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 import { mySessionsSearch } from "./my-sessions.tsx";
 
@@ -432,6 +432,73 @@ describe("my sessions (/my-sessions)", () => {
     expect(
       panel().getByRole("link", { name: "대화 열기" }).getAttribute("href"),
     ).toMatch(/^\/sessions\//);
+  });
+
+  test("the panel says who sees the session and what happened, and renames it for who may", async () => {
+    globalThis.ResizeObserver = frameOf(1400);
+    const mine = session("일하는 중", "running");
+    const other = session("남의 일", "running");
+    const at = (id: string, renamable: boolean, one: SessionSummary) => ({
+      [`GET /v1/sessions/${id}`]: () =>
+        json(200, { ...workSessionDetail(one), renamable }),
+      [`GET /v1/sessions/${id}/share`]: () =>
+        json(200, {
+          session_id: id,
+          scope: "private",
+          user_ids: [],
+          team_ids: [],
+          revision: 1,
+          updated_by: null,
+          updated_at: null,
+          audience_limited: false,
+        }),
+      [`GET /v1/sessions/${id}/turns`]: () =>
+        json(200, {
+          items: [
+            {
+              turn_id: "1",
+              session_id: id,
+              status: "running",
+              message: "시작해 줘",
+              channel: "web",
+              created_by: one.created_by,
+              slack_permalink: null,
+              terminal_reason: null,
+              checkpoint_revision: null,
+              created_at: one.created_at,
+              started_at: one.created_at,
+              ended_at: null,
+            },
+          ],
+          next_cursor: null,
+        }),
+    });
+    const user = await setupUser();
+    renderAt("/my-sessions", {
+      ...server([mine, other]).routes,
+      ...at(mine.id, true, mine),
+      ...at(other.id, false, other),
+    });
+    await waitFor(() =>
+      expect(
+        panel().queryAllByRole("button", { name: /이름 바꾸기/ }),
+      ).toHaveLength(1),
+    );
+    await waitFor(() =>
+      expect(panel().queryAllByText("나만 보기")).toHaveLength(1),
+    );
+    await waitFor(() =>
+      expect(panel().queryAllByText("세션 시작")).toHaveLength(1),
+    );
+    await user.click(
+      within(await table()).getByRole("link", { name: "남의 일" }),
+    );
+    await waitFor(() =>
+      expect(panel().queryAllByText("나만 보기")).toHaveLength(1),
+    );
+    expect(
+      panel().queryAllByRole("button", { name: /이름 바꾸기/ }),
+    ).toHaveLength(0);
   });
 
   test("on a phone the picked row opens as a sheet, and closing it gives the row focus back", async () => {

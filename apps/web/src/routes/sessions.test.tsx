@@ -1837,6 +1837,58 @@ describe("sessions list", () => {
     expect(tabs.querySelectorAll("[data-tone]")).toHaveLength(0);
   });
 
+  test("an ended session is under its own tab, not among the resting ones", async () => {
+    const user = await setupUser();
+    const counts = (idle: number, failed: number) => ({
+      counts: {
+        queued: 0,
+        running: 0,
+        needs_input: 0,
+        idle,
+        failed,
+        stopped: 0,
+        cut_off: 0,
+      },
+      total: idle + failed,
+    });
+    const { api } = renderApp("/sessions", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
+      "GET /v1/sessions/counts": (request) =>
+        json(
+          200,
+          new URL(request.url).searchParams.get("admission_state") === ENDED
+            ? counts(7, 2)
+            : counts(3, 1),
+        ),
+    });
+    const tabs = await screen.findByRole("tablist", { name: "상태로 보기" });
+    await waitFor(() =>
+      expect(
+        within(tabs)
+          .getAllByRole("tab")
+          .map((tab) => tab.textContent),
+      ).toEqual([
+        "전체 13",
+        "답변 대기",
+        "진행 중",
+        "쉬는 중 3",
+        // An ended session that failed is under both.
+        "실패 3",
+        "끝남 9",
+      ]),
+    );
+    const asked = () =>
+      api.calls
+        .filter((call) => call.path === "/v1/sessions")
+        .map((call) => new URLSearchParams(call.search))
+        .map((query) => [query.get("status"), query.get("admission_state")]);
+    await user.click(within(tabs).getByRole("tab", { name: /^쉬는 중/ }));
+    await waitFor(() => expect(asked()).toContainEqual(["idle", OPEN]));
+    await user.click(within(tabs).getByRole("tab", { name: /^끝남/ }));
+    await waitFor(() => expect(asked()).toContainEqual([null, ENDED]));
+  });
+
   test("counts that failed leave the tabs without numbers", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
@@ -3818,6 +3870,10 @@ describe("session detail", () => {
       const said = await bubble(text);
       expect(said?.getAttribute("data-side")).toBe("self");
       expect(said?.textContent).toContain(name);
+      // The reader knows their own: only another's face and name are seen.
+      expect(said?.querySelectorAll("[data-slot=avatar]")).toHaveLength(
+        text === "남의 지시" ? 1 : 0,
+      );
     }
     expect((await bubble("답"))?.getAttribute("data-side")).toBe("other");
   });

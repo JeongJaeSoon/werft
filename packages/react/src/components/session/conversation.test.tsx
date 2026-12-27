@@ -1,13 +1,17 @@
 import { describe, expect, mock, test } from "bun:test";
 
-import { setupDom, setupUser } from "@werft-ai/ui/test-support/dom";
+import {
+  setupDom,
+  setupUser,
+  setViewport,
+} from "@werft-ai/ui/test-support/dom";
 import type {
   ApprovalCardMessages,
   PermissionRequest,
 } from "./approval-card.tsx";
 import type { ComposerMessages } from "./composer.tsx";
 
-const { render, waitFor } = await setupDom();
+const { fireEvent, render, waitFor } = await setupDom();
 // After setupDom: these load @werft-ai/ui, whose Radix decides at import time
 // whether a DOM exists, for every later file in the run too.
 const { ApprovalCard } = await import("./approval-card.tsx");
@@ -249,6 +253,41 @@ describe("Composer", () => {
     expect(field.value).toBe("one\ntwo");
     await user.keyboard("{Enter}");
     expect(onSend).toHaveBeenCalledWith("one\ntwo");
+  });
+
+  test("한글을 조합하는 중의 Enter는 보내지 않고, 조합이 끝난 뒤의 Enter가 보낸다", () => {
+    const onSend = mock((_text: string) => Promise.resolve());
+    const { getByLabelText } = render(
+      <Composer messages={COMPOSER} onSend={onSend} />,
+    );
+    const field = getByLabelText("Message") as HTMLTextAreaElement;
+    fireEvent.change(field, { target: { value: "안녕" } });
+    fireEvent.keyDown(field, { key: "Enter", isComposing: true });
+    // Safari ends the composition first and tells of the press by its code.
+    fireEvent.keyDown(field, { key: "Enter", keyCode: 229 });
+    expect(onSend).toHaveBeenCalledTimes(0);
+    fireEvent.keyDown(field, { key: "Enter", keyCode: 13 });
+    expect(onSend).toHaveBeenCalledWith("안녕");
+  });
+
+  test("폰에서 Enter는 줄을 바꾸고, 보내는 것은 단추다", async () => {
+    setViewport({ width: 390, height: 844 });
+    try {
+      const user = await setupUser();
+      const onSend = mock((_text: string) => Promise.resolve());
+      const { getByLabelText, getByRole } = render(
+        <Composer messages={COMPOSER} onSend={onSend} />,
+      );
+      const field = getByLabelText("Message") as HTMLTextAreaElement;
+      await user.click(field);
+      await user.keyboard("one{Enter}two");
+      expect(onSend).toHaveBeenCalledTimes(0);
+      expect(field.value).toBe("one\ntwo");
+      await user.click(getByRole("button", { name: COMPOSER.send }));
+      expect(onSend).toHaveBeenCalledWith("one\ntwo");
+    } finally {
+      setViewport({ width: 1440, height: 900 });
+    }
   });
 
   test("Ctrl+Enter로 보내고, 거절되면 쓴 글을 남긴다", async () => {

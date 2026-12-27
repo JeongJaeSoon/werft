@@ -695,11 +695,11 @@ function Inbox() {
               ) : (
                 <div data-window-body className="flex min-w-0 flex-col gap-3">
                   <div className="flex min-w-0 flex-col gap-1">
-                    <div className="flex min-w-0 items-start gap-2">
+                    <div className="flex min-w-0 items-baseline gap-2">
                       <KindTag kind={picked.kind}>
                         {kindWord(picked.kind)}
                       </KindTag>
-                      <h2 className="m-0 min-w-0 font-medium text-body leading-5 break-keep wrap-anywhere">
+                      <h2 className="m-0 min-w-0 font-semibold text-part break-keep wrap-anywhere">
                         {titleOf(picked)}
                       </h2>
                     </div>

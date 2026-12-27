@@ -572,18 +572,25 @@ export function SessionShare({
       }}
       tabIndex={-1}
       as="span"
-      variant="meta"
-      className="inline-flex min-w-0 items-center gap-1.5 text-muted-foreground"
+      variant={labelled ? "body" : "meta"}
+      // Named by its row it is one of the row's values, and looks like them.
+      className={
+        labelled
+          ? undefined
+          : "inline-flex min-w-0 items-center gap-1.5 text-muted-foreground"
+      }
     >
-      <UsersRound
-        className="size-3.5 shrink-0"
-        strokeWidth={1.5}
-        aria-hidden="true"
-      />
       {labelled ? null : (
-        <Text as="span" className="sr-only">
-          {t("session.share.title")}:{" "}
-        </Text>
+        <>
+          <UsersRound
+            className="size-3.5 shrink-0"
+            strokeWidth={1.5}
+            aria-hidden="true"
+          />
+          <Text as="span" className="sr-only">
+            {t("session.share.title")}:{" "}
+          </Text>
+        </>
       )}
       {text}
     </Text>

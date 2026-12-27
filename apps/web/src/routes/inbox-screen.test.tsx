@@ -548,9 +548,8 @@ describe("inbox screen", () => {
       const panel = await detail();
       expectTokens(within(panel).getByRole("heading", { level: 2 }), [
         "m-0",
-        "font-medium",
-        "text-body",
-        "leading-5",
+        "font-semibold",
+        "text-part",
       ]);
       const agent = within(panel).getByText("배포 지기", { selector: "span" });
       expectTokens(agent, ["inline-flex", "items-center", "gap-1.5"]);

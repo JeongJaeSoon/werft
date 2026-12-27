@@ -200,7 +200,10 @@ function JustHidden({
 
 function Count({ of }: { readonly of: readonly unknown[] | undefined }) {
   return of?.length ? (
-    <span className="font-normal text-subtle-foreground"> {of.length}</span>
+    <span className="font-normal text-description text-subtle-foreground">
+      {" "}
+      {of.length}
+    </span>
   ) : null;
 }
 
@@ -646,7 +649,7 @@ function Hidden({ names }: { readonly names: ConversationNames }) {
                       {t("hiddenConversations.reason")}
                     </TableHead>
                     <TableHead ratio={0}>
-                      {t("hiddenConversations.column.by")}
+                      {t("hiddenConversations.column.byAt")}
                     </TableHead>
                     <TableHead variant="actions">
                       <span className="sr-only">

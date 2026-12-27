@@ -326,13 +326,13 @@ function MarkWords({
   return (
     <>
       {marks.watched.has(session.id) ? (
-        <span className="text-subtle-foreground">
+        <span className="text-subtle-foreground max-md:-ml-1">
           {" "}
           · {t("mySessions.watching")}
         </span>
       ) : null}
       {stopped ? (
-        <span className="text-foreground">
+        <span className="text-foreground max-md:-ml-1">
           {" "}
           · {t("mySessions.stopped")} · {stoppedWhy(t, stopped)}
         </span>
