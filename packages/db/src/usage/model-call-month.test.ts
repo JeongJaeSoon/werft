@@ -445,59 +445,64 @@ const make = (it: World, of: Made) => {
   });
 };
 
-test("a month told from its days added up is, for each viewer and to the letter, the month told from its calls", async () => {
-  const it = await world();
-  await assertProperty(
-    fc.asyncProperty(
-      fc.array(callArbitrary, { minLength: 1, maxLength: 60 }),
-      fc.array(callArbitrary, { maxLength: 10 }),
-      doorsArbitrary,
-      doorsArbitrary,
-      fc.nat({ max: DAYS - 2 }),
-      // One more a run, for time: the tests below ask every one of them, and
-      // only here is there a call "model-b" finds by two of its names.
-      fc.constantFrom(...TEXTS.filter((text) => text !== "model-b")),
-      fc.nat({ max: it.readers.length - 1 }),
-      fc.array(cutArbitrary, { minLength: 2, maxLength: 2 }),
-      async (first, later, then, now, again, text, out, cuts) => {
-        const texts = ["model-b", text];
-        // Two readers a run, for time too.
-        const asked = {
-          ...it,
-          readers: it.readers.filter((_, nth) => nth !== out),
-        };
-        const same = async () =>
-          expect(await told(asked, never, texts, cuts)).toBe(
-            await toldByCalls(asked, texts, cuts),
-          );
-        // Not deleted: each run would read past the rows of those before it.
-        for (const table of [modelCalls, ...TABLES]) {
-          await db.execute(sql`TRUNCATE ${table}`);
-        }
-        await it.be(then);
-        for (const of of first) await make(it, of);
-        await addUp();
-        await same();
-        // Who may see a place, once its days are added up, and one day of
-        // them added up after that: a place is open on some days alone.
-        await it.be(now);
-        await forget(again);
-        await addUp();
-        // What is written once its day is added up, and the end that came of
-        // one nobody knew the end of.
-        for (const of of later) {
-          await make(it, { ...of, lateMs: 2 * DAY });
-        }
-        await db
-          .update(modelCalls)
-          .set({ endedAs: "busy", httpStatus: 429, recordedAt: new Date() })
-          .where(eq(modelCalls.endedAs, "unreported"));
-        await same();
-      },
-    ),
-    { runs: 12 },
-  );
-}, 120_000);
+// Half of the runs each, for a test to end well within its time.
+test.each([1, 2])(
+  "a month told from its days added up is, for each viewer and to the letter, the month told from its calls (%i of 2)",
+  async () => {
+    const it = await world();
+    await assertProperty(
+      fc.asyncProperty(
+        fc.array(callArbitrary, { minLength: 1, maxLength: 60 }),
+        fc.array(callArbitrary, { maxLength: 10 }),
+        doorsArbitrary,
+        doorsArbitrary,
+        fc.nat({ max: DAYS - 2 }),
+        // One more a run, for time: the tests below ask every one of them, and
+        // only here is there a call "model-b" finds by two of its names.
+        fc.constantFrom(...TEXTS.filter((text) => text !== "model-b")),
+        fc.nat({ max: it.readers.length - 1 }),
+        fc.array(cutArbitrary, { minLength: 2, maxLength: 2 }),
+        async (first, later, then, now, again, text, out, cuts) => {
+          const texts = ["model-b", text];
+          // Two readers a run, for time too.
+          const asked = {
+            ...it,
+            readers: it.readers.filter((_, nth) => nth !== out),
+          };
+          const same = async () =>
+            expect(await told(asked, never, texts, cuts)).toBe(
+              await toldByCalls(asked, texts, cuts),
+            );
+          // Not deleted: each run would read past the rows of those before it.
+          for (const table of [modelCalls, ...TABLES]) {
+            await db.execute(sql`TRUNCATE ${table}`);
+          }
+          await it.be(then);
+          for (const of of first) await make(it, of);
+          await addUp();
+          await same();
+          // Who may see a place, once its days are added up, and one day of
+          // them added up after that: a place is open on some days alone.
+          await it.be(now);
+          await forget(again);
+          await addUp();
+          // What is written once its day is added up, and the end that came of
+          // one nobody knew the end of.
+          for (const of of later) {
+            await make(it, { ...of, lateMs: 2 * DAY });
+          }
+          await db
+            .update(modelCalls)
+            .set({ endedAs: "busy", httpStatus: 429, recordedAt: new Date() })
+            .where(eq(modelCalls.endedAs, "unreported"));
+          await same();
+        },
+      ),
+      { runs: 6 },
+    );
+  },
+  120_000,
+);
 
 /** Two calls a day in each place, on the hour. */
 async function filled(it: World) {

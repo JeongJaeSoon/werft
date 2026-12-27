@@ -115,6 +115,9 @@ export async function migratedDataDir(
   const base = new PGlite();
   try {
     await migrate(drizzle(base), { migrationsFolder });
+    // The dump is of a running server. Without this, every copy replays the
+    // migrations' WAL when it starts, which is 40% of its start.
+    await base.exec("CHECKPOINT");
     const dump = await base.dumpDataDir("none");
     await writeCached(path, dump);
     return dump;
