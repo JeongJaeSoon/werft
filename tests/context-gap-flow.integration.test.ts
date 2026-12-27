@@ -542,6 +542,9 @@ integration(
       // answers late finds the idle timeout already over, and the same
       // capture is then taken before the idle exit instead.
       let idleTimeoutMs = 60_000;
+      // The work ends only once the turn's own capture has been asked for:
+      // one asked for later would find the run quiet already.
+      const turnEndCapture = Promise.withResolvers<void>();
 
       // Turn 1 ends with a background task alive. Later the engine answers
       // on its own, outside any turn, and the task leaves its list last: no
@@ -552,7 +555,14 @@ integration(
         engineSession: "engine-bg",
         checkpoints: (gateway) => {
           ported = namingPort(gateway);
-          return ported.port;
+          const { port } = ported;
+          return {
+            ...port,
+            capture: (preparation, context) => {
+              turnEndCapture.resolve();
+              return port.capture(preparation, context);
+            },
+          };
         },
         idleTimeoutMs: () => idleTimeoutMs,
         logger: {
@@ -572,7 +582,7 @@ integration(
             },
           },
           { type: "emit", message: await resultOf(1) },
-          { type: "delay", delayMs: 150 },
+          { type: "wait", until: turnEndCapture.promise },
           {
             type: "emit",
             message: {

@@ -204,6 +204,16 @@ export function owed(state: ClientState): number {
   return state.toClient.bytes + state.toUpstream.bytes;
 }
 
+/** The upstream was handed the whole request and nothing past it. */
+export function requestDelivered(state: ClientState): boolean {
+  return (
+    !state.dispatching &&
+    state.early.length === 0 &&
+    state.toUpstream.chunks.length === 0 &&
+    (state.body?.complete ?? false)
+  );
+}
+
 export function clearStallTimer(state: ClientState): void {
   if (state.stallTimer === undefined) return;
   clearTimeout(state.stallTimer);

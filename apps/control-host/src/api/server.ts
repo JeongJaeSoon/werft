@@ -302,12 +302,13 @@ import {
   connectionNetworkCheck,
   createComponentAddressHandler,
   createDatabaseAddresses,
+  createFirstJudgment,
   createInstallationHosts,
   createInstallationHostsHealth,
   createInstallationStatusReader,
   createProxyAddressReader,
   databaseComponent,
-  INSTALLATION_HOSTS_FIX,
+  hostsHealthLog,
   inspectedByDeployment,
   installationHostNames,
   installationHostsBeat,
@@ -1012,27 +1013,7 @@ if (databaseHost === null) {
     { component: databaseHost },
   );
 }
-// Since when the hosts cannot be told, and why: past a restart's window an
-// error says what to fix, as every public model call waits on them too.
-const hostsHealth = createInstallationHostsHealth({
-  stuck: (cause, forMs) =>
-    logger.error(
-      "The installation's own addresses have not been told for longer than a restart takes: every public model call, model list read and workspace MCP request waits on them, and a model call fails once the egress proxy stops holding it",
-      {
-        reason_code: "installation_hosts_pending",
-        cause: cause ?? "untold",
-        for_ms: forMs,
-        fix:
-          cause === null
-            ? "the warnings before this line name what did not answer"
-            : INSTALLATION_HOSTS_FIX[cause],
-      },
-    ),
-  recovered: (forMs) =>
-    logger.info("The installation's own addresses are told again", {
-      for_ms: forMs,
-    }),
-});
+const hostsHealth = createInstallationHostsHealth(hostsHealthLog(logger));
 const databaseAddresses =
   databaseHost === null
     ? null
@@ -1169,10 +1150,6 @@ void installationHosts().catch(() => {});
 // has given none for a while still learns the addresses its hosts hold, and
 // so keeps one denied for the five minutes after the name leaves it.
 setInterval(() => void installationHosts().catch(() => {}), 30_000).unref();
-// Untold, they are asked again on the watch's beat rather than half a minute
-// on: a component that reported just after the first ask is not called stuck.
-const hostsBeat = installationHostsBeat(hostsHealth, installationHosts);
-setInterval(() => void hostsBeat(), 5_000).unref();
 // The object store's own grant: its host judged on the hosts' beat, and left
 // off the installation's hosts it denies.
 const objectStoreAt =
@@ -1183,6 +1160,18 @@ const objectStoreAt =
         checkpointStorage.endpoint,
         askInstallationHosts,
       );
+const firstJudgment = createFirstJudgment({
+  hosts: installationHosts,
+  health: hostsHealth,
+  objectStore: objectStoreAt,
+  tellable: proxyAddresses !== null && egressAuthorizer !== null,
+  inspected: inspectedByDeployment(process.env),
+  logger,
+});
+// Untold, they are asked again on the watch's beat rather than half a minute
+// on: a component that reported just after the first ask is not called stuck.
+const hostsBeat = installationHostsBeat(hostsHealth, firstJudgment.ask);
+setInterval(() => void hostsBeat(), 5_000).unref();
 // Where the database could not tell the hosts, a refusal says why.
 const connectionNetworkJudged = connectionNetworkCheck(
   installationHosts,
@@ -2273,7 +2262,9 @@ const app = createApiApp({
         ...(installationConfig.loaded()
           ? []
           : ["installation config not read yet"]),
+        ...firstJudgment.problems(),
       ],
+      authorizationPending: firstJudgment.pending,
     }),
   ),
 });
