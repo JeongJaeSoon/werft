@@ -3,7 +3,7 @@ import { createOutages, throughOutage } from "./authorizer-outage.ts";
 import { startCredentialProxy } from "./credential.ts";
 import type { ProxyLogger } from "./logger.ts";
 
-const silent: ProxyLogger = { error() {}, info() {}, warn() {} };
+const silent: ProxyLogger = { debug() {}, error() {}, info() {}, warn() {} };
 const workerToken = crypto.randomUUID();
 const authorizerToken = crypto.randomUUID();
 const servers: Array<{ stop(force?: boolean): unknown }> = [];

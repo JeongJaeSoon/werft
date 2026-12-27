@@ -2,11 +2,7 @@ import { judgeEntryRequest } from "@werft-ai/system/entry-rules";
 import type { Socket, TCPSocketListener } from "bun";
 import { interfaceAddresses, ownAddress } from "./address-report.ts";
 import { createAdmission, createWaitRoom } from "./admission.ts";
-import {
-  createOutages,
-  type HeldWhile,
-  throughOutage,
-} from "./authorizer-outage.ts";
+import { createClientHolds } from "./authorizer-outage.ts";
 import { unchecked } from "./connection-request.ts";
 import { withDeadline } from "./deadline.ts";
 import { egressTraceIdOf } from "./denial-report.ts";
@@ -33,7 +29,6 @@ import {
   normalizeHost,
   systemResolver,
 } from "./policy.ts";
-import { DEFAULT_UNDECIDED_BACKOFF_MS } from "./provider-line-hold.ts";
 import {
   DEFAULT_CONNECT_TIMEOUT_MS,
   DEFAULT_DISPATCH_TIMEOUT_MS,
@@ -69,6 +64,7 @@ import {
   clearHelloTimer,
   clearStallTimer,
   owed,
+  requestDelivered,
   resendable,
 } from "./proxy-state.ts";
 import {
@@ -127,7 +123,7 @@ export async function startEgressProxy(
   const { allowedLine, bindToken } = createEgressLines(logger, options);
   const dial: UpstreamDialer = options.connect ?? Bun.connect;
   const isOwn = ownAddress(options.selfAddresses ?? interfaceAddresses);
-  const outages = createOutages(options.undecidedHold?.ms);
+  const holdFor = createClientHolds(options.undecidedHold);
   const maxBuffered = options.maxBufferedBytes ?? DEFAULT_MAX_BUFFERED_BYTES;
   const connectTimeoutMs =
     options.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
@@ -455,16 +451,6 @@ export async function startEgressProxy(
     );
   }
 
-  /** The upstream was handed the whole request and nothing past it. */
-  function requestDelivered(state: ClientState): boolean {
-    return (
-      !state.dispatching &&
-      state.early.length === 0 &&
-      state.toUpstream.chunks.length === 0 &&
-      (state.body?.complete ?? false)
-    );
-  }
-
   /**
    * The exchange is over and the client asked to keep the connection: what
    * it sends from here is a new request, read and judged as if on a fresh
@@ -674,27 +660,9 @@ export async function startEgressProxy(
     const left = (): number => expiry - Date.now();
     // Nothing goes upstream while it waits. The dispatch deadline starts
     // again with each ask: the outage has an end of its own.
-    const held: HeldWhile = async (ask, unanswered) => {
-      const { answer } = await throughOutage(
-        async () => {
-          const said = await ask();
-          if (unanswered(said)) expiry = Date.now() + dispatchTimeoutMs;
-          return said;
-        },
-        unanswered,
-        {
-          outages,
-          asker: state.remote,
-          backoffMs:
-            options.undecidedHold?.backoffMs ?? DEFAULT_UNDECIDED_BACKOFF_MS,
-          sleep: Bun.sleep,
-          ended: closed,
-        },
-      );
-      return answer;
-    };
-    const noAnswer = (answer: { unanswered?: true } | object | null) =>
-      answer !== null && "unanswered" in answer;
+    const held = holdFor(state.remote, closed, () => {
+      expiry = Date.now() + dispatchTimeoutMs;
+    });
     // A request read inside TLS this proxy ended goes where its CONNECT was
     // judged to go: no name is looked up and no list asked again.
     const inspect =
@@ -727,10 +695,7 @@ export async function startEgressProxy(
     if (closed()) return;
     const listed =
       inspect === null
-        ? await held(
-            () => markListed(request, decision, state.remote, left),
-            noAnswer,
-          )
+        ? await held(() => markListed(request, decision, state.remote, left))
         : (intercept?.refuse(inspect, request) ?? OPEN);
     if (closed()) return;
     if (listed.kind === "reply") {
@@ -752,17 +717,15 @@ export async function startEgressProxy(
         ? egressTraceIdOf(request.proxyAuthorization())
         : undefined;
       const refused = decision;
-      const verdict = await held(
-        () =>
-          judgeUnlisted(
-            request,
-            refused,
-            token,
-            refusalWords(request, refused.reason, unlisted),
-            state.remote,
-            left,
-          ),
-        noAnswer,
+      const verdict = await held(() =>
+        judgeUnlisted(
+          request,
+          refused,
+          token,
+          refusalWords(request, refused.reason, unlisted),
+          state.remote,
+          left,
+        ),
       );
       if (closed()) return;
       if (verdict.kind === "reply") {
@@ -828,7 +791,7 @@ export async function startEgressProxy(
           inspect !== null && !judgeEntryRequest(inspect.rules, request).pass,
       };
       const checked = options.connectionRequests ?? unchecked;
-      const answer = await held(() => checked(asked, slots), noAnswer);
+      const answer = await held(() => checked(asked, slots));
       if (answer.kind === "send" && answer.requestId !== undefined) {
         // Its row is written, so it gets an end even if nothing is sent.
         state.exchange = options.ends?.open(answer.requestId) ?? null;
@@ -971,9 +934,8 @@ export async function startEgressProxy(
       const piped = upstream.socket;
       const alive = () =>
         !closed() && (inspect !== null || socket.data.upstream === piped);
-      const refusal = await held(
-        () => settling.settle(dialled, () => drop(socket), alive),
-        noAnswer,
+      const refusal = await held(() =>
+        settling.settle(dialled, () => drop(socket), alive),
       ).catch((error: unknown) => {
         upstream.abandon();
         throw error;

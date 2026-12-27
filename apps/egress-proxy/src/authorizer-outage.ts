@@ -1,3 +1,6 @@
+import { DEFAULT_UNDECIDED_BACKOFF_MS } from "./provider-line-hold.ts";
+import type { EgressProxyOptions } from "./proxy-options.ts";
+
 /**
  * How long a request waits for an authorizer that gives no answer (one being
  * replaced) or cannot decide, asked again meanwhile. As long as the lease a
@@ -52,11 +55,37 @@ export type OutageWait = {
   ended: () => boolean;
 };
 
-/** {@link throughOutage} for one request, its wait given. */
+const marked = (answer: unknown): boolean =>
+  typeof answer === "object" && answer !== null && "unanswered" in answer;
+
+/**
+ * {@link throughOutage} for one request, its wait given. An answer marked
+ * `unanswered` is none unless the caller says how to tell.
+ */
 export type HeldWhile = <A>(
   ask: () => Promise<A>,
-  unanswered: (answer: A) => boolean,
+  unanswered?: (answer: A) => boolean,
 ) => Promise<A>;
+
+/** The forward proxy's holds, counted by the client that asks. */
+export function createClientHolds(hold: EgressProxyOptions["undecidedHold"]) {
+  const outages = createOutages(hold?.ms);
+  const backoffMs = hold?.backoffMs ?? DEFAULT_UNDECIDED_BACKOFF_MS;
+  /** `again` runs after each ask without an answer, before the next. */
+  return (asker: string, ended: () => boolean, again: () => void): HeldWhile =>
+    async <A>(
+      ask: () => Promise<A>,
+      unanswered: (answer: A) => boolean = marked,
+    ) => {
+      const none = (answer: A) => {
+        if (!unanswered(answer)) return false;
+        again();
+        return true;
+      };
+      const wait = { outages, asker, backoffMs, sleep: Bun.sleep, ended };
+      return (await throughOutage(ask, none, wait)).answer;
+    };
+}
 
 /**
  * Asks, and while no answer comes asks again until one does, the asker's

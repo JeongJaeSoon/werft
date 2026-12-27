@@ -100,6 +100,7 @@ const startWith = (more: Partial<EgressProxyOptions>) =>
     port: 0,
     resolve,
     handshakeTimeoutMs: 60_000,
+    undecidedHold: { ms: 60, backoffMs: [10] },
     connect: (options) =>
       Bun.connect({
         hostname: "127.0.0.1",
