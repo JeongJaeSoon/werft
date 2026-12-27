@@ -533,6 +533,7 @@ describe("PendingRequestRegistry", () => {
           workspace_reuse: true,
           file_check: true,
           grant_folder: true,
+          classifier_blocked: true,
         });
       }
     });

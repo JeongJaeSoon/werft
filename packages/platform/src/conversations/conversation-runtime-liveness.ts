@@ -29,6 +29,26 @@ export function isRuntimeAlive(
 }
 
 /**
+ * Whether a runtime ended as it should have: its token was taken back because
+ * it left or its own seat enrolled again, and it holds no turn. A token that
+ * was not taken back still opens the api, so its runtime has not ended,
+ * whatever it last said and whoever enrolled after it.
+ */
+export function hasRuntimeEnded(
+  runtime: Pick<RuntimeRow, "revokedAt"> & {
+    readonly revokeReason: string | null;
+  },
+  leasesHeld: number,
+): boolean {
+  return (
+    runtime.revokedAt !== null &&
+    (runtime.revokeReason === "left" ||
+      runtime.revokeReason === "reenrolled") &&
+    leasesHeld === 0
+  );
+}
+
+/**
  * How many turns may hold a seat of the runtimes at once while they wait for
  * an agent's budget: a quarter of the turns run at once (liveRuntimes), and
  * at least one. The seats are every agent's, so the rest stay for the agents

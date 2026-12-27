@@ -120,7 +120,7 @@ export const loginProvidersKo = {
   "loginProviders.secret": "Client secret",
   "loginProviders.secretStored": "저장됨 ••••{last4}",
   "loginProviders.secretPending":
-    "새 값 ••••{last4}이 테스트를 기다립니다. 테스트 로그인이 이 값으로 통과하면 바뀌고, 그때까지 로그인은 지금 값을 씁니다.",
+    "새 값(••••{last4})이 테스트를 기다립니다. 테스트 로그인이 이 값으로 통과하면 바뀌고, 그때까지 로그인은 지금 값을 씁니다.",
   "loginProviders.secretSet": "값 넣기",
   "loginProviders.secretChange": "값 바꾸기",
   "loginProviders.secretTitle": "Client secret 넣기",

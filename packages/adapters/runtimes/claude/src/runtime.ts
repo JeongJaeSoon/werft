@@ -22,6 +22,7 @@ import type {
 import {
   ALLOWED_ELSEWHERE,
   allowedNote,
+  blockedNote,
   CARRIED,
   ClassifierGrants,
   classifierOf,
@@ -67,6 +68,11 @@ import { ToolDecisions } from "./tool-decisions.ts";
 import { TurnLedger } from "./turn-ledger.ts";
 import { WAKEUP_TOOL } from "./wakeups.ts";
 import { workingFolder } from "./working-folder.ts";
+import {
+  RULES_SIZE,
+  refusedFileNames,
+  rulesSize,
+} from "./workspace-permissions.ts";
 
 const MIN_BUDGET_USD = 0.000001;
 
@@ -185,6 +191,21 @@ const ADMISSION_GUARD_REFUSED =
 
 const SKILL_SET_UNCONFIRMED =
   "The engine's skills did not match the session's, so no tool runs in it. This is not a user decision.";
+
+export const RULES_NOT_LOADED =
+  "This session could not start: the permission rules that guard it could not be loaded, so no tool runs in it. This is not a user decision, and another tool or another try will be refused too. Tell the user, in the language you answer in, that the session could not start and that they should let their admin know.";
+
+export function refusedFileNote(
+  call: { tool_name: string; tool_use_id: string },
+  names: readonly string[],
+): string {
+  const note = `${call.tool_name} (${call.tool_use_id}) was refused because of a file name: ${names.map((name) => JSON.stringify(name)).join(", ")}. A file with such a name holds secrets, so no tool opens or writes it here. When you tell the user, name the file.`;
+  return call.tool_name === "Bash" ? `${note} ${CODE_AND_NO_FILE}` : note;
+}
+
+/** A shell line is matched as text, so code in it can read as such a name. */
+const CODE_AND_NO_FILE =
+  "Only if that text is code in your command and names no file: edit the source file that holds the code with the file editing tool, or look for the code with the built-in search. If it does name a file, do not try to reach that file or its contents in any other way.";
 
 const CLASSIFIER_ALLOW_REASON =
   "A person allowed this call once after auto mode refused it";
@@ -419,6 +440,11 @@ export function buildSdkOptions(
         : { resourceServer: WERFT_MCP_SERVER }),
     }),
   };
+  // Outside auto the engine judges by the rules itself and sends them nowhere.
+  const rulesNotLoaded =
+    config.permissionMode === "auto" &&
+    "permissions" in settings &&
+    rulesSize(settings.permissions) > RULES_SIZE;
   const disallowed = [...(config.disallowedTools ?? [])];
   const notes = new Map<string, string>();
   // Where each call that has not settled was made. The ask itself does not
@@ -476,9 +502,11 @@ export function buildSdkOptions(
     };
   };
   const grants = new ClassifierGrants();
-  // Calls people answered whose batch has not reached the model yet: null
-  // for one allowed, else how they refused it.
-  const untold = new Map<string, string | null>();
+  // Calls auto mode refused whose batch has not reached the model yet: null
+  // for one a person allowed, how they refused it, or BLOCKED if nobody
+  // answered.
+  const BLOCKED = Symbol("blocked");
+  const untold = new Map<string, string | null | typeof BLOCKED>();
   ledger.onResult(() => {
     grants.turnEnded({ unprompted: ledger.endedUnprompted() });
     untold.clear();
@@ -495,13 +523,30 @@ export function buildSdkOptions(
     ) {
       return {};
     }
+    untold.set(input.tool_use_id, BLOCKED);
     // The call a person's allow went to was refused anyway: that allow is
     // spent, and the refusal stands without asking again.
-    if (grants.dropReserved(input.tool_use_id)) return {};
+    const spent = grants.dropReserved(input.tool_use_id);
     const tool = input.tool_name;
     const toolInput = recordOf(input.tool_input);
+    // A judged refusal goes back to the model with its reason, and the
+    // engine asks a person itself once they keep coming (`refusedAtLimit`).
+    // One its check gave no verdict on, the engine never asks about.
+    const classifier = classifierOf(input.reason);
+    if (classifier.verdict === "blocked") {
+      decisions.decide({
+        toolUseId: input.tool_use_id,
+        tool,
+        input: toolInput,
+        decision: "deny",
+        basis: "hook_deny",
+        classifierBlocked: true,
+      });
+      return {};
+    }
     const key = grants.keyOf(tool, toolInput, input.agent_id);
     if (
+      spent ||
       key === null ||
       grants.refusalOf(key) !== undefined ||
       !permittedTools.has(tool)
@@ -519,7 +564,7 @@ export function buildSdkOptions(
       signal,
       tool,
       toolUseId: input.tool_use_id,
-      classifier: classifierOf(input.reason),
+      classifier,
     });
     if (decision.behavior === "deny" && decision.interrupt === true) {
       // Set aside for a park, not refused by anyone. The refusal is held
@@ -566,18 +611,28 @@ export function buildSdkOptions(
   };
   // The engine's retry note leaves the retry to whether the user asked for
   // the call, and its refusal does not say people were asked: the model
-  // hears from this what they answered.
+  // hears from this what they answered, and how to speak of a refusal to the
+  // user. Nor does a rule's refusal say which file it was about.
   const tellAnswered: HookCallback = async (input) => {
     if (input.hook_event_name !== "PostToolBatch") return {};
     const allowed: typeof input.tool_calls = [];
+    const blocked: typeof input.tool_calls = [];
     const told: string[] = [];
     for (const call of input.tool_calls) {
+      // No hook of its own ends a call that a rule refused.
+      folders.delete(call.tool_use_id);
       const said = untold.get(call.tool_use_id);
-      if (said === undefined) continue;
+      if (said === undefined) {
+        const names = refusedFileNames(call);
+        if (names.length > 0) told.push(refusedFileNote(call, names));
+        continue;
+      }
       untold.delete(call.tool_use_id);
       if (said === null) allowed.push(call);
+      else if (said === BLOCKED) blocked.push(call);
       else told.push(refusedNote(call, said));
     }
+    if (blocked.length > 0) told.push(blockedNote(blocked));
     if (allowed.length > 0) told.unshift(allowedNote(allowed));
     if (told.length === 0) return {};
     return {
@@ -741,6 +796,7 @@ export function buildSdkOptions(
                   },
                 };
               };
+              if (rulesNotLoaded) return deny(RULES_NOT_LOADED, "hook_deny");
               if (!(await ledger.startConfirmed)) {
                 return deny(SKILL_SET_UNCONFIRMED, "hook_deny");
               }
@@ -851,9 +907,7 @@ export function buildSdkOptions(
             : {}),
         },
       ],
-      ...(config.classifierApproval === true
-        ? { PostToolBatch: [{ hooks: [tellAnswered] }] }
-        : {}),
+      PostToolBatch: [{ hooks: [tellAnswered] }],
     },
     ...(config.maxBudgetUsd === undefined
       ? {}

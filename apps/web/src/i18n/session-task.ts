@@ -6,7 +6,7 @@ export const sessionTaskKo = {
   "session.task.soon.workspace":
     "{at}쯤 작업 공간을 내려 둡니다. 다음 입력 때 되살립니다.",
   "session.task.soon.deleted":
-    "이 세션을 오래 쓰지 않아, {at}이 지나면 세션과 대화 기록이 지워집니다.",
+    "이 세션을 오래 쓰지 않아, {at} 이후에 세션과 대화 기록이 지워집니다.",
   "session.task.soon.keep.message":
     "그 전에 이 세션에 메시지를 보내면 지워지지 않고, 쓰지 않은 기간을 처음부터 다시 셉니다.",
   "session.task.soon.keep.thread":
