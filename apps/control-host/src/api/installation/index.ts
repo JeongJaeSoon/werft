@@ -1,6 +1,7 @@
 export * from "./component-addresses.ts";
 export * from "./connection-network.ts";
 export * from "./database-addresses.ts";
+export * from "./first-judgment.ts";
 export * from "./installation-hosts.ts";
 export * from "./installation-hosts-health.ts";
 export * from "./installation-settings.ts";

@@ -306,6 +306,7 @@ import {
   connectionNetworkCheck,
   createComponentAddressHandler,
   createDatabaseAddresses,
+  createFirstJudgment,
   createInstallationHosts,
   createInstallationHostsHealth,
   createInstallationStatusReader,
@@ -1166,10 +1167,6 @@ void installationHosts().catch(() => {});
 // has given none for a while still learns the addresses its hosts hold, and
 // so keeps one denied for the five minutes after the name leaves it.
 setInterval(() => void installationHosts().catch(() => {}), 30_000).unref();
-// Untold, they are asked again on the watch's beat rather than half a minute
-// on: a component that reported just after the first ask is not called stuck.
-const hostsBeat = installationHostsBeat(hostsHealth, installationHosts);
-setInterval(() => void hostsBeat(), 5_000).unref();
 // The object store's own grant: its host judged on the hosts' beat, and left
 // off the installation's hosts it denies.
 const objectStoreAt =
@@ -1180,6 +1177,47 @@ const objectStoreAt =
         checkpointStorage.endpoint,
         askInstallationHosts,
       );
+// The hosts, then at once the object store that waited on them.
+const askUntold = async () => {
+  if ((await installationHosts()) === null) return;
+  if (objectStoreAt?.network() === null) await objectStoreAt.judge();
+};
+// Untold, they are asked again on the watch's beat rather than half a minute
+// on: a component that reported just after the first ask is not called stuck.
+const hostsBeat = installationHostsBeat(hostsHealth, askUntold);
+setInterval(() => void hostsBeat(), 5_000).unref();
+const authorizationPending = () => {
+  if (hostsHealth.state().state === "pending") return "installation_hosts";
+  return objectStoreAt?.network() === null ? "object_store" : null;
+};
+const hostsCause = () => {
+  const hosts = hostsHealth.state();
+  return hosts.state === "pending" ? hosts.cause : null;
+};
+// Undefined where the deployment leaves out what the hosts are told by (the
+// warnings above): they never are, and there is nothing to wait for.
+const firstJudgment =
+  proxyAddresses === null || egressAuthorizer === null
+    ? undefined
+    : createFirstJudgment({
+        ask: askUntold,
+        pending: authorizationPending,
+        // A proxy reports through the authorizer, which the chart's Service
+        // routes to a ready Pod alone; compose's name answers before that.
+        needsReady: () =>
+          !inspectedByDeployment(process.env) &&
+          hostsCause() === "address_unreported",
+        gaveUp: (pending, afterMs) =>
+          logger.error(
+            "Ready without being able to judge every outbound request: until it can, the requests that wait on it are answered 503, and the egress proxy holds a session's for a while",
+            {
+              reason_code: "authorization_pending",
+              pending,
+              cause: hostsCause(),
+              after_ms: afterMs,
+            },
+          ),
+      });
 // Where the database could not tell the hosts, a refusal says why.
 const connectionNetworkJudged = connectionNetworkCheck(
   installationHosts,
@@ -2277,7 +2315,13 @@ const app = createApiApp({
         ...(installationConfig.loaded()
           ? []
           : ["installation config not read yet"]),
+        ...(firstJudgment?.holding()
+          ? [
+              `outbound requests cannot be judged yet (${authorizationPending()})`,
+            ]
+          : []),
       ],
+      ...(firstJudgment === undefined ? {} : { authorizationPending }),
     }),
   ),
 });

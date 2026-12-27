@@ -5,8 +5,8 @@ import type {
 
 /**
  * How long the list may stay untold before it is called stuck: past a
- * restart's window (a second or two), and as long as the egress proxy holds
- * a model call that waits on it, after which that call fails.
+ * restart's window (a few seconds), and well inside the time the egress
+ * proxy holds a call that waits on it.
  */
 export const INSTALLATION_HOSTS_STUCK_AFTER_MS = 20_000;
 

@@ -641,8 +641,8 @@ services:
     logging: *logging
     profiles: ["apps"]
     # The control-host image's scheduler role. Where a layer builds that
-    # image, `api` does, and depends_on a healthy api orders the build before
-    # this container.
+    # image, `api` does, and depends_on the api orders the build before this
+    # container.
     # Root on purpose: the process owns the Docker socket, and whoever
     # holds that socket is root on the daemon host anyway. The socket's
     # group id differs per daemon (Desktop, colima, Linux), so a fixed
@@ -714,8 +714,10 @@ services:
         condition: service_completed_successfully
       postgres:
         condition: service_healthy
+      # Not healthy: the api is ready only once this one has reported the
+      # addresses of the containers that report none.
       api:
-        condition: service_healthy
+        condition: service_started
       egress-proxy:
         condition: service_healthy
       worker:

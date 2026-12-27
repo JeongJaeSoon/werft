@@ -5758,6 +5758,15 @@ describe("compose layers", () => {
       depends_on: { api: { condition: "service_healthy", required: false } },
     });
   });
+
+  test("the scheduler starts beside the API, which is not ready before the scheduler has reported", () => {
+    expect(core.api?.environment?.INSTALLATION_INSPECTED_SERVICES).toBe(
+      core.scheduler?.environment?.INSTALLATION_INSPECTED_SERVICES as string,
+    );
+    expect(core.scheduler).toMatchObject({
+      depends_on: { api: { condition: "service_started" } },
+    });
+  });
 });
 
 describe("worker compatibility runs before a release, not on every pull request", () => {
