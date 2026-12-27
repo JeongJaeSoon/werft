@@ -42,6 +42,7 @@ import {
   type IdentityStore,
   InstallationConfigUnavailableError,
   InvalidCursorError,
+  isKeyServiceAway,
   KeyServiceError,
   type ResolvedWebSession,
   roleHolds,
@@ -277,6 +278,10 @@ export class ApiHttpError extends AppError {
 export function isStorageUnavailable(error: unknown): boolean {
   return storageFailure(error) !== null;
 }
+
+/** What a start that opens the installation's key waits out. */
+export const isKeyAway = (error: unknown): boolean =>
+  isKeyServiceAway(error) || isStorageUnavailable(error);
 
 export type StorageFailureCause =
   | "request_deadline"

@@ -142,7 +142,6 @@ import {
   createWerftMcpServer,
   createWorkerGateway,
   createWorkspaceMcpService,
-  isKeyServiceAway,
   publicUpstreamJudge,
   registryCatalog,
   SKILL_DAILY_CHECK_PASS_MS,
@@ -234,6 +233,7 @@ import {
 import {
   createApiApp,
   createInternalApiApp,
+  isKeyAway,
   isStorageUnavailable,
 } from "./app.ts";
 import { registerAuditLogRoutesOn } from "./audit-log-wiring.ts";
@@ -566,7 +566,7 @@ const { db, heartbeatDb, beats, storagePressure, rollouts } = databases;
 const { box: secretKey, trouble: keyServiceTrouble } = await startupWait(
   "key service",
   () => openSecretBox(db, configuredKey),
-  (error) => isKeyServiceAway(error) || isStorageUnavailable(error),
+  isKeyAway,
 );
 const installationConfigStore = installationConfigStoreOf(db);
 const installationConfig = createInstallationConfigSource({

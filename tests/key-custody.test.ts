@@ -47,6 +47,7 @@ import {
   openSecretBox,
 } from "../apps/control-host/src/wiring/secret-box.ts";
 import {
+  openSecretsOf,
   secretTransaction,
   writeSecretInTx,
 } from "../packages/db/src/secrets/index.ts";
@@ -489,11 +490,12 @@ describe.each(WAYS)("a move from $name", ({ keys }) => {
     const { db, from, wrapperOf } = await cut();
     const third = fakeKeyWrapper();
     const before = [await sealedRows(db), await readKeyCustody(db)];
-    expect(
-      await refusal(
-        moveToKey(db, from, { kind: "service", ref: third.ref }, wrapperOf),
-      ),
-    ).toBe("master_key_not_in_use");
+    await expect(
+      moveToKey(db, from, { kind: "service", ref: third.ref }, wrapperOf),
+    ).rejects.toMatchObject({
+      code: "master_key_not_in_use",
+      message: expect.stringContaining("being moved between two other keys"),
+    });
     expect([await sealedRows(db), await readKeyCustody(db)]).toEqual(before);
   }, 60_000);
 
@@ -546,9 +548,12 @@ describe("a move that should not begin", () => {
     const kms = fakeKeyWrapper();
     const { wrapperOf, keyOf } = services(kms);
     await openSecretBox(db, keyOf(kms), wrapperOf);
-    expect(
-      await refusal(moveToKey(db, hexKey().key, hexKey().key, wrapperOf)),
-    ).toBe("master_key_not_in_use");
+    await expect(
+      moveToKey(db, hexKey().key, hexKey().key, wrapperOf),
+    ).rejects.toMatchObject({
+      code: "master_key_not_in_use",
+      message: expect.stringContaining("neither of the two keys"),
+    });
   }, 60_000);
 });
 
@@ -716,6 +721,18 @@ test.each(["no_answer", "key_disabled", "no_permission"] as const)(
     ).read({ openStored: true });
     expect([...settings.stored.keys()]).toEqual([]);
     expect([...(settings.notOpened ?? [])]).toEqual(["connection:main"]);
+    // A reader that does not go on without the value gets the reason.
+    await expect(
+      read.withKeysAtHand((keys) =>
+        openSecretsOf(
+          db,
+          keys,
+          workspace?.id as string,
+          "settings_credential",
+          ["connection:main"],
+        ),
+      ),
+    ).rejects.toMatchObject({ name: "KeyServiceError", reason });
     kms.failing = null;
     const back = await createPostgresInstallationSettingsStore(db, read).read({
       openStored: true,
@@ -725,6 +742,32 @@ test.each(["no_answer", "key_disabled", "no_permission"] as const)(
   },
   60_000,
 );
+
+test("a write says whether the slot held another value before", async () => {
+  const db = await freshDb();
+  await conversationTurnQueueFixture(db);
+  const kms = fakeKeyWrapper();
+  const { wrapperOf, keyOf } = services(kms);
+  const { box } = await openSecretBox(db, keyOf(kms), wrapperOf);
+  const [workspace] = await db.select().from(workspaces);
+  const write = (value: string) =>
+    secretTransaction(db, box, (tx, keys) =>
+      writeSecretInTx(
+        tx,
+        keys,
+        {
+          workspaceId: workspace?.id as string,
+          owner: { kind: "workspace" },
+          purpose: "slack_config_token",
+        },
+        value,
+      ),
+    );
+  const value = randomBytes(18).toString("base64url");
+  expect(await write(value)).toBe(true);
+  expect(await write(value)).toBe(false);
+  expect(await write(randomBytes(18).toString("base64url"))).toBe(true);
+}, 60_000);
 
 test("a value written while its row is being moved is moved as it was written", async () => {
   const db = await freshDb();

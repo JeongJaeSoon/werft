@@ -139,6 +139,7 @@ describe("a KMS that does not do it", () => {
     ["ThrottlingException", 400, "no_answer"],
     ["ExpiredTokenException", 400, "no_answer"],
     ["KMSInternalException", 500, "no_answer"],
+    ["ANameNotKnownException", 503, "no_answer"],
     ["InvalidKeyUsageException", 400, "refused"],
   ])(
     "%s (%d) is %s, and its own text is kept out",

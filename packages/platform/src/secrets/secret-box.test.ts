@@ -11,6 +11,7 @@ import {
   secretContext,
 } from "./secret-cipher.ts";
 import {
+  isKeyServiceAway,
   KeyServiceError,
   newDataKey,
   WORK_KEY_CONTEXT,
@@ -352,6 +353,19 @@ describe("how long an opened key is kept", () => {
     },
   );
 
+  test("asking for trouble goes to the service only when there was some, and then every time", async () => {
+    const { wrapper, box, pass } = await openedScene();
+    expect(await box.trouble()).toBeNull();
+    expect(await box.trouble()).toBeNull();
+    expect(wrapper.calls.length).toBe(1);
+    wrapper.failing = "no_answer";
+    pass(6);
+    expect((await box.trouble())?.reason).toBe("no_answer");
+    // Back at once: the half minute between two askings is not waited out.
+    wrapper.failing = null;
+    expect(await box.trouble()).toBeNull();
+  });
+
   test("trouble with keeping new values alone is told until one can be kept", async () => {
     const { wrapper, box } = await openedScene();
     await box.useKey("turns");
@@ -363,6 +377,21 @@ describe("how long an opened key is kept", () => {
     wrapper.failing = null;
     expect(await box.trouble()).toBeNull();
   });
+});
+
+test.each([
+  ["no_answer", true],
+  ["no_credentials", true],
+  ["key_disabled", false],
+  ["key_missing", false],
+  ["no_permission", false],
+  ["refused", false],
+] as const)("a start that meets %s waits for it: %p", (reason, waits) => {
+  expect(isKeyServiceAway(new KeyServiceError(reason))).toBe(waits);
+});
+
+test("a start does not wait for an error of another kind", () => {
+  expect(isKeyServiceAway(new SecretDecryptError())).toBe(false);
 });
 
 test("the message of a key service's error names no key", () => {
