@@ -432,6 +432,9 @@ export class GatewayModeUnsupportedError extends CodedError {
   }
 }
 
+const NAME_CLASH_WAIT_MS = 10_000;
+const NAME_CLASH_LOOK_MS = 500;
+
 export class LocalDockerBackend implements ExecutionBackend {
   readonly kind = "local_docker" as const;
   private readonly client: DockerClient;
@@ -450,13 +453,18 @@ export class LocalDockerBackend implements ExecutionBackend {
   private readonly replacementWorkspaces = new Map<string, string>();
   private readonly room: NetworkRoom;
   private readonly debug: NetworkReadingLog | undefined;
+  private readonly nameClashWaitMs: number;
 
   constructor(
     config: LocalDockerBackendConfig,
     client?: DockerClient,
-    options: { debug?: NetworkReadingLog | undefined } = {},
+    options: {
+      debug?: NetworkReadingLog | undefined;
+      nameClashWaitMs?: number;
+    } = {},
   ) {
     this.debug = options.debug;
+    this.nameClashWaitMs = options.nameClashWaitMs ?? NAME_CLASH_WAIT_MS;
     this.config = validateLocalDockerConfig(config);
     this.client =
       client ??
@@ -733,6 +741,7 @@ export class LocalDockerBackend implements ExecutionBackend {
         if (!(error instanceof DockerApiError) || error.status !== 409) {
           throw withoutSecrets(error, bootstrapNoncesIn(body));
         }
+        if (attempt === 0) await this.nameHolderAppears(name);
         continue;
       }
       const { Id } = created;
@@ -754,6 +763,19 @@ export class LocalDockerBackend implements ExecutionBackend {
     throw new Error(
       `Container ${name} was taken by another launcher on every attempt`,
     );
+  }
+
+  /**
+   * The daemon reserves a name before the container under it can be
+   * inspected, so right after a refused create there may be nothing to judge
+   * yet. Only looks: another create would mint another credential.
+   */
+  private async nameHolderAppears(name: string): Promise<void> {
+    const until = performance.now() + this.nameClashWaitMs;
+    while ((await this.client.inspectContainer(name)) === null) {
+      if (performance.now() >= until) return;
+      await Bun.sleep(Math.min(NAME_CLASH_LOOK_MS, this.nameClashWaitMs));
+    }
   }
 
   async inspect(ref: ExecutionRef): Promise<ExecutionObservation> {
