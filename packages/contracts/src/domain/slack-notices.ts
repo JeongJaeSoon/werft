@@ -142,7 +142,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // The same refusal on a card that cannot be tied to its message: posted
   // by an earlier version, or its post never came back.
   pressEarlierCard:
-    "이 카드는 이전 판에서 올라와 처리할 수 없어요. 웹 콘솔에서 답하거나 새 요청을 기다려 주세요",
+    "이 카드는 더 이상 처리할 수 없어요. 웹 콘솔에서 답하거나 새 요청을 기다려 주세요",
   // A question pressed in a DM, of a session more than its person sees.
   sharedAnswerOnWeb:
     "이 세션은 다른 사람도 볼 수 있어 DM에서는 답을 받지 않아요. 웹에서 답해 주세요",
@@ -650,7 +650,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     taskCloseNotPermitted: "この作業を閉じる権限がありません",
     pressMismatch: "このメッセージからはその操作はできません",
     pressEarlierCard:
-      "このカードは以前のバージョンで投稿されたため処理できません。Webコンソールで回答するか、新しいリクエストをお待ちください",
+      "このカードはもう処理できません。Webコンソールで回答するか、新しいリクエストをお待ちください",
     sharedAnswerOnWeb:
       "このセッションは他の人も見られるため、DMでは回答を受け付けません。Webで回答してください。",
     threadMovedOn:
@@ -1033,7 +1033,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     taskCloseNotPermitted: "You don't have permission to close this task",
     pressMismatch: "That request can't be made from this message",
     pressEarlierCard:
-      "This card was posted by an earlier version and can't be handled. Answer in the web console or wait for a new request",
+      "This card can no longer be handled. Answer in the web console or wait for a new request",
     sharedAnswerOnWeb:
       "Others can see this session, so it can't take answers from a DM. Please answer on the web.",
     threadMovedOn:

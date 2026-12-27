@@ -446,7 +446,7 @@ import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts"
 import { registerSlackSystemAppRoutes } from "./routes/surface/slack-system-app.ts";
 import { registerInternalApiRoutes } from "./routes/workers/internal.ts";
 import { sessionCleanupRoutes } from "./session-cleanup-routes.ts";
-import { PostgresSessionNotifier } from "./session-notifier.ts";
+import { startSessionNotifier } from "./session-notifier.ts";
 import { createShutdown } from "./shutdown.ts";
 import { slackEnvWarnings, slackIssuerFrom } from "./slack-config.ts";
 import { signInWithSlackOff } from "./slack-link.ts";
@@ -1749,8 +1749,7 @@ const conversationTurns = createConversationRuntimeTurns({
 });
 // Wakes SSE streams and waiting worker polls on NOTIFY. Both still re-read on
 // a clock of their own, so a listener that is down only adds latency.
-const notifier = new PostgresSessionNotifier(databaseUrl, logger);
-void notifier.start();
+const notifier = startSessionNotifier(databaseUrl, db, logger);
 const telemetry = createTelemetryPolicy(tracingSettings, installationConfig);
 const workers = createWorkerGateway({
   work: createPostgresWorkerUnitOfWork(db, { logger, beats, secretKey }),

@@ -242,6 +242,7 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
       createLogger({ sinks: [sink] }),
     );
     await notifier.start();
+    for (let i = 0; i < 200 && !notifier.listening; i += 1) await Bun.sleep(10);
     expect(notifier.listening).toBe(true);
     const logger = createLogger({ sinks: [sink] });
     app = createApiApp({
