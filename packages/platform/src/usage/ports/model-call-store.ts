@@ -49,8 +49,10 @@ export type ModelCallFilter = {
   slow?: boolean;
   sessionId?: string;
   conversationId?: string;
-  /** In the name of its model, connection, agent, session or channel. */
+  /** In the name of its model, connection, agent or session. */
   text?: string;
+  /** Beside `text`, the conversations whose channel's name has it. */
+  channelsNamed?: readonly string[];
 };
 
 export type ModelCallRow = {
@@ -246,6 +248,14 @@ export type ModelCallStore = {
     workspaceId: string,
     viewer: SessionViewer,
   ): Promise<readonly string[]>;
+  /**
+   * The channel conversations the viewer may see whose kept name has `text`:
+   * what each is named to them is not the store's to say.
+   */
+  channelsKeptAs(
+    reader: ModelCallReader,
+    text: string,
+  ): Promise<{ id: string; agentId: string; channelId: string }[]>;
   /** `UsageReader.agentSpans`. */
   agentSpans(workspaceId: string, userId: string): Promise<AgentUsageSpan[]>;
   /** The names of those of `ids` the workspace has. */

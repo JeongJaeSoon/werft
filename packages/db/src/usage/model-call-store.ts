@@ -11,7 +11,11 @@ import type {
   ModelCallStore,
 } from "@werft-ai/platform";
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
-import { agentSpans, agentsHiddenFrom } from "../access-control/index.ts";
+import {
+  agentSpans,
+  agentsHiddenFrom,
+  conversationVisibleTo,
+} from "../access-control/index.ts";
 import { servedTitle } from "../conversations/index.ts";
 import { decodeModelCallCursor, encodeModelCallCursor } from "../cursors.ts";
 import type { Database } from "../queries.ts";
@@ -24,6 +28,7 @@ import {
   sessions,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { hasText } from "./model-call-month.ts";
 import {
   askedIn,
   inPeriod,
@@ -288,6 +293,16 @@ export function createPostgresModelCallStore(
 
     agentsHiddenFrom: (workspaceId, viewer) =>
       agentsHiddenFrom(db, workspaceId, viewer),
+
+    channelsKeptAs: async ({ workspaceId, viewer }, text) =>
+      rowsOf<{ id: string; agentId: string; channelId: string }>(
+        await db.execute(sql`SELECT v.id, v.agent_id AS "agentId",
+            v.channel_id AS "channelId"
+          FROM ${conversations} v
+          WHERE v.workspace_id = ${workspaceId}::uuid AND v.kind = 'channel'
+            AND ${hasText(sql`v.channel_name`, text)}
+            AND ${conversationVisibleTo(viewer, sql`v.id`)}`),
+      ),
 
     agentSpans: (workspaceId, userId) => agentSpans(db, workspaceId, userId),
 

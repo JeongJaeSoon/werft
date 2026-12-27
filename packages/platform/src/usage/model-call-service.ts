@@ -343,6 +343,25 @@ export function createModelCallService(deps: {
     return modelCallReaderOf(deps, actor, userId, scope);
   }
 
+  /** The filter of `query`, its text looked for in the names the caller is told. */
+  const filterFor = async (
+    actor: Caller,
+    reader: ModelCallReader,
+    query: Parameters<typeof filterOf>[0],
+  ): Promise<ModelCallFilter> => {
+    const filter = filterOf(query);
+    if (filter.text === undefined) return filter;
+    const text = filter.text.toLowerCase();
+    const kept = await store.channelsKeptAs(reader, filter.text);
+    const told = await deps.channels(actor, kept);
+    return {
+      ...filter,
+      channelsNamed: kept.flatMap(({ id }, index) =>
+        told[index]?.name?.toLowerCase().includes(text) ? [id] : [],
+      ),
+    };
+  };
+
   const namesOf = async (
     actor: Caller,
     rows: readonly ModelCallRow[],
@@ -377,8 +396,9 @@ export function createModelCallService(deps: {
       const { reader } = await readerFor(actor, query.scope);
       const readAt = now();
       const { picked, buckets } = periodOf(query, readAt);
+      const filter = await filterFor(actor, reader, query);
       const [summary, recordedSince] = await Promise.all([
-        store.summary(reader, picked, filterOf(query), buckets),
+        store.summary(reader, picked, filter, buckets),
         store.recordedSince(reader.workspaceId),
       ]);
       const { counts } = summary;
@@ -438,7 +458,8 @@ export function createModelCallService(deps: {
     ): Promise<ModelCallDurationResponse> {
       const { reader } = await readerFor(actor, query.scope);
       const { picked } = periodOf(query, now());
-      return { p50_ms: await store.took(reader, picked, filterOf(query)) };
+      const filter = await filterFor(actor, reader, query);
+      return { p50_ms: await store.took(reader, picked, filter) };
     },
 
     async getModelCallConnections(
@@ -494,7 +515,7 @@ export function createModelCallService(deps: {
         until: whole.since,
       });
       const spells = modelCallSpells(busyHours, whole);
-      const { results: _, ...filter } = filterOf(query);
+      const { results: _, ...filter } = await filterFor(actor, reader, query);
       const counts = await store.busy(reader, spells, filter, whole.until);
       return {
         spells: spells
@@ -526,7 +547,8 @@ export function createModelCallService(deps: {
     ): Promise<ModelCallListResponse> {
       const { reader } = await readerFor(actor, query.scope);
       const { picked } = periodOf(query, now());
-      const { rows, next } = await store.page(reader, picked, filterOf(query), {
+      const filter = await filterFor(actor, reader, query);
+      const { rows, next } = await store.page(reader, picked, filter, {
         sort: query.sort,
         limit: query.limit,
         ...(query.cursor !== undefined && { after: query.cursor }),
@@ -543,10 +565,10 @@ export function createModelCallService(deps: {
       query: ModelCallSummaryQuery,
     ): AsyncGenerator<{ call: ModelCall; costUsd: string | null }[]> {
       const { picked } = periodOf(query, now());
-      const filter = filterOf(query);
       let after: string | undefined;
       do {
         const { reader } = await readerFor(actor, query.scope);
+        const filter = await filterFor(actor, reader, query);
         const { rows, next } = await store.chunk(reader, picked, filter, {
           limit: FILE_CHUNK,
           ...(after !== undefined && { after }),

@@ -474,6 +474,35 @@ test("a channel's call is named by its channel as a session is, one never rename
   expect(admin.whole).toContain("deploys");
   expect(admin.whole).not.toContain("secret-ops");
   expect(admin.whole).not.toContain("G0HELD");
+
+  // A text is looked for in the names each is told, by every read alike.
+  const found = async (who: Person, period: string) => {
+    const query = `?scope=all&period=${period}&q=Secret-OPS`;
+    const list = await read(who, query, modelCallListResponseSchema);
+    const summary = await read(
+      who,
+      `/summary${query}`,
+      modelCallSummaryResponseSchema,
+    );
+    const file = await (await get(who, `/file${query}`)).text();
+    return {
+      listed: list.items.map(({ id }) => id),
+      counted: summary.period_call_count,
+      filed: file.trim().split("\n").length - 1,
+    };
+  };
+  for (const period of ["24h", "30d"]) {
+    expect(await found("lead", period)).toEqual({
+      listed: [held],
+      counted: 1,
+      filed: 1,
+    });
+    expect(await found("admin", period)).toEqual({
+      listed: [],
+      counted: 0,
+      filed: 0,
+    });
+  }
 });
 
 test("a call one may not see changes no answer at all, nor does its number answer unlike one there is none of", async () => {
