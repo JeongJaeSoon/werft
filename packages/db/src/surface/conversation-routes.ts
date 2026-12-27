@@ -556,6 +556,7 @@ export function createPostgresConversationRoutes(
           sessionLinkId: null,
           sessionId: null,
           body: asWerftNotice({
+            tells: post.text,
             text: SLACK_NOTICE_MESSAGES[locale][post.text],
             locale,
             ...(post.link === undefined ? {} : { link_url: post.link }),

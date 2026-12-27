@@ -151,7 +151,7 @@ async function claimedPostedAs(row: {
     surfaceUserId: null,
     sessionId: row.sessionId,
     sessionLinkId: row.linked && link !== null ? link.id : null,
-    body: { text: "Done." },
+    body: { tells: "session.seat_stopped", text: "Done." },
     dedupeKey: crypto.randomUUID(),
   };
   expect(await outbox.enqueue(entry)).toBe("enqueued");

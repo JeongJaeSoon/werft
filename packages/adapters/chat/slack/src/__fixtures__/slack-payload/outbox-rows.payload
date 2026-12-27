@@ -38,6 +38,7 @@
       "link_url": "https://console.example/sessions/019a0000-0000-7000-8000-0000000000a5",
       "locale": "en",
       "look": "notice",
+      "tells": "answer.empty",
       "text": "The answer is done. See it on the web"
     },
     "channelId": "C0OPS",
@@ -61,6 +62,7 @@
       "mention_user_ids": [
         "U0ASKER"
       ],
+      "tells": "failed",
       "text": "現在リクエストを処理できませんでした。しばらくしてからもう一度お試しください"
     },
     "channelId": "C0OPS",
@@ -125,7 +127,7 @@
       "blocks": [
         {
           "text": {
-            "text": "<@U0ASKER> *A tool needs your permission*",
+            "text": "👉 <@U0ASKER> *A tool needs your permission*",
             "type": "mrkdwn"
           },
           "type": "section"
@@ -171,7 +173,7 @@
               "style": "primary",
               "text": {
                 "emoji": false,
-                "text": "Allow: Run a command",
+                "text": "Allow",
                 "type": "plain_text"
               },
               "type": "button",
@@ -207,6 +209,7 @@
       "mention_user_ids": [
         "U0ASKER"
       ],
+      "tells": "request.permission",
       "text": "<@U0ASKER> A tool needs your permission\nRun a command: git status\n<https://console.example/sessions/019a0000-0000-7000-8000-0000000000a5|Open on the web>"
     },
     "channelId": "C0OPS",

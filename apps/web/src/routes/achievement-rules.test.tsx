@@ -989,7 +989,7 @@ describe("성과 규칙", () => {
         .getAttribute("aria-checked"),
     ).toBe("true");
     const foot = within(editor).getByText(/생깁니다/);
-    expect(foot.textContent).toBe("저장하면 v2가 생깁니다.");
+    expect(foot.textContent).toBe("저장하면 새 버전(v2)이 생깁니다.");
 
     const definition = within(editor).getByRole("textbox", {
       name: "성과 정의",
@@ -1000,7 +1000,7 @@ describe("성과 규칙", () => {
     await user.click(
       within(editor).getByRole("button", { name: "새 버전 저장" }),
     );
-    await screen.findByText("버그 수정 PR v2을 저장했습니다.");
+    await screen.findByText("저장했습니다: 버그 수정 PR v2");
     expect(
       writes(api.calls).map((call) => [call.method, call.path, call.body]),
     ).toEqual([
@@ -1132,7 +1132,7 @@ describe("성과 규칙", () => {
       "대화로 문제를 풀었다",
     );
     await user.click(within(editor).getByRole("button", { name: "저장" }));
-    await screen.findByText("대화로 해결 v1을 저장했습니다.");
+    await screen.findByText("저장했습니다: 대화로 해결 v1");
     expect(writes(api.calls).map((call) => call.body)).toEqual([
       {
         category_id: DEV,
@@ -1177,7 +1177,7 @@ describe("성과 규칙", () => {
     await user.click(
       within(editor).getByRole("button", { name: "새 버전 저장" }),
     );
-    await screen.findByText("고객 버그 수정 PR v2을 저장했습니다.");
+    await screen.findByText("저장했습니다: 고객 버그 수정 PR v2");
     await waitFor(() =>
       expect(ruleRows()[2]).toEqual([
         "고객 버그 수정 PR",
@@ -1210,7 +1210,7 @@ describe("성과 규칙", () => {
       "대화로 문제를 풀었다",
     );
     await user.click(within(editor).getByRole("button", { name: "저장" }));
-    await screen.findByText("대화로 해결 v1을 저장했습니다.");
+    await screen.findByText("저장했습니다: 대화로 해결 v1");
     await waitFor(() =>
       expect(ruleRows().slice(3, 6)).toEqual([
         ["리뷰"],
@@ -1628,7 +1628,7 @@ describe("성과 규칙", () => {
       within(dialog).getByRole("button", { name: "luna-a 사용 중지" }),
     );
     const confirm = await screen.findByRole("dialog", {
-      name: "luna-a를 사용 중지할까요?",
+      name: "luna-a 연결을 사용 중지할까요?",
     });
     await user.click(
       within(confirm).getByRole("button", { name: "사용 중지" }),

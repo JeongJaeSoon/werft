@@ -60,6 +60,36 @@ test("the port workers reach has no route for the egress proxy's access report",
   expect(response.status).toBe(404);
 });
 
+test("only a request that cannot change anything is marked read-only for the audit log", async () => {
+  const seen: unknown[] = [];
+  const app = createApiApp({
+    registerRoutes(router) {
+      router.on(["GET", "POST", "PUT", "PATCH", "DELETE"], "/probe", (c) => {
+        seen.push([c.req.method, c.get("caller").subject.read_only]);
+        return c.json({ ok: true });
+      });
+    },
+  });
+  for (const method of ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]) {
+    await app.request("/v1/probe", {
+      method,
+      headers: {
+        Authorization: bearerFor("local-owner"),
+        "Content-Type": "application/json",
+      },
+      ...(method === "GET" || method === "HEAD" ? {} : { body: "{}" }),
+    });
+  }
+  expect(seen).toEqual([
+    ["GET", true],
+    ["HEAD", true],
+    ["POST", undefined],
+    ["PUT", undefined],
+    ["PATCH", undefined],
+    ["DELETE", undefined],
+  ]);
+});
+
 test("serves the API reference with same-origin test requests and no authentication", async () => {
   const app = createApiApp();
   const html = await app.request("/docs");
@@ -993,8 +1023,12 @@ describe("API validation and errors", () => {
 
 describe("web console (WEB_DIST_DIR)", () => {
   async function withDist(
-    run: (app: ReturnType<typeof createApiApp>) => Promise<void>,
+    run: (
+      app: ReturnType<typeof createApiApp>,
+      sink: MemoryLogSink,
+    ) => Promise<void>,
   ) {
+    const { logger, sink } = loggerWithMemory();
     const parent = await mkdtemp(join(tmpdir(), "web-dist-"));
     const dist = join(parent, "dist");
     try {
@@ -1012,7 +1046,7 @@ describe("web console (WEB_DIST_DIR)", () => {
       );
       await writeFile(join(dist, "favicon.svg"), "<svg/>");
       await writeFile(join(parent, "outside-web-dist.txt"), "secret");
-      await run(createApiApp({ webDistDir: dist }));
+      await run(createApiApp({ webDistDir: dist, logger }), sink);
     } finally {
       await rm(parent, { recursive: true, force: true });
     }
@@ -1030,6 +1064,16 @@ describe("web console (WEB_DIST_DIR)", () => {
       expect(asset.headers.get("X-Content-Type-Options")).toBe("nosniff");
       const icon = await app.request("/favicon.svg");
       expect(icon.headers.get("Cache-Control")).toBe("no-cache");
+    });
+  });
+
+  test("what follows /invite in a page's path is not logged", async () => {
+    await withDist(async (app, sink) => {
+      const value = crypto.randomUUID();
+      expect((await app.request(`/invite/${value}`)).status).toBe(200);
+      expect((await app.request("/v1/nothing-here")).status).toBe(401);
+      expect(sink.records).not.toBeEmpty();
+      expect(JSON.stringify(sink.records)).not.toContain(value);
     });
   });
 

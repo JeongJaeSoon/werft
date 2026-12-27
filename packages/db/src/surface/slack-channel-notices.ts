@@ -12,6 +12,7 @@ import {
   type ChannelScopePlan,
   type ChannelSessionPlace,
   type SurfaceChannelNoticeTarget,
+  surfaceOutboxSaid,
 } from "@werft-ai/platform";
 import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
 import { workspaceStoppedOf } from "../access-control/index.ts";
@@ -72,13 +73,19 @@ export async function tellChannelNowPublic(
     .values({
       id: randomUUID(),
       ...to,
-      kind: "channel_scope_notice",
+      ...surfaceOutboxSaid({
+        kind: "channel_scope_notice",
+        body: {
+          tells: "channelNowPublic",
+          text: slackChannelNowPublicText(widened),
+          locale: "ko",
+        },
+      }),
       channelId: place.channelId,
       threadTs: "",
       slackUserId: null,
       sessionId: null,
       sessionLinkId: null,
-      body: { text: slackChannelNowPublicText(widened), locale: "ko" },
       dedupeKey: `channel-public:${to.agentId}:${place.teamId}:${place.channelId}:${ref}`,
     })
     .onConflictDoNothing({ target: slackOutbox.dedupeKey })

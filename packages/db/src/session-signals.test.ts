@@ -167,7 +167,8 @@ describe("a call that was refused", () => {
     approval: false,
     session_approval: false,
     not_permitted: true,
-    // An installation's own rule, and what a person or the clock refused.
+    // An installation's own rule, and what a person or the clock refused. A
+    // call auto mode blocked comes under the first too, marked as such.
     hook_deny: false,
     approval_denied: false,
     approval_expired: false,
@@ -175,7 +176,7 @@ describe("a call that was refused", () => {
     engine_internal: false,
     unreported: false,
     approval_unverified: false,
-    // A call auto mode blocked is counted as its request is registered.
+    // One auto mode blocked is counted as its request is registered.
     approval_asked: false,
   } as const satisfies Record<ToolAuditBasis, boolean>;
 
@@ -235,6 +236,34 @@ describe("a call that was refused", () => {
     });
     await register(run, "toolu_c");
     expect(await counts(run)).toEqual({ ...NONE, refused: 1 });
+  });
+
+  /** As a worker reports a call auto mode blocked with no person asked. */
+  const blockedReport = (key: string): ToolDecisionReport => ({
+    ...decided(key, "hook_deny"),
+    classifier_blocked: true,
+  });
+
+  test("counts once each when auto mode blocked it, whether no person was asked or one was, and whatever they answered", async () => {
+    const run = await running();
+    await append(run, [1], { decisions: [blockedReport("toolu_a")] });
+    expect(await counts(run)).toEqual({ ...NONE, refused: 1 });
+    // The first is sent again beside the second.
+    await append(run, [2], {
+      decisions: [blockedReport("toolu_a"), blockedReport("toolu_b")],
+    });
+    expect(await counts(run)).toEqual({ ...NONE, refused: 2 });
+    // The third goes to a person, and then the audit says how it ended.
+    await register(run, "toolu_c", blocked);
+    expect(await counts(run)).toEqual({ ...NONE, refused: 3 });
+    await append(run, [3], {
+      decisions: [
+        decided("toolu_c", "approval_denied"),
+        decided("toolu_d", "approval_expired"),
+        decided("toolu_e", "hook_deny"),
+      ],
+    });
+    expect(await counts(run)).toEqual({ ...NONE, refused: 3 });
   });
 
   test("counts once when auto mode blocked it and no one can answer", async () => {

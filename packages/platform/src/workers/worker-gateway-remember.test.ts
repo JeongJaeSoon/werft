@@ -473,6 +473,7 @@ describe("an answer remembered for the session, across worker versions", () => {
   test.each([
     ["classifier_approval", "to ask a person for a call auto mode refused"],
     ["session_allow_rules", "to report the rules a session allow covered by"],
+    ["classifier_blocked", "to say which calls auto mode blocked"],
   ] as const)("only a claim that announces %s is told %s", async (key) => {
     const announced = bootstrapClaimResponseSchema.parse(
       await wired().claim({ [key]: true }),

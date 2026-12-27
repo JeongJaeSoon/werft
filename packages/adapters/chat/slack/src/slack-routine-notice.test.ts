@@ -6,7 +6,12 @@ import {
   expect,
   test,
 } from "bun:test";
-import { routineNoticeText, type UserLocale } from "@werft-ai/contracts";
+import {
+  routineNoticeSaid,
+  routineNoticeText,
+  type SlackNoticeName,
+  type UserLocale,
+} from "@werft-ai/contracts";
 import type { SurfaceOutboxClaim } from "@werft-ai/platform";
 import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import { createRowDelivery } from "./outbox-delivery.ts";
@@ -23,6 +28,7 @@ const THREAD_TS = "1761300000.000100";
 function routineRow(input: {
   threadTs: string;
   text: string;
+  tells?: SlackNoticeName;
   locale?: UserLocale;
   routineId?: string;
 }): SurfaceOutboxClaim {
@@ -42,6 +48,7 @@ function routineRow(input: {
     sessionLinkId: null,
     body: {
       text: input.text,
+      ...(input.tells && { tells: input.tells }),
       locale: input.locale ?? "en",
       ...(input.routineId === undefined ? {} : { routine_id: input.routineId }),
     },
@@ -51,19 +58,19 @@ function routineRow(input: {
 
 describe("a routine run's first line", () => {
   test.each([
-    ["ko", "ℹ️ Werft 안내 · 루틴 · 매일 보고 · 민수", "멈춤"],
-    ["ja", "ℹ️ Werft のお知らせ · ルーティン · 매일 보고 · 민수", "停止"],
-    ["en", "ℹ️ Werft notice · Routine · 매일 보고 · 민수", "Pause"],
+    ["ko", "⏳ 루틴 · 매일 보고 · 민수", "멈춤"],
+    ["ja", "⏳ ルーティン · 매일 보고 · 민수", "停止"],
+    ["en", "⏳ Routine · 매일 보고 · 민수", "Pause"],
   ] as const)(
     "in %s is Werft's grey line naming the routine and its maker, with [Pause] under it",
     (locale, line, label) => {
       const routineId = crypto.randomUUID();
-      const text = routineNoticeText(locale, {
+      const said = routineNoticeSaid(locale, {
         kind: "run_started",
         name: "매일 보고",
         createdBy: "민수",
       });
-      const claim = routineRow({ threadTs: "", text, locale, routineId });
+      const claim = routineRow({ threadTs: "", ...said, locale, routineId });
       expect(slackOutboxPresentation(claim)).toEqual({
         kind: "blocks",
         fallback: false,
@@ -222,7 +229,7 @@ describe("a run's first line once the run is over", () => {
       ),
     ),
   )(
-    "in %s, %s, keeps its words and says so where [Pause] was",
+    "in %s, %s, keeps its words, opens with how it went and says so where [Pause] was",
     (locale, outcome, line) => {
       const text = routineNoticeText(locale, {
         kind: "run_started",
@@ -235,13 +242,21 @@ describe("a run's first line once the run is over", () => {
         locale,
         routineId: crypto.randomUUID(),
       });
-      const posted = slackOutboxPresentation(claim);
-      if (posted.kind !== "blocks") throw new Error("no blocks");
+      const sign = { ended: "✅", stopped: "🛑", failed: "🚫", skipped: "ℹ️" };
       expect(
         slackRoutineRunOver({ channelId: CHANNEL, body: claim.body, outcome })
           .blocks,
       ).toEqual([
-        posted.blocks[0],
+        {
+          type: "context",
+          elements: [
+            {
+              type: "mrkdwn",
+              text: `${sign[outcome]} ${text}`,
+              verbatim: true,
+            },
+          ],
+        },
         {
           type: "context",
           elements: [{ type: "mrkdwn", text: line, verbatim: true }],
@@ -269,7 +284,7 @@ describe("a grey line about a routine", () => {
           elements: [
             {
               type: "mrkdwn",
-              text: "ℹ️ Werft notice · This run stopped past its per-run token maximum (2,000,000). To carry on, write a line in this thread.",
+              text: "ℹ️ This run stopped past its per-run token maximum (2,000,000). To carry on, write a line in this thread.",
               verbatim: true,
             },
           ],

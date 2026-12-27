@@ -247,8 +247,8 @@ export function createHomePress(
     const there: Pressed = {
       ...pressed,
       ...place,
-      say: async (text, linkUrl) => {
-        told.text = text;
+      say: async (said, linkUrl) => {
+        told.text = said.text;
         told.linkUrl = linkUrl;
       },
     };

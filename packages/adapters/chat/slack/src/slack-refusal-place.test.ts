@@ -9,7 +9,12 @@ import { createOutboxSlackNoticeSink } from "./slack-outbox-enqueue.ts";
 const THREAD = "100.000100";
 
 /** What a refusal queued as `aloneInChannel` or not asks of Slack. */
-async function refused(aloneInChannel: boolean, ephemeral = "ok") {
+async function refused(
+  aloneInChannel: boolean,
+  ephemeral = "ok",
+  byDm = false,
+  message: "failed" | "channelOff" = "failed",
+) {
   const rows: SurfaceOutboxEntry[] = [];
   await createOutboxSlackNoticeSink({
     async enqueue(entry) {
@@ -29,7 +34,7 @@ async function refused(aloneInChannel: boolean, ephemeral = "ok") {
     threadTs: THREAD,
     slackUserId: "U0ASKER",
     reason: "input_failed",
-    notice: { message: "failed" },
+    notice: { message },
     onceKey: "once",
     threadIfRefused: true,
     ...(aloneInChannel ? { aloneInChannel: true as const } : {}),
@@ -49,9 +54,20 @@ async function refused(aloneInChannel: boolean, ephemeral = "ok") {
         sent.push(["alone", input.userId, input.threadTs]);
         return answer(ephemeral === "ok" ? undefined : ephemeral);
       },
-      async postMessage(_token: string, input: { threadTs: string }) {
-        sent.push(["public", input.threadTs]);
+      async postMessage(
+        _token: string,
+        input: { threadTs?: string; channelId: string },
+      ) {
+        sent.push([
+          "public",
+          input.threadTs ?? "",
+          ...(byDm ? [input.channelId] : []),
+        ]);
         return answer();
+      },
+      async openDirectMessage(_token: string, userId: string) {
+        sent.push(["opened", userId]);
+        return "D0ASKER";
       },
     } as never,
     botToken: async () => "bot",
@@ -59,6 +75,7 @@ async function refused(aloneInChannel: boolean, ephemeral = "ok") {
   });
   const row = {
     ...rows[0],
+    ...(byDm ? { body: { ...rows[0]?.body, by_dm: true } } : {}),
     id: "row-1",
     claimToken: "claim",
     attempts: 1,
@@ -77,10 +94,23 @@ describe("where a refusal only its asker sees is shown", () => {
     expect(await refused(false)).toEqual([["alone", "U0ASKER", THREAD]]);
   });
 
+  test("a question sent by direct message is posted in it, and never in the channel", async () => {
+    expect(await refused(false, "ok", true)).toEqual([
+      ["opened", "U0ASKER"],
+      ["public", "", "D0ASKER"],
+    ]);
+  });
+
   test("Slack shows the asker no ephemeral: the public line stays in the thread", async () => {
     expect(await refused(true, "user_not_in_channel")).toEqual([
       ["alone", "U0ASKER", ""],
       ["public", THREAD],
     ]);
+  });
+
+  test("[보안] Slack shows the asker no ephemeral of a notice that is theirs alone: nothing goes to the thread", async () => {
+    expect(
+      await refused(true, "user_not_in_channel", false, "channelOff"),
+    ).toEqual([["alone", "U0ASKER", ""]]);
   });
 });

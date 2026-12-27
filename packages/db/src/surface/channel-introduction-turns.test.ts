@@ -614,7 +614,7 @@ describe("an introduction's turn and post", () => {
       surfaceUserId: null,
       sessionLinkId: null,
       sessionId: null,
-      body: { text: NOTICE },
+      body: { tells: "channel.reads", text: NOTICE },
       dedupeKey: noticeKey(w),
     });
     await decided(turn.turnId, placed.topicId, "introduce");
@@ -798,7 +798,7 @@ describe("an introduction's turn and post", () => {
         surfaceUserId: null,
         sessionLinkId: null,
         sessionId: null,
-        body: { text: NOTICE },
+        body: { tells: "channel.reads", text: NOTICE },
         dedupeKey: noticeKey(w),
       });
       expect(await store().greetAtomic(await w.due(), "en")).toBe("greeted");
@@ -1369,7 +1369,7 @@ describe("an introduction's turn and post", () => {
           surfaceUserId: null,
           sessionId: null,
           sessionLinkId: null,
-          body: { text: "published" },
+          body: { tells: "published.team" as const, text: "published" },
           dedupeKey: publishNoticeKey(w.agentId),
         }),
       ).toBe("enqueued");
@@ -1411,7 +1411,7 @@ describe("an introduction's turn and post", () => {
         surfaceUserId: null,
         sessionId: null,
         sessionLinkId: null,
-        body: { text: "published" },
+        body: { tells: "published.team" as const, text: "published" },
         dedupeKey: publishNoticeKey(w.agentId),
       };
       expect(await notices().enqueueAtomic(entry)).toBe("carried");

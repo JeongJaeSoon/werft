@@ -216,7 +216,7 @@ async function noticed(
     surfaceUserId: null,
     sessionId: null,
     sessionLinkId: null,
-    body: { text: "published" },
+    body: { tells: "published.team", text: "published" },
     dedupeKey: publishNoticeKey(w.agentId),
   });
   await client.query("UPDATE slack_outbox SET status = $1", [status]);

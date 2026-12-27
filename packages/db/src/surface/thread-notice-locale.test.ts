@@ -151,17 +151,22 @@ describe("the language of a session thread's lines", () => {
     expect(await localesOf(async () => rows)).toEqual(EXPECTED());
   });
 
-  test("the line that a worker waits for room", async () => {
+  test("the line that a request starts late", async () => {
+    await client.exec("BEGIN");
+    await client.exec("DELETE FROM turns");
     for (const thread of threads) {
       await client.query(
-        "INSERT INTO worker_launches (execution_id, generation, session_id, backend, capacity_wait_since) VALUES ($1, 1, $2, 'local_docker', now() - interval '1 hour')",
-        [thread.executionId, thread.sessionId],
+        "INSERT INTO turns (session_id, sequence, message, status, channel, sent_by_person, created_at) VALUES ($1, 1, 'run it', 'queued', 'slack', true, now() - interval '2 minutes')",
+        [thread.sessionId],
+      );
+      await client.query(
+        "INSERT INTO unassigned_sessions (session_id, signaled_at) VALUES ($1, now() - interval '2 minutes')",
+        [thread.sessionId],
       );
     }
-    const capacityWaits = createPostgresSlackOutboxStore(db).capacityWaits;
-    if (capacityWaits === undefined) throw new Error("no capacity waits");
-    const rows = await capacityWaits(100, 1_000);
-    expect(await localesOf(async () => rows)).toEqual(EXPECTED());
+    const rows = await createPostgresSlackOutboxStore(db).lateStarts?.(100);
+    await client.exec("ROLLBACK");
+    expect(await localesOf(async () => rows ?? [])).toEqual(EXPECTED());
   });
 
   test("the instruction a web or API turn shows in the thread", async () => {

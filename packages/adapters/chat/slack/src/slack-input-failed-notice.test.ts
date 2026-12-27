@@ -296,7 +296,10 @@ describe("a start a missing GitHub piece refused: the thread's connect card", ()
       );
       expect(entry.kind).toBe("failure_notice");
       expect(entry.body.blocks).toEqual([
-        { type: "section", text: { type: "plain_text", text, emoji: false } },
+        {
+          type: "context",
+          elements: [{ type: "mrkdwn", text: `🚫 ${text}`, verbatim: true }],
+        },
         {
           type: "actions",
           elements: [
@@ -333,6 +336,7 @@ describe("a start a missing GitHub piece refused: the thread's connect card", ()
       "en",
     );
     expect(entry.body).toEqual({
+      tells: "githubAppMissing",
       text: "Opening a pull request needs the GitHub App on this repository. A workspace admin can connect it. Mention me again once it is connected.",
       locale: "en",
       under_stop: "goes",
