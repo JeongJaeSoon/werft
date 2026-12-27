@@ -26,6 +26,7 @@ import {
   turns,
   workerLaunches,
 } from "../schema.ts";
+import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { TEST_WORKER_OPTIONS, testWorkerGateway } from "../testing/gateway.ts";
 import { confirmExecutionGone } from "../testing/launches.ts";
 import { claimedSession, claimLaunch } from "../testing/sessions.ts";
@@ -48,7 +49,7 @@ import { unsavedAtPoll } from "./unsaved-leave.ts";
  * An idle worker whose saves keep failing gives its seat back without them:
  * the thread is told first, the worker goes only once told to by its poll,
  * and its session goes on from its last checkpoint with no one asked. What
- * Slack never took is told in the console's inbox instead.
+ * no thread has is told in the console's inbox instead.
  */
 
 const CATALOG: SessionCatalog = testSessionCatalog({
@@ -249,7 +250,14 @@ async function gap(worker: Worker): Promise<boolean> {
   return contextGap(row, await contextCoverage(db, row));
 }
 
-describe("telling the thread that saves fail", () => {
+/** What the inbox was given of the session's saves. */
+const endingsOf = (worker: Worker) =>
+  db
+    .select()
+    .from(sessionEndings)
+    .where(eq(sessionEndings.sessionId, worker.sessionId));
+
+describe("telling that saves fail, in the inbox of a session with no thread", () => {
   test.each([
     ["publish_failed", UNSAVED_RULES.tellAfterMs],
     ["workspace_too_large", UNSAVED_RULES.tellAfterMs],
@@ -263,11 +271,25 @@ describe("telling the thread that saves fail", () => {
       reason,
     });
     await poll(early);
-    expect((await rowOf(early)).unsavedToldAt).toBeNull();
+    expect(await endingsOf(early)).toEqual([]);
 
     const due = await failing({ idleS: seconds + 5, toldS: null, reason });
     expect(await leaves(due)).toBe(false);
-    expect((await rowOf(due)).unsavedToldAt).not.toBeNull();
+    expect(await endingsOf(due)).toHaveLength(1);
+    for (const worker of [early, due]) {
+      expect((await rowOf(worker)).unsavedToldAt).toBeNull();
+    }
+  });
+
+  test("with no turn that ran since the last telling, there is nothing to tell", async () => {
+    const worker = await failing({ toldS: null });
+    await db
+      .update(sessions)
+      .set({ unsavedTurnSequence: 2 })
+      .where(eq(sessions.id, worker.sessionId));
+    expect(await leaves(worker)).toBe(false);
+    expect((await rowOf(worker)).unsavedToldAt).not.toBeNull();
+    expect(await endingsOf(worker)).toEqual([]);
   });
 
   test("says nothing of a session that is saved, or whose reason a person settles", async () => {
@@ -278,10 +300,11 @@ describe("telling the thread that saves fail", () => {
     for (const worker of [saved, held]) {
       expect(await leaves(worker)).toBe(false);
       expect((await rowOf(worker)).unsavedToldAt).toBeNull();
+      expect(await endingsOf(worker)).toEqual([]);
     }
   });
 
-  test("a save that commits, and the next claim, end what was told", async () => {
+  test("a save that commits,and the next claim, end what was told", async () => {
     const worker = await failing({ idleS: MINUTE });
     await append(worker);
     expect((await poll(worker)).input?.turn_id).toBe("3");
@@ -445,31 +468,29 @@ test("this release sends workers away", async () => {
   expect(answer.leave_unsaved).toBe(true);
 });
 
-describe("a warning Slack never took", () => {
+describe.each([
+  ["Slack never took", async () => "undelivered" as const],
+  ["no thread has", slackSessionThreadNotices.tellSavesFailing],
+] as const)("a warning %s", (_, tellSavesFailing) => {
   const toldS = UNSAVED_RULES.toldMs / 1_000;
   const unseenS = UNSAVED_RULES.unseenMs / 1_000;
 
-  async function polled(worker: Worker) {
+  async function polled(worker: Worker, asked = false) {
     const fenced = await acquireFence(db, worker.fence);
     if (fenced.outcome !== "ok") throw new Error(fenced.outcome);
     return unsavedAtPoll(
       db,
       {
         tellNotSaved: () => Promise.reject(new Error("gives nothing up")),
-        tellSavesFailing: async () => "undelivered",
+        tellSavesFailing,
       },
       fenced,
-      { asked: false, leaves: true },
+      { asked, leaves: true },
     );
   }
-  const endingsOf = (worker: Worker) =>
-    db
-      .select()
-      .from(sessionEndings)
-      .where(eq(sessionEndings.sessionId, worker.sessionId));
   /** One undelivered, in the inbox since `putS` seconds ago. */
-  async function inInbox(putS = 0) {
-    const worker = await failing({ idleS: LATE * 5, toldS: null });
+  async function inInbox(putS = 0, idleS = LATE * 5) {
+    const worker = await failing({ idleS, toldS: null });
     expect(await polled(worker)).toBeNull();
     const [ending] = await endingsOf(worker);
     if (ending === undefined) throw new Error("nothing in the inbox");
@@ -530,6 +551,31 @@ describe("a warning Slack never took", () => {
     await otherSaved(MINUTE);
     await polled(worker);
     expect(await polled(worker)).toEqual(goes);
+  });
+
+  test("a person who waits for the seat has it ten minutes after the warning is seen, and not while it is unseen", async () => {
+    const waitedS = UNSAVED_RULES.waitedMs / 1_000;
+    const { worker, seen } = await inInbox(HOUR, waitedS + HOUR);
+    const handover = () => store(true).requestSeatHandover(worker.ref, 120);
+    await otherSaved(1);
+    await polled(worker, true);
+    expect(await polled(worker, true)).toBeNull();
+    expect(await handover()).toBe("not_waiting");
+
+    await seen(toldS + 30);
+    await polled(worker, true);
+    // Nobody waits: it stays its six hours.
+    expect(await polled(worker)).toBeNull();
+    expect(await polled(worker, true)).toEqual({ leaveUnsaved: true });
+    expect(await handover()).toBe("requested");
+  });
+
+  test("with no one to tell, it counts as told after a day too", async () => {
+    const { worker } = await inInbox(unseenS + 60);
+    await db.delete(sessionEndingNotices);
+    await otherSaved(MINUTE);
+    await polled(worker);
+    expect(await polled(worker)).toEqual({ leaveUnsaved: true });
   });
 
   test("a save that goes through ends it: failing again is told anew", async () => {

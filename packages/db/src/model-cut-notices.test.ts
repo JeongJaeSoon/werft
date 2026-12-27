@@ -25,6 +25,7 @@ import * as schema from "./schema.ts";
 import {
   agentAdmins,
   agentReleases,
+  agents,
   attempts,
   checkpoints,
   events,
@@ -1596,14 +1597,21 @@ describe("a session whose saves keep failing", () => {
     },
   );
 
-  test("a session with no thread counts as told now, and a post Slack never took as undelivered", async () => {
+  test("no thread, no post written and a post Slack never took are each undelivered", async () => {
     const w = await world();
     const creator = await w.person("creator");
     await w.startSession(creator);
-    expect(await failing(w.sessionId)).toBeInstanceOf(Date);
+    expect(await failing(w.sessionId)).toBe("undelivered");
     expect(await w.outbox()).toEqual([]);
 
     await w.thread(creator);
+    // With no agent to speak as, nothing is written.
+    const agent = await db.select().from(agents);
+    await db.delete(agents);
+    expect(await failing(w.sessionId)).toBe("undelivered");
+    expect(await w.outbox()).toEqual([]);
+    await db.insert(agents).values(agent);
+
     expect(await failing(w.sessionId)).toBeNull();
     for (const status of ["failed", "uncertain"] as const) {
       await db.update(slackOutbox).set({ status });

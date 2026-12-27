@@ -62,6 +62,7 @@ import {
   agentAdminTeams,
   agentIdentities,
   agentUsage,
+  apiKeys,
   catalogRepositories,
   channelContexts,
   conversations,
@@ -105,7 +106,9 @@ import {
 import { continuesFromSave } from "./sessions/cut-turn-wait.ts";
 import { unconfirmedWorkOf } from "./sessions/ending-rows.ts";
 import { ENDING_CONFIRM_MS } from "./sessions/session-endings.ts";
+import type { SessionThreadNotices } from "./sessions/thread-notices.ts";
 import { unsavedAtPoll } from "./sessions/unsaved-leave.ts";
+import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { createPostgresSlackOutboxStore } from "./surface/slack-outbox.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import {
@@ -1684,9 +1687,11 @@ describe("a turn its worker ended on a request that expired", () => {
         )
     ).map(({ body }) => (body as { text: string }).text);
 
-  test("that saves keep failing is in the inbox of whoever asked when Slack never took it, until a save goes through", async () => {
-    const w = await world();
-    const s = await working(w);
+  /** The worker idles, its saves failing for an hour, and polls. */
+  async function savesFail(
+    s: Working,
+    tellSavesFailing: SessionThreadNotices["tellSavesFailing"],
+  ) {
     await s.finish("completed");
     await db
       .update(turns)
@@ -1700,7 +1705,7 @@ describe("a turn its worker ended on a request that expired", () => {
       db,
       {
         tellNotSaved: () => Promise.reject(new Error("gives nothing up")),
-        tellSavesFailing: async () => "undelivered",
+        tellSavesFailing,
       },
       {
         outcome: "ok",
@@ -1709,6 +1714,83 @@ describe("a turn its worker ended on a request that expired", () => {
       } as Parameters<typeof unsavedAtPoll>[2],
       { asked: false, leaves: true },
     );
+  }
+
+  /** The turn was asked with a key that `creator` made. */
+  async function askedWithKey(s: Working, creator: Caller) {
+    const id = randomUUID();
+    await db.insert(apiKeys).values({
+      id,
+      keyHash: Buffer.from(randomUUID()),
+      ownerId: s.workspaceId,
+      workspaceId: s.workspaceId,
+      kind: "agent",
+      scopes: ["sessions:write"],
+      agentId: s.agentId,
+      createdByUserId: idOf(creator),
+    });
+    await db
+      .update(turns)
+      .set({ requesterKind: "api_key", requesterId: id })
+      .where(eq(turns.id, s.turnId));
+  }
+
+  test.each([
+    ["the person who asked", "requester", async () => {}],
+    [
+      "whoever made the key it was asked with",
+      "requester",
+      (s: Working) => askedWithKey(s, s.requester),
+    ],
+    [
+      "the agent's admin, for a routine's",
+      "agent_admin",
+      (s: Working) =>
+        db
+          .update(turns)
+          .set({ requesterKind: "routine", requesterId: randomUUID() })
+          .where(eq(turns.id, s.turnId)),
+    ],
+    [
+      "the agent's admin, once who asked is no longer a member",
+      "agent_admin",
+      (s: Working) => leaves(s, s.requester),
+    ],
+    [
+      "the workspace's admin, with neither left",
+      "workspace_admin",
+      async (s: Working) => {
+        await leaves(s, s.requester);
+        await leaves(s, s.admin);
+      },
+    ],
+  ] as const)(
+    "that saves keep failing, in a session with no thread, is in the inbox of %s",
+    async (_, as, before) => {
+      const w = await world();
+      const manager = await person(db, w.workspaceId, "admin");
+      const s = await working(w);
+      await before(s);
+      await savesFail(s, slackSessionThreadNotices.tellSavesFailing);
+      const people = {
+        requester: w.requester,
+        agent_admin: w.admin,
+        workspace_admin: manager,
+      };
+      for (const [kind, caller] of Object.entries(people)) {
+        const told = await inbox(w, caller);
+        expect(told.map((one) => [one.cause, one.as])).toEqual(
+          kind === as ? [["saves_failing", as]] : [],
+        );
+      }
+      expect((await sessionRow(db, s.sessionId)).unsavedToldAt).toBeNull();
+    },
+  );
+
+  test("that saves keep failing is in the inbox of whoever asked when Slack never took it, until a save goes through", async () => {
+    const w = await world();
+    const s = await working(w);
+    await savesFail(s, async () => "undelivered");
     expect(await inbox(w, w.admin)).toEqual([]);
     expect(await inbox(w, w.requester)).toMatchObject([
       {
