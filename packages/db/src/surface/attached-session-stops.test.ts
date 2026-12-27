@@ -344,6 +344,21 @@ test.each([...STOP_REACHES])(
   },
 );
 
+test("after a stop of the channel, its person is still told of a turn and a post of their session in another", async () => {
+  const others = [await attachedTo("C0OTHER"), await attachedTo("C0THIRD")];
+  await turnIs(others[0] as string, "completed");
+  await turnIs(others[1] as string, "completed");
+  await threadPost({
+    sessionId: others[1],
+    channelId: "C0THIRD",
+    status: "failed",
+    errorCode: "channel_not_found",
+  });
+  expect(await untold()).toEqual(["silent", "failed"]);
+  await under("channel", async () => {});
+  expect(await untold()).toEqual(["silent", "failed"]);
+});
+
 test.each([...STOP_REACHES])(
   "once a stop of the %s is over, its person is told of no post lost before that, or ended by it",
   async (reach) => {

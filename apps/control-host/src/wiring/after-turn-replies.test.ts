@@ -301,6 +301,29 @@ describe("an answer is not posted", () => {
     },
   );
 
+  test("[보안] of the stopped channel alone: a direct message still gets its answers from before the stop", async () => {
+    const principal = await person(db(), WORKSPACE, "admin");
+    const channel = {
+      principal,
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      bindingId: BINDINGS.C0WORK,
+      reason: "a drill",
+    };
+    const channels = createPostgresSurfaceBindingStore(db());
+    const there = await work("per_step", "D0PERSON");
+    const after = await work("per_step", "D0PERSON");
+    await turn(after, 1, "completed");
+    await passes();
+    await turn(there, 1, "completed", "The answer.");
+    await sayAfter(after, 1, said("done"));
+    expect((await channels.emergencyStop(channel)).outcome).toBe("stopped");
+    expect((await channels.endEmergencyStop(channel)).outcome).toBe("ended");
+    expect((await passes()).sort()).toEqual(
+      [...inThread(there, "The answer."), ...inThread(after, "done")].sort(),
+    );
+  });
+
   test("of a session that was deleted", async () => {
     const at = await work();
     await turn(at, 1, "completed");

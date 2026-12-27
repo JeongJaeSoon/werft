@@ -784,6 +784,20 @@ describe("the line of handed-on work", () => {
     },
   );
 
+  test("[보안] goes up though the agent the work was handed to is stopped in an emergency before a look at it", async () => {
+    await handedOn();
+    const stops = schema.createPostgresAgentEmergencyStopStore(w.db);
+    const { outcome } = await stops.stop({
+      principal: w.admin,
+      workspaceId: w.world.workspaceId,
+      agentId: receiver,
+      reason: "a drill",
+    });
+    expect(outcome).toBe("stopped");
+    await h.apiPass();
+    expect(plansOf(await after(2 * MINUTE))).toHaveLength(1);
+  });
+
   test("is left as it stands in a thread an admin hid, and put right once it is restored", async () => {
     const { thread, post } = await working();
     const { hide, restore } = hidingBy(w.db, w.world.workspaceId, w.admin);
