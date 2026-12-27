@@ -385,7 +385,7 @@ export function routeEgressReports(
 ): (request: Request) => Promise<Response> {
   const { db, logger, token } = deps;
   const record = (report: Parameters<typeof recordEgressDenial>[1]) =>
-    recordEgressDenial(db, report);
+    recordEgressDenial(db, report, logger);
   const credential = egressCredentialRoutesOf(db, deps.objectStoreUrl);
   const service = createEgressForwardService({
     read: createPostgresEgressForwardRead(db),
@@ -410,7 +410,7 @@ export function routeEgressReports(
   const masterKey = () => deps.secretKey ?? own();
   const connectionRequest = createEgressConnectionRequestHandler({
     answer: createApiConnectionRequestService({
-      store: createPostgresApiConnectionRequests(db, masterKey),
+      store: createPostgresApiConnectionRequests(db, masterKey, logger),
       secretKey: masterKey,
       tools: deps.tools,
       holds: (question) => service.mark(question),

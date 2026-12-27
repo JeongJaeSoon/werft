@@ -29,6 +29,7 @@ import { conversationTurnRuns } from "./conversations/handoff-turns.ts";
 import { createPostgresTopicHandoffWakes as createTopicHandoffWakesWith } from "./conversations/handoff-wakes.ts";
 import { rewrapInstallationMasterKeyWith } from "./conversations/master-key-rewrap.ts";
 import { conversationSessionSourceParticipation as sessionSources } from "./conversations/session-source-participation.ts";
+import { sortMemory } from "./conversations/sort-memory.ts";
 import {
   conversationIsDm,
   timelineReplies,
@@ -95,7 +96,11 @@ import {
   countAddressRequests,
 } from "./sessions/egress-allow-requests.ts";
 import { egressCaKeyRewrap } from "./sessions/egress-ca.ts";
-import { keepEgressDenial } from "./sessions/egress-denials.ts";
+import {
+  type EgressDenialReport,
+  keepOwnRefusal,
+  recordEgressDenial as recordEgressDenialWith,
+} from "./sessions/egress-denials.ts";
 import {
   agentOwnAddresses,
   cutAgentAddresses,
@@ -119,6 +124,7 @@ import {
   tellWaitEnded,
 } from "./sessions/session-endings.ts";
 import { createPostgresSessionFleet as createSessionFleetWith } from "./sessions/session-fleet.ts";
+import type { SignalTelling } from "./sessions/signal-windows.ts";
 import { createPostgresSessionStops as createSessionStopsWith } from "./sessions/stop-control.ts";
 import { createPostgresTaskCloses as createTaskClosesWith } from "./sessions/task-close.ts";
 import {
@@ -252,7 +258,6 @@ export {
 } from "./conversations/conversation-turn-queue.ts";
 export { beginConversationTurn } from "./conversations/conversation-turns.ts";
 export { createPostgresDirectMessageReadStore } from "./conversations/direct-message-reads.ts";
-export * from "./conversations/engagements.ts";
 export { followUpChain } from "./conversations/follow-up-chain.ts";
 export { createPostgresFollowUpStore } from "./conversations/follow-ups.ts";
 export { createPostgresConversationHandingStore } from "./conversations/handoff-turns.ts";
@@ -284,7 +289,6 @@ export { createProviderLine } from "./conversations/provider-line-ask.ts";
 export { createPostgresRoutineRunTurns } from "./conversations/routine-run-turns.ts";
 export { createPostgresConversationRuntimeTokenStore } from "./conversations/runtime-tokens.ts";
 export * from "./conversations/session-parents.ts";
-export * from "./conversations/session-work.ts";
 export { takeMentionCarried } from "./conversations/slack-turn-inputs.ts";
 export { syncHandOffClosing } from "./conversations/standalone-tasks.ts";
 export { createPostgresTaskProposalStore } from "./conversations/task-proposals.ts";
@@ -361,6 +365,7 @@ export * from "./memory/access-settings.ts";
 export * from "./memory/deletion-replay.ts";
 export * from "./memory/memory-store.ts";
 export * from "./memory/refusal-list.ts";
+export { createPostgresMemoryUnplacedStore } from "./memory/unplaced-files.ts";
 export * from "./migration-head.ts";
 export {
   type AppliedMigration,
@@ -407,7 +412,6 @@ export {
 } from "./sessions/audit-exports.ts";
 export { SESSION_DEFER_REASON_SQL } from "./sessions/cleanup-sweep.ts";
 export * from "./sessions/commit-attributions.ts";
-export * from "./sessions/component-addresses.ts";
 export * from "./sessions/control-unit-of-work.ts";
 export { markCutTurnRetrySince } from "./sessions/cut-turn-retry-since.ts";
 export * from "./sessions/database-server-addresses.ts";
@@ -426,7 +430,6 @@ export {
   createPostgresEgressDenialRead,
   type EgressDenialOutcome,
   type EgressDenialReport,
-  recordEgressDenial,
 } from "./sessions/egress-denials.ts";
 export {
   allowedEgressAddressesByWorkspace,
@@ -580,8 +583,21 @@ export const createSessionUnitOfWorkWithoutSurface = (
   });
 
 /** The pending store: an approval no one can give tells the thread. */
-export const createPostgresWorkerPendingStore = (db: Database) =>
-  createWorkerPendingStoreWith(db, slackSessionThreadNotices);
+export const createPostgresWorkerPendingStore = (
+  db: Database,
+  logger?: SignalTelling["logger"],
+) => createWorkerPendingStoreWith(db, slackSessionThreadNotices, logger);
+
+/** Keeps a refusal the forward proxy reported, and tells the agent's admins when they come often. */
+export const recordEgressDenial = (
+  db: Database,
+  report: EgressDenialReport,
+  logger?: SignalTelling["logger"],
+) =>
+  recordEgressDenialWith(db, report, {
+    notices: slackSessionThreadNotices,
+    logger,
+  });
 
 export const createPostgresPushTargets = (db: Database) =>
   createPushTargetsWith(db, sessionHeld);
@@ -866,18 +882,23 @@ export const createPostgresWorkspaceMcpEgressStore = (db: Database) =>
 export const createPostgresApiConnectionRequests = (
   db: Database,
   secretKey: () => SecretKey,
+  logger?: SignalTelling["logger"],
 ): ApiConnectionRequestStore => ({
   ...createPostgresApiConnectionRequestStore(db, { secretKey }),
   // A refusal goes on the sessions' own list, which only they write.
   async refused({ sessionId, attemptId, turnId }, { method, ...refusal }) {
-    await keepEgressDenial(db, {
-      sessionId,
-      attemptId,
-      turnId,
-      ...refusal,
-      // A method a row cannot hold is left out rather than the refusal.
-      method: egressDenialMethodSchema.safeParse(method).data,
-    });
+    await keepOwnRefusal(
+      db,
+      {
+        sessionId,
+        attemptId,
+        turnId,
+        ...refusal,
+        // A method a row cannot hold is left out rather than the refusal.
+        method: egressDenialMethodSchema.safeParse(method).data,
+      },
+      { notices: slackSessionThreadNotices, logger },
+    );
   },
 });
 
@@ -888,6 +909,12 @@ export const createPostgresMemoryStore = (
   merge?: Parameters<typeof createMemoryStoreWith>[3],
 ) =>
   createMemoryStoreWith(db, slackSessionPlaceParticipation, deletions, merge);
+
+/** `sortMemory`, by the same Slack channels. */
+export const sortAgentMemory = (
+  db: Database,
+  slack: Parameters<typeof sortMemory>[2],
+) => sortMemory(db, slackSessionPlaceParticipation, slack);
 
 /** The Slack channels a session's answers land in, to ask Slack about. */
 export const createPostgresSessionPlaceChannels =

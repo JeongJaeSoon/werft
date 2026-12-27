@@ -6,3 +6,4 @@ export * from "./installation-hosts-health.ts";
 export * from "./installation-settings.ts";
 export * from "./installation-status.ts";
 export * from "./proxy-addresses.ts";
+export * from "./shared-host-addresses.ts";

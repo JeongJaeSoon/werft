@@ -56,6 +56,14 @@ export type ApprovalRequested = {
   | {
       kind: "permission";
       display: Record<string, unknown>;
+      /**
+       * The folder the call was made in, redacted: a path within the
+       * session's workspace, null outside it. Absent when the run cannot
+       * tell.
+       */
+      folder?: string | null;
+      /** Part of `folder` was redacted: it does not tell one folder apart. */
+      folderHidden?: true;
       rememberOffer?: readonly RememberRule[];
       /** The run hands an allow's `message` to the model; absent, a host refuses one. */
       acceptsNote?: true;

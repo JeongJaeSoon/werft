@@ -62,6 +62,7 @@ import type {
   MemberService,
   MemoryAccessService,
   MemoryRefusalListService,
+  MemoryUnplacedService,
   ModelCallService,
   PendingRequestService,
   PullRequestService,
@@ -167,6 +168,7 @@ import { registerLostCheckpointNoticeRoutes } from "./routes/limits/lost-checkpo
 import { registerMonitoringRoutes } from "./routes/limits/monitoring.ts";
 import { registerMemoryAccessRoutes } from "./routes/memory/memory-access.ts";
 import { registerMemoryRefusalRoutes } from "./routes/memory/memory-refusals.ts";
+import { registerMemoryUnplacedRoutes } from "./routes/memory/memory-unplaced.ts";
 import {
   registerAchievementRoutes,
   registerSessionAchievementRoutes,
@@ -329,6 +331,7 @@ function apiApp() {
       registerDirectMessageRoutes(router, {} as DirectMessageReadService);
       registerDirectMessageWriteRoutes(router, {} as DirectMessageWriteService);
       registerMemoryRefusalRoutes(router, {} as MemoryRefusalListService);
+      registerMemoryUnplacedRoutes(router, {} as MemoryUnplacedService);
       registerMemoryAccessRoutes(router, {} as MemoryAccessService);
       registerDmSettingsRoutes(router, {} as DmSettingsService);
       registerAgentWebSearchRoutes(router, {} as AgentWebSearchService);

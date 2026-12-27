@@ -291,16 +291,13 @@ describe.each(Object.entries(RECEIPTS))(
     });
 
     test.each([
-      ["admin's key", 403],
-      ["agentAdmin's key", 403],
-      ["teammate's key", 403],
-      // The agent's own page is not there for who may not read it. Every member
-      // is told its name (its team holds what had none), so their key is
-      // refused as any key is.
-      ["member", 404],
-      ["member's key", 403],
-    ])("%s is refused", async (who, status) => {
-      expect((await receipt(who)).status).toBe(status);
+      "admin's key",
+      "agentAdmin's key",
+      "teammate's key",
+      "member",
+      "member's key",
+    ])("%s finds none", async (who) => {
+      expect((await receipt(who)).status).toBe(404);
     });
   },
 );

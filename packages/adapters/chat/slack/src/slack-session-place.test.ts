@@ -251,7 +251,11 @@ describe("createSlackSessionPlaceObserver", () => {
     expect(silent.unconfirmed).toEqual(["C0OPS"]);
   });
 
-  for (const takes of [["beats_at_once"], []]) {
+  // Its folders in both, or their read would not be waited for.
+  for (const takes of [
+    ["beats_at_once", "memory_folders"],
+    ["memory_folders"],
+  ]) {
     test(`a turn whose people are still being read when the wait for them ends is still its runtime's to beat for, one that takes ${JSON.stringify(takes)}`, async () => {
       const { place } = observer(
         [channel("C0OPS")],

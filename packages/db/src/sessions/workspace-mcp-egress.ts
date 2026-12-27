@@ -46,6 +46,7 @@ import {
   causeOfTurn,
   routineOfTurn,
 } from "../github/index.ts";
+import type { MemoryReaders } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import {
   sessions,
@@ -253,13 +254,13 @@ export type SessionPlaceChannel = {
  * Where a session's answers land, read by the Slack side: the threads it is
  * linked to and the channel of its parent conversation. `channelsEverIn` are
  * those of every thread it was in, left since or not, whose words it holds;
- * `channelsAnsweredNow` only those its answers still go to. `companyOnly`
- * says whether all who read in the former are known, now, to be of the
- * company, and `readByMembersOnly` the same of one channel, as last heard.
- * `place` is who reads there: `stale` once Slack's word that no other
- * organization does is older than it holds.
+ * `channelsAnsweredNow` only those its answers still go to. `audiences` says
+ * who reads each of the former, now, for the agent's memory, and
+ * `readByMembersOnly` whether all who read one channel are known to be of the
+ * company, as last heard. `place` is who reads there: `stale` once Slack's
+ * word that no other organization does is older than it holds.
  */
-export type SessionPlaceParticipation = {
+export type SessionPlaceParticipation = MemoryReaders & {
   place: (
     db: Database,
     input: SessionPlaceInput,
@@ -276,10 +277,6 @@ export type SessionPlaceParticipation = {
     db: Database,
     input: SessionPlaceInput,
   ) => Promise<SessionPlaceChannel[]>;
-  companyOnly: (
-    db: Database,
-    input: SessionPlaceChannelsInput,
-  ) => Promise<boolean>;
   readByMembersOnly: (
     db: Database,
     channel: Pick<SessionPlaceChannel, "installationId" | "channelId">,

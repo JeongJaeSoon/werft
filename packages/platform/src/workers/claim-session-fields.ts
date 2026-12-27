@@ -4,6 +4,7 @@ import type {
   WorkerCapabilities,
 } from "@werft-ai/contracts";
 import type { WorkerMemory } from "../memory/index.ts";
+import { carriesMemory } from "./memory-wire.ts";
 
 export type ClaimSessionDeps = {
   // Absent, no claim names a memory folder and `/memory-files` hands none:
@@ -19,10 +20,8 @@ export async function claimSessionFields(
   sessionId: string,
   capabilities: WorkerCapabilities | undefined,
 ): Promise<{ agent_memory?: true; hide_ask?: HideAsk }> {
-  // Only for a worker that lays the folder out and keeps a turn that
-  // may not write it from doing so; any other runs with memory off.
   const agentMemory =
-    capabilities?.agent_memory === true &&
+    carriesMemory(capabilities) &&
     (await deps.memory?.sessionMounts(sessionId as SessionId)) === true;
   // One that cannot be read is left out: the session runs all the same.
   const hideAsk = await deps.hideAsk?.(sessionId).catch(() => null);

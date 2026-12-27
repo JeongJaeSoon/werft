@@ -7,6 +7,7 @@
 import {
   agentNameOf,
   createPostgresAgentStore,
+  createPostgresBoundReplyStore,
   createPostgresChannelIntroductionStore,
   createPostgresChannelMemberStore,
   createPostgresCodeChannelStore,
@@ -811,6 +812,7 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     bindings: deps.bindings,
     pending: deps.pending,
     sessions: deps.sessions,
+    boundReplies: createPostgresBoundReplyStore(deps.db),
     stops: deps.stops,
     tasks: deps.tasks,
     codeChannels: createPostgresCodeChannelStore(deps.db),

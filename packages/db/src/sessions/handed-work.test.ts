@@ -15,7 +15,8 @@ import { idOf } from "../testing/people.ts";
 import { queuedSession } from "../testing/sessions.ts";
 import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
 import { type WaitWorld, waitWorld } from "../testing/waits.ts";
-import { memoryAccessOfNext } from "./memory-turns.ts";
+import { memoryNow } from "./memory-turns.ts";
+import { nextTurnOf } from "./next-turn.ts";
 import { createPostgresSessionForks } from "./session-forks.ts";
 
 // What a session that does another agent's work may not do that the same
@@ -56,11 +57,29 @@ beforeEach(async () => {
     .where(eq(sessions.id, handed));
 }, 60_000);
 
-test("it is given no memory", async () => {
-  const access = (sessionId: string) =>
-    memoryAccessOfNext(db, sessionId, slackSessionPlaceParticipation);
-  expect(await access(own)).toBe("read_write");
-  expect(await access(handed)).toBe("off");
+test("it is given no memory, and does not say that it saves any", async () => {
+  const memory = async (sessionId: string) => {
+    const next = await nextTurnOf(db, sessionId);
+    if (next === null) throw new Error("no turn waits");
+    const { access, read, write, saving } = await memoryNow(
+      db,
+      next,
+      slackSessionPlaceParticipation,
+    );
+    return { access, reads: read.length > 0, writes: write !== null, saving };
+  };
+  expect(await memory(own)).toEqual({
+    access: "read_write",
+    reads: true,
+    writes: true,
+    saving: "here",
+  });
+  expect(await memory(handed)).toEqual({
+    access: "off",
+    reads: false,
+    writes: false,
+    saving: "nowhere",
+  });
 });
 
 test("no session is forked from it", async () => {

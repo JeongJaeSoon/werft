@@ -7,6 +7,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./component-addresses": "./src/sessions/component-addresses.ts",
     "./migrate": "./src/migrate.ts",
     "./pool": "./src/pool.ts",
     "./scheduler-wake": "./src/sessions/scheduler-wake.ts",

@@ -213,6 +213,7 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
           "instructions_bytes",
           "hide_ask",
           "beats_at_once",
+          "memory_folders",
           "telemetry",
         ] satisfies ConversationTurnTake[],
       },
