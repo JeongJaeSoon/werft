@@ -1,11 +1,4 @@
-import {
-  Button,
-  Code,
-  CodeBlock,
-  cn,
-  Link,
-  TableContainer,
-} from "@werft-ai/ui";
+import { Button, Code, CodeBox, cn, Link, TableContainer } from "@werft-ai/ui";
 import type {
   Definition,
   Nodes,
@@ -16,6 +9,7 @@ import type {
 } from "mdast";
 import { type JSX, type ReactNode, useId, useMemo, useState } from "react";
 
+import { CodeWords } from "./code-words.tsx";
 import {
   collectDefinitions,
   foldedBlocks,
@@ -95,8 +89,10 @@ function cells(row: TableRow, tag: "th" | "td", ctx: Context, align: Align[]) {
       key={index}
       style={{ textAlign: align[index] ?? undefined }}
       className={cn(
-        "border-b px-3 py-1.5 text-left align-top",
-        tag === "th" && "font-medium text-subtle-foreground",
+        "min-w-18 border-b py-2 pr-5 pl-0 text-left align-top first:whitespace-nowrap",
+        tag === "th"
+          ? "font-medium text-caption text-subtle-foreground"
+          : "first:font-medium",
       )}
     >
       {inline(cell, ctx)}
@@ -123,7 +119,14 @@ function render(node: Nodes, ctx: Context, key: number): ReactNode {
       // Not a heading element: a reply's own "#" must not reshape the page's
       // outline.
       return (
-        <p key={key} className="m-0 font-semibold">
+        <p
+          key={key}
+          className={cn(
+            // 20px over it and 6px under, in the 12px between blocks.
+            "-mb-1.5 m-0 mt-2 font-semibold first:mt-0",
+            node.depth <= 2 && "text-part",
+          )}
+        >
           {inline(node, ctx)}
         </p>
       );
@@ -139,7 +142,10 @@ function render(node: Nodes, ctx: Context, key: number): ReactNode {
       return <del key={key}>{inline(node, ctx)}</del>;
     case "inlineCode":
       return (
-        <Code key={key} className="rounded-sm bg-muted px-1">
+        <Code
+          key={key}
+          className="rounded-sm bg-current/7 px-1 py-0.5 text-description leading-none [font-weight:inherit]"
+        >
           {node.value}
         </Code>
       );
@@ -166,12 +172,12 @@ function render(node: Nodes, ctx: Context, key: number): ReactNode {
     case "footnoteReference":
       return `[${node.label ?? node.identifier}]`;
     case "code":
-      return <CodeBlock key={key}>{node.value}</CodeBlock>;
+      return <CodeBox key={key} text={node.value} language={node.lang} />;
     case "blockquote":
       return (
         <blockquote
           key={key}
-          className="m-0 flex flex-col gap-2 border-l-2 pl-3 text-muted-foreground"
+          className="m-0 flex flex-col gap-3 rounded-row bg-current/7 px-3.5 py-2.5"
         >
           {inline(node, ctx)}
         </blockquote>
@@ -183,7 +189,7 @@ function render(node: Nodes, ctx: Context, key: number): ReactNode {
           key={key}
           start={node.ordered && node.start != null ? node.start : undefined}
           className={cn(
-            "m-0 flex flex-col gap-1 pl-5",
+            "m-0 flex flex-col gap-1 pl-5.5",
             node.ordered ? "list-decimal" : "list-disc",
           )}
         >
@@ -233,7 +239,11 @@ function render(node: Nodes, ctx: Context, key: number): ReactNode {
           {table}
         </div>
       ) : (
-        <TableContainer key={key} label={ctx.tableLabel} framed={true}>
+        <TableContainer
+          key={key}
+          label={ctx.tableLabel}
+          className="mx-0 max-md:mx-0 max-md:px-0 md:mx-0"
+        >
           {table}
         </TableContainer>
       );
@@ -274,12 +284,14 @@ export function Markdown({
       data-slot="markdown"
       className={cn(
         // A chat bubble keeps line ends (pre-wrap); in Markdown they are spaces.
-        "flex min-w-0 flex-col gap-2 whitespace-normal text-control leading-[1.5] [overflow-wrap:anywhere]",
+        "flex min-w-0 flex-col gap-3 whitespace-normal text-control leading-(--werft-leading-bubble) [overflow-wrap:anywhere]",
         className,
       )}
     >
-      <div id={bodyId} className="flex min-w-0 flex-col gap-2">
-        {nodes(blocks, { definitions, tableLabel, newTabLabel })}
+      <div id={bodyId} className="flex min-w-0 flex-col gap-3">
+        <CodeWords>
+          {nodes(blocks, { definitions, tableLabel, newTabLabel })}
+        </CodeWords>
       </div>
       {fold && hidden > 0 ? (
         <Button

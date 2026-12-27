@@ -33,6 +33,7 @@ import {
   TableRow,
   Text,
 } from "@werft-ai/ui";
+import { Plus } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import {
   permissionReason,
@@ -189,7 +190,7 @@ export function AgentSkills({ agentId }: { readonly agentId: string }) {
       actions={
         <>
           {managesWorkspace ? (
-            <MoreLink asChild size="control">
+            <MoreLink asChild size="control" arrow>
               <Link to="/settings/workspace/skills">
                 {t("agentSkills.library")}
               </Link>
@@ -504,6 +505,7 @@ function AddSkill({
           setOpen(true);
         }}
       >
+        <Plus aria-hidden="true" />
         {t("agentSkills.add")}
       </Button>
       <FormDialog

@@ -6,7 +6,13 @@ import {
   type SessionFork,
   titleGraphemes,
 } from "@werft-ai/contracts";
-import { Button, formatTimestamp, Input, Text } from "@werft-ai/ui";
+import {
+  Button,
+  formatTimestamp,
+  Input,
+  LINK_TOUCH_CLASS,
+  Text,
+} from "@werft-ai/ui";
 import { ChevronRight } from "lucide-react";
 import {
   type FormEvent,
@@ -29,12 +35,8 @@ export function hasForkLinks(session: ForkLinks | undefined): boolean {
   return Boolean(session?.forked_from) || (session?.forks?.length ?? 0) > 0;
 }
 
-/**
- * A link inside a line of words. A faint underline marks it without relying on
- * colour alone, and hover draws it in full.
- */
-export const HEAD_LINK =
-  "text-(color:--werft-color-link) underline decoration-1 decoration-link/40 underline-offset-2 hover:decoration-link";
+/** A link in the quiet line under a title. */
+export const HEAD_LINK = `${LINK_TOUCH_CLASS} text-(color:--werft-color-link) underline-offset-2 hover:underline focus-visible:underline`;
 
 /** The message with a node where its `{title}` stands. */
 function around(text: string, title: ReactNode): ReactNode {

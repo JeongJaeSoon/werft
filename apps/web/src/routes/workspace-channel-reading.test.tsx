@@ -132,9 +132,9 @@ describe("how agents read Slack channels", () => {
       },
     });
     const user = await setupUser();
-    const box = await screen.findByRole("region", { name: "Slack 채널 검색" });
+    const box = await screen.findByRole("region", { name: "공개 채널 검색" });
     const toggle = within(box).getByRole("switch", {
-      name: "모든 공개 채널에서 찾기",
+      name: "들어가지 않은 공개 채널에서도 찾기",
     });
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     expect(box.textContent).toContain("한 번 더 승인해야 검색합니다");
@@ -148,7 +148,7 @@ describe("how agents read Slack channels", () => {
       expect(toggle.getAttribute("aria-disabled")).toBe("true"),
     );
     saving.resolve();
-    await screen.findByText("Slack 채널 검색을 저장했습니다.");
+    await screen.findByText("공개 채널 검색을 저장했습니다.");
     expect(
       api.calls.filter((call) => call.path === READING).map((c) => c.body),
     ).toEqual([
@@ -168,7 +168,7 @@ describe("how agents read Slack channels", () => {
       ...reads,
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
-    const box = await screen.findByRole("region", { name: "Slack 채널 검색" });
+    const box = await screen.findByRole("region", { name: "공개 채널 검색" });
     const toggle = within(box).getByRole("switch");
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     expect(toggle.hasAttribute("disabled")).toBe(true);

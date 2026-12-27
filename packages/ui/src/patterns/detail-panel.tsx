@@ -45,10 +45,17 @@ export type DetailLayoutProps = ComponentProps<"div"> & {
    * does not stretch thin on a wide frame.
    */
   readonly beside?: Beside | undefined;
+  /**
+   * The panel holds what is read and answered, and the list only picks it:
+   * the panel takes the wider part, and a list with no room for one beside it
+   * keeps its lines and their buttons near each other.
+   */
+  readonly reading?: boolean | undefined;
 };
 
 export function DetailLayout({
   beside = "list",
+  reading = false,
   className,
   children,
   ...props
@@ -93,8 +100,14 @@ export function DetailLayout({
           className={cn(
             "grid grid-cols-[minmax(0,1fr)] items-start gap-6",
             beside === "chat"
-              ? "lg:grid-cols-[minmax(0,1fr)_var(--werft-layout-chat-panel-width)]"
-              : "@min-[70rem]:grid-cols-[minmax(0,1fr)_var(--werft-layout-detail-panel-width)]",
+              ? // Lines stay short enough to read however wide the window is.
+                "justify-between lg:grid-cols-[minmax(0,60rem)_var(--werft-layout-chat-panel-width)]"
+              : // A picked row's ground hangs into the gap: 24px are left beside it.
+                "@min-[70rem]:gap-x-9",
+            beside === "list" &&
+              (reading
+                ? "grid-cols-[minmax(0,47.5rem)] @min-[70rem]:grid-cols-[minmax(0,5fr)_minmax(0,8fr)]"
+                : "@min-[70rem]:grid-cols-[minmax(0,1fr)_var(--werft-layout-detail-panel-width)]"),
           )}
         >
           {children}
@@ -213,7 +226,7 @@ export function DetailPanel({
         data-slot="detail-panel"
         aria-label={label}
         className={cn(
-          "sticky top-4 hidden max-h-[calc(100vh-2rem)] overflow-y-auto rounded-card border px-4 pb-4",
+          "sticky top-4 hidden max-h-[calc(100vh-2rem)] overflow-y-auto rounded-card bg-card px-4 pb-4 shadow-card",
           chat ? "pt-1 lg:block" : "pt-4 @min-[70rem]:block",
           className,
         )}
@@ -226,6 +239,7 @@ export function DetailPanel({
         title={label}
         closeLabel={closeLabel}
         side={drawer ? "right" : "bottom"}
+        phone="page"
         showTitle={!chat}
       >
         {children}

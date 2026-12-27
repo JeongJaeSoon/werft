@@ -222,12 +222,14 @@ describe("the TanStack Router funnel adapter", () => {
       name: "에이전트 만들기 단계",
     });
     expect(steps.querySelector('[aria-current="step"]')?.textContent).toBe(
-      "2하는 일",
+      "2. 하는 일",
     );
     // The finished step reads out as finished; the next one is out of reach.
-    const finished = screen.getByRole("button", { name: /^이름\s*, 완료$/ });
+    const finished = screen.getByRole("button", {
+      name: /^1\. 이름\s*, 완료$/,
+    });
     expect(
-      (screen.getByRole("button", { name: "끝" }) as HTMLButtonElement)
+      (screen.getByRole("button", { name: "3. 끝" }) as HTMLButtonElement)
         .disabled,
     ).toBe(true);
 

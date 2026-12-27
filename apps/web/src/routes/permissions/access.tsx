@@ -458,7 +458,7 @@ export function MemberAccess({
           ))}
         </NativeSelect>
         {person?.primary_owner ? (
-          <Badge variant="violet">{t("permissions.owner")}</Badge>
+          <Badge variant="gray">{t("permissions.owner")}</Badge>
         ) : person ? (
           <RoleBadge role={person.role} />
         ) : null}

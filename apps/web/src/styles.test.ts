@@ -19,12 +19,15 @@ describe("styles.css", () => {
     expect(css).not.toContain("@theme");
   });
 
-  test("holds the scrollbar's room, so a page that scrolls keeps the others' x", () => {
-    expect(css).toMatch(/html \{\s*scrollbar-gutter: stable;/);
-    // But not under a dialog, whose overlay would stop short of it.
+  test("holds the scrollbar's room, so a page that scrolls keeps the others' x; not on a phone, whose windows reach the edge", () => {
+    expect(css).toMatch(
+      /html \{\s*\/\*[^*]*\*\/\s*@variant md \{\s*scrollbar-gutter: stable;\s*\}/,
+    );
+    // Nor under a dialog, whose overlay would stop short of it.
     expect(css).toMatch(
       /html:has\(> body\[data-scroll-locked\]\) \{\s*scrollbar-gutter: auto;/,
     );
+    expect(css.match(/scrollbar-gutter/g)).toHaveLength(2);
   });
 
   test("below 768 the focus scrolls clear of the phone's header and tab lines", () => {

@@ -1,5 +1,5 @@
 import type { ModelCall } from "@werft-ai/contracts";
-import { CopyButton, cn, SlackMark } from "@werft-ai/ui";
+import { CopyButton, cn, LINK_TOUCH_CLASS, SlackMark } from "@werft-ai/ui";
 import { type JSX, type ReactNode, useState } from "react";
 
 import { useWerft } from "../../../provider.tsx";
@@ -93,8 +93,7 @@ export function CallPlace({ call }: { readonly call: ModelCall }): ReactNode {
     return renderLink({
       to: "session",
       id: call.session_id,
-      className:
-        "relative z-1 inline-flex min-w-0 max-w-full align-bottom text-link no-underline hover:underline",
+      className: `${LINK_TOUCH_CLASS} z-1 inline-flex min-w-0 max-w-full align-bottom text-link no-underline hover:underline`,
       title: `${title} · ${m.openSession}`,
       children: (
         <Marked twoLines mark={<WorkMark work="session" />}>
@@ -105,9 +104,11 @@ export function CallPlace({ call }: { readonly call: ModelCall }): ReactNode {
   }
   return (
     <Marked mark={<SlackMark className="size-3.5 flex-none" />}>
-      {call.place_label === null
-        ? m.works.conversation
-        : `#${call.place_label}`}
+      {call.place_private
+        ? m.privateChannel
+        : call.place_label === null
+          ? m.works.conversation
+          : `#${call.place_label}`}
     </Marked>
   );
 }

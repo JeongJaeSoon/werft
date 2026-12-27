@@ -18,7 +18,7 @@ export function AccountScreen() {
   const { t } = useI18n();
   const agentKeys = useShowsAgentKeys();
   return (
-    <Page title={t("nav.account")} description={t("preferences.lead")}>
+    <Page title={t("nav.account")}>
       <LandOnHash />
       <SectionNavLayout
         label={t("integrations.sectionNav")}

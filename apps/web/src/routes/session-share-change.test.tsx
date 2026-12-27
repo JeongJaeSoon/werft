@@ -469,9 +469,9 @@ describe("세션 공유 바꾸기: 나만 보는 세션", () => {
         });
       },
     });
-    await user.click(await screen.findByRole("button", { name: "허용" }));
+    await user.click(await screen.findByRole("button", { name: /^허용: / }));
     await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "허용" })).toBeNull(),
+      expect(screen.queryByRole("button", { name: /^허용: / })).toBeNull(),
     );
     expect(
       api.calls.find((call) => call.path.endsWith("/answers"))?.body,

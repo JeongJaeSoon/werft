@@ -218,7 +218,7 @@ describe("the phone's header line", () => {
     expect(main().className).not.toContain(H1_HIDDEN);
   });
 
-  test("a session puts its side panel's button on the line before [New conversation], and under the line goes straight to its status", async () => {
+  test("a session puts its side panel's button on the line before [New conversation], and says neither its title nor its state twice", async () => {
     const summary = workSession("결제 오류 살피기", "idle");
     renderAt(`/sessions/${summary.id}`, {
       ...signedIn,
@@ -240,15 +240,15 @@ describe("the phone's header line", () => {
       name: "옆 칸 열기",
     });
     expect(pageOpener.className.split(" ")).toContain("max-md:hidden");
-    // The line says the title: the avatar and the big title stay for screen
-    // readers only, and the status is the first thing seen under the line.
-    const titled = within(heading).getByText("결제 오류 살피기");
-    expect(titled.closest(".max-md\\:sr-only")?.contains(titled) ?? false).toBe(
-      true,
-    );
+    // The line says the title: the big one stays for screen readers only.
+    // The state is under the talk, so the head's own leaves.
+    expect(heading.textContent).toBe("결제 오류 살피기");
+    expect(heading.classList.contains("max-md:sr-only")).toBe(true);
+    const state = pageHead.querySelector("[data-slot=head-state]");
+    expect(state?.classList.contains("max-md:hidden")).toBe(true);
     expect(
-      heading.querySelector("[data-axis]")?.closest(".max-md\\:sr-only"),
-    ).toBeNull();
+      document.querySelector("[data-slot=talk-state] [data-axis]")?.textContent,
+    ).toContain("쉬는 중");
     // The line's button opens the panel as a sheet.
     await (await setupUser()).click(opener);
     expect(
@@ -324,8 +324,11 @@ describe("the phone's header line", () => {
       [`GET /v1/sessions/${untitled.id}`]: () => json(200, untitled),
     });
     const line = await header();
-    // The trail shows once the screen has the session.
-    await screen.findByRole("link", { name: "내 세션" });
+    // Its short id heads the page once the screen has the session.
+    await screen.findByRole("heading", {
+      level: 1,
+      name: untitled.id.slice(0, 8),
+    });
     expect(headerTitle(line)).toBe("내 세션");
     expect(
       within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),

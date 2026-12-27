@@ -134,6 +134,7 @@ describe("newList", () => {
       "apps/control-host/src/ingest/lanes.test.ts",
       "apps/control-host/src/wiring/authorization.test.ts",
       "apps/egress-proxy/src/unawaited.test.ts",
+      "apps/web/src/phone-windows.test.ts",
       "apps/web/src/routes/workspace-shell-split.test.tsx",
       "apps/worker/src/conversation/wording.test.ts",
       "apps/worker/src/main.test.ts",

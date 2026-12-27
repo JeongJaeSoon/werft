@@ -828,7 +828,7 @@ export const slackChannelLifecycle = pgTable(
 );
 
 /**
- * When the daily check last looked at an agent's channel, so every replica
+ * When the scheduled check last looked at an agent's channel, so every replica
  * takes the one longest unseen next, also after a restart.
  */
 export const slackChannelKindChecks = pgTable(

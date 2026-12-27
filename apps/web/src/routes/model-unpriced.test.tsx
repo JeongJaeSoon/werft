@@ -121,7 +121,9 @@ describe("단가 없는 모델", () => {
         .getAllByRole("row")
         .slice(1)
         .map((row) => row.children[2]?.textContent);
-    await waitFor(() => expect(cells()).toEqual(["사내 도우미", "가나외 1개"]));
+    await waitFor(() =>
+      expect(cells()).toEqual(["사내 도우미", "가, 나 외 1개"]),
+    );
   });
 
   test("틀린 칸은 저마다 까닭을 말하고, 취소하면 보내지 않고 닫힌다", async () => {

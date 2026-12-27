@@ -151,7 +151,7 @@ describe("허용 요청 탭", () => {
       await screen.findByRole("button", { name: "api.example.com:443 허용" }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "api.example.com:443을(를) 허용할까요?",
+      name: "api.example.com:443 주소를 허용할까요?",
     });
     await user.selectOptions(
       within(dialog).getByRole("combobox", { name: "적용 범위" }),
@@ -169,7 +169,7 @@ describe("허용 요청 탭", () => {
     );
     expect(
       await screen.findByText(
-        "api.example.com:443을(를) 허용했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
+        "api.example.com:443 주소를 허용했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
       ),
     ).toBeDefined();
     expect(postsTo(api.calls, DECISION).map((call) => call.body)).toEqual([
@@ -199,7 +199,7 @@ describe("허용 요청 탭", () => {
       await screen.findByRole("button", { name: "api.example.com:443 허용" }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "api.example.com:443을(를) 허용할까요?",
+      name: "api.example.com:443 주소를 허용할까요?",
     });
     const summary = within(dialog).getByText("고급: 사용자 지정(POST, DELETE)");
     await user.click(summary);
@@ -238,7 +238,7 @@ describe("허용 요청 탭", () => {
       await screen.findByRole("button", { name: "10.0.0.5:443 허용" }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "10.0.0.5:443을(를) 허용할까요?",
+      name: "10.0.0.5:443 주소를 허용할까요?",
     });
     expect(within(dialog).getByText(warning)).toBeDefined();
     await user.click(within(dialog).getByText("고급: 읽기만"));
@@ -249,7 +249,7 @@ describe("허용 요청 탭", () => {
       await screen.findByRole("button", { name: "10.0.0.6:443 허용" }),
     );
     const custom = await screen.findByRole("dialog", {
-      name: "10.0.0.6:443을(를) 허용할까요?",
+      name: "10.0.0.6:443 주소를 허용할까요?",
     });
     expect(within(custom).getByText(warning)).toBeDefined();
     await user.click(within(custom).getByRole("button", { name: "취소" }));
@@ -257,7 +257,7 @@ describe("허용 요청 탭", () => {
       await screen.findByRole("button", { name: "named.example.com:443 허용" }),
     );
     const named = await screen.findByRole("dialog", {
-      name: "named.example.com:443을(를) 허용할까요?",
+      name: "named.example.com:443 주소를 허용할까요?",
     });
     expect(within(named).queryByText(warning)).toBe(null);
   });
@@ -269,7 +269,7 @@ describe("허용 요청 탭", () => {
       await screen.findByRole("button", { name: "api.example.com:443 허용" }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "api.example.com:443을(를) 허용할까요?",
+      name: "api.example.com:443 주소를 허용할까요?",
     });
     await user.click(within(dialog).getByText("고급: 읽기만"));
     expect(
@@ -289,7 +289,7 @@ describe("허용 요청 탭", () => {
       await screen.findByRole("button", { name: "api.example.com:443 허용" }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "api.example.com:443을(를) 허용할까요?",
+      name: "api.example.com:443 주소를 허용할까요?",
     });
     await user.click(within(dialog).getByText("고급: 읽기만"));
     expect(within(dialog).queryByLabelText("경로 패턴(선택)")).toBe(null);
@@ -319,7 +319,7 @@ describe("허용 요청 탭", () => {
       await screen.findByRole("button", { name: "api.example.com:443 허용" }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "api.example.com:443을(를) 허용할까요?",
+      name: "api.example.com:443 주소를 허용할까요?",
     });
     await user.click(within(dialog).getByRole("button", { name: "허용" }));
     expect(
@@ -345,7 +345,7 @@ describe("허용 요청 탭", () => {
       await screen.findByRole("button", { name: "api.example.com:443 허용" }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "api.example.com:443을(를) 허용할까요?",
+      name: "api.example.com:443 주소를 허용할까요?",
     });
     await user.click(within(dialog).getByRole("button", { name: "허용" }));
     expect(
@@ -371,7 +371,7 @@ describe("허용 요청 탭", () => {
       await screen.findByRole("button", { name: "api.example.com:443 허용" }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "api.example.com:443을(를) 허용할까요?",
+      name: "api.example.com:443 주소를 허용할까요?",
     });
     await user.selectOptions(
       within(dialog).getByRole("combobox", { name: "적용 범위" }),

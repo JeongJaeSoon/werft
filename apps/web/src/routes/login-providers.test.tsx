@@ -578,7 +578,7 @@ describe("로그인 공급자 상세", () => {
     expect(link.getAttribute("href")).toBe(`https://console.test${PAGE}`);
     const warning = link.closest("[data-slot=test-elsewhere]");
     expect(warning?.textContent).toBe(
-      "여기서 시작하면 공급자가 https://console.test(으)로 돌려보내 실패합니다. 그 주소에서 이 화면 열기",
+      "여기서 시작하면 공급자가 https://console.test 주소로 돌려보내 실패합니다. 그 주소에서 이 화면 열기",
     );
     // One line inside the test row, no separate alert.
     expect(document.querySelector("[data-variant=amber]") === null).toBe(true);
@@ -972,7 +972,7 @@ describe("로그인 공급자 상세", () => {
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     expect(
       await within(dialog).findByText(
-        "@corp.example.org은(는) 도메인 이름이 아닙니다. @나 *, 경로 없이 example.com처럼 적으세요.",
+        "@corp.example.org 값은 도메인 이름이 아닙니다. @나 *, 경로 없이 example.com처럼 적으세요.",
       ),
     ).toBeDefined();
     await user.clear(domains);

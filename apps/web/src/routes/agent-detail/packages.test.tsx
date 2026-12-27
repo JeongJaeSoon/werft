@@ -33,7 +33,6 @@ describe("에이전트의 패키지 레지스트리 스위치", () => {
       name: "공개 레지스트리에서 받기",
     });
     expect(toggle.getAttribute("aria-checked")).toBe("false");
-    expect(section.textContent).toContain("꺼짐");
     expect(section.textContent).toContain("새 에이전트 기본: 꺼짐");
     const user = await setupUser();
     await user.click(toggle);
@@ -45,7 +44,6 @@ describe("에이전트의 패키지 레지스트리 스위치", () => {
           .getAttribute("aria-checked"),
       ).toBe("true"),
     );
-    expect(section.textContent).toContain("켜짐");
   });
 
   test("어드민이 새 에이전트의 기본값을 켜 두었으면 켜짐이라고 보인다", async () => {

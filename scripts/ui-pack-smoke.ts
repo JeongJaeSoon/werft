@@ -121,7 +121,7 @@ flushSync(() =>
       <Button asChild variant="outline">
         <a id="probe-link" href="#next">다음</a>
       </Button>
-      <Card id="probe-card" className="px-4">카드</Card>
+      <Card id="probe-card" className="border px-4">카드</Card>
     </div>,
   ),
 );
@@ -266,7 +266,8 @@ try {
       "--no-first-run",
       "--no-default-browser-check",
       `--user-data-dir=${join(work, "chrome-profile")}`,
-      "--window-size=480,120",
+      // Wider than a phone, where controls are taller.
+      "--window-size=1024,120",
       "--virtual-time-budget=5000",
       // GitHub's Ubuntu runners block the user namespaces Chrome's sandbox needs.
       ...(process.platform === "linux" ? ["--no-sandbox"] : []),
