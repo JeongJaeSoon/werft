@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   CLOSE_OTHER_PULL_REQUEST_TOOL,
   CONFIRMED_HAND_OFF_REQUEST_TOOL,
+  MERGE_PULL_REQUEST_TOOL,
   presentPendingRequest,
   THREAD_POST_REQUEST_TOOL,
 } from "@werft-ai/contracts";
@@ -374,38 +375,44 @@ describe("ApprovalCard", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
   });
 
-  test("closing somebody else's pull request shows its title and who opened it from the start", () => {
-    const input = { number: 7, title: "Try it", opened_by: "octocat" };
-    const view = render(
-      <ApprovalCard
-        request={{
-          ...REQUEST,
-          tool: CLOSE_OTHER_PULL_REQUEST_TOOL,
-          input,
-          summary: presentPendingRequest(CLOSE_OTHER_PULL_REQUEST_TOOL, input, {
-            repository: "acme/app",
-          }),
-        }}
-        messages={{ ...MESSAGES, summary: ({ key }) => key }}
-        onAllow={() => {}}
-        onDeny={() => {}}
-        now={NOW}
-      />,
-    );
-    expect(
-      view
-        .getByRole("button", { name: MESSAGES.input })
-        .getAttribute("aria-expanded"),
-    ).toBe("true");
-    const shown = view.container.textContent ?? "";
-    for (const said of [
-      "action.tool.closePullRequest acme/app #7",
-      "TitleTry it",
-      "Opened byoctocat",
-    ]) {
-      expect(shown).toContain(said);
-    }
-  });
+  test.each([
+    [CLOSE_OTHER_PULL_REQUEST_TOOL, "closePullRequest"],
+    [MERGE_PULL_REQUEST_TOOL, "mergePullRequest"],
+  ])(
+    "%s shows the pull request's title and who opened it from the start",
+    (tool, action) => {
+      const input = { number: 7, title: "Try it", opened_by: "octocat" };
+      const view = render(
+        <ApprovalCard
+          request={{
+            ...REQUEST,
+            tool,
+            input,
+            summary: presentPendingRequest(tool, input, {
+              repository: "acme/app",
+            }),
+          }}
+          messages={{ ...MESSAGES, summary: ({ key }) => key }}
+          onAllow={() => {}}
+          onDeny={() => {}}
+          now={NOW}
+        />,
+      );
+      expect(
+        view
+          .getByRole("button", { name: MESSAGES.input })
+          .getAttribute("aria-expanded"),
+      ).toBe("true");
+      const shown = view.container.textContent ?? "";
+      for (const said of [
+        `action.tool.${action} acme/app #7`,
+        "TitleTry it",
+        "Opened byoctocat",
+      ]) {
+        expect(shown).toContain(said);
+      }
+    },
+  );
 
   test("the input view lists named values", () => {
     const view = render(

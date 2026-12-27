@@ -369,7 +369,7 @@ export function createGitHubGate(deps: {
       // Another repository is fetched, pushed to, given pull requests and has
       // its CI read; running its workflows and reviews stay with the
       // session's own. A merge there needs both switches on, judged switches
-      // first, then the repository lists, then the record of who opened it.
+      // first, then the repository lists.
       const attachedMerge = !own && work.purpose === "merge";
       if (attachedMerge) {
         // Before the switches, as for the session's own repository and the
@@ -506,15 +506,12 @@ export function createGitHubGate(deps: {
           return await refuse("github_host_unsupported");
         }
       }
-      // A merge or a close, in whichever repository.
-      if (work.purpose === "merge" || work.pullRequestUrl !== undefined) {
-        const recorded =
-          work.pullRequestUrl === undefined
-            ? null
-            : await store.ownPullRequest(
-                context.sessionId,
-                work.pullRequestUrl,
-              );
+      // A close of the session's own, in whichever repository.
+      if (work.pullRequestUrl !== undefined) {
+        const recorded = await store.ownPullRequest(
+          context.sessionId,
+          work.pullRequestUrl,
+        );
         if (
           recorded?.opened !== true ||
           recorded.repositoryId !== repositoryId
@@ -759,6 +756,9 @@ export function createGitHubGate(deps: {
                   : ("both" as const),
             }),
         ...(workflowsUngranted ? { workflowsUngranted: true as const } : {}),
+        ...(work.purpose === "push" && mergeOffIn(context) !== null
+          ? { mergeOff: true as const }
+          : {}),
         context: {
           ownerId: context.ownerId,
           sessionId: context.sessionId,

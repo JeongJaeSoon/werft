@@ -356,6 +356,7 @@ export function createPostgresWorkerPendingStore(
           return { outcome: "turn_interrupted" };
         }
         if (!leaseHeld(fenced.attempt, at)) return { outcome: "lease_expired" };
+        if (input.switchedOff === true) return { outcome: "switched_off" };
         if (input.noApprover !== undefined) {
           await noteNoApprover(tx, notices, {
             sessionId: fence.sessionId,

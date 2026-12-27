@@ -803,6 +803,7 @@ domains:
       - tests/egress-ca-sealed-key-readers.
       - tests/env-names.
       - tests/github-agent-docs.
+      - tests/github-merge-words.
       - tests/github-writes.
       - tests/korean-copy.
       - tests/limits-gateway-neutral.

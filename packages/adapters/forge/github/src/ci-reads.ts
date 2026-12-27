@@ -168,12 +168,13 @@ export function ciReadsOf(deps: {
         throw failed("check runs read", error);
       }
     },
-    async listOpenPullRequestHeads(atMost) {
+    async listOpenPullRequestHeads(atMost, into) {
       try {
         const { data } = await once.request("GET /repos/{owner}/{repo}/pulls", {
           ...target,
           state: "open",
           per_page: atMost,
+          ...into,
           headers,
         });
         return data.map(({ head }) => head.sha);

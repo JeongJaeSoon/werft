@@ -178,16 +178,21 @@ export const updatePullRequestRequestSchema = z
   );
 
 /**
- * Closing a pull request the session did not open. `title` and `opened_by`
- * are what the person deciding is shown, so they are part of what an approval
- * is given for, and the server compares them with GitHub's before it closes.
+ * Which pull request a close or a merge is of, as the person deciding is shown
+ * it: part of what an approval is given for, and compared by the server with
+ * GitHub's own before it writes.
  */
+const shownPullRequest = {
+  title: z.string().trim().min(1).max(PULL_REQUEST_TITLE_REQUEST_MAX),
+  opened_by: z.string().trim().min(1).max(100),
+};
+
+/** Closing a pull request the session did not open. */
 export const closeOtherPullRequestRequestSchema = z
   .object({
     ...inRepository,
     number: pullRequestNumberSchema,
-    title: z.string().trim().min(1).max(PULL_REQUEST_TITLE_REQUEST_MAX),
-    opened_by: z.string().trim().min(1).max(100),
+    ...shownPullRequest,
   })
   .strict();
 export type CloseOtherPullRequestRequest = z.infer<
@@ -210,6 +215,7 @@ export type PullRequestMergeMethod = z.infer<
 export const mergePullRequestRequestSchema = z
   .object({
     ...inRepository,
+    ...shownPullRequest,
     commit_sha: z
       .string()
       .regex(/^[0-9a-f]{40}$/)
@@ -295,7 +301,9 @@ export const commentPullRequestRequestSchema = z
 
 /** What `merge_pull_request` answers. */
 export const mergePullRequestResponseSchema = z.object({
-  pull_request: pullRequestSchema,
+  repository_id: z.string().min(1),
+  number: z.number().int().positive(),
+  url: z.url(),
   merged: z.literal(true),
   // False when the pull request was already merged on that commit.
   changed: z.boolean(),
@@ -381,8 +389,8 @@ export const PULL_REQUEST_REFUSAL_VALUES = [
   "github_refused",
   // Closing or reopening a pull request that was merged.
   "pull_request_merged",
-  // Closing one the session did not open: its title or who opened it is not
-  // what the call, and so the person deciding, was given.
+  // Merging one, or closing one the session did not open: its title or who
+  // opened it is not what the call, and so the person deciding, was given.
   "pull_request_differs",
   // The branch, or its pull request, is on another commit than the one this
   // session pushed or the call names.

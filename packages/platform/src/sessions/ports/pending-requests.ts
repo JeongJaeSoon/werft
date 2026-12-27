@@ -339,6 +339,9 @@ export type RegisterPendingInput = {
   // `no_approver`, and only the people's notice of the refusal is written,
   // once per request; a replay of a row already written stands.
   noApprover?: { place: ApprovalPlace };
+  // The tool's switch is off, so an allow would run nothing: a new row is
+  // refused with `switched_off`; a replay of a row already written stands.
+  switchedOff?: true;
   // Present only when the worker said it parks on a timer and the waits
   // could be read: a new row with a checkpoint may get a park time and the longer
   // expiry it takes once parked. Its live expiry stays as without.
@@ -370,6 +373,7 @@ export type RegisterPendingResult =
   // The turn has an interrupt waiting on it: nothing new may hold it open.
   | { outcome: "turn_interrupted" }
   | { outcome: "no_approver" }
+  | { outcome: "switched_off" }
   // The id is taken by a different request, or by this one after it closed.
   | { outcome: "conflict" }
   | FenceRejection;

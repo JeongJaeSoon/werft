@@ -314,8 +314,14 @@ export interface GitHubApi {
    * it has more than one page of them. One request.
    */
   checkedByActionsAlone(ref: string): Promise<boolean>;
-  /** The head commits of its open pull requests, `atMost` of them. One request. */
-  listOpenPullRequestHeads(atMost: number): Promise<string[]>;
+  /**
+   * The head commits of its open pull requests, `atMost` of them: with `into`,
+   * of those into that branch, `page` by page from 1. One request.
+   */
+  listOpenPullRequestHeads(
+    atMost: number,
+    into?: { base: string; page: number },
+  ): Promise<string[]>;
   /** `sendBefore` as for a dispatch. */
   rerunWorkflow(
     runId: number,

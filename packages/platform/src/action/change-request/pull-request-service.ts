@@ -86,13 +86,15 @@ const MERGE_STATE_FACTS: Readonly<Record<string, string>> = {
   unknown: "GitHub has not computed whether the pull request can merge.",
 };
 
-/** `details` of a `merge_blocked` refusal: GitHub's own state plus the stated reason. */
+/** `details` of a `merge_blocked` refusal: who held it, GitHub's own state and the stated reason. */
 const mergeBlockedDetails = (
   pull: ForgePullRequestDetail,
   reason: string | null,
+  heldBy: "werft" | "github",
 ): Record<string, unknown> => {
   const state = pull.mergeableState ?? null;
   return {
+    held_by: heldBy,
     mergeable_state: state,
     mergeable: pull.mergeable ?? null,
     draft: pull.draft ?? null,
@@ -180,8 +182,9 @@ const fieldsOf = (recorded: PullRequest): Fields => ({
 
 /**
  * Pull requests of the branches a session pushed: opened from one, then
- * changed, commented on and merged by their number. Whoever may submit to
- * the session may, as its agent does. The token comes from the GitHub gate.
+ * changed and commented on by their number; and any of the repository,
+ * closed or merged. Whoever may submit to the session may, as its agent
+ * does. The token comes from the GitHub gate.
  * Every attempt leaves a receipt.
  */
 export function createPullRequestService(
@@ -206,6 +209,20 @@ export function createPullRequestService(
     if (held === null) return;
     const { refusal, ...details } = held;
     await refuse(refusal, {}, details);
+  }
+
+  /** GitHub's own title and author when they are not what the call was shown with. */
+  function differsFrom(
+    read: ForgePullRequestDetail,
+    shown: { title: string; opened_by: string },
+  ): { title: string; opened_by: string | null } | null {
+    const title = readablePullRequestText(read.title, redact);
+    const openedBy = read.openedBy ?? null;
+    return (shown.title === read.title.trim() ||
+      shown.title === title.trim()) &&
+      shown.opened_by.toLowerCase() === openedBy?.toLowerCase()
+      ? null
+      : { title, opened_by: openedBy };
   }
 
   async function begin(
@@ -351,8 +368,7 @@ export function createPullRequestService(
     repositoryId: string,
     refuse: Refuse,
     purpose: "pull_request" | "merge" = "pull_request",
-    // The pull request merged or closed, which the gate checks the session
-    // opened.
+    // The session's own closed: the gate checks that it opened it.
     ending?: { url: string },
   ) {
     try {
@@ -421,14 +437,13 @@ export function createPullRequestService(
     const fields = fieldsOf(recorded);
     const refuse: Refuse = (refusal, extra, details) =>
       call.refuse(refusal, { ...fields, ...extra }, details);
-    const merges = operation === "merge_pull_request";
     const { forge, url } = await forgeFor(
       actor,
       sessionId,
       repositoryId,
       refuse,
-      merges ? "merge" : "pull_request",
-      merges || body.state === "closed" ? recorded : undefined,
+      "pull_request",
+      body.state === "closed" ? recorded : undefined,
     );
     let read: ForgePullRequestDetail | null;
     try {
@@ -751,17 +766,9 @@ export function createPullRequestService(
         const { pullRequest: read } = await forge.getPullRequest(number);
         url = read.url;
         fields = { ...named, url, head: read.head, base: read.base };
-        const title = readablePullRequestText(read.title, redact);
-        const openedBy = read.openedBy ?? null;
-        if (
-          (body.title !== read.title.trim() && body.title !== title.trim()) ||
-          body.opened_by.toLowerCase() !== openedBy?.toLowerCase()
-        ) {
-          return await refuse(
-            "pull_request_differs",
-            {},
-            { title, opened_by: openedBy },
-          );
+        const differs = differsFrom(read, body);
+        if (differs !== null) {
+          return await refuse("pull_request_differs", {}, differs);
         }
         if (read.mergedAt !== null) {
           return await refuse("pull_request_merged", { state: read.state });
@@ -799,8 +806,8 @@ export function createPullRequestService(
     },
 
     /**
-     * Merges a pull request of this session on the commit the caller looked
-     * at, which this session pushed. The gate refuses before GitHub is called
+     * Merges a pull request of the repository, whoever opened it, on the
+     * commit the caller looked at. The gate refuses before GitHub is called
      * unless the agent's settings and the workspace ceiling both have merging
      * on. GitHub decides the rest, and its reason is what a refusal says:
      * nothing here reads a check, bypasses a rule or sends the merge a second
@@ -812,17 +819,57 @@ export function createPullRequestService(
       number: number,
       input: { readBody: () => Promise<MergePullRequestRequest> },
     ): Promise<MergePullRequestResponse> {
-      const call = await recordedCall(
+      const call = await begin(actor, rawSessionId, "merge_pull_request");
+      const { sessionId } = call;
+      const body = await input.readBody();
+      const repositoryId = await repositoryFor(
         actor,
-        rawSessionId,
-        number,
-        "merge_pull_request",
-        input.readBody,
+        sessionId,
+        body.repository_id,
+        call.refuse,
       );
-      const { recorded, fields, refuse, forge, read: before } = call;
-      const sha = call.body.commit_sha;
+      const named = { repository_id: repositoryId, number };
+      let fields: Fields = named;
+      const refuse: Refuse = (refusal, extra, details) =>
+        call.refuse(refusal, { ...fields, ...extra }, details);
+      const { forge } = await forgeFor(
+        actor,
+        sessionId,
+        repositoryId,
+        refuse,
+        "merge",
+      );
+      let before: ForgePullRequestDetail;
+      try {
+        before = (await forge.getPullRequest(number)).pullRequest;
+      } catch (error) {
+        if (!isForgeFailure(error)) throw error;
+        return await refuse(
+          error instanceof GitHubCallError && error.status === 404
+            ? "no_pull_request"
+            : "forge_failed",
+        );
+      }
+      const { url } = before;
+      fields = { ...named, url, head: before.head, base: before.base };
+      const differs = differsFrom(before, body);
+      if (differs !== null) {
+        return await refuse("pull_request_differs", {}, differs);
+      }
+      const sha = body.commit_sha;
+      /** Held here, before GitHub is asked. */
+      const held = (reason: string) =>
+        refuse(
+          "merge_blocked",
+          {},
+          mergeBlockedDetails(before, reason, "werft"),
+        );
       const blocked = (reason: string | null, pull = before) =>
-        refuse("merge_blocked", {}, mergeBlockedDetails(pull, reason));
+        refuse(
+          "merge_blocked",
+          {},
+          mergeBlockedDetails(pull, reason, "github"),
+        );
       const answer = async (
         merged: { sha: string | null; method: PullRequestMergeMethod | null },
         changed: boolean,
@@ -844,10 +891,11 @@ export function createPullRequestService(
           },
         } as const;
         const receiptId = changed
-          ? await store.recordStateChange({ ...receipt, url: recorded.url })
+          ? await store.recordStateChange({ ...receipt, url })
           : await store.recordReceipt(receipt);
         return {
-          pull_request: recorded,
+          ...named,
+          url,
           merged: true,
           changed,
           head_sha: sha,
@@ -870,39 +918,32 @@ export function createPullRequestService(
         );
       }
       if (before.state === "closed") return await refuse("pull_request_closed");
-      const push = await store.findPush(
-        call.sessionId,
-        call.repositoryId,
-        recorded.head,
-        sha,
-      );
-      if (push === null || push === "another") {
-        return await refuse(
-          "not_pushed",
-          {},
-          { reason: "Another session or a person pushed that commit." },
-        );
-      }
       // GitHub's async merge also merges every open pull request this one is
       // stacked on. The base recorded at open is not proof of no stack (an
       // adopted pull request records the base it had then), so the stack
       // itself is looked for: a base that is another open pull request's head.
-      if (before.base !== recorded.base) {
-        return await blocked(
+      const recorded = await store.findPullRequest(
+        actor.ownerId,
+        sessionId,
+        repositoryId,
+        number,
+      );
+      if (recorded !== null && before.base !== recorded.base) {
+        return await held(
           `The pull request's base is now \`${before.base}\`, not the \`${recorded.base}\` it was opened on.`,
         );
       }
       try {
         if ((await forge.findPullRequestForBranch(before.base)) !== null) {
-          return await blocked(
+          return await held(
             `The base branch \`${before.base}\` is the head of another open pull request, and merging would merge that one too.`,
           );
         }
-        const held = await scanSettingsHold(forge, number, before);
-        if (held !== null) return await blocked(held);
+        const settings = await scanSettingsHold(forge, number, before);
+        if (settings !== null) return await held(settings);
         const { id, defaultBranch, mergeMethods } = await forge.getRepository();
         const method =
-          call.body.method ??
+          body.method ??
           PULL_REQUEST_MERGE_METHOD_VALUES.find(
             (one) => mergeMethods?.includes(one) ?? true,
           ) ??
@@ -914,7 +955,7 @@ export function createPullRequestService(
           kind: before.base === defaultBranch ? "default_branch" : "branch",
         } as const;
         if (!(await branches.startMerge(id, into))) {
-          return await blocked(
+          return await held(
             `A workflow run was just started on \`${before.base}\`, so nothing is merged into it for a minute.`,
           );
         }

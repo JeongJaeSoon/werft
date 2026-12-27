@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { z } from "zod";
 import type { AgentGitHub } from "../agents/agents.ts";
 import { PULL_REQUEST_REFUSAL_VALUES } from "../api/pull-request.ts";
-import { CLOSE_OTHER_PULL_REQUEST_TOOL } from "../shared/present-action.ts";
+import {
+  CLOSE_OTHER_PULL_REQUEST_TOOL,
+  MERGE_PULL_REQUEST_TOOL,
+} from "../shared/present-action.ts";
 import { runtimeConfigSchema } from "../worker-protocol/index.ts";
 import {
   ACTION_REFUSAL_CODE_PATTERN,
@@ -21,6 +24,7 @@ import {
   GITHUB_MCP_TOOL_FOR_ANY_REQUESTER,
   GITHUB_MCP_TOOL_OUTPUTS,
   GITHUB_MCP_TOOL_REFUSALS,
+  GITHUB_MCP_TOOL_SWITCHES,
   GITHUB_MCP_TOOL_WRITES_AT_ONCE,
   GITHUB_MCP_TOOLS,
   type GitHubMcpTool,
@@ -31,6 +35,7 @@ import {
   listedGitHubMcpTools,
   listedRepositorySchema,
   repositoryAttachmentSchema,
+  TOOLS_ALLOWED_ONE_CALL_AT_A_TIME,
   waitedRepositoryAttachmentSchema,
 } from "./github-mcp.ts";
 
@@ -81,6 +86,7 @@ describe("the tool table", () => {
     "dispatch_workflow",
     "rerun_workflow",
     "submit_review",
+    "check_github_switches",
     "list_repositories",
     "attach_repository",
   ];
@@ -120,15 +126,30 @@ describe("the tool table", () => {
     ).toEqual({
       update_pull_request: ["forge_failed"],
       close_other_pull_request: ["forge_failed"],
+      merge_pull_request: ["backend_unavailable"],
     });
   });
 
-  test("closing a pull request of somebody else is the one tool allowed a call at a time", () => {
+  test("names the switch each tool is refused without", () => {
+    const needed = Object.entries(GITHUB_MCP_TOOL_SWITCHES).filter(
+      ([, needs]) => needs !== null,
+    );
+    expect(Object.fromEntries(needed)).toEqual({
+      merge_pull_request: "merge",
+      dispatch_workflow: "actions",
+      rerun_workflow: "actions",
+      submit_review: "review",
+    });
+  });
+
+  test("closing a pull request of somebody else and merging one are the tools allowed a call at a time", () => {
+    const alone = [CLOSE_OTHER_PULL_REQUEST_TOOL, MERGE_PULL_REQUEST_TOOL];
     expect(
       githubMcpToolNames(TOOL_NAMES as GitHubMcpTool[]).filter(
         allowedOneCallAtATime,
       ),
-    ).toEqual([CLOSE_OTHER_PULL_REQUEST_TOOL]);
+    ).toEqual(alone);
+    expect(TOOLS_ALLOWED_ONE_CALL_AT_A_TIME).toEqual(alone);
     for (const other of ["close_other_pull_request", "Bash", "constructor"]) {
       expect(allowedOneCallAtATime(other)).toBe(false);
     }
@@ -191,6 +212,7 @@ describe("githubMcpTools", () => {
       "comment_pull_request",
       "close_other_pull_request",
       "merge_pull_request",
+      "check_github_switches",
       "list_repositories",
       "attach_repository",
     ];

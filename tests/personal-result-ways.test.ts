@@ -118,6 +118,7 @@ const GITHUB_WAYS: Record<string, string> = {
   dispatch_workflow: REPOSITORY,
   rerun_workflow: REPOSITORY,
   submit_review: REPOSITORY,
+  check_github_switches: "reads",
   list_repositories: "reads",
   attach_repository: "reads",
 };

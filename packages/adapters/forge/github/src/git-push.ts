@@ -235,6 +235,8 @@ export function createGitPusher(options: {
         if (input.object !== null) {
           const refusal = await check(git, input, input.object, remote);
           if (refusal !== null) return refusal;
+          const held = await bringsHeldBack(git, input, input.object);
+          if (held !== null) return held;
         }
         if (!(await input.stillAllowed())) {
           return refused("push_failed", "the push is no longer allowed");
@@ -373,6 +375,26 @@ export function createGitPusher(options: {
     }
 
     return await checkSecrets(git, input, { commit, tags, defaultTip, before });
+  }
+
+  /** After `check`, which has fetched what the ref held. */
+  async function bringsHeldBack(
+    git: Git,
+    { expected, heldBack }: GitPushInput,
+    object: string,
+  ): Promise<Refused | null> {
+    const held = new Set(await heldBack?.());
+    if (held.size === 0) return null;
+    const brought = await git.run(
+      ["rev-list", object, ...(expected === null ? [] : ["--not", expected])],
+      { outputLimitBytes: MAX_LISTED_BYTES },
+    );
+    if (!whole(brought)) {
+      return refused("push_failed", "the pushed commits could not be listed");
+    }
+    return brought.stdout.split("\n").some((commit) => held.has(commit))
+      ? refused("held_back", "the push brings a commit held back from the ref")
+      : null;
   }
 
   async function checkSecrets(

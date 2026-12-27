@@ -3,6 +3,7 @@ import type {
   ActionResult,
   GITHUB_MCP_TOOL_ARGUMENTS,
   GitHubMcpTool,
+  GitHubSwitchesResponse,
   ReceiptActor,
 } from "@werft-ai/contracts";
 import type { z } from "zod";
@@ -31,6 +32,8 @@ export type ToolContext = {
   receiptActor: ReceiptActor;
   sessionId: string;
   attemptId: string;
+  /** The agent's GitHub switches as this call was judged. */
+  switches: GitHubSwitchesResponse;
   /** What is left of `seconds` counted from the start of the whole call. */
   waitLeft: (seconds: number | undefined) => { waitMs?: number };
 };

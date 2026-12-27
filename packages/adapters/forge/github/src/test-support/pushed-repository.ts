@@ -174,6 +174,7 @@ export async function startPushedRepositories(
           object,
           expected: options.expected === undefined ? before : options.expected,
           defaultBranch: "main",
+          heldBack: null,
           stillAllowed: async () => {
             await options.beforeSend?.();
             return true;

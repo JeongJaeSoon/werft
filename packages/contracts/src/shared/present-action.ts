@@ -79,6 +79,8 @@ export const WRITES_TO_AGENT: readonly string[] = [
  * and who opened it, is what a person decides on.
  */
 export const CLOSE_OTHER_PULL_REQUEST_TOOL = `${MCP_TOOL_PREFIX}github__close_other_pull_request`;
+/** Its tool that merges one, whoever opened it: decided on the same way. */
+export const MERGE_PULL_REQUEST_TOOL = `${MCP_TOOL_PREFIX}github__merge_pull_request`;
 
 /** What such a request sends, and to whom: an agent, or who took a handoff. */
 export type WritingToAgent =
@@ -118,7 +120,8 @@ export type ToolDetailName = (typeof TOOL_DETAIL_NAMES)[number];
 
 /**
  * `change`: the file a tool writes. `reason`: what the agent wrote about why
- * it runs a command. `title` and `openedBy`: of the pull request it closes.
+ * it runs a command. `title` and `openedBy`: of the pull request it closes or
+ * merges.
  */
 export interface ToolRequestDetail {
   readonly name: ToolDetailName;
@@ -293,6 +296,7 @@ function detailsOf(tool: string, input: unknown): ToolRequestDetail[] {
       found.push(["change", field(input, "notebook_path")]);
       break;
     case CLOSE_OTHER_PULL_REQUEST_TOOL:
+    case MERGE_PULL_REQUEST_TOOL:
       found.push(
         ["title", field(input, "title")],
         ["openedBy", field(input, "opened_by")],

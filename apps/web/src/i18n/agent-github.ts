@@ -74,9 +74,9 @@ export const agentGitHubKo = {
   "agentGitHub.feature.review": "리뷰 승인",
   "agentGitHub.feature.reviewHint":
     "리뷰용 App으로 사람 대신 PR을 승인합니다. 켤 때 한 번 더 묻습니다.",
-  "agentGitHub.feature.merge": "자기 PR 병합",
+  "agentGitHub.feature.merge": "PR 병합",
   "agentGitHub.feature.mergeHint":
-    "병합하라는 지시를 받으면 자기 세션이 연 PR을 병합합니다. 켤 때 한 번 더 묻습니다.",
+    "사람이 부탁한 PR을 병합합니다. 다른 사람이나 다른 세션이 연 PR도 됩니다. 켤 때 한 번 더 묻습니다.",
   "agentGitHub.feature.actions": "workflow 실행",
   "agentGitHub.feature.actionsHint":
     "아래에 고른 workflow만 실행하고, 다시 돌리고, 취소합니다. push와 PR로 도는 CI는 이 스위치와 상관없이 GitHub가 돌립니다.",
@@ -87,9 +87,9 @@ export const agentGitHubKo = {
   "agentGitHub.confirm.review.title": "리뷰 승인을 켤까요?",
   "agentGitHub.confirm.review.body":
     "에이전트가 사람 대신 PR을 승인합니다. 저장소 규칙과 App 권한에 따라 이 승인이 병합에 필요한 승인으로 셀 수 있습니다.",
-  "agentGitHub.confirm.merge.title": "자기 PR 병합을 켤까요?",
+  "agentGitHub.confirm.merge.title": "PR 병합을 켤까요?",
   "agentGitHub.confirm.merge.body":
-    "에이전트가 자기가 연 PR을 직접 병합합니다. 필수 check와 리뷰는 저장소 규칙이 정합니다. 규칙이 없는 저장소에서는 check나 리뷰를 기다리지 않고 병합합니다.",
+    "에이전트가 부탁받은 PR을 병합합니다. 누가 연 PR이든 됩니다. 필요한 검사와 리뷰는 저장소의 규칙이 정합니다. 규칙이 없는 저장소에서는 검사나 리뷰를 기다리지 않고 병합합니다.",
   "agentGitHub.confirm.actionsOff.title": "workflow 실행을 끌까요?",
   "agentGitHub.confirm.actionsOff.body":
     "실행할 수 있는 workflow {count}개도 목록에서 지워집니다. 다시 켜면 새로 골라야 합니다.",
@@ -106,7 +106,7 @@ export const agentGitHubKo = {
   "agentGitHub.appPermissionNext":
     "GitHub App 설정에서 더한 뒤 설치를 다시 승인하세요.",
   "agentGitHub.featureReason.over_workspace_ceiling":
-    "워크스페이스 상한 밖입니다. 어드민이 앱 연동 > GitHub에서 켭니다.",
+    "워크스페이스에서 꺼져 있어 이 에이전트는 쓸 수 없습니다. 어드민이 앱 연동 > GitHub에서 먼저 켜야 합니다.",
   "agentGitHub.featureReason.no_reviewer_app":
     "워크스페이스에 리뷰용 App이 없습니다. PR을 만드는 App은 자기 PR을 승인할 수 없습니다.",
   "agentGitHub.featureReason.github_host_unsupported":
@@ -169,7 +169,7 @@ export const agentGitHubKo = {
   "agentGitHub.purpose.rerun": "다시 실행",
   "agentGitHub.purpose.review": "리뷰",
   "agentGitHub.purpose.outcome_refresh": "PR 상태 확인",
-  "agentGitHub.purpose.merge": "PR 머지",
+  "agentGitHub.purpose.merge": "PR 병합",
   "agentGitHub.purpose.pull_request_read": "PR 읽기",
   "agentGitHub.purpose.session": "세션의 GitHub 읽기",
   "agentGitHub.refusal.github_disabled": "GitHub 사용 꺼짐",
@@ -194,7 +194,7 @@ export const agentGitHubKo = {
   "agentGitHub.refusal.ambiguous_app": "App 선택 필요",
   "agentGitHub.refusal.pinned_app_removed": "고정된 App 삭제됨",
   "agentGitHub.refusal.merge_off":
-    "머지가 꺼져 있음 (에이전트 GitHub 설정 또는 워크스페이스 상한)",
+    "이 에이전트는 PR 병합이 꺼져 있습니다. 에이전트의 GitHub 설정과 앱 연동 > GitHub에서 모두 켜져 있어야 합니다.",
   "agentGitHub.refusal.review_off":
     "이 에이전트는 리뷰 승인이 꺼져 있습니다. 에이전트 관리자나 어드민이 에이전트 GitHub 설정에서 켤 수 있습니다.",
   "agentGitHub.refusal.not_own_pull_request": "이 세션이 열지 않은 PR",
@@ -282,9 +282,9 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.feature.review": "Approve reviews",
   "agentGitHub.feature.reviewHint":
     "Approves PRs in place of a person, with the reviewer App. Asks once more when turned on.",
-  "agentGitHub.feature.merge": "Merge its own PRs",
+  "agentGitHub.feature.merge": "Merge PRs",
   "agentGitHub.feature.mergeHint":
-    "Merges a PR its own session opened, when told to. Asks once more when turned on.",
+    "Merges a PR when a person asks for it, including one that another person or session opened. Asks once more when turned on.",
   "agentGitHub.feature.actions": "Run workflows",
   "agentGitHub.feature.actionsHint":
     "Runs, reruns and cancels only the workflows chosen below. GitHub runs CI on pushes and PRs whatever this switch says.",
@@ -295,9 +295,9 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.confirm.review.title": "Turn on review approval?",
   "agentGitHub.confirm.review.body":
     "The agent approves PRs in place of a person. Depending on the repository's rules and the App's permissions, it may count as the approval a merge needs.",
-  "agentGitHub.confirm.merge.title": "Turn on merging its own PRs?",
+  "agentGitHub.confirm.merge.title": "Turn on merging PRs?",
   "agentGitHub.confirm.merge.body":
-    "The agent merges the PRs it opened. The repository's rules decide on required checks and reviews. In a repository with no such rules it merges without waiting for a check or a review.",
+    "The agent merges the PRs it is asked to merge, whoever opened them. The repository's rules decide on required checks and reviews. In a repository with no such rules it merges without waiting for a check or a review.",
   "agentGitHub.confirm.actionsOff.title": "Turn off running workflows?",
   "agentGitHub.confirm.actionsOff.body":
     "The list of workflows it can run ({count}) is cleared too. After turning it on again you choose them anew.",
@@ -314,7 +314,7 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.appPermissionNext":
     "Add it in the GitHub App's settings, then approve the installation again.",
   "agentGitHub.featureReason.over_workspace_ceiling":
-    "Over the workspace ceiling. Admins turn it on in App integrations > GitHub.",
+    "Off for the workspace, so this agent cannot use it. An admin has to turn it on first in App integrations > GitHub.",
   "agentGitHub.featureReason.no_reviewer_app":
     "The workspace has no reviewer App. The App that writes pull requests cannot approve its own.",
   "agentGitHub.featureReason.github_host_unsupported":
@@ -404,7 +404,7 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.refusal.ambiguous_app": "App choice needed",
   "agentGitHub.refusal.pinned_app_removed": "Pinned App removed",
   "agentGitHub.refusal.merge_off":
-    "Merging is off (the agent's GitHub settings or the workspace ceiling)",
+    "Merging PRs is off for this agent. It must be on both in the agent's GitHub settings and in App integrations > GitHub.",
   "agentGitHub.refusal.review_off":
     "Approving reviews is off for this agent. An agent admin or an admin can turn it on in the agent's GitHub settings.",
   "agentGitHub.refusal.not_own_pull_request":
@@ -492,9 +492,9 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.feature.review": "レビューの承認",
   "agentGitHub.feature.reviewHint":
     "レビュー用 App で、人の代わりに PR を承認します。オンにするとき再確認します。",
-  "agentGitHub.feature.merge": "自分の PR のマージ",
+  "agentGitHub.feature.merge": "PR のマージ",
   "agentGitHub.feature.mergeHint":
-    "マージするよう指示されたとき、自分のセッションが開いた PR をマージします。オンにするとき再確認します。",
+    "人が依頼した PR をマージします。ほかの人やほかのセッションが開いた PR も対象です。オンにするとき再確認します。",
   "agentGitHub.feature.actions": "ワークフローの実行",
   "agentGitHub.feature.actionsHint":
     "下で選んだワークフローだけを実行・再実行・キャンセルします。push と PR で動く CI は、このスイッチに関係なく GitHub が実行します。",
@@ -505,9 +505,9 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.confirm.review.title": "レビューの承認をオンにしますか?",
   "agentGitHub.confirm.review.body":
     "エージェントが人の代わりに PR を承認します。リポジトリのルールと App の権限によっては、マージに必要な承認として数えられます。",
-  "agentGitHub.confirm.merge.title": "自分の PR のマージをオンにしますか?",
+  "agentGitHub.confirm.merge.title": "PR のマージをオンにしますか?",
   "agentGitHub.confirm.merge.body":
-    "エージェントが自分で開いた PR をマージします。必須チェックとレビューはリポジトリのルールが決めます。ルールのないリポジトリでは、チェックやレビューを待たずにマージします。",
+    "エージェントが、依頼された PR をマージします。だれが開いた PR でも対象です。必須チェックとレビューはリポジトリのルールが決めます。ルールのないリポジトリでは、チェックやレビューを待たずにマージします。",
   "agentGitHub.confirm.actionsOff.title": "ワークフローの実行をオフにしますか?",
   "agentGitHub.confirm.actionsOff.body":
     "実行できるワークフロー {count} 件もリストから消えます。もう一度オンにしたら選び直す必要があります。",
@@ -524,7 +524,7 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.appPermissionNext":
     "GitHub App の設定で加えてから、インストールを承認し直してください。",
   "agentGitHub.featureReason.over_workspace_ceiling":
-    "ワークスペースの上限の外です。管理者が アプリ連携 > GitHub でオンにします。",
+    "ワークスペースでオフになっているため、このエージェントでは使えません。先に管理者がアプリ連携 > GitHub でオンにする必要があります。",
   "agentGitHub.featureReason.no_reviewer_app":
     "ワークスペースにレビュー用 App がありません。PR を作る App は自分の PR を承認できません。",
   "agentGitHub.featureReason.github_host_unsupported":
@@ -615,7 +615,7 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.refusal.ambiguous_app": "App の選択が必要",
   "agentGitHub.refusal.pinned_app_removed": "固定した App は削除済み",
   "agentGitHub.refusal.merge_off":
-    "マージがオフ (エージェントの GitHub 設定またはワークスペースの上限)",
+    "このエージェントは PR のマージがオフです。エージェントの GitHub 設定とアプリ連携 > GitHub の両方でオンにする必要があります。",
   "agentGitHub.refusal.review_off":
     "このエージェントはレビュー承認がオフです。エージェント管理者か管理者がエージェントの GitHub 設定でオンにできます。",
   "agentGitHub.refusal.not_own_pull_request": "このセッションが開いていない PR",

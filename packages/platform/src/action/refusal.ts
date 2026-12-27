@@ -11,7 +11,8 @@ import type { SessionServiceError } from "../access-control/index.ts";
 
 /**
  * A refusal of a code the tool lists, with the `by` and `retryable` it fixes.
- * `github_refused` holds both GitHub's and Werft's: its reason says whose.
+ * `github_refused` and `merge_blocked` hold both GitHub's and Werft's: the
+ * reason, or `held_by`, says whose.
  */
 export function refusalOf(
   tool: GitHubMcpTool,
@@ -24,7 +25,9 @@ export function refusalOf(
     by:
       code === "github_refused"
         ? githubRefusalBy(details?.reason_code)
-        : fixed.by,
+        : code === "merge_blocked" && details?.held_by === "werft"
+          ? "platform"
+          : fixed.by,
     retryable: fixed.retryable,
     ...(details === undefined || Object.keys(details).length === 0
       ? {}

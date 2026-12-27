@@ -15,6 +15,7 @@ import {
   RECORDED,
   refusalOf,
   SESSION,
+  SHOWN,
   WORKSPACE,
 } from "../../testing/pull-request-world.ts";
 
@@ -171,7 +172,7 @@ function attached(
     gateReceipts,
     merge: (repository_id = "app", number = 7, sessionId = SESSION) =>
       world.service.merge(actor, sessionId, number, {
-        readBody: async () => ({ repository_id, commit_sha: PUSHED }),
+        readBody: async () => ({ ...SHOWN, repository_id, commit_sha: PUSHED }),
       }),
     /** Nothing was asked of GitHub, and no token for it. */
     untouched: () => {
@@ -182,39 +183,32 @@ function attached(
 }
 
 describe("merging in a repository the session attached", () => {
-  test("is done for a pull request the session opened, with one token for the merge in that repository", async () => {
-    const world = attached();
-    expect(await world.merge()).toMatchObject({
-      merged: true,
-      changed: true,
-      head_sha: PUSHED,
-      method: "squash",
-      pull_request: { number: 7, repository_id: "app" },
-    });
-    expect(world.calls).toContain("merge 7 squash");
-    expect(world.minted).toEqual([
-      'app {"contents":"write","pull_requests":"read"}',
-    ]);
-    expect(world.gateReceipts.at(-1)).toMatchObject({
-      operation: "mint_github_token",
-      status: "succeeded",
-      result: {
-        purpose: "merge",
+  test("is done with one token for the merge in that repository, whichever session or person opened it", async () => {
+    for (const [world, sessionId] of [
+      [attached(), SESSION],
+      // Asked for in another thread: a session with no record of it.
+      [attached(), "33333333-3333-4333-8333-333333333333"],
+      // Found open on the session's branch.
+      [attached({ adopted: true }), SESSION],
+    ] as const) {
+      expect(await world.merge("app", 7, sessionId)).toMatchObject({
+        merged: true,
+        changed: true,
+        head_sha: PUSHED,
+        method: "squash",
+        number: 7,
         repository_id: "app",
-        pull_request_url: RECORDED.url,
-      },
-    });
-  });
-
-  test("is refused for another session's pull request before any token or call to GitHub", async () => {
-    const world = attached();
-    expect(
-      await refusalOf(
-        world.merge("app", 7, "33333333-3333-4333-8333-333333333333"),
-      ),
-    ).toMatchObject({ details: { refusal: "no_pull_request" } });
-    world.untouched();
-    expect(world.gateReceipts).toEqual([]);
+      });
+      expect(world.calls).toContain("merge 7 squash");
+      expect(world.minted).toEqual([
+        'app {"contents":"write","pull_requests":"read"}',
+      ]);
+      expect(world.gateReceipts.at(-1)).toMatchObject({
+        operation: "mint_github_token",
+        status: "succeeded",
+        result: { purpose: "merge", repository_id: "app" },
+      });
+    }
   });
 
   test("with a switch off is merge_off naming the side, not repository_not_allowed", async () => {
@@ -247,23 +241,6 @@ describe("merging in a repository the session attached", () => {
     world.untouched();
     expect(await attached({ startMerge: true }).merge()).toMatchObject({
       merged: true,
-    });
-  });
-
-  test("is not_own_pull_request for one someone else opened on the session's branch", async () => {
-    const world = attached({ adopted: true });
-    expect((await refusalOf(world.merge())).details).toMatchObject({
-      refusal: "github_refused",
-      reason_code: "not_own_pull_request",
-    });
-    world.untouched();
-    expect(world.gateReceipts.at(-1)).toMatchObject({
-      operation: "merge_pull_request",
-      status: "failed",
-      result: {
-        reason_code: "not_own_pull_request",
-        pull_request_url: RECORDED.url,
-      },
     });
   });
 
@@ -317,27 +294,32 @@ describe.each([
     return world;
   };
 
-  test("one found open and taken over is neither merged nor closed, and the answer says who can", async () => {
+  test("one found open and taken over is merged, whoever opened it", async () => {
     const world = await found();
-    for (const [ends, operation] of [
-      [() => world.merge("app", 3), "merge_pull_request"],
-      [() => update(world, 3, { state: "closed" }), "update_pull_request"],
-      [
-        () => update(world, 3, { state: "closed", title: "Dropped" }),
-        "update_pull_request",
-      ],
+    expect(await world.merge("app", 3)).toMatchObject({
+      number: 3,
+      merged: true,
+      changed: true,
+    });
+  });
+
+  test("one found open and taken over is not closed as the session's own, and the answer says what closes it", async () => {
+    const world = await found();
+    for (const change of [
+      { state: "closed" },
+      { state: "closed", title: "Dropped" },
     ] as const) {
-      expect(await refusalOf(ends())).toMatchObject({
+      expect(await refusalOf(update(world, 3, change))).toMatchObject({
         code: "GITHUB_REFUSED",
         details: {
           refusal: "github_refused",
           reason_code: "not_own_pull_request",
           reason:
-            "This session did not open the pull request, so this call neither merges nor closes it. `close_other_pull_request` closes it when a person asked for that; a merge is for a person to do on GitHub",
+            "This session did not open the pull request, so this call does not close it. `close_other_pull_request` closes it when a person asked for that",
         },
       });
       expect(world.receipts.at(-1)).toMatchObject({
-        operation,
+        operation: "update_pull_request",
         result: {
           verdict: "refuse",
           number: 3,
@@ -440,7 +422,7 @@ describe.each([
     }
     // One GitHub names nobody for is nobody's word to take.
     const world = attached({ own });
-    world.add({ number: 3, title: "Try it" });
+    world.add({ number: 3, title: "Try it", openedBy: null });
     expect(await refusalOf(closeOther(world))).toMatchObject({
       details: { refusal: "pull_request_differs", opened_by: null },
     });

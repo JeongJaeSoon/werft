@@ -22,6 +22,7 @@ import {
   updatePullRequestResponseSchema,
 } from "../api/pull-request.ts";
 import { pullRequestNumberSchema } from "../github/github-repository.ts";
+import type { AgentGitHubFeatures } from "../github/github-settings.ts";
 import {
   ACTION_REFUSAL_CODES,
   type ActionRefusalCode,
@@ -52,6 +53,27 @@ const waitSecondsSchema = z
   .min(0)
   .max(GITHUB_MCP_WAIT_SECONDS_MAX)
   .optional();
+
+/** The work `check_github_switches` answers for, and the switch each needs. */
+export const GITHUB_WORK_SWITCHES = {
+  approve_reviews: "review",
+  run_workflows: "actions",
+  merge_pull_requests: "merge",
+} as const satisfies Record<string, keyof AgentGitHubFeatures>;
+
+const githubSwitchStateSchema = z.object({
+  on: z.boolean(),
+  /** Where it is off and who turns it on; null while it is on. */
+  hint: z.string().nullable(),
+});
+export const githubSwitchesResponseSchema = z.object({
+  approve_reviews: githubSwitchStateSchema,
+  run_workflows: githubSwitchStateSchema,
+  merge_pull_requests: githubSwitchStateSchema,
+} satisfies Record<keyof typeof GITHUB_WORK_SWITCHES, z.ZodType>);
+export type GitHubSwitchesResponse = z.infer<
+  typeof githubSwitchesResponseSchema
+>;
 
 /** `list_repositories` answers this many repositories a page unless asked for fewer. */
 export const LIST_REPOSITORIES_LIMIT_DEFAULT = 100;
@@ -369,6 +391,11 @@ type GitHubMcpToolDefinition = {
    */
   allowedOneCallAtATime?: true;
   /**
+   * A switch the tool needs beside `feature`, which it stays listed without:
+   * a call is refused while it is off.
+   */
+  listedWithout?: "merge";
+  /**
    * What the tool does, in terms of its fields, effects and purpose. Never an
    * instruction to the model: what to do next is the model's call, and what a
    * refusal means is its code.
@@ -459,17 +486,23 @@ export const GITHUB_MCP_TOOLS = {
     feature: null,
     actionClass: "pull_request.merge",
     writesAtOnce: true,
+    allowedOneCallAtATime: true,
+    listedWithout: "merge",
     description:
-      "Merge a pull request the platform opened for this session. `number` is the pull request's, `repository_id` its repository (without it, the session's own), and `commit_sha` the full id of the head commit whose changes and checks were looked at. A head on any other commit is refused with `head_moved`, and a commit this session did not push with `not_pushed`. `method` is `squash`, `merge` or `rebase`; without it, squash, or what the repository allows when squash is off there. The answer's `method` says how it was merged. The repository's rules on GitHub decide on required checks, reviews and conversations, and the platform bypasses none of them: a merge GitHub refuses is `merge_blocked`, with the reason GitHub gave in `details.reason`, and is not sent again. With no such rule no check or review is waited for. `changed` is false and `method` null when it was already merged on that commit. It works only while \"Merge its own pull requests\" is on in both this agent's GitHub settings and the workspace GitHub ceiling: otherwise Werft's settings refuse the call (`by` `policy`, `github_refused` with `reason_code` `merge_off`) and GitHub is not asked, and `details` say where it is off (`off_in`: `agent`, `ceiling` or `both`) and who turns it on. One this session took over is refused, in any repository, with `github_refused` and `reason_code` `not_own_pull_request`, and a person can merge it on GitHub.",
+      "Merge a pull request, whoever opened it: this session, another one or a person. It is for when a person asked in this conversation to merge that pull request. `number` is the pull request's, `repository_id` its repository (without it, the session's own), and `commit_sha` the full id of the head commit whose changes and checks were looked at. The person approving is shown the repository, `number`, `title` and `opened_by`: `title` is the pull request's title and `opened_by` the login of who opened it, both exactly as `gh api repos/<owner>/<repo>/pulls/<number>` answers them (`title`, `user.login`). When either is not what GitHub has, nothing is merged and the call is refused with `pull_request_differs`, GitHub's own in `details`. A head on any other commit is refused with `head_moved`. `method` is `squash`, `merge` or `rebase`; without it, squash, or what the repository allows when squash is off there. The answer's `method` says how it was merged. The repository's rules on GitHub decide on required checks, reviews and conversations, and the platform bypasses none of them: a merge GitHub refuses is `merge_blocked`, with the reason GitHub gave in `details.reason`, and is not sent again. With no such rule no check or review is waited for. `changed` is false and `method` null when it was already merged on that commit. It works only while \"Merge PRs\" is on in both this agent's GitHub settings and the workspace GitHub ceiling: otherwise Werft's settings refuse the call (`by` `policy`, `github_refused` with `reason_code` `merge_off`) and GitHub is not asked, and `details` say where it is off (`off_in`: `agent`, `ceiling` or `both`) and who turns it on. One in another repository is merged only while that repository is attached and the agent's settings allow it: otherwise the call is refused with `github_refused` and `reason_code` `repository_not_allowed`.",
     refusals: [
       ...PULL_REQUEST_REFUSALS,
-      "not_pushed",
       "head_moved",
       "no_pull_request",
+      "pull_request_differs",
       "merge_off",
       "merge_blocked",
       "pull_request_closed",
     ],
+    // Werft's own storage, asked who may before GitHub is asked to merge.
+    refusalOverrides: {
+      backend_unavailable: actionRefusalSpec("platform", true),
+    },
   },
   dispatch_workflow: {
     arguments: dispatchWorkflowRequestSchema,
@@ -502,6 +535,16 @@ export const GITHUB_MCP_TOOLS = {
     description:
       'Submit a review of a pull request as the reviewer App, on the commit named by `commit_id`. With "Approve reviews" off it is refused with `feature_off` and `reason_code` `review_off`, and `details` say where it is off and who turns it on; a call that passed that check but whose policy, as the GitHub gate reads it, has the switch off is refused with `github_refused` instead, with `reason_code` `review_off` (off for the agent) or `over_workspace_ceiling` (off in the ceiling only).',
     refusals: [...GITHUB_WORK_REFUSALS, ...TEXT_REFUSALS, "stale_commit"],
+  },
+  check_github_switches: {
+    arguments: z.object({}).strict(),
+    output: actionResultSchema(githubSwitchesResponseSchema),
+    feature: null,
+    actionClass: "repository.read",
+    writesAtOnce: false,
+    description:
+      "Say whether this agent may approve reviews, run workflows and merge pull requests now, by Werft's settings. It asks GitHub nothing and changes nothing. It is for before one of these is promised, or waited for: a merge that is off stays refused however the checks end. `on` is false while the switch is off in this agent's GitHub settings, in the workspace GitHub ceiling or in both, and `hint` then says where it is off and who turns it on. `on` true says only that Werft's settings allow it: GitHub's rules on the pull request still decide.",
+    refusals: COMMON_REFUSALS,
   },
   list_repositories: {
     arguments: z
@@ -548,7 +591,10 @@ export type GitHubMcpTool = keyof GitHubMcpTools;
 
 type RequiredColumn = Exclude<
   keyof GitHubMcpToolDefinition,
-  "refusalOverrides" | "forAnyRequester" | "allowedOneCallAtATime"
+  | "refusalOverrides"
+  | "forAnyRequester"
+  | "allowedOneCallAtATime"
+  | "listedWithout"
 >;
 
 /** One field of every row, keyed by tool name, in the table's order. */
@@ -570,6 +616,17 @@ export const GITHUB_MCP_TOOL_FEATURES: Record<
   GitHubMcpTool,
   keyof AgentGitHub["features"] | null
 > = column("feature");
+
+/** The switch a call of each tool is refused without; null for the default work. */
+export const GITHUB_MCP_TOOL_SWITCHES = Object.fromEntries(
+  (Object.keys(GITHUB_MCP_TOOLS) as GitHubMcpTool[]).map((name) => {
+    const tool = GITHUB_MCP_TOOLS[name] as GitHubMcpToolDefinition;
+    return [name, tool.feature ?? tool.listedWithout ?? null];
+  }),
+) as Record<GitHubMcpTool, keyof AgentGitHub["features"] | "merge" | null>;
+
+export type MergeToolRefusal =
+  GitHubMcpTools["merge_pull_request"]["refusals"][number];
 
 /**
  * Every tool's class. A `Record` over the tool names, so a column that lost
@@ -666,3 +723,9 @@ export function allowedOneCallAtATime(name: string): boolean {
 export function githubMcpToolNames(tools: readonly GitHubMcpTool[]): string[] {
   return tools.map((tool) => `${MCP_TOOL_PREFIX}${GITHUB_MCP_SERVER}__${tool}`);
 }
+
+/** The engine's names of the tools `allowedOneCallAtATime` holds for. */
+export const TOOLS_ALLOWED_ONE_CALL_AT_A_TIME: readonly string[] =
+  githubMcpToolNames(Object.keys(GITHUB_MCP_TOOLS) as GitHubMcpTool[]).filter(
+    allowedOneCallAtATime,
+  );

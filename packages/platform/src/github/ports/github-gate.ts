@@ -42,9 +42,9 @@ export type GitHubWork = {
   /** rerun only: the gate finds its workflow and ref in github_workflow_dispatches. */
   runId?: number;
   /**
-   * merge, or a pull_request that closes: the URL of the one merged or
-   * closed. In any repository the gate lets only a pull request the platform
-   * opened for the session through (`ownPullRequest`).
+   * A pull_request that closes the session's own: the URL of the one closed.
+   * In any repository the gate lets only a pull request the platform opened
+   * for the session through (`ownPullRequest`).
    */
   pullRequestUrl?: string;
   /**
@@ -126,6 +126,11 @@ export interface GitHubGrant {
    * token holds contents alone, and the App is what lacks Workflows.
    */
   readonly workflowsUngranted?: true;
+  /**
+   * A push of an agent whose pull request merging is off: it brings no open
+   * pull request's commits into the branch that one merges into.
+   */
+  readonly mergeOff?: true;
   /** What the receipts of the work name. */
   readonly context: GitHubWorkContext;
 }
@@ -158,7 +163,7 @@ const REFUSAL_MESSAGES: Partial<Record<GitHubRefusal, string>> = {
   pushed_ref_refused:
     "An agent has pushed a branch or a tag of this name or merged into it, so an agent starts no workflow on it; if the run is needed, ask a person to start it on GitHub",
   not_own_pull_request:
-    "This session did not open the pull request, so this call neither merges nor closes it. `close_other_pull_request` closes it when a person asked for that; a merge is for a person to do on GitHub",
+    "This session did not open the pull request, so this call does not close it. `close_other_pull_request` closes it when a person asked for that",
 };
 
 export const githubRefusalMessage = (reason: GitHubRefusal): string =>

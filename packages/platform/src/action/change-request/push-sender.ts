@@ -10,11 +10,16 @@ import type {
 import {
   type GitHubGate,
   GitHubGateError,
+  type GitHubGrant,
   GitHubUnavailableError,
   type GrantWith,
 } from "../../github/ports/github-gate.ts";
-import type { RepositoryReadable } from "../ports/capabilities.ts";
+import type {
+  ChangeReadable,
+  RepositoryReadable,
+} from "../ports/capabilities.ts";
 import type { GitPushInput, Pushable } from "../ports/git-push.ts";
+import { GITHUB_PAGE_ITEMS } from "../ports/github-api.ts";
 import type { PushOutcome } from "../ports/push-outcome.ts";
 
 export type PushLogger = {
@@ -33,6 +38,8 @@ type PushAccess = {
   headers: GitPushInput["headers"];
 };
 
+type PushRefused = { refusal: PushRefusal; reasonCode?: PushReasonCode };
+
 /** The one way a session's commits reach a repository: their checks and the send. */
 export function createPushSender(deps: {
   gate: GitHubGate;
@@ -40,25 +47,19 @@ export function createPushSender(deps: {
   branches: Pick<AgentPushedBranches, "markPushed">;
   logger: Pick<PushLogger, "warn">;
 }) {
-  /** The credential a push to the repository goes with, or why there is none. */
-  async function access(
-    target: PushTarget,
-  ): Promise<
-    PushAccess | { refusal: PushRefusal; reasonCode?: PushReasonCode }
-  > {
+  /** What the gate gives a push for `purpose`, or why it gives nothing. */
+  async function granted(
+    { sessionId, repositoryId }: PushTarget,
+    purpose: "push" | "pull_request_read",
+  ): Promise<{ grant: GitHubGrant } | PushRefused> {
     try {
       const grant = await deps.gate.grant({
-        sessionId: target.sessionId,
-        purpose: "push",
-        repositoryId: target.repositoryId,
+        sessionId,
+        purpose,
+        repositoryId,
         actor: null,
       });
-      if (grant === null) return { refusal: "no_push_credential" };
-      const { headers } = repositoryUpstreamOf(
-        target.repository,
-        grant.gitCredential,
-      );
-      return { grant, headers };
+      return grant === null ? { refusal: "no_push_credential" } : { grant };
     } catch (error) {
       if (error instanceof GitHubGateError) {
         return { refusal: "github_refused", reasonCode: error.reasonCode };
@@ -68,6 +69,43 @@ export function createPushSender(deps: {
       }
       throw error;
     }
+  }
+
+  /** The credential a push to the repository goes with, or why there is none. */
+  async function access(target: PushTarget): Promise<PushAccess | PushRefused> {
+    const given = await granted(target, "push");
+    if ("refusal" in given) return given;
+    const { grant } = given;
+    const { headers } = repositoryUpstreamOf(
+      target.repository,
+      grant.gitCredential,
+    );
+    return { grant, headers };
+  }
+
+  /**
+   * The head commits of the open pull requests into `base`, read as the push
+   * is about to go.
+   */
+  async function headsInto(
+    target: PushTarget,
+    base: string,
+  ): Promise<(() => Promise<string[]>) | PushRefused> {
+    const given = await granted(target, "pull_request_read");
+    if ("refusal" in given) return given;
+    const api: Pick<ChangeReadable, "listOpenPullRequestHeads"> =
+      given.grant.api;
+    return async () => {
+      const heads: string[] = [];
+      for (let page = 1; ; page += 1) {
+        const read = await api.listOpenPullRequestHeads(GITHUB_PAGE_ITEMS, {
+          base,
+          page,
+        });
+        heads.push(...read);
+        if (read.length < GITHUB_PAGE_ITEMS) return heads;
+      }
+    };
   }
 
   /**
@@ -101,10 +139,20 @@ export function createPushSender(deps: {
     }
     const { grant, headers } = allowed;
     const { id, defaultBranch } = await grant.api.getRepository();
+    const named = pushedName(ref, defaultBranch);
+    // No open pull request merges into a ref that is not there yet.
+    const heldBack =
+      grant.mergeOff === true &&
+      object !== null &&
+      expected !== null &&
+      named.kind !== "tag"
+        ? await headsInto(target, named.name)
+        : null;
+    if (heldBack !== null && "refusal" in heldBack) {
+      return refuse(heldBack.refusal, heldBack.reasonCode);
+    }
     let runStarting = false;
-    const since: {
-      refused?: { refusal: PushRefusal; reasonCode?: PushReasonCode };
-    } = {};
+    const since: { refused?: PushRefused } = {};
     const pushed = await deps.pusher.push({
       directory: push.directory,
       ref,
@@ -113,6 +161,7 @@ export function createPushSender(deps: {
       defaultBranch,
       remoteUrl: repository.url,
       headers,
+      heldBack,
       stillAllowed: async () => {
         if (!(await push.stillAllowed())) return false;
         // What the gate refused a push for when it began it refuses now.
@@ -123,10 +172,7 @@ export function createPushSender(deps: {
         }
         // A ref that goes away leaves nothing to run.
         if (object !== null) {
-          runStarting = !(await deps.branches.markPushed(
-            id,
-            pushedName(ref, defaultBranch),
-          ));
+          runStarting = !(await deps.branches.markPushed(id, named));
           if (runStarting) return false;
         }
         await push.begin();
@@ -144,6 +190,15 @@ export function createPushSender(deps: {
     }
     if (pushed.status === "pushed") {
       return { state: "pushed", ...remote, previousCommit: expected };
+    }
+    if (pushed.refusal === "held_back") {
+      deps.logger.warn("Push refused", {
+        ...fields,
+        refusal: "github_refused",
+        detail: pushed.detail,
+        reason_code: "merge_off",
+      });
+      return refuse("github_refused", "merge_off");
     }
     // The token asks for `workflows` only when the agent's settings and
     // the workspace ceiling have it on, so what it asked for (or the

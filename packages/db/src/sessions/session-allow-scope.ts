@@ -1,3 +1,4 @@
+import { TOOLS_ALLOWED_ONE_CALL_AT_A_TIME } from "@werft-ai/contracts";
 import {
   and,
   eq,
@@ -5,6 +6,7 @@ import {
   isNotNull,
   isNull,
   notExists,
+  notInArray,
   or,
   type SQL,
   sql,
@@ -20,8 +22,9 @@ const denied = alias(pendingRequests, "denied_request");
  * over `pending_requests` left joined to `permission_grants`. It lasts only as
  * long as the worker run it was given to or, given after its turn parked, the
  * run that was handed it and spent it. Starting the session over ends it, and
- * so does a later denial of the same call or of one its rules cover. Every
- * check of such an allow reads this, so they give one answer.
+ * so does a later denial of the same call or of one its rules cover. A tool
+ * whose calls are allowed one at a time has none. Every check of such an allow
+ * reads this, so they give one answer.
  */
 export function sessionAllowLasts(
   db: Database,
@@ -36,6 +39,7 @@ export function sessionAllowLasts(
   },
 ): SQL | undefined {
   return and(
+    notInArray(pendingRequests.tool, [...TOOLS_ALLOWED_ONE_CALL_AT_A_TIME]),
     // The worker said the run never took it: it allowed nothing.
     or(
       isNull(pendingRequests.settledOutcome),

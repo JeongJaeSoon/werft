@@ -29,6 +29,7 @@ import {
   receiptId,
   refusalOf,
   SESSION,
+  SHOWN,
   UNTRACED_SESSIONS,
   WORKSPACE,
 } from "../../testing/pull-request-world.ts";
@@ -75,7 +76,7 @@ const comment = (
 ) => world.service.comment(by, SESSION, 7, { readBody: async () => asked });
 const merge = (world: PullRequestWorld, by: PushActor = actor) =>
   world.service.merge(by, SESSION, 7, {
-    readBody: async () => ({ commit_sha: PUSHED }),
+    readBody: async () => ({ ...SHOWN, commit_sha: PUSHED }),
   });
 const opened = (options: PullRequestWorldOptions = {}) => {
   const world = pullRequestWorld(options);
@@ -203,13 +204,12 @@ describe("a branch a pull request may be opened from", () => {
 });
 
 describe("a pull request that is open already", () => {
-  test("is not the session's for a commit it pushed there: it merges and closes nothing", async () => {
+  test("is not the session's for a commit it pushed there: it changes and closes nothing", async () => {
     const world = pullRequestWorld();
     // Someone else's, whose branch now ends at the session's commit.
     world.add({ number: 7 });
     expect(world.pulls.get(7)?.headSha).toBe(PUSHED);
     for (const write of [
-      merge(world),
       update(world, { state: "closed" }),
       update(world, { title: "Mine" }),
       comment(world, { body: "Mine" }),
@@ -573,8 +573,8 @@ describe("changing a pull request", () => {
     const world = pullRequestWorld();
     world.add({ number: 7 });
     for (const [name, write] of Object.entries(WRITES)) {
-      // `closeOther` is for one the session need have no record of.
-      if (name === "open" || name === "closeOther") continue;
+      // The last two are for one the session need have no record of.
+      if (["open", "closeOther", "merge"].includes(name)) continue;
       expect(await refusalOf(write(world))).toMatchObject({
         code: "PULL_REQUEST_MISSING",
         details: { refusal: "no_pull_request" },
@@ -585,7 +585,6 @@ describe("changing a pull request", () => {
       "update_pull_request",
       "update_pull_request",
       "comment_pull_request",
-      "merge_pull_request",
     ]);
   });
 

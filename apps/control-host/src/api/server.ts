@@ -145,10 +145,10 @@ import {
   derivedSecretKey,
   publicUpstreamJudge,
   registryCatalog,
+  requestJudges,
   SKILL_DAILY_CHECK_PASS_MS,
   searchPasses,
   settingsJudgeConnections,
-  turnNoApprover,
   werftMcpToolNames,
   werftVersionOf,
   withConsoleRepositories,
@@ -1778,11 +1778,10 @@ const workers = createWorkerGateway({
     ? {}
     : { checkpointProtocol: checkpoints.protocol }),
   pending: createPostgresWorkerPendingStore(db),
-  noApprover: (turn) =>
-    turnNoApprover(
-      { sessions: sessionShares, channelMembers: slackChannelMembers },
-      turn,
-    ),
+  ...requestJudges(githubMcpStore, {
+    sessions: sessionShares,
+    channelMembers: slackChannelMembers,
+  }),
   github,
   attachments: repositoryAttachmentStore,
   repositoryPins: repositoryPinStore,

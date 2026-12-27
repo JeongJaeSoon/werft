@@ -97,7 +97,11 @@ const METHODS: {
     merge: {
       write: ({ pullRequests }, actor) =>
         pullRequests.merge(actor, SESSION, PULL, {
-          readBody: async () => ({ commit_sha: "a".repeat(40) }),
+          readBody: async () => ({
+            commit_sha: "a".repeat(40),
+            title: "Ready",
+            opened_by: "octocat",
+          }),
         }),
     },
     comment: {

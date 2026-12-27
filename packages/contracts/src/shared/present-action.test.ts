@@ -301,16 +301,18 @@ describe("presentPendingRequest", () => {
     expect(details("Write", { file_path: "a\nbranch: main" })).toEqual([
       { name: "change", value: "a branch: main" },
     ]);
-    expect(
-      details("mcp__github__close_other_pull_request", {
-        number: 7,
-        title: "Try it",
-        opened_by: "octocat",
-      }),
-    ).toEqual([
-      { name: "title", value: "Try it" },
-      { name: "openedBy", value: "octocat" },
-    ]);
+    for (const tool of ["close_other_pull_request", "merge_pull_request"]) {
+      expect(
+        details(`mcp__github__${tool}`, {
+          number: 7,
+          title: "Try it",
+          opened_by: "octocat",
+        }),
+      ).toEqual([
+        { name: "title", value: "Try it" },
+        { name: "openedBy", value: "octocat" },
+      ]);
+    }
     expect(details("Write", { file_path: "x".repeat(300) })).toEqual([
       { name: "change", value: `${"x".repeat(199)}…` },
     ]);

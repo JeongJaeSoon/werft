@@ -3,3 +3,4 @@
 export { readablePullRequestText } from "./change-request/pull-request-read.ts";
 export { signBuiltinMcpGrant } from "./github/github-mcp-server.ts";
 export { judgeGiver, judgeGiverSafely } from "./tools/approval.ts";
+export { switchedOff } from "./tools/dispatch.ts";

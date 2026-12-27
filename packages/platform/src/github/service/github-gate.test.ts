@@ -1553,9 +1553,8 @@ describe("merge", () => {
     const { grant, state, author, receipts } = harness({
       github: MERGE_ON,
       ceiling: { ...GITHUB_CEILING_NONE, merge: true },
-      pullRequests: { [PR_URL]: { sessionId: SESSION, repositoryId: "app" } },
     });
-    const granted = await grant({ purpose: "merge", pullRequestUrl: PR_URL });
+    const granted = await grant({ purpose: "merge" });
     expect(granted).toMatchObject({ role: "author" });
     expect(granted?.permissions).toEqual({
       contents: "write",
@@ -1577,6 +1576,22 @@ describe("merge", () => {
       "merge_pull_request",
       "merge_pull_request",
     ]);
+  });
+
+  test("a push is told that merging is off, on whichever side it is; with both on it is told nothing", async () => {
+    for (const [github, ceiling, told] of [
+      [settings(), ALL_ON, true],
+      [MERGE_ON, { ...ALL_ON, merge: false }, true],
+      [settings(), GITHUB_CEILING_NONE, true],
+      [MERGE_ON, ALL_ON, undefined],
+    ] as const) {
+      const { grant } = harness({ github, ceiling });
+      expect((await grant({ purpose: "push" }))?.mergeOff).toBe(told);
+      // Of a push alone: no other work brings commits into a branch.
+      expect((await grant({ purpose: "pull_request" }))?.mergeOff).toBe(
+        undefined,
+      );
+    }
   });
 
   test("the agent's merge switch gives no other work a wider token", async () => {
@@ -1629,7 +1644,7 @@ describe("merge", () => {
     expect(b.fake.issued).toEqual([]);
   });
 
-  test("another repository's pull request cannot be merged", async () => {
+  test("a pull request of a repository that is not attached cannot be merged", async () => {
     const { grant, author } = harness({
       github: settings({
         repositories: ["app", "docs"],
@@ -2086,25 +2101,16 @@ describe("another repository than the session's", () => {
       ).toMatchObject({ context: { repositoryId: "docs" } });
     });
 
-    // In a repository besides its own, a session merges only
-    // the pull request it opened, with both switches on.
+    // In a repository besides its own a session merges too, with both
+    // switches on.
     describe("merging a pull request in an attached repository", () => {
-      const OTHER_URL = "https://github.com/acme/docs/pull/8";
       const mergeOn = settings({
         repositories: ["app", "docs", "tools"],
         features: features({ merge: true }),
       });
       const both = { ...GITHUB_CEILING_NONE, merge: true };
-      const recorded = {
-        [PR_URL]: { sessionId: SESSION, repositoryId: "docs" },
-        [OTHER_URL]: { sessionId: OTHER_SESSION, repositoryId: "docs" },
-      };
-      const merge = (pullRequestUrl?: string, repositoryId = "docs") =>
-        ({
-          purpose: "merge",
-          repositoryId,
-          ...(pullRequestUrl === undefined ? {} : { pullRequestUrl }),
-        }) as const;
+      const merge = (repositoryId = "docs") =>
+        ({ purpose: "merge", repositoryId }) as const;
       const offIn = (promise: Promise<unknown>) =>
         promise.then(
           () => {
@@ -2117,16 +2123,15 @@ describe("another repository than the session's", () => {
           },
         );
 
-      test("the pull request this session opened is granted, for that repository alone", async () => {
+      test("whoever opened it, it is granted for that repository alone", async () => {
         const { grant, author, receipts, ownPullRequestReads } = harness({
           catalog: ATTACHED,
           repositoryId: null,
           github: mergeOn,
           ceiling: both,
           attached: ["docs"],
-          pullRequests: recorded,
         });
-        const granted = await grant(merge(PR_URL));
+        const granted = await grant(merge());
         expect(granted).toMatchObject({
           repo: { owner: "acme", name: "docs" },
           context: { repositoryId: "docs" },
@@ -2136,59 +2141,14 @@ describe("another repository than the session's", () => {
           pull_requests: "read",
         });
         expect(author?.issued).toHaveLength(1);
-        expect(ownPullRequestReads).toEqual([PR_URL]);
+        expect(ownPullRequestReads).toEqual([]);
         expect(receipts.at(-1)).toMatchObject({
           operation: "mint_github_token",
-          result: { purpose: "merge", pull_request_url: PR_URL },
+          result: { purpose: "merge", repository_id: "docs" },
         });
       });
 
-      test("another session's pull request, or none named, is not_own_pull_request and no token is asked for", async () => {
-        const { grant, author, receipts } = harness({
-          catalog: ATTACHED,
-          repositoryId: null,
-          github: mergeOn,
-          ceiling: both,
-          attached: ["docs", "tools"],
-          pullRequests: {
-            ...recorded,
-            // This session's, but opened in another repository.
-            "https://github.com/acme/tools/pull/7": {
-              sessionId: SESSION,
-              repositoryId: "tools",
-            },
-            // This session's branch, but a pull request someone else opened
-            // and the platform adopted.
-            "https://github.com/acme/docs/pull/9": {
-              sessionId: SESSION,
-              repositoryId: "docs",
-              opened: false,
-            },
-          },
-        });
-        for (const work of [
-          merge(OTHER_URL),
-          merge(),
-          merge("https://github.com/acme/docs/pull/10"),
-          merge("https://github.com/acme/tools/pull/7"),
-          merge("https://github.com/acme/docs/pull/9"),
-        ]) {
-          expect((await refused(grant(work))).reason).toBe(
-            "not_own_pull_request",
-          );
-          expect(receipts.at(-1)).toMatchObject({
-            operation: "merge_pull_request",
-            status: "failed",
-            result: {
-              repository_id: "docs",
-              reason_code: "not_own_pull_request",
-            },
-          });
-        }
-        expect(author?.issued).toEqual([]);
-      });
-
-      test("a switch off is merge_off naming the side before the lists or the record are read", async () => {
+      test("a switch off is merge_off naming the side before the lists are read", async () => {
         for (const [github, ceiling, side] of [
           [settings({ repositories: ["app", "docs"] }), both, "agent"],
           [mergeOn, GITHUB_CEILING_NONE, "ceiling"],
@@ -2198,52 +2158,43 @@ describe("another repository than the session's", () => {
             "both",
           ],
         ] as const) {
-          const { grant, author, ownPullRequestReads } = harness({
+          const { grant, author } = harness({
             catalog: ATTACHED,
             repositoryId: null,
             github,
             ceiling,
             attached: ["docs"],
-            pullRequests: recorded,
           });
-          // Off wins over another session's pull request and over a
-          // repository the session may not work on.
-          for (const work of [
-            merge(PR_URL),
-            merge(OTHER_URL),
-            merge(PR_URL, "tools"),
-          ]) {
+          // Off wins over a repository the session may not work on.
+          for (const work of [merge(), merge("tools")]) {
             expect(await offIn(grant(work))).toEqual({
               reason: "merge_off",
               offIn: side,
             });
           }
-          expect(ownPullRequestReads).toEqual([]);
           expect(author?.issued).toEqual([]);
         }
       });
 
       test("with the agent's GitHub off it is github_disabled, before the switches and the lists", async () => {
         for (const ceiling of [both, GITHUB_CEILING_NONE]) {
-          const { grant, author, ownPullRequestReads } = harness({
+          const { grant, author } = harness({
             catalog: ATTACHED,
             repositoryId: null,
             github: mergeOn,
             ceiling,
             attached: ["docs"],
             githubEnabled: false,
-            pullRequests: recorded,
           });
-          expect((await refused(grant(merge(PR_URL)))).reason).toBe(
+          expect((await refused(grant(merge()))).reason).toBe(
             "github_disabled",
           );
-          expect(ownPullRequestReads).toEqual([]);
           expect(author?.issued).toEqual([]);
         }
       });
 
       test("a repository the session may not work on is repository_not_allowed with both switches on", async () => {
-        const { grant, author, ownPullRequestReads } = harness({
+        const { grant, author } = harness({
           catalog: ATTACHED,
           repositoryId: null,
           github: settings({
@@ -2252,25 +2203,18 @@ describe("another repository than the session's", () => {
           }),
           ceiling: both,
           attached: ["docs", "tools"],
-          pullRequests: {
-            [PR_URL]: { sessionId: SESSION, repositoryId: "tools" },
-          },
         });
-        expect((await refused(grant(merge(PR_URL, "tools")))).reason).toBe(
+        expect((await refused(grant(merge("tools")))).reason).toBe(
           "repository_not_allowed",
         );
-        expect(ownPullRequestReads).toEqual([]);
         expect(author?.issued).toEqual([]);
       });
 
-      test("in the session's own repository, and for a close in either, the record decides the same way", async () => {
+      test("a close of the session's own goes by the record of who opened it, in either repository", async () => {
+        const purpose = "pull_request";
         const url = (repository: string, number: number) =>
           `https://github.com/acme/${repository}/pull/${number}`;
-        for (const [purpose, repositoryId] of [
-          ["merge", "app"],
-          ["pull_request", "app"],
-          ["pull_request", "docs"],
-        ] as const) {
+        for (const repositoryId of ["app", "docs"]) {
           const { grant, author } = harness({
             catalog: ATTACHED,
             github: mergeOn,
@@ -2307,17 +2251,16 @@ describe("another repository than the session's", () => {
         }
       });
 
-      test("a merge that names no pull request is refused; other work on one needs no record", async () => {
+      test("a merge, and work on a pull request that closes none, need no record", async () => {
         const { grant, ownPullRequestReads } = harness({
           github: mergeOn,
           ceiling: both,
         });
-        expect((await refused(grant({ purpose: "merge" }))).reason).toBe(
-          "not_own_pull_request",
-        );
-        expect(await grant({ purpose: "pull_request" })).toMatchObject({
-          context: { repositoryId: "app" },
-        });
+        for (const purpose of ["merge", "pull_request"] as const) {
+          expect(await grant({ purpose })).toMatchObject({
+            context: { repositoryId: "app" },
+          });
+        }
         expect(ownPullRequestReads).toEqual([]);
       });
 
@@ -2332,7 +2275,6 @@ describe("another repository than the session's", () => {
           }),
           ceiling: ALL_ON,
           attached: ["docs"],
-          pullRequests: recorded,
         });
         for (const work of [
           {

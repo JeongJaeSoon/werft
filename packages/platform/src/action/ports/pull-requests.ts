@@ -53,7 +53,7 @@ export const PULL_REQUEST_REFUSAL_ERRORS: Record<
   no_pull_request: {
     code: "PULL_REQUEST_MISSING",
     message:
-      "This session has no pull request of that number in the repository",
+      "The repository has no pull request of that number that this call can act on",
   },
   forge_failed: {
     code: "BACKEND_UNAVAILABLE",
@@ -71,11 +71,12 @@ export const PULL_REQUEST_REFUSAL_ERRORS: Record<
   pull_request_differs: {
     code: "REVISION_CONFLICT",
     message:
-      "The pull request of that number has another title, or was opened by someone else, than the call says; it was not closed",
+      "The pull request of that number has another title, or was opened by someone else, than the call says; it was neither closed nor merged",
   },
   merge_blocked: {
     code: "PULL_REQUEST_MERGE_BLOCKED",
-    message: "GitHub will not merge the pull request now",
+    message:
+      "The pull request was not merged now; `held_by` says whether GitHub or Werft stopped it, and `reason` says why",
   },
   pull_request_closed: {
     code: "PULL_REQUEST_CLOSED",

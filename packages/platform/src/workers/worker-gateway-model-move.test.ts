@@ -265,7 +265,12 @@ describe("run configs kept on the session row, at claim", () => {
     const every = names(earlierGitHubTools(null));
     expect(every.map((list) => list.length)).toEqual([9, 16, 15, 14]);
     expect(every[0]).toContain("merge_pull_request");
-    expect(every[0]).not.toContain("close_other_pull_request");
+    // What a worker of the version before was given: the two it cannot call
+    // are missing, and nothing else is.
+    const before = new Set(every[0]);
+    expect(
+      Object.keys(GITHUB_MCP_TOOLS).filter((tool) => !before.has(tool)),
+    ).toEqual(["close_other_pull_request", "check_github_switches"]);
     expect(every[1]).toContain("request_push");
     expect(every[1]).toContain("get_ci_status");
     expect(every[2]).not.toContain("get_ci_status");

@@ -76,6 +76,10 @@ describe("refusalFromServiceError, in the order of catalog 5.7", () => {
     expect(
       refusalFromServiceError("dispatch_workflow", err("BACKEND_UNAVAILABLE")),
     ).toEqual({ code: "backend_unavailable", by: "github", retryable: true });
+    // Before a merge only Werft's own storage is asked.
+    expect(
+      refusalFromServiceError("merge_pull_request", err("BACKEND_UNAVAILABLE")),
+    ).toEqual({ code: "backend_unavailable", by: "platform", retryable: true });
     expect(
       refusalFromServiceError("dispatch_workflow", err("SESSION_STOPPED")),
     ).toEqual({ code: "session_stopped", by: "platform", retryable: false });

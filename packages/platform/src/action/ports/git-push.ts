@@ -23,6 +23,11 @@ export type GitPushInput = PushRemote & {
   /** The repository's default branch, by its short name. */
   defaultBranch: string;
   /**
+   * The commits the push may not bring to `ref`, itself or under others.
+   * Asked once the rest is checked; null, there are none.
+   */
+  heldBack: (() => Promise<readonly string[]>) | null;
+  /**
    * Asked once everything is checked, right ahead of the send: false, or a
    * failure to tell, leaves the push unsent.
    */
@@ -42,7 +47,8 @@ export type GitPushResult =
         | "internal_registry_address"
         | "scan_settings_changed"
         | "secret_found"
-        | "secret_check_unfinished";
+        | "secret_check_unfinished"
+        | "held_back";
       /** Safe to log: no header, no remote output. */
       detail: string;
       /**

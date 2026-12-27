@@ -116,6 +116,9 @@ export const RECORDED: PullRequest = {
   receipt_id: receiptId(0),
 };
 
+/** What a merge of one the world made says of it. */
+export const SHOWN = { title: "t", opened_by: "werft[bot]" };
+
 export type ChangedFile = {
   filename: string;
   previousFilename?: string;
@@ -270,6 +273,7 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
       closedAt: null,
       title: "t",
       body: "",
+      openedBy: "werft[bot]",
       ...pull,
     };
     world.pulls.set(pull.number, made);

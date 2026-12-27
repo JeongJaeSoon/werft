@@ -48,8 +48,8 @@ import { createPostgresSessionStops } from "./stop-control.ts";
 // the built-in GitHub server's own check. Each state is left by the product's
 // own calls, never written by hand.
 
-const MERGE = "mcp__github__merge_pull_request";
-const MERGE_RULE: PendingRememberRule[] = [{ tool_name: MERGE }];
+const DISPATCH = "mcp__github__dispatch_workflow";
+const DISPATCH_RULE: PendingRememberRule[] = [{ tool_name: DISPATCH }];
 // Its engine has no auto mode, so a person is asked.
 const ASKING_MODEL = "gpt-5";
 const PROVIDER: CatalogProvider = {
@@ -196,8 +196,8 @@ const sameAs = (asked: Call): Call => ({ ...call(), hash: asked.hash });
 async function ask(
   run: Run,
   asked: Call,
-  offer: PendingRememberRule[] | null = MERGE_RULE,
-  tool = MERGE,
+  offer: PendingRememberRule[] | null = DISPATCH_RULE,
+  tool = DISPATCH,
 ) {
   const request: RegisterPendingRequest["request"] = {
     kind: "permission",
@@ -233,8 +233,8 @@ async function answer(
 /** Asked and allowed for the session, taken by the run, and its own call run. */
 async function allowed(
   run: Run,
-  offer: PendingRememberRule[] = MERGE_RULE,
-  tool = MERGE,
+  offer: PendingRememberRule[] = DISPATCH_RULE,
+  tool = DISPATCH,
 ): Promise<Call> {
   const asked = call();
   await ask(run, asked, offer, tool);
@@ -252,7 +252,7 @@ async function allowed(
   return asked;
 }
 
-const serverRuns = (run: Run, made: Call, tool = MERGE) =>
+const serverRuns = (run: Run, made: Call, tool = DISPATCH) =>
   spendCallApproval(db, {
     sessionId: run.sessionId,
     attemptId: run.worker.scope.attempt_id,
@@ -261,7 +261,7 @@ const serverRuns = (run: Run, made: Call, tool = MERGE) =>
   });
 
 /** What each place that checks says of `made`, a call `allow` would cover. */
-async function checks(run: Run, allow: Call, made = call(), tool = MERGE) {
+async function checks(run: Run, allow: Call, made = call(), tool = DISPATCH) {
   const asking = {
     ...run.worker.scope,
     turn_id: run.turnId,
@@ -301,6 +301,30 @@ test("on another worker the person is asked again, and a new allow covers its ca
   expect(await checks(second, allow)).toEqual(ASKED_AGAIN);
   expect(await checks(second, await allowed(second))).toEqual(COVERED);
   expect(await checks(second, allow, allow)).toMatchObject({ worker: false });
+});
+
+test("a merge, and closing somebody else's pull request, has none: it covers no later call, one on record included", async () => {
+  for (const name of ["merge_pull_request", "close_other_pull_request"]) {
+    const tool = `mcp__github__${name}`;
+    const run = await started();
+    const offered = call();
+    await ask(run, offered, [{ tool_name: tool }], tool);
+    expect(
+      await answerAs(db, member, run.sessionId, {
+        kind: "permission",
+        request_id: offered.id,
+        decision: "allow",
+        remember: "session",
+      }),
+    ).toStartWith("BAD_REQUEST");
+    // One on record from when it was offered.
+    const kept = await allowed(run);
+    await db
+      .update(pendingRequests)
+      .set({ tool })
+      .where(eq(pendingRequests.requestId, kept.id));
+    expect(await checks(run, kept, call(), tool)).toEqual(ASKED_AGAIN);
+  }
 });
 
 describe("a session started over", () => {

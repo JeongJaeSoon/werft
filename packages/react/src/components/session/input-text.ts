@@ -1,18 +1,20 @@
 import {
   CLOSE_OTHER_PULL_REQUEST_TOOL,
   isRecord,
+  MERGE_PULL_REQUEST_TOOL,
   THREAD_POST_REQUEST_TOOL,
   writesToAgent,
 } from "@werft-ai/contracts";
 
 /**
  * Whether the person has to read the input whole to decide: what another agent
- * is sent, a post to the thread, or which pull request of somebody else is
- * closed. It lies open from the start.
+ * is sent, a post to the thread, or which pull request is merged, or closed
+ * though somebody else opened it. It lies open from the start.
  */
 export const readWhole = (tool: string): boolean =>
   tool === THREAD_POST_REQUEST_TOOL ||
   tool === CLOSE_OTHER_PULL_REQUEST_TOOL ||
+  tool === MERGE_PULL_REQUEST_TOOL ||
   writesToAgent(tool);
 
 /**
