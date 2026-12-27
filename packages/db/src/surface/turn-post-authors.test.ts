@@ -523,6 +523,116 @@ describe("a turn's memory is judged by who reads its session", () => {
     expect((await judged(at)).memory).toBe(memory);
   });
 
+  describe("their own session, attached to a thread", () => {
+    const folders = async ({ sessionId, sequence }: Turn) => {
+      const { read, write } = await memorySince(
+        db,
+        sessionId,
+        sequence,
+        slackSessionPlaceParticipation,
+      );
+      return {
+        read: read.map(({ key }) => key.kind).sort(),
+        write: write?.key.kind ?? null,
+      };
+    };
+
+    /** A session its starter alone sees, in no conversation and no thread. */
+    async function ownSession(s: SlackAcceptanceStage) {
+      const at = await started(slackStart(s));
+      await shownTo(at.sessionId, "private");
+      await db
+        .update(sessions)
+        .set({ parentConversationId: null })
+        .where(eq(sessions.id, at.sessionId));
+      return at;
+    }
+
+    const attach = (
+      s: SlackAcceptanceStage,
+      at: Turn,
+      postMode: "allow" | "review",
+      channelId = SLACK_CHANNEL,
+    ) =>
+      db.execute(sql`
+        INSERT INTO thread_personal_sessions (session_id, workspace_id, agent_id,
+          installation_id, channel_id, thread_ts, requester_user_id, post_mode)
+        SELECT id, workspace_id, ${s.agentId}, ${s.installationId}, ${channelId},
+          '1700000000.000100', created_by_user_id, ${postMode}
+        FROM sessions WHERE id = ${at.sessionId}`);
+
+    test.each(["allow", "review"] as const)(
+      "reads what the thread's channel may too, and writes nothing (%s)",
+      async (postMode) => {
+        const s = await stage();
+        const at = await ownSession(s);
+        expect(await folders(at)).toMatchObject({ write: "person" });
+        expect((await folders(at)).read).toContain("person");
+        await attach(s, at, postMode);
+        expect(await folders(at)).toEqual({ read: ["everyone"], write: null });
+      },
+    );
+
+    test("reads nothing where who reads the thread is not known, or someone from outside does", async () => {
+      const elsewhere = await stage();
+      const unknown = await ownSession(elsewhere);
+      await attach(elsewhere, unknown, "allow", "C0NOTIN");
+      expect(await folders(unknown)).toEqual({ read: [], write: null });
+      const s = await stage();
+      const shared = await ownSession(s);
+      await attach(s, shared, "allow");
+      expect((await folders(shared)).read).toEqual(["everyone"]);
+      await db.execute(sql`
+        UPDATE surface_bindings SET external_shared = true WHERE id = ${s.bindingId}`);
+      expect(await folders(shared)).toEqual({ read: [], write: null });
+    });
+  });
+
+  test("moved to a code channel, by both who read there and who read where it came from", async () => {
+    const s = await stage();
+    const at = await started(slackStart(s));
+    expect((await judged(at)).memory).toBe("read_write");
+    const bindingId = randomUUID();
+    await db.execute(sql`
+      INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+        installation_id, external_surface_id, surface_kind, mode, ceiling_actions,
+        ceiling_disclosure, status, external_shared, external_shared_at)
+      SELECT ${bindingId}, workspace_id, agent_id, surface, installation_id,
+        'C0CODE', 'public_channel', mode, ceiling_actions, ceiling_disclosure,
+        status, false, now()
+      FROM surface_bindings WHERE id = ${s.bindingId}`);
+    await db.execute(sql`
+      INSERT INTO slack_channel_member_cache (installation_id, channel_id, member_ids, fetched_at)
+      VALUES (${s.installationId}, 'C0CODE', ARRAY[${WRITER}], now())`);
+    // The thread it left keeps its link, closed.
+    for (const [binding, channelId, closed] of [
+      [s.bindingId, SLACK_CHANNEL, sql`now()`],
+      [bindingId, "C0CODE", sql`NULL`],
+    ] as const) {
+      await db.execute(sql`
+        INSERT INTO session_links (id, workspace_id, owner_id, session_id,
+          installation_id, surface_binding_id, surface_ref, channel_id, thread_id,
+          opened_by_ts, agent_id, release_id, closed_at, closed_reason)
+        SELECT gen_random_uuid(), workspace_id, created_by_user_id, id,
+          ${s.installationId}, ${binding}, gen_random_uuid()::text, ${channelId},
+          '1700000000.000100', '1700000000.000100', ${s.agentId},
+          agent_release_id, ${closed}::timestamptz,
+          CASE WHEN ${closed}::timestamptz IS NOT NULL THEN 'abandoned' END
+        FROM sessions WHERE id = ${at.sessionId}`);
+    }
+    // Two public channels, read by everyone alike.
+    expect((await judged(at)).memory).toBe("read_write");
+    const code = (kind: string) =>
+      db.execute(sql`
+        UPDATE surface_bindings SET surface_kind = ${kind} WHERE id = ${bindingId}`);
+    await code("private_channel");
+    expect((await judged(at)).memory).toBe("read_only");
+    await code("public_channel");
+    await db.execute(sql`
+      UPDATE surface_bindings SET external_shared = true WHERE id = ${bindingId}`);
+    expect((await judged(at)).memory).toBe("off");
+  });
+
   // Keeps a fork, and a fork of it, from writing what its source's channel
   // keeps to itself, though every turn of all three was read-write.
   test.each<

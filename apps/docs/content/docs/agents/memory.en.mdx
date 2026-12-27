@@ -25,7 +25,7 @@ Which folders a turn reads, and where it writes, follow from **who can see the a
 | A place whose readers could not be confirmed | None | None |
 
 - **When someone from outside the company joins a channel**, only a separate folder is used while they are there. It starts empty. Once they have all left, the folder used before is used again.
-- **When an answer goes to several places**, only folders that all of them may read are read, and memory is written only when they are all the same place.
+- **When an answer goes to several places**, only folders that all of them may read are read, and memory is written only when they are all the same place. Work moved to a [code channel](/integrations/slack-use#code-channel) and [work done with your own account from a channel's thread](/agents/permissions#slack-account-card) are judged this way too.
 - **Routines** follow the place they post to. A routine a guest created, or whose instructions a guest changed, writes nothing until a member checks and saves it.
 - **When the managing team changes**, the old team's folder is not shown to the new team or used in answers. Everyone's folder stays in use ([When the responsible team changes](/agents/permissions#change-team)).
 

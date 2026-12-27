@@ -11,6 +11,7 @@ import {
   sessionLinks,
   sessions,
   surfaceBindings,
+  threadPersonalSessions,
   turns,
 } from "../schema.ts";
 import {
@@ -307,12 +308,31 @@ async function routineChannels(
     : [await bindingOf(db, input.agentId, routine.channelId)];
 }
 
+/**
+ * The channel of the thread a personal session is attached to: it has no link
+ * there, and its posts may go with nobody reading them first.
+ */
+async function attachedChannels(
+  db: Database,
+  input: { sessionId: string | null; agentId: string },
+): Promise<(SessionSlackChannel | undefined)[]> {
+  if (input.sessionId === null) return [];
+  const [thread] = await db
+    .select({ channelId: threadPersonalSessions.channelId })
+    .from(threadPersonalSessions)
+    .where(eq(threadPersonalSessions.sessionId, input.sessionId));
+  return thread === undefined
+    ? []
+    : [await bindingOf(db, input.agentId, thread.channelId)];
+}
+
 const everyChannel = async (
   db: Database,
   input: Parameters<typeof sessionSlackChannels>[1],
 ): Promise<(SessionSlackChannel | undefined)[]> => [
   ...(await sessionSlackChannels(db, input)),
   ...(await routineChannels(db, input)),
+  ...(await attachedChannels(db, input)),
 ];
 
 const known = (

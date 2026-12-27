@@ -2551,17 +2551,24 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
     const worker = await memberSession(gatewayAt(), "read_write");
     const { channel } = await slackChannel(worker, {});
     await everyFolder(worker, channel);
-    const paths = async (userId: string) => {
+    const paths = async (userId: string, woken = false) => {
       const { turnId, scope } = await conversationTurnOf(
         db,
         { ...worker, userId },
         { teamId: "T1", channelId: channel },
       );
+      if (woken) {
+        await db.execute(sql`
+          UPDATE conversation_turns SET requester_kind = 'agent',
+            requester_id = ${worker.agentId} WHERE id = ${turnId}`);
+      }
       const handed = await memoryOf().conversationFolders(turnId, scope);
       return handed?.files.map((file) => file.path) ?? null;
     };
     expect(await paths(worker.userId)).toEqual(["of-everyone.md"]);
     expect(await paths(await outsider(worker))).toEqual(["of-everyone.md"]);
+    // One the agent wakes itself for, at the time it set.
+    expect(await paths(worker.userId, true)).toEqual(["of-everyone.md"]);
     // Somebody of the team whose Slack account is another organization's.
     const userId = await teamPerson(db, worker.workspaceId);
     await linkSlackAccount(db, { ...worker, userId, kind: "external" });
