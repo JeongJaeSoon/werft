@@ -204,6 +204,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   idempotency_keys: "principal operation resource key payload_hash",
   installation_component_addresses: "addresses",
   installation_config: "key value",
+  installation_host_addresses: "host address",
   isolation_checks: "fingerprint reason_codes details node pod_uid",
   monitoring_connections: "target signals environment_url",
   monitoring_metric_turns: "source told",

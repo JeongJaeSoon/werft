@@ -111,6 +111,8 @@ function wired(
     callerLimited?: { dimension: "tool" | "mcp_server"; after?: true };
     /** The claim also holds an allow for a call auto mode refused. */
     refusedCall?: true;
+    /** The claim also holds an allow given for a call made here. */
+    folder?: string | null;
     /** The stored answer, an allow kept for the session when left out. */
     stored?: PostSessionAnswerRequest;
     /** Why the policy says no. */
@@ -229,6 +231,17 @@ function wired(
             },
           ]
         : []),
+      ...(options.folder === undefined
+        ? []
+        : [
+            {
+              request_id: "req_folder",
+              turn_id: "1",
+              tool: "Bash",
+              input_hash: HASH,
+              folder: options.folder,
+            },
+          ]),
     ],
   });
   const work = new Proxy(
@@ -498,6 +511,25 @@ describe("an answer remembered for the session, across worker versions", () => {
         "req_parked",
         "req_plain",
       ]);
+    }
+  });
+
+  test("an allow for a folder is handed only to a claim that announces grant_folder; any other is left without it, and asks again", async () => {
+    for (const folder of ["api", null]) {
+      const handed = async (capabilities?: WorkerCapabilities) =>
+        bootstrapClaimResponseSchema
+          .parse(await wired({ folder }).claim(capabilities))
+          .grants?.map((grant) => [grant.request_id, grant.folder]);
+      const others = [
+        ["req_parked", undefined],
+        ["req_plain", undefined],
+      ];
+      expect(await handed({ grant_folder: true })).toEqual([
+        ...others,
+        ["req_folder", folder],
+      ]);
+      expect(await handed(BOUND)).toEqual(others);
+      expect(await handed()).toEqual(others);
     }
   });
 
