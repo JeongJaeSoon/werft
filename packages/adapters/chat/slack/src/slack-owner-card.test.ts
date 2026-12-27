@@ -170,7 +170,7 @@ describe("a press by the person whose card it is", () => {
     // Slack names no thread for what is posted in the channel itself.
     expect(await press(threadPostDeny, null)).toBe("answered");
     expect(cards).toEqual([
-      `채널에 올리지 않았어요. 답은 <${WEB}|웹에서 볼 수 있어요>.`,
+      `채널에 올리지 않았습니다. 답은 <${WEB}|웹에서 볼 수 있습니다>.`,
     ]);
   });
 

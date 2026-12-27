@@ -44,6 +44,7 @@ import {
   slackOutboxGuard,
   slackOutboxPresentation,
   slackOutboxText,
+  slackWerftNoticeLine,
 } from "./slack-outbox-render.ts";
 import type { SlackPostFootReader } from "./slack-post-foot.ts";
 import { SLACK_REACTION_NAME } from "./slack-reaction.ts";
@@ -280,6 +281,14 @@ function guardedRow(
   };
 }
 
+/** A reply whose words give way to Werft's own line, as escaped mrkdwn. */
+export function slackReplyInstead(
+  line: string,
+  locale: SurfaceOutboxBody["locale"],
+): { text: string; blocks: unknown[] } {
+  return { text: line, blocks: [slackWerftNoticeLine(line, locale)] };
+}
+
 /** A sent reply as it is drawn again, with the line it should carry now. */
 export function slackReplyAgain(
   row: Pick<SurfaceOutboxClaim, "channelId" | "body"> & {
@@ -343,10 +352,11 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
   const footOf = async (botToken: string, claim: SurfaceOutboxClaim) => {
     if (claim.kind !== "reply" && claim.kind !== "input_notice") return null;
     const { id, channelId, body } = claim;
-    const read = await deps
-      .foot?.({ id, channelId, locale: body.locale }, botToken)
-      .catch(() => null);
-    return read?.foot ?? null;
+    return (
+      (await deps
+        .foot?.({ id, channelId, locale: body.locale }, botToken)
+        .catch(() => null)) ?? null
+    );
   };
   const postMessage = async (
     botToken: string,
@@ -615,7 +625,8 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
           };
     }
     const iconUrl = await senderImage(botToken, claim);
-    const foot = await footOf(botToken, claim);
+    const under = await footOf(botToken, claim);
+    const foot = under?.foot ?? null;
     const place = await placeOf(botToken, claim);
     const begun = await input.begin();
     if (begun === false) return { kind: "lease_lost" };
@@ -662,7 +673,14 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     // The progress message leads on from there.
     if (claim.kind === "reply" && foot?.link) delete body.link_url;
     // The text: the notification, and the post when blocks cannot carry it.
-    const { shown, label, text } = words(claim.kind, body, postedAs?.aiLabel);
+    const instead =
+      under?.instead === undefined
+        ? null
+        : slackReplyInstead(under.instead, body.locale);
+    const { shown, label, text } =
+      instead === null
+        ? words(claim.kind, body, postedAs?.aiLabel)
+        : { shown: instead, label: undefined, text: instead.text };
     // The row as it goes out, so its blocks hold what its text does.
     const going = { ...claim, body: shown };
     // Whether the call Slack answered was chat.update: its rate limit is

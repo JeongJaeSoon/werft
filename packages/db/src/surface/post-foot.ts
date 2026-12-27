@@ -8,6 +8,7 @@ import {
   sessionNeedsInput,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { mayBeInSlack } from "./attached-outbox-rows.ts";
 import { answererOf, outsideWaitMark, personAt } from "./progress-due.ts";
 import { unreadFileCount } from "./session-files.ts";
 import { nameableThread, readByMembersOnly } from "./session-slack-place.ts";
@@ -41,10 +42,85 @@ const questionTs = (db: Database, of: Expression) => sql`(
     AND c.channel_id = o.channel_id
   ORDER BY qr.created_at DESC LIMIT 1)`;
 
+// Reply `o` is the first its turn gave: the one its person was asked beside.
+const firstOfTurn = sql`(o.kind = 'reply' AND NOT EXISTS (
+  SELECT 1 FROM slack_outbox n
+  WHERE n.session_link_id = o.session_link_id AND n.kind = 'reply'
+    AND n.sources_turn = o.sources_turn AND n.seq < o.seq))`;
+
+const ENDED = sql.raw(
+  "('completed', 'failed', 'interrupted', 'cancelled', 'outcome_unknown')",
+);
+
+// How the work question `a` allowed goes in its person's own session: null when
+// it never got there. One that failed is given a minute to be taken up again,
+// and a post Slack never confirmed may be there.
+const ownWork = sql`(
+  SELECT CASE
+    WHEN EXISTS (SELECT 1 FROM slack_outbox tp
+      WHERE tp.session_id = pt.session_id AND tp.kind = 'thread_post'
+        AND tp.sources_turn = pt.sequence
+        AND (tp.status = 'sent' OR ${mayBeInSlack(sql.raw("tp"))})) THEN 'done'
+    WHEN pt.status NOT IN ${ENDED}
+      OR (pt.status IN ('failed', 'outcome_unknown')
+        AND pt.ended_at > clock_timestamp() - interval '1 minute')
+      OR EXISTS (SELECT 1 FROM slack_outbox tp
+        WHERE tp.session_id = pt.session_id AND tp.kind = 'thread_post'
+          AND tp.sources_turn = pt.sequence
+          AND tp.status IN ('pending', 'sending')) THEN 'waiting'
+    ELSE 'stopped' END
+  FROM turns askt
+  JOIN thread_personal_sessions p ON p.channel_id = a.slack_channel_id
+    AND p.thread_ts = a.slack_thread_ts
+    AND p.requester_user_id = a.requester_user_id
+  JOIN slack_installations pi ON pi.id = p.installation_id
+    AND pi.team_id = a.slack_team_id
+  JOIN turns given ON given.session_id = p.session_id
+    AND given.slack_message->>'ts' = askt.slack_message->>'ts'
+  JOIN turns pt ON pt.session_id = p.session_id
+    AND (pt.sequence = given.sequence OR pt.prepended_turn = given.sequence)
+  WHERE askt.session_id = a.session_id AND askt.sequence = a.turn_sequence
+  ORDER BY pt.sequence DESC LIMIT 1)`;
+
+// Whether the work of question `a` still waits for its person: to decide, or to
+// read its answer. Asked again since, the later question tells of it.
+const askState = sql`CASE
+  WHEN a.state = 'needed' THEN 'waiting'
+  WHEN a.state = 'dropped' OR a.chosen = 'decline' THEN 'stopped'
+  WHEN a.state = 'open' THEN CASE
+    WHEN EXISTS (SELECT 1 FROM mcp_account_asks b
+      WHERE b.server_id = a.server_id AND b.agent_id = a.agent_id
+        AND b.requester_user_id = a.requester_user_id
+        AND b.slack_team_id = a.slack_team_id
+        AND b.slack_channel_id = a.slack_channel_id
+        AND b.slack_thread_ts = a.slack_thread_ts
+        AND b.state <> 'dropped' AND b.opened_at > a.opened_at) THEN 'done'
+    WHEN a.expires_at <= clock_timestamp() THEN 'stopped'
+    ELSE 'waiting' END
+  WHEN a.carried_out_at IS NULL THEN 'waiting'
+  ELSE coalesce(${ownWork}, 'stopped') END`;
+
+/**
+ * The mark of the line about reply `o`'s person and their own accounts, ending
+ * in `:alone` when it stands in place of the reply's words; null for a turn
+ * that needed none, and once the work was answered under words that stay.
+ */
+const askMark = sql`(
+  SELECT CASE
+    WHEN bool_or(w.state = 'waiting') THEN ${`${WAITS}ask`}::text
+    WHEN bool_or(w.state = 'done') THEN CASE WHEN bool_and(w.alone) THEN 'foot:ask:done' END
+    WHEN bool_or(w.state = 'stopped') THEN 'foot:ask:stopped' END
+    || CASE WHEN bool_and(w.alone) THEN ':alone' ELSE '' END
+  FROM (SELECT ${askState} AS state, NOT a.answered_rest AS alone
+    FROM mcp_account_asks a
+    WHERE a.session_id = o.session_id AND a.turn_sequence = o.sources_turn
+      AND ${firstOfTurn}) w)`;
+
 /** The mark a reply `o` should show: its wait, or `foot:none`. */
 const footMark = (
   db: Database,
-) => sql`CASE WHEN ${passed} THEN 'foot:none' ELSE coalesce(
+) => sql`CASE WHEN ${askMark} IS NOT NULL THEN ${askMark}
+  WHEN ${passed} THEN 'foot:none' ELSE coalesce(
   CASE WHEN ${sessionNeedsInput(db)} THEN (
     SELECT ${WAITS}::text || w.who || '@' || w.ts
     FROM (SELECT (${answererOf(db, link, session)}) AS who, ${questionTs(db, session)} AS ts) w
@@ -53,42 +129,6 @@ const footMark = (
    FROM (SELECT ${outsideWaitMark(link, session)} AS mark) m
    WHERE m.mark LIKE '%:pr_review%'),
   'foot:none') END`;
-
-// Reply `o` is the first its turn gave: the one its person was asked beside.
-const firstOfTurn = sql`(o.kind = 'reply' AND NOT EXISTS (
-  SELECT 1 FROM slack_outbox n
-  WHERE n.session_link_id = o.session_link_id AND n.kind = 'reply'
-    AND n.sources_turn = o.sources_turn AND n.seq < o.seq))`;
-
-/**
- * Whom reply `id`'s turn left a question for about their own accounts, and
- * whether they declined every one. A question answered as the same one was
- * before, which offers that one answer alone, was put to nobody.
- */
-async function askedBeside(
-  db: Database,
-  id: string,
-): Promise<SurfacePostFoot["asked"]> {
-  const [row] = rowsOf<{
-    slackUserId: string;
-    declined: boolean;
-    servers: string[];
-  }>(
-    await db.execute(sql`
-      SELECT a.requester_slack_user_id AS "slackUserId",
-        bool_and(a.chosen IS NOT DISTINCT FROM 'decline') AS declined,
-        array_agg(s.name ORDER BY s.name) AS servers
-      FROM slack_outbox o
-      JOIN mcp_account_asks a ON a.session_id = o.session_id
-        AND a.turn_sequence = o.sources_turn
-        AND (a.state = 'open' OR (a.state = 'chosen'
-          AND NOT (cardinality(a.offered) = 1 AND a.chosen <> 'decline')))
-      JOIN workspace_mcp_servers s ON s.id = a.server_id
-      WHERE o.id = ${id}::uuid AND ${firstOfTurn}
-      GROUP BY a.requester_slack_user_id`),
-  );
-  return row ?? null;
-}
 
 /** Owes a redraw to the reply question `askId` was put beside. */
 export async function askedFootDue(tx: Database, askId: string): Promise<void> {
@@ -125,6 +165,7 @@ export async function postFootOf(
     installation_id: string;
     channel_id: string;
     mark: string;
+    asked_user_id: string | null;
     progress_ts: string | null;
     unread_files: number;
   }>(
@@ -132,6 +173,9 @@ export async function postFootOf(
       SELECT o.session_link_id, o.workspace_id, i.team_id, o.installation_id,
         o.channel_id,
         CASE WHEN o.kind = 'reply' THEN ${footMark(db)} ELSE 'foot:none' END AS mark,
+        (SELECT a.requester_slack_user_id FROM mcp_account_asks a
+         WHERE a.session_id = o.session_id
+           AND a.turn_sequence = o.sources_turn LIMIT 1) AS asked_user_id,
         (SELECT p.slack_ts FROM slack_outbox p
          WHERE p.installation_id = o.installation_id
            AND p.progress_key = 'progress:' || o.session_link_id
@@ -144,24 +188,36 @@ export async function postFootOf(
           OR (o.kind = 'input_notice' AND o.dedupe_key LIKE 'prompt:%'))`),
   );
   if (row === undefined) return null;
-  const asked = await askedBeside(db, id);
-  if (asked !== null) {
-    // This line stays, whoever the work waits for since.
+  const [, state, alone] =
+    /^foot:(wait:ask|ask:stopped|ask:done)(:alone)?$/.exec(row.mark) ?? [];
+  const [, who, slackUserId, askedTs] =
+    /^foot:wait:(question|review)(?::([^@]*))?(?:@(.+))?$/.exec(row.mark) ?? [];
+  // A post answered before it went out goes all the same, to be taken away.
+  const waits = state === "ask:done" ? `${WAITS}ask:alone` : row.mark;
+  if (waits.startsWith(WAITS)) {
+    await db.execute(sql`
+      UPDATE slack_outbox SET settle_rendered = ${waits}
+      WHERE id = ${id}::uuid AND settle_rendered IS NULL`);
+  }
+  if (state !== undefined && row.asked_user_id !== null) {
+    // In place of whomever else the work waits for.
     return {
-      rendered: asked.declined ? "foot:ask:stopped" : "foot:ask:asked",
+      rendered: row.mark as SurfacePostFoot["rendered"],
       waits: null,
-      asked,
+      asked: {
+        slackUserId: row.asked_user_id,
+        state:
+          state === "wait:ask"
+            ? "waiting"
+            : state === "ask:done"
+              ? "done"
+              : "stopped",
+        alone: alone !== undefined,
+      },
       questionTs: null,
       progressTs: row.progress_ts,
       unreadFiles: row.unread_files,
     };
-  }
-  const [, who, slackUserId, askedTs] =
-    /^foot:wait:(question|review)(?::([^@]*))?(?:@(.+))?$/.exec(row.mark) ?? [];
-  if (who !== undefined) {
-    await db.execute(sql`
-      UPDATE slack_outbox SET settle_rendered = ${row.mark}
-      WHERE id = ${id}::uuid AND settle_rendered IS NULL`);
   }
   const nameable =
     slackUserId !== undefined &&

@@ -24,7 +24,6 @@ const SWITCHES = {
   public_web_read: "publicWebRead.title",
   new_agent_packages: "newAgentPackages.label",
   web_fetch_preflight: "workspace.webFetchLabel",
-  personal_mcp_review_all: "workspace.personalReviewLabel",
   channel_search: "workspace.channelSearchLabel",
   audit_slack_text_hidden: "settingsTransfer.name.audit_slack_text_hidden",
 } as const satisfies Record<string, MessageKey>;

@@ -1,7 +1,6 @@
-import {
-  type AuthorizationSubject,
-  parseSessionId,
-  type SlackNoticeMessage,
+import type {
+  AuthorizationSubject,
+  SlackNoticeMessage,
 } from "@werft-ai/contracts";
 import { SessionServiceError } from "../access-control/index.ts";
 import {
@@ -14,7 +13,6 @@ import type {
   AccountAskChosen,
   AccountAskPassStore,
 } from "./ports/account-ask-pass-store.ts";
-import type { ThreadPersonalSessionStore } from "./ports/thread-personal-session-store.ts";
 
 /** How long a choice that cannot be done yet is tried again. */
 const GIVE_UP_AFTER_MS = 60 * 60_000;
@@ -22,7 +20,6 @@ const GIVE_UP_AFTER_MS = 60 * 60_000;
 export type OwnAccountWorkDeps = {
   store: Pick<AccountAskPassStore, "chosen" | "done">;
   sessions: Pick<SessionService, "createSession" | "appendMessage">;
-  threadSessions: Pick<ThreadPersonalSessionStore, "stricten">;
   /** The person's own post as Slack has it now; null once it is gone. */
   readPost(ask: AccountAskChosen): Promise<string | null>;
   /** The person judged as a mention of theirs in that channel is, now. */
@@ -94,13 +91,7 @@ export function createOwnAccountWork(deps: OwnAccountWorkDeps) {
       });
       return "opened";
     }
-    const { sessionId, postMode } = ask.attached;
-    // Only ever stricter: what they chose for one server holds for the
-    // thread's one session.
-    if (ask.choice === "review" && postMode === "allow") {
-      await deps.threadSessions.stricten(parseSessionId(sessionId));
-    }
-    await deps.sessions.appendMessage(caller, sessionId, {
+    await deps.sessions.appendMessage(caller, ask.attached.sessionId, {
       idempotencyKey,
       body: { message: text, mode: "enqueue" },
       origin,

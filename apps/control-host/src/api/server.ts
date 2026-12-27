@@ -347,7 +347,6 @@ import {
   packagesMinReleaseAgeDaysOf,
 } from "./packages-config.ts";
 import { PasswordChecks } from "./password-checks.ts";
-import { registerWorkspaceRoutesOn } from "./personal-mcp-review-wiring.ts";
 import { createApiPool, createProbePool, sizeApiPool } from "./pool.ts";
 import { createProviderAdmin } from "./provider-admin.ts";
 import { createProviderLogin } from "./provider-login.ts";
@@ -467,6 +466,7 @@ import { startTelemetryIngest } from "./tracing-startup.ts";
 import { refuseUnseenAgents } from "./unseen-agents.ts";
 import { wireUsage, wireUsageRoutes } from "./usage-wiring.ts";
 import { workerReportRoutes } from "./worker-report-routes.ts";
+import { registerWorkspaceRoutesOn } from "./workspace-routes-wiring.ts";
 
 // The sessions API is storage-backed, so a process without a database would
 // advertise routes it cannot serve; refuse to start instead.

@@ -2,11 +2,8 @@ import type {
   StoredSourceSet,
   SurfaceConversationScope,
   SurfaceOwnerPrompt,
-  ThreadPostHold,
-  ThreadPostMode,
 } from "@werft-ai/platform";
 import { and, asc, eq, ne, type SQL, sql } from "drizzle-orm";
-import { createPostgresPersonalMcpReviewSetting } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
   linkedAccounts,
@@ -20,12 +17,12 @@ import {
   actionableNow,
   attemptsJoined,
   fromSessions,
+  ownAccountServersOf,
   pendingRequestsJoined,
   sessionsJoined,
   surfacePromptOf,
   turnsJoined,
 } from "../sessions/index.ts";
-import { channelGuestsNow } from "./session-slack-place.ts";
 
 const joinedSessions = sessionsJoined();
 const joinedTurns = turnsJoined();
@@ -119,7 +116,8 @@ export async function unpromptedOwnerRequests(
       installationId: p.installationId,
       channelId: p.channelId,
       threadTs: p.threadTs,
-      postMode: p.postMode,
+      ownerId: joinedSessions.ownerId,
+      since: p.createdAt,
       // Its one reader's own language, whatever the thread's lines are in.
       locale: users.locale,
       conversationScope: conversationScopeOf(
@@ -171,7 +169,8 @@ export async function unpromptedOwnerRequests(
     .limit(limit);
   const prompts: SurfaceOwnerPrompt[] = [];
   // One at a time, as unpromptedRequests reads them.
-  for (const { requestId, payload, expiresAt, postMode, ...row } of asked) {
+  for (const asking of asked) {
+    const { requestId, payload, expiresAt, ownerId, since, ...row } = asking;
     const prompt = await surfacePromptOf(db, {
       sessionId: row.sessionId,
       requestId,
@@ -179,27 +178,12 @@ export async function unpromptedOwnerRequests(
       expiresAt,
     });
     if (prompt === null) continue;
-    const hold = await threadPostHoldNow(db, { ...row, postMode });
-    prompts.push({ ...row, prompt, hold });
+    const accountServers = await ownAccountServersOf(db, {
+      id: row.sessionId,
+      ownerId,
+      since,
+    });
+    prompts.push({ ...row, prompt, accountServers });
   }
   return prompts;
-}
-
-/** Why a post of the attached session waits for its person now. */
-async function threadPostHoldNow(
-  db: Database,
-  to: {
-    workspaceId: string;
-    installationId: string;
-    channelId: string;
-    postMode: ThreadPostMode;
-  },
-): Promise<ThreadPostHold> {
-  const guests = await channelGuestsNow(db, to);
-  if (guests === "present") return "guest";
-  const setting = createPostgresPersonalMcpReviewSetting(db);
-  if (await setting.reviewAll(to.workspaceId)) return "admin";
-  return to.postMode === "review" || guests === "unknown"
-    ? "chosen"
-    : "sensitive";
 }

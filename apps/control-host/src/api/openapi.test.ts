@@ -610,7 +610,6 @@ describe("OpenAPI document", () => {
         "/v1/workspaces/{id}/web-fetch-preflight",
         "/v1/workspaces/{id}/web-search",
         "/v1/workspaces/{id}/public-web-read",
-        "/v1/workspaces/{id}/personal-mcp-review",
         "/v1/workspaces/{id}/slack/app-approvals",
         "/v1/workspaces/{id}/slack/apps",
         "/v1/workspaces/{id}/github-app",

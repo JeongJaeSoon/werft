@@ -6,7 +6,6 @@ import {
 import {
   agentNameOf,
   createPostgresAccountAskPassStore,
-  createPostgresThreadPersonalSessionStore,
   type Database,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -55,7 +54,6 @@ export function wireOwnAccountWork(deps: {
   return createOwnAccountWork({
     store: createPostgresAccountAskPassStore(db),
     sessions: deps.sessions,
-    threadSessions: createPostgresThreadPersonalSessionStore(db),
     logger: deps.logger,
     async readPost(ask) {
       const botToken = await token(ask);

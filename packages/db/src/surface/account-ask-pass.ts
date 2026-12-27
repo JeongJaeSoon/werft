@@ -3,17 +3,14 @@ import type {
   SlackMessageRef,
   UserLocale,
 } from "@werft-ai/contracts";
-import {
-  type AccountAskChosen,
-  type AccountAskDue,
-  type AccountAskPassStore,
-  type StoredSourceSet,
-  type SurfaceConversationScope,
-  THREAD_POST_MODES,
-  type ThreadPostMode,
+import type {
+  AccountAskChosen,
+  AccountAskDue,
+  AccountAskPassStore,
+  StoredSourceSet,
+  SurfaceConversationScope,
 } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
-import { createPostgresPersonalMcpReviewSetting } from "../access-control/index.ts";
 import { lockedThreadHiding, threadHidden } from "../conversations/index.ts";
 import {
   accountAskCarriedOut,
@@ -36,7 +33,7 @@ import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { linkDetached } from "./detached-threads.ts";
 import { askedFootDue } from "./post-foot.ts";
-import { channelGuestsNow, sessionSlackPlace } from "./session-slack-place.ts";
+import { sessionSlackPlace } from "./session-slack-place.ts";
 import { unpostedAttachedTurns } from "./silent-attached-turns.ts";
 import { conversationScopeOf } from "./slack-owner-prompts.ts";
 
@@ -172,10 +169,6 @@ export function createPostgresAccountAskPassStore(
         );
       return {
         place: await sessionSlackPlace(db, due),
-        guests: await channelGuestsNow(db, due),
-        reviewAll: await createPostgresPersonalMcpReviewSetting(db).reviewAll(
-          due.workspaceId,
-        ),
         askable:
           turn?.asks === true &&
           server !== undefined &&
@@ -209,7 +202,6 @@ export function createPostgresAccountAskPassStore(
       const [row] = rowsOf<
         Omit<AccountAskChosen, "attached"> & {
           attachedSessionId: string | null;
-          postMode: string | null;
         }
       >(
         await db.execute(sql`
@@ -218,7 +210,7 @@ export function createPostgresAccountAskPassStore(
               WHERE ag.id = a.agent_id) AS "releaseId",
             t.slack_message AS message, ${askHidden} AS hidden,
             (extract(epoch FROM clock_timestamp() - a.chosen_at) * 1000)::float8 AS "waitedMs",
-            p.session_id AS "attachedSessionId", p.post_mode AS "postMode"
+            p.session_id AS "attachedSessionId"
           ${fromAsks}
           LEFT JOIN thread_personal_sessions p ON p.installation_id = i.id
             AND p.channel_id = a.slack_channel_id
@@ -228,14 +220,12 @@ export function createPostgresAccountAskPassStore(
             AND a.carried_out_at IS NULL`),
       );
       if (row === undefined) return null;
-      const { attachedSessionId, postMode, ...ask } = row;
+      const { attachedSessionId, ...ask } = row;
       return {
         ...ask,
         message: ask.message as SlackMessageRef,
         attached:
-          attachedSessionId === null
-            ? null
-            : { sessionId: attachedSessionId, postMode: modeOf(postMode) },
+          attachedSessionId === null ? null : { sessionId: attachedSessionId },
       };
     },
 
@@ -248,9 +238,6 @@ export function createPostgresAccountAskPassStore(
       }),
   };
 }
-
-const modeOf = (stored: string | null): ThreadPostMode =>
-  THREAD_POST_MODES.find((mode) => mode === stored) ?? "review";
 
 /**
  * Attaches the new session to the thread of the question `askId` allowed,
@@ -270,10 +257,9 @@ export async function attachAskedSession(
     channelId: string;
     threadTs: string;
     requesterUserId: string;
-    choice: McpAskChoice;
   }>(
     await tx.execute(sql`
-      SELECT ${place}, a.chosen AS choice ${fromAsks}
+      SELECT ${place} ${fromAsks}
       WHERE a.id = ${input.askId}::uuid AND a.state = 'chosen'
         AND a.chosen <> 'decline' AND a.carried_out_at IS NULL
       FOR UPDATE OF a`),
@@ -295,7 +281,8 @@ export async function attachAskedSession(
       channelId: ask.channelId,
       threadTs: ask.threadTs,
       requesterUserId: ask.requesterUserId,
-      postMode: ask.choice === "allow" ? "allow" : "review",
+      // Whatever an earlier release's card offered.
+      postMode: "review",
     })
     .onConflictDoNothing()
     .returning({ sessionId: threadPersonalSessions.sessionId });

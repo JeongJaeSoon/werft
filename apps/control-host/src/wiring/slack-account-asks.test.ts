@@ -26,7 +26,6 @@ async function read(message: Record<string, string>) {
           waitedMs: 0,
           message,
           attachedSessionId: null,
-          postMode: null,
         },
       ],
     }),

@@ -467,67 +467,9 @@ describe("워크스페이스 설정", () => {
     ]);
   });
 
-  test("관리자가 개인 계정 MCP 결과 검토를 켜면 서버에 저장하고 다시 읽은 값으로 켜짐이다", async () => {
-    const REVIEW = `/v1/workspaces/${WORKSPACE_ID}/personal-mcp-review`;
-    let enabled = false;
-    const withReview = () => {
-      const body = adminMe();
-      return {
-        ...body,
-        workspace: body.workspace && {
-          ...body.workspace,
-          settings: {
-            ...body.workspace.settings,
-            personal_mcp_review_all: enabled,
-          },
-        },
-      };
-    };
-    const { api } = renderAt(MCP_SERVERS, {
-      "GET /v1/auth/me": () => json(200, withReview()),
-      [`POST ${REVIEW}`]: async (request: Request) => {
-        enabled = (
-          (await request.json()) as { personal_mcp_review_all: boolean }
-        ).personal_mcp_review_all;
-        return json(200, {
-          personal_mcp_review_all: enabled,
-          receipt_id: "019a0000-0000-7000-8000-00000000f002",
-        });
-      },
-    });
-    const region = await screen.findByRole("region", {
-      name: "개인 계정 MCP 결과 검토",
-    });
-    const toggle = within(region).getByRole("switch", {
-      name: "개인 계정으로 얻은 결과는 모두 검토 뒤 올리기",
-    });
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-    expect(
-      document.getElementById(toggle.getAttribute("aria-describedby") ?? "")
-        ?.textContent,
-    ).toBe(
-      "켜면 채널에서 자기 계정으로 연결한 MCP 서버를 쓴 결과는 그 사람이 검토한 뒤에만 스레드에 올라가고, 물음 카드에 [허락]이 없습니다. DM과 나만 보기 세션은 바뀌지 않습니다. 어드민이 바꿀 수 있습니다.",
-    );
-    const user = await setupUser();
-    await user.click(toggle);
-    await screen.findByText(
-      "이제 개인 계정으로 얻은 결과는 모두 본인이 검토한 뒤 올라갑니다.",
-    );
-    expect(
-      api.calls.filter((c) => c.path === REVIEW).map((c) => c.body),
-    ).toEqual([{ personal_mcp_review_all: true }]);
-    await waitFor(() =>
-      expect(toggle.getAttribute("aria-checked")).toBe("true"),
-    );
-  });
-
-  test("구성원이 MCP 서버 주소를 열면 권한이 없다고 하고 개인 계정 MCP 결과 검토는 없다", async () => {
+  test("구성원이 MCP 서버 주소를 열면 권한이 없다고 한다", async () => {
     renderAt(MCP_SERVERS, { "GET /v1/auth/me": () => json(200, memberMe()) });
     await screen.findByText("이 화면을 볼 권한이 없습니다");
-    expect(
-      screen.queryByRole("region", { name: "개인 계정 MCP 결과 검토" }) ===
-        null,
-    ).toBe(true);
   });
 
   test("키보드로 스위치에 가서 Space로 켜고 Enter로 끈다", async () => {

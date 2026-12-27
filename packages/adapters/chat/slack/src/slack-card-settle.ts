@@ -12,7 +12,7 @@ import type {
 } from "@werft-ai/platform";
 import { messageOf, SURFACE_CARD_SETTLE_WINDOW_MS } from "@werft-ai/platform";
 import { publicChannelsOf } from "./channel-read-audience.ts";
-import { slackReplyAgain } from "./outbox-delivery.ts";
+import { slackReplyAgain, slackReplyInstead } from "./outbox-delivery.ts";
 import { slackAiLabelSuffix, withSlackAiLabel } from "./slack-ai-label.ts";
 import {
   type SlackIntroductionItem,
@@ -84,6 +84,8 @@ type DrawnCard = {
   foot?: string | undefined;
   /** The text and blocks have their line already. */
   whole?: true;
+  /** The post is taken away, not drawn again. */
+  gone?: true;
 };
 
 /**
@@ -292,8 +294,11 @@ async function drawReply(
   if (now === null) return null;
   return {
     rendered: now.rendered,
-    ...slackReplyAgain(claim, now.foot, claim.aiLabel),
+    ...(now.instead === undefined
+      ? slackReplyAgain(claim, now.foot, claim.aiLabel)
+      : slackReplyInstead(now.instead, claim.body.locale)),
     whole: true,
+    ...(now.gone ? { gone: true } : {}),
   };
 }
 
@@ -318,7 +323,7 @@ export type SlackCardSettlePass = {
 export async function settleSlackCards(deps: {
   store: SurfaceCardSettleStore;
   slack: Required<Pick<SlackBotApi, "updateMessage">> &
-    Pick<SlackBotApi, "channelPlace">;
+    Pick<SlackBotApi, "channelPlace" | "removeMessage">;
   botToken: (workspaceId: string, slackAppId: string) => Promise<string | null>;
   /**
    * The token kept of a deleted agent's app, which edits its routine drafts'
@@ -516,10 +521,11 @@ export async function settleSlackCards(deps: {
           : claim.body.wait_id === undefined
             ? claim.aiLabel
             : undefined;
-        const edit = (blocks: unknown[]) =>
-          deps.slack.updateMessage(botToken, {
-            channelId: claim.channelId,
-            ts: claim.messageTs,
+        const at = { channelId: claim.channelId, ts: claim.messageTs };
+        const edit = async (blocks: unknown[]) => {
+          if (drawn.gone) return deps.slack.removeMessage?.(botToken, at);
+          return deps.slack.updateMessage(botToken, {
+            ...at,
             ...(drawn.whole
               ? { text: drawn.text, blocks }
               : {
@@ -527,6 +533,7 @@ export async function settleSlackCards(deps: {
                   blocks: withSlackAiLabel(blocks, locale, label, line),
                 }),
           });
+        };
         let failure: Error | null = null;
         try {
           await edit(drawn.blocks);

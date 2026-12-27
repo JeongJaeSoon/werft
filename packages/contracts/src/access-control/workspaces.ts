@@ -219,12 +219,6 @@ const workspaceSettingsFields = (
    */
   new_agent_packages: z.boolean().default(false),
   /**
-   * Whether every result a personal MCP connection produced in a channel
-   * waits for its owner's review before it is posted: [Allow] is no longer
-   * offered.
-   */
-  personal_mcp_review_all: z.boolean().default(false),
-  /**
    * How far back, and how many posts at a time, a conversation reads a
    * channel its agent is in. It may go on to earlier posts from there.
    */
@@ -434,13 +428,6 @@ export const renameWorkspaceRequestSchema = z
 /** `receipt_id` is null when the workspace already had the name. */
 export const renameWorkspaceResponseSchema = z
   .object({ name: workspaceNameSchema, receipt_id: receiptIdSchema.nullable() })
-  .strict();
-
-export const personalMcpReviewRequestSchema = z
-  .object({ personal_mcp_review_all: z.boolean() })
-  .strict();
-export const personalMcpReviewResponseSchema = z
-  .object({ personal_mcp_review_all: z.boolean(), receipt_id: receiptIdSchema })
   .strict();
 
 export const workspaceSchema = z
@@ -709,9 +696,6 @@ export type WebFetchPreflightRequest = z.infer<
 >;
 export type WebFetchPreflightResponse = z.infer<
   typeof webFetchPreflightResponseSchema
->;
-export type PersonalMcpReviewResponse = z.infer<
-  typeof personalMcpReviewResponseSchema
 >;
 export type RenameWorkspaceResponse = z.infer<
   typeof renameWorkspaceResponseSchema

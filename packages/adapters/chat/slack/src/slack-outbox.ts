@@ -27,6 +27,7 @@ import {
   messageOf,
   OUTSIDERS_PRESENT_CODE,
   OUTSIDERS_UNCONFIRMED_CODE,
+  POST_UNREVIEWED_CODE,
   SURFACE_OUTBOX_KIND_TABLE,
   SURFACE_ROW_ERROR_CODE,
   type SurfaceChannelLifecycle,
@@ -211,7 +212,10 @@ export async function drainSlackOutbox(deps: {
     SurfaceOutboxDue &
     SurfaceOutboxWriter &
     Pick<SurfaceOutboxCards, "cards">;
-  slack: Pick<SlackBotApi, "setStatus" | "updateMessage" | "channelPlace"> &
+  slack: Pick<
+    SlackBotApi,
+    "setStatus" | "updateMessage" | "removeMessage" | "channelPlace"
+  > &
     SlackBotSender &
     SlackDirectMessageApi;
   /** Null without a master key: rows wait, unsent. */
@@ -449,13 +453,17 @@ export async function drainSlackOutbox(deps: {
     }
     return untold(input, LOOK_AROUND_SHARING_UNCONFIRMED_CODE);
   };
-  // What a look-around says of other channels, and a post no person approved,
-  // goes only where, as of this try, nobody is a guest or of another
-  // organization; null lets it go.
+  // What a look-around says of other channels goes only where, as of this try,
+  // nobody is a guest or of another organization; null lets it go. A post of a
+  // person's own session that they never approved, which an earlier release
+  // queued, goes nowhere.
   const outsidersHeld = async (
     input: RowDeliveryInput,
   ): Promise<DeliveryOutcome | null> => {
     if (!input.row.body.members_only) return null;
+    if (input.row.kind === "thread_post") {
+      return { kind: "failed", code: POST_UNREVIEWED_CODE };
+    }
     const outsiders = (await deps.outsidersIn?.(input.row)) ?? "unknown";
     if (outsiders === "absent") return null;
     return outsiders === "present"
@@ -956,12 +964,16 @@ export async function drainSlackOutbox(deps: {
       }
     }
     const cards = deps.outbox.cards;
-    const { updateMessage, channelPlace } = deps.slack;
+    const { updateMessage, removeMessage, channelPlace } = deps.slack;
     if (cards === undefined || updateMessage === undefined) return;
     try {
       const settled = await settleSlackCards({
         store: cards,
-        slack: { updateMessage, ...(channelPlace && { channelPlace }) },
+        slack: {
+          updateMessage,
+          ...(removeMessage && { removeMessage }),
+          ...(channelPlace && { channelPlace }),
+        },
         botToken: botTokenOf,
         ...(deps.cardToken === undefined ? {} : { cardToken: deps.cardToken }),
         logger: deps.logger,

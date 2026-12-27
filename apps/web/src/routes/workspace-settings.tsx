@@ -1,9 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ApiError, unwrap } from "@werft-ai/client";
-import type {
-  PersonalMcpReviewResponse,
-  WebFetchPreflightResponse,
-} from "@werft-ai/contracts";
+import type { WebFetchPreflightResponse } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
   Code,
@@ -225,96 +222,6 @@ export function WebFetchPreflight({
           aria-disabled={save.isPending || undefined}
           disabled={reason !== undefined || me?.workspace === undefined}
           onCheckedChange={(next) => save.mutate(next)}
-        />
-      }
-    />
-  );
-}
-
-/**
- * Whether every result a personal MCP connection produced in a channel waits
- * for its owner's review, on the MCP servers' page. Off by default; flipped as
- * the WebFetch switch is.
- */
-export function PersonalMcpReview({
-  onOutcome,
-}: {
-  readonly onOutcome: OnOutcome;
-}) {
-  const { t } = useI18n();
-  const { client } = useWerft();
-  const queryClient = useQueryClient();
-  const me = useMe();
-  const role = useRole();
-  const workspaceId = me?.workspace?.id ?? "";
-  const enabled = me?.workspace?.settings.personal_mcp_review_all ?? false;
-  const hintId = useId();
-  const reasonId = useId();
-  const reason = useHasPermission("workspace.manage")
-    ? undefined
-    : permissionReason(t, "workspace.manage", role);
-
-  const save = useMutation<PersonalMcpReviewResponse, ApiError, boolean>({
-    mutationFn: (value) =>
-      unwrap(
-        client.POST("/v1/workspaces/{id}/personal-mcp-review", {
-          params: { path: { id: workspaceId } },
-          body: { personal_mcp_review_all: value },
-        }),
-      ),
-    onMutate: () => onOutcome(null),
-    onSuccess: async ({ personal_mcp_review_all }) => {
-      onOutcome({
-        kind: "notice",
-        text: t(
-          personal_mcp_review_all
-            ? "workspace.personalReviewSavedOn"
-            : "workspace.personalReviewSavedOff",
-        ),
-      });
-      await queryClient.invalidateQueries({ queryKey: queryKeys.me });
-    },
-    onError: (error) =>
-      onOutcome({
-        kind: "error",
-        text: refusalText(t, error, "workspace.manage", role),
-      }),
-  });
-
-  return (
-    <SettingsSection
-      title={t("workspace.personalReview")}
-      description={t("workspace.personalReviewHint")}
-      descriptionId={hintId}
-      rows={
-        <SettingRow
-          title={t("workspace.personalReviewLabel")}
-          meta={
-            reason === undefined ? null : (
-              <Text as="div" variant="meta" id={reasonId}>
-                {reason}
-              </Text>
-            )
-          }
-          status={
-            <Text
-              as="div"
-              variant="meta"
-              aria-hidden="true"
-              className="min-w-6 text-right"
-            >
-              {t(enabled ? "workspace.switchOn" : "workspace.switchOff")}
-            </Text>
-          }
-          control={
-            <Switch
-              checked={enabled}
-              aria-describedby={reason === undefined ? hintId : reasonId}
-              aria-disabled={save.isPending || undefined}
-              disabled={reason !== undefined || me?.workspace === undefined}
-              onCheckedChange={(next) => save.mutate(next)}
-            />
-          }
         />
       }
     />

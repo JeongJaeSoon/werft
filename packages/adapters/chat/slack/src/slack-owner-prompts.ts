@@ -52,7 +52,10 @@ export function enqueueSlackOwnerPrompts(deps: {
       slackThreadPostCard(prompt, {
         locale,
         threadTs: due.threadTs,
-        hold: due.hold,
+        used: {
+          slackUserId: due.requesterSlackUserId,
+          servers: due.accountServers,
+        },
         ...linkUrl,
         guard,
       }) ??

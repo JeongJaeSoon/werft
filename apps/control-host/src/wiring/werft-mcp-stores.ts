@@ -44,15 +44,13 @@ export function werftMcpStores(
   config: Pick<ReturnType<typeof createInstallationConfigSource>, "get">,
   github: Pick<GitHubConversationReadGate, "conversationRead"> &
     Parameters<typeof waitReaderOf>[1],
-  access: Pick<WerftMcpPartDeps, "authorization"> & {
-    channelGuests: WerftMcpPartDeps["channels"]["guests"];
-  },
+  access: Pick<WerftMcpPartDeps, "authorization">,
   sharing: WerftMcpPartDeps["channels"]["sharing"],
 ): WerftMcpPartDeps {
   const { db, logger } = reads;
   return {
     authorization: access.authorization,
-    channels: { sharing, guests: access.channelGuests },
+    channels: { sharing },
     ...wireWerftMcpStores(db),
     waitReader: waitReaderOf(db, github),
     waitEndTextOf: waitEndTextIn(waitAskerTimeZoneOf({ ...reads, slack })),

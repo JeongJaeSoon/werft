@@ -622,28 +622,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/workspaces/{id}/personal-mcp-review": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Hold every personal MCP connection result for its owner's review (admin)
-         * @description Off by default. While on, a result a person's own MCP connection produced in a channel is never posted to the thread before that person reviews it: [Allow] is no longer offered, and an [Allow] chosen before it is read as review. DMs and sessions only that person can see post nowhere shared and are not affected. Writes a `set_personal_mcp_review_all` receipt naming who changed it. The current value is `workspace.settings.personal_mcp_review_all` in GET /v1/auth/me. Admins, signed in; API keys are refused, and the caller is refused before the body is read.
-         *
-         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
-         */
-        post: operations["setPersonalMcpReview"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/workspaces/{id}/slack/config-token": {
         parameters: {
             query?: never;
@@ -10863,9 +10841,6 @@ export interface components {
         WorkspaceEmergencyStopRequest: {
             reason: string;
         };
-        PersonalMcpReviewRequest: {
-            personal_mcp_review_all: boolean;
-        };
         RenameWorkspaceRequest: {
             name: string;
             /** @description The name as last read. Nothing changes when it is another by now. */
@@ -14353,8 +14328,6 @@ export interface components {
                     public_web_read: boolean;
                     /** @default false */
                     new_agent_packages: boolean;
-                    /** @default false */
-                    personal_mcp_review_all: boolean;
                     /** @default 7 */
                     channel_history_days: number;
                     /** @default 50 */
@@ -15485,8 +15458,6 @@ export interface components {
                     public_web_read: boolean;
                     /** @default false */
                     new_agent_packages: boolean;
-                    /** @default false */
-                    personal_mcp_review_all: boolean;
                     /** @default 7 */
                     channel_history_days: number;
                     /** @default 50 */
@@ -16170,11 +16141,6 @@ export interface components {
             /** Format: uuid */
             workspace_id: string;
             receipt_id: string | null;
-        };
-        PersonalMcpReviewResponse: {
-            personal_mcp_review_all: boolean;
-            /** Format: uuid */
-            receipt_id: string;
         };
         RenameWorkspaceResponse: {
             name: string;
@@ -18332,8 +18298,6 @@ export interface components {
                     public_web_read: boolean;
                     /** @default false */
                     new_agent_packages: boolean;
-                    /** @default false */
-                    personal_mcp_review_all: boolean;
                     /** @default 7 */
                     channel_history_days: number;
                     /** @default 50 */
@@ -27888,7 +27852,6 @@ export interface operations {
                      *           "slack_guest_enabled": false,
                      *           "web_fetch_preflight": false,
                      *           "audit_slack_text_hidden": false,
-                     *           "personal_mcp_review_all": false,
                      *           "channel_history_days": 7,
                      *           "channel_history_posts": 50,
                      *           "channel_search": true,
@@ -31053,155 +31016,6 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["ReenableWorkspaceResponse"];
-                };
-            };
-            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
-            400: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "BAD_REQUEST";
-                        };
-                    };
-                };
-            };
-            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
-            401: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "UNAUTHORIZED";
-                        };
-                    };
-                };
-            };
-            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
-            403: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "FORBIDDEN";
-                        };
-                    };
-                };
-            };
-            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
-            404: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "NOT_FOUND";
-                        };
-                    };
-                };
-            };
-            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
-            408: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "REQUEST_TIMEOUT";
-                        };
-                    };
-                };
-            };
-            /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
-            413: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "PAYLOAD_TOO_LARGE";
-                        };
-                    };
-                };
-            };
-            500: components["responses"]["InternalError"];
-            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
-            503: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    "Retry-After": components["headers"]["RetryAfter"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "BACKEND_UNAVAILABLE";
-                        };
-                    };
-                };
-            };
-        };
-    };
-    setPersonalMcpReview: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Required with a cookie session: the literal `werft-web`. */
-                "X-Requested-With"?: "werft-web";
-            };
-            path: {
-                /** @description The workspace's id. */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "personal_mcp_review_all": true
-                 *     }
-                 */
-                "application/json": components["schemas"]["PersonalMcpReviewRequest"];
-            };
-        };
-        responses: {
-            /** @description Saved; the setting as it is now and the change's receipt. */
-            200: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "personal_mcp_review_all": true,
-                     *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["PersonalMcpReviewResponse"];
                 };
             };
             /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
@@ -41745,7 +41559,6 @@ export interface operations {
                      *           "slack_guest_enabled": false,
                      *           "web_fetch_preflight": false,
                      *           "audit_slack_text_hidden": false,
-                     *           "personal_mcp_review_all": false,
                      *           "channel_history_days": 7,
                      *           "channel_history_posts": 50,
                      *           "channel_search": true,

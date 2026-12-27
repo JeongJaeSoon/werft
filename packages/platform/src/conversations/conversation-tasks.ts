@@ -590,7 +590,7 @@ const wokenTaskMessage = (draft: ConversationTaskDraft) =>
  * channels. The reading is left out when it would take the message past a
  * session message's size, so the task still opens.
  */
-function withReading(
+export function withReading(
   requestText: string,
   draft: ConversationTaskDraft,
   found: AnswerChannelsRead | null,

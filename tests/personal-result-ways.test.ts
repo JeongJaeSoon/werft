@@ -86,7 +86,7 @@ const OUTBOX_WAYS: Record<SurfaceOutboxKind, string> = {
 
 const TOOL_WAYS: Record<string, string> = {
   post_to_thread:
-    "its person is shown the text first, or allowed posts; judged at every call",
+    "its person is shown the very text first and posts it, at every call",
   update_progress:
     "the session's own progress, whose line has no link to go by",
   report_repository_commands:

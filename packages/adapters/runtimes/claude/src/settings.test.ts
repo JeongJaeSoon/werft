@@ -60,23 +60,22 @@ describe("settings files", () => {
     }
   });
 
-  // The one check between a personal session's result and a thread others read
-  // when its person chose to post without looking first, and on what the
-  // session writes to GitHub.
-  test("[보안] both sets hold a personal result that looks sensitive, in a thread and on GitHub, and say where the post tool posts", () => {
+  // The one check on what a personal session writes to GitHub. What it posts
+  // to a thread its person reads first, so no rule judges it.
+  test("[보안] both sets hold a personal result that looks sensitive on GitHub, judge none for a thread, and say where the post tool posts", () => {
     for (const rules of [PLATFORM_AUTO_MODE, TRUSTED_PLATFORM_AUTO_MODE]) {
       const held = rules.soft_deny.filter((entry) =>
         entry.startsWith("Werft Personal Results:"),
       );
       expect(held).toHaveLength(1);
       for (const place of [
-        "a Slack thread",
         "`git push`",
         "commit messages",
         "a pull request, a comment or a review",
       ]) {
         expect(held[0]).toContain(place);
       }
+      expect(rules.soft_deny.join("\n")).not.toContain("post_to_thread");
       // An allow is read as an exception to a soft_deny, so each that lets
       // text out to GitHub leaves this rule's content to it.
       const writing = rules.allow.filter((entry) =>

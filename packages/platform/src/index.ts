@@ -574,7 +574,6 @@ export {
   type WorkspaceMcpRemoteDeps,
   WorkspaceMcpRemoteError,
 } from "./extensions/mcp/remote.ts";
-export * from "./extensions/mcp/post-mode.ts";
 export {
   mcpServerNeed,
   workspaceMcpServerShapeProblem,

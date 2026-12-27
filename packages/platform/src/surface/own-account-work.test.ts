@@ -84,12 +84,6 @@ async function carry(
         return {} as never;
       },
     } as OwnAccountWorkDeps["sessions"],
-    threadSessions: {
-      stricten: async () => {
-        did.push("stricten");
-        return true;
-      },
-    },
     readPost: async () => post,
     judge: async () =>
       judged === undefined
@@ -137,7 +131,7 @@ describe("doing what a person chose of their own account", () => {
   test("goes on in the session they have in the thread, with no second one", async () => {
     const sessionId = crypto.randomUUID();
     const { did, opens, ask } = await carry({
-      attached: { sessionId, postMode: "allow" },
+      attached: { sessionId },
     });
     expect(did).toEqual(["appended", "done"]);
     expect(opens).toMatchObject([
@@ -147,17 +141,6 @@ describe("doing what a person chose of their own account", () => {
         body: { message: POST, mode: "enqueue" },
       },
     ]);
-  });
-
-  test("the way their session posts only gets stricter", async () => {
-    const at = (postMode: "allow" | "review") => ({
-      sessionId: crypto.randomUUID(),
-      postMode,
-    });
-    const stricter = await carry({ choice: "review", attached: at("allow") });
-    expect(stricter.did).toEqual(["stricten", "appended", "done"]);
-    const looser = await carry({ choice: "allow", attached: at("review") });
-    expect(looser.did).toEqual(["appended", "done"]);
   });
 
   test("declined opens nothing", async () => {
@@ -186,7 +169,7 @@ describe("doing what a person chose of their own account", () => {
       "an admin hid the thread of the session they have there",
       {
         hidden: true,
-        attached: { sessionId: crypto.randomUUID(), postMode: "allow" },
+        attached: { sessionId: crypto.randomUUID() },
       },
       ["tell:writeInNewThread", "done"],
     ],
