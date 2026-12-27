@@ -11,6 +11,7 @@ import {
   createPostgresMonitoringStore,
   type Database,
   type MonitoringStore,
+  wordsOpenIn,
 } from "@werft-ai/db";
 import { createEnforcedPool, JOB_POOL_TIMEOUTS } from "@werft-ai/db/pool";
 import {
@@ -189,6 +190,8 @@ export function connectMonitoring(deps: {
     sharedFamilies: () =>
       readPlatformFamilies(figures, deps.installationConfig),
     ownFamilies: deps.ownFamilies,
+    // The server's own data holds no words.
+    wordsOpenIn: async () => new Set(),
   });
   // The environment's collector is the server's alone.
   const engines = engine
@@ -202,6 +205,7 @@ export function connectMonitoring(deps: {
       // An engine hands its figures in.
       sharedFamilies: async () => [],
       ownFamilies: () => [],
+      wordsOpenIn: (places) => wordsOpenIn(db, places),
     });
   void carryOverEnvironmentCollector({
     environment,

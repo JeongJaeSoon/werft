@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { fake } from "@94soon/secret-filter/fake";
 import type { MonitoringSignal } from "@werft-ai/contracts";
 import type { IngestSpan, OtlpLog, OtlpMetric } from "@werft-ai/observability";
 import { installedDescriptors } from "@werft-ai/runtime-codecs";
+import type { EngineTelemetry } from "@werft-ai/runtime-core";
 import {
   attemptOf,
   authenticatorOf,
@@ -18,6 +20,7 @@ import {
 import { recordingLogger } from "../testing/listener-refusal.ts";
 import { ForwardQueue } from "./forward-queue.ts";
 import { createIngestHandler } from "./listener.ts";
+import type { EngineRecord } from "./ports.ts";
 
 // What the pinned engine sends, one record of each signal, with what may not
 // leave put where it puts it.
@@ -29,9 +32,40 @@ const TRACE = "8ebf94dca67f1fccb6eda58d9194a42b";
 const SPAN = "f24f28a7ea814a77";
 const AT = "1700000000000000000";
 
-const telemetry = installedDescriptors.find((one) => one.telemetry)?.telemetry;
-if (!telemetry) throw new Error("no installed engine writes monitoring data");
-const CONTENT = telemetry.contentAttributes;
+const [telemetry] = installedDescriptors.flatMap(
+  (one) => one.telemetry ?? [],
+) as [EngineTelemetry];
+const KNOWN = Object.keys(telemetry.attributes);
+/** What the pinned engine sends only once it is told to send words. */
+const CONTENT = [
+  "bash_command",
+  "classifier_category",
+  "content",
+  "diff",
+  "file_path",
+  "full_command",
+  "hook_definitions",
+  "hook_matcher",
+  "new_context",
+  "output",
+  "prompt",
+  "prompt_text",
+  "response",
+  "response.model_output",
+  "server_name",
+  "skill_name",
+  "subagent_type",
+  "system_prompt_preview",
+  "system_reminders",
+  "tool_input",
+  "tool_parameters",
+  "user_prompt",
+  "user_system_prompt",
+  "vcs.ref.head.name",
+  "vcs.ref.head.revision",
+  "workflow.name",
+  "workspace.host_paths",
+];
 
 const attributes = (given: Record<string, string | number>) =>
   Object.entries(given).map(([key, value]) => ({
@@ -50,14 +84,27 @@ const WHOSE = {
   "user.email": EMAIL,
   "organization.id": FORGED,
 };
-/** `body` with words where the engine puts the names of things. */
-const misnamed = (body: unknown): unknown =>
-  JSON.parse(
-    JSON.stringify(body).replace(
-      /claude_code\.[a-z_.]+|tool\.output|"tokens"/g,
-      (name) => (name.startsWith('"') ? JSON.stringify(SAID) : SAID),
-    ),
-  );
+/**
+ * `body` with `value` everywhere a sender can put a text: as the name of each
+ * thing, under each known name, as a name itself, inside a list and in what
+ * is said of a failure.
+ */
+const filledWith = (value: string, body: unknown): unknown =>
+  JSON.parse(JSON.stringify(body), (key, held) => {
+    if (key === "attributes")
+      return [
+        ...attributes(Object.fromEntries(KNOWN.map((name) => [name, value]))),
+        { key: value, value: { intValue: "1" } },
+        {
+          key: "listed",
+          value: { arrayValue: { values: [{ stringValue: value }] } },
+        },
+      ];
+    // None of it goes, and a large one is refused.
+    if (key === "resource") return {};
+    if (["name", "unit", "severityText", "message"].includes(key)) return value;
+    return key === "body" ? { stringValue: value } : held;
+  });
 const words = (value: string) =>
   attributes(Object.fromEntries(CONTENT.map((key) => [key, value])));
 
@@ -79,7 +126,12 @@ const said = (value: string) => ({
           startTimeUnixNano: AT,
           endTimeUnixNano: AT,
           attributes: [
-            ...attributes({ ...WHOSE, tool_name: "Bash", error: SAID }),
+            ...attributes({
+              ...WHOSE,
+              tool_name: "Bash",
+              error: SAID,
+              tool_use_id: "toolu_1",
+            }),
             ...words(value),
           ],
           events: [
@@ -112,7 +164,13 @@ const said = (value: string) => ({
           traceId: TRACE,
           spanId: SPAN,
           attributes: [
-            ...attributes({ ...WHOSE, prompt_length: 30, unheard_of: SAID }),
+            ...attributes({
+              ...WHOSE,
+              prompt_length: 30,
+              model: "claude-sonnet-5-20260929",
+              tool_use_id: "toolu_1",
+              unheard_of: SAID,
+            }),
             ...words(value),
           ],
         },
@@ -154,12 +212,16 @@ function setup(
   const state = {
     signals: options.signals ?? (["logs", "metrics", "traces"] as const),
     content: options.content ?? false,
+    modelsRead: true,
   };
   const got = {
     spans: [] as IngestSpan[],
     logs: [] as OtlpLog[],
     metrics: [] as OtlpMetric[],
   };
+  // The pipeline's to choose; both are looked at here.
+  const asSent = <T>({ bare, worded }: EngineRecord<T>): T =>
+    state.content ? worded() : bare;
   const server = new RecordingSink();
   const drops = new CountingDrops();
   const table = new TurnTable();
@@ -177,12 +239,15 @@ function setup(
     spansWanted: () => true,
     engine: {
       resource: { "service.name": "claude-code" },
-      contentAttributes: new Set(CONTENT),
+      known: telemetry,
+      models: async () => {
+        if (!state.modelsRead) throw new Error("the database is away");
+        return new Set(["claude-sonnet-5"]);
+      },
       wanted: (signal) => [...state.signals].includes(signal),
-      includesContent: () => state.content,
-      spans: (spans) => void got.spans.push(...spans),
-      log: (log) => void got.logs.push(log),
-      metric: (metric) => void got.metrics.push(metric),
+      spans: (spans) => void got.spans.push(...spans.map(asSent)),
+      log: (log) => void got.logs.push(asSent(log)),
+      metric: (metric) => void got.metrics.push(asSent(metric)),
     },
     ownProcesses: {
       serviceOf: async (token) => (token === "slack" ? "werft-slack" : null),
@@ -303,42 +368,69 @@ describe("whose it is", () => {
 });
 
 describe("the words of a conversation, code and tools", () => {
-  test("[보안] never go while they are switched off, whatever the engine sent", async () => {
+  test("[보안] without them only names and values known beforehand go, wherever a sender puts others", async () => {
     for (const value of [SAID, ONE_WORD]) {
       const at = setup();
       expect(await at.sendAll(value)).toEqual([200, 200, 200]);
-      const sent = JSON.stringify(at.got);
-      expect([value, sent.includes(value)]).toEqual([value, false]);
-      expect(sent).not.toContain(SAID);
       // What describes the work goes on.
-      expect(at.got.spans[0]).toMatchObject({
-        name: "claude_code.tool",
-        attributes: { tool_name: "Bash" },
-        events: [{ name: "tool.output", attributes: {} }],
-        status: { code: 2 },
-      });
-      expect(at.got.logs[0]).toMatchObject({
-        body: "claude_code.user_prompt",
-        attributes: { prompt_length: 30 },
-      });
-      expect(at.got.metrics[0]).toMatchObject({
-        name: "claude_code.token.usage",
-        kind: "sum",
-        temporality: "delta",
-        points: [{ value: 12, attributes: { type: "input" } }],
+      expect(at.got).toMatchObject({
+        spans: [
+          {
+            name: "claude_code.tool",
+            attributes: { tool_name: "Bash" },
+            events: [{ name: "tool.output", attributes: {} }],
+            status: { code: 2 },
+          },
+        ],
+        logs: [
+          {
+            body: "claude_code.user_prompt",
+            attributes: {
+              prompt_length: 30,
+              model: "claude-sonnet-5-20260929",
+            },
+          },
+        ],
+        metrics: [
+          {
+            name: "claude_code.token.usage",
+            unit: "tokens",
+            kind: "sum",
+            temporality: "delta",
+            points: [{ value: 12, attributes: { type: "input" } }],
+          },
+        ],
       });
       for (const signal of ["logs", "metrics", "traces"] as const)
-        await at.send(signal, misnamed(said(value)[signal]));
+        await at.send(signal, filledWith(value, said(value)[signal]));
       expect(at.got).toMatchObject({
-        spans: [{}, { name: "engine.record" }],
-        logs: [{}, { body: "engine.record" }],
+        spans: [{}, { name: "engine.record", events: [{}] }],
+        logs: [{}, { body: "engine.record", severity: { text: "" } }],
         metrics: [{}, { name: "engine.record", unit: "" }],
       });
-      expect(JSON.stringify(at.got)).not.toContain(SAID);
+      const sent = JSON.stringify(at.got);
+      for (const words of [value, SAID])
+        expect([words, sent.includes(words)]).toEqual([words, false]);
     }
   });
 
-  test("go while they are switched on, but for an account's email and name", async () => {
+  test("while the registered models cannot be read the rest goes without a model's name", async () => {
+    const at = setup();
+    at.state.modelsRead = false;
+    expect(await at.sendAll()).toEqual([200, 200, 200]);
+    expect(at.got.logs[0]?.attributes).toMatchObject({ prompt_length: 30 });
+    expect(at.got.logs[0]?.attributes).not.toHaveProperty("model");
+  });
+
+  test("an id is made anew, alike wherever it stands", async () => {
+    const at = setup();
+    await at.sendAll();
+    const [span, log] = idsOf(at).map((given) => given?.tool_use_id);
+    expect(span).toMatch(/^[0-9a-f]{32}$/);
+    expect(log).toBe(span as string);
+  });
+
+  test("with them all goes but an account's email and name", async () => {
     const at = setup({ content: true });
     await at.sendAll();
     for (const given of idsOf(at))
@@ -349,15 +441,34 @@ describe("the words of a conversation, code and tools", () => {
     expect(JSON.stringify(at.got)).not.toContain(EMAIL);
   });
 
-  test("[보안] switching them off holds for an engine that runs on", async () => {
-    const at = setup({ content: true });
-    await at.sendAll();
-    at.got.logs.length = 0;
-    at.state.content = false;
-    await at.send("logs", said(SAID).logs);
-    expect(at.got.logs).toHaveLength(1);
-    expect(JSON.stringify(at.got.logs)).not.toContain(SAID);
-  });
+  test.each([
+    "anthropic-api-key",
+    "github-pat",
+    "json-web-token",
+    "private-key",
+    "slack-bot-token",
+  ])(
+    "[보안] with them a value shaped like a secret is masked, wherever it stands: %s",
+    async (rule) => {
+      // One seed: some others make a token whose parts are too short to be real.
+      const { value } = fake(rule, 1);
+      const at = setup({ content: true });
+      for (const signal of ["logs", "metrics", "traces"] as const)
+        expect(
+          await at.send(
+            signal,
+            filledWith(`${SAID} ${value}`, said(SAID)[signal]),
+          ),
+        ).toBe(200);
+      const escaped = JSON.stringify(value).slice(1, -1);
+      for (const [signal, sent] of Object.entries(at.got)) {
+        const text = JSON.stringify(sent);
+        // The words around it stay. Told, not shown: a failure prints no value.
+        expect([signal, text.includes(SAID)]).toEqual([signal, true]);
+        expect([signal, text.includes(escaped)]).toEqual([signal, false]);
+      }
+    },
+  );
 });
 
 test("only the signals that are chosen go, and none to the server's own connection", async () => {
@@ -386,10 +497,21 @@ test("only the signals that are chosen go, and none to the server's own connecti
   expect([at.server.sent, at.lines]).toEqual([[], []]);
 });
 
-test("a metric of a kind no engine counts by is counted as dropped, and a body that is none is 400", async () => {
+test("a metric of a kind no engine counts by is counted as dropped, and a body that is none, or nested past reading, is 400", async () => {
   const at = setup();
   await at.send("metrics", said(SAID).metrics);
   expect(at.drops.counts).toEqual({ unread_metric: 1 });
   for (const signal of ["logs", "metrics", "traces"] as const)
     expect(await at.send(signal, [])).toBe(400);
+  const deep = 200_000;
+  const nested = `{"arrayValue":${"[".repeat(deep)}${"]".repeat(deep)}}`;
+  for (const signal of ["logs", "metrics", "traces"] as const) {
+    const body = JSON.stringify(filledWith("x", said("x")[signal])).replace(
+      '{"intValue":"1"}',
+      nested,
+    );
+    const { body: stream } = new Response(body);
+    const answer = await setup().send(signal, stream);
+    expect([signal, answer]).toEqual([signal, 400]);
+  }
 });

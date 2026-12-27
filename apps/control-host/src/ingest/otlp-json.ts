@@ -78,7 +78,11 @@ function anyValue(value: unknown): IngestAttributeValue | undefined {
   }
   if (typeof v.doubleValue === "number") return v.doubleValue;
   if (v.arrayValue !== undefined || v.kvlistValue !== undefined) {
-    return JSON.stringify(v.arrayValue ?? v.kvlistValue);
+    try {
+      return JSON.stringify(v.arrayValue ?? v.kvlistValue);
+    } catch {
+      throw new OtlpDecodeError("An attribute value is nested too deep");
+    }
   }
   return undefined;
 }

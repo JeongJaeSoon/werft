@@ -124,11 +124,14 @@ export function conversationTurnLane(deps: {
       // Not the turn: one engine serves the turns of its conversation, and
       // what it sends at once may be of two.
       engine: {
-        "werft.workspace_id": hold.workspaceId,
-        "werft.agent_id": hold.agentId,
-        "werft.conversation_id": hold.conversationId,
-        "session.id": hold.conversationId,
-        "gen_ai.conversation.id": hold.conversationId,
+        ids: {
+          "werft.workspace_id": hold.workspaceId,
+          "werft.agent_id": hold.agentId,
+          "werft.conversation_id": hold.conversationId,
+          "session.id": hold.conversationId,
+          "gen_ai.conversation.id": hold.conversationId,
+        },
+        place: { kind: "conversation", id: hold.conversationId },
       },
       fenced: false,
       ownProcess: false,

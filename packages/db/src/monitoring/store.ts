@@ -16,6 +16,7 @@ import {
   monitoringConnections,
   monitoringMetricTurns,
   monitoringSignalStates,
+  providerConnections,
 } from "../schema.ts";
 import {
   deleteSecretInTx,
@@ -534,4 +535,17 @@ export function createPostgresMonitoringStore(
       return kept.length > 0;
     },
   };
+}
+
+/**
+ * Every model a connection was ever given, switched off or not: the names a
+ * record of a model call may be known by.
+ */
+export async function registeredModels(
+  db: Database,
+): Promise<ReadonlySet<string>> {
+  const rows = await db
+    .select({ models: providerConnections.models })
+    .from(providerConnections);
+  return new Set(rows.flatMap(({ models }) => models));
 }

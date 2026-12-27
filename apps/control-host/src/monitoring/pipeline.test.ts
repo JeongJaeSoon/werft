@@ -1,4 +1,4 @@
-import { afterEach, expect, jest, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 import { EventEmitter } from "node:events";
 import type { MonitoringSignal } from "@werft-ai/contracts";
 import type { OpenMonitoringRecord } from "@werft-ai/db";
@@ -8,12 +8,23 @@ import {
   traceQueries,
 } from "@werft-ai/observability";
 import { createOtelTracer } from "@werft-ai/observability/otel";
+import { installedDescriptors } from "@werft-ai/runtime-codecs";
+import { engineTo } from "../api/tracing-startup.ts";
+import { engineRecords } from "../ingest/engine-records.ts";
+import {
+  decodeLogsRequest,
+  decodeMetricsRequest,
+  decodeTraceRequest,
+} from "../ingest/otlp-json.ts";
 import type { Family } from "../metrics/families.ts";
 import { recordingLogger } from "../testing/listener-refusal.ts";
 import { fakeReceivers, PRIVATE_ADDRESS } from "../testing/monitoring.ts";
 import type { EnvironmentCollector } from "./delivery.ts";
 import { environmentCollector } from "./environment.ts";
-import { createMonitoringPipeline } from "./pipeline.ts";
+import {
+  createMonitoringPipeline,
+  type MonitoringPipeline,
+} from "./pipeline.ts";
 
 const ENDPOINT = "http://collector.corp:4318";
 
@@ -51,6 +62,10 @@ function process(
   const { logger: local, records: said } = recordingLogger();
   const state = {
     connection,
+    /** The places whose words may leave; null while that cannot be read. */
+    open: [] as string[] | null,
+    /** What happens while that is being read. */
+    meanwhile: async () => {},
     outcomes: [] as { signal: string; reason: string | null }[],
     families: [] as Family[],
   };
@@ -93,6 +108,14 @@ function process(
         environment,
         sharedFamilies: async () => [],
         ownFamilies: () => state.families,
+        wordsOpenIn: async (places) => {
+          await state.meanwhile();
+          const { open } = state;
+          if (open === null) throw new Error("the database is away");
+          return new Set(
+            places.map(({ id }) => id).filter((id) => open.includes(id)),
+          );
+        },
       }),
   };
 }
@@ -210,6 +233,233 @@ test("the environment's collector is sent each workspace's spans apart, under it
       endpoint === ENDPOINT ? ["w1", "w2", "install"] : [undefined],
     );
   }
+});
+
+const WORDS = "refund the order of Kim";
+const ATTRIBUTES = [
+  { key: "prompt", value: { stringValue: WORDS } },
+  { key: "duration_ms", value: { intValue: "12" } },
+];
+const NANOS = "1700000000000000000";
+
+/** What an engine wrote in session `id`, one record of each signal. */
+function handIn(pipeline: MonitoringPipeline, id: string) {
+  const telemetry = installedDescriptors.find(
+    (one) => one.telemetry,
+  )?.telemetry;
+  if (!telemetry) throw new Error("no installed engine writes any");
+  const sink = engineTo({ pipeline, telemetry, models: async () => new Set() });
+  const rewritten = engineRecords(sink, new Set(), {
+    ids: { "werft.session_id": id },
+    place: { kind: "session", id },
+  });
+  const under = (level: string, items: object) =>
+    JSON.stringify({ [`resource${level}`]: [{ [`scope${level}`]: [items] }] });
+  sink.spans(
+    decodeTraceRequest(
+      under("Spans", {
+        spans: [
+          {
+            traceId: "8ebf94dca67f1fccb6eda58d9194a42b",
+            spanId: "f24f28a7ea814a77",
+            name: "claude_code.tool",
+            startTimeUnixNano: NANOS,
+            endTimeUnixNano: NANOS,
+            attributes: ATTRIBUTES,
+          },
+        ],
+      }),
+    ).map(rewritten.span),
+  );
+  for (const log of decodeLogsRequest(
+    under("Logs", {
+      logRecords: [
+        {
+          timeUnixNano: NANOS,
+          body: { stringValue: "claude_code.user_prompt" },
+          attributes: ATTRIBUTES,
+        },
+      ],
+    }),
+  ))
+    sink.log(rewritten.log(log));
+  for (const metric of decodeMetricsRequest(
+    under("Metrics", {
+      metrics: [
+        {
+          name: "claude_code.token.usage",
+          sum: {
+            aggregationTemporality: 1,
+            isMonotonic: true,
+            dataPoints: [
+              {
+                attributes: ATTRIBUTES,
+                startTimeUnixNano: NANOS,
+                timeUnixNano: NANOS,
+                asInt: "3",
+              },
+            ],
+          },
+        },
+      ],
+    }),
+  ).metrics)
+    sink.metric(rewritten.metric(metric));
+}
+
+describe("an engine's words", () => {
+  const SIGNALS: MonitoringSignal[] = ["logs", "metrics", "traces"];
+  const wanting = (given: Partial<OpenMonitoringRecord> = {}) =>
+    connectionOf(SIGNALS, { includeContent: true, ...given });
+  const elsewhere = {
+    destination: "custom",
+    endpoint: `${ENDPOINT}/second`,
+  } as const;
+  /** Each request, where it went and whether the words were in it. */
+  const sentBy = ({ net }: ReturnType<typeof process>) =>
+    net.received
+      .map(({ url, body }) => {
+        const text = textOf(body);
+        // The figures go whatever becomes of the words.
+        expect([url, text.includes("duration_ms")]).toEqual([url, true]);
+        return `${url.slice(ENDPOINT.length)} ${text.includes(WORDS)}`;
+      })
+      .sort();
+  const all = (words: boolean, at = "") =>
+    SIGNALS.map((signal) => `${at}/v1/${signal} ${words}`);
+
+  type Scene = Partial<{
+    /** As they are handed in, unless they come before it is read. */
+    connection: OpenMonitoringRecord;
+    unread: boolean;
+    /** What is changed while they wait. */
+    change: (state: ReturnType<typeof process>["state"]) => void;
+  }>;
+  const scenes: [string, Scene, string[]][] = [
+    ["go to the connection that asks for them", {}, all(true)],
+    [
+      "stay while it does not",
+      { connection: connectionOf(SIGNALS) },
+      all(false),
+    ],
+    ["stay where they came before it was read", { unread: true }, all(false)],
+    [
+      "stay once it asks no more",
+      {
+        change: (state) => {
+          state.connection = connectionOf(SIGNALS, { revision: 2 });
+        },
+      },
+      all(false),
+    ],
+    [
+      "do not go to another that asks for them too",
+      {
+        change: (state) => {
+          state.connection = wanting({ revision: 2, target: elsewhere });
+        },
+      },
+      all(false, "/second"),
+    ],
+    [
+      "stay once their place is closed",
+      {
+        change: (state) => {
+          state.open = [];
+        },
+      },
+      all(false),
+    ],
+    [
+      "stay while their place cannot be read",
+      {
+        change: (state) => {
+          state.open = null;
+        },
+      },
+      all(false),
+    ],
+  ];
+  test.each(scenes)("[보안] %s", async (_, scene, expected) => {
+    const at = process(scene.connection ?? wanting());
+    at.state.open = ["s1"];
+    if (!scene.unread) await at.start();
+    handIn(at.pipeline, "s1");
+    if (scene.unread) await at.start();
+    scene.change?.(at.state);
+    await at.pipeline.refresh();
+    await at.pipeline.close();
+    expect(sentBy(at)).toEqual(expected);
+  });
+
+  test("[보안] of one place that is closed stay, and those of another go with them", async () => {
+    const at = process(wanting({ signals: connectionOf(["logs"]).signals }));
+    at.state.open = ["s2"];
+    await at.start();
+    for (const id of ["s1", "s2"]) handIn(at.pipeline, id);
+    await at.pipeline.close();
+    const [sent] = at.net.received.map(({ body }) => textOf(body));
+    expect(at.net.received).toHaveLength(1);
+    expect(sent?.split(WORDS)).toHaveLength(2);
+    expect(sent?.split("duration_ms")).toHaveLength(3);
+  });
+
+  test("[보안] stay where the connection stops asking while their place is read", async () => {
+    const at = process(wanting());
+    at.state.open = ["s1"];
+    await at.start();
+    handIn(at.pipeline, "s1");
+    at.state.meanwhile = async () => {
+      at.state.connection = connectionOf(SIGNALS, { revision: 2 });
+      await at.pipeline.refresh();
+    };
+    await at.pipeline.close();
+    expect(sentBy(at)).toEqual(all(false));
+  });
+
+  test("[보안] stay where they cannot be masked, or were handed in with nothing to send in their place", async () => {
+    const at = process(wanting({ signals: connectionOf(["logs"]).signals }));
+    at.state.open = ["s1"];
+    await at.start();
+    const line = (body: string) => ({
+      resource: {},
+      atMs: 1,
+      severity: { number: 9, text: "info" },
+      body,
+      attributes: { duration_ms: 1 },
+    });
+    at.pipeline.log({
+      place: { kind: "session", id: "s1" },
+      bare: line("claude_code.user_prompt"),
+      worded: () => {
+        throw new Error("no masking today");
+      },
+    });
+    at.pipeline.log(line(WORDS));
+    at.state.connection = connectionOf(["logs"], { revision: 2 });
+    await at.pipeline.refresh();
+    await at.pipeline.close();
+    expect(sentBy(at)).toEqual(["/v1/logs false"]);
+  });
+
+  test("[보안] a batch that is tried again is judged again", async () => {
+    jest.useFakeTimers();
+    try {
+      const at = process(wanting({ signals: connectionOf(["logs"]).signals }));
+      at.state.open = ["s1"];
+      at.net.answer = () => new Response(null, { status: 503 });
+      await at.start();
+      handIn(at.pipeline, "s1");
+      for (let second = 0; second < 15; second += 1) {
+        jest.advanceTimersByTime(1_000);
+        for (let turn = 0; turn < 50; turn += 1) await Promise.resolve();
+        if (at.net.received.length > 0) at.state.open = [];
+      }
+      expect(sentBy(at)).toEqual(["/v1/logs false", "/v1/logs true"]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
 
 const FROM_ENVIRONMENT = {

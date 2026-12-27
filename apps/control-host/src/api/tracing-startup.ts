@@ -3,6 +3,7 @@ import {
   createPostgresConversationTurnTelemetryStore,
   createPostgresTelemetryIngestStore,
   type Database,
+  registeredModels,
   telemetrySenderOf,
 } from "@werft-ai/db";
 import {
@@ -13,7 +14,6 @@ import {
 } from "@werft-ai/observability";
 import { readableSpanOf } from "@werft-ai/observability/otel";
 import type { ConversationRuntimeEnrollmentService } from "@werft-ai/platform";
-import type { EngineTelemetry } from "@werft-ai/runtime-core";
 import {
   LoggedDropCounter,
   postgresAttemptAuthenticator,
@@ -38,16 +38,27 @@ export const linesTo = (
 export const engineTo = ({
   pipeline,
   telemetry,
+  models,
 }: {
-  pipeline: MonitoringPipeline;
-  telemetry: Pick<EngineTelemetry, "contentAttributes">;
+  pipeline: Pick<
+    MonitoringPipeline,
+    "resource" | "wants" | "span" | "log" | "metric"
+  >;
+  telemetry: EngineSink["known"];
+  models: EngineSink["models"];
 }): EngineSink => ({
   resource: pipeline.resource,
-  contentAttributes: new Set(telemetry.contentAttributes),
+  known: telemetry,
+  models,
   wanted: pipeline.wants,
-  includesContent: () => pipeline.sends()?.includeContent ?? false,
-  spans: (spans) =>
-    pipeline.spanExporter.export(spans.map(readableSpanOf), () => {}),
+  spans: (spans) => {
+    for (const { place, bare, worded } of spans)
+      pipeline.span({
+        place,
+        bare: readableSpanOf(bare),
+        worded: () => readableSpanOf(worded()),
+      });
+  },
   log: pipeline.log,
   metric: pipeline.metric,
 });
@@ -67,7 +78,9 @@ export function startTelemetryIngest(
       MonitoringPipeline,
       "log" | "spanExporter" | "wants"
     >;
-    readonly engine?: Parameters<typeof engineTo>[0] | undefined;
+    readonly engine?:
+      | Omit<Parameters<typeof engineTo>[0], "models">
+      | undefined;
     /** Writes to stdout alone, so nothing said of a request here is sent on. */
     readonly logger: Pick<StructuredLogger, "info" | "warn" | "withContext">;
     readonly guard: AmbiguousPathGuard;
@@ -101,7 +114,9 @@ export function startTelemetryIngest(
     ),
     lines: linesTo(pipeline),
     spansWanted: () => pipeline.wants("traces"),
-    engine: deps.engine && engineTo(deps.engine),
+    engine:
+      deps.engine &&
+      engineTo({ ...deps.engine, models: () => registeredModels(db) }),
     drops: new LoggedDropCounter(logger),
     guard: deps.guard,
     logger,

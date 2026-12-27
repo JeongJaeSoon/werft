@@ -51,13 +51,30 @@ export interface EngineTelemetry {
   serviceName: string;
   /** The signals its maker calls a beta. */
   betaSignals: readonly MonitoringSignal[];
+  /** The names of its spans, span events, log records and metrics. */
+  records: readonly string[];
+  /** The units its metrics are counted in. */
+  units: readonly string[];
   /**
-   * The attributes that carry the words of a conversation, code or a tool.
-   * They are taken off, whatever the engine sent, unless an admin has them
-   * sent.
+   * What each attribute that says nothing of a conversation, code or a tool
+   * holds. Unless an admin has the rest sent, no other name goes, nor another
+   * value under one of these.
    */
-  contentAttributes: readonly string[];
+  attributes: Readonly<Record<string, KnownValue>>;
 }
+
+/**
+ * What an attribute's value is known to be before it is read: one of a list,
+ * a number, true or false, a time, an id the engine made up, or a model a
+ * connection has.
+ */
+export type KnownValue =
+  | readonly string[]
+  | "number"
+  | "flag"
+  | "time"
+  | "id"
+  | "model";
 
 /**
  * Plain data: the control plane reads it without importing an engine SDK.

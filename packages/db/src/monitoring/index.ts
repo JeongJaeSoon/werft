@@ -14,4 +14,5 @@ export {
   type MonitoringStore,
   type OpenMonitoringRecord,
   readMonitoringTargets,
+  registeredModels,
 } from "./store.ts";

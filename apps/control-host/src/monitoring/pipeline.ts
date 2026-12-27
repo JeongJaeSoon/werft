@@ -27,6 +27,7 @@ import {
   readableSpanOf,
   type SpanExporterLike,
 } from "@werft-ai/observability/otel";
+import type { EngineRecord, WordsPlace } from "../ingest/ports.ts";
 import type { Family } from "../metrics/families.ts";
 import {
   type Deliver,
@@ -58,6 +59,8 @@ export type MonitoringDeps = {
   sharedFamilies: () => Promise<Family[]>;
   /** What this process alone counts. */
   ownFamilies: () => Family[];
+  /** The ids of those places whose words may leave as they stand now. */
+  wordsOpenIn: (places: readonly WordsPlace[]) => Promise<ReadonlySet<string>>;
 };
 
 export type MonitoringPipeline = {
@@ -66,10 +69,12 @@ export type MonitoringPipeline = {
   readonly logSink: LogSink;
   /** Where the api's own spans, and those handed in by others, go. */
   readonly spanExporter: SpanExporterLike;
-  /** A line another process handed in. */
-  log(log: OtlpLog): void;
+  /** A line another process or an engine handed in. */
+  log(log: OtlpLog | EngineRecord<OtlpLog>): void;
+  /** A span an engine handed in. */
+  span(span: EngineRecord<ReadableSpan>): void;
   /** A figure an engine handed in, in the way of counting it was asked for. */
-  metric(metric: OtlpMetric): void;
+  metric(metric: EngineRecord<OtlpMetric>): void;
   /**
    * What an engine that starts now is to send, null while nothing goes
    * anywhere or the connection was not read yet.
@@ -83,7 +88,10 @@ export type MonitoringPipeline = {
   /** Whether a signal goes anywhere now. Unknown yet counts as yes. */
   wants(signal: MonitoringSignal): boolean;
   start(deps: MonitoringDeps): Promise<void>;
-  /** Reads the connection again: a change in the console holds at once. */
+  /**
+   * Reads the connection again, so that a change holds at once in the api
+   * process it was made in. Another reads it within `BEAT_MS`.
+   */
   refresh(): Promise<void>;
   /** One made-up record of each signal, sent now. */
   test(
@@ -136,6 +144,25 @@ function testBody(signal: MonitoringSignal, resource: OtlpResource): OtlpBody {
     }),
   ]);
 }
+
+/** What waits to be sent, and under which consent it holds words. */
+type Held<T> = {
+  record: T;
+  /**
+   * The revision of the connection that asked for words as they came. They go
+   * to that one alone while it still asks: another, though its address is the
+   * same, was not what they were given for. Null for a record without any.
+   */
+  wordsFor: number | null;
+  /** What goes in its place without the words; absent, nothing does. */
+  bare?: T;
+  place?: WordsPlace;
+};
+
+const isEngineRecord = <T>(
+  given: T | EngineRecord<T>,
+): given is EngineRecord<T> =>
+  typeof given === "object" && given !== null && "worded" in given;
 
 /** The points of one metric together, in the order they were handed in. */
 function byName(metrics: readonly OtlpMetric[]): OtlpMetric[] {
@@ -239,25 +266,83 @@ export function createMonitoringPipeline(options: {
     return delivery;
   };
 
-  const logs = createSendQueue<OtlpLog>({
-    sizeOf: roughBytes,
-    send: (batch) => deliverNow("logs", encodeLogs(batch)),
+  const wordsAskedFor = () =>
+    connection?.includeContent ? connection.revision : null;
+
+  const held = <T>(given: T | EngineRecord<T>): Held<T> => {
+    const wordsFor = wordsAskedFor();
+    if (!isEngineRecord(given)) return { record: given, wordsFor };
+    const { bare, place } = given;
+    if (wordsFor === null) return { record: bare, wordsFor };
+    try {
+      return { record: given.worded(), wordsFor, bare, place };
+    } catch {
+      // They could not be masked.
+      return { record: bare, wordsFor: null };
+    }
+  };
+
+  /**
+   * Sends a batch, each try anew: with the words of those records alone that
+   * may still go, by the connection and by who sees the place they are of.
+   */
+  const deliverHeld = async <T>(
+    signal: MonitoringSignal,
+    batch: readonly Held<T>[],
+    encode: (records: T[]) => OtlpBody,
+    workspaceId?: string,
+  ): Promise<Delivery> => {
+    const places = new Map<string, WordsPlace>();
+    for (const { place, wordsFor } of batch)
+      if (place && wordsFor !== null && wordsFor === wordsAskedFor())
+        places.set(place.id, place);
+    // Not known to be open is closed.
+    const open =
+      places.size === 0
+        ? new Set<string>()
+        : ((await deps
+            ?.wordsOpenIn([...places.values()])
+            .catch(() => undefined)) ?? new Set<string>());
+    // From here to the sending nothing waits: this is what the words go by.
+    const asked = wordsAskedFor();
+    const records = batch.flatMap(({ record, wordsFor, bare, place }) => {
+      if (
+        wordsFor === null ||
+        (wordsFor === asked && (place === undefined || open.has(place.id)))
+      )
+        return [record];
+      return bare === undefined ? [] : [bare];
+    });
+    if (records.length === 0) return { ok: true };
+    return deliverNow(signal, encode(records), connection, workspaceId);
+  };
+
+  const heldBytes =
+    <T>(sizeOf: (record: T) => number) =>
+    ({ record, bare }: Held<T>) =>
+      sizeOf(record) + (bare === undefined ? 0 : sizeOf(bare));
+
+  const logs = createSendQueue<Held<OtlpLog>>({
+    sizeOf: heldBytes(roughBytes),
+    send: (batch) => deliverHeld("logs", batch, encodeLogs),
   });
 
-  const spans = createSendQueue<ReadableSpan>({
-    sizeOf: ({ name, attributes, events, links, status }) =>
-      256 + roughBytes([name, attributes, status, events, links]),
+  const spans = createSendQueue<Held<ReadableSpan>>({
+    sizeOf: heldBytes(
+      ({ name, attributes, events, links, status }) =>
+        256 + roughBytes([name, attributes, status, events, links]),
+    ),
     async send(batch) {
       if (
         !deps ||
         !connection ||
         !keepsTenantsApart(connection, deps.environment)
       )
-        return deliverNow("traces", encodeSpans(batch));
+        return deliverHeld("traces", batch, encodeSpans);
       // The environment's collector may keep workspaces apart by a header.
-      const groups = new Map<string | undefined, ReadableSpan[]>();
+      const groups = new Map<string | undefined, Held<ReadableSpan>[]>();
       for (const span of batch) {
-        const given = span.attributes[WORKSPACE_ATTRIBUTE];
+        const given = span.record.attributes[WORKSPACE_ATTRIBUTE];
         const workspaceId = typeof given === "string" ? given : undefined;
         const group = groups.get(workspaceId);
         if (group === undefined) groups.set(workspaceId, [span]);
@@ -266,10 +351,10 @@ export function createMonitoringPipeline(options: {
       let failure: Delivery | undefined;
       let took = false;
       for (const [workspaceId, group] of groups) {
-        const delivery = await deliverNow(
+        const delivery = await deliverHeld(
           "traces",
-          encodeSpans(group),
-          connection,
+          group,
+          encodeSpans,
           workspaceId,
         );
         if (delivery.ok) took = true;
@@ -283,10 +368,12 @@ export function createMonitoringPipeline(options: {
   });
   // One metric with every engine's points: a receiver may keep one of two
   // under one name.
-  const metrics = createSendQueue<OtlpMetric>({
-    sizeOf: roughBytes,
+  const metrics = createSendQueue<Held<OtlpMetric>>({
+    sizeOf: heldBytes(roughBytes),
     send: (batch) =>
-      deliverNow("metrics", encodeMetrics(resource, byName(batch))),
+      deliverHeld("metrics", batch, (records) =>
+        encodeMetrics(resource, byName(records)),
+      ),
   });
   const queues = { logs, metrics, traces: spans };
 
@@ -374,8 +461,8 @@ export function createMonitoringPipeline(options: {
   };
   let timer: ReturnType<typeof setInterval> | undefined;
 
-  const pushLog = (log: OtlpLog) => {
-    if (wants("logs")) logs.push(log);
+  const pushLog: MonitoringPipeline["log"] = (log) => {
+    if (wants("logs")) logs.push(held(log));
   };
 
   return {
@@ -384,14 +471,17 @@ export function createMonitoringPipeline(options: {
     log: pushLog,
     spanExporter: {
       export(ended, done) {
-        if (wants("traces")) for (const span of ended) spans.push(span);
+        if (wants("traces")) for (const span of ended) spans.push(held(span));
         done({ code: 0 });
       },
       forceFlush: async () => {},
       shutdown: async () => {},
     },
+    span(span) {
+      if (wants("traces")) spans.push(held(span));
+    },
     metric(metric) {
-      if (wants("metrics")) metrics.push(metric);
+      if (wants("metrics")) metrics.push(held(metric));
     },
     sends: () =>
       connection && !closed

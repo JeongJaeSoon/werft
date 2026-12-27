@@ -130,6 +130,7 @@ const sending = (environment: EnvironmentCollector | null) => ({
   environment,
   sharedFamilies: async () => [],
   ownFamilies: () => [],
+  wordsOpenIn: async () => new Set<string>(),
 });
 
 afterEach(async () => {

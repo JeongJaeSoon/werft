@@ -427,10 +427,13 @@ export function createIngestHandler(
     );
     if (taken instanceof Response) return taken;
     const { grant, body } = taken;
+    // None can be told from words while they cannot be read.
+    const models: ReadonlySet<string> =
+      (await engine?.models().catch(() => null)) ?? new Set();
     // Asked again after the body: an admin's change holds at once.
     if (!engine?.wanted(signal) || grant.engine === null)
       return new Response(null, { status: 204 });
-    const rewritten = engineRecords(engine, grant.engine);
+    const rewritten = engineRecords(engine, models, grant.engine);
     if (signal === "traces")
       engine.spans(decodeTraceRequest(body).map(rewritten.span));
     else if (signal === "logs")
