@@ -359,6 +359,7 @@ describe("the relay's packages route", () => {
     const named: string[] = [];
     const told = new CredentialRelay(
       `http://127.0.0.1:${pypi.port}`,
+      undefined,
       async (name) => void named.push(name),
     );
     try {
