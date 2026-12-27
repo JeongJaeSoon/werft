@@ -1104,12 +1104,18 @@ test("the wait for new package versions names what it applies to and what it doe
     executionLimitsEn,
     executionLimitsJa,
   ]) {
-    for (const held of ["npm", "PyPI", "RubyGems", "Go"]) {
+    for (const held of [
+      "npm",
+      "PyPI",
+      "RubyGems",
+      "Go",
+      "crates.io",
+      "Maven Central",
+    ]) {
       expect(words["limits.packageAge.hint"]).toContain(held);
+      expect(words["limits.packageAge.detail"]).not.toContain(held);
     }
-    for (const free of ["crates.io", "Maven", "GitHub"]) {
-      expect(words["limits.packageAge.detail"]).toContain(free);
-    }
+    expect(words["limits.packageAge.detail"]).toContain("GitHub");
   }
 });
 

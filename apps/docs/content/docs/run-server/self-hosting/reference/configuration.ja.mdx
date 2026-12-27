@@ -40,6 +40,7 @@ API と scheduler は同一のパーサーで下の値を検証し、欠落や�
 | `GITHUB_PACKAGES_API_URL` | `https://api.github.com` | `http(s)` URL | GitHub Packages token スコープ確認先（`GET /user`） |
 | `GITHUB_PACKAGES_NPM_URL` | `https://npm.pkg.github.com` | `http(s)` URL | `github-npm` route の upstream |
 | `GITHUB_PACKAGES_RUBYGEMS_URL` | `https://rubygems.pkg.github.com` | `http(s)` URL | `github-rubygems` route の upstream |
+| `PACKAGE_ADVISORIES_URL` | Werft リポジトリの `package-security-data` ブランチにあるファイル | `https` URL | 悪意があると知られているパッケージの一覧を取得するアドレス。そのファイルをそのまま置く社内のアドレスに変えるときに使う。空なら既定値で、オフにする値はない（[悪意があると知られているバージョン](/run-server/self-hosting/explanation/isolation#malicious-packages)） |
 
 - **Heartbeat とストリーム**: worker は lease 期限の `10` 秒前に返却し `2` 秒ごとに heartbeat を送ります（`403` で即時終了、`404` は期限まで再試行）。`SSE_MAX_STREAMS`・`SSE_MAX_STREAMS_PER_OWNER` は無視され、ユーザーあたり有効ストリームは `8` 本固定です。
 - **ログインロック**: 全 API replica が PostgreSQL で HMAC 化されたメール・IP 回数を共有します。ロック時はワークスペースごとに `lock_login` receipt を残し、プライベート・loopback の peer アドレスではネットワーク枠を飛ばします（`CLIENT_IP_HEADER` は末尾要素のみ信頼）。
@@ -91,7 +92,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | トレース: 1分間の最大受信量（worker ごと、`TRACE_INGEST_MAX_BYTES_PER_MIN`） | `33554432`（`32` MiB） | `1`–`1073741824` bytes | ウィンドウ終了まで `429` + `Retry-After` |
 | Web の投稿が Slack に届くのを待つ時間（`SLACK_ROLE_INPUT_HOLD_SEC`） | `3600`（`1` 時間） | `1`–`86400` 秒 | 超過時に保留行を `failed(input_unplaced)` で終了 |
 | 作業中の返信の行き先を決める時間（`SLACK_ROLE_TASK_REPLY_WAIT_SEC`） | `30` | `0`–`3600` 秒 | 超過時に作業セッションへ直接転送 |
-| 新しいパッケージ版を待つ期間（`PACKAGES_MIN_RELEASE_AGE_DAYS`） | `7` | `0`–`3650` 日 | npm、PyPI、RubyGems、Go に適用。未満の版を一覧除外し `403` 拒否（[実行隔離](/run-server/self-hosting/explanation/isolation)）。crates.io、Maven、GitHub など、ほかの場所からの取得には適用されない |
+| 新しいパッケージ版を待つ期間（`PACKAGES_MIN_RELEASE_AGE_DAYS`） | `7` | `0`–`3650` 日 | npm、PyPI、RubyGems、Go、crates.io、Maven Central に適用。未満の版を一覧除外し `403` 拒否（[待たない版](/run-server/self-hosting/explanation/isolation#새-버전-대기-기간과-lockfile-보호)を除く）。`0` でも、悪意があると知られている版は拒否し、インストールの記録を残す。GitHub など、ほかの場所からの取得には適用されない |
 | park までの待ち時間（`pending_request_park_after_sec`、API 専用） | `300` | `1`–`604800` 秒 | 未応答ターンを park してスロット返却 |
 | park 後の有効期間（`parked_request_ttl_sec`、API 専用） | `604800`（`7` 日） | `1`–`604800` 秒 | 期限切れで要求終了、セッションは `paused` 維持 |
 | Slack イベント全体（`slack_events_global_per_minute`、API 専用） | `1000` | `1`–`100000`/分 | `429 RATE_LIMITED` + `Retry-After` |

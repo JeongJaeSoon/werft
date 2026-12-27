@@ -90,9 +90,11 @@ export const egressDestinationSchema = z
     /**
      * `credential_route`: a credential is carried to this address for the
      * workspace, and requests Werft carries it on keep going through that
-     * route. Absent otherwise.
+     * route. `packages_route`: a public package registry, which this address
+     * neither opens nor shuts; an agent fetches packages while its public
+     * registries setting is on. Absent otherwise.
      */
-    notice: z.literal("credential_route").optional(),
+    notice: z.enum(["credential_route", "packages_route"]).optional(),
     /**
      * A model connection's endpoint no other route holds: the session's code
      * may also call it itself, without the installation's key, and those

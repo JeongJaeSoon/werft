@@ -164,16 +164,78 @@ describe("허용 주소 화면", () => {
     });
   }
 
-  test("[보안] 이미 열린 주소(패키지 레지스트리 등)의 줄에만 '이미 열려 있음' 표시가 붙고, 표 아래에 그 뜻이 한 번 보인다", async () => {
-    const registry = destination({
-      host: "registry.npmjs.org",
+  test("[보안] 이미 열린 주소의 줄에만 '이미 열려 있음' 표시가 붙고, 표 아래에 그 뜻이 한 번 보인다", async () => {
+    const git = destination({
+      host: "github.com",
       notice: "credential_route",
     });
-    renderAt(PAGE, routes([registry, PUBLIC]));
+    renderAt(PAGE, routes([git, PUBLIC]));
     const rows = await rowsOf("허용 주소");
     expect(rows[0]?.textContent).toContain("이미 열려 있음");
     expect(rows[1]?.textContent).not.toContain("이미 열려 있음");
     expect(screen.getByText(/Werft가 키를 붙여 따로 처리합니다/)).toBeDefined();
+  });
+
+  for (const [locale, opensNothing, stopsNothing, open] of [
+    [
+      "ko",
+      "이 줄이 여는 것은 없습니다. 패키지는 에이전트 설정의 '공개 레지스트리에서 받기'를 켜야 받습니다.",
+      "이 차단은 패키지 받기에는 듣지 않습니다.",
+      "이미 열려 있음",
+    ],
+    [
+      "en",
+      'the row opens nothing. Packages are fetched only while "Fetch from public registries" is on',
+      "This block does not apply to fetching packages.",
+      "Already open",
+    ],
+    [
+      "ja",
+      "この行で開くものはありません。パッケージは、エージェントの設定で「公開レジストリから取得」をオンにしたときだけ",
+      "この遮断はパッケージの取得には適用されません。",
+      "接続済み",
+    ],
+  ] as const) {
+    test(`[보안] ${locale}: 공개 패키지 레지스트리의 줄은 여는 것도 막는 것도 없다고 하고, 패키지를 받는 설정을 알려 준다`, async () => {
+      renderAt(
+        PAGE,
+        routes([
+          destination({
+            host: "static.crates.io",
+            notice: "packages_route",
+          }),
+          blockRow("repo1.maven.org", { notice: "packages_route" }),
+        ]),
+        locale,
+      );
+      const allowed = (await screen.findByText("static.crates.io:443")).closest(
+        "tr",
+      );
+      const blocked = screen.getByText("repo1.maven.org:443").closest("tr");
+      expect(allowed?.textContent).toContain(opensNothing);
+      expect(allowed?.textContent).not.toContain(open);
+      expect(blocked?.textContent).toContain(stopsNothing);
+    });
+  }
+
+  test("[보안] 공개 패키지 레지스트리의 주소를 더하면 허용했다고 하지 않고, 여는 것이 없다고 바로 알린다", async () => {
+    renderAt(PAGE, {
+      ...routes([]),
+      [`POST ${LIST}`]: () =>
+        json(
+          201,
+          destination({ host: "static.crates.io", notice: "packages_route" }),
+        ),
+    });
+    const { user, dialog } = await openForm();
+    await user.type(
+      within(dialog).getByRole("textbox", { name: /호스트|주소/ }),
+      "static.crates.io",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "추가" }));
+    const said = await screen.findByText(/이 줄이 여는 것은 없습니다/);
+    expect(said.textContent).toContain("저장했습니다");
+    expect(document.body.textContent).not.toContain("허용했습니다");
   });
 
   test("[보안] 직접 열리는 모델 연결 주소의 줄은 직접 부를 수 있다고, 다른 자격 증명 주소의 줄은 Werft가 처리한다고 말한다", async () => {

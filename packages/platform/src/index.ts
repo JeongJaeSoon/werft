@@ -5,6 +5,7 @@ export * from "./action/ports/forge.ts";
 export * from "./action/ports/git-push.ts";
 export * from "./action/ports/push-scan.ts";
 export * from "./action/ports/github-api.ts";
+export * from "./action/ports/github-history.ts";
 export * from "./github/service/agent-github-service.ts";
 export * from "./extensions/mcp/agent-workspace-mcp-service.ts";
 export * from "./extensions/api-connections/request-service.ts";
@@ -505,6 +506,7 @@ export {
   egressEntryId,
 } from "./settings/settings-transfer-lists.ts";
 export * from "./settings/settings-transfer-service.ts";
+export * from "./package-security/index.ts";
 export * from "./titles/session-title.ts";
 export * from "./titles/session-titler.ts";
 export * from "./sessions/session-work.ts";

@@ -8,6 +8,7 @@ import type {
   ForgePullRequestDetail,
   ForgeRepository,
 } from "./forge.ts";
+import type { GitHubHistoryReads } from "./github-history.ts";
 
 export type GitHubWorkflowRun = {
   id: number;
@@ -136,6 +137,7 @@ export interface GitHubApi {
   /** Longest pull request or comment body GitHub takes. */
   readonly maxBodyLength: number;
   getRepository(): Promise<ForgeRepository>;
+  history: GitHubHistoryReads;
   getBranchHead(
     branch: string,
   ): Promise<{ commitSha: string; treeSha: string }>;

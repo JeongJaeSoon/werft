@@ -40,6 +40,7 @@ API와 scheduler는 같은 parser로 아래 값을 검사하며, 누락되거나
 | `GITHUB_PACKAGES_API_URL` | `https://api.github.com` | `http(s)` URL | GitHub Packages token scope 확인(`GET /user`) 주소 |
 | `GITHUB_PACKAGES_NPM_URL` | `https://npm.pkg.github.com` | `http(s)` URL | `github-npm` route upstream |
 | `GITHUB_PACKAGES_RUBYGEMS_URL` | `https://rubygems.pkg.github.com` | `http(s)` URL | `github-rubygems` route upstream |
+| `PACKAGE_ADVISORIES_URL` | Werft 저장소의 `package-security-data` 브랜치에 있는 파일 | `https` URL | 악성으로 알려진 패키지의 목록을 받을 주소. 그 파일을 그대로 두는 사내 주소로 바꿀 때 쓴다. 비우면 기본값이고, 끄는 값은 없다([악성으로 알려진 버전](/run-server/self-hosting/explanation/isolation#malicious-packages)) |
 
 - **Heartbeat와 스트림**: worker는 lease 만료 `10`초 전에 반납하고 `2`초마다 heartbeat를 보낸다(`403`이면 즉시 종료, `404`면 재시도 후 만료 시 종료). `SSE_MAX_STREAMS`·`SSE_MAX_STREAMS_PER_OWNER`는 더 읽지 않으며, 사용자당 활성 스트림은 `8`개로 고정된다.
 - **로그인 잠금**: 모든 API replica가 DB에서 이메일·주소의 HMAC으로 실패 횟수를 공유한다. 잠길 때 워크스페이스마다 `lock_login` receipt가 남고, 사설·loopback peer 주소에는 네트워크 창을 건너뛴다(`CLIENT_IP_HEADER`는 마지막 항목만 신뢰).
@@ -91,7 +92,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | 트레이스: 1분 동안 받는 최대 크기 (작업자마다, `TRACE_INGEST_MAX_BYTES_PER_MIN`) | `33554432` (`32` MiB) | `1`–`1073741824` bytes | 창 종료까지 `429` + `Retry-After` |
 | 웹에서 쓴 글이 Slack에 오르길 기다리는 시간 (`SLACK_ROLE_INPUT_HOLD_SEC`) | `3600` (`1`시간) | `1`–`86400`초 | 경과 시 보류 줄 `failed(input_unplaced)` |
 | 작업 중 답글을 어디로 보낼지 정하는 시간 (`SLACK_ROLE_TASK_REPLY_WAIT_SEC`) | `30` | `0`–`3600`초 | 경과 시 작업 세션으로 바로 전달 |
-| 새로 나온 패키지 버전을 기다리는 기간 (`PACKAGES_MIN_RELEASE_AGE_DAYS`) | `7` | `0`–`3650`일 | npm, PyPI, RubyGems, Go에 적용. 미만 버전은 목록 제외 및 `403` 거절([실행 격리](/run-server/self-hosting/explanation/isolation)). crates.io, Maven, GitHub 등 다른 곳에서 받는 것에는 적용되지 않음 |
+| 새로 나온 패키지 버전을 기다리는 기간 (`PACKAGES_MIN_RELEASE_AGE_DAYS`) | `7` | `0`–`3650`일 | npm, PyPI, RubyGems, Go, crates.io, Maven Central에 적용. 미만 버전은 목록 제외 및 `403` 거절([기다리지 않는 버전](/run-server/self-hosting/explanation/isolation#새-버전-대기-기간과-lockfile-보호)은 제외). `0`이어도 악성으로 알려진 버전은 거절하고 설치 기록을 남김. GitHub 등 다른 곳에서 받는 것에는 적용되지 않음 |
 | park 대기 (`pending_request_park_after_sec`, API 전용) | `300` | `1`–`604800`초 | 미응답 시 턴 park 후 슬롯 반환 |
 | park 뒤 수명 (`parked_request_ttl_sec`, API 전용) | `604800` (`7`일) | `1`–`604800`초 | 만료 시 요청 종료, 세션 `paused` 유지 |
 | Slack 이벤트 전체 (`slack_events_global_per_minute`, API 전용) | `1000` | `1`–`100000`/분 | `429 RATE_LIMITED` + `Retry-After` |

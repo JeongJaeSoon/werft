@@ -458,6 +458,14 @@ const handledByWerft = (row: EgressDestination) =>
   row.notice === "credential_route" &&
   row.direct_calls !== true;
 
+/** What a block does not stop, on an address Werft reaches by itself. */
+const blockNote = (t: Translate, { notice }: EgressDestination) =>
+  notice === "packages_route"
+    ? t("networkAccess.block.packagesRoute")
+    : notice === "credential_route"
+      ? t("networkAccess.block.credentialRoute")
+      : null;
+
 function DestinationRow({
   destination,
   agentName,
@@ -516,14 +524,14 @@ function DestinationRow({
   // A row a block covers opens nothing, so it says nothing of calls.
   const note =
     destination.kind === "block"
-      ? destination.notice === "credential_route"
-        ? t("networkAccess.block.credentialRoute")
-        : null
-      : unnarrowed
-        ? t("networkAccess.rules.line.unnarrowed")
-        : destination.direct_calls === true && !overridden
-          ? t("networkAccess.notice.directCalls")
-          : null;
+      ? blockNote(t, destination)
+      : destination.notice === "packages_route"
+        ? t("networkAccess.notice.packagesRoute")
+        : unnarrowed
+          ? t("networkAccess.rules.line.unnarrowed")
+          : destination.direct_calls === true && !overridden
+            ? t("networkAccess.notice.directCalls")
+            : null;
   return (
     <TableRow>
       <TableCell
@@ -749,14 +757,21 @@ function AddDestination({
         setPrivateAsk(null);
         onOpenChange(false);
         const address = addressOf(answer);
+        const text =
+          answer.kind === "block"
+            ? [
+                t("networkAccess.block.added", { address }),
+                blockNote(t, answer),
+              ]
+            : answer.notice === "packages_route"
+              ? [
+                  t("networkAccess.saved", { address }),
+                  t("networkAccess.notice.packagesRoute"),
+                ]
+              : [t("networkAccess.added", { address })];
         onOutcome({
           kind: "notice",
-          text:
-            answer.kind !== "block"
-              ? t("networkAccess.added", { address })
-              : answer.notice === "credential_route"
-                ? `${t("networkAccess.block.added", { address })} ${t("networkAccess.block.credentialRoute")}`
-                : t("networkAccess.block.added", { address }),
+          text: text.filter((part) => part !== null).join(" "),
         });
       },
       onRefused: (text, refusal) => {
