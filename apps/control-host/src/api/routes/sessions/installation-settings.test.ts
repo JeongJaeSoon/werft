@@ -81,18 +81,24 @@ async function codeOf(response: Response) {
 }
 
 describe("GET /v1/installation/settings/export", () => {
-  test("answers the document, and every refusal maps to its status", async () => {
+  test("answers the document as a copy taken out, and every refusal maps to its status", async () => {
+    const readOnly: unknown[] = [];
     const answered = await request(
       {
-        export: async () => ({
-          document: DOCUMENT as never,
-          digest: `sha256:${"a".repeat(64)}`,
-        }),
+        export: async ({ subject }) => {
+          readOnly.push(subject.read_only);
+          return {
+            document: DOCUMENT as never,
+            digest: `sha256:${"a".repeat(64)}`,
+          };
+        },
       },
       "GET",
       EXPORT_PATH,
     );
     expect(answered.status).toBe(200);
+    // The audit log keeps a row for it, not a count.
+    expect(readOnly).toEqual([undefined]);
     expect(exportSettingsResponseSchema.parse(await answered.json())).toEqual({
       document: DOCUMENT as never,
       digest: `sha256:${"a".repeat(64)}`,

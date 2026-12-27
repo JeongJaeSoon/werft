@@ -29,6 +29,7 @@ import { rowsOf } from "../statement-rows.ts";
 import {
   approversOfNewScopes,
   appsToApprove,
+  askedScopesOf,
   onNewSlackScopes,
 } from "./slack-scope-asks.ts";
 
@@ -408,6 +409,10 @@ export function createPostgresMemberNoticeStore(
               WHERE n.status = 'pending'
                 AND n.next_attempt_at <= clock_timestamp()
                 AND n.kind IN (${sqlLiterals(MEMBER_NOTICE_KINDS)})
+                -- One naming a scope this build does not ask for is left to
+                -- the build that does: only it can count the apps.
+                AND (n.kind <> 'slack_apps_to_approve'
+                  OR n.facts -> 'scopes' <@ ${JSON.stringify(askedScopesOf(catalog))}::jsonb)
               ORDER BY n.next_attempt_at, n.id
               LIMIT 1
               FOR UPDATE OF n SKIP LOCKED`),

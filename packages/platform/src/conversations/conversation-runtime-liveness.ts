@@ -28,61 +28,24 @@ export function isRuntimeAlive(
   );
 }
 
-type EnrolledRuntime = Pick<RuntimeRow, "id" | "revokedAt" | "reportedAt"> & {
-  readonly enrolledVia: string | null;
-  readonly createdAt: Date;
-  readonly revokeReason: string | null;
-};
-
 /**
- * The runtimes that ended as they should have, by id: one that said it left,
- * one its own seat replaced, and one that went without a word but has a
- * successor. A container replaced at a stroke never says it left, and its
- * successor comes under a new hostname. Each runtime that enrolled succeeds one
- * that had ended before it, first one known to have ended, so as many silent
- * runtimes stay out of this set as there are runtimes missing.
+ * Whether a runtime ended as it should have: its token was taken back because
+ * it left or its own seat enrolled again, and it holds no turn. A token that
+ * was not taken back still opens the api, so its runtime has not ended,
+ * whatever it last said and whoever enrolled after it.
  */
-export function endedRuntimes(
-  runtimes: readonly EnrolledRuntime[],
-  held: ReadonlyMap<string, number>,
-  now: Date,
-): Set<string> {
-  const ended = new Set<string>();
-  const enrolled = runtimes.filter((one) => one.enrolledVia !== null);
-  const over = enrolled
-    .filter((one) => !isRuntimeAlive(one, held.get(one.id) ?? 0, now))
-    .map((one) => ({
-      one,
-      at: one.revokedAt ?? one.reportedAt ?? one.createdAt,
-      succeeded: false,
-    }))
-    .sort(
-      (a, b) =>
-        Number(a.one.revokedAt === null) - Number(b.one.revokedAt === null) ||
-        b.at.getTime() - a.at.getTime(),
-    );
-  for (const { one } of over) {
-    if (one.revokeReason !== "left" && one.revokeReason !== "reenrolled")
-      continue;
-    if ((held.get(one.id) ?? 0) === 0) ended.add(one.id);
-  }
-  const successors = [...enrolled].sort(
-    (a, b) => a.createdAt.getTime() - b.createdAt.getTime(),
+export function hasRuntimeEnded(
+  runtime: Pick<RuntimeRow, "revokedAt"> & {
+    readonly revokeReason: string | null;
+  },
+  leasesHeld: number,
+): boolean {
+  return (
+    runtime.revokedAt !== null &&
+    (runtime.revokeReason === "left" ||
+      runtime.revokeReason === "reenrolled") &&
+    leasesHeld === 0
   );
-  for (const successor of successors) {
-    const before = over.find(
-      ({ one, at, succeeded }) =>
-        !succeeded &&
-        one.id !== successor.id &&
-        one.enrolledVia === successor.enrolledVia &&
-        one.createdAt < successor.createdAt &&
-        at <= successor.createdAt,
-    );
-    if (before === undefined) continue;
-    before.succeeded = true;
-    if (before.one.revokedAt === null) ended.add(before.one.id);
-  }
-  return ended;
 }
 
 /**

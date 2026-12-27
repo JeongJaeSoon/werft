@@ -46,7 +46,7 @@ export const listAuditEventsQuerySchema = z
     }),
     include_ordinary_allows: z.literal("true").optional().meta({
       description:
-        "Also keeps the ordinary allows: an allowed read of a workspace, an agent or a session, an allowed `GET` that only needed the right to change what it shows, and an allowed session write (submit, control, recover, rename) with no reason given. Without it the decisions listed are the refusals and the allows of management, approval and Slack input.",
+        "Also keeps the ordinary allows: an allowed read of a workspace, an agent or a session, an allowed `GET` that only needed the right to change what it shows (not an export of the settings or the permissions), and an allowed session write (submit, control, recover, rename) with no reason given. Without it the decisions listed are the refusals and the allows of management, approval and Slack input.",
     }),
     justification_category: optionalText(64).meta({
       description: "Keeps decisions of this `justification_category`.",

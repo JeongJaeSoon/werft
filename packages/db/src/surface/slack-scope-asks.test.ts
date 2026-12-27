@@ -47,6 +47,12 @@ const REACTIONS: SlackFeatureCatalog = {
   reactions: { scopes: ["reactions:write"], events: [] },
 };
 
+/** `REACTIONS`, but for what `FILES` added. */
+const WITHOUT_FILES = {
+  ...OLD,
+  reactions: REACTIONS.reactions,
+} as SlackFeatureCatalog;
+
 let client: PGlite;
 let db: Database;
 let workspaceId: string;
@@ -256,11 +262,55 @@ describe("the same permissions are not told twice", () => {
     expect(await pass(FILES)).toEqual([]);
   });
 
-  test("but another new permission is told once more", async () => {
+  test("but another new permission is told once more, counting the apps that lack that one", async () => {
+    await approve(await agentApp(), WITHOUT_FILES);
     const [again, ...rest] = await pass(REACTIONS);
     expect(again?.facts).toEqual({ count: 1 });
     expect(rest).toEqual([]);
     expect(await pass(REACTIONS)).toEqual([]);
+  });
+
+  test("by a version that asks for one again that the version between did not", async () => {
+    expect(await pass(WITHOUT_FILES)).toHaveLength(1);
+    await someone("admin");
+    expect(await pass(FILES)).toEqual([]);
+    expect(await pass(REACTIONS)).toEqual([]);
+  });
+});
+
+describe("a notice of a permission this version does not ask for", () => {
+  const HELD_FILES: SlackFeatureCatalog = {
+    ...OLD,
+    files: { scopes: ["files:read"], events: [], held: true },
+  };
+
+  test.each([
+    ["none of them", FILES, OLD],
+    ["only some of them", REACTIONS, FILES],
+    ["one that is held back", FILES, HELD_FILES],
+  ])(
+    "knowing %s, it leaves the notice to the version that asks",
+    async (_label, newer, older) => {
+      await upgradedFrom(OLD);
+      const admin = await someone("admin");
+      await agentApp();
+      await roleOf(newer).collectScopeAsks();
+      expect(await pass(older)).toEqual([]);
+      expect(await outcomeOf(admin)).toEqual([["pending", null]]);
+      expect((await pass(newer)).map(({ facts }) => facts)).toEqual([
+        { count: 1 },
+      ]);
+    },
+  );
+
+  test("it still sends the notices queued behind", async () => {
+    await upgradedFrom(OLD);
+    await someone("admin");
+    await agentApp();
+    await roleOf(WITHOUT_FILES).collectScopeAsks();
+    await roleOf(FILES).collectScopeAsks();
+    expect(await pass(FILES)).toHaveLength(1);
+    expect(await pass(REACTIONS)).toHaveLength(1);
   });
 });
 
