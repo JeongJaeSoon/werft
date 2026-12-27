@@ -11,16 +11,19 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, inArray } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { agentIdOfRelease } from "../agents/index.ts";
+import { recordEgressDenial } from "../index.ts";
 import * as schema from "../schema.ts";
 import { attempts, egressDenials, workerCredentials } from "../schema.ts";
+import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import {
   createPostgresEgressDenialRead,
   keepEgressDenial,
-  recordEgressDenial,
 } from "./egress-denials.ts";
+
+const TELLING = { notices: slackSessionThreadNotices };
 
 /**
  * Whose refusals are kept: the attempt that still holds its session. Each
@@ -263,8 +266,8 @@ describe("a refusal the proxy reports", () => {
       host: "api.example.com",
       port: 443,
     };
-    expect(await keepEgressDenial(db, refusal)).toBe("recorded");
-    expect(await keepEgressDenial(db, refusal)).toBe("counted");
+    expect(await keepEgressDenial(db, refusal, TELLING)).toBe("recorded");
+    expect(await keepEgressDenial(db, refusal, TELLING)).toBe("counted");
     expect(
       (await keptOf(attemptId)).map(({ turnId, count }) => [turnId, count]),
     ).toEqual([[null, 2]]);
@@ -353,10 +356,11 @@ describe("a refusal the proxy reports", () => {
       method: "POST",
     });
     for (const reason of EGRESS_CONNECTION_DENIAL_REASONS) {
-      await keepEgressDenial(db, {
-        ...at(`${reason.replace(/_/g, "-")}.example`),
-        reason,
-      });
+      await keepEgressDenial(
+        db,
+        { ...at(`${reason.replace(/_/g, "-")}.example`), reason },
+        TELLING,
+      );
     }
     // An api from before the column selects `reason` alone.
     const olderRead = await db

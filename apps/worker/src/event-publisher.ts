@@ -96,10 +96,15 @@ export class EventPublisher {
     return this.nextSequence - 1;
   }
 
-  publish(events: SessionEvent[], turnId: string | null): void {
+  /** `maskedSecrets`: how many credential-shaped values these had masked. */
+  publish(
+    events: SessionEvent[],
+    turnId: string | null,
+    maskedSecrets?: number,
+  ): void {
     if (this.failure !== undefined) return;
     const occurredAt = this.now().toISOString();
-    for (const event of events) {
+    for (const [index, event] of events.entries()) {
       // The projection's own `id` is a per-frame cursor, not this stream's;
       // the gateway assigns the public cursor when it stores the event.
       const { id: _cursor, ...payload } = event;
@@ -108,6 +113,9 @@ export class EventPublisher {
           ...payload,
           occurred_at: occurredAt,
           source_sequence: this.nextSequence,
+          ...(index > 0 || maskedSecrets === undefined
+            ? {}
+            : { masked_secrets: maskedSecrets }),
         }),
         turnId,
       });

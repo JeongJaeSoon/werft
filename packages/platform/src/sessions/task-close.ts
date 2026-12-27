@@ -29,6 +29,7 @@ export function createTaskClose(deps: {
         await requirePermitted(deps.authorization, actor, "session.control", {
           kind: "session",
           id: sessionId,
+          session_act: "stop",
         });
       } catch (error) {
         // NOT_FOUND is how the policy refuses someone the session is hidden from.

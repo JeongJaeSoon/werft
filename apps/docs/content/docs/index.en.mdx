@@ -5,15 +5,15 @@ description: Choose a Werft guide by role
 
 # Werft Docs
 
-Werft is a self-hosted platform that makes it easy for companies to build, manage and run AI agents that work on their own. Agents talk with your team in Slack and on the web, run on a schedule and suggest work themselves. When they get stuck or need approval, they ask the right person. Give them work such as sorting customer inquiries, weekly reports, research or code changes.
+Werft is a self-hosted platform where companies build and run AI agents that work on their own. Agents talk with your team in Slack and on the web, run on a schedule and suggest work themselves. When they get stuck or need approval, they ask the right person. Give them work such as sorting customer inquiries, weekly reports, research or code changes.
 
 ## Team members
 
-Ask agents to work in Slack or the web console and answer permission requests.
+Give agents work in Slack or the web console, and answer what they ask.
 
-On a screen narrower than 768px, such as a phone, the web console shows a title line at the top and a tab line at the bottom (**Inbox**, **Agents**, **Sessions**, **More**) instead of the sidebar. The admin screens and **My account** (your settings and logout) are under **More**. The number on the **Inbox** tab adds up the approval requests and questions you can answer, the session proposals and the setup to do, so it matches the lines on the **Inbox** screen. The **Inbox** screen lists each approval and question you can answer on one line; pick a line and answer right beside it (in a sheet on a phone). An answered line leaves the list. Session proposals from agents are listed too, under the **Suggestions** tab, and counted in the number. Pick one to read why it was proposed, what was looked at, the task and when it expires, then press **Start** or **Skip**. Starting makes you the requester and opens a session; skipping removes it from your list only. Agent admins also see setup an agent needs, such as inviting its Slack app to a channel, under the **Setup to do** tab. In a to-do's details, the button reads **Set up on the managing team page** and opens that team's page when what is left is choosing the managing channel, and reads **Set up in the Slack tab** and opens the agent's Slack tab otherwise.
+In the console, everything waiting for you is in the **Inbox**. Pick an approval request or a question and answer it right there. For a session an agent suggests, **Start** makes you the requester and opens the session, and **Skip** removes it from your list only. Stopped work and the setup left to agent admins appear here too.
 
-Use the search row in the sidebar, or ⌘K (Ctrl K on Windows and Linux), to find agents, sessions and screens by name. An agent with conversations on opens its conversation. One with conversations off opens its agent page for those who manage it, and its conversation screen for everyone else.
+Find agents, sessions and screens by name with the search in the sidebar or ⌘K (Ctrl K on Windows and Linux). On a phone, a tab line at the bottom replaces the sidebar, and the admin screens and **My account** are under **More**.
 
 - [Use agents in Slack](/integrations/slack-use)
 - [One-to-one conversations](/agents/dm)
@@ -21,7 +21,7 @@ Use the search row in the sidebar, or ⌘K (Ctrl K on Windows and Linux), to fin
 
 ## Administrators
 
-Create agents, use their settings, and configure permissions, teams, GitHub, and Slack.
+Create agents and set up permissions, teams, GitHub and Slack.
 
 - [Create an agent and its change history](/agents/create)
 - [Permissions](/agents/permissions)
@@ -31,7 +31,7 @@ Create agents, use their settings, and configure permissions, teams, GitHub, and
 
 ## HTTP API developers
 
-Run a local trial server and automate sessions with the `/v1` HTTP API.
+Create and control sessions with the `/v1` HTTP API. A local trial server lets you try it right away.
 
 - [Run a local trial server](/run-server/dev-server)
 - [Your first session with the API](/getting-started/quickstart)
@@ -40,7 +40,7 @@ Run a local trial server and automate sessions with the `/v1` HTTP API.
 
 ## Self-hosting operators
 
-Install Werft on a single server or Kubernetes and manage observability and configuration.
+Install and run Werft on a single server or Kubernetes.
 
 - [Choose an installation method and pre-flight checklist](/run-server/self-hosting)
 - [From first install to a Slack reply](/run-server/self-hosting/first-install)

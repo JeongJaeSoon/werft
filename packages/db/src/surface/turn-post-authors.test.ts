@@ -30,12 +30,13 @@ import {
   turns,
 } from "../schema.ts";
 import * as requesters from "../sessions/attempt-requesters.ts";
-import { memoryAccessSince } from "../sessions/memory-turns.ts";
+import { memorySince } from "../sessions/memory-turns.ts";
 import {
   markPostAuthorsSince,
   textAuthorsAgain,
 } from "../sessions/post-authors-since.ts";
 import { idOf, person, teamPerson } from "../testing/people.ts";
+import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import {
   FIRST_TS,
   SECOND_TS,
@@ -176,12 +177,12 @@ const AUTHORS: Record<
   "a member on another team": {
     ...slackUser(TEAMLESS, "member"),
     outside: false,
-    memory: "off",
+    memory: "read_write",
   },
   "a member whose id is linked for another Slack team alone": {
     ...slackUser(ELSEWHERE, "member"),
     outside: false,
-    memory: "off",
+    memory: "read_write",
   },
   // An account linked as a member's, and a guest in Slack since.
   "one Slack now says is a guest": {
@@ -207,7 +208,7 @@ const AUTHORS: Record<
   "a bot of the workspace": {
     ...bot("member"),
     outside: false,
-    memory: "off",
+    memory: "read_write",
   },
   "another organization's bot": {
     ...bot("external"),
@@ -443,12 +444,14 @@ async function judged(at: Turn) {
   const turn = await rowOf(at);
   return {
     outside: await requesters.turnAskedFromOutside(db, turn),
-    memory: await memoryAccessSince(
-      db,
-      at.sessionId,
-      at.sequence,
-      slackSessionPlaceParticipation,
-    ),
+    memory: (
+      await memorySince(
+        db,
+        at.sessionId,
+        at.sequence,
+        slackSessionPlaceParticipation,
+      )
+    ).access,
   };
 }
 
@@ -488,7 +491,7 @@ describe("a turn's memory is judged by who reads its session", () => {
     [
       string,
       (s: SlackAcceptanceStage, sessionId: string) => Promise<unknown>,
-      "read_write" | "read_only",
+      "read_write" | "read_only" | "off",
     ]
   >([
     ["a public channel's", (s) => alsoBound(s, "public_channel"), "read_write"],
@@ -497,7 +500,7 @@ describe("a turn's memory is judged by who reads its session", () => {
       (s) => alsoBound(s, "private_channel"),
       "read_only",
     ],
-    ["a channel's of no known kind", kindUnknown, "read_only"],
+    ["a channel's of no known kind", kindUnknown, "off"],
     [
       "one shown to its starter alone",
       (_s, sessionId) => shownTo(sessionId, "private"),
@@ -519,6 +522,116 @@ describe("a turn's memory is judged by who reads its session", () => {
     expect((await judged(at)).memory).toBe("read_write");
     await change(s, at.sessionId);
     expect((await judged(at)).memory).toBe(memory);
+  });
+
+  describe("their own session, attached to a thread", () => {
+    const folders = async ({ sessionId, sequence }: Turn) => {
+      const { read, write } = await memorySince(
+        db,
+        sessionId,
+        sequence,
+        slackSessionPlaceParticipation,
+      );
+      return {
+        read: read.map(({ key }) => key.kind).sort(),
+        write: write?.key.kind ?? null,
+      };
+    };
+
+    /** A session its starter alone sees, in no conversation and no thread. */
+    async function ownSession(s: SlackAcceptanceStage) {
+      const at = await started(slackStart(s));
+      await shownTo(at.sessionId, "private");
+      await db
+        .update(sessions)
+        .set({ parentConversationId: null })
+        .where(eq(sessions.id, at.sessionId));
+      return at;
+    }
+
+    const attach = (
+      s: SlackAcceptanceStage,
+      at: Turn,
+      postMode: "allow" | "review",
+      channelId = SLACK_CHANNEL,
+    ) =>
+      db.execute(sql`
+        INSERT INTO thread_personal_sessions (session_id, workspace_id, agent_id,
+          installation_id, channel_id, thread_ts, requester_user_id, post_mode)
+        SELECT id, workspace_id, ${s.agentId}, ${s.installationId}, ${channelId},
+          '1700000000.000100', created_by_user_id, ${postMode}
+        FROM sessions WHERE id = ${at.sessionId}`);
+
+    test.each(["allow", "review"] as const)(
+      "reads what the thread's channel may too, and writes nothing (%s)",
+      async (postMode) => {
+        const s = await stage();
+        const at = await ownSession(s);
+        expect(await folders(at)).toMatchObject({ write: "person" });
+        expect((await folders(at)).read).toContain("person");
+        await attach(s, at, postMode);
+        expect(await folders(at)).toEqual({ read: ["everyone"], write: null });
+      },
+    );
+
+    test("reads nothing where who reads the thread is not known, or someone from outside does", async () => {
+      const elsewhere = await stage();
+      const unknown = await ownSession(elsewhere);
+      await attach(elsewhere, unknown, "allow", "C0NOTIN");
+      expect(await folders(unknown)).toEqual({ read: [], write: null });
+      const s = await stage();
+      const shared = await ownSession(s);
+      await attach(s, shared, "allow");
+      expect((await folders(shared)).read).toEqual(["everyone"]);
+      await db.execute(sql`
+        UPDATE surface_bindings SET external_shared = true WHERE id = ${s.bindingId}`);
+      expect(await folders(shared)).toEqual({ read: [], write: null });
+    });
+  });
+
+  test("moved to a code channel, by both who read there and who read where it came from", async () => {
+    const s = await stage();
+    const at = await started(slackStart(s));
+    expect((await judged(at)).memory).toBe("read_write");
+    const bindingId = randomUUID();
+    await db.execute(sql`
+      INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+        installation_id, external_surface_id, surface_kind, mode, ceiling_actions,
+        ceiling_disclosure, status, external_shared, external_shared_at)
+      SELECT ${bindingId}, workspace_id, agent_id, surface, installation_id,
+        'C0CODE', 'public_channel', mode, ceiling_actions, ceiling_disclosure,
+        status, false, now()
+      FROM surface_bindings WHERE id = ${s.bindingId}`);
+    await db.execute(sql`
+      INSERT INTO slack_channel_member_cache (installation_id, channel_id, member_ids, fetched_at)
+      VALUES (${s.installationId}, 'C0CODE', ARRAY[${WRITER}], now())`);
+    // The thread it left keeps its link, closed.
+    for (const [binding, channelId, closed] of [
+      [s.bindingId, SLACK_CHANNEL, sql`now()`],
+      [bindingId, "C0CODE", sql`NULL`],
+    ] as const) {
+      await db.execute(sql`
+        INSERT INTO session_links (id, workspace_id, owner_id, session_id,
+          installation_id, surface_binding_id, surface_ref, channel_id, thread_id,
+          opened_by_ts, agent_id, release_id, closed_at, closed_reason)
+        SELECT gen_random_uuid(), workspace_id, created_by_user_id, id,
+          ${s.installationId}, ${binding}, gen_random_uuid()::text, ${channelId},
+          '1700000000.000100', '1700000000.000100', ${s.agentId},
+          agent_release_id, ${closed}::timestamptz,
+          CASE WHEN ${closed}::timestamptz IS NOT NULL THEN 'abandoned' END
+        FROM sessions WHERE id = ${at.sessionId}`);
+    }
+    // Two public channels, read by everyone alike.
+    expect((await judged(at)).memory).toBe("read_write");
+    const code = (kind: string) =>
+      db.execute(sql`
+        UPDATE surface_bindings SET surface_kind = ${kind} WHERE id = ${bindingId}`);
+    await code("private_channel");
+    expect((await judged(at)).memory).toBe("read_only");
+    await code("public_channel");
+    await db.execute(sql`
+      UPDATE surface_bindings SET external_shared = true WHERE id = ${bindingId}`);
+    expect((await judged(at)).memory).toBe("off");
   });
 
   // Keeps a fork, and a fork of it, from writing what its source's channel
@@ -546,6 +659,18 @@ describe("a turn's memory is judged by who reads its session", () => {
       "read_only",
     ],
     ["a channel's of no known kind", kindUnknown, "read_only"],
+    [
+      "a session whose readers are not known",
+      async (s, sessionId) => {
+        await alsoBound(s, "public_channel");
+        await seedSessionCleanup(db, {
+          sessionId,
+          workspaceId: s.workspaceId,
+          state: "purged",
+        });
+      },
+      "read_only",
+    ],
   ])("a fork of %s", async (_what, change, memory) => {
     const s = await stage();
     const source = await readWriteSession(s);
@@ -569,11 +694,7 @@ describe("a turn's memory is judged by who reads its session", () => {
     async (scope, memory) => {
       const source = await started(slackStart(await stage()));
       await shownTo(source.sessionId, scope);
-      const handed = (await judged(source)).memory;
-      await db
-        .update(turns)
-        .set({ startedAt: new Date(), memoryAccess: handed })
-        .where(eq(turns.id, (await rowOf(source)).id));
+      await handOut(source);
       const fork = await readWriteSession();
       await forked(fork, source, 0);
       await shownTo(source.sessionId, "private");
@@ -582,13 +703,30 @@ describe("a turn's memory is judged by who reads its session", () => {
   );
 });
 
+/** Hands the turn out with the memory it is judged to have now. */
+async function handOut(at: Turn) {
+  const { access, read, write } = await memorySince(
+    db,
+    at.sessionId,
+    at.sequence,
+    slackSessionPlaceParticipation,
+  );
+  await db
+    .update(turns)
+    .set({
+      startedAt: new Date(),
+      memoryAccess: access,
+      memoryFolderIds: read.map(({ id }) => id),
+      memoryWriteFolderId: write?.id ?? null,
+    })
+    .where(eq(turns.id, (await rowOf(at)).id));
+  return access;
+}
+
 /** A session whose one turn was handed out read-write. */
 async function readWriteSession(s?: SlackAcceptanceStage) {
   const at = await started(slackStart(s ?? (await stage())));
-  await db
-    .update(turns)
-    .set({ startedAt: new Date(), memoryAccess: "read_write" })
-    .where(eq(turns.id, (await rowOf(at)).id));
+  expect(await handOut(at)).toBe("read_write");
   return at;
 }
 
@@ -610,9 +748,12 @@ test("a fork's memory is no wider than its source's turns up to the copied check
   const source = await session();
   const first = await rowOf(source);
   const { id: _, ...later } = first;
-  await db
-    .insert(turns)
-    .values({ ...later, sequence: 2, memoryAccess: "read_only" });
+  await db.insert(turns).values({
+    ...later,
+    sequence: 2,
+    memoryAccess: "read_only",
+    memoryWriteFolderId: null,
+  });
   const second = await rowOf({ ...source, sequence: 2 });
   await db.insert(schema.checkpoints).values(
     [first.id, second.id, null].map((turnId, revision) => ({
@@ -692,7 +833,10 @@ describe("what a look-around run's channels were read of", () => {
       ts: SECOND_TS,
       deletedAt: new Date(),
     });
-    expect(await readWith(MEMBER)).toEqual({ outside: false, memory: "off" });
+    expect(await readWith(MEMBER)).toEqual({
+      outside: false,
+      memory: "read_write",
+    });
     expect(await readWith(slackUser(WRITER, "guest"))).toEqual({
       outside: true,
       memory: "off",
@@ -807,44 +951,48 @@ describe("a conversation turn that searched Slack's public channels", () => {
 
   for (const from of ["slack", "web"] as const) {
     for (const [what, open] of Object.entries(HANDED)) {
-      test(`[보안] asked in ${from}: ${what} has its tools and no memory, and has both when it found nothing`, async () => {
-        for (const [found, method, memory] of [
-          [{ posts: 2 }, "search", "off"],
-          [{ posts: 0 }, "search", "read_write"],
-          [{ posts: 0, refused: "search_off" }, "search", "read_write"],
+      // It is given only posts Slack said a member wrote.
+      test(`[보안] asked in ${from}: ${what} has its tools and memory, whether it found any`, async () => {
+        for (const [found, method] of [
+          [{ posts: 2 }, "search"],
+          [{ posts: 0 }, "search"],
+          [{ posts: 0, refused: "search_off" }, "search"],
           // One read by name keeps its writers with the posts instead.
-          [{ posts: 2 }, "history", "read_write"],
+          [{ posts: 2 }, "history"],
         ] as const) {
           const s = await stage();
           await asked(s);
           const at = await open(s, await searched(s, from, found, method));
-          expect(await judged(at)).toEqual({ outside: false, memory });
+          expect(await judged(at)).toEqual({
+            outside: false,
+            memory: "read_write",
+          });
         }
       });
     }
   }
 
-  test("[보안] its task's later turns remember nothing new, and one run again has no memory at all", async () => {
+  test("[보안] its task's later turns, and one run again, have what the first had", async () => {
     const s = await stage();
     await asked(s);
     const at = await task(s, await searched(s, "slack", { posts: 1 }), ASKER);
     const first = await rowOf(at);
     const { id: _, ...rest } = first;
+    await handOut(at);
     await db
       .update(turns)
-      .set({ startedAt: new Date(), memoryAccess: "off", status: "completed" })
+      .set({ attemptId: randomUUID(), status: "completed" })
       .where(eq(turns.id, first.id));
     await db.insert(turns).values([
       { ...rest, sequence: 2, textAuthors: [] },
       { ...rest, sequence: 3, textAuthors: textAuthorsAgain(first) as never },
     ]);
-    const next = await judged({ ...at, sequence: 2 });
-    expect(next.outside).toBe(false);
-    expect(next.memory).not.toBe("read_write");
-    expect(await judged({ ...at, sequence: 3 })).toEqual({
-      outside: false,
-      memory: "off",
-    });
+    for (const sequence of [2, 3]) {
+      expect(await judged({ ...at, sequence })).toEqual({
+        outside: false,
+        memory: "read_write",
+      });
+    }
   });
 });
 
@@ -1030,7 +1178,12 @@ test("what an earlier turn was given counts for a later one's memory, and not fo
   );
   await db
     .update(turns)
-    .set({ startedAt: new Date(), memoryAccess: "off", status: "completed" })
+    .set({
+      startedAt: new Date(),
+      attemptId: randomUUID(),
+      memoryAccess: "off",
+      status: "completed",
+    })
     .where(eq(turns.id, (await rowOf(guests)).id));
   await db
     .update(sessions)

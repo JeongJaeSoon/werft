@@ -145,8 +145,9 @@
 | `memory_candidate_releases` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `memory_candidates` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `memory_derivations` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
-| `memory_documents` | `memory` | Logbuch. 에이전트 기억 폴더의 파일. `memory/memory-store.ts`가 쓴다 |
+| `memory_documents` | `memory` | Logbuch. 에이전트 기억 폴더의 파일. `memory/memory-store.ts`가 쓰고, 폴더가 생기기 전의 파일을 폴더에 놓는 것은 `memory/put-in-folder.ts`, 사람이 옮기고 삭제하는 것은 `memory/unplaced-files.ts`다 |
 | `memory_dropped_paths` | `memory` | Logbuch. 세션의 read-write turn이 바꾸고 넘기지 못해 아직 어느 turn에도 알리지 못한 파일의 경로. 세션마다 1,000개까지 두고, 넘친 수는 경로 `''` 행 하나에 센다. release가 더하고, 다음 attempt의 mount가 가져가며, 그 attempt의 turn이 finalize되면 지운다. 세션이 닫히면 지운다(`memory/dropped-paths.ts`) |
+| `memory_folders` | `memory` | Logbuch. 에이전트 기억의 폴더. 누가 읽는지(모두, 담당 팀, 사람, 채널)를 key로 에이전트마다 하나씩 두고, 턴에 처음 줄 때 만든다(`memory/folder-rows.ts`) |
 | `memory_harvest_answers` | `memory` | Logbuch. 거두기 요청 하나에 준 답을 (세션, turn, 요청 hash)마다 한 줄로 남긴다. 같은 요청이 다시 오면 그 답을 돌려주고 아무것도 쓰지 않는다. 경로·본문·줄은 남기지 않는다. 세션의 뒤 turn이 답을 쓰면 앞 turn의 줄을 지운다 |
 | `memory_harvest_refusals` | `memory` | Logbuch. 거둘 때 거절한 파일을 (에이전트, 경로, 본문 hash)마다 한 줄로 남긴다. 본문은 남기지 않는다. 통째로 거절한 turn도 경로 `(turn)`으로 한 줄 남긴다 |
 | `memory_index_lines` | `memory` | Logbuch. 색인 파일의 줄과 그 줄을 쓴 turn의 출처. `memory/memory-store.ts`가 쓴다 |
@@ -201,6 +202,7 @@
 | `hidden_sessions` | `sessions` | Kiel. 관리자가 대화와 함께 숨긴 세션. 숨긴 대화마다 한 줄이고, 줄이 하나라도 있으면 숨겨진다 |
 | `installation_component_addresses` | `sessions` | Kiel |
 | `installation_config` | `sessions` | Kiel |
+| `installation_host_addresses` | `sessions` | Kiel. 설치 자신의 호스트 이름이 답한 주소와 마지막으로 답한 때. API가 물을 때마다 쓰고, 5분 안의 것은 모든 API가 함께 읽는다 |
 | `neutral_field_progress` | `sessions` | Kiel |
 | `no_approver_notices` | `sessions` | Kiel |
 | `outcome_refresh_quotas` | `sessions` | Kiel |
@@ -225,6 +227,7 @@
 | `session_repository_attachments` | `sessions` | Kiel |
 | `session_repository_commands` | `sessions` | Kiel |
 | `session_repository_pins` | `sessions` | Kiel |
+| `session_signal_windows` | `sessions` | Kiel. 세션마다 한 행. 지금 10분 창에서 막히거나 가려진 것의 수(`sessions/signal-windows.ts`) |
 | `session_stops` | `sessions` | Kiel |
 | `session_title_requests` | `sessions` | Kiel |
 | `sessions` | `sessions` | Kiel |

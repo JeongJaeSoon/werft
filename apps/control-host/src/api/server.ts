@@ -1,7 +1,6 @@
 import { EGRESS_TURN_STOPPED_REASON } from "@werft-ai/contracts";
 import {
   agentDeleted,
-  COMPONENT_ADDRESS_TIMES,
   checkStorageCounter,
   closeLostCheckpointNotices,
   createDatabaseAgentAuthority,
@@ -38,7 +37,6 @@ import {
   createPostgresLoginSettingsStore,
   createPostgresMcpEgressStore,
   createPostgresMemberStore,
-  createPostgresMemoryStore,
   createPostgresProfileStore,
   createPostgresPullRequests,
   createPostgresRepositoryAttachments,
@@ -75,19 +73,20 @@ import {
   DatabaseServerAddressesError,
   databaseServerAddresses,
   fillSessionParents,
-  forgetComponentAddresses,
   listGitHubWebhookApps,
   newSessionGitHubReaders,
   openLostCheckpointNotices,
   readSettingsGeneration,
   recordEgressAccess,
   recordPackageHold,
-  reportComponentAddresses,
-  reportedComponentAddresses,
   sessionPackagesSwitch,
   slackAppKind,
   workspaceRepositoryCeiling,
 } from "@werft-ai/db";
+import {
+  forgetComponentAddresses,
+  reportComponentAddresses,
+} from "@werft-ai/db/component-addresses";
 import {
   createLogger,
   createTelemetryPolicy,
@@ -121,7 +120,6 @@ import {
   createInterruptService,
   createInviteService,
   createMemberService,
-  createMemoryService,
   createOutcomeRefresher,
   createPullRequestService,
   createRepositoryAttachmentService,
@@ -225,6 +223,7 @@ import {
   STOP_UNSAID,
   startAddressReports,
 } from "./address-reports.ts";
+import { startAgentMemory } from "./agent-memory.ts";
 import { agentSettingRoutes } from "./agent-setting-routes.ts";
 import { ambiguousPathGuard } from "./ambiguous-path.ts";
 import { apiCounters, countingFront, serveApiMetrics } from "./api-metrics.ts";
@@ -333,6 +332,7 @@ import {
   routeComponentAddresses,
   sayingHeld,
   settingsSource,
+  writtenAddresses,
 } from "./installation/index.ts";
 import {
   createInstallationConfigAdmin,
@@ -1104,8 +1104,7 @@ const askInstallationHosts = createInstallationHosts({
             ),
           }),
         ],
-  reported: () =>
-    reportedComponentAddresses(addressDb, COMPONENT_ADDRESS_TIMES),
+  ...writtenAddresses(addressDb, logger),
   // A name answers only with its own component's processes: a row a killed
   // process of another component left covers nothing under this name.
   ...(reportingComponents === null ? {} : { componentOf: reportingComponents }),
@@ -1705,14 +1704,11 @@ const conversationReads = wireConversationReads({
   agents,
   identities: slackIdentityStore,
 });
-const agentMemory = createMemoryService(
-  createPostgresMemoryStore(db, deletionRecords),
-  sessionPlace,
-);
+const agentMemory = startAgentMemory(db, deletionRecords, sessionPlace, logger);
 const conversationTurns = createConversationRuntimeTurns({
   queue: conversationTurnQueue,
   beats: turnQueueOn(heartbeatDb),
-  memory: agentMemory.conversationFolder,
+  memory: agentMemory.conversationFolders,
   earlierReads: conversationReadToolStore.earlierReads,
   wakeup: conversationTurnNotifier,
   ...turnHandOut(db, conversationCallStore),
@@ -1749,7 +1745,7 @@ const workers = createWorkerGateway({
   ...(checkpoints.protocol === undefined
     ? {}
     : { checkpointProtocol: checkpoints.protocol }),
-  pending: createPostgresWorkerPendingStore(db),
+  pending: createPostgresWorkerPendingStore(db, logger),
   noApprover: (turn) =>
     turnNoApprover(
       { sessions: sessionShares, channelMembers: slackChannelMembers },

@@ -5083,6 +5083,8 @@ describe("architecture", () => {
     expect(await callers("creditedRequesterKindOf")).toEqual([
       "packages/db/src/memory/memory-store.ts",
       "packages/db/src/sessions/attempt-requesters.ts",
+      // Lends nothing: what someone who asks for a memory is told.
+      "packages/db/src/sessions/memory-turns.ts",
     ]);
   });
 
@@ -5419,7 +5421,7 @@ describe("architecture", () => {
       ).toContain("logRecord");
     expect(
       await namesImported(join(root, claudeAdapter, "src/mapper.ts"), system),
-    ).toEqual(["redactValue"]);
+    ).toEqual(["countSecretShapes", "redactValue"]);
     expect(
       await namesImported(join(root, platform, "src/text-checks.ts"), system),
     ).toEqual(expect.arrayContaining(["maskSecretShapes"]));

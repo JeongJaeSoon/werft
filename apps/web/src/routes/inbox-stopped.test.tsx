@@ -62,10 +62,7 @@ test.each<[string, string, (number | null)?, string?]>([
     "session_limit",
     "세션 한도에 닿아 hanbit/payments PR #491 일을 멈췄습니다.",
   ],
-  [
-    "asker_gone",
-    "이 에이전트에 일을 맡길 권한이 없어져 hanbit/payments PR #491",
-  ],
+  ["asker_gone", "이 에이전트나 세션을 더 쓸 수 없어 hanbit/payments PR #491"],
   ["one_a_later_server_adds", "hanbit/payments PR #491 일이 멈췄습니다."],
 ])(
   "work that stopped for %s is a line of its own kind, and says why",

@@ -6,7 +6,6 @@ import {
   formatSurfaceRef,
   isChannelThread,
   messageTextSchema,
-  RESTRICTED_BY_ADMIN_REASON,
   type SlackMessageRef,
   type SlackNotice,
   type SlackNoticeMessage,
@@ -112,6 +111,7 @@ import {
 import type { SlackSessionHandlerDeps } from "./slack-session-handler-deps.ts";
 import { leaveShared } from "./slack-shared-work.ts";
 import {
+  barredNotice,
   budgetZeroNoticeTo,
   callerLimitedNotice,
   githubConnectNotice,
@@ -122,6 +122,7 @@ import { stopThreadWork, stopWordOf } from "./slack-stop-request.ts";
 import {
   heldOf,
   heldReplyPosts,
+  noticeToReader,
   SLACK_HELD_REPLY_MAX,
   slackTsBefore,
   stoppedWorkHandling,
@@ -1474,15 +1475,15 @@ export function createSlackSessionHandler(
     /**
      * A mention of stopped work by someone who may control its session
      * resumes it: the session's own resume judges the right and
-     * the state. True once the resume is accepted; the mention's turn is
+     * the state. Null once the resume is accepted; the mention's turn is
      * another transaction after it, and may still be refused or put off.
-     * False when the resume is refused: no right, or nothing to restore.
+     * When it is refused, what they are told for it, if not that it is stopped.
      */
     const resumeStopped = async (
       caller: Caller,
       sessionId: string,
       stopped: StoppedWork,
-    ): Promise<boolean> => {
+    ): Promise<{ notice?: SlackNotice } | null> => {
       await stillOurs();
       try {
         // Keyed by the post: its other event and a retry ask the same resume
@@ -1508,13 +1509,13 @@ export function createSlackSessionHandler(
           session_id: sessionId,
           code: error.code,
         });
-        return false;
+        return barredNotice(error.details) ?? {};
       }
       deps.logger.info("Slack mention resumed its stopped work", {
         ...ids,
         session_id: sessionId,
       });
-      return true;
+      return null;
     };
 
     // Says what became of a call kept for paused work; set by `stoppedWorkEnds`.
@@ -1564,16 +1565,14 @@ export function createSlackSessionHandler(
         reacted === undefined ? [event.ts] : [event.ts, reacted.ts],
       );
       if (deleted.length > 0) return true;
-      if (
-        handling === "resume" &&
-        resume &&
-        (await resumeStopped(caller, sessionId, stopped))
-      ) {
-        return false;
-      }
+      const refused =
+        handling === "resume" && resume
+          ? await resumeStopped(caller, sessionId, stopped)
+          : {};
+      if (refused === null) return false;
       const line = {
         ...here,
-        notice: { message: stoppedWorkNotice(stopped) },
+        notice: refused.notice ?? { message: stoppedWorkNotice(stopped) },
         ...stoppedWorkLocale(stopped),
       };
       // Kept as the paused work's turn: a person is told what became of it,
@@ -1605,6 +1604,7 @@ export function createSlackSessionHandler(
       if (handling !== "tell_thread") {
         await deps.notices.record({
           ...line,
+          notice: await noticeToReader(deps, caller, sessionId, line.notice),
           slackUserId: event.user,
           reason: "work_stopped",
           onceKey: `${agent.installationId}:${surfaceRef}:${event.user}:stopped_work:${event.ts}`,
@@ -2822,6 +2822,7 @@ export function createSlackSessionHandler(
           sessionLinkId: link.id,
           ...line,
         });
+      const barred = barredNotice(error.details);
       // GITHUB_REFUSED: unreadable GitHub settings or the workspace ceiling.
       const refusal =
         error.code === "UNSUPPORTED_CAPABILITY" ||
@@ -2859,10 +2860,8 @@ export function createSlackSessionHandler(
         );
       } else if (reasonCodeOf(error.details) === "caller_limited") {
         await notice("caller_limited", callerLimitedNotice(error.details));
-      } else if (reasonCodeOf(error.details) === RESTRICTED_BY_ADMIN_REASON) {
-        await notice(RESTRICTED_BY_ADMIN_REASON, {
-          message: "restrictedByAdmin",
-        });
+      } else if (barred !== null) {
+        await notice(barred.reason, barred.notice);
       } else if (error.code === "STORAGE_LIMIT_EXCEEDED") {
         // Refused at the check or at commit, with the turn rolled back: the
         // item ends dropped, never retried, and the requester is told once.

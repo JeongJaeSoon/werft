@@ -214,6 +214,35 @@ describe("compatibilityProblems", () => {
     ]);
   });
 
+  test("a worker of this tree takes an error with a code and fields it does not know", () => {
+    const later = describeProtocol(
+      {
+        ...contracts,
+        apiErrorResponseSchema: z.object({
+          error: z
+            .object({
+              code: z.enum(["merge_off"]),
+              message: z.string().min(1),
+              next: z.string(),
+            })
+            .strict(),
+        }),
+      } as never,
+      z as never,
+      { release: null, commit: "" },
+      "output",
+    );
+    const worker = describeProtocol(contracts as never, z as never, {
+      release: null,
+      commit: "",
+    });
+    expect(
+      compatibilityProblems(worker, later).filter((line) =>
+        line.trimStart().startsWith("error"),
+      ),
+    ).toEqual([]);
+  });
+
   describe("a node JSON Schema cannot carry", () => {
     const head = { release: null, commit: "" };
     const tree = (value: z.ZodType) => ({

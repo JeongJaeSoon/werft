@@ -140,8 +140,8 @@ import {
   workerLaunchesJoined,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
-import { rowsOf } from "../statement-rows.ts";
-import { aiLabelOf } from "./ai-label.ts";
+import { rowsOf, withoutJit } from "../statement-rows.ts";
+import { aiLabelFor, aiLabelOf } from "./ai-label.ts";
 import { approvalWaits } from "./approval-wait-notices.ts";
 import { closedAs, reopenClosedByOlderImage } from "./attached-outbox-rows.ts";
 import {
@@ -188,6 +188,7 @@ import { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
 import { markFeetDue, postFootOf } from "./post-foot.ts";
 import { progressDue } from "./progress-due.ts";
 import { goOnCard } from "./reasked-cards.ts";
+import { asTheyGoOut } from "./session-signals-notices.ts";
 import {
   slackTurnNoteColumns,
   turnRequesterId,
@@ -454,10 +455,12 @@ function createPostgresSlackCardSettleStore(
   const markDueWhere = async (where: SQL) =>
     (
       await rowsOf<Raw>(
-        await db.execute(sql`
+        await withoutJit(db, (tx) =>
+          tx.execute(sql`
           UPDATE slack_outbox o SET settle_state = 'due'
           WHERE ${SENT_CARD} AND ${where}
           RETURNING o.id`),
+        ),
       )
     ).length;
 
@@ -914,26 +917,13 @@ export function createPostgresSlackOutboxStore(
       return agent?.locale ?? null;
     },
 
-    async aiLabelFor({ agentId, sessionId, turnId }) {
-      const [row] = rowsOf<{ ai_label: SurfaceAiLabel | null }>(
-        await db.execute(sql`
-          WITH o AS (SELECT ${agentId}::uuid AS agent_id,
-            ${sessionId}::uuid AS session_id, ${turnId}::int AS sources_turn,
-            'message' AS kind, 'failure:' AS dedupe_key,
-            l.channel_id, l.thread_id AS thread_ts
-          FROM (SELECT) one LEFT JOIN LATERAL (
-            SELECT channel_id, thread_id FROM session_links
-            WHERE session_id = ${sessionId}::uuid AND role = 'primary'
-            ORDER BY created_at DESC LIMIT 1) l ON true)
-          SELECT ${aiLabelOf("o")} AS ai_label FROM o`),
-      );
-      return row?.ai_label ?? null;
-    },
+    aiLabelFor: (turn) => aiLabelFor(db, turn),
 
     async advanceAnswered() {
       // Writes only links whose mark moves, so a quiet pass writes nothing.
       const rows = rowsOf<unknown>(
-        await db.execute(sql`
+        await withoutJit(db, (tx) =>
+          tx.execute(sql`
         UPDATE session_links l SET answered_through = m.mark
         FROM (
           SELECT l2.id, coalesce(
@@ -968,6 +958,7 @@ export function createPostgresSlackOutboxStore(
         WHERE l.id = m.id AND m.mark > l.answered_through
         RETURNING l.id
       `),
+        ),
       );
       return rows.length;
     },
@@ -1063,54 +1054,55 @@ export function createPostgresSlackOutboxStore(
     },
 
     async unpostedInstructions(limit) {
-      const rows = await db
-        .select({
-          sessionLinkId: sessionLinks.id,
-          sessionId: joinedTurns.sessionId,
-          workspaceId: sessionLinks.workspaceId,
-          agentId: sessionLinks.agentId,
-          slackAppId: slackApps.id,
-          installationId: sessionLinks.installationId,
-          channelId: sessionLinks.channelId,
-          threadTs: sessionLinks.threadId,
-          turnId: joinedTurns.sequence,
-          sources: joinedTurns.sources as SQL<StoredSourceSet | null>, // Kiel's column knows only the outer type; Wache wrote a StoredSourceSet.
-          channel: joinedTurns.channel,
-          message: joinedTurns.message,
-          senderName: users.displayName,
-          senderSlackUserId: linkedAccounts.externalUserId,
-          locale: workLocale,
-        })
-        .from(sessionLinks)
-        .innerJoin(
-          slackInstallations,
-          eq(slackInstallations.id, sessionLinks.installationId),
-        )
-        .innerJoin(slackApps, eq(slackApps.appId, slackInstallations.appId))
-        .innerJoin(
-          joinedTurns.table,
-          eq(joinedTurns.sessionId, sessionLinks.sessionId),
-        )
-        .leftJoin(users, eq(users.id, joinedTurns.actorId))
-        .leftJoin(
-          linkedAccounts,
-          and(
-            eq(linkedAccounts.workspaceId, sessionLinks.workspaceId),
-            eq(linkedAccounts.userId, joinedTurns.actorId),
-            eq(linkedAccounts.provider, "slack"),
-            eq(linkedAccounts.externalTenant, slackInstallations.teamId),
-            eq(linkedAccounts.status, "active"),
-          ),
-        )
-        .where(
-          and(
-            isNull(sessionLinks.revokedAt),
-            eq(sessionLinks.muted, false),
-            mirrorsInstructions(sql.raw('"session_links"')),
-            isNull(sessionLinks.closedAt),
-            ne(slackInstallations.status, "revoked"),
-            // By a range per link, as unansweredTurns finds its turns.
-            sql`${joinedTurns.id} = ANY (ARRAY(
+      const rows = await withoutJit(db, (tx) =>
+        tx
+          .select({
+            sessionLinkId: sessionLinks.id,
+            sessionId: joinedTurns.sessionId,
+            workspaceId: sessionLinks.workspaceId,
+            agentId: sessionLinks.agentId,
+            slackAppId: slackApps.id,
+            installationId: sessionLinks.installationId,
+            channelId: sessionLinks.channelId,
+            threadTs: sessionLinks.threadId,
+            turnId: joinedTurns.sequence,
+            sources: joinedTurns.sources as SQL<StoredSourceSet | null>, // Kiel's column knows only the outer type; Wache wrote a StoredSourceSet.
+            channel: joinedTurns.channel,
+            message: joinedTurns.message,
+            senderName: users.displayName,
+            senderSlackUserId: linkedAccounts.externalUserId,
+            locale: workLocale,
+          })
+          .from(sessionLinks)
+          .innerJoin(
+            slackInstallations,
+            eq(slackInstallations.id, sessionLinks.installationId),
+          )
+          .innerJoin(slackApps, eq(slackApps.appId, slackInstallations.appId))
+          .innerJoin(
+            joinedTurns.table,
+            eq(joinedTurns.sessionId, sessionLinks.sessionId),
+          )
+          .leftJoin(users, eq(users.id, joinedTurns.actorId))
+          .leftJoin(
+            linkedAccounts,
+            and(
+              eq(linkedAccounts.workspaceId, sessionLinks.workspaceId),
+              eq(linkedAccounts.userId, joinedTurns.actorId),
+              eq(linkedAccounts.provider, "slack"),
+              eq(linkedAccounts.externalTenant, slackInstallations.teamId),
+              eq(linkedAccounts.status, "active"),
+            ),
+          )
+          .where(
+            and(
+              isNull(sessionLinks.revokedAt),
+              eq(sessionLinks.muted, false),
+              mirrorsInstructions(sql.raw('"session_links"')),
+              isNull(sessionLinks.closedAt),
+              ne(slackInstallations.status, "revoked"),
+              // By a range per link, as unansweredTurns finds its turns.
+              sql`${joinedTurns.id} = ANY (ARRAY(
               SELECT open.id FROM session_links ol
               CROSS JOIN LATERAL (
                 SELECT ot.id ${fromTurns("ot")}
@@ -1126,15 +1118,16 @@ export function createPostgresSlackOutboxStore(
                 AND ${mirrorsInstructions(sql.raw("ol"))}
                 AND ol.closed_at IS NULL
             ))`,
-            sql`${owesInstruction('"turns"', sql.raw('"session_links"'))}`,
-          ),
-        )
-        .orderBy(
-          asc(joinedTurns.createdAt),
-          asc(joinedTurns.sessionId),
-          asc(joinedTurns.sequence),
-        )
-        .limit(limit);
+              sql`${owesInstruction('"turns"', sql.raw('"session_links"'))}`,
+            ),
+          )
+          .orderBy(
+            asc(joinedTurns.createdAt),
+            asc(joinedTurns.sessionId),
+            asc(joinedTurns.sequence),
+          )
+          .limit(limit),
+      );
       return rows.flatMap(
         ({ channel, ...row }): SurfaceUnpostedInstruction[] =>
           channel === "web" || channel === "api" ? [{ ...row, channel }] : [],
@@ -1242,66 +1235,67 @@ export function createPostgresSlackOutboxStore(
     async unansweredTurns(limit) {
       // The keys platform's slackTurnDedupeKey makes, spelled in SQL.
       const prefix = sql`CASE WHEN ${joinedTurns.status} = 'completed' THEN 'reply' ELSE 'failure' END`;
-      const rows = await db
-        .select({
-          sessionLinkId: sessionLinks.id,
-          sessionId: joinedSessions.id,
-          workspaceId: sessionLinks.workspaceId,
-          agentId: sessionLinks.agentId,
-          slackAppId: slackApps.id,
-          installationId: sessionLinks.installationId,
-          channelId: sessionLinks.channelId,
-          threadTs: sessionLinks.threadId,
-          turnRowId: joinedTurns.id,
-          turnId: joinedTurns.sequence,
-          sources: joinedTurns.sources as SQL<StoredSourceSet | null>, // Kiel's column knows only the outer type; Wache wrote a StoredSourceSet.
-          status: joinedTurns.status,
-          terminalReason: joinedTurns.terminalReason,
-          sessionPaused,
-          startFreshOffered,
-          ...turnGoesOnColumns(),
-          attemptId: joinedTurns.attemptId,
-          requesterSlackUserId: linkedAccounts.externalUserId,
-          locale: workLocale,
-          budgetRefusal: budgetRefusalOfTurn,
-          budgetTellable: budgetTellableInThread,
-          budgetZeroReader: budgetZeroReaderOfTurn(db),
-          sessionLimit: sessionLimitOfTurn,
-          ...slackTurnNoteColumns,
-        })
-        .from(sessionLinks)
-        .innerJoin(
-          joinedSessions.table,
-          eq(joinedSessions.id, sessionLinks.sessionId),
-        )
-        .innerJoin(
-          slackInstallations,
-          eq(slackInstallations.id, sessionLinks.installationId),
-        )
-        .innerJoin(slackApps, eq(slackApps.appId, slackInstallations.appId))
-        .innerJoin(
-          joinedTurns.table,
-          eq(joinedTurns.sessionId, sessionLinks.sessionId),
-        )
-        .leftJoin(
-          linkedAccounts,
-          and(
-            eq(linkedAccounts.workspaceId, sessionLinks.workspaceId),
-            eq(linkedAccounts.userId, turnRequesterId),
-            eq(linkedAccounts.provider, "slack"),
-            eq(linkedAccounts.externalTenant, slackInstallations.teamId),
-            eq(linkedAccounts.status, "active"),
-          ),
-        )
-        .where(
-          and(
-            // The turns past each live link's mark, found first by a range
-            // per link; joined on its own, the planner sorts every turn. The
-            // LIMIT keeps the range per link (unlimited, it is flattened
-            // into a scan of all turns), and a pass takes no more anyway.
-            // Turns with nothing left to send are skipped before it, so the
-            // ones behind a turn holding the mark are still reached.
-            sql`${joinedTurns.id} = ANY (ARRAY(
+      const rows = await withoutJit(db, (tx) =>
+        tx
+          .select({
+            sessionLinkId: sessionLinks.id,
+            sessionId: joinedSessions.id,
+            workspaceId: sessionLinks.workspaceId,
+            agentId: sessionLinks.agentId,
+            slackAppId: slackApps.id,
+            installationId: sessionLinks.installationId,
+            channelId: sessionLinks.channelId,
+            threadTs: sessionLinks.threadId,
+            turnRowId: joinedTurns.id,
+            turnId: joinedTurns.sequence,
+            sources: joinedTurns.sources as SQL<StoredSourceSet | null>, // Kiel's column knows only the outer type; Wache wrote a StoredSourceSet.
+            status: joinedTurns.status,
+            terminalReason: joinedTurns.terminalReason,
+            sessionPaused,
+            startFreshOffered,
+            ...turnGoesOnColumns(),
+            attemptId: joinedTurns.attemptId,
+            requesterSlackUserId: linkedAccounts.externalUserId,
+            locale: workLocale,
+            budgetRefusal: budgetRefusalOfTurn,
+            budgetTellable: budgetTellableInThread,
+            budgetZeroReader: budgetZeroReaderOfTurn(db),
+            sessionLimit: sessionLimitOfTurn,
+            ...slackTurnNoteColumns,
+          })
+          .from(sessionLinks)
+          .innerJoin(
+            joinedSessions.table,
+            eq(joinedSessions.id, sessionLinks.sessionId),
+          )
+          .innerJoin(
+            slackInstallations,
+            eq(slackInstallations.id, sessionLinks.installationId),
+          )
+          .innerJoin(slackApps, eq(slackApps.appId, slackInstallations.appId))
+          .innerJoin(
+            joinedTurns.table,
+            eq(joinedTurns.sessionId, sessionLinks.sessionId),
+          )
+          .leftJoin(
+            linkedAccounts,
+            and(
+              eq(linkedAccounts.workspaceId, sessionLinks.workspaceId),
+              eq(linkedAccounts.userId, turnRequesterId),
+              eq(linkedAccounts.provider, "slack"),
+              eq(linkedAccounts.externalTenant, slackInstallations.teamId),
+              eq(linkedAccounts.status, "active"),
+            ),
+          )
+          .where(
+            and(
+              // The turns past each live link's mark, found first by a range
+              // per link; joined on its own, the planner sorts every turn. The
+              // LIMIT keeps the range per link (unlimited, it is flattened
+              // into a scan of all turns), and a pass takes no more anyway.
+              // Turns with nothing left to send are skipped before it, so the
+              // ones behind a turn holding the mark are still reached.
+              sql`${joinedTurns.id} = ANY (ARRAY(
               SELECT open.id FROM session_links ol
               CROSS JOIN LATERAL (
                 SELECT ot.id ${fromTurns("ot")}
@@ -1327,33 +1321,34 @@ export function createPostgresSlackOutboxStore(
                 AND ${reportsTurns(sql.raw("ol"))}
                 AND ol.closed_at IS NULL
             ))`,
-            isNull(sessionLinks.revokedAt),
-            // A thread that hears of no turns gets no answer.
-            reportsTurns(sql.raw('"session_links"')),
-            isNull(sessionLinks.closedAt),
-            ne(slackInstallations.status, "revoked"),
-            inArray(joinedTurns.status, ENDED_WITH_POST),
-            // The turn a session's end cut: the thread hears of the end alone.
-            sql`NOT (${joinedTurns.status} = 'outcome_unknown' AND ${joinedSessions.admissionState} IN (${sqlLiterals(CLOSING_ADMISSION_STATES)}))`,
-            sql`NOT ${startFreshWaits} AND NOT ${cutTurnAtSave('"turns"', "held")}`,
-            // A turn from before the thread is not the thread's to answer.
-            gte(joinedTurns.createdAt, sessionLinks.createdAt),
-            sql`NOT EXISTS (
+              isNull(sessionLinks.revokedAt),
+              // A thread that hears of no turns gets no answer.
+              reportsTurns(sql.raw('"session_links"')),
+              isNull(sessionLinks.closedAt),
+              ne(slackInstallations.status, "revoked"),
+              inArray(joinedTurns.status, ENDED_WITH_POST),
+              // The turn a session's end cut: the thread hears of the end alone.
+              sql`NOT (${joinedTurns.status} = 'outcome_unknown' AND ${joinedSessions.admissionState} IN (${sqlLiterals(CLOSING_ADMISSION_STATES)}))`,
+              sql`NOT ${startFreshWaits} AND NOT ${cutTurnAtSave('"turns"', "held")}`,
+              // A turn from before the thread is not the thread's to answer.
+              gte(joinedTurns.createdAt, sessionLinks.createdAt),
+              sql`NOT EXISTS (
               SELECT 1 FROM ${t} o
               WHERE o.dedupe_key = ${prefix} || ':' || ${sessionLinks.id} || ':' || ${joinedTurns.sequence}
             )`,
-            sql`NOT ${owesInstruction('"turns"', sql.raw('"session_links"'), true)}`,
-            sql`NOT ${completedWaits('"turns"', sql.raw('"session_links"'))}`,
-          ),
-        )
-        // Not by turns.id, which walks every turn in the table; within a
-        // thread, its own order.
-        .orderBy(
-          asc(joinedTurns.createdAt),
-          asc(joinedTurns.sessionId),
-          asc(joinedTurns.sequence),
-        )
-        .limit(limit);
+              sql`NOT ${owesInstruction('"turns"', sql.raw('"session_links"'), true)}`,
+              sql`NOT ${completedWaits('"turns"', sql.raw('"session_links"'))}`,
+            ),
+          )
+          // Not by turns.id, which walks every turn in the table; within a
+          // thread, its own order.
+          .orderBy(
+            asc(joinedTurns.createdAt),
+            asc(joinedTurns.sessionId),
+            asc(joinedTurns.sequence),
+          )
+          .limit(limit),
+      );
       const said = await answersSaid(
         db,
         rows
@@ -1404,7 +1399,8 @@ export function createPostgresSlackOutboxStore(
         previous_id: number | string | null;
         runtime_kind: RuntimeKind | null;
       }>(
-        await db.execute(sql`
+        await withoutJit(db, (tx) =>
+          tx.execute(sql`
         SELECT l.id AS session_link_id, s.id AS session_id,
           l.workspace_id, l.agent_id, a.id AS slack_app_id,
           l.installation_id, l.channel_id, l.thread_id AS thread_ts,
@@ -1483,6 +1479,7 @@ export function createPostgresSlackOutboxStore(
           AND i.status <> 'revoked'
         ORDER BY r.id
         LIMIT ${limit}`),
+        ),
       );
       const replies: SurfaceAfterTurnReply[] = [];
       const asked = await askedInOrigin(
@@ -1988,7 +1985,7 @@ export function createPostgresSlackOutboxStore(
 
     async closeUnaddressed() {
       await detachLinks(db);
-      return db.transaction(async (tx) => {
+      return withoutJit(db, async (tx) => {
         await reopenClosedByOlderImage(tx);
         const late = lateAnswer(
           outboxRow('"slack_outbox"'),
@@ -2101,14 +2098,15 @@ export function createPostgresSlackOutboxStore(
             )
           FOR UPDATE OF p SKIP LOCKED
         )`);
-      const rows = await db
-        .update(t)
-        .set({
-          claimToken: sql`gen_random_uuid()`,
-          leaseExpiresAt: sql`now() + make_interval(secs => ${leaseMs / 1000})`,
-        })
-        .where(
-          sql`${t.id} IN (
+      const rows = await withoutJit(db, (tx) =>
+        tx
+          .update(t)
+          .set({
+            claimToken: sql`gen_random_uuid()`,
+            leaseExpiresAt: sql`now() + make_interval(secs => ${leaseMs / 1000})`,
+          })
+          .where(
+            sql`${t.id} IN (
             WITH behind AS MATERIALIZED (${rowsBehindInThread})
             SELECT c.id
             -- The rows due, in order before the rest is asked of them, so it
@@ -2165,18 +2163,18 @@ export function createPostgresSlackOutboxStore(
             LIMIT ${limit}
             FOR UPDATE OF c SKIP LOCKED
           )`,
-        )
-        .returning({
-          id: t.id,
-          claimToken: t.claimToken,
-          attempts: t.attempts,
-          seq: t.seq,
-          ...entry,
-          ...claimedForThrows,
-          told: sql<SurfaceToldPlace | null>`${toldPlaceOf('"slack_outbox"')}`,
-          // A DM conversation keeps no team of its own; its install's is it.
-          // A conversation's answer has no session: its turn's conversation.
-          conversationScope: sql<SurfaceConversationScope | null>`(
+          )
+          .returning({
+            id: t.id,
+            claimToken: t.claimToken,
+            attempts: t.attempts,
+            seq: t.seq,
+            ...entry,
+            ...claimedForThrows,
+            told: sql<SurfaceToldPlace | null>`${toldPlaceOf('"slack_outbox"')}`,
+            // A DM conversation keeps no team of its own; its install's is it.
+            // A conversation's answer has no session: its turn's conversation.
+            conversationScope: sql<SurfaceConversationScope | null>`(
             SELECT json_build_object(
               'kind', cv.kind,
               'teamId', COALESCE(cv.team_id, si.team_id),
@@ -2189,17 +2187,17 @@ export function createPostgresSlackOutboxStore(
               (SELECT ct.conversation_id FROM conversation_turns ct
                WHERE ct.id = ${t.conversationTurnId}))
           )`,
-        });
-      return rows
-        .sort((a, b) => a.seq - b.seq)
-        .map(({ seq: _, claimToken, attempts, ...row }) => ({
-          ...row,
-          // Counted once this attempt is decided: beginSend, or a settle
-          // that never began, so a claim whose lease lapses unsent is free.
-          attempts: attempts + 1,
-          // Set by this very update.
-          claimToken: claimToken as string,
-        }));
+          }),
+      );
+      const going = await asTheyGoOut(db, rows);
+      return going.map(({ seq: _, claimToken, attempts, ...row }) => ({
+        ...row,
+        // Counted once this attempt is decided: beginSend, or a settle
+        // that never began, so a claim whose lease lapses unsent is free.
+        attempts: attempts + 1,
+        // Set by this very update.
+        claimToken: claimToken as string,
+      }));
     },
 
     beginSend(fence) {
@@ -2576,7 +2574,7 @@ export function createPostgresSlackOutboxStore(
                 // the Retry-After it was given up on too.
                 nextAttemptAt: sql`CASE WHEN ${t.progressKey} IS NOT NULL THEN now() + greatest(${ms(outcome.status === "failed" ? (outcome.retryInMs ?? 0) : 0)}, ${ms(progressIntervalMs)}) WHEN ${t.kind} = 'conversation_reply' THEN ${ANSWER_LANDS_BY} ELSE ${t.nextAttemptAt} END`,
               };
-      return db.transaction(async (tx) => {
+      return withoutJit(db, async (tx) => {
         const outcome: typeof given =
           given.status === "pending" && (await stopEndsRetry(tx, fence.id))
             ? { status: "failed", errorCode: TURN_EMERGENCY_STOPPED_REASON }

@@ -3,6 +3,7 @@ import type { PersonalPostGuests } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { conversationChannelOf } from "../conversations/index.ts";
+import type { SlackAudience } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import {
   routineRuns,
@@ -10,6 +11,7 @@ import {
   sessionLinks,
   sessions,
   surfaceBindings,
+  threadPersonalSessions,
   turns,
 } from "../schema.ts";
 import {
@@ -21,7 +23,10 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { turnEndsWait, wokenTurnAsker } from "../waits/index.ts";
 import { linkDetached } from "./detached-threads.ts";
-import { channelReadByMembersNow } from "./slack-channel-left.ts";
+import {
+  channelHasOutsiderNow,
+  channelReadByMembersNow,
+} from "./slack-channel-left.ts";
 import { agentAccountOn } from "./surface-binding-record.ts";
 
 // Whether the outer statement's `session_links` thread answering its `turns`
@@ -303,12 +308,31 @@ async function routineChannels(
     : [await bindingOf(db, input.agentId, routine.channelId)];
 }
 
+/**
+ * The channel of the thread a personal session is attached to: it has no link
+ * there, and its posts may go with nobody reading them first.
+ */
+async function attachedChannels(
+  db: Database,
+  input: { sessionId: string | null; agentId: string },
+): Promise<(SessionSlackChannel | undefined)[]> {
+  if (input.sessionId === null) return [];
+  const [thread] = await db
+    .select({ channelId: threadPersonalSessions.channelId })
+    .from(threadPersonalSessions)
+    .where(eq(threadPersonalSessions.sessionId, input.sessionId));
+  return thread === undefined
+    ? []
+    : [await bindingOf(db, input.agentId, thread.channelId)];
+}
+
 const everyChannel = async (
   db: Database,
   input: Parameters<typeof sessionSlackChannels>[1],
 ): Promise<(SessionSlackChannel | undefined)[]> => [
   ...(await sessionSlackChannels(db, input)),
   ...(await routineChannels(db, input)),
+  ...(await attachedChannels(db, input)),
 ];
 
 const known = (
@@ -399,6 +423,48 @@ async function switchedFor(
 }
 
 /**
+ * Who reads a channel, as last heard from Slack. Someone from outside is in it
+ * when another organization shares it, or a guest or a person of one is on its
+ * fresh list. It is the company's own only when the binding and that list both
+ * say so; anything not heard, or heard too long ago, is `unknown`.
+ */
+async function audienceOf(
+  db: Database,
+  channel: SessionSlackChannel | undefined,
+): Promise<SlackAudience> {
+  const unknown = { kind: "unknown" } as const;
+  if (channel === undefined) return unknown;
+  if (channel.surfaceKind === "dm") return { kind: "dm" };
+  const { teamId, channelId, installationId } = channel;
+  if (teamId === null || channelId === null) return unknown;
+  const at = { slackTeamId: teamId, channelId };
+  const place = placeOf(channel, Date.now());
+  if (place === "external") return { kind: "shared_channel", ...at };
+  if (place !== "internal") return unknown;
+  const [row] = rowsOf<{ outsider: boolean; members: boolean }>(
+    await db.execute(
+      sql`SELECT ${channelHasOutsiderNow(
+        sql`${installationId}::uuid`,
+        sql`${channelId}::text`,
+      )} AS outsider, ${channelReadByMembersNow(
+        sql`${installationId}::uuid`,
+        sql`${channelId}::text`,
+      )} AS members`,
+    ),
+  );
+  if (row?.outsider === true) return { kind: "shared_channel", ...at };
+  if (row?.members !== true) return unknown;
+  switch (channel.surfaceKind) {
+    case "public_channel":
+      return { kind: "workspace" };
+    case "private_channel":
+      return { kind: "channel", ...at };
+    default:
+      return unknown;
+  }
+}
+
+/**
  * The Slack side of a session's place, for the workspace MCP egress and the
  * agent's memory, and the channels to ask Slack about again
  * (`SessionPlaceParticipation`).
@@ -427,18 +493,14 @@ export const slackSessionPlaceParticipation = {
     }
     return own;
   },
-  async companyOnly(
+  audiences: async (
     db: Database,
     input: Omit<PlaceInput, "sessionId"> & { sessionId: string | null },
-  ): Promise<boolean> {
-    const channels = await everyChannel(db, await channelInput(db, input));
-    for (const channel of channels) {
-      if (channel === undefined) return false;
-      if (placeOf(channel, Date.now()) !== "internal") return false;
-      if (channel.surfaceKind === "dm") continue;
-      if (!(await readByMembersOnly(db, channel))) return false;
-    }
-    return true;
-  },
+  ): Promise<SlackAudience[]> =>
+    Promise.all(
+      (await everyChannel(db, await channelInput(db, input))).map((channel) =>
+        audienceOf(db, channel),
+      ),
+    ),
   readByMembersOnly,
 };

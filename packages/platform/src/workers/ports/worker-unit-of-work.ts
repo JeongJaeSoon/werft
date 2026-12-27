@@ -51,6 +51,7 @@ import type {
   ProviderUsage,
   SessionBudget,
 } from "../../limits/index.ts";
+import type { MemoryFolderDirectory } from "../../memory/index.ts";
 
 // The identity every post-claim write is fenced on. The storage adapter puts
 // these values in the WHERE clause of each write; a row that no longer
@@ -529,6 +530,8 @@ export type DeliveredInput = {
    * an older API handed out has none: nobody judged its place, so it is `off`.
    */
   memoryAccess: MemoryAccess;
+  /** The one folder of the agent's memory a `read_write` turn writes. */
+  memoryFolder?: MemoryFolderDirectory;
   /** The agent's instructions changed since the session's previous turn. */
   preface?: { agents_md: string | null };
   /** The calls that stay refused in this turn; none ends every refusal. */
@@ -614,6 +617,8 @@ export type ToolAuditOutcome = {
   duplicates: number;
   conflicts: number;
   unverified: number;
+  /** Of `inserted`, the calls refused as none the agent is permitted. */
+  notPermitted: number;
 };
 
 export type CommitEventsInput = {

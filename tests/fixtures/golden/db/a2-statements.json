@@ -1144,6 +1144,7 @@
     ]
   ],
   "outbox.advanceAnswered": [
+    ["SET LOCAL jit = off"],
     [
       "UPDATE session_links l",
       "SET answered_through = m.mark",
@@ -2008,6 +2009,7 @@
     ]
   ],
   "outbox.unpostedInstructions": [
+    ["SET LOCAL jit = off"],
     [
       "select \"session_links\".\"id\",",
       "\"turns\".\"session_id\",",
@@ -2115,6 +2117,7 @@
     ]
   ],
   "outbox.unansweredTurns": [
+    ["SET LOCAL jit = off"],
     [
       "select \"session_links\".\"id\",",
       "\"sessions\".\"id\",",
@@ -3075,6 +3078,7 @@
     ]
   ],
   "outbox.afterTurnReplies": [
+    ["SET LOCAL jit = off"],
     [
       "SELECT l.id AS session_link_id,",
       "s.id AS session_id,",
@@ -3493,6 +3497,7 @@
       "'restricted_action',",
       "'token_revoked')"
     ],
+    ["SET LOCAL jit = off"],
     [
       "SELECT *",
       "FROM (",
@@ -4425,7 +4430,11 @@
       "WHERE cl.installation_id = due.installation_id",
       "AND cl.progress_key = 'progress:' || due.session_link_id",
       "AND cl.dedupe_key LIKE 'progress:%:closed:%'))",
-      "ORDER BY due.session_link_id",
+      "ORDER BY coalesce(split_part(due.last_key,",
+      "':',",
+      "4) = 'idle',",
+      "false),",
+      "due.session_link_id",
       "LIMIT $60"
     ]
   ],
@@ -4900,6 +4909,7 @@
       "OR n.error_code = 'missing_ts')",
       "AND n.progress_ts IS NULL)) ) FOR UPDATE OF p SKIP LOCKED )"
     ],
+    ["SET LOCAL jit = off"],
     [
       "update \"slack_outbox\"",
       "set \"claim_token\" = gen_random_uuid(),",
@@ -10326,6 +10336,7 @@
     ]
   ],
   "outbox.unansweredTurns (what the turn said)": [
+    ["SET LOCAL jit = off"],
     [
       "select \"session_links\".\"id\",",
       "\"sessions\".\"id\",",
@@ -11304,6 +11315,7 @@
     ]
   ],
   "outbox.afterTurnReplies (what was said after)": [
+    ["SET LOCAL jit = off"],
     [
       "SELECT l.id AS session_link_id,",
       "s.id AS session_id,",
@@ -13967,6 +13979,7 @@
     ]
   ],
   "cards.markDue": [
+    ["SET LOCAL jit = off"],
     [
       "UPDATE slack_outbox o",
       "SET settle_state = 'due'",
@@ -14465,6 +14478,7 @@
       "OR l.closed_at > now() - interval '1 day')",
       "ORDER BY l.id FOR NO KEY UPDATE OF l SKIP LOCKED"
     ],
+    ["SET LOCAL jit = off"],
     [
       "update \"slack_outbox\"",
       "set \"status\" = $1,",
@@ -25532,6 +25546,8 @@
       "\"turns\".\"sources\",",
       "\"turns\".\"text_authors\",",
       "\"turns\".\"memory_access\",",
+      "\"turns\".\"memory_folder_ids\",",
+      "\"turns\".\"memory_write_folder_id\",",
       "\"turns\".\"agents_md_digest\",",
       "\"turns\".\"prepended_turn\",",
       "\"turns\".\"prepend_skip_reason\",",
@@ -27033,6 +27049,8 @@
       "\"sources\",",
       "\"text_authors\",",
       "\"memory_access\",",
+      "\"memory_folder_ids\",",
+      "\"memory_write_folder_id\",",
       "\"agents_md_digest\",",
       "\"prepended_turn\",",
       "\"prepend_skip_reason\",",
@@ -27075,6 +27093,8 @@
       "default,",
       "$11,",
       "$12,",
+      "default,",
+      "default,",
       "default,",
       "default,",
       "default,",
