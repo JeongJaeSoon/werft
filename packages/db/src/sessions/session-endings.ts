@@ -100,7 +100,7 @@ export type EndingNotice = {
   /** A workspace's admins are told in the console alone. */
   as: Exclude<EndingAskedAs, "workspace_admin">;
   subject: { installationId: string; slackUserId: string };
-  /** As `ApprovalWaitNotices.dm` has it. */
+  /** As `ApprovalWaitNotices.dm` has it; absent for work of no private channel. */
   memberOf?: { agentId: string; channelId: string }[];
   tells: SlackNoticeName;
   text: (locale: UserLocale) => string;
@@ -914,7 +914,7 @@ async function tell(
       .onConflictDoNothing();
   };
   for (const [userId, as] of people) {
-    const { sees, memberOf } = await seesSession(tx, members, {
+    const { sees, unconfirmed, memberOf } = await seesSession(tx, members, {
       session,
       workspaceId,
       agentId,
@@ -928,7 +928,7 @@ async function tell(
             turnId: sql`${ending.turnId}::bigint`,
             userId: sql`${userId}::uuid`,
           },
-          sql`${sees && memberOf !== undefined ? null : sees}::boolean`,
+          sql`${unconfirmed ? null : sees}::boolean`,
         )} AS read`,
       ),
     );
@@ -1006,8 +1006,8 @@ export async function askersOf(tx: Database, turnId: number): Promise<Told[]> {
 
 /**
  * Whether the person sees the session now, as the session list judges it.
- * `memberOf` names the private channels only Slack can say they are still
- * in: they see it if they are.
+ * `memberOf` names the private channels they have to be in still as a direct
+ * message goes; `unconfirmed`, only Slack can say whether they are in now.
  */
 async function seesSession(
   tx: Database,
@@ -1020,6 +1020,7 @@ async function seesSession(
   },
 ): Promise<{
   sees: boolean;
+  unconfirmed?: boolean;
   memberOf?: { agentId: string; channelId: string }[];
 }> {
   const { session, workspaceId, agentId, userId } = at;
@@ -1050,9 +1051,14 @@ async function seesSession(
         : [],
     ),
   });
-  if (!sees || !answers.includes("unconfirmed")) return { sees };
+  // Someone who sees it from outside a channel is its holder, asked of nobody.
+  const inChannels = answers.every(
+    (answer) => answer === "member" || answer === "unconfirmed",
+  );
+  if (!sees || channels.length === 0 || !inChannels) return { sees };
   return {
     sees,
+    unconfirmed: answers.includes("unconfirmed"),
     memberOf: channels.map((channel) => ({
       agentId: channel.agentId,
       channelId: channel.channelId,

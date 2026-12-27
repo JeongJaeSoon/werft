@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type {
   ChannelMemberStore,
   SurfaceOutboxClaim,
+  SurfaceOutboxEntry,
   SurfaceOutboxSettle,
   SurfaceOutboxStore,
 } from "@werft-ai/platform";
@@ -26,6 +27,11 @@ const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
 const AGENT = "019a0000-0000-7000-8000-0000000000c1";
 const INSTALL = "019a0000-0000-7000-8000-0000000000e1";
 const ADMIN = "019a0000-0000-7000-8000-0000000000a1";
+const ABSENT = crypto.randomUUID();
+const SLACK_OF: Record<string, string> = {
+  [ADMIN]: "U0ADMIN",
+  [ABSENT]: "U0ABSENT",
+};
 const APP_ID = "A0MEMBERCHK";
 const CREDENTIAL = "test-bot-credential";
 
@@ -45,7 +51,7 @@ function setup(
     manifest: {},
     botTokens: [CREDENTIAL],
   });
-  const [inside, outside] = slack.seedChannels([
+  const [inside, outside, town] = slack.seedChannels([
     {
       name: "incident",
       isPrivate: true,
@@ -53,8 +59,9 @@ function setup(
       people: ["U0ADMIN"],
     },
     { name: "secret", isPrivate: true, members: [APP_ID], people: [] },
+    { name: "town", members: [APP_ID], people: ["U0ADMIN"] },
   ]);
-  if (!inside || !outside) throw new Error("seed failed");
+  if (!inside || !outside || !town) throw new Error("seed failed");
   const api = createSlackBotApi({
     apiUrl: "http://slack.test/api",
     fetch: (async (input: RequestInfo | URL, init?: RequestInit) =>
@@ -74,8 +81,9 @@ function setup(
   const kept = new Map<string, string[]>();
   const store: ChannelMemberStore = {
     async subject(input) {
-      return input.agentId === AGENT && input.userId === ADMIN
-        ? { installationId: INSTALL, slackUserId: "U0ADMIN" }
+      const slackUserId = SLACK_OF[input.userId];
+      return input.agentId === AGENT && slackUserId !== undefined
+        ? { installationId: INSTALL, slackUserId }
         : null;
     },
     async cached(installationId, channelId) {
@@ -98,7 +106,7 @@ function setup(
     botToken: async () => (options.botToken === false ? null : CREDENTIAL),
     logger: { warn: () => {} },
   });
-  return { slack, api, inside, outside, members, kept };
+  return { slack, api, inside, outside, town, members, kept };
 }
 
 const dm = (
@@ -142,9 +150,13 @@ async function drain(
   const settlements: SurfaceOutboxSettle[] = [];
   const begun: string[] = [];
   const asked: string[] = [];
+  const enqueued: SurfaceOutboxEntry[] = [];
   const batches = [[row], []];
   const outbox: SurfaceOutboxStore = {
-    enqueue: async () => "enqueued",
+    enqueue: async (written) => {
+      enqueued.push(written);
+      return "enqueued";
+    },
     readerLocale: async () => null,
     aiLabelFor: async () => null,
     advanceAnswered: async () => 0,
@@ -201,6 +213,8 @@ async function drain(
     settlements,
     asked,
     begun,
+    enqueued,
+    said: t.slack.messages.slice(before),
     posted: t.slack.messages.slice(before).map((message) => message.channelId),
     memberReads: t.slack.calls.filter(
       (call) => call.method === "conversations.members",
@@ -290,6 +304,144 @@ describe("an approval wait's DM that carries its private channel", () => {
     const sent = await drain(t, dm());
     expect(sent.memberReads).toBe(0);
     expect(sent.posted).toEqual(["D0ADMIN"]);
+  });
+});
+
+describe("a thread's line that calls people to a request", () => {
+  const LINK = crypto.randomUUID();
+  const called = (user_id: string, name: string) => ({
+    user_id,
+    name,
+    slack_user_id: SLACK_OF[user_id] ?? "",
+    as: "agent_admin" as const,
+    dm: {
+      tells: "approvalCallDm" as const,
+      text: "Waiting for an answer.",
+      locale: "en" as const,
+    },
+  });
+  const call = (
+    channelId: string,
+    over: Partial<SurfaceOutboxClaim> & { closed?: boolean } = {},
+  ): SurfaceOutboxClaim => {
+    const { closed = false, ...row } = over;
+    return dm({
+      kind: "failure_notice",
+      channelId,
+      threadTs: "1700000000.000300",
+      sessionLinkId: LINK,
+      body: {
+        tells: "approvalWaitReminder",
+        text: "This task is paused.",
+        locale: "en",
+        called: true,
+        calls: {
+          people: [called(ADMIN, "Ada"), called(ABSENT, "Grace")],
+          kept_to: closed ? [{ agent_id: AGENT, channel_id: channelId }] : [],
+        },
+      },
+      dedupeKey: `approval_wait:7:first:${LINK}:${LINK}`,
+      ...row,
+    });
+  };
+  const internal = (t: ReturnType<typeof setup>, row: SurfaceOutboxClaim) =>
+    drain(t, row, true, "internal");
+
+  test("mentions those the channel has, and sends the rest a DM the thread tells of", async () => {
+    const t = setup();
+    const sent = await internal(t, call(t.town.id));
+    expect(sent.said).toHaveLength(1);
+    const [post] = sent.said;
+    expect(post).toMatchObject({
+      channelId: t.town.id,
+      threadTs: "1700000000.000300",
+    });
+    expect(post?.text).toContain("<@U0ADMIN>");
+    expect(post?.text).not.toContain("U0ABSENT");
+    expect(post?.text).toContain("told in a direct message: Grace");
+    expect(sent.enqueued).toMatchObject([
+      {
+        kind: "approval_dm",
+        channelId: "U0ABSENT",
+        dedupeKey: `approval_wait:7:first:${ABSENT}`,
+        body: { called: true, called_in: t.town.id },
+      },
+    ]);
+  });
+
+  test("in a private channel asks its people to invite the rest, and tells nobody outside it", async () => {
+    const t = setup();
+    const sent = await internal(t, call(t.inside.id, { closed: true }));
+    expect(sent.posted).toEqual([t.inside.id]);
+    expect(sent.said[0]?.text).toContain("<@U0ADMIN>");
+    expect(sent.said[0]?.text).toContain("Please invite them");
+    expect(sent.enqueued).toEqual([]);
+  });
+
+  test("while Slack cannot say who is in the channel it waits, then mentions them all and sends no DM", async () => {
+    const t = setup({ rateLimit: { retryAfter: "2" } });
+    const first = await internal(t, call(t.town.id));
+    expect(first.posted).toEqual([]);
+    expect(first.settlements).toEqual([
+      {
+        status: "pending",
+        errorCode: "member_unconfirmed",
+        retryInMs: 2_000,
+      },
+    ]);
+    const last = await internal(
+      t,
+      call(t.town.id, { attempts: SLACK_SEND_MAX_ATTEMPTS }),
+    );
+    expect(last.said[0]?.text).toContain("<@U0ADMIN> <@U0ABSENT>");
+    expect(last.enqueued).toEqual([]);
+  });
+
+  test("a thread that will not take the line leaves each a DM, of a private channel's work only as its member", async () => {
+    for (const closed of [false, true]) {
+      const t = setup();
+      const at = closed ? t.inside.id : t.town.id;
+      const sent = await drain(t, call(at, { closed }), true, "external");
+      expect(sent.posted).toEqual([]);
+      const dms = new Map(
+        sent.enqueued.map((row) => [row.channelId, row.body.member_of]),
+      );
+      const memberOf = (user_id: string) =>
+        closed
+          ? { user_id, channels: [{ agent_id: AGENT, channel_id: at }] }
+          : undefined;
+      expect(Object.fromEntries(dms)).toEqual({
+        U0ADMIN: memberOf(ADMIN),
+        U0ABSENT: memberOf(ABSENT),
+      });
+    }
+  });
+
+  test("the DM names its work's channel while that is public, and opens the session with a button", async () => {
+    const said = async (channelId: string) => {
+      const t = setup();
+      const id = channelId === "town" ? t.town.id : t.inside.id;
+      const sent = await drain(
+        t,
+        dm({
+          conversationScope: { kind: "channel", teamId: "T1", channelId: id },
+          body: {
+            tells: "approvalCallDm",
+            text: "Waiting for an answer.",
+            locale: "en",
+            approver_as: "agent_admin",
+            called_in: id,
+          },
+        }),
+      );
+      const [post] = sent.said;
+      expect(post?.options.blocks).toContain("Open session");
+      return { text: `${post?.text}${post?.options.blocks}`, id };
+    };
+    const open = await said("town");
+    expect(open.text).toContain(`<#${open.id}>`);
+    const closed = await said("inside");
+    expect(closed.text).not.toContain(closed.id);
   });
 });
 

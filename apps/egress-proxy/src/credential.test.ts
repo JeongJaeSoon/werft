@@ -14,7 +14,6 @@ import { join } from "node:path";
 import { UPSTREAM_UNREACHED_HEADER as STORAGE_UNREACHED_HEADER } from "@werft-ai/storage";
 import { egressProxyConfigFromEnv } from "./config.ts";
 import {
-  type Authorized,
   addressKeys,
   addressMemory,
   bodyReservation,
@@ -42,6 +41,7 @@ import {
   NOT_DECIDED,
   UPSTREAM_UNREACHED_HEADER,
 } from "./credential-constants.ts";
+import type { Authorized } from "./credential-grant.ts";
 import type { EgressDenial, McpServerRefusal } from "./denial-report.ts";
 import { createProxyLogger } from "./logger.ts";
 import { listenerOptions } from "./main.ts";
@@ -1394,6 +1394,7 @@ describe("startCredentialProxy", () => {
       policy,
       port: 0,
       resolve: async (host) => (host === "upstream.test" ? ["127.0.0.1"] : []),
+      undecidedHold: { ms: 300, backoffMs: [20] },
       ...options,
     });
     servers.push(server);
@@ -2167,8 +2168,9 @@ describe("startCredentialProxy", () => {
         expect(response.status).toBe(503);
         await response.body?.cancel();
         // The API may have opened it and lost only its answer.
-        await until(() => auth.ledgered.length === 2);
-        const [open, release] = auth.ledgered;
+        await until(() => auth.ledgered.at(-1)?.op === "release");
+        const [open] = auth.ledgered;
+        const release = auth.ledgered.at(-1);
         expect(open?.op).toBe("open");
         expect(release).toEqual({ ...open, op: "release" } as LedgerRequest);
         expect(up.seen).toEqual([]);
@@ -2383,7 +2385,7 @@ describe("startCredentialProxy", () => {
     test("a release the proxy makes on its own carries no provider status", async () => {
       const up = upstream(() => answered());
       const auth = authorizer(provider(up), undefined, () =>
-        Response.json({ state: "failed" }, { status: 500 }),
+        Response.json({ code: "NOT_FOUND" }, { status: 404 }),
       );
       const server = proxy(auth.url, up.port);
       const response = await messages(server.port);
@@ -3159,21 +3161,21 @@ describe("startCredentialProxy", () => {
       expect(up.seen).toEqual([]);
     });
 
-    test("only that answer is asked again: another 503, an error or no answer is given up on at once", async () => {
+    test("another 503 or an error is asked again the same, and past the hold it is answered as the outage", async () => {
       const up = upstream(() => new Response("ok"));
       for (const answer of [
         () => Response.json({ code: "BACKEND_UNAVAILABLE" }, { status: 503 }),
         () => new Response("boom", { status: 500 }),
       ]) {
         const auth = authorizer(answer);
-        const server = proxy(auth.url, up.port, { undecidedHold: quick });
+        const server = proxy(auth.url, up.port);
         const response = await messages(server.port);
         expect(response.status).toBe(503);
         expect(response.headers.get("retry-after")).toBe("1");
         expect(await response.text()).toBe(
           "authorizer_unreachable: egress authorizer unreachable, so the call was not sent; retry in a few seconds\n",
         );
-        expect(auth.asked).toHaveLength(1);
+        expect(auth.asked.length).toBeGreaterThan(1);
       }
       expect(up.seen).toEqual([]);
     });
@@ -3212,7 +3214,7 @@ describe("startCredentialProxy", () => {
       expect(up.seen).toHaveLength(70);
     });
 
-    test("seventy model calls in one outage are each held the whole hold, the sixty-fifth and after too: past it each is answered 503, and nothing was sent", async () => {
+    test("seventy model calls of one attempt in one outage are all held to the end of its hold, the sixty-fifth and after too: past it each is answered 503, and nothing was sent", async () => {
       const up = upstream(() => new Response("ok"));
       const auth = authorizer(undecided);
       const server = proxy(auth.url, up.port, {
@@ -3221,8 +3223,8 @@ describe("startCredentialProxy", () => {
         maxExchangesPerClient: 70,
       });
       const calls: Promise<{ status: number | null; heldMs: number }>[] = [];
+      const started = performance.now();
       for (let call = 0; call < 70; call += 1) {
-        const started = performance.now();
         calls.push(
           messages(server.port)
             .then(async (response) => {
@@ -3340,7 +3342,7 @@ describe("startCredentialProxy", () => {
       expect(up.seen).toEqual([]);
     });
 
-    test("a provider call held in a store outage whose last ask finds no authorizer is answered as the outage", async () => {
+    test("a provider call held in a store outage whose next asks find no authorizer goes on being held, and past the hold is answered as the outage", async () => {
       const up = upstream(() => new Response("ok"));
       let asks = 0;
       const going = Bun.serve({
@@ -3358,7 +3360,7 @@ describe("startCredentialProxy", () => {
       });
       servers.push(going);
       const server = proxy(`http://127.0.0.1:${going.port}`, up.port, {
-        undecidedHold: { ms: 2_000, backoffMs: [150] },
+        undecidedHold: { ms: 600, backoffMs: [150] },
       });
       const started = performance.now();
       const response = await messages(server.port);
@@ -3366,12 +3368,11 @@ describe("startCredentialProxy", () => {
       expect(response.headers.get("retry-after")).toBe("1");
       expect(await response.text()).toBe(`${outage}\n`);
       expect(asks).toBe(1);
-      // Answered at that ask, not at the end of the hold.
-      expect(performance.now() - started).toBeLessThan(1_500);
+      expect(performance.now() - started).toBeGreaterThan(500);
       expect(up.seen).toEqual([]);
     });
 
-    test("an authorizer's 5xx is the outage: 503 with retry-after, asked once", async () => {
+    test("an authorizer's 5xx is the outage: held, then 503 with retry-after", async () => {
       const up = upstream(() => new Response("ok"));
       const lines: string[] = [];
       const auth = authorizer(() => new Response("boom", { status: 502 }));
@@ -3380,7 +3381,7 @@ describe("startCredentialProxy", () => {
       expect(response.status).toBe(503);
       expect(response.headers.get("retry-after")).toBe("1");
       expect(await response.text()).toBe(`${outage}\n`);
-      expect(auth.asked).toHaveLength(1);
+      expect(auth.asked.length).toBeGreaterThan(1);
       const logged = lines.join("\n");
       expect(logged).toContain('"message":"Egress authorizer unreachable"');
       expect(logged).toContain('"status":502');
@@ -3679,8 +3680,8 @@ describe("startCredentialProxy", () => {
       expect(seen).toEqual(
         Object.fromEntries(Object.keys(ROUTES).map((r) => [r, expected])),
       );
-      expect(cut.state.asks).toBe(9);
-      expect(stalled.state.asks).toBe(9);
+      expect(cut.state.asks).toBeGreaterThan(9);
+      expect(stalled.state.asks).toBeGreaterThanOrEqual(9);
       expect(lines.join("\n")).not.toContain("unusable");
       expect(up.seen).toEqual([]);
     });
@@ -3795,7 +3796,7 @@ describe("startCredentialProxy", () => {
     test("an object upload that stops half way is answered 503 with Retry-After within the hold, and its upstream is hung up on", async () => {
       const up = await rawUpstream();
       const auth = authorizer(() => granted(up.port));
-      const server = proxy(auth.url, up.port, { undecidedHold: { ms: 400 } });
+      const server = proxy(auth.url, up.port, { bodyStallMs: 400 });
       const { answer, ms } = await raw(server.port, OBJECT_HEAD, (socket) =>
         socket.write("1234"),
       );
@@ -3822,7 +3823,7 @@ describe("startCredentialProxy", () => {
         return granted(up.port);
       });
       const server = proxy(auth.url, up.port, {
-        undecidedHold: { ms: 1_000 },
+        bodyStallMs: 1_000,
       });
       const { answer, ms } = await raw(server.port, OBJECT_HEAD);
       expect(answer).toStartWith("HTTP/1.1 503");
@@ -3840,7 +3841,7 @@ describe("startCredentialProxy", () => {
         return granted(up.port);
       });
       const server = proxy(auth.url, up.port, {
-        undecidedHold: { ms: 1_000 },
+        bodyStallMs: 1_000,
       });
       const { answer, ms } = await raw(server.port, OBJECT_HEAD, (socket) =>
         socket.write("1234"),
@@ -3858,7 +3859,7 @@ describe("startCredentialProxy", () => {
       const up = await rawUpstream();
       const auth = authorizer(() => granted(up.port));
       const server = proxy(auth.url, up.port, {
-        undecidedHold: { ms: 300 },
+        bodyStallMs: 300,
         resolve: async (host) => {
           await Bun.sleep(2_000);
           return host === "upstream.test" ? ["127.0.0.1"] : [];
@@ -3876,7 +3877,7 @@ describe("startCredentialProxy", () => {
     test("an upload that keeps arriving is not cut, however long it takes", async () => {
       const up = await rawUpstream({ answerAt: 10 });
       const auth = authorizer(() => granted(up.port));
-      const server = proxy(auth.url, up.port, { undecidedHold: { ms: 400 } });
+      const server = proxy(auth.url, up.port, { bodyStallMs: 400 });
       const { answer, ms } = await raw(
         server.port,
         OBJECT_HEAD,
@@ -3898,7 +3899,7 @@ describe("startCredentialProxy", () => {
       const length = 256 * 1024 * 1024;
       const up = await rawUpstream({ deaf: true });
       const auth = authorizer(() => granted(up.port, length));
-      const server = proxy(auth.url, up.port, { undecidedHold: { ms: 400 } });
+      const server = proxy(auth.url, up.port, { bodyStallMs: 400 });
       const { answer, ms } = await raw(
         server.port,
         objectHead(length),
@@ -3916,8 +3917,8 @@ describe("startCredentialProxy", () => {
 
     test("a provider call whose body never arrives is not held past the hold by the wait for a decision", async () => {
       const up = upstream(() => Response.json({ id: "msg_1" }));
-      // Each ask takes 700 ms to come back undecided: the first answer plus
-      // a 1 s hold would end at 1.7 s.
+      // Each ask takes 700 ms to come back undecided, and the call would be
+      // held for five seconds of them.
       const auth = authorizer(async () => {
         await Bun.sleep(700);
         return Response.json(
@@ -3926,7 +3927,8 @@ describe("startCredentialProxy", () => {
         );
       });
       const server = proxy(auth.url, up.port, {
-        undecidedHold: { ms: 1_000, backoffMs: [200] },
+        bodyStallMs: 1_000,
+        undecidedHold: { ms: 5_000, backoffMs: [200] },
       });
       const { answer, ms } = await raw(server.port, [
         "POST /provider/v1/messages?beta=true HTTP/1.1",
@@ -3949,7 +3951,7 @@ describe("startCredentialProxy", () => {
           ["x-api-key", PROVIDER_KEY],
         ]),
       );
-      const server = proxy(auth.url, up.port, { undecidedHold: { ms: 400 } });
+      const server = proxy(auth.url, up.port, { bodyStallMs: 400 });
       const { answer, ms } = await raw(server.port, [
         "POST /provider/v1/messages?beta=true HTTP/1.1",
         "host: 127.0.0.1",
@@ -5535,7 +5537,7 @@ describe("startCredentialProxy", () => {
       const auth = granted(up.port);
       const server = proxy(auth.url, up.port, {
         maxExchanges: 1,
-        undecidedHold: { ms: 300 },
+        bodyStallMs: 300,
       });
       const held = call(server.port, "held");
       while (up.seen.length === 0) await Bun.sleep(5);
@@ -7277,14 +7279,20 @@ describe("startCredentialProxy", () => {
           });
         /** A proxy whose authorizer tells its hosts as `hosts` answers. */
         function asking(
-          grant: () => Record<string, unknown>,
+          /** Null for a refusal. */
+          grant: () => Record<string, unknown> | null,
           hosts: () => Response,
         ) {
           const lines: string[] = [];
           const recorded: unknown[] = [];
           let told = 0;
           const auth = authorizer(
-            () => Response.json(grant()),
+            () => {
+              const answer = grant();
+              return answer === null
+                ? new Response("no", { status: 403 })
+                : Response.json(answer);
+            },
             undefined,
             undefined,
             () => {
@@ -7362,7 +7370,7 @@ describe("startCredentialProxy", () => {
               const held = await call(server.port, TOOLS_CALL);
               expect(held.status).toBe(503);
               expect(held.headers.get("retry-after")).not.toBeNull();
-              expect(told()).toBe(1);
+              expect(told()).toBeGreaterThan(1);
               expect(up.seen).toEqual([]);
               expect(lines.join("\n")).toContain(
                 "the installation's addresses could not be told at the connection",
@@ -7374,13 +7382,12 @@ describe("startCredentialProxy", () => {
         );
 
         test.skipIf(lan === undefined)(
-          "a model call waits for an authorizer that cannot tell them yet, holding no connection open, and goes, or is refused, by what it then tells",
+          "a model call waits for an authorizer that cannot tell them yet, holding no connection open, and goes, or is refused, by a grant asked for and the hosts told after it",
           async () => {
-            // What is told after the wait, and at the next connection.
-            for (const { waited, stood, status, asked } of [
-              { waited: "postgres", stood: "postgres", status: 200, asked: 5 },
-              { waited: lan ?? "", stood: "", status: 403, asked: 4 },
-              { waited: "postgres", stood: lan ?? "", status: 403, asked: 5 },
+            for (const { regranted, stood, status, asked } of [
+              { regranted: true, stood: "postgres", status: 200, asked: 4 },
+              { regranted: true, stood: lan ?? "", status: 403, asked: 4 },
+              { regranted: false, stood: "postgres", status: 403, asked: 3 },
             ]) {
               let open = 0;
               let written = 0;
@@ -7405,22 +7412,23 @@ describe("startCredentialProxy", () => {
               try {
                 const openAt: number[] = [];
                 const { auth, server, told } = asking(
-                  () => granted(up.port, { recheck: true }),
                   () => {
                     openAt.push(open);
-                    if (openAt.length < 4) {
-                      return new Response("away", { status: 503 });
-                    }
-                    return Response.json({
-                      deny: [openAt.length === 4 ? waited : stood],
-                    });
+                    return openAt.length < 4 || regranted
+                      ? granted(up.port, { recheck: true })
+                      : null;
                   },
+                  () =>
+                    openAt.length < 4
+                      ? new Response("away", { status: 503 })
+                      : Response.json({ deny: [stood] }),
                 );
                 expect((await messages(server.port)).status).toBe(status);
                 expect(written).toBe(status === 200 ? 1 : 0);
-                expect(auth.asked).toHaveLength(1);
                 expect(told()).toBe(asked);
-                expect(openAt.slice(1, 4)).toEqual([0, 0, 0]);
+                expect(openAt).toEqual([0, 0, 0, 0]);
+                // One exchange, however often its grant was asked for.
+                expect(new Set(auth.exchanges).size).toBe(1);
               } finally {
                 up.stop(true);
               }
@@ -7429,50 +7437,122 @@ describe("startCredentialProxy", () => {
         );
 
         test.skipIf(lan === undefined)(
-          "a model call told its hosts at every wait and at no connection is refused once its waits together spend the hold",
+          "a model call granted after every wait and told its hosts at no connection is refused once its waits together spend the hold",
           async () => {
-            let open = 0;
-            let written = 0;
-            const up = Bun.listen({
-              hostname: "0.0.0.0",
-              port: 0,
-              socket: {
-                open() {
-                  open += 1;
-                },
-                close() {
-                  open -= 1;
-                },
-                data(socket) {
-                  written += 1;
-                  socket.end(
-                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 2\r\n\r\n{}",
-                  );
-                },
+            const up = inside();
+            const from = performance.now();
+            // Tells them ten holds later, so a call whose every wait is a
+            // hold of its own ends there, answered.
+            const { auth, server } = asking(
+              () => granted(up.port, { recheck: true }),
+              () =>
+                performance.now() - from < 2_000
+                  ? new Response("away", { status: 503 })
+                  : Response.json({ deny: ["postgres"] }),
+            );
+            expect((await messages(server.port)).status).toBe(503);
+            expect(auth.asked.length).toBeGreaterThan(2);
+            expect(up.seen).toEqual([]);
+          },
+        );
+
+        const HELD: Array<[string, string, RequestInit]> = [
+          [
+            "a model call",
+            "/provider/v1/messages",
+            {
+              method: "POST",
+              headers: { "x-api-key": WORKER_TOKEN },
+              body: '{"model":"m"}',
+            },
+          ],
+          [
+            "an MCP tool call",
+            "/mcp/fake",
+            {
+              method: "POST",
+              headers: {
+                authorization: `Bearer ${WORKER_TOKEN}`,
+                "content-type": "application/json",
               },
-            });
-            try {
-              const from = performance.now();
-              const waits: number[] = [];
-              // Tells at a connection too ten holds later, so a call whose
-              // every wait is a hold of its own ends there, answered.
+              body: TOOLS_CALL,
+            },
+          ],
+          [
+            "a git read",
+            "/repository/info/refs?service=git-upload-pack",
+            { headers: { authorization: `Bearer ${WORKER_TOKEN}` } },
+          ],
+          [
+            "a package read",
+            "/packages/npm/left-pad",
+            { headers: { authorization: `Bearer ${WORKER_TOKEN}` } },
+          ],
+        ];
+        test.skipIf(lan === undefined).each(HELD)(
+          "%s that waited goes on the grant asked for after the wait, or is refused by it",
+          async (_, path, init) => {
+            const key = crypto.randomUUID();
+            for (const regranted of [true, false]) {
+              const before = inside();
+              const up = inside();
+              let waited = false;
               const { auth, server } = asking(
-                () => granted(up.port, { recheck: true }),
                 () => {
-                  const at = performance.now() - from;
-                  if (open > 0 && at < 2_000) {
-                    return new Response("away", { status: 503 });
-                  }
-                  if (open === 0) waits.push(at);
-                  return Response.json({ deny: ["postgres"] });
+                  if (!waited) return granted(before.port, { recheck: true });
+                  if (!regranted) return null;
+                  const grant = granted(up.port, { recheck: true });
+                  const headers = [["authorization", `Bearer ${key}`]];
+                  return { ...grant, upstream: { ...grant.upstream, headers } };
+                },
+                () => {
+                  if (waited) return Response.json({ deny: ["postgres"] });
+                  waited = true;
+                  return new Response("away", { status: 503 });
                 },
               );
-              expect((await messages(server.port)).status).toBe(503);
-              expect(waits.length).toBeGreaterThan(1);
-              expect(written).toBe(0);
-              expect(auth.asked).toHaveLength(1);
-            } finally {
-              up.stop(true);
+              const response = await fetch(
+                `http://127.0.0.1:${server.port}${path}`,
+                init,
+              );
+              await response.text();
+              expect(response.status).toBe(regranted ? 200 : 403);
+              expect(before.seen).toEqual([]);
+              expect(up.seen.map((sent) => sent.authorization)).toEqual(
+                regranted ? [`Bearer ${key}`] : [],
+              );
+              expect(auth.asked).toHaveLength(2);
+            }
+          },
+        );
+
+        test.skipIf(lan === undefined)(
+          "a model call that waited with its ledger entry open keeps the one entry, and gives it back when it is refused",
+          async () => {
+            for (const regranted of [true, false]) {
+              const up = inside(() =>
+                Response.json({ usage: { input_tokens: 1, output_tokens: 1 } }),
+              );
+              let waited = false;
+              const { auth, server } = asking(
+                () =>
+                  waited && !regranted
+                    ? null
+                    : granted(up.port, { recheck: true }),
+                () => {
+                  if (waited) return Response.json({ deny: ["postgres"] });
+                  waited = true;
+                  return new Response("away", { status: 503 });
+                },
+              );
+              const response = await messages(server.port);
+              await response.text();
+              expect(response.status).toBe(regranted ? 200 : 403);
+              expect(up.seen).toHaveLength(regranted ? 1 : 0);
+              if (!regranted) await until(() => auth.ledgered.length === 2);
+              expect(auth.ledgered.map(({ op }) => op)).toEqual(
+                regranted ? ["open"] : ["open", "release"],
+              );
             }
           },
         );
@@ -8670,6 +8750,7 @@ describe("startCredentialProxy", () => {
             }
             return host === "127.0.0.1" ? ["127.0.0.1"] : [];
           },
+          undecidedHold: { ms: 2_000, backoffMs: [20] },
         });
       };
       const post = (port: number) =>
@@ -8688,8 +8769,6 @@ describe("startCredentialProxy", () => {
         servers.push(api);
         const port = api.port ?? 0;
         const server = viaProxy(api, () => {
-          // Down for the first dial and the retry after 200 ms, back for
-          // the one after 600 ms.
           api.stop(true);
           setTimeout(() => {
             api = listen(port, hits, () => {});
@@ -8708,8 +8787,8 @@ describe("startCredentialProxy", () => {
         const started = Date.now();
         const response = await post(viaProxy(api, () => api.stop(true)).port);
         expect(response.status).toBe(503);
-        expect(response.headers.get("retry-after")).toBe("5");
-        expect(await response.text()).toContain("retry in a few seconds");
+        expect(response.headers.get("retry-after")).not.toBeNull();
+        expect(await response.text()).toStartWith("authorizer_unreachable: ");
         expect(Date.now() - started).toBeLessThan(3_500);
         expect(hits).toEqual([]);
       });
@@ -8725,13 +8804,17 @@ describe("startCredentialProxy", () => {
             lookups++;
             if (lookups === 1) {
               api.stop(true);
+              // A server is back on the old address soon after.
+              setTimeout(() => {
+                api = listen(port, hits, () => {});
+                servers.push(api);
+              }, 100);
               return ["127.0.0.1"];
             }
-            // The name now points outside; a server is back on the old address.
-            api = listen(port, hits, () => {});
-            servers.push(api);
+            // The name now points outside.
             return ["8.8.8.8"];
           },
+          undecidedHold: { ms: 2_000, backoffMs: [20] },
         });
         const response = await post(server.port);
         expect(response.status).toBe(403);

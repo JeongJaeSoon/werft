@@ -33,7 +33,7 @@ export interface paths {
         };
         /**
          * DB, schema and config readiness
-         * @description Runs the readiness checks in order and stops at the first failure: `database` (the database answers), `schema` (the applied migrations include every migration of this build) and `config` (required settings and limits are valid). Use it as a readiness probe: a 503 means do not route traffic here. The execution backend is not checked. From the moment the process starts shutting down it answers 503 too. A ready answer may carry `detail`, facts an operator should know that do not make the instance unready; a key appears only while it applies. `checkpoints_forgotten_on_boot` is the number of sessions whose checkpoints a start gave up on an emptied object store (`CHECKPOINT_OBJECTS_LOST=forget`, test installations only), until an administrator closes the notice.
+         * @description Runs the readiness checks in order and stops at the first failure: `database` (the database answers), `schema` (the applied migrations include every migration of this build) and `config` (required settings and limits are valid). Use it as a readiness probe: a 503 means do not route traffic here. The execution backend is not checked. From the moment the process starts shutting down it answers 503 too. A ready answer may carry `detail`, facts an operator should know that do not make the instance unready; a key appears only while it applies. `checkpoints_forgotten_on_boot` is the number of sessions whose checkpoints a start gave up on an emptied object store (`CHECKPOINT_OBJECTS_LOST=forget`, test installations only), until an administrator closes the notice. As it starts, the API answers 503 (`config`) until it can judge outbound requests, 20 seconds at most; one that is ready without that says in `authorization_pending` what they wait on: `installation_hosts` (the installation's own addresses) or `object_store` (where the object store is).
          *
          *     **Auth:** public; no credential.
          */
@@ -11962,6 +11962,8 @@ export interface components {
                 checkpoints_forgotten_on_boot?: number;
                 /** @constant */
                 no_disk_quota?: true;
+                /** @enum {string} */
+                authorization_pending?: "installation_hosts" | "object_store";
             };
         };
         CreateSessionResponse: {
@@ -17709,6 +17711,11 @@ export interface components {
                 /** @constant */
                 reason_code: "installation_hosts_pending";
                 cause: ("database_function_refused" | "database_addresses_unreadable" | "component_unresolved" | "too_many_hosts" | "egress_proxy_silent" | "address_unreported") | null;
+                since: string;
+            };
+            key_service_trouble?: {
+                /** @enum {string} */
+                reason: "no_answer" | "no_credentials" | "key_disabled" | "key_missing" | "no_permission" | "refused";
                 since: string;
             };
         };

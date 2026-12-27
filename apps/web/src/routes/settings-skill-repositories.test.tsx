@@ -21,6 +21,8 @@ import {
   AUTHOR_CONNECTION,
   apiError,
   json,
+  KEY_SERVICE_SAID,
+  keyServiceError,
   me,
   memberMe,
   RECEIPT_ID,
@@ -3420,6 +3422,24 @@ describe("밀리거나 답이 없는 확인", () => {
       expect(reads).toBe(stopped);
     });
   });
+
+  test.each([true, false])(
+    "키 서비스를 쓸 수 없어 거절된 확인은 그 까닭을 말하고, 끝났는지 모른다고 하지 않는다 (retryable: %p)",
+    async (retryable) => {
+      await polling(async (settle) => {
+        renderAt(PAGE, {
+          ...asOwner,
+          [`GET ${ONE}`]: () => json(200, listed(0, "listed")),
+          [`POST ${ONE}/check`]: () => keyServiceError(retryable),
+        });
+        await settle(() => checkNow() !== null);
+        fireEvent.click(checkNow() as HTMLElement);
+        await settle(() => said(KEY_SERVICE_SAID));
+        expect(said(KEY_SERVICE_SAID)).toBe(true);
+        expect(said(UNANSWERED)).toBe(false);
+      });
+    },
+  );
 
   test("답이 오지 않은 ref 변경은 대화상자를 닫고 화면에서 말한다", async () => {
     await polling(async (settle) => {

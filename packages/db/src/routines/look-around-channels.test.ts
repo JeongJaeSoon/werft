@@ -279,7 +279,7 @@ describe("the channels of a look-around run on PostgreSQL", () => {
         foundRefusal: async () => null,
       },
       store: createPostgresChannelReadStore(db),
-      openPass: () => null,
+      openPass: async () => null,
       turns,
       posts: {
         channelIdOf: async () => "C0SUPPORT",

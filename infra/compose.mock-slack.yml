@@ -32,6 +32,9 @@ services:
       timeout: 3s
       retries: 12
       start_period: 5s
+  migrate:
+    environment:
+      INSTALLATION_PROFILE: test
   api:
     environment:
       # Each workspace links with the link app it makes through the fake on

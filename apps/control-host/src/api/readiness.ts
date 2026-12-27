@@ -48,6 +48,10 @@ export interface CreateReadinessProbeOptions {
   readonly timeoutMs?: number;
   // EXECUTION_WORKSPACE_QUOTA=off: still ready, and says so in the detail.
   readonly noDiskQuota?: boolean;
+  /** What outbound requests still wait on: still ready, and says so. */
+  readonly authorizationPending?: () =>
+    | ReadyDetail["authorization_pending"]
+    | null;
 }
 
 const DEFAULT_TIMEOUT_MS = 2_000;
@@ -161,9 +165,11 @@ export function createReadinessProbe(
     } catch (error) {
       return { ready: false, check: "database", reason: describe(error) };
     }
+    const pending = options.authorizationPending?.();
     const detail = {
       ...(forgotten > 0 ? { checkpoints_forgotten_on_boot: forgotten } : {}),
       ...(options.noDiskQuota ? { no_disk_quota: true as const } : {}),
+      ...(pending ? { authorization_pending: pending } : {}),
     };
     return Object.keys(detail).length > 0
       ? { ready: true, detail }

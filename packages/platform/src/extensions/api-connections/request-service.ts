@@ -6,14 +6,14 @@ import {
 } from "@werft-ai/system/entry-rules";
 import type { SessionToolsGate } from "../../access-control/index.ts";
 import { GitHubGateError } from "../../github/ports/github-gate.ts";
-import type { SecretKey } from "../../secrets/index.ts";
+import type { SecretBox } from "../../secrets/index.ts";
 import {
   type AttemptRequesters,
   attemptRequesterRefusal,
 } from "../../workers/index.ts";
 import type { EgressClientAddress } from "../../workers/ports/egress-forward.ts";
 import type { WorkspaceMcpSessionState } from "../../workers/ports/workspace-mcp-egress.ts";
-import { apiConnectionStandIn } from "./stand-in.ts";
+import { apiConnectionStandIn, apiConnectionStandInKey } from "./stand-in.ts";
 
 /**
  * The egress proxy's question about one request to an API connection's
@@ -190,9 +190,9 @@ export const isGitHubApi = (of: { host: string; port: number }) =>
   of.host === "api.github.com" && of.port === 443;
 
 /** The session's `GH_TOKEN`: swapped for the App's on the way out. */
-export const githubStandIn = (key: SecretKey, sessionId: string): string =>
+export const githubStandIn = (standInKey: Buffer, sessionId: string): string =>
   apiConnectionStandIn(
-    key,
+    standInKey,
     { sessionId, connectionId: "github", fieldNo: 1 },
     { fakePrefix: "", fakeLength: null },
   );
@@ -267,7 +267,7 @@ export function createApiConnectionRequestService(deps: {
   store: ApiConnectionRequestStore;
   tools: SessionToolsGate;
   /** The installation's key; throws where there is none. */
-  secretKey: () => SecretKey;
+  secretKey: () => SecretBox;
   /** `token` when the attempt's token is live and held to `client`. */
   holds: (question: {
     tokenHash: Uint8Array;
@@ -329,7 +329,10 @@ export function createApiConnectionRequestService(deps: {
         ? question.path
         : pathOnGitHubCom(enterpriseRoot, question.path);
     if (path === null) return refuse("github_api_only");
-    const standIn = githubStandIn(deps.secretKey(), sessionId);
+    const standIn = githubStandIn(
+      await apiConnectionStandInKey(deps.secretKey()),
+      sessionId,
+    );
     const sent = (headers.authorization ?? "").replace(/^(bearer|token) /i, "");
     if (enterpriseRoot !== null && sent !== standIn) {
       return refuse("github_api_only");
@@ -419,6 +422,7 @@ export function createApiConnectionRequestService(deps: {
       return refuse("not_connected");
     }
 
+    const standInKey = await apiConnectionStandInKey(deps.secretKey());
     let recordedPath = question.recordedPath;
     const matched = new Map<string, ApiConnectionRequestField>();
     const slots = new Map<string, ApiConnectionRequestField[]>();
@@ -427,7 +431,7 @@ export function createApiConnectionRequestService(deps: {
       if (header === null) continue;
       slots.set(header, [...(slots.get(header) ?? []), field]);
       const standIn = apiConnectionStandIn(
-        deps.secretKey(),
+        standInKey,
         { sessionId: caller.sessionId, ...field },
         field,
       );
