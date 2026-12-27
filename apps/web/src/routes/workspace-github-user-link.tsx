@@ -241,7 +241,7 @@ export function GitHubUserLinkRow({
               />
             ) : null}
           </div>
-          <div className="flex justify-end">
+          <div data-window-foot className="flex justify-end">
             <Button
               type="button"
               variant="outline"
@@ -404,7 +404,7 @@ function SecretDialog({
               </FieldError>
             ) : null}
           </Field>
-          <div className="flex flex-wrap justify-end gap-2">
+          <div data-window-foot className="flex flex-wrap justify-end gap-2">
             <Button type="button" variant="ghost" onClick={close}>
               {t("common.cancel")}
             </Button>

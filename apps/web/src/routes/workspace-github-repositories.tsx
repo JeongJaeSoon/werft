@@ -579,7 +579,7 @@ function BranchDialog({
               </FieldError>
             ) : null}
           </Field>
-          <div className="flex justify-end gap-2">
+          <div data-window-foot className="flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={close}>
               {t("common.cancel")}
             </Button>
@@ -721,7 +721,7 @@ function PinsDialog({
                 )}
               />
             ))}
-            <div className="flex justify-end gap-2">
+            <div data-window-foot className="flex justify-end gap-2">
               <Button type="button" variant="ghost" onClick={close}>
                 {t("common.cancel")}
               </Button>

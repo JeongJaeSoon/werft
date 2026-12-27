@@ -98,6 +98,7 @@ export function InboxRequest({
   return (
     <div
       data-slot="inbox-request"
+      data-window-part
       aria-busy={answer.isPending || undefined}
       className="flex min-w-0 flex-col gap-3 text-control"
     >
@@ -109,6 +110,7 @@ export function InboxRequest({
           pending={answer.isPending}
           expired={expired}
           send={send}
+          error={error}
         />
       ) : (
         <QuestionBody
@@ -121,7 +123,6 @@ export function InboxRequest({
           error={error}
         />
       )}
-      {request.kind === "question" ? null : <FieldError>{error}</FieldError>}
       {reason === undefined ? null : <Text variant="meta">{reason}</Text>}
       {expired ? (
         <Text variant="meta" role="status">
@@ -177,6 +178,8 @@ interface BodyProps {
   readonly pending: boolean;
   readonly expired: boolean;
   readonly send: Send;
+  /** Why the last answer was refused. */
+  readonly error: string | undefined;
 }
 
 function PermissionBody({
@@ -186,6 +189,7 @@ function PermissionBody({
   pending,
   expired,
   send,
+  error,
 }: BodyProps & {
   readonly request: Extract<PendingRequest, { kind: "permission" }>;
 }) {
@@ -237,67 +241,72 @@ function PermissionBody({
           once: t("session.pending.classifierOnce"),
         }}
       />
-      {expired ? null : (
-        <div className="flex flex-wrap gap-2">
-          {/* Not `disabled` while sending: that takes focus off the button. */}
-          <Button
-            type="button"
-            size="sm"
-            className={MAIN_ACTION}
-            disabled={blocked && !pending}
-            aria-disabled={pending || undefined}
-            onClick={() => {
-              if (blocked) return;
-              setDenying(false);
-              send({
-                request_id: request.request_id,
-                kind: "permission",
-                action: "allow",
-              });
-            }}
-          >
-            <Busy shown={pending && !denying} />
-            {labels.allow}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className={PLAIN_ACTION}
-            disabled={blocked && !pending}
-            aria-disabled={pending || undefined}
-            onClick={() => {
-              if (blocked) return;
-              setDenying(true);
-              const text = writing ? reason.trim() : "";
-              send({
-                request_id: request.request_id,
-                kind: "permission",
-                action: "deny",
-                ...(text ? { reason: text } : {}),
-              });
-            }}
-          >
-            <Busy shown={pending && denying} />
-            {labels.deny}
-          </Button>
-          <ReasonToggle
-            open={writing}
-            controls={reasonId}
-            onToggle={() => setWriting((open) => !open)}
-          >
-            {t("session.answer.denyReasonOpen")}
-          </ReasonToggle>
+      {expired ? (
+        <FieldError>{error}</FieldError>
+      ) : (
+        <div data-window-answers className="contents">
+          <div data-window-buttons className="flex flex-wrap gap-2">
+            {/* Not `disabled` while sending: that takes focus off the button. */}
+            <Button
+              type="button"
+              size="sm"
+              className={MAIN_ACTION}
+              disabled={blocked && !pending}
+              aria-disabled={pending || undefined}
+              onClick={() => {
+                if (blocked) return;
+                setDenying(false);
+                send({
+                  request_id: request.request_id,
+                  kind: "permission",
+                  action: "allow",
+                });
+              }}
+            >
+              <Busy shown={pending && !denying} />
+              {labels.allow}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className={PLAIN_ACTION}
+              disabled={blocked && !pending}
+              aria-disabled={pending || undefined}
+              onClick={() => {
+                if (blocked) return;
+                setDenying(true);
+                const text = writing ? reason.trim() : "";
+                send({
+                  request_id: request.request_id,
+                  kind: "permission",
+                  action: "deny",
+                  ...(text ? { reason: text } : {}),
+                });
+              }}
+            >
+              <Busy shown={pending && denying} />
+              {labels.deny}
+            </Button>
+            <ReasonToggle
+              open={writing}
+              controls={reasonId}
+              onToggle={() => setWriting((open) => !open)}
+            >
+              {t("session.answer.denyReasonOpen")}
+            </ReasonToggle>
+          </div>
+          {writing ? (
+            <DenyReason
+              id={reasonId}
+              value={reason}
+              onChange={setReason}
+              label={t("session.answer.denyReason")}
+              readOnly={pending}
+            />
+          ) : null}
+          <FieldError>{error}</FieldError>
         </div>
-      )}
-      {expired || !writing ? null : (
-        <DenyReason
-          id={reasonId}
-          value={reason}
-          onChange={setReason}
-          label={t("session.answer.denyReason")}
-          readOnly={pending}
-        />
       )}
     </>
   );
@@ -311,7 +320,6 @@ function QuestionBody({
   error,
 }: BodyProps & {
   readonly request: Extract<PendingRequest, { kind: "question" }>;
-  readonly error: string | undefined;
 }) {
   const { t, locale } = useBlockText();
   return (

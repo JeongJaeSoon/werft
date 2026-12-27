@@ -525,8 +525,18 @@ function SessionPanel({
     session.id,
     session.status === "needs_input",
   );
+  const stopped = marks.stopped.filter(
+    (wait) => wait.session_id === session.id,
+  );
+  const asked =
+    session.status === "needs_input" ? (pending.data?.items ?? []) : [];
   return (
-    <div className="flex min-w-0 flex-col gap-3" data-slot="my-session-panel">
+    <div
+      className="flex min-w-0 flex-col gap-3"
+      data-slot="my-session-panel"
+      // With more than one to answer, each keeps its answers under it.
+      data-window-body={stopped.length + asked.length === 1 || undefined}
+    >
       <div className="flex min-w-0 flex-col gap-1">
         <Heading
           ref={heading}
@@ -542,30 +552,26 @@ function SessionPanel({
           <MarkWords session={session} marks={marks} />
         </Text>
       </div>
-      {marks.stopped
-        .filter((wait) => wait.session_id === session.id)
-        .map((wait) => (
-          <StoppedWait key={wait.wait_id} wait={wait} />
-        ))}
-      {session.status === "needs_input"
-        ? pending.data?.items.map((request) => (
-            <InboxRequest
-              key={request.request_id}
-              sessionId={session.id}
-              request={{
-                ...request,
-                answerable: request.answerable ?? pending.data.answerable,
-              }}
-              unavailable={unavailable}
-              refusal={(error) => t(errorKey(error.code))}
-              labels={{
-                allow: t("inbox.allow"),
-                deny: t("inbox.deny"),
-                showInput: t("inbox.showInput"),
-              }}
-            />
-          ))
-        : null}
+      {stopped.map((wait) => (
+        <StoppedWait key={wait.wait_id} wait={wait} />
+      ))}
+      {asked.map((request) => (
+        <InboxRequest
+          key={request.request_id}
+          sessionId={session.id}
+          request={{
+            ...request,
+            answerable: request.answerable ?? pending.data?.answerable,
+          }}
+          unavailable={unavailable}
+          refusal={(error) => t(errorKey(error.code))}
+          labels={{
+            allow: t("inbox.allow"),
+            deny: t("inbox.deny"),
+            showInput: t("inbox.showInput"),
+          }}
+        />
+      ))}
       <div>
         <Button asChild={true} size="sm" variant="outline">
           <Link to="/sessions/$id" params={{ id: session.id }}>

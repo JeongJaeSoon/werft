@@ -316,7 +316,8 @@ export function TableContainer({
         "group/frame relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2",
         framed
           ? ["rounded-card bg-card shadow-card", COMPACT]
-          : "md:-mx-(--werft-table-padding-x)",
+          : // On a phone, room for a control's hairline at the scroller's edge.
+            "max-md:-mx-1 max-md:px-1 md:-mx-(--werft-table-padding-x)",
         className,
       )}
       {...props}

@@ -178,7 +178,7 @@ Tailwind에는 `theme.css`가 이어 붙인다(`--color-surface: var(--werft-col
 - 창에서 이어지는 창은 같은 자리에서 내용이 바뀌고, 휴대폰의 뒤로 가기는 맨 위의 창 하나만 닫는다.
 - 취소 단추가 있는 창에는 ×를 두지 않는다. 글을 적기 시작한 창은 바깥을 눌러도 닫히지 않는다. 되돌릴 수 없는 창은 빨간 단추를 고른 채로 열지 않고, 열린 뒤 0.3초 동안 누름을 받지 않는다.
 
-새 창은 `tests/phone-windows.test.ts`의 목록에 적어야 통과한다. 선 자리와 글자 크기, 누를 자리(44px)는 `tests/web-e2e/phone.web.ts`가 390과 360에서 잰다. 32px·40px로 그린 단추는 `TOUCH_CLASS`가 44px까지 눌리게 한다.
+새 창은 `apps/web/src/phone-windows.test.ts`의 목록에 적어야 통과한다. 선 자리와 글자 크기, 누를 자리(44px)는 `tests/web-e2e/phone.web.ts`가 390과 360에서 잰다. 32px·40px로 그린 단추는 `TOUCH_CLASS`가 44px까지 눌리게 한다.
 
 ### 긴 목록
 

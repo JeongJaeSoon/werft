@@ -315,8 +315,12 @@ function ChangeForm({
         <Skeleton lines={4} label={t("teamChange.loading")} />
       )}
       {change.error ? <FormError>{refusal(change.error)}</FormError> : null}
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={!preview.data || change.isPending}>
+      <div data-window-foot className="flex flex-wrap gap-2">
+        <Button
+          type="submit"
+          className="max-md:order-last"
+          disabled={!preview.data || change.isPending}
+        >
           {change.isPending
             ? t("managingTeam.saving")
             : team

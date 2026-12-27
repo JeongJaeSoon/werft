@@ -11,7 +11,7 @@ import { type PhoneFault, phoneFaults } from "./phone-measure.ts";
 /*
  * The console held in a hand: every screen measured at 390 and 360 wide in
  * the three languages, and its windows opened to see where they stand.
- * tests/phone-windows.test.ts names every window there is; this opens those
+ * apps/web/src/phone-windows.test.ts names every window there is; this opens those
  * the demo's answers can reach.
  */
 
@@ -317,14 +317,34 @@ async function acrossPages<T>(
 const lines = (where: string, faults: readonly PhoneFault[]) =>
   faults.map(({ rule, what }) => `${where}: ${rule} ${what}`);
 
-/** What is wrong with where the window on top stands: it fits the edges. */
+/**
+ * What is wrong with where the window on top stands: it fits the edges, and
+ * its buttons are in sight at its foot.
+ */
 async function misplaced(page: Page, selector = TOP_WINDOW) {
   const at = await page
     .locator(selector)
     .last()
     .evaluate((window) => {
       const { left, right, top, bottom } = window.getBoundingClientRect();
+      const feet = [
+        ...window.querySelectorAll(
+          "[data-slot=dialog-footer], [data-window-foot], [data-window-body] [data-window-answers]",
+        ),
+      ].filter((foot) => getComputedStyle(foot).display !== "none");
+      const loose = [
+        ...feet.filter(
+          (foot) =>
+            Math.abs(foot.getBoundingClientRect().bottom - innerHeight) > 0.5,
+        ),
+        ...[...window.querySelectorAll("[type=submit]")].filter(
+          (button) =>
+            button.checkVisibility() &&
+            !feet.some((foot) => foot.contains(button)),
+        ),
+      ].map((node) => node.textContent);
       return {
+        loose,
         kind: window.getAttribute("data-phone-window"),
         left,
         right: innerWidth - right,
@@ -336,7 +356,7 @@ async function misplaced(page: Page, selector = TOP_WINDOW) {
     (side) => Math.abs(at[side]) > 0.5,
   );
   const tooHigh = at.kind === "page" ? at.top !== 0 : at.top < 24;
-  return at.kind === null || off.length > 0 || tooHigh
+  return at.kind === null || off.length > 0 || tooHigh || at.loose.length > 0
     ? [JSON.stringify(at)]
     : [];
 }
@@ -388,6 +408,29 @@ describe("on a phone", () => {
     );
     expect(wrong).toEqual([]);
   }, 120_000);
+
+  test("whatever waits in the inbox has its answers at the window's foot", async () => {
+    const page = await phonePage("ko-KR");
+    await go(page, "/inbox");
+    const rows = page.locator("main tbody tr button, main tbody tr a");
+    const answers = page.locator(
+      `:is(${TOP_WINDOW}) [data-window-body] [data-window-answers]`,
+    );
+    const wrong: string[] = [];
+    const count = await rows.count();
+    for (let index = 0; index < count; index += 1) {
+      await rows.nth(index).click();
+      await page.waitForTimeout(150);
+      const at = await misplaced(page);
+      if ((await answers.count()) !== 1) at.push("no answers");
+      wrong.push(...at.map((fault) => `${page.url()}: ${fault}`));
+      await page.goBack();
+      await page.waitForTimeout(150);
+    }
+    await page.context().close();
+    expect(wrong).toEqual([]);
+    expect(count).toBeGreaterThanOrEqual(4);
+  }, 60_000);
 
   test("every window a button opens rises from the bottom, edge to edge", async () => {
     const wrong: string[] = [];

@@ -721,7 +721,12 @@
     }
 
     /* The buttons stay at the window's foot while what is above scrolls. */
-    [data-phone-window] :is([data-slot="dialog-footer"], [data-window-foot]) {
+    [data-phone-window]
+      :is(
+        [data-slot="dialog-footer"],
+        [data-window-foot],
+        [data-window-body] [data-window-answers]
+      ) {
       position: sticky;
       bottom: calc(-1 * var(--werft-window-foot));
       z-index: 2;
@@ -735,8 +740,45 @@
       background: var(--werft-color-surface);
     }
     [data-phone-window="page"]
-      :is([data-slot="dialog-footer"], [data-window-foot]) {
+      :is(
+        [data-slot="dialog-footer"],
+        [data-window-foot],
+        [data-window-body] [data-window-answers]
+      ) {
       border-top: 1px solid var(--werft-color-border);
+    }
+    /*
+     * What is opened to be answered (`data-window-body`): the answers stand at
+     * the foot, wherever the column beside a wide list has them. The parts
+     * between the two lay nothing out, so all is one column.
+     */
+    [data-phone-window="page"] > [data-window-body] {
+      flex: 1 0 auto;
+    }
+    [data-phone-window] [data-window-body] [data-window-part] {
+      display: contents;
+    }
+    [data-phone-window] [data-window-body] [data-window-answers] {
+      order: 1;
+      flex-flow: column nowrap;
+    }
+    /* What was typed or refused is read above the buttons. */
+    [data-phone-window] [data-window-body] [data-window-buttons] {
+      order: 1;
+      width: 100%;
+
+      & > div {
+        flex: 1 1 auto;
+        align-items: stretch;
+      }
+    }
+    [data-phone-window] [data-window-body] [data-window-answers] button,
+    [data-phone-window] [data-window-body] [data-window-answers] a {
+      &[data-werft-button] {
+        flex: 1 1 auto;
+        align-self: stretch;
+        height: 2.75rem;
+      }
     }
     /* Its arrow at the top closes it already. */
     [data-phone-window="page"] [data-slot="dialog-footer"][data-close-only] {
@@ -749,7 +791,7 @@
       height: 2.75rem;
     }
     [data-phone-window]
-      [data-slot="dialog-footer"]
+      :is([data-slot="dialog-footer"], [data-window-foot])
       > [data-werft-button][data-variant="ghost"] {
       box-shadow: var(--werft-shadow-control);
       color: var(--werft-color-foreground);

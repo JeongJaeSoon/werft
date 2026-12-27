@@ -142,7 +142,18 @@ export function usePhoneWindow({
     if (!phone || !node) return;
     // An `autoFocus` child has the focus before the window could say no.
     if (node.contains(document.activeElement)) settle.current();
-    return followKeyboard(node);
+    // Or a form in it takes it a moment later. A press may put it in a field.
+    const early = new AbortController();
+    const { signal } = early;
+    node.addEventListener("focusin", () => settle.current(), { signal });
+    node.addEventListener("pointerdown", () => early.abort(), { signal });
+    const heard = setTimeout(() => early.abort(), DEAF_MS);
+    const unfollow = followKeyboard(node);
+    return () => {
+      clearTimeout(heard);
+      early.abort();
+      unfollow();
+    };
   }, [phone, node]);
   // A page has an address of its own, so Back leaves it already.
   const step = phone && node && kind === "sheet" ? history : null;

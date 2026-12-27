@@ -658,7 +658,7 @@ function Inbox() {
             {picked === undefined ? (
               read.data && <p className={EMPTY}>{t("inbox.nothing")}</p>
             ) : (
-              <div className="flex min-w-0 flex-col gap-3">
+              <div data-window-body className="flex min-w-0 flex-col gap-3">
                 <div className="flex min-w-0 flex-col gap-1">
                   <div className="flex min-w-0 items-center gap-2">
                     <KindTag kind={picked.kind}>
@@ -791,7 +791,7 @@ function Inbox() {
                         repository: picked.docker.repository,
                       })}
                     </p>
-                    <div>
+                    <div data-window-answers>
                       <Button asChild size="sm">
                         <Link {...dockerTarget(picked.docker.agentId)}>
                           {t("inbox.docker.open")}
@@ -805,7 +805,7 @@ function Inbox() {
                     <p className="m-0 [overflow-wrap:anywhere]">
                       {picked.approvals} {t("slackApprovals.todoOnePerson")}
                     </p>
-                    <div>
+                    <div data-window-answers>
                       <Button asChild size="sm">
                         <Link to={SLACK_APPROVALS_PATH}>
                           {t("slackApprovals.go")}
@@ -892,7 +892,7 @@ function EndingDetail({ ending }: { readonly ending: EndingNoticeItem }) {
         })}
       </p>
       {ending.session === null || ending.session_id === null ? (
-        <div>
+        <div data-window-answers>
           <Button type="button" size="sm" onClick={() => seen.mutate()}>
             {t("inbox.ending.seen")}
           </Button>
@@ -927,7 +927,7 @@ function SetupDetail({
               : agent.name,
         })}
       </p>
-      <div>
+      <div data-window-answers>
         <Button asChild size="sm">
           <Link {...setupTarget(setup)}>
             {t(

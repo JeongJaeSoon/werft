@@ -19,8 +19,9 @@
 /* Pages centre in what the scrollbar leaves; holding its room keeps every
    page's edges at the same x whether the page scrolls or not. Not on a phone,
    where a window would stop short of that room. */
-@media (min-width: 48rem) {
-  html {
+html {
+  /* biome-ignore lint/suspicious/noUnknownAtRules: a Tailwind 4 directive */
+  @variant md {
     scrollbar-gutter: stable;
   }
 }

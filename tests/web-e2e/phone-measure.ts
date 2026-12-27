@@ -81,7 +81,7 @@ export async function phoneFaults(
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
         const parent = node.parentElement;
         if (!node.textContent?.trim() || !parent || !seen(parent)) continue;
-        if (parent.closest("svg, script, style, select, noscript")) continue;
+        if (parent.closest("script, style, select, noscript")) continue;
         const range = document.createRange();
         range.selectNodeContents(node);
         const rects = [...range.getClientRects()].filter((r) => r.width > 1);

@@ -548,7 +548,8 @@ describe("inbox screen", () => {
       ).toEqual(["3", "1", "0.8"]);
       expectTokens(screen.getByRole("link", { name: "온보딩 문서 정리" }), [
         "min-w-0",
-        "truncate",
+        "max-md:line-clamp-2",
+        "md:truncate",
         "font-medium",
         "text-foreground",
         "hover:underline",

@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import { resizeViewport, setupDom, setupUser } from "../test-support/dom.ts";
 
-const { fireEvent, render, waitFor } = await setupDom({ width: 390 });
+const { act, fireEvent, render, waitFor } = await setupDom({ width: 390 });
 const { Button } = await import("../primitives/button.tsx");
 const { Dialog, DialogContent, DialogTitle } = await import(
   "../primitives/dialog.tsx"
@@ -87,6 +87,16 @@ describe("a window on a phone", () => {
   test("does not take the focus into a field, which would raise the keyboard", () => {
     const { baseElement } = render(<Rename />);
     expect(document.activeElement).toBe(windowIn(baseElement));
+  });
+
+  test("nor lets a form put it there as the window opens; a press or a later step may", () => {
+    const { baseElement, getByLabelText } = render(<Rename />);
+    const field = getByLabelText("이름");
+    act(() => field.focus());
+    expect(document.activeElement).toBe(windowIn(baseElement));
+    fireEvent.pointerDown(field);
+    act(() => field.focus());
+    expect(document.activeElement).toBe(field);
   });
 
   test("closes on a press outside until something is typed in it", async () => {

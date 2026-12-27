@@ -205,7 +205,10 @@ function KeyForm({
           <FieldError>{t("github.keyMissing")}</FieldError>
         ) : null}
       </Field>
-      <div className="flex flex-wrap items-center justify-end gap-2">
+      <div
+        data-window-foot
+        className="flex flex-wrap items-center justify-end gap-2"
+      >
         <Button type="button" variant="ghost" onClick={onCancel}>
           {t("common.cancel")}
         </Button>
@@ -314,7 +317,7 @@ export function AddAppDialog({
         </DialogHeader>
         {own.line}
         {step === "choose" ? (
-          <div className="flex flex-wrap justify-end gap-2">
+          <div data-window-foot className="flex flex-wrap justify-end gap-2">
             <Button
               type="button"
               variant="outline"

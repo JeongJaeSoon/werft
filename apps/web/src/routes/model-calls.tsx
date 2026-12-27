@@ -549,13 +549,17 @@ export function OperationsModelCallsScreen() {
             <Sheet open={sheet} onOpenChange={setSheet}>
               <SheetContent title={m.filter} closeLabel={m.close}>
                 {facets}
-                <Button
-                  type="button"
-                  className="sticky bottom-0 mt-4 w-full"
-                  onClick={() => setSheet(false)}
-                >
-                  {m.showCalls(total === undefined ? "…" : wholeNumber(total))}
-                </Button>
+                <div data-window-foot className="sticky bottom-0 mt-4">
+                  <Button
+                    type="button"
+                    className="w-full"
+                    onClick={() => setSheet(false)}
+                  >
+                    {m.showCalls(
+                      total === undefined ? "…" : wholeNumber(total),
+                    )}
+                  </Button>
+                </div>
               </SheetContent>
             </Sheet>
           )}

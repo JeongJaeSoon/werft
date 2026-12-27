@@ -10,7 +10,7 @@ import { Glob } from "bun";
  * them and measures where they stand.
  */
 
-const ROOT = new URL("..", import.meta.url).pathname;
+const ROOT = new URL("../../..", import.meta.url).pathname;
 const SOURCES = ["apps/web/src", "packages/react/src", "packages/ui/src"];
 
 /** The two parts that draw a window; nothing else may. */
