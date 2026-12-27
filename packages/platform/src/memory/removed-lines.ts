@@ -10,7 +10,6 @@ export function memoryLineText(line: string): string | null {
   return SAYS_SOMETHING.test(text) ? text : null;
 }
 
-/** What the lines of a body say, once each. */
 export const memoryLineTexts = (body: string): Set<string> =>
   new Set(body.split("\n").flatMap((line) => memoryLineText(line) ?? []));
 

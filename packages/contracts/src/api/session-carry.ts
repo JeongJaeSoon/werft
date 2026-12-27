@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { sessionIdSchema, timestampSchema } from "../shared/index.ts";
 
-/** Why a session is not carried on, whoever asks. */
 export const SESSION_CARRY_REFUSALS = [
   "admin_terminated",
   "execution_revoked",

@@ -35,7 +35,6 @@ const OWN_WORDS = {
   ],
 } as const;
 
-/** Why a session is not carried on, as whoever asked is told. */
 export function carryRefused(
   reason: CarryRefusal,
   sourceDeleted: () => SessionServiceError,

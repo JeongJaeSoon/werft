@@ -14,7 +14,6 @@ import {
 import { mapped, requireIdempotencyKey, requireParams } from "../errors.ts";
 import { requestTraceContext } from "./trace-context.ts";
 
-/** Carrying a session on in a new one, and what one carries on. */
 export function registerSessionCarryRoutes(
   router: ApiRouter,
   service: Pick<SessionService, "carrySession" | "listCarriedTurns">,

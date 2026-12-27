@@ -14,7 +14,6 @@ import { recordCallerLimited, startReach } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases } from "../schema.ts";
 
-/** What a turn keeps of its caller. */
 export function callerRecord(
   limit: CallerLimit | null,
   subject: AuthorizationSubject | undefined,
