@@ -39,6 +39,7 @@ import {
   wireSlackChannelGuests,
   wireSlackChannelMembers,
 } from "./slack-api.ts";
+import { turnClockNotes } from "./slack-time-zone.ts";
 
 /**
  * A turn's reads of its chat's other channels: the gate, and the tools that
@@ -54,6 +55,7 @@ export function wireChannelReads(
   const slack = createSlackBotApi(slackApiOptions(deps));
   const reads = createChannelReads({
     gate,
+    timeZoneOf: turnClockNotes({ ...deps, slack }).zoneOfConversation,
     openPass: searchPasses(secretKey).open,
     store: createPostgresChannelReadStore(db),
     turns: createPostgresConversationReadToolStore(db),

@@ -28,6 +28,7 @@ import {
   transactionWithKeys,
   writeSecretInTx,
 } from "../secrets/index.ts";
+import { providerConnectionColumns } from "./live-columns.ts";
 
 const PURPOSE = "settings_credential";
 
@@ -200,7 +201,7 @@ export function createPostgresInstallationSettingsStore(
             modelRates: ModelRateBook;
           }> = [];
           for (const row of await tx
-            .select()
+            .select(providerConnectionColumns)
             .from(providerConnections)
             .where(isNull(providerConnections.disabledAt))
             .orderBy(asc(providerConnections.id))) {

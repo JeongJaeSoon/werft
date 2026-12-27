@@ -1001,15 +1001,19 @@ test("heavy results bind named jobs to the plan and selection", () => {
   });
 });
 
-test.each(heavyConsumers)(
-  "integration holds %s to the plan: a planned run must succeed, an omitted one must skip",
-  (job) => {
-    const flag = planKey[job];
+test.each([
+  ...heavyConsumers.map((job) => [job, planKey[job]] as const),
+  // One job of two parts, each by its own plan.
+  ["k8s-smoke", "k8s_levels"] as const,
+])(
+  "integration holds %s to the plan (%s): a planned run must succeed, an omitted one must skip",
+  (job, flag) => {
     const needs = (plan: string, result: string | null | undefined) => ({
       changes: {
         result: "success",
         outputs: {
           k8s: "false",
+          k8s_levels: "false",
           ui_pack: "false",
           compose_scenes: "false",
           otel: "false",
@@ -1689,7 +1693,7 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
       "utf8",
     ),
   ) as {
-    on: { workflow_run: Record<string, string[]> };
+    on: Record<string, unknown>;
     permissions: Record<string, string>;
     concurrency?: unknown;
     jobs: Record<string, Job>;
@@ -1711,6 +1715,8 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
       types: ["completed"],
       branches: ["main"],
     },
+    schedule: [{ cron: "47 */4 * * *" }],
+    workflow_dispatch: null,
   });
   expect(permissions).toEqual({ contents: "read" });
   expect(Object.keys(jobs)).toEqual(["report", "daily-suites"]);
@@ -1776,95 +1782,14 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
   expect(report3(1).code).toBe(1);
   expect(report3(2).code).toBe(2);
 
-  // The daily suite runs: manual CI runs the bot started, their own issue.
+  // The end of a run GITHUB_TOKEN started fires no workflow_run, so the daily
+  // suite runs are read on the clock.
   const daily = jobs["daily-suites"];
-  expect(daily?.if).toBe(
-    [
-      "github.event.workflow_run.name == 'CI'",
-      "&& github.event.workflow_run.event == 'workflow_dispatch'",
-      "&& github.event.workflow_run.actor.login == 'github-actions[bot]'",
-      `&& contains(fromJSON('["failure","timed_out","startup_failure"]'), github.event.workflow_run.conclusion)`,
-    ].join(" "),
+  expect(daily?.if).toBe("github.event_name != 'workflow_run'");
+  expect(daily?.permissions).toEqual(report?.permissions ?? {});
+  expect(daily?.steps.at(-1)?.run).toBe(
+    ".github/scripts/daily-suite-failures.sh",
   );
-  // No checks scope: its `if` takes no cancelled run, the only kind whose
-  // annotations main-failure-body.sh reads.
-  expect(daily?.permissions).toEqual({
-    actions: "read",
-    contents: "read",
-    issues: "write",
-    "pull-requests": "read",
-  });
-  const dailyStep = daily?.steps.at(-1);
-  const { EVENT, ...commonEnv } = step?.env ?? {};
-  expect(EVENT).toBe(`\${{ github.event.workflow_run.event }}`);
-  expect(dailyStep?.env).toEqual(commonEnv);
-  expect(dailyStep?.run).not.toContain("${{");
-  expect(dailyStep?.run).toContain(
-    'main-failure-body.sh "$RUN_ID" "$RUN_ATTEMPT" >main.md',
-  );
-  expect(dailyStep?.run).toContain(
-    'upsert-ci-issue.sh ci-conformance-daily-failure \\\n  "CI: a daily suite failed on main" body.md',
-  );
-  // One line per failed suite, read from the failed job lines.
-  const dailyBody = (failed: string[]) => {
-    const dir = mkdtempSync(join(tmpdir(), "daily-suites-issue-"));
-    try {
-      mkdirSync(join(dir, ".github/scripts"), { recursive: true });
-      const lines = failed.map((name) => `echo '- [${name}](https://x/1)'`);
-      for (const [name, script] of [
-        [
-          "main-failure-body.sh",
-          [
-            "echo '<!-- ci-main-failure -->'",
-            "echo 'Failed jobs:'",
-            ...lines,
-          ].join("\n"),
-        ],
-        ["upsert-ci-issue.sh", 'cat "$3"'],
-      ] as const) {
-        writeFileSync(join(dir, ".github/scripts", name), script, {
-          mode: 0o755,
-        });
-      }
-      const out = Bun.spawnSync(["bash", "-e", "-c", dailyStep?.run ?? ""], {
-        cwd: dir,
-      });
-      expect(out.exitCode).toBe(0);
-      return out.stdout
-        .toString()
-        .split("\n")
-        .filter((l) => l.startsWith("- failed:"));
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  };
-  expect(
-    dailyBody([
-      "e2e (scenario 2/3)",
-      "e2e",
-      "quickstart (docs/quickstart.md)",
-      "workspace-quota",
-      "web-snapshots",
-      "web-e2e",
-      "conformance (claude_agent_sdk)",
-      "e2e-like x",
-    ]),
-  ).toEqual(
-    [
-      "conformance",
-      "e2e",
-      "quickstart",
-      "web-e2e",
-      "web-snapshots",
-      "workspace-quota",
-    ].map(
-      (s) =>
-        `- failed: \`${s}\`; reproduce with \`gh workflow run ci.yml --ref main -f only=${s}\``,
-    ),
-  );
-  expect(dailyBody(["changes"])).toEqual([
-    "- failed: no suite job listed; see the failed jobs below",
-  ]);
 });
 
 describe("the daily suite runs", () => {
@@ -2011,9 +1936,12 @@ esac
   }
   const suites = [
     "conformance",
+    "k8s-smoke",
     "e2e",
     "quickstart",
     "workspace-quota",
+    "compose-scenes",
+    "otel-ingest",
     "web-e2e",
     "web-snapshots",
   ];
@@ -2043,6 +1971,15 @@ esac
         "Workspace suite against a quota-capable daemon",
       ),
     ],
+    "k8s-smoke": ["k8s-smoke", "k8s-smoke-levels"].map((name) =>
+      passed(name, "deploy/kind/smoke.sh"),
+    ),
+    "compose-scenes": [
+      passed("compose-scenes", "Scenes against the compose stack"),
+    ],
+    "otel-ingest": [
+      passed("otel-ingest", "Trace ingest against the compose stack"),
+    ],
     "web-e2e": [passed("web-e2e", "Scenes in the browser")],
     "web-snapshots": [passed("web-snapshots", "Screens against the baseline")],
   };
@@ -2062,6 +1999,7 @@ esac
     expect(r.out).toContain("conformance: passed in ci.yml run 5");
     expect(r.out).toContain("workspace-quota: passed in ci.yml run 5");
     expect(r.out).toContain("web-snapshots: passed in ci.yml run 5");
+    expect(r.out).toContain("k8s-smoke: passed in ci.yml run 5");
     const some = dispatchWith({ workflow_runs: [run] }, [
       ...(rows.conformance ?? []),
       ...(rows.quickstart ?? []),
@@ -2074,6 +2012,13 @@ esac
   });
 
   test("a job missing, or a lookup that fails, runs it", () => {
+    // An ordinary main push runs k8s-smoke without its levels.
+    expect(
+      dispatchWith(
+        { workflow_runs: [run] },
+        all.filter(({ name }) => name !== "k8s-smoke-levels"),
+      ).calls,
+    ).toContain(started("k8s-smoke"));
     expect(
       dispatchWith({ workflow_runs: [run] }, all.slice(0, -1)).calls,
     ).toContain(started("web-snapshots"));

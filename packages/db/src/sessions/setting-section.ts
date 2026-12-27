@@ -41,17 +41,18 @@ import {
   savedRedirectHosts,
 } from "./egress-destinations.ts";
 import { createPostgresInstallationConfigStore } from "./installation-config.ts";
+import { providerConnectionColumns } from "./live-columns.ts";
 import { sealedLast4 } from "./sealed-last4.ts";
 
 // The model connection list as the settings file moves it: how a row reads
 // as an entry, and how an added entry is kept and told in its receipt.
 
-type ConnectionRow = typeof providerConnections.$inferSelect;
+type ConnectionRow = Omit<typeof providerConnections.$inferSelect, "autoMode">;
 export type ConnectionAdd = Extract<SettingsImportAdd, { kind: "connection" }>;
 
 /** Every row, disabled ones too: an id is never used again. */
 export async function connectionRowsIn(tx: Database): Promise<ConnectionRow[]> {
-  return tx.select().from(providerConnections);
+  return tx.select(providerConnectionColumns).from(providerConnections);
 }
 
 /** The rows in use, put in a document's entries. */

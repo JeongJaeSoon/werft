@@ -556,15 +556,17 @@ describe("the line in front of the pool", () => {
       server.listen(0, "127.0.0.1", resolve),
     );
     const { port } = server.address() as { port: number };
+    const waits: number[] = [];
     const pool = createEnforcedPool(
       `postgresql://user@127.0.0.1:${port}/sessions`,
       createLogger(),
       "api",
       { connectMs, statementMs: 2_000, queryMs: 4_000 },
-      { max },
+      { max, onWait: (ms) => waits.push(ms) },
     );
     return {
       pool,
+      waits,
       close: () => {
         if (!pool.ending) void pool.end();
         for (const socket of sockets) socket.destroy();
@@ -594,7 +596,7 @@ describe("the line in front of the pool", () => {
   };
 
   test("a line longer than the connect timeout gets its turn, every one of it, while it moves", async () => {
-    const { pool, close } = await fakePostgres(2, { connectMs: 300 });
+    const { pool, waits, close } = await fakePostgres(2, { connectMs: 300 });
     try {
       // Ten holders of 100 ms each through two connections: the last one
       // waits about 400 ms, past the 300 ms pg-pool would have allowed.
@@ -614,13 +616,18 @@ describe("the line in front of the pool", () => {
       expect(results).toEqual(Array.from({ length: 10 }, () => null));
       expect(performance.now() - started).toBeGreaterThan(300);
       expect(pool.totalCount).toBe(2);
+      // Each is told once: the two that found a connection free, then the line.
+      expect(waits).toHaveLength(10);
+      expect(waits.slice(0, 2)).toEqual([0, 0]);
+      expect(Math.min(...waits.slice(2))).toBeGreaterThan(50);
+      expect(Math.max(...waits)).toBeGreaterThan(300);
     } finally {
       close();
     }
   });
 
   test("a line that lets nobody in for 5 seconds gives up on every waiter, and not a millisecond sooner", async () => {
-    const { pool, close } = await fakePostgres(1);
+    const { pool, waits, close } = await fakePostgres(1);
     const holder = await pool.connect();
     jest.useFakeTimers();
     try {
@@ -638,6 +645,8 @@ describe("the line in front of the pool", () => {
         expect(isConnectionFailure(result.error)).toBe(true);
       }
       expect(pool.waitingCount).toBe(0);
+      // The holder's, and one each for the two that gave up.
+      expect(waits).toHaveLength(3);
       expect(LINE_STALL_MS).toBe(5_000);
     } finally {
       jest.useRealTimers();

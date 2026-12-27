@@ -281,6 +281,7 @@ domains:
       - tests/key-custody.
       - tests/lease-clock.
       - tests/park-resume-flow.
+      - tests/session-turn-clock.
       - tests/tool-call-audit.
       - tests/turn-trace-context.
   # Slack and the contracts, clients and web apps that consume the API.

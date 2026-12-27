@@ -136,19 +136,6 @@ const aadOf = conversationTurnQueueAad;
  */
 export const CONVERSATION_TURN_QUEUE_CHANNEL = "conversation_turn_queue";
 
-/**
- * Tells the queue's channel `payload` on one of `db`'s connections: how a
- * listener on another connection proves that notices reach it.
- */
-export async function tellConversationTurnQueue(
-  db: Database,
-  payload: string,
-): Promise<void> {
-  await db.execute(
-    sql`SELECT pg_notify(${CONVERSATION_TURN_QUEUE_CHANNEL}, ${payload})`,
-  );
-}
-
 // Told for each turn a statement wrote, once `tx` has committed.
 const told = (tx: Database, ...payloads: string[]) =>
   notifyAfterCommit(tx, CONVERSATION_TURN_QUEUE_CHANNEL, ...payloads);
