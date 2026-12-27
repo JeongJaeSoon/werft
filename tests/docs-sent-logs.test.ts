@@ -27,6 +27,7 @@ test("the names the docs say a tool shows are the ones sent", () => {
   const error = Object.keys(
     sentError({
       kind: "TypeError",
+      message: "a text, which is never sent",
       code: "internal",
       category: "internal",
       retryable: false,
