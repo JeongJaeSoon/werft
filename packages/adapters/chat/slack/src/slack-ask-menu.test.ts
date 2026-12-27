@@ -69,7 +69,10 @@ async function choose(over: Record<string, unknown> = {}) {
       findLiveSlackChannel: () => Promise.resolve(live),
     } as unknown as Deps["bindings"],
     emoji: {
-      asks: { agentsIn: () => Promise.reject(new Error("no one is asked")) },
+      asks: {
+        agentsIn: () => Promise.reject(new Error("no one is asked")),
+        answered: () => Promise.reject(new Error("no one is asked")),
+      },
       inbox: {
         record: (row) => {
           if (recordError !== null) return Promise.reject(recordError);
@@ -87,6 +90,8 @@ async function choose(over: Record<string, unknown> = {}) {
           ownDm === null
             ? Promise.resolve("im" as never)
             : Promise.reject(ownDm),
+        openDirectMessage: () => Promise.reject(new Error("no one is asked")),
+        deleteMessage: () => Promise.reject(new Error("no one is asked")),
       },
     },
   });

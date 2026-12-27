@@ -3,7 +3,7 @@ import {
   DEFAULT_USER_LOCALE,
   noApproverEventDataSchema,
   RESPONSE_LANGUAGE_VALUES,
-  SLACK_NOTICE_MESSAGES,
+  slackNoticeSaid,
   type UserLocale,
 } from "@werft-ai/contracts";
 import { eq } from "drizzle-orm";
@@ -56,9 +56,10 @@ export async function noteNoApprover(
   await notices.enqueueNoApproverNotice(tx, {
     sessionId: input.sessionId,
     requestId: input.requestId,
-    text: SLACK_NOTICE_MESSAGES[locale][
-      input.place === "private_channel" ? "noApproverChannel" : "noApprover"
-    ],
+    ...slackNoticeSaid(locale, {
+      message:
+        input.place === "private_channel" ? "noApproverChannel" : "noApprover",
+    }),
     locale,
   });
   return true;

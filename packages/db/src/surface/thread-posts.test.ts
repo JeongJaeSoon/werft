@@ -228,7 +228,7 @@ const toOwner = (of: { sessionId: string }, dedupeKey: string) => ({
   surfaceUserId: "U0MINJI",
   sessionId: of.sessionId,
   sessionLinkId: null,
-  body: { text: "A line." },
+  body: { tells: "account.silent" as const, text: "A line." },
   dedupeKey,
 });
 
@@ -1222,6 +1222,7 @@ describe("the way a session posts, worked out again at every call", () => {
         session_id: of.sessionId,
         session_link_id: null,
         body: {
+          tells: "account.changed",
           text: "올리는 방식이 바뀌어서 이번 답은 올리지 않았어요. 다시 부탁하면 먼저 보여 드릴게요.",
           locale: "ko",
         },

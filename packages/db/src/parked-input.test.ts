@@ -1261,7 +1261,7 @@ describe("a park every request of which expired unanswered", () => {
 
     expect((await admission(turn.sessionId))?.admission).toBe("resuming");
     expect(await carriedOn(turn.turnRowId)).toEqual([
-      expect.stringContaining("Bash call: denied. Reason: not this one"),
+      expect.stringContaining('Bash call: denied. Reason: "not this one"'),
     ]);
   });
 

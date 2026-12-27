@@ -858,7 +858,7 @@
             {
               "text": {
                 "emoji": false,
-                "text": "이미 거부된 요청이에요",
+                "text": "이미 거절된 요청이에요",
                 "type": "plain_text"
               },
               "type": "section"

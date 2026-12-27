@@ -41,12 +41,12 @@ export const agentSettingsHistoryKo = {
     "{settings}의 설정으로 되돌렸습니다. 되돌린 뒤 설정을 다시 읽지 못해 결과는 확인하지 못했습니다.",
   "agent.settingsHistory.empty": "아직 쓴 설정이 없습니다.",
   "agent.settingsHistory.unreadable":
-    "이 판이 읽을 수 없는 설정 {settings}가 있습니다. 더 새 판이 저장한 설정이라 목록에 보이지 않고, 지금 설정으로 쓰거나 세션을 시작할 수 없습니다.",
+    "이 판이 읽을 수 없는 설정({settings})이 있습니다. 더 새 판이 저장한 설정이라 목록에 보이지 않고, 지금 설정으로 쓰거나 세션을 시작할 수 없습니다.",
   "agent.settingsHistory.unreadableActive":
-    "지금 설정 {settings}를 이 판이 읽을 수 없어 세션을 시작할 수 없습니다. 이 판보다 새 판으로 올리거나 변경 이력에서 다른 설정을 쓰세요.",
+    "지금 설정({settings})을 이 판이 읽을 수 없어 세션을 시작할 수 없습니다. 이 판보다 새 판으로 올리거나 변경 이력에서 다른 설정을 쓰세요.",
   "agent.settingsId.copy": "설정 ID 복사",
   "newSession.settingsUnreadable":
-    "설정 {settings}를 이 판이 읽을 수 없어 세션을 시작하지 못했습니다. 이 판보다 새 판으로 올리거나 변경 이력에서 다른 설정을 쓰세요.",
+    "설정({settings})을 이 판이 읽을 수 없어 세션을 시작하지 못했습니다. 이 판보다 새 판으로 올리거나 변경 이력에서 다른 설정을 쓰세요.",
   "agent.settingsHistory.active": "지금 쓰는 설정",
   "agent.settingsHistory.byUnknown": "작성자 정보 없음",
   "agent.settingsHistory.changesFirst": "첫 설정",
@@ -54,7 +54,7 @@ export const agentSettingsHistoryKo = {
   "agent.settingsHistory.changesSummary": "바뀐 것: {areas}",
   "agent.settingsHistory.changesTitle": "{settings}에서 바뀐 것",
   "agent.settingsHistory.changesAgainst":
-    "직전 설정 {previous}와 비교 · {by} · {at}",
+    "직전 설정({previous})과 비교 · {by} · {at}",
   "agent.settingsHistory.area.repositories": "허용 저장소",
   "agent.settingsHistory.area.model": "모델",
   "agent.settingsHistory.area.instructions": "에이전트 지침",

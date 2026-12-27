@@ -24,6 +24,7 @@ import {
   SURFACE_EDIT_RATE_LIMITED_CODE,
   SURFACE_PROGRESS_STOPPED_CODE,
   SURFACE_RATE_LIMITED_CODE,
+  surfaceOutboxFrom,
 } from "@werft-ai/platform";
 import { checkedAside } from "@werft-ai/system";
 import { slackAiLabelSuffix } from "./slack-ai-label.ts";
@@ -54,19 +55,14 @@ import {
   SLACK_SEND_MAX_ATTEMPTS,
 } from "./slack-send-result.ts";
 import {
+  EPHEMERAL_UNREACHABLE,
   missingScope,
-  slackAgentSender,
   slackNamedPost,
+  slackPostSender,
 } from "./slack-sender-name.ts";
 
 /** The longest Retry-After the outbox honours before asking again. */
 export const SLACK_RETRY_AFTER_MAX_MS = 5 * 60_000;
-
-/** Slack's answers that an ephemeral will not reach its person on a retry. */
-const EPHEMERAL_UNREACHABLE: ReadonlySet<string> = new Set([
-  "user_not_in_channel",
-  "user_not_found",
-]);
 
 /** Errors of Slack's own after which it may have done what was asked. */
 const IN_DOUBT: ReadonlySet<string> = new Set([
@@ -248,7 +244,9 @@ async function guardedRow(
   const empty =
     SLACK_OUTBOX_MESSAGES[row.body.locale ?? DEFAULT_USER_LOCALE].emptyReply;
   const orEmpty = (body: SurfaceOutboxBody, text: string) =>
-    emptied(text) ? asWerftNotice({ ...body, text: empty }) : null;
+    emptied(text)
+      ? asWerftNotice({ ...body, text: empty, tells: "answer.empty" })
+      : null;
   // Cut before the guard: past what a post's blocks can show, nothing more
   // can be shown, and the guard's time grows with what it reads.
   const kept =
@@ -334,7 +332,11 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
   // id, so each try opens the DM again, which posts nothing. One the app may
   // not open (no `im:write`), or Slack did not, is posted to the user id.
   const placeOf = async (botToken: string, claim: SurfaceOutboxClaim) => {
-    const { id, kind, channelId } = claim;
+    const { id, kind } = claim;
+    const channelId =
+      claim.body.by_dm === true && claim.surfaceUserId !== null
+        ? claim.surfaceUserId
+        : claim.channelId;
     if (!/^[UW]/.test(channelId) || deps.slack.openDirectMessage === undefined)
       return channelId;
     try {
@@ -377,11 +379,11 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     };
     const presentation = slackOutboxPresentation(claim, guard, label);
     if (presentation.kind !== "instruction") {
-      // The agent's own row goes under its name, a task's under its title too.
+      // Under its sender's name, a task's row under its title too.
       const post = slackNamedPost(
         (input: Parameters<SlackBotSender["postMessage"]>[1]) =>
           deps.slack.postMessage(botToken, input),
-        slackAgentSender(postedAs),
+        slackPostSender(surfaceOutboxFrom(claim), postedAs, claim.body.locale),
       );
       if (presentation.kind === "text") return post(target);
       let response = await post({ ...target, blocks: presentation.blocks });
@@ -508,7 +510,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       : response;
   };
 
-  // A refusal only its reader sees, with the line as any post of the agent's.
+  // A row only its reader sees.
   const postEphemeral = async (
     botToken: string,
     claim: SurfaceOutboxClaim,
@@ -521,7 +523,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     const post = slackNamedPost(
       (input: Parameters<SlackBotSender["postEphemeral"]>[1]) =>
         deps.slack.postEphemeral(botToken, input),
-      slackAgentSender(postedAs),
+      slackPostSender(surfaceOutboxFrom(claim), postedAs, claim.body.locale),
     );
     const target = {
       channelId: claim.channelId,
@@ -723,7 +725,13 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     // The text: the notification, and the post when blocks cannot carry it.
     const { shown, label, text } = words(claim.kind, body, postedAs?.aiLabel);
     // The row as it goes out, so its blocks hold what its text does.
-    const going = { ...claim, body: shown };
+    const byDm = claim.body.by_dm === true;
+    const going = {
+      ...claim,
+      body: shown,
+      // The thread is the channel's, not the DM's.
+      ...(byDm ? { threadTs: "" } : {}),
+    };
     // Whether the call Slack answered was chat.update: its rate limit is
     // the install's, a post's the channel's.
     let edited = false;
@@ -732,7 +740,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       if (claim.body.remove_post) {
         return removePost(botToken, claim, progress?.ts);
       }
-      if (claim.kind === "notice" && claim.surfaceUserId !== null) {
+      if (claim.kind === "notice" && claim.surfaceUserId !== null && !byDm) {
         const alone = await postEphemeral(
           botToken,
           going,

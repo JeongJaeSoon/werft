@@ -344,7 +344,10 @@ async function asked(
       } as never,
     });
   };
-  /** The message's tries, oldest first, their model calls, and what Slack is sent. */
+  /**
+   * The message's tries, oldest first, their model calls, and what Slack is
+   * sent, but for the rows that take a line down.
+   */
   const kept = async () => ({
     tries: (
       await client.query(
@@ -362,7 +365,9 @@ async function asked(
     sent: (
       await client.query<{ to: string | null; text: string }>(
         `SELECT slack_user_id AS "to", body ->> 'text' AS text
-         FROM slack_outbox WHERE agent_id = $1 ORDER BY created_at, id`,
+         FROM slack_outbox
+         WHERE agent_id = $1 AND dedupe_key NOT LIKE '%:removed:%'
+         ORDER BY created_at, id`,
         [agentId],
       )
     ).rows,
@@ -650,35 +655,29 @@ describe("a mention's turn that carries other people's", () => {
     expect((await a.kept()).tries).toHaveLength(2);
   });
 
-  test("ends when who leads it may not ask now, and the others alone are asked to say theirs again", async () => {
-    const { a, others } = await carrying("request", "request");
+  test("ends when who leads it may not ask now, and the thread is asked once to say the others' again", async () => {
+    const { a } = await carrying("request", "request");
     await leaves(a.userId);
     await a.pass();
-    const { sent, ...kept } = await a.kept();
-    expect(kept).toEqual({
-      tries: [{ state: "no_decision", end_detail: "requester_not_allowed" }],
-      calls: 0,
-    });
-    expect(new Map(sent.map(({ to, text }) => [to, text]))).toEqual(
-      new Map(
-        others.map(({ slackUserId }) => [slackUserId, LINES.mentionUnfinished]),
-      ),
+    expect(await a.kept()).toEqual(
+      notTried("requester_not_allowed", [
+        { to: null, text: LINES.mentionUnfinished },
+      ]),
     );
-    expect(sent).toHaveLength(2);
   });
 
-  test("ends when one it carries may not ask now, and who leads it alone is asked to say theirs again", async () => {
+  test("ends when one it carries may not ask now, and the thread is asked to say the rest again", async () => {
     const { a, others } = await carrying("request");
     await leaves(others[0].userId);
     await a.pass();
     expect(await a.kept()).toEqual(
       notTried("requester_not_allowed", [
-        { to: a.slackUserId, text: LINES.mentionUnfinished },
+        { to: null, text: LINES.mentionUnfinished },
       ]),
     );
   });
 
-  test("waits for one who cannot be told, then tells each their own line", async () => {
+  test("waits for one who cannot be told, then tells them alone, and the thread of the rest", async () => {
     const { a, others } = await carrying("request");
     const [{ slackUserId }] = others;
     const unreachable = { slackUser: "unreachable" as const, of: slackUserId };
@@ -691,7 +690,7 @@ describe("a mention's turn that carries other people's", () => {
     ]);
     expect(new Map(sent.map(({ to, text }) => [to, text]))).toEqual(
       new Map([
-        [a.slackUserId, LINES.mentionUnfinished],
+        [null, LINES.mentionUnfinished],
         [slackUserId, LINES.authorUnconfirmed],
       ]),
     );

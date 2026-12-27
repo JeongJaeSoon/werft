@@ -1843,7 +1843,7 @@ integration("parked pending requests on PostgreSQL", () => {
     expect(carried?.message).toContain("Bash call: allowed");
     expect(carried?.message).not.toContain("The approver's instruction");
     expect(carried?.message).toContain(
-      "Bash call: denied. Reason: not that one",
+      'Bash call: denied. Reason: "not that one"',
     );
     // The admin answered, yet the turn that carries the parked one on stays
     // the requester's.
@@ -2071,7 +2071,7 @@ integration("parked pending requests on PostgreSQL", () => {
     expect(message).not.toContain("[cut to fit]");
     const lines = message.split("\n");
     const shown = lines.filter((line) =>
-      line.startsWith("- Your Bash call: denied. Reason: r"),
+      line.startsWith('- Your Bash call: denied. Reason: "r"'),
     ).length;
     expect(shown).toBeGreaterThan(0);
     expect(lines.at(-1)).toBe(`… ${3001 - shown} more answers cut`);

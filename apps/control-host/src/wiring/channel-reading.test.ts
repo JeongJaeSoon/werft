@@ -107,7 +107,12 @@ describe("a line for the company's members alone", () => {
           surfaceUserId: null,
           sessionId: null,
           sessionLinkId: null,
-          body: { text: `${i}`, for_members: `${i}, by Kim`, locale: "en" },
+          body: {
+            tells: "outsideStopped",
+            text: `${i}`,
+            for_members: `${i}, by Kim`,
+            locale: "en",
+          },
           dedupeKey: `line:${rows}`,
         }),
       ).toBe("enqueued");

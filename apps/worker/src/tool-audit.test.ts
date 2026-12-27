@@ -19,11 +19,12 @@ function rig(
   options: {
     turnId?: string | null;
     requests?: Record<string, BoundRequest>;
+    config?: { classifier_blocked?: true };
   } = {},
 ) {
   const sent: Array<{ report: ToolDecisionReport; turnId: string }> = [];
   const state = { turnId: options.turnId === undefined ? "7" : options.turnId };
-  const collector = new ToolAuditCollector({
+  const collector = new ToolAuditCollector(options.config ?? {}, {
     scrubber: () => new SecretScrubber([SECRET]),
     turnId: () => state.turnId,
     requestOf: (localId) => options.requests?.[localId],
@@ -145,6 +146,21 @@ describe("ToolAuditCollector", () => {
     expect(sent[1]?.report.approval_input_hash).toBe("b".repeat(64));
   });
 
+  test("a call auto mode blocked is marked so, and only to a server that takes the mark", () => {
+    const refused = { decision: "deny", basis: "hook_deny" } as const;
+    const marks = (config: { classifier_blocked?: true }) => {
+      const { collector, sent } = rig({ config });
+      collector.observe(decision({ ...refused, classifierBlocked: true }));
+      collector.observe(decision({ ...refused, toolUseId: "toolu_2" }));
+      for (const { report } of sent) {
+        expect(toolDecisionReportSchema.safeParse(report).success).toBe(true);
+      }
+      return sent.map(({ report }) => "classifier_blocked" in report);
+    };
+    expect(marks({ classifier_blocked: true })).toEqual([true, false]);
+    expect(marks({})).toEqual([false, false]);
+  });
+
   test("a call that cannot be hashed is still recorded, without one", () => {
     const { collector, sent } = rig();
     collector.observe(decision({ input: { n: Number.NaN, big: 1n } as never }));
@@ -166,14 +182,17 @@ describe("ToolAuditCollector", () => {
     outside.collector.observe(decision());
     expect(outside.sent).toEqual([]);
 
-    const failing = new ToolAuditCollector({
-      scrubber: () => new SecretScrubber([]),
-      turnId: () => "7",
-      requestOf: () => undefined,
-      enqueue: () => {
-        throw new Error("queue full");
+    const failing = new ToolAuditCollector(
+      {},
+      {
+        scrubber: () => new SecretScrubber([]),
+        turnId: () => "7",
+        requestOf: () => undefined,
+        enqueue: () => {
+          throw new Error("queue full");
+        },
       },
-    });
+    );
     expect(() => failing.observe(decision())).not.toThrow();
   });
 });

@@ -513,8 +513,6 @@ export type MentionTurnEndings = {
   waiting: number;
   /** Mention tries still waiting past the late line's time whose thread was told so. */
   late: number;
-  /** Mention tries taken after their thread was told they run late, told so. */
-  resumed: number;
   /** Mention turns tried again, their next try queued. */
   retried: number;
   /** Web input tries their writer never queued, queued again. */
@@ -626,7 +624,6 @@ export async function endMentionTurns(deps: {
     placedAgain: 0,
     waiting: 0,
     late: 0,
-    resumed: 0,
     retried: 0,
     requeued: 0,
     unfinished: 0,
@@ -982,6 +979,7 @@ export async function endMentionTurns(deps: {
       }
       // The next try holds the thread now; this one was marked set back.
       if (tried === "retried") continue;
+      await deps.retries.takeLinesDown(turn.turnId);
       // Never queued: its text was only ever in the queue's sealed copy, so
       // no try follows, and the thread is asked to send it again. Only when
       // this pass ended it still running: a stop or a delete that ended it
@@ -1031,7 +1029,6 @@ export async function endMentionTurns(deps: {
       "late",
       () => deps.retries.latePast(MENTION_TURN_LATE_LINE_MS, deps.limit),
     ],
-    ["resumed", () => deps.retries.takenAfterLate(deps.limit)],
   ] as const;
   for (const [line, due] of lines) {
     if (Date.now() >= deps.deadline) return result;

@@ -225,6 +225,17 @@ export function readOnlyAction(action: string): boolean {
   return READ_ONLY_ACTIONS.has(action);
 }
 
+/**
+ * Whether a role action names a change. Its allow on a request that only
+ * reads is the right to open that screen, not a change that was made; the
+ * actions named for a read or a list are kept as what they say.
+ */
+export function namesChange(action: AuthorizationAction): boolean {
+  return (
+    ACTION_RULES[action].roles !== undefined && !/(read|list)$/.test(action)
+  );
+}
+
 /** Whether the policy has a way to judge the action at all. */
 export function judgedAction(action: AuthorizationAction): boolean {
   const rule = ACTION_RULES[action];

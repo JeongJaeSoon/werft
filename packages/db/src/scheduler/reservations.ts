@@ -222,10 +222,6 @@ export function reservationStore(
         turnRowId: null,
         now: await dbNow(tx),
       });
-      await sources.notices.enqueueWorkerImageReplacedNotices(tx, {
-        sessionId: input.sessionId,
-        generation: intent.generation,
-      });
     }
     return intent;
   }
