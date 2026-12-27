@@ -811,6 +811,7 @@ domains:
       - tests/module-load.
       - tests/module-map.
       - tests/no-former-role-names.
+      - tests/no-permission-groups.
       - tests/old-menu-names.
       - tests/package-tests-stay-in-package.
       - tests/permission-results.

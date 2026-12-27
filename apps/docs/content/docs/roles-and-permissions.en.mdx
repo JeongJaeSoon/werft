@@ -11,7 +11,7 @@ Three things decide a permission together.
 
 1. **Base role.** Everyone is either a workspace owner (`owner`) or a workspace member (`member`). One owner is the primary owner.
 2. **Relation to the target.** Each request checks whether you are a manager or a member of a team, whether you manage an agent, and whether a session is shared with you.
-3. **Assignments.** Owners allow or deny the [assignable actions](#assignable) through roles, permission groups and individual exceptions.
+3. **Assignments.** Owners allow or deny the [assignable actions](#assignable) through roles they make and individual exceptions.
 
 An assignment does not change the base role. An action with no assignment follows the base role.
 
@@ -56,7 +56,7 @@ The primary owner is always an active owner. They differ from other owners as fo
 | primary owner transfer | Yes | — |
 | Reading the audit log after being denied it | Yes | — |
 
-The last row is the exception to denials. No denial applies to the primary owner, whether it comes from an individual, a team, a role or a group. A stored denial is not deleted, so it applies again to the previous primary owner after a transfer. The exception covers assigned denials only. Sessions not shared with them and private channels they are not in stay hidden from the primary owner too.
+The last row is the exception to denials. No denial applies to the primary owner, whether it comes from an individual, a team or a role. A stored denial is not deleted, so it applies again to the previous primary owner after a transfer. The exception covers assigned denials only. Sessions not shared with them and private channels they are not in stay hidden from the primary owner too.
 
 Other owners cannot disable the primary owner or change them to a member. See [Offboarding members](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) for how to transfer the role.
 
@@ -73,6 +73,16 @@ You can assign four actions to a member or a team. Every other action is decided
 
 A personal key is also bound by the denials of the person who issued it. Grants do not apply to keys.
 
+## Built-in and custom roles [#custom-roles]
+
+| | Built-in roles | Custom roles |
+| --- | --- | --- |
+| What they are | The fixed roles of a workspace, a team and an agent: primary owner, owner, member, team manager, team member, agent manager and agent member. | A name an owner chooses, with an allow or a denial for each of the [assignable actions](#assignable). |
+| Who gets them | Set on the members, teams and agent screens. | Given to a team or a member in **Assign roles**. One person can have several. |
+| Editing and deleting | Not possible. | Done by owners. |
+
+A custom role given to a team applies to the people on that team. Someone who joins has it from their next request, and someone who leaves loses it from their next request. Editing or deleting a role applies right away to the teams and people who have it. Deleting a role that holds a denial can allow again what it blocked.
+
 ## When a grant and a denial overlap
 
 | Assignment | Result |
@@ -80,19 +90,20 @@ A personal key is also bound by the denials of the person who issued it. Grants 
 | None | The base role decides. |
 | Allowed for a team | Allowed for that team's people. |
 | Allowed for a team, denied for a person | Denied for that person only. |
-| Denied in a group or role, allowed for a person | Denied. |
+| Denied in a role, allowed for a person | Denied. |
+| Allowed in one role, denied in another | Denied for a person who has both. |
 | Allowed, but the session is not shared | The session stays hidden. |
 | Denied for the primary owner | The denial does not apply. |
 
-A denial overrides any grant, wherever it comes from. To lift an inherited denial, edit the role or group that holds it or remove the assignment.
+A denial overrides any grant, wherever it comes from. To lift an inherited denial, edit the role that holds it or remove the assignment.
 
 ## Change permissions in the console
 
 Owners change permissions in **Settings > Organization > Roles and permissions**. Members do not see this screen, and API keys cannot change permissions.
 
 1. In **Matrix**, check each action's default access and whether it is assignable.
-2. In **Roles and groups**, create a permission group and allow or deny actions. You can combine several groups in one role.
-3. In **Assign roles**, choose a member or team and set roles, groups and individual actions. Roles assigned to inactive members and teams stay, and you can find and remove them with **Show only inactive**.
+2. In **Roles**, create a role and allow or deny each action.
+3. In **Assign roles**, choose a member or team and set roles and individual actions. Roles assigned to inactive members and teams stay, and you can find and remove them with **Show only inactive**.
 4. In **Review changes**, check what is added, edited and removed, then save.
 5. In **Access by member**, choose a member to see the result and where it comes from. A denial that reaches the primary owner is marked **Not applied**.
 
@@ -114,8 +125,8 @@ Turns requested by other people continue. A turn also continues if the person wh
 ## Undo a change [#undo]
 
 1. Before you change anything, save the current permission document with **Export**.
-2. If a change was wrong, paste that document into **Import**, check the differences in **Review changes**, and save. Roles, groups and assignments missing from the document are removed.
-3. To remove every assignment, delete the roles, groups and assignments and save. Everyone returns to their base role.
+2. If a change was wrong, paste that document into **Import**, check the differences in **Review changes**, and save. Roles and assignments missing from the document are removed. Documents exported from `v0.7.0` or earlier are read too. The [upgrade guide](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스) says how their roles change.
+3. To remove every assignment, delete the roles and assignments and save. Everyone returns to their base role.
 
 Undoing a change does not restart a turn that already stopped. Send the message again. To upgrade or roll back the server itself, see the [Compose upgrade](/run-server/self-hosting/upgrade-compose#권한-판정이-달라지는-릴리스) and the [Kubernetes upgrade](/run-server/self-hosting/upgrade-kubernetes#권한-판정이-달라지는-릴리스).
 
