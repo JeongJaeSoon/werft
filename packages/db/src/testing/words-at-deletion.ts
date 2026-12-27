@@ -239,7 +239,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   agent_versions: "card content_sha256",
   agent_workspace_mcp_server_tools: "blocked",
   agents:
-    "slug name active_release_id description draft_failure draft_connection_id slack_allowed_bot_user_ids model_migration_failure emergency_stop_reason",
+    "slug name active_release_id description draft_failure draft_connection_id slack_allowed_bot_user_ids model_migration_failure emergency_stop_reason character_kind character_color",
   channel_contexts: "team_id channel_id",
   extension_attachments: "scope name",
   extension_bundles: "name digest label manifest git gate",

@@ -58,7 +58,7 @@ describe("unit-part.ts", () => {
     expect(partOf("tests/architecture.test.ts")).toBe("tests");
     expect(partOf("tests/dev/hot-restart.test.ts")).toBe("tests");
     for (const slow of [
-      "tests/module-load.slice-1.test.ts",
+      "tests/module-load.test.ts",
       "tests/ci-plan.test.ts",
       "tests/test-ops.test.ts",
     ]) {

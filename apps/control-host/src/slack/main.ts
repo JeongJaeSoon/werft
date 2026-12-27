@@ -2,8 +2,8 @@ import {
   type ConversationTurnId,
   DEFAULT_USER_LOCALE,
   formatSurfaceRef,
-  SLACK_NOTICE_MESSAGES,
   type SlackNotice,
+  slackNoticeSaid,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
@@ -140,7 +140,7 @@ import {
   createSlackEnqueueErrors,
   drainSlackInbox,
   drainSlackOutbox,
-  postAgentEphemeral,
+  postWerftEphemeral,
   type SlackAudienceCache,
   type SlackInboundHandler,
   type SlackInboxDrain,
@@ -155,6 +155,7 @@ import {
   installationConfigOf,
 } from "../wiring/installation-config.ts";
 import { wireLookAroundRuns } from "../wiring/look-around-watch.ts";
+import { hearingPrivateChannels } from "../wiring/private-channel-heard.ts";
 import { releaseStartRefusalIn } from "../wiring/release-startable.ts";
 import type { RoleTelemetry } from "../wiring/role-telemetry.ts";
 import { wireRoutineRunPlaces } from "../wiring/routine-run-places.ts";
@@ -628,8 +629,8 @@ export async function tellSlackRequester(
         surfaceUserId: slackUserId,
       })) ?? DEFAULT_USER_LOCALE;
     const { message, ...link } = notice;
-    const from = { botToken: token, agentId: task.agentId };
-    const sent = await postAgentEphemeral(deps, from, {
+    const from = { botToken: token, agentId: task.agentId, locale };
+    const sent = await postWerftEphemeral(deps, from, {
       channelId: task.thread.channelId,
       userId: slackUserId,
       // Asked in the channel itself: nobody has opened its thread yet.
@@ -638,7 +639,7 @@ export async function tellSlackRequester(
           ? ""
           : task.thread.threadTs,
       ...slackWerftNoticeEphemeral(
-        { text: SLACK_NOTICE_MESSAGES[locale][message], locale, ...link },
+        { ...slackNoticeSaid(locale, { message }), locale, ...link },
         task.thread.channelId,
       ),
     });
@@ -1125,8 +1126,6 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
   tracerOnce ??= slackTracer(environment, telemetry);
   const otel = await tracerOnce;
   const tracer = otel ?? noopTracer;
-  const send = slackSend(otel);
-  const calling = { apiUrl: slackApiUrlFrom(environment), ...send };
   const passOver = new AbortController();
   try {
     await requireDeletionsReplayed(db);
@@ -1135,6 +1134,14 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
     const started = Date.now();
     const deadline = started + settings.passBudgetMs;
     const { secretKey } = await role.openedBox();
+    const calling = hearingPrivateChannels({
+      db,
+      secretKey,
+      logger,
+      apiUrl: slackApiUrlFrom(environment),
+      ...slackSend(otel),
+    });
+    const send = { fetch: calling.fetch };
     // The pass's one read of the console's settings: the inbox's wait now,
     // the outbox's hold and switch from the same.
     const config = installationConfigOf(db, logger);
@@ -1177,15 +1184,16 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
       botToken,
       delivery,
       foot,
-    } = wireSlackOutbound(
-      slackOutboundDeps(otel, {
+    } = wireSlackOutbound({
+      ...slackOutboundDeps(otel, {
         posts: outbox,
-        apiUrl: slackApiUrlFrom(environment),
+        apiUrl: calling.apiUrl,
         secrets,
         consoleOrigin,
         logger,
       }),
-    );
+      ...send,
+    });
     // Before the outbox: a turn that ended sets its thread back now.
     const mentions = await slackMentionTurnEndings({
       consoleOrigin,

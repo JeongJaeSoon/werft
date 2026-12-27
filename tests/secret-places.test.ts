@@ -234,6 +234,10 @@ const PLACES: Readonly<Record<string, Place>> = {
     1,
     "opens a channel search's pass, and asks Slack who shares a channel",
   ),
+  "apps/control-host/src/wiring/private-channel-heard.ts": at(
+    1,
+    "asks Slack again what a channel heard to be private is",
+  ),
   "apps/control-host/src/wiring/sent-files.ts": at(
     0,
     "posts the files an agent sends",

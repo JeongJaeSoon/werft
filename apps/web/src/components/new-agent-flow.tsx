@@ -11,10 +11,12 @@ import {
 } from "@tanstack/react-router";
 import { type ApiClient, unwrap } from "@werft-ai/client";
 import type {
+  AgentCharacter,
   AgentDetail,
   ListConnectionOptionsResponse,
   SaveAgentResponse,
 } from "@werft-ai/contracts";
+import { agentsQuery } from "@werft-ai/core";
 import { agentCardStep, agentIdentityStep } from "@werft-ai/core/forms";
 import {
   formAlerts,
@@ -24,15 +26,12 @@ import {
   useStepper,
   useWerft,
 } from "@werft-ai/react";
+import { AgentFace } from "@werft-ai/react/components";
 import {
   Alert,
   AlertActions,
   AlertDescription,
   Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
   ConfirmDialog,
   Field,
   FieldDescription,
@@ -70,6 +69,11 @@ import { FunnelResetNotice, useFunnel } from "../funnel/tanstack-funnel.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { BUDGET_USD_MAX, budgetUsdOf } from "../routes/agent-detail/budget.tsx";
 import { saveFailureText } from "../routes/agent-detail/held-settings.tsx";
+import {
+  characterIn,
+  nextCharacter,
+  sameCharacter,
+} from "../routes/agent-detail/next-character.ts";
 import {
   AGENT_FORM,
   AgentCardFields,
@@ -127,6 +131,7 @@ type Steps = {
     slug?: string;
     description?: string;
     managing_team_id?: string;
+    character?: AgentCharacter;
   };
   job: {
     flow: string;
@@ -134,6 +139,7 @@ type Steps = {
     slug: string;
     description?: string;
     managing_team_id?: string;
+    character?: AgentCharacter;
     card?: unknown;
     /** The monthly budget as typed. */
     budget?: string;
@@ -154,7 +160,7 @@ const STEP_LABEL = {
   name: "agents.flow.name",
   job: "agents.flow.job",
 } as const satisfies Record<keyof Steps, MessageKey>;
-/** What the summary beside the form says comes after each step. */
+/** What comes after each step, said over its buttons. */
 const STEP_NEXT = {
   name: "agents.summary.next.name",
   job: "agents.summary.next.job",
@@ -206,6 +212,7 @@ interface SavedDraft {
   readonly description: string;
   readonly managingTeamId: string | null;
   readonly managingTeamName: string;
+  readonly character: AgentCharacter | undefined;
   readonly card: CardDraft;
   readonly connectionId: string | null;
   /** The settings the last save made; the preview tries them. */
@@ -240,6 +247,7 @@ function readDraft(flow: string): SavedDraft | null {
         typeof draft.managingTeamName === "string"
           ? draft.managingTeamName
           : "",
+      character: characterIn(draft.character),
       card: cardDraftOf(draft.card) ?? EMPTY_DRAFT,
       connectionId:
         typeof draft.connectionId === "string" ? draft.connectionId : null,
@@ -327,6 +335,10 @@ export function NewAgentFlow({
       saved?.managingTeamId ??
       "",
   );
+  // Unset until someone chooses: the server gives one no other agent wears.
+  const [character, setCharacter] = useState(
+    characterIn(restored.character) ?? saved?.character,
+  );
   // The first entry holds no context until written, so coming back to it
   // would start a new flow, apart from the draft this one saved.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, on arrival
@@ -377,6 +389,7 @@ export function NewAgentFlow({
     slug: "",
     description: "",
     managingTeamId: null,
+    character: undefined,
     card: EMPTY_DRAFT,
     budgetUsd: 0,
   };
@@ -386,6 +399,7 @@ export function NewAgentFlow({
     identityInput.slug !== kept.slug ||
     identityInput.description !== kept.description ||
     (saved === null && team !== "") ||
+    !sameCharacter(character, kept.character) ||
     budgetUsdOf(budget) !== kept.budgetUsd ||
     canonical(cardInput) !== canonical(kept.card);
   const leaving = useBlocker({
@@ -454,6 +468,9 @@ export function NewAgentFlow({
             body: {
               ...(context.name !== saved.name ? { name: context.name } : {}),
               ...(description !== saved.description ? { description } : {}),
+              ...(character && !sameCharacter(character, saved.character)
+                ? { character }
+                : {}),
               card: toApiCard(sent),
               ...unpublished,
             },
@@ -465,6 +482,7 @@ export function NewAgentFlow({
               ...(description === "" ? {} : { description }),
               // The job guard lets no unsaved flow here without a team.
               managing_team_id: context.managing_team_id ?? "",
+              ...(character ? { character } : {}),
               card: toApiCard(sent),
               // Refused from anyone who may not set it, even at 0.
               ...(setsBudget ? { monthly_budget_usd: budgetUsd } : {}),
@@ -489,6 +507,7 @@ export function NewAgentFlow({
       description: detail.agent.description ?? "",
       managingTeamId: detail.agent.managing_team_id,
       managingTeamName: detail.agent.managing_team_name,
+      character: detail.agent.character,
       card: { ...input, judgmentModel: input.judgmentModel ?? "" },
       connectionId: connection,
       settingsId: settingsId ?? saved?.settingsId ?? null,
@@ -497,6 +516,7 @@ export function NewAgentFlow({
     };
     setSaved(draft);
     setTeam(draft.managingTeamId ?? "");
+    setCharacter(draft.character);
     writeDraft(flow, draft);
     // The fields show what was saved, trimmed as the server keeps it.
     identity.reset({
@@ -535,107 +555,112 @@ export function NewAgentFlow({
     saved?.managingTeamName ||
     choices?.find((choice) => choice.id === team)?.name ||
     "";
+  const summary = (
+    <AgentSummary
+      name={identityInput.name ?? ""}
+      slug={identityInput.slug ?? ""}
+      team={teamName}
+      model={cardInput.model}
+      published={published}
+    />
+  );
   return (
-    // The form keeps to a readable width; the summary takes the rest, and
-    // goes under the form where there is no room beside it.
-    <div className="@container">
-      <div className="grid items-start gap-[var(--werft-space-block)] @4xl:grid-cols-[minmax(0,45rem)_minmax(14rem,1fr)]">
-        <div className="flex min-w-0 max-w-[45rem] flex-col gap-[var(--werft-space-block)]">
-          <FunnelResetNotice funnel={funnel} />
-          <Stepper label={t("agents.flow.label")} {...stepper} steps={steps} />
-          <funnel.Render
-            name={({ history }) => (
-              <NameStep
-                form={identity}
-                locked={saved !== null}
-                focus={moved}
-                team={team}
-                onTeamChange={setTeam}
-                onNext={(values) =>
-                  history.push("job", { ...values, managing_team_id: team })
-                }
-              />
-            )}
-            job={({ context, history }) => (
-              <JobStep
-                form={card}
-                catalog={catalog}
-                focus={moved}
-                connectionId={connectionId}
-                onConnectionChange={setConnectionId}
-                budget={budget}
-                onBudgetChange={setBudget}
-                failure={saveFailure}
-                onBack={back}
-                onSave={async (values, connection, budgetUsd) => {
-                  clearTimeout(keepTimer.current);
-                  setSaveFailure(null);
-                  const result = await saveAgent(
-                    values,
-                    context,
-                    connection,
-                    budgetUsd,
-                  );
-                  if (result.settingsId !== null) {
-                    await history.push("preview", {
-                      agentId: result.agentId,
-                      settingsId: result.settingsId,
-                      card: result.card,
-                    });
-                  } else {
-                    setSaveFailure(result.failure);
-                  }
-                }}
-                refuse={refuse}
-              />
-            )}
-            preview={({ context, history }) => (
-              <PreviewStep
-                focus={moved}
-                agentId={context.agentId}
-                settingsId={context.settingsId}
-                name={context.name}
-                team={teamName}
-                teamId={team}
-                onEdit={back}
-                onPublished={async () => {
-                  markPublished();
-                  await history.push("channels", {
-                    agentId: context.agentId,
-                    published: true,
+    <>
+      <FunnelResetNotice funnel={funnel} />
+      <Stepper label={t("agents.flow.label")} {...stepper} steps={steps} />
+      <div className="max-w-[35rem]">
+        <funnel.Render
+          name={({ history }) => (
+            <NameStep
+              form={identity}
+              locked={saved !== null}
+              focus={moved}
+              team={team}
+              onTeamChange={setTeam}
+              character={character}
+              onCharacterChange={setCharacter}
+              onNext={(values) =>
+                history.push("job", {
+                  ...values,
+                  managing_team_id: team,
+                  ...(character ? { character } : {}),
+                })
+              }
+            />
+          )}
+          job={({ context, history }) => (
+            <JobStep
+              form={card}
+              catalog={catalog}
+              focus={moved}
+              connectionId={connectionId}
+              onConnectionChange={setConnectionId}
+              budget={budget}
+              onBudgetChange={setBudget}
+              failure={saveFailure}
+              onBack={back}
+              onSave={async (values, connection, budgetUsd) => {
+                clearTimeout(keepTimer.current);
+                setSaveFailure(null);
+                const result = await saveAgent(
+                  values,
+                  context,
+                  connection,
+                  budgetUsd,
+                );
+                if (result.settingsId !== null) {
+                  await history.push("preview", {
+                    agentId: result.agentId,
+                    settingsId: result.settingsId,
+                    card: result.card,
                   });
-                }}
-              />
-            )}
-            channels={({ context }) => (
-              <section className={AGENT_FORM}>
-                <StepHeading focus={moved}>
-                  {t("agents.flow.channels")}
-                </StepHeading>
-                <Notice>
-                  {t("agents.flow.done", {
-                    name: context.name,
-                    team: teamName,
-                  })}
-                </Notice>
-                <FlowBudgetBanner agentId={context.agentId} />
-                <Suspense fallback={<Skeleton label={t("slack.working")} />}>
-                  <SlackConnect agentId={context.agentId} name={context.name} />
-                </Suspense>
-                <StepFooter>
-                  <LaterLink agentId={context.agentId} />
-                </StepFooter>
-              </section>
-            )}
-          />
-        </div>
-        <AgentSummary
-          name={identityInput.name ?? ""}
-          slug={identityInput.slug ?? ""}
-          team={teamName}
-          model={cardInput.model}
-          published={published}
-          next={t(STEP_NEXT[funnel.step])}
+                } else {
+                  setSaveFailure(result.failure);
+                }
+              }}
+              refuse={refuse}
+            />
+          )}
+          preview={({ context, history }) => (
+            <PreviewStep
+              focus={moved}
+              agentId={context.agentId}
+              settingsId={context.settingsId}
+              name={context.name}
+              team={teamName}
+              teamId={team}
+              summary={summary}
+              onEdit={back}
+              onPublished={async () => {
+                markPublished();
+                await history.push("channels", {
+                  agentId: context.agentId,
+                  published: true,
+                });
+              }}
+            />
+          )}
+          channels={({ context }) => (
+            <section className={AGENT_FORM}>
+              <StepHeading focus={moved}>
+                {t("agents.flow.channels")}
+              </StepHeading>
+              <Notice>
+                {t("agents.flow.done", {
+                  name: context.name,
+                  team: teamName,
+                })}
+              </Notice>
+              <FlowBudgetBanner agentId={context.agentId} />
+              {summary}
+              <Suspense fallback={<Skeleton label={t("slack.working")} />}>
+                <SlackConnect agentId={context.agentId} name={context.name} />
+              </Suspense>
+              <StepFooter next="channels">
+                <LaterLink agentId={context.agentId} />
+              </StepFooter>
+            </section>
+          )}
         />
       </div>
       <ConfirmDialog
@@ -650,7 +675,7 @@ export function NewAgentFlow({
         tone="danger"
         onConfirm={() => leaving.proceed?.()}
       />
-    </div>
+    </>
   );
 }
 
@@ -713,12 +738,51 @@ function Alerts({ lines }: { readonly lines: readonly string[] }) {
   return lines.map((line) => <FieldError key={line}>{line}</FieldError>);
 }
 
+/** The picture shown beside the name, given when the agent is made or chosen here. */
+function CharacterField({
+  name,
+  character,
+  onChange,
+}: {
+  readonly name: string;
+  readonly character: AgentCharacter | undefined;
+  readonly onChange: (character: AgentCharacter) => void;
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const label = useId();
+  const worn = (useQuery(agentsQuery(client)).data?.items ?? []).flatMap(
+    (agent) => (agent.character ? [agent.character] : []),
+  );
+  return (
+    <Field role="group" aria-labelledby={label}>
+      <Text id={label} weight="medium">
+        {t("agent.basic.character")}
+      </Text>
+      <div className="flex items-center gap-3">
+        {character ? <AgentFace agent={{ name, character }} size="lg" /> : null}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => onChange(nextCharacter(character, worn))}
+        >
+          {t(character ? "agent.basic.characterNext" : "agents.flow.character")}
+        </Button>
+      </div>
+      <FieldDescription>{t("agents.flow.characterHint")}</FieldDescription>
+    </Field>
+  );
+}
+
 function NameStep({
   form,
   locked,
   focus,
   team,
   onTeamChange,
+  character,
+  onCharacterChange,
   onNext,
 }: {
   readonly form: StepForm<typeof agentIdentityStep>;
@@ -726,6 +790,8 @@ function NameStep({
   readonly focus: boolean;
   readonly team: string;
   readonly onTeamChange: (teamId: string) => void;
+  readonly character: AgentCharacter | undefined;
+  readonly onCharacterChange: (character: AgentCharacter) => void;
   readonly onNext: (values: Omit<Steps["job"], "flow">) => void;
 }) {
   const { t } = useI18n();
@@ -793,11 +859,43 @@ function NameStep({
         () => setTeamMissing(!locked && team === ""),
       )}
     >
-      {/* The name field's label right below says the same word; the step
-          keeps its heading for readers and for focus. */}
+      {/* The name field's label says the same word; the step keeps its
+          heading for readers and for focus. */}
       <StepHeading focus={focus} hidden>
         {t("agents.flow.name")}
       </StepHeading>
+      <Field>
+        <FieldLabel htmlFor={teamSelect}>{t("agents.flow.team")}</FieldLabel>
+        {locked ? (
+          <Text id={teamSelect}>{savedTeam ?? team}</Text>
+        ) : (
+          <NativeSelect
+            id={teamSelect}
+            required
+            aria-invalid={teamMissing && team === ""}
+            value={team}
+            onChange={(event) => {
+              onTeamChange(event.target.value);
+              setTeamMissing(false);
+            }}
+          >
+            <NativeSelectOption value="" disabled>
+              {t("managingTeam.pickPlaceholder")}
+            </NativeSelectOption>
+            {choices?.map((choice) => (
+              <NativeSelectOption key={choice.id} value={choice.id}>
+                {choice.name}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        )}
+        <FieldDescription>
+          {t(locked ? "agents.flow.teamLocked" : "agents.flow.teamHint")}
+        </FieldDescription>
+        <FieldError>
+          {teamMissing && team === "" ? t("agents.flow.teamRequired") : null}
+        </FieldError>
+      </Field>
       <Field>
         <FieldLabel>{t("agents.name")}</FieldLabel>
         <Input maxLength={120} {...name} />
@@ -832,40 +930,14 @@ function NameStep({
         <FieldDescription>{t("agents.descriptionHint")}</FieldDescription>
         <FieldError>{errors.description?.message}</FieldError>
       </Field>
-      <Field>
-        <FieldLabel htmlFor={teamSelect}>{t("agents.flow.team")}</FieldLabel>
-        {locked ? (
-          <Text id={teamSelect}>{savedTeam ?? team}</Text>
-        ) : (
-          <NativeSelect
-            id={teamSelect}
-            required
-            aria-invalid={teamMissing && team === ""}
-            value={team}
-            onChange={(event) => {
-              onTeamChange(event.target.value);
-              setTeamMissing(false);
-            }}
-          >
-            <NativeSelectOption value="" disabled>
-              {t("managingTeam.pickPlaceholder")}
-            </NativeSelectOption>
-            {choices?.map((choice) => (
-              <NativeSelectOption key={choice.id} value={choice.id}>
-                {choice.name}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        )}
-        <FieldDescription>
-          {t(locked ? "agents.flow.teamLocked" : "agents.flow.teamHint")}
-        </FieldDescription>
-        <FieldError>
-          {teamMissing && team === "" ? t("agents.flow.teamRequired") : null}
-        </FieldError>
-      </Field>
+      <CharacterField
+        name={typedName ?? ""}
+        character={character}
+        onChange={onCharacterChange}
+      />
       <Alerts lines={formAlerts(errors, ["name", "slug", "description"])} />
       <StepFooter
+        next="name"
         back={
           <Button asChild variant="outline">
             <Link to="/agents">{t("common.cancel")}</Link>
@@ -976,6 +1048,7 @@ function JobStep({
       ) : null}
       {failure ? <Alerts lines={[failure]} /> : null}
       <StepFooter
+        next="job"
         back={
           <Button
             type="button"
@@ -1011,6 +1084,7 @@ function PreviewStep({
   name,
   team,
   teamId,
+  summary,
   onEdit,
   onPublished,
 }: {
@@ -1020,6 +1094,8 @@ function PreviewStep({
   readonly name: string;
   readonly team: string;
   readonly teamId: string;
+  /** What was typed so far, over the try. */
+  readonly summary: ReactNode;
   readonly onEdit: () => void;
   readonly onPublished: () => Promise<void>;
 }) {
@@ -1065,6 +1141,7 @@ function PreviewStep({
       <Alert variant="blue">
         <AlertDescription>{t("agents.preview.unpublished")}</AlertDescription>
       </Alert>
+      {summary}
       {/* A preview calls the model too, so it waits for a budget. */}
       {agent?.awaiting_budget ? (
         <BudgetZeroBanner agent={agent} />
@@ -1077,6 +1154,7 @@ function PreviewStep({
       )}
       {failure ? <FormError>{failure}</FormError> : null}
       <StepFooter
+        next="preview"
         back={
           <Button type="button" variant="outline" onClick={onEdit}>
             {t("agents.flow.editSettings")}
@@ -1108,80 +1186,65 @@ function PreviewStep({
 }
 
 /**
- * Every step's last row: the way back at the start, the way on at the end,
- * in the same place on each step.
+ * Every step's last rows: what comes next, then the way back and the way on
+ * side by side, in the same place on each step.
  */
 function StepFooter({
+  next,
   back,
   children,
 }: {
+  readonly next: keyof Steps;
   readonly back?: ReactNode;
   readonly children: ReactNode;
 }) {
+  const { t } = useI18n();
   return (
-    <div className="flex flex-wrap items-center gap-2 border-t pt-4">
-      {back}
-      <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
+    <div className="mt-2 flex flex-col gap-4">
+      <Text variant="sub">{t(STEP_NEXT[next])}</Text>
+      <div className="flex flex-wrap items-center gap-2">
+        {back}
         {children}
       </div>
     </div>
   );
 }
 
-/** What is being made so far, beside the form, and what comes next. */
+/** What was made, once it is saved. */
 function AgentSummary({
   name,
   slug,
   team,
   model,
   published,
-  next,
 }: {
   readonly name: string;
   readonly slug: string;
   readonly team: string;
   readonly model: string;
   readonly published: boolean;
-  readonly next: string;
 }) {
   const { t } = useI18n();
-  const titleId = useId();
-  const none = t("agents.summary.none");
   return (
-    <aside aria-labelledby={titleId} className="min-w-0">
-      <Card variant="inset" className="gap-3">
-        <CardHeader className="px-0">
-          <CardTitle id={titleId}>{t("agents.summary.title")}</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3 px-0">
-          <KeyValueList
-            items={[
-              { label: t("agents.name"), value: name.trim() || none },
-              {
-                label: t("agents.slug"),
-                // The placeholder is a sentence, not an identifier.
-                value: slug ? (
-                  <Text as="span" className="font-mono wrap-anywhere">
-                    {slug}
-                  </Text>
-                ) : (
-                  none
-                ),
-              },
-              { label: t("agents.flow.team"), value: team || none },
-              { label: t("agentCard.model"), value: model || none },
-              {
-                label: t("agents.summary.state"),
-                value: t(
-                  published ? "agents.state.published" : "agents.state.draft",
-                ),
-              },
-            ]}
-          />
-          <Text variant="sub">{next}</Text>
-        </CardContent>
-      </Card>
-    </aside>
+    <KeyValueList
+      items={[
+        { label: t("agents.flow.team"), value: team },
+        { label: t("agents.name"), value: name },
+        {
+          label: t("agents.slug"),
+          value: (
+            <Text as="span" className="font-mono wrap-anywhere">
+              {slug}
+            </Text>
+          ),
+        },
+        { label: t("agentCard.model"), value: model },
+        {
+          label: t("agents.summary.state"),
+          value: t(published ? "agents.state.published" : "agents.state.draft"),
+        },
+      ]}
+    />
   );
 }
 

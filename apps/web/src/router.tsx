@@ -20,12 +20,7 @@ import {
 } from "./routes/agent-detail/navigation.ts";
 import { slackInstallSearch } from "./routes/agent-detail/slack-install-search.ts";
 import { AgentDetailScreen } from "./routes/agent-detail.tsx";
-import {
-  AgentsScreen,
-  type AgentsSearch,
-  agentsSearch,
-  NewAgentScreen,
-} from "./routes/agents.tsx";
+import { AgentsScreen, NewAgentScreen } from "./routes/agents.tsx";
 import {
   NewAgentKeyScreen,
   NewApiKeyScreen,
@@ -215,17 +210,13 @@ const invite = createRoute({
   component: InviteScreen,
 });
 
-// An invite link sent before the token moved to the fragment. Such a link
-// lives seven days at most: remove this in v0.7.0.
-const inviteByPath = createRoute({
+// No invite link has a path under it: the screen says to ask for a new one,
+// and what followed leaves the address.
+const inviteUnder = createRoute({
   getParentRoute: () => root,
-  path: "/invite/$token",
-  beforeLoad: ({ params }) => {
-    throw redirect({
-      to: "/invite",
-      hash: `token=${encodeURIComponent(params.token)}`,
-      replace: true,
-    });
+  path: "/invite/$rest",
+  beforeLoad: () => {
+    throw redirect({ to: "/invite", replace: true });
   },
 });
 
@@ -758,8 +749,6 @@ const achievements = createRoute({
 const agents = createRoute({
   getParentRoute: () => authed,
   path: "/agents",
-  validateSearch: (search: Record<string, unknown>): AgentsSearch =>
-    agentsSearch(search),
   component: AgentsScreen,
 });
 
@@ -806,7 +795,7 @@ const routeTree = root.addChildren([
   providerCallback,
   workspaceMcpCallback,
   invite,
-  inviteByPath,
+  inviteUnder,
   authed.addChildren([
     home,
     inbox,

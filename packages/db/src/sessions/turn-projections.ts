@@ -19,11 +19,9 @@ import type { Database } from "../queries.ts";
 import {
   attempts,
   events,
-  executions,
   pendingRequests,
   sessions,
   turns,
-  workerLaunches,
 } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -361,20 +359,16 @@ export const turnNoteColumns = {
   githubRefused: githubRefusedOfTurn,
   ownAccountsUnused: ownAccountsUnusedOfTurn,
   workspaceToolsSkipped: workspaceToolsSkippedOfTurn,
+  mcpRefusals: mcpRefusalsOfTurn,
   egressDenied: egressDeniedOfTurn,
 };
 
 /** `turnNoteColumns` as read: null for a note the turn has none of. */
 type TurnNotes = {
-  githubRefused: true | null;
-  ownAccountsUnused: NonNullable<
-    SurfaceUnansweredTurn["ownAccountsUnused"]
-  > | null;
-  workspaceToolsSkipped: NonNullable<
-    SurfaceUnansweredTurn["workspaceToolsSkipped"]
-  > | null;
-  egressDenied: NonNullable<SurfaceUnansweredTurn["egressDenied"]> | null;
-  egressWithheld: true | null;
+  [N in keyof typeof turnNoteColumns | "egressWithheld"]: Exclude<
+    SurfaceUnansweredTurn[N],
+    undefined
+  >;
 };
 
 /** A row without the notes its turn has none of. */
@@ -382,6 +376,7 @@ export function withoutNullNotes<Rest>({
   githubRefused,
   ownAccountsUnused,
   workspaceToolsSkipped,
+  mcpRefusals,
   egressDenied,
   egressWithheld,
   ...rest
@@ -391,6 +386,7 @@ export function withoutNullNotes<Rest>({
     ...(githubRefused === null ? {} : { githubRefused }),
     ...(ownAccountsUnused === null ? {} : { ownAccountsUnused }),
     ...(workspaceToolsSkipped === null ? {} : { workspaceToolsSkipped }),
+    ...(mcpRefusals === null ? {} : { mcpRefusals }),
     ...(egressDenied === null ? {} : { egressDenied }),
     ...(egressWithheld === null || egressDenied === null
       ? {}
@@ -714,24 +710,6 @@ export const pendingRequestsJoined = () => ({
 export const attemptsJoined = () => ({
   table: sql`${attempts}`,
   id: columnAsJoined(attempts.id),
-});
-
-/** The worker_launches table as a builder statement joins it, and its columns. */
-export const workerLaunchesJoined = () => ({
-  table: sql`${workerLaunches}`,
-  executionId: columnAsJoined(workerLaunches.executionId),
-  generation: columnAsJoined(workerLaunches.generation),
-  sessionId: columnAsJoined(workerLaunches.sessionId),
-  slotReleasedAt: columnAsJoined(workerLaunches.slotReleasedAt),
-  claimedAttemptId: columnAsJoined(workerLaunches.claimedAttemptId),
-  capacityWaitSince: columnAsJoined(workerLaunches.capacityWaitSince),
-});
-
-/** The executions table as a builder statement joins it, and its columns. */
-export const executionsJoined = () => ({
-  table: sql`${executions}`,
-  id: columnAsJoined(executions.id),
-  desiredState: columnAsJoined(executions.desiredState),
 });
 
 /**

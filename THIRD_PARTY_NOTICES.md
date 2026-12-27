@@ -265,6 +265,7 @@ Apache-2.0 패키지가 NOTICE 파일을 싣고 있으면 그 전문을 아래 "
 | gopd | 1.2.0 | MIT | worker |
 | has-symbols | 1.1.0 | MIT | worker |
 | hasown | 2.0.4 | MIT | worker |
+| highlight.js | 11.12.0 | BSD-3-Clause | control-host |
 | hono | 4.13.26 | MIT | control-host, worker |
 | http-errors | 2.0.1 | MIT | worker |
 | iconv-lite | 0.7.3 | MIT | worker |
@@ -362,6 +363,7 @@ Apache-2.0 패키지가 NOTICE 파일을 싣고 있으면 그 전문을 아래 "
 | ts-algebra | 2.0.0 | MIT | worker |
 | tslib | 2.8.1 | 0BSD | control-host, worker |
 | type-is | 2.1.0 | MIT | worker |
+| unbash | 6.0.6 | ISC | control-host |
 | undici-types | 8.9.0 | MIT | control-host |
 | universal-github-app-jwt | 2.2.2 | MIT | control-host |
 | universal-user-agent | 7.0.3 | ISC | control-host |

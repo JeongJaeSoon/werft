@@ -22,7 +22,7 @@ describe("ItemCount", () => {
       "h-4.5",
       "min-w-4.5",
       "px-1.25",
-      "text-2xs",
+      "text-caption",
       "font-medium",
       "leading-none",
     ]) {

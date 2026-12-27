@@ -178,6 +178,7 @@ export function MenuSearch({
         placeholder={t("shell.search.placeholder")}
         emptyMessage={found.pending ? null : t("shell.search.none")}
         hint={t("shell.search.hint")}
+        closeLabel={t("common.close")}
         resultCountMessage={(count) =>
           // Said once both lists answered, not once for each.
           found.pending ? "" : t("shell.search.count", { count })

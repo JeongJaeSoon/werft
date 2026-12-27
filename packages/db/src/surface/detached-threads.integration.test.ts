@@ -99,6 +99,7 @@ integration("a thread left while it is written to, on PostgreSQL", () => {
       enqueueNoApproverNotice(on, {
         sessionId,
         requestId: randomUUID(),
+        tells: "noApprover",
         text,
         locale: "en",
       });

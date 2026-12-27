@@ -296,7 +296,7 @@ describe("a task's closing rules and closed reason", () => {
   test.each([
     [
       "ko",
-      "이 세션을 오래 쓰지 않아, 12월 31일 12:00이 지나면 세션과 대화 기록이 지워집니다.",
+      "이 세션을 오래 쓰지 않아, 12월 31일 12:00 이후에 세션과 대화 기록이 지워집니다.",
       "그 전에 이 세션에 메시지를 보내면 지워지지 않고",
       "그 전에 이 세션의 Slack 스레드에 글을 쓰면 지워지지 않고",
       "닫힌 세션에는 메시지를 보낼 수 없으니",
@@ -390,10 +390,12 @@ describe("a task's closing rules and closed reason", () => {
       });
       const box = await screen.findByRole("region", { name: "닫힌 이유" });
       expect(box.textContent).toBe(line);
-      const head = await screen.findByRole("heading", { level: 1 });
-      expect(head.textContent).toContain("실패");
-      expect(head.textContent).not.toContain("마침");
-      expect(head.textContent).not.toContain("보관됨");
+      const head = (await screen.findByRole("heading", { level: 1 })).closest(
+        "header",
+      );
+      expect(head?.textContent).toContain("실패");
+      expect(head?.textContent).not.toContain("마침");
+      expect(head?.textContent).not.toContain("보관됨");
       expect(
         document.querySelector("[data-slot=session-finished]")?.textContent,
       ).toMatch(/^세션을 닫음 · /);

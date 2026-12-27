@@ -206,7 +206,7 @@ describe("GitHub 연결 › App 목록과 GitHub 링크", () => {
     });
     renderAt(PATH, routes(short));
     const need = await screen.findByText(
-      /workflow 파일 수정과 CI 결과 보기, workflow 직접 실행 \(실행·재실행·취소\)을\(를\) 쓰려면 이 App에 Actions 쓰기, Checks 읽기, Workflows 쓰기 권한이 필요합니다/,
+      /workflow 파일 수정과 CI 결과 보기, workflow 직접 실행 \(실행·재실행·취소\) 기능을 쓰려면 이 App에 Actions 쓰기, Checks 읽기, Workflows 쓰기 권한이 필요합니다/,
     );
     expect(need).toBeDefined();
     expect(
@@ -269,7 +269,7 @@ describe("GitHub 연결 › App 목록과 GitHub 링크", () => {
     renderAt(PATH, routes(pending));
     expect(await screen.findByText("승인 대기 1곳")).toBeDefined();
     expect(
-      screen.getByText(/acme의 owner가 Issues 쓰기을\(를\) 승인하면/),
+      screen.getByText(/acme의 owner가 승인하면 .*기다리는 승인: Issues 쓰기/),
     ).toBeDefined();
     expect(screen.queryByText("일부 계정 승인 대기") === null).toBe(true);
     expect(screen.queryByText("App 권한 필요") === null).toBe(true);

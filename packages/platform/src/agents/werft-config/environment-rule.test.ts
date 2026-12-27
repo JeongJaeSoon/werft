@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   type AttemptId,
   brandedAttemptIdSchema,
+  quotedText as quoted,
   type WerftConfig,
   type WerftConfigFailureReason,
   type WerftConfigMoment,
@@ -13,7 +14,6 @@ import {
   environmentMoment,
   environmentStopped,
   hasDueCommands,
-  quoted,
   type RepositoryCommands,
 } from "./environment-rule.ts";
 

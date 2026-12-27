@@ -11,8 +11,8 @@ export {
   Avatar,
   type AvatarProps,
   avatarInitials,
-  avatarTone,
   avatarVariants,
+  personInitials,
 } from "./avatar.tsx";
 export { Badge, type BadgeProps } from "./badge.tsx";
 export {
@@ -131,7 +131,7 @@ export {
 } from "./sheet.tsx";
 export { Skeleton, type SkeletonProps } from "./skeleton.tsx";
 export { Sparkline, type SparklineProps } from "./sparkline.tsx";
-export { StatValue, type StatValueProps } from "./stat-value.tsx";
+export { StatText, StatValue, type StatValueProps } from "./stat-value.tsx";
 export {
   StatusDot,
   type StatusDotProps,
@@ -147,6 +147,7 @@ export {
   type TableCellVariant,
   TableContainer,
   type TableContainerProps,
+  TableFacts,
   TableFooter,
   TableHead,
   TableHeader,
@@ -157,7 +158,12 @@ export {
   TableSum,
   type TableSumProps,
 } from "./table.tsx";
-export { TableTime, type TableTimeProps } from "./table-time.tsx";
+export {
+  TableDay,
+  type TableDayProps,
+  TableTime,
+  type TableTimeProps,
+} from "./table-time.tsx";
 export {
   Tabs,
   TabsContent,

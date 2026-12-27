@@ -91,7 +91,10 @@ describe("상태 화면", () => {
   test("bootstrap 화면은 어드민 유무를 단정하지 않고 안내를 한 번만 한다", async () => {
     renderAt("/bootstrap", {});
     expect(
-      await screen.findByRole("heading", { name: "첫 어드민 만들기" }),
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "설정 링크로 열어야 합니다",
+      }),
     ).toBeDefined();
     expect(screen.queryByText("아직 어드민이 없습니다")).toBeNull();
     expect(screen.getAllByText(/setup-link 명령/)).toHaveLength(1);

@@ -3,7 +3,7 @@ import { cn, GitHubMark } from "@werft-ai/ui";
 import { Upload } from "lucide-react";
 import { useI18n } from "../i18n/i18n.tsx";
 
-const SOURCE_LABEL = {
+export const SKILL_SOURCE_LABEL = {
   github: "skills.source.github",
   upload: "skills.source.upload",
 } as const;
@@ -20,7 +20,7 @@ export function SkillSourceIcon({
   readonly className?: string;
 }) {
   const { t } = useI18n();
-  const label = t(SOURCE_LABEL[source]);
+  const label = t(SKILL_SOURCE_LABEL[source]);
   return (
     <span
       role="img"

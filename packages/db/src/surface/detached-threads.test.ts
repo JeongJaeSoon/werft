@@ -1224,7 +1224,10 @@ describe("what the thread already shows", () => {
         "SELECT kind, body FROM slack_outbox ORDER BY kind",
       );
       expect(left.rows).toEqual([
-        { kind: "failure_notice", body: { text: ENDED, locale: "en" } },
+        {
+          kind: "failure_notice",
+          body: { tells: "threadEndedHere", text: ENDED, locale: "en" },
+        },
         { kind: "progress", body: CLOSED_BODY },
       ]);
     });

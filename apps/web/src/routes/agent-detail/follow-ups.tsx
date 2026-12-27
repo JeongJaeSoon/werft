@@ -169,7 +169,8 @@ function WatchTable({
       align={["start", "start", "start", "start", "start", "action"]}
       narrowAt={640}
       narrowColumns={turnOff ? "minmax(0,1fr) max-content" : "minmax(0,1fr)"}
-      framed
+      // No frame, so the rows start and end on the page's edges.
+      className="[--werft-row-padding-x:--spacing(0)]"
     >
       <GridTableHeader>
         <GridTableColumnHeader>
@@ -283,7 +284,7 @@ function WatchTable({
 
 function NarrowLine({ children }: { readonly children: ReactNode }) {
   return (
-    <GridTableNarrowOnly className="flex-wrap gap-x-2 gap-y-0.5 ps-5 text-caption text-subtle-foreground">
+    <GridTableNarrowOnly className="flex-wrap gap-x-2 gap-y-0.5 ps-5 text-caption text-subtle-foreground max-md:last:pb-2">
       {children}
     </GridTableNarrowOnly>
   );

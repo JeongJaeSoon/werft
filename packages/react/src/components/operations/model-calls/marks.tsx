@@ -1,11 +1,5 @@
 import type { ModelCallResult } from "@werft-ai/contracts";
-import {
-  Avatar,
-  avatarInitials,
-  cn,
-  StatusDot,
-  type StatusDotStatus,
-} from "@werft-ai/ui";
+import { cn, StatusDot, type StatusDotStatus, TOUCH_CLASS } from "@werft-ai/ui";
 import {
   Box,
   Check,
@@ -24,6 +18,7 @@ import {
 import type { JSX, ReactNode } from "react";
 
 import { useWerft } from "../../../provider.tsx";
+import { AgentFace } from "../../agent-face.tsx";
 import {
   CALL_PIECES,
   type CallConnection,
@@ -135,12 +130,16 @@ export function ConnectionDot({
   return <StatusDot status={STATE_DOT[state]} />;
 }
 
-export function AgentMark({ label }: { readonly label: string }): JSX.Element {
+export function AgentMark({
+  id,
+  label,
+}: {
+  readonly id: string | null;
+  readonly label: string;
+}): JSX.Element {
   return (
-    <Avatar
-      shape="square"
-      tone={1}
-      initials={avatarInitials(label)}
+    <AgentFace
+      agent={{ id, name: label }}
       className="size-5 rounded-(--werft-radius-key)"
     />
   );
@@ -171,7 +170,7 @@ export function Marked({
         className={cn(
           "min-w-0",
           twoLines
-            ? "line-clamp-2 whitespace-normal [overflow-wrap:anywhere]"
+            ? "line-clamp-2 whitespace-normal [overflow-wrap:anywhere] one-line:block one-line:truncate"
             : "truncate",
         )}
       >
@@ -215,14 +214,14 @@ export function Swatch({
 }
 
 export const CARD =
-  "min-w-0 rounded-card border bg-card p-4 text-card-foreground";
+  "min-w-0 rounded-card bg-card p-4 text-card-foreground shadow-card";
 
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2";
 const BARE = "m-0 border-0 bg-transparent p-0";
 
 /** A link's look on a button that stays on the page. */
-export const LINK_BUTTON = `${BARE} ${FOCUS} whitespace-nowrap text-left text-caption text-link hover:underline max-md:whitespace-normal`;
+export const LINK_BUTTON = `${BARE} ${FOCUS} ${TOUCH_CLASS} whitespace-nowrap text-left text-caption text-link hover:underline max-md:whitespace-normal`;
 
 /** A button that is a line of text, such as a row that opens or picks. */
 export const LINE_BUTTON = `${BARE} ${FOCUS} text-left text-control text-inherit`;

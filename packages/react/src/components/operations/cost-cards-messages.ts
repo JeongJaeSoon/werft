@@ -43,8 +43,6 @@ export interface CostCardsMessages {
     readonly note: string;
   };
   readonly seatTime: {
-    readonly byLevel: string;
-    readonly byTeam: string;
     readonly level: string;
     readonly team: string;
     readonly agents: string;
@@ -52,7 +50,6 @@ export interface CostCardsMessages {
     readonly levels: Readonly<Record<SecurityLevel, string>>;
     readonly agentCount: (count: string) => string;
     readonly hours: (hours: string) => string;
-    readonly share: (name: string) => string;
     readonly empty: string;
     readonly note: string;
   };
@@ -95,8 +92,6 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         note: "비용이나 토큰을 다 쓰면 그 세션에는 더 맡길 수 없습니다. 새 세션으로 이어 갑니다. 이 값은 어드민이 정합니다.",
       },
       seatTime: {
-        byLevel: "실행 격리 수준별 자리 시간",
-        byTeam: "팀별 자리 시간",
         level: "실행 격리 수준",
         team: "팀",
         agents: "에이전트",
@@ -104,7 +99,6 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         levels: { reduced: "가벼움", standard: "표준", highest: "전용 VM" },
         agentCount: (count) => `${count}개`,
         hours: (hours) => `${hours}시간`,
-        share: (name) => `${name} 자리 시간 비율`,
         empty: "이 기간에 자리를 쓴 세션이 없습니다.",
         note: "자리 하나를 1시간 쓰면 1시간으로 셉니다. 자리 시간은 예산에서 빼지 않습니다. 정리된 세션의 자리는 빠지므로, 정리 기간보다 긴 기간에는 실제보다 적게 나옵니다.",
       },
@@ -150,8 +144,6 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         note: "Once the cost or the tokens are used up, that session takes no more work. Go on in a new one. An admin sets these values.",
       },
       seatTime: {
-        byLevel: "Seat hours by execution isolation level",
-        byTeam: "Seat hours by team",
         level: "Execution isolation level",
         team: "Team",
         agents: "Agents",
@@ -163,7 +155,6 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         },
         agentCount: (count) => count,
         hours: (hours) => `${hours} h`,
-        share: (name) => `${name} share of seat hours`,
         empty: "No session held a seat in this period.",
         note: "One seat used for an hour counts as one seat hour. Budgets are unaffected. Seats of cleaned-up sessions are gone, so a period longer than the cleanup period reads lower than what was used.",
       },
@@ -203,8 +194,6 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         note: "費用かトークンを使い切ると、そのセッションにはそれ以上任せられません。新しいセッションで続けます。この値は管理者が決めます。",
       },
       seatTime: {
-        byLevel: "実行の分離レベル別の利用時間",
-        byTeam: "チーム別の利用時間",
         level: "実行の分離レベル",
         team: "チーム",
         agents: "エージェント",
@@ -212,7 +201,6 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         levels: { reduced: "軽量", standard: "標準", highest: "専用VM" },
         agentCount: (count) => `${count}件`,
         hours: (hours) => `${hours}時間`,
-        share: (name) => `${name} の利用時間の割合`,
         empty: "この期間に枠を使ったセッションはありません。",
         note: "1席を1時間使うと1時間です。予算からは引きません。整理されたセッションの席は含まれないため、整理期間より長い期間では実際より少なく表示されます。",
       },

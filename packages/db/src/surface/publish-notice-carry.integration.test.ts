@@ -161,7 +161,7 @@ export async function carryWorld(db: Database) {
       surfaceUserId: null,
       sessionId: null,
       sessionLinkId: null,
-      body: { text: "published" },
+      body: { tells: "published.team" as const, text: "published" },
       dedupeKey: `publish-notice:${agentId}`,
     }),
   };

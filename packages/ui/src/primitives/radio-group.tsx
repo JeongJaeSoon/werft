@@ -2,6 +2,7 @@ import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
 import type { ComponentProps, JSX } from "react";
 
 import { cn } from "../foundations/cn.ts";
+import { TOUCH_CLASS } from "../foundations/touch.ts";
 import { useFieldControl } from "./field.tsx";
 
 /*
@@ -21,7 +22,8 @@ export function RadioGroup({
   return (
     <RadioGroupPrimitive.Root
       data-slot="radio-group"
-      className={cn("grid gap-3", className)}
+      // 20px on a phone: a 24px line and the gap make a thumb's 44px.
+      className={cn("grid gap-3 max-md:gap-5", className)}
       {...props}
     />
   );
@@ -36,6 +38,7 @@ export function RadioGroupItem({
       data-slot="radio-group-item"
       className={cn(
         "aspect-square size-4 shrink-0 rounded-full border border-muted-foreground bg-card text-primary transition-[background-color,border-color] enabled:not-aria-invalid:data-[state=unchecked]:hover:bg-hover enabled:not-aria-invalid:data-[state=unchecked]:hover:border-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive motion-reduce:transition-none",
+        TOUCH_CLASS,
         className,
       )}
       {...useFieldControl(props)}

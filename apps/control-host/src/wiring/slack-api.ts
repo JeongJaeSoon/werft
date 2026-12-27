@@ -171,7 +171,7 @@ export interface SlackBotStage {
   join: ReturnType<typeof createSlackChannelJoiner>;
   welcome: ReturnType<typeof createSlackWelcome>;
   /** The channel a session or turn started in, named for who is looking. */
-  startChannels: SessionStartChannels;
+  startChannels: ReturnType<typeof slackStartChannels>;
   /** Says on a paused routine's lines that it is back on. */
   routineResumed: ReturnType<typeof slackRoutineResumedLines>;
   /**

@@ -5,47 +5,45 @@
 export const sessionCleanupsKo = {
   "sessionCleanups.nav": "삭제 예정·삭제됨",
   "sessionCleanups.description":
-    "오래 쓰지 않아 곧 지울 세션, 지운 세션, 정리를 미룬 세션입니다. 지운 세션은 완전히 지우기 전까지 되살릴 수 있습니다.",
+    "삭제한 세션은 완전히 삭제되기 전까지 되살릴 수 있습니다.",
   "sessionCleanups.tabs": "정리 목록",
-  "sessionCleanups.tab.notified": "곧 지울 세션",
-  "sessionCleanups.tab.deleted": "지운 세션",
+  "sessionCleanups.tab.notified": "곧 삭제할 세션",
+  "sessionCleanups.tab.deleted": "삭제한 세션",
   "sessionCleanups.tab.deferred": "미룬 세션",
   "sessionCleanups.tabCount": "{count}개",
-  "sessionCleanups.purged": "완전히 지운 세션은 {count}개입니다.",
-  "sessionCleanups.empty.notified": "곧 지울 세션이 없습니다.",
+  "sessionCleanups.purged": "완전히 삭제한 세션은 {count}개입니다.",
+  "sessionCleanups.empty.notified": "곧 삭제할 세션이 없습니다.",
   "sessionCleanups.emptyHint.notified":
     "쓰지 않은 기간이 정리 기간에 가까워진 세션은 Slack 스레드와 이 목록으로 알리고 여기에 보입니다.",
-  "sessionCleanups.empty.deleted": "지운 세션이 없습니다.",
+  "sessionCleanups.empty.deleted": "삭제한 세션이 없습니다.",
   "sessionCleanups.emptyHint.deleted":
-    "알린 뒤 7일 동안 쓰지 않은 세션을 지우면 여기에 보입니다. 지운 뒤 7일 동안 되살릴 수 있습니다.",
+    "알린 뒤 7일 동안 쓰지 않은 세션을 삭제하면 여기에 보입니다. 삭제한 뒤 7일 동안 되살릴 수 있습니다.",
   "sessionCleanups.empty.deferred": "미룬 세션이 없습니다.",
   "sessionCleanups.emptyHint.deferred":
-    "지운 세션에 결정할 일이 남아 있으면 완전히 지우지 않고 지우기 전 상태로 되돌려 여기에 보입니다.",
+    "삭제한 세션에 결정할 일이 남아 있으면 완전히 삭제하지 않고 삭제하기 전 상태로 되돌려 여기에 보입니다.",
   "sessionCleanups.untitled": "제목을 볼 수 없는 세션",
   "sessionCleanups.lastUsed": "마지막 사용 {at}",
-  "sessionCleanups.deleteAfter": "{at}에 지웁니다",
+  "sessionCleanups.deleteAfter": "{at}에 삭제합니다",
   "sessionCleanups.deleteAfterPending":
-    "Slack 알림 결과를 확인한 뒤 지울 날을 정합니다",
+    "Slack 알림 결과를 확인한 뒤 삭제할 날을 정합니다",
   "sessionCleanups.notice.pending": "Slack 알림 보내는 중",
   "sessionCleanups.notice.sent": "Slack 알림 보냄",
   "sessionCleanups.notice.no_thread": "Slack 스레드 없음",
   "sessionCleanups.notice.failed": "Slack 알림 실패",
-  "sessionCleanups.noticeDetail.no_thread":
-    "Slack 스레드가 없어 이 목록으로만 알렸습니다.",
   "sessionCleanups.noticeDetail.failed":
     "Slack에 알리지 못해 이 목록으로만 알렸습니다.",
-  "sessionCleanups.deletedAt": "{at}에 지움",
-  "sessionCleanups.purgeAfter": "{at}에 완전히 지웁니다",
-  "sessionCleanups.purging": "완전히 지우는 중",
+  "sessionCleanups.deletedAt": "{at}에 삭제함",
+  "sessionCleanups.purgeAfter": "{at}에 완전히 삭제합니다",
+  "sessionCleanups.purging": "완전히 삭제하는 중",
   "sessionCleanups.restore": "되살리기",
   "sessionCleanups.restoreFor": "{title} 되살리기",
   "sessionCleanups.restoring": "되살리는 중…",
   "sessionCleanups.notRestorable.purging":
-    "완전히 지우는 중이라 되살릴 수 없습니다.",
+    "완전히 삭제하는 중이라 되살릴 수 없습니다.",
   "sessionCleanups.notRestorable.expired":
     "되살리기 기간이 지나 되살릴 수 없습니다.",
   "sessionCleanups.restored":
-    "세션을 되살렸습니다. 지우기 전 상태로 다시 보입니다.",
+    "세션을 되살렸습니다. 삭제하기 전 상태로 다시 보입니다.",
   "sessionCleanups.restoreStale":
     "이 세션은 더는 되살릴 수 없습니다. 목록을 다시 읽었습니다.",
   "sessionCleanups.deferredAt": "{at}에 미룸",
@@ -66,7 +64,7 @@ export const sessionCleanupsEn: Record<keyof typeof sessionCleanupsKo, string> =
   {
     "sessionCleanups.nav": "Expiring & deleted",
     "sessionCleanups.description":
-      "Sessions unused for long that are about to be deleted, deleted sessions, and sessions whose cleanup was put off. A deleted session can be restored until it is purged.",
+      "A deleted session can be restored until it is purged.",
     "sessionCleanups.tabs": "Cleanup lists",
     "sessionCleanups.tab.notified": "To be deleted",
     "sessionCleanups.tab.deleted": "Deleted",
@@ -91,8 +89,6 @@ export const sessionCleanupsEn: Record<keyof typeof sessionCleanupsKo, string> =
     "sessionCleanups.notice.sent": "Slack notice sent",
     "sessionCleanups.notice.no_thread": "No Slack thread",
     "sessionCleanups.notice.failed": "Slack notice failed",
-    "sessionCleanups.noticeDetail.no_thread":
-      "There is no Slack thread, so this list was the only notice.",
     "sessionCleanups.noticeDetail.failed":
       "The Slack notice could not be sent, so this list was the only notice.",
     "sessionCleanups.deletedAt": "Deleted {at}",
@@ -128,7 +124,7 @@ export const sessionCleanupsJa: Record<keyof typeof sessionCleanupsKo, string> =
   {
     "sessionCleanups.nav": "削除予定・削除済み",
     "sessionCleanups.description":
-      "長く使われず間もなく削除するセッション、削除したセッション、整理を延期したセッションです。削除したセッションは完全に削除されるまで復元できます。",
+      "削除したセッションは完全に削除されるまで復元できます。",
     "sessionCleanups.tabs": "整理の一覧",
     "sessionCleanups.tab.notified": "間もなく削除",
     "sessionCleanups.tab.deleted": "削除済み",
@@ -154,8 +150,6 @@ export const sessionCleanupsJa: Record<keyof typeof sessionCleanupsKo, string> =
     "sessionCleanups.notice.sent": "Slack でお知らせ済み",
     "sessionCleanups.notice.no_thread": "Slack スレッドなし",
     "sessionCleanups.notice.failed": "Slack のお知らせに失敗",
-    "sessionCleanups.noticeDetail.no_thread":
-      "Slack スレッドがないため、この一覧でのみお知らせしました。",
     "sessionCleanups.noticeDetail.failed":
       "Slack でお知らせできなかったため、この一覧でのみお知らせしました。",
     "sessionCleanups.deletedAt": "{at}に削除",

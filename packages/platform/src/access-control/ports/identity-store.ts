@@ -415,8 +415,6 @@ export type MemberRowRecord = MemberRecord & {
   /** The live teams they are in, by name. */
   teams: { id: string; name: string }[];
   lastActiveAt: Date | null;
-  /** The version of the member's photo; null when they have none. */
-  photoVersion: string | null;
 };
 
 /**
@@ -545,11 +543,18 @@ export interface InviteStore {
   }): Promise<RevokeInviteResult>;
   peekInvite(tokenHash: Uint8Array): Promise<InvitePeek>;
   acceptInvite(input: AcceptInviteInput): Promise<AcceptInviteResult>;
-  /** Throws InvalidCursorError for a cursor it did not mint. */
+  /**
+   * `total` counts every page. Throws InvalidCursorError for a cursor it did
+   * not mint.
+   */
   listMembers(
     workspaceId: string,
     query: ListMembersQuery,
-  ): Promise<{ items: MemberRowRecord[]; next_cursor: string | null }>;
+  ): Promise<{
+    items: MemberRowRecord[];
+    next_cursor: string | null;
+    total: number;
+  }>;
   changeMemberRole(input: {
     decision: UnrecordedAllow;
     userId: string;

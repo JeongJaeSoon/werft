@@ -1,5 +1,6 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
 import {
   CONVERSATION_TURN_LEASE_MS,
   type ConversationTurnId,
@@ -23,8 +24,14 @@ import { createPostgresConversationTurnTelemetryStore } from "./turn-telemetry.t
 
 const runtimeOf = () => conversationRuntimeIdSchema.parse(randomUUID());
 
+const opened: PGlite[] = [];
+afterEach(async () => {
+  for (const client of opened.splice(0)) await client.close();
+});
+
 async function scene() {
   const client = await migratedPGlite();
+  opened.push(client);
   const db = drizzle(client, { schema }) as unknown as Database;
   const fixture = await conversationTurnQueueFixture(db);
   const queue = createPostgresConversationTurnQueue(

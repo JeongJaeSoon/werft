@@ -448,7 +448,7 @@ const make = (it: World, of: Made) => {
 // Half of the runs each, for a test to end well within its time.
 test.each([1, 2])(
   "a month told from its days added up is, for each viewer and to the letter, the month told from its calls (%i of 2)",
-  async () => {
+  async (nth) => {
     const it = await world();
     await assertProperty(
       fc.asyncProperty(
@@ -498,7 +498,7 @@ test.each([1, 2])(
           await same();
         },
       ),
-      { runs: 6 },
+      { runs: 12, share: { nth, of: 2 } },
     );
   },
   120_000,

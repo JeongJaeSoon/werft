@@ -138,7 +138,7 @@ function harness(
     syncPhoto: async (_, photo) => {
       photos.push(photo);
     },
-    photoVersion: async () => null,
+    photoVersions: async () => new Map(),
     readPhoto: async () => null,
     ...options.profiles,
   };
@@ -176,6 +176,7 @@ function harness(
   const app = createApiApp({
     identity,
     keyStore: { find: async () => null },
+    photoVersions: profiles.photoVersions,
     registerPublicRoutes: (router) => registerPublicAuthRoutes(router, auth),
     registerRoutes: (router) => registerAuthRoutes(router, auth),
   });
@@ -283,7 +284,12 @@ describe("PATCH /v1/auth/me", () => {
 describe("GET /v1/auth/me", () => {
   test("names the photo's address, which changes with the photo, and no address without one", async () => {
     let version: string | null = null;
-    const h = harness({ profiles: { photoVersion: async () => version } });
+    const h = harness({
+      profiles: {
+        photoVersions: async (_, [userId = ""]) =>
+          new Map(version === null ? [] : [[userId, version]]),
+      },
+    });
     const user = async () =>
       authMeResponseSchema.parse(
         await (await h.send("GET", "/v1/auth/me")).json(),

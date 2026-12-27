@@ -2,6 +2,8 @@ import { z } from "zod";
 import {
   agentIdSchema,
   opaqueCursorSchema,
+  personSchema,
+  photoUrlSchema,
   timestampSchema,
   userIdSchema,
 } from "../shared/index.ts";
@@ -46,7 +48,7 @@ export const listAuditEventsQuerySchema = z
     }),
     include_ordinary_allows: z.literal("true").optional().meta({
       description:
-        "Also keeps the ordinary allows: an allowed read of a workspace, an agent or a session, and an allowed session write (submit, control, recover, rename) with no reason given. Without it the decisions listed are the refusals and the allows of management, approval and Slack input.",
+        "Also keeps the ordinary allows: an allowed read of a workspace, an agent or a session, an allowed `GET` that only needed the right to change what it shows (not an export of the settings or the permissions), and an allowed session write (submit, control, recover, rename) with no reason given. Without it the decisions listed are the refusals and the allows of management, approval and Slack input.",
     }),
     justification_category: optionalText(64).meta({
       description: "Keeps decisions of this `justification_category`.",
@@ -87,6 +89,8 @@ export const auditEventSchema = z
           description:
             "The target's name now. Null when it is deleted, has none or is not the caller's to see; the answer does not say which.",
         }),
+        // For a target that is a person. An export has none.
+        photo_url: photoUrlSchema,
       })
       .strict()
       .meta({
@@ -185,11 +189,7 @@ export const listAuditEventsResponseSchema = z
 // Read with `audit_log.read` alone, so it never says what the member list does
 // (email, role, teams).
 export const listAuditActorsResponseSchema = z
-  .object({
-    items: z.array(
-      z.object({ user_id: userIdSchema, display_name: z.string() }).strict(),
-    ),
-  })
+  .object({ items: z.array(personSchema) })
   .strict();
 
 /** Each audit count stops here; a count past it reads as `more`. */

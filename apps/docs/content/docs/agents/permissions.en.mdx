@@ -447,7 +447,13 @@ With **Allow**, the engine's auto mode judges for each answer whether it looks s
 
 ### When an MCP server refuses a call [#mcp-refusal-notice]
 
-When an MCP server does not take a tool call, one line tells the person who asked, and nobody else, why and what to do: the connection has ended, that account cannot do it, no account is connected, the tool is blocked, or the server cannot be used. The same server and reason are told once in a turn. In a channel thread it is a message only they can see, in a DM a message in that conversation, and on the web a line in the session's activity. In a channel thread, when their own account might do the work, the card above asks instead.
+When an MCP server does not take a tool call, one line says why and what to do: the connection has ended, that account cannot do it, no account is connected, the tool is blocked, or the server cannot be used. The same server and reason are told once in a turn. In a DM it is a message in that conversation, and on the web a line in the session's activity.
+
+In a channel thread, who sees what depends on the reason.
+
+- **The connection has ended, the account cannot do it, or no account is connected**: Only the person who asked sees why and what to do, and a line everyone in the thread sees goes under the answer. In a channel only company members read, that line names the server. Anywhere else it says only that one connected tool could not be used.
+- **The work uses the asker's own account**: The line everyone sees says only that the part that needs that person to confirm was not done. It never gives the server's name or the state of the connection, in any channel. When their own account might do the work, the card above asks instead of this line.
+- **The tool is blocked, or the server cannot be used**: There is only the line everyone sees. In a channel only company members read, it gives the server's name and the reason. Anywhere else it says only that one connected tool could not be used.
 
 ### Sign-in methods [#workspace-mcp-accepted-auth-kinds]
 

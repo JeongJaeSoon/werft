@@ -8,6 +8,7 @@ import {
 import {
   type ConversationTurnListStore,
   type StoredConversationTurn,
+  type StoredConversationTurnAsked,
   type StoredConversationTurnDetail,
   type StoredTaskProposal,
   taskProposalView,
@@ -210,6 +211,7 @@ const turnRows = (where: SQL, tail: SQL) => sql`
 function storedOf(row: PageRow): StoredConversationTurn {
   return {
     conversationId: row.conversation_id,
+    channelId: row.conversation_kind === "dm" ? null : row.channel_id,
     item: {
       id: row.id,
       started_at: iso(row.created_at),
@@ -256,6 +258,7 @@ function storedOf(row: PageRow): StoredConversationTurn {
 }
 
 type MessageRow = {
+  turn_id: string;
   input_id: ConversationInputId | null;
   web: boolean | null;
   received_at: Date | string | null;
@@ -338,20 +341,25 @@ export function createPostgresConversationTurnListStore(
     return byTurn;
   }
 
-  async function detailOf(row: PageRow): Promise<StoredConversationTurnDetail> {
-    // The input the turn's queue entry names, when it is a message: an
-    // operator's is in no input row. A Slack turn's row may be gone since
-    // (a buffered message's goes at its end); its own Slack message is
-    // then the first direct source with a place, its queued input first.
-    const [message] = rowsOf<MessageRow>(
+  // The input each turn's queue entry names, when it is a message: an
+  // operator's is in no input row. A Slack turn's row may be gone since
+  // (a buffered message's goes at its end); its own Slack message is
+  // then the first direct source with a place, its queued input first.
+  async function messagesOf(turnIds: readonly string[], proposals: boolean) {
+    if (turnIds.length === 0) return new Map<string, MessageRow>();
+    const rows = rowsOf<MessageRow>(
       await db.execute(sql`
-          SELECT i.id AS input_id, i.client_message_id IS NOT NULL AS web,
+          SELECT ct.id AS turn_id, i.id AS input_id, i.client_message_id IS NOT NULL AS web,
             i.received_at, i.slack_channel_id, i.slack_ts,
             tp.slack_team_id AS thread_team_id,
             tp.slack_channel_id AS thread_channel_id,
             tp.slack_thread_ts AS thread_ts,
-            (SELECT row_to_json(proposal)
-              FROM ${turnProposal(sql`ct.id`)} proposal) AS proposal,
+            ${
+              proposals
+                ? sql`(SELECT row_to_json(proposal)
+              FROM ${turnProposal(sql`ct.id`)} proposal)`
+                : sql`NULL`
+            } AS proposal,
             ct.slack_installation_id IS NOT NULL AS from_slack,
             src.channel_id AS source_channel_id, src.ts AS source_ts
           FROM conversation_turns ct
@@ -372,21 +380,17 @@ export function createPostgresConversationTurnListStore(
               k.n
             LIMIT 1
           ) src ON true
-          WHERE ct.id = ${row.id}::uuid`),
+          WHERE ct.id = ANY(${`{${turnIds.join(",")}}`}::uuid[])`),
     );
-    const stored = storedOf(row);
-    const proposal = message?.proposal ?? null;
+    return new Map(rows.map((row) => [row.turn_id, row]));
+  }
+
+  function askedOf(
+    row: PageRow,
+    message: MessageRow | undefined,
+  ): StoredConversationTurnAsked {
     return {
-      ...stored,
-      proposal: proposal && {
-        ...(proposal.id === null ? {} : { id: proposal.id }),
-        ...taskProposalView({
-          effect: proposal.effect,
-          state: proposal.state,
-          taskClosedReason: proposal.task_closed_reason,
-          unanswered: proposal.unanswered,
-        }),
-      },
+      ...storedOf(row),
       thread:
         message?.thread_team_id &&
         message.thread_channel_id &&
@@ -427,6 +431,31 @@ export function createPostgresConversationTurnListStore(
     };
   }
 
+  async function detailsOf(
+    rows: readonly PageRow[],
+  ): Promise<StoredConversationTurnDetail[]> {
+    const messages = await messagesOf(
+      rows.map((row) => row.id),
+      true,
+    );
+    return rows.map((row) => {
+      const message = messages.get(row.id);
+      const proposal = message?.proposal ?? null;
+      return {
+        ...askedOf(row, message),
+        proposal: proposal && {
+          ...(proposal.id === null ? {} : { id: proposal.id }),
+          ...taskProposalView({
+            effect: proposal.effect,
+            state: proposal.state,
+            taskClosedReason: proposal.task_closed_reason,
+            unanswered: proposal.unanswered,
+          }),
+        },
+      };
+    });
+  }
+
   return {
     async page(input) {
       const { rows, nextCursor } = await pageOf(
@@ -446,8 +475,12 @@ export function createPostgresConversationTurnListStore(
           ${olderThan(input.cursor)}`,
         input.limit,
       );
+      const messages = await messagesOf(
+        rows.map((row) => row.id),
+        false,
+      );
       return {
-        items: rows.map(storedOf),
+        items: rows.map((row) => askedOf(row, messages.get(row.id))),
         nextCursor,
         people: await namedPeople(
           db,
@@ -469,7 +502,9 @@ export function createPostgresConversationTurnListStore(
           ),
         ),
       );
-      return row === undefined ? null : detailOf(row);
+      if (row === undefined) return null;
+      const [detail = null] = await detailsOf([row]);
+      return detail;
     },
 
     async conversationPage(input) {
@@ -495,12 +530,10 @@ export function createPostgresConversationTurnListStore(
       const sessionIds = await sessionIdsOf(rows.map((row) => row.id));
       return {
         conversation,
-        items: await Promise.all(
-          rows.map(async (row) => ({
-            ...(await detailOf(row)),
-            sessionIds: sessionIds.get(row.id) ?? [],
-          })),
-        ),
+        items: (await detailsOf(rows)).map((detail) => ({
+          ...detail,
+          sessionIds: sessionIds.get(detail.item.id) ?? [],
+        })),
         nextCursor,
         slackTextHidden: await auditSlackTextHidden(db, input.workspaceId),
       };

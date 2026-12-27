@@ -34,6 +34,7 @@ const STALE =
   "세션이 그새 다음으로 넘어가 이 요청은 더 이상 유효하지 않습니다.";
 const EXPIRED = "이미 답했거나 만료되었거나 닫힌 요청입니다.";
 
+/** A command for `title`, which names its row, in a session of another name. */
 function permission(
   sessionId: string,
   title: string,
@@ -42,7 +43,7 @@ function permission(
 ): AnswerablePendingRequest {
   return {
     session_id: sessionId,
-    session_title: title,
+    session_title: `${title} 세션`,
     agent_name: "배포 지기",
     request: {
       kind: "permission",
@@ -52,7 +53,13 @@ function permission(
       created_at: ago(minutes),
       expires_at: LATER,
       tool: "Bash",
-      input: { command: "bun test" },
+      input: { command: "bun test", description: title },
+      summary: {
+        verb: { key: "action.tool.runCommand" },
+        target: title,
+        excerpt: null,
+        details: [],
+      },
     },
   };
 }
@@ -154,8 +161,19 @@ const agentList =
   () =>
     json(200, { items, next_cursor: null });
 
+const LIST = { name: /^(답할 요청|Requests to answer|回答する依頼)$/ };
+const list = () => screen.getByRole("list", LIST);
+const findList = () => screen.findByRole("list", LIST);
+const rows = () => within(list()).getAllByRole("listitem");
+/** How long each row says it waited: the end of its second line. */
+const waits = () =>
+  rows().map(
+    (row) =>
+      row.querySelector('[data-slot="row-facts"]')
+        ?.lastElementChild as HTMLElement,
+  );
 const rowLinks = () =>
-  within(screen.getByRole("table"))
+  within(list())
     .getAllByRole("link")
     .map((link) => link.textContent);
 
@@ -165,25 +183,24 @@ afterEach(() => setSystemTime());
 describe("inbox screen", () => {
   test("lists the longest wait first and counts each kind in its tab", async () => {
     renderAt("/inbox", routes());
-    await screen.findByRole("table");
+    await findList();
     expect(rowLinks()).toEqual([
       "결제 웹훅 재시도 고치기",
       "12월 릴리스 노트 초안",
       "온보딩 문서 정리",
     ]);
-    const rows = within(screen.getByRole("table")).getAllByRole("row");
-    expect(
-      rows
-        .slice(1)
-        .map((row) => within(row).getAllByRole("cell")[2]?.textContent),
-    ).toEqual(["1시간 5분", "34분", "12분"]);
+    expect(waits().map((wait) => wait.textContent)).toEqual([
+      "1시간 5분",
+      "34분",
+      "12분",
+    ]);
     const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent);
     expect(tabs).toEqual(["전체 3", "승인 2", "질문 1"]);
   });
 
   test("a kind with nothing waiting has no tab, and with no requests the list says so", async () => {
     renderAt("/inbox", routes([REQUESTS[0] as AnswerablePendingRequest]));
-    await screen.findByRole("table");
+    await findList();
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
       "전체 1",
       "승인 1",
@@ -201,7 +218,7 @@ describe("inbox screen", () => {
       .map((words) => words.className.split(" "));
     expect(rest).toEqual([]);
     const look = ["py-8", "text-description", "text-muted-foreground"];
-    expect(list).toEqual(expect.arrayContaining([...look, "md:mt-2"]));
+    expect(list).toEqual(expect.arrayContaining(look));
     expect(detail).toEqual(expect.arrayContaining(look));
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
       "전체 0",
@@ -222,24 +239,16 @@ describe("inbox screen", () => {
 
   test("a wait over an hour is in the attention colour and a shorter one is not", async () => {
     renderAt("/inbox", routes());
-    await screen.findByRole("table");
-    // The wait column's own cell; the first cell repeats it for a phone's stacked row.
-    const cell = (text: string) =>
-      within(
-        within(screen.getByRole("table"))
-          .getAllByRole("row")
-          .find(
-            (row) => within(row).queryAllByText(text).length > 0,
-          ) as HTMLElement,
-      ).getAllByRole("cell")[2]?.firstElementChild as HTMLElement;
-    expect(cell("1시간 5분").className).toContain("attention");
-    expect(cell("12분").className).not.toContain("attention");
+    await findList();
+    expect(waits().map((wait) => wait.className.includes("attention"))).toEqual(
+      [true, false, false],
+    );
   });
 
   test("picking a row shows its request in the detail and leaves the address", async () => {
     const user = await setupUser();
     const { history } = renderAt("/inbox", routes());
-    await screen.findByRole("table");
+    await findList();
     await user.click(
       screen.getByRole("link", { name: "12월 릴리스 노트 초안" }),
     );
@@ -252,8 +261,9 @@ describe("inbox screen", () => {
     expect(history.location.pathname).toBe("/inbox");
   });
 
-  test("a summary from a server without named values leaves the raw input to read", async () => {
+  test("the input stands open with nothing folded: the whole command, then its other values by name", async () => {
     const old = permission(FIRST, "결제 웹훅 재시도 고치기", 65, "req_a");
+    const command = "gh pr merge 214 --squash\ngit push origin main";
     renderAt(
       "/inbox",
       routes([
@@ -261,57 +271,38 @@ describe("inbox screen", () => {
           ...old,
           request: {
             ...old.request,
-            summary: {
-              verb: { key: "action.tool.runCommand" },
-              target: "bun test",
-              excerpt: null,
-            },
+            input: { command, timeout_ms: 30000 },
           } as typeof old.request,
         },
       ]),
     );
-    const panel = await screen.findByRole("complementary", {
-      name: "상세",
-    });
-    await waitFor(() =>
-      expect(panel.querySelector("details pre")?.textContent).toContain(
-        '"command": "bun test"',
-      ),
+    const panel = await detail();
+    expect(panel.querySelector("details")).toBeNull();
+    expect(panel.querySelector('[data-slot="command-text"]')?.textContent).toBe(
+      command,
     );
+    expect(
+      within(panel).getByText("timeout_ms").closest("dl")?.textContent,
+    ).toContain("timeout_ms30000");
   });
 
-  test("the input stands open: values by name, then the raw input folded with all of it", async () => {
-    const old = permission(FIRST, "결제 웹훅 재시도 고치기", 65, "req_a");
-    renderAt(
-      "/inbox",
-      routes([
-        {
-          ...old,
-          request: {
-            ...old.request,
-            input: { command: "git push", timeout_ms: 30000 },
-            summary: {
-              verb: { key: "action.tool.runCommand" },
-              target: "git push",
-              excerpt: null,
-              details: [{ name: "reason", value: "fix/retry" }],
-            },
-          } as typeof old.request,
-        },
-      ]),
+  test("a command's row opens its detail and has no allow of its own", async () => {
+    const user = await setupUser();
+    renderAt("/inbox", routes());
+    await findList();
+    expect(within(list()).queryAllByRole("button", { name: /허용/ })).toEqual(
+      [],
     );
-    const input = await screen.findByRole("region", { name: "입력 보기" });
-    expect(input.closest("details")).toBeNull();
-    const value = within(input).getByText("fix/retry");
-    expect(value.closest("details")).toBeNull();
-    const raw = within(input)
-      .getByText("원본 JSON")
-      .closest("details") as HTMLDetailsElement;
-    expect(raw.open).toBe(false);
-    expect(raw.textContent).toContain('"timeout_ms": 30000');
-    expect(input.lastElementChild?.contains(raw)).toBe(true);
-    // Among the values the tool reads like them, not like code.
-    expect(value.closest("dl")?.querySelector(".font-mono")).toBeFalsy();
+    await user.click(
+      within(list()).getByRole("button", {
+        name: "열어 보기: 온보딩 문서 정리",
+      }),
+    );
+    expect(
+      within(await detail()).getByRole("heading", {
+        name: "온보딩 문서 정리",
+      }),
+    ).toBeTruthy();
   });
 
   test("allow sends one answer, the row leaves, the next row is picked and holds the keyboard", async () => {
@@ -334,7 +325,7 @@ describe("inbox screen", () => {
         });
       },
     });
-    await screen.findByRole("table");
+    await findList();
     const panel = await screen.findByRole("complementary", {
       name: "상세",
     });
@@ -369,7 +360,7 @@ describe("inbox screen", () => {
       [`POST /v1/sessions/${FIRST}/answers`]: () =>
         apiError(409, "REQUEST_STALE", "stale"),
     });
-    await screen.findByRole("table");
+    await findList();
     const panel = await screen.findByRole("complementary", {
       name: "상세",
     });
@@ -382,7 +373,7 @@ describe("inbox screen", () => {
 
   test("the context is left out when the session cannot be read", async () => {
     renderAt("/inbox", routes());
-    await screen.findByRole("table");
+    await findList();
     await screen.findByRole("complementary", { name: "상세" });
     await waitFor(() =>
       expect(
@@ -518,11 +509,11 @@ describe("inbox screen", () => {
       expect(chevron?.getAttribute("stroke-width")).toBe("1.5");
     });
 
-    test("the tab row, the tabs, the table and a late wait", async () => {
+    test("the tab row, the tabs, a row's title and a late wait", async () => {
       renderAt("/inbox", routes());
-      await screen.findByRole("table");
-      const list = screen.getByRole("tablist");
-      expectTokens(list, [
+      await findList();
+      const tabs = screen.getByRole("tablist");
+      expectTokens(tabs, [
         "w-auto",
         "justify-start",
         "gap-4.5",
@@ -531,7 +522,7 @@ describe("inbox screen", () => {
         "max-md:px-4",
         "md:w-full",
       ]);
-      expect(list.parentElement?.className).not.toContain("max-md:-mt-2");
+      expect(tabs.parentElement?.className).not.toContain("max-md:-mt-2");
       for (const tab of screen.getAllByRole("tab"))
         expectTokens(tab, [
           "group-data-[variant=line]/tabs-list:h-9.25",
@@ -540,15 +531,8 @@ describe("inbox screen", () => {
           "group-data-[variant=line]/tabs-list:leading-5",
           "group-data-[orientation=horizontal]/tabs:after:inset-x-0",
         ]);
-      expect(
-        screen.getByRole("table").closest('[class~="md:mt-2"]'),
-      ).toBeTruthy();
-      expect(
-        screen.getAllByRole("columnheader").map((head) => head.dataset.ratio),
-      ).toEqual(["3", "1", "0.8"]);
       expectTokens(screen.getByRole("link", { name: "온보딩 문서 정리" }), [
-        "min-w-0",
-        "truncate",
+        "line-clamp-2",
         "font-medium",
         "text-foreground",
         "hover:underline",
@@ -556,7 +540,7 @@ describe("inbox screen", () => {
       ]);
       const late = document.querySelector("[data-late]");
       expect(late?.textContent).toBe("1시간 5분");
-      expect(late?.className).toBe("text-(color:--werft-tone-attention-fg)");
+      expectTokens(late, ["text-(color:--werft-tone-attention-fg)"]);
     });
 
     test("the detail: title, the line under it and the answer buttons", async () => {
@@ -564,9 +548,8 @@ describe("inbox screen", () => {
       const panel = await detail();
       expectTokens(within(panel).getByRole("heading", { level: 2 }), [
         "m-0",
-        "font-medium",
-        "text-body",
-        "leading-5",
+        "font-semibold",
+        "text-part",
       ]);
       const agent = within(panel).getByText("배포 지기", { selector: "span" });
       expectTokens(agent, ["inline-flex", "items-center", "gap-1.5"]);
@@ -579,7 +562,8 @@ describe("inbox screen", () => {
       expect(late.className).toBe("text-(color:--werft-tone-attention-fg)");
       expectTokens(allow(panel), ["border", "border-primary", "px-2.5"]);
       expectTokens(within(panel).getByRole("button", { name: "거절" }), [
-        "border-border-strong",
+        "border",
+        "bg-card",
         "px-2.5",
       ]);
     });
@@ -587,7 +571,7 @@ describe("inbox screen", () => {
 
   test("?tab=question lists the questions only", async () => {
     renderAt("/inbox?tab=question", routes());
-    await screen.findByRole("table");
+    await findList();
     expect(rowLinks()).toEqual(["12월 릴리스 노트 초안"]);
   });
 
@@ -602,7 +586,7 @@ describe("inbox screen", () => {
           "GET /v1/administered-agents": () => json(200, { items: [] }),
         }),
       );
-      await screen.findByRole("table");
+      await findList();
       await waitFor(() =>
         expect(
           screen.getAllByRole("tab").map((tab) => tab.textContent),
@@ -678,7 +662,7 @@ describe("inbox screen", () => {
           "GET /v1/auth/me": () => json(200, memberMe()),
         }),
       );
-      await screen.findByRole("table");
+      await findList();
       expect(screen.queryAllByRole("tab", { name: /설정 할 일/ }).length).toBe(
         0,
       );
@@ -712,7 +696,7 @@ describe("inbox screen", () => {
           ...asMember(mine),
         }),
       );
-      await screen.findByRole("table");
+      await findList();
       await waitFor(() =>
         expect(
           screen.getAllByRole("tab").map((tab) => tab.textContent),
@@ -785,7 +769,7 @@ describe("inbox screen", () => {
           ...asMember(),
         }),
       );
-      await screen.findByRole("table");
+      await findList();
       await waitFor(() =>
         expect(
           api.calls.some((call) => call.path === "/v1/administered-agents"),
@@ -808,7 +792,7 @@ describe("inbox screen", () => {
           ...asMember(),
         }),
       );
-      await screen.findByRole("table");
+      await findList();
       expect(screen.getByRole("tab", { selected: true }).textContent).toBe(
         "전체 3",
       );
@@ -862,11 +846,9 @@ describe("inbox screen", () => {
         name: "담당 팀 화면에서 설정하기",
       });
       expect(open.getAttribute("href")).toBe(`/members/teams/${team}`);
-      expect(
-        within(screen.getByRole("table"))
-          .getByRole("link")
-          .getAttribute("href"),
-      ).toBe(`/members/teams/${team}`);
+      expect(within(list()).getByRole("link").getAttribute("href")).toBe(
+        `/members/teams/${team}`,
+      );
     });
   });
 });
@@ -928,7 +910,7 @@ const focused = () =>
 
 /** The detail panel, once the list it follows has been drawn. */
 async function detail(): Promise<HTMLElement> {
-  await screen.findByRole("table");
+  await findList();
   return await screen.findByRole("complementary", { name: "상세" });
 }
 
@@ -957,16 +939,12 @@ describe("the wait", () => {
         },
       ),
     );
-    await screen.findByRole("table");
-    const waits = within(screen.getByRole("table"))
-      .getAllByRole("row")
-      .slice(1)
-      .map((row) => within(row).getAllByRole("cell")[2]?.firstElementChild);
-    expect(waits.map((wait) => wait?.textContent)).toEqual([
+    await findList();
+    expect(waits().map((wait) => wait.textContent)).toEqual([
       "1시간",
       "1분 미만",
     ]);
-    expect(waits[0]?.className).not.toContain("attention");
+    expect(waits()[0]?.className).not.toContain("attention");
   });
 
   test("the deadline reads in the reader's zone", async () => {
@@ -1138,7 +1116,9 @@ describe("answering", () => {
     const [only] = lineup(1) as [AnswerablePendingRequest];
     const { api } = renderAt("/inbox", holding([only]).routes);
     const panel = await detail();
-    await user.click(within(panel).getByRole("button", { name: "이유 쓰기" }));
+    await user.click(
+      within(panel).getByRole("button", { name: "이유 적고 거절" }),
+    );
     await user.type(
       within(panel).getByRole("textbox", { name: "거절하는 이유 (선택)" }),
       "범위 밖입니다",
@@ -1521,7 +1501,7 @@ describe("answering", () => {
       const drawn = panel.querySelector("[data-slot=inbox-request]");
       const send = await open(panel, user);
       // The table is drawn only while a row is listed.
-      const tables = () => screen.queryAllByRole("table");
+      const tables = () => screen.queryAllByRole("list", LIST);
       try {
         await send();
         await waitFor(() => expect(tables()).toHaveLength(0));
@@ -1648,7 +1628,7 @@ describe("where the keyboard goes after an answer", () => {
   test("to the row after, and from the last row to the one before", async () => {
     const user = await setupUser();
     renderAt("/inbox", holding(lineup(3)).routes);
-    await screen.findByRole("table");
+    await findList();
     await user.click(rowLink("요청 2"));
     const panel = await detail();
     expect(within(panel).getByRole("heading", { name: "요청 2" })).toBeTruthy();
@@ -1722,7 +1702,7 @@ describe("where the keyboard goes after an answer", () => {
     const items = lineup(3);
     const { routes: api, gone } = holding(items);
     const { services } = renderAt("/inbox", api);
-    await screen.findByRole("table");
+    await findList();
     rowLink("요청 2").focus();
     expect(focused()).toBe("요청 2");
     gone.add((items[1] as AnswerablePendingRequest).session_id);
@@ -1756,7 +1736,7 @@ describe("where the keyboard goes after an answer", () => {
     ) => {
       const { routes: api, gone } = holding(items);
       const view = renderAt(path, api);
-      await screen.findByRole("table");
+      await findList();
       rowLink(name).focus();
       const leave = (item: AnswerablePendingRequest) => {
         gone.add(item.session_id);
@@ -1820,9 +1800,11 @@ describe("the address of a tab", () => {
     const { history } = renderAt("/inbox", holding([q1, a1]).routes);
     await detail();
     history.push("/settings");
-    await waitFor(() => expect(screen.queryAllByRole("table")).toHaveLength(0));
+    await waitFor(() =>
+      expect(screen.queryAllByRole("list", LIST)).toHaveLength(0),
+    );
     history.push("/inbox?tab=question");
-    await screen.findByRole("table");
+    await findList();
     // Nothing to wait for: the tab stays, so give a wrong reset time to land.
     await Bun.sleep(100);
     expect(screen.getByRole("tab", { selected: true }).textContent).toBe(
@@ -1844,11 +1826,7 @@ describe("the picked row", () => {
     const user = await setupUser();
     renderAt("/inbox", holding(lineup(3)).routes);
     await detail();
-    const marked = () =>
-      within(screen.getByRole("table"))
-        .getAllByRole("row")
-        .slice(1)
-        .map((row) => row.hasAttribute("data-selected"));
+    const marked = () => rows().map((row) => row.hasAttribute("data-selected"));
     expect(marked()).toEqual([true, false, false]);
     await user.click(screen.getByRole("link", { name: "요청 2" }));
     expect(marked()).toEqual([false, true, false]);
@@ -2035,10 +2013,9 @@ describe("on a screen too narrow for the panel", () => {
   });
 
   const openRow = async (user: Awaited<ReturnType<typeof setupUser>>) => {
-    await screen.findByRole("table");
+    await findList();
     // The row's own cell, so the pointer leaves the keyboard where it was.
-    const cell = within(screen.getByRole("table")).getAllByRole("cell")[2];
-    await user.click(cell as HTMLElement);
+    await user.click(waits()[0] as HTMLElement);
     return await screen.findByRole("dialog", { name: "상세" });
   };
 

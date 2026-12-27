@@ -276,7 +276,7 @@ export function DmComposer({
         messages={{
           label: t("dm.composer.label"),
           send: t("dm.composer.send"),
-          hint: t("dm.composer.hint"),
+          keys: t("dm.composer.hint"),
           queued: t("dm.composer.label"),
         }}
         value={text}

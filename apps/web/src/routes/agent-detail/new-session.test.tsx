@@ -277,7 +277,7 @@ describe("이 에이전트로 새 세션", () => {
     await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
     await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
     await within(dialog).findByText(
-      "이 에이전트의 엔진은 스킬을 받지 않는데 lint 스킬이 필수로 지정되어 있습니다. 에이전트나 워크스페이스의 스킬 지정에서 lint을(를) 빼야 세션을 시작할 수 있습니다.",
+      "이 에이전트의 엔진은 스킬을 받지 않는데 lint 스킬이 필수로 지정되어 있습니다. 에이전트나 워크스페이스의 스킬 지정에서 lint 스킬을 빼야 세션을 시작할 수 있습니다.",
     );
   });
 

@@ -3,7 +3,6 @@ import { SearchInput, Text } from "@werft-ai/ui";
 import { type JSX, type ReactNode, useEffect, useRef, useState } from "react";
 import { useWerft } from "../../provider.tsx";
 import { USAGE_BREAKDOWN_MESSAGES } from "./usage-breakdown-messages.ts";
-import { UsageCard } from "./usage-card.tsx";
 import {
   UsageCostTable,
   type UsageCostTableRest,
@@ -116,7 +115,9 @@ export function UsageBreakdown({
     if (all && !opened.current && dropped) table.current?.focus();
     opened.current = all;
   }, [all]);
-  const conversation = by !== "model";
+  // A column of zeros says nothing.
+  const conversation =
+    by !== "model" && Number(answer?.totals.conversation?.cost_usd ?? 0) > 0;
   const shown = answer
     ? foldBreakdown(answer, conversation, all || find !== undefined)
     : undefined;
@@ -127,10 +128,10 @@ export function UsageBreakdown({
   const title = messages.title(by);
   const matches = shown?.rows.length ?? 0;
   return (
-    <UsageCard
-      card="split"
-      title={title}
-      note={conversation || error ? undefined : messages.sessionsOnly}
+    <section
+      aria-label={title}
+      data-card="split"
+      className="flex min-w-0 flex-col gap-2"
     >
       <output className="sr-only">
         {find !== undefined && shown
@@ -174,6 +175,11 @@ export function UsageBreakdown({
           tableRef={table}
         />
       )}
-    </UsageCard>
+      {by === "model" && !error ? (
+        <Text as="p" variant="meta" className="m-0 px-4">
+          {messages.sessionsOnly}
+        </Text>
+      ) : null}
+    </section>
   );
 }

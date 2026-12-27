@@ -16,6 +16,7 @@ import {
   Button,
   Checkbox,
   Code,
+  ConfirmDialog,
   EmptyState,
   Field,
   FieldContent,
@@ -29,6 +30,7 @@ import {
   NativeSelect,
   NativeSelectOption,
   Page,
+  PHONE_QUERY,
   RelativeTime,
   SettingsSection,
   Sheet,
@@ -38,10 +40,12 @@ import {
   TableBody,
   TableCell,
   TableContainer,
+  TableFacts,
   TableHead,
   TableHeader,
   TableRow,
   Text,
+  useMediaQuery,
 } from "@werft-ai/ui";
 import { Plus, RefreshCw } from "lucide-react";
 import { useRef, useState } from "react";
@@ -52,6 +56,7 @@ import { KeyServiceNotice } from "../components/installation-notices.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
+import { useOpened } from "../components/window-steps.tsx";
 import { withNodes } from "../components/with-nodes.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
@@ -127,7 +132,8 @@ export function ModelConnections() {
   const [listing, setListing] = useState<string | null>(null);
   const [charging, setCharging] = useState<string | null>(null);
   const [opener, setOpener] = useState<HTMLElement | null>(null);
-  const [managing, setManaging] = useState<string | null>(null);
+  const managing = useOpened("connection");
+  const phone = useMediaQuery(PHONE_QUERY, false);
   const rows = useRowActions("connection", setOutcome);
   const retry = useSettingsWrite(
     "connection",
@@ -150,7 +156,9 @@ export function ModelConnections() {
   const items = connections.data?.items.filter(
     (item) => item.kind !== DECISION_KIND,
   );
-  const managed = items?.find((item) => item.id === managing);
+  const managed = managing.open
+    ? items?.find((item) => item.id === managing.id)
+    : undefined;
   const unpriced = unpricedModels(items ?? []);
 
   return (
@@ -261,7 +269,7 @@ export function ModelConnections() {
                       onManage={(button) => {
                         setOutcome(null);
                         setOpener(button);
-                        setManaging(item.id);
+                        managing.show(item.id);
                       }}
                     />
                   ))}
@@ -279,18 +287,17 @@ export function ModelConnections() {
         <ModelPrices />
       </SectionNavLayout>
       <Sheet
-        modal={false}
+        modal={phone}
         open={managed !== undefined}
-        onOpenChange={(open) => {
-          if (!open) setManaging(null);
-        }}
+        onOpenChange={managing.setOpen}
       >
         {managed === undefined ? null : (
           <ConnectionSheet
             item={managed}
             busy={rows.busy}
             opener={opener}
-            onClose={() => setManaging(null)}
+            // On a phone it waits under the action's window, which goes back to it.
+            onClose={phone ? undefined : () => managing.setOpen(false)}
             onValue={() => rows.openValue(managed.id, opener)}
             onModels={() => setListing(managed.id)}
             onBilling={() => setCharging(managed.id)}
@@ -403,7 +410,8 @@ function ConnectionSheet({
   readonly busy: boolean;
   /** The row's button, which gets the keyboard back. */
   readonly opener: HTMLElement | null;
-  readonly onClose: () => void;
+  /** Closes it before an action's own window; without one it stays under it. */
+  readonly onClose: (() => void) | undefined;
   readonly onValue: () => void;
   readonly onModels: () => void;
   readonly onBilling: () => void;
@@ -428,10 +436,11 @@ function ConnectionSheet({
     <Button
       type="button"
       size="sm"
-      variant={danger ? "destructive" : "outline"}
+      variant={danger ? "danger" : "outline"}
       aria-disabled={busy || undefined}
       onClick={() => {
         if (busy) return;
+        if (!onClose) return run();
         chosen.current = run;
         onClose();
       }}
@@ -442,6 +451,7 @@ function ConnectionSheet({
   return (
     <SheetContent
       side="right"
+      phone="page"
       title={item.id}
       closeLabel={t("settings.connections.closeManage")}
       onCloseAutoFocus={(event) => {
@@ -560,17 +570,17 @@ function ConnectionRow({
     >
       <TableCell
         summary={
-          <span className="flex min-w-0 items-center gap-2">
-            <span className="truncate">{`${provider} · ${address}`}</span>
-            <span className="shrink-0">
-              <StateText state={item.state} />
-            </span>
-          </span>
+          <TableFacts
+            facts={[
+              provider,
+              address,
+              t(costText(item)),
+              <StateText key="state" state={item.state} />,
+            ]}
+          />
         }
       >
-        <Code className="truncate" title={item.id}>
-          {item.id}
-        </Code>
+        <span title={item.id}>{item.id}</span>
       </TableCell>
       <TableCell>{provider}</TableCell>
       <TableCell>
@@ -952,6 +962,18 @@ export const DECISION_KIND = "openai_decisions" satisfies ConnectionKind;
 
 const AGENT_KINDS = CONNECTION_KINDS.filter((kind) => kind !== DECISION_KIND);
 
+/**
+ * What a new connection sends. No billing: the server judges each model's
+ * charge, and an admin changes it per model afterwards.
+ */
+type NewConnection = Omit<
+  CreateSettingsConnectionRequest,
+  "acknowledge_private" | "billing" | "endpoint"
+> & {
+  readonly endpoint?: string;
+  readonly acknowledge_private?: true;
+};
+
 export function AddConnection({
   open,
   onOpenChange,
@@ -986,21 +1008,22 @@ export function AddConnection({
   const [error, setError] = useState<string | null>(null);
   // Set when a kind with no default address is submitted without one.
   const [endpointMissing, setEndpointMissing] = useState(false);
+  // The body the server last answered as private; sent again only once the
+  // person confirms, never on the screen's own guess.
+  const [privateAsk, setPrivateAsk] = useState<NewConnection | null>(null);
+  const sent = useRef<NewConnection | null>(null);
   const create = useSettingsWrite(
     "connection",
-    (
-      client,
-      // No billing: the server judges each model's charge, and an admin
-      // changes it per model afterwards.
-      body: Omit<
-        CreateSettingsConnectionRequest,
-        "acknowledge_private" | "billing" | "endpoint"
-      > & {
-        readonly endpoint?: string;
-      },
-    ) => unwrap(client.POST("/v1/installation/settings/connections", { body })),
+    (client, body: NewConnection) => {
+      sent.current = body;
+      return unwrap(
+        client.POST("/v1/installation/settings/connections", { body }),
+      );
+    },
     {
       onDone: (answer) => {
+        sent.current = null;
+        setPrivateAsk(null);
         onOpenChange(false);
         onOutcome({
           kind: "notice",
@@ -1008,7 +1031,19 @@ export function AddConnection({
         });
         onCreated?.(answer.id);
       },
-      onRefused: setError,
+      onRefused: (text, refusal) => {
+        const body = sent.current;
+        sent.current = null;
+        if (
+          body !== null &&
+          reasonCode(refusal) === "private_address_unacknowledged"
+        ) {
+          setPrivateAsk(body);
+          return;
+        }
+        setPrivateAsk(null);
+        setError(text);
+      },
     },
   );
   return (
@@ -1017,6 +1052,7 @@ export function AddConnection({
       opener={opener}
       onOpenChange={(next) => {
         setError(null);
+        setPrivateAsk(null);
         setEndpointMissing(false);
         if (!next) {
           setKind(initialKind);
@@ -1128,6 +1164,27 @@ export function AddConnection({
         </Field>
       ) : null}
       <SecretInput label={t("settings.connections.key")} />
+      <ConfirmDialog
+        open={privateAsk !== null}
+        onOpenChange={(next) => (next ? null : setPrivateAsk(null))}
+        title={t("settings.private.title")}
+        consequence={t("settings.private.body", {
+          address: privateAsk?.endpoint
+            ? new URL(privateAsk.endpoint).host
+            : "",
+        })}
+        target={
+          <Code className="wrap-anywhere">{privateAsk?.endpoint ?? ""}</Code>
+        }
+        busy={create.isPending}
+        confirmLabel={t("settings.private.confirm")}
+        cancelLabel={t("common.cancel")}
+        onConfirm={() => {
+          if (privateAsk === null) return;
+          setError(null);
+          create.mutate({ ...privateAsk, acknowledge_private: true });
+        }}
+      />
     </FormDialog>
   );
 }

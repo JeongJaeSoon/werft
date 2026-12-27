@@ -233,7 +233,7 @@ describe("Field", () => {
     );
     expect(
       small.classList.contains(
-        "data-[size=sm]:h-[var(--werft-control-height-sm)]",
+        "md:data-[size=sm]:h-[var(--werft-control-height-sm)]",
       ),
     ).toBe(true);
     expect(

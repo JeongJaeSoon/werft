@@ -50,9 +50,8 @@ import { rowsOf } from "../statement-rows.ts";
 import { findBinding } from "./binding-reads.ts";
 import { noteChosenChannel } from "./channel-introductions.ts";
 import {
+  askChannelKind,
   bindingStatusAfter,
-  channelBindingKind,
-  lockChannelKind,
   lockChannelSessions,
   lockPlaceAgent,
   moveChannelSessionScope,
@@ -1234,12 +1233,7 @@ async function channelKindChanged(
   change?: ChannelScopeChange,
 ): Promise<ChannelKindChanged | null> {
   return db.transaction(async (tx) => {
-    // One change of a channel at a time, Slack asked after the lock: of two
-    // racing, the later read is written. Nothing else is held while asking.
-    await lockChannelKind(tx, place.installationId, place.channelId);
-    const kind = await kindNow({
-      bindingKind: () => channelBindingKind(tx, place),
-    });
+    const kind = await askChannelKind(tx, place, kindNow);
     if (kind === null) return null;
     // The session rows, then the agent, then the binding: an input takes its
     // session before the agent, and an archive the agent before the binding.

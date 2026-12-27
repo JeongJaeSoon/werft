@@ -42,9 +42,9 @@ export const SECTION_LABEL = {
   slack: "agent.tabs.slack",
   mode: "agentSlack.conversation",
   channels: "slack.channels",
-  search: "workspace.channelSearch",
+  search: "agentChannelSearch.title",
   judgments: "slack.judgments",
-  token: "workspace.tokenSection",
+  token: "slack.creation",
   app: "slack.app",
   danger: "workspace.danger",
 } as const satisfies Record<string, MessageKey>;
@@ -79,13 +79,13 @@ export const UNVERIFIED_POLL_MS = 3_000;
 export const eventSubscriptionsUrl = (appId: string) =>
   `https://api.slack.com/apps/${encodeURIComponent(appId)}/event-subscriptions`;
 /** The tone of each `slackState`, in the card and the app's row alike. */
-export const STATE_BADGE = {
-  connected: "green",
-  error: "red",
-  reinstall: "amber",
-  uncertain: "amber",
-  pending: "gray",
-  none: "gray",
+export const STATE_DOT = {
+  connected: "done",
+  error: "failed",
+  reinstall: "wait",
+  uncertain: "wait",
+  pending: "idle",
+  none: "idle",
 } as const satisfies Record<ReturnType<typeof slackState>, string>;
 export const EVENTS_BADGE = {
   verified: "green",

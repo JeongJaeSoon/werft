@@ -1362,15 +1362,15 @@ describe("a launch that moves off a retracted worker image", () => {
       .onConflictDoNothing();
   };
 
-  test("records the move on the session and tells its thread, in the language of whoever started it", async () => {
+  test("records the move on the session, and its thread is not told: nothing stopped and there is nothing to do", async () => {
     const w = await world();
-    const creator = await w.person("creator", { locale: "ko" });
+    const creator = await w.person("creator");
     await w.startSession(creator);
-    const link = await w.thread(creator);
+    await w.thread(creator);
     await signalled(w.sessionId);
     await launch(w.sessionId, RETRACTED);
     await signalled(w.sessionId);
-    const moved = await launch(w.sessionId, FIXED, [RETRACTED]);
+    await launch(w.sessionId, FIXED, [RETRACTED]);
 
     expect(await replaced(w.sessionId)).toEqual([
       {
@@ -1381,22 +1381,10 @@ describe("a launch that moves off a retracted worker image", () => {
         reason: "retracted",
       },
     ]);
-    const rows = await w.outbox();
-    expect(posts(rows)).toEqual([
-      {
-        kind: "model_notice",
-        channelId: CHANNEL,
-        threadTs: THREAD,
-        sessionLinkId: link,
-        slackUserId: null,
-      },
-    ]);
-    expect(rows[0]?.body.text).toContain("worker 이미지가 철회되어");
-    expect(rows[0]?.body.locale).toBe("ko");
-    expect(rows[0]?.dedupeKey).toContain(`:${moved.generation}:`);
+    expect(await w.outbox()).toEqual([]);
   });
 
-  test("a launch that is no move off a retracted image records and tells nothing", async () => {
+  test("a launch that is no move off a retracted image records nothing", async () => {
     const w = await world();
     const creator = await w.person("creator");
     await w.startSession(creator);
@@ -1443,19 +1431,6 @@ describe("a launch that moves off a retracted worker image", () => {
         to: FIXED,
       }),
     ]);
-    expect(await w.outbox()).toHaveLength(1);
-  });
-
-  test("a session with no thread still records the move and writes no row", async () => {
-    const w = await world();
-    await w.startSession(null);
-    await signalled(w.sessionId);
-    await launch(w.sessionId, RETRACTED);
-    await signalled(w.sessionId);
-    await launch(w.sessionId, FIXED, [RETRACTED]);
-
-    expect(await replaced(w.sessionId)).toHaveLength(1);
-    expect(await w.outbox()).toEqual([]);
   });
 });
 

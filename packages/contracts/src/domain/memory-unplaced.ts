@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { photoUrlSchema } from "../shared/named-person.ts";
 import {
   MEMORY_FOLDER_MAX_FILES,
   MEMORY_TITLE_MAX_LENGTH,
@@ -52,7 +53,11 @@ const hearersSchema = z.object({
   people_count: z.number().int().min(0),
   /** The first of them by name. */
   people: z
-    .array(z.object({ id: z.uuid(), name: z.string() }).strict())
+    .array(
+      z
+        .object({ id: z.uuid(), name: z.string(), photo_url: photoUrlSchema })
+        .strict(),
+    )
     .max(MEMORY_DESTINATION_NAMES),
 });
 

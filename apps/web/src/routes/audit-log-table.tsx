@@ -1,4 +1,4 @@
-import type { AuditEvent } from "@werft-ai/contracts";
+import type { AuditEvent, ListAuditActorsResponse } from "@werft-ai/contracts";
 import { RECEIPT_OPERATION_LABELS } from "@werft-ai/react/components";
 import {
   Code,
@@ -13,6 +13,7 @@ import {
   TableBody,
   TableCell,
   TableContainer,
+  TableFacts,
   TableHead,
   TableHeader,
   TableRow,
@@ -20,7 +21,9 @@ import {
   Text,
   useDetailPanelColumn,
 } from "@werft-ai/ui";
-import { type ReactNode, useState } from "react";
+import { Fragment, type ReactNode } from "react";
+import { MemberPhoto } from "../components/agent-avatar.tsx";
+import { useOpened } from "../components/window-steps.tsx";
 import {
   isMessageKey,
   knownCodeLabel,
@@ -32,6 +35,7 @@ import {
 import { CATEGORY } from "./audit-view.tsx";
 
 type Names = ReadonlyMap<string, string>;
+type People = ReadonlyMap<string, ListAuditActorsResponse["items"][number]>;
 
 const OUTCOME_DOT: Record<string, StatusDotStatus> = {
   allow: "done",
@@ -84,7 +88,7 @@ const keyOf = (row: AuditEvent) => `${row.kind}:${row.id}`;
 function actorLabel(
   t: Translate,
   row: AuditEvent,
-  people: Names,
+  people: People,
   agents: Names,
 ): string {
   const { actor } = row;
@@ -104,11 +108,36 @@ function actorLabel(
         : t("auditLog.actor.routine", { id: short(id) }));
     return agent === null ? routine : `${routine}, ${agent}`;
   }
-  if (actor.user_id) return people.get(actor.user_id) ?? actor.user_id;
+  if (actor.user_id)
+    return people.get(actor.user_id)?.display_name ?? actor.user_id;
   if (actor.principal_kind === "api_key" && actor.principal_id) {
     return t("auditLog.actor.apiKey", { id: short(actor.principal_id) });
   }
   return agent ?? t("auditLog.actor.unknown");
+}
+
+/** Who did it, a person with their photo. */
+function Actor({
+  row,
+  people,
+  agents,
+}: {
+  readonly row: AuditEvent;
+  readonly people: People;
+  readonly agents: Names;
+}) {
+  const { t } = useI18n();
+  const person = row.routine ? undefined : people.get(row.actor.user_id ?? "");
+  return (
+    <span className="flex min-w-0 items-center gap-1.5">
+      {person ? (
+        <MemberPhoto name={person.display_name} photo={person.photo_url} />
+      ) : null}
+      <span className="min-w-0 truncate">
+        {actorLabel(t, row, people, agents)}
+      </span>
+    </span>
+  );
 }
 
 /** What was asked, in words; an action this build has none for reads as sent. */
@@ -166,31 +195,28 @@ export function AuditTable({
   agents,
 }: {
   readonly rows: readonly AuditEvent[];
-  readonly people: Names;
+  readonly people: People;
   readonly agents: Names;
 }) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
-  const [picked, setPicked] = useState<string | null>(null);
+  const opened = useOpened("event");
   // Unpicked, or on another page than the pick, the panel shows the first row.
-  const at = Math.max(
-    0,
-    rows.findIndex((row) => keyOf(row) === picked),
-  );
+  const found = rows.findIndex((row) => keyOf(row) === opened.id);
+  const at = Math.max(0, found);
   const row = rows[at];
   if (row === undefined) return null;
   return (
-    <DetailPanelRoot open={open} onOpenChange={setOpen}>
+    <DetailPanelRoot
+      open={opened.open && found >= 0}
+      onOpenChange={opened.setOpen}
+    >
       <DetailLayout>
         <Rows
           rows={rows}
           people={people}
           agents={agents}
           picked={row}
-          onPick={(next) => {
-            setPicked(keyOf(next));
-            setOpen(true);
-          }}
+          onPick={(next) => opened.show(keyOf(next))}
         />
         <DetailPanel
           label={t("auditLog.detail")}
@@ -198,7 +224,7 @@ export function AuditTable({
         >
           <Detail
             row={row}
-            actor={actorLabel(t, row, people, agents)}
+            actor={<Actor row={row} people={people} agents={agents} />}
             sameRequest={continuesRequest(rows, at)}
           />
         </DetailPanel>
@@ -215,7 +241,7 @@ function Rows({
   onPick,
 }: {
   readonly rows: readonly AuditEvent[];
-  readonly people: Names;
+  readonly people: People;
   readonly agents: Names;
   readonly picked: AuditEvent;
   readonly onPick: (row: AuditEvent) => void;
@@ -223,6 +249,7 @@ function Rows({
   const { t, locale } = useI18n();
   // The pick is marked only where the column shows what it holds.
   const column = useDetailPanelColumn();
+  const now = Date.now();
   return (
     <TableContainer label={t("auditLog.title")}>
       <Table aria-label={t("auditLog.title")} stackOnPhone>
@@ -247,9 +274,10 @@ function Rows({
         </TableHeader>
         <TableBody>
           {rows.map((row) => {
-            const actor = actorLabel(t, row, people, agents);
+            const actor = <Actor row={row} people={people} agents={agents} />;
             const action = actionLabel(t, locale, row);
             const target = targetLabel(t, row);
+            const at = formatTableDateTime(row.at, locale, { now });
             return (
               <TableRow
                 key={keyOf(row)}
@@ -262,15 +290,23 @@ function Rows({
                   event.currentTarget.querySelector("button")?.focus();
                 }}
               >
-                <TableCell summary={[actor, action, target].join(" · ")}>
+                <TableCell
+                  summary={
+                    <TableFacts
+                      facts={[
+                        <Fragment key="actor">{actor}</Fragment>,
+                        action,
+                        target,
+                      ]}
+                    />
+                  }
+                >
                   <button
                     type="button"
-                    aria-label={`${formatTableDateTime(row.at, locale)}, ${action}`}
+                    aria-label={`${at}, ${action}`}
                     className="max-w-full cursor-pointer truncate text-left"
                   >
-                    <time dateTime={row.at}>
-                      {formatTableDateTime(row.at, locale)}
-                    </time>
+                    <time dateTime={row.at}>{at}</time>
                   </button>
                 </TableCell>
                 <TableCell>{actor}</TableCell>
@@ -303,7 +339,7 @@ function Detail({
   sameRequest,
 }: {
   readonly row: AuditEvent;
-  readonly actor: string;
+  readonly actor: ReactNode;
   readonly sameRequest: boolean;
 }) {
   const { t, locale } = useI18n();

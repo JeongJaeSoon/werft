@@ -79,60 +79,16 @@ describe("내 계정 연결", () => {
     expect(linkedAccountSchema.safeParse(slack).success).toBe(true);
   });
 
-  test("GitHub·Slack·Google Workspace 줄은 각 서비스의 마크를 보인다", async () => {
+  test("GitHub·Slack·Google Workspace 줄은 그림 없이 이름으로만 부른다", async () => {
     renderAt("/account", {
       ...meOk,
       "GET /v1/linked-accounts": () => json(200, { items: [] }),
     });
-    const github = await screen.findByRole("heading", { name: "GitHub" });
-    const mark = (heading: HTMLElement) =>
-      heading.closest("li")?.querySelector("[aria-hidden='true']");
-    const githubMark = mark(github);
-    // simple-icons 16.36.0 icons/github.svg, unmodified.
-    expect(githubMark?.querySelector("svg")?.getAttribute("viewBox")).toBe(
-      "0 0 24 24",
-    );
-    expect(
-      githubMark?.querySelector("path")?.getAttribute("d")?.slice(0, 32),
-    ).toBe("M12 .297c-6.63 0-12 5.373-12 12 ");
-    expect(githubMark?.textContent).toBe("");
-    // The mark is decoration: the row is named by its heading alone.
-    expect(screen.getAllByText("GitHub").length).toBe(1);
-    // Each service's own mark, its source paths kept (brand-marks.tsx), on the
-    // shared tile.
-    const marks: [string, string, string[]][] = [
-      ["Slack", "0 0 54 54", ["#E3066A", "#00B3FF", "#41B658", "#FCC003"]],
-      [
-        "Google Workspace",
-        "8 6 176 176",
-        ["#EA4335", "#188038", "#1967D2", "#FBBC04", "#4285F4", "#34A853"],
-      ],
-    ];
-    for (const [name, viewBox, fills] of marks) {
-      const icon = mark(screen.getByRole("heading", { name }));
-      expect(icon?.querySelector("svg")?.getAttribute("viewBox")).toBe(viewBox);
-      expect(
-        Array.from(icon?.querySelectorAll("path") ?? [], (path) =>
-          path.getAttribute("fill"),
-        ).filter((fill, index, all) => all.indexOf(fill) === index),
-      ).toEqual(fills);
-      expect(icon?.textContent).toBe("");
+    await screen.findByRole("heading", { name: "GitHub" });
+    for (const name of ["GitHub", "Slack", "Google Workspace"]) {
+      const heading = screen.getByRole("heading", { name });
+      expect(heading.closest("li")?.querySelector("svg")).toBeNull();
       expect(screen.getAllByText(name).length).toBe(1);
-    }
-    // A class with "fill" on the svg would win over a path's own colour: only
-    // GitHub's mark, which has none, takes the tile's.
-    for (const [name, takesTileColour] of [
-      ["GitHub", true],
-      ["Slack", false],
-      ["Google Workspace", false],
-    ] as const) {
-      const icon = mark(screen.getByRole("heading", { name }));
-      expect(icon?.getAttribute("data-slot")).toBe("icon-tile");
-      const classes = icon?.querySelector("svg")?.getAttribute("class") ?? "";
-      expect(classes.includes("fill")).toBe(takesTileColour);
-      expect(classes.includes("text-(--werft-color-tile-foreground)")).toBe(
-        takesTileColour,
-      );
     }
   });
 

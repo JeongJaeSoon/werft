@@ -57,8 +57,8 @@ import { turnPersonFlags } from "./queue-keys.ts";
  * A seat handover on the store: which workers the scheduler may ask to stop
  * the background work their session left running, what a worker's poll does
  * about the ask, and that neither a worker with a turn nor one whose capture
- * failed loses anything to it. The same suite runs on PGlite and, in CI, on
- * PostgreSQL, where the ask and a poll that hands a turn out race for real.
+ * failed loses anything to it. The suite runs on PostgreSQL in CI, where the ask
+ * and a poll that hands a turn out race for real, and on PGlite without one.
  */
 
 const CATALOG: SessionCatalog = testSessionCatalog({
@@ -1504,7 +1504,10 @@ function seatHandover(open: () => Promise<Opened>) {
   }, 60_000);
 }
 
-describe("a seat handover on PGlite", () => {
+const integration = testDatabaseUrl() ? describe : describe.skip;
+const withoutPostgres = testDatabaseUrl() ? () => undefined : describe;
+
+withoutPostgres("a seat handover on PGlite", () => {
   seatHandover(async () => {
     const client = await migratedPGlite();
     return {
@@ -1522,8 +1525,6 @@ describe("a seat handover on PGlite", () => {
     };
   });
 });
-
-const integration = testDatabaseUrl() ? describe : describe.skip;
 
 integration("a seat handover on PostgreSQL", () => {
   const openPg = async (): Promise<Opened & { pool: Pool }> => {

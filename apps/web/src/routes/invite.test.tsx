@@ -258,20 +258,27 @@ describe("쓸 수 없는 초대", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  test("이미 보낸 링크도 같은 화면을 보여 준다", async () => {
-    const { api, history } = renderAt(["", "invite", TOKEN].join("/"), {
-      "GET /v1/auth/me": signedOut,
-      "POST /v1/invites/accept": () => apiError(410, "INVITE_EXPIRED", "gone"),
-    });
-    await accept();
-    await screen.findByText("쓸 수 없는 초대입니다");
-    expect(history.location.pathname).toBe("/invite");
-    expect(history.location.hash).toBe(`#token=${TOKEN}`);
-    expect(acceptCalls(api)[0]?.body).toMatchObject({ token: TOKEN });
-    expect(
-      api.calls.filter((c) => `${c.path}${c.search}`.includes(TOKEN)),
-    ).toEqual([]);
-  });
+  test.each([
+    ["ko", "초대한 사람에게 새 초대를 요청하세요."],
+    ["en", "ask whoever invited you for a new invite."],
+    ["ja", "招待した人に新しい招待を依頼してください。"],
+  ] as const)(
+    "옛 모양의 링크는 새 초대를 받으라고 하고, 그 값은 어디에도 남지 않는다 (%s)",
+    async (locale, guidance) => {
+      const old = ["", "invite", TOKEN].join("/");
+      const { api, history } = renderAt(
+        old,
+        { "GET /v1/auth/me": signedOut },
+        locale,
+      );
+      expect((await screen.findByRole("alert")).textContent).toContain(
+        guidance,
+      );
+      expect(history.location.href).toBe("/invite");
+      expect(JSON.stringify(api.calls)).not.toContain(TOKEN);
+      expect(document.body.innerHTML).not.toContain(TOKEN);
+    },
+  );
 
   test("토큰이 없는 주소는 링크가 올바르지 않다고 한다", async () => {
     renderAt("/invite", { "GET /v1/auth/me": signedOut });

@@ -301,6 +301,7 @@ async function settleIn(
     sessionLinkId: null,
     sessionId: null,
     body: asWerftNotice({
+      tells: message,
       text: SLACK_NOTICE_MESSAGES[locale][message],
       locale,
       ...link,
