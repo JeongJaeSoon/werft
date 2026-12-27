@@ -40,13 +40,13 @@ export function overviewQuery(client: ApiClient, now: number) {
  */
 export function useOverviewReader() {
   const { client } = useWerft();
-  const owner = useRole() === "admin";
+  const admin = useRole() === "admin";
   const administered = useQuery({
     ...administeredAgentsQuery(client),
-    enabled: !owner,
+    enabled: !admin,
   });
-  const reader: "owner" | "agent_admin" | "none" | undefined = owner
-    ? "owner"
+  const reader: "admin" | "agent_admin" | "none" | undefined = admin
+    ? "admin"
     : administered.data === undefined
       ? undefined
       : administered.data.items.length > 0

@@ -5,9 +5,12 @@ import {
   agentIdSchema,
   pageSchema,
   paginationQuerySchema,
-  userIdSchema,
 } from "../shared/ids.ts";
-import { namedPeopleSchema, timestampSchema } from "../shared/index.ts";
+import {
+  namedPeopleSchema,
+  namedPersonSchema,
+  timestampSchema,
+} from "../shared/index.ts";
 import { conversationTurnIdSchema } from "../worker-protocol/conversation-turn.ts";
 import { routineSchema } from "./routines.ts";
 import { LONG_WAIT_MINUTES } from "./session-requests.ts";
@@ -79,13 +82,9 @@ export const overviewResponseSchema = z
         sessions: countSchema,
         oldest_at: timestampSchema.nullable(),
         people: z.array(
-          z
-            .object({
-              user_id: userIdSchema,
-              display_name: z.string().nullable(),
-              sessions: countSchema,
-            })
-            .strict(),
+          namedPersonSchema
+            .omit({ active: true })
+            .extend({ sessions: countSchema }),
         ),
       })
       .strict()

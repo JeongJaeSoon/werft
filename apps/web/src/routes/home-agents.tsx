@@ -44,13 +44,13 @@ const DONE_TODAY = {
 export function HomeAgents({
   agents,
   months,
-  owner,
+  admin,
   scope,
   now,
 }: {
   readonly agents: readonly OverviewAgent[];
   readonly months: readonly AgentMonth[];
-  readonly owner: boolean;
+  readonly admin: boolean;
   /** What keeps a list to the sessions the figures count. */
   readonly scope: Pick<SessionsSearch, "relation">;
   readonly now: number;
@@ -88,7 +88,7 @@ export function HomeAgents({
   const failed = achievements.filter(failedRead);
   // A workspace with no rules counts none, and the column would be empty.
   const withResults = results.some((result) => result !== undefined);
-  const title = t(owner ? "home.agents.title" : "home.agents.mine");
+  const title = t(admin ? "home.agents.title" : "home.agents.mine");
   return (
     <Section
       className="min-w-0"
@@ -132,7 +132,7 @@ export function HomeAgents({
                 row={row}
                 month={months.find(({ id }) => id === row.agent.id)}
                 result={withResults ? (results[index] ?? null) : undefined}
-                owner={owner}
+                admin={admin}
                 scope={scope}
                 now={now}
               />
@@ -157,7 +157,7 @@ function AgentRow({
   row,
   month,
   result,
-  owner,
+  admin,
   scope,
   now,
 }: {
@@ -168,7 +168,7 @@ function AgentRow({
     | { readonly name: string; readonly count: number }
     | null
     | undefined;
-  readonly owner: boolean;
+  readonly admin: boolean;
   readonly scope: Pick<SessionsSearch, "relation">;
   readonly now: number;
 }) {
@@ -266,7 +266,7 @@ function AgentRow({
         ) : (
           <CellLink
             link={
-              owner ? (
+              admin ? (
                 <Link to="/operations/limits">
                   {usd(month.usage.cost_usd.spent)}
                 </Link>

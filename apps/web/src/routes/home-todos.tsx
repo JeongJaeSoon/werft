@@ -127,11 +127,11 @@ export function useHomeTodos(now: number) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const { reader, administered } = useOverviewReader();
-  const owner = reader === "owner";
+  const admin = reader === "admin";
   const managesAgents = useHasPermission("agent.manage");
   const overview = useQuery({
     ...overviewQuery(client, now),
-    enabled: owner || reader === "agent_admin",
+    enabled: admin || reader === "agent_admin",
   });
   const slackActions = useQuery({
     ...agentSlackActionsQuery(client),
@@ -186,7 +186,7 @@ export function useHomeTodos(now: number) {
   });
   // The agents shown worked last; one past a line of its budget may not have.
   const shown = overview.data?.agents.map(({ agent }) => agent) ?? [];
-  const budgets = useAgentMonths(owner, [
+  const budgets = useAgentMonths(admin, [
     ...shown,
     ...(alerts.data ?? [])
       .filter(({ agent_id }) => shown.every(({ id }) => id !== agent_id))
@@ -344,7 +344,7 @@ export function useHomeTodos(now: number) {
                 day: "numeric",
               }).format(out),
             }),
-      link: owner ? (
+      link: admin ? (
         <Link to="/operations/limits" />
       ) : (
         <Link
@@ -389,7 +389,7 @@ export function useHomeTodos(now: number) {
           to="/sessions"
           search={{
             pick: "waiting",
-            ...(owner ? {} : { relation: "administered" }),
+            ...(admin ? {} : { relation: "administered" }),
           }}
         />
       ),

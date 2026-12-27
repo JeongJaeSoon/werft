@@ -16357,7 +16357,10 @@ export interface components {
                 people: {
                     /** Format: uuid */
                     user_id: string;
+                    /** @description Null for a person with no display name of their own. */
                     display_name: string | null;
+                    /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                    photo_url?: string;
                     sessions: number;
                 }[];
             };

@@ -60,7 +60,7 @@ export function HomeScreen() {
   return (
     <Page title={t("nav.home")}>
       {reader !== undefined ? (
-        <Overview owner={reader === "owner"} />
+        <Overview admin={reader === "admin"} />
       ) : administered.isError ? (
         <LoadFailure
           error={administered.error}
@@ -80,13 +80,13 @@ export function HomeScreen() {
  * agent is ready once one has active settings, and a session started once the
  * viewer's own session list has one.
  */
-function Overview({ owner }: { readonly owner: boolean }) {
+function Overview({ admin }: { readonly admin: boolean }) {
   const { client } = useWerft();
   const now = useMinute(true);
   const overview = useQuery(overviewQuery(client, now));
-  const limits = useInstallationLimits(owner);
+  const limits = useInstallationLimits(admin);
   const budgets = useAgentMonths(
-    owner,
+    admin,
     (overview.data?.agents ?? []).map(({ agent }) => agent),
   );
   // The server refuses these lists to anyone else; a member asks for none.
@@ -223,7 +223,7 @@ function Overview({ owner }: { readonly owner: boolean }) {
   // Nothing has worked yet: the first steps are all there is to look at.
   if (checklistShown && shown?.agents.length === 0)
     return <Checklist steps={steps} />;
-  const scope = owner ? {} : { relation: "administered" as const };
+  const scope = admin ? {} : { relation: "administered" as const };
   return (
     <>
       {checklistShown ? <Checklist steps={steps} /> : null}
@@ -239,14 +239,14 @@ function Overview({ owner }: { readonly owner: boolean }) {
             <HomeAgents
               agents={shown.agents}
               months={budgets.months}
-              owner={owner}
+              admin={admin}
               scope={scope}
               now={now}
             />
           ) : null}
         </>
       ) : null}
-      {owner ? <HomeCost months={budgets.months} /> : null}
+      {admin ? <HomeCost months={budgets.months} /> : null}
     </>
   );
 }

@@ -228,7 +228,7 @@ export function useNavGroups(): readonly [work: NavGroup, admin: NavGroup] {
   // The overview sends anyone else on to the inbox.
   const { reader } = useOverviewReader();
   const admin: NavItem[] =
-    reader === "owner" || reader === "agent_admin"
+    reader === "admin" || reader === "agent_admin"
       ? [{ to: "/", label: "nav.home", icon: LayoutDashboard }]
       : [];
   admin.push(
