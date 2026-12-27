@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { inTimeZone } from "../test-support/time-zone.ts";
 import {
   formatClockTime,
+  formatDay,
   formatDuration,
   formatTableDateTime,
   formatTimestamp,
@@ -220,6 +221,26 @@ describe("zonedDay", () => {
     expect(seoul.msIntoDay).toBe(250);
     expect(utc.msIntoDay).toBe(15 * 3_600_000 + 250);
     expect(utc.day).toBe(Date.UTC(2026, 11, 17) / 86_400_000);
+  });
+});
+
+describe("formatDay", () => {
+  test("오늘과 어제는 말로, 그 앞은 날짜로, 읽는 사람의 달력을 따른다", async () => {
+    // 00:30 on the 12th in Seoul, still the 11th in New York.
+    const now = Date.parse("2026-11-11T15:30:00.000Z");
+    await inTimeZone("Asia/Seoul", () => {
+      expect(formatDay("2026-11-11T15:01:00.000Z", "ko", now)).toBe("오늘");
+      expect(formatDay(AFTERNOON, "ko", now)).toBe("어제");
+      expect(formatDay(AFTERNOON, "en", now)).toBe("Yesterday");
+      expect(formatDay("2026-11-10T06:05:00.000Z", "ko", now)).toBe(
+        "11월 10일",
+      );
+      expect(formatDay("2026-11-10T06:05:00.000Z", "en", now)).toBe("Nov 10");
+      expect(formatDay("2026-11-10T06:05:00.000Z", "ja", now)).toBe("11月10日");
+    });
+    await inTimeZone("America/New_York", () => {
+      expect(formatDay(AFTERNOON, "ja", now)).toBe("今日");
+    });
   });
 });
 

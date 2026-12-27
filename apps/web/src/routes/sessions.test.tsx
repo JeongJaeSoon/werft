@@ -3403,11 +3403,10 @@ describe("session detail", () => {
         .querySelectorAll(":scope > li"),
     ].map((row) => row.textContent ?? "");
     expect(rows).toEqual([
+      "10월 11일",
       "다음 리마인드 10:20",
-      // When the talk goes on after a pause, over what was said then.
-      expect.stringMatching(/^10월 11일 \d\d:\d\d$/),
       expect.stringMatching(
-        /에이전트리마인드\d\d:\d\dPR #482 아직 리뷰 전이에요\d\d:\d\d$/,
+        /에이전트\d\d:\d\d리마인드PR #482 아직 리뷰 전이에요$/,
       ),
       "리마인드 멈춤 · 작업이 쉬어 10:20의 다시 확인을 하지 못했습니다. 이어서 보려면 메시지를 보내 주세요.",
     ]);
@@ -3863,12 +3862,12 @@ describe("session detail", () => {
       ).closest("[data-slot='chat-message']");
     // Each names its sender, the reader's own too. Where the session came
     // from is the head's to say, not every message's.
-    for (const [text, name] of [
-      ["남의 지시", "김도현"],
-      ["내 지시", "박하린"],
+    for (const [text, name, side] of [
+      ["남의 지시", "김도현", "other"],
+      ["내 지시", "박하린", "self"],
     ] as const) {
       const said = await bubble(text);
-      expect(said?.getAttribute("data-side")).toBe("self");
+      expect(said?.getAttribute("data-side")).toBe(side);
       expect(said?.textContent).toContain(name);
       // The reader knows their own: only another's face and name are seen.
       expect(said?.querySelectorAll("[data-slot=avatar]")).toHaveLength(

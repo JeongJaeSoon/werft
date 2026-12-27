@@ -515,11 +515,14 @@ describe("웹 DM 화면", () => {
       "self",
       "other",
     ]);
-    // Theirs by name, wherever each was written; the clock follows its date.
+    // Theirs by name, wherever each was written; the day has its own line.
     const me = memberMe().user?.display_name ?? "?";
     expect(articles[0]?.querySelector("header")?.textContent).toMatch(
-      new RegExp(`^${me}.*일 \\d{2}:\\d{2}$`),
+      new RegExp(`^${me}\\d{2}:\\d{2}$`),
     );
+    expect(
+      chat.querySelector("[data-slot=chat-day]")?.textContent?.trim(),
+    ).toMatch(/^\d{1,2}월 \d{1,2}일$/);
     expect(articles[0]?.textContent).toContain("스테이징 배포 설정은");
     expect(articles[1]?.textContent).toContain("리뷰 도우미");
     expect(articles[1]?.querySelector("strong")?.textContent).toBe("설정 파일");
@@ -700,7 +703,7 @@ describe("웹 DM 화면", () => {
     const chat = await within(messages).findByRole("list", { name: "글" });
     const notes = [...chat.children].filter(
       (li) =>
-        li.querySelector("article") === null &&
+        li.querySelector("article, [data-slot=chat-day]") === null &&
         !li.matches("[data-slot=dm-topic-start]"),
     );
     expect(notes.length).toBe(cases.length);

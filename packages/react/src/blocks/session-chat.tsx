@@ -38,11 +38,13 @@ import type { SessionRestartItem } from "@werft-ai/contracts/watches-api";
 import {
   Alert,
   Button,
+  CHAT_INDENT,
+  ChatDay,
   ChatList,
   ChatMessage,
-  ChatTime,
   chatLooks,
   formatClockTime,
+  formatDay,
   formatTableDateTime,
   type SpokenLine,
   StatusDot,
@@ -68,7 +70,7 @@ import type {
   SessionEventFrame,
 } from "../sessions.ts";
 import { groupTools, withRestarts } from "./session-chat-lines.ts";
-import { dayClock, savesGoneOnFrom, WentOnLine } from "./session-from-save.tsx";
+import { savesGoneOnFrom, WentOnLine } from "./session-from-save.tsx";
 import {
   asks,
   type SessionHandoffs,
@@ -78,6 +80,7 @@ import { HandedOn, HandoffMessage } from "./session-handoffs.tsx";
 import {
   Instruction,
   isInserted,
+  isOwn,
   type OpeningRoutine,
   speakerOf,
 } from "./session-instruction.tsx";
@@ -765,7 +768,7 @@ export interface SessionChatProps {
   readonly agentName?: string | undefined;
   /** Finds the agent's face; by its name alone without it. */
   readonly agentId?: string | undefined;
-  /** The reader, by user id: their own messages carry no name. */
+  /** The reader, by user id: their own messages alone are on the right. */
   readonly viewerUserId?: string | undefined;
   /** At the chat's end, full width. */
   readonly after?: ReactNode;
@@ -966,6 +969,11 @@ function RemindedLine({
   );
 }
 
+/** What the agent did, drawn from where its words start. */
+const BESIDE_WORDS: ReadonlySet<string> = new Set<
+  ReturnType<typeof withRestarts>[number]["kind"]
+>(["tools", "unsentFiles", "reminded"]);
+
 /** One line drawn, as `chatLooks` has to know it. */
 function spokenLine(
   item: ReturnType<typeof withRestarts>[number],
@@ -992,7 +1000,7 @@ function spokenLine(
       id,
       speaker: speakerOf(item.turn),
       words: true,
-      own: reader !== undefined && item.turn.created_by?.user_id === reader,
+      own: isOwn(item.turn, reader),
       at: item.at,
     };
   if (item.kind === "reply" && !isTurnFailure(item))
@@ -1020,7 +1028,7 @@ const isTurnFailure = (item: Extract<ChatItem, { kind: "reply" }>): boolean =>
   !item.workspaceQuotaExceeded &&
   item.ownershipLost === undefined;
 
-/** The session's conversation: who asks on the right, the agent on the left. */
+/** The session's conversation: the reader on the right, everybody else on the left. */
 export function SessionChat({
   events,
   state,
@@ -1146,19 +1154,24 @@ export function SessionChat({
       ),
     ),
   );
-  /** A line of the chat, its time over it where the talk had paused. */
-  const line = (id: string, children: ReactNode) => {
-    const look = looks.get(id);
+  /** A line of the chat, the day over it where that turned. */
+  const line = (item: (typeof drawn)[number], children: ReactNode) => {
+    const look = looks.get(item.id);
     return (
-      <Fragment key={id}>
-        {look?.time ? (
+      <Fragment key={item.id}>
+        {look?.day ? (
           <li>
-            <ChatTime>
-              <time dateTime={look.time}>{dayClock(look.time, locale)}</time>
-            </ChatTime>
+            <ChatDay>
+              <time dateTime={look.day}>{formatDay(look.day, locale)}</time>
+            </ChatDay>
           </li>
         ) : null}
-        <li data-gap={look?.gap}>{children}</li>
+        <li
+          data-gap={look?.gap}
+          className={BESIDE_WORDS.has(item.kind) ? CHAT_INDENT : undefined}
+        >
+          {children}
+        </li>
       </Fragment>
     );
   };
@@ -1211,7 +1224,7 @@ export function SessionChat({
       <ChatList aria-label={t("session.events")}>
         {drawn.map((item) =>
           line(
-            item.id,
+            item,
             item.kind === "restart" ? (
               restartLine?.(item.restart)
             ) : item.kind === "wentOn" ? (
@@ -1249,6 +1262,7 @@ export function SessionChat({
                 opening={opening}
                 routine={routine}
                 continued={watching?.continued.get(item.turn.turn_id)}
+                own={isOwn(item.turn, viewerUserId)}
                 named={named(item.id)}
                 time={time(item.at)}
               />
@@ -1335,7 +1349,7 @@ export function SessionChat({
         ) : null}
         {later.map((item) =>
           item.kind === "reminded" ? (
-            <li key={item.id}>
+            <li key={item.id} className={CHAT_INDENT}>
               <RemindedLine item={item} when={when(item.at)} />
             </li>
           ) : null,

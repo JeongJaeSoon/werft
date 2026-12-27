@@ -421,16 +421,16 @@ exports[`컴포넌트 갤러리 360px 1`] = `
     </div>
   </div>
   <h2>대화 부품</h2>
-  <ol data-slot="chat-list" class="m-0 flex min-w-0 list-none flex-col p-0 [&amp;>li:empty]:hidden [&amp;>li]:mt-6 [&amp;>li]:min-w-0 [&amp;>li[data-gap=near]]:mt-3 [&amp;>li[data-gap=run]]:mt-2 [&amp;>li:first-child]:mt-0">
+  <ol data-slot="chat-list" class="m-0 flex min-w-0 list-none flex-col p-0 [&amp;>li:empty]:hidden [&amp;>li]:mt-6 [&amp;>li]:min-w-0 [&amp;>li[data-gap=run]]:mt-2 [&amp;>li:first-child]:mt-0">
     <li>
-      <article data-slot="chat-message" data-side="other" class="group/message relative flex min-w-0 flex-col items-start">
+      <article data-slot="chat-message" data-side="other" class="group/message relative flex min-w-0 flex-col items-start pl-11">
         <header class="sr-only">
           <span class="sr-only">deploy</span>
-          <span class="sr-only">14:02</span>
+          <span class="flex-none tabular-nums">14:02</span>
         </header>
-        <div class="flex w-full min-w-0 items-end gap-2 max-md:flex-col max-md:gap-1 max-md:items-start">
+        <div class="flex w-full min-w-0 flex-col items-start gap-1">
           <div data-slot="chat-bubble" class="min-w-0 whitespace-pre-wrap text-control leading-(--werft-leading-bubble) wrap-anywhere w-full text-foreground">배포 전에 확인할 것이 하나 있습니다.</div>
-          <span data-slot="chat-when" class="flex flex-none items-center gap-1.5 whitespace-nowrap text-caption text-subtle-foreground tabular-nums transition-opacity duration-(--werft-motion-normal) motion-reduce:transition-none md:not-group-hover/message:not-group-data-told/message:not-focus-within:opacity-0 max-md:not-group-data-told/message:sr-only md:absolute md:right-0 md:bg-background md:pl-2 md:-top-2">
+          <span data-slot="chat-when" class="transition-opacity duration-(--werft-motion-normal) motion-reduce:transition-none md:not-group-hover/message:not-group-data-told/message:not-focus-within:opacity-0 max-md:not-group-data-told/message:sr-only flex flex-none items-center gap-1.5 whitespace-nowrap text-caption text-subtle-foreground tabular-nums md:absolute md:-top-2 md:right-0 md:bg-background md:pl-2">
             <span aria-hidden="true">14:02</span>
           </span>
         </div>
@@ -440,13 +440,13 @@ exports[`컴포넌트 갤러리 360px 1`] = `
       <article data-slot="chat-message" data-side="self" class="group/message relative flex min-w-0 flex-col items-end">
         <header class="sr-only">
           <span class="sr-only">나</span>
-          <span class="sr-only">14:03</span>
+          <span class="flex-none tabular-nums">14:03</span>
         </header>
-        <div class="flex w-full min-w-0 items-end gap-2 max-md:flex-col max-md:gap-1 flex-row-reverse">
-          <div data-slot="chat-bubble" class="min-w-0 whitespace-pre-wrap text-control leading-(--werft-leading-bubble) wrap-anywhere w-fit max-w-[80%] rounded-card bg-bubble px-3 py-2 text-bubble-foreground max-md:max-w-[82%]">진행해 주세요.</div>
-          <span data-slot="chat-when" class="flex flex-none items-center gap-1.5 whitespace-nowrap text-caption text-subtle-foreground tabular-nums transition-opacity duration-(--werft-motion-normal) motion-reduce:transition-none md:not-group-hover/message:not-group-data-told/message:not-focus-within:opacity-0 max-md:not-group-data-told/message:sr-only pb-1 max-md:pr-3 max-md:pb-0">
+        <div class="grid w-full min-w-0 grid-cols-[minmax(max-content,1fr)_fit-content(80%)] items-end gap-x-2">
+          <span data-slot="chat-when" class="grid justify-items-end whitespace-nowrap pb-1 text-caption text-subtle-foreground leading-4 tabular-nums">
             <span aria-hidden="true">14:03</span>
           </span>
+          <div data-slot="chat-bubble" class="min-w-0 whitespace-pre-wrap text-control leading-(--werft-leading-bubble) wrap-anywhere rounded-card bg-bubble px-3 py-2 text-bubble-foreground">진행해 주세요.</div>
         </div>
       </article>
     </li>

@@ -6,6 +6,7 @@ export {
 } from "./format-relative-time.ts";
 export {
   formatClockTime,
+  formatDay,
   formatDuration,
   formatSettingLabel,
   formatTableDateTime,

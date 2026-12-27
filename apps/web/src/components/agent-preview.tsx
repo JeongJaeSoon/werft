@@ -43,7 +43,7 @@ import {
   useState,
 } from "react";
 import { queryKeysOf, teamQuery } from "../api/queries.ts";
-import { useRole } from "../auth/guard.tsx";
+import { useMe, useRole } from "../auth/guard.tsx";
 import { MESSAGE_MAX_BYTES } from "../auth/limits.ts";
 import { useI18n } from "../i18n/i18n.tsx";
 import { objectParticle } from "../i18n/korean-particle.ts";
@@ -128,6 +128,7 @@ export function PreviewChat({
   readonly agentName: string;
 }) {
   const { t } = useI18n();
+  const me = useMe()?.user?.id;
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const role = useRole();
@@ -264,6 +265,7 @@ export function PreviewChat({
             onWake={events.wake}
             turns={turns.data?.items}
             agentName={agentName}
+            viewerUserId={me}
             after={
               status === "running" ||
               status === "queued" ||

@@ -26,13 +26,14 @@ import {
 import {
   Button,
   Card,
+  CHAT_INDENT,
+  ChatDay,
   ChatList,
   ChatMessage,
-  ChatTime,
   chatLooks,
   EmptyState,
   formatClockTime,
-  formatTableDateTime,
+  formatDay,
   Link,
   Skeleton,
   type SpokenLine,
@@ -349,51 +350,47 @@ function useNowFor(outcomes: readonly Outcome[]): number {
   return now;
 }
 
-/** When a message was written: the clock alone today, the date first before that. */
-function Time({ at, now }: { readonly at: string; readonly now: number }) {
+/** When a message was written; the day is a line of its own. */
+function Time({ at }: { readonly at: string }) {
   const { locale } = useI18n();
-  const today = new Date(at).toDateString() === new Date(now).toDateString();
-  return <time dateTime={at}>{formatClockTime(at, locale, !today)}</time>;
+  return <time dateTime={at}>{formatClockTime(at, locale)}</time>;
 }
 
-/** Where a run of one topic's messages begins: when, and the way to it in Slack. */
+/**
+ * Where a run of one topic's messages begins: the way to it in Slack, and to
+ * have it hidden. With nothing to say it is empty, which the list leaves out.
+ */
 function TopicStart({
   topicId,
   other,
   messages,
-  now,
 }: {
   readonly topicId: string;
   /** The messages above are of another topic. */
   readonly other: boolean;
   readonly messages: readonly DmConversationMessage[];
-  readonly now: number;
 }) {
-  const { t, locale } = useI18n();
-  const at = messages[0]?.sent_at;
+  const { t } = useI18n();
   const url = messages.find((message) => message.slack !== null)?.slack?.url;
   return (
-    <li data-slot="dm-topic-start" className="text-center">
-      <Text as="span" variant="meta">
-        {other ? <>{t("dm.topic.other")} · </> : null}
-        {at ? (
-          <time dateTime={at}>{formatTableDateTime(at, locale, { now })}</time>
-        ) : null}
-        {url ? (
-          <>
-            {" · "}
-            <Link
-              href={url}
-              target="_blank"
-              newTabLabel={t("dm.newTab")}
-              underline="always"
-            >
-              {t("dm.slackLink")}
-            </Link>
-          </>
-        ) : null}
-        <TopicHideRequest topicId={topicId} />
-      </Text>
+    <li
+      data-slot="dm-topic-start"
+      className="flex flex-wrap justify-center gap-x-1.5 text-caption text-muted-foreground leading-4 [&>*+*]:before:mr-1.5 [&>*+*]:before:content-['·']"
+    >
+      {other ? <span>{t("dm.topic.other")}</span> : null}
+      {url ? (
+        <span>
+          <Link
+            href={url}
+            target="_blank"
+            newTabLabel={t("dm.newTab")}
+            underline="always"
+          >
+            {t("dm.slackLink")}
+          </Link>
+        </span>
+      ) : null}
+      <TopicHideRequest topicId={topicId} />
     </li>
   );
 }
@@ -408,7 +405,7 @@ function Messages({
   /** Oldest first, each drawn where it began. */
   readonly hiddenTopics: readonly DmHiddenTopic[];
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const me = useMe()?.user?.display_name ?? t("members.you");
   const outcomes = messages.map(outcomeOf);
   const now = useNowFor(outcomes);
@@ -420,7 +417,7 @@ function Messages({
       return [
         ...(messages[index - 1]?.topic_id === message.topic_id
           ? []
-          : [{ id: `t-${key}`, speaker: null, at, saysTime: true }]),
+          : [{ id: `t-${key}`, speaker: null, at }]),
         { id: `m-${key}`, speaker: "self", words: true, own: true, at },
         outcomes[index]?.kind === "reply"
           ? {
@@ -438,22 +435,28 @@ function Messages({
       ];
     }),
   );
-  /** One line of the chat, its time over it where the talk had paused. */
-  const line = (id: string, children: ReactNode) => {
-    const look = looks.get(id);
-    return (
-      <Fragment key={id}>
-        {look?.time ? (
-          <li>
-            <ChatTime>
-              <Time at={look.time} now={now} />
-            </ChatTime>
-          </li>
-        ) : null}
-        <li data-gap={look?.gap}>{children}</li>
-      </Fragment>
-    );
+  const dayOver = (id: string) => {
+    const day = looks.get(id)?.day;
+    return day ? (
+      <li>
+        <ChatDay>
+          <time dateTime={day}>{formatDay(day, locale, now)}</time>
+        </ChatDay>
+      </li>
+    ) : null;
   };
+  /** One line of the chat, the day over it where that turned. */
+  const line = (id: string, children: ReactNode, beside = false) => (
+    <Fragment key={id}>
+      {dayOver(id)}
+      <li
+        data-gap={looks.get(id)?.gap}
+        className={beside ? CHAT_INDENT : undefined}
+      >
+        {children}
+      </li>
+    </Fragment>
+  );
   // Each answer's tables get their own name: one name for all fails landmark-unique.
   let replies = 0;
   /** The hidden topics that began after one message and before another. */
@@ -482,7 +485,7 @@ function Messages({
             <ChatMessage
               side="self"
               author={me}
-              time={<Time at={message.sent_at} now={now} />}
+              time={<Time at={message.sent_at} />}
               footer={<MirrorLine agentId={agent.id} message={message} />}
             >
               {message.body === null ? (
@@ -498,13 +501,14 @@ function Messages({
             (each, at) => at > index && each.topic_id !== message.topic_id,
           );
           items.unshift(
-            <TopicStart
-              key={`t-${key}`}
-              topicId={message.topic_id}
-              other={index > 0}
-              messages={messages.slice(index, end === -1 ? undefined : end)}
-              now={now}
-            />,
+            <Fragment key={`t-${key}`}>
+              {dayOver(`t-${key}`)}
+              <TopicStart
+                topicId={message.topic_id}
+                other={index > 0}
+                messages={messages.slice(index, end === -1 ? undefined : end)}
+              />
+            </Fragment>,
           );
         }
         if (outcome.kind === "reply") {
@@ -518,9 +522,7 @@ function Messages({
                 named={looks.get(`a-${key}`)?.named === true}
                 face={<AgentFace agent={agent} size="lg" />}
                 time={
-                  answer?.ended_at ? (
-                    <Time at={answer.ended_at} now={now} />
-                  ) : undefined
+                  answer?.ended_at ? <Time at={answer.ended_at} /> : undefined
                 }
                 footer={
                   answer?.channels_read ? (
@@ -547,12 +549,17 @@ function Messages({
             line(
               `n-${key}`,
               <OutcomeNote agentId={agent.id} outcome={outcome} now={now} />,
+              true,
             ),
           );
         }
         for (const id of message.session_ids) {
           items.push(
-            line(`s-${id}`, <StartedSession id={id} agentName={agent.name} />),
+            line(
+              `s-${id}`,
+              <StartedSession id={id} agentName={agent.name} />,
+              true,
+            ),
           );
         }
         return [

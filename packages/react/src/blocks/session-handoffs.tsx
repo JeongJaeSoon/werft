@@ -125,7 +125,7 @@ function CutWords({ children }: { readonly children: ReactNode }) {
   );
 }
 
-/** One thing an agent wrote the other: who asked is on the right. */
+/** One thing an agent wrote the other: neither is the reader, so on the left. */
 export function HandoffMessage({
   handoff,
   message,
@@ -162,7 +162,7 @@ export function HandoffMessage({
     );
   return (
     <ChatMessage
-      side={asked ? "self" : "other"}
+      side="other"
       named={named}
       face={
         <AgentFace
@@ -170,7 +170,7 @@ export function HandoffMessage({
             id: asked ? handoff.giver.agent_id : handoff.receiver.agent_id,
             name: asked ? giver : agent,
           }}
-          size={asked ? "default" : "lg"}
+          size="lg"
         />
       }
       author={
@@ -276,7 +276,7 @@ export function HandedOn({
       className="group/handed min-w-0"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary className="flex min-h-8 cursor-pointer list-none items-center gap-2 rounded-control text-control text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 max-md:min-h-11 [&::-webkit-details-marker]:hidden">
+      <summary className="ml-11 flex min-h-8 cursor-pointer list-none items-center gap-2 rounded-control text-control text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 max-md:min-h-11 [&::-webkit-details-marker]:hidden">
         <Icon
           className="size-4 shrink-0"
           strokeWidth={1.5}

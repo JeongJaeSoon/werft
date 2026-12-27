@@ -56,11 +56,12 @@ export {
   type CharacterState,
 } from "./character-drawings.ts";
 export {
+  CHAT_INDENT,
+  ChatDay,
   ChatList,
   ChatMessage,
   type ChatMessageProps,
   type ChatSide,
-  ChatTime,
   ChatToolGroup,
   type ChatToolGroupProps,
   ChatToolItem,

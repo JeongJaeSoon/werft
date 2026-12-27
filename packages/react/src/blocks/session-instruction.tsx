@@ -1,6 +1,6 @@
 import type { TurnSummary } from "@werft-ai/contracts";
 import { Avatar, Badge, ChatMessage, personInitials } from "@werft-ai/ui";
-import { ChevronRight } from "lucide-react";
+import { Bot, ChevronRight, KeyRound, UserRound } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { isByAgent } from "./session-handoff-lines.ts";
@@ -56,6 +56,10 @@ export function isInserted(turn: TurnSummary, opensForRoutine: boolean) {
   );
 }
 
+/** Whether the reader wrote it, with a key of theirs too. */
+export const isOwn = (turn: TurnSummary, reader: string | undefined): boolean =>
+  reader !== undefined && turn.created_by?.user_id === reader;
+
 /** Who speaks in it, so that one's messages in a row read as one run. */
 export function speakerOf(turn: TurnSummary): string {
   const asker = askerOf(turn);
@@ -84,17 +88,47 @@ const samePlace = (one: TurnSummary, other: TurnSummary | undefined) =>
   one.slack_channel?.name === other.slack_channel?.name &&
   one.slack_channel?.is_private === other.slack_channel?.is_private;
 
+/** A person by their photo or letters, any other sender by what it is. */
+function SenderFace({
+  asker,
+  person,
+}: {
+  readonly asker: Asker;
+  readonly person: TurnSummary["created_by"];
+}) {
+  if (person?.display_name) {
+    return (
+      <Avatar
+        size="lg"
+        initials={personInitials(person.display_name)}
+        photo={person.photo_url ?? undefined}
+      />
+    );
+  }
+  const Icon =
+    asker === "api_key" ? KeyRound : asker === "slack_bot" ? Bot : UserRound;
+  return (
+    <span
+      aria-hidden="true"
+      className="grid size-8 place-items-center rounded-full bg-person text-person-foreground"
+    >
+      <Icon className="size-4" strokeWidth={1.5} />
+    </span>
+  );
+}
+
 /**
- * One instruction. Who asked is on the right in a grey bubble, whoever reads
- * it; the left is the agent at work. What a routine or the platform put in,
- * or a proposal a person only started, is a centred line that opens to its
- * words.
+ * One instruction. The reader's own is on the right in a grey bubble; anybody
+ * else's is on the left with their face and name. What a routine or the
+ * platform put in, or a proposal a person only started, is a centred line that
+ * opens to its words.
  */
 export function Instruction({
   turn,
   opening,
   routine,
   continued,
+  own,
   named,
   time,
 }: {
@@ -105,6 +139,8 @@ export function Instruction({
   readonly routine: OpeningRoutine | undefined;
   /** What the platform's own turn went on from, when the host knows. */
   readonly continued?: string | undefined;
+  /** The reader wrote it. */
+  readonly own: boolean;
   readonly named: boolean;
   readonly time: ReactNode;
 }) {
@@ -169,16 +205,9 @@ export function Instruction({
   const elsewhere = !opens && !samePlace(turn, opening);
   return (
     <ChatMessage
-      side={asker === "unrecorded" ? "other" : "self"}
+      side={own ? "self" : "other"}
       named={named}
-      face={
-        person ? (
-          <Avatar
-            initials={personInitials(person.display_name)}
-            photo={person.photo_url ?? undefined}
-          />
-        ) : null
-      }
+      face={<SenderFace asker={asker} person={person} />}
       author={
         asker === "api_key" ? (
           t("session.chat.apiKey")

@@ -4,7 +4,7 @@ import { setupDom } from "../test-support/dom.ts";
 import { chatLooks, type SpokenLine } from "./chat-looks.ts";
 
 const { fireEvent, render, cleanup } = await setupDom();
-const { ChatMessage } = await import("./chat.tsx");
+const { CHAT_INDENT, ChatMessage } = await import("./chat.tsx");
 const { DiffStat } = await import("./compact-list.tsx");
 const { VisibleText } = await import("./visible-text.tsx");
 
@@ -27,9 +27,9 @@ const said = (props: Partial<Parameters<typeof ChatMessage>[0]> = {}) => {
 };
 
 describe("ChatMessage", () => {
-  test("묻는 쪽은 회색 말풍선이고, 답하는 쪽은 바탕이 없다", () => {
+  test("보는 사람의 글은 회색 말풍선이고, 다른 이의 글은 바탕이 없다", () => {
     expect(said({ side: "self" }).bubble).toEqual(
-      expect.arrayContaining(["bg-bubble", "rounded-card", "max-w-[80%]"]),
+      expect.arrayContaining(["bg-bubble", "rounded-card"]),
     );
     const answer = said().bubble;
     expect(answer).toContain("w-full");
@@ -48,6 +48,32 @@ describe("ChatMessage", () => {
     const named = said({ named: true, face: <i data-face="" /> });
     expect(named.header.classList.contains("sr-only")).toBe(false);
     expect(named.message.querySelector("[data-face]")).not.toBeNull();
+    // Its time stands by the name, and nowhere else.
+    expect(named.when).toBeNull();
+    // The reader's own shows neither, whatever is asked.
+    const own = said({ side: "self", named: true, face: <i data-face="" /> });
+    expect(own.header.className).toBe("sr-only");
+    expect(own.message.querySelector("[data-face]")).toBeNull();
+  });
+
+  test("보는 사람의 글은 시각과 온 곳이 말풍선 앞에 늘 보인다", () => {
+    const { bubble, when, message } = said({
+      side: "self",
+      place: "Slack #배포",
+    });
+    expect(bubble).not.toContain("w-full");
+    expect(when.textContent).toBe("Slack #배포13:08");
+    expect(when.className).not.toMatch(/opacity-0|sr-only/);
+    expect(when.nextElementSibling).toBe(
+      message.querySelector("[data-slot=chat-bubble]"),
+    );
+  });
+
+  test("다른 이의 글은 얼굴 자리만큼 들여 시작한다", () => {
+    expect(said().message.classList.contains(CHAT_INDENT)).toBe(true);
+    expect(said({ side: "self" }).message.classList.contains(CHAT_INDENT)).toBe(
+      false,
+    );
   });
 
   test("누르면 시각이 나오고 다시 누르면 들어간다. 안의 단추를 누른 것은 세지 않는다", () => {
@@ -79,12 +105,14 @@ describe("chatLooks", () => {
     at: new Date(Date.UTC(2026, 11, 1, 1, minute)).toISOString(),
     ...more,
   });
+  const NOW = Date.UTC(2026, 11, 1, 2);
   const looks = (...lines: SpokenLine[]) =>
-    [...chatLooks(lines)].map(([id, { gap, named, time }]) =>
-      [id, gap ?? "far", named ? "named" : "", time ? "time" : ""]
+    [...chatLooks(lines, NOW)].map(([id, { gap, named, day }]) =>
+      [id, gap ?? "far", named ? "named" : "", day ? "day" : ""]
         .filter(Boolean)
         .join(" "),
     );
+  const DAY = 24 * 60;
 
   test("얼굴과 이름은 묶음의 첫 글 위에 한 번이고, 앞선 도구 줄에는 없다", () => {
     expect(
@@ -98,7 +126,7 @@ describe("chatLooks", () => {
         line("answer3", "agent", 3),
       ),
     ).toEqual([
-      "ask near time",
+      "ask far",
       "call far",
       "answer run named",
       "call2 run",
@@ -108,7 +136,7 @@ describe("chatLooks", () => {
     ]);
   });
 
-  test("시각은 처음과 10분을 쉰 뒤에만 나온다. 쉰 시간은 앞줄이 끝난 때부터 센다", () => {
+  test("10분을 쉰 뒤에는 이어 말해도 이름이 다시 나온다. 쉰 시간은 앞줄이 끝난 때부터 센다", () => {
     const until = new Date(Date.UTC(2026, 11, 1, 1, 8)).toISOString();
     expect(
       looks(
@@ -116,18 +144,41 @@ describe("chatLooks", () => {
         line("b", "agent", 17),
         line("c", "agent", 27),
       ),
-    ).toEqual(["a near named time", "b run", "c near time"]);
+    ).toEqual(["a far named", "b run", "c far named"]);
   });
 
-  test("기록 한 줄은 묶음을 끊고, 시각을 말하는 줄 아래에는 시각을 다시 적지 않는다", () => {
+  test("기록 한 줄은 묶음을 끊는다", () => {
     expect(
       looks(
-        line("start", null, 0, { saysTime: true }),
         line("ask", "me", 0),
         line("note", null, 1),
         line("again", "me", 2),
       ),
-    ).toEqual(["start far", "ask near named", "note far", "again far named"]);
+    ).toEqual(["ask far named", "note far", "again far named"]);
+  });
+
+  test("날은 바뀌는 곳에만 나온다. 오늘뿐이면 없고, 뒤에 놓인 이른 줄은 날을 되돌리지 않는다", () => {
+    expect(looks(line("a", "me", 0), line("b", "agent", 1))).toEqual([
+      "a far named",
+      "b far named",
+    ]);
+    expect(
+      looks(
+        line("old", "me", -2 * DAY),
+        line("same", "me", 1 - 2 * DAY),
+        line("note", null, -DAY),
+        line("today", "me", 0),
+        line("stray", null, -DAY),
+        line("on", "me", 1),
+      ),
+    ).toEqual([
+      "old far named day",
+      "same run",
+      "note far day",
+      "today far named day",
+      "stray far",
+      "on far named",
+    ]);
   });
 });
 

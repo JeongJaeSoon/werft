@@ -14,22 +14,22 @@ export type ChatSide = "self" | "other";
 
 export interface ChatMessageProps
   extends Omit<ComponentProps<"article">, "children"> {
-  /** `self`: who asked, right in a grey bubble. `other`: who answers, left, words alone. */
+  /** `self`: the reader, right in a grey bubble. `other`: anybody else, left, words alone. */
   readonly side: ChatSide;
   /** Who said it. Always there for a screen reader, seen when `named`. */
   readonly author: ReactNode;
-  /**
-   * Shows who said it: over the first of the answerer's messages in a run,
-   * and over every message of somebody other than the reader.
-   */
+  /** Shows who said it: over the first of somebody's messages in a run. */
   readonly named?: boolean;
-  /** The face or photo before the name. */
+  /** The 32px face or photo left of the words, when `named`. */
   readonly face?: ReactNode;
-  /** When. Seen under the pointer, and after a tap where there is none. */
+  /**
+   * When. Always seen beside the reader's bubble and beside a name; else under
+   * the pointer, and after a tap where there is none.
+   */
   readonly time?: ReactNode;
   /** With the time, such as a link to where it was first said. */
   readonly source?: ReactNode;
-  /** Beside the name and always seen, such as another channel it came from. */
+  /** By the time and always seen, such as another channel it came from. */
   readonly place?: ReactNode;
   /** `error` draws the other side's words as a failure. */
   readonly tone?: "default" | "error";
@@ -41,10 +41,21 @@ export interface ChatMessageProps
 
 const ACTS = "a, button, summary, input, textarea, [role=button]";
 
+/** Under the pointer or the focus, and after a tap where there is no pointer. */
+const SHOWN =
+  "transition-opacity duration-(--werft-motion-normal) motion-reduce:transition-none md:not-group-hover/message:not-group-data-told/message:not-focus-within:opacity-0 max-md:not-group-data-told/message:sr-only";
+
 /**
- * One chat message. Whoever asks is on the right in a grey bubble; whoever
- * answers is on the left, the words alone, as wide as the chat. The name
- * stands once over a run, so the caller says which message is `named`.
+ * The room a 32px face takes left of the words, 12px between. What stands in a
+ * chat as the words do starts where they start.
+ */
+export const CHAT_INDENT = "pl-11";
+
+/**
+ * One chat message. The reader's own is on the right in a grey bubble, its
+ * time left of it by its last line. Anybody else's is on the left, the words
+ * alone and the face beside them; name and time stand once over a run, so the
+ * caller says which message is `named`.
  */
 export function ChatMessage({
   side,
@@ -62,6 +73,7 @@ export function ChatMessage({
   ...props
 }: ChatMessageProps): JSX.Element {
   const self = side === "self";
+  const headed = !self && (named || Boolean(place));
   const [told, setTold] = useState(false);
   const tell = (event: MouseEvent<HTMLElement>) => {
     onClick?.(event);
@@ -81,72 +93,76 @@ export function ChatMessage({
       data-told={told || undefined}
       className={cn(
         "group/message relative flex min-w-0 flex-col",
-        self ? "items-end" : "items-start",
+        self ? "items-end" : ["items-start", CHAT_INDENT],
         className,
       )}
       onClick={tell}
       {...props}
     >
+      {headed && named && face ? (
+        <span className="absolute top-0 left-0 flex">{face}</span>
+      ) : null}
       <header
         className={
-          named || place
-            ? cn(
-                "flex max-w-full items-center gap-2 text-description",
-                self ? "mb-1.5" : "mb-2",
-              )
+          headed
+            ? "flex max-w-full flex-wrap items-baseline gap-x-2 text-caption text-subtle-foreground leading-6"
             : "sr-only"
         }
       >
-        {named ? face : null}
         <span
-          className={cn(
+          className={
             named
-              ? "min-w-0 truncate font-semibold text-foreground"
-              : "sr-only",
-          )}
+              ? "min-w-0 truncate font-semibold text-control text-foreground leading-6"
+              : "sr-only"
+          }
         >
           {author}
         </span>
-        {place ? (
-          <span className="flex-none text-caption text-subtle-foreground">
-            {place}
-          </span>
-        ) : null}
-        {time ? <span className="sr-only">{time}</span> : null}
+        {time ? <span className="flex-none tabular-nums">{time}</span> : null}
+        {headed && place ? <span className="min-w-0">{place}</span> : null}
+        {headed && source ? <span className={SHOWN}>{source}</span> : null}
       </header>
       <div
-        className={cn(
-          "flex w-full min-w-0 items-end gap-2 max-md:flex-col max-md:gap-1",
-          self ? "flex-row-reverse" : "max-md:items-start",
-        )}
+        className={
+          self
+            ? // The time takes its own width and the bubble what is left, up to
+              // four fifths, so neither pushes the other to a line more.
+              "grid w-full min-w-0 grid-cols-[minmax(max-content,1fr)_fit-content(80%)] items-end gap-x-2"
+            : "flex w-full min-w-0 flex-col items-start gap-1"
+        }
       >
+        {self ? (
+          <span
+            data-slot="chat-when"
+            className="grid justify-items-end whitespace-nowrap pb-1 text-caption text-subtle-foreground leading-4 tabular-nums"
+          >
+            {place ? (
+              <span className="max-w-24 truncate md:max-w-48">{place}</span>
+            ) : null}
+            {source ? <span className={SHOWN}>{source}</span> : null}
+            {time ? <span aria-hidden="true">{time}</span> : null}
+          </span>
+        ) : null}
         <div
           data-slot="chat-bubble"
           className={cn(
             "min-w-0 whitespace-pre-wrap text-control leading-(--werft-leading-bubble) wrap-anywhere",
             self
-              ? "w-fit max-w-[80%] rounded-card bg-bubble px-3 py-2 text-bubble-foreground max-md:max-w-[82%]"
+              ? "rounded-card bg-bubble px-3 py-2 text-bubble-foreground"
               : "w-full text-foreground",
             tone === "error" && "text-destructive",
           )}
         >
           {children}
         </div>
-        {time || source ? (
+        {!self && !headed && (time || source) ? (
+          // No room is left beside words as wide as the chat: at the end of
+          // the line above, over the gap.
           <span
             data-slot="chat-when"
             className={cn(
-              "flex flex-none items-center gap-1.5 whitespace-nowrap text-caption text-subtle-foreground tabular-nums transition-opacity duration-(--werft-motion-normal) motion-reduce:transition-none",
-              "md:not-group-hover/message:not-group-data-told/message:not-focus-within:opacity-0",
-              "max-md:not-group-data-told/message:sr-only",
-              self
-                ? "pb-1 max-md:pr-3 max-md:pb-0"
-                : // No room is left beside words as wide as the chat: at the
-                  // end of the line above, over the gap.
-                  cn(
-                    "md:absolute md:right-0 md:bg-background md:pl-2",
-                    named ? "md:top-2" : "md:-top-2",
-                  ),
+              SHOWN,
+              "flex flex-none items-center gap-1.5 whitespace-nowrap text-caption text-subtle-foreground tabular-nums md:absolute md:-top-2 md:right-0 md:bg-background md:pl-2",
             )}
           >
             {source}
@@ -273,16 +289,16 @@ export function ChatToolItem({
   );
 }
 
-/** When what follows was said, in the middle: first, and after a pause. */
-export function ChatTime({
+/** The day what follows was said, in the middle of a rule. */
+export function ChatDay({
   className,
   ...props
 }: ComponentProps<"p">): JSX.Element {
   return (
     <p
-      data-slot="chat-time"
+      data-slot="chat-day"
       className={cn(
-        "m-0 text-center text-caption text-subtle-foreground tabular-nums",
+        "m-0 flex items-center gap-4 text-caption text-subtle-foreground before:flex-1 before:border-t after:flex-1 after:border-t",
         className,
       )}
       {...props}
@@ -292,7 +308,7 @@ export function ChatTime({
 
 /**
  * A chat's lines in order, 24px apart. A line that goes on from the one over
- * it says so with `data-gap="run"`, 8px; one under its time with "near", 12px.
+ * it says so with `data-gap="run"`, 8px.
  */
 export function ChatList({
   className,
@@ -302,7 +318,7 @@ export function ChatList({
     <ol
       data-slot="chat-list"
       className={cn(
-        "m-0 flex min-w-0 list-none flex-col p-0 [&>li:empty]:hidden [&>li]:mt-6 [&>li]:min-w-0 [&>li[data-gap=near]]:mt-3 [&>li[data-gap=run]]:mt-2 [&>li:first-child]:mt-0",
+        "m-0 flex min-w-0 list-none flex-col p-0 [&>li:empty]:hidden [&>li]:mt-6 [&>li]:min-w-0 [&>li[data-gap=run]]:mt-2 [&>li:first-child]:mt-0",
         className,
       )}
       {...props}

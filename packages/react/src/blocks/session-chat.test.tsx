@@ -16,6 +16,7 @@ const { chatItems, destinationOf, SessionChat } = await import(
   "./session-chat.tsx"
 );
 const { WerftProvider } = await import("../provider.tsx");
+const { CHAT_INDENT } = await import("@werft-ai/ui");
 
 const CLIENT = withQueryScope({} as ApiClient, {
   actor: "someone",
@@ -1443,6 +1444,7 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
           <SessionChat
             events={[]}
             state="open"
+            viewerUserId={person.user_id}
             turns={[
               {
                 ...turn("1", "결제 점검해줘", null),
@@ -1460,7 +1462,7 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
     display_name: "김도현",
   };
 
-  test("a person's turn is on the right with their name, with no word of where the session began", () => {
+  test("the reader's turn is on the right with their name, with no word of where the session began", () => {
     for (const [channel, source] of [
       ["slack", "Slack"],
       ["web", "웹 콘솔"],
@@ -1517,8 +1519,8 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
       ),
     ).toEqual([
       {
-        over: "도현|김도현|10:01",
-        when: "Slack에서 보기(새 탭에서 열림)10:01",
+        over: "김도현|10:01|Slack에서 보기(새 탭에서 열림)",
+        when: undefined,
         link,
       },
       {
@@ -1527,11 +1529,11 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
         link,
       },
       {
-        over: "김도현|Slack #orders(새 탭에서 열림)|10:03",
-        when: "10:03",
+        over: "김도현|10:03|Slack #orders(새 탭에서 열림)",
+        when: undefined,
         link,
       },
-      { over: "김도현|웹 콘솔|10:04", when: "10:04", link: null },
+      { over: "김도현|10:04|웹 콘솔", when: undefined, link: null },
     ]);
     unmount();
   });
@@ -1560,6 +1562,7 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
     expect(
       [...container.querySelectorAll("[data-slot=chat-message]")].map(
         (message) => [
+          message.getAttribute("data-side"),
           message.hasAttribute("data-named"),
           message.querySelector("[data-slot=avatar]") !== null,
           // Read out in every one.
@@ -1567,10 +1570,74 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
         ],
       ),
     ).toEqual([
-      [false, false, "박하린10:01"],
-      [true, true, "도현김도현10:02"],
-      [false, false, "김도현10:03"],
+      ["self", false, false, "박하린10:01"],
+      ["other", true, true, "김도현10:02"],
+      ["other", false, false, "김도현10:03"],
     ]);
+    unmount();
+  });
+
+  test("a tool line starts where the words do, and a day is said once where it turns", () => {
+    const { container, unmount } = draw(
+      <QueryClientProvider client={new QueryClient()}>
+        <WerftProvider
+          client={CLIENT}
+          locale="ko"
+          renderLink={({ children }) => <a href="/">{children}</a>}
+        >
+          <SessionChat
+            events={[
+              frame("1", "1", "2", {
+                event: "assistant",
+                data: { type: "assistant", text: "읽어 보겠습니다" },
+              }),
+              frame("2", "1", "3", {
+                event: "tool_use",
+                data: {
+                  type: "assistant",
+                  tool_call: { id: "tu-1", name: "Read", input: {} },
+                },
+              }),
+            ]}
+            state="open"
+            viewerUserId={person.user_id}
+            turns={[
+              { ...turn("1", "첫 글", null), created_by: person },
+              {
+                ...turn("2", "이튿날 글", null),
+                created_by: person,
+                created_at: "2026-11-24T01:02:00.000Z",
+              },
+            ]}
+          />
+        </WerftProvider>
+      </QueryClientProvider>,
+    );
+    const lines = [...container.querySelectorAll<HTMLElement>("li")].filter(
+      (item) => !item.parentElement?.closest("li"),
+    );
+    expect(
+      lines.map((item) => [
+        item.querySelector("[data-slot=chat-day]")
+          ? "day"
+          : (item
+              .querySelector("[data-slot=chat-message]")
+              ?.getAttribute("data-side") ?? "tools"),
+        item.classList.contains(CHAT_INDENT),
+      ]),
+    ).toEqual([
+      ["day", false],
+      ["self", false],
+      ["other", false],
+      ["tools", true],
+      ["day", false],
+      ["self", false],
+    ]);
+    expect(
+      [...container.querySelectorAll("[data-slot=chat-day]")].map((day) =>
+        day.textContent?.trim(),
+      ),
+    ).toEqual(["11월 23일", "11월 24일"]);
     unmount();
   });
 
@@ -1598,6 +1665,7 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
             events={[]}
             state="open"
             routine={routine}
+            viewerUserId={person.user_id}
             watching={watching && { rows: [], reminders: [], ...watching }}
             turns={[
               { ...turn("1", "첫 글", null), created_by: person },
@@ -1624,18 +1692,18 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
     ["en", "API key", "Slack bot", "Bot"],
     ["ja", "API キー", "Slack ボット", "ボット"],
   ] as const)(
-    "a key no person made and a Slack bot are on the right, named in words, in %s",
+    "a key no person made and a Slack bot are on the left, named in words, in %s",
     (locale, key, bot, mark) => {
       const byKey = show({ requester: asked("api_key", {}) }, locale);
-      expect([side(byKey), author(byKey)]).toEqual(["self", key]);
+      expect([side(byKey), author(byKey)]).toEqual(["other", key]);
       // A bot that took a person's name still reads as a bot.
       const named = show(
         { requester: asked("slack_bot", { name: "김도현" }) },
         locale,
       );
-      expect([side(named), author(named)]).toEqual(["self", `김도현 ${mark}`]);
+      expect([side(named), author(named)]).toEqual(["other", `김도현 ${mark}`]);
       const unnamed = show({ requester: asked("slack_bot", {}) }, locale);
-      expect([side(unnamed), author(unnamed)]).toEqual(["self", bot]);
+      expect([side(unnamed), author(unnamed)]).toEqual(["other", bot]);
     },
   );
 
@@ -1830,9 +1898,9 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
         </WerftProvider>
       </QueryClientProvider>,
     );
-    // The line between two that says the time again is not one of them.
+    // The line that says the day is not one of them.
     const lines = [...container.querySelectorAll("ol > li, ul > li")]
-      .filter((item) => !item.querySelector("[data-slot=chat-time]"))
+      .filter((item) => !item.querySelector("[data-slot=chat-day]"))
       .map((item) => item.textContent ?? "");
     const at = (words: string) => lines.findIndex((l) => l.includes(words));
     expect([
@@ -2315,7 +2383,7 @@ describe("SessionChat's reminder lines", () => {
       .getByText("PR #482 아직 리뷰 전이에요")
       .closest("[data-slot='chat-message']");
     expect(answer?.querySelector("header")?.textContent).toBe(
-      "에이에이전트리마인드10:03",
+      "에이전트10:03리마인드",
     );
     expect(answer?.textContent).not.toMatch(/\$|USD|비용/);
     view.unmount();
