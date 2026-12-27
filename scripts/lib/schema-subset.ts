@@ -44,6 +44,10 @@ const UNDERSTOOD = new Set([
   "format",
 ]);
 
+/** Ends a union's own line; the lines of the branch it means follow, indented. */
+export const UNION_REFUSES =
+  "no branch of the receiver's union accepts the sender; the closest one refuses:";
+
 /**
  * Where a value the `sender` schema allows could be refused by the
  * `receiver` schema; empty when every such value is accepted. Conservative:
@@ -122,7 +126,7 @@ function check(
       }
     }
     out.push(
-      `${path}: no branch of the receiver's union accepts the sender; the closest one refuses:`,
+      `${path}: ${UNION_REFUSES}`,
       ...(best ?? []).map((line) => `  ${line}`),
     );
     return;

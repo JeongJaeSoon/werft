@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { readDocsPage } from "./docs-page.ts";
 import pages from "./fixtures/self-hosting-pages.json";
 
 const root = join(
@@ -10,7 +11,7 @@ const root = join(
 );
 
 function blocks(path: string, languages: string) {
-  const text = readFileSync(join(root, `${path}.mdx`), "utf8");
+  const text = readDocsPage(join(root, `${path}.mdx`));
   return [
     ...text.matchAll(
       new RegExp(
