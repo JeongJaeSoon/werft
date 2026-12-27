@@ -8,36 +8,24 @@ import {
 import { roleHolds } from "@werft-ai/platform";
 import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { administers } from "../access-control/index.ts";
-import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   agents,
-  installationConfig,
   memberships,
   slackApps,
   slackInstallations,
 } from "../schema.ts";
+import {
+  askedSlackScopes,
+  lockAskedSlackScopes,
+  saveAskedSlackScopes,
+} from "../sessions/index.ts";
 import { createPostgresSlackAppApprovalStore } from "./slack-app-approvals.ts";
-
-/**
- * Written by the `slack` role, never by an admin: every bot scope a build that
- * ran here asked agent apps for. A scope that is not in it is new with this
- * build.
- */
-const ASKED_SCOPES_KEY = "slack_asked_scopes";
 
 const APPROVE = "binding.manage" as const;
 const APPROVING_ROLES = WORKSPACE_ROLE_VALUES.filter((role) =>
   roleHolds(role, APPROVE),
 );
-
-async function askedBefore(db: Database): Promise<readonly string[]> {
-  const [row] = await db
-    .select({ value: installationConfig.value })
-    .from(installationConfig)
-    .where(eq(installationConfig.key, ASKED_SCOPES_KEY));
-  return (row?.value ?? []) as string[];
-}
 
 /**
  * Runs `tell` with the scopes this build is the first to ask for, in the
@@ -55,24 +43,15 @@ export async function onNewSlackScopes(
   ).botScopes;
   const isNew = (before: readonly string[]) =>
     asked.filter((scope) => !before.includes(scope)).sort();
-  if (isNew(await askedBefore(db)).length === 0) return;
+  if (isNew(await askedSlackScopes(db)).length === 0) return;
   await db.transaction(async (tx) => {
-    // Held until the commit: another role waits here, then finds none new.
-    await tx.execute(
-      sql`SELECT pg_advisory_xact_lock(hashtext(${ASKED_SCOPES_KEY}))`,
-    );
-    const before = await askedBefore(tx);
+    // Another role waits here, then finds none new.
+    await lockAskedSlackScopes(tx);
+    const before = await askedSlackScopes(tx);
     const scopes = isNew(before);
     if (scopes.length === 0) return;
     await tell(tx, scopes);
-    const value = [...before, ...scopes];
-    await tx
-      .insert(installationConfig)
-      .values({ key: ASKED_SCOPES_KEY, value })
-      .onConflictDoUpdate({
-        target: installationConfig.key,
-        set: { value, updatedAt: DB_NOW },
-      });
+    await saveAskedSlackScopes(tx, [...before, ...scopes]);
   });
 }
 
