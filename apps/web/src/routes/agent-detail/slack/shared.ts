@@ -7,6 +7,20 @@ import {
 import { reasonCodeOf, storeOff } from "../../workspace-slack.tsx";
 import type { BindingEdit } from "./save-binding.ts";
 
+/** What a delete of an app came to in Slack, in words. */
+export const appDeletedKey = (
+  cleanup:
+    | components["schemas"]["DeleteSlackAppResponse"]["slack_cleanup"]
+    | undefined,
+): MessageKey =>
+  cleanup?.bot_token_unreadable
+    ? "slack.deletedTokenUnreadable"
+    : cleanup?.retrying
+      ? "slack.deletedStillCleaning"
+      : cleanup?.outcome === "failed"
+        ? "slack.deletedCleanupFailed"
+        : "slack.deleted";
+
 export type Binding =
   components["schemas"]["ListSlackBindingsResponse"]["items"][number];
 export type BindingChange =

@@ -208,7 +208,9 @@ export function createPostgresChannelIntroductionTurns(
           LEFT JOIN surface_bindings b
             ON b.installation_id = ci.installation_id
             AND b.external_surface_id = ci.channel_id AND b.revoked_at IS NULL
-          WHERE ci.state IN ('queued', 'turn_queued', 'posting') ${from}
+          -- One queued for a channel the agent no longer has asks Slack nothing.
+          WHERE (ci.state IN ('turn_queued', 'posting')
+              OR (ci.state = 'queued' AND b.id IS NOT NULL)) ${from}
           ORDER BY ci.installation_id, ci.channel_id
           LIMIT ${limit}`),
       );

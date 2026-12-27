@@ -77,7 +77,13 @@ export type SurfaceAppAgent = {
 
 export type MadeSurfaceApp = {
   app: SurfaceAppRecord;
-  agent: { id: string; name: string; slug: string; installed: boolean } | null;
+  agent: {
+    id: string;
+    name: string;
+    slug: string;
+    installed: boolean;
+    deleted: boolean;
+  } | null;
 };
 
 /**
@@ -337,7 +343,10 @@ export interface SurfaceAppStore extends SurfaceAppCleanupStore {
    * agent name; `installed` is whether the agent's bot identity is active.
    */
   listMade(workspaceId: string): Promise<MadeSurfaceApp[]>;
-  /** Apps Werft closed that wait for an admin to take them out of Slack. */
+  /**
+   * Apps Werft closed that wait for an admin to take them out of Slack, and
+   * those whose delete an earlier release left unfinished (`deleting`).
+   */
   listLeftInSlack(workspaceId: string): Promise<MadeSurfaceApp[]>;
   /** The Slack user whose token made the workspace's newest app. */
   lastTokenUser(workspaceId: string): Promise<string | null>;

@@ -1085,7 +1085,7 @@ export function createPostgresSlackAppStore(
         workspaceId,
         and(
           inArray(slackApps.kind, ["agent", "link"]),
-          inArray(slackApps.state, [...LIVE_STATES]),
+          inArray(slackApps.state, ["creating", "created"]),
         ),
       ),
 
@@ -1093,12 +1093,17 @@ export function createPostgresSlackAppStore(
       madeApps(
         db,
         workspaceId,
-        inArray(
-          slackApps.id,
-          db
-            .select({ id: slackAppCleanups.slackAppId })
-            .from(slackAppCleanups)
-            .where(isNull(slackAppCleanups.nextAt)),
+        or(
+          // Only an earlier release leaves a row here: its delete was cut
+          // short, and no cleanup of it was stored.
+          eq(slackApps.state, "deleting"),
+          inArray(
+            slackApps.id,
+            db
+              .select({ id: slackAppCleanups.slackAppId })
+              .from(slackAppCleanups)
+              .where(isNull(slackAppCleanups.nextAt)),
+          ),
         ),
       ),
 
@@ -1355,6 +1360,7 @@ async function madeApps(
       app: slackApps,
       name: agents.name,
       slug: agents.slug,
+      deletedAt: agents.deletedAt,
       installed: sql<boolean>`exists (${db
         .select({ one: sql`1` })
         .from(agentIdentities)
@@ -1400,6 +1406,7 @@ async function madeApps(
             name: row.name,
             slug: row.slug,
             installed: row.installed,
+            deleted: row.deletedAt !== null,
           },
   }));
 }

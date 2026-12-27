@@ -164,6 +164,56 @@ describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
     expect(within(orphan as HTMLElement).getByText("설치 전")).toBeTruthy();
   });
 
+  test("삭제된 에이전트의 앱은 에이전트로 가는 링크 없이 보이고, 그 줄에서 확인을 거쳐 삭제한다", async () => {
+    const user = await setupUser();
+    const orphan = app("agent", "created", "A07ORPHAN2");
+    let deleted = 0;
+    harness.renderAt(SLACK, {
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${APPS}`]: () =>
+        json(200, {
+          items:
+            deleted > 0
+              ? []
+              : [
+                  {
+                    slack_app: orphan,
+                    agent: { ...agent(false, "번역 도우미"), deleted: true },
+                  },
+                ],
+        }),
+      [`DELETE ${APPS}/${orphan.id}`]: () => {
+        deleted += 1;
+        return json(200, {
+          slack_app: { ...orphan, state: "deleted" },
+          slack_cleanup: {
+            outcome: "done",
+            failed_steps: [],
+            message: null,
+            bot_token_unreadable: false,
+            retrying: false,
+          },
+        });
+      },
+    });
+    const table = await screen.findByRole("table", { name: "앱 목록" });
+    expect(within(table).getByText("에이전트 삭제됨")).toBeTruthy();
+    expect(within(table).queryByText("설치 전")).toBeNull();
+    expect(within(table).queryAllByRole("link")).toEqual([]);
+
+    await user.click(
+      within(table).getByRole("button", { name: "앱 삭제: 번역 도우미 앱" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "번역 도우미 앱을 삭제할까요?",
+    });
+    expect(deleted).toBe(0);
+    await user.click(within(dialog).getByRole("button", { name: "앱 삭제" }));
+    expect(await screen.findByText("Slack 앱을 삭제했습니다.")).toBeTruthy();
+    expect(await screen.findByText(EMPTY)).toBeTruthy();
+    expect(deleted).toBe(1);
+  });
+
   test("만든 앱이 없으면 빈 상태를 보인다", async () => {
     harness.renderAt(SLACK, {
       "GET /v1/auth/me": () => json(200, me()),

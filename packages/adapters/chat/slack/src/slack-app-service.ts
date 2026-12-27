@@ -745,6 +745,7 @@ export function createSlackAppService(deps: {
       caller: Caller,
       workspaceId: string,
       slackAppId: string,
+      cleanup: { asked?: boolean } = {},
     ): Promise<DeleteSlackAppResponse> {
       if (workspaceId !== caller.ownerId) throw NOT_FOUND();
       const { apps } = ready();
@@ -797,7 +798,7 @@ export function createSlackAppService(deps: {
         attempt: finished.attempt,
         botToken: finished.botToken,
       };
-      const slackCleanup = await cleanups().run(tried);
+      const slackCleanup = await cleanups().run(tried, cleanup);
       return {
         // Read again: the bot token goes once Slack no longer takes it.
         slack_app: slackAppView(
@@ -828,6 +829,12 @@ export function createSlackAppService(deps: {
         case "outranked":
           throw OUTRANKED();
         case "settled":
+          // An earlier release's delete, cut short: finished as a new one.
+          if (begun.app.state === "deleting") {
+            return service.deleteApp(caller, workspaceId, slackAppId, {
+              asked: true,
+            });
+          }
           return { slack_app: slackAppView(begun.app), slack_cleanup: null };
       }
       return {
