@@ -94,6 +94,7 @@ describe("the folder a person is asked about", () => {
       id: string,
       command: string,
       cwd?: string,
+      reason = "Looks risky",
     ) =>
       options.hooks?.[event]?.[0]?.hooks[0]?.(
         {
@@ -101,20 +102,37 @@ describe("the folder a person is asked about", () => {
           tool_name: "Bash",
           tool_input: { command },
           tool_use_id: id,
-          reason: "Looks risky",
+          reason,
           ...(cwd === undefined ? {} : { cwd }),
         } as never,
         id,
         { signal },
       );
-    const ask = (id: string, command: string) =>
+    const ask = (id: string, command: string, why: object = {}) =>
       options.canUseTool?.("Bash", { command }, {
         requestId: `request-${id}`,
         signal,
         toolUseID: id,
+        ...why,
       } as never);
-    return { asked, ask, hook };
+    /** The engine is done with these calls, run or refused. */
+    const batch = (...ids: string[]) =>
+      options.hooks?.PostToolBatch?.[0]?.hooks[0]?.(
+        {
+          hook_event_name: "PostToolBatch",
+          tool_calls: ids.map((id) => ({
+            tool_name: "Bash",
+            tool_input: {},
+            tool_use_id: id,
+            tool_response: "",
+          })),
+        } as never,
+        undefined,
+        { signal },
+      );
+    return { asked, ask, batch, hook };
   }
+  const NO_VERDICT = "Classifier unavailable";
   const folders = (asked: PermissionRequest[]) =>
     asked.map(({ toolUseId, folder }) => [toolUseId, folder]);
 
@@ -133,25 +151,39 @@ describe("the folder a person is asked about", () => {
     ]);
   });
 
-  test("is named for a call auto mode refused", async () => {
-    const { asked, hook } = gates();
-    await hook("PermissionDenied", "a", "one", join(workspace, "payments"));
-    await hook("PermissionDenied", "b", "two", base);
+  test("is named for a call auto mode hands to a person, at its denial limit or with no verdict", async () => {
+    const { asked, ask, hook } = gates();
+    const payments = join(workspace, "payments");
+    // Blocked with nobody asked: its folder is on no later card.
+    await hook("PreToolUse", "a", "one", workspace);
+    await hook("PermissionDenied", "a", "one", workspace);
+    expect(asked).toEqual([]);
+    await hook("PreToolUse", "b", "two", payments);
+    await ask("b", "two", { decisionReasonType: "classifier" });
+    await hook("PermissionDenied", "c", "three", payments, NO_VERDICT);
+    await hook("PermissionDenied", "d", "four", base, NO_VERDICT);
     expect(folders(asked)).toEqual([
-      ["a", "payments"],
-      ["b", null],
+      ["b", "payments"],
+      ["c", "payments"],
+      ["d", null],
     ]);
   });
 
   test("is left out when the engine did not say, and forgotten once the call settled", async () => {
-    const { asked, ask, hook } = gates();
+    const { asked, ask, batch, hook } = gates();
     await hook("PreToolUse", "a", "one");
     await ask("a", "one");
-    await hook("PermissionDenied", "b", "two");
-    await hook("PreToolUse", "c", "three", workspace);
-    await hook("PostToolUse", "c", "three", workspace);
-    await ask("c", "three");
-    expect(asked).toHaveLength(3);
+    await hook("PermissionDenied", "b", "two", undefined, NO_VERDICT);
+    // It ran, auto mode blocked it, or a rule refused it, which no hook of
+    // the call's own tells.
+    for (const id of ["c", "d", "e"]) {
+      await hook("PreToolUse", id, id, workspace);
+    }
+    await hook("PostToolUse", "c", "c", workspace);
+    await hook("PermissionDenied", "d", "d", workspace);
+    await batch("e");
+    for (const id of ["c", "d", "e"]) await ask(id, id);
+    expect(asked).toHaveLength(5);
     for (const request of asked) expect(request).not.toHaveProperty("folder");
   });
 });

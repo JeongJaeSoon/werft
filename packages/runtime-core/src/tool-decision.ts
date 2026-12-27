@@ -26,6 +26,8 @@ export type ObservedToolDecision = {
    * (`approvalInputHash`). The host maps the id to the request it registered.
    */
   approval?: { localId: string; inputHash: string };
+  /** Auto mode's check blocked the call, and no person was asked about it. */
+  classifierBlocked?: true;
 };
 
 /**

@@ -239,6 +239,12 @@ export const workerCapabilitiesSchema = z
      * and asks again.
      */
     grant_folder: z.literal(true).optional(),
+    /**
+     * `runtime_config` may carry `classifier_blocked`: the server then takes
+     * the key of that name on the report of a call auto mode blocked with no
+     * person asked. An older server would drop the whole report for it.
+     */
+    classifier_blocked: z.literal(true).optional(),
   })
   .strict();
 

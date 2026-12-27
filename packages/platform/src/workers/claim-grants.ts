@@ -13,8 +13,9 @@ function parksRefused(capabilities: WorkerCapabilities | undefined): boolean {
 /**
  * What the claim's runtime config says of approvals. An older worker refuses
  * each field: without the first a call auto mode refused stays refused,
- * without the second a turn that waits on such a call never parks, and
- * without the third it reports no rules for a call a session allow covered.
+ * without the second a turn that waits on such a call never parks, without
+ * the third it reports no rules for a call a session allow covered, and
+ * without the fourth it does not say which calls auto mode blocked.
  */
 export function approvalConfigOf(
   capabilities: WorkerCapabilities | undefined,
@@ -22,8 +23,12 @@ export function approvalConfigOf(
   classifier_approval?: true;
   classifier_park?: true;
   session_allow_rules?: true;
+  classifier_blocked?: true;
 } {
   return {
+    ...(capabilities?.classifier_blocked === true
+      ? { classifier_blocked: true }
+      : {}),
     ...(capabilities?.session_allow_rules === true
       ? { session_allow_rules: true }
       : {}),
