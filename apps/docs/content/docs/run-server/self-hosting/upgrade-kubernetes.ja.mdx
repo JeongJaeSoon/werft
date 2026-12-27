@@ -227,7 +227,7 @@ scheduler は、worker が終了して 24 時間を過ぎた開いているセ�
 
 ### リモートにある履歴を checkpoint に入れないリリース [#원격에-있는-이력을-checkpoint에-넣지-않는-릴리스]
 
-`v0.6.21` の次の版から、リモートリポジトリから受け取った履歴は checkpoint に入れず、戻すときにリポジトリからもう一度受け取ります。設定するものと DB の migration はありません。履歴の大きいリポジトリを使う場合は、`worker.workspace.quotaMb` にその履歴の分の余裕を持たせます。上げている間と戻したときに変わることは[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#원격에-있는-이력을-checkpoint에-넣지-않는-릴리스)を参照してください。
+`v0.6.21` の次の版から、リモートリポジトリから受け取った履歴は checkpoint に入れず、戻すときにリポジトリからもう一度受け取ります。設定するものはありません。DB の migration が 1 つあり、push の記録（`session_pushes`）に列を加えて index を作ります。履歴の大きいリポジトリを使う場合は、`worker.workspace.quotaMb` にその履歴の分の余裕を持たせます。上げている間と戻したときに変わることは[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#원격에-있는-이력을-checkpoint에-넣지-않는-릴리스)を参照してください。
 
 ### `v0.6.20` より後の版の migration [#v0620-migration]
 

@@ -141,7 +141,7 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="원격에-있는-이력을-checkpoint에-넣지-않는-릴리스" />
 #### Release that leaves history the remote has out of checkpoints
 
-From this release, a checkpoint holds only what the session made. History that came from the remote repository is fetched from the repository again when the session is brought back. Repositories with submodules are saved too ([What is saved](/sessions/lifecycle)). There is nothing to set and no database migration.
+From this release, a checkpoint holds only what the session made. History that came from the remote repository is fetched from the repository again when the session is brought back. Repositories with submodules are saved too ([What is saved](/sessions/lifecycle)). There is nothing to set. One database migration adds columns to the record of pushes (`session_pushes`) and builds an index. It changes no existing row, and you leave it in place when you roll back.
 
 - **While you upgrade**: earlier workers keep making checkpoints that hold all of the history, and new workers make the new kind. Workers of every supported release (`v0.6.20` onwards) restore both.
 - **When you roll back**: you can roll back as far as `v0.6.20`, and checkpoints of the new kind are still restored. Checkpoints made by the release you rolled back to do not hold stashes or what was marked with `git add` (the changes themselves are kept). A session whose repository has submodules is not saved again while you are rolled back. Work done in that time is gone when its worker ends, and the session goes on from its last checkpoint, so push the work of such sessions to the repository.
