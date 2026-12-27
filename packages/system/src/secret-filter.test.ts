@@ -102,7 +102,9 @@ const OURS: Record<string, string> = {
   "url-token": `https://${long}@${host}`,
   "bracketed-value": `Bearer <${long}>`,
   "bearer-value": `Bearer a#${long}`,
-  "header-value": `Authorization: Digest ${long}`,
+  "header-value": `Authorization: ${long.slice(0, 9)} ${long.slice(9)}`,
+  "inline-header": `> sent authorization: ${long} today`,
+  "value-after-words": `password: it is now ${long} for all`,
   "named-value": `password=$'${fakeSecret("strong-password")}'`,
   "quoted-header": `curl -H 'X-Api-Key: ${long.slice(0, 9)} ${long.slice(9)}'`,
   "next-line-value": `password:\n  ${long}\n`,
@@ -188,6 +190,94 @@ describe("a setting in what a tool was given and gave back", () => {
           ({ rule }) => rule === "inline-value",
         );
         expect([text, found]).toEqual([text, []]);
+      }
+    }
+  });
+});
+
+describe("a setting in what a person or an agent writes", () => {
+  const forms: Record<string, (name: string, value: string) => string> = {
+    line: (name, value) => `${name}: ${value}`,
+    "in the middle": (name, value) => `Done. ${name}: ${value} is ready.`,
+    bold: (name, value) => `**${name}:** ${value}`,
+    "a bold name": (name, value) => `**${name}**: ${value}`,
+    "a bold value": (name, value) => `${name}: **${value}**`,
+    code: (name, value) => `${name}: \`${value}\``,
+    "all code": (name, value) => `\`${name}\`: \`${value}\``,
+    quoted: (name, value) => `${name}: "${value}"`,
+    equals: (name, value) => `${name} = ${value}`,
+    "a table": (name, value) => `| ${name}: | ${value} |`,
+    "the next line": (name, value) => `${name}:\n${value}\n\nKeep it.`,
+    "code on the next line": (name, value) => `${name}:\n\`${value}\`\n`,
+    "after an empty line": (name, value) => `${name}:\n\n${value}\n`,
+    "a block of code": (name, value) =>
+      `${name}:\n\`\`\`\n${value}\n\`\`\`\nKeep it.`,
+    "a named block after an empty line": (name, value) =>
+      `${name}:\n\n\`\`\`text\n${value}\n\`\`\`\n`,
+    "a few words on": (name, value) => `${name}: the new one is ${value}`,
+    Korean: (name, value) => `새 ${name}: ${value} 입니다`,
+    Japanese: (name, value) => `新しい${name}: ${value} です`,
+  };
+
+  test.each(Object.entries(forms))(
+    "is hidden, however its name is written: %s",
+    (what, form) => {
+      for (const name of [
+        "API key",
+        "Secret access key",
+        "private-key",
+        "auth token",
+        "Client secret",
+        "api_key",
+        "apiKey",
+        "PASSWORD",
+        "Cookie",
+        "authorization",
+      ]) {
+        for (const value of [
+          fakeBytes(`${what} ${name}`, 16).toString("hex"),
+          fakeBytes(`${what} ${name}`, 30).toString("base64url"),
+        ]) {
+          const text = form(name, value);
+          const start = text.indexOf(value);
+          for (const use of ["answer", "log", "file"] as const) {
+            const found = findSecrets(text, use);
+            const hidden = covers(found, start, start + value.length);
+            expect([name, use, hidden]).toEqual([name, use, true]);
+          }
+        }
+      }
+    },
+  );
+
+  test("all of a header with a scheme or several pairs is hidden", () => {
+    for (const [name, value] of [
+      ["authorization", `Basic ${word("scheme")}`],
+      ["Cookie", `a=${word("one")}; b=${word("two")}`],
+    ] as const) {
+      const text = `we sent ${name}: ${value} to it`;
+      const at = text.indexOf(value);
+      const found = findSecrets(text, "answer");
+      expect([name, covers(found, at, at + value.length)]).toEqual([
+        name,
+        true,
+      ]);
+    }
+  });
+
+  test("is left when words, a date, an address or a path of code follow", () => {
+    for (const value of [
+      "ask the team for one",
+      "stored in the settings of the workspace",
+      "made on 2026-12-27",
+      "https://example.com/docs/keys",
+      "see jq -r .items[0].session_id",
+    ]) {
+      for (const [what, form] of Object.entries(forms)) {
+        // One word below a name is taken unless it is plainly a word.
+        if (/line|block/.test(what)) continue;
+        const text = form("API key", value);
+        expect([text, findSecrets(text, "answer")]).toEqual([text, []]);
       }
     }
   });
@@ -307,6 +397,7 @@ describe("the place of a file", () => {
       "yarn.lock",
       "a/package-lock.json",
       "node_modules/a.js",
+      "node_modules/a.yaml",
       "vendor/b.go",
       ".gitleaks.toml",
       "photo.png",

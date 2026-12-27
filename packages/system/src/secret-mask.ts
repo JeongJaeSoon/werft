@@ -8,11 +8,15 @@
  */
 import { maskTree, REDACTED } from "./redaction.ts";
 import {
+  byStart,
   type Found,
   findSecrets,
+  type Place,
   replaceSecrets,
   SecretFilterError,
+  startingIn,
 } from "./secret-filter.ts";
+import { type KEY_KINDS, PRIVATE_KEY_KINDS } from "./secret-rules.ts";
 import {
   LANGUAGE_READ_MAX,
   type TextLanguage,
@@ -25,32 +29,28 @@ const MARKERS: Record<
   {
     value: string;
     key: (kind: string) => string;
-    privateKey: string;
     withheld: string;
   }
 > = {
   ko: {
     value: "[가린 값]",
     key: (kind) => `[가린 키: ${kind}]`,
-    privateKey: "개인 키",
     withheld: "[비밀 값이 있는지 확인하지 못해 보여 주지 않는 글입니다]",
   },
   en: {
     value: "[Hidden value]",
     key: (kind) => `[Hidden key: ${kind}]`,
-    privateKey: "private key",
     withheld: "[This text is not shown: it could not be checked for secrets]",
   },
   ja: {
     value: "[伏せた値]",
     key: (kind) => `[伏せたキー: ${kind}]`,
-    privateKey: "秘密鍵",
     withheld: "[秘密の値がないか確認できなかったため、表示していない文です]",
   },
 };
 
 const PRIVATE_KEY = Symbol("private key");
-type Kind = string | typeof PRIVATE_KEY;
+type Kind = (typeof KEY_KINDS)[number] | typeof PRIVATE_KEY;
 
 /** Whose key a rule finds, by how the rule's id starts. */
 const RULE_KINDS: readonly (readonly [string, Kind])[] = [
@@ -120,27 +120,27 @@ const VALUE_KINDS: readonly (readonly [string, Kind])[] = [
     .map((prefix) => [prefix, "Werft"] as const),
 ];
 
-const kindOf = (value: string, rules: readonly string[]): Kind | undefined =>
-  RULE_KINDS.find(([start]) =>
-    rules.some((rule) => rule.startsWith(start)),
-  )?.[1] ?? VALUE_KINDS.find(([start]) => value.startsWith(start))?.[1];
+const kindOf = (value: string, rule: string): Kind | undefined =>
+  RULE_KINDS.find(([start]) => rule.startsWith(start))?.[1] ??
+  VALUE_KINDS.find(([start]) => value.startsWith(start))?.[1];
 
 function markerOf(
   text: string,
-  found: readonly Found[],
-  { start, end }: Found,
+  keys: readonly Found[],
+  whole: Place,
   language: TextLanguage,
 ): string {
   const markers = MARKERS[language];
-  // `start` and `end` span every finding that overlaps: any of them may name
-  // the vendor.
-  const inside = found.filter((item) => item.start < end && item.end > start);
-  const kind = inside
-    .filter((item) => item.class === "key")
-    .map((item) => kindOf(text.slice(item.start, item.end), [item.rule]))
-    .find((named) => named !== undefined);
-  if (kind === undefined) return markers.value;
-  return markers.key(kind === PRIVATE_KEY ? markers.privateKey : String(kind));
+  // `whole` spans every finding that overlaps: any of them may name the vendor.
+  for (const { start, end, rule } of startingIn(keys, whole)) {
+    const kind = kindOf(text.slice(start, end), rule);
+    if (kind !== undefined) {
+      return markers.key(
+        kind === PRIVATE_KEY ? PRIVATE_KEY_KINDS[language] : kind,
+      );
+    }
+  }
+  return markers.value;
 }
 
 const ANY_MARKER = new RegExp(
@@ -231,8 +231,9 @@ function maskedFor<T>(
     const found = findSecrets(text, "answer");
     if (found.length === 0) return text;
     const said = languageOf(text);
+    const keys = byStart(found.filter((item) => item.class === "key"));
     return replaceSecrets(text, found, (item) =>
-      markerOf(text, found, item, said),
+      markerOf(text, keys, item, said),
     );
   };
   return maskTree(value, {

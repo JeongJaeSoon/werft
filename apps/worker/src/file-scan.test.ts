@@ -191,7 +191,13 @@ describe("a file the agent picked to send", () => {
 
   test("a key of any service is found under any name, in a zip too", async () => {
     const key = fakeSecret("aws-access-token");
-    for (const name of ["notes.txt", "bun.lock", "logo.svg", "a/vendor/x.js"]) {
+    for (const name of [
+      "notes.txt",
+      "bun.lock",
+      "logo.svg",
+      "a/vendor/x.js",
+      "node_modules/x.yml",
+    ]) {
       expect([name, await scan(bytes(`id ${key}\n`), { name })]).toEqual([
         name,
         "secret",

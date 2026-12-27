@@ -11,6 +11,7 @@
  */
 import {
   findSecrets,
+  inOneLimit,
   replaceSecrets,
   SecretFilterError,
 } from "./secret-filter.ts";
@@ -86,9 +87,11 @@ export function countSecretShapes(value: unknown): number {
     return count;
   }
   if (value === null || typeof value !== "object") return 0;
-  return Object.values(value).reduce<number>(
-    (sum, entry) => sum + countSecretShapes(entry),
-    0,
+  return inOneLimit(() =>
+    Object.values(value).reduce<number>(
+      (sum, entry) => sum + countSecretShapes(entry),
+      0,
+    ),
   );
 }
 
@@ -177,7 +180,7 @@ export function maskTree<T>(value: T, mask: TreeMask): T {
     }
     return masked;
   };
-  return walk(value) as T;
+  return inOneLimit(() => walk(value) as T);
 }
 
 const isMessageBody = (key: string): boolean =>

@@ -15,6 +15,7 @@ import {
 import { WERFT_RULES } from "./secret-rules.ts";
 
 export { type Found, SecretFilterError };
+export type SecretFilterErrorCode = SecretFilterError["code"];
 
 /**
  * What the search is for, and so how sure a finding has to be:
@@ -38,10 +39,25 @@ export type FindSecretsOptions = {
    * some names as a whole, such as those of lock files.
    */
   readonly path?: string;
+  /** In place of `INLINE_LIMIT_MS`, where nothing else waits on the thread. */
   readonly timeLimitMs?: number;
 };
 
-const TIME_LIMIT_MS = 5_000;
+/**
+ * The longest one search, or all that `inOneLimit` holds, keeps the thread it
+ * runs on. An ordinary text of 40 KB takes some 2 ms.
+ */
+export const INLINE_LIMIT_MS = 30;
+/** For a whole file or known values, on a thread that serves no requests. */
+export const FILE_LIMIT_MS = 5_000;
+/**
+ * No text this short takes long whatever it holds. One that does was held up
+ * by the machine, and is waited for.
+ */
+const SHORT_TEXT = 4 * 1024;
+const SHORT_TEXT_LIMIT_MS = 1_000;
+/** What the package takes at most; to hand it more only costs the copy. */
+const MOST_LENGTH = 16 * 1024 * 1024;
 
 const USES: Record<SecretUse, (item: Found) => boolean> = {
   shapes: (item) => item.class === "key",
@@ -64,8 +80,57 @@ const asOfGitleaks = (item: Found): Found =>
     ? { ...item, rule: "generic-api-key", origin: "gitleaks" }
     : item;
 
-let filter: Filter | undefined;
+let held: Filter | undefined;
 let literalFilter: Filter | undefined;
+
+function filterOfWerft(): Filter {
+  if (held === undefined) {
+    held = new Filter(WERFT_RULES);
+    // A rule is prepared when a text first holds one of its words. The list of
+    // them has most, so that no text pays for it out of its own time.
+    held.find(WERFT_RULES);
+  }
+  return held;
+}
+
+let shared: { left: number } | undefined;
+
+/**
+ * Runs `run` with one limit for all the searches it makes that name none of
+ * their own, for a value of many texts. Past it they throw as one search does.
+ */
+export function inOneLimit<T>(run: () => T, limitMs = INLINE_LIMIT_MS): T {
+  if (shared !== undefined) return run();
+  shared = { left: limitMs };
+  try {
+    return run();
+  } finally {
+    shared = undefined;
+  }
+}
+
+function searchInline(text: string, options: FindOptions): Found[] {
+  if (text.length > MOST_LENGTH) {
+    throw new SecretFilterError("INPUT_TOO_LARGE", "the text is too long");
+  }
+  const by = filterOfWerft();
+  const left = shared?.left ?? INLINE_LIMIT_MS;
+  if (left <= 0) {
+    throw new SecretFilterError(
+      "TIME_LIMIT",
+      "the texts before it took it all",
+    );
+  }
+  const started = performance.now();
+  try {
+    return search(by, text, {
+      ...options,
+      timeLimitMs: text.length <= SHORT_TEXT ? SHORT_TEXT_LIMIT_MS : left,
+    });
+  } finally {
+    if (shared !== undefined) shared.left -= performance.now() - started;
+  }
+}
 
 /**
  * The secrets in `text`, by their place. A text that could not be checked
@@ -75,38 +140,67 @@ let literalFilter: Filter | undefined;
 export function findSecrets(
   text: string,
   use: SecretUse,
-  { path, timeLimitMs = TIME_LIMIT_MS }: FindSecretsOptions = {},
+  { path, timeLimitMs }: FindSecretsOptions = {},
 ): Found[] {
   // A rule may go by the path alone, whatever the file holds.
   if (text === "" && path === undefined) return [];
-  filter ??= new Filter(WERFT_RULES);
-  const found = search(filter, text, {
-    timeLimitMs,
-    ...(path === undefined ? {} : { path }),
-  }).map(asOfGitleaks);
-  return found.filter((item) => USES[use](item) && !echoes(item, found));
+  const where = path === undefined ? {} : { path };
+  const found = (
+    timeLimitMs === undefined
+      ? searchInline(text, where)
+      : search(filterOfWerft(), text, { ...where, timeLimitMs })
+  ).map(asOfGitleaks);
+  const tokens = byStart(found.filter(({ rule }) => NARROWER[rule]));
+  return found.filter((item) => USES[use](item) && !echoes(item, tokens));
 }
 
+export const byStart = (found: readonly Found[]): Found[] =>
+  [...found].sort((a, b) => a.start - b.start);
+
+/** Those of `sorted` that start in `[start, end)`, without reading the rest. */
+export function* startingIn(
+  sorted: readonly Found[],
+  { start, end }: Place,
+): Generator<Found> {
+  let low = 0;
+  for (let high = sorted.length; low < high; ) {
+    const middle = (low + high) >> 1;
+    if ((sorted[middle]?.start ?? 0) < start) low = middle + 1;
+    else high = middle;
+  }
+  for (let at = low; at < sorted.length; at++) {
+    const item = sorted[at];
+    if (item === undefined || item.start >= end) return;
+    yield item;
+  }
+}
+
+/** For the tokens of Werft, the rules that may name a place inside theirs. */
+const NARROWER: Readonly<Record<string, readonly string[]>> = {
+  "werft-token": ["werft-token", "vendor-length"],
+  "werft-mcp-grant": ["werft-mcp-grant"],
+  "vendor-length": [],
+};
+
 /**
- * Whether `item` is only the wider place of a token of Werft that `found` also
+ * Whether `item` is only the wider place of a token of Werft that `tokens` also
  * has by itself. The package reads an encoded address a second time, decoded,
  * and then names all of the address; the token reads the same in both. An npm
  * token with `_` and a word behind it reads as one of Werft's to its end.
  */
-function echoes(item: Found, found: readonly Found[]): boolean {
-  const narrower =
-    item.rule === "werft-token"
-      ? ["werft-token", "vendor-length"]
-      : item.rule === "werft-mcp-grant"
-        ? ["werft-mcp-grant"]
-        : [];
-  return found.some(
-    (other) =>
+function echoes(item: Found, tokens: readonly Found[]): boolean {
+  const narrower = NARROWER[item.rule] ?? [];
+  if (narrower.length === 0) return false;
+  for (const other of startingIn(tokens, item)) {
+    if (
       narrower.includes(other.rule) &&
-      other.start >= item.start &&
       other.end <= item.end &&
-      other.end - other.start < item.end - item.start,
-  );
+      other.end - other.start < item.end - item.start
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -121,7 +215,7 @@ export function findLiterals(
   literalFilter ??= new Filter(["title = 'no rules'"]);
   return search(literalFilter, text, {
     literals: [...literals],
-    timeLimitMs: TIME_LIMIT_MS,
+    timeLimitMs: FILE_LIMIT_MS,
   });
 }
 
@@ -152,12 +246,31 @@ export function rulePathOf(path: string): { path?: string } {
   return { path: ending.startsWith(".") ? `f${ending}` : ending };
 }
 
+export type Place = Pick<Found, "start" | "end">;
+
+/**
+ * `text` with each found secret replaced, those that overlap as one place. In
+ * place of the package's own `mask`, which is slower when there are many.
+ */
 export function replaceSecrets(
   text: string,
-  found: Found[],
-  replacement: (item: Found) => string,
+  found: readonly Found[],
+  replacement: (place: Place) => string,
 ): string {
-  if (found.length === 0) return text;
-  filter ??= new Filter(WERFT_RULES);
-  return filter.mask(text, found, replacement);
+  const places: { start: number; end: number }[] = [];
+  for (const { start, end } of byStart(found)) {
+    const last = places.at(-1);
+    if (last !== undefined && start < last.end) {
+      last.end = Math.max(last.end, end);
+    } else {
+      places.push({ start, end });
+    }
+  }
+  let shown = "";
+  let from = 0;
+  for (const place of places) {
+    shown += text.slice(from, place.start) + replacement(place);
+    from = place.end;
+  }
+  return shown + text.slice(from);
 }

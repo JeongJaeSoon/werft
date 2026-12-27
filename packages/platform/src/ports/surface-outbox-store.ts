@@ -269,10 +269,6 @@ export type SurfaceOutboxKindTable = Record<
   }
 >;
 
-/** Whether a row of `kind` says a person's own words, under their name. */
-export const saysPersonsWords = (kind: SurfaceOutboxKind): boolean =>
-  kind === "instruction" || kind === "input_mirror";
-
 export type SurfaceOutboxLook = "answer" | "notice";
 
 /** How a row is shown: its body's mark, else its kind's. */

@@ -21,7 +21,15 @@ const START_IN_ADDRESS = "(?:^|[^0-9A-Za-z]|%(?:25)?[0-9A-Fa-f]{2})";
 // ASCII without spaces, quotes and what stands around a value.
 const WORD_CHARACTER = "[!#-&(-;=?-\\[\\]-_a-~]";
 const SECRET_NAME =
-  "(?:token|secret|password|credential|(?:api|access|private)[_-]?key)";
+  "(?:token|secret|password|credential|(?:api|access|private)[ _-]?key)";
+// What a document puts around a name and its colon, and before a value: a
+// quote, bold, code, the edge of a table's cell, or a marker in brackets.
+const NAMES = `["'\`*_)\\]]{0,4}[ \\t]*[:=]`;
+const OPENS =
+  "(?:\\*\\*)?[ \\t]*(?:\\|[ \\t]*)?(?:\\[[^\\]\\n]{1,40}\\][ \\t]*)?(?:\\*\\*)?\\\\*[\"'`]{0,3}";
+// An end of line, empty lines, and the line that opens a block of code.
+const LINES =
+  "[ \\t]*\\r?\\n(?:[ \\t]*(?:[`~]{3,}[^\\n`]{0,40})?\\r?\\n)*[ \\t]*";
 // Words and what joins them: `the.session-token`, `Set by the server.`
 const WORD = "(?:[A-Z]?[a-z]{1,15}|[A-Z]{1,15})";
 const WORDS = `^${WORD}(?:[^0-9A-Za-z]+${WORD})*[^0-9A-Za-z]*$`;
@@ -35,6 +43,19 @@ const CODE_WORD = `(?:${WORD}|[A-Z]?[a-z]{2,15}(?:[A-Z][a-z]{1,15}){1,6})`;
 const NAME = "[A-Za-z_$][0-9A-Za-z_$]*";
 const PATH = `${NAME}(?:\\??\\.${NAME})*(?:\\((?:${NAME}(?:\\.${NAME})*)?\\))?`;
 const REFERENCE = `(?:\\$\\{(?:${PATH}\\}|await$)|\\{\\{ ?${PATH} ?\\}\\}|\\$${NAME}|<[A-Za-z][A-Za-z _-]{0,30}>)[^0-9A-Za-z]*$`;
+
+const ADDRESS = "^[^0-9A-Za-z]*[a-z][a-z0-9+.-]{0,31}://[^@]*$";
+
+// What stands behind a name in a sentence or in code and is no value: a word,
+// several also with a number at their end (`sha256-hashed`), what code is named
+// and calls (`hashToken(input.token)`), a date, an address.
+const IN_PROSE = [
+  `^[^0-9A-Za-z]*${CODE_WORD}[^0-9A-Za-z]*$`,
+  `^[^0-9A-Za-z]*${CODE_WORD}[0-9]{0,4}(?:[^0-9A-Za-z]+(?:${CODE_WORD}[0-9]{0,4}|[0-9]))+[^0-9A-Za-z]*$`,
+  "^[0-9]+(?:[^0-9A-Za-z]+[0-9]+)+[^0-9A-Za-z]*$",
+  `^${REFERENCE}`,
+  ADDRESS,
+];
 
 // A token is a prefix and 32 random bytes in base64url. A short lowercase word
 // and `_` is one whatever the word, so a version hides what a later one makes.
@@ -168,7 +189,7 @@ const RULES: readonly Rule[] = [
     // starts with `=`, or in the shell's `$'…'`.
     regex: `(?im)(?:^[ \\t]*[\\w.-]*${SECRET_NAME}"?[ \\t]*:[ \\t]*(${WORD_CHARACTER}{8,}?),?[ \\t]*\\r?$|^[ \\t]*[\\w.-]*${SECRET_NAME}"?[ \\t]*:[ \\t]*\\[[^\\]\\n]{1,40}\\][ \\t]+(\\S{6,})[ \\t]*\\r?$|${SECRET_NAME}=(=[0-9a-z_=+/-]{16,})|${SECRET_NAME}=\\$'([^'\\n]{4,})')`,
     // A word, a reference to a value kept elsewhere, an address.
-    except: [WORDS, `^${REFERENCE}`, "^[a-z][a-z0-9+.-]{0,31}://[^@]*$"],
+    except: [WORDS, `^${REFERENCE}`, ADDRESS],
   },
   {
     id: "inline-value",
@@ -177,16 +198,35 @@ const RULES: readonly Rule[] = [
     keywords: ["token", "secret", "password", "credential", "key"],
     // The output of grep or a diff, a comment, a sentence, an object, or a line
     // written in a command (`printf "a: b\npassword: value\n"`).
-    regex: `(?i)${SECRET_NAME}(?:\\*\\*)?[ \\t]*:(?:\\*\\*)?[ \\t]*\\\\*["']?(${WORD_CHARACTER}{6,})`,
-    // A word, several also with a number at their end (`sha256-hashed`), what
-    // code is named and calls (`hashToken(input.token)`), and a date.
-    except: [
-      `^[^0-9A-Za-z]*${CODE_WORD}[^0-9A-Za-z]*$`,
-      `^[^0-9A-Za-z]*${CODE_WORD}[0-9]{0,4}(?:[^0-9A-Za-z]+${CODE_WORD}[0-9]{0,4})+[^0-9A-Za-z]*$`,
-      "^[0-9]+(?:[^0-9A-Za-z]+[0-9]+)+[^0-9A-Za-z]*$",
-      `^${REFERENCE}`,
-      "^[a-z][a-z0-9+.-]{0,31}://[^@]*$",
+    regex: `(?i)${SECRET_NAME}${NAMES}${OPENS}(${WORD_CHARACTER}{6,})`,
+    except: IN_PROSE,
+  },
+  {
+    id: "inline-header",
+    description: "Value of Authorization or Cookie, anywhere on a line",
+    class: "assigned",
+    keywords: ["authorization", "cookie"],
+    // With the scheme, and with all the pairs of a cookie or a digest.
+    regex: `(?i)(?:authorization|cookie)${NAMES}${OPENS}((?:(?:basic|digest|token|negotiate|apikey)[ \\t]+)?(?:[\\w-]+="[^"\\n]*",?[ \\t]*)*(?:[\\w.-]+=[^\\s;"'\`]*;[ \\t]*)*${WORD_CHARACTER}{6,}(?:[ \\t]+[\\w.-]+=[^\\s;"'\`]+;?)*)`,
+    // What follows Bearer has rules of its own, which leave the word.
+    except: ["^(?i:bearer)$", ...IN_PROSE],
+  },
+  {
+    id: "value-after-words",
+    description: "Long random characters a few words behind a secret name",
+    class: "assigned",
+    keywords: [
+      "authorization",
+      "cookie",
+      "token",
+      "secret",
+      "password",
+      "credential",
+      "key",
     ],
+    regex: `(?i)(?:authorization|cookie|${SECRET_NAME})${NAMES}(?:[ \\t]*[^\\s0-9=]{1,20}[ \\t]+){1,6}${OPENS}(${WORD_CHARACTER}{10,})`,
+    entropy: 2.5,
+    except: IN_PROSE,
   },
   {
     id: "quoted-header",
@@ -207,10 +247,18 @@ const RULES: readonly Rule[] = [
   },
   {
     id: "next-line-value",
-    description: "One word on the line below a secret name",
+    description: "One word below a secret name",
     class: "assigned",
-    keywords: ["token", "secret", "password", "credential", "key"],
-    regex: `(?i)${SECRET_NAME}"?[ \\t]*(?::[ \\t]*[|>][+-]?[ \\t]*\\r?\\n((?:[ \\t]+[^\\s]+[ \\t]*(?:\\r?\\n|\\z))+)|[:=][ \\t]*\\r?\\n[ \\t]*(\\S{6,})[ \\t]*(?:\\r?\\n|\\z))`,
+    keywords: [
+      "authorization",
+      "cookie",
+      "token",
+      "secret",
+      "password",
+      "credential",
+      "key",
+    ],
+    regex: `(?i)(?:${SECRET_NAME}"?[ \\t]*:[ \\t]*[|>][+-]?[ \\t]*\\r?\\n((?:[ \\t]+[^\\s]+[ \\t]*(?:\\r?\\n|\\z))+)|(?:authorization|cookie|${SECRET_NAME})${NAMES}(?:\\*\\*)?${LINES}(?:[>*+-][ \\t]+)?${OPENS}([^\\s"'\`]{6,})["'\`*]{0,5}[ \\t]*(?:\\r?\\n|\\z))`,
     // Words, or a setting of its own.
     except: [
       `^[^0-9A-Za-z]*${WORDS.slice(1)}`,
@@ -260,10 +308,56 @@ const RULES: readonly Rule[] = [
   },
 ];
 
+/** Whose key a marker of `secret-mask.ts` can say was there. */
+export const KEY_KINDS = [
+  "1Password",
+  "Alibaba Cloud",
+  "Anthropic",
+  "Atlassian",
+  "AWS",
+  "Azure",
+  "Cloudflare",
+  "Databricks",
+  "DigitalOcean",
+  "Discord",
+  "Dropbox",
+  "Facebook",
+  "GitHub",
+  "GitLab",
+  "Google",
+  "Grafana",
+  "HashiCorp",
+  "HashiCorp Vault",
+  "Heroku",
+  "Hugging Face",
+  "JWT",
+  "Linear",
+  "Microsoft Teams",
+  "Notion",
+  "npm",
+  "OpenAI",
+  "PyPI",
+  "SendGrid",
+  "Sentry",
+  "Shopify",
+  "Slack",
+  "Stripe",
+  "Telegram",
+  "Twilio",
+  "Werft",
+] as const;
+
+/** The same for a private key, in each language of the console. */
+export const PRIVATE_KEY_KINDS = {
+  ko: "개인 키",
+  en: "private key",
+  ja: "秘密鍵",
+} as const;
+
 // A marker and nothing else: whole, or its first word where a rule reads up to
 // a space. A word may stand before it (`Bearer`).
-const HIDDEN =
-  "^(?:[A-Za-z]+ )?\\[(?:REDACTED|가린(?: 값| 키: [^\\]]*)?|Hidden(?: value| key: [^\\]]*)?|伏せた(?:値|キー:(?: [^\\]]*)?))\\]?[^0-9A-Za-z]*$";
+const KIND = `(?:${[...KEY_KINDS, ...Object.values(PRIVATE_KEY_KINDS)].join("|")})`;
+const HIDDEN = `^(?:[A-Za-z]+ )?\\[(?:REDACTED|가린(?: 값| 키: ${KIND})?|Hidden(?: value| key: ${KIND})?|伏せた(?:値|キー:(?: ${KIND})?))\\]?[^0-9A-Za-z]*$`;
 
 /** The package's own rules that take whatever stands behind a name. */
 const READS_A_NAME = [

@@ -5,7 +5,11 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { RequestDeadline, runWithDeadline } from "@werft-ai/db/pool";
 import type { PushScanResult, ScheduledCheck } from "@werft-ai/platform";
-import { fakeSecret, whileChecksFail } from "@werft-ai/testkit/secret-shapes";
+import {
+  fakeSecret,
+  slowToSearch,
+  whileChecksFail,
+} from "@werft-ai/testkit/secret-shapes";
 import {
   INLINE_SCAN_BYTES,
   pushSecretScanner,
@@ -44,6 +48,22 @@ const threadOf = (body: string) => {
   return scanThread(pathToFileURL(entry));
 };
 const clean = { kind: "scanned", findings: [] } as const;
+/** `run`, and the longest this process's event loop stood still meanwhile. */
+async function longestHold<T>(run: () => Promise<T>) {
+  let longest = 0;
+  let last = performance.now();
+  const tick = () => {
+    longest = Math.max(longest, performance.now() - last);
+    last = performance.now();
+  };
+  const ticking = setInterval(tick, 5);
+  const started = performance.now();
+  const result = await run();
+  const took = performance.now() - started;
+  clearInterval(ticking);
+  tick();
+  return { result, longest, took };
+}
 /** Larger than what is scanned beside requests. */
 const large = "lorem ipsum dolor\n".repeat(INLINE_SCAN_BYTES / 16);
 
@@ -106,7 +126,9 @@ test("nothing in the files lets a value by: a comment, a settings file, a name t
     text("package-lock.json", line),
     text("image.svg", line),
     text("node_modules/x/gitleaks.toml", line),
+    text("node_modules/x/main.tf", line),
     text("run.sh", line),
+    text("vendor/github.com/x.yaml", line),
   ];
   const result = await skillSecretScanner().scan(files);
   expect(result).toEqual({
@@ -116,8 +138,10 @@ test("nothing in the files lets a value by: a comment, a settings file, a name t
       "go.sum",
       "image.svg",
       "node_modules/x/gitleaks.toml",
+      "node_modules/x/main.tf",
       "package-lock.json",
       "run.sh",
+      "vendor/github.com/x.yaml",
     ].map((path) => ({ rule: "github-pat", path, line: 1 })),
   });
 });
@@ -161,9 +185,15 @@ describe("a scan that did not end is a failure, never `scanned`", () => {
       detail: "TIME_LIMIT",
     } as const;
     const files = [text("a", secret)];
-    const skill = whileChecksFail(() => skillSecretScanner().scan(files));
+    // In place of the thread, whose own search would not fail.
+    const thread = { run: scanFiles };
+    const skill = whileChecksFail(() =>
+      skillSecretScanner({ thread }).scan(files),
+    );
     expect(await skill).toEqual(failed);
-    const written = whileChecksFail(() => textSecretScanner().scan(files));
+    const written = whileChecksFail(() =>
+      textSecretScanner({ thread }).scan(files),
+    );
     expect(await written).toEqual(failed);
   });
 
@@ -171,9 +201,26 @@ describe("a scan that did not end is a failure, never `scanned`", () => {
     const slow = { kind: "failed", reason: "timeout" };
     expect(await scanFiles([text("a", large)], 0)).toMatchObject(slow);
     const scanner = textSecretScanner({ timeoutMs: 0 });
-    expect(await scanner.scan([text("a", secret)])).toMatchObject(slow);
     expect(await scanner.scan([text("a", large + secret)])).toMatchObject(slow);
   });
+
+  test("a small text that is slow to read is read to its end on the thread, and holds no request up", async () => {
+    const ran: number[] = [];
+    const real = scanThread();
+    const thread: ScanThread = {
+      run(files, limit) {
+        ran.push(files.length);
+        return real.run(files, limit);
+      },
+    };
+    const scanner = textSecretScanner({ thread, timeoutMs: 30_000 });
+    const { result, longest } = await longestHold(() =>
+      scanner.scan([text("a", slowToSearch(200_000))]),
+    );
+    expect(result.kind).toBe("scanned");
+    expect(ran).toEqual([1]);
+    expect(longest).toBeLessThan(500);
+  }, 40_000);
 
   test("a thread that hangs is dropped at the limit, and the next scan runs", async () => {
     // Hangs on its first scan alone: the one started after it is another.
@@ -227,18 +274,10 @@ test("the thread gets none of this process's environment", async () => {
 test("this process's event loop keeps turning while a large input is read", async () => {
   // Some two seconds of reading.
   const bytes = new TextEncoder().encode(large.repeat(64));
-  let longest = 0;
-  let last = performance.now();
-  const ticking = setInterval(() => {
-    longest = Math.max(longest, performance.now() - last);
-    last = performance.now();
-  }, 5);
-  const started = performance.now();
-  const result = await pushSecretScanner().scan([
-    { path: "a", from: onDisk(bytes) },
-  ]);
-  const took = performance.now() - started;
-  clearInterval(ticking);
+  const from = onDisk(bytes);
+  const { result, longest, took } = await longestHold(() =>
+    pushSecretScanner().scan([{ path: "a", from }]),
+  );
   expect(result).toEqual(clean);
   expect(longest).toBeLessThan(took / 4);
 }, 60_000);

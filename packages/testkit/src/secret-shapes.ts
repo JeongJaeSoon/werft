@@ -20,6 +20,12 @@ export const fakeSecret = (name: string, another = 0): string =>
 export const fakeOfEveryRule = (another = 0): Fake[] =>
   rules.map((name) => fake(name, (seed() + another) % 2 ** 32));
 
+/** A text of `length` characters that runs into the limit of a direct search. */
+export function slowToSearch(length: number): string {
+  const { text } = fake("generic-api-key", seed());
+  return text.repeat(Math.ceil(length / text.length)).slice(0, length);
+}
+
 /**
  * `text` with `value` told and not shown. A failed comparison prints what it
  * was given, so a text that should have lost a secret goes through this first.

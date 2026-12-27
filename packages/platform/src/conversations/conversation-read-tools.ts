@@ -23,6 +23,7 @@ import type {
   ConversationRepositoryRead,
   ConversationRepositoryReadRefusal,
 } from "@werft-ai/contracts/repository-reads";
+import { breathe } from "@werft-ai/system";
 import { repositoryIdOf } from "../catalog/index.ts";
 import type { GitHubConversationReadGate } from "../github/ports/github-gate.ts";
 import type { ConversationRuntimeTokenCaller } from "../ports/conversation-turn-queue.ts";
@@ -606,17 +607,21 @@ export function createConversationReadTools(deps: {
             sessionId,
             turnIds: turnIds.filter((id) => !deleted.includes(id)),
           });
-    const steps = items.flatMap((item) => {
+    const steps: Record<string, unknown>[] = [];
+    for (const item of items) {
+      await breathe();
       // Said on to a channel, whose readers may not all see the budget.
       const step = stepOf(withoutBudgetAmounts(item));
-      if (step === null) return [];
+      if (step === null) continue;
       const words = step.text ?? step.message;
       const told =
         typeof words !== "string" ||
         (!deleted.includes(item.data.turn_id ?? "") &&
           (posted === null || posted.some((reply) => reply.includes(words))));
-      return [told ? step : { at: step.at, kind: step.kind, withheld: true }];
-    });
+      steps.push(
+        told ? step : { at: step.at, kind: step.kind, withheld: true },
+      );
+    }
     const text = fittedReadResult(
       {
         read: "task_progress",

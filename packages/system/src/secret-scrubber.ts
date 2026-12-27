@@ -1,5 +1,6 @@
 import { REDACTED } from "./redaction.ts";
 import {
+  FILE_LIMIT_MS,
   type Found,
   findLiterals,
   findSecrets,
@@ -79,7 +80,10 @@ export class SecretScrubber {
   refuses(text: string, path = ""): boolean {
     return (
       this.find(text).length > 0 ||
-      findSecrets(text, "file", rulePathOf(path)).length > 0
+      findSecrets(text, "file", {
+        ...rulePathOf(path),
+        timeLimitMs: FILE_LIMIT_MS,
+      }).length > 0
     );
   }
 

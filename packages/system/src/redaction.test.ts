@@ -3,6 +3,8 @@ import { randomBytes } from "node:crypto";
 import {
   fakeSecret,
   fakeSecrets,
+  fakeWerftToken,
+  slowToSearch,
   unsaid,
 } from "@werft-ai/testkit/secret-shapes";
 
@@ -14,7 +16,8 @@ import {
   sanitizeFields,
   sanitizeText,
 } from "./redaction.ts";
-import { SecretFilterError } from "./secret-filter.ts";
+import { INLINE_LIMIT_MS, SecretFilterError } from "./secret-filter.ts";
+import { maskForReader, maskOrWithhold } from "./secret-mask.ts";
 import { SecretScrubber } from "./secret-scrubber.ts";
 import { WIRE_VALUES, type WireValueShape } from "./wire-values.ts";
 
@@ -23,6 +26,9 @@ const secretShapes = () =>
 
 const travelsInAddresses = (shape: string) =>
   shape.startsWith("platform_token") || shape === "mcp_grant";
+
+/** Random characters that by chance start as a token does, which is hidden. */
+const HOLDS_ANOTHER = /[-_][a-z]{2,4}_[0-9A-Za-z_-]{40}/;
 
 const FIXED_LENGTH = [
   "aws_access_key",
@@ -87,6 +93,7 @@ describe("masking", () => {
     // Not GitHub's and Slack's: their prefixes are found inside a word too.
     for (const fake of secretShapes()) {
       if (/^(?:github|slack)/.test(fake.shape)) continue;
+      if (HOLDS_ANOTHER.test(fake.value)) continue;
       for (const lead of ["ab", "9", "Q"]) {
         if (sanitizeText(`${lead}${fake.value}`) !== `${lead}${fake.value}`) {
           masked.push(`${fake.shape} after ${lead}`);
@@ -161,6 +168,7 @@ describe("masking", () => {
     for (const { shape, value } of fakeSecrets()) {
       if (!travelsInAddresses(shape)) continue;
       for (const lead of ["%3", "%3Dab9", "%zz", "3D"]) {
+        if (HOLDS_ANOTHER.test(value)) continue;
         const said = `${lead}${value}`;
         if (sanitizeText(said) !== said) masked.push(`${shape} after ${lead}`);
       }
@@ -357,8 +365,22 @@ describe("masking", () => {
     expect(words.map((word) => sanitizeText(word))).toEqual(words);
   });
 
-  test("reads a long input once, whatever it is made of", () => {
+  test("holds its thread for a moment only, whatever a long input is made of", () => {
+    const ways: Record<string, (text: string) => unknown> = {
+      sanitizeText,
+      maskSecretShapes,
+      countSecretShapes,
+      maskForReader,
+      maskOrWithhold,
+      sanitizeFields: (text) => sanitizeFields({ a: text, b: [text, text] }),
+      "many short ones": (text) =>
+        maskOrWithhold(Array(1_000).fill(text.slice(0, 4_000))),
+    };
+    // The rules are loaded once, before.
+    sanitizeText("a");
     const long = [
+      slowToSearch(200_000),
+      `${fakeWerftToken("wct_")} `.repeat(5_000),
       `https://${":".repeat(400_000)}`,
       "ab_a-".repeat(100_000),
       `Bearer ${" ".repeat(400_000)}`,
@@ -368,12 +390,22 @@ describe("masking", () => {
       "password=x:".repeat(50_000),
       `"password":"${"\\a".repeat(200_000)}`,
     ];
-    const started = performance.now();
-    for (const text of long) {
-      sanitizeText(text);
-      maskSecretShapes(text);
+    for (const [at, text] of long.entries()) {
+      for (const [way, run] of Object.entries(ways)) {
+        const started = performance.now();
+        try {
+          run(text);
+        } catch (error) {
+          expect(error).toMatchObject({ code: "TIME_LIMIT" });
+        }
+        const ms = performance.now() - started;
+        // Ten times the limit, for a machine that is busy.
+        expect([at, way, ms > INLINE_LIMIT_MS * 10 ? ms : "short"]).toEqual([
+          at,
+          way,
+          "short",
+        ]);
+      }
     }
-    // A pattern that backtracks over these takes minutes.
-    expect(performance.now() - started).toBeLessThan(2_000);
-  });
+  }, 20_000);
 });

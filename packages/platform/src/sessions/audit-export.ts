@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { REDACTED, redactValue } from "@werft-ai/system";
+import { breathe, REDACTED, redactValue } from "@werft-ai/system";
 
 /**
  * Audit rows copied to the checkpoint bucket, one gzip JSON Lines object per
@@ -305,7 +305,11 @@ export function createAuditExporter<Table extends string>(deps: {
     });
     const first = bundle?.rows[0];
     if (bundle === null || first === undefined) return null;
-    const lines = bundle.rows.map(({ line }) => redactAuditLine(line));
+    const lines: string[] = [];
+    for (const { line } of bundle.rows) {
+      lines.push(redactAuditLine(line));
+      await breathe();
+    }
     const body = encodeAuditBundle(lines);
     // Of the bytes sent, so of the redacted lines.
     const digest = sha256(body);

@@ -9,6 +9,7 @@ import type {
   PushScanResult,
 } from "@werft-ai/platform";
 import {
+  byStart,
   type Found,
   findSecrets,
   rulePathOf,
@@ -100,14 +101,20 @@ function findingsIn(
 ): { rule: string; line: number; lastLine: number }[] {
   const found = findSecrets(text, "code", { ...rulePathOf(path), timeLimitMs });
   const kept: Found[] = [];
-  for (const item of found.sort((a, b) => rankOf(a) - rankOf(b))) {
-    const named = kept.some(
-      (other) =>
-        rankOf(other) < rankOf(item) &&
-        other.start < item.end &&
-        other.end > item.start,
-    );
-    if (!named) kept.push(item);
+  for (const rank of [0, 1, 2, 3]) {
+    const better = byStart(kept);
+    let next = 0;
+    // How far the better ones reach that start before the end of `item`. The
+    // items go by their ends, so none is passed that starts behind a later one.
+    let reach = 0;
+    for (const item of found
+      .filter((one) => rankOf(one) === rank)
+      .sort((a, b) => a.end - b.end)) {
+      for (; (better[next]?.start ?? Infinity) < item.end; next++) {
+        reach = Math.max(reach, better[next]?.end ?? 0);
+      }
+      if (reach <= item.start) kept.push(item);
+    }
   }
   return kept.map(({ rule, line, start, end }) => ({
     rule,

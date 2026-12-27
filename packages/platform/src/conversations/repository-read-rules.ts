@@ -4,7 +4,11 @@ import {
   type SlackChannelSharing,
 } from "@werft-ai/contracts";
 import type { ConversationRepositoryReadRefusal } from "@werft-ai/contracts/repository-reads";
-import { PRIVATE_KEY_BEGIN, PRIVATE_KEY_END } from "@werft-ai/system";
+import {
+  inOneLimit,
+  PRIVATE_KEY_BEGIN,
+  PRIVATE_KEY_END,
+} from "@werft-ai/system";
 import { MASKED, maskSecrets } from "../text-checks.ts";
 import { READ_TOOL_DATA_NOTE } from "./conversation-read-tools.ts";
 
@@ -426,9 +430,11 @@ export class LogTail {
 
   /** One page from the end of what was held, as repositoryLogPage gives it. */
   page(head: Record<string, unknown>): string {
-    const lines = this.held
-      .slice(this.start)
-      .map(({ line, masked }) => (masked ? MASKED : maskSecrets(line)));
+    const lines = inOneLimit(() =>
+      this.held
+        .slice(this.start)
+        .map(({ line, masked }) => (masked ? MASKED : maskSecrets(line))),
+    );
     return repositoryLogPage({
       lines,
       lastLine: this.last,

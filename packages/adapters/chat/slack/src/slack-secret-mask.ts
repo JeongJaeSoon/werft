@@ -1,9 +1,5 @@
-import {
-  type SurfaceOutboxBody,
-  type SurfaceOutboxClaim,
-  saysPersonsWords,
-} from "@werft-ai/platform";
-import { maskForReader, type TextLanguage } from "@werft-ai/system";
+import type { SurfaceOutboxBody, SurfaceOutboxClaim } from "@werft-ai/platform";
+import { inOneLimit, maskForReader, type TextLanguage } from "@werft-ai/system";
 
 /** What Slack opens or sends back in a block, never read as text. */
 const NOT_WORDS: ReadonlySet<string> = new Set([
@@ -46,9 +42,11 @@ function maskedBlocks(value: unknown, language?: TextLanguage | null): unknown {
  */
 export function slackMaskedCall(body: object): Record<string, unknown> {
   const masked: Record<string, unknown> = { ...body };
-  for (const part of READ_PARTS) {
-    if (part in masked) masked[part] = maskedBlocks(masked[part]);
-  }
+  inOneLimit(() => {
+    for (const part of READ_PARTS) {
+      if (part in masked) masked[part] = maskedBlocks(masked[part]);
+    }
+  });
   return masked;
 }
 
@@ -59,21 +57,21 @@ export function slackMaskedCall(body: object): Record<string, unknown> {
 export function slackMaskedBody(body: SurfaceOutboxBody): SurfaceOutboxBody {
   // The link is Werft's own, and its blocks hold what their buttons send back.
   const { link_url, blocks, ...words } = body;
-  return {
+  return inOneLimit(() => ({
     ...maskForReader(words, body.locale),
     ...(link_url === undefined ? {} : { link_url }),
     ...(blocks === undefined
       ? {}
       : { blocks: maskedBlocks(blocks, body.locale) as unknown[] }),
-  };
+  }));
 }
 
-/** The same for a row, but for one whose words are a person's own. */
+/** The same for a row, but for the kinds whose words are a person's own. */
 export const slackMaskedRow = <
   Row extends Pick<SurfaceOutboxClaim, "kind" | "body">,
 >(
   row: Row,
 ): Row =>
-  saysPersonsWords(row.kind)
+  row.kind === "instruction" || row.kind === "input_mirror"
     ? row
     : { ...row, body: slackMaskedBody(row.body) };
