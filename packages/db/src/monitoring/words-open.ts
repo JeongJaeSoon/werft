@@ -35,7 +35,7 @@ const sessionOpen: SQL = sql`(${shareScope} = 'workspace'
   AND (${inPublicChannel} OR (${sessions}.parent_conversation_id IS NULL
     AND (${openToWorkspace()} OR ${openedToLiveTeam})))
   AND ${codeChannelOpenTo(sql`${sessions}.id`, [])}
-  AND NOT ${sessionCleanedUp(sql`${sessions}.id`)})`;
+  AND NOT ${sessionCleanedUp(sql`sessions.id`)})`;
 
 /**
  * The ids of those of `places` whose words may be handed to a tool outside
