@@ -209,6 +209,121 @@ const until = async (done: () => boolean) => {
 const request = (url: string, token = TOKEN) =>
   `GET ${url} HTTP/1.1\r\nhost: ${new URL(url).host}\r\nconnection: keep-alive\r\nproxy-authorization: ${basic(token)}\r\n\r\n`;
 
+describe("a failure in one connection of the forward proxy", () => {
+  const words = () => new TypeError("could not send held-words");
+
+  /** A proxy whose upstream connections are counted as they close. */
+  async function failingProxy(
+    more: Partial<EgressProxyOptions>,
+    heard: (message: string) => void = () => {},
+  ) {
+    const lines: Array<[string, Record<string, unknown> | undefined]> = [];
+    const log = (message: string, fields?: Record<string, unknown>) => {
+      heard(message);
+      lines.push([message, fields]);
+    };
+    const upstreams = { closed: 0 };
+    const server = await startWith({
+      logger: { debug: log, error: log, info: log, warn: log },
+      connect: ({ socket }) =>
+        Bun.connect({
+          hostname: "127.0.0.1",
+          port: upstream.port,
+          socket: {
+            ...socket,
+            close(...given) {
+              upstreams.closed += 1;
+              return socket.close?.(...given);
+            },
+          },
+        }),
+      ...more,
+    });
+    const failed = () =>
+      lines.filter(([message]) => message.startsWith("Work in the proxy"));
+    return { server, lines, upstreams, failed };
+  }
+
+  test("before it is watched: it is answered 502 and its upstream closed", async () => {
+    let failing = true;
+    const allow = createForwardAllow({
+      authorizerUrl: authorizer.url,
+      token: "[REDACTED]",
+      logger: silent,
+      resolve,
+      rules: {
+        addressKeys,
+        addressMemory,
+        denyOf,
+        installationHosts,
+        installationRefusal,
+        privateRefusal,
+      },
+    });
+    const { server, lines, upstreams, failed } = await failingProxy({
+      forwardAllow: {
+        ...allow,
+        watch(...given) {
+          if (failing) throw words();
+          return allow.watch(...given);
+        },
+      },
+    });
+    const talk = await client(server.port);
+    talk.socket.write(request("http://api.example.com/one"));
+    await until(() => talk.text() !== "" && upstreams.closed === 1);
+    expect(talk.text()).toStartWith("HTTP/1.1 502 ");
+    expect(upstreams.closed).toBe(1);
+    failing = false;
+    const next = await client(server.port);
+    next.socket.write(request("http://api.example.com/one"));
+    await until(() => next.text().endsWith("ok"));
+    expect(next.text()).toStartWith("HTTP/1.1 200 ");
+    expect(failed()).toEqual([
+      [
+        "Work in the proxy failed; only what it served ends",
+        {
+          work: "dispatch",
+          error: "TypeError",
+          at: expect.stringMatching(/^proxy-access\.test\.ts:\d+:\d+$/),
+        },
+      ],
+    ]);
+    expect(JSON.stringify(failed())).not.toContain("held-words");
+    expect(JSON.stringify(lines)).not.toContain("held-words");
+    next.socket.end();
+    server.stop();
+    allow.stop();
+  });
+
+  test("while its request is sent again: only that connection ends", async () => {
+    let again = false;
+    const { server, failed } = await failingProxy(
+      { gateway: { host: "api.example.com", port: 80 } },
+      (message) => {
+        if (again && message === "Egress allowed") throw words();
+        if (message.startsWith("Sending a request again")) again = true;
+      },
+    );
+    const other = await client(server.port);
+    other.socket.write(request("http://api.example.com/one"));
+    await until(() => other.text().endsWith("ok"));
+    const talk = await client(server.port);
+    talk.socket.write(request("http://api.example.com/one"));
+    await until(() => talk.text().endsWith("ok"));
+    talk.socket.write(request("http://api.example.com/again"));
+    await until(() => talk.text().includes(" 502 "));
+    expect(talk.text().split("\r\n\r\nok")[1]).toStartWith("HTTP/1.1 502 ");
+    expect(failed().map(([, fields]) => fields?.work)).toEqual(["redial"]);
+    again = false;
+    other.socket.write(request("http://api.example.com/two"));
+    await until(() => other.text().split("\r\n\r\nok").length === 3);
+    expect(other.text().split("\r\n\r\nok")).toHaveLength(3);
+    other.socket.end();
+    server.stop();
+  });
+});
+
 describe("what the forward proxy counts", () => {
   test("a tunnel to an address the workspace allows is one connection, its bytes counted both ways", async () => {
     const talk = await client(proxy.port);

@@ -350,6 +350,12 @@ const turnsOf = (sessionId: string) =>
     .where(eq(turns.sessionId, sessionId))
     .orderBy(asc(turns.sequence));
 
+const codesOf = (sessionId: string) =>
+  db
+    .select({ code: turns.errorCode })
+    .from(turns)
+    .where(and(eq(turns.sessionId, sessionId), eq(turns.status, "failed")));
+
 /** The fenced worker's execution is seen gone, so the pause settles. */
 async function executionGone(worker: Stage["worker"]) {
   await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
@@ -522,6 +528,9 @@ describe("an emergency stop of a channel", () => {
     expect(late).toBe("refused");
     expect(await turnsOf(s.worker.sessionId)).toMatchObject([
       { status: "failed", reason: "emergency_stopped" },
+    ]);
+    expect(await codesOf(s.worker.sessionId)).toEqual([
+      { code: "SESSION_STOPPED" },
     ]);
   });
 

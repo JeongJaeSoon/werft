@@ -634,6 +634,60 @@ describe("asking again about an open connection", () => {
     allow.stop();
   });
 
+  test("asking again that fails ends every connection of the key, and no other key's", async () => {
+    const authorizer = fakeAuthorizer(() => ({ status: 200, body: ALLOW }));
+    servers.push(authorizer.server);
+    const { lines, logger } = recordingLogger();
+    const asked = question();
+    let failing = true;
+    const { allow } = forwardAllowAt(authorizer.url, {
+      recheckIntervalMs: 20,
+      logger: {
+        ...logger,
+        info(message, fields) {
+          if (failing && fields?.host === "api.example.com") {
+            throw new TypeError(`could not write ${asked.token}`);
+          }
+          logger.info(message, fields);
+        },
+      },
+    });
+    const grant = forwardAnswerOf(ALLOW, denyOf);
+    if (grant?.kind !== "allow") throw new Error("no grant");
+    const ended: string[] = [];
+    const others: string[] = [];
+    allow.watch(asked, grant.grant, "93.184.216.34", () => {
+      ended.push("first");
+      throw new TypeError(`could not end ${asked.token}`);
+    });
+    allow.watch(asked, grant.grant, "93.184.216.35", (r) => ended.push(r));
+    allow.watch(
+      { ...asked, host: "other.example.com" },
+      grant.grant,
+      "93.184.216.36",
+      (r) => others.push(r),
+    );
+    const until = Date.now() + 2_000;
+    while (ended.length < 2 && Date.now() < until) await Bun.sleep(5);
+    expect(ended).toEqual(["first", "it could not be judged again"]);
+    failing = false;
+    const before = authorizer.asked.length;
+    while (authorizer.asked.length < before + 2 && Date.now() < until) {
+      await Bun.sleep(5);
+    }
+    expect(authorizer.asked.length).toBeGreaterThanOrEqual(before + 2);
+    expect(others).toEqual([]);
+    const failed = lines.filter(([message]) =>
+      message.startsWith("Work in the proxy failed"),
+    );
+    expect(failed.map(([, fields]) => fields.work).sort()).toEqual([
+      "recheck",
+      "recheck end",
+    ]);
+    expect(JSON.stringify(lines)).not.toContain(asked.token);
+    allow.stop();
+  });
+
   test("connections from two addresses are asked about each with its own", async () => {
     const authorizer = fakeAuthorizer(() => ({ status: 200, body: ALLOW }));
     servers.push(authorizer.server);

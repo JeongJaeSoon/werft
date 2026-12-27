@@ -192,6 +192,7 @@ async function failQueuedInput(
       status: "failed",
       endedAt: now,
       terminalReason: cause.terminalReason,
+      errorCode: cause.code,
     })
     .where(and(eq(turns.sessionId, sessionId), eq(turns.status, "queued")))
     .returning({ id: turns.id, sequence: turns.sequence });

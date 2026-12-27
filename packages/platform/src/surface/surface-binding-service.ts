@@ -249,7 +249,7 @@ export function createSurfaceBindingService(deps: {
           deps.logger?.warn("A channel introduction was not released", {
             installationId,
             channelId,
-            error: error instanceof Error ? error.message : String(error),
+            error,
           }),
         );
     }

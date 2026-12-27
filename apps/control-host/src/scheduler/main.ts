@@ -6,7 +6,6 @@ import { createLogger } from "@werft-ai/observability";
 import {
   installedIsolation,
   LAUNCH_STARTS_AT_ONCE,
-  messageOf,
   passFailed,
   runScheduler,
   type SchedulerRunSummary,
@@ -66,7 +65,7 @@ export async function main(
       await recordExecutionSeats(db, config.limits.executionSeats).catch(
         (error: unknown) => {
           logger.warn("Execution seats not recorded", {
-            error: messageOf(error),
+            error,
           });
         },
       );
@@ -80,7 +79,7 @@ export async function main(
           logger.error(
             "Database connection lost; failing the rest of the pass",
             {
-              error: messageOf(error),
+              error,
             },
           );
         },

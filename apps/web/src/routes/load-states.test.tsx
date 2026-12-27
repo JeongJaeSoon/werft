@@ -76,6 +76,11 @@ describe("다른 언어의 불러오는 중 표시", () => {
       reads: ["GET /v1/installation-config"],
       placeholders: 1,
     },
+    {
+      path: "/settings/workspace/monitoring",
+      reads: ["GET /v1/monitoring"],
+      placeholders: 1,
+    },
   ];
   for (const locale of ["en", "ja"] as const) {
     for (const item of SCREENS) {

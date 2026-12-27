@@ -43,7 +43,6 @@ import type {
 import {
   type AuthorizationPolicy,
   type Caller,
-  messageOf,
   type SessionService,
   SessionServiceError,
 } from "@werft-ai/platform";
@@ -245,7 +244,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     ((work: () => Promise<void>) => {
       void work().catch((error: unknown) => {
         deps.logger.warn("Slack interaction failed after its answer", {
-          error: messageOf(error),
+          error,
         });
       });
     });
@@ -284,7 +283,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     } catch (error) {
       deps.logger.warn("Slack ephemeral for a press failed", {
         agent_id: pressed.agentId,
-        error: messageOf(error),
+        error,
       });
     }
   }
@@ -401,7 +400,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     } catch (error) {
       deps.logger.warn("Slack card update failed", {
         agent_id: pressed.agentId,
-        error: messageOf(error),
+        error,
       });
     }
   }
@@ -464,7 +463,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     } catch (error) {
       deps.logger.warn("Slack presser language unreadable; using the default", {
         agent_id: agentId,
-        error: messageOf(error),
+        error,
       });
       return DEFAULT_USER_LOCALE;
     }
@@ -701,7 +700,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       agent_id: pressed.agentId,
       session_id: value?.s ?? null,
       request_id: value?.r ?? null,
-      error: messageOf(error),
+      error,
     });
   }
 
@@ -1222,7 +1221,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     } catch (error) {
       deps.logger.warn("Slack notice update failed", {
         agent_id: pressed.agentId,
-        error: messageOf(error),
+        error,
       });
     }
     return went;

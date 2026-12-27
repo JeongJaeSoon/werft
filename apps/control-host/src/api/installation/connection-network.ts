@@ -104,6 +104,33 @@ export function connectionNetworkCheck(
 }
 
 /**
+ * `judge`, with each endpoint held for hosts that cannot be told logged
+ * under its own word: a public one held too says a component (most often the
+ * egress proxy) has not said its addresses, not that the endpoint is private.
+ */
+export const sayingHeld =
+  (
+    judge: (endpoint: string) => Promise<EndpointNetwork>,
+    logger: Pick<CarryLogger, "warn">,
+  ) =>
+  async (endpoint: string): Promise<EndpointNetwork> => {
+    const judged = await judge(endpoint);
+    if (
+      "problem" in judged &&
+      (judged.problem === "installation_hosts_unavailable" ||
+        judged.problem === "installation_hosts_pending")
+    ) {
+      logger.warn(
+        judged.problem === "installation_hosts_pending"
+          ? "A public endpoint was held: the installation's own addresses cannot be told, as an egress proxy or component has not said them, and a public address may be one of them"
+          : "An internal-network endpoint was held: the installation's own addresses cannot be told",
+        { reason_code: judged.problem, cause: judged.cause ?? "none" },
+      );
+    }
+    return judged;
+  };
+
+/**
  * What a judgment on a beat holds: the host's network, `refused` when its
  * addresses may never be reached (one of the installation's own, public and
  * private mixed), and null before a judgment and while the last one could

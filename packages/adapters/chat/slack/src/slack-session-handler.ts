@@ -2917,7 +2917,7 @@ export function createSlackSessionHandler(
           deps.logger.warn("Slack failed input not told", {
             id: claim.id,
             event_id: claim.eventId,
-            error: told instanceof Error ? told.message : String(told),
+            error: told,
           }),
         );
       }

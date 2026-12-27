@@ -1,5 +1,6 @@
 import { readdir, readFile, readlink } from "node:fs/promises";
 import { join } from "node:path";
+import { stderrLogger } from "@werft-ai/observability";
 import type { RuntimeProcessObserver } from "@werft-ai/runtime-core";
 
 /**
@@ -69,6 +70,13 @@ export class EngineProcesses
     if (this.live.size > 0) return;
     for (const wake of this.waiters) wake();
     this.waiters.clear();
+  }
+
+  onUnprotected(error: Error): void {
+    stderrLogger().error("The engine could not be protected", {
+      event: "engine.unprotected",
+      error,
+    });
   }
 
   /** Every process below `roots`, adding what it reads to `seen`. */

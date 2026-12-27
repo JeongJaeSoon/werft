@@ -1,4 +1,6 @@
+import { logUncaught, shownText } from "@werft-ai/system/log-record";
 import { DEFAULT_CREDENTIAL_PORT } from "./credential.ts";
+import { proxyStderrLogger } from "./logger.ts";
 import { DEFAULT_PROXY_PORT } from "./proxy.ts";
 import { reportedSourceDigest, sourceDigest } from "./source.ts";
 
@@ -59,6 +61,7 @@ async function probe(
 }
 
 if (import.meta.main) {
+  logUncaught(proxyStderrLogger(process.env).error);
   const port = process.env.EGRESS_PROXY_PORT ?? String(DEFAULT_PROXY_PORT);
   const credentialPort =
     process.env.EGRESS_CREDENTIAL_PORT ?? String(DEFAULT_CREDENTIAL_PORT);
@@ -71,7 +74,7 @@ if (import.meta.main) {
       : {}),
   });
   if (!verdict.healthy) {
-    console.error(verdict.reason);
+    console.error(shownText(verdict.reason));
     process.exit(1);
   }
 }

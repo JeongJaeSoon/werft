@@ -31,6 +31,7 @@ scrape마다 DB를 읽어 값을 집계한다. scrape 간격을 짧게 잡을수
 | `werft_sessions_open` | gauge | `agent`, `holding` | 닫히지 않은 세션(`admission`이 `stopping`·`stopped`·`closing`·`closed`가 아닌 것) 수를 에이전트 slug와 쥔 것별로. 세션 하나는 아래 차례에서 처음 맞는 값 하나에만 든다. `seat`(launch가 worker 자리를 쥠), `paused`(`admission`이 `pausing`·`paused`), `checkpoint`(작업의 시간 규칙이 내려 둠. 저장본이 덮으면 volume을 거둘 수 있다), `volume`(그 밖: worker 없이 작업 공간 volume을 쥠). 네 값의 합이 열린 세션 수다. 열린 세션이 있는 에이전트만 나온다. `agent="_none"`은 에이전트가 없는 세션, `agent="_unknown"`은 에이전트를 되읽지 못한 세션이다. 팀 라벨은 없다. scrape마다 열린 세션을 모두 한 번 읽는다 |
 | `werft_sessions_by_worker_image` | gauge | `image` | `ended`가 아닌 세션 수를 마지막 launch가 고른 worker 이미지별로. launch한 적이 없는 세션은 세지 않는다. series가 없는 이미지는 그 이미지로 마지막 launch를 한 세션이 남지 않았다는 뜻이다 |
 | `werft_turns_total` | counter | `status` | `completed`·`failed`·`interrupted`·`cancelled`로 끝난 turn 수 |
+| `werft_turns_failed_total` | counter | `code` | `failed`로 끝난 turn 수를 오류 코드별로. 합은 `werft_turns_total{status="failed"}`와 같다. 코드는 로그의 `error.code`, API의 턴 `error_code`와 같다. 모델 쪽 실패는 `PROVIDER_BUSY`(붐빔), `PROVIDER_FAILED`(모델의 오류), `PROVIDER_INTERRUPTED`(답이 도중에 끊김), `PROVIDER_REFUSED`(key·권한·결제 등으로 거절됨), `PROVIDER_UNREACHED`(닿지 못함)이다. `code="none"`은 코드가 없는 실패다. `v0.7.0`보다 앞선 판이 끝낸 turn은 모두 여기에 센다 |
 | `werft_turn_duration_seconds` | histogram | `status`, `le` | 위 turn 중 시작한 것의 시작부터 끝까지 걸린 시간. bucket 1, 5, 15, 30, 60, 120, 300, 600, 1800, 3600초 |
 | `werft_turns_outcome_unknown` | gauge | 없음 | 실행이 사라져 결과를 모르는 turn 수. 운영자의 복구 결정을 기다린다 |
 | `werft_tool_calls_total` | counter | `tool` | 엔진이 부른 도구 호출 수 |
@@ -154,6 +155,71 @@ chart는 경보 규칙을 싣지 않는다. Prometheus 규칙 예시는 [지표 
 | `werft_egress_authorizer_refusals_total` | counter | `code` | egress 판정기 리스너(`EGRESS_AUTHORIZER_PORT`)가 401·409로 답한 수. 401은 proxy의 bearer가 틀렸거나, worker의 egress 토큰이 없거나 만료·회수된 경우다. 409는 이미 받은 보고와 다른 보고가 다시 온 경우다. 셀 때마다 api 로그에 `event: egress.authorizer.refused`(`fields.status`) 한 줄을 남긴다. Datadog은 이 줄로 센다 |
 | `werft_model_call_records_dropped_total` | counter | 없음 | 모델 호출이 어떻게 끝났는지의 기록 가운데 egress proxy가 버린 수. proxy는 api가 받지 못하는 동안 기록을 10,000개까지 메모리에 두고, 넘으면 새 기록을 버린다. 버린 수는 다음 기록과 함께 온다. 호출과 비용은 바뀌지 않는다 |
 | `werft_model_call_days_unlike_total` | counter | 없음 | 모델 호출의 30일 조회 가운데, 미리 날짜별로 더해 둔 값이 호출과 맞지 않은 수. 그런 조회는 호출을 직접 세어 답하므로 화면의 값은 맞다. 하루를 더한 직후 늦게 적힌 호출이 있으면 몇 번 늘 수 있고, reconciler가 그 날을 다시 더하면 멈춘다. 계속 늘면 더해 둔 값을 믿을 수 없다는 뜻이다 |
+
+## OTLP 이름
+
+콘솔의 [모니터링 연동](/run-server/self-hosting/observability#모니터링-연동)은 같은 정의의 지표를 아래 이름으로 보낸다. 라벨은 같은 이름의 속성이다. 단위는 UCUM이다. API가 60초마다 계산해 보내며, API가 여럿이어도 설치 전체의 값은 한 번만 간다. 프로세스마다 따로 세는 지표는 `service.instance.id`로 나뉜다.
+
+| `/metrics` | OTLP | 단위 |
+|---|---|---|
+| `werft_sessions` | `werft.sessions` | `{session}` |
+| `werft_sessions_open` | `werft.sessions.open` | `{session}` |
+| `werft_sessions_by_worker_image` | `werft.sessions.by_worker_image` | `{session}` |
+| `werft_turns_total` | `werft.turns` | `{turn}` |
+| `werft_turns_failed_total` | `werft.turns.failed` | `{turn}` |
+| `werft_turn_duration_seconds` | `werft.turn.duration` | `s` |
+| `werft_turns_outcome_unknown` | `werft.turns.outcome_unknown` | `{turn}` |
+| `werft_sessions_waiting_for_capacity` | `werft.sessions.waiting_for_capacity` | `{session}` |
+| `werft_warm_seats` | `werft.warm_seats` | `{worker}` |
+| `werft_sessions_unsaved` | `werft.sessions.unsaved` | `{session}` |
+| `werft_held_replies_unanswered` | `werft.held_replies.unanswered` | `{reply}` |
+| `werft_unasked_answers_resumed` | `werft.unasked_answers.resumed` | `{answer}` |
+| `werft_slack_uninstall_purges_overdue` | `werft.slack.uninstall_purges.overdue` | `{install}` |
+| `werft_slack_outbox_row_errors` | `werft.slack.outbox.row_errors` | `{post}` |
+| `werft_slack_outbox_oldest_wait_seconds` | `werft.slack.outbox.oldest_wait` | `s` |
+| `werft_tool_calls_total` | `werft.tool.calls` | `{call}` |
+| `werft_tool_calls` | `werft.tool.calls.by_outcome` | `{call}` |
+| `werft_provider_tokens_total` | `werft.provider.tokens` | `{token}` |
+| `werft_provider_cost_usd_total` | `werft.provider.cost` | `{USD}` |
+| `werft_provider_throttled` | `werft.provider.throttled` | `1` |
+| `werft_provider_throttles_total` | `werft.provider.throttles` | `{answer}` |
+| `werft_provider_line_waiting` | `werft.provider.line.waiting` | `{call}` |
+| `werft_provider_line_oldest_wait_seconds` | `werft.provider.line.oldest_wait` | `s` |
+| `werft_provider_line_agent_waiting` | `werft.provider.line.agent.waiting` | `{call}` |
+| `werft_provider_line_agent_oldest_wait_seconds` | `werft.provider.line.agent.oldest_wait` | `s` |
+| `werft_provider_line_agent_sent_last_minute` | `werft.provider.line.agent.sent_last_minute` | `{call}` |
+| `werft_launch_queue_sessions` | `werft.launch_queue.sessions` | `{session}` |
+| `werft_launch_queue_oldest_wait_seconds` | `werft.launch_queue.oldest_wait` | `s` |
+| `werft_seat_handover_requested_total` | `werft.seat_handover.requested` | `{worker}` |
+| `werft_seat_handover_duration_seconds` | `werft.seat_handover.duration` | `s` |
+| `werft_seat_handover_late_total` | `werft.seat_handover.late` | `{worker}` |
+| `werft_scheduler_pass_duration_seconds` | `werft.scheduler.pass.duration` | `s` |
+| `werft_scheduler_passes_total` | `werft.scheduler.passes` | `{pass}` |
+| `werft_scheduler_pass_launches_total` | `werft.scheduler.pass.launches` | `{worker}` |
+| `werft_scheduler_pass_reconciled_total` | `werft.scheduler.pass.reconciled` | `{execution}` |
+| `werft_scheduler_pass_idle_stops_total` | `werft.scheduler.pass.idle_stops` | `{worker}` |
+| `werft_scheduler_pass_workspaces_scanned_total` | `werft.scheduler.pass.workspaces_scanned` | `{volume}` |
+| `werft_scheduler_pass_phase_seconds_total` | `werft.scheduler.pass.phase.time` | `s` |
+| `werft_scheduler_last_pass_end_timestamp_seconds` | `werft.scheduler.last_pass_end` | `s` |
+| `werft_worker_startups_total` | `werft.worker.startups` | `{startup}` |
+| `werft_worker_startup_duration_seconds` | `werft.worker.startup.duration` | `s` |
+| `werft_conversation_turns_waiting` | `werft.conversation.turns.waiting` | `{turn}` |
+| `werft_conversation_turns_oldest_wait_seconds` | `werft.conversation.turns.oldest_wait` | `s` |
+| `werft_conversation_turns_running` | `werft.conversation.turns.running` | `{turn}` |
+| `werft_conversation_overheard_unlistened_dropped_total` | `werft.conversation.overheard.unlistened_dropped` | `{post}` |
+| `werft_conversation_malformed_answers_total` | `werft.conversation.malformed_answers` | `{answer}` |
+| `werft_conversation_repository_reads_total` | `werft.conversation.repository_reads` | `{read}` |
+| `werft_egress_denials_last_10m` | `werft.egress.denials.last_10m` | `{destination}` |
+| `werft_egress_denials_top_session_last_10m` | `werft.egress.denials.top_session_last_10m` | `{destination}` |
+| `werft_tool_denials_last_10m` | `werft.tool.denials.last_10m` | `{call}` |
+| `werft_input_queue_oldest_age_seconds` | `werft.input_queue.oldest_age` | `s` |
+| `werft_input_storage_used_bytes` | `werft.input_storage.used` | `By` |
+| `werft_input_storage_limit_bytes` | `werft.input_storage.limit` | `By` |
+| `werft_input_storage_limit_reached` | `werft.input_storage.limit_reached` | `1` |
+| `werft_slack_event_responses_total` | `werft.slack.event_responses` | `{response}` |
+| `werft_egress_authorizer_refusals_total` | `werft.egress.authorizer.refusals` | `{response}` |
+| `werft_model_call_records_dropped_total` | `werft.model_call.records_dropped` | `{record}` |
+| `werft_model_call_days_unlike_total` | `werft.model_call.days_unlike` | `{read}` |
 
 ## 라벨 규칙
 
