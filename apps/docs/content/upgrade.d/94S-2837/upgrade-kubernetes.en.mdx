@@ -1,0 +1,7 @@
+### Release that clears up the old push approval and Slack link settings [#옛-push-승인과-slack-연결-설정을-정리하는-릴리스]
+
+An agent once set to ask a person before every push was already kept from pushing in `vPREVIOUS`. The migrate Job moves that state to **Pushes blocked**, and the agent still does not push. To let it push again, select **Unblock** in the agent's **GitHub** tab.
+
+If the migrate Job stops with `Slack session links still have no report mode`, some old Slack links have not been moved to the new setting yet. No data has changed. Restart the API of `vPREVIOUS`, and upgrade once its log says `Summary session links moved`. It does not stop if `vPREVIOUS` has started normally even once.
+
+You can go back to `vPREVIOUS`. The moved settings stay as they are.
