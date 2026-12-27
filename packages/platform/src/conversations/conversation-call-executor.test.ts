@@ -180,7 +180,10 @@ describe("createConversationCallExecutor", () => {
     expect(counted).toEqual([CALL_ID]);
     expect(logs[0]).toEqual({
       message: "Conversation answer not checked for secrets",
-      fields: { call_id: CALL_ID, code: "INPUT_TOO_LARGE" },
+      fields: {
+        call_id: CALL_ID,
+        error: expect.objectContaining({ code: "INPUT_TOO_LARGE" }),
+      },
     });
   });
 

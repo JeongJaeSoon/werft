@@ -272,7 +272,7 @@ export function createConversationCallExecutor(deps: {
         // It may hold a secret, so nobody gets it; the call is made again.
         deps.logger.warn("Conversation answer not checked for secrets", {
           call_id: callId,
-          code: error.code,
+          error,
         });
         return failed({ outcome: "malformed", callId, retryable: true });
       }
