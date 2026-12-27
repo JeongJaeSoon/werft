@@ -9,9 +9,9 @@ import { Pool, type PoolClient } from "pg";
 import { APPLIED_MIGRATIONS_SQL } from "./migration-head.ts";
 import {
   type AppliedMigration,
-  appliedMigrationsProblem,
   MIGRATIONS_FOLDER,
   type Migration,
+  migrationRefusal,
   pendingMigrations,
   readMigrations,
 } from "./migration-journal.ts";
@@ -200,10 +200,11 @@ async function applyPendingMigrations(
 ): Promise<MigrationRun> {
   const applied = await readApplied(client);
   const replaced = migrations.find(({ replaces }) => replaces)?.replaces;
-  const problem =
-    applied.length === 0 && replaced && (await hasSessions(client))
-      ? `the database has tables but no record of a migration; upgrade it to ${replaced.release} first, then to this version`
-      : appliedMigrationsProblem(migrations, applied);
+  const problem = migrationRefusal(
+    migrations,
+    applied,
+    applied.length === 0 && (await hasSessions(client)),
+  );
   if (problem) {
     throw new Error(`Refusing to migrate, nothing was changed: ${problem}`);
   }

@@ -23,6 +23,11 @@ import {
   PutBucketEncryptionCommand,
   PutObjectCommand,
 } from "@aws-sdk/client-s3";
+import {
+  MIGRATIONS_FOLDER,
+  type MigrationEntry,
+  readBaseline,
+} from "@werft-ai/db/migration-journal";
 import { manifestRefFor } from "@werft-ai/platform";
 import {
   CLAUDE_RUNTIME_FINGERPRINT,
@@ -74,6 +79,10 @@ import {
 const repoRoot = join(import.meta.dir, "..");
 const script = join(repoRoot, "scripts/test-ops.sh");
 const EXAMPLE_MANIFEST = join(repoRoot, "infra/test-ops.release.example.json");
+const BASELINE = readBaseline(MIGRATIONS_FOLDER);
+// The database's record as psql prints it.
+const appliedRows = (migrations: readonly MigrationEntry[]) =>
+  migrations.map(({ hash, when }) => `${hash} ${when}\n`).join("");
 
 async function run(args: string[], env: Record<string, string>) {
   const handle = Bun.spawn(["bash", script, ...args], {
@@ -993,6 +1002,7 @@ exit 0
         scheduler: { environment: { EXECUTION_INSTALLATION_ID: "t" } },
       },
     });
+    await writeFile(join(dir, "applied"), appliedRows(BASELINE.migrations));
     const stubs: Record<string, string> = {
       // No uncollected checkpoint; every compose call but config succeeds.
       docker: `#!/bin/sh
@@ -1002,6 +1012,7 @@ case "$*" in
   "compose version --short") echo 2.38.2 ;;
   *" config --format json") echo '${render}' ;;
   *" logs --no-color --no-log-prefix migrate") echo '${SEEDED}' ;;
+  *" FROM drizzle.__drizzle_migrations "*) cat "${join(dir, "applied")}" || exit 1 ;;
 esac
 exit 0
 `,
@@ -1029,6 +1040,69 @@ exit 0
         () => null,
       ),
     ).toBeNull();
+  });
+
+  // migrate runs with the writers stopped and pending.json written, so what it
+  // would refuse is refused before either, on a changed worker image too.
+  describe("an upgrade whose migrate would refuse the database", () => {
+    const upgradeOn = async (applied: string | null, pending?: string) => {
+      await deployedSameWorker();
+      const target = JSON.parse(await readFile(EXAMPLE_MANIFEST, "utf8"));
+      target.images.worker = target.images.worker.replace(
+        /2{64}/,
+        "6".repeat(64),
+      );
+      await writeFile(join(dir, "release.json"), JSON.stringify(target));
+      if (applied === null) await rm(join(dir, "applied"));
+      else await writeFile(join(dir, "applied"), applied);
+      const left = join(dir, "state", "pending.json");
+      if (pending !== undefined) await writeFile(left, JSON.stringify(target));
+      const result = await run(["upgrade", join(dir, "release.json")], env);
+      expect(await dockerCalls()).not.toMatch(/ (stop|up|down|rm) /);
+      return { ...result, pending: await Bun.file(left).exists() };
+    };
+    const last = BASELINE.migrations.at(-1);
+
+    test("stops nothing on a database before the baseline's release, and names it", async () => {
+      const result = await upgradeOn(
+        appliedRows(BASELINE.migrations.slice(0, -1)),
+      );
+      expect(result.stderr).toContain(
+        `upgrade refused: the database is missing migration ${last?.tag}, which ${BASELINE.release} has; upgrade it to ${BASELINE.release} first, then to this version`,
+      );
+      expect(result.stderr).toContain(
+        "the installation still runs the release it had",
+      );
+      expect(result.exitCode).toBe(3);
+      expect(result.pending).toBe(false);
+    });
+
+    test("stops nothing on a database with an empty record", async () => {
+      const result = await upgradeOn("");
+      expect(result.stderr).toContain("no record of a migration");
+      expect(result.exitCode).toBe(3);
+      expect(result.pending).toBe(false);
+    });
+
+    test("stops nothing when the record cannot be read", async () => {
+      const result = await upgradeOn(null);
+      expect(result.stderr).toContain(
+        "could not read which migrations the database has",
+      );
+      expect(result.exitCode).toBe(1);
+      expect(result.pending).toBe(false);
+    });
+
+    test("names the way out where an earlier run left pending.json", async () => {
+      const result = await upgradeOn(
+        appliedRows(BASELINE.migrations.slice(0, -1)),
+        "left",
+      );
+      expect(result.stderr).toContain(
+        `copy its release file over ${join(dir, "state", "pending.json")}`,
+      );
+      expect(result.exitCode).toBe(3);
+    });
   });
 
   // upgrade on LocalStack while the database names checkpoints. LocalStack
@@ -2038,7 +2112,7 @@ exec "${bun}" "$@"
           .replace(
             "esac\nexit 0",
             // And a runtime container of another definition is running.
-            `esac\ncase "$*" in *" exec -T postgres psql"*) echo x >> "${listed}"; [ "$(grep -c . "${listed}")" -lt 3 ] || exit 1 ;; *" config --hash conversation-runtime") echo "conversation-runtime new" ;; *" ps -aq conversation-runtime") echo old1 ;; "ps -aq --filter label=com.docker.compose.project="*"service=conversation-runtime") echo old1 ;; "inspect --format"*) echo old ;; esac\nexit 0`,
+            `esac\ncase "$*" in *" exec -T postgres psql"*) echo x >> "${listed}"; [ "$(grep -c . "${listed}")" -lt 4 ] || exit 1 ;; *" config --hash conversation-runtime") echo "conversation-runtime new" ;; *" ps -aq conversation-runtime") echo old1 ;; "ps -aq --filter label=com.docker.compose.project="*"service=conversation-runtime") echo old1 ;; "inspect --format"*) echo old ;; esac\nexit 0`,
           ),
         { mode: 0o755 },
       );
@@ -2714,6 +2788,7 @@ case "$*" in
   "compose version --short") echo 2.38.2 ;;
   *" config --format json") cat "${world}/render" ;;
   *" logs --no-color --no-log-prefix migrate") echo '${SEEDED}' ;;
+  *" FROM drizzle.__drizzle_migrations "*) cat "${world}/applied" ;;
   *" port localstack 4566") echo 127.0.0.1:4566 ;;
   *" port postgres 5432") echo 127.0.0.1:5432 ;;
   *" ps -aq localstack") echo ls1 ;;
@@ -2759,6 +2834,7 @@ exec "${process.execPath}" "\${args[@]}"
       for (const [name, body] of Object.entries(stubFiles))
         await writeFile(join(dir, "bin", name), body, { mode: 0o755 });
       await writeFile(join(world, "plans"), "");
+      await writeFile(join(world, "applied"), appliedRows(BASELINE.migrations));
       await writeFile(
         join(dir, "state", "installation"),
         `project=werft-test-ops\ninstallation=t\nobject_store=${store}`,

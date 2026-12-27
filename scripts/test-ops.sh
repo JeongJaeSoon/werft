@@ -11,7 +11,9 @@
 #       [--conversation-runtime | --no-conversation-runtime]
 #                                              preflight, then move to another release, with the
 #                                              conversation runtime turned on or off (also when an
-#                                              upgrade that stopped is run again). A worker image
+#                                              upgrade that stopped is run again). Refused, with
+#                                              nothing stopped, when the release cannot migrate the
+#                                              database from the one it is on. A worker image
 #                                              change is refused while a session has an uncollected
 #                                              checkpoint the new image cannot restore (every session with
 #                                              one when that cannot be checked), unless <file> lists
@@ -1111,6 +1113,30 @@ refill_bucket() {
   log "upgrade: $restored object(s) back in $bucket"
 }
 
+# Whether the target's migrate will take this database, asked while everything
+# still runs: migrate itself runs with the writers stopped and pending.json
+# written, and a refusal there would leave the installation down.
+check_migration_record() {
+  local applied status=0
+  applied="$(mktemp)"
+  if ! ops_compose exec -T postgres psql -v ON_ERROR_STOP=1 -X -q -At -F ' ' \
+    -U "$(rendered postgres POSTGRES_USER)" -d "$(rendered postgres POSTGRES_DB)" \
+    -c 'SELECT hash, created_at FROM drizzle.__drizzle_migrations ORDER BY created_at' </dev/null > "$applied"; then
+    rm -f "$applied"
+    die "upgrade: could not read which migrations the database has (above); nothing was upgraded"
+  fi
+  bun_script "${REPO_ROOT}/scripts/lib/upgrade-migrations.ts" "$applied" || status=$?
+  rm -f "$applied"
+  [ "$status" != 0 ] || return 0
+  [ "$status" = "$EXIT_REFUSED" ] || die "upgrade: could not check the database's migrations (above); nothing was upgraded"
+  if [ -e "$PENDING" ]; then
+    log "upgrade: an earlier run of this upgrade did not finish, and the installation may be stopped. To go to another release first, check out its source_commit, copy its release file over $PENDING, and run upgrade with that file"
+  else
+    log "upgrade: the installation still runs the release it had"
+  fi
+  exit "$EXIT_REFUSED"
+}
+
 upgrade() {
   local from_worker from_settings affected approved_list="" status=0 bucket="" pending_before=0
   take_lock
@@ -1132,6 +1158,7 @@ upgrade() {
       lost_bucket_refusal "$bucket"
     fi
   fi
+  check_migration_record
   affected="${STATE_DIR}/upgrade-$(date -u +%Y%m%dT%H%M%SZ).sessions"
   gate() {
     bun_script "$HELPER" upgrade-gate "$from_worker" "$WORKER_IMAGE" "$affected" ${APPROVED:+"$APPROVED"}

@@ -152,6 +152,19 @@ export function appliedMigrationsProblem(
   return null;
 }
 
+/** Why migrate does not touch a database, or null when it goes on. */
+export function migrationRefusal(
+  packaged: readonly MigrationEntry[],
+  applied: readonly AppliedMigration[],
+  /** The database has the tables of a Werft, whatever its version. */
+  hasTables: boolean,
+): string | null {
+  const release = packaged.find(({ replaces }) => replaces)?.replaces?.release;
+  return applied.length === 0 && release !== undefined && hasTables
+    ? `the database has tables but no record of a migration; upgrade it to ${release} first, then to this version`
+    : appliedMigrationsProblem(packaged, applied);
+}
+
 const RESTORE = "restore a backup of a database that only releases migrated";
 
 const differs = (want: MigrationEntry, have: AppliedMigration) =>
