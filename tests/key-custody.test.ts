@@ -57,7 +57,10 @@ import {
   secretTransaction,
   writeSecretInTx,
 } from "../packages/db/src/secrets/index.ts";
-import { beginKeyMove } from "../packages/db/src/secrets/key-custody.ts";
+import {
+  beginKeyMove,
+  keepFirstServiceKey,
+} from "../packages/db/src/secrets/key-custody.ts";
 import { conversationTurnQueueFixture } from "../packages/db/src/testing/conversation-turn-queue.ts";
 import { migrationsThrough } from "../packages/db/src/testing/migrations-through.ts";
 
@@ -276,6 +279,18 @@ describe("the first start on a key service's key", () => {
     const keys = await Promise.all(boxes.map(({ box }) => box.useKey("turns")));
     expect(new Set(keys.map((key) => key.toString("hex"))).size).toBe(1);
     expect((await db.select().from(keyCustody)).length).toBe(1);
+  }, 60_000);
+
+  test("[보안] with nothing sealed yet but a move marked, it keeps no key over the marked ones", async () => {
+    const db = await freshDb();
+    const newKey = () => ({
+      keyRef: fakeKeyWrapper().ref,
+      workKey: randomBytes(32).toString("base64"),
+    });
+    await beginKeyMove(db, null, newKey());
+    const marked = await readKeyCustody(db);
+    await keepFirstServiceKey(db, newKey());
+    expect(await readKeyCustody(db)).toEqual(marked);
   }, 60_000);
 
   test("it keeps everything, and the next start opens it", async () => {
