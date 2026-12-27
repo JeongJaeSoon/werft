@@ -1,4 +1,11 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import { existsSync } from "node:fs";
 import {
   mkdir,
@@ -24,6 +31,9 @@ import {
   type WorkspaceCapture,
   workspaceRefusal,
 } from "./workspace-capture.ts";
+
+// Each runs git some hundred times over.
+setDefaultTimeout(60_000);
 
 let scratch: string;
 let root: string;
@@ -299,7 +309,7 @@ describe("a submodule the repository came with", () => {
         `${LIB} ${why}, which a checkpoint cannot carry`,
       );
     }
-  }, 60_000);
+  });
 
   test("is refused with files in the folder of one that is not checked out", async () => {
     await writeFile(join(lib, "note.txt"), "mine\n");
@@ -390,7 +400,7 @@ describe("a submodule the repository came with", () => {
     expect(await runsNothing(() => capture(undefined, [pin]))).toMatchObject({
       status: "captured",
     });
-  }, 30_000);
+  });
 
   /** A commit the submodule's remote has on no branch, only as the tag `v1`. */
   const released = async () => {
@@ -444,7 +454,7 @@ describe("a submodule the repository came with", () => {
     await git(lib, "tag", "--force", "v2");
     await git(lib, "checkout", "--quiet", named);
     expect(await reason()).toBe(`${LIB} ${OWN}`);
-  }, 30_000);
+  });
 });
 
 describe("a commit only a submodule has is refused", () => {
@@ -497,7 +507,7 @@ describe("a commit only a submodule has is refused", () => {
     expect(await reason()).toBeUndefined();
     await git(lib, "remote", "set-url", "--push", "origin", bare);
     expect(await reason()).toBe(`${LIB} ${OWN}`);
-  }, 30_000);
+  });
 
   test("held by nothing in it but a stash of the workspace, whichever it is", async () => {
     await update();
@@ -529,7 +539,7 @@ describe("a commit only a submodule has is refused", () => {
       "blob",
     );
     expect(await reason()).toBe(`${LIB} ${OWN}`);
-  }, 30_000);
+  });
 
   test("held by nothing in it but another branch of the workspace", async () => {
     await bumped();
