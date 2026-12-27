@@ -59,7 +59,7 @@ export async function progressAskers(
   db: Database,
   turn: ConversationToolTurn,
 ): Promise<ConversationTurnAskers> {
-  const { turnId, workspaceId, agentId } = turn;
+  const { turnId, workspaceId, agentId, requester } = turn;
   const [asked] = rowsOf<{
     judged: boolean;
     posts: string[] | null;
@@ -80,7 +80,6 @@ export async function progressAskers(
   // A judgment's turn answers some post: one that names none was written
   // before they were kept.
   if (posts.length === 0 && asked.judged) return OTHERS;
-  if (posts.length === 0 && wokenFor.length === 0) return { kind: "none" };
   const writers = posts.length === 0 ? [] : await writersOf(db, turn, posts);
   if (writers === null) return OTHERS;
   const ids = (kind: string) =>
@@ -88,6 +87,8 @@ export async function progressAskers(
   const users = ids("user");
   const slackUsers = ids("slack_user");
   if (users.length + slackUsers.length < wokenFor.length) return OTHERS;
+  if (requester.kind === "user") users.push(requester.id);
+  if (requester.kind === "slack_user") slackUsers.push(requester.id);
   const linked = await linkedUsers(db, turn, [
     ...new Set([...writers, ...slackUsers]),
   ]);
@@ -104,5 +105,11 @@ export async function progressAskers(
       return OTHERS;
     }
   }
-  return { kind: "members", userIds };
+  // The turn's requester is seen for already.
+  const others = userIds.filter(
+    (id) => requester.kind !== "user" || id !== requester.id,
+  );
+  return others.length === 0
+    ? { kind: "none" }
+    : { kind: "members", userIds: others };
 }

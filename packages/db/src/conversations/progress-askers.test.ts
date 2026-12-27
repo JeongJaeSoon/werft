@@ -535,4 +535,53 @@ describe("a thread's task is told only to those who may see it", () => {
       inPrivate.add(userId);
     }
   });
+
+  test("a mention by one who may not use the agent now is told nothing of it", async () => {
+    const place = await threadWithTask();
+    expect(await told(await asked(place, ["noAgent"], true))).toEqual(NOTHING);
+  });
+
+  /** Runs `then` with "sees" no longer let to use the agent. */
+  async function withoutTheAgent(then: () => Promise<void>) {
+    const admin = {
+      workspaceId: ws,
+      agentId,
+      userId: people.get("sees") as string,
+    };
+    await db
+      .delete(schema.agentAdmins)
+      .where(eq(schema.agentAdmins.userId, admin.userId));
+    try {
+      await then();
+    } finally {
+      await db.insert(schema.agentAdmins).values(admin);
+    }
+  }
+
+  test("nor a turn asked for by an account linked to no one, whatever is kept of its posts", async () => {
+    for (const [asker, expected] of [
+      ["sees", EVERYTHING],
+      ["unlinked", NOTHING],
+    ] as const) {
+      const turn = await asked(await threadWithTask(), ["sees"], true);
+      await db
+        .update(schema.conversationTurns)
+        .set({
+          requesterKind: "slack_user",
+          requesterId: ASKERS[asker],
+          inputPosts: null,
+        })
+        .where(eq(schema.conversationTurns.id, turn.turnId));
+      expect(await told(turn)).toEqual(expected);
+    }
+  });
+
+  test("each read of a turn is judged by what its people may do then", async () => {
+    const turn = await asked(await threadWithTask(), ["sees"], true);
+    expect(await told(turn)).toEqual(EVERYTHING);
+    await withoutTheAgent(async () => {
+      expect(await told(turn)).toEqual(NOTHING);
+    });
+    expect(await told(turn)).toEqual(EVERYTHING);
+  });
 });
