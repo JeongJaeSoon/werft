@@ -213,9 +213,31 @@ type Context = {
 };
 
 class SlackError extends Error {
-  constructor(readonly code: string) {
+  constructor(
+    readonly code: string,
+    /** What the answer carries beside the code. */
+    readonly body: object = {},
+  ) {
     super(code);
   }
+}
+
+/** The manifest a call carries; Slack takes no menu items without interactivity. */
+function manifestParam(json: string | undefined): object {
+  const manifest = JSON.parse(json ?? "null");
+  if (manifest === null || typeof manifest !== "object") {
+    throw new SlackError("invalid_manifest");
+  }
+  const { features, settings } = manifest;
+  if (features?.shortcuts?.length && !settings?.interactivity?.is_enabled) {
+    throw new SlackError("invalid_manifest", {
+      errors: [
+        "Shortcuts requires interactivity",
+        "Shortcuts requires Socket Mode enabled",
+      ].map((message) => ({ message, pointer: "/features/shortcuts" })),
+    });
+  }
+  return manifest;
 }
 
 // Slack's limits on a message's blocks: 50 in all, a collapsible container
@@ -1170,10 +1192,7 @@ export function createFakeSlackWebApi(
 
     "apps.manifest.create"(context) {
       configToken(context);
-      const manifest = JSON.parse(context.params.manifest ?? "null");
-      if (manifest === null || typeof manifest !== "object") {
-        throw new SlackError("invalid_manifest");
-      }
+      const manifest = manifestParam(context.params.manifest);
       appCounter += 1;
       const app: FakeSlackApp = {
         appId: `A0FAKE${hex(4).toUpperCase()}${appCounter}`,
@@ -1199,7 +1218,7 @@ export function createFakeSlackWebApi(
     "apps.manifest.update"(context) {
       configToken(context);
       const app = appOf(context.params.app_id);
-      app.manifest = JSON.parse(context.params.manifest ?? "null");
+      app.manifest = manifestParam(context.params.manifest);
       return {
         app_id: app.appId,
         permissions_updated: false,
@@ -2041,7 +2060,7 @@ export function createFakeSlackWebApi(
         if (!(error instanceof SlackError)) throw error;
         calls.push({ method, ok: false, error: error.code });
         // Slack answers HTTP 200 with ok:false.
-        return Response.json({ ok: false, error: error.code });
+        return Response.json({ ok: false, error: error.code, ...error.body });
       }
     },
   };
