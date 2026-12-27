@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
+  OPENED_KEY_FRESH_MS,
   openSecret,
   type SecretAadFields,
   SecretDecryptError,
@@ -189,4 +190,42 @@ describe("a KMS that does not do it", () => {
     });
     expect(kms.requests).toEqual([]);
   });
+
+  test.each([
+    ["AccessDenied", "no_permission", "dropped"],
+    ["AccessDeniedException", "no_permission", "dropped"],
+    ["CredentialsProviderError", "no_credentials", "kept"],
+    ["TimeoutError", "no_answer", "kept"],
+  ])(
+    "[보안] a sign-in that fails with %s is %s, and an opened key is %s",
+    async (name, reason, then) => {
+      let failing = false;
+      const wrapper = awsKeyWrapper(ref, {
+        client: {
+          endpoint: kms.endpoint,
+          credentials: async () => {
+            if (failing) throw Object.assign(new Error("not let in"), { name });
+            // Ended already, so each call signs in again.
+            return { ...credentials, expiration: new Date(0) };
+          },
+        },
+      });
+      let now = Date.now();
+      const box = wrappedKeyBox(
+        wrapper,
+        await wrapper.wrap(dataKey(), WORK_KEY_CONTEXT),
+        { now: () => now },
+      );
+      await box.useKey("turns");
+      failing = true;
+      now += OPENED_KEY_FRESH_MS;
+      const read = await box.useKey("turns").then(
+        () => true,
+        (error: unknown) => error,
+      );
+      if (then === "kept") expect(read).toBe(true);
+      else expect(read).toMatchObject({ reason });
+      expect(await box.trouble()).toMatchObject({ reason });
+    },
+  );
 });

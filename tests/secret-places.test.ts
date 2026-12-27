@@ -48,7 +48,7 @@ const PLACES: Readonly<Record<string, Place>> = {
     "a key of its own for each value, wrapped by a key service",
   ),
   "apps/control-host/src/wiring/secret-box.ts": at(
-    1,
+    2,
     "makes the box at the start, and moves values to another key",
   ),
 

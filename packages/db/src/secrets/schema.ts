@@ -60,11 +60,12 @@ export const secretValues = pgTable(
 );
 
 /**
- * How the installation's values are sealed now, in one row: none while the
- * master key seals them itself. `key_ref` is the outside key's address and
+ * How the installation's values are sealed now, in one row: none while only
+ * the master key has sealed them. `key_ref` is the outside key's address and
  * `work_key` the key every other use is derived from, wrapped by it; both are
  * null for the master key. While `moving`, values are under either side, and
- * no server starts. Read and written by secrets/key-custody.ts alone.
+ * no server starts. The side a move left stays, so what was sealed under it
+ * late can still be moved. Read and written by secrets/key-custody.ts alone.
  */
 export const keyCustody = pgTable(
   "key_custody",
@@ -73,7 +74,7 @@ export const keyCustody = pgTable(
     keyRef: text("key_ref"),
     workKey: text("work_key"),
     moving: boolean().notNull().default(false),
-    /** What the values are being moved to. */
+    /** What the values are being moved to; with no move, what the last one left. */
     nextKeyRef: text("next_key_ref"),
     nextWorkKey: text("next_work_key"),
     updatedAt: timestamp("updated_at", { withTimezone: true })
@@ -84,7 +85,7 @@ export const keyCustody = pgTable(
     check("key_custody_one_row_check", sql`${table.id} = 1`),
     check(
       "key_custody_keys_check",
-      sql`(${table.keyRef} IS NULL) = (${table.workKey} IS NULL) AND (${table.nextKeyRef} IS NULL) = (${table.nextWorkKey} IS NULL) AND (${table.moving} OR ${table.nextKeyRef} IS NULL) AND (${table.keyRef} IS NOT NULL OR ${table.nextKeyRef} IS NOT NULL)`,
+      sql`(${table.keyRef} IS NULL) = (${table.workKey} IS NULL) AND (${table.nextKeyRef} IS NULL) = (${table.nextWorkKey} IS NULL) AND (${table.keyRef} IS NOT NULL OR ${table.nextKeyRef} IS NOT NULL)`,
     ),
   ],
 );

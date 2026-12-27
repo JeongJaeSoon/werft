@@ -15,6 +15,8 @@ export type KeyCustody = {
   now: ServiceKey | null;
   /** Set while values are moved: some are under it already. */
   next: { key: ServiceKey | null } | null;
+  /** With no move going on, the key service's key the last one left. */
+  left: ServiceKey | null;
 };
 
 const serviceKey = (
@@ -43,13 +45,13 @@ export async function readKeyCustody(
     .from(sql`(SELECT 1) AS one`)
     .leftJoin(keyCustody, sql`true`);
   if (row === undefined) throw new Error("the key custody read had no row");
+  const other = serviceKey(row.nextKeyRef, row.nextWorkKey);
   return {
     anythingSealed: row.sealed,
     custody: {
       now: serviceKey(row.keyRef, row.workKey),
-      next: row.moving
-        ? { key: serviceKey(row.nextKeyRef, row.nextWorkKey) }
-        : null,
+      next: row.moving ? { key: other } : null,
+      left: row.moving ? null : other,
     },
   };
 }
@@ -64,7 +66,9 @@ export async function keepFirstServiceKey(
 ): Promise<void> {
   await db.execute(sql`INSERT INTO key_custody (id, key_ref, work_key)
     SELECT 1, ${key.keyRef}, ${key.workKey} WHERE NOT ${anythingSealed}
-    ON CONFLICT DO NOTHING`);
+    ON CONFLICT (id) DO UPDATE
+      SET key_ref = excluded.key_ref, work_key = excluded.work_key, updated_at = ${DB_NOW}
+      WHERE key_custody.key_ref IS NULL AND NOT key_custody.moving`);
 }
 
 /**
@@ -93,20 +97,18 @@ export async function beginKeyMove(
     });
 }
 
-/** Every value is under `now`. */
+/** Every value is under `now`, and none was found under `left`. */
 export async function endKeyMove(
   db: Database,
   now: ServiceKey | null,
+  left: ServiceKey | null,
 ): Promise<void> {
-  if (now === null) {
-    await db.delete(keyCustody);
-    return;
-  }
   await db.update(keyCustody).set({
-    ...now,
+    keyRef: now?.keyRef ?? null,
+    workKey: now?.workKey ?? null,
     moving: false,
-    nextKeyRef: null,
-    nextWorkKey: null,
+    nextKeyRef: left?.keyRef ?? null,
+    nextWorkKey: left?.workKey ?? null,
     updatedAt: DB_NOW,
   });
 }

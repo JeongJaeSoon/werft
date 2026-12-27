@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import type { MasterKeyRewrap } from "@werft-ai/db";
+import { acquireKeyMoveLock, type MasterKeyRewrap } from "@werft-ai/db";
 import { KeyServiceError, UsageError } from "@werft-ai/platform";
 import {
   type ConfiguredKey,
@@ -22,10 +22,11 @@ export const USAGE = `Usage: bun run apps/control-host/src/cli/master-key-rewrap
   Seals again under the new master key what the old one sealed in the database: stored secrets,
   the egress authorities' private keys and queued conversation turns. Run it only while the api
   and slack roles are stopped. Each row is its own transaction and a row the new key opens is
-  left, so a run cut off is run again as it was. It stops at a stored secret or authority neither
-  key opens; a queued turn neither key opens is skipped and named. It ends by opening every row
-  again under the new key. Each file holds one key, 64 hex characters (one trailing newline
-  allowed); keys are read from files only.
+  left, so a run cut off is run again as it was, and so is a finished one when something was
+  sealed under the old key after it. It stops at a stored secret or authority neither key opens;
+  a queued turn neither key opens is skipped and named. It ends by opening every row again under
+  the new key. One run goes on at a time. Each file holds one key, 64 hex characters (one
+  trailing newline allowed); keys are read from files only.
 Environment: DATABASE_URL (required)
 Output: one line of JSON on stdout, with no key, value or path in it.
 Exit codes: 0 every row opens under the new key; 1 stopped at a row, or unexpected error; 2 usage`;
@@ -133,7 +134,17 @@ export function masterKeyRewrapMain(
     name: NAME,
     exit: EXIT,
     parse: (args) => parseMasterKeyRewrap(args, io.readFile),
-    async run({ oldKey, newKey }, db) {
+    async run({ oldKey, newKey }, db, connect) {
+      const lock = connect && (await acquireKeyMoveLock(connect));
+      if (lock === null) {
+        io.err(
+          `${NAME}: another ${NAME} is running on this database; let it finish. This one changed nothing`,
+        );
+        return {
+          exit: EXIT.stopped,
+          line: { at: at().toISOString(), done: false },
+        };
+      }
       let result: MasterKeyRewrap;
       try {
         result = await moveToKey(db, oldKey, newKey, io.keyWrapperOf);
@@ -153,12 +164,14 @@ export function masterKeyRewrapMain(
             key_service: error.reason,
           },
         };
+      } finally {
+        await lock?.release();
       }
       const { stopped } = result;
       if (stopped !== null) {
         io.err(
           stopped.reason === "opens_with_neither_key"
-            ? `${NAME}: stopped at ${stopped.table} row ${stopped.id}: neither key opens it. The rows before it are under the new key, the rest under the old; keep the api and slack roles stopped, and run again once it is fixed`
+            ? `${NAME}: stopped at ${stopped.table} row ${stopped.id}: neither key opens it. Rows moved so far stay under the new key, and the rest are as they were; keep the api and slack roles stopped, and run again once it is fixed`
             : `${NAME}: ${stopped.table} row ${stopped.id} does not open under the new key; was the api or slack role running? Keep them stopped and run again`,
         );
       }

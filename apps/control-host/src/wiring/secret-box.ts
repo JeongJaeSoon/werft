@@ -3,7 +3,7 @@ import {
   beginKeyMove,
   type Database,
   endKeyMove,
-  firstInstallationRowNotOpened,
+  firstInstallationRowNeitherOpens,
   keepFirstServiceKey,
   type MasterKeyRewrap,
   readKeyCustody,
@@ -16,6 +16,7 @@ import {
   type KeyWrapper,
   newDataKey,
   type SecretBox,
+  SecretDecryptError,
   SecretKey,
   WORK_KEY_CONTEXT,
   wrappedKeyBox,
@@ -192,7 +193,8 @@ export async function openSecretBox(
  * Moves every stored value from one key to another; see master-key-rewrap.
  * Once a key service's key is on either side the move is marked in the
  * database, so no server starts on half of it: the same two keys go on with
- * it, and the two swapped take it back.
+ * it, and the two swapped take it back. Run again on a finished move, it moves
+ * what is still under the old key.
  */
 export async function moveToKey(
   db: Database,
@@ -201,35 +203,50 @@ export async function moveToKey(
   wrapperOf: KeyWrapperOf = awsWrapperOf,
 ): Promise<MasterKeyRewrap> {
   const refOf = (key: ConfiguredKey) => (key.kind === "key" ? null : key.ref);
-  const boxOf = async (key: ConfiguredKey, held: ServiceKey | null) =>
-    key.kind === "key"
-      ? key.key
-      : wrappedKeyBox(await wrapperOf(key.ref), (held as ServiceKey).workKey);
   const isUnder = (held: ServiceKey | null, key: ConfiguredKey) =>
     (held?.keyRef ?? null) === refOf(key);
+  const boxOf = async (
+    key: ConfiguredKey,
+    ...held: (ServiceKey | null)[]
+  ): Promise<SecretBox> => {
+    if (key.kind === "key") return key.key;
+    const wrapper = await wrapperOf(key.ref);
+    const own = held.find((one) => one?.keyRef === key.ref);
+    if (own != null) return wrappedKeyBox(wrapper, own.workKey);
+    // Its work key is not known here: it opens what has a key of its own.
+    return {
+      ...wrappedKeyBox(wrapper, ""),
+      useKey: async () => {
+        throw new SecretDecryptError();
+      },
+    };
+  };
 
-  let { custody } = await readKeyCustody(db);
-  if (from.kind === "key" && to.kind === "key") {
-    if (custody.now === null && custody.next === null) {
-      return rewrapInstallationMasterKey(db, from.key, to.key);
-    }
-  } else if (custody.next === null && isUnder(custody.now, to)) {
-    // Moved already: only looked through.
-    const box = await boxOf(to, custody.now);
-    return rewrapInstallationMasterKey(db, box, box);
-  } else if (custody.next === null && isUnder(custody.now, from)) {
-    // Before the mark, which keeps the servers from starting: a key that is
-    // not the installation's changes nothing.
-    const box = await boxOf(from, custody.now);
-    const unopened = await firstInstallationRowNotOpened(db, box);
+  const { custody } = await readKeyCustody(db);
+  const { now, next, left } = custody;
+  if (next === null && from.kind === "key" && to.kind === "key") {
+    if (now === null) return rewrapInstallationMasterKey(db, from.key, to.key);
+  } else if (next === null && (isUnder(now, from) || isUnder(now, to))) {
+    const moved = isUnder(now, to);
+    const oldBox = await boxOf(from, now, left);
+    const target =
+      moved || to.kind === "key"
+        ? now
+        : left?.keyRef === to.ref
+          ? left
+          : await newServiceKey(await wrapperOf(to.ref));
+    const newBox = await boxOf(to, target);
+    // Before anything changes, and before the mark, which keeps the servers
+    // from starting: keys that are not the installation's change nothing.
+    const unopened = await firstInstallationRowNeitherOpens(db, oldBox, newBox);
     if (unopened !== null) return stoppedBefore(unopened);
-    const next =
-      to.kind === "key" ? null : await newServiceKey(await wrapperOf(to.ref));
-    await beginKeyMove(db, custody.now, next);
-    ({ custody } = await readKeyCustody(db));
+    // Moved already: what a server left running sealed since is moved too.
+    if (moved) return rewrapInstallationMasterKey(db, oldBox, newBox);
+    await newBox.useKey("move");
+    await beginKeyMove(db, now, to.kind === "key" ? null : target);
+    return moveToKey(db, from, to, wrapperOf);
   }
 
-  const { now, next } = custody;
   const forth = next !== null && isUnder(now, from) && isUnder(next.key, to);
   const back = next !== null && isUnder(now, to) && isUnder(next.key, from);
   if (next === null || !(forth || back)) {
@@ -246,7 +263,9 @@ export async function moveToKey(
     await boxOf(from, forth ? now : next.key),
     await boxOf(to, target),
   );
-  if (result.stopped === null) await endKeyMove(db, target);
+  if (result.stopped === null) {
+    await endKeyMove(db, target, forth ? now : next.key);
+  }
   return result;
 }
 

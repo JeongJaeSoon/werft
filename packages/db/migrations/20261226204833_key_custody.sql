@@ -7,7 +7,7 @@ CREATE TABLE "key_custody" (
 	"next_work_key" text,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "key_custody_one_row_check" CHECK ("key_custody"."id" = 1),
-	CONSTRAINT "key_custody_keys_check" CHECK (("key_custody"."key_ref" IS NULL) = ("key_custody"."work_key" IS NULL) AND ("key_custody"."next_key_ref" IS NULL) = ("key_custody"."next_work_key" IS NULL) AND ("key_custody"."moving" OR "key_custody"."next_key_ref" IS NULL) AND ("key_custody"."key_ref" IS NOT NULL OR "key_custody"."next_key_ref" IS NOT NULL))
+	CONSTRAINT "key_custody_keys_check" CHECK (("key_custody"."key_ref" IS NULL) = ("key_custody"."work_key" IS NULL) AND ("key_custody"."next_key_ref" IS NULL) = ("key_custody"."next_work_key" IS NULL) AND ("key_custody"."key_ref" IS NOT NULL OR "key_custody"."next_key_ref" IS NOT NULL))
 );
 --> statement-breakpoint
 ALTER TABLE "egress_cas" ADD COLUMN "wrapped_key" text;--> statement-breakpoint

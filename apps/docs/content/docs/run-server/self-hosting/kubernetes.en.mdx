@@ -237,7 +237,7 @@ sudo crictl pull '<worker-image>'
 
 On AWS, open the console with [Kubernetes: internal ALB](/run-server/self-hosting/access#kubernetes-내부망-alb). On other clusters (k3s, GKE, etc.), open it through the cluster's Ingress controller, or without an Ingress through a port-forward and a reverse proxy.
 
-**Through an Ingress controller.** In your per-install values file, set `ingress.className` to the controller's IngressClass name and turn the console on. `kubectl get ingressclass` lists the names (k3s defaults to `traefik`). The chart refuses to render if the name is empty.
+**Through an Ingress controller.** In your per-install values file, set `ingress.className` to the controller's IngressClass name and turn the console on. `kubectl get ingressclass` lists the names (k3s defaults to `traefik`). The chart refuses to render if the name is empty. For controllers other than ALB, only the chart's rendering has been checked; access through a real controller has not been tried.
 
 ```yaml
 ingress:

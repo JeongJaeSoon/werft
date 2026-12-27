@@ -46,11 +46,10 @@ const NO_ANSWER = new Set([
 
 function reasonOf(error: unknown): KeyServiceReason {
   if (!(error instanceof KMSServiceException)) {
-    // The sign-in's own failures: nothing found, or its role refused.
-    return error instanceof Error &&
-      /Credentials|Token|AccessDenied/.test(error.name)
-      ? "no_credentials"
-      : "no_answer";
+    // The sign-in's own failures: its role refused, or nothing found.
+    const name = error instanceof Error ? error.name : "";
+    if (/^AccessDenied(Exception)?$/.test(name)) return "no_permission";
+    return /Credentials|Token/.test(name) ? "no_credentials" : "no_answer";
   }
   const named = REFUSALS[error.name];
   if (named !== undefined) return named;

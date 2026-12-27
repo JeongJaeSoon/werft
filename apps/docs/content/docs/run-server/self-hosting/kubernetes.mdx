@@ -237,7 +237,7 @@ sudo crictl pull '<worker-image>'
 
 AWS에서는 [접속 경로의 내부망 ALB](/run-server/self-hosting/access#kubernetes-내부망-alb)로 콘솔을 연다. 그 밖의 클러스터(k3s, GKE 등)에서는 클러스터의 Ingress controller로 열거나, Ingress 없이 port-forward와 reverse proxy로 연다.
 
-**Ingress controller로 열기.** 설치별 values 파일에서 `ingress.className`에 controller의 IngressClass 이름을 넣고 콘솔을 켠다. 이름은 `kubectl get ingressclass`로 확인한다(k3s 기본은 `traefik`). 이름이 비어 있으면 chart가 render를 거부한다.
+**Ingress controller로 열기.** 설치별 values 파일에서 `ingress.className`에 controller의 IngressClass 이름을 넣고 콘솔을 켠다. 이름은 `kubectl get ingressclass`로 확인한다(k3s 기본은 `traefik`). 이름이 비어 있으면 chart가 render를 거부한다. ALB가 아닌 controller에서 확인한 것은 chart의 render까지이고, 실제 controller로 접속해 보지는 않았다.
 
 ```yaml
 ingress:

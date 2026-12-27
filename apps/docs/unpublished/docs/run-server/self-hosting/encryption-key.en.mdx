@@ -139,7 +139,7 @@ spec:
 4. Check that `done` in the output is `true` and the exit code is 0. The command ends by opening every value once with the new key.
 5. Set `PLATFORM_SECRET_KEY` to the new key and start api and slack again. On Kubernetes, delete the Job and the Secret `werft-key-move`.
 
-If the move was cut off, run the same command again to go on. To give it up, swap the two files and run it to go back to the start. While a move is under way, or when the configured key is not the one the database uses, api and slack do not start and log what to do.
+If the move was cut off, run the same command again to go on. To give it up, swap the two files and run it to go back to the start. While a move is under way, or when the configured key is not the one the database uses, api and slack do not start and log what to do. If a server that was not stopped stored a value under the old key after the move had finished, running the same command again moves that value too. Only one run of the command goes on at a time.
 
 As [that section](/run-server/self-hosting/recover#3-마스터-키-바꾸기) says, sign-ins and account links under way have to be started again after the key moves.
 
@@ -152,7 +152,7 @@ A value that has been opened is kept in memory for 5 minutes. While KMS does not
 | --- | --- |
 | No answer (up to 1 hour) | Work goes on with values already opened. Opening a value for the first time and storing a new one fail with an error |
 | No answer (after 1 hour) | Slack replies, GitHub, MCP servers, SSO sign-in, and new sessions stop. Password sign-in and viewing the console work |
-| Key disabled, or no permission | At the next check the values in memory are dropped and the same things stop |
+| Key disabled, or no permission (also when AWS refuses the role's sign-in) | At the next check the values in memory are dropped and the same things stop |
 
 It recovers by itself once KMS answers again; nothing has to be registered again. If KMS does not answer at startup, the api keeps asking without becoming ready. If the key is disabled or permission is missing, it logs the reason and exits.
 
@@ -173,7 +173,13 @@ It recovers by itself once KMS answers again; nothing has to be registered again
 3. Set `PLATFORM_SECRET_KEY` to the new hex key.
 4. Go back to the earlier release.
 
-If you already went back without moving the key, upgrade to the newer release again and follow this order from the start.
+If you already went back without moving the key, the database holds both values sealed with the KMS key and values the earlier release sealed with a hex key. Bring them under one key in the order below. **Use the hex key the earlier release ran on, not a newly made one.**
+
+1. Set `PLATFORM_SECRET_KEY` to the KMS key's address, upgrade to the newer release again, and then stop api and slack.
+2. Put the KMS key's address in `old-master-key` and the hex key the earlier release ran on in `new-master-key`, then run the command in [step 3](#3-이미-도는-설치를-옮길-때). Every value, whichever key sealed it, moves to the key in `new-master-key`. To keep using KMS, swap the two files.
+3. Set `PLATFORM_SECRET_KEY` to the key in `new-master-key` and start api and slack again. If you moved to the hex key, you can go back to the earlier release now.
+
+If you lost the hex key the earlier release ran on, the values it sealed cannot be opened. Do not stop at step 1: leave the installation running on the KMS key and register again, in the console, the values stored on the earlier release.
 
 <a id="확인" />
 ## Verify

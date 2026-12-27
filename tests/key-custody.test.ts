@@ -18,12 +18,17 @@ import {
   createPostgresEgressCaStore,
   createPostgresInstallationSettingsStore,
   createPostgresSecretStore,
+  createPostgresSlackConfigTokenStore,
+  createPostgresWorkspaceMcpStore,
   type Database,
   egressCas,
   keyCustody,
   providerConnections,
   readKeyCustody,
   secretValues,
+  slackConfigTokens,
+  workspaceMcpConnections,
+  workspaceMcpServers,
   workspaces,
 } from "@werft-ai/db";
 import { migrate } from "@werft-ai/db/migrate";
@@ -32,6 +37,7 @@ import {
   SecretKey,
   sealWithKey,
   secretAad,
+  WORKSPACE_MCP_WORKSPACE,
 } from "@werft-ai/platform";
 import {
   type FakeKeyWrapper,
@@ -51,6 +57,7 @@ import {
   secretTransaction,
   writeSecretInTx,
 } from "../packages/db/src/secrets/index.ts";
+import { beginKeyMove } from "../packages/db/src/secrets/key-custody.ts";
 import { conversationTurnQueueFixture } from "../packages/db/src/testing/conversation-turn-queue.ts";
 import { migrationsThrough } from "../packages/db/src/testing/migrations-through.ts";
 
@@ -499,6 +506,23 @@ describe.each(WAYS)("a move from $name", ({ keys }) => {
     expect([await sealedRows(db), await readKeyCustody(db)]).toEqual(before);
   }, 60_000);
 
+  test("[보안] a second run that read the custody before the first ended marks nothing", async () => {
+    const db = await freshDb();
+    const { from, to, wrapperOf } = keys();
+    await openSecretBox(db, from, wrapperOf);
+    const start = (await readKeyCustody(db)).custody.now;
+    await moveToKey(db, from, to, wrapperOf);
+    const ended = await readKeyCustody(db);
+    await beginKeyMove(
+      db,
+      start,
+      to.kind === "key"
+        ? null
+        : { keyRef: to.ref, workKey: randomBytes(32).toString("base64") },
+    );
+    expect(await readKeyCustody(db)).toEqual(ended);
+  }, 60_000);
+
   test("two runs of it at once end as one", async () => {
     const db = await freshDb();
     const { from, to, wrapperOf } = keys();
@@ -514,6 +538,408 @@ describe.each(WAYS)("a move from $name", ({ keys }) => {
     const { box } = await openSecretBox(db, to, wrapperOf);
     expect(await values.opens(box)).toBe(true);
     expect(await values.turnIsTaken(box)).toBe(true);
+  }, 60_000);
+});
+
+const queueTurn = async (db: Database, box: SecretBox) => {
+  const turn = await (await conversationTurnQueueFixture(db)).turn();
+  await createPostgresConversationTurnQueue(db, box).enqueue(turn, {
+    inputId: conversationInputIdSchema.parse(crypto.randomUUID()),
+    attempt: 1,
+    priorityClass: "called",
+    requester: { kind: "user", id: "U0MOVE" },
+    takeBy: new Date(NOW.getTime() + 30_000),
+    now: NOW,
+  });
+  return turn;
+};
+
+/** One more thing sealed in every table by a server left on `box`. */
+async function sealedLate(db: Database, box: SecretBox, workspaceId: string) {
+  const slot = {
+    workspaceId,
+    owner: { kind: "workspace" as const },
+    purpose: PURPOSES[0] as SecretPurpose,
+  };
+  const value = randomBytes(18).toString("base64url");
+  await createPostgresSecretStore(db, box).put(slot, value);
+  await db.delete(egressCas);
+  await createPostgresEgressCaStore(db, () => box).trusted();
+  await queueTurn(db, box);
+  return (by: SecretBox) =>
+    createPostgresSecretStore(db, by)
+      .get(slot)
+      .then((read) => read === value);
+}
+
+const ONE_IN_EACH = {
+  egress_cas: { rewrapped: 1, alreadyNew: 0, skipped: 0 },
+  secret_values: { rewrapped: 1, alreadyNew: 2, skipped: 0 },
+  conversation_turn_queue: { rewrapped: 1, alreadyNew: 1, skipped: 0 },
+};
+
+describe.each([
+  ...WAYS,
+  {
+    name: "one key itself to another",
+    keys: () => ({
+      from: hexKey().key,
+      to: hexKey().key,
+      wrapperOf: services().wrapperOf,
+      target: null,
+    }),
+  } satisfies Way,
+])("after a move from $name has ended", ({ keys }) => {
+  async function moved() {
+    const db = await freshDb();
+    const { from, to, wrapperOf } = keys();
+    const old = (await openSecretBox(db, from, wrapperOf)).box;
+    const values = await filled(db, old);
+    expect((await moveToKey(db, from, to, wrapperOf)).stopped).toBeNull();
+    return { db, from, to, wrapperOf, old, values };
+  }
+
+  test("[보안] what was sealed under the old key since is moved by the same command, in every table", async () => {
+    const { db, from, to, wrapperOf, old, values } = await moved();
+    const opensLate = await sealedLate(db, old, values.turn.scope.workspace_id);
+    const again = await moveToKey(db, from, to, wrapperOf);
+    expect(again).toEqual({
+      tables: ONE_IN_EACH,
+      skippedTurnIds: [],
+      stopped: null,
+    });
+    const { box } = await openSecretBox(db, to, wrapperOf);
+    expect(await opensLate(box)).toBe(true);
+  }, 60_000);
+
+  test("[보안] the two keys swapped take everything back, what was sealed under the old key since too", async () => {
+    const { db, from, to, wrapperOf, old, values } = await moved();
+    const opensLate = await sealedLate(db, old, values.turn.scope.workspace_id);
+    const back = await moveToKey(db, to, from, wrapperOf);
+    expect(back.stopped).toBeNull();
+    expect(back.skippedTurnIds).toEqual([]);
+    const { box } = await openSecretBox(db, from, wrapperOf);
+    expect(await opensLate(box)).toBe(true);
+  }, 60_000);
+});
+
+test("[보안] after a move to the key itself, another key given as the new one stops before anything changes", async () => {
+  const db = await freshDb();
+  const kms = fakeKeyWrapper();
+  const { wrapperOf, keyOf } = services(kms);
+  const old = (await openSecretBox(db, keyOf(kms), wrapperOf)).box;
+  const values = await filled(db, old);
+  await moveToKey(db, keyOf(kms), hexKey().key, wrapperOf);
+  await sealedLate(db, old, values.turn.scope.workspace_id);
+  const before = [await sealedRows(db), await readKeyCustody(db)];
+  const result = await moveToKey(db, keyOf(kms), hexKey().key, wrapperOf);
+  expect(result.stopped?.reason).toBe("opens_with_neither_key");
+  expect([await sealedRows(db), await readKeyCustody(db)]).toEqual(before);
+}, 60_000);
+
+describe("an installation on a key service's key that ran the release before", () => {
+  async function ranBefore() {
+    const db = await freshDb();
+    const kms = fakeKeyWrapper();
+    const { wrapperOf, keyOf } = services(kms);
+    const { box } = await openSecretBox(db, keyOf(kms), wrapperOf);
+    await filled(db, box);
+    const { bytes, key } = hexKey();
+    const stored = new Map<string, string>();
+    // As that release writes: a new row, and one replaced with the two
+    // columns it does not know left as they were.
+    const [replaced] = await db.select().from(secretValues);
+    if (replaced === undefined) throw new Error("no row");
+    const added = {
+      ...replaced,
+      id: crypto.randomUUID(),
+      purpose: "slack_bot_token",
+      secretVersion: 1,
+      wrappedKey: null,
+      keyRef: null,
+    };
+    for (const row of [
+      { ...replaced, secretVersion: replaced.secretVersion + 1 },
+      added,
+    ]) {
+      const value = randomBytes(18).toString("base64url");
+      const sealed = sealWithKey(
+        bytes,
+        secretAad({
+          ...row,
+          ownerRef: row.ownerRef as "workspace",
+        }),
+        value,
+      );
+      await db
+        .insert(secretValues)
+        .values({ ...row, ...sealed, last4: value.slice(-4) })
+        .onConflictDoUpdate({
+          target: secretValues.id,
+          set: { ...sealed, secretVersion: row.secretVersion },
+        });
+      stored.set(row.purpose, value);
+    }
+    await queueTurn(db, (key as { key: SecretKey }).key);
+    const opens = async (by: SecretBox) => {
+      const store = createPostgresSecretStore(db, by);
+      const read = await Promise.all(
+        [...stored].map(
+          async ([purpose, value]) =>
+            (await store.get({
+              workspaceId: replaced.workspaceId,
+              owner: { kind: "workspace" },
+              purpose: purpose as SecretPurpose,
+            })) === value,
+        ),
+      );
+      return read.every(Boolean);
+    };
+    return { db, service: keyOf(kms), hex: key, wrapperOf, opens };
+  }
+
+  test.each([
+    ["to the key that release ran on", true],
+    ["to the key service's key", false],
+  ])(
+    "[보안] every value of both is moved %s, those that release replaced too",
+    async (_name, toHex) => {
+      const { db, service, hex, wrapperOf, opens } = await ranBefore();
+      const [from, to] = toHex ? [service, hex] : [hex, service];
+      const result = await moveToKey(db, from, to, wrapperOf);
+      expect(result.stopped).toBeNull();
+      expect(result.skippedTurnIds).toEqual([]);
+      const { box } = await openSecretBox(db, to, wrapperOf);
+      expect(await opens(box)).toBe(true);
+      const refs = (await db.select().from(secretValues)).map(
+        (row) => row.keyRef,
+      );
+      expect(new Set(refs)).toEqual(
+        new Set([to.kind === "key" ? null : to.ref]),
+      );
+    },
+    60_000,
+  );
+
+  test("[보안] a key neither side was sealed with stops before the mark, with nothing changed", async () => {
+    const { db, service, wrapperOf } = await ranBefore();
+    const before = [await sealedRows(db), await readKeyCustody(db)];
+    const result = await moveToKey(db, service, hexKey().key, wrapperOf);
+    expect(result.stopped?.reason).toBe("opens_with_neither_key");
+    expect([await sealedRows(db), await readKeyCustody(db)]).toEqual(before);
+  }, 60_000);
+});
+
+describe("a key service's key that was left", () => {
+  test("[보안] moved to again, it opens what was sealed under it before and since", async () => {
+    const db = await freshDb();
+    const kms = fakeKeyWrapper();
+    const { wrapperOf, keyOf } = services(kms);
+    const { key } = hexKey();
+    const left = (await openSecretBox(db, keyOf(kms), wrapperOf)).box;
+    const values = await filled(db, left);
+    await moveToKey(db, keyOf(kms), key, wrapperOf);
+    await sealedLate(db, left, values.turn.scope.workspace_id);
+    const result = await moveToKey(db, key, keyOf(kms), wrapperOf);
+    expect(result.stopped).toBeNull();
+    expect(result.skippedTurnIds).toEqual([]);
+  }, 60_000);
+
+  test("[보안] two moves later, stored values sealed under it are still moved, and a queued turn is named", async () => {
+    const db = await freshDb();
+    const [first, second, third] = [
+      fakeKeyWrapper(),
+      fakeKeyWrapper(),
+      fakeKeyWrapper(),
+    ];
+    const { wrapperOf, keyOf } = services(first, second, third);
+    const left = (await openSecretBox(db, keyOf(first), wrapperOf)).box;
+    const values = await filled(db, left);
+    await moveToKey(db, keyOf(first), keyOf(second), wrapperOf);
+    await moveToKey(db, keyOf(second), keyOf(third), wrapperOf);
+    const opensLate = await sealedLate(
+      db,
+      left,
+      values.turn.scope.workspace_id,
+    );
+    const result = await moveToKey(db, keyOf(first), keyOf(third), wrapperOf);
+    expect(result.stopped).toBeNull();
+    expect(result.tables.secret_values.rewrapped).toBe(1);
+    expect(result.tables.egress_cas.rewrapped).toBe(1);
+    expect(result.skippedTurnIds).toHaveLength(1);
+    const { box } = await openSecretBox(db, keyOf(third), wrapperOf);
+    expect(await opensLate(box)).toBe(true);
+  }, 60_000);
+
+  test("[보안] its key switched off, a move to it stops before the mark", async () => {
+    const db = await freshDb();
+    const kms = fakeKeyWrapper();
+    const { wrapperOf, keyOf } = services(kms);
+    const { key } = hexKey();
+    await filled(db, (await openSecretBox(db, keyOf(kms), wrapperOf)).box);
+    await moveToKey(db, keyOf(kms), key, wrapperOf);
+    const before = await readKeyCustody(db);
+    kms.failing = "key_disabled";
+    await expect(
+      moveToKey(db, key, keyOf(kms), wrapperOf),
+    ).rejects.toMatchObject({ reason: "key_disabled" });
+    expect(await readKeyCustody(db)).toEqual(before);
+  }, 60_000);
+
+  test("an installation with nothing sealed starts on another", async () => {
+    const db = await freshDb();
+    const [kms, other] = [fakeKeyWrapper(), fakeKeyWrapper()];
+    const { wrapperOf, keyOf } = services(kms, other);
+    await openSecretBox(db, keyOf(kms), wrapperOf);
+    await moveToKey(db, keyOf(kms), hexKey().key, wrapperOf);
+    await openSecretBox(db, keyOf(other), wrapperOf);
+    expect((await readKeyCustody(db)).custody.now?.keyRef).toBe(other.ref);
+  }, 60_000);
+});
+
+test.each([
+  [
+    "an authority's key",
+    async (db: Database, box: SecretBox) => {
+      await createPostgresEgressCaStore(db, () => box).trusted();
+    },
+  ],
+  [
+    "a queued turn",
+    async (db: Database, box: SecretBox) => {
+      await queueTurn(db, box);
+    },
+  ],
+])(
+  "[보안] %s alone keeps a key service's key from starting over it",
+  async (_name, seal) => {
+    const db = await freshDb();
+    await seal(db, (await openSecretBox(db, hexKey().key)).box);
+    expect(await db.select().from(secretValues)).toEqual([]);
+    const kms = fakeKeyWrapper();
+    const { wrapperOf, keyOf } = services(kms);
+    expect(await refusal(openSecretBox(db, keyOf(kms), wrapperOf))).toBe(
+      "master_key_not_in_use",
+    );
+    expect(await db.select().from(keyCustody)).toEqual([]);
+  },
+  60_000,
+);
+
+describe("a key service that opens keys and wraps none", () => {
+  async function wrapsNone() {
+    const db = await freshDb();
+    const workspaceId = crypto.randomUUID();
+    await db
+      .insert(workspaces)
+      .values({ id: workspaceId, slug: workspaceId, name: "w" });
+    const kms = fakeKeyWrapper();
+    const { wrapperOf, keyOf } = services(kms);
+    const { box } = await openSecretBox(db, keyOf(kms), wrapperOf);
+    const stopWrapping = () => {
+      kms.onCall = async () => {
+        kms.failing =
+          kms.calls.at(-1)?.kind === "wrap" ? "no_permission" : null;
+      };
+    };
+    return { db, workspaceId, box, stopWrapping };
+  }
+
+  test("[보안] an MCP server's sign-in is asked once for a refresh, and not at all where its new tokens could not be kept", async () => {
+    const { db, workspaceId, box, stopWrapping } = await wrapsNone();
+    const serverId = crypto.randomUUID();
+    const issuer = "https://auth.example.com";
+    const url = "https://mcp.example.com/v1/mcp";
+    await db.insert(workspaceMcpServers).values({
+      id: serverId,
+      workspaceId,
+      name: "tracker",
+      url,
+      authKind: "oauth",
+      network: "public",
+      oauth: {
+        issuer,
+        authorizationEndpoint: `${issuer}/authorize`,
+        tokenEndpoint: `${issuer}/token`,
+        revocationEndpoint: null,
+        registrationEndpoint: null,
+        resource: url,
+        scope: "read",
+        issParameterSupported: true,
+        tokenEndpointAuthMethods: ["client_secret_basic"],
+        client: null,
+      },
+    });
+    await db.insert(workspaceMcpConnections).values({
+      serverId,
+      subject: "workspace",
+      state: "active",
+      generation: 1,
+      connectedAt: new Date(),
+    });
+    const token = () => randomBytes(18).toString("base64url");
+    const secrets = createPostgresSecretStore(db, box);
+    for (const purpose of ["mcp_refresh_token", "mcp_access_token"] as const) {
+      await secrets.put(
+        {
+          workspaceId,
+          owner: { kind: "workspace_mcp", id: `${serverId}:workspace` },
+          purpose,
+        },
+        token(),
+      );
+    }
+    let asked = 0;
+    const refresh = () =>
+      createPostgresWorkspaceMcpStore(db, box).refresh(
+        workspaceId,
+        serverId,
+        WORKSPACE_MCP_WORKSPACE,
+        async () => {
+          asked += 1;
+          return {
+            kind: "store" as const,
+            tokens: {
+              accessToken: token(),
+              refreshToken: token(),
+              expiresAt: new Date(Date.now() + 3_600_000),
+              scope: "read",
+            },
+            grantedScope: "read",
+          };
+        },
+      );
+    await refresh();
+    expect(asked).toBe(1);
+    stopWrapping();
+    await expect(refresh()).rejects.toMatchObject({
+      name: "KeyServiceError",
+    });
+    expect(asked).toBe(1);
+  }, 60_000);
+
+  test("[보안] the Slack config token is not claimed where the next pair could not be kept", async () => {
+    const { db, workspaceId, box, stopWrapping } = await wrapsNone();
+    await db.insert(slackConfigTokens).values({ workspaceId, state: "active" });
+    const half = () => randomBytes(18).toString("base64url");
+    await createPostgresSecretStore(db, box).put(
+      {
+        workspaceId,
+        owner: { kind: "workspace" },
+        purpose: "slack_config_token",
+      },
+      `${half()}\n${half()}`,
+    );
+    stopWrapping();
+    await expect(
+      createPostgresSlackConfigTokenStore(db, box).claim(workspaceId, {
+        now: NOW,
+        freshUntil: NOW,
+        leaseUntil: new Date(NOW.getTime() + 60_000),
+      }),
+    ).rejects.toMatchObject({ name: "KeyServiceError" });
+    const [row] = await db.select().from(slackConfigTokens);
+    expect(row?.leaseId).toBeNull();
   }, 60_000);
 });
 
@@ -593,7 +1019,7 @@ describe("going back", () => {
       ]).toString("utf8");
       expect(value.slice(-4) === row.last4).toBe(true);
     }
-    expect(await db.select().from(keyCustody)).toEqual([]);
+    expect((await readKeyCustody(db)).custody.now).toBeNull();
     expect(await values.opens(first)).toBe(true);
     expect(await values.turnIsTaken(first)).toBe(true);
   }, 60_000);

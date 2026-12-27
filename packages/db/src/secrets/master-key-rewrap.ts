@@ -43,8 +43,14 @@ export type MasterKeyRewrap = {
 export type MasterKeyRewrapRow = {
   /** Two reads of a row that say the same found the same sealing. */
   stamp: string;
-  opens(box: SecretBox): Promise<boolean>;
-  /** The row's value opened by `from`, sealed by `to`; null when `from` does not open it. */
+  /** As a server reads it; `anyWay` as `reseal` does. */
+  opens(box: SecretBox, anyWay?: boolean): Promise<boolean>;
+  /**
+   * The row's value opened by `from`, sealed by `to`; null when `from` does
+   * not open it. A value the key itself sealed opens here even where the row
+   * still names the wrapped key of the value it replaced: a release that does
+   * not know those columns leaves them.
+   */
   reseal(from: SecretBox, to: SecretBox): Promise<SealedSecret | null>;
 };
 
@@ -65,24 +71,33 @@ export type MasterKeyRewrapSource = {
 
 const rewrapRow = (
   sealed: SealedSecret,
-  open: (box: SecretBox) => Promise<string>,
+  open: (box: SecretBox, sealed: SealedSecret) => Promise<string>,
   seal: (box: SecretBox, value: string) => Promise<SealedSecret>,
 ): MasterKeyRewrapRow => {
   // A key service that does not answer says nothing of the row: its error
   // ends the run.
-  const tryOpen = async (box: SecretBox): Promise<string | null> => {
+  const tryOpen = async (
+    box: SecretBox,
+    as: SealedSecret,
+  ): Promise<string | null> => {
     try {
-      return await open(box);
+      return await open(box, as);
     } catch (error) {
       if (error instanceof SecretDecryptError) return null;
       throw error;
     }
   };
+  const openAnyWay = async (box: SecretBox) =>
+    (await tryOpen(box, sealed)) ??
+    (sealed.wrapped === null
+      ? null
+      : await tryOpen(box, { ...sealed, wrapped: null }));
   return {
     stamp: Buffer.concat([sealed.nonce, sealed.ciphertext]).toString("base64"),
-    opens: async (box) => (await tryOpen(box)) !== null,
+    opens: async (box, anyWay = false) =>
+      (await (anyWay ? openAnyWay(box) : tryOpen(box, sealed))) !== null,
     async reseal(from, to) {
-      const value = await tryOpen(from);
+      const value = await openAnyWay(from);
       return value === null ? null : seal(to, value);
     },
   };
@@ -95,7 +110,7 @@ export const sealedRewrapRow = (
 ): MasterKeyRewrapRow =>
   rewrapRow(
     sealed,
-    (box) => box.withKeysAtHand(async (keys) => keys.open(binding, sealed)),
+    (box, as) => box.withKeysAtHand(async (keys) => keys.open(binding, as)),
     (box, value) =>
       box.withKeysAtHand(async (keys) => keys.seal(binding, value)),
   );
@@ -157,10 +172,10 @@ export const secretValueRewrapSource: MasterKeyRewrapSource = {
 
 type UnopenedRow = { table: MasterKeyTable; id: string };
 
-/** The first row that `box` does not open, those a run may skip left out. */
+/** The first row that is not opened, those a run may skip left out. */
 export async function firstRowNotOpened(
   db: Database,
-  box: SecretBox,
+  opened: (row: MasterKeyRewrapRow) => Promise<boolean>,
   sources: readonly MasterKeyRewrapSource[],
   skipped: (source: MasterKeyRewrapSource, id: string) => boolean,
 ): Promise<UnopenedRow | null> {
@@ -168,7 +183,7 @@ export async function firstRowNotOpened(
     for (const id of await source.ids(db)) {
       if (skipped(source, id)) continue;
       const row = await source.read(db, id, false);
-      if (row !== null && !(await row.opens(box))) {
+      if (row !== null && !(await opened(row))) {
         return { table: source.table, id };
       }
     }
@@ -191,7 +206,7 @@ async function rewrapOne(
     const row = await source.read(db, id, false);
     if (row === null) return "gone";
     if (await row.opens(to)) return "already_new";
-    const sealed = await row.reseal(from, to);
+    const sealed = (await row.reseal(from, to)) ?? (await row.reseal(to, to));
     if (sealed === null) return "neither";
     const written = await db.transaction(async (tx) => {
       const held = await source.read(tx, id, true);
@@ -247,7 +262,7 @@ export async function rewrapMasterKey(
   const skipped = new Set(result.skippedTurnIds);
   const left = await firstRowNotOpened(
     db,
-    to,
+    (row) => row.opens(to),
     sources,
     (source, id) => source.skipsUnopenable && skipped.has(id),
   );

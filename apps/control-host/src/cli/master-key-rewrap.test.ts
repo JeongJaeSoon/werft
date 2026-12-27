@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import * as schema from "@werft-ai/db";
-import { type Database, secretValues, workspaces } from "@werft-ai/db";
+import {
+  type Database,
+  type PassLockClient,
+  secretValues,
+  workspaces,
+} from "@werft-ai/db";
 import { SecretKey, sealSecret, UsageError } from "@werft-ai/platform";
 import {
   type FakeKeyWrapper,
@@ -266,6 +271,7 @@ describe("master-key-rewrap as an operator runs it", () => {
   async function toService(
     change: (wrapper: FakeKeyWrapper) => void,
     oldFile?: string,
+    connect?: () => Promise<PassLockClient>,
   ) {
     const oldHex = hexKey();
     const value = randomBytes(24).toString("base64url");
@@ -280,7 +286,7 @@ describe("master-key-rewrap as an operator runs it", () => {
           env: { DATABASE_URL: "postgres://unused" },
           out: (line) => lines.push(line),
           err: (line) => lines.push(line),
-          openDatabase: async () => ({ db, close: async () => {} }),
+          openDatabase: async () => ({ db, connect, close: async () => {} }),
           readFile: filesOf({
             [OLD_PATH]: oldFile ?? oldHex,
             [NEW_PATH]: `${wrapper.ref}\n`,
@@ -324,6 +330,54 @@ describe("master-key-rewrap as an operator runs it", () => {
     });
     expect(keyRef).toBeNull();
   }, 60_000);
+
+  /** The connection the run's lock is on; `free` is what the server answers. */
+  function lockConnection(free: boolean) {
+    const said: string[] = [];
+    const connect = async (): Promise<PassLockClient> => ({
+      async query(text) {
+        said.push(text.includes("try_advisory_lock") ? "asked" : "unlocked");
+        return { rows: [{ locked: free }] };
+      },
+      release: () => said.push("released"),
+      on: () => {},
+      off: () => {},
+    });
+    return { said, connect };
+  }
+
+  test("[보안] while another run holds the lock: exit 1, and the value stays as it was", async () => {
+    const { said, connect } = lockConnection(false);
+    const { exit, lines, keyRef } = await toService(
+      () => {},
+      undefined,
+      connect,
+    );
+    expect(exit).toBe(1);
+    expect(lines.join("\n")).toContain("another master-key-rewrap is running");
+    expect(keyRef).toBeNull();
+    expect(said).toEqual(["asked", "released"]);
+  }, 60_000);
+
+  test.each([
+    ["ended", null, 0],
+    ["stopped by the key service", "no_permission", 1],
+  ] as const)(
+    "a run that %s gives the lock back",
+    async (_name, failing, code) => {
+      const { said, connect } = lockConnection(true);
+      const { exit } = await toService(
+        (wrapper) => {
+          wrapper.failing = failing;
+        },
+        undefined,
+        connect,
+      );
+      expect(exit).toBe(code);
+      expect(said).toEqual(["asked", "unlocked", "released"]);
+    },
+    60_000,
+  );
 
   test("[보안] two keys neither of which is in use: exit 2 with what is wrong", async () => {
     const { exit, lines, keyRef } = await toService(() => {}, fakeKeyRef());

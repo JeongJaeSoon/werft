@@ -28,7 +28,7 @@ import {
 import { conversationTurnRuns } from "./conversations/handoff-turns.ts";
 import { createPostgresTopicHandoffWakes as createTopicHandoffWakesWith } from "./conversations/handoff-wakes.ts";
 import {
-  firstInstallationRowNotOpenedWith,
+  firstInstallationRowNeitherOpensWith,
   rewrapInstallationMasterKeyWith,
 } from "./conversations/master-key-rewrap.ts";
 import { conversationSessionSourceParticipation as sessionSources } from "./conversations/session-source-participation.ts";
@@ -736,8 +736,11 @@ export const rewrapInstallationMasterKey = (
   to: SecretBox,
 ) => rewrapInstallationMasterKeyWith(db, from, to, egressCaKeyRewrap);
 
-export const firstInstallationRowNotOpened = (db: Database, box: SecretBox) =>
-  firstInstallationRowNotOpenedWith(db, box, egressCaKeyRewrap);
+export const firstInstallationRowNeitherOpens = (
+  db: Database,
+  from: SecretBox,
+  to: SecretBox,
+) => firstInstallationRowNeitherOpensWith(db, from, to, egressCaKeyRewrap);
 
 /**
  * The owner's controls: a resume or recovery waits on a channel's stop, and

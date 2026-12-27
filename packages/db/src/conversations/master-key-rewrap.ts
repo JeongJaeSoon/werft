@@ -76,15 +76,16 @@ export const rewrapInstallationMasterKeyWith = (
 ): Promise<MasterKeyRewrap> =>
   rewrapMasterKey(db, from, to, sources(egressCas));
 
-/** The first row a move from `box` would stop at; null with none. */
-export const firstInstallationRowNotOpenedWith = (
+/** The first row a move between the two would stop at; null with none. */
+export const firstInstallationRowNeitherOpensWith = (
   db: Database,
-  box: SecretBox,
+  from: SecretBox,
+  to: SecretBox,
   egressCas: MasterKeyRewrapSource,
 ) =>
   firstRowNotOpened(
     db,
-    box,
+    async (row) => (await row.opens(from, true)) || row.opens(to, true),
     sources(egressCas),
     (source) => source.skipsUnopenable,
   );
