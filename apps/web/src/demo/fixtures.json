@@ -904,6 +904,7 @@
         }
       }
     },
+    "/v1/installation-status": {"status":200,"json":{"profile":"production","no_disk_quota":false}},
     "/v1/auth/me/view-marks/home": {"status":200,"json":{"view":"home","seen_at":"2026-12-15T05:20:00.000Z"}},
     "/v1/usage/model-calls?limit=50&period=24h&scope=all&sort=recent": {
       "status": 200,
