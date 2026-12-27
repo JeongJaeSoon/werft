@@ -454,8 +454,9 @@ describe("work moved to a code channel", () => {
         server_id: "linear",
         workspace_server_id: LINEAR,
         tool: "create_issue",
-        reason: "tool_not_allowed",
-        blocked_by: "agent",
+        reason: "oauth_needs_reauth",
+        connection_owner: "agent",
+        connection_auth_kind: "oauth",
       } as unknown as McpRefusedResult,
     });
     expect(
@@ -553,18 +554,23 @@ describe("a tool call an MCP server did not take", () => {
         text: "linear 연결이 풀려서 쓰지 못했어요. 에이전트 관리자에게 다시 연결해 달라고 해 주세요.",
       },
     ]);
-    // Another reason, and the same one of another server, are told too.
-    await tell(
-      of,
-      refusal({ reason: "tool_not_allowed", blocked_by: "agent" }),
-    );
+    // The same reason of another server is told too.
     await tell(of, {
       ...reauth,
       server_id: "calendar",
       workspace_server_id: CALENDAR,
     } as McpRefusedResult);
-    expect(await lines()).toHaveLength(3);
+    expect(await lines()).toHaveLength(2);
     expect(await asked()).toBe(0);
+  });
+
+  test("for a tool set not to be used is left to the turn's answer, which everyone reads", async () => {
+    const off = refusal({ reason: "tool_not_allowed", blocked_by: "agent" });
+    expect(await tell(await threadSession(), off)).toEqual({
+      server: "linear",
+      reason: "blocked",
+    });
+    expect(await lines()).toEqual([]);
   });
 
   test("goes out from the outbox to that person", async () => {
@@ -690,6 +696,13 @@ describe("a tool call an MCP server did not take", () => {
       )
       .where(eq(schema.turns.sessionId, of.sessionId));
     expect(turn?.told).toEqual([RECONNECT]);
+    await run(
+      "UPDATE turns SET status = 'completed', ended_at = now() WHERE session_id = $1",
+      [of.sessionId],
+    );
+    expect(
+      await createPostgresSlackOutboxStore(db).unansweredTurns(10),
+    ).toMatchObject([{ sessionId: of.sessionId, mcpRefusals: [RECONNECT] }]);
     expect(
       (
         await run(

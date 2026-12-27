@@ -8,6 +8,16 @@ import type {
 
 export type SurfaceOutboxFrom = "agent" | "werft" | "person";
 
+/** One thing Werft says of a turn under its answer. */
+export type SurfaceOutboxFact = {
+  /** Its sign is this notice's; null for a fact no notice is, without one. */
+  tells: SlackNoticeName | null;
+  /** Empty where only the members are told. */
+  text: string;
+  /** In place of `text`, as `SurfaceOutboxBody.for_members`. */
+  for_members?: string;
+};
+
 type KindLooking<L extends "answer" | "notice"> = {
   [K in SurfaceOutboxKind]: (typeof SURFACE_OUTBOX_KIND_TABLE)[K]["look"] extends L
     ? K

@@ -354,6 +354,7 @@ export * from "./ports/surface-outbox-store.ts";
 export * from "./surface/ports/sent-files-store.ts";
 export * from "./surface/ports/surface-outbox-codes.ts";
 export * from "./surface/ports/surface-pending-prompt.ts";
+export * from "./surface/ports/surface-turn-notes.ts";
 export * from "./surface/ports/surface-thread-line.ts";
 export * from "./surface/ports/routine-proposal-card.ts";
 export * from "./surface/ports/thread-files.ts";

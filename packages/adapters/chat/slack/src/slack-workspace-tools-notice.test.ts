@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import {
-  ownAccountsUnusedText,
+  ownAccountsUnusedLines,
   SLACK_NOTICE_MESSAGES,
+  slackPublicLineText,
 } from "@werft-ai/contracts";
 import {
   type SurfaceOutboxEntry,
@@ -60,7 +61,16 @@ const { ko, en, ja } = SLACK_NOTICE_MESSAGES;
 const answer = async (locale: "ko" | "ja" = "ko") =>
   (await textsFor([turn(1, { locale })]))[0]?.text ?? "";
 
-test("a turn whose workspace tools went unused for its place tells whoever asked for it why, alone and in the thread's language, and its answer says nothing of it", async () => {
+const under = async (
+  locale: "ko" | "ja",
+  ...lines: ("toolsUnused" | "githubUnused")[]
+) =>
+  [
+    await answer(locale),
+    ...lines.map((line) => slackPublicLineText(locale, line)),
+  ].join("\n\n");
+
+test("a turn whose workspace tools went unused says so to everyone under its answer, and why to whoever asked for it alone, in the thread's language", async () => {
   expect(
     await textsFor([
       turn(1, {}),
@@ -79,32 +89,31 @@ test("a turn whose workspace tools went unused for its place tells whoever asked
     ]),
   ).toEqual([
     { kind: "reply", text: await answer(), to: null },
-    { kind: "reply", text: await answer(), to: null },
+    { kind: "reply", text: await under("ko", "toolsUnused"), to: null },
     { kind: "notice", text: ko.workspaceToolsSharedChannel, to: "U0ASKER" },
-    { kind: "reply", text: await answer("ja"), to: null },
+    { kind: "reply", text: await under("ja", "toolsUnused"), to: null },
     { kind: "notice", text: ja.workspaceToolsRequester, to: "U0ASKER" },
-    { kind: "failure_notice", text: en.failed, to: null },
+    {
+      kind: "failure_notice",
+      text: `${en.failed}\n\nThe connected tools were not used`,
+      to: null,
+    },
     { kind: "notice", text: en.workspaceToolsSharedChannel, to: "U0ASKER" },
-    { kind: "reply", text: await answer(), to: null },
+    { kind: "reply", text: await under("ko", "toolsUnused"), to: null },
     { kind: "notice", text: ko.workspaceToolsUnconfirmed, to: "U0ASKER" },
-    { kind: "reply", text: await answer(), to: null },
+    { kind: "reply", text: await under("ko", "toolsUnused"), to: null },
     {
       kind: "notice",
       text: "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 연결된 도구를 잠시 쓸 수 없어요. 잠시 뒤 다시 부르거나 새 작업으로 시작하세요",
       to: "U0ASKER",
     },
-    { kind: "reply", text: await answer("ja"), to: null },
+    { kind: "reply", text: await under("ja", "toolsUnused"), to: null },
     { kind: "notice", text: ja.workspaceToolsEarlierRequester, to: "U0ASKER" },
-    { kind: "reply", text: await answer(), to: null },
-    {
-      kind: "notice",
-      text: "이 작업에 게스트이거나 확인되지 않은 사람이 참여해, 에이전트가 스스로 이어 간 이번 일에서는 연결된 도구를 쓰지 않았어요. 구성원이 글을 쓰면 이어서 할 수 있어요",
-      to: "U0ASKER",
-    },
+    { kind: "reply", text: await under("ko", "toolsUnused"), to: null },
   ]);
 });
 
-test("a turn no one in Slack asked for says nothing of it in the channel, and one in a direct message says it under its answer", async () => {
+test("a turn no one in Slack asked for tells no one why, and one in a direct message says it under its answer", async () => {
   expect(
     await textsFor([
       turn(1, {
@@ -114,7 +123,7 @@ test("a turn no one in Slack asked for says nothing of it in the channel, and on
       turn(2, { channelId: "D0ASKER", workspaceToolsSkipped: "requester" }),
     ]),
   ).toEqual([
-    { kind: "reply", text: await answer(), to: null },
+    { kind: "reply", text: await under("ko", "toolsUnused"), to: null },
     {
       kind: "reply",
       text: `${await answer()}\n\n${ko.workspaceToolsRequester}`,
@@ -142,11 +151,15 @@ test("the GitHub tools' line goes where the connected tools' does, in each langu
       }),
     ]),
   ).toEqual([
-    { kind: "reply", text: await answer("ja"), to: null },
+    { kind: "reply", text: await under("ja", "githubUnused"), to: null },
     { kind: "notice", text: ja.githubRefused, to: "U0ASKER" },
-    { kind: "reply", text: await answer(), to: null },
+    {
+      kind: "reply",
+      text: await under("ko", "toolsUnused", "githubUnused"),
+      to: null,
+    },
     { kind: "notice", text: both, to: "U0ASKER" },
-    { kind: "reply", text: await answer(), to: null },
+    { kind: "reply", text: await under("ko", "githubUnused"), to: null },
     { kind: "reply", text: `${await answer()}\n\n${both}`, to: null },
   ]);
 });
@@ -163,11 +176,11 @@ test("a direct message's answer says once, under it, which servers were called o
     {
       kind: "reply",
       text: [
-        `${await answer()}\n`,
+        await answer(),
         "`docs`, `sheets`: 에이전트 계정으로 했어요",
         "`mail`: 개인 계정에 다시 로그인해야 해서 워크스페이스 계정으로 했어요. 웹 콘솔의 내 계정에서 다시 로그인할 수 있어요",
         "`tracker`: 개인 계정에 다시 로그인해야 해서 에이전트 계정으로 했어요. 웹 콘솔의 내 계정에서 다시 로그인할 수 있어요",
-      ].join("\n"),
+      ].join("\n\n"),
       to: null,
     },
   ]);
@@ -208,9 +221,13 @@ test("a server with no other account to call it on is asked to be signed in to a
     expect(rest).toEqual([]);
     expect(reply?.text).toEndWith(`\n\n${said}`);
   }
-  expect(ownAccountsUnusedText("ko", [signIn("docs")])).toBe(
-    "`docs`에 다시 로그인해야 해요. 웹 콘솔의 내 계정에서 로그인하면 다음 메시지부터 쓸 수 있어요",
-  );
+  expect(ownAccountsUnusedLines("ko", [signIn("docs")])).toEqual([
+    {
+      tells: "ownAccountSignIn",
+      servers: "`docs`",
+      text: "`docs`에 다시 로그인해야 해요. 웹 콘솔의 내 계정에서 로그인하면 다음 메시지부터 쓸 수 있어요",
+    },
+  ]);
 });
 
 test.each(["again", "gave_up"] as const)(

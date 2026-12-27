@@ -10,6 +10,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   REQUESTER_REFUSALS_TOLD,
+  type SurfaceTurnNotes,
   type SurfaceUnansweredTurn,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
@@ -358,20 +359,13 @@ export const turnNoteColumns = {
   githubRefused: githubRefusedOfTurn,
   ownAccountsUnused: ownAccountsUnusedOfTurn,
   workspaceToolsSkipped: workspaceToolsSkippedOfTurn,
+  mcpRefusals: mcpRefusalsOfTurn,
   egressDenied: egressDeniedOfTurn,
 };
 
 /** `turnNoteColumns` as read: null for a note the turn has none of. */
 type TurnNotes = {
-  githubRefused: true | null;
-  ownAccountsUnused: NonNullable<
-    SurfaceUnansweredTurn["ownAccountsUnused"]
-  > | null;
-  workspaceToolsSkipped: NonNullable<
-    SurfaceUnansweredTurn["workspaceToolsSkipped"]
-  > | null;
-  egressDenied: NonNullable<SurfaceUnansweredTurn["egressDenied"]> | null;
-  egressWithheld: true | null;
+  [N in keyof SurfaceTurnNotes]-?: Exclude<SurfaceTurnNotes[N], undefined>;
 };
 
 /** A row without the notes its turn has none of. */
@@ -379,6 +373,7 @@ export function withoutNullNotes<Rest>({
   githubRefused,
   ownAccountsUnused,
   workspaceToolsSkipped,
+  mcpRefusals,
   egressDenied,
   egressWithheld,
   ...rest
@@ -388,6 +383,7 @@ export function withoutNullNotes<Rest>({
     ...(githubRefused === null ? {} : { githubRefused }),
     ...(ownAccountsUnused === null ? {} : { ownAccountsUnused }),
     ...(workspaceToolsSkipped === null ? {} : { workspaceToolsSkipped }),
+    ...(mcpRefusals === null ? {} : { mcpRefusals }),
     ...(egressDenied === null ? {} : { egressDenied }),
     ...(egressWithheld === null || egressDenied === null
       ? {}

@@ -38,6 +38,7 @@ import { slackRoutineRunBlocks } from "./slack-routine-notice.ts";
 import { slackRoutineProposalRowBlocks } from "./slack-routine-proposal.ts";
 import { slackTextSections } from "./slack-sections.ts";
 import { SLACK_USERNAME_MAX, slackNameWithin } from "./slack-sender-name.ts";
+import { slackFactLines } from "./slack-turn-facts.ts";
 import { slackUrlRefs } from "./slack-url-refs.ts";
 import { slackWaitArmedBlocks } from "./slack-wait-notice.ts";
 import { slackWerftSaid } from "./slack-werft-said.ts";
@@ -427,17 +428,27 @@ export function slackOutboxPresentation(
       fallback: claim.kind === "handoff_line",
     };
   }
+  const escaped = outboxEscaper(claim.body, guard);
+  const { above, lines } = slackFactLines(
+    claim.body,
+    (text) => escaped(markdownToSlackMrkdwn(text)),
+    guard,
+  );
   if (slackNoticeLook(claim)) {
-    const said = slackWerftSaid(
-      claim.body.tells,
-      slackOutboxText(claim.body, guard),
-      guard,
-    );
+    // A notice may be its facts alone.
+    const said =
+      above.text === "" && lines.length > 0
+        ? []
+        : slackWerftSaid(
+            claim.body.tells,
+            slackOutboxText(above, guard),
+            guard,
+          );
     return said === null
       ? { kind: "text" }
       : {
           kind: "blocks",
-          blocks: withDockerActions(said, claim.body, locale),
+          blocks: withDockerActions([...said, ...lines], claim.body, locale),
           fallback: true,
         };
   }
@@ -445,8 +456,8 @@ export function slackOutboxPresentation(
     claim.kind === "reply" ||
     claim.kind === "conversation_reply" ||
     claim.kind === "thread_post";
-  const table = reply ? slackReplyBlocks(claim.body, guard) : null;
-  if (label === undefined && foot === undefined) {
+  const table = reply ? slackReplyBlocks(above, guard) : null;
+  if (label === undefined && foot === undefined && lines.length === 0) {
     return table === null
       ? { kind: "text" }
       : { kind: "blocks", blocks: table, fallback: true };
@@ -454,14 +465,14 @@ export function slackOutboxPresentation(
   // The text, then the AI line; too big for blocks, the text carries both.
   // An answer a person asked for is open from the start.
   const said = reply
-    ? slackAnswerBlocks(claim.body, guard)
-    : slackTextSections(slackOutboxText(claim.body, guard));
+    ? slackAnswerBlocks(above, guard)
+    : slackTextSections(slackOutboxText(above, guard));
   return said === null ||
-    said.length >= (label?.channelsRead === undefined ? 50 : 49)
+    said.length + lines.length >= (label?.channelsRead === undefined ? 50 : 49)
     ? { kind: "text" }
     : {
         kind: "blocks",
-        blocks: withSlackAiLabel(said, locale, label, foot),
+        blocks: withSlackAiLabel([...said, ...lines], locale, label, foot),
         fallback: true,
       };
 }

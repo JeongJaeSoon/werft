@@ -3,6 +3,7 @@ import {
   DEFAULT_USER_LOCALE,
   type McpRefusal,
   slackMcpRefusalSaid,
+  slackNoticeShown,
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
@@ -130,6 +131,15 @@ export function tellMcpRefusal(
     const locale = to.locale ?? DEFAULT_USER_LOCALE;
     // A direct message has no one else to keep it from.
     const direct = to.channelId.startsWith("D");
+    const said = slackMcpRefusalSaid(locale, told);
+    // What is not for the asker alone goes under the turn's answer.
+    if (
+      !direct &&
+      to.linkId !== null &&
+      slackNoticeShown(said.tells).to === "everyone"
+    ) {
+      return told;
+    }
     const [row] = await tx
       .insert(slackOutbox)
       .values({
@@ -140,7 +150,7 @@ export function tellMcpRefusal(
         installationId: to.installationId,
         ...surfaceOutboxSaid({
           kind: direct ? "failure_notice" : "notice",
-          body: { ...slackMcpRefusalSaid(locale, told), locale },
+          body: { ...said, locale },
         }),
         channelId: to.channelId,
         threadTs: to.threadTs,

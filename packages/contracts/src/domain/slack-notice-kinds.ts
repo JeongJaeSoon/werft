@@ -119,10 +119,9 @@ export const SLACK_NOTICE_KINDS = {
   workspaceToolsRequester: ownBeside("not_done", "toolsUnused"),
   workspaceToolsUnconfirmed: ownBeside("not_done", "toolsUnused"),
   workspaceToolsEarlierRequester: ownBeside("not_done", "toolsUnused"),
-  workspaceToolsAgentTurn: log("not_done"),
   githubRefused: ownBeside("not_done", "githubUnused"),
-  ownAccountSignInAgent: own("note"),
-  ownAccountSignInWorkspace: own("note"),
+  ownAccountSignInAgent: ownBeside("note", "agentAccountUsed"),
+  ownAccountSignInWorkspace: ownBeside("note", "workspaceAccountUsed"),
   ownAccountNone: part,
   ownAccountSignIn: { ...own("your_turn"), everyone: "confirmationSkipped" },
   ownAccountPage: part,
@@ -565,6 +564,8 @@ export const SLACK_NOTICE_KINDS = {
   "everyone.serverUnconnected": log("not_done"),
   "everyone.serverRefused": log("not_done"),
   "everyone.serverUnnamed": log("not_done"),
+  "everyone.agentAccountUsed": log("note"),
+  "everyone.workspaceAccountUsed": log("note"),
 } as const satisfies Record<Worded, Notice | NotANotice> &
   Record<`${string}.${string}`, Notice | NotANotice>;
 

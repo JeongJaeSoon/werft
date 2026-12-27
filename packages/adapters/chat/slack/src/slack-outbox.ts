@@ -90,6 +90,7 @@ import {
   reconcileSlackThreadStatuses,
   writeSlackThreadStatuses,
 } from "./slack-session-status.ts";
+import { slackFactsForMembers } from "./slack-turn-facts.ts";
 
 /** The row settle a delivery ends in; `lease_lost` settles nothing. */
 function settleOf(
@@ -159,6 +160,7 @@ type RowForReaders = Pick<
 const saysToMembers = (body: SurfaceOutboxBody) =>
   body.for_members !== undefined ||
   body.foot?.for_members !== undefined ||
+  body.facts?.some((fact) => fact.for_members !== undefined) === true ||
   body.routine_proposal?.sources?.some(
     (source) => "unread" in source && source.unread !== undefined,
   ) === true;
@@ -178,6 +180,11 @@ function bodyForMembers(body: SurfaceOutboxBody): SurfaceOutboxBody {
       },
     }),
   };
+  const { facts } = rest;
+  if (facts !== undefined) {
+    const { tail: _, ...apart } = said;
+    return { ...apart, ...slackFactsForMembers({ ...rest, facts }) };
+  }
   if (for_members === undefined) return said;
   return rest.tail === undefined
     ? { ...said, text: for_members }

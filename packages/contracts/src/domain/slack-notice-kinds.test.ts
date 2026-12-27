@@ -122,7 +122,13 @@ describe("what everyone is told of a notice one person has", () => {
       NOTICES.filter(([, { everyone }]) => naming.includes(everyone ?? "")).map(
         ([name]) => name,
       ),
-    ).toEqual(["tool.reconnect", "tool.unconnected", "tool.refused"]);
+    ).toEqual([
+      "ownAccountSignInAgent",
+      "ownAccountSignInWorkspace",
+      "tool.reconnect",
+      "tool.unconnected",
+      "tool.refused",
+    ]);
   });
 });
 

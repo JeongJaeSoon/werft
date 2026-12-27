@@ -6,13 +6,11 @@ import {
   budgetZeroNotice,
   costUsdSchema,
   DEFAULT_USER_LOCALE,
-  egressDeniedText,
   eventText,
   eventToolCall,
   finalReplyText,
   inBudgetTimeZone,
   isLostWorkerTurnReason,
-  ownAccountsUnusedText,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
   type SlackSaid,
@@ -38,11 +36,7 @@ import type {
   SurfaceWorkReportDue,
   UnmirroredWebInput,
 } from "@werft-ai/platform";
-import {
-  askAgainAfter,
-  asWerftNotice,
-  wentOnFromSaveText,
-} from "@werft-ai/platform";
+import { askAgainAfter, asWerftNotice } from "@werft-ai/platform";
 import {
   SlackApiError,
   type SlackDirectMessageApi,
@@ -78,6 +72,7 @@ import {
   slackPromptMessage,
 } from "./slack-prompts.ts";
 import { slackRestartedBlocks } from "./slack-restart-notice.ts";
+import { slackTurnFacts, withSlackFacts } from "./slack-turn-facts.ts";
 import { slackWerftSaid } from "./slack-werft-said.ts";
 
 /** Enqueues the instructions sent from the web or the API, once each. */
@@ -747,22 +742,6 @@ export async function enqueueSlackCapacityWaits(deps: {
   });
 }
 
-// Where a person signs in to the accounts of their own.
-const ownAccountsUrl = (consoleOrigin: string | null) =>
-  consoleOrigin === null
-    ? undefined
-    : new URL("/account#linked-accounts", consoleOrigin).toString();
-
-// The agent's connections tab, where its admin sees blocked addresses and
-// asks for them.
-const agentAccessUrl = (consoleOrigin: string | null, agentId: string) =>
-  consoleOrigin === null
-    ? undefined
-    : new URL(
-        `/agents/${encodeURIComponent(agentId)}?tab=connect#con-addr`,
-        consoleOrigin,
-      ).toString();
-
 /**
  * A cut-off turn's notice with whose routine's run it was, after the
  * routine's name, under what happened and above the button.
@@ -788,14 +767,6 @@ function withOutsideRoutine(
     blocks: [happened, { type: "section", text: plain(line) }, ...rest],
   };
 }
-
-const TOOLS_SKIPPED = {
-  shared_channel: "workspaceToolsSharedChannel",
-  requester: "workspaceToolsRequester",
-  unconfirmed: "workspaceToolsUnconfirmed",
-  earlier_requester: "workspaceToolsEarlierRequester",
-  agent_turn: "workspaceToolsAgentTurn",
-} as const;
 
 /** Enqueues the reply or failure notice of turns that lack one. */
 export async function enqueueSlackTurnAnswers(deps: {
@@ -934,76 +905,10 @@ export async function enqueueSlackTurnAnswers(deps: {
                         ? notice("turnStalled")
                         : notice("failed");
     const text = said?.text ?? answer;
-    // Said once: in a channel to the person who asked alone, and of a turn
-    // no one asked for only in the session's record; in a direct message,
-    // where no one else reads, under the turn's own answer.
-    const skipped =
-      turn.workspaceToolsSkipped == null ||
-      card !== null ||
-      retrying ||
-      alone !== null
-        ? null
-        : notice(TOOLS_SKIPPED[turn.workspaceToolsSkipped]);
-    const githubRefused =
-      turn.githubRefused !== true || card !== null || retrying || alone !== null
-        ? null
-        : notice("githubRefused");
-    const otherAccount: SlackSaid | null =
-      !turn.ownAccountsUnused?.length ||
-      card !== null ||
-      retrying ||
-      alone !== null
-        ? null
-        : {
-            tells: "ownAccountSignIn",
-            text: ownAccountsUnusedText(
-              locale,
-              turn.ownAccountsUnused,
-              ownAccountsUrl(deps.consoleOrigin),
-            ),
-          };
-    const blocked =
-      !turn.egressDenied?.length || card !== null || retrying || alone !== null
-        ? null
-        : turn.egressDenied;
-    const addresses =
-      blocked === null || turn.egressWithheld
-        ? null
-        : egressDeniedText(
-            locale,
-            blocked,
-            agentAccessUrl(deps.consoleOrigin, turn.agentId),
-          );
-    const direct = turn.channelId.startsWith("D");
-    const denied =
-      blocked === null
-        ? null
-        : direct && addresses !== null
-          ? addresses
-          : SLACK_NOTICE_MESSAGES[locale].egressDeniedWithheld;
-    const unused = [skipped, githubRefused, otherAccount].filter(
-      (line) => line !== null,
-    );
-    const [unusedFirst] = unused;
-    const unusedText = unused.map((line) => line.text);
-    const below = [...(direct ? unusedText : []), denied].filter(
-      (line) => line !== null,
-    );
-    // The first answer after an attempt that gave none, or after the session
-    // went back to its last save, says so once, first.
-    const above =
-      turn.state !== "completed" || turn.startedOver == null
-        ? turn.state === "completed" && turn.wentOnFrom !== undefined
-          ? [wentOnFromSaveText(locale, turn.wentOnFrom)]
-          : []
-        : [
-            [
-              SLACK_NOTICE_MESSAGES[locale].startedFresh,
-              ...(turn.startedOver.outsideUnknown
-                ? [SLACK_NOTICE_MESSAGES[locale].startedFreshOutsideUnknown]
-                : []),
-            ].join(locale === "ja" ? "" : " "),
-          ];
+    const facts =
+      card !== null || retrying || alone !== null
+        ? { under: [], alone: [] }
+        : slackTurnFacts(turn, locale, deps.consoleOrigin);
     const called =
       turn.state === "completed" &&
       turn.endsWait === true &&
@@ -1021,10 +926,7 @@ export async function enqueueSlackTurnAnswers(deps: {
       sessionLinkId: turn.sessionLinkId,
     };
     const body = {
-      text: `${called}${[...above, text, ...below].join("\n\n")}`,
-      ...(below.length === 0 ? {} : { tail: below.join("\n\n") }),
-      // In a channel the addresses are the only line below an answer.
-      ...(direct || addresses === null ? {} : { for_members: addresses }),
+      ...withSlackFacts(`${called}${text}`, facts.under),
       locale,
       ...(link_url === undefined ? {} : { link_url }),
       ...(budgetUrl === undefined ? {} : { link_url: budgetUrl }),
@@ -1058,17 +960,14 @@ export async function enqueueSlackTurnAnswers(deps: {
       sources: turn.sources,
       sourcesTurn: turn.turnId,
     });
-    if (unusedFirst && !direct && turn.requesterSlackUserId !== null) {
+    const first = facts.alone[0]?.tells;
+    if (first != null) {
       const dedupeKey = `workspace_tools:${turn.sessionLinkId}:${turn.turnId}`;
       notes.set(dedupeKey, {
         ...place,
         kind: "notice",
         surfaceUserId: turn.requesterSlackUserId,
-        body: {
-          tells: unusedFirst.tells,
-          text: unusedText.join("\n\n"),
-          locale,
-        },
+        body: { tells: first, ...withSlackFacts("", facts.alone), locale },
         dedupeKey,
       });
       await putNotes();

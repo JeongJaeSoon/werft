@@ -6,7 +6,6 @@ import type {
   ConversationInputId,
   ConversationKind,
   ConversationTurnId,
-  OwnAccountUnused,
   ProgressNoteText,
   PushRequestState,
   SessionRefusedLimit,
@@ -31,9 +30,13 @@ import type {
   SurfaceProgressDue,
 } from "../surface/ports/surface-thread-line.ts";
 import type { SurfaceThreadStatusStore } from "../surface/ports/surface-thread-status-store.ts";
+import type { SurfaceTurnNotes } from "../surface/ports/surface-turn-notes.ts";
 import type { SurfaceToldPlace } from "../surface/ports/told-place.ts";
 import type { SurfaceCardWait } from "../waits/ports/wait-list-store.ts";
-import type { SurfaceOutboxEntry } from "./surface-outbox-said.ts";
+import type {
+  SurfaceOutboxEntry,
+  SurfaceOutboxFact,
+} from "./surface-outbox-said.ts";
 
 /**
  * What a posted card is redrawn from: its row's language and link, the
@@ -395,6 +398,8 @@ export type SurfaceOutboxBody = {
    * cut. `text` still holds them: a sender that reads no `tail` sends it all.
    */
   tail?: string;
+  /** What `tail` is made of, each drawn as a grey line under the post. */
+  facts?: readonly SurfaceOutboxFact[];
   /**
    * What `tail`, or all of `text` without one, says instead where, as the row
    * is sent, everyone who reads the channel is known to be of the company: a
@@ -732,134 +737,97 @@ export type SurfaceLinkedTurnTarget = {
 };
 
 /** An ended turn of a live linked session that has no outbox row yet. */
-export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
-  /** The public turn id, 1-based within the session. */
-  turnId: number;
-  /** The turn's sources, which its reply or failure notice carries on. */
-  sources: StoredSourceSet | null;
-  state: "completed" | "failed";
-  /** The Slack account linked to whoever asked for the turn, if any. */
-  requesterSlackUserId: string | null;
-  /**
-   * A wait woke the turn and it armed none after it: its reply is the result
-   * the person who asked waited for, and calls them.
-   */
-  endsWait?: boolean;
-  /** Why a failed turn ended (`no_capacity`); null or absent when unsaid. */
-  terminalReason?: string | null;
-  /** The session is paused: a resume that found no room went back to it. */
-  sessionPaused?: boolean;
-  /** Outcome unknown, no checkpoint: the thread's next message starts over. */
-  startFreshOffered?: boolean;
-  /** Of the first answer after a session started over; else null or absent. */
-  startedOver?: { outsideUnknown: boolean } | null;
-  /**
-   * When the save the session went on from was made, of the first answer
-   * after it whose people were not told as it was cut off; else absent.
-   */
-  wentOnFrom?: Date;
-  /**
-   * Of a turn whose worker went away: `again`, its input runs again by
-   * itself, so its notice says that in place of [Continue]; `gave_up`, the
-   * turn was the last such run, so its notice says the runs did not get it
-   * going. Null or absent for any other turn.
-   */
-  cutTurnRetry?: "again" | "gave_up" | null;
-  /**
-   * The routine a cut-off turn ran for, when it is not known to be a
-   * member's: its notice says so to whoever may go on from it. `name` is as
-   * a person wrote it, null when the routine is not found.
-   */
-  outsideRoutine?: { name: string | null; by: "guest" | "unconfirmed" };
-  /** Of a cut-off turn a person goes on from: it may have done something
-   * outside. */
-  reachedOutside?: true;
-  /**
-   * A failed turn a budget account refused (recordBudgetAccountRefusal):
-   * its notice says so in place of "try again". `first`: the session's first
-   * refusal while the limit holds (no told refusal on an earlier turn since
-   * the last completed one, in the same budget month), told in the thread; a
-   * later one goes only to the person who asked, except in a direct message.
-   * `reserveCost`: the call's reserved cost (a decimal string) when only that
-   * reserve took the account over its line; null when it spent to the line,
-   * or an older image kept the refusal. `timeZone`: the budget time zone its
-   * month lifts in; absent when an older image kept it, which lifts in UTC.
-   * `liftsOn`: the day it lifts on there, absent likewise. `zero`: the agent
-   * has no budget at all, told each time to the person who asked alone,
-   * except in a direct message. `held`: other calls held what the call
-   * needed, `reserveCost` being its own.
-   * Null or absent otherwise.
-   */
-  budgetRefusal?: {
-    owner: BudgetOwnerKind;
-    first: boolean;
-    reserveCost?: string | null;
-    timeZone?: string | null;
-    liftsOn?: string | null;
-    zero?: true;
-    held?: true;
-  } | null;
-  /**
-   * What the person who asked is to the agent, read when `budgetRefusal`;
-   * null for a guest, for someone who left, and in a channel shared with
-   * another organization.
-   */
-  budgetZeroReader?: BudgetZeroReader | null;
-  /**
-   * Whether the thread may be told that too little of the budget is left:
-   * only the workspace reads it, and no guest asked. Absent is no.
-   */
-  budgetTellable?: boolean;
-  /**
-   * Which of the session's own limits refused a call of the turn, as
-   * recordSessionLimitRefusal kept it on the turn; null or absent when none
-   * did, or the turn completed.
-   */
-  sessionLimit?: SessionRefusedLimit | null;
-  /**
-   * Why the turn did not use the workspace's MCP servers, said to whoever
-   * asked for it: `shared_channel`, its place is shared with another organization;
-   * `requester`, a Slack guest or a person of another organization asked
-   * for it; `unconfirmed`, Slack could not tell either; `earlier_requester`,
-   * such a person asked for another turn of the same work; `agent_turn`, the
-   * same, where the agent carried on by itself. Null or absent
-   * when none of its exchanges was refused so.
-   */
-  workspaceToolsSkipped?:
-    | "shared_channel"
-    | "requester"
-    | "unconfirmed"
-    | "earlier_requester"
-    | "agent_turn"
-    | null;
-  /**
-   * A GitHub tool was refused in the turn because a guest, or someone who
-   * could not be confirmed, took part in its work; said under its answer.
-   */
-  githubRefused?: true | null;
-  /**
-   * The MCP servers the turn called on another account than the person's own,
-   * said under its answer; absent or null when none.
-   */
-  ownAccountsUnused?: readonly OwnAccountUnused[] | null;
-  /**
-   * The addresses off the lists that the egress refused in the turn, in any
-   * of its attempts, each once, by first refusal; absent or null when none
-   * was.
-   */
-  egressDenied?: readonly { host: string; port: number }[] | null;
-  /**
-   * The thread is one no address is ever named in: someone outside the company
-   * asked, or its channel is shared or of unknown kind. Absent, who reads the
-   * channel is asked as the row is sent.
-   */
-  egressWithheld?: true | null;
-  /**
-   * The final attempt's top-level assistant and tool_use event payloads,
-   * in order; empty unless the turn completed.
-   */
-  events: { type: string; payload: unknown }[];
-};
+export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget &
+  SurfaceTurnNotes & {
+    /** The public turn id, 1-based within the session. */
+    turnId: number;
+    /** The turn's sources, which its reply or failure notice carries on. */
+    sources: StoredSourceSet | null;
+    state: "completed" | "failed";
+    /** The Slack account linked to whoever asked for the turn, if any. */
+    requesterSlackUserId: string | null;
+    /**
+     * A wait woke the turn and it armed none after it: its reply is the result
+     * the person who asked waited for, and calls them.
+     */
+    endsWait?: boolean;
+    /** Why a failed turn ended (`no_capacity`); null or absent when unsaid. */
+    terminalReason?: string | null;
+    /** The session is paused: a resume that found no room went back to it. */
+    sessionPaused?: boolean;
+    /** Outcome unknown, no checkpoint: the thread's next message starts over. */
+    startFreshOffered?: boolean;
+    /** Of the first answer after a session started over; else null or absent. */
+    startedOver?: { outsideUnknown: boolean } | null;
+    /**
+     * When the save the session went on from was made, of the first answer
+     * after it whose people were not told as it was cut off; else absent.
+     */
+    wentOnFrom?: Date;
+    /**
+     * Of a turn whose worker went away: `again`, its input runs again by
+     * itself, so its notice says that in place of [Continue]; `gave_up`, the
+     * turn was the last such run, so its notice says the runs did not get it
+     * going. Null or absent for any other turn.
+     */
+    cutTurnRetry?: "again" | "gave_up" | null;
+    /**
+     * The routine a cut-off turn ran for, when it is not known to be a
+     * member's: its notice says so to whoever may go on from it. `name` is as
+     * a person wrote it, null when the routine is not found.
+     */
+    outsideRoutine?: { name: string | null; by: "guest" | "unconfirmed" };
+    /** Of a cut-off turn a person goes on from: it may have done something
+     * outside. */
+    reachedOutside?: true;
+    /**
+     * A failed turn a budget account refused (recordBudgetAccountRefusal):
+     * its notice says so in place of "try again". `first`: the session's first
+     * refusal while the limit holds (no told refusal on an earlier turn since
+     * the last completed one, in the same budget month), told in the thread; a
+     * later one goes only to the person who asked, except in a direct message.
+     * `reserveCost`: the call's reserved cost (a decimal string) when only that
+     * reserve took the account over its line; null when it spent to the line,
+     * or an older image kept the refusal. `timeZone`: the budget time zone its
+     * month lifts in; absent when an older image kept it, which lifts in UTC.
+     * `liftsOn`: the day it lifts on there, absent likewise. `zero`: the agent
+     * has no budget at all, told each time to the person who asked alone,
+     * except in a direct message. `held`: other calls held what the call
+     * needed, `reserveCost` being its own.
+     * Null or absent otherwise.
+     */
+    budgetRefusal?: {
+      owner: BudgetOwnerKind;
+      first: boolean;
+      reserveCost?: string | null;
+      timeZone?: string | null;
+      liftsOn?: string | null;
+      zero?: true;
+      held?: true;
+    } | null;
+    /**
+     * What the person who asked is to the agent, read when `budgetRefusal`;
+     * null for a guest, for someone who left, and in a channel shared with
+     * another organization.
+     */
+    budgetZeroReader?: BudgetZeroReader | null;
+    /**
+     * Whether the thread may be told that too little of the budget is left:
+     * only the workspace reads it, and no guest asked. Absent is no.
+     */
+    budgetTellable?: boolean;
+    /**
+     * Which of the session's own limits refused a call of the turn, as
+     * recordSessionLimitRefusal kept it on the turn; null or absent when none
+     * did, or the turn completed.
+     */
+    sessionLimit?: SessionRefusedLimit | null;
+    /**
+     * The final attempt's top-level assistant and tool_use event payloads,
+     * in order; empty unless the turn completed.
+     */
+    events: { type: string; payload: unknown }[];
+  };
 
 /**
  * What an engine said on its own after a turn of a live linked session

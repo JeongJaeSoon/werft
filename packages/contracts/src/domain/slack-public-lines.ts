@@ -20,6 +20,9 @@ const ko = {
   serverRefused: "{server}에서 이 일을 거절했어요",
   // The same three where another organization reads the channel.
   serverUnnamed: "연결된 도구 하나를 쓰지 못했어요",
+  // Of the account it was done on, never of the one it was not.
+  agentAccountUsed: "{server}: 에이전트 계정으로 했어요",
+  workspaceAccountUsed: "{server}: 워크스페이스 계정으로 했어요",
 } as const;
 
 export type SlackPublicLine = keyof typeof ko;
@@ -50,6 +53,8 @@ export const SLACK_PUBLIC_LINES: Readonly<
     serverUnconnected: "{server}の接続がありません",
     serverRefused: "{server}がこの作業を拒否しました",
     serverUnnamed: "接続されたツールを1つ使えませんでした",
+    agentAccountUsed: "{server}: エージェントのアカウントで行いました",
+    workspaceAccountUsed: "{server}: ワークスペースのアカウントで行いました",
   },
   en: {
     toolsUnused: "The connected tools were not used",
@@ -67,6 +72,8 @@ export const SLACK_PUBLIC_LINES: Readonly<
     serverUnconnected: "{server} is not connected",
     serverRefused: "{server} refused this",
     serverUnnamed: "One connected tool could not be used",
+    agentAccountUsed: "{server}: done on the agent's account",
+    workspaceAccountUsed: "{server}: done on the workspace's account",
   },
 };
 

@@ -9,6 +9,17 @@ import { slackContextLine, slackTextSections } from "./slack-sections.ts";
 export const slackSigned = (tells: SlackNoticeName, text: string) =>
   `${SLACK_NOTICE_SIGNS[slackNoticeShown(tells).sign]} ${text}`;
 
+/** A fact under an answer: a grey line, with its notice's sign when it is one. */
+export function slackFactLine(
+  tells: SlackNoticeName | null,
+  mrkdwn: string,
+  guard: (text: string) => string = (text) => text,
+): unknown[] {
+  const text = guard(tells === null ? mrkdwn : slackSigned(tells, mrkdwn));
+  const grey = slackContextLine(text);
+  return grey === null ? (slackTextSections(text) ?? []) : [grey];
+}
+
 /**
  * Escaped mrkdwn Werft says, as the notice it is: opened with its sign, in one
  * grey line, or as a message when it is a person's turn. The guard reads it

@@ -27,7 +27,7 @@ export * from "./slack-notice.ts";
 export * from "./slack-notice-kinds.ts";
 export * from "./slack-notices.ts";
 export * from "./slack-own-account.ts";
-export { ownAccountsUnusedText } from "./slack-own-account-notice.ts";
+export { ownAccountsUnusedLines } from "./slack-own-account-notice.ts";
 export {
   type SlackPublicLine,
   slackPublicLineText,
