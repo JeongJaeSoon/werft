@@ -278,7 +278,7 @@ describe("runtime profiles", () => {
       CLAUDE_CONFIG_DIR: "/tenant/config",
       HOME: "/tenant/home",
       LANG: "C.UTF-8",
-      PATH: "/bin:/tenant/home/.local/bin:/tenant/home/go/bin",
+      PATH: "/bin:/tenant/home/.local/bin:/tenant/home/go/bin:/tenant/home/.cargo/bin",
       TMPDIR: expect.any(String),
     });
     expect(environment.HOST_PRIVATE_VALUE).toBeUndefined();
@@ -359,7 +359,7 @@ describe("runtime profiles", () => {
       // What makes a tool's bun or node script follow the proxy variables.
       NODE_USE_ENV_PROXY: "1",
       NO_PROXY: "localhost,127.0.0.1,::1",
-      PATH: "/bin:/tenant/home/.local/bin:/tenant/home/go/bin",
+      PATH: "/bin:/tenant/home/.local/bin:/tenant/home/go/bin:/tenant/home/.cargo/bin",
       TMPDIR: expect.any(String),
       http_proxy: "http://egress-proxy:3128",
       https_proxy: "http://egress-proxy:3128",

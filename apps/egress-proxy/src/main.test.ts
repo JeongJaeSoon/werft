@@ -44,6 +44,8 @@ test("an upstream on credential lists left set is refused by its route without a
     async fetch(request) {
       if (request.headers.get("authorization") !== `Bearer ${AUTHORIZER_TOKEN}`)
         return new Response("no", { status: 401 });
+      if (new URL(request.url).pathname === "/package-advisories")
+        return new Response(null, { status: 204 });
       // A billed call waits for the exchange ledger to open it.
       if (new URL(request.url).pathname === "/exchanges")
         return Response.json({ state: "open" }, { status: 201 });
@@ -240,6 +242,8 @@ test("a proxy waiting for its calls still says its addresses, and says it stoppe
         said.push(body.stopped === true);
         return new Response(null, { status: 204 });
       }
+      if (new URL(request.url).pathname === "/package-advisories")
+        return new Response(null, { status: 204 });
       asked.resolve();
       await answer.promise;
       return new Response("no", { status: 403 });

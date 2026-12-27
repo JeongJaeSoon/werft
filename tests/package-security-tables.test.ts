@@ -1,0 +1,101 @@
+import { expect, test } from "bun:test";
+import {
+  EARLY_PACKAGE_WAYS,
+  type EarlyPackageWay,
+  PACKAGE_REGISTRY_NAMES,
+  type PackageRegistry,
+} from "@werft-ai/platform";
+import { PACKAGE_ECOSYSTEMS } from "@werft-ai/system/package-advisories";
+import { JUDGED_ECOSYSTEMS } from "../apps/egress-proxy/src/package-security/judge.ts";
+import {
+  packageAdvisoryList,
+  packageVersions,
+  sessionPackageVersions,
+} from "../packages/db/src/schema.ts";
+
+/**
+ * Every registry, column and early way the package checks deal with, and how
+ * each is dealt with. One added to the code without a line here fails.
+ */
+const REGISTRIES: Record<
+  PackageRegistry,
+  { judgedAs: (typeof PACKAGE_ECOSYSTEMS)[number] } | { notJudged: string }
+> = {
+  npm: { judgedAs: "npm" },
+  rubygems: { judgedAs: "RubyGems" },
+  go: { judgedAs: "Go" },
+  pypi: { judgedAs: "PyPI" },
+  crates: { judgedAs: "crates.io" },
+  maven: { judgedAs: "Maven" },
+  gosum: { notJudged: "holds checksums, no module's files" },
+  "pypi-files": { notJudged: "PyPI's files, judged as pypi by their name" },
+  "crates-files": { notJudged: "crates.io's files, judged as crates" },
+  "github-npm": { notJudged: "private: a name there is another package" },
+  "github-rubygems": { notJudged: "private: a name there is another package" },
+};
+
+const COLUMNS = {
+  package_advisory_list: {
+    table: packageAdvisoryList,
+    columns: {
+      id: "the one row",
+      content: "public: the list as published",
+      sha256: "of the list",
+      generatedAt: "when the list was made",
+      triedAt: "when a newer one was last looked for",
+      failing: "whether that try failed",
+    },
+  },
+  package_versions: {
+    table: packageVersions,
+    columns: {
+      registry: "public name",
+      name: "a public package's name",
+      version: "a public package's version",
+      firstInstalledAt: "time",
+      lastInstalledAt: "time",
+    },
+  },
+  session_package_versions: {
+    table: sessionPackageVersions,
+    columns: {
+      sessionId: "goes with the session",
+      registry: "public name",
+      name: "a public package's name",
+      version: "a public package's version",
+      early: "one of EARLY_WAYS",
+      installedAt: "time",
+    },
+  },
+};
+
+const EARLY_WAYS: Record<EarlyPackageWay, string> = {
+  fix: "a reviewed critical or high advisory names it as its fix",
+  lockfile: "a lockfile on the team's default branch holds it",
+};
+
+test("every registry of the packages route is judged, or says why it is not", () => {
+  expect(Object.keys(REGISTRIES).sort()).toEqual(
+    [...PACKAGE_REGISTRY_NAMES].sort(),
+  );
+  const judged = Object.entries(REGISTRIES).flatMap(([name, how]) =>
+    "judgedAs" in how ? [[name, how.judgedAs]] : [],
+  );
+  expect(Object.fromEntries(judged)).toEqual(JUDGED_ECOSYSTEMS);
+  expect(judged.map(([, ecosystem]) => ecosystem).sort()).toEqual(
+    [...PACKAGE_ECOSYSTEMS].sort(),
+  );
+});
+
+test("every column the records keep is one named here", () => {
+  for (const { table, columns } of Object.values(COLUMNS)) {
+    // A table is its columns by name, and drizzle's own `enableRLS`.
+    expect(Object.keys(table).filter((key) => key !== "enableRLS")).toEqual(
+      Object.keys(columns),
+    );
+  }
+});
+
+test("every way in before the wait is one named here", () => {
+  expect(Object.keys(EARLY_WAYS)).toEqual([...EARLY_PACKAGE_WAYS]);
+});

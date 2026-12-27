@@ -823,6 +823,7 @@ domains:
       - tests/module-map.
       - tests/no-owner-role.
       - tests/old-menu-names.
+      - tests/package-security-tables.
       - tests/package-tests-stay-in-package.
       - tests/permission-results.
       - tests/personal-result-ways.

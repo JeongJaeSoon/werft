@@ -10,7 +10,8 @@ import type { GitHubPackagesRegistry } from "@werft-ai/contracts";
  * proxy.golang.org answers its `/sumdb/` proxy endpoints with 404.
  *
  * `pypi-files` is where PyPI's index points for the files themselves; the
- * proxy rewrites those addresses in the index to this route.
+ * proxy rewrites those addresses in the index to this route. `crates-files`
+ * is the same for crates.io, whose index names it in `config.json`.
  */
 export const PUBLIC_PACKAGE_REGISTRIES = {
   npm: "https://registry.npmjs.org",
@@ -19,7 +20,43 @@ export const PUBLIC_PACKAGE_REGISTRIES = {
   gosum: "https://sum.golang.org",
   pypi: "https://pypi.org",
   "pypi-files": "https://files.pythonhosted.org",
+  crates: "https://index.crates.io",
+  "crates-files": "https://static.crates.io",
+  maven: "https://repo.maven.apache.org/maven2",
 } as const;
+
+/**
+ * Every name those registries answer on. No session reaches one directly,
+ * whatever addresses its workspace allows: packages come through the route,
+ * where they are checked. A name that only redirects to one of these needs
+ * no line. Google's copies are the mirrors Maven Central itself lists, in
+ * https://repo.maven.apache.org/maven2/.meta/repository-metadata.xml.
+ */
+export const PUBLIC_PACKAGE_HOSTS: readonly string[] = [
+  ...Object.values(PUBLIC_PACKAGE_REGISTRIES).map(
+    (url) => new URL(url).hostname,
+  ),
+  "registry.npmjs.com",
+  "registry.yarnpkg.com",
+  "yarn.npmjs.org",
+  "api.rubygems.org",
+  "bundler.rubygems.org",
+  "index.rubygems.org",
+  "www.rubygems.org",
+  "sum.golang.google.cn",
+  "cloudfront-index.crates.io",
+  "cloudfront-static.crates.io",
+  "fastly-index.crates.io",
+  "fastly-static.crates.io",
+  "repo.apache.maven.org",
+  "repo1.maven.org",
+  "maven-central.storage.googleapis.com",
+  "maven-central.storage-download.googleapis.com",
+  "maven-central-asia.storage.googleapis.com",
+  "maven-central-asia.storage-download.googleapis.com",
+  "maven-central-eu.storage.googleapis.com",
+  "maven-central-eu.storage-download.googleapis.com",
+];
 
 /**
  * GitHub Packages registries, reached with the workspace's bot token and

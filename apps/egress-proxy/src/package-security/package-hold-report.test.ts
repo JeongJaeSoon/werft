@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { createProxyLogger } from "./logger.ts";
+import { createProxyLogger } from "../logger.ts";
 import {
   createPackageHoldReporter,
   PACKAGE_HOLDS_PER_ATTEMPT,
