@@ -108,6 +108,8 @@ Every stdout log line is a single JSON object containing top-level `timestamp`, 
 
 In **Settings > System > Monitoring**, an admin picks where to send and what to send, then presses **Test and connect**. It takes effect at once with no restart, for every workspace on this server. Each chosen item is sent once as a test, and the connection is saved only when all of them go through.
 
+There are two cards, connected separately. **Werft server** sends what the server records about itself. **Claude Code** sends [the detailed data](#claude-code-연동) of the Claude Code that runs in sessions and conversations. The destinations and rules below are the same for both.
+
 | Destination | What you enter | What is sent |
 | --- | --- | --- |
 | Grafana Cloud | OTLP endpoint, instance ID, API token | Logs, metrics, traces |
@@ -122,7 +124,7 @@ In **Settings > System > Monitoring**, an admin picks where to send and what to 
 
 #### What is sent [#무엇이-나가나]
 
-Conversations, code, prompts and tool input and output are never sent, whatever the settings.
+This is what the **Werft server** card sends. Conversations, code, prompts and tool input and output are never sent, whatever this card is set to.
 
 | Item | Content |
 | --- | --- |
@@ -136,6 +138,28 @@ The API gathers what the other processes and the workers produce and sends it. T
 - **This connection cannot tell you that the Werft server has stopped entirely.** Watch the container logs or `/metrics` for that.
 - Data that could not be sent stays only in memory of a fixed size, and the oldest is dropped when it is full or after three failed tries. What is left is lost on a restart. Sessions and answers never wait for a slow or stopped destination. The number dropped is in the `monitoring.dropped` line of standard output.
 - Counters go to Datadog as what was added since the last sending (delta), and elsewhere as running totals (cumulative). Datadog answers cumulative counters with a success and drops them.
+
+#### Claude Code monitoring [#claude-code-연동]
+
+Once the **Claude Code** card is connected, Claude Code in sessions and conversations sends [its own monitoring data](https://code.claude.com/docs/en/monitoring-usage). You see model requests, tool runs and token counts as Claude Code saw them. It is not connected by default, and without a connection Claude Code does not produce this data.
+
+| Item | Content |
+| --- | --- |
+| Logs | Events such as model requests, tool runs and errors, with name, time, duration, model and token counts |
+| Metrics | Token counts, estimated cost, active time, lines changed |
+| Traces (beta) | Spans that connect the model requests and tool runs of one turn. Claude Code may change their names and shape |
+
+- **Search by session and agent.** Every record carries `werft.session_id` and `werft.agent_id`, which the Werft server has verified. For a conversation answered without a session it carries `werft.conversation_turn_id`. The session id, user email and account ids that Claude Code writes are dropped.
+- **Costs are estimates.** Claude Code works them out itself, so they can differ from what you are billed. For budgets and costs, use [usage in Werft](/usage-and-limits).
+- **Include conversations and code** is off. When it is on, the text in the table below goes to the destination. The worker masks registered secret values and values that look like secrets before it sends them.
+- **Turning something on applies to Claude Code started afterwards.** A session that was already running sends from the first turn after its Claude Code starts again. When you disconnect, or turn off an item or **Include conversations and code**, the API drops that data at once, from running sessions too.
+- Only the API holds the destination's key. Claude Code writes to an address inside the worker, and the worker passes it to the API with the token of its execution. No turn waits when the destination or the API's ingest address is down. Data from that time may be lost.
+- Names that start with `OTEL_` belong to Werft. An API connection cannot register one as an environment variable name.
+
+| Include conversations and code | Text that is sent |
+| --- | --- |
+| Off | None. Only values such as tool names, result sizes and whether a tool succeeded |
+| On | Prompts and answers, and tool input (commands, file paths, edits). If you send traces, tool results too |
 
 #### When the connection fails [#연결이-실패할-때]
 
