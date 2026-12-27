@@ -3363,6 +3363,7 @@ export function createWorkerGateway(
               unsaved: {
                 turnId: request.unsaved.turn_id,
                 reason: request.unsaved.reason,
+                budget: await budgetNow().catch(() => null),
               },
             }),
       });

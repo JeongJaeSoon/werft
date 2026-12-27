@@ -5,6 +5,7 @@ import {
   slackDateTime,
   slackEscaped,
   type UnconfirmedWork,
+  type UnsavedLeftFor,
   type UserLocale,
 } from "@werft-ai/contracts";
 
@@ -77,31 +78,87 @@ export function unsavedWorkDedupeKey(
   return `checkpoint-unsaved:${workspaceId}:${sessionId}:${turnSequence}:${sessionLinkId}`;
 }
 
-const DROPPED_COPY: Record<UserLocale, (savedAt: string) => string> = {
-  ko: (savedAt) =>
-    `저장이 계속 실패해서 이 작업을 멈춰 두었어요. 다시 말을 걸면 마지막으로 저장한 때(${savedAt})부터 이어 가요. 그 뒤에 바꾼 파일과 커밋, 나눈 이야기는 에이전트에게 남아 있지 않아요. 이미 GitHub에 올린 것은 그대로 있어요.`,
-  ja: (savedAt) =>
-    `保存に失敗し続けたため、この作業を止めました。もう一度話しかけると、最後に保存した時点（${savedAt}）から続けます。その後に変更したファイルとコミット、やり取りした内容はエージェントに残っていません。すでに GitHub に push したものはそのまま残っています。`,
-  en: (savedAt) =>
-    `This work was stopped because it kept failing to save. Send a message and it goes on from the last save (${savedAt}). The agent no longer has the files and commits changed or the conversation held after that. What was already pushed to GitHub is still there.`,
+/** Why the work stopped and where it goes on from, by why its worker went. */
+const DROPPED_COPY: Record<
+  UserLocale,
+  Record<UnsavedLeftFor, (savedAt: string) => string>
+> = {
+  ko: {
+    saves_failing: (savedAt) =>
+      `저장이 계속 실패해서 이 작업을 멈춰 두었어요. 다시 말을 걸면 마지막으로 저장한 때(${savedAt})부터 이어 가요.`,
+    session_limit: (savedAt) =>
+      `이 세션이 비용이나 토큰 한도에 닿아 작업을 멈춰 두었어요. 마지막에 한 일은 저장하지 못했어요. 워크스페이스 어드민이 세션 규칙에서 닿은 한도를 올린 뒤 말을 걸면 마지막으로 저장한 때(${savedAt})부터 이어 가요.`,
+    worker_replaced: (savedAt) =>
+      `서버를 교체하느라 이 작업을 멈춰 두었어요. 마지막에 한 일은 저장하지 못했어요. 다시 말을 걸면 마지막으로 저장한 때(${savedAt})부터 이어 가요.`,
+  },
+  ja: {
+    saves_failing: (savedAt) =>
+      `保存に失敗し続けたため、この作業を止めました。もう一度話しかけると、最後に保存した時点（${savedAt}）から続けます。`,
+    session_limit: (savedAt) =>
+      `このセッションが費用またはトークンの上限に達したため、作業を止めました。最後に行った作業は保存できませんでした。ワークスペースの管理者がセッションルールで達した上限を上げたあとに話しかけると、最後に保存した時点（${savedAt}）から続けます。`,
+    worker_replaced: (savedAt) =>
+      `サーバーを入れ替えるため、この作業を止めました。最後に行った作業は保存できませんでした。もう一度話しかけると、最後に保存した時点（${savedAt}）から続けます。`,
+  },
+  en: {
+    saves_failing: (savedAt) =>
+      `This work was stopped because it kept failing to save. Send a message and it goes on from the last save (${savedAt}).`,
+    session_limit: (savedAt) =>
+      `This work was stopped because the session reached its cost or token limit, and the last of it could not be saved. Once a workspace admin raises the limit it reached under Session rules, send a message and it goes on from the last save (${savedAt}).`,
+    worker_replaced: (savedAt) =>
+      `This work was stopped because its server was being replaced, and the last of it could not be saved. Send a message and it goes on from the last save (${savedAt}).`,
+  },
+};
+
+const DROPPED_LOSS: Record<UserLocale, string> = {
+  ko: " 그 뒤에 바꾼 파일과 커밋, 나눈 이야기는 에이전트에게 남아 있지 않아요. 이미 GitHub에 올린 것은 그대로 있어요.",
+  ja: "その後に変更したファイルとコミット、やり取りした内容はエージェントに残っていません。すでに GitHub に push したものはそのまま残っています。",
+  en: " The agent no longer has the files and commits changed or the conversation held after that. What was already pushed to GitHub is still there.",
+};
+
+const NEVER_SAVED_COPY: Record<UserLocale, Record<UnsavedLeftFor, string>> = {
+  ko: {
+    saves_failing:
+      "저장이 계속 실패해서 이 작업을 멈춰 두었어요. 저장된 것이 없어서, 다시 말을 걸면 새로 시작해요.",
+    session_limit:
+      "이 세션이 비용이나 토큰 한도에 닿아 작업을 멈춰 두었어요. 저장된 것이 없어서, 워크스페이스 어드민이 세션 규칙에서 닿은 한도를 올린 뒤 말을 걸면 새로 시작해요.",
+    worker_replaced:
+      "서버를 교체하느라 이 작업을 멈춰 두었어요. 저장된 것이 없어서, 다시 말을 걸면 새로 시작해요.",
+  },
+  ja: {
+    saves_failing:
+      "保存に失敗し続けたため、この作業を止めました。保存されたものがないため、もう一度話しかけると新しく始めます。",
+    session_limit:
+      "このセッションが費用またはトークンの上限に達したため、作業を止めました。保存されたものがないため、ワークスペースの管理者がセッションルールで達した上限を上げたあとに話しかけると、新しく始めます。",
+    worker_replaced:
+      "サーバーを入れ替えるため、この作業を止めました。保存されたものがないため、もう一度話しかけると新しく始めます。",
+  },
+  en: {
+    saves_failing:
+      "This work was stopped because it kept failing to save. Nothing was saved, so your next message makes a new start.",
+    session_limit:
+      "This work was stopped because the session reached its cost or token limit. Nothing was saved, so once a workspace admin raises the limit it reached under Session rules, your next message makes a new start.",
+    worker_replaced:
+      "This work was stopped because its server was being replaced. Nothing was saved, so your next message makes a new start.",
+  },
 };
 
 /** The files "may": the next worker takes a folder that is still there as is. */
-const NEVER_SAVED_COPY: Record<UserLocale, string> = {
-  ko: "저장이 계속 실패해서 이 작업을 멈춰 두었어요. 저장된 것이 없어서, 다시 말을 걸면 새로 시작해요. 하던 작업은 기억하지 못하고, 바꾼 파일은 남아 있지 않을 수 있어요. 이미 GitHub에 올린 것은 그대로 있어요.",
-  ja: "保存に失敗し続けたため、この作業を止めました。保存されたものがないため、もう一度話しかけると新しく始めます。これまでの作業は覚えておらず、変更したファイルは残っていないことがあります。すでに GitHub に push したものはそのまま残っています。",
-  en: "This work was stopped because it kept failing to save. Nothing was saved, so your next message makes a new start. The agent won't remember what it was doing, and the files it changed may be gone. What was already pushed to GitHub is still there.",
+const NEVER_SAVED_LOSS: Record<UserLocale, string> = {
+  ko: " 하던 작업은 기억하지 못하고, 바꾼 파일은 남아 있지 않을 수 있어요. 이미 GitHub에 올린 것은 그대로 있어요.",
+  ja: "これまでの作業は覚えておらず、変更したファイルは残っていないことがあります。すでに GitHub に push したものはそのまま残っています。",
+  en: " The agent won't remember what it was doing, and the files it changed may be gone. What was already pushed to GitHub is still there.",
 };
 
 /** What the thread hears once a worker went without what it could not save. */
 export function unsavedWorkNoticeText(
   locale: UserLocale | null | undefined,
   savedAt: Date | null,
+  leftFor: UnsavedLeftFor,
 ): string {
   const lang = locale ?? DEFAULT_USER_LOCALE;
   return savedAt === null
-    ? NEVER_SAVED_COPY[lang]
-    : DROPPED_COPY[lang](slackDateTime(savedAt));
+    ? NEVER_SAVED_COPY[lang][leftFor] + NEVER_SAVED_LOSS[lang]
+    : DROPPED_COPY[lang][leftFor](slackDateTime(savedAt)) + DROPPED_LOSS[lang];
 }
 
 const WENT_ON_COPY: Record<UserLocale, (savedAt: string) => string> = {

@@ -96,7 +96,7 @@ export const NEW_WORKER_LINE =
 export function unsavedWorkLine(everSaved: boolean): string {
   const back = everSaved
     ? "The work after this session's last save was finished but could not be saved: the conversation and the workspace folder are back as they were at that save."
-    : "This session's work so far was finished but could not be saved: the conversation starts over. The workspace folder may still hold files from that work, so check what is there first.";
+    : "This session's work so far was finished but could not be saved: the conversation starts over. The workspace folder may still hold files and branches from that work, so check what is there first.";
   return `${back} What it did outside the workspace (pushes, messages, changes in other systems) still stands, so look there before you do any of it again.`;
 }
 

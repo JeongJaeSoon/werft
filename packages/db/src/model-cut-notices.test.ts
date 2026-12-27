@@ -1721,10 +1721,17 @@ describe("a session whose saves keep failing", () => {
     const creator = await w.person("creator", { locale: "ko" });
     await w.startSession(creator);
     await w.thread(creator, { muted: true });
-    const input = { sessionId: w.sessionId, turnSequence: 4, savedAt: NOW };
+    const input = {
+      sessionId: w.sessionId,
+      turnSequence: 4,
+      savedAt: NOW,
+      leftFor: "worker_replaced" as const,
+    };
     await enqueueUnsavedWorkNotice(db, input);
     await enqueueUnsavedWorkNotice(db, input);
-    expect((await sending()).texts).toEqual([unsavedWorkNoticeText("ko", NOW)]);
+    expect((await sending()).texts).toEqual([
+      unsavedWorkNoticeText("ko", NOW, "worker_replaced"),
+    ]);
   });
 });
 

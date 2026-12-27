@@ -22,6 +22,7 @@ import {
   stoppedBackgroundCommands,
   stoppedForSeatHandover,
   stoppedForWorkerChange,
+  type UnsavedLeftFor,
   unrestoredPathsOf,
   unsavedWorkOf,
   WORKSPACE_STARTED_OVER_SUBTYPE,
@@ -112,6 +113,10 @@ export type TurnEventMessageKey =
   | "session.event.workspaceStartedOver.damaged"
   | "session.event.unsavedWorkDropped"
   | "session.event.unsavedWorkDropped.neverSaved"
+  | "session.event.unsavedWorkDropped.sessionLimit"
+  | "session.event.unsavedWorkDropped.sessionLimit.neverSaved"
+  | "session.event.unsavedWorkDropped.workerReplaced"
+  | "session.event.unsavedWorkDropped.workerReplaced.neverSaved"
   | "session.event.continuedFromSave"
   | `session.event.approvalCheckpointFailed.${ApprovalCheckpointFailure}`
   | "session.event.repositoryRestoreFailed"
@@ -232,6 +237,24 @@ export const BUDGET_SHORT_EVENT_MESSAGES: Readonly<BudgetLiftMessages> = {
   zoned: "session.event.error.budgetShortZoned",
   dated: "session.event.error.budgetShortDated",
 };
+
+const UNSAVED_WORK_KEYS = {
+  saves_failing: {
+    saved: "session.event.unsavedWorkDropped",
+    neverSaved: "session.event.unsavedWorkDropped.neverSaved",
+  },
+  session_limit: {
+    saved: "session.event.unsavedWorkDropped.sessionLimit",
+    neverSaved: "session.event.unsavedWorkDropped.sessionLimit.neverSaved",
+  },
+  worker_replaced: {
+    saved: "session.event.unsavedWorkDropped.workerReplaced",
+    neverSaved: "session.event.unsavedWorkDropped.workerReplaced.neverSaved",
+  },
+} as const satisfies Record<
+  UnsavedLeftFor,
+  Record<"saved" | "neverSaved", TurnEventMessageKey>
+>;
 
 const SUMMARY_MAX = 200;
 // Tool inputs can carry tokens or long scripts: a summary shows only a start.
@@ -703,14 +726,14 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
     }
     const unsaved = unsavedWorkOf(data);
     if (unsaved !== null) {
+      const { savedAt, leftFor } = unsaved;
+      const keys = UNSAVED_WORK_KEYS[leftFor];
       return {
         label,
         summary: [
-          unsaved.savedAt === null
-            ? message("session.event.unsavedWorkDropped.neverSaved")
-            : message("session.event.unsavedWorkDropped", {
-                savedAt: unsaved.savedAt,
-              }),
+          savedAt === null
+            ? message(keys.neverSaved)
+            : message(keys.saved, { savedAt }),
         ],
       };
     }

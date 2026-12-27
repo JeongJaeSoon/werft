@@ -495,11 +495,12 @@ export async function tellSavesFailing(
 /** The thread hears that a worker went without what it could not save. */
 export function enqueueUnsavedWorkNotice(
   tx: Database,
-  input: { sessionId: string; turnSequence: number; savedAt: Date | null },
+  input: Parameters<SessionThreadNotices["enqueueUnsavedWorkNotice"]>[1],
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
     throughMute: true,
-    text: (locale) => unsavedWorkNoticeText(locale, input.savedAt),
+    text: (locale) =>
+      unsavedWorkNoticeText(locale, input.savedAt, input.leftFor),
     dedupeKey: (workspaceId, linkId) =>
       unsavedWorkDedupeKey(
         workspaceId,

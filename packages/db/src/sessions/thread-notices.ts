@@ -6,6 +6,7 @@ import {
   stoppedBackgroundCommands,
   stoppedForSeatHandover,
   stoppedForWorkerChange,
+  type UnsavedLeftFor,
   type UserLocale,
   type WerftConfigFailureReason,
 } from "@werft-ai/contracts";
@@ -206,7 +207,12 @@ export type SessionThreadNotices = {
   /** A worker went without what it could not save after that turn. */
   enqueueUnsavedWorkNotice(
     tx: Database,
-    input: { sessionId: string; turnSequence: number; savedAt: Date | null },
+    input: {
+      sessionId: string;
+      turnSequence: number;
+      savedAt: Date | null;
+      leftFor: UnsavedLeftFor;
+    },
   ): Promise<number>;
   /** Only a muted thread: the others hear the cut turn's own line. */
   enqueueMutedUnsavedDrainNotice(
