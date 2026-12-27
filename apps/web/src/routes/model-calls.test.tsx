@@ -751,18 +751,23 @@ describe("모델 호출 탭", () => {
     );
   });
 
-  test("이름을 확인하지 못한 채널이 있으면 찾은 것이 전부가 아닐 수 있다고 합계와 목록에 알린다", async () => {
+  test("이름을 확인하지 못한 채널이 있으면 일부가 빠졌을 수 있다고 그래프 위에, 찾은 것이 없으면 빈 목록에만 알린다", async () => {
     const LEFT_OUT =
-      "이름을 확인하지 못한 채널이 있어, 그곳의 호출이 빠졌을 수 있습니다.";
+      "이름을 확인하지 못한 Slack 채널이 있어 일부 호출이 빠졌을 수 있습니다.";
     const gap = { channels_unconfirmed: true as const };
     const search = "?q=릴리스";
     at(search, {
       [`${BASE}/summary`]: () => json(200, summary(gap)),
       [BASE]: () => json(200, { ...page(CALLS), ...gap }),
     });
-    await list();
-    await waitFor(() =>
-      expect(screen.queryAllByText(LEFT_OUT, { exact: false })).toHaveLength(2),
+    const found = await list();
+    const over = await screen.findByText(LEFT_OUT, { exact: false });
+    expect(
+      over.compareDocumentPosition(await graph()) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(over.compareDocumentPosition(found)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
     );
     cleanup();
 
@@ -771,9 +776,13 @@ describe("모델 호출 탭", () => {
       [BASE]: () => json(200, { ...page([]), ...gap }),
     });
     await screen.findByText("조건에 맞는 호출이 없습니다");
-    await waitFor(() =>
-      expect(screen.queryAllByText(LEFT_OUT)).toHaveLength(2),
-    );
+    await waitFor(() => {
+      const [told, ...more] = screen.queryAllByText(LEFT_OUT);
+      expect(more).toHaveLength(0);
+      expect(
+        screen.getByRole("region", { name: "호출" }).contains(told ?? null),
+      ).toBe(true);
+    });
     cleanup();
 
     at(search);

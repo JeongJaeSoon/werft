@@ -288,7 +288,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     tookMedian: "걸린 시간 중앙값",
     unmatched: "조건에 맞는 호출이 없습니다",
     channelsUnconfirmed:
-      "이름을 확인하지 못한 채널이 있어, 그곳의 호출이 빠졌을 수 있습니다.",
+      "이름을 확인하지 못한 Slack 채널이 있어 일부 호출이 빠졌을 수 있습니다.",
     nonePeriod: "이 기간에는 호출이 없습니다",
     before: "기록하기 전입니다",
     loading: "불러오는 중입니다",
@@ -523,7 +523,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     tookMedian: "Median time taken",
     unmatched: "No calls match",
     channelsUnconfirmed:
-      "Some channels' names could not be checked, so calls made there may be missing.",
+      "Some Slack channel names could not be checked, so some calls may be missing.",
     nonePeriod: "No calls in this period",
     before: "Before records began",
     loading: "Loading",
@@ -763,7 +763,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     tookMedian: "所要時間の中央値",
     unmatched: "条件に合う呼び出しはありません",
     channelsUnconfirmed:
-      "名前を確認できなかったチャンネルがあるため、そこでの呼び出しが含まれていない可能性があります。",
+      "名前を確認できない Slack チャンネルがあるため、一部の呼び出しが含まれていない可能性があります。",
     nonePeriod: "この期間に呼び出しはありません",
     before: "記録を始める前です",
     loading: "読み込み中です",

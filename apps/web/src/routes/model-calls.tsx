@@ -339,9 +339,12 @@ export function OperationsModelCallsScreen() {
         ? m.since(whenWords(recordedSince, now, locale))
         : undefined
       : undefined;
-  const listGap = reads.list.data?.pages.some(
-    (page) => page.channels_unconfirmed,
-  );
+  // Told in the empty list alone when nothing was found, else over the graph.
+  const emptyGap =
+    !byNumber &&
+    !reads.noNumber &&
+    items?.length === 0 &&
+    reads.list.data?.pages[0]?.channels_unconfirmed;
   const instead = (): ReactNode => {
     if (pasted === "trace") return empty(m.notByTrace, clearNumber);
     if (pages.error) return failure(pages.error, pages.refetch);
@@ -354,7 +357,7 @@ export function OperationsModelCallsScreen() {
       return empty(
         m.unmatched,
         { words: m.clear, go: () => setPicks(NO_PICKS) },
-        listGap ? m.channelsUnconfirmed : undefined,
+        emptyGap ? m.channelsUnconfirmed : undefined,
       );
     }
     const wider = WIDER[period];
@@ -376,7 +379,6 @@ export function OperationsModelCallsScreen() {
           ? [m.ofAll(wholeNumber(answer.period_call_count))]
           : []),
         ...(sinceNote ? [sinceNote] : []),
-        ...(listGap ? [m.channelsUnconfirmed] : []),
       ];
 
   const facets = (
@@ -430,8 +432,7 @@ export function OperationsModelCallsScreen() {
           </span>
         ) : null}
       </div>
-      {/* Of every figure below; the list says it again, by its search. */}
-      {answer?.channels_unconfirmed ? (
+      {answer?.channels_unconfirmed && !emptyGap ? (
         <p className="m-0 text-caption text-muted-foreground">
           {m.channelsUnconfirmed}
         </p>

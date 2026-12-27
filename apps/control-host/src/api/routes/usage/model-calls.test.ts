@@ -490,7 +490,7 @@ test("a channel's call is named by its channel as a session is, one never rename
   expect(admin.whole).not.toContain("G0HELD");
 
   // A text is looked for in the names each is told, by every read alike.
-  const LEFT_OUT = "Some channels' names could not be checked";
+  const LEFT_OUT = "Some Slack channel names could not be checked";
   const found = async (who: Person, period: string, text = "&q=Secret-OPS") => {
     const query = `?scope=all&period=${period}${text}`;
     const list = await read(who, query, modelCallListResponseSchema);
@@ -546,6 +546,15 @@ test("a channel's call is named by its channel as a session is, one never rename
   ] as const) {
     expect((await found("lead", period)).gaps).toEqual(all(gap));
     expect((await found("admin", period)).gaps).toEqual(all(gap));
+  }
+
+  // One recorded as private is told of to nobody not known to be in it.
+  await db
+    .update(surfaceBindings)
+    .set({ surfaceKind: "private_channel" })
+    .where(eq(surfaceBindings.externalSurfaceId, "C0GONE"));
+  for (const who of ["lead", "admin"] as const) {
+    expect((await found(who, "30d")).gaps).toEqual(all(false));
   }
 });
 
