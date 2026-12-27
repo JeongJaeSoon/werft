@@ -327,6 +327,9 @@ export const AUTHORIZATION_REASON_VALUES = [
   // A Slack press whose value names a session or a link other than the
   // ones of the message pressed: judged before the policy, kept as its deny.
   "surface_mismatch",
+  // Asked for in a Slack channel another organization shares, where the
+  // workspace's admins let no agent be called. Kept as the policy's deny too.
+  "shared_channel_off",
   "agent_ceiling",
   // A private agent used by someone outside its teams, admins and managers.
   // A start is answered as a missing release instead.

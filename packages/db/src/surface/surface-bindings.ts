@@ -68,6 +68,7 @@ import {
 import { heardListen, insertDmBindingRow } from "./dm-rows.ts";
 import { externalSharingRecords } from "./external-sharing.ts";
 import { closeWaitingOf, removeGoneBinding } from "./gone-bindings.ts";
+import { workspaceSharedChannelUses } from "./shared-channel-use.ts";
 import {
   noteOf,
   noteUntimedLeave,
@@ -187,6 +188,13 @@ async function save(
       const { mode, home, ceiling } = settings;
       const account = agentAccountWrite(input.agentAccount, current);
       if (account === "external_shared") return { outcome: account };
+      const { sharedTools, sharedFiles } = input;
+      if (sharedTools || sharedFiles) {
+        if (!current?.externalShared) return { outcome: "not_shared" };
+        const allowed = await workspaceSharedChannelUses(tx, workspaceId);
+        if ((sharedTools && !allowed.tools) || (sharedFiles && !allowed.files))
+          return { outcome: "workspace_off" };
+      }
       const isLeft = current?.status === "left";
       // A channel Slack deleted stays inactive through any save: only a join
       // of the bot shows it is there after all.
@@ -224,6 +232,8 @@ async function save(
           ? {}
           : { reportMode: input.reportMode }),
         ...account,
+        ...(sharedTools === undefined ? {} : { sharedTools }),
+        ...(sharedFiles === undefined ? {} : { sharedFiles }),
         home,
         ceilingActions: [...ceiling.actions],
         ceilingDisclosure: ceiling.disclosure,

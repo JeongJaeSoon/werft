@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   DEFAULT_USER_LOCALE,
   SLACK_NOTICE_MESSAGES,
+  type SlackNoticeMessage,
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
@@ -160,10 +161,27 @@ async function enqueueChannelLine(
  * and `what`. The workspace's managers are not told, and with no such admin
  * no one is: the channel's line and the console say it.
  */
-async function enqueueAdminDms(
+const enqueueAdminDms = (
   tx: Database,
   binding: PausedChannel,
   what: "paused" | "left",
+) =>
+  enqueueChannelAdminDms(tx, binding, {
+    message:
+      what === "paused"
+        ? "agentAccountGuestPausedAdmin"
+        : "agentAccountGuestsLeftAdmin",
+    key: `agent-account-${what}`,
+    at: binding.pausedAt,
+  });
+
+/** The same for anything that befell the channel `at` a time, by `key`. */
+export async function enqueueChannelAdminDms(
+  tx: Database,
+  binding: Pick<PausedChannel, "id" | "workspaceId" | "agentId"> & {
+    installationId: string;
+  },
+  notice: { message: SlackNoticeMessage; key: string; at: Date },
 ): Promise<void> {
   const admins = await tx
     .select({
@@ -213,7 +231,6 @@ async function enqueueAdminDms(
       admins.map((admin) => {
         const locale =
           (admin.locale as UserLocale | null) ?? DEFAULT_USER_LOCALE;
-        const said = SLACK_NOTICE_MESSAGES[locale];
         return {
           id: randomUUID(),
           workspaceId: binding.workspaceId,
@@ -227,15 +244,12 @@ async function enqueueAdminDms(
           sessionId: null,
           sessionLinkId: null,
           body: {
-            text:
-              what === "paused"
-                ? said.agentAccountGuestPausedAdmin
-                : said.agentAccountGuestsLeftAdmin,
+            text: SLACK_NOTICE_MESSAGES[locale][notice.message],
             locale,
             channels_agent_id: binding.agentId,
           },
           // `agentAdminDmHolds` reads the person from the key's third part.
-          dedupeKey: `agent-account-${what}:${binding.agentId}:${admin.userId}:${binding.id}:${binding.pausedAt.toISOString()}`,
+          dedupeKey: `${notice.key}:${binding.agentId}:${admin.userId}:${binding.id}:${notice.at.toISOString()}`,
         };
       }),
     )

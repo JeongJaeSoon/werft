@@ -569,7 +569,7 @@ export function createRoutineService(deps: {
         "A look-around routine is made in a channel, not in a thread",
       );
     }
-    const sharing = await deps.sharingOf(place);
+    const sharing = await deps.sharingOf(place, "listen");
     if (sharing === null) {
       throw new SessionServiceError(
         "BACKEND_UNAVAILABLE",

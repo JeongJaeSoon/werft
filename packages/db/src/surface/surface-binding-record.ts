@@ -5,6 +5,7 @@ import type {
   SurfaceMembershipState,
 } from "@werft-ai/contracts";
 import type {
+  ChangeSurfaceBindingInput,
   Principal,
   SurfaceBindingAdmin,
   SurfaceBindingRecord,
@@ -37,12 +38,16 @@ export const savedOver = {
   emergencyStoppedBy: surfaceBindings.emergencyStoppedBy,
   emergencyStopReason: surfaceBindings.emergencyStopReason,
   externalShared: surfaceBindings.externalShared,
+  sharedTools: surfaceBindings.sharedTools,
+  sharedFiles: surfaceBindings.sharedFiles,
 };
 
 type SetInput = Parameters<SurfaceBindingAdmin["set"]>[0];
 type Settings = Pick<SetInput, "mode" | "home" | "ceiling">;
 /** A `set`, or a `change`, which leaves out what it keeps. */
-export type SaveInput = Omit<SetInput, keyof Settings> & Partial<Settings>;
+export type SaveInput = Omit<SetInput, keyof Settings> &
+  Partial<Settings> &
+  Pick<ChangeSurfaceBindingInput, "sharedTools" | "sharedFiles">;
 
 /**
  * The settings a save writes: what it leaves out is kept from the row as it
@@ -199,6 +204,8 @@ export async function writeReceipt(
       report_mode: binding.reportMode,
       home: binding.home,
       agent_account: binding.agentAccount,
+      shared_tools: binding.sharedTools,
+      shared_files: binding.sharedFiles,
       ceiling: binding.ceiling,
       status: binding.status,
       revision: binding.revision,
@@ -233,6 +240,11 @@ export const bindingColumns = {
   muted: surfaceBindings.muted,
   externalShared: surfaceBindings.externalShared,
   sharingObservedAt: surfaceBindings.externalSharedAt,
+  sharedTools: surfaceBindings.sharedTools,
+  sharedFiles: surfaceBindings.sharedFiles,
+  sharedCalls: sql<boolean>`coalesce((
+    SELECT (w.settings ->> 'shared_channel_calls')::boolean FROM workspaces w
+    WHERE w.id = ${surfaceBindings.workspaceId}), true)`,
   emergencyStoppedAt: surfaceBindings.emergencyStoppedAt,
   emergencyStoppedBy: surfaceBindings.emergencyStoppedBy,
   emergencyStopReason: surfaceBindings.emergencyStopReason,

@@ -191,7 +191,7 @@ const SKIP_WORDS = {
   writer_unconfirmed:
     "whoever wrote its instructions could not be told to be a member",
   channel_shared:
-    "another organization shared the channel, or was invited to it",
+    "another organization shared the channel, or was invited to it, and runs there are not allowed",
   sharing_unconfirmed:
     "Slack could not say whether another organization shared the channel",
   thread_work_stopped: "the work in the thread was stopped",
@@ -842,8 +842,13 @@ export async function runRoutinePass(
       return failOpen(`routine_${routine.state}`);
     }
     const read = await deps.placeOf(routine);
-    // Only a look-around's: it has no line in Slack to close.
-    if (read.block === "sharing_unconfirmed") return skip(run, read.block);
+    // A look-around has no line in Slack to close.
+    if (
+      read.block === "sharing_unconfirmed" &&
+      routine.kind === "look_around"
+    ) {
+      return skip(run, read.block);
+    }
     if (read.block !== null) return failOpen(read.block, read.block);
     const { place } = read;
     if (routine.kind === "look_around") return startLookAround(open, place);

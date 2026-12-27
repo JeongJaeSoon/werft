@@ -57,4 +57,11 @@ export {
   TEAM_NOT_FOUND,
   WORKSPACE_RECLAIMING,
 } from "./service-errors.ts";
+export {
+  type ChannelSwitches,
+  type SharedChannelRefusal,
+  type SharedChannelSwitches,
+  type SharedChannelUse,
+  sharedChannelRefusal,
+} from "./shared-channel-use.ts";
 export { watchViewerOf } from "./watches.ts";

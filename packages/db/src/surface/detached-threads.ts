@@ -108,16 +108,41 @@ export const maySendNow = (db: Database, name: OutboxRowName) => {
  * whose work had not ended is told once that it ended here. The agent's emoji
  * come off the messages that asked for the work, ended or not.
  */
-async function detach(
+const detach = (tx: Database, only: SQL, busy: "wait" | "skip") =>
+  detachThreads(tx, sql`${linkDetached()} AND ${only}`, busy, true);
+
+/**
+ * Detaches every thread the agent's sessions have in a channel, as another
+ * organization comes to share it: what a session read before is not for its
+ * people, so it goes on in Werft alone. `enqueueSharedChannelNotices` tells
+ * who asked, and nothing is said in the thread.
+ */
+export const detachChannelThreads = (
   tx: Database,
-  only: SQL,
+  channel: { agentId: string; channelId: string },
+): Promise<number> =>
+  detachThreads(
+    tx,
+    sql`l.agent_id = ${channel.agentId}::uuid
+      AND l.channel_id = ${channel.channelId}
+      AND (l.closed_at IS NULL
+        OR l.closed_at > now() - ${AFTER_TURN_CLOSED_LINK_GRACE})`,
+    "wait",
+    false,
+  );
+
+/** `told`: a thread whose work had not ended is told so. */
+async function detachThreads(
+  tx: Database,
+  which: SQL,
   busy: "wait" | "skip",
+  told: boolean,
 ): Promise<number> {
   const links = rowsOf<{ id: string; session_id: string; open: boolean }>(
     await tx.execute(sql`
       SELECT l.id, l.session_id, l.closed_at IS NULL AS open
       FROM session_links l
-      WHERE l.revoked_at IS NULL AND ${linkDetached()} AND ${only}
+      WHERE l.revoked_at IS NULL AND ${which}
       ORDER BY l.id
       FOR NO KEY UPDATE OF l ${sql.raw(busy === "skip" ? "SKIP LOCKED" : "")}`),
   );
@@ -136,13 +161,17 @@ async function detach(
   for (const link of links) {
     if (!link.open) continue;
     if ((await sessionAdmission(tx, link.session_id)) === "closed") continue;
-    await tellDetached(tx, link.id);
+    await endDetached(tx, link.id, told);
   }
   return links.length;
 }
 
 // Under no session and no link: a detached link's own rows never go.
-async function tellDetached(tx: Database, linkId: string): Promise<void> {
+async function endDetached(
+  tx: Database,
+  linkId: string,
+  told: boolean,
+): Promise<void> {
   const [link] = await tx
     .select({
       workspaceId: sessionLinks.workspaceId,
@@ -166,21 +195,25 @@ async function tellDetached(tx: Database, linkId: string): Promise<void> {
   if (link === undefined) return;
   const { locale: preferred, ...place } = link;
   const locale = preferred ?? DEFAULT_USER_LOCALE;
-  const text = slackNoticeText(locale, { message: "threadEndedHere" });
   const line = {
     ...place,
     slackUserId: null,
     sessionId: null,
     sessionLinkId: null,
   };
-  await tx.insert(slackOutbox).values({
-    ...line,
-    id: randomUUID(),
-    // A `notice` is for one person; this line is for the thread.
-    kind: "failure_notice",
-    body: { text, locale },
-    dedupeKey: `${DETACHED_KEY_PREFIX}${linkId}`,
-  });
+  if (told) {
+    await tx.insert(slackOutbox).values({
+      ...line,
+      id: randomUUID(),
+      // A `notice` is for one person; this line is for the thread.
+      kind: "failure_notice",
+      body: {
+        text: slackNoticeText(locale, { message: "threadEndedHere" }),
+        locale,
+      },
+      dedupeKey: `${DETACHED_KEY_PREFIX}${linkId}`,
+    });
+  }
   const progressKey = `progress:${linkId}`;
   const [posted] = await tx
     .select({ id: slackOutbox.id })

@@ -89,6 +89,8 @@ type World = {
   budget: Budget;
   /** Whether the provider refuses the release's connection or model. */
   refused: boolean;
+  /** Whether sharing keeps a run out of the channel. */
+  sharing: Awaited<ReturnType<Deps["sharingOf"]>>;
 };
 
 function placesOf(change: Partial<World> = {}) {
@@ -114,6 +116,7 @@ function placesOf(change: Partial<World> = {}) {
     inThread: null,
     budget: budget(100, false),
     refused: false,
+    sharing: "internal",
     ...change,
   };
   const asked: string[] = [];
@@ -182,8 +185,9 @@ function placesOf(change: Partial<World> = {}) {
       asked.push(`refused ${connectionId} ${model}`);
       return world.refused;
     },
-    sharingOf: async () => {
-      throw new Error("a task run asks no one who shares its channel");
+    sharingOf: async (_channel, use) => {
+      asked.push(`sharing ${use}`);
+      return world.sharing;
     },
   });
   return {
@@ -225,6 +229,7 @@ describe("routineRunPlaces", () => {
         teamId: "T0ACME",
         channelId: "C0OPS",
       })}`,
+      "sharing call",
       `budget ${ids.workspaceId} ${ids.agentId}`,
       "refused anthropic claude-sonnet-5",
     ]);
@@ -277,6 +282,16 @@ describe("routineRunPlaces", () => {
       "an agent no one administers",
       { agent: { status: "active", ownerless: true } },
       "no_agent_admin",
+    ],
+    [
+      "a channel another organization shares, where agents are not to be called",
+      { sharing: "external" },
+      "channel_shared",
+    ],
+    [
+      "the same, with Slack not saying whether one does",
+      { sharing: null },
+      "sharing_unconfirmed",
     ],
     ["no install of the agent's", { identity: null }, "place_unreachable"],
     [
@@ -446,7 +461,7 @@ describe("routineRunPlaces", () => {
       threadTs: "1792700000.000900",
     });
     expect((await read()).block).toBeNull();
-    expect(asked.slice(4, 6)).toEqual([
+    expect(asked.slice(5, 7)).toEqual([
       `thread ${routine.id} 1792700000.000900 ${ids.bindingId}`,
       `budget ${ids.workspaceId} ${ids.agentId}`,
     ]);

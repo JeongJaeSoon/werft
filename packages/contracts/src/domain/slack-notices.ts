@@ -139,6 +139,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   taskCloseNotPermitted: "이 작업을 닫을 권한이 없어요",
   // A press whose value is not of the message pressed (surface_mismatch).
   pressMismatch: "이 메시지에서는 그 요청을 처리할 수 없어요",
+  // The admins let no agent answer in channels other organizations share.
+  sharedChannelOff:
+    "이 채널에서는 답하지 않도록 설정되어 있어요. 저와의 1:1 대화에서 말씀해 주세요.",
   // The same refusal on a card that cannot be tied to its message: posted
   // by an earlier version, or its post never came back.
   pressEarlierCard:
@@ -287,7 +290,13 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "다른 조직에 공유했거나 초대 중인 채널이라 워크스페이스에 연결된 도구를 쓰지 않았어요",
   // To whoever asked for an open task, once: its channel became shared.
   taskChannelShared:
-    "이 채널을 다른 조직과 공유했거나 초대 중이에요. 이 작업은 공유 전에 읽은 내용을 알고 있어요. 그 내용 없이 하려면 새 작업으로 시작하세요.",
+    "이 채널을 다른 조직과 공유했거나 초대 중이에요. 그 전에 시작한 이 작업은 여기에 더 올리지 않고 웹에서 이어 가요. 여기서 계속하려면 새로 불러 주세요.",
+  // What other agents wrote back, kept from a thread Slack never told of.
+  returnsUnconfirmed:
+    "이 채널을 다른 조직과 함께 쓰는지 Slack에서 확인하지 못해, 다른 에이전트에게 맡긴 일의 결과를 여기에 올리지 못했어요. 새 스레드에서 이어 가 주세요.",
+  // To each admin of the agent, as the same share stopped what it did there.
+  channelSharedAdmin:
+    "채널 하나를 다른 조직과 공유했거나 초대 중이에요. 그 채널로 보내는 루틴을 멈췄고, 연결한 도구 쓰기와 파일 올리기도 껐어요. 그 조직 사람이 봐도 되는지 확인하고 다시 켜 주세요",
   workspaceToolsRequester:
     "게스트나 다른 조직 사람이 함께한 요청이라 워크스페이스에 연결된 도구를 쓰지 않았어요",
   // Slack could not tell whether the place is shared, or who asked.
@@ -649,6 +658,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     ...SLACK_CODE_CHANNEL_NOTICES.ja,
     taskCloseNotPermitted: "この作業を閉じる権限がありません",
     pressMismatch: "このメッセージからはその操作はできません",
+    sharedChannelOff:
+      "このチャンネルでは返信しないように設定されています。私との1対1のメッセージで話しかけてください。",
     pressEarlierCard:
       "このカードは以前のバージョンで投稿されたため処理できません。Webコンソールで回答するか、新しいリクエストをお待ちください",
     sharedAnswerOnWeb:
@@ -743,7 +754,11 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     workspaceToolsSharedChannel:
       "他の組織と共有中、または招待中のチャンネルのため、ワークスペースに接続されたツールは使いませんでした",
     taskChannelShared:
-      "このチャンネルは他の組織と共有中、または招待中です。この作業は、共有前に読んだ内容を知っています。その内容なしで進めるには、新しい作業を始めてください。",
+      "このチャンネルは他の組織と共有中、または招待中です。その前に始めたこの作業は、ここにはもう投稿せず、Web で続けます。ここで続けるには、もう一度呼びかけてください。",
+    returnsUnconfirmed:
+      "このチャンネルを他の組織と共有しているか Slack で確認できなかったため、ほかのエージェントに任せた作業の結果をここに投稿できませんでした。新しいスレッドで続けてください。",
+    channelSharedAdmin:
+      "チャンネルの1つが他の組織と共有中、または招待中になりました。そのチャンネルに投稿するルーチンを停止し、接続したツールの利用とファイルの投稿もオフにしました。その組織の人が見てもよいか確認してから、もう一度オンにしてください",
     workspaceToolsRequester:
       "ゲストまたは他の組織の人が加わった依頼のため、ワークスペースに接続されたツールは使いませんでした",
     workspaceToolsUnconfirmed:
@@ -1032,6 +1047,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     ...SLACK_CODE_CHANNEL_NOTICES.en,
     taskCloseNotPermitted: "You don't have permission to close this task",
     pressMismatch: "That request can't be made from this message",
+    sharedChannelOff:
+      "I'm set not to answer in this channel. Please send me a direct message instead.",
     pressEarlierCard:
       "This card was posted by an earlier version and can't be handled. Answer in the web console or wait for a new request",
     sharedAnswerOnWeb:
@@ -1124,7 +1141,11 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     workspaceToolsSharedChannel:
       "This channel is shared with another organization or has a pending invitation to one, so tools connected to the workspace were not used",
     taskChannelShared:
-      "This channel is shared with another organization or has a pending invitation to one. This task still knows what it read before that. To go on without it, start a new task.",
+      "This channel is shared with another organization or has a pending invitation to one. This task began before that, so it posts nothing more here and continues on the web. To continue here, mention me again.",
+    returnsUnconfirmed:
+      "Slack did not confirm whether this channel is shared with another organization, so I could not post here what came back from the other agent. Please continue in a new thread.",
+    channelSharedAdmin:
+      "One of this agent's channels is now shared with another organization or has a pending invitation to one. Routines that post there are paused, and connected tools and file uploads there are off. Check that its people may see what the agent posts, then turn them on again",
     workspaceToolsRequester:
       "A guest or someone from another organization took part in this request, so tools connected to the workspace were not used",
     workspaceToolsUnconfirmed:
@@ -1334,6 +1355,7 @@ const NOTICE_FOR: Record<
   restricted_by_admin: "restrictedByAdmin",
   surface_ceiling: "noRight",
   surface_mismatch: "pressMismatch",
+  shared_channel_off: "sharedChannelOff",
   agent_ceiling: "noRight",
   agent_private: "noRight",
   caller_limited: "noRight",
