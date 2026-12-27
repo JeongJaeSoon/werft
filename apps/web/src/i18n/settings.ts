@@ -70,7 +70,7 @@ export const settingsKo = {
     "지금 설정이 이 연결로 도는 에이전트: {count}개",
   "settings.connections.impact.sessions": "끝나지 않은 세션: {count}개",
   "settings.connections.impact.judge":
-    "성과의 AI 검토 설정이 이 연결을 가리키고 있습니다.",
+    "성과의 AI 판정 설정이 이 연결을 가리키고 있습니다.",
   "settings.done.created": "{id} 항목을 만들었습니다.",
   "settings.done.value": "{id}의 값을 바꿨습니다.",
   "settings.done.disabled": "{id} 항목을 사용 중지했습니다.",
@@ -115,7 +115,7 @@ export const settingsKo = {
     "모델 연결이 없습니다. 연결을 추가하고 모델 목록을 정하면 에이전트가 고를 수 있습니다.",
   "settings.connections.kind": "종류",
   "settings.connections.kindHint.openai_decisions":
-    "성과를 검토하는 AI인 Luna(OpenAI Decisions API)가 부르는 연결입니다. 모델은 gpt-6-luna로 정해져 있고, 에이전트는 이 연결로 실행되지 않습니다.",
+    "성과를 판정하는 AI인 Luna(OpenAI Decisions API)가 부르는 연결입니다. 모델은 gpt-6-luna로 정해져 있고, 에이전트는 이 연결로 실행되지 않습니다.",
   "settings.connections.endpoint": "엔드포인트",
   "settings.connections.endpointDefault":
     "공식 주소가 채워져 있습니다. 비우면 같은 주소로 저장되고, 프록시나 호환 서버를 쓸 때만 바꿉니다.",

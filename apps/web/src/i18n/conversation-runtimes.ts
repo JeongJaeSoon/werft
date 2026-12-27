@@ -47,13 +47,14 @@ export const conversationRuntimesKo = {
     "이 서버는 더 턴을 받지 못하고, 처리 중인 턴 {count}개는 끝납니다. 서버는 곧 내려가고 같은 Pod·컨테이너로는 다시 등록되지 않습니다. 다시 돌리려면 그 Pod·컨테이너를 새로 띄우세요.",
   "conversationRuntimes.revoked":
     "{seat}의 연결을 끊었습니다. 끝낸 턴은 {count}개입니다.",
-  "conversationRuntimes.remove": "지우기",
-  "conversationRuntimes.removeFor": "{seat} 지우기",
-  "conversationRuntimes.removeTitle": "이 응답 서버를 목록에서 지울까요?",
+  "conversationRuntimes.remove": "삭제",
+  "conversationRuntimes.removeFor": "{seat} 삭제",
+  "conversationRuntimes.removeTitle": "이 응답 서버를 목록에서 삭제할까요?",
   "conversationRuntimes.removeConsequence":
-    "연결이 끊긴 서버를 목록에서 지웁니다. 끊은 일과 지운 일은 감사 기록에 남습니다.",
-  "conversationRuntimes.removeHeld": "처리 중인 턴이 끝나면 지울 수 있습니다.",
-  "conversationRuntimes.removed": "{seat} 서버를 목록에서 지웠습니다.",
+    "연결이 끊긴 서버를 목록에서 삭제합니다. 끊은 일과 삭제한 일은 감사 기록에 남습니다.",
+  "conversationRuntimes.removeHeld":
+    "처리 중인 턴이 끝나면 삭제할 수 있습니다.",
+  "conversationRuntimes.removed": "{seat} 서버를 목록에서 삭제했습니다.",
 } as const;
 
 export const conversationRuntimesEn: Record<

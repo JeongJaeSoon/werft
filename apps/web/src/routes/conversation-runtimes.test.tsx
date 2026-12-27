@@ -468,7 +468,7 @@ describe("응답 서버", () => {
     expect(calls(api, "GET", LIST).length).toBeGreaterThanOrEqual(2);
   });
 
-  test("[지우기]는 끊긴 줄 가운데 처리 중인 턴이 없는 것에만 있고, 확인 뒤 DELETE하고 목록에서 뺀다", async () => {
+  test("[삭제]는 끊긴 줄 가운데 처리 중인 턴이 없는 것에만 있고, 확인 뒤 DELETE하고 목록에서 뺀다", async () => {
     const user = await setupUser();
     const live = tokenOf({ seat: "live-seat" });
     const dead = tokenOf({
@@ -487,35 +487,35 @@ describe("응답 서버", () => {
     const [liveRow, , holdingRow] = await rows();
     expect(
       within(liveRow as HTMLElement).queryByRole("button", {
-        name: /지우기/,
+        name: /삭제/,
       }) === null,
     ).toBe(true);
     expect(
       within(holdingRow as HTMLElement).queryByRole("button", {
-        name: /지우기/,
+        name: /삭제/,
       }) === null,
     ).toBe(true);
     expect(
       within(holdingRow as HTMLElement).getByText(
-        "처리 중인 턴이 끝나면 지울 수 있습니다.",
+        "처리 중인 턴이 끝나면 삭제할 수 있습니다.",
       ),
     ).toBeDefined();
     await user.click(
-      screen.getByRole("button", { name: "dead-node-seat 지우기" }),
+      screen.getByRole("button", { name: "dead-node-seat 삭제" }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "이 응답 서버를 목록에서 지울까요?",
+      name: "이 응답 서버를 목록에서 삭제할까요?",
     });
-    await user.click(within(dialog).getByRole("button", { name: "지우기" }));
+    await user.click(within(dialog).getByRole("button", { name: "삭제" }));
     expect(await toastSaid()).toBe(
-      "dead-node-seat 서버를 목록에서 지웠습니다.",
+      "dead-node-seat 서버를 목록에서 삭제했습니다.",
     );
     expect(calls(api, "DELETE", `${LIST}/${dead.id}`)).toHaveLength(1);
     expect(calls(api, "DELETE", `${LIST}/${live.id}`)).toHaveLength(0);
     await waitFor(async () => expect(await rows()).toHaveLength(2));
   });
 
-  test("서버가 지우기를 거절하면 그 까닭을 알리고 목록을 다시 읽는다", async () => {
+  test("서버가 삭제를 거절하면 그 까닭을 알리고 목록을 다시 읽는다", async () => {
     const user = await setupUser();
     const dead = tokenOf({
       seat: "dead-node-seat",
@@ -531,12 +531,12 @@ describe("응답 서버", () => {
     );
     await list();
     await user.click(
-      screen.getByRole("button", { name: "dead-node-seat 지우기" }),
+      screen.getByRole("button", { name: "dead-node-seat 삭제" }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "이 응답 서버를 목록에서 지울까요?",
+      name: "이 응답 서버를 목록에서 삭제할까요?",
     });
-    await user.click(within(dialog).getByRole("button", { name: "지우기" }));
+    await user.click(within(dialog).getByRole("button", { name: "삭제" }));
     expect(await toastSaid()).toBe(ERROR_GUIDANCE_BY_LOCALE.ko.REQUEST_STALE);
     await waitFor(() =>
       expect(calls(api, "GET", LIST).length).toBeGreaterThanOrEqual(2),

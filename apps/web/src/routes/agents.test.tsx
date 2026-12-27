@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { focusManager } from "@tanstack/react-query";
 import type { ApiError } from "@werft-ai/client";
 import type { AgentCard, AgentDetail } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
@@ -1098,17 +1099,82 @@ describe("에이전트 목록", () => {
 describe("에이전트 목록 탭과 검색", () => {
   beforeEach(() => localStorage.clear());
 
-  test("에이전트가 없어도 탭은 남고 전체 탭이 비었다고 알린다", async () => {
+  const lists = () => screen.queryByRole("group", { name: "보여 줄 에이전트" });
+
+  test("에이전트가 없으면 비었다고 알리고 탭은 두지 않는다", async () => {
     renderAt("/agents", {
       ...meOk,
       "GET /v1/agents": () => json(200, { items: [], next_cursor: null }),
       "GET /v1/administered-agents": () => json(200, { items: [] }),
     });
-    expect(await screen.findByRole("button", { name: "전체 0" })).toBeDefined();
+    expect(await screen.findByText("아직 에이전트가 없습니다.")).toBeDefined();
+    expect(lists() === null).toBe(true);
+  });
+
+  const agentNamed = (name: string) => {
+    const id = crypto.randomUUID();
+    return { ...agentServer().detail().agent, id, slug: `a-${id}`, name };
+  };
+  /** The list as the server narrows it by `q`, beside the ones the reader manages. */
+  const twoLists = (
+    all: readonly ReturnType<typeof agentNamed>[],
+    mine: readonly ReturnType<typeof agentNamed>[],
+  ) => ({
+    ...meOk,
+    "GET /v1/agents": (request: Request) => {
+      const q = new URL(request.url).searchParams.get("q") ?? "";
+      return json(200, {
+        items: all.filter((agent) => agent.name.includes(q)),
+        next_cursor: null,
+      });
+    },
+    "GET /v1/administered-agents": () => json(200, { items: mine }),
+  });
+
+  test("두 목록에 같은 에이전트가 있으면 탭을 감추고, 검색으로 줄어도 다시 나오지 않는다", async () => {
+    const [a, b] = [agentNamed("하나"), agentNamed("둘")];
+    renderAt("/agents", twoLists([a, b], [b, a]));
+    await screen.findByRole("link", { name: "하나" });
+    await waitFor(() => expect(lists() === null).toBe(true));
+    const user = await setupUser();
+    await user.type(
+      screen.getByRole("searchbox", { name: "이름으로 찾기" }),
+      "하나",
+    );
+    await waitFor(
+      () =>
+        expect(screen.queryByRole("link", { name: "둘" }) === null).toBe(true),
+      { timeout: 3000 },
+    );
+    expect(lists() === null).toBe(true);
+  });
+
+  test("수가 같아도 들어 있는 에이전트가 다르면 탭을 보인다", async () => {
+    const [a, b] = [agentNamed("하나"), agentNamed("둘")];
+    renderAt("/agents", twoLists([a], [b]));
     expect(
-      await screen.findByRole("button", { name: "관리하는 에이전트 0" }),
+      await screen.findByRole("button", { name: "관리하는 에이전트 1" }),
     ).toBeDefined();
-    expect(screen.getByText("아직 에이전트가 없습니다.")).toBeDefined();
+  });
+
+  test("관리하는 목록을 고른 뒤 두 목록이 같아지면 탭을 감추고 전체 목록을 보인다", async () => {
+    const [a, b] = [agentNamed("하나"), agentNamed("둘")];
+    const mine = [a];
+    renderAt("/agents", twoLists([b, a], mine));
+    const user = await setupUser();
+    await showList(user, "관리하는 에이전트 1");
+    await waitFor(() =>
+      expect(screen.queryByRole("link", { name: "둘" }) === null).toBe(true),
+    );
+    mine.push(b);
+    // Coming back to the window reads the lists again.
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      focusManager.setFocused(undefined);
+    });
+    await waitFor(() => expect(lists() === null).toBe(true));
+    expect(screen.getByRole("link", { name: "둘" })).toBeDefined();
   });
 
   test("관리하는 에이전트 탭은 개수와 그 목록만 보인다", async () => {
@@ -1229,6 +1295,7 @@ describe("에이전트 목록 탭과 검색", () => {
       managing_team_id: support.id,
       managing_team_name: support.name,
     };
+    const unmanaged = { ...base, id: crypto.randomUUID(), name: "남의 담당" };
     return {
       support,
       routes: {
@@ -1240,7 +1307,7 @@ describe("에이전트 목록 탭과 검색", () => {
             "managing_team_id",
           );
           return json(200, {
-            items: [base, other].filter(
+            items: [base, other, unmanaged].filter(
               (agent) => !team || agent.managing_team_id === team,
             ),
             next_cursor: null,
@@ -1276,7 +1343,7 @@ describe("에이전트 목록 탭과 검색", () => {
       ),
     ).toEqual([null, support.id]);
     // The tab counts stay the server's, which know no team.
-    expect(screen.getByRole("button", { name: "전체 2" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "전체 3" })).toBeDefined();
 
     await showList(user, "관리하는 에이전트 2");
     await screen.findByRole("link", { name: "지원 담당" });
@@ -1442,6 +1509,8 @@ describe("에이전트 목록 탭과 검색", () => {
               model: "claude-haiku-5-5",
             }),
             withSummary(base),
+            // One the reader does not manage, so the lists differ.
+            withSummary({ ...base, id: crypto.randomUUID(), name: "남의 것" }),
           ],
           next_cursor: null,
         }),
@@ -1497,7 +1566,17 @@ describe("에이전트 목록 탭과 검색", () => {
       "GET /v1/agents": (request) =>
         new URL(request.url).searchParams.has("ids") && failing
           ? apiError(500, "INTERNAL", "down")
-          : json(200, { items: [withSummary(base)], next_cursor: null }),
+          : json(200, {
+              items: [
+                withSummary(base),
+                withSummary({
+                  ...base,
+                  id: crypto.randomUUID(),
+                  name: "남의 것",
+                }),
+              ],
+              next_cursor: null,
+            }),
       "GET /v1/administered-agents": () => json(200, { items: [base] }),
     });
     const user = await setupUser();
@@ -1703,12 +1782,13 @@ describe("에이전트 목록 페이지", () => {
 
   test("관리하는 에이전트 탭도 받은 목록을 창에 맞는 만큼 나눠 보인다", async () => {
     const user = await setupUser();
-    const agents = many(20);
+    const agents = many(21);
     const { history } = renderAt("/agents", {
       ...meOk,
       "GET /v1/agents": agentsRoute(agents),
-      "GET /v1/administered-agents": () => json(200, { items: agents }),
-      ...counted(20, 20),
+      "GET /v1/administered-agents": () =>
+        json(200, { items: agents.slice(0, 20) }),
+      ...counted(21, 20),
     });
     await showList(user, "관리하는 에이전트 20");
     await waitFor(() => expect(listedNames()).toEqual(range(1, 10)));

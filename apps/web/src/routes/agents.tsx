@@ -197,6 +197,30 @@ export function AgentsScreen() {
   );
 }
 
+/**
+ * Whether the caller manages every agent there is: the two lists then hold the
+ * same agents, and choosing between them chooses nothing. Told by the agents
+ * in them before any search or filter; undefined until both are read.
+ */
+function useManagesAll(counts: CountAgentsResponse["counts"]) {
+  const { client } = useWerft();
+  const sameSize = counts.administered === counts.all;
+  const all = useInfiniteQuery({
+    ...agentPagesQuery(client, "", LIST_READ, false, undefined, false),
+    enabled: sameSize,
+  });
+  const administered = useQuery(administeredAgentsQuery(client));
+  if (!sameSize) return false;
+  if (all.isPending || administered.isPending) return undefined;
+  if (all.data === undefined || administered.data === undefined) return false;
+  const ids = new Set(administered.data.items.map((agent) => agent.id));
+  // The list may have pages not read yet, so its length is the server's count.
+  return (
+    ids.size === counts.all &&
+    all.data.pages.every((page) => page.items.every(({ id }) => ids.has(id)))
+  );
+}
+
 function AgentList({
   counts,
 }: {
@@ -206,9 +230,12 @@ function AgentList({
   const { t } = useI18n();
   const { client } = useWerft();
   const role = useRole();
-  const [scope, setScope] = useState<"all" | "administered" | "ownerless">(
+  const [chosen, setScope] = useState<"all" | "administered" | "ownerless">(
     "all",
   );
+  const managesAll = useManagesAll(counts);
+  const scope =
+    managesAll === true && chosen === "administered" ? "all" : chosen;
   const [query, setQuery] = useState("");
   const q = useSearchTerm(query);
   // "" for every team.
@@ -383,26 +410,28 @@ function AgentList({
             </NativeSelectOption>
           </NativeSelect>
         )}
-        <SegmentedControl
-          aria-label={t("agents.tabs.label")}
-          value={scope}
-          onValueChange={(next) => pickScope(next as typeof scope)}
-        >
-          <SegmentedControlItem value="all" count={counts.all}>
-            {t("agents.tabs.all")}
-          </SegmentedControlItem>
-          <SegmentedControlItem
-            value="administered"
-            count={counts.administered}
+        {managesAll === false || scope !== "all" ? (
+          <SegmentedControl
+            aria-label={t("agents.tabs.label")}
+            value={scope}
+            onValueChange={(next) => pickScope(next as typeof scope)}
           >
-            {t("agents.tabs.administered")}
-          </SegmentedControlItem>
-          {counts.ownerless > 0 || scope === "ownerless" ? (
-            <SegmentedControlItem value="ownerless" count={counts.ownerless}>
-              {t("agents.tabs.ownerless")}
+            <SegmentedControlItem value="all" count={counts.all}>
+              {t("agents.tabs.all")}
             </SegmentedControlItem>
-          ) : null}
-        </SegmentedControl>
+            <SegmentedControlItem
+              value="administered"
+              count={counts.administered}
+            >
+              {t("agents.tabs.administered")}
+            </SegmentedControlItem>
+            {counts.ownerless > 0 || scope === "ownerless" ? (
+              <SegmentedControlItem value="ownerless" count={counts.ownerless}>
+                {t("agents.tabs.ownerless")}
+              </SegmentedControlItem>
+            ) : null}
+          </SegmentedControl>
+        ) : null}
       </div>
       {/* Outside the lists, so switching category or state keeps the same
           live region and a screen reader hears each new count. */}

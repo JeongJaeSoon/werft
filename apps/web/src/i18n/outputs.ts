@@ -146,7 +146,7 @@ export const outputsJa: Record<keyof typeof outputsKo, string> = {
   "session.achievements.trigger.idle": "セッション停止",
   "session.achievements.trigger.manual": "再判定の依頼",
   "session.achievements.count": "判定 {count} 回",
-  "session.achievements.cost": "判定コスト {cost} (セッションのコストとは別)",
+  "session.achievements.cost": "判定費用 {cost} (セッション費用とは別)",
   "session.achievements.rejudge": "再判定",
   "session.achievements.error.judge_unavailable": "判定器なし",
   "session.achievements.error.outputs_unavailable":

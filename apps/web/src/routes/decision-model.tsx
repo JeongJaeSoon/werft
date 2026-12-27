@@ -63,7 +63,7 @@ export function useAchievementJudge() {
   });
 }
 
-// The header's "검토 모델 설정" is the way out; the notice only names the lock.
+// The header's "판정 모델 설정" is the way out; the notice only names the lock.
 export function DecisionModelLock() {
   const { t } = useI18n();
   const titleId = useId();
