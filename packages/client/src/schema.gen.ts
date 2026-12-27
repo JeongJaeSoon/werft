@@ -1878,7 +1878,7 @@ export interface paths {
         };
         /**
          * The conversation runtimes' tokens
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. One row per token a conversation runtime was given, live ones first, then the newest. A runtime gets its token by enrolling when it starts: `seat` is its Pod's name (`enrolled_via: kubernetes`) or its container's hostname (`socket`), and `default` for a token read from the API's environment (`origin: env`). `reported_at` is when its runtime last asked for a turn or beat for one. A token's text and its hash are never returned. `unanswered` is there only once no runtime is there, none has asked for two minutes (one that stopped without saying so counts as there for 200 seconds after it last asked, so it shows about 3 minutes 20 seconds after), and the workspace has an agent whose conversation switch is `on`: those agents' ids and names, and `since`, when a runtime last asked (null when none ever did).
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. One row per token a conversation runtime was given, live ones first, then the newest. A runtime that left, that its own seat replaced, or that stopped without saying so and has a successor is left out once it holds no turn; one that is missing stays. A runtime gets its token by enrolling when it starts: `seat` is its Pod's name (`enrolled_via: kubernetes`) or its container's hostname (`socket`), and `default` for a token read from the API's environment (`origin: env`). `reported_at` is when its runtime last asked for a turn or beat for one. A token's text and its hash are never returned. `unanswered` is there only once no runtime is there, none has asked for two minutes (one that stopped without saying so counts as there for 200 seconds after it last asked, so it shows about 3 minutes 20 seconds after), and the workspace has an agent whose conversation switch is `on`: those agents' ids and names, and `since`, when a runtime last asked (null when none ever did).
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -10760,7 +10760,7 @@ export interface components {
             /** @description Keeps one outcome: a decision's (`allow`, `deny`, `redact`, `require_approval`) or a receipt's status. */
             outcome?: string;
             /**
-             * @description Also keeps the ordinary allows: an allowed read of a workspace, an agent or a session, and an allowed session write (submit, control, recover, rename) with no reason given. Without it the decisions listed are the refusals and the allows of management, approval and Slack input.
+             * @description Also keeps the ordinary allows: an allowed read of a workspace, an agent or a session, an allowed `GET` that only needed the right to change what it shows, and an allowed session write (submit, control, recover, rename) with no reason given. Without it the decisions listed are the refusals and the allows of management, approval and Slack input.
              * @constant
              */
             include_ordinary_allows?: "true";
@@ -10801,7 +10801,7 @@ export interface components {
             /** @description Keeps one outcome: a decision's (`allow`, `deny`, `redact`, `require_approval`) or a receipt's status. */
             outcome?: string;
             /**
-             * @description Also keeps the ordinary allows: an allowed read of a workspace, an agent or a session, and an allowed session write (submit, control, recover, rename) with no reason given. Without it the decisions listed are the refusals and the allows of management, approval and Slack input.
+             * @description Also keeps the ordinary allows: an allowed read of a workspace, an agent or a session, an allowed `GET` that only needed the right to change what it shows, and an allowed session write (submit, control, recover, rename) with no reason given. Without it the decisions listed are the refusals and the allows of management, approval and Slack input.
              * @constant
              */
             include_ordinary_allows?: "true";
@@ -41307,7 +41307,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Every token. */
+            /** @description The tokens of the runtimes that did not end. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];

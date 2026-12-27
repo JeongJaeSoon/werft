@@ -10,6 +10,7 @@ import {
   type ConversationRuntimeEnrollmentService,
   type ConversationRuntimeTokenRecord,
   type ConversationRuntimeTokenStore,
+  endedRuntimes,
   isRuntimeAlive,
   PERSON_TURN_TAKE_MS,
   requireSignInAdmin,
@@ -40,14 +41,18 @@ function conversationRuntimeTokenView(
   };
 }
 
-/** Every token with the turns it holds now. */
+/** The tokens of runtimes that did not end, with the turns each holds now. */
 export async function conversationRuntimeTokenViews(deps: {
   tokens: Pick<ConversationRuntimeTokenStore, "list">;
   held: () => Promise<Map<string, number>>;
+  now?: (() => Date) | undefined;
 }): Promise<ConversationRuntimeTokenView[]> {
   const [tokens, held] = await Promise.all([deps.tokens.list(), deps.held()]);
-  return tokens.map((token) =>
-    conversationRuntimeTokenView(token, held.get(token.id) ?? 0),
+  const now = deps.now?.() ?? new Date();
+  const ended = endedRuntimes(tokens, held, now);
+  const there = tokens.filter((one) => !ended.has(one.id));
+  return there.map((token) =>
+    conversationRuntimeTokenView(token, held.get(token.id) ?? 0, now),
   );
 }
 

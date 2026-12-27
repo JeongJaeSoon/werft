@@ -37,6 +37,7 @@ import {
   CONVERSATION_ACTIONS,
   judgedAction,
   MANAGEMENT_ROLES,
+  namesChange,
   OUT_OF_SHARE_ACTIONS,
   PRIMARY_OWNER_ACTIONS,
   RECORDED_ALLOW_ACTIONS,
@@ -289,7 +290,8 @@ function claimedActorMatches(
   return subject.actor_user_id === expected;
 }
 
-// False for an ordinary allow, kept all the same and marked as one. A reason
+// False for an ordinary allow, kept all the same and marked as one: a screen
+// opened under the right to change what it shows changed nothing. A reason
 // is given to be kept: every decision that carries one is no ordinary allow.
 export function mustRecord(
   request: AuthorizationRequest,
@@ -297,7 +299,8 @@ export function mustRecord(
 ): boolean {
   return (
     decision.outcome !== "allow" ||
-    RECORDED_ALLOW_ACTIONS.has(request.action) ||
+    (RECORDED_ALLOW_ACTIONS.has(request.action) &&
+      !(request.subject.read_only === true && namesChange(request.action))) ||
     accessAxisOf(request.action) !== null ||
     request.subject.justification !== undefined ||
     (request.subject.surface.kind === "slack" &&

@@ -132,7 +132,7 @@ const CHANNEL_READ_REFUSALS: Partial<Record<string, string>> = {
 };
 
 const ENDS_TURN =
-  "It is this turn's one decision: call one decision tool once, then end the turn.";
+  "Write `reason` in the language the thread is in: people read it in this conversation's record. It is this turn's one decision: call one decision tool once, then end the turn.";
 const WITHIN_REACH =
   "The goal and the end must be ones a task can reach, as your instructions say of a task.";
 /** What each decision tool tells the model it is for. */

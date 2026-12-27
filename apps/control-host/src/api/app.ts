@@ -908,6 +908,9 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
       authenticated.storedKey,
       authenticated.webSession?.sessionId as WebSessionId | undefined,
     );
+    if (BODYLESS_METHODS.has(context.req.method)) {
+      caller.subject.read_only = true;
+    }
     if (
       authenticated.storedKey !== undefined &&
       !keyMayCall(
