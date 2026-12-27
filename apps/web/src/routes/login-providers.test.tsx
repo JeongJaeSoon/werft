@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { LoginProviderView } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
-import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
+import {
+  apiError,
+  json,
+  KEY_SERVICE_SAID,
+  keyServiceError,
+  me,
+  memberMe,
+} from "../test-support/fake-api.ts";
 import { appHarness, comeBack } from "../test-support/render-app.tsx";
 import {
   expectSectionsGap,
@@ -237,6 +244,27 @@ describe("로그인 공급자 목록", () => {
 });
 
 describe("로그인 공급자 상세", () => {
+  test.each([true, false])(
+    "a client secret the key service cannot seal is said to be that, not a missing CONSOLE_ORIGIN (retryable: %p)",
+    async (retryable) => {
+      renderAt(PAGE, {
+        ...routes([filled()]),
+        [`PUT ${API}/${ID}/client-secret`]: () => keyServiceError(retryable),
+      });
+      const user = await setupUser();
+      await user.click(
+        await screen.findByRole("button", { name: "값 바꾸기" }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      await user.type(named(dialog, "value"), "typed-once");
+      await user.click(within(dialog).getByRole("button", { name: "저장" }));
+      expect((await screen.findByRole("alert")).textContent).toContain(
+        KEY_SERVICE_SAID,
+      );
+      expect(document.body.textContent).not.toContain("CONSOLE_ORIGIN");
+    },
+  );
+
   test("목록을 못 읽어 이름을 모르면 제목이 '공급자'이고, 위치 줄은 부모 '로그인' 하나다", async () => {
     renderAt(PAGE, {
       "GET /v1/auth/me": () => json(200, me()),

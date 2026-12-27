@@ -52,6 +52,7 @@ import { useRef, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { refusalText, useRole } from "../auth/guard.tsx";
 import { INACTIVE_ROW_CLASS } from "../components/inactive-member.tsx";
+import { KeyServiceNotice } from "../components/installation-notices.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
@@ -165,6 +166,7 @@ export function ModelConnections() {
       title={t("settings.connections.title")}
       description={t("settings.connections.description")}
     >
+      <KeyServiceNotice />
       <SectionNavLayout
         label={t("settings.connections.sections")}
         groups={[

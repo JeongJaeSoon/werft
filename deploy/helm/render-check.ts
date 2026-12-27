@@ -838,7 +838,7 @@ function checkSlack(
         m.kind === kind &&
         m.metadata.labels?.["app.kubernetes.io/component"] === "slack",
     );
-  for (const kind of ["Deployment", "NetworkPolicy"]) {
+  for (const kind of ["Deployment", "NetworkPolicy", "ServiceAccount"]) {
     const got = ofSlack(kind).length;
     if (got !== want) {
       errors.push(`${label}: expected ${want} slack ${kind}, got ${got}`);
@@ -847,10 +847,9 @@ function checkSlack(
   for (const m of ofSlack("Deployment")) {
     const where = `${label}: ${m.kind}/${m.metadata.name}`;
     const pod = podSpecOf(m);
-    const workload = m.metadata.name.replace(/-slack$/, "-workload");
-    if (pod.serviceAccountName !== workload) {
+    if (pod.serviceAccountName !== m.metadata.name) {
       errors.push(
-        `${where}: ServiceAccount ${pod.serviceAccountName} is not ${workload}`,
+        `${where}: runs as ${pod.serviceAccountName}, not its own service account ${m.metadata.name}`,
       );
     }
     for (const c of [...(pod.initContainers ?? []), ...pod.containers]) {
@@ -879,6 +878,68 @@ function checkSlack(
         `${label}: NetworkPolicy/${policy.metadata.name}: egress ${JSON.stringify(ports)} is not ${JSON.stringify(SLACK_EGRESS)}`,
       );
     }
+  }
+  return errors;
+}
+
+/**
+ * A role given to the api and slack ServiceAccounts reaches the api, its jobs
+ * and slack, and no other Pod, beside static object store keys or without
+ * them, and with the External Secrets Operator writing the Secret.
+ */
+function checkApiAndSlackRoles(keys: boolean): string[] {
+  const label = `api and slack roles (static keys ${keys ? "on" : "off"})`;
+  const role = (component: string) =>
+    `arn:aws:iam::123456789012:role/${component}`;
+  const manifests = render([
+    "-f",
+    ciDigests,
+    "-f",
+    awsExample,
+    "--set",
+    `secrets.objectStoreKeys=${keys}`,
+    ...["api", "slack"].flatMap((component) => [
+      "--set-json",
+      `serviceAccounts.${component}.annotations=${JSON.stringify({ [IRSA_ROLE]: role(component) })}`,
+    ]),
+  ]);
+  const errors = [
+    ...checkObjectStoreKeys(label, manifests, keys),
+    ...checkSlack(label, manifests, true),
+  ];
+  const componentOf = (m: Manifest) =>
+    m.metadata.labels?.["app.kubernetes.io/component"] ?? "";
+  const roles = new Map(
+    manifests
+      .filter((m) => m.kind === "ServiceAccount")
+      .map((m) => [
+        m.metadata.name,
+        (m.metadata as { annotations?: Record<string, string> }).annotations?.[
+          IRSA_ROLE
+        ],
+      ]),
+  );
+  const given: Record<string, string[]> = {};
+  for (const m of manifests) {
+    const got = roles.get(podSpecOf(m)?.serviceAccountName);
+    if (got !== undefined) given[got] = [...(given[got] ?? []), componentOf(m)];
+  }
+  const want = {
+    [role("api")]: ["api", "checkpoint-gc", "session-archive", "session-purge"],
+    [role("slack")]: ["slack"],
+  };
+  for (const [name, components] of Object.entries(want)) {
+    const got = (given[name] ?? []).sort();
+    if (JSON.stringify(got) !== JSON.stringify(components)) {
+      errors.push(
+        `${label}: ${name} reaches ${JSON.stringify(got)}, not ${JSON.stringify(components)}`,
+      );
+    }
+  }
+  const others = Object.keys(given).filter((name) => !(name in want));
+  if (others.length > 0) errors.push(`${label}: also given ${others.join()}`);
+  if (!manifests.some((m) => m.kind === "ExternalSecret")) {
+    errors.push(`${label}: no ExternalSecret rendered`);
   }
   return errors;
 }
@@ -1230,7 +1291,9 @@ const PUBLIC_PATHS = [
 // With the web console on, "/" would match /internal too, so an ALB
 // fixed-response 404 on /internal has to come first. The controller ranks
 // the longer Prefix first anyway; the spec order holds that on its face.
-const CONSOLE_PATHS = ["Prefix /internal", ...PUBLIC_PATHS, "Prefix /"];
+// Any other controller sends it on, to a port that has no /internal route.
+const OTHER_CONSOLE_PATHS = [...PUBLIC_PATHS, "Prefix /"];
+const CONSOLE_PATHS = ["Prefix /internal", ...OTHER_CONSOLE_PATHS];
 const ALB_ACTION = "alb.ingress.kubernetes.io/actions.";
 const BLOCK_ACTION = {
   type: "fixed-response",
@@ -1295,10 +1358,11 @@ function checkIngress(
     if (ingress.spec.defaultBackend !== undefined) {
       fail("a default backend routes every path");
     }
-    if (console && ingress.spec.ingressClassName !== "alb") {
-      fail("the console needs ingressClassName alb");
+    const alb = ingress.spec.ingressClassName === "alb";
+    if (console && !ingress.spec.ingressClassName) {
+      fail("the console needs an ingressClassName");
     }
-    const blockAction = `${ALB_ACTION}block-internal`;
+    const blockAction = alb ? `${ALB_ACTION}block-internal` : undefined;
     for (const key of Object.keys(annotations)) {
       if (console && key !== blockAction && ROUTE_OVERRIDE.test(key)) {
         fail(`${key} can route /internal past the 404`);
@@ -1308,7 +1372,7 @@ function checkIngress(
       const paths: IngressPath[] = rule.http?.paths ?? [];
       let blocked = false;
       for (const path of paths) {
-        if (blocksInternal(annotations, path)) {
+        if (alb && blocksInternal(annotations, path)) {
           blocked = true;
           continue;
         }
@@ -1319,12 +1383,14 @@ function checkIngress(
         }
         if (
           ("/internal/".startsWith(p) || p.startsWith("/internal")) &&
-          !blocked
+          !blocked &&
+          !(console && !alb && p === "/")
         ) {
           fail(`${p} routes /internal`);
         }
       }
-      const want = console ? CONSOLE_PATHS : PUBLIC_PATHS;
+      const onConsole = alb ? CONSOLE_PATHS : OTHER_CONSOLE_PATHS;
+      const want = console ? onConsole : PUBLIC_PATHS;
       const got = paths.map((p) => `${p.pathType} ${p.path}`);
       if (JSON.stringify(got) !== JSON.stringify(want)) {
         fail(`paths ${JSON.stringify(got)} are not ${JSON.stringify(want)}`);
@@ -1940,7 +2006,7 @@ const MUST_FAIL: [string, string[], RegExp][] = [
     /codexSandbox\.localhostProfile is removed with the Codex engine: delete codexSandbox from the values, then upgrade/,
   ],
   [
-    "the console on a controller other than the ALB",
+    "the console with no controller named",
     [
       "-f",
       ciDigests,
@@ -1951,7 +2017,7 @@ const MUST_FAIL: [string, string[], RegExp][] = [
       "--set",
       "ingress.console.enabled=true",
     ],
-    /ingress\.console\.enabled needs ingress\.className alb/,
+    /ingress\.console\.enabled needs ingress\.className: name the controller/,
   ],
   ...[
     "alb.ingress.kubernetes.io/conditions.block-internal",
@@ -3623,6 +3689,8 @@ errors.push(
     true,
   ),
   ...checkSlack("slack off", slackOff, false),
+  ...checkApiAndSlackRoles(false),
+  ...checkApiAndSlackRoles(true),
   ...checkIngress("default", render(["-f", ciDigests]), false),
   ...checkIngress(
     "default, ingress on",
@@ -3639,6 +3707,23 @@ errors.push(
   ),
   ...checkIngress("aws example", awsRender(), true, false),
   ...checkIngress("aws example, console on", consoleRender(), true, true),
+  ...["traefik", "nginx"].flatMap((name) =>
+    checkIngress(
+      `console on ${name}`,
+      render([
+        "-f",
+        ciDigests,
+        "--set",
+        "ingress.enabled=true,ingress.console.enabled=true",
+        "--set",
+        `ingress.className=${name}`,
+        "--set",
+        "ingress.hosts[0].host=agent-platform.example.com",
+      ]),
+      true,
+      true,
+    ),
+  ),
 );
 // The chart cannot render these, so break a good render by hand.
 const CONSOLE_BREAKS: [string, (ingress: Manifest) => void, string][] = [
@@ -3692,11 +3777,18 @@ const CONSOLE_BREAKS: [string, (ingress: Manifest) => void, string][] = [
     "/internal routes /internal",
   ],
   [
-    "another controller",
+    "the ALB's own 404 on another controller",
     ({ spec }) => {
       spec.ingressClassName = "nginx";
     },
-    "the console needs ingressClassName alb",
+    "/internal routes /internal",
+  ],
+  [
+    "no controller named",
+    ({ spec }) => {
+      delete spec.ingressClassName;
+    },
+    "the console needs an ingressClassName",
   ],
   ...[
     "alb.ingress.kubernetes.io/conditions.block-internal",
