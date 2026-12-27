@@ -11,7 +11,7 @@ import {
   inOneLimit,
   maskForReader,
   maskOrWithhold,
-  redactValue,
+  redactWhole,
 } from "@werft-ai/system";
 
 import type {
@@ -91,10 +91,11 @@ export function sanitizeNativeMessage(
   return inOneLimit(() => maskOrWithhold(message), CHECK_LIMIT_MS);
 }
 
+/** Throws `SecretFilterError` when a text in it could not be checked. */
 export function redactToolInput(
   input: Record<string, unknown>,
 ): Record<string, unknown> {
-  return redactValue(input);
+  return redactWhole(input);
 }
 
 export function projectPublicEvents(

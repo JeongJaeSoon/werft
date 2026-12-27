@@ -5430,7 +5430,7 @@ describe("architecture", () => {
       "inOneLimit",
       "maskForReader",
       "maskOrWithhold",
-      "redactValue",
+      "redactWhole",
     ]);
     expect(
       await namesImported(join(root, platform, "src/text-checks.ts"), system),

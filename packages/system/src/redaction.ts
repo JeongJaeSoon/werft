@@ -249,12 +249,25 @@ export function redactValue<T>(value: T): T {
  * record and asks again. A text the filter never takes is left out as above.
  */
 export function redactRecord<T>(value: T): T {
+  return redactWith(value, (error) => {
+    if (isUnfinishedCheck(error)) throw error;
+    return withheld(error);
+  });
+}
+
+/** `redactValue`, thrown for any text that could not be checked. */
+export function redactWhole<T>(value: T): T {
+  return redactWith(value, (error) => {
+    throw error;
+  });
+}
+
+function redactWith<T>(
+  value: T,
+  unchecked: (error: SecretFilterError) => string,
+): T {
   return maskTree(value, {
-    text: (text) =>
-      shownInLog(text, (error) => {
-        if (isUnfinishedCheck(error)) throw error;
-        return withheld(error);
-      }),
+    text: (text) => shownInLog(text, unchecked),
     hidden: () => REDACTED,
   });
 }

@@ -2,9 +2,19 @@ import type {
   ObservedToolDecision,
   ToolDecisionObserver,
 } from "@werft-ai/runtime-core";
+import {
+  checkedAside,
+  isUnfinishedCheck,
+  type SearchThread,
+} from "@werft-ai/system";
 import { redactToolInput } from "./mapper.ts";
 
 const UNDECIDED_REMEMBERED = 1_000;
+
+/** A judgment with the arguments as the engine gave them. */
+type ToolDecision = Omit<ObservedToolDecision, "parentToolUseId" | "input"> & {
+  input: Record<string, unknown>;
+};
 
 type Undecided = {
   tool: string;
@@ -30,7 +40,7 @@ export class ToolDecisions {
 
   constructor(private readonly observer: ToolDecisionObserver | undefined) {}
 
-  decide(decision: Omit<ObservedToolDecision, "parentToolUseId">): void {
+  decide(decision: ToolDecision): void {
     if (decision.toolUseId !== undefined) {
       this.undecided.delete(decision.toolUseId);
     }
@@ -74,16 +84,42 @@ export class ToolDecisions {
   }
 }
 
+/** How long the record of a call may wait for the check of its arguments. */
+const CHECK_WAIT_MS = 5_000;
+
+/**
+ * The arguments redacted; a promise where that takes longer than the call may
+ * be held, and undefined where they could not be checked.
+ */
+export function checkedToolInput(
+  input: Record<string, unknown>,
+  { thread, waitMs = CHECK_WAIT_MS }: CheckOptions = {},
+): ObservedToolDecision["input"] {
+  try {
+    return redactToolInput(input);
+  } catch (error) {
+    if (!isUnfinishedCheck(error)) return undefined;
+  }
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(undefined), waitMs);
+    checkedAside(() => redactToolInput(input), thread)
+      .then(resolve, () => resolve(undefined))
+      .finally(() => clearTimeout(timer));
+  });
+}
+
+type CheckOptions = { thread?: SearchThread; waitMs?: number };
+
 export function emitToolDecision(
   observer: ToolDecisionObserver | undefined,
-  decision: Omit<ObservedToolDecision, "parentToolUseId">,
+  decision: ToolDecision,
 ): void {
   if (observer === undefined) return;
   try {
     observer.observe({
       ...decision,
       parentToolUseId: undefined,
-      input: redactToolInput(decision.input),
+      input: checkedToolInput(decision.input),
     });
   } catch {
     // The audit is not a gate: a failure to record cannot stop the call.

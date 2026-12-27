@@ -11,7 +11,7 @@ import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 
 import type { BoundRequest } from "./pending-requests.ts";
 import { SecretScrubber } from "./secret-scrubber.ts";
-import { ToolAuditCollector } from "./tool-audit.ts";
+import { type InputDigest, ToolAuditCollector } from "./tool-audit.ts";
 
 const SECRET = crypto.randomUUID();
 
@@ -22,13 +22,18 @@ function rig(
     config?: { classifier_blocked?: true };
   } = {},
 ) {
-  const sent: Array<{ report: ToolDecisionReport; turnId: string }> = [];
+  const sent: Array<{
+    report: ToolDecisionReport;
+    turnId: string;
+    digest?: Promise<InputDigest>;
+  }> = [];
   const state = { turnId: options.turnId === undefined ? "7" : options.turnId };
   const collector = new ToolAuditCollector(options.config ?? {}, {
     scrubber: () => new SecretScrubber([SECRET]),
     turnId: () => state.turnId,
     requestOf: (localId) => options.requests?.[localId],
-    enqueue: (report, turnId) => sent.push({ report, turnId }),
+    enqueue: (report, turnId, digest) =>
+      sent.push({ report, turnId, ...(digest && { digest }) }),
   });
   return { collector, sent, state };
 }
@@ -175,6 +180,25 @@ describe("ToolAuditCollector", () => {
     collector.observe(decision({ input: { command } }));
     expect(sent).toHaveLength(1);
     expect(sent[0]?.report.input_sha256).toBeUndefined();
+  });
+
+  test("a call whose input is checked later is recorded at once, and its digest follows, the same as any other's", async () => {
+    const input = { command: `echo ${SECRET}` };
+    const { collector, sent } = rig();
+    collector.observe(decision({ input }));
+    collector.observe(decision({ input: Promise.resolve(input) }));
+    collector.observe(decision({ input: Promise.resolve(undefined) }));
+    collector.observe(decision({ input: undefined }));
+    expect(sent).toHaveLength(4);
+    const [direct, later, unchecked, none] = sent;
+    expect(later?.report).not.toHaveProperty("input_sha256");
+    expect({ ...later?.report, ...(await later?.digest) }).toEqual({
+      ...direct?.report,
+    });
+    expect(direct?.report.input_bytes).toBeGreaterThan(0);
+    expect(await unchecked?.digest).toEqual({});
+    expect(none?.digest).toBeUndefined();
+    expect(none?.report).not.toHaveProperty("input_sha256");
   });
 
   test("nothing is recorded outside a turn, and a failing queue changes nothing", () => {
