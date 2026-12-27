@@ -6,8 +6,10 @@ import type {
   AgentRun,
   RuntimeEvent,
   RuntimeProcessObserver,
+  TelemetryExport,
 } from "@werft-ai/runtime-core";
 import { type EngineExitWatch, EngineProcesses } from "../engine-processes.ts";
+import type { EngineTelemetryRelay } from "../telemetry/engine-relay.ts";
 import { TURNS_WHEN_MEMORY_UNKNOWN } from "./memory-room.ts";
 import type { PermitRelay } from "./permit-relay.ts";
 import type { TopicDirectories, TopicDirectory } from "./topic-directories.ts";
@@ -36,6 +38,8 @@ export type TopicSession = {
   directory: TopicDirectory;
   /** The key its engine was started with, which the relay trades for a turn's permit. */
   permitKey: string;
+  /** Where its engine sends what it writes about itself, when it does. */
+  telemetry: TelemetryExport | undefined;
   /** What its engine was started with that a turn must share to go on in it. */
   startedFor: string;
   run: AgentRun;
@@ -76,6 +80,9 @@ export class TopicSessions {
    */
   readonly room: number;
   private readonly watch: () => TopicEngines;
+  private readonly engineTelemetry:
+    | Pick<EngineTelemetryRelay, "close">
+    | undefined;
   readonly now: () => number;
 
   constructor(
@@ -88,12 +95,15 @@ export class TopicSessions {
       now?: () => number;
       /** What watches a new session's engine processes. */
       engines?: () => TopicEngines;
+      /** What the engines' own data goes through. */
+      engineTelemetry?: Pick<EngineTelemetryRelay, "close">;
     } = {},
   ) {
     this.idleMs = options.idleMs ?? CONVERSATION_TOPIC_SESSION_IDLE_MS;
     this.room = options.room ?? TURNS_WHEN_MEMORY_UNKNOWN;
     this.now = options.now ?? Date.now;
     this.watch = options.engines ?? (() => new EngineProcesses());
+    this.engineTelemetry = options.engineTelemetry;
   }
 
   get size(): number {
@@ -141,6 +151,7 @@ export class TopicSessions {
       engines: RuntimeProcessObserver,
     ) => AgentRun,
     startedFor = "",
+    telemetry?: TelemetryExport,
   ): Promise<TopicSession> {
     await this.drop(topicId);
     // Room for this session beside one for every held topic, whose session
@@ -179,6 +190,7 @@ export class TopicSessions {
       directory,
       permitKey,
       startedFor,
+      telemetry,
       run,
       engines,
       events: run.events()[Symbol.asyncIterator](),
@@ -226,6 +238,7 @@ export class TopicSessions {
         await session.run.close();
       } catch {}
     }
+    if (session?.telemetry) this.engineTelemetry?.close(session.telemetry);
     await this.gone(topicId, session !== undefined);
     await this.topics.drop(topicId);
   }

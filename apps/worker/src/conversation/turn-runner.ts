@@ -27,6 +27,7 @@ import type {
 } from "@werft-ai/runtime-core";
 import { MemoryFolder, memoryFolderPath } from "../memory-folder.ts";
 import type { ConversationTelemetry } from "../telemetry/conversation-turn.ts";
+import type { EngineTelemetryRelay } from "../telemetry/engine-relay.ts";
 import { NO_TURN_SPANS, type TurnSpans } from "../telemetry/turn-spans.ts";
 import {
   type ConversationTools,
@@ -345,7 +346,12 @@ export function createConversationTurnRunner(deps: {
     "hold" | "release" | "server" | "decision" | "readNow" | "askedOfChannel"
   >;
   /** Left out, no turn has spans. */
-  telemetry?: Pick<ConversationTelemetry, "beginTurn">;
+  telemetry?: Pick<ConversationTelemetry, "beginTurn" | "engineSender">;
+  /** What an engine's own data goes through; left out, none is sent. */
+  engineTelemetry?: Pick<
+    EngineTelemetryRelay,
+    "open" | "hold" | "release" | "close"
+  >;
   limitMs?: number;
   maxBytes?: number;
   modelCallLimit?: number;
@@ -376,6 +382,10 @@ export function createConversationTurnRunner(deps: {
       const live = await sessions.get(topicId);
       const maxBytes = baseBytes + (turn.instructions_bytes ?? 0);
       const continued = goesOn(live, turn, maxBytes);
+      const exported =
+        continued || turn.engine_telemetry === undefined
+          ? undefined
+          : deps.engineTelemetry?.open(turn.engine_telemetry);
       const start = (
         directory: TopicSession["directory"],
         permitKey: string,
@@ -422,6 +432,7 @@ export function createConversationTurnRunner(deps: {
               maxOutputTokens: turn.call.max_tokens,
               // A session that grows past its size starts anew instead.
               compactionOff: true,
+              ...(exported === undefined ? {} : { telemetry: exported }),
             },
             bindings: {
               principal: { ownerScope: turn.scope.workspace_id },
@@ -457,8 +468,9 @@ export function createConversationTurnRunner(deps: {
       try {
         session = continued
           ? live
-          : await sessions.open(topicId, start, startedFor(turn));
+          : await sessions.open(topicId, start, startedFor(turn), exported);
       } catch {
+        if (exported) deps.engineTelemetry?.close(exported);
         return { outcome: "failed", reason: "runtime_failed" };
       }
       const { run } = session;
@@ -469,6 +481,11 @@ export function createConversationTurnRunner(deps: {
       session.said.push(sent.text, turn.input.text);
       deps.tools.hold(session.permitKey, turn, session.said);
       deps.relay.hold(session.permitKey, turn.provider.auth.token);
+      if (session.telemetry && deps.telemetry)
+        deps.engineTelemetry?.hold(
+          session.telemetry,
+          deps.telemetry.engineSender(turn),
+        );
       // The first cut is the turn's reason; the abort that follows it ends
       // the engine's events with a turn.ended of its own.
       let cut: ConversationTurnLimit | "interrupted" | null = null;
@@ -622,6 +639,7 @@ export function createConversationTurnRunner(deps: {
         stop.removeEventListener("abort", onStop);
         decisionOnly.delete(session.permitKey);
         deps.relay.release(session.permitKey);
+        if (session.telemetry) deps.engineTelemetry?.release(session.telemetry);
         readChannel = deps.tools.askedOfChannel(session.permitKey);
         deps.tools.release(session.permitKey);
       }

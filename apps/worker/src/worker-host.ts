@@ -28,6 +28,7 @@ import {
   isRetryable,
   mayBeEgressRefusal,
   routeRuntimeEvent,
+  type TelemetryExport,
   type TurnEnded,
   WorkerGatewayRequestError,
 } from "@werft-ai/runtime-core";
@@ -568,8 +569,10 @@ export class WorkerHost {
           this.engineBudgeted = claim.remaining_budget_usd !== null;
           const environment = await this.startup.engineEnvironment(claim);
           const engineStartedAt = Date.now();
+          const telemetry = this.engineTelemetry(claim);
           run = launcher.start({
             ...plan,
+            ...(telemetry === undefined ? {} : { telemetry }),
             committedInstructions:
               plan.committedInstructions !== undefined
                 ? plan.committedInstructions
@@ -2958,6 +2961,8 @@ export class WorkerHost {
       this.shutdownWait(ENGINE_EXIT_GRACE_MS),
     );
     await this.confirmEngineExit();
+    // The engine writes out the last of its data as it ends.
+    this.options.engineTelemetry?.stop();
     // Not without the lease: another attempt may be on the volume by now.
     if (run !== undefined && !this.ownerLost) {
       await this.startup.releasePackageDirectories();
@@ -3044,6 +3049,21 @@ export class WorkerHost {
     // After the release, never before: an ingest that has stalled costs the
     // spans still queued, not the session's hand-back.
     await this.tracing?.shutdown(TELEMETRY_SHUTDOWN_MS);
+  }
+
+  /** What the engine is to send of itself, which goes on as this session's. */
+  private engineTelemetry(
+    claim: BootstrapClaimResponse,
+  ): TelemetryExport | undefined {
+    const relay = this.options.engineTelemetry;
+    if (claim.engine_telemetry === undefined || relay === undefined) return;
+    const telemetry = relay.open(claim.engine_telemetry);
+    if (telemetry !== undefined)
+      relay.hold(telemetry, {
+        credentials: { authorization: `Bearer ${claim.session_credential}` },
+        scrubber: this.scrubber,
+      });
+    return telemetry;
   }
 
   private releaseCarrying(request: ReleaseRequest): Promise<ReleaseResponse> {

@@ -181,7 +181,11 @@ import { wireHandoffs } from "../wiring/handoffs.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
 import { startLookAroundMarks } from "../wiring/look-around-watch.ts";
 import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
-import { connectMonitoring, startMonitoring } from "../wiring/monitoring.ts";
+import {
+  connectMonitoring,
+  engineTelemetryClaim,
+  startMonitoring,
+} from "../wiring/monitoring.ts";
 import { wireOutbound } from "../wiring/outbound.ts";
 import { wirePushes, wireWrittenTextCheck } from "../wiring/pushes.ts";
 import {
@@ -1719,10 +1723,13 @@ const conversationTurns = createConversationRuntimeTurns({
 // a clock of their own, so a listener that is down only adds latency.
 const notifier = new PostgresSessionNotifier(databaseUrl, logger);
 void notifier.start();
-const telemetry = createTelemetryPolicy(
-  tracingSettings,
-  monitoringPipeline.pipeline.wants,
-);
+const telemetry = {
+  ...createTelemetryPolicy(tracingSettings, monitoringPipeline.pipeline.wants),
+  engine: engineTelemetryClaim(
+    monitoringPipeline.engine,
+    tracingSettings.ingest.url,
+  ),
+};
 const workers = createWorkerGateway({
   work: createPostgresWorkerUnitOfWork(db, { logger, beats, secretKey }),
   ...installedGatewayRuntimes,

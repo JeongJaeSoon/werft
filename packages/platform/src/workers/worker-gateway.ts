@@ -12,6 +12,7 @@ import type {
   CheckpointCommitResponse,
   CheckpointRequest,
   CheckpointRequestResponse,
+  ClaimEngineTelemetry,
   ClaimGit,
   ClaimGitAuthor,
   ClaimTelemetry,
@@ -346,11 +347,19 @@ export type CheckpointProtocol = {
  */
 export interface ClaimTelemetrySource {
   claim(workspaceContentMode?: TraceContentMode): Promise<ClaimTelemetry>;
+  /**
+   * What an engine of `kind`, or of the kind the response server runs, is to
+   * send of itself; undefined while that is nothing.
+   */
+  engine?(kind?: string): ClaimEngineTelemetry | undefined;
   /** Undefined while tracing is off. */
   contentMode(
     workspaceContentMode?: TraceContentMode,
   ): Promise<TraceContentMode | undefined>;
 }
+
+const engineTelemetryOnWire = (telemetry: ClaimEngineTelemetry | undefined) =>
+  telemetry === undefined ? {} : { engine_telemetry: telemetry };
 
 export type WorkerGatewayOptions = TurnSettingOptions &
   CheckpointSettingOptions &
@@ -1901,6 +1910,9 @@ export function createWorkerGateway(
             ...(deps.telemetry === undefined
               ? {}
               : { telemetry: await deps.telemetry.claim() }),
+            ...engineTelemetryOnWire(
+              deps.telemetry?.engine?.(binding.spec.runtime.kind),
+            ),
           };
         }
       }

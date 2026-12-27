@@ -2,7 +2,10 @@
 // api's logger and tracer are built on, and the console's connection behind
 // it.
 import { randomUUID } from "node:crypto";
-import type { MonitoringSource } from "@werft-ai/contracts";
+import type {
+  ClaimEngineTelemetry,
+  MonitoringSource,
+} from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
   createPostgresMonitoringStore,
@@ -45,7 +48,10 @@ import {
   carryOverEnvironmentCollector,
   environmentCollector,
 } from "../monitoring/environment.ts";
-import { createMonitoringPipeline } from "../monitoring/pipeline.ts";
+import {
+  createMonitoringPipeline,
+  type MonitoringPipeline,
+} from "../monitoring/pipeline.ts";
 import { createMonitoringService } from "../monitoring/service.ts";
 import type { installationConfigOf } from "./installation-config.ts";
 
@@ -64,6 +70,25 @@ function enginePipeline(
     sharedResource: resource,
   });
 }
+
+/** What a worker is told an engine is to send, as the console has it now. */
+export const engineTelemetryClaim =
+  (
+    engine:
+      | { kind: string; pipeline: Pick<MonitoringPipeline, "sends"> }
+      | undefined,
+    ingestUrl: string | undefined,
+  ) =>
+  (kind = engine?.kind): ClaimEngineTelemetry | undefined => {
+    const sends = kind === engine?.kind ? engine?.pipeline.sends() : null;
+    if (!sends || ingestUrl === undefined) return undefined;
+    return {
+      ingest_url: ingestUrl,
+      signals: [...sends.signals],
+      include_content: sends.includeContent,
+      metrics: sends.metrics,
+    };
+  };
 
 /**
  * Has this process's loggers and tracer hand what they write to the pipeline

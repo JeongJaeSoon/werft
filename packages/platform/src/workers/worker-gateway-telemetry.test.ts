@@ -148,6 +148,31 @@ describe("claim telemetry", () => {
   });
 });
 
+describe("claim engine_telemetry", () => {
+  const sends = {
+    ingest_url: "http://api.internal:4319",
+    signals: ["logs" as const],
+    include_content: false,
+    metrics: null,
+  };
+
+  test("says what the session's engine is to send, and nothing while it is to send none", async () => {
+    const asked: (string | undefined)[] = [];
+    const from = (engine: ClaimTelemetrySource["engine"]) =>
+      claim({ ...source(undefined), ...(engine && { engine }) });
+    const response = await from((kind) => {
+      asked.push(kind);
+      return sends;
+    });
+    expect(asked).toEqual([binding.spec.runtime.kind]);
+    expect(
+      bootstrapClaimResponseSchema.parse(response).engine_telemetry,
+    ).toEqual(sends);
+    for (const without of [await from(() => undefined), await from(undefined)])
+      expect("engine_telemetry" in without).toBe(false);
+  });
+});
+
 describe("claim hide_ask", () => {
   test("says how the session's person asks for a hide, and is left out when that cannot be read", async () => {
     const hide = { locale: "ja", page: true, mention: true } as const;

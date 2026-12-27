@@ -135,6 +135,79 @@ describe.skipIf(Bun.which("git") === null && process.env.CI === undefined)(
   },
 );
 
+describe("the engine's own logs, metrics and traces", () => {
+  const telemetry = {
+    endpoint: "http://127.0.0.1:4000/key",
+    signals: ["metrics", "traces"],
+    includeContent: false,
+    metrics: "delta",
+  } as const;
+  const added = (given: ClaudeRuntimeConfig["telemetry"]) => {
+    const before = runtimeEnvironment(baseConfig);
+    const after = runtimeEnvironment({
+      ...baseConfig,
+      ...(given === undefined ? {} : { telemetry: given }),
+    });
+    expect(after).toMatchObject(before);
+    return Object.fromEntries(
+      Object.entries(after).filter(([name]) => !(name in before)),
+    );
+  };
+
+  test("nothing in the engine's environment says a word of them while none are sent", () => {
+    expect(added(undefined)).toEqual({});
+    expect(
+      Object.keys(runtimeEnvironment(baseConfig)).filter((name) =>
+        /OTEL|TELEMETRY/.test(name),
+      ),
+    ).toEqual([]);
+  });
+
+  test("[보안] without the words, every switch that adds some is set to off", () => {
+    expect(added({ ...telemetry, signals: [...telemetry.signals] })).toEqual({
+      CLAUDE_CODE_ENABLE_TELEMETRY: "1",
+      CLAUDE_CODE_ENHANCED_TELEMETRY_BETA: "1",
+      OTEL_LOGS_EXPORTER: "none",
+      OTEL_METRICS_EXPORTER: "otlp",
+      OTEL_TRACES_EXPORTER: "otlp",
+      OTEL_EXPORTER_OTLP_PROTOCOL: "http/json",
+      OTEL_EXPORTER_OTLP_ENDPOINT: telemetry.endpoint,
+      OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE: "delta",
+      OTEL_METRICS_INCLUDE_ACCOUNT_UUID: "false",
+      OTEL_LOG_USER_PROMPTS: "0",
+      OTEL_LOG_ASSISTANT_RESPONSES: "0",
+      OTEL_LOG_TOOL_DETAILS: "0",
+      OTEL_LOG_TOOL_CONTENT: "0",
+      OTEL_LOG_RAW_API_BODIES: "0",
+    });
+  });
+
+  test("with the words, all but the raw bodies are on, and a signal not chosen is not written", () => {
+    const environment = added({
+      ...telemetry,
+      signals: ["logs"],
+      includeContent: true,
+      metrics: null,
+    });
+    expect(environment).toMatchObject({
+      OTEL_LOGS_EXPORTER: "otlp",
+      OTEL_METRICS_EXPORTER: "none",
+      OTEL_TRACES_EXPORTER: "none",
+      OTEL_LOG_USER_PROMPTS: "1",
+      OTEL_LOG_ASSISTANT_RESPONSES: "1",
+      OTEL_LOG_TOOL_DETAILS: "1",
+      OTEL_LOG_TOOL_CONTENT: "1",
+      OTEL_LOG_RAW_API_BODIES: "0",
+    });
+    expect(environment).not.toHaveProperty(
+      "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA",
+    );
+    expect(environment).not.toHaveProperty(
+      "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE",
+    );
+  });
+});
+
 describe("runtime profiles", () => {
   test("session values reach the engine while platform values take precedence", () => {
     const environment = runtimeEnvironment({

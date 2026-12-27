@@ -299,6 +299,8 @@ export function claudeStartConfig(
     ...(config.egressTraceId === undefined
       ? {}
       : { egressTraceId: config.egressTraceId }),
+    // Same reason: an admin turns it on and off between two starts.
+    ...(config.telemetry === undefined ? {} : { telemetry: config.telemetry }),
     // Same reason: what a run trusts moves at every rotation.
     ...(config.egressTrust === undefined
       ? {}
