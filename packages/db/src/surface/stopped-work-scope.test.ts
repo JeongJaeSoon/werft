@@ -402,6 +402,96 @@ test("a message that work is done ends under a stop of any channel its session w
   expect((await stopAtSend(db, (await dm()).id)).ends).toBe(true);
 });
 
+test("a message that work is done goes though the channel of the same id is stopped in another Slack team", async () => {
+  const dm = await place.post("finish_dm", {
+    installationId: await install(place.agentId, "T2"),
+  });
+  await place.stop("channel");
+  expect((await stopAtSend(db, dm.id)).ends).toBe(false);
+  const [row] = await db
+    .select({ status: schema.slackOutbox.status })
+    .from(schema.slackOutbox)
+    .where(eq(schema.slackOutbox.id, dm.id));
+  expect(row?.status).toBe("pending");
+});
+
+test("a channel of the same id in two Slack teams is two channels: with both stopped, neither is all that holds the work", async () => {
+  const installationId = await install(place.agentId, "T2");
+  const [link] = await db
+    .select()
+    .from(schema.sessionLinks)
+    .where(eq(schema.sessionLinks.id, place.linkId));
+  if (!link) throw new Error("no link");
+  const there = randomUUID();
+  await db.insert(schema.surfaceBindings).values({
+    id: there,
+    workspaceId: place.workspaceId,
+    agentId: place.agentId,
+    surface: "slack",
+    installationId,
+    externalSurfaceId: place.channelId,
+    surfaceKind: "public_channel",
+    mode: "on",
+    ceilingActions: [],
+    ceilingDisclosure: "summary",
+  });
+  await db.insert(schema.sessionLinks).values({
+    ...link,
+    id: randomUUID(),
+    installationId,
+    surfaceBindingId: there,
+    surfaceRef: "slack:T2:C1:300.1",
+    threadId: "300.1",
+    openedByTs: "300.1",
+    closedAt: new Date(),
+    closedReason: "completed",
+  });
+  const only = async () =>
+    (await emergencyStopBindingOf(db, place.sessionId))?.only;
+  await place.stop("channel");
+  expect(await only()).toBe(true);
+  await place.stop("channel", there);
+  expect(await only()).toBe(false);
+});
+
+test("the line of work handed on ends with its own turn's session alone", async () => {
+  const another = await ownIn("C0OTHER", THREAD);
+  await client.query(
+    `INSERT INTO agent_handoffs (id, workspace_id, giver_agent_id,
+       receiver_agent_id, send_key, asked_by_user_id, person_wrote_at,
+       giver_session_id, giver_turn_sequence, next_open_at)
+     VALUES (gen_random_uuid(), $1, $2, $5, 'one', $3, now(), $4, 1, now())`,
+    [
+      place.workspaceId,
+      place.agentId,
+      requester,
+      place.sessionId,
+      (await otherAgent()).agentId,
+    ],
+  );
+  for (const [session, turn] of [
+    [place.sessionId, 1],
+    [place.sessionId, 2],
+    [another, 1],
+  ]) {
+    await client.query(
+      `INSERT INTO handoff_lines (id, workspace_id, giver_session_id,
+         giver_turn_sequence) VALUES (gen_random_uuid(), $1, $2, $3)`,
+      [place.workspaceId, session, turn],
+    );
+  }
+  await place.stop("channel");
+  const { rows } = await client.query(
+    `SELECT giver_session_id = $1 AS its, giver_turn_sequence AS turn
+     FROM handoff_lines WHERE live ORDER BY turn`,
+    [place.sessionId],
+  );
+  expect(rows).toEqual([
+    { its: false, turn: 1 },
+    { its: true, turn: 2 },
+  ]);
+});
+
 /** Another agent of the workspace, with an install of its own. */
 async function otherAgent() {
   const agentId = randomUUID();
