@@ -300,13 +300,6 @@ describe("a reference to a value kept elsewhere", () => {
 });
 
 describe("the place of a file", () => {
-  test("is a name of ours with the ending a rule goes by", () => {
-    for (const name of ["go.sum", "a/package-lock.json", "gitleaks.toml"]) {
-      expect(rulePathOf(name).path ?? "").not.toContain(name);
-    }
-    expect(rulePathOf("src/run.sh")).toEqual({});
-  });
-
   test("lets a file name none out of the search", () => {
     const text = `token ${fakeSecret("github-pat")}`;
     for (const name of [

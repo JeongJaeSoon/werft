@@ -165,7 +165,6 @@ export type TreeMask = {
   readonly omit?: (key: string) => boolean;
 };
 
-/** `value` with every string and the value of every sensitive key masked. */
 export function maskTree<T>(value: T, mask: TreeMask): T {
   const walk = (held: unknown): unknown => {
     if (typeof held === "string") return mask.text(held);

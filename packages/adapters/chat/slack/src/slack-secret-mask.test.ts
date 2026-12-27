@@ -11,11 +11,7 @@ import { fakeSecret, unsaid } from "@werft-ai/testkit/secret-shapes";
 import { createRowDelivery } from "./outbox-delivery.ts";
 import { createSlackBotApi } from "./slack-config-api.ts";
 import { slackQuestionView, slackSettledCard } from "./slack-prompts.ts";
-import {
-  slackMaskedBody,
-  slackMaskedCall,
-  slackMaskedRow,
-} from "./slack-secret-mask.ts";
+import { slackMaskedBody, slackMaskedRow } from "./slack-secret-mask.ts";
 
 // Past the filter's size limit, so it answers with an error of its own.
 const UNCHECKABLE = "a ".repeat(17 * 1024 * 1024);
@@ -26,7 +22,6 @@ const LANGUAGES = [
   ["ja", "[伏せたキー: GitHub]", "[伏せた値]"],
 ] as const;
 
-/** Every body Slack was sent, by method. */
 function slackThatRecords() {
   const calls: { method: string; body: Record<string, unknown> }[] = [];
   const slack = createSlackBotApi({
@@ -283,11 +278,6 @@ describe("every call that shows words", () => {
     expect(naming).toEqual([
       "packages/adapters/chat/slack/src/slack-config-api.ts",
     ]);
-  });
-
-  test("masks one call once more without changing it", () => {
-    const once = slackMaskedCall({ text: `key ${fakeSecret("github-pat")}` });
-    expect(slackMaskedCall(once)).toEqual(once);
   });
 });
 

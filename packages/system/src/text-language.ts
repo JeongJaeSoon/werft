@@ -1,4 +1,3 @@
-/** One of the console's languages. */
 export type TextLanguage = "ko" | "en" | "ja";
 
 // What says nothing of the language around it: code, a link, a Slack control,

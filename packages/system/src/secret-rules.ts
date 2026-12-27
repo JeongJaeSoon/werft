@@ -54,7 +54,6 @@ type Rule = {
   readonly except?: readonly string[];
   /** The same for all the pattern matched, the name included. */
   readonly exceptAround?: string;
-  /** The least entropy of the value. */
   readonly entropy?: number;
 };
 
@@ -280,7 +279,6 @@ const READS_A_NAME = [
 const list = (values: readonly string[]) =>
   `[${values.map((value) => `'''${value}'''`).join(", ")}]`;
 
-/** The rules above as the package reads them. */
 export const WERFT_RULES = [
   "title = 'werft'",
   ...RULES.map((rule) =>

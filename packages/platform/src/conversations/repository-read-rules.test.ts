@@ -823,7 +823,6 @@ describe("tidyLogLine", () => {
   });
 });
 
-/** The first and the last line of a private key's block. */
 function keyEdges() {
   const lines = fakeSecret("private-key").trimEnd().split("\n");
   return { begin: lines[0] ?? "", end: lines.at(-1) ?? "" };

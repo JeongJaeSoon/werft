@@ -9,7 +9,6 @@ import {
 } from "./secret-filter.ts";
 import { hiddenValueIn, withheldTextFor } from "./secret-mask.ts";
 
-/** What a scrubbed text has in place of what is not shown. */
 export type ScrubMarks = {
   /** For a value in the given text; `REDACTED` unless said. */
   readonly hidden?: (text: string) => string;

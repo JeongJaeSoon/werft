@@ -152,7 +152,6 @@ export function rulePathOf(path: string): { path?: string } {
   return { path: ending.startsWith(".") ? `f${ending}` : ending };
 }
 
-/** `text` with `found`, its findings, replaced. */
 export function replaceSecrets(
   text: string,
   found: Found[],

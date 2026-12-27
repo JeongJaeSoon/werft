@@ -81,7 +81,6 @@ export function sanitizeNativeMessage(
   return maskOrWithhold(message);
 }
 
-/** A tool's input as the audit record has it. */
 export function redactToolInput(
   input: Record<string, unknown>,
 ): Record<string, unknown> {

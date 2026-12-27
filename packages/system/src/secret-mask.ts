@@ -160,18 +160,14 @@ const ANY_MARKER = new RegExp(
     .join("|"),
 );
 
-/** Whether part of `text` is hidden in it, in any language or by a log's mark. */
 export const showsHidden = (text: string): boolean => ANY_MARKER.test(text);
 
-/** What stands for a value of unknown kind in `text`. */
 export const hiddenValueIn = (text: string): string =>
   MARKERS[textLanguage(text) ?? "en"].value;
 
-/** What stands for all of `text` when it could not be checked. */
 export const withheldTextFor = (text: string): string =>
   MARKERS[textLanguage(text) ?? "en"].withheld;
 
-/** The strings of `value`, joined, as far as a language is read. */
 function wordsOf(value: unknown): string {
   let words = "";
   const walk = (held: unknown): void => {

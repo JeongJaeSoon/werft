@@ -143,7 +143,6 @@ function requestScan({
         );
 }
 
-/** The scan of a skill's files. */
 export function skillSecretScanner(
   options: SecretScanOptions = {},
 ): SecretScanner {
@@ -170,7 +169,7 @@ export function skillSecretScanner(
   };
 }
 
-/** The same scan over a text for GitHub, which a tool call waits for. */
+/** For a text for GitHub, which a tool call waits for. */
 export function textSecretScanner(
   options: SecretScanOptions = {},
 ): PushScanner {
@@ -178,7 +177,7 @@ export function textSecretScanner(
   return { scan: (files) => scan(files) };
 }
 
-/** The same over what a push adds, whose files are on disk and may be large. */
+/** For what a push adds, whose files are on disk and may be large. */
 export function pushSecretScanner({
   timeoutMs = PUSH_SCAN_TIMEOUT_MS,
   thread = pushThread(),
