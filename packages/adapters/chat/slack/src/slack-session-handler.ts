@@ -974,19 +974,22 @@ export function createSlackSessionHandler(
         return "current_path";
       }
       if (closed !== null) {
+        const post = {
+          agentId: agent.agentId,
+          teamId: claim.teamId,
+          channelId: event.channel,
+          ts: event.ts,
+        };
+        // M1 spoke, but its unasked turn was not made (the work open as it
+        // was written, or its write lost to a deadlock), and the work closed
+        // before taking the reply: M1 judges it again, for a turn of its own.
         if (
           heldFor?.spokeUnanswered === true &&
-          !(await deps.boundReplies.answeredUnasked({
-            agentId: agent.agentId,
-            teamId: claim.teamId,
-            channelId: event.channel,
-            ts: event.ts,
-          }))
+          !(await deps.boundReplies.answeredUnasked(post)) &&
+          !(await deps.boundReplies.answerAgain(post))
         ) {
-          // M1 spoke, but its unasked turn was not made (the work open as
-          // it was written, or its write lost to a deadlock), and the work
-          // closed before taking the reply: nothing answers it. Said per look;
-          // the metric counts the post once.
+          // Its text is gone: nothing answers it. Said per look; the metric
+          // counts the post once.
           deps.logger.warn("Slack reply M1 spoke to is left unanswered", {
             ...ids,
             session_id: heldWork,

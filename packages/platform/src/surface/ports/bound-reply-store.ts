@@ -233,6 +233,12 @@ export interface BoundReplyStore {
     post: BoundReplyPost,
   ): Promise<{ sessionId: string | null; spokeUnanswered: boolean } | null>;
   /**
+   * Has the post, which M1 spoke to and nothing answered, judged again now
+   * that its work is closed, as an answer that never started is. False: its
+   * text is gone, or something came of it after all.
+   */
+  answerAgain(post: BoundReplyPost): Promise<boolean>;
+  /**
    * Holds the reply for its `m1_to_task` judgment the first time it is
    * asked, under the gate a judgment is written under, and answers what
    * became of it each time after: once the judgment has waited `waitMs`
