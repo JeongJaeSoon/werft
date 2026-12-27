@@ -294,7 +294,7 @@ test("someone who cannot see that session now reads its id and no title, and put
     "볼 수 없는 에이전트",
   );
   expect(panel.textContent).toContain(
-    `어드민에게 세션 ID ${SESSION}를 알려 주세요.`,
+    `어드민에게 세션 ID(${SESSION})를 알려 주세요.`,
   );
   expect(within(panel).queryAllByRole("link")).toHaveLength(0);
   await user.click(within(panel).getByRole("button", { name: "확인함" }));
