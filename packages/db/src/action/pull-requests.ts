@@ -189,7 +189,7 @@ async function beginOpening(
             AND p.repository_id = ${at.repositoryId}
             AND p.ref = ${BRANCH_REF + at.head}
             AND p.commit = ${at.commit}
-            AND coalesce(p.later_answer, p.state) <> 'refused'
+            AND coalesce(nullif(p.later_answer, 'unconfirmed'), p.state) <> 'refused'
           ORDER BY p.sent_at DESC LIMIT 1)`,
       ),
     );

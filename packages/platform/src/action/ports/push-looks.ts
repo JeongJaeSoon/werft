@@ -28,7 +28,11 @@ export interface PushLookStore {
    * once nothing may still be sending it, and then ever more rarely.
    */
   claim(limit: number): Promise<PushLook[]>;
-  /** Writes how the push ended, unless its end is known by now. */
+  /**
+   * Writes how the push ended, unless its end is known by now. For one whose
+   * end was written before its answer said GitHub took it, `pushed` confirms
+   * that answer and false drops it.
+   */
   endPush(pushId: string, pushed: boolean): Promise<void>;
   /**
    * Records the pull request GitHub has and tells the session of it, or for

@@ -1383,18 +1383,32 @@ describe("the session's GitHub work", () => {
           reason: null,
           later_answer: "refused",
         }),
+        // Neither is a branch a pull request can be opened from.
+        pushTo("refs/tags/v1", {
+          state: "refused",
+          reason: "not_on_github",
+          later_answer: "pushed",
+        }),
+        pushTo("refs/heads/feature/deleted", {
+          state: "refused",
+          reason: "not_on_github",
+          commit: null,
+          later_answer: "pushed",
+        }),
       ]),
     );
     const area = await screen.findByRole("region", { name: "GitHub 작업" });
     const notes = [
       ...area.querySelectorAll('[data-slot="output-row-note"]'),
     ].map((note) => note.textContent);
-    const took =
-      "push 안 됨으로 적은 뒤에 GitHub가 push됐다고 답했습니다. 이 커밋으로 PR을 열 수 있습니다.";
+    const took = "push 안 됨으로 적은 뒤에 GitHub가 push됐다고 답했습니다.";
+    const openable = `${took} 이 커밋으로 PR을 열 수 있습니다.`;
     expect(notes).toEqual([
-      `사람이 GitHub에서 확인하고 고른 결과입니다. ${took}`,
-      took,
+      `사람이 GitHub에서 확인하고 고른 결과입니다. ${openable}`,
+      openable,
       "push됨으로 적은 뒤에 GitHub가 받지 않았다고 답했습니다. 이어서 말하면 다시 push합니다.",
+      took,
+      took,
     ]);
   });
 

@@ -685,7 +685,7 @@ export function createPostgresCheckpointStore(
             SELECT DISTINCT ON (repository_id, ref, state) commit, sent_at
             FROM session_pushes
             WHERE session_id = ${sessionId}
-              AND coalesce(later_answer, state) <> 'refused'
+              AND coalesce(nullif(later_answer, 'unconfirmed'), state) <> 'refused'
               AND commit IS NOT NULL AND ref LIKE 'refs/heads/%'
             ORDER BY repository_id, ref, state, sent_at DESC
           ) AS newest

@@ -14588,7 +14588,7 @@ export interface components {
                 /** Format: date-time */
                 sent_at: string;
                 /**
-                 * @description What GitHub answered after `state` had been written, by GitHub asked meanwhile or by a person, where the answer says otherwise. `state`, `reason` and the push's receipt stay as they were written; whether a pull request can be opened of the push goes by this. Absent on any other push, and from a server before the field.
+                 * @description What GitHub answered after `state` had been written, by GitHub asked meanwhile or by a person, where the answer says otherwise. `pushed` only once GitHub, asked again, has the push's commit on that ref, or no longer has a ref it deleted. `state`, `reason` and the push's receipt stay as they were written; whether a pull request can be opened of the push goes by this. Absent on any other push, and from a server before the field.
                  * @enum {string}
                  */
                 later_answer?: "pushed" | "refused";

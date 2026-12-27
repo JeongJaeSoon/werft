@@ -20,10 +20,17 @@ export const mayBeSending = sql<boolean>`(${sessionPushes.state} = 'sent' AND ${
 export const answerLost = sql<boolean>`(${sessionPushes.state} = 'sent' AND ${lastHeard} <= now() - interval '5 minutes')`;
 
 /**
+ * Its sender was told after its end was written that GitHub took it. What the
+ * ref holds by now may be something else, so GitHub is asked that first.
+ */
+export const TAKEN_UNCONFIRMED = "unconfirmed";
+export const takenUnconfirmed = sql<boolean>`coalesce(${sessionPushes.laterAnswer} = 'unconfirmed', false)`;
+
+/**
  * How it ended by the best that is known: GitHub's own answer, where that came
  * after an end had been written and says otherwise.
  */
-export const knownState = sql<string>`coalesce(${sessionPushes.laterAnswer}, ${sessionPushes.state})`;
+export const knownState = sql<string>`coalesce(nullif(${sessionPushes.laterAnswer}, 'unconfirmed'), ${sessionPushes.state})`;
 
 /** The push, its session's row held first as every writer of both does. */
 export async function heldPush(

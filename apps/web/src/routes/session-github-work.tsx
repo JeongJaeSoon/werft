@@ -226,6 +226,9 @@ function PushRow({
                   ? t(REASON_KEY[reason])
                   : reason,
               later === undefined ? null : t(`session.github.later.${later}`),
+              later === "pushed" && commit !== null && !push.ref.startsWith(TAG)
+                ? t("session.github.later.openable")
+                : null,
             ]
               .filter((text) => text !== null)
               .join(" ")}

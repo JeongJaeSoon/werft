@@ -486,6 +486,20 @@ test("a push has one end and one receipt, and an answer that comes after says be
         [endedAs ? "done" : "not_done"],
       ]);
       await at.answer(answered);
+      // That GitHub took it is told once GitHub, asked, has it on the ref.
+      const taken = answered && !endedAs;
+      for (const has of taken ? [false, true] : []) {
+        await at.answer(true);
+        expect(await at.end()).toEqual([state, reason, undefined]);
+        expect(await at.counts()).toEqual([false, ["not_done"]]);
+        expect(await looks().claim(10)).toMatchObject([
+          { of: "push", pushId: at.id, commit: COMMIT },
+        ]);
+        expect(await looks().claim(10)).toEqual([]);
+        await looks().endPush(at.id, has);
+        expect((await at.end())[2]).toBe(has ? "pushed" : undefined);
+      }
+      expect(await looks().claim(10)).toEqual([]);
       expect([by, endedAs, answered, ...(await at.end())]).toEqual([
         by,
         endedAs,

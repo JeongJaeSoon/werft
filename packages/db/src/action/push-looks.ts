@@ -5,7 +5,13 @@ import type { Database } from "../queries.ts";
 import { sessionPushes } from "../schema.ts";
 import { savePullRequest } from "./pull-requests.ts";
 import { insertPushReceipt } from "./push-receipt.ts";
-import { answerLost, heldPush, type PushRow } from "./push-state.ts";
+import {
+  answerLost,
+  heldPush,
+  type PushRow,
+  TAKEN_UNCONFIRMED,
+  takenUnconfirmed,
+} from "./push-state.ts";
 
 const BRANCH_REF = "refs/heads/";
 
@@ -98,7 +104,7 @@ export function createPostgresPushLooks(
             and(
               ownPush,
               sql`greatest(${sessionPushes.sentAt}, ${sessionPushes.pullRequestSentAt}) > now() - ${ASKED_FOR}`,
-              sql`(${answerLost} OR ${openingLost})`,
+              sql`(${answerLost} OR ${takenUnconfirmed} OR ${openingLost})`,
               dueAgain,
             ),
           )
@@ -117,7 +123,7 @@ export function createPostgresPushLooks(
           )
           .returning({
             row: sessionPushes,
-            push: sql<boolean>`${answerLost}`,
+            push: sql<boolean>`(${answerLost} OR ${takenUnconfirmed})`,
             opening: sql<boolean>`${openingLost}`,
           });
       });
@@ -156,6 +162,14 @@ export function createPostgresPushLooks(
     endPush: (pushId, pushed) =>
       db.transaction(async (tx) => {
         const row = await heldPush(tx, pushId);
+        if (row?.laterAnswer === TAKEN_UNCONFIRMED) {
+          // Not there any more, it says nothing beside the end written.
+          await tx
+            .update(sessionPushes)
+            .set({ laterAnswer: pushed ? "pushed" : null })
+            .where(eq(sessionPushes.id, pushId));
+          return;
+        }
         // Its sender may have been heard of again since it was claimed.
         if (row === null || !(await holds(tx, pushId, answerLost))) return;
         const reason = pushed ? null : ("not_on_github" as const);

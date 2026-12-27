@@ -91,7 +91,8 @@ export const sessionPushes = pgTable(
     // Set again and again while it is being sent (push-state.ts).
     sendingAt: timestamp("sending_at", { withTimezone: true }),
     // `pushed` or `refused`: what GitHub answered after `state` had been
-    // written, where that says otherwise. The state and its receipt stay.
+    // written, where that says otherwise. The state and its receipt stay. It
+    // is `unconfirmed` for `pushed` until GitHub says the ref has the commit.
     laterAnswer: text("later_answer"),
   },
   (table) => [
@@ -104,7 +105,7 @@ export const sessionPushes = pgTable(
     index("session_pushes_look_idx")
       .on(table.sentAt)
       .where(
-        sql`${table.state} = 'sent' OR ${table.pullRequestSentAt} IS NOT NULL`,
+        sql`${table.state} = 'sent' OR ${table.pullRequestSentAt} IS NOT NULL OR ${table.laterAnswer} = 'unconfirmed'`,
       ),
     check(
       "session_pushes_state_check",

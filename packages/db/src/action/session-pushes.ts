@@ -6,7 +6,7 @@ import type { Database } from "../queries.ts";
 import { sessionPushes } from "../schema.ts";
 import { pushUnconfirmed } from "./push-looks.ts";
 import { insertPushReceipt } from "./push-receipt.ts";
-import { heldPush } from "./push-state.ts";
+import { heldPush, TAKEN_UNCONFIRMED } from "./push-state.ts";
 
 const LISTED_AT_MOST = 200;
 const laterAnswerSchema = sessionPushStateSchema.exclude(["sent"]);
@@ -47,7 +47,14 @@ export function createPostgresSessionPushes(db: Database): SessionPushRecords {
         const its = eq(sessionPushes.id, row.id);
         if (row.state !== "sent") {
           if (row.state === state) return;
-          await tx.update(sessionPushes).set({ laterAnswer: state }).where(its);
+          await tx
+            .update(sessionPushes)
+            .set(
+              state === "pushed"
+                ? { laterAnswer: TAKEN_UNCONFIRMED, askedAt: null }
+                : { laterAnswer: state },
+            )
+            .where(its);
           return;
         }
         await insertPushReceipt(tx, push);
@@ -80,7 +87,7 @@ export function createPostgresSessionPushes(db: Database): SessionPushRecords {
         reason: row.reason,
         sent_at: row.sentAt.toISOString(),
         ...(unconfirmed ? { unconfirmed } : {}),
-        ...(row.laterAnswer === null
+        ...(row.laterAnswer === null || row.laterAnswer === TAKEN_UNCONFIRMED
           ? {}
           : { later_answer: laterAnswerSchema.parse(row.laterAnswer) }),
       }));
