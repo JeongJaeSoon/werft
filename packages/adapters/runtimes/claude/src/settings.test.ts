@@ -538,7 +538,7 @@ describe("settings files", () => {
       ...lines(["{@,x}", "{x,@}", "$X/@", "*/@", "@*", '"@"*'], other),
       ...lines(["{x,@}", "@*", "*@"], ["valid_rsa.ts"]),
       ...lines(["@"], ["*", "*.ts", "src/*", "{a,b}.json", "*.{json,md}"]),
-      ...lines(["@"], ["$FILE", '"$FILE"', "$(git ls-files)", "src/**/*.ts"]),
+      ...lines(["@"], ["$FILE", '"$FILE"', "$(cat list.txt)", "src/**/*.ts"]),
       ...["'\\.key$'", "'event.key)' src", "'event.key, x' src"].flatMap(
         (code) => [`grep -rn ${code}`, `rg ${code}`, `git log -S ${code}`],
       ),
