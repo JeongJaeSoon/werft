@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import { createHash, randomBytes } from "node:crypto";
 import {
   copyFileSync,
@@ -392,8 +399,15 @@ describe("a migrated database used again", () => {
 
   // What a statement reads comes from memory, so none above sees a file.
   test("has the files it was opened with, byte for byte", async () => {
-    const files = async (client: PGlite) =>
-      Bun.hash(await (await client.dumpDataDir("none")).arrayBuffer());
+    const files = async (client: PGlite) => {
+      // A dump carries the second it was made in.
+      setSystemTime(new Date("2026-01-01T00:00:00Z"));
+      try {
+        return Bun.hash(await (await client.dumpDataDir("none")).arrayBuffer());
+      } finally {
+        setSystemTime();
+      }
+    };
     const first = await migratedPGlite();
     const before = await files(first);
     await first.exec(
