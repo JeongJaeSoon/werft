@@ -908,7 +908,7 @@ describe("what the change is shown to do, before it", () => {
       routines_on: 2,
       waiting_requests: 1,
       api_keys: [
-        { id: c.keys[0], created_by_name: "admin", last_used_at: null },
+        { id: c.keys[0], created_by_name: "owner", last_used_at: null },
         { id: c.keys[1] },
       ],
       from_team_may_use: true,

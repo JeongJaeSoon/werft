@@ -35,7 +35,7 @@ import {
   type SessionCatalog,
 } from "@werft-ai/platform";
 import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { REVIEWER_CARD, testApiApp } from "../testing/api-app.ts";
@@ -164,6 +164,7 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
   let memberId = "";
   let agentId = "";
   let teamId = "";
+  let managingId = "";
 
   async function myTeams(cookie: string) {
     const response = await send("GET", "/v1/my-teams", cookie);
@@ -204,8 +205,7 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
       name: "research",
     });
     expect(managing.status).toBe(201);
-    const managingId = teamChangeResponseSchema.parse(await managing.json())
-      .team.id;
+    managingId = teamChangeResponseSchema.parse(await managing.json()).team.id;
     const create = () =>
       send("POST", "/v1/agents", owner, {
         slug: "research",
@@ -282,7 +282,7 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
     );
     expect(detail.members.map((m) => m.user_id)).toEqual([memberId]);
     expect(await myTeams(member)).toEqual([
-      { id: teamId, name: "research admins", role: "member" },
+      { id: teamId, name: "research admins", role: "manager" },
     ]);
     expect(await myTeams(admin)).toEqual([]);
     // The member reads their own team whole, read only; any other team by
@@ -305,7 +305,7 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
     const other = await send("GET", `/v1/teams/${otherTeam}`, member);
     expect(other.status).toBe(200);
     expect(teamPublicDetailSchema.parse(await other.json()).members).toEqual([
-      { user_id: ownerId, display_name: "Owner", role: "member" },
+      { user_id: ownerId, display_name: "Owner", role: "manager" },
     ]);
     const listed = await send("GET", "/v1/teams", member);
     expect(
@@ -333,24 +333,21 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
     ).toMatchObject([{ team_id: teamId, name: "research admins" }]);
   });
 
-  test("the team's member administers the agent, and sees it as theirs", async () => {
+  test("the team's manager manages the agent and the team, and sees the agent as theirs", async () => {
     expect((await editCard("v2")).status).toBe(200);
     const mine = listAdministeredAgentsResponseSchema.parse(
       await (await send("GET", "/v1/administered-agents", member)).json(),
     );
     expect(mine.items.map((a) => a.id)).toEqual([agentId]);
-    // Administering the agent is not managing teams.
-    expect(
-      (
-        await send("PATCH", `/v1/teams/${teamId}`, member, {
-          name: "taken over",
-        })
-      ).status,
-    ).toBe(403);
-    expect(
-      (await send("DELETE", `/v1/teams/${teamId}/members/${memberId}`, member))
-        .status,
-    ).toBe(403);
+    // Their own team, not another one; and no team is theirs to delete.
+    const rename = async (id: string, name: string) =>
+      (await send("PATCH", `/v1/teams/${id}`, member, { name })).status;
+    expect(await rename(teamId, "renamed")).toBe(200);
+    expect(await rename(teamId, "research admins")).toBe(200);
+    expect(await rename(managingId, "taken over")).toBe(403);
+    expect((await send("DELETE", `/v1/teams/${teamId}`, member)).status).toBe(
+      403,
+    );
   });
 
   test("out of the team, the next request is refused", async () => {
@@ -421,7 +418,10 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
       .from(authzDecisions)
       .where(
         and(
-          eq(authzDecisions.action, "team.manage"),
+          inArray(authzDecisions.action, [
+            "team.manage",
+            "team.members.manage",
+          ]),
           eq(authzDecisions.workspaceId, workspaceId),
         ),
       );

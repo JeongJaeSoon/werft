@@ -97,7 +97,7 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
     return workspaceId;
   }
 
-  /** A live team holding `members` as plain members. */
+  /** A live team of `members`: the first its manager, as the store has it. */
   async function team(workspaceId: string, ...members: Caller[]) {
     const teamId = randomUUID();
     await db.insert(schema.memberTeams).values({
@@ -105,12 +105,13 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
       workspaceId,
       name: `team-${teamId.slice(0, 8)}`,
     });
-    for (const member of members) {
+    for (const [i, member] of members.entries()) {
       await db.insert(schema.memberTeamMembers).values({
         id: randomUUID(),
         workspaceId,
         teamId,
         userId: member.actor?.userId ?? "",
+        role: i === 0 ? "manager" : "member",
       });
     }
     return teamId;
@@ -254,7 +255,7 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
     ).rejects.toMatchObject({ code: "LAST_AGENT_ADMIN" });
   });
 
-  test("any other agent's last admin row may go: its managing team's members administer it", async () => {
+  test("any other agent's last admin row may go: its managing team's managers administer it", async () => {
     const workspaceId = await workspace();
     const member = await person(db, workspaceId, "member");
     const teammate = await person(db, workspaceId, "member");
@@ -262,14 +263,14 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
     const { agent } = await agentsService().createAgent(member, {
       slug: "team-run",
       name: "team-run",
-      managing_team_id: await team(workspaceId, member, teammate),
+      managing_team_id: await team(workspaceId, teammate, member),
       card: CARD,
     });
     const admins = createAgentAdminService({
       authorization: policy(),
       store: createPostgresAgentAdminStore(db),
     });
-    // A plain member of the managing team takes the creator's row off.
+    // The managing team's manager takes the creator's row off.
     await admins.removeAgentAdmin(teammate, agent.id, "users", memberId);
     expect(
       await db
@@ -277,7 +278,7 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
         .from(agentAdmins)
         .where(eq(agentAdmins.agentId, agent.id)),
     ).toEqual([]);
-    expect(await allows(member, "agent.manage", agent.id)).toBe(true);
+    expect(await allows(member, "agent.manage", agent.id)).toBe(false);
     expect(await allows(teammate, "api_key.manage", agent.id)).toBe(true);
   });
 

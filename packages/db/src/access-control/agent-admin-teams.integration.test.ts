@@ -258,6 +258,8 @@ integration("teams as agent admins on PostgreSQL", () => {
     const lead = await person(db, workspaceId, "member");
     const agentId = await agent(workspaceId, idOf(owner));
     const team = await newTeam(owner);
+    // The first one in becomes its manager.
+    await member(owner, team.id, await person(db, workspaceId, "member"));
     await member(owner, team.id, lead);
     const roleReceiptId = randomUUID();
     await teams().setMemberRole({

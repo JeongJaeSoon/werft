@@ -262,7 +262,7 @@ integration("secret values on PostgreSQL", () => {
     expect(put).toMatchObject({
       outcome: "stored",
       summary: {
-        updatedBy: { userId: owner.userId, displayName: "admin person" },
+        updatedBy: { userId: owner.userId, displayName: "owner person" },
       },
     });
     const admin = await person(workspaceId, "owner");

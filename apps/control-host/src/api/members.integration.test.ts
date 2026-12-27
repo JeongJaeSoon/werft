@@ -484,7 +484,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
           .from(memberships)
           .where(eq(memberships.userId, userId))
       )[0]?.role;
-    expect(await roleOf(roleVictim)).toBe("admin");
+    expect(await roleOf(roleVictim)).toBe("owner");
     const disabledOf = async (userId: string) =>
       (
         await db

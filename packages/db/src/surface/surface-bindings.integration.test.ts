@@ -1048,7 +1048,7 @@ integration("surface bindings on PostgreSQL", () => {
       });
     });
 
-    test("a live member of a team that administers the agent decides", async () => {
+    test("a live manager of a team added to the agent decides", async () => {
       const { owner, agentId, installationId, binding } = await waiting();
       const workspaceId = owner.ownerId;
       const member = await person(workspaceId, "member");
@@ -1061,6 +1061,7 @@ integration("surface bindings on PostgreSQL", () => {
         workspaceId,
         teamId,
         userId: member.actor?.userId ?? "",
+        role: "manager",
       });
       expect(await approve(member, agentId, binding.id, 1)).toEqual({
         outcome: "outranked",

@@ -727,7 +727,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         settings_label: null,
         settings_model: null,
         draft_model: cardWith(longest).model,
-        admins: ["admin", "재무팀"],
+        admins: ["owner", "재무팀"],
         needs_input_count: 0,
         running_count: 0,
         parked_wait_count: 0,
@@ -750,7 +750,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         settings_model: release.settings.runtime_config_snapshot
           .model as string,
         draft_model: null,
-        admins: ["admin"],
+        admins: ["owner"],
         needs_input_count: 0,
         running_count: 0,
         parked_wait_count: 0,

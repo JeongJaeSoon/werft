@@ -604,7 +604,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
       const creator = await person(ws);
       const leaver = await person(ws);
       const stayer = await person(ws);
-      const teamId = await team(owner, [leaver, stayer]);
+      const teamId = await team(owner, [stayer, leaver]);
       const sessionId = await session(creator);
       await share(creator, sessionId, "team", { teamIds: [teamId] });
       expect(await append(leaver, sessionId)).toMatchObject({
@@ -747,6 +747,9 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
     test("an agent admin removed after the decision answers nothing", async () => {
       const { ws, owner, agentId, sessionId, requestId } = await answerable();
       const helper = await person(ws);
+      // Someone else manages it still: the last one is not taken off.
+      const keeper = await person(ws);
+      await admin(owner, agentId, { kind: "user", id: idOf(keeper) });
       await admin(owner, agentId, { kind: "user", id: idOf(helper) });
       await admin(owner, agentId, { kind: "user", id: idOf(helper) }, false);
       expect(await answer(helper, sessionId, requestId)).toEqual({
@@ -758,6 +761,8 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
     test("an admin through a team answers until they leave it, or it leaves the agent", async () => {
       const { ws, owner, agentId, sessionId } = await answerable();
       const helper = await person(ws);
+      const keeper = await person(ws);
+      await admin(owner, agentId, { kind: "user", id: idOf(keeper) });
       const teamId = await team(owner, [helper]);
       await admin(owner, agentId, { kind: "team", id: teamId });
       const kept = await waitingRequest(sessionId);
@@ -786,8 +791,8 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
       const keeper = await person(ws);
       const outsider = await person(ws);
       // A team of their own, not the holding fixture team: its members
-      // administer the agent.
-      const teamId = await team(owner, [helper, keeper]);
+      // answer for the agent.
+      const teamId = await team(owner, [keeper, helper]);
       await db
         .update(agents)
         .set({ managingTeamId: teamId })

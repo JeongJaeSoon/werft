@@ -453,7 +453,6 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       await db.insert(memberTeamMembers).values({
         id: crypto.randomUUID(),
         workspaceId,
-        role: "manager",
         teamId: managingTeamId,
         userId: ids[who],
       });

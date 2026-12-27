@@ -248,6 +248,8 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
     const managingId = await makeTeam(owner, "managing");
     await addToTeam(owner, managingId, keeper);
     const teamId = await makeTeam(owner, "target");
+    // Its manager, who stays.
+    await addToTeam(owner, teamId, keeperB);
     await addToTeam(owner, teamId, teamVictim);
     const otherManagingId = await makeTeam(owner, "other managing");
     await addToTeam(owner, otherManagingId, keeperB);

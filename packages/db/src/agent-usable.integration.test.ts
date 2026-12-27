@@ -279,7 +279,7 @@ integration("agent_usable on PostgreSQL", () => {
     const former = await person(ws);
     const { agentId, releaseId } = await agent(ws);
     const other = await agent(ws);
-    const usageTeam = await team(owner, [insider, former]);
+    const usageTeam = await team(owner, [former, insider]);
     const lentTeam = await team(owner, [lentMember]);
     // Its own managing team, so its members are inside this agent alone.
     const managingTeamId = await team(owner, [managingMember]);

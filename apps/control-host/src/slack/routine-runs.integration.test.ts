@@ -256,6 +256,7 @@ async function agentInSlack(
     workspaceId,
     teamId,
     userId: ownerId,
+    role: "manager",
   });
   const created = await agentsService.createAgent(owner, {
     slug: "notes",

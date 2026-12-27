@@ -2,7 +2,7 @@ import { expect } from "bun:test";
 import { appendFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { emptyPermissionPolicy } from "@werft-ai/platform";
-import { asc } from "drizzle-orm";
+import { asc, sql } from "drizzle-orm";
 import { createPostgresPermissionStore } from "../access-control/permission-store.ts";
 import { migrate } from "../migrate.ts";
 import { MIGRATIONS_FOLDER, readJournal } from "../migration-journal.ts";
@@ -26,6 +26,12 @@ export async function checkPermissionMigration(db: Database) {
   const broken = migrationsThrough(migration.tag);
   try {
     await migrate(db, { migrationsFolder: before });
+    // The people come from today's stores, whose roles this schema has yet to
+    // learn the names of.
+    for (const table of ["memberships", "member_team_members"])
+      await db.execute(
+        sql.raw(`ALTER TABLE ${table} DROP CONSTRAINT ${table}_role_check`),
+      );
     const workspaceId = crypto.randomUUID();
     await db.insert(workspaces).values({
       id: workspaceId,

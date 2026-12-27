@@ -220,7 +220,7 @@ integration("agent workspace MCP servers on PostgreSQL", () => {
         name: "tracker",
         on: true,
         state: "active",
-        connected_by: { user_id: ownerId, display_name: "admin" },
+        connected_by: { user_id: ownerId, display_name: "owner" },
         tool_count: 2,
         tool_default: "allow_all",
         tools: [

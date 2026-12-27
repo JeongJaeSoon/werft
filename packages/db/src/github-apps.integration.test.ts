@@ -148,7 +148,7 @@ integration("the GitHub App on PostgreSQL", () => {
         workspaceId: ws,
         appId: 11,
         slug: "app-11",
-        privateKey: { updatedBy: { displayName: "admin person" } },
+        privateKey: { updatedBy: { displayName: "owner person" } },
       },
       pinsCleared: 0,
       pinsRestored: 0,

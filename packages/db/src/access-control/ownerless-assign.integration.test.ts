@@ -250,12 +250,12 @@ integration(
     // The naming locks only the first members it read; when all of them went
     // meanwhile, it reads the team again rather than refuse a team that still
     // has someone live.
-    test(`a team whose first ${TEAM_MEMBERS_LOCKED} live members are disabled while the naming reads them: it reads again and names the team for the one left`, async () => {
+    test(`a team whose first ${TEAM_MEMBERS_LOCKED} live managers are disabled while the naming reads them: it reads again and names the team for the one left`, async () => {
       const r = await round();
       const ids = [r.memberId];
       for (let i = 0; i < TEAM_MEMBERS_LOCKED; i++) {
         const member = await person(db, r.ws, "member");
-        await joinTeam(db, r.owner, r.teamId, member);
+        await joinTeam(db, r.owner, r.teamId, member, "manager");
         ids.push(idOf(member));
       }
       // uuid order is byte order, which lowercase hex text sorts the same.

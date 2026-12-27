@@ -121,8 +121,9 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
   }
 
   let workspaceId = "";
-  const cookies: Record<"owner" | "member" | "other", string> = {
+  const cookies: Record<"owner" | "coOwner" | "member" | "other", string> = {
     owner: "",
+    coOwner: "",
     member: "",
     other: "",
   };
@@ -159,7 +160,7 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
     return user.id;
   }
 
-  /** A team holding `members`, as rows: this app has no team routes. */
+  /** A team `members` manage, as rows: this app has no team routes. */
   async function team(name: string, ...members: string[]) {
     const teamId = crypto.randomUUID();
     await db
@@ -171,6 +172,7 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
         workspaceId,
         teamId,
         userId,
+        role: "manager",
       });
     }
     return teamId;
@@ -302,7 +304,7 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
     await addUser("admin@example.com", "owner");
     await addUser("other@example.com", "member");
     cookies.member = await login("member@example.com");
-    cookies.owner = await login("admin@example.com");
+    cookies.coOwner = await login("admin@example.com");
     cookies.other = await login("other@example.com");
 
     const mine = await agentWithRelease(
@@ -463,22 +465,24 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
     }
   });
 
-  test("an admin's personal key reads no receipt on an agent's settings; the admin's cookie does", async () => {
-    const issued = await issue(asCookie(cookies.owner), {
+  test("an owner's personal key reads no receipt on an agent's settings; the owner's cookie does", async () => {
+    const issued = await issue(asCookie(cookies.coOwner), {
       kind: "personal",
       scopes: ["sessions:read"],
     });
-    const adminsKey = createApiKeyResponseSchema.parse(
+    const ownersKey = createApiKeyResponseSchema.parse(
       await issued.json(),
     ).secret;
     const path = `/v1/receipts/${settingsReceiptId}`;
-    const refused = await send("GET", path, bearer(adminsKey));
+    const refused = await send("GET", path, bearer(ownersKey));
     expect(refused.status).toBe(403);
     expect(await errorOf(refused)).toMatchObject({
       code: "FORBIDDEN",
       details: { reason_code: "role" },
     });
-    expect((await send("GET", path, asCookie(cookies.owner))).status).toBe(200);
+    expect((await send("GET", path, asCookie(cookies.coOwner))).status).toBe(
+      200,
+    );
   });
 
   test("no key renames a session, even the one its person made; the person's cookie does", async () => {
@@ -626,7 +630,7 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
     ]);
     expect(
       (
-        await issue(asCookie(cookies.owner), {
+        await issue(asCookie(cookies.coOwner), {
           kind: "agent",
           agent_id: agentIds.owners,
           scopes: ["sessions:read"],

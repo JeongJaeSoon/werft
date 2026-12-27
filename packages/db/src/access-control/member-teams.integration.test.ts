@@ -185,7 +185,8 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
     expect(await member(owner, team.id, outsider)).toEqual({
       outcome: "not_member",
     });
-    expect(await member(joiner, team.id, owner)).toEqual({
+    const plain = await person(db, workspaceId, "member");
+    expect(await member(plain, team.id, owner)).toEqual({
       outcome: "actor_inactive",
     });
 
@@ -256,8 +257,9 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
     const team = await newTeam(owner, "a-staffed");
     const empty = await newTeam(owner, "b-empty");
 
-    await member(owner, team.id, first);
+    // The first one in is its manager, and stays.
     await member(owner, team.id, second);
+    await member(owner, team.id, first);
     await member(owner, team.id, first, false);
 
     expect(
@@ -293,10 +295,10 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
     const joined = async (caller: Caller) =>
       (await teams().listJoined(workspaceId, idOf(caller), PAGE)).items;
     expect(await joined(mine)).toEqual([
-      { id: kept.id, name: "b-kept", role: "member" },
+      { id: kept.id, name: "b-kept", role: "manager" },
     ]);
     expect(await joined(other)).toEqual([
-      { id: theirs.id, name: "d-theirs", role: "member" },
+      { id: theirs.id, name: "d-theirs", role: "manager" },
     ]);
     expect(
       await teams().listJoined(await workspace(), idOf(mine), PAGE),
@@ -327,8 +329,14 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
     const off = await person(db, workspaceId, "member");
     const suspended = await person(db, workspaceId, "member");
     const team = await newTeam(owner);
-    await member(owner, team.id, off);
-    await member(owner, team.id, suspended);
+    await db.insert(memberTeamMembers).values(
+      [off, suspended].map((who) => ({
+        id: randomUUID(),
+        workspaceId,
+        teamId: team.id,
+        userId: idOf(who),
+      })),
+    );
     await db
       .update(memberships)
       .set({ disabledAt: new Date() })

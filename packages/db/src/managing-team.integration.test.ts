@@ -113,7 +113,7 @@ integration("team roles and the managing team, expand", () => {
         [team, ws],
       );
       await pool.query(
-        "INSERT INTO member_team_members (id, workspace_id, team_id, user_id, role) VALUES ($1, $2, $3, $4, 'manager')",
+        "INSERT INTO member_team_members (id, workspace_id, team_id, user_id) VALUES ($1, $2, $3, $4)",
         [randomUUID(), ws, team, user],
       );
       await pool.query(
@@ -124,7 +124,7 @@ integration("team roles and the managing team, expand", () => {
       await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
       expect(
         (await pool.query("SELECT role FROM member_team_members")).rows,
-      ).toEqual([{ role: "member" }]);
+      ).toEqual([{ role: "manager" }]);
       // 0243 gave the agent a managing team, so none is null any more.
       expect(
         (
@@ -136,12 +136,15 @@ integration("team roles and the managing team, expand", () => {
 
       // The previous image names neither column.
       await pool.query(
-        "INSERT INTO member_team_members (id, workspace_id, team_id, user_id, removed_at, role) VALUES ($1, $2, $3, $4, now(), 'manager')",
+        "INSERT INTO member_team_members (id, workspace_id, team_id, user_id, removed_at) VALUES ($1, $2, $3, $4, now())",
         [randomUUID(), ws, team, user],
       );
       expect(
-        (await pool.query("SELECT DISTINCT role FROM member_team_members"))
-          .rows,
+        (
+          await pool.query(
+            "SELECT role FROM member_team_members WHERE removed_at IS NOT NULL",
+          )
+        ).rows,
       ).toEqual([{ role: "member" }]);
 
       let refused = "accepted";
@@ -404,7 +407,17 @@ integration("the managing team on PostgreSQL", () => {
   const relationTo = (workspaceId: string, agentId: string, who: Caller) =>
     authority().relationTo(workspaceId, agentId, idOf(who));
 
-  // A new team with one plain member, so an agent may be managed by it.
+  // Another manager of the team, so the lead may leave or step down.
+  const anotherManager = async (
+    owner: Caller,
+    teamId: string,
+  ): Promise<Caller> => {
+    const who = await person(db, owner.ownerId, "member");
+    await joinTeam(db, owner, teamId, who, "manager");
+    return who;
+  };
+
+  // A new team with someone in it, so an agent may be managed by it.
   async function keptTeam(owner: Caller) {
     const id = await newTeam(db, owner);
     await joinTeam(db, owner, id, await person(db, owner.ownerId, "member"));
@@ -440,7 +453,7 @@ integration("the managing team on PostgreSQL", () => {
     return row?.inside;
   }
 
-  test("every member of the managing team manages the agent, lead or not; the rest are outside", async () => {
+  test("the managing team's managers manage the agent, its members are inside it, the rest are outside", async () => {
     const {
       workspaceId,
       owner,
@@ -454,7 +467,7 @@ integration("the managing team on PostgreSQL", () => {
     expect(created.agent.managing_team_id).toBe(teamId);
 
     expect(await relationTo(workspaceId, agentId, lead)).toBe("manager");
-    expect(await relationTo(workspaceId, agentId, member)).toBe("manager");
+    expect(await relationTo(workspaceId, agentId, member)).toBe("team_member");
     expect(await relationTo(workspaceId, agentId, outsider)).toBeNull();
     expect(await inside(workspaceId, agentId, owner)).toBe(true);
     expect(await inside(workspaceId, agentId, lead)).toBe(true);
@@ -467,7 +480,7 @@ integration("the managing team on PostgreSQL", () => {
     ).toBe("ok");
     expect(
       await codeOf(agentsService.updateAgent(member, agentId, { name: "x" })),
-    ).toBe("ok");
+    ).toBe("FORBIDDEN:role");
     expect(
       await codeOf(agentsService.updateAgent(outsider, agentId, { name: "o" })),
     ).not.toBe("ok");
@@ -479,15 +492,16 @@ integration("the managing team on PostgreSQL", () => {
       ).toEqual([agentId]);
     }
 
-    // The role does not matter: a lead stepped down still manages it. Out of
-    // the team, they hold nothing through it.
+    // A manager who steps down is a member like the others. Out of the team,
+    // they hold nothing through it.
+    const keeper = await anotherManager(owner, teamId);
     expect(await setRole(owner, teamId, lead, "member")).toMatchObject({
       outcome: "changed",
     });
     expect(await setRole(owner, teamId, lead, "member")).toMatchObject({
       outcome: "unchanged",
     });
-    expect(await relationTo(workspaceId, agentId, lead)).toBe("manager");
+    expect(await relationTo(workspaceId, agentId, lead)).toBe("team_member");
     expect(await inside(workspaceId, agentId, lead)).toBe(true);
     expect(await setRole(owner, teamId, lead, "manager")).toMatchObject({
       outcome: "changed",
@@ -500,16 +514,23 @@ integration("the managing team on PostgreSQL", () => {
     });
     expect(await relationTo(workspaceId, agentId, lead)).toBeNull();
     expect(await inside(workspaceId, agentId, lead)).toBe(false);
-    // The last active member stays: the agent would have no admin.
-    expect(
-      await teams().removeMember({
+    const remove = (who: Caller) =>
+      teams().removeMember({
         actor: acting(owner),
         receiptId: randomUUID(),
         teamId,
-        userId: idOf(member),
-      }),
-    ).toEqual({ outcome: "managing_team_emptied", agentIds: [agentId] });
-    expect(await relationTo(workspaceId, agentId, member)).toBe("manager");
+        userId: idOf(who),
+      });
+    // The last manager stays while others are in the team, and the last one
+    // in it while it manages an agent.
+    expect(await remove(keeper)).toEqual({ outcome: "last_team_manager" });
+    expect(await remove(member)).toMatchObject({ outcome: "removed" });
+    expect(await remove(keeper)).toEqual({
+      outcome: "managing_team_emptied",
+      agentIds: [agentId],
+    });
+    expect(await relationTo(workspaceId, agentId, keeper)).toBe("manager");
+    await joinTeam(db, owner, teamId, member);
     // Only a team manager sets roles, and only of a member.
     expect(await setRole(member, teamId, member, "manager")).toEqual({
       outcome: "actor_inactive",
@@ -527,10 +548,10 @@ integration("the managing team on PostgreSQL", () => {
       )
         .map((r) => r.operation)
         .filter((op) => op === "set_team_member_role").length,
-    ).toBe(3);
+    ).toBe(2);
   });
 
-  test("W, L and T read the agent's settings and O finds no agent; T writes them as an admin", async () => {
+  test("W, L and T read the agent's settings and O finds no agent; T writes none", async () => {
     const { owner, lead, member, outsider, agentId } = await cast({
       published: true,
     });
@@ -601,8 +622,6 @@ integration("the managing team on PostgreSQL", () => {
       expect(await codeOf(read(outsider))).toStartWith("NOT_FOUND");
     }
 
-    // A plain member of the managing team is an admin: no write beside the
-    // settings is refused to them for their role.
     const writes = [
       () => agentsService.updateAgent(member, agentId, { name: "t" }),
       () => adminService.addAgentAdmin(member, agentId, "users", idOf(member)),
@@ -614,7 +633,7 @@ integration("the managing team on PostgreSQL", () => {
         }),
     ];
     for (const write of writes) {
-      expect(await codeOf(write())).not.toStartWith("FORBIDDEN");
+      expect(await codeOf(write())).toStartWith("FORBIDDEN");
     }
   });
 
@@ -833,10 +852,12 @@ integration("the managing team on PostgreSQL", () => {
     expect(await name(lead, agentId, teamId)).toMatchObject({
       outcome: "unchanged",
     });
-    // A plain member is an admin too, and held to the same team rule.
-    expect(await name(member, agentId, otherTeam)).toEqual({
-      outcome: "team_not_allowed",
-    });
+    // A plain member moves it nowhere, their own team included.
+    for (const to of [otherTeam, teamId]) {
+      expect(await name(member, agentId, to)).toEqual({
+        outcome: "actor_inactive",
+      });
+    }
     expect(await name(owner, agentId, randomUUID())).toEqual({
       outcome: "team_not_found",
     });
@@ -1099,7 +1120,7 @@ integration("the managing team on PostgreSQL", () => {
     }
   });
 
-  test("every member of the managing team answers for the agent's sessions in the approval write; in the holding team only its lead", async () => {
+  test("every member of the managing team answers for the agent's sessions in the approval write; in the holding team only its manager", async () => {
     const { workspaceId, owner, lead, member, outsider, teamId, agentId } =
       await cast();
     const agentsService = service();
@@ -1140,6 +1161,7 @@ integration("the managing team on PostgreSQL", () => {
     // A DM is its requester's alone, whoever administers the agent.
     expect(await reach(member, "dm")).toBe("role");
     // The role is no part of it; leaving the team is.
+    await anotherManager(owner, teamId);
     await setRole(owner, teamId, lead, "member");
     expect(await reach(lead)).toBe("ok");
     await teams().removeMember({
@@ -1227,8 +1249,7 @@ integration("the managing team on PostgreSQL", () => {
       [teamId, idOf(who)],
     );
   };
-  // setMemberRole's order: the team row, then the member row. Only a holding
-  // team's lead loses the agent by it.
+  // setMemberRole's order: the team row, then the member row.
   const demote = (teamId: string, who: Caller) => async (c: PoolClient) => {
     await c.query("SELECT id FROM member_teams WHERE id = $1 FOR UPDATE", [
       teamId,
@@ -1239,7 +1260,7 @@ integration("the managing team on PostgreSQL", () => {
     );
   };
 
-  test("an agent-settings write by the lead loses to a managing-team move, their leaving, or a holding team's demotion that committed while it waited", async () => {
+  test("an agent-settings write by the lead loses to a managing-team move, their leaving, or their demotion that committed while it waited", async () => {
     const changes = [
       [
         "move",
@@ -1308,7 +1329,7 @@ integration("the managing team on PostgreSQL", () => {
       for (const [what, write] of writes) {
         const s = await cast();
         const other = await keptTeam(s.owner);
-        if (label === "demote") await hold(s.teamId);
+        await anotherManager(s.owner, s.teamId);
         expect(
           `${label}:${what}:${await raced(change(s, other), () => write(s))}`,
         ).toBe(
@@ -1318,11 +1339,11 @@ integration("the managing team on PostgreSQL", () => {
     }
   }, 180_000);
 
-  test("activation by the lead loses to a managing-team move, their leaving, or a holding team's demotion that committed while it waited", async () => {
+  test("activation by the lead loses to a managing-team move, their leaving, or their demotion that committed while it waited", async () => {
     for (const label of ["move", "leave", "demote"] as const) {
       const s = await cast();
       const other = await keptTeam(s.owner);
-      if (label === "demote") await hold(s.teamId);
+      await anotherManager(s.owner, s.teamId);
       const version = s.created.versions[0];
       if (!version) throw new Error("no version");
       const { settings: release } = await service().createRelease(
@@ -1358,14 +1379,14 @@ integration("the managing team on PostgreSQL", () => {
     }
   });
 
-  test("a removal and another member's disable never leave the team empty unwarned, whichever locks the team first", async () => {
+  test("a removal and another manager's disable never leave the team empty unwarned, whichever locks the team first", async () => {
     const teamOfTwo = async () => {
       const { owner } = await cast();
       const teamId = await newTeam(db, owner);
       const first = await person(db, owner.ownerId, "member");
       const second = await person(db, owner.ownerId, "member");
-      await joinTeam(db, owner, teamId, first);
-      await joinTeam(db, owner, teamId, second);
+      await joinTeam(db, owner, teamId, first, "manager");
+      await joinTeam(db, owner, teamId, second, "manager");
       const { agent } = await service().createAgent(owner, {
         slug: `agent-${randomUUID().slice(0, 8)}`,
         name: "재무 분석가",
@@ -1465,7 +1486,7 @@ integration("the managing team on PostgreSQL", () => {
         );
         await blockedBy(remover);
         await remover.query("COMMIT");
-        expect(await created).toBe("LAST_AGENT_ADMIN");
+        expect(await created).toBe("LAST_AGENT_ADMIN:team_without_manager");
       } finally {
         await remover.query("ROLLBACK");
         remover.release();

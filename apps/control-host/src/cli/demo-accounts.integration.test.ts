@@ -64,7 +64,7 @@ integration("seedDemoAccounts on PostgreSQL", () => {
     ]);
     expect(await roles()).toEqual([
       "demo-member@example.test:member",
-      "demo-owner@example.test:admin",
+      "demo-owner@example.test:owner",
     ]);
     for (const account of DEMO_ACCOUNTS) {
       const [row] = await db
@@ -97,8 +97,8 @@ integration("seedDemoAccounts on PostgreSQL", () => {
     await seedDemoAccounts(db);
     expect(await roles()).toEqual([
       "demo-member@example.test:member",
-      "demo-owner@example.test:admin",
-      "someone@example.test:admin",
+      "demo-owner@example.test:owner",
+      "someone@example.test:owner",
     ]);
     expect(await db.select().from(schema.workspaces)).toHaveLength(1);
   });
@@ -165,6 +165,6 @@ integration("seedDemoAccounts on PostgreSQL", () => {
     await expect(seedDemoAccounts(db)).rejects.toThrow(
       "the installation has users but no live admin",
     );
-    expect(await roles()).toEqual(["someone@example.test:admin"]);
+    expect(await roles()).toEqual(["someone@example.test:owner"]);
   });
 });

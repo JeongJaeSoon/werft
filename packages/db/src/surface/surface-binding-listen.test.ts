@@ -69,7 +69,7 @@ beforeAll(async () => {
     "INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, 'ws')",
     [workspaceId, `ws-${workspaceId.slice(0, 8)}`],
   );
-  admin = await user("admin");
+  admin = await user("owner");
   member = await user("member");
   outsider = await user(null);
 }, 60_000);
