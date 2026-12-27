@@ -731,7 +731,7 @@ describe("a session under the agent's settings", () => {
       off_in: "agent",
       switch_labels: {
         en: "Merge its own pull requests",
-        ko: "자기 PR 머지",
+        ko: "자기 PR 병합",
         ja: "自分の PR のマージ",
       },
     });

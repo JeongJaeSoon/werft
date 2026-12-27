@@ -32,7 +32,7 @@ const LINES: [WaitNoticeSubject["kind"], WaitNotice, string][] = [
   [
     "pr_merged",
     { is: "armed" },
-    `PR #412의 머지가 끝나면 이어서 할게요. ${UNTIL}까지 기다려요.`,
+    `PR #412의 병합이 끝나면 이어서 할게요. ${UNTIL}까지 기다려요.`,
   ],
   [
     "pr_checks",
@@ -112,7 +112,7 @@ const LINES: [WaitNoticeSubject["kind"], WaitNotice, string][] = [
   [
     "pr_merged",
     { is: "expired", while: "waiting" },
-    `${UNTIL}까지 PR #412의 머지가 없어서 그만 기다려요. 더 기다리려면 말해 주세요.`,
+    `${UNTIL}까지 PR #412의 병합이 없어서 그만 기다려요. 더 기다리려면 말해 주세요.`,
   ],
   [
     "pr_checks",
@@ -147,12 +147,12 @@ const LINES: [WaitNoticeSubject["kind"], WaitNotice, string][] = [
   [
     "pr_merged",
     { is: "needs_person", seen: "merged" },
-    "PR #412의 머지가 끝났어요. 여기에 글을 쓰면 이어서 해요.",
+    "PR #412의 병합이 끝났어요. 여기에 글을 쓰면 이어서 해요.",
   ],
   [
     "pr_merged",
     { is: "needs_person", seen: "closed" },
-    "PR #412: 머지하지 않고 닫혔어요. 여기에 글을 쓰면 이어서 해요.",
+    "PR #412: 병합하지 않고 닫혔어요. 여기에 글을 쓰면 이어서 해요.",
   ],
   [
     "pr_checks",
@@ -178,7 +178,7 @@ test.each(LINES)("%s %o reads as written", (kind, notice, text) => {
 test.each([
   [
     "ko",
-    "PR #412의 머지 기다리기가 끝났어요.",
+    "PR #412의 병합 기다리기가 끝났어요.",
     "새 PR의 CI 기다리기를 껐어요.",
   ],
   [

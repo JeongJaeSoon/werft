@@ -86,7 +86,7 @@ describe("a restart's line", () => {
       ko: [
         `PR #7 · CI가 끝나면 · ${day}까지`,
         `새 PR · 리뷰가 달리면 · ${day}까지`,
-        `PR #7 · 머지되면 · ${day}까지`,
+        `PR #7 · 병합되면 · ${day}까지`,
         `${commit} · CI가 끝나면 · ${day}까지`,
         `스레드 다시 확인 · ${time}`,
       ],
