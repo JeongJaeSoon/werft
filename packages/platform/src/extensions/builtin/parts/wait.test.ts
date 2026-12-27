@@ -12,7 +12,7 @@ import type {
   WaitAskerOfAgent,
   WaitTimeOutcome,
 } from "../../../waits/ports/wait-arm-store.ts";
-import { waitEndTextIn } from "../../../waits/wait-end.ts";
+import { waitEndTextIn, waitTimeText } from "../../../waits/wait-end.ts";
 import type { WerftMcpCall } from "../part.ts";
 import { WERFT_WAIT_TOOL, waitPart } from "./wait.ts";
 
@@ -97,6 +97,7 @@ function world(
       },
       endTextOf: waitEndTextIn(timeZoneOf),
       timeZoneOf,
+      timeTextOf: waitTimeText,
     }).tools ?? [];
   if (tool === undefined || timeTool === undefined) throw new Error("no tool");
   const askTime = async (args: object) => {

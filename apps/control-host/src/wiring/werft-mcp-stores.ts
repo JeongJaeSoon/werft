@@ -10,6 +10,8 @@ import {
   type GitHubConversationReadGate,
   lookAroundChangeReader,
   lookAroundTargetReader,
+  waitEndTextIn,
+  waitTimeText,
 } from "@werft-ai/platform";
 import type { WerftMcpPartDeps } from "../api/routes/extensions/builtin/werft-mcp.ts";
 import type { createInstallationConfigSource } from "./installation-config.ts";
@@ -47,12 +49,15 @@ export function werftMcpStores(
   sharing: WerftMcpPartDeps["channels"]["sharing"],
 ): WerftMcpPartDeps {
   const { db, logger } = reads;
+  const waitTimeZoneOf = waitAskerTimeZoneOf({ ...reads, slack });
   return {
     authorization: access.authorization,
     channels: { sharing },
     ...wireWerftMcpStores(db),
     waitReader: waitReaderOf(db, github),
-    waitTimeZoneOf: waitAskerTimeZoneOf({ ...reads, slack }),
+    waitEndTextOf: waitEndTextIn(waitTimeZoneOf),
+    waitTimeZoneOf,
+    waitTimeTextOf: waitTimeText,
     // How long a proposal opened now stays open, read as each one opens.
     lookAroundProposals: createPostgresLookAroundProposals(db, {
       openForMs: async () =>

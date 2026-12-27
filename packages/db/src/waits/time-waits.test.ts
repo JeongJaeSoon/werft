@@ -247,7 +247,7 @@ describe("setting a time", () => {
           await db
             .update(turns)
             .set({ status: "running", attemptId: call.attemptId })
-            .where(eq(turns.id, last?.id ?? ""));
+            .where(eq(turns.id, last?.id ?? 0));
         }
         return "Asia/Seoul";
       });

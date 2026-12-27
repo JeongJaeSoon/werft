@@ -7,7 +7,6 @@ import {
   TASK_INTERPRETATION_TEXT_MAX,
   type WaitId,
 } from "@werft-ai/contracts";
-import { FOLLOW_UP_TOOL, followUpDueAt } from "@werft-ai/contracts/follow-ups";
 import { z } from "zod";
 import { ForgeCredentialError } from "../../../action/ports/forge.ts";
 import { dataBlock } from "../../../data-block.ts";
@@ -16,7 +15,6 @@ import {
   GitHubGateError,
   GitHubUnavailableError,
 } from "../../../github/ports/github-gate.ts";
-import { zonedTimeText } from "../../../routines/index.ts";
 import type { WaitGitHubReader, WaitSubject } from "../../../waits/index.ts";
 import type {
   WaitArmRefusal,
@@ -25,6 +23,7 @@ import type {
   WaitAskerTimeZone,
   WaitEndText,
   WaitTimeOutcome,
+  WaitTimeText,
 } from "../../../waits/ports/wait-arm-store.ts";
 import {
   type WerftMcpPart,
@@ -167,7 +166,6 @@ const timeInput = z
     after_minutes: z
       .number()
       .positive()
-      .refine((minutes) => followUpDueAt(0, minutes) !== null)
       .optional()
       .describe(
         "How long from now, for a time counted from now: 180 for three hours.",
@@ -254,23 +252,14 @@ const refused = (text: string): WerftMcpToolResult => ({
   ...said(text),
 });
 
-const DAY_OF_WEEK = new Intl.DateTimeFormat("en-US", {
-  weekday: "long",
-  timeZone: "UTC",
-});
-
-/** `Monday 2027-01-04 09:00 (Asia/Seoul)`, so the day can be checked. */
-const dayAndTime = (at: Date, timeZone: string | null): string => {
-  const text = zonedTimeText(at, timeZone);
-  return `${DAY_OF_WEEK.format(new Date(text.slice(0, 10)))} ${text}`;
-};
-
 function timeTool(deps: {
   store: Pick<WaitArmStore, "armTime" | "takeBackTime">;
   timeZoneOf: WaitAskerTimeZone;
+  timeTextOf: WaitTimeText;
 }) {
   return werftTool({
-    name: FOLLOW_UP_TOOL,
+    // The name the same tool has in a conversation's turn.
+    name: "set_follow_up",
     description: TIME_DESCRIPTION,
     input: timeInput,
     async call(args, call) {
@@ -306,7 +295,7 @@ function timeTool(deps: {
       const { dueAt, timeZone, replaced } = outcome;
       return said(
         [
-          `Set for ${dayAndTime(dueAt, timeZone)}.`,
+          `Set for ${deps.timeTextOf(dueAt, timeZone)}.`,
           ...(timeZone === null
             ? [
                 "The person's time zone is not known, so that is in UTC: say so.",
@@ -315,7 +304,7 @@ function timeTool(deps: {
           ...(replaced === null
             ? []
             : [
-                `It took the place of the one set for ${dayAndTime(replaced, timeZone)}, which will not come: tell the person.`,
+                `It took the place of the one set for ${deps.timeTextOf(replaced, timeZone)}, which will not come: tell the person.`,
               ]),
           "Tell them the time and finish this turn: a new one starts here then.",
         ].join(" "),
@@ -333,6 +322,7 @@ export function waitPart(deps: {
   reader: Pick<WaitGitHubReader, "readToArm">;
   endTextOf: WaitEndText;
   timeZoneOf: WaitAskerTimeZone;
+  timeTextOf: WaitTimeText;
 }): WerftMcpPart {
   type Found = Pick<WaitArmRequest, "target" | "reading"> | WerftMcpToolResult;
 

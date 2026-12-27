@@ -40,8 +40,8 @@ import {
   givenUpContext,
   personWaitsOnTurn,
   requesterRootOf,
+  resultTextOf,
 } from "../sessions/index.ts";
-import { resultTextOf } from "../sessions/session-titles.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { agentWaits } from "./schema.ts";
 import {

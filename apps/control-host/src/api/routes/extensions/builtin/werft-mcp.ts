@@ -23,11 +23,12 @@ import {
   WAITS,
   type WaitArmStore,
   type WaitAskerTimeZone,
+  type WaitEndText,
   type WaitGitHubReader,
+  type WaitTimeText,
   type WerftMcpPart,
   type WerftMcpPartContext,
   type WerftStatusStore,
-  waitEndTextIn,
   waitPart,
 } from "@werft-ai/platform";
 import { installedWerftDocs } from "../../../werft-docs.ts";
@@ -47,7 +48,9 @@ export type WerftMcpPartDeps = {
   lookAroundChanges: LookAroundChangeReader;
   waitArms: WaitArmStore;
   waitReader: Pick<WaitGitHubReader, "readToArm">;
+  waitEndTextOf: WaitEndText;
   waitTimeZoneOf: WaitAskerTimeZone;
+  waitTimeTextOf: WaitTimeText;
   waits?: typeof WAITS;
   accountNeeds: AccountNeedStore;
   threadPosts: ThreadPostStore;
@@ -102,8 +105,9 @@ export function werftMcpParts(
           waitPart({
             store: deps.waitArms,
             reader: deps.waitReader,
-            endTextOf: waitEndTextIn(deps.waitTimeZoneOf),
+            endTextOf: deps.waitEndTextOf,
             timeZoneOf: deps.waitTimeZoneOf,
+            timeTextOf: deps.waitTimeTextOf,
           }),
         ]),
 

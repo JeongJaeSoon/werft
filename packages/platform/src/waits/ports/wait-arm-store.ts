@@ -62,6 +62,12 @@ export type WaitEndText = (
   expiresAt: Date,
 ) => Promise<string>;
 
+/**
+ * `Monday 2027-01-04 09:00 (Asia/Seoul)`, so the day can be checked; in UTC
+ * for no time zone.
+ */
+export type WaitTimeText = (at: Date, timeZone: string | null) => string;
+
 export type WaitArmOutcome =
   | { outcome: "armed"; expiresAt: Date; asker: WaitAskerOfAgent }
   | { outcome: "refused"; reason: WaitArmRefusal };
