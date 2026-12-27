@@ -38,9 +38,9 @@ const detail = {
   agent: {
     id: AGENT_ID,
     name: "결제 담당",
-    release_version_no: 1,
-    release_label: null,
-    release_is_active: true,
+    settings_version_no: 1,
+    settings_label: null,
+    settings_is_active: true,
   },
   durability: {
     last_transcript_persisted_at: AT,
@@ -218,7 +218,7 @@ describe("세션을 새로 시작한 자리", () => {
       [look("past"), "볼 때가 지나 다시 걸 수 없습니다"],
       [
         wait({ block: "pull_request_closed" }),
-        "이미 머지되거나 닫힌 PR이라 다시 걸 수 없습니다",
+        "이미 병합되거나 닫힌 PR이라 다시 걸 수 없습니다",
       ],
       [wait({ block: "taken" }), "같은 것을 이미 기다리고 있습니다"],
       [

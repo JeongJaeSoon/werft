@@ -1062,7 +1062,6 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     const item = raw.items.find((row) => row.session_id === sessionId);
     expect(Object.keys(item ?? {}).sort()).toEqual([
       "admission_state",
-      "agent_release_id",
       "agent_settings_id",
       "created_at",
       "created_by_api_key_id",

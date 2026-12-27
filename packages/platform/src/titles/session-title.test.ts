@@ -24,6 +24,15 @@ describe("deriveSessionTitle", () => {
     expect(deriveSessionTitle("")).toBeNull();
   });
 
+  test.each([
+    ["<@U012AB3CD> ask <#C012AB3CD> about it", "ask about it"],
+    ["ask <@U012AB3CD|mina> in <#C012AB3CD|ops>", "ask @mina in #ops"],
+    ["<@U012AB3CD> <#C012AB3CD|>", null],
+    ["render <Button> and a < b", "render <Button> and a < b"],
+  ])("Slack's ids are never in a title: %p", (text, title) => {
+    expect(deriveSessionTitle(text)).toBe(title);
+  });
+
   test("keeps exactly the limit uncut", () => {
     const text = "a".repeat(SESSION_TITLE_MAX_GRAPHEMES);
     expect(deriveSessionTitle(text)).toBe(text);
