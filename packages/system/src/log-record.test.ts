@@ -35,7 +35,7 @@ const record = (given: Partial<Parameters<typeof logRecord>[0]> = {}) =>
     at: AT,
     level: "warn",
     service: "werft-api",
-    version: "v0.6.22",
+    version: "v0.7.0",
     message: "GitHub call failed",
     withStack: false,
     ...given,
@@ -208,7 +208,7 @@ describe("LOG_FORMAT", () => {
     for (const value of leaves({ ...rest, level: "WARN" })) {
       expect(text).toContain(String(value));
     }
-    expect(text).toContain("version=v0.6.22");
+    expect(text).toContain("version=v0.7.0");
     expect(text.split("\n")).toEqual([
       "2026-12-26T00:12:07.000Z WARN  werft-api github_call_failed",
       "  GitHub call failed",
