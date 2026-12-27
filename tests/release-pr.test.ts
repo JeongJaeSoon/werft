@@ -13,7 +13,6 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -39,10 +38,18 @@ afterAll(() => {
 const { jobs } = Bun.YAML.parse(
   readFileSync(join(scripts, "../workflows/ci.yml"), "utf8"),
 ) as { jobs: Record<string, { steps: { name?: string; run?: string }[] }> };
-const CI_STEP =
-  jobs["baseline-ratchet"]?.steps.find(
-    (step) => step.name === "The release this merge makes",
-  )?.run ?? "exit 64";
+const ciStep = (name: string) =>
+  jobs["baseline-ratchet"]?.steps.find((step) => step.name === name)?.run ??
+  "exit 64";
+
+/** What decides, as files of the scene's own main. */
+const DECIDING = [
+  ".github/scripts/release-auto.sh",
+  ".github/scripts/release-pr.ts",
+  ".github/scripts/changelog-release.ts",
+  "apps/docs/src/lib/upgrade-notes.ts",
+  "scripts/lib/newest-release.ts",
+];
 
 const ACCEPTED = "scripts/lib/worker-protocol-accepted";
 const PAGE = "apps/docs/content/docs/run-server/self-hosting/upgrade-compose";
@@ -137,7 +144,9 @@ function scene() {
         continue;
       }
       mkdirSync(dirname(join(main, path)), { recursive: true });
-      writeFileSync(join(main, path), text);
+      writeFileSync(join(main, path), text, {
+        mode: path.endsWith(".sh") ? 0o755 : 0o644,
+      });
     }
     git(main, "add", "-A");
     git(main, "commit", "-qm", message);
@@ -149,21 +158,43 @@ function scene() {
       : undefined;
   const script = join(scripts, "release-pr.ts");
 
-  /** ci.yml's own step, with this repository's scripts. */
+  /** ci.yml's own two steps, on a checkout of the merge. */
   const step = (merge: string, HEAD_REF: string) => {
-    symlinkSync(join(scripts, ".."), join(merge, ".github"));
-    const { code, out, err } = run(merge, ["bash", "-ec", CI_STEP], {
+    const output = join(dir, "output");
+    rmSync(output, { force: true });
+    const first = run(
+      merge,
+      ["bash", "-ec", ciStep("The main this merge is onto")],
+      { GITHUB_OUTPUT: output },
+    );
+    if (first.code !== 0) return first;
+    return run(merge, ["bash", "-ec", ciStep("The release this merge makes")], {
       EVENT: "push",
+      MERGE: /^merge=(.+)$/m.exec(readFileSync(output, "utf8"))?.[1] ?? "",
       HEAD_REF,
       PR_NUMBER: "7",
     });
-    return { code, out, err };
+  };
+  /** The tag a release run makes on main's head. */
+  const tag = (version: string) => {
+    git(
+      main,
+      ...["tag", "-a", version, "-m"],
+      `${version}\n\nCreated by the Images run 1 after the release approval`,
+    );
+    git(main, "push", "-q", "origin", version);
   };
 
   git(dir, "init", "-q", "--bare", "-b", "main", origin);
   git(dir, "init", "-q", "-b", "main", main);
   git(main, "remote", "add", "origin", origin);
   land({
+    ...Object.fromEntries(
+      DECIDING.map((path) => [
+        path,
+        readFileSync(join(scripts, "../..", path), "utf8"),
+      ]),
+    ),
     "CHANGELOG.md": `# 변경 기록\n\n## v1.2.3\n\n### 그 밖\n\n- 먼저 나간 것\n`,
     "changelog.d/README.md": "쓰는 법\n",
     "src.ts": "1\n",
@@ -175,14 +206,14 @@ function scene() {
       ]),
     ),
   });
-  git(main, "tag", "v1.2.3");
-  git(main, "push", "-q", "origin", "v1.2.3");
+  tag("v1.2.3");
 
   return {
     dir,
     main,
     git,
     land,
+    tag,
     clone,
     pull,
     refresh: () => run(clone(), [process.execPath, script, "refresh"]),
@@ -197,7 +228,7 @@ function scene() {
     },
     head: () => git(main, "ls-remote", "origin", "refs/heads/release/next"),
     file: (path: string) => run(clone("release/next"), ["cat", path]).out,
-    /** CI's step on the pull request's merge commit. */
+    /** CI's steps on the pull request's merge commit. */
     check: (hand?: (merge: string) => void) => {
       const merge = clone();
       git(
@@ -211,21 +242,9 @@ function scene() {
       hand?.(merge);
       git(merge, "add", "-A");
       git(merge, "commit", "-qm", "merge");
-      const detect = run(
-        merge,
-        ["bash", join(scripts, "release-auto.sh"), "detect"],
-        {
-          EVENT: "push",
-          BEFORE: git(merge, "rev-parse", "HEAD^1"),
-          AFTER: git(merge, "rev-parse", "HEAD"),
-        },
-      );
-      const check = run(merge, [process.execPath, script, "check"], {
-        PR_BODY: pull()?.body ?? "",
-      });
-      return { detect, check, step: step(merge, "release/next") };
+      return step(merge, "release/next");
     },
-    /** The step on another pull request, which changes these files. */
+    /** The steps on another pull request, which changes these files. */
     other: (files: Record<string, string>) => {
       const merge = clone();
       git(merge, "commit", "-q", "--allow-empty", "-m", "head");
@@ -254,6 +273,11 @@ const choose = (version: string, reason: string) => (body: string) =>
     .replace(/^번호: .*$/m, `번호: ${version}`)
     .replace(/^까닭:.*$/m, `까닭: ${reason}`);
 const tick = (body: string) => body.replaceAll("- [ ]", "- [x]");
+const passes = (version: string) => ({
+  code: 0,
+  out: `release tag: ${version}\nthe release pull request is what main makes`,
+  err: "",
+});
 
 describe("the number", () => {
   test.each([
@@ -350,7 +374,7 @@ describe("the release pull request", () => {
       "## v1.2.4\n\n올릴 때 따로 할 일은 없다.\n\n## v1.2.3\n",
     );
     s.edit(tick);
-    expect(s.check().check).toMatchObject({ code: 0, err: "" });
+    expect(s.check()).toEqual(passes("v1.2.4"));
   });
 
   test("it collects the fragments, the upgrade notes and what the release before accepted", () => {
@@ -380,11 +404,7 @@ describe("the release pull request", () => {
       files.filter((f) => /^changelog\.d\/94S|upgrade\.d/.test(f)),
     ).toEqual([]);
     s.edit(tick);
-    expect(s.check()).toMatchObject({
-      detect: { code: 0, out: "release tag: v1.2.4" },
-      check: { code: 0, err: "" },
-      step: { code: 0, err: "" },
-    });
+    expect(s.check()).toEqual(passes("v1.2.4"));
   });
 
   test("the check on a pull request of its own: none for an ordinary one, the release's for one that would release", () => {
@@ -437,7 +457,7 @@ describe("the release pull request", () => {
       /## v1\.5\.0\n[\s\S]*- 셋\n[\s\S]*- 둘\n/,
     );
     s.edit(tick);
-    expect(s.check().check).toMatchObject({ code: 0, err: "" });
+    expect(s.check()).toEqual(passes("v1.5.0"));
   });
 
   test("a number too low for a later change is not used, and the check stops it", () => {
@@ -450,9 +470,145 @@ describe("the release pull request", () => {
     refreshed();
     expect(s.pull()?.title).toBe("chore(release): v1.3.0");
     expect(s.pull()?.body).toContain("**고른 번호를 쓰지 않았습니다.**");
-    const { check } = s.check();
-    expect(check.code).toBe(1);
-    expect(check.err).toContain("보다 낮습니다");
+    const { code, err } = s.check();
+    expect(code).toBe(1);
+    expect(err).toContain("보다 낮습니다");
+  });
+
+  describe("the branch is one commit of the bot's on a commit of main", () => {
+    type Hand = (at: string, git: typeof s.git) => void;
+    const extra = (at: string) => writeFileSync(join(at, "src.ts"), "9\n");
+    const commit = (at: string, git: typeof s.git, message: string) => {
+      git(at, "add", "-A");
+      git(at, "commit", "-qm", message);
+    };
+    const TITLE = "chore(release): v1.2.4";
+    test.each<[string, Hand]>([
+      [
+        "a commit on top",
+        (at, git) => {
+          extra(at);
+          commit(at, git, TITLE);
+        },
+      ],
+      [
+        "a commit under it",
+        (at, git) => {
+          const own = git(at, "rev-parse", "HEAD");
+          git(at, "reset", "-q", "--hard", "HEAD^");
+          extra(at);
+          commit(at, git, "x");
+          git(at, "cherry-pick", own);
+        },
+      ],
+      [
+        "commits that undo each other under it",
+        (at, git) => {
+          const own = git(at, "rev-parse", "HEAD");
+          git(at, "reset", "-q", "--hard", "HEAD^");
+          extra(at);
+          commit(at, git, "x");
+          git(at, "revert", "--no-edit", "HEAD");
+          git(at, "cherry-pick", own);
+        },
+      ],
+      [
+        "a merge commit of the same files",
+        (at, git) => {
+          const merge = git(
+            at,
+            ...["commit-tree", "HEAD^{tree}", "-p", "HEAD^", "-p", "HEAD^^"],
+            ...["-m", TITLE],
+          );
+          git(at, "reset", "-q", "--hard", merge);
+        },
+      ],
+      [
+        "another commit of the same files",
+        (at, git) => git(at, "commit", "-q", "--amend", "-m", "x"),
+      ],
+    ])("%s is taken off", (_name, hand) => {
+      s.land({ "changelog.d/94S-2.md": fragment("그 밖", "둘") });
+      refreshed();
+      const at = s.clone("release/next");
+      const files = s.git(at, "rev-parse", "HEAD^{tree}");
+      hand(at, s.git);
+      const pushed = s.git(at, "rev-parse", "HEAD");
+      s.git(at, "push", "-q", "--force", "origin", "HEAD:release/next");
+      expect(s.head()).toStartWith(pushed);
+
+      refreshed();
+      const now = s.clone("release/next");
+      const main = s.git(s.main, "rev-parse", "HEAD");
+      expect(s.git(now, "log", "--format=%s|%P|%T", "HEAD", `^${main}`)).toBe(
+        `${TITLE}|${main}|${files}`,
+      );
+    });
+  });
+
+  test("main's files decide, not the pull request's", () => {
+    s.land({ "changelog.d/94S-2.md": fragment("그 밖", "둘") });
+    refreshed();
+    s.edit(tick);
+    const always = {
+      ".github/scripts/release-pr.ts": "process.exit(0);\n",
+      ".github/scripts/release-auto.sh":
+        "#!/usr/bin/env bash\necho 'release tag: none'\n",
+      "bunfig.toml": 'preload = ["./always.ts"]\n',
+      "always.ts": "process.exit(0);\n",
+    };
+    const release = s.check((merge) => {
+      for (const [path, text] of Object.entries(always)) {
+        writeFileSync(join(merge, path), text);
+      }
+    });
+    expect(release.code).toBe(1);
+    expect(release.out).toBe("release tag: v1.2.4");
+    for (const path of Object.keys(always)) {
+      expect(release.err).toContain(path);
+    }
+    // Nor on another pull request, which would release by hand.
+    rmSync(join(s.main, "changelog.d/94S-2.md"));
+    s.land({});
+    const other = s.other({
+      ...always,
+      "CHANGELOG.md": readFileSync(
+        join(s.main, "CHANGELOG.md"),
+        "utf8",
+      ).replace("## v1.2.3", "## v1.2.4\n\n### 그 밖\n\n- x\n\n## v1.2.3"),
+    });
+    expect(other.code).toBe(1);
+    expect(other.out).toBe("release tag: v1.2.4");
+  });
+
+  test.each([
+    ["of a version CHANGELOG.md does not list", "v9.9.9"],
+    ["of a listed version, not made by a release run", "v1.2.4"],
+  ])("a tag %s changes no number and stops", (_name, version) => {
+    s.land({ "changelog.d/94S-2.md": fragment("그 밖", "둘") });
+    refreshed();
+    s.edit(tick);
+    if (version === "v1.2.4") s.merge();
+    s.git(s.main, "tag", version);
+    s.git(s.main, "push", "-q", "origin", version);
+    s.land({ "changelog.d/94S-3.md": fragment("그 밖", "셋") });
+    const [title, head] = [s.pull()?.title, s.head()];
+    const { code, err } = s.refresh();
+    expect(code).toBe(1);
+    expect(err).toContain(version);
+    expect([s.pull()?.title, s.head()]).toEqual([title, head]);
+  });
+
+  test("a tag no release made stops the release's check too", () => {
+    s.land({ "changelog.d/94S-2.md": fragment("그 밖", "둘") });
+    refreshed();
+    s.edit(tick);
+    expect(s.check()).toEqual(passes("v1.2.4"));
+    s.git(s.main, "tag", "v9.9.9");
+    s.git(s.main, "push", "-q", "origin", "v9.9.9");
+    const { code, err } = s.check();
+    expect(code).toBe(1);
+    expect(err).toContain("v9.9.9");
   });
 
   test("the same content is not pushed again, so its checks stay", () => {
@@ -480,18 +636,18 @@ describe("the release pull request", () => {
   test("the check wants every tick", () => {
     s.land({ "changelog.d/94S-2.md": fragment("그 밖", "둘") });
     refreshed();
-    const { check, step } = s.check();
-    expect(check.err).toContain("사람의 확인이 남았습니다");
-    expect(step).toMatchObject({ code: 1, err: check.err });
+    const none = s.check();
+    expect(none.code).toBe(1);
+    expect(none.err).toContain("사람의 확인이 남았습니다");
     s.edit((body) => tick(body).replace("- [x] 데모", "- [ ] 데모"));
-    expect(s.check().check).toEqual({
+    expect(s.check()).toEqual({
       code: 1,
-      out: "",
+      out: "release tag: v1.2.4",
       err: "::error::사람의 확인이 남았습니다: 데모에서 확인했다",
     });
     // Taking a line away is no confirmation.
     s.edit((body) => body.replace(/^- \[ \] 데모.*\n/m, ""));
-    expect(s.check().check.err).toContain("데모에서 확인했다");
+    expect(s.check().err).toContain("데모에서 확인했다");
   });
 
   test("a pull request that is not what main makes fails", () => {
@@ -504,11 +660,13 @@ describe("the release pull request", () => {
         readFileSync(join(merge, "CHANGELOG.md"), "utf8").replace("둘", "셋"),
       ),
     );
-    expect(edited.check.err).toContain("(CHANGELOG.md)");
+    expect(edited.code).toBe(1);
+    expect(edited.err).toContain("(CHANGELOG.md)");
     const more = s.check((merge) =>
       writeFileSync(join(merge, "src.ts"), "9\n"),
     );
-    expect(more.check.err).toContain("(src.ts)");
+    expect(more.code).toBe(1);
+    expect(more.err).toContain("(src.ts)");
   });
 
   test("a fragment merged after the last refresh stops the merge, then goes in", () => {
@@ -517,15 +675,10 @@ describe("the release pull request", () => {
     s.edit(tick);
     s.land({ "changelog.d/94S-3.md": fragment("그 밖", "셋") });
     const late = s.check();
-    expect(late.detect.code).toBe(1);
-    expect(late.detect.err).toContain("changelog.d/94S-3.md");
-    expect(late.check.err).toContain("changelog.d/94S-3.md");
-    expect(late.step.code).toBe(1);
+    expect(late.code).toBe(1);
+    expect(late.err).toContain("changelog.d/94S-3.md");
     refreshed();
-    expect(s.check()).toMatchObject({
-      detect: { code: 0 },
-      check: { code: 0 },
-    });
+    expect(s.check()).toEqual(passes("v1.2.4"));
   });
 
   test("a setting that keeps Actions from opening it says what to do, and goes on by hand", () => {
@@ -562,32 +715,31 @@ describe("the release pull request", () => {
     refreshed();
     expect(s.pull()?.title).toBe("chore(release): v1.2.4");
     s.edit(tick);
-    expect(s.check()).toMatchObject({
-      detect: { code: 0, out: "release tag: v1.2.4" },
-      check: { code: 0 },
-    });
+    expect(s.check()).toEqual(passes("v1.2.4"));
     s.land({ "changelog.d/94S-4.md": fragment("맞지 않는 변경", "넷") });
     refreshed();
     expect(s.pull()?.title).toBe("chore(release): v1.3.0");
     const changelog = s.file("CHANGELOG.md");
     expect(changelog).not.toContain("## v1.2.4");
     expect(changelog).toMatch(/- 넷\n[\s\S]*- 셋\n- 둘\n[\s\S]*## v1\.2\.3/);
-    expect(s.check()).toMatchObject({
-      detect: { code: 0, out: "release tag: v1.3.0" },
-      check: { code: 0 },
-    });
+    expect(s.check()).toEqual(passes("v1.3.0"));
   });
 
-  test("once tagged, the next one starts from that release", () => {
+  // Published or given up: its tag stays, so the number is used.
+  test("once tagged, the next one starts from that release and keeps its section", () => {
     s.land({ "changelog.d/94S-2.md": fragment("그 밖", "둘") });
     refreshed();
     s.merge();
-    s.git(s.main, "tag", "v1.2.4");
-    s.git(s.main, "push", "-q", "origin", "v1.2.4");
+    s.tag("v1.2.4");
     expect(refreshed()).toContain("nothing to release");
     s.land({ "changelog.d/94S-3.md": fragment("그 밖", "셋") });
     refreshed();
     expect(s.pull()?.title).toBe("chore(release): v1.2.5");
+    expect(s.file("CHANGELOG.md")).toContain(
+      "## v1.2.5\n\n### 그 밖\n\n- 셋\n\n## v1.2.4\n\n### 그 밖\n\n- 둘\n",
+    );
+    s.edit(tick);
+    expect(s.check()).toEqual(passes("v1.2.5"));
   });
 
   test("a wrong fragment changes nothing", () => {

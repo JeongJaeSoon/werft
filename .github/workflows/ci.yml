@@ -312,37 +312,50 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The merge's first parent, which baseline-ratchet.ts compares with.
+          # The merge's first parent, which both checks here compare with.
           fetch-depth: 2
-      - uses: ./.github/actions/bun-setup
-      - env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          GH_REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
-        run: bun .github/scripts/baseline-ratchet.ts
       # What the push of this merge will make images.yml's release-detect do:
       # a merge it would refuse fails here. One it reads as a release has to be
       # the release pull request as release-pr.yml makes it, its number and
-      # ticks read live too.
+      # ticks read live too. main's own files decide, so this stands before
+      # any step that runs the pull request's.
+      - name: The main this merge is onto
+        id: main
+        run: |
+          echo "merge=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
+          git checkout --quiet --detach HEAD^1
+      - uses: ./.github/actions/bun-setup
       - name: The release this merge makes
-        if: '!cancelled()'
         env:
           EVENT: push
+          MERGE: ${{ steps.main.outputs.merge }}
           HEAD_REF: ${{ github.head_ref }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          BEFORE=$(git rev-parse HEAD^1) AFTER=$(git rev-parse HEAD)
+          BEFORE=$(git rev-parse HEAD) AFTER=$MERGE
           export BEFORE AFTER
           found=$(.github/scripts/release-auto.sh detect)
           echo "$found"
           if [ "$found" != "release tag: none" ] || [ "$HEAD_REF" = release/next ]; then
             PR_BODY=$(gh api "repos/${GH_REPO}/pulls/${PR_NUMBER}" --jq .body)
             export PR_BODY
-            bun .github/scripts/release-pr.ts check
+            bun .github/scripts/release-pr.ts check "$MERGE"
           fi
+      - if: '!cancelled()'
+        env:
+          MERGE: ${{ steps.main.outputs.merge }}
+        run: git checkout --quiet --force --detach "$MERGE"
+      - if: '!cancelled()'
+        uses: ./.github/actions/bun-setup
+      - if: '!cancelled()'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: bun .github/scripts/baseline-ratchet.ts
 
   # Two pull requests that each add a migration do not conflict in git, so
   # this tests a pull request merged into the main of when the job starts, not

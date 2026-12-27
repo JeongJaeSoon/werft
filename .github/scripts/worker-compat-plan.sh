@@ -79,5 +79,11 @@ releases="$(gh release list --exclude-drafts --exclude-pre-releases --limit 50 \
   --json tagName,publishedAt --jq 'sort_by(.publishedAt) | reverse | .[].tagName')"
 newest="$(grep -vxF "${release_tag:-//none//}" <<<"$releases" | sed -n "1,${SUPPORT_WINDOW}p" || true)"
 [ -n "$newest" ] || skip "no published release${release_tag:+ other than ${release_tag}}."
+# Only what a release run made is the release before.
+if ! grep -qxF "## ${newest}" CHANGELOG.md \
+  || ! git for-each-ref --format='%(contents)' "refs/tags/${newest}" | grep -q '^Created by the Images run '; then
+  echo "::error::the newest published release, ${newest}, is not a version of CHANGELOG.md that a release run tagged"
+  exit 1
+fi
 set_json="$(from_release "$newest")"
 emit "[${set_json}]"

@@ -947,7 +947,9 @@ jobs:
   #   release-detect   reads the version; without one, no other release job
   #                    runs; a fragment left in changelog.d/ or an upgrade
   #                    note fails it
-  #   release-gate     main's whole chain and ci.yml are green on this commit
+  #   release-gate     a person's account started the run, by merging or by
+  #                    hand, and main's whole chain and ci.yml are green on
+  #                    this commit
   #   sources-release  every Debian source is verified (main only warns)
   #   release-stage    the records of the images to publish: the digests main
   #                    already built, smoked and scanned
@@ -1009,6 +1011,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # First, so a refusal does not come after hours; release-tag asks again
+      # for its own attempt.
+      - name: A person started this release
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/release-auto.sh person
       - name: ci.yml is green on this commit
         env:
           GH_REPO: ${{ github.repository }}
@@ -1211,11 +1220,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
+      actions: read
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: A person started this release
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/release-auto.sh person
       - name: Annotated tag at the approved commit
         env:
           TAG: ${{ needs.release-detect.outputs.tag }}

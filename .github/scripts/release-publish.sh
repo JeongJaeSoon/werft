@@ -8,8 +8,10 @@
 # nobody sees a release without its manifest or with half its bundle. A rerun of the same tag
 # converges: a file already there with the same content passes, one with other
 # content fails and nothing is overwritten, and a half-done earlier run (draft,
-# missing or unfinished asset) is completed. A *.json file is compared as JSON,
-# any other byte for byte. A lookup that fails is never taken for "absent".
+# missing or unfinished asset) is completed. Once published, the files and the
+# tag are locked (GitHub's immutable releases), so a rerun only reads them. A
+# *.json file is compared as JSON, any other byte for byte. A lookup that fails
+# is never taken for "absent".
 #
 # Publishing never takes the "Latest" mark: GitHub would give it to whichever
 # release was published last, a hotfix of an older line included. The mark is
@@ -98,6 +100,14 @@ read -r id draft <<<"$entry"
 
 for file in "$manifest" "$@"; do
   asset="$(basename "$file")"
+  if [ "$draft" != true ]; then
+    if ! matches "$id" "$file"; then
+      echo "::error::${tag} is published with a different ${asset}, or with none that can be read. A published release is not changed: if a rerun says the same, release the next version" >&2
+      exit 1
+    fi
+    echo "${tag} is published with this ${asset}: a rerun"
+    continue
+  fi
   line="$(find_asset "$id" "$asset")"
   if [ -n "$line" ]; then
     read -r asset_id state <<<"$line"

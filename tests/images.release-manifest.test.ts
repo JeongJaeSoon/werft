@@ -345,9 +345,12 @@ const path = args.find((a) => a.startsWith("repos/")) ?? "";
 const expr = args[args.indexOf("--jq") + 1];
 const release = (id) => state.releases.find((r) => String(r.id) === id);
 const find = (re) => path.match(re);
+// An immutable release takes no new file and gives none up.
+const locked = () => { state.refused = true; save(); console.error("HTTP 422: Cannot modify an immutable release"); process.exit(1); };
 if (args[0] === "api") {
   let m;
   if (args.includes("-X") && args[args.indexOf("-X") + 1] === "DELETE" && (m = find(/assets\\/(\\d+)/))) {
+    if (state.releases.some((r) => !r.draft && r.assets.some((a) => String(a.id) === m[1]))) locked();
     for (const r of state.releases) r.assets = r.assets.filter((a) => String(a.id) !== m[1]);
     save();
   } else if (args.includes("-X") && (m = find(/releases\\/(\\d+)$/))) {
@@ -358,7 +361,10 @@ if (args[0] === "api") {
     // and the mark is refused on a draft or a prerelease.
     if (fields.make_latest === "true" && (r.draft || r.prerelease)) { console.error("HTTP 422"); process.exit(1); }
     if ((fields.make_latest ?? (fields.draft === "false" ? "true" : "false")) === "true" && !r.prerelease) state.latest = r.tag_name;
+    const lost = state.answerLost;
+    delete state.answerLost;
     save();
+    if (lost) { console.error("HTTP 502"); process.exit(1); }
   } else if ((m = find(/releases\\/assets\\/(\\d+)/))) {
     const a = state.releases.flatMap((r) => r.assets).find((a) => String(a.id) === m[1]);
     process.stdout.write(a.content);
@@ -381,6 +387,7 @@ if (args[0] === "api") {
   save();
 } else if (args[0] === "release" && args[1] === "upload") {
   const r = state.releases.find((r) => r.tag_name === args[2]);
+  if (!r.draft) locked();
   const asset = { id: 500 + r.assets.length, name: args[3].split("/").pop(), state: "uploaded", content: readFileSync(args[3], "utf8") };
   if (state.uploadFails && (state.uploadFails === true || state.uploadFails === asset.name)) { asset.state = "starter"; r.assets.push(asset); save(); process.exit(1); }
   r.assets.push(asset);
@@ -401,6 +408,10 @@ type Fake = {
   listFails?: boolean;
   uploadFails?: boolean | string;
   createArgs?: string[];
+  /** The next edit of a release is made and its answer never arrives. */
+  answerLost?: boolean;
+  /** Something tried to change the files of a published release. */
+  refused?: boolean;
   /** What GitHub, or a filter before it, takes out of a text it saves. */
   changesBody?: string;
 };
@@ -645,6 +656,83 @@ describe("release-publish.sh", () => {
       expect(exitCode).toBe(1);
       expect(state.releases[0]?.draft).toBe(true);
     });
+
+    test.each([MANIFEST_ASSET, "bundle.tar.gz", "bundle.tar.gz.sha256"])(
+      "a run cut off after the tag, at the upload of %s, is finished by a rerun",
+      (cut) => {
+        const first = publish(
+          { releases: [], uploadFails: cut },
+          manifest,
+          tag,
+          bundle,
+        );
+        expect(first.exitCode).toBe(1);
+        expect(first.state.releases[0]?.draft).toBe(true);
+        const again = publish(
+          { ...first.state, uploadFails: false },
+          manifest,
+          tag,
+          bundle,
+        );
+        expect(again.exitCode).toBe(0);
+        expect(again.state.releases).toHaveLength(1);
+        expect(again.state.releases[0]?.draft).toBe(false);
+        expect(again.state.releases[0]?.assets.map((a) => a.state)).toEqual([
+          "uploaded",
+          "uploaded",
+          "uploaded",
+        ]);
+      },
+      30_000,
+    );
+
+    test("a run cut off right after the release is published is finished by a rerun that changes nothing", () => {
+      const first = publish(
+        { releases: [], answerLost: true },
+        manifest,
+        tag,
+        bundle,
+      );
+      expect(first.exitCode).toBe(1);
+      expect(first.state.releases[0]?.draft).toBe(false);
+      expect(names(first.state)).toHaveLength(3);
+      const again = publish(first.state, manifest, tag, bundle);
+      expect(again.exitCode).toBe(0);
+      expect(again.state).toEqual(first.state);
+    });
+
+    test.each(["missing", "unfinished"])(
+      "a published release with a file %s is not touched",
+      (what) => {
+        const initial = {
+          releases: [
+            release(false, [
+              asset(manifest),
+              ...(what === "missing"
+                ? []
+                : [
+                    {
+                      id: 8,
+                      name: "bundle.tar.gz",
+                      state: "starter",
+                      content: "",
+                    },
+                  ]),
+            ]),
+          ],
+        };
+        const { exitCode, stderr, state } = publish(
+          initial,
+          manifest,
+          tag,
+          bundle,
+        );
+        expect(exitCode).toBe(1);
+        expect(stderr).toContain("release the next version");
+        // Not even tried: `refused` would be set.
+        expect(state).toEqual(initial);
+      },
+    );
 
     test("a rerun with the same bytes passes and other bytes fail unchanged", () => {
       const first = publish({ releases: [] }, manifest, tag, bundle);

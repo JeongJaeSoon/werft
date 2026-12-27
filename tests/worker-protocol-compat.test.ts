@@ -87,14 +87,25 @@ describe("worker protocol against the baseline release", () => {
       const origin = join(dir, "origin");
       mkdirSync(origin);
       git(origin, "init", "-q", "-b", "main");
-      writeFileSync(
-        join(origin, "CHANGELOG.md"),
-        "## v0.3.0\n\n## v0.2.0\n\n## v0.1.0\n",
-      );
-      git(origin, "add", ".");
-      git(origin, "commit", "-q", "-m", "one");
-      git(origin, "tag", "v0.1.0");
-      git(origin, "tag", "v0.2.0");
+      const list = (...versions: string[]) => {
+        writeFileSync(
+          join(origin, "CHANGELOG.md"),
+          versions.map((version) => `## ${version}\n`).join("\n"),
+        );
+        git(origin, "add", ".");
+        git(origin, "commit", "-q", "-m", "x");
+      };
+      const release = (version: string) =>
+        git(
+          origin,
+          ...["tag", "-a", version, "-m"],
+          `${version}\n\nCreated by the Images run 1 after the release approval`,
+        );
+      list("v0.1.0");
+      release("v0.1.0");
+      list("v0.2.0", "v0.1.0");
+      release("v0.2.0");
+      list("v0.3.0", "v0.2.0", "v0.1.0");
       // Pushed by hand: no version of the changelog.
       git(origin, "tag", "v9.9.9");
       git(origin, "commit", "-q", "--allow-empty", "-m", "two");
@@ -109,6 +120,21 @@ describe("worker protocol against the baseline release", () => {
         // A full clone keeps its history.
         expect(git(clone, "rev-parse", "--is-shallow-repository")).toBe(before);
       }
+      // A listed version's tag no release run made stops it: a plain one, and
+      // one on a commit that does not list the version first.
+      const again = (name: string) => {
+        const clone = join(dir, name);
+        git(dir, "clone", "-q", "--no-tags", `file://${origin}`, clone);
+        return () => newestRelease(clone);
+      };
+      git(origin, "tag", "v0.3.0");
+      expect(again("plain")).toThrow("v0.3.0 was not made by a release run");
+      git(origin, "tag", "-d", "v0.3.0");
+      list("v0.4.0", "v0.3.0", "v0.2.0", "v0.1.0");
+      release("v0.3.0");
+      expect(again("elsewhere")).toThrow(
+        "v0.3.0 was not made by a release run",
+      );
       // A remote that cannot be read is no answer about a tag.
       const cut = join(dir, "clone0");
       git(cut, "remote", "set-url", "origin", join(dir, "gone"));

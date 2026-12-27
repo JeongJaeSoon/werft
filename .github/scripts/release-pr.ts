@@ -10,10 +10,10 @@
  *       (previous.txt) and for main (main.txt).
  *   bun .github/scripts/release-pr.ts prepare
  *       only changes this checkout's files, to look at
- *   bun .github/scripts/release-pr.ts check
- *       for the pull request's CI, on the merge commit: it holds exactly what
- *       `prepare` makes of its first parent, and PR_BODY's number and ticks
- *       allow the release
+ *   bun .github/scripts/release-pr.ts check <merge commit>
+ *       for the pull request's CI, on the merge's first parent and with its
+ *       scripts: the merge holds exactly what `prepare` makes here, and
+ *       PR_BODY's number and ticks allow the release
  *   bun .github/scripts/release-pr.ts previous
  *       prints the newest release
  *   bun .github/scripts/release-pr.ts notes vX.Y.Z
@@ -23,14 +23,13 @@
  */
 import {
   existsSync,
-  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import {
   NOTES_DIR,
   pagesWithNotes,
@@ -151,19 +150,37 @@ export function decide(
   return { version: choice.version };
 }
 
-/** The accepted worker protocol differences of `main` the release has itself. */
-function releasedDifferences(
-  repo: string,
-  main: string,
-  previous: string,
-): string[] {
+/**
+ * The newest release. A `v*` tag of no version in CHANGELOG.md was made by
+ * something else than a release, and stops whatever asks.
+ */
+function previousRelease(root: string): string {
+  const listed = readFileSync(join(root, "CHANGELOG.md"), "utf8").split("\n");
+  const stray = must(
+    "git",
+    ["ls-remote", "--refs", "origin", "refs/tags/v*"],
+    root,
+  )
+    .split("\n")
+    .flatMap((line) => line.split("\trefs/tags/")[1] ?? [])
+    .filter((tag) => !listed.includes(`## ${tag}`));
+  if (stray.length > 0) {
+    throw new Error(
+      `CHANGELOG.md에 없는 판의 태그가 있습니다: ${stray.join(", ")}. \`v*\` 태그는 옮기거나 지울 수 없으므로 저장소의 오너에게 알립니다.`,
+    );
+  }
+  return newestRelease(root);
+}
+
+/** The accepted worker protocol differences the release `previous` has itself. */
+function releasedDifferences(root: string, previous: string): string[] {
   // "<mode> blob <id>\t<path>"; an unchanged file keeps its id.
   const list = (commit: string) =>
-    must("git", ["ls-tree", "-r", commit, `${ACCEPTED_DIR}/`], repo)
+    must("git", ["ls-tree", "-r", commit, `${ACCEPTED_DIR}/`], root)
       .split("\n")
       .filter(Boolean);
   const then = list(previous);
-  return list(main)
+  return list("HEAD")
     .filter((line) => then.includes(line))
     .map((line) => line.split("\t")[1] ?? "");
 }
@@ -178,16 +195,10 @@ export type Plan = {
 };
 
 /**
- * Changes the files of `root` into the release's. Every input is read before
- * anything is written. `root` holds the files of `repo`'s commit `main`.
+ * Changes the files of `root`, a checkout of main, into the release's. Every
+ * input is read before anything is written.
  */
-export function prepare(
-  root: string,
-  previous: string,
-  body: string,
-  repo = root,
-  main = "HEAD",
-): Plan {
+export function prepare(root: string, previous: string, body: string): Plan {
   const path = join(root, "CHANGELOG.md");
   const changelog = readFileSync(path, "utf8");
   const listed = [...changelog.matchAll(/^## (v\S+)$/gm)].map(([, v]) => v);
@@ -219,7 +230,7 @@ export function prepare(
   const decided = decide(computed, readChoice(body));
   const notes = readNotes(root);
   const pages = pagesWithNotes(root, notes, previous);
-  const released = releasedDifferences(repo, main, previous);
+  const released = releasedDifferences(root, previous);
 
   writeFileSync(
     path,
@@ -381,54 +392,22 @@ export function releaseNotes(
 
 const git = (...args: string[]) => must("git", args, process.cwd()).trim();
 
-/** The paths `prepare` may change; the pull request changes nothing else. */
-const isGenerated = (path: string) =>
-  path === "CHANGELOG.md" ||
-  [`${FRAGMENT_DIR}/`, `${NOTES_DIR}/`, `${ACCEPTED_DIR}/`].some((dir) =>
-    path.startsWith(dir),
-  ) ||
-  /^apps\/docs\/content\/docs\/run-server\/self-hosting\/upgrade-(compose|kubernetes)(\.en|\.ja)?\.mdx$/.test(
-    path,
-  );
-
-function check(root: string, body: string): string[] {
-  const dir = mkdtempSync(join(tmpdir(), "release-pr-"));
-  try {
-    // main as this merge has it, in the paths a release reads.
-    const before = git("ls-tree", "-r", "--name-only", "HEAD^1")
-      .split("\n")
-      .filter(isGenerated);
-    for (const path of before) {
-      mkdirSync(join(dir, dirname(path)), { recursive: true });
-      writeFileSync(
-        join(dir, path),
-        must("git", ["show", `HEAD^1:${path}`], root),
-      );
-    }
-    const plan = prepare(dir, newestRelease(root), body, root, "HEAD^1");
-    const changed = git("diff", "--name-only", "--no-renames", "HEAD^1", "HEAD")
-      .split("\n")
-      .filter(Boolean);
-    const text = (base: string, path: string) =>
-      existsSync(join(base, path))
-        ? readFileSync(join(base, path), "utf8")
-        : undefined;
-    // `prepare` adds no file, so these are all it can have changed.
-    const wrong = [...new Set([...before, ...changed])].filter(
-      (path) => !before.includes(path) || text(root, path) !== text(dir, path),
-    );
-    releaseNotes(text(root, "CHANGELOG.md") ?? "", plan.version);
-    return [
-      ...bodyProblems(plan, body),
-      ...(wrong.length === 0
-        ? []
-        : [
-            `릴리스 PR이 main에서 만든 것과 다릅니다(${wrong.join(", ")}). release-pr.yml이 다시 맞춘 뒤 검사를 다시 시작합니다.`,
-          ]),
-    ];
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
+function check(root: string, merge: string, body: string): string[] {
+  if (git("rev-parse", `${merge}^1`) !== git("rev-parse", "HEAD")) {
+    throw new Error(`this checkout is not the main ${merge} was merged onto`);
   }
+  const plan = prepare(root, previousRelease(root), body);
+  releaseNotes(readFileSync(join(root, "CHANGELOG.md"), "utf8"), plan.version);
+  git("add", "--all", "--", ".");
+  const wrong = git("diff", "--cached", "--name-only", "--no-renames", merge);
+  return [
+    ...bodyProblems(plan, body),
+    ...(wrong === ""
+      ? []
+      : [
+          `릴리스 PR이 main에서 만든 것과 다릅니다(${wrong.replaceAll("\n", ", ")}). release-pr.yml을 main에서 손으로 돌리면 다시 맞춰집니다. 그 뒤 검사를 다시 시작합니다.`,
+        ]),
+  ];
 }
 
 type PullRequest = { number: number; body: string | null };
@@ -438,7 +417,7 @@ function refresh(root: string, sizesDir: string | undefined): void {
   if (!repo) throw new Error("GH_REPO is not set");
   const api = (...args: string[]) => must("gh", ["api", ...args], root);
   const main = git("rev-parse", "HEAD");
-  const previous = newestRelease(root);
+  const previous = previousRelease(root);
   if (git("rev-parse", `${previous}^{commit}`) === main) {
     console.log(`main is ${previous}; nothing to release`);
     return;
@@ -484,14 +463,18 @@ function refresh(root: string, sizesDir: string | undefined): void {
     ],
     ...["commit", "--quiet", "-m", title],
   );
-  // A push drops the checks of the head before it, so only for new content.
+  // A push drops the checks of the head before it, so only for new content, or
+  // for a branch that is not one commit on a commit of main.
   const files = git("diff", "--name-only", "--no-renames", "HEAD^", "HEAD");
   const pushed = git("ls-remote", "origin", `refs/heads/${BRANCH}`);
   let same = false;
   if (pushed !== "") {
     git("fetch", "--quiet", "--no-tags", "origin", BRANCH);
+    // Each commit main lacks, with its parents: one line of two ids.
+    const own = git("rev-list", "--parents", "FETCH_HEAD", `^${main}`);
     same =
-      git("log", "-1", "--format=%s", "FETCH_HEAD") === title &&
+      own.split(/\s+/).length === 2 &&
+      git("log", "-1", "--format=%B", "FETCH_HEAD") === title &&
       git(
         "diff",
         "--name-only",
@@ -555,18 +538,18 @@ if (import.meta.main) {
         refresh(root, argument);
         break;
       case "prepare": {
-        const plan = prepare(root, newestRelease(root), body);
+        const plan = prepare(root, previousRelease(root), body);
         console.log(JSON.stringify(plan, null, 2));
         break;
       }
       case "check": {
-        const problems = check(root, body);
+        const problems = check(root, argument ?? "", body);
         if (problems.length > 0) throw new Error(problems.join("\n::error::"));
         console.log("the release pull request is what main makes");
         break;
       }
       case "previous":
-        console.log(newestRelease(root));
+        console.log(previousRelease(root));
         break;
       case "notes":
         console.log(
@@ -578,7 +561,7 @@ if (import.meta.main) {
         break;
       default:
         console.error(
-          "usage: release-pr.ts refresh [<sizes dir>] | prepare | check | previous | notes vX.Y.Z",
+          "usage: release-pr.ts refresh [<sizes dir>] | prepare | check <merge commit> | previous | notes vX.Y.Z",
         );
         process.exit(2);
     }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The release steps of a main Images run (a push, or a manual retry), one subcommand each, in the
-# order the jobs run them: `release-auto.sh detect|ci|main-chain|conformance|k8s-smoke|k8s-upgrade|suites|free|tag`,
+# order the jobs run them: `release-auto.sh detect|ci|main-chain|conformance|k8s-smoke|k8s-upgrade|suites|person|free|tag`,
 # and `image-version` for the publish jobs.
 #
 #   detect  EVENT push: BEFORE and AFTER (the push's two commits): AFTER's top
@@ -32,6 +32,8 @@
 #   suite ONLY  a ci.yml push or manual run of GITHUB_SHA passed the suite
 #           ci.yml's `only=ONLY` runs (release_suites below)
 #   suites  every one of those
+#   person  this run, and its attempt, was started by a person's account, not by
+#           an App or a bot; one that cannot be read is refused
 #   free   TAG has no tag ref and no Release (also run again right before tagging)
 #   tag     creates the annotated tag TAG at GITHUB_SHA and reads it back
 #   image-version  the WERFT_VERSION a run's images are built as, written to
@@ -43,7 +45,7 @@
 #
 # env: GH_REPO, GH_TOKEN, GITHUB_SHA; TAG for free/tag; EVENT, AFTER and (push)
 # BEFORE for detect and image-version, which also reads GITHUB_REF;
-# GITHUB_RUN_ID for tag and (push) main-chain; EVENT for main-chain.
+# GITHUB_RUN_ID for person, tag and (push) main-chain; EVENT for main-chain.
 # CI_WAIT_SECONDS (default 5400) bounds the wait in `ci`, MAIN_CHAIN_WAIT_SECONDS
 # (default 3600) the one in `main-chain`; CI_POLL_SECONDS (default 60) is the
 # poll interval of both. release-gate's timeout-minutes covers the two.
@@ -194,6 +196,17 @@ taken() {
   found="$(gh api --paginate "repos/${repo}/releases?per_page=100" \
     --jq ".[] | select(.tag_name == \"${tag}\") | .id")" || fail "could not list releases"
   [ -z "$found" ] || echo "a Release for ${tag} already exists"
+}
+
+# A merge's run is of who merged, or of who turned on auto-merge.
+person() {
+  local run="${GITHUB_RUN_ID:?}" who
+  who="$(gh api "repos/${repo}/actions/runs/${run}" \
+    --jq '[.actor, .triggering_actor] | map("\(.type):\(.login)") | join(" ")')" \
+    || fail "could not read who started run ${run}, so this run releases nothing"
+  [[ "$who" =~ ^User:[^\ ]+\ User:[^\ ]+$ ]] \
+    || fail "only a person's account starts a release, and this run is of ${who:-nobody}. A person starts it with: gh workflow run images.yml --ref main"
+  echo "started by ${who}"
 }
 
 free() {
@@ -495,10 +508,11 @@ case "${1:-}" in
   k8s-upgrade) k8s_upgrade ;;
   suite) suite "${2:-}" ;;
   suites) suites ;;
+  person) person ;;
   free) free ;;
   tag) tag ;;
   *)
-    echo "usage: release-auto.sh detect|ci|main-chain|conformance|k8s-smoke|k8s-upgrade|suite <only>|suites|free|tag|image-version" >&2
+    echo "usage: release-auto.sh detect|ci|main-chain|conformance|k8s-smoke|k8s-upgrade|suite <only>|suites|person|free|tag|image-version" >&2
     exit 2
     ;;
 esac

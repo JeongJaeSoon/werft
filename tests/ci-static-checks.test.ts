@@ -199,19 +199,28 @@ test("the baseline ratchet gates pull requests in a job of its own, and both job
   ).toEqual(["baseline-ratchet"]);
   const ratchet = workflow.jobs["baseline-ratchet"];
   // No need and no other condition: nothing skips it on a pull request, and
-  // the release check after it runs whatever the ratchet says.
+  // the ratchet runs whatever the release check before it says.
   expect(ratchet?.if).toBe("github.event_name == 'pull_request'");
   expect(ratchet?.needs).toBeUndefined();
-  expect(ratchet?.steps.map((step) => step.if)).toEqual([
-    undefined,
-    undefined,
-    undefined,
-    "!cancelled()",
+  // The release check runs main's files, so nothing of the pull request runs
+  // before it: a local action or script is main's from the second step on.
+  expect(
+    ratchet?.steps.map((step) => [step.name ?? step.uses ?? step.run, step.if]),
+  ).toEqual([
+    [expect.stringContaining("actions/checkout@"), undefined],
+    ["The main this merge is onto", undefined],
+    ["./.github/actions/bun-setup", undefined],
+    ["The release this merge makes", undefined],
+    ['git checkout --quiet --force --detach "$MERGE"', "!cancelled()"],
+    ["./.github/actions/bun-setup", "!cancelled()"],
+    [command, "!cancelled()"],
   ]);
+  expect(ratchet?.steps[1]?.run).toEndWith(
+    "git checkout --quiet --detach HEAD^1\n",
+  );
   // The merge's two parents.
   expect(ratchet?.steps[0]?.with).toEqual({ "fetch-depth": 2 });
-  expect(ratchet?.steps[2]?.run).toBe(command);
-  expect(ratchet?.steps[2]?.env).toEqual({
+  expect(ratchet?.steps[6]?.env).toEqual({
     HEAD_SHA: `\${{ github.event.pull_request.head.sha }}`,
     PR_NUMBER: `\${{ github.event.pull_request.number }}`,
     GH_REPO: `\${{ github.repository }}`,

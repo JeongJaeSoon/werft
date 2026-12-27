@@ -405,7 +405,16 @@ describe("the release jobs of a main run", () => {
     for (const name of ["promote-release", "chart-publish-release"]) {
       expect(ancestors(name).has("release-tag")).toBe(true);
     }
-    expect(jobs["release-tag"]?.permissions).toEqual({ contents: "write" });
+    expect(jobs["release-tag"]?.permissions).toEqual({
+      actions: "read",
+      contents: "write",
+    });
+    // The question comes first, on each attempt that would make the tag.
+    expect(jobs["release-tag"]?.steps.map((step) => step.run)).toEqual([
+      undefined,
+      ".github/scripts/release-auto.sh person",
+      ".github/scripts/release-auto.sh tag",
+    ]);
     expect(jobs["release-publish"]?.permissions).toEqual({ contents: "write" });
     for (const name of ["promote-release", "chart-publish-release"]) {
       expect(jobs[name]?.permissions?.contents).toBe("read");
@@ -460,6 +469,7 @@ describe("the release jobs of a main run", () => {
     );
     expect(jobs["release-gate"]?.steps.map((step) => step.run)).toEqual([
       undefined,
+      ".github/scripts/release-auto.sh person",
       ".github/scripts/release-auto.sh ci",
       ".github/scripts/release-auto.sh main-chain",
       ".github/scripts/release-auto.sh conformance",
@@ -472,9 +482,9 @@ describe("the release jobs of a main run", () => {
       ".github/scripts/release-auto.sh free",
     ]);
     expect(
-      (jobs["release-gate"]?.steps[2] as { if?: string } | undefined)?.if,
+      (jobs["release-gate"]?.steps[3] as { if?: string } | undefined)?.if,
     ).toBeUndefined();
-    expect(jobs["release-gate"]?.steps[2]?.env?.EVENT).toBe(
+    expect(jobs["release-gate"]?.steps[3]?.env?.EVENT).toBe(
       "$" + "{{ github.event_name }}",
     );
     expect(jobs["release-gate"]?.permissions).toEqual({
@@ -2429,6 +2439,105 @@ jq -r "$q" "${directory}/$f"
       // The plan it reads is decided before it.
       const ids = ci.jobs.changes?.steps.map((s) => s.id) ?? [];
       expect(ids.indexOf("conformance")).toBeLessThan(ids.indexOf("reuse"));
+    });
+  });
+
+  // The release worker compatibility is tested against.
+  test("worker-compat-plan.sh takes only a release that a release run tagged", () =>
+    sandbox((directory) => {
+      const repo = join(directory, "repo");
+      const git = (...args: string[]) => {
+        const { exitCode, stderr } = Bun.spawnSync(
+          ["git", "-c", "user.name=t", "-c", "user.email=t@t.invalid", ...args],
+          { cwd: repo },
+        );
+        if (exitCode !== 0) throw new Error(stderr.toString());
+      };
+      mkdirSync(join(repo, ".github/scripts"), { recursive: true });
+      writeFileSync(
+        join(repo, ".github/scripts/rehearsal-release.sh"),
+        `#!/usr/bin/env bash
+image='{"image":"i","digest":"d"}'
+echo "{\\"commit\\":\\"c\\",\\"images\\":{\\"control-host\\":$image,\\"worker\\":$image,\\"egress-proxy\\":$image}}" >"$2/release-manifest.json"
+`,
+        { mode: 0o755 },
+      );
+      writeFileSync(join(repo, "CHANGELOG.md"), "## v1.2.3\n\n## v1.2.2\n");
+      git("init", "-q");
+      git("add", ".");
+      git("commit", "-qm", "x");
+      git(
+        ...["tag", "-a", "v1.2.3", "-m"],
+        "v1.2.3\n\nCreated by the Images run 1 after the release approval",
+      );
+      git(
+        ...["tag", "-a", "v9.9.9", "-m"],
+        "v9.9.9\n\nCreated by the Images run 1 after the release approval",
+      );
+      git("tag", "v1.2.2");
+      const plan = (newest: string) => {
+        fakeGh(directory, [{ match: "release list", out: newest }]);
+        const output = join(directory, "output");
+        writeFileSync(output, "");
+        const run = sh(
+          directory,
+          [script("worker-compat-plan.sh")],
+          { SUPPORT_WINDOW: "1", GITHUB_OUTPUT: output },
+          repo,
+        );
+        return { ...run, output: readFileSync(output, "utf8") };
+      };
+      const released = plan("v1.2.3");
+      expect(released).toMatchObject({ code: 0, err: "" });
+      expect(released.output).toContain('"name":"v1.2.3"');
+      for (const other of ["v9.9.9", "v1.2.2"]) {
+        const refused = plan(other);
+        expect(refused.code).toBe(1);
+        expect(refused.out).toContain(other);
+        expect(refused.output).toBe("");
+      }
+    }));
+
+  describe("person", () => {
+    const personRun = (reply: Partial<Reply>) =>
+      sandbox((directory) => {
+        const calls = fakeGh(directory, [
+          { match: "actions/runs/77", ...reply },
+        ]);
+        return {
+          ...sh(directory, [script("release-auto.sh"), "person"], {
+            GITHUB_RUN_ID: "77",
+          }),
+          calls: calls(),
+        };
+      });
+
+    test("a person's merge, manual run or re-run goes on", () => {
+      const run = personRun({ out: "User:jason User:jason" });
+      expect(run).toMatchObject({ code: 0, err: "" });
+      // Both the run's and this attempt's.
+      expect(run.calls[0]).toContain("[.actor, .triggering_actor]");
+      expect(personRun({ out: "User:jason User:kim" }).code).toBe(0);
+    });
+
+    test.each([
+      "Bot:some-app[bot] Bot:some-app[bot]",
+      // An App's merge that a person re-runs, and a person's an App re-runs.
+      "Bot:some-app[bot] User:jason",
+      "User:jason Bot:some-app[bot]",
+      "null:null null:null",
+      "User:jason",
+      "",
+    ])("%j releases nothing", (out) => {
+      const run = personRun({ out });
+      expect(run.code).toBe(1);
+      expect(run.err).toContain("only a person's account starts a release");
+    });
+
+    test("one that cannot be read releases nothing", () => {
+      const run = personRun({ code: 1, out: "HTTP 502" });
+      expect(run.code).toBe(1);
+      expect(run.err).toContain("could not read who started run 77");
     });
   });
 

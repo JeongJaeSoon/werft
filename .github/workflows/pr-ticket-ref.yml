@@ -38,6 +38,6 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.repo.full_name }}:${{ github.head_ref }}
           GH_REPO: ${{ github.repository }}
         run: |
-          git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD >"$RUNNER_TEMP/changed"
+          git -c core.quotePath=false diff --name-status --no-renames HEAD^1 HEAD >"$RUNNER_TEMP/changed"
           mapfile -t changed <"$RUNNER_TEMP/changed"
           bun .github/scripts/pr-ticket-ref.ts "${changed[@]}"
