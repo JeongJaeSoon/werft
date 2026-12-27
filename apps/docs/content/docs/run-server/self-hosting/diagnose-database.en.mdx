@@ -10,14 +10,14 @@ outcome: "Distinguish connection saturation, slow statements, and lock waits"
 <a id="무엇을-하게-되나" />
 ## What you will do
 
-This page guides database operators through comparing Werft's per-role connection budgets with live connections and distinguishing slow SQL statements from lock waits.
+Compare Werft's per-role connection budgets with the connections actually open, and tell slow SQL statements from lock waits to find the cause.
 
 <a id="준비물" />
 ## Before you begin
 
 - PostgreSQL operator connection access and permission to read database logs
-- Review per-role connection budgets and timeouts in the [database connection contract](/run-server/self-hosting/reference/database)
-- Confirm operational approval beforehand for restarting a managed database or creating extensions (`EXTENSION`)
+- The per-role connection budgets and timeouts from the [database connection contract](/run-server/self-hosting/reference/database)
+- Operational approval for restarting a managed database or creating extensions (`EXTENSION`)
 
 <a id="단계" />
 ## Steps
@@ -27,7 +27,7 @@ This page guides database operators through comparing Werft's per-role connectio
 
 When API pool wait times climb, first compare open connections per role against the budget, then verify the session timeouts applied to platform connections.
 
-1. Connect to the database and count open connections by role. On Compose, identify the DB container via status and project label and connect with `docker exec -it <this-installation-postgres-container-id> psql -U <configured-user> -d <configured-database>`; on Helm, use your database client.
+1. Connect to the database and count open connections by role. On Compose, connect to the DB container identified by status and project label with `docker exec -it <this-installation-postgres-container-id> psql -U <configured-user> -d <configured-database>`. On Helm, use your database client.
 
 ```sql
 SELECT application_name, state, count(*)
@@ -36,7 +36,7 @@ SELECT application_name, state, count(*)
  GROUP BY 1, 2 ORDER BY 1, 2;
 ```
 
-2. Read the active session settings (`statement_timeout`, `idle_in_transaction_session_timeout`) directly through the API container's pool. Because session settings apply per connection, running `SHOW` in an operator `psql` session prints only server defaults and does not prove platform settings.
+2. Read the session settings applied to platform connections (`statement_timeout`, `idle_in_transaction_session_timeout`) directly through the API container's pool. Session settings apply per connection. Running `SHOW` in an operator `psql` session shows only server defaults.
 
 ```bash
 API_CONTAINER='<this-installation-api-container-id>'
@@ -96,7 +96,7 @@ The Helm chart does not provision a database and does not alter server parameter
 | `log_lock_waits` | `on` |
 | `shared_preload_libraries` | Append `pg_stat_statements` to existing values |
 
-2. Run `CREATE EXTENSION IF NOT EXISTS pg_stat_statements;` once in the platform database. Creating the extension requires sufficient privileges (`rds_superuser` on RDS); migrations omit it so installations without extension privileges do not fail during migrate.
+2. Run `CREATE EXTENSION IF NOT EXISTS pg_stat_statements;` once in the platform database. It needs the privilege to create extensions (`rds_superuser` on RDS). Migrations do not create the extension, so that they do not fail where that privilege is missing.
 3. Search your database logs (`postgresql` log in CloudWatch Logs on RDS) for `duration:` and `still waiting`, and run the `pg_stat_statements` query above to compare cumulative time.
 
 <a id="확인" />
