@@ -212,23 +212,47 @@ export function ConnectImported({
           />
         ) : null}
       </FormDialog>
-      <ConfirmDialog
-        open={held !== null}
-        onOpenChange={(open) => (open ? null : setHeld(null))}
-        title={t("workspaceMcp.private.title")}
-        consequence={t("workspaceMcp.private.body", {
-          address: new URL(server.url).host,
-        })}
-        target={
-          <Code className="wrap-anywhere">{server.url.split("?", 1)[0]}</Code>
-        }
+      <PrivateAddressDialog
+        url={held === null ? null : server.url}
         busy={connect.isPending}
-        confirmLabel={t("workspaceMcp.private.confirm")}
-        cancelLabel={t("common.cancel")}
+        onCancel={() => setHeld(null)}
         onConfirm={() => {
           if (held !== null) run({ ...held, acknowledge_private: true });
         }}
       />
     </>
+  );
+}
+
+/** Asks whether the server at a private `url` is one the admin runs. */
+export function PrivateAddressDialog({
+  url,
+  busy,
+  onCancel,
+  onConfirm,
+}: {
+  /** The address the server answered as private; null while there is none. */
+  readonly url: string | null;
+  readonly busy: boolean;
+  readonly onCancel: () => void;
+  readonly onConfirm: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <ConfirmDialog
+      open={url !== null}
+      onOpenChange={(open) => (open ? null : onCancel())}
+      title={t("workspaceMcp.private.title")}
+      consequence={t("workspaceMcp.private.body", {
+        address: url === null ? "" : new URL(url).host,
+      })}
+      target={
+        <Code className="wrap-anywhere">{url?.split("?", 1)[0] ?? ""}</Code>
+      }
+      busy={busy}
+      confirmLabel={t("workspaceMcp.private.confirm")}
+      cancelLabel={t("common.cancel")}
+      onConfirm={onConfirm}
+    />
   );
 }

@@ -677,7 +677,7 @@ describe("로그인 공급자 상세", () => {
         }),
       ]),
     );
-    await screen.findByText(/새 값 ••••9876이 테스트를 기다립니다/);
+    await screen.findByText(/새 값\(••••9876\)이 테스트를 기다립니다/);
     const locked =
       "켜진 동안에는 바꿀 수 없습니다. 끄고, 바꾸고, 테스트한 뒤 다시 켜세요.";
     for (const name of ["바꾸기", "다시 읽기"]) {

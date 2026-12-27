@@ -31,7 +31,7 @@ export const settingsKo = {
   "settings.creating": "만드는 중…",
   "settings.disable": "사용 중지",
   "settings.disableFor": "{id} 사용 중지",
-  "settings.disableTitle": "{id}를 사용 중지할까요?",
+  "settings.disableTitle": "{id} 연결을 사용 중지할까요?",
   "settings.disableConsequence":
     "되돌릴 수 없습니다. 이 id는 다시 쓸 수 없고, 이 항목을 쓰는 에이전트는 더 이상 실행되지 않습니다.",
   "settings.connections.disableConsequence":
@@ -40,10 +40,10 @@ export const settingsKo = {
     "나중에 같은 화면에서 다시 켤 수 있습니다.",
   "settings.enable": "다시 켜기",
   "settings.enableFor": "{id} 다시 켜기",
-  "settings.enableTitle": "{id}를 다시 켤까요?",
+  "settings.enableTitle": "{id} 연결을 다시 켤까요?",
   "settings.connections.enableConsequence":
     "이 연결을 다시 쓸 수 있게 됩니다. 설정을 다시 읽은 뒤, 이 연결을 쓰는 에이전트가 다시 동작합니다. 키를 읽지 못하면 목록에 그 상태로 표시됩니다.",
-  "settings.done.enabled": "{id}를 다시 켰습니다.",
+  "settings.done.enabled": "{id} 연결을 다시 켰습니다.",
   "settings.error.not_disabled": "이미 사용 중인 연결입니다.",
   "settings.error.definition_active":
     "같은 정의의 다른 연결이 사용 중이라 켤 수 없습니다. 그 연결을 먼저 사용 중지하세요.",
@@ -71,15 +71,21 @@ export const settingsKo = {
   "settings.connections.impact.sessions": "끝나지 않은 세션: {count}개",
   "settings.connections.impact.judge":
     "성과 판정 설정이 이 연결을 가리키고 있습니다.",
-  "settings.done.created": "{id}를 만들었습니다.",
+  "settings.done.created": "{id} 연결을 만들었습니다.",
   "settings.done.value": "{id}의 값을 바꿨습니다.",
-  "settings.done.disabled": "{id}를 사용 중지했습니다.",
+  "settings.done.disabled": "{id} 연결을 사용 중지했습니다.",
   "settings.error.already_exists":
     "이미 쓴 id입니다. 사용 중지한 id도 다시 쓸 수 없습니다.",
   "settings.error.not_stored":
     "운영자 참조는 콘솔에서 보기와 사용 중지만 됩니다.",
   "settings.error.disabled": "사용 중지된 항목입니다.",
   "settings.error.invalid_entry": "입력이 올바르지 않습니다: {detail}",
+  "settings.error.endpoint_unreachable":
+    "엔드포인트의 이름을 찾지 못해 아무것도 저장하지 않았습니다. 주소를 확인하고 다시 시도하세요.",
+  "settings.private.title": "사설 주소에 연결할까요?",
+  "settings.private.body":
+    "{address} 주소는 사설 네트워크에 있습니다. 연결하면 Werft가 이 서버에 세션의 대화 전체와 이 연결의 키를 보냅니다. 직접 운영하는 모델 서버인지 확인하세요.",
+  "settings.private.confirm": "사설 주소로 연결",
 
   "settings.connections.title": "AI 모델",
   "settings.connections.description":
@@ -170,7 +176,7 @@ export const settingsKo = {
   "settings.models.error.provider_unauthorized":
     "공급자가 이 키를 거절했습니다. 키 값을 확인하세요.",
   "settings.models.error.provider_answered":
-    "공급자가 모델 목록 요청에 HTTP {status}로 답했습니다.",
+    "공급자가 모델 목록 요청에 HTTP 상태 {status} 응답을 보냈습니다.",
   "settings.models.error.provider_unreachable":
     "공급자에 닿지 못했습니다. 잠시 뒤 목록을 새로고침하세요.",
   "settings.models.error.provider_failed":
@@ -311,6 +317,12 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
     "An operator's reference can only be shown and disabled in the console.",
   "settings.error.disabled": "This entry is disabled.",
   "settings.error.invalid_entry": "The entry is invalid: {detail}",
+  "settings.error.endpoint_unreachable":
+    "The endpoint's name could not be found, so nothing was saved. Check the address and try again.",
+  "settings.private.title": "Connect to a private address?",
+  "settings.private.body":
+    "{address} is on a private network. Once connected, Werft sends this server each session's whole conversation and this connection's key. Make sure it is a model server you run.",
+  "settings.private.confirm": "Connect to private address",
 
   "settings.connections.title": "AI models",
   "settings.connections.description":
@@ -545,6 +557,12 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
     "運用者の参照はコンソールでは表示と使用停止だけできます。",
   "settings.error.disabled": "使用停止した項目です。",
   "settings.error.invalid_entry": "入力が正しくありません: {detail}",
+  "settings.error.endpoint_unreachable":
+    "エンドポイントの名前が見つからないため、何も保存していません。アドレスを確認して、もう一度お試しください。",
+  "settings.private.title": "プライベートアドレスに接続しますか？",
+  "settings.private.body":
+    "{address} はプライベートネットワークにあります。接続すると、Werft はこのサーバーにセッションの会話全体とこの接続のキーを送ります。自分で運用しているモデルサーバーかどうかを確認してください。",
+  "settings.private.confirm": "プライベートアドレスに接続",
 
   "settings.connections.title": "AI モデル",
   "settings.connections.description":
