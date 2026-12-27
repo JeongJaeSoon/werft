@@ -94,7 +94,11 @@ import {
   countAddressRequests,
 } from "./sessions/egress-allow-requests.ts";
 import { egressCaKeyRewrap } from "./sessions/egress-ca.ts";
-import { keepEgressDenial } from "./sessions/egress-denials.ts";
+import {
+  type EgressDenialReport,
+  keepEgressDenial,
+  recordEgressDenial as recordEgressDenialWith,
+} from "./sessions/egress-denials.ts";
 import {
   agentOwnAddresses,
   cutAgentAddresses,
@@ -118,6 +122,7 @@ import {
   tellWaitEnded,
 } from "./sessions/session-endings.ts";
 import { createPostgresSessionFleet as createSessionFleetWith } from "./sessions/session-fleet.ts";
+import type { SignalTelling } from "./sessions/signal-windows.ts";
 import { createPostgresSessionStops as createSessionStopsWith } from "./sessions/stop-control.ts";
 import { createPostgresTaskCloses as createTaskClosesWith } from "./sessions/task-close.ts";
 import {
@@ -402,7 +407,6 @@ export {
 } from "./sessions/audit-exports.ts";
 export { SESSION_DEFER_REASON_SQL } from "./sessions/cleanup-sweep.ts";
 export * from "./sessions/commit-attributions.ts";
-export * from "./sessions/component-addresses.ts";
 export * from "./sessions/control-unit-of-work.ts";
 export { markCutTurnRetrySince } from "./sessions/cut-turn-retry-since.ts";
 export * from "./sessions/database-server-addresses.ts";
@@ -421,7 +425,6 @@ export {
   createPostgresEgressDenialRead,
   type EgressDenialOutcome,
   type EgressDenialReport,
-  recordEgressDenial,
 } from "./sessions/egress-denials.ts";
 export {
   allowedEgressAddressesByWorkspace,
@@ -575,8 +578,21 @@ export const createSessionUnitOfWorkWithoutSurface = (
   });
 
 /** The pending store: an approval no one can give tells the thread. */
-export const createPostgresWorkerPendingStore = (db: Database) =>
-  createWorkerPendingStoreWith(db, slackSessionThreadNotices);
+export const createPostgresWorkerPendingStore = (
+  db: Database,
+  logger?: SignalTelling["logger"],
+) => createWorkerPendingStoreWith(db, slackSessionThreadNotices, logger);
+
+/** Keeps a refusal the forward proxy reported, and tells the agent's admins when they come often. */
+export const recordEgressDenial = (
+  db: Database,
+  report: EgressDenialReport,
+  logger?: SignalTelling["logger"],
+) =>
+  recordEgressDenialWith(db, report, {
+    notices: slackSessionThreadNotices,
+    logger,
+  });
 
 export const createPostgresPushTargets = (db: Database) =>
   createPushTargetsWith(db, sessionHeld);
@@ -853,6 +869,7 @@ export const createPostgresWorkspaceMcpEgressStore = (db: Database) =>
 export const createPostgresApiConnectionRequests = (
   db: Database,
   secretKey: () => SecretKey,
+  logger?: SignalTelling["logger"],
 ): ApiConnectionRequestStore => ({
   ...createPostgresApiConnectionRequestStore(db, {
     secretKey,
@@ -860,14 +877,18 @@ export const createPostgresApiConnectionRequests = (
   }),
   // A refusal goes on the sessions' own list, which only they write.
   async refused({ sessionId, attemptId, turnId }, { method, ...refusal }) {
-    await keepEgressDenial(db, {
-      sessionId,
-      attemptId,
-      turnId,
-      ...refusal,
-      // A method a row cannot hold is left out rather than the refusal.
-      method: egressDenialMethodSchema.safeParse(method).data,
-    });
+    await keepEgressDenial(
+      db,
+      {
+        sessionId,
+        attemptId,
+        turnId,
+        ...refusal,
+        // A method a row cannot hold is left out rather than the refusal.
+        method: egressDenialMethodSchema.safeParse(method).data,
+      },
+      { notices: slackSessionThreadNotices, logger },
+    );
   },
 });
 

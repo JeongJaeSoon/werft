@@ -12,8 +12,8 @@ import {
 } from "../apps/egress-proxy/src/credential.ts";
 import { createForwardAllow } from "../apps/egress-proxy/src/forward-allow.ts";
 import { createUnlisted } from "../apps/egress-proxy/src/unlisted.ts";
+import { recordEgressDenial } from "../packages/db/src/index.ts";
 import * as schema from "../packages/db/src/schema.ts";
-import { recordEgressDenial } from "../packages/db/src/sessions/egress-denials.ts";
 import {
   insertEgressBundleEntries,
   placedBundle,

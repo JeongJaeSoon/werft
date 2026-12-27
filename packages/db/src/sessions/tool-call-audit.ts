@@ -59,6 +59,7 @@ export async function insertToolCallAudits(
     duplicates: 0,
     conflicts: 0,
     unverified: 0,
+    notPermitted: 0,
   };
   if (append.reports.length === 0) return outcome;
   const { session, attemptId, turn } = append;
@@ -168,8 +169,11 @@ export async function insertToolCallAudits(
     .insert(toolCallAudits)
     .values(rows)
     .onConflictDoNothing()
-    .returning({ id: toolCallAudits.id });
+    .returning({ basis: toolCallAudits.basis });
   outcome.inserted = inserted.length;
+  outcome.notPermitted = inserted.filter(
+    ({ basis }) => basis === "not_permitted",
+  ).length;
   return outcome;
 }
 

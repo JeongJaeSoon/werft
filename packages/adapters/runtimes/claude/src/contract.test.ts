@@ -1018,6 +1018,26 @@ describe("claudeContractRun events", () => {
     expect(inputsOf(await eventsFor(given))).toEqual([expected]);
   });
 
+  test("what a frame had masked is on its first public event alone", async () => {
+    const [shown] = frame({
+      type: "assistant",
+      message: { role: "assistant", content: [{ type: "text", text: "a" }] },
+    } as NativeSdkMessage).events;
+    if (shown === undefined) throw new Error("no public event");
+    const built = frame({ type: "assistant" } as NativeSdkMessage);
+    const said = (
+      await eventsFor(
+        { ...built, events: [shown, shown], maskedSecrets: 2 },
+        { ...built, events: [shown] },
+      )
+    ).filter((event) => event.type === "public");
+    expect(said.map((event) => event.maskedSecrets)).toEqual([
+      2,
+      undefined,
+      undefined,
+    ]);
+  });
+
   test("ends a turn after the result's public event", async () => {
     const events = await eventsFor(
       frame({

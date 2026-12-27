@@ -251,6 +251,7 @@ import {
   streamClock,
 } from "./session-events.ts";
 import { sessionRepositoryOf } from "./session-repository.ts";
+import { noteSessionSignals } from "./signal-windows.ts";
 import { launchAsks, launchAskUnread, seatHandoverPolls } from "./slot-room.ts";
 import { standingRefusals } from "./standing-refusals.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
@@ -2464,6 +2465,18 @@ export function createPostgresWorkerUnitOfWork(
                 reports: input.toolAudits,
               })
             : undefined;
+        await noteSessionSignals(
+          tx,
+          { notices, logger: options.logger },
+          fence.sessionId,
+          {
+            refused: toolAudit?.notPermitted ?? 0,
+            masked: fresh.reduce(
+              (sum, event) => sum + (event.masked_secrets ?? 0),
+              0,
+            ),
+          },
+        );
         // A replay wrote nothing, and every writer of this stream holds the
         // session lock this transaction has: what was read above still stands.
         const written =

@@ -29,6 +29,7 @@ import {
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { attemptHoldsConditions } from "./fence.ts";
+import { noteSessionSignals, type SignalTelling } from "./signal-windows.ts";
 
 /** The longest a DNS name may be, and the most of a host a row keeps. */
 export const EGRESS_HOST_MAX_LENGTH = 253;
@@ -90,7 +91,8 @@ export type EgressDenialOutcome =
  * count and the last time of the row the same turn, destination, method and
  * reason already have. No refusal is dropped and none past the first adds a
  * row, so an attempt that loops over one address fills nothing. One
- * statement, so two reports of the same refusal at once both count.
+ * statement, so two reports of the same refusal at once both count. Each is
+ * also one signal of the session's, for its agent's admins.
  */
 export async function keepEgressDenial(
   tx: Database,
@@ -105,6 +107,7 @@ export async function keepEgressDenial(
     hint?: EgressDenialHint | undefined;
     credentialRoute?: boolean | undefined;
   },
+  telling: SignalTelling,
 ): Promise<"recorded" | "counted"> {
   const stored = storedEgressHost(refusal.host);
   const ofConnection = EGRESS_CONNECTION_DENIAL_REASONS.find(
@@ -153,6 +156,7 @@ export async function keepEgressDenial(
       },
     })
     .returning({ count: egressDenials.count });
+  await noteSessionSignals(tx, telling, refusal.sessionId, { egress: 1 });
   return row?.count === 1 ? "recorded" : "counted";
 }
 
@@ -166,6 +170,7 @@ export async function keepEgressDenial(
 export function recordEgressDenial(
   db: Database,
   report: EgressDenialReport,
+  telling: SignalTelling,
 ): Promise<EgressDenialOutcome> {
   return db.transaction(async (tx) => {
     // A report waits on the rows a heartbeat or a release holds; it is not
@@ -234,17 +239,21 @@ export function recordEgressDenial(
         ? await providerHostOf(tx, token.sessionId)
         : { host: report.host, port: report.port };
     if (where === null) return { outcome: "unbound" };
-    const outcome = await keepEgressDenial(tx, {
-      sessionId: token.sessionId,
-      attemptId: token.attemptId,
-      turnId,
-      host: where.host,
-      port: where.port,
-      reason: report.reason,
-      method: report.method,
-      hint: report.hint,
-      credentialRoute: report.credentialRoute,
-    });
+    const outcome = await keepEgressDenial(
+      tx,
+      {
+        sessionId: token.sessionId,
+        attemptId: token.attemptId,
+        turnId,
+        host: where.host,
+        port: where.port,
+        reason: report.reason,
+        method: report.method,
+        hint: report.hint,
+        credentialRoute: report.credentialRoute,
+      },
+      telling,
+    );
     return { outcome, sessionId: token.sessionId, turnId };
   });
 }

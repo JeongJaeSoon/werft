@@ -900,13 +900,21 @@ class ClaudeContractRun implements AgentRun {
     // The mapper gives each content block an event of its own, so a call is
     // named right after the one that carries it and stored no later.
     const unplaced = [...calls];
-    const events = frame.events.flatMap((event): RuntimeEvent[] => {
+    const { maskedSecrets } = frame;
+    const events = frame.events.flatMap((event, index): RuntimeEvent[] => {
       const carried = unplaced.findIndex(
         (call) => call.toolCallId === toolCallIdOf(event),
       );
       const [call] = carried === -1 ? [] : unplaced.splice(carried, 1);
       return [
-        { type: "public", event, ...(inputs === undefined ? {} : { inputs }) },
+        {
+          type: "public",
+          event,
+          ...(inputs === undefined ? {} : { inputs }),
+          ...(index > 0 || maskedSecrets === undefined
+            ? {}
+            : { maskedSecrets }),
+        },
         ...(call === undefined
           ? []
           : [{ type: "tool.called", ...call } satisfies RuntimeEvent]),

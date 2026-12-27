@@ -78,6 +78,7 @@ import {
   recordStatus,
   takeInputAgain,
 } from "./session-events.ts";
+import { noteSessionSignals, type SignalTelling } from "./signal-windows.ts";
 import type { SessionThreadNotices } from "./thread-notices.ts";
 import {
   parkDueSession,
@@ -282,6 +283,7 @@ function staleOf(
 export function createPostgresWorkerPendingStore(
   db: Database,
   notices: SessionThreadNotices,
+  logger?: SignalTelling["logger"],
 ): WorkerPendingStore {
   return {
     registerAtomic(
@@ -356,8 +358,17 @@ export function createPostgresWorkerPendingStore(
           return { outcome: "turn_interrupted" };
         }
         if (!leaseHeld(fenced.attempt, at)) return { outcome: "lease_expired" };
+        // A call the auto mode blocked, told to a person or not. Only a
+        // registration that is new gets here, so a retry counts none.
+        const blocked =
+          input.request.kind === "permission" &&
+          input.request.classifier?.verdict === "blocked";
+        const countBlocked = () =>
+          noteSessionSignals(tx, { notices, logger }, fence.sessionId, {
+            refused: blocked ? 1 : 0,
+          });
         if (input.noApprover !== undefined) {
-          await noteNoApprover(tx, notices, {
+          const noted = await noteNoApprover(tx, notices, {
             sessionId: fence.sessionId,
             attemptId: fence.attemptId,
             turnRowId: turn.id,
@@ -365,6 +376,7 @@ export function createPostgresWorkerPendingStore(
             place: input.noApprover.place,
             now: at,
           });
+          if (noted) await countBlocked();
           return { outcome: "no_approver" };
         }
         const ttlMs = input.ttlMs();
@@ -442,6 +454,7 @@ export function createPostgresWorkerPendingStore(
           tool: input.announce?.tool ?? null,
           checkpointRef: checkpoint?.manifestRef ?? null,
         });
+        await countBlocked();
         if (input.request.kind === "permission" && input.announce) {
           const name = auditIdOf(input.announce.tool) ?? INVALID_TOOL_NAME;
           await insertAskedToolCallAudit(tx, {

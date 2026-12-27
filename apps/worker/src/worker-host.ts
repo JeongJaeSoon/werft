@@ -2670,7 +2670,7 @@ export class WorkerHost {
             if (isActivity(event, this.eventCodec)) turn.stall?.touch();
           }
           const settling = routeRuntimeEvent(event, {
-            public: ({ event: published }) => {
+            public: ({ event: published, maskedSecrets }) => {
               if (
                 framed == null &&
                 turn?.closed !== false &&
@@ -2678,7 +2678,11 @@ export class WorkerHost {
               ) {
                 this.owedCapture.outputUncaptured = true;
               }
-              this.publisher?.publish([published], framed ?? null);
+              this.publisher?.publish(
+                [published],
+                framed ?? null,
+                maskedSecrets,
+              );
             },
             "inputs.named": ({ inputs }) => {
               this.frameTurn(inputs);

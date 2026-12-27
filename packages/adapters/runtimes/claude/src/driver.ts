@@ -30,6 +30,8 @@ export type NativeEnvelope = {
 export type AgentFrame = {
   envelope: NativeEnvelope;
   events: SessionEvent[];
+  /** How many credential-shaped values `events` had masked; absent for none. */
+  maskedSecrets?: number;
   /**
    * The input uuids the driver says this frame is for, read only when its
    * native message names none, as a scripted engine's messages do.
