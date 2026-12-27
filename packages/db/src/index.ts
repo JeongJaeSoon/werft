@@ -220,6 +220,7 @@ export * from "./access-control/primary-owner.ts";
 export { createPostgresProfileStore } from "./access-control/profiles.ts";
 export * from "./access-control/session-shares.ts";
 export * from "./access-control/view-marks.ts";
+export { type WordsPlace, wordsOpenIn } from "./access-control/words-open.ts";
 export * from "./access-control/workspace-settings.ts";
 export * from "./action/pull-requests.ts";
 export * from "./action/retired-pushes.ts";

@@ -27,6 +27,7 @@ import {
   sessionVisibleTo,
   submittedSessionsInShare,
 } from "./session-shares.ts";
+import { wordsOpenIn } from "./words-open.ts";
 
 // An agent one team manages and another uses. Every session is the starter's.
 // The named person may not use the agent; only a people share reaches them.
@@ -937,5 +938,128 @@ describe("a session passes the door of where it was asked for, then its share", 
       .catch((error) => {
         if (error !== undo) throw error;
       });
+  });
+});
+
+describe("[보안] the words of a session or a conversation may leave Werft", () => {
+  const undo = new Error("undo");
+  /** What is open once `change` is made, which is undone after. */
+  const openAfter = async (
+    change: (tx: Database) => Promise<unknown> = async () => {},
+  ) => {
+    let open: string[] = [];
+    await db
+      .transaction(async (given) => {
+        const tx = given as unknown as Database;
+        await change(tx);
+        const ids = await wordsOpenIn(tx, [
+          ...[...sessionOf.values()].map(
+            (id) => ({ kind: "session", id }) as const,
+          ),
+          ...Object.values(conversation).map(
+            (id) => ({ kind: "conversation", id }) as const,
+          ),
+        ]);
+        open = [
+          ...named(ids),
+          ...Object.entries(conversation).flatMap(([name, id]) =>
+            ids.has(id) ? [name] : [],
+          ),
+        ];
+        throw undo;
+      })
+      .catch((error) => {
+        if (error !== undo) throw error;
+      });
+    return open;
+  };
+  const OF_CONSOLE = ["console/workspace", "console/people", "console/team"];
+  const OF_PUBLIC = ["public/workspace", "public/people", "public/team"];
+  const mine = sessionOf.get.bind(sessionOf, "console/workspace");
+  const without = (name: string) =>
+    [...OF_CONSOLE, ...OF_PUBLIC, "public"].filter((one) => one !== name);
+
+  test("but for a DM's, a private channel's and those shown to their starter alone", async () => {
+    expect(await openAfter()).toEqual([...OF_CONSOLE, ...OF_PUBLIC, "public"]);
+  });
+
+  test("no longer once a session is narrowed to its starter or hidden", async () => {
+    expect(
+      await openAfter((tx) =>
+        tx.insert(schema.sessionShares).values({
+          sessionId: mine() as string,
+          ownerId: ws,
+          workspaceId: ws,
+          scope: "private",
+          revision: 1,
+        }),
+      ),
+    ).toEqual(without("console/workspace"));
+    expect(
+      await openAfter((tx) =>
+        seedSessionCleanup(tx, {
+          sessionId: mine() as string,
+          workspaceId: ws,
+          state: "deleted",
+        }),
+      ),
+    ).toEqual(without("console/workspace"));
+  });
+
+  test("no longer once the channel is private, or not known to be public", async () => {
+    const ofChannel = eq(schema.surfaceBindings.externalSurfaceId, "C0PUBLIC");
+    expect(
+      await openAfter((tx) =>
+        tx
+          .update(schema.surfaceBindings)
+          .set({ surfaceKind: "private_channel" })
+          .where(ofChannel),
+      ),
+    ).toEqual(OF_CONSOLE);
+    // No binding is left that knows.
+    expect(
+      await openAfter((tx) =>
+        tx.delete(schema.surfaceBindings).where(ofChannel),
+      ),
+    ).toEqual(OF_CONSOLE);
+  });
+
+  test("no longer once the work moved to a code channel from a private one", async () => {
+    const moved = (originPrivate: boolean) =>
+      openAfter((tx) =>
+        tx.execute(sql`INSERT INTO code_channels (id, workspace_id, agent_id,
+            session_id, installation_id, origin_link_id, origin_channel_id,
+            origin_thread_ts, origin_private, requested_slack_user_id, locale,
+            state, channel_id, conversation_id, link_id, opened_at)
+          SELECT gen_random_uuid(), ${ws}, ${agentId}, ${mine()}, i.id,
+            gen_random_uuid(), 'C0PUBLIC', '1.1', ${originPrivate}, 'U1', 'en',
+            'open', 'C0CODE', ${conversation.public}, gen_random_uuid(), now()
+          FROM slack_installations i WHERE i.workspace_id = ${ws}`),
+      );
+    expect(await moved(true)).toEqual(without("console/workspace"));
+    expect(await moved(false)).toEqual(without(""));
+  });
+
+  test("of work handed on only while the session it came from is open", async () => {
+    const from = (giver: string) =>
+      openAfter((tx) =>
+        tx
+          .update(schema.sessions)
+          .set({
+            handedByAgentId: agentId,
+            handedFromSessionId: sessionOf.get(giver) as string,
+          })
+          .where(eq(schema.sessions.id, mine() as string)),
+      );
+    expect(await from("public/workspace")).toEqual(without(""));
+    for (const giver of [
+      "dm/workspace",
+      "private/private_channel",
+      "console/private",
+    ])
+      expect([giver, await from(giver)]).toEqual([
+        giver,
+        without("console/workspace"),
+      ]);
   });
 });
