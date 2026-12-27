@@ -17,40 +17,70 @@ function isAskedBy(turn: TurnRecord | null, actor: Caller): boolean {
 }
 
 /**
- * The turn as `actor` reads it. Why its asker's own account was not used is
- * told to them alone: anyone else reads which account was, and of a server
- * with none to use, nothing.
+ * The turn as `actor` reads it: where its asker's own account was not used is
+ * told to them alone, as where another was used says theirs was not to be had.
  */
 export function withOwnAccounts<T extends TurnRecord>(
   turn: T,
   actor: Caller,
 ): T {
   const { askedByUserId: _, own_accounts_unused: unused, ...rest } = turn;
-  const shown = isAskedBy(turn, actor)
-    ? unused
-    : unused?.flatMap(({ server, used }) =>
-        used === "none" ? [] : [{ server, used }],
-      );
-  return (shown?.length ? { ...rest, own_accounts_unused: shown } : rest) as T;
+  return (
+    unused?.length && isAskedBy(turn, actor)
+      ? { ...rest, own_accounts_unused: unused }
+      : rest
+  ) as T;
 }
 
-const REASON = "own_account_unused";
+/** What a refused call's receipt says of the account it was refused for. */
+const ACCOUNT_REASONS: readonly unknown[] = [
+  "oauth_needs_reauth",
+  "credential_unavailable",
+  "mcp_server_unauthorized",
+  "mcp_server_forbidden",
+];
 
-/** The same of the receipt of one call. `turnOf` is asked only when it says why. */
+/**
+ * The same of the receipt of one MCP call: anyone but its asker reads that a
+ * call was refused and not that their own account was why, nor what they were
+ * told of it. `turnOf` is asked only when it says so.
+ */
 export async function withOwnAccountReason(
   receipt: ReceiptRead,
   actor: Caller,
   turnOf: (sessionId: string, turnId: string) => Promise<TurnRecord | null>,
 ): Promise<ReceiptRead> {
-  const { result, target_ref: target } = receipt;
-  if (typeof result !== "object" || result === null || !(REASON in result)) {
+  const { operation, result, target_ref: target } = receipt;
+  if (
+    operation !== "call_mcp" ||
+    typeof result !== "object" ||
+    result === null
+  ) {
     return receipt;
   }
+  const {
+    own_account_unused: unused,
+    told,
+    ...rest
+  } = result as Record<string, unknown>;
+  // One refused with no connection to call on names no owner.
+  const refused =
+    ACCOUNT_REASONS.includes(rest.reason) &&
+    (rest.connection_owner ?? "user") === "user";
+  if (unused === undefined && told === undefined && !refused) return receipt;
   const turn =
     "turn_id" in target && target.session_id && target.turn_id
       ? await turnOf(target.session_id, target.turn_id)
       : null;
   if (isAskedBy(turn, actor)) return receipt;
-  const { [REASON]: _, ...rest } = result as Record<string, unknown>;
-  return { ...receipt, result: rest };
+  if (!refused) return { ...receipt, result: rest };
+  const { reason: _, upstream_status: __, ...kept } = rest;
+  return {
+    ...receipt,
+    result: kept,
+    error: receipt.error && {
+      ...receipt.error,
+      message: "The MCP call was refused",
+    },
+  };
 }

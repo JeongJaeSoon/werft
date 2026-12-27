@@ -12722,7 +12722,7 @@ export interface components {
              * @enum {string}
              */
             workspace_tools_skipped?: "shared_channel" | "requester" | "unconfirmed" | "earlier_requester" | "agent_turn";
-            /** @description MCP servers the turn called on the `used` account, not the person's own: theirs needs `sign_in_again`, or is `not_connected` and the call could write. With `none` there was no other account and the server had no tools: said of the session's first turn so, until they sign in. `reason`, and an entry whose `used` is `none`, are only in what the person who asked for the turn reads, signed in. */
+            /** @description MCP servers the turn called on the `used` account, not the person's own: theirs needs `sign_in_again`, or is `not_connected` and the call could write. With `none` there was no other account and the server had no tools: said of the session's first turn so, until they sign in. Only in what the person who asked for the turn reads, signed in. `reason` is absent from a server before it was kept. */
             own_accounts_unused?: {
                 server: string;
                 /** @enum {string} */
@@ -12902,7 +12902,7 @@ export interface components {
              * @enum {string}
              */
             workspace_tools_skipped?: "shared_channel" | "requester" | "unconfirmed" | "earlier_requester" | "agent_turn";
-            /** @description MCP servers the turn called on the `used` account, not the person's own: theirs needs `sign_in_again`, or is `not_connected` and the call could write. With `none` there was no other account and the server had no tools: said of the session's first turn so, until they sign in. `reason`, and an entry whose `used` is `none`, are only in what the person who asked for the turn reads, signed in. */
+            /** @description MCP servers the turn called on the `used` account, not the person's own: theirs needs `sign_in_again`, or is `not_connected` and the call could write. With `none` there was no other account and the server had no tools: said of the session's first turn so, until they sign in. Only in what the person who asked for the turn reads, signed in. `reason` is absent from a server before it was kept. */
             own_accounts_unused?: {
                 server: string;
                 /** @enum {string} */
@@ -13867,7 +13867,7 @@ export interface components {
                      * @enum {string}
                      */
                     workspace_tools_skipped?: "shared_channel" | "requester" | "unconfirmed" | "earlier_requester" | "agent_turn";
-                    /** @description MCP servers the turn called on the `used` account, not the person's own: theirs needs `sign_in_again`, or is `not_connected` and the call could write. With `none` there was no other account and the server had no tools: said of the session's first turn so, until they sign in. `reason`, and an entry whose `used` is `none`, are only in what the person who asked for the turn reads, signed in. */
+                    /** @description MCP servers the turn called on the `used` account, not the person's own: theirs needs `sign_in_again`, or is `not_connected` and the call could write. With `none` there was no other account and the server had no tools: said of the session's first turn so, until they sign in. Only in what the person who asked for the turn reads, signed in. `reason` is absent from a server before it was kept. */
                     own_accounts_unused?: {
                         server: string;
                         /** @enum {string} */
