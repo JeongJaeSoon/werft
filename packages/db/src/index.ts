@@ -146,8 +146,11 @@ import {
 import { enqueueAddressRequestsCancelledDms } from "./surface/address-requests-cancelled-notices.ts";
 import { agentLaterWork } from "./surface/agent-later-work.ts";
 import {
+  approvalExpiryLost,
+  enqueueApprovalCall,
   enqueueApprovalWaitDm,
   enqueueApprovalWaitLine,
+  takeApprovalStage,
 } from "./surface/approval-wait-notices.ts";
 import { slackAskerKind } from "./surface/asker-kind.ts";
 import { slackSessionStopParticipation } from "./surface/channel-stop.ts";
@@ -510,7 +513,13 @@ const approvalWaitDeps = (
   const members = createChannelMemberStoreWith(db);
   return {
     subjects: (input) => members.subject(input),
-    notices: { line: enqueueApprovalWaitLine, dm: enqueueApprovalWaitDm },
+    notices: {
+      take: takeApprovalStage,
+      expiryLost: approvalExpiryLost,
+      line: enqueueApprovalWaitLine,
+      call: enqueueApprovalCall,
+      dm: enqueueApprovalWaitDm,
+    },
     members: {
       async answerMembership(question) {
         const subject = await members.subject(question);

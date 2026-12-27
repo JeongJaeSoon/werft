@@ -15,5 +15,5 @@ export const OWED_REPLY = sql`
     AND o.settle_state IS DISTINCT FROM 'abandoned'))`;
 
 export const SENT_CARD = sql`
-  (o.kind IN ('input_notice', 'task_proposal', 'routine_proposal', 'channel_introduction', 'look_around_proposal') OR o.body ->> 'wait_id' IS NOT NULL) AND o.status = 'sent' AND o.slack_ts IS NOT NULL
+  (o.kind IN ('input_notice', 'task_proposal', 'routine_proposal', 'channel_introduction', 'look_around_proposal') OR o.body ->> 'wait_id' IS NOT NULL OR o.body ->> 'called' IS NOT NULL) AND o.status = 'sent' AND o.slack_ts IS NOT NULL
   AND o.settle_state IS DISTINCT FROM 'abandoned' AND o.body ->> 'text' <> ''`;

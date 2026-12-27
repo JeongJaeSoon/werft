@@ -672,7 +672,13 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     const place = await placeOf(botToken, claim);
     const begun = await input.begin();
     if (begun === false) return { kind: "lease_lost" };
-    const postedAs = begun === true ? null : begun;
+    const postedAs =
+      begun === true
+        ? null
+        : claim.kind === "approval_dm"
+          ? // The work's title is told where the work is, not here.
+            { ...begun, taskTitle: null }
+          : begun;
     if (postedAs?.text !== undefined) {
       claim = { ...claim, body: { ...claim.body, text: postedAs.text } };
     }
