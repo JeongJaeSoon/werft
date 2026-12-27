@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { lstat, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -372,6 +372,12 @@ type WorkspaceCaptureInput = {
   signal: AbortSignal;
   limits?: WorkspaceCaptureLimits;
   instructions?: InstructionsPin;
+  /**
+   * HEAD of the checkpoint the session went on from. A submodule in it was
+   * told from one the session added when it was saved, and the remote may no
+   * longer have the history that shows it.
+   */
+  restored?: string | undefined;
   base?: BundleBase;
   /**
    * For a session without a repository: first marks every new file in the
@@ -602,7 +608,7 @@ async function captureWorkspaceOnce(
       index,
       limits,
       signal,
-      pin,
+      input,
     );
     if ("status" in early) return early;
     const { headCommit, submodules } = early;
@@ -941,7 +947,9 @@ async function captureWorkspaceOnce(
               "--force",
               "-a",
               "-m",
-              `Werft checkpoint: ${name}`,
+              // Never the tag a capture in the same second made: git leaves
+              // out a ref whose object the chain already has.
+              `Werft checkpoint: ${name} ${randomUUID()}`,
               `werft/${name}`,
               oid,
             ],
@@ -1207,7 +1215,10 @@ async function beforeStaging(
   index: string,
   limits: WorkspaceCaptureLimits,
   signal: AbortSignal,
-  pin: InstructionsPin | undefined,
+  {
+    instructions: pin,
+    restored,
+  }: Pick<WorkspaceCaptureInput, "instructions" | "restored">,
 ): Promise<{ headCommit: string; submodules: string[] } | CaptureRefused> {
   const gitDirectory = join(root, ".git");
   const refused = (reason: string, overLimit = false): CaptureRefused =>
@@ -1256,7 +1267,7 @@ async function beforeStaging(
         ...(pin?.objects && { GIT_ALTERNATE_OBJECT_DIRECTORIES: pin.objects }),
       }),
       [...links.keys()],
-      pin?.commit,
+      [pin?.commit, restored].filter((commit) => commit !== undefined),
     ),
     gitIn: async (at, repository) => {
       const filters: Array<[string, string]> = [];
@@ -1346,6 +1357,7 @@ export async function workspaceRefusal(input: {
   signal: AbortSignal;
   limits?: WorkspaceCaptureLimits;
   instructions?: InstructionsPin;
+  restored?: string | undefined;
   /** False skips the untracked files, for a capture that marks them first. */
   untracked?: boolean;
 }): Promise<string | undefined> {
@@ -1372,7 +1384,7 @@ export async function workspaceRefusal(input: {
       index,
       limits,
       signal,
-      input.instructions,
+      input,
     );
     if ("status" in early) return early.reason;
     if (input.untracked === false) return undefined;

@@ -212,7 +212,7 @@ class Gateway extends FakeWorkerGateway {
   override async requestCheckpoint(request: CheckpointRequest) {
     const response = await super.requestCheckpoint(request);
     return response.status === "ready" && this.light
-      ? { ...response, light_checkpoint: true as const }
+      ? { ...response, leave_out_remote: true as const }
       : response;
   }
 
@@ -334,7 +334,14 @@ class Scene {
       },
       fingerprint: () => runtime,
       gateway,
-      logger: { info: () => {}, warn: say, error: say },
+      logger: {
+        // Why a volume was not taken as it is.
+        info: (event, fields) => {
+          if (event === "workspace_metric") say(event, fields);
+        },
+        warn: say,
+        error: say,
+      },
       objectPrefix: () => "sessions/11111111-1111-4111-8111-111111111111/",
       objects: this.objects,
       workspaceRoot: workspace,
@@ -813,7 +820,7 @@ class Scene {
       // Neither the index nor the stash is in what the server did not ask
       // to be light, which a volume taken as it is has all the same.
       const carried = ({ staged, status, stashes, ...rest }: Told) =>
-        savedLight || how === "reuse"
+        savedLight || ("reusedVolume" in plan && plan.reusedVolume)
           ? { ...rest, staged, status, stashes }
           : rest;
       expect(carried(after)).toEqual(carried(before));

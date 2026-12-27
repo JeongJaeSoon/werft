@@ -27,16 +27,15 @@ export function gitlinksIn(listed: string): Gitlinks {
 
 /**
  * Of the submodules at `paths`, those that came with the repository, and the
- * commits it named for each: in the `pin` the worker fetched, or in what
- * HEAD builds on that a branch of the remote has. One the session added is
- * in neither.
+ * commits it named for each: in one of `pins`, the commits the worker
+ * vouches for, or in what HEAD builds on that a branch of the remote has. One
+ * the session added is in neither.
  */
 export async function givenSubmodules(
   git: Git,
   paths: readonly string[],
-  pin: string | undefined,
+  pins: readonly string[],
 ): Promise<ReadonlyMap<string, readonly string[]>> {
-  const pins = pin === undefined ? [] : [pin];
   const own = await git([
     ...["rev-list", "--boundary", "--ignore-missing", "HEAD"],
     ...["--not", "--remotes", ...pins],

@@ -12,6 +12,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isolatedGit } from "@werft-ai/testkit/git";
 import {
+  restoreCheckpointTree,
+  stageCheckpointBundle,
+} from "./checkpoint-restore.ts";
+import {
   captureWorkspace,
   type WorkspaceCapture,
   workspaceRefusal,
@@ -146,6 +150,37 @@ describe("a submodule the repository came with", () => {
     expect(await snapshot(await captured())).toBe(newer);
   });
 
+  test("moved on and added comes back so from a checkpoint without the index", async () => {
+    await update();
+    await git(lib, "checkout", "--quiet", "origin/main");
+    const newer = (await git(lib, "rev-parse", "HEAD")).trim();
+    await git(root, "add", "vendor/lib");
+    const { signal } = new AbortController();
+    const taken = await captureWorkspace({
+      root,
+      bundlePath: join(scratch, "workspace.bundle"),
+      signal,
+      keepBranches: true,
+    });
+    if (taken.status !== "captured") throw new Error(taken.reason);
+    const restored = join(scratch, "restored");
+    await mkdir(restored);
+    await restoreCheckpointTree({
+      origin: null,
+      root: restored,
+      signal,
+      staged: await stageCheckpointBundle({
+        bundle: join(scratch, "workspace.bundle"),
+        gitCommit: taken.capture.gitCommit,
+        repository: join(scratch, "staged.git"),
+        signal,
+      }),
+    });
+    expect(await git(restored, "ls-files", "--stage", "vendor/lib")).toContain(
+      newer,
+    );
+  });
+
   test("whose folder was deleted comes back deleted", async () => {
     await rm(lib, { recursive: true });
     expect(await snapshot(await captured())).toBeUndefined();
@@ -157,6 +192,27 @@ describe("a submodule the repository came with", () => {
     await commit(root, "own", "a.txt");
     expect(await reason()).toBe(`vendor/lib ${ADDED}`);
     expect(await snapshot(await captured({ commit: pin }))).toBe(named);
+  });
+
+  test("still counts as given once its remote starts over, by the checkpoint the session went on from", async () => {
+    const restored = (await git(root, "rev-parse", "HEAD")).trim();
+    await git(root, "remote", "remove", "origin");
+    const empty = await git(
+      root,
+      ...["hash-object", "-w", "-t", "tree", "/dev/null"],
+    );
+    const unrelated = (
+      await git(root, "commit-tree", "-m", "anew", empty.trim())
+    ).trim();
+    const refusal = (more: { restored?: string }) =>
+      workspaceRefusal({
+        root,
+        signal: new AbortController().signal,
+        instructions: { commit: unrelated },
+        ...more,
+      });
+    expect(await refusal({})).toBe(`vendor/lib ${ADDED}`);
+    expect(await refusal({ restored })).toBeUndefined();
   });
 
   test("is refused with anything in it that would not come back", async () => {

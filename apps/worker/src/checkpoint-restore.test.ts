@@ -938,6 +938,34 @@ describe("a bundle built on the checkpoint before", () => {
     expect(await git(target, "status", "--porcelain")).toBe("");
   });
 
+  test("carries one that changed nothing, restored and taken again within the same second", async () => {
+    await commitFiles({ "a.txt": "a\n" });
+    // The real git, at one time of day.
+    const bin = join(scratch, "bin");
+    await mkdir(bin);
+    await writeFile(
+      join(bin, "git"),
+      `#!/bin/sh\nexport GIT_COMMITTER_DATE="1700000000 +0000"\nexec ${Bun.which("git")} "$@"\n`,
+      { mode: 0o755 },
+    );
+    const path = process.env.PATH;
+    process.env.PATH = `${bin}:${path ?? ""}`;
+    try {
+      const first = await captured();
+      const second = await captured(root, undefined, onto(first));
+      const third = await captured(
+        await restoredFrom(second, first),
+        undefined,
+        onto(first, second),
+      );
+      expect(await verdict(third, first, second)).toEqual({
+        status: "restorable",
+      });
+    } finally {
+      process.env.PATH = path;
+    }
+  });
+
   test("carries an upstream its base already has, and restores it after the base", async () => {
     const tracked = await commitFiles({ "a.txt": "a\n" });
     await git(root, "remote", "add", "origin", "https://git.example.test/a");
