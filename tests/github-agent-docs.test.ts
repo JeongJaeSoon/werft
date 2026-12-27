@@ -32,7 +32,11 @@ describe("the GitHub page", () => {
   // Its own tool, its own approval, and what the card shows of it.
   test.each([
     ["ko", "이 세션이 열지 않은 PR 닫기", "이 세션 동안 허용"],
-    ["en", "Close a pull request the session did not open", "Allow for this"],
+    [
+      "en",
+      "Close a pull request the session did not open",
+      "Allow for session",
+    ],
     [
       "ja",
       "このセッションが開いていない PR のクローズ",

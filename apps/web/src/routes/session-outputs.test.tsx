@@ -1098,13 +1098,13 @@ describe("the session's GitHub pull requests", () => {
     ],
     [
       "en",
-      "GitHub work refused lately",
+      "Recently refused GitHub work",
       ["Refused by Werft settings", "Refused by Werft", "Refused by GitHub"],
     ],
     [
       "ja",
       "最近拒否された GitHub の作業",
-      ["Werft の設定で拒否", "Werft で拒否", "GitHub で拒否"],
+      ["Werft の設定で拒否", "Werft が拒否", "GitHub が拒否"],
     ],
   ] as const)(
     "a refusal says whether Werft's settings, Werft or GitHub refused it (%s)",
