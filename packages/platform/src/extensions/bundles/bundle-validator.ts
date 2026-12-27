@@ -6,12 +6,16 @@ import {
   comparePaths,
 } from "@werft-ai/runtime-core";
 import {
+  Composer,
+  type CST,
+  type Document,
   isAlias,
   isMap,
   isNode,
   isScalar,
   LineCounter,
-  parseDocument,
+  Parser,
+  type YAMLMap,
 } from "yaml";
 
 /**
@@ -339,6 +343,11 @@ export function validateExtensionBundle(
     };
     skills.set(skill, state);
 
+    // An upload of more than one skill is refused below without reading them.
+    if (rest === "SKILL.md" && upload && skills.size > 1) {
+      state.hasSkillFile = true;
+      continue;
+    }
     if (rest === "SKILL.md") {
       const canonical = canonicalSkillFile(
         file.bytes,
@@ -923,6 +932,25 @@ const NOT_PRINTABLE = new RegExp(
   `[${span(0x00, 0x08)}${span(0x0b, 0x0c)}${span(0x0e, 0x1f)}${span(0x7f, 0x84)}${span(0x86, 0x9f)}${span(0xfeff, 0xfeff)}${span(0xfffe, 0xffff)}]`,
 );
 
+/** Only the first error is told: nothing after it is read. */
+function* upToFirstError(tokens: Iterable<CST.Token>): Generator<CST.Token> {
+  for (const token of tokens) {
+    yield token;
+    if (token.type === "error") return;
+  }
+}
+
+/** Where the first key that an earlier one already wrote starts. */
+function repeatedKey(map: YAMLMap): number | undefined {
+  const seen = new Set<unknown>();
+  for (const { key } of map.items) {
+    if (!isScalar(key)) continue;
+    if (seen.has(key.value)) return key.range?.[0] ?? 0;
+    seen.add(key.value);
+  }
+  return undefined;
+}
+
 /**
  * An upload's frontmatter as YAML 1.2, for what the line reader does not take:
  * a value over several lines, a comment, a block scalar. Every value is its
@@ -938,29 +966,47 @@ function yamlFrontmatter(front: readonly string[]): FrontmatterRead {
   const lines = new LineCounter();
   // The frontmatter starts on the file's second line.
   const lineAt = (offset: number) => lines.linePos(offset).line + 1;
-  let doc: ReturnType<typeof parseDocument>;
+  const composer = new Composer({
+    schema: "failsafe",
+    prettyErrors: false,
+    // `repeatedKey` holds the maps read here to it; a map anywhere else is
+    // refused whole.
+    uniqueKeys: false,
+  });
+  const tokens = new Parser(lines.addNewLine).parse(text);
+  let docs: Document.Parsed[];
   try {
-    doc = parseDocument(text, {
-      schema: "failsafe",
-      lineCounter: lines,
-      prettyErrors: false,
-    });
+    docs = [...composer.compose(upToFirstError(tokens), true, text.length)];
   } catch {
     // The parser recurses, and runs out of stack on a deep enough nesting.
     read.problems.push("The frontmatter is nested too deeply.");
     return read;
   }
-  const [error] = doc.errors;
-  if (error !== undefined) {
+  const invalid = (offset: number, message: string) => {
     read.problems.push(
-      `Line ${lineAt(error.pos[0])} is not valid YAML: ${error.message}. Quote a value that contains ": " or " #".`,
+      `Line ${lineAt(offset)} is not valid YAML: ${message}. Quote a value that contains ": " or " #".`,
     );
     return read;
-  }
+  };
+  // A document is always composed, of an empty text too.
+  const [doc, another] = docs as [Document.Parsed, Document.Parsed?];
+  const [error] = doc.errors;
+  if (error !== undefined) return invalid(error.pos[0], error.message);
+  if (another !== undefined)
+    return invalid(another.range[0], "Source contains multiple documents");
   if (!isMap(doc.contents)) {
     read.problems.push("The frontmatter must be key: value lines.");
     return read;
   }
+  const repeated =
+    repeatedKey(doc.contents) ??
+    doc.contents.items
+      .flatMap(({ key, value }) =>
+        isMap(value) && String(key) === "metadata" ? [repeatedKey(value)] : [],
+      )
+      .find((offset) => offset !== undefined);
+  if (repeated !== undefined)
+    return invalid(repeated, "Map keys must be unique");
 
   // Undefined for a key with nothing after it, and for one with a problem.
   const textOf = (name: string, node: unknown) => {
@@ -1054,10 +1100,17 @@ function parseFrontmatterLine(
 function parseFrontmatterValue(
   line: string,
 ): [string, string | boolean] | string {
-  const match = /^([A-Za-z][A-Za-z0-9-]*):[ \t]+(.+?)[ \t]*$/.exec(line);
+  // The blanks around the value are cut below, in one pass over them.
+  const match = /^([A-Za-z][A-Za-z0-9-]*):[ \t](.+)$/.exec(line);
   if (!match) return `Unsupported frontmatter line: ${truncate(line)}`;
   const key = match[1] as string;
-  const raw = match[2] as string;
+  const rest = match[2] as string;
+  const blank = (at: number) => rest[at] === " " || rest[at] === "\t";
+  let from = 0;
+  let to = rest.length;
+  while (from < to - 1 && blank(from)) from += 1;
+  while (to > from + 1 && blank(to - 1)) to -= 1;
+  const raw = rest.slice(from, to);
   if (raw === "true" || raw === "false") return [key, raw === "true"];
   if (raw.startsWith('"')) {
     try {

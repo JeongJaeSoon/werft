@@ -583,6 +583,10 @@ describe("a skill upload", () => {
         file("skills/research/inner/SKILL.md", skillMd("inner")),
       ]),
     ).toContainEqual(["skills/research/inner/SKILL.md", "multiple_skills"]);
+    // The tree is refused whole: no skill after the first is read.
+    expect(
+      codesOf([...base(), file("skills/other/SKILL.md", "No frontmatter.\n")]),
+    ).toEqual([["", "multiple_skills"]]);
   });
 
   test("the directory must be the name it is registered under", () => {
@@ -932,6 +936,30 @@ describe("description as a block scalar", () => {
   });
 
   test.each([
+    ["description: |\n  Text.\nlicense: Apache\n", 6],
+    ["description: Use it\nmetadata: {a: b, a: c}\n", 4],
+    ["description: Use it\nmetadata:\n  # note\n  a: b\n  a: c\n", 7],
+  ])("a key written twice is refused, with its line: %j", (head, line) => {
+    expect(issuesOf(tree(head), "upload")).toContainEqual(
+      expect.objectContaining({
+        message: expect.stringContaining(
+          `Line ${line} is not valid YAML: Map keys must be unique.`,
+        ),
+      }),
+    );
+  });
+
+  test("a metadata key of more than one line is refused", () => {
+    expect(
+      issuesOf(tree('description: Use it\nmetadata: {"a\\nb": c}\n'), "upload"),
+    ).toEqual([
+      expect.objectContaining({
+        message: expect.stringContaining("must be letters, digits and dashes"),
+      }),
+    ]);
+  });
+
+  test.each([
     ["an indicator the text is not indented by", "description: >-2\n Text.\n"],
     ["a tab indent", "description: |\n\tText.\n"],
     ["a tab on a later line", "description: >\n  Text.\n \tMore.\n"],
@@ -1187,6 +1215,50 @@ describe("what passed before passes alike", () => {
     `description: a${String.fromCharCode(0x7f)}b\n`,
   ])("frontmatter %j gets the verdict the stored mode gives", (head) => {
     expect(judge(head, "upload")).toEqual(judge(head, "stored"));
+  });
+
+  test("the blanks around a value are not part of it; a value of blanks alone is its last one", () => {
+    const stored = (value: string) =>
+      judge(`description:${value}\n`, "stored").digest;
+    expect(stored(" a")).toBeString();
+    expect(stored(" \t a \t b\t ")).toBe(stored(' "a \\t b"'));
+    expect(stored(" \t ")).toBe(stored(' " "'));
+    expect(stored("  \t")).toBe(stored(' "\\t"'));
+    expect(stored(" ")).toBeUndefined();
+  });
+});
+
+describe("the time a full-size frontmatter takes", () => {
+  const filled = (part: (n: number) => string) => {
+    let out = "";
+    for (let n = 0; out.length < 65_300; n += 1) out += part(n);
+    return out;
+  };
+  // Each takes under 50 ms; the rest is room for a slower machine.
+  test.each([
+    ["short keys, a line each", filled((n) => `${n.toString(36)}:\n`)],
+    ["short keys in one flow map", `z: {${filled((n) => `${n},`)}}\n`],
+    [
+      "short keys under metadata",
+      `metadata:\n${filled((n) => ` ${n.toString(36)}:\n`)}`,
+    ],
+    [
+      "short keys in metadata's flow map",
+      `metadata: {${filled((n) => `${n},`)}}\n`,
+    ],
+    ["one long run of blanks", `license: x${filled(() => " ")}y\n`],
+    [
+      "an alias read again and again",
+      `z: &a b\n${filled(() => "license: *a\n")}`,
+    ],
+  ])("%s", (_label, front) => {
+    const bytes = text(skillMd("research", front));
+    const times = Array.from({ length: 3 }, () => {
+      const from = performance.now();
+      readSkillFile(bytes);
+      return performance.now() - from;
+    });
+    expect(Math.min(...times)).toBeLessThan(250);
   });
 });
 

@@ -440,7 +440,8 @@ export async function listSkillRepository(
       ? new Map<string, Uint8Array>()
       : await readBlobs([...new Set(wanted.map((file) => file.sha))]);
 
-  const entries = candidates.map(({ file, readable, issues, entry }) => {
+  const entries: SkillListingEntry[] = [];
+  for (const { file, readable, issues, entry } of candidates) {
     let read: ReturnType<typeof readSkillFile> | null = null;
     if (readable && file !== null) {
       const bytes = blobs.get(file.sha);
@@ -452,6 +453,8 @@ export async function listSkillRepository(
           message: "SKILL.md could not be read.",
         });
       } else {
+        // Other work gets its turn between two files.
+        await new Promise<void>((resolve) => setImmediate(resolve));
         read = readSkillFile(bytes);
         issues.unshift(...read.issues);
       }
@@ -470,7 +473,7 @@ export async function listSkillRepository(
     };
     const description = shown("description");
     const license = shown("license");
-    return {
+    entries.push({
       ...entry,
       name: read?.name ?? null,
       description,
@@ -480,8 +483,8 @@ export async function listSkillRepository(
         path: storable(issue.path),
         message: storable(issue.message),
       })),
-    };
-  });
+    });
+  }
   return {
     kind: "listed",
     entries: entries.sort((a, b) =>

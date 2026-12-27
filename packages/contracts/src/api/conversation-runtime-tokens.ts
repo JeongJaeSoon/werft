@@ -66,7 +66,10 @@ export const unansweredAgentsSchema = z
   .strict();
 export type UnansweredAgents = z.infer<typeof unansweredAgentsSchema>;
 
-/** The tokens of runtimes that did not end, live ones first, then the newest. */
+/**
+ * Every token not taken back, and those taken back whose runtime did not end
+ * as it should have: live ones first, then the newest.
+ */
 export const conversationRuntimeTokensSchema = z
   .object({
     tokens: z.array(conversationRuntimeTokenSchema),

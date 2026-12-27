@@ -27,6 +27,12 @@ const APPROVING_ROLES = WORKSPACE_ROLE_VALUES.filter((role) =>
   roleHolds(role, APPROVE),
 );
 
+/** The bot scopes this build asks every agent app for. */
+export const askedScopesOf = (
+  catalog: SlackFeatureCatalog,
+): readonly string[] =>
+  slackPermissionsOf((feature) => !feature.held, catalog).botScopes;
+
 /**
  * Runs `tell` with the scopes this build is the first to ask for, in the
  * transaction that records them as asked, so it runs once for them however
@@ -37,10 +43,7 @@ export async function onNewSlackScopes(
   catalog: SlackFeatureCatalog,
   tell: (tx: Database, scopes: readonly string[]) => Promise<void>,
 ): Promise<void> {
-  const asked = slackPermissionsOf(
-    (feature) => !feature.held,
-    catalog,
-  ).botScopes;
+  const asked = askedScopesOf(catalog);
   const isNew = (before: readonly string[]) =>
     asked.filter((scope) => !before.includes(scope)).sort();
   if (isNew(await askedSlackScopes(db)).length === 0) return;

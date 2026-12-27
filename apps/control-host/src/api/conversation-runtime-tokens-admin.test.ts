@@ -247,6 +247,29 @@ describe("the admins' runtime tokens", () => {
     expect(listed.tokens.map((token) => token.responding)).toEqual([false]);
   });
 
+  test("leave out only a server that left and holds no turn: every token that opens the api is listed and can be revoked", async () => {
+    const h = harness();
+    // None of these ever asked again; each enrolled after the one before it.
+    const silent = await h.enrolled("werft-conversation-runtime-0");
+    const holding = await h.enrolled("werft-conversation-runtime-1");
+    const gone = await h.enrolled("werft-conversation-runtime-2");
+    const latest = await h.enrolled("werft-conversation-runtime-3");
+    await h.tokens.revoke({ id: holding.tokenId, reason: "left", now: NOW });
+    await h.hold(holding);
+    await h.tokens.revoke({ id: gone.tokenId, reason: "left", now: NOW });
+
+    const { tokens } = await h.admin.list(signedIn());
+    expect(tokens.map((token) => [token.id, token.held_turns]).sort()).toEqual(
+      [
+        [silent.tokenId, 0],
+        [holding.tokenId, 1],
+        [latest.tokenId, 0],
+      ].sort(),
+    );
+    const { token } = await h.admin.revoke(signedIn(), silent.tokenId);
+    expect(token.revoke_reason).toBe("operator");
+  });
+
   test("are a signed-in admin's alone: a member and an admin's API key are refused, and nothing changes", async () => {
     const h = harness();
     const runtime = await h.enrolled("werft-conversation-runtime-0");
