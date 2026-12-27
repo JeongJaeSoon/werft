@@ -13,7 +13,7 @@
 `upgrade-compose`와 `upgrade-kubernetes` 문서를 직접 고치지 않는다. 티켓 이름의 폴더에, 글이 들어갈 문서와 같은 이름의 파일을 둔다.
 
 ```text
-apps/docs/content/upgrade.d/94S-1234/
+apps/docs/content/upgrade.d/94S-<번호>/
   upgrade-compose.mdx      upgrade-compose.en.mdx      upgrade-compose.ja.mdx
   upgrade-kubernetes.mdx   upgrade-kubernetes.en.mdx   upgrade-kubernetes.ja.mdx
 ```
