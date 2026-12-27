@@ -580,6 +580,39 @@ describe("chatItems for what the engine said after its turn ended", () => {
     ]);
   });
 
+  test("says at the end of a turn that an emergency stop kept a post of it from the thread, and of no other", () => {
+    const asked = turn("1", "Build it", null);
+    const kept = { ...asked, thread_posts_stopped: true as const };
+    expect(shape(chatItems(after, [kept], (part) => part.key))).toEqual([
+      ["user", "Build it", null],
+      ["reply", "Started the build.", false],
+      ["notice", "session.event.threadPostsStopped"],
+      ["reply", "The build passed.", false],
+    ]);
+    expect(shape(chatItems(after, [asked], format))).toEqual([
+      ["user", "Build it", null],
+      ["reply", "Started the build.", false],
+      ["reply", "The build passed.", false],
+    ]);
+    const deleted = { ...kept, message: "", source_deleted_at: DELETED_AT };
+    expect(
+      chatItems(after, [deleted], format).some(({ kind }) => kind === "notice"),
+    ).toBe(false);
+  });
+
+  test("says of a post an emergency stop kept back in each language", async () => {
+    const { defaultMessages } = await import("../messages/index.ts");
+    expect(
+      (["ko", "en", "ja"] as const).map(
+        (locale) => defaultMessages[locale]["session.event.threadPostsStopped"],
+      ),
+    ).toEqual([
+      "긴급 정지로 스레드에 올라가지 않은 글이 있습니다. 정지를 풀어도 저절로 올라가지 않습니다.",
+      "A message was not posted to the thread because of an emergency stop. It will not be posted automatically after the stop is lifted.",
+      "緊急停止のため、スレッドに投稿されなかったメッセージがあります。停止が解除されても自動では投稿されません。",
+    ]);
+  });
+
   test("has the files of its answer that Slack did not get once, under it", () => {
     const end = (id: string, minute: string) =>
       frame(id, "1", minute, { event: "result", data: { type: "result" } });

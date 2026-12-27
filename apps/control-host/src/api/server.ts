@@ -189,7 +189,6 @@ import {
   wireBranchHeads,
   wireReleaseInstructions,
 } from "../wiring/release-instructions.ts";
-import { wireSlackFiles } from "../wiring/session-files.ts";
 import { rereadOf, wireSettingsTransfer } from "../wiring/settings-transfer.ts";
 import { startDailySkillCheck } from "../wiring/skill-daily-check.ts";
 import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
@@ -215,6 +214,7 @@ import {
   werftMcpStores,
   wireLookAroundTargetReader,
 } from "../wiring/werft-mcp-stores.ts";
+import { wireSlackTurns } from "../wiring/worker-turns.ts";
 import { wireAgentMcp, wireMcpEgress } from "../wiring/workspace-mcp.ts";
 import { createAccountLinkCookies } from "./account-link-cookie.ts";
 import {
@@ -1619,8 +1619,8 @@ const githubMcpGrantKey =
 const werftVersion = werftVersionOf(process.env);
 // Kept in the checkpoint bucket; without one the routes are absent.
 const skillObjects = extensionBundleObjects(checkpointStorage);
-const slackFiles = wireSlackFiles(
-  { ...slackReads, access, consoleOrigin, secretKey },
+const slackFiles = wireSlackTurns(
+  { ...slackReads, slack: slackBotApi, access, consoleOrigin, secretKey },
   checkpoints.outputs,
   skillObjects,
 );

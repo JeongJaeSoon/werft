@@ -14,6 +14,11 @@ export type AgentInput = {
   message: string;
   uuid: string;
   /**
+   * The platform's own word on this input, ahead of the message and apart
+   * from it: a message that calls a skill by name still calls it.
+   */
+  note?: string | undefined;
+  /**
    * Named texts that go with the message, after it and in this order, as
    * material for the engine to read and not as the sender's words. They are
    * part of the one message: the engine takes the whole as one turn.

@@ -31,7 +31,7 @@ const DM: ConversationToolTurn["place"] = { kind: "dm", personUserId: ASKER };
 const routine = (
   name: string,
   channelId: string,
-  more: { public?: boolean; paused?: boolean } = {},
+  more: { public?: boolean; paused?: boolean; timeZone?: string } = {},
 ): ScheduledWork => ({
   kind: "routine",
   id: id(),
@@ -40,7 +40,7 @@ const routine = (
   public: more.public ?? false,
   madeBy: "Dana",
   schedule: { kind: "daily", time: "09:00" },
-  timeZone: "UTC",
+  timeZone: more.timeZone ?? "UTC",
   nextRunAt: more.paused ? null : new Date("2026-12-27T09:00:00.000Z"),
   paused: more.paused ?? false,
 });
@@ -62,15 +62,22 @@ function rig(
     requester?: { kind: string; id: string };
     standing?: ScheduledWorkAsker["standing"];
     shown?: string[];
+    unread?: boolean;
     manages?: boolean;
     stop?: Awaited<ReturnType<ScheduledWorkAsker["stop"]>>;
     sharing?: SlackChannelSharing | null | "unbound";
     outsiders?: "absent" | "present" | "unknown";
     inChannel?: boolean;
     marked?: boolean;
+    zone?: string | null;
   } = {},
 ) {
-  const seen = { stopped: [] as string[], said: [] as [string, string][] };
+  const seen = {
+    stopped: [] as string[],
+    said: [] as [string, string][],
+    /** The private channels whose people were read first. */
+    read: [] as string[],
+  };
   const turn: ConversationToolTurn = {
     turnId: id() as ConversationTurnId,
     workspaceId: id(),
@@ -95,9 +102,20 @@ function rig(
       options.sharing === undefined ? "internal" : options.sharing,
     outsidersIn: async () => (options.outsiders ?? "absent") as never,
     workOf: async () => work,
+    channelName: async (_turn, channelId) =>
+      channelId === HERE ? "deploys" : null,
+    timeZoneOf: async () =>
+      options.zone === undefined ? "Asia/Seoul" : options.zone,
+    now: () => new Date("2026-12-26T00:00:00.000Z"),
     askerOf: async () => ({
       standing: options.standing ?? "confirmed",
-      shown: async () => new Set(options.shown ?? []),
+      shown: async (channels) => {
+        seen.read.push(...channels);
+        return {
+          ids: new Set(options.shown ?? []),
+          unread: options.unread ?? false,
+        };
+      },
       asked: ({ askedBy }) => askedBy.id === ASKER,
       manages: async () => options.manages ?? false,
       stop: async (one) => {
@@ -121,6 +139,8 @@ function rig(
     if (answer.outcome !== "listed") throw new Error(answer.outcome);
     return JSON.parse(answer.text) as {
       covers: string;
+      time_zone: string;
+      may_be_missing?: boolean;
       work: Record<string, unknown>[];
     };
   };
@@ -137,29 +157,74 @@ const names = ({ work }: { work: Record<string, unknown>[] }) =>
 describe("what is told", () => {
   test("a routine and a look back are told with their name, time, channel and maker", async () => {
     const back = lookBack("See how the release went");
-    const { covers, work } = await rig([here, back]).list();
+    const { covers, time_zone, work } = await rig([here, back]).list();
     expect(covers).toBe("public_channels");
+    expect(time_zone).toBe("Asia/Seoul");
     expect(work).toEqual([
       {
         id: here.id,
-        channel: `<#${HERE}>`,
+        channel: "#deploys",
         asked_by: "Dana",
         kind: "routine",
         name: "Here",
         schedule: { kind: "daily", time: "09:00" },
         time_zone: "UTC",
-        next_run_at: "2026-12-27T09:00:00.000Z",
+        next_run_at: "2026-12-27 09:00",
         stopped: false,
       },
       {
         id: back.id,
-        channel: `<#${HERE}>`,
+        channel: "#deploys",
         asked_by: "Dana",
-        kind: "look_back_once",
+        kind: "reminder",
         name: "See how the release went",
-        due_at: "2026-12-27T10:00:00.000Z",
+        due_at: "2026-12-27 19:00",
         asked_by_this_person: true,
       },
+    ]);
+  });
+
+  test("a channel is told by its name, and one with no name to tell by none, never by its id", async () => {
+    const answer = await rig([here, open]).call({ action: "list" });
+    if (answer.outcome !== "listed") throw new Error(answer.outcome);
+    expect(answer.text).not.toContain(HERE);
+    expect(answer.text).not.toContain("C0OPEN");
+    expect(
+      JSON.parse(answer.text).work.map(
+        (one: { channel: unknown }) => one.channel,
+      ),
+    ).toEqual(["#deploys", null]);
+  });
+
+  test.each([
+    // The asker's, whose clock Tokyo's reads the same as all year round.
+    ["Asia/Seoul", "Asia/Seoul", [undefined, undefined, "Europe/London"]],
+    // London's clock is UTC's in winter alone.
+    ["UTC", "UTC", ["Asia/Seoul", "Asia/Tokyo", "Europe/London"]],
+    // Not known: the first routine's.
+    [null, "Asia/Seoul", [undefined, undefined, "Europe/London"]],
+    ["Not/A_Zone", "Asia/Seoul", [undefined, undefined, "Europe/London"]],
+  ])(
+    "with the asker in %s, a list names %s, and an item its own only where its clock differs",
+    async (zone, listed, own) => {
+      const told = await rig(
+        ["Asia/Seoul", "Asia/Tokyo", "Europe/London"].map((timeZone) =>
+          routine(timeZone, HERE, { timeZone }),
+        ),
+        { zone },
+      ).list();
+      expect(told.time_zone).toBe(listed);
+      expect(told.work.map(({ time_zone }) => time_zone as never)).toEqual(
+        own as never,
+      );
+    },
+  );
+
+  test("with no zone known and no routine, times are told in UTC", async () => {
+    const told = await rig([lookBack("Later")], { zone: null }).list();
+    expect([told.time_zone, told.work[0]?.due_at]).toEqual([
+      "UTC",
+      "2026-12-27 10:00",
     ]);
   });
 
@@ -190,6 +255,15 @@ describe("what is told", () => {
       "In a public channel",
       "In a private channel",
     ]);
+  });
+
+  test("who is in each private channel is read before the list, and one that could not be is said", async () => {
+    const read = rig(ALL, { place: DM });
+    expect(await read.list()).not.toHaveProperty("may_be_missing");
+    expect(read.seen.read).toEqual([HERE, "C0HIDDEN"]);
+    const unread = await rig(ALL, { place: DM, unread: true }).list();
+    expect(unread.may_be_missing).toBe(true);
+    expect(names(unread)).toEqual(["In a public channel"]);
   });
 
   test("a direct message with a member who has not linked is told of public channels alone", async () => {
@@ -236,7 +310,7 @@ describe("who may ask", () => {
     ] as const) {
       expect(await call(args)).toEqual({ outcome: "refused", reason } as never);
     }
-    expect(seen).toEqual({ stopped: [], said: [] });
+    expect(seen).toMatchObject({ stopped: [], said: [] });
   });
 });
 
@@ -246,7 +320,7 @@ describe("a stop in words", () => {
     expect(await call({ action: "stop", id: here.id })).toEqual({
       outcome: "stopped",
     });
-    expect(seen).toEqual({
+    expect(seen).toMatchObject({
       stopped: [here.id],
       said: [[here.id, "stopped"]],
     });
@@ -263,7 +337,7 @@ describe("a stop in words", () => {
     expect(answers).toEqual(
       answers.map(() => ({ outcome: "refused", reason: "not_found" })),
     );
-    expect(seen).toEqual({ stopped: [], said: [] });
+    expect(seen).toMatchObject({ stopped: [], said: [] });
   });
 
   test.each([
@@ -298,7 +372,7 @@ describe("a stop in words", () => {
     expect(await manager.call({ action: "stop", id: theirs.id })).toEqual({
       outcome: "asked",
     });
-    expect(manager.seen).toEqual({
+    expect(manager.seen).toMatchObject({
       stopped: [],
       said: [[theirs.id, "asked"]],
     });
@@ -307,7 +381,17 @@ describe("a stop in words", () => {
       outcome: "refused",
       reason: "no_right",
     });
-    expect(anyone.seen).toEqual({ stopped: [], said: [] });
+    expect(anyone.seen).toMatchObject({ stopped: [], said: [] });
+  });
+
+  test("their own out of their sight is refused with that reason, and no line says it stopped", async () => {
+    const mine = lookBack("Mine");
+    const { call, seen } = rig([mine], { stop: "out_of_sight" });
+    expect(await call({ action: "stop", id: mine.id })).toEqual({
+      outcome: "refused",
+      reason: "out_of_sight",
+    });
+    expect(seen.said).toEqual([]);
   });
 });
 
@@ -319,7 +403,7 @@ describe("turning back on in words", () => {
     expect(await call({ action: "resume", id: paused.id })).toEqual({
       outcome: "asked",
     });
-    expect(seen).toEqual({ stopped: [], said: [[paused.id, "asked"]] });
+    expect(seen).toMatchObject({ stopped: [], said: [[paused.id, "asked"]] });
   });
 
   test("one that is on already, and a stop of one that is paused, say so", async () => {
@@ -332,6 +416,6 @@ describe("turning back on in words", () => {
       outcome: "refused",
       reason: "already_stopped",
     });
-    expect(seen).toEqual({ stopped: [], said: [] });
+    expect(seen).toMatchObject({ stopped: [], said: [] });
   });
 });

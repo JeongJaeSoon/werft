@@ -8155,6 +8155,7 @@ describe.each(ENGINES)(
             {
               text: en.threadMovedOn,
               locale: "en",
+              under_stop: "goes",
               link_url: `https://console.example/sessions/${task}`,
             },
           ],
@@ -8184,7 +8185,11 @@ describe.each(ENGINES)(
           [
             "D0OWNER",
             "100.000100",
-            { text: en.threadMovedOnAlone, locale: "en" },
+            {
+              text: en.threadMovedOnAlone,
+              locale: "en",
+              under_stop: "goes",
+            },
           ],
         ]);
       });

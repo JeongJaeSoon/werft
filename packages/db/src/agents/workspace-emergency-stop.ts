@@ -18,6 +18,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import {
   cancelWorkspacePosts,
+  endWorkspaceStopPosts,
   stopWorkspaceSessions,
   stopWorkspaceTurns,
 } from "../surface/index.ts";
@@ -117,7 +118,7 @@ async function stop(
 /**
  * Ends the stop: the workspace starts sessions and turns again. What the
  * stop paused stays paused, the waits it held stay held, and what it
- * cancelled stays cancelled.
+ * cancelled stays cancelled. No post written while it held goes out late.
  */
 async function reenable(
   db: Database,
@@ -148,6 +149,7 @@ async function reenable(
         LIMIT 1`),
     );
     await setWorkspaceStopped(tx, workspaceId, false);
+    await endWorkspaceStopPosts(tx, workspaceId);
     const receiptId = await writeSucceededReceipt(tx, input.principal, {
       operation: "reenable_workspace",
       resource: { kind: "workspace", id: workspaceId },

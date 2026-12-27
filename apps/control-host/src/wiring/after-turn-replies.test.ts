@@ -3,7 +3,13 @@
 // report mode, over the stored outbox and the pass the slack role runs. How
 // long such an answer is still posted is after-turn-day.test.ts's.
 import { describe, expect, test } from "bun:test";
-import { createPostgresSlackSourceMarkStore } from "@werft-ai/db";
+import {
+  createPostgresAgentEmergencyStopStore,
+  createPostgresSlackSourceMarkStore,
+  createPostgresSurfaceBindingStore,
+  createPostgresWorkspaceEmergencyStopStore,
+} from "@werft-ai/db";
+import { idOf, person } from "@werft-ai/db/testing/people";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
   AGENT,
@@ -229,6 +235,93 @@ describe("an answer is not posted", () => {
     expect(await passes()).toEqual([]);
     await sayAfter(at, 1, said("later"));
     expect(await passes()).toEqual(inThread(at, "later"));
+  });
+
+  test("[보안] after a turn whose answer an emergency stop held back, once the stop is over", async () => {
+    const at = await work();
+    const stopped = (on: boolean) =>
+      query(
+        `UPDATE surface_bindings SET mode = $2,
+           emergency_stopped_at = CASE WHEN $3 THEN now() END,
+           emergency_stop_reason = CASE WHEN $3 THEN 'a drill' END
+         WHERE id = $1`,
+        [BINDINGS[at.place], on ? "off" : "on", on],
+      );
+    await stopped(true);
+    await turn(at, 1, "completed", "I will write once it is done.");
+    expect(await passes()).toEqual([]);
+    await stopped(false);
+    await sayAfter(at, 1, said("done"));
+    expect(await passes()).toEqual([]);
+  });
+
+  test.each([
+    ["channel", true],
+    ["channel", false],
+    ["agent", true],
+    ["agent", false],
+    ["workspace", true],
+    ["workspace", false],
+  ] as const)(
+    "[보안] given before an emergency stop of its %s was over, a pass in between (%p) or not, while the next one is",
+    async (reach, passed) => {
+      const principal = await person(db(), WORKSPACE, "admin");
+      const by = { principal, workspaceId: WORKSPACE, reason: "a drill" };
+      const ofAgent = { ...by, agentId: AGENT };
+      const ofChannel = { ...ofAgent, bindingId: BINDINGS.C0WORK };
+      const ofWorkspace = { ...by, actorUserId: idOf(principal) };
+      const channels = createPostgresSurfaceBindingStore(db());
+      const agents = createPostgresAgentEmergencyStopStore(db());
+      const workspaces = createPostgresWorkspaceEmergencyStopStore(db());
+      const { stop, turnOn } = {
+        channel: {
+          stop: () => channels.emergencyStop(ofChannel),
+          turnOn: () => channels.endEmergencyStop(ofChannel),
+        },
+        agent: {
+          stop: () => agents.stop(ofAgent),
+          turnOn: () => agents.reenable(ofAgent),
+        },
+        workspace: {
+          stop: () => workspaces.stop(ofWorkspace),
+          turnOn: () => workspaces.reenable(ofWorkspace),
+        },
+      }[reach];
+      const at = await work();
+      await turn(at, 1, "completed");
+      await passes();
+      await sayAfter(at, 1, said("before"));
+      expect((await stop()).outcome).toBe("stopped");
+      await sayAfter(at, 1, said("during"));
+      if (passed) expect(await passes()).toEqual([]);
+      expect(["ended", "reenabled"]).toContain((await turnOn()).outcome);
+      expect(await passes()).toEqual([]);
+      await sayAfter(at, 1, said("later"));
+      expect(await passes()).toEqual(inThread(at, "later"));
+    },
+  );
+
+  test("[보안] of the stopped channel alone: a direct message still gets its answers from before the stop", async () => {
+    const principal = await person(db(), WORKSPACE, "admin");
+    const channel = {
+      principal,
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      bindingId: BINDINGS.C0WORK,
+      reason: "a drill",
+    };
+    const channels = createPostgresSurfaceBindingStore(db());
+    const there = await work("per_step", "D0PERSON");
+    const after = await work("per_step", "D0PERSON");
+    await turn(after, 1, "completed");
+    await passes();
+    await turn(there, 1, "completed", "The answer.");
+    await sayAfter(after, 1, said("done"));
+    expect((await channels.emergencyStop(channel)).outcome).toBe("stopped");
+    expect((await channels.endEmergencyStop(channel)).outcome).toBe("ended");
+    expect((await passes()).sort()).toEqual(
+      [...inThread(there, "The answer."), ...inThread(after, "done")].sort(),
+    );
   });
 
   test("of a session that was deleted", async () => {
