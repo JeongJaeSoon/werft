@@ -77,9 +77,13 @@ export const rowOf = ({
   appId,
   surfaceUserId,
   givenUp,
+  dueInMs,
   ...rest
 }: SurfaceOutboxEntry) => ({
   ...rest,
+  ...(dueInMs !== undefined && {
+    nextAttemptAt: sql`now() + ${dueInMs} * interval '1 millisecond'`,
+  }),
   ...(givenUp && {
     status: "failed" as const,
     errorCode: SURFACE_ROW_ERROR_CODE,

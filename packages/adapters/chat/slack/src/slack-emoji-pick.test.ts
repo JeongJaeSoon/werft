@@ -37,6 +37,10 @@ let told: SlackSaid[];
 let handled: unknown[];
 let work: Promise<void>[];
 let recordError: Error | null;
+let closed: string[];
+let dm: string | null;
+let deleted: unknown[];
+let asked: [string, string][];
 
 beforeEach(() => {
   agents = [candidate];
@@ -46,6 +50,10 @@ beforeEach(() => {
   handled = [];
   work = [];
   recordError = null;
+  closed = [];
+  dm = null;
+  deleted = [];
+  asked = [];
 });
 
 const host = {
@@ -65,7 +73,16 @@ const host = {
 async function press(value: unknown, over: Record<string, unknown> = {}) {
   const pressed = createEmojiPickPress(host, {
     emoji: {
-      asks: { agentsIn: () => Promise.resolve(agents) },
+      asks: {
+        agentsIn: (input) => {
+          asked.push([input.channelId, input.threadTs]);
+          return Promise.resolve(agents);
+        },
+        answered: (key) => {
+          closed.push(key);
+          return Promise.resolve(dm);
+        },
+      },
       inbox: {
         record: (row) => {
           if (recordError !== null) return Promise.reject(recordError);
@@ -78,7 +95,14 @@ async function press(value: unknown, over: Record<string, unknown> = {}) {
         removed.push(address);
         return Promise.resolve();
       },
-      slack: { channelKind: () => Promise.reject(new Error("not asked")) },
+      slack: {
+        channelKind: () => Promise.reject(new Error("not asked")),
+        openDirectMessage: (_token, user) => Promise.resolve(`D-${user}`),
+        deleteMessage: (_token, at) => {
+          deleted.push(at);
+          return Promise.resolve({} as never);
+        },
+      },
     },
   });
   const answer = await pressed(ASKER, APP, {
@@ -151,6 +175,37 @@ describe("choosing the agent an emoji is for", () => {
     await press(VALUE);
     expect(told).toEqual([slackNoticeSaid("en", { message: "failed" })]);
     expect(removed).toEqual([]);
+    expect(closed).toEqual([]);
+  });
+
+  test("answered where it was shown, its direct message is closed, or taken down where it went", async () => {
+    await press(VALUE);
+    expect(closed).toEqual([
+      `emoji_pick:app-1:C0:U0PERSON:${POST}:look:${PUT_ON}`,
+    ]);
+    expect(deleted).toEqual([]);
+    dm = "1761300400.000300";
+    await press(VALUE);
+    expect(deleted).toEqual([{ channelId: "D-U0PERSON", ts: dm }]);
+  });
+
+  test("answered in the direct message, it is an ask in the channel it was about", async () => {
+    dm = "1761300400.000300";
+    const thread = "1761200000.000100";
+    await press(
+      { ...VALUE, c: "C0", h: thread },
+      { channel: { id: "D0PERSON" }, container: { message_ts: dm } },
+    );
+    expect(asked).toEqual([["C0", thread]]);
+    expect(recorded).toMatchObject([
+      { payload: { event: { item: { channel: "C0", ts: POST } } } },
+    ]);
+    expect(closed).toEqual([
+      `emoji_pick:app-1:C0:U0PERSON:${POST}:look:${PUT_ON}`,
+    ]);
+    // The press's own address takes the pressed one down.
+    expect(deleted).toEqual([]);
+    expect(removed).toEqual([ADDRESS]);
   });
 
   test("a value that is none of ours does nothing", async () => {

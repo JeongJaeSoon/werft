@@ -13593,7 +13593,7 @@ describe.each(ENGINES)("an emoji that asks on %s", (engine) => {
         bindings: createPostgresSurfaceBindingStore(db),
         now: () => new Date(),
         emoji: {
-          asks: { agentsIn: refused },
+          asks: { agentsIn: refused, answered: refused },
           answer: refused,
           inbox: createPostgresSlackInboundEventStore(db),
           slack: createSlackBotApi({ apiUrl: slack.url }),

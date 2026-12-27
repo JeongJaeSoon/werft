@@ -73,7 +73,11 @@ import {
   slackCallerOf,
 } from "./slack-decision.ts";
 import { createDockerPress, type DockerBlocker } from "./slack-docker-block.ts";
-import type { SlackEmojiPicker } from "./slack-emoji-pick.ts";
+import {
+  createEmojiPickPress,
+  isEmojiPick,
+  type SlackEmojiPicker,
+} from "./slack-emoji-pick.ts";
 import {
   admitSecretLookup,
   type SlackEventsGate,
@@ -744,6 +748,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     // The session has no conversation in Slack: its text is outside it.
     cardGuard: (pressed) => cardGuard(pressed, null),
   });
+  const pressEmojiPick = createEmojiPickPress(pressHost, deps);
   const pressAlone = createAlonePress(pressHost, {
     ...deps,
     ownerCard: owner.press,
@@ -785,6 +790,10 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     const routineMove = ROUTINE_PRESSES.get(action?.action_id ?? "");
     if (routineMove !== undefined) {
       return pressRoutine(agentId, app, payload, action?.value, routineMove);
+    }
+    if (action !== undefined && isEmojiPick(action.action_id)) {
+      const container = { message_ts: payload.message.ts };
+      return pressEmojiPick(agentId, app, { ...payload, container });
     }
     const press = action && presses.get(action.action_id);
     if (press) return press(agentId, app, payload, action.value);

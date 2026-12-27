@@ -461,6 +461,8 @@ export type SurfaceOutboxBody = {
   thread_if_refused?: true;
   /** On a `notice`: its ephemeral goes to the channel, not under the thread. */
   alone_in_channel?: true;
+  /** On a `notice`: posted in the app's DM with its person (`surfaceDmRow`). */
+  by_dm?: true;
   /**
    * What the one grey Werft line under the post says of the work, as escaped
    * mrkdwn; `for_members` as above, for the line alone.
@@ -639,6 +641,8 @@ export type SurfaceOutboxRow = {
    * `task_proposal` row's proposal was made in; set on those alone.
    */
   conversationTurnId?: ConversationTurnId | null;
+  /** How long after it is written it may go; absent for at once. */
+  dueInMs?: number;
   /** Written `failed` with `row_error`: putting its words in threw too long. */
   givenUp?: true;
 };

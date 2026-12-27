@@ -139,6 +139,31 @@ export function surfaceEveryoneRow(
   };
 }
 
+/** How long a question one person alone sees stands before it goes by DM too. */
+export const SURFACE_ASK_DM_AFTER_MS = 5 * 60_000;
+
+/** The key of the DM of the question keyed `dedupeKey`. */
+export const surfaceDmKey = (dedupeKey: string) => `dm:${dedupeKey}`;
+
+/**
+ * A question only its person can answer, by direct message: what is shown to
+ * one person alone is gone once Slack is opened again. After a while, or at
+ * once when it could not be shown; an answer before then closes the row.
+ */
+export function surfaceDmRow<
+  R extends Omit<SurfaceOutboxRow, "kind" | "body"> & {
+    kind: "notice";
+    body: SurfaceOutboxBody & { tells: SlackNoticeName; from?: undefined };
+  },
+>(row: R, shown: boolean) {
+  return {
+    ...row,
+    body: { ...row.body, by_dm: true as const },
+    dedupeKey: surfaceDmKey(row.dedupeKey),
+    ...(shown ? { dueInMs: SURFACE_ASK_DM_AFTER_MS } : {}),
+  };
+}
+
 /** A row to write; one given up on goes nowhere, so it says nothing. */
 export type SurfaceOutboxEntry =
   | (Omit<SurfaceOutboxRow, "kind" | "body"> & SurfaceOutboxSaid)

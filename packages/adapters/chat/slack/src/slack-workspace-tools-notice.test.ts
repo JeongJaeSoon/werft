@@ -257,5 +257,8 @@ test("a line said to the person who asked alone carries no such line", async () 
         githubRefused: true,
       }),
     ]),
-  ).toEqual([{ kind: "notice", text: ko.budgetAccountUser, to: "U0ASKER" }]);
+  ).toEqual([
+    { kind: "failure_notice", text: "이 부탁에는 답하지 못했어요", to: null },
+    { kind: "notice", text: ko.budgetAccountUser, to: "U0ASKER" },
+  ]);
 });

@@ -753,6 +753,58 @@ describe("Slack interactions", () => {
     });
   });
 
+  test("the agent an emoji is for, pressed in a direct message, is an ask in the channel it names", async () => {
+    const recorded: unknown[] = [];
+    const unasked = () => Promise.reject(new Error("not asked here"));
+    const body = press(
+      `${SLACK_INTERACTION_ACTIONS.emojiPick}:0`,
+      { a: AGENT, p: THREAD_TS, e: "take", t: THREAD_TS, c: CHANNEL },
+      LINKED,
+      { channel: "D0PERSON", thread: undefined as never },
+    );
+    const outcome = await createSlackInteractionService({
+      ...deps(),
+      emoji: {
+        asks: {
+          agentsIn: (at) =>
+            Promise.resolve([
+              {
+                agentId: AGENT,
+                name: "Notes",
+                callable: at.channelId === CHANNEL,
+                bound: false,
+                slackAppId: "app",
+                appId: APP,
+              },
+            ]),
+          // The pressed message is its direct message: its own address has it.
+          answered: () => Promise.resolve(CARD_TS),
+        },
+        inbox: {
+          record: (row) => {
+            recorded.push(row);
+            return Promise.resolve("recorded" as never);
+          },
+        },
+        answer: unasked,
+        slack: {
+          channelKind: unasked,
+          openDirectMessage: unasked,
+          deleteMessage: unasked,
+        },
+      },
+    }).receive({
+      agentId: AGENT,
+      rawBody: new TextEncoder().encode(body),
+      ...signed(body),
+    });
+    await drain();
+    expect(outcome).toMatchObject({ result: "accepted" });
+    expect(recorded).toMatchObject([
+      { payload: { event: { user: LINKED, item: { channel: CHANNEL } } } },
+    ]);
+  });
+
   test("a plain deny never carries remember", async () => {
     await send(
       press(SLACK_INTERACTION_ACTIONS.permissionDeny, {

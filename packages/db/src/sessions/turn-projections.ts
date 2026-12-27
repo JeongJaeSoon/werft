@@ -10,7 +10,6 @@ import {
 } from "@werft-ai/contracts";
 import {
   REQUESTER_REFUSALS_TOLD,
-  type SurfaceTurnNotes,
   type SurfaceUnansweredTurn,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
@@ -365,7 +364,10 @@ export const turnNoteColumns = {
 
 /** `turnNoteColumns` as read: null for a note the turn has none of. */
 type TurnNotes = {
-  [N in keyof SurfaceTurnNotes]-?: Exclude<SurfaceTurnNotes[N], undefined>;
+  [N in keyof typeof turnNoteColumns | "egressWithheld"]: Exclude<
+    SurfaceUnansweredTurn[N],
+    undefined
+  >;
 };
 
 /** A row without the notes its turn has none of. */

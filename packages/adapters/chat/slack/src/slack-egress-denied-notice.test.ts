@@ -188,6 +188,7 @@ test("a line said to the person who asked alone carries no blocked addresses", a
       }),
     ]),
   ).toEqual([
+    { kind: "failure_notice", text: "이 부탁에는 답하지 못했어요" },
     {
       kind: "notice",
       text: "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀려요",
