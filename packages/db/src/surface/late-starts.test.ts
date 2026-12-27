@@ -45,7 +45,7 @@ afterAll(() => client.close());
 /** A request two minutes old, no worker yet, behind a turn long done. */
 beforeEach(async () => {
   await client.exec(
-    "DELETE FROM slack_outbox; DELETE FROM session_links; DELETE FROM turns; DELETE FROM unassigned_sessions; DELETE FROM worker_launches; DELETE FROM sessions",
+    "DELETE FROM slack_outbox; DELETE FROM session_links; DELETE FROM turns; DELETE FROM unassigned_sessions; DELETE FROM worker_launches; DELETE FROM sessions; UPDATE slack_installations SET status = DEFAULT, revoked_at = NULL",
   );
   await client.query(
     "INSERT INTO sessions (id, owner_id, repository_mode) VALUES ($1, 'owner', 'none')",
@@ -145,6 +145,26 @@ describe("a request that starts late", () => {
       "UPDATE turns SET status = 'cancelled', ended_at = now() - interval '61 seconds' WHERE sequence = 2",
     ],
     ["in a paused session", "UPDATE sessions SET admission_state = 'paused'"],
+    [
+      "in a session that may not run",
+      "UPDATE sessions SET execution_revoked_at = now(), execution_revoked_reason = 'member_removed'",
+    ],
+    [
+      "in a team whose Slack install is gone",
+      "UPDATE slack_installations SET status = 'revoked', revoked_at = now()",
+    ],
+    [
+      "in a session whose source was deleted",
+      "UPDATE sessions SET source_deleted_at = now()",
+    ],
+    [
+      "in a session a person has to take over",
+      "UPDATE sessions SET takeover_required_at = now()",
+    ],
+    [
+      "in a thread the session has left",
+      "UPDATE session_links SET revoked_at = now()",
+    ],
     [
       "a routine's",
       "UPDATE turns SET sent_by_person = false WHERE sequence = 2",

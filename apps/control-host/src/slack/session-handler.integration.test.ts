@@ -6254,11 +6254,15 @@ describe.each(ENGINES)(
           retried: 0,
         });
         expect(
-          (await undelivered()).map(({ to, body }) => [to, body.tells]),
+          (await undelivered()).map(({ to, body }) => [
+            to,
+            body.tells,
+            body.text.match(/U0\w+/g),
+          ]),
         ).toEqual([
-          [null, "everyone.repliesUndelivered"],
-          ["U0ONE", "replyUndelivered"],
-          ["U0TWO", "replyUndelivered"],
+          [null, "everyone.repliesUndelivered", null],
+          ["U0ONE", "replyUndelivered", ["U0ONE"]],
+          ["U0TWO", "replyUndelivered", ["U0TWO"]],
         ]);
         slack.messages.length = 0;
         await sendOutbox();
