@@ -23,7 +23,6 @@ export const permissionsKo = {
   "permissions.area.session": "세션",
   "permissions.area.conversation": "대화",
   "permissions.area.egress": "외부 접속",
-  "permissions.area.tool": "세션 안 도구",
   "permissions.actions.all": "모든 동작",
   "permissions.actions.assignable": "바꿀 수 있는 동작",
   "permissions.actions.locked": "고정된 동작",
@@ -38,7 +37,6 @@ export const permissionsKo = {
   "permissions.unset": "안 정함",
   "permissions.scope": "공유된 것만",
   "permissions.conditional": "그때 확인",
-  "permissions.unavailable": "사용 불가",
   "permissions.reason": "프라이머리 오너 · 사유 필요",
   "permissions.roles": "역할",
   "permissions.groups": "권한 그룹",
@@ -190,11 +188,6 @@ export const permissionsKo = {
   "permission.egress_destination.read": "외부 사이트 접속 보기",
   "permission.egress_request.create": "외부 접속 요청",
   "permission.achievement.review": "성과 검토",
-  "permission.memory.read": "기억 읽기",
-  "permission.memory.write": "기억 쓰기",
-  "permission.artifact.read": "결과물 읽기",
-  "permission.delivery.send": "결과 보내기",
-  "permission.mcp.use": "MCP 사용",
 } as const;
 
 export const permissionsEn: Record<keyof typeof permissionsKo, string> = {
@@ -222,7 +215,6 @@ export const permissionsEn: Record<keyof typeof permissionsKo, string> = {
   "permissions.area.session": "Sessions",
   "permissions.area.conversation": "Conversations",
   "permissions.area.egress": "Outbound access",
-  "permissions.area.tool": "Tools inside a session",
   "permissions.actions.all": "All actions",
   "permissions.actions.assignable": "Actions you can change",
   "permissions.actions.locked": "Fixed actions",
@@ -237,7 +229,6 @@ export const permissionsEn: Record<keyof typeof permissionsKo, string> = {
   "permissions.unset": "Not set",
   "permissions.scope": "Shared ones only",
   "permissions.conditional": "Checked each time",
-  "permissions.unavailable": "Unavailable",
   "permissions.reason": "Primary owner · reason required",
   "permissions.roles": "Roles",
   "permissions.groups": "Permission groups",
@@ -391,11 +382,6 @@ export const permissionsEn: Record<keyof typeof permissionsKo, string> = {
   "permission.egress_destination.read": "View website access",
   "permission.egress_request.create": "Request outbound access",
   "permission.achievement.review": "Review achievements",
-  "permission.memory.read": "Read memory",
-  "permission.memory.write": "Write memory",
-  "permission.artifact.read": "Read artifacts",
-  "permission.delivery.send": "Send results",
-  "permission.mcp.use": "Use MCP",
 };
 
 export const permissionsJa: Record<keyof typeof permissionsKo, string> = {
@@ -423,7 +409,6 @@ export const permissionsJa: Record<keyof typeof permissionsKo, string> = {
   "permissions.area.session": "セッション",
   "permissions.area.conversation": "会話",
   "permissions.area.egress": "外部接続",
-  "permissions.area.tool": "セッション内のツール",
   "permissions.actions.all": "すべての操作",
   "permissions.actions.assignable": "変更できる操作",
   "permissions.actions.locked": "固定の操作",
@@ -438,7 +423,6 @@ export const permissionsJa: Record<keyof typeof permissionsKo, string> = {
   "permissions.unset": "未設定",
   "permissions.scope": "共有されたもののみ",
   "permissions.conditional": "都度確認",
-  "permissions.unavailable": "利用不可",
   "permissions.reason": "プライマリーオーナー・理由が必要",
   "permissions.roles": "ロール",
   "permissions.groups": "権限グループ",
@@ -590,9 +574,4 @@ export const permissionsJa: Record<keyof typeof permissionsKo, string> = {
   "permission.egress_destination.read": "外部サイトへのアクセスの表示",
   "permission.egress_request.create": "外部接続の申請",
   "permission.achievement.review": "成果の確認",
-  "permission.memory.read": "メモリの読み取り",
-  "permission.memory.write": "メモリへの書き込み",
-  "permission.artifact.read": "成果物の読み取り",
-  "permission.delivery.send": "結果の送信",
-  "permission.mcp.use": "MCP の利用",
 };

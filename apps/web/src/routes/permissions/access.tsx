@@ -47,7 +47,6 @@ const AREA_NAMES = {
   session: "permissions.area.session",
   conversation: "permissions.area.conversation",
   egress: "permissions.area.egress",
-  tool: "permissions.area.tool",
 } as const satisfies Record<string, MessageKey>;
 type Area = keyof typeof AREA_NAMES;
 const AREAS = Object.keys(AREA_NAMES) as Area[];
@@ -119,11 +118,6 @@ const AREA_OF: Record<AuthorizationAction, Area> = {
   "egress_access.read": "egress",
   "egress_destination.read": "egress",
   "egress_request.create": "egress",
-  "memory.read": "tool",
-  "memory.write": "tool",
-  "artifact.read": "tool",
-  "delivery.send": "tool",
-  "mcp.use": "tool",
 };
 
 interface ActionRow {
@@ -320,7 +314,6 @@ const Quiet = ({ children }: { readonly children: ReactNode }) => (
 
 /** What a workspace role may do before any policy. */
 function initial(row: Matrix[number], role: "owner" | "member"): MessageKey {
-  if (row.check === "unavailable") return "permissions.unavailable";
   if (row.primary_owner && row.roles.includes(role))
     return "permissions.reason";
   if (row.check === "resource" && row.action !== "workspace.read")
@@ -330,8 +323,7 @@ function initial(row: Matrix[number], role: "owner" | "member"): MessageKey {
   return row.scope ? "permissions.scope" : "permissions.allow";
 }
 
-const isQuiet = (key: MessageKey) =>
-  key === "permissions.noAccess" || key === "permissions.unavailable";
+const isQuiet = (key: MessageKey) => key === "permissions.noAccess";
 
 export function PermissionMatrix({ matrix }: { readonly matrix: Matrix }) {
   const { t } = useI18n();
@@ -407,7 +399,6 @@ const RESULT: Record<
   deny: { dot: "failed", name: "permissions.deny" },
   conditional: { dot: "wait", name: "permissions.conditional" },
   unset: { dot: "idle", name: "permissions.noAccess" },
-  unavailable: { dot: "idle", name: "permissions.unavailable" },
 };
 const RESULTS = Object.keys(RESULT) as Result[];
 

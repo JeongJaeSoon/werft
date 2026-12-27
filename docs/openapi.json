@@ -312,12 +312,7 @@
                                   "session_cleanup.manage",
                                   "primary_owner.transfer",
                                   "achievement_rule.manage",
-                                  "achievement.review",
-                                  "memory.read",
-                                  "memory.write",
-                                  "artifact.read",
-                                  "delivery.send",
-                                  "mcp.use"
+                                  "achievement.review"
                                 ]
                               },
                               "effect": {
@@ -433,12 +428,7 @@
                                   "session_cleanup.manage",
                                   "primary_owner.transfer",
                                   "achievement_rule.manage",
-                                  "achievement.review",
-                                  "memory.read",
-                                  "memory.write",
-                                  "artifact.read",
-                                  "delivery.send",
-                                  "mcp.use"
+                                  "achievement.review"
                                 ]
                               },
                               "effect": {
@@ -610,12 +600,7 @@
                                   "session_cleanup.manage",
                                   "primary_owner.transfer",
                                   "achievement_rule.manage",
-                                  "achievement.review",
-                                  "memory.read",
-                                  "memory.write",
-                                  "artifact.read",
-                                  "delivery.send",
-                                  "mcp.use"
+                                  "achievement.review"
                                 ]
                               },
                               "effect": {
@@ -775,12 +760,7 @@
                               "session_cleanup.manage",
                               "primary_owner.transfer",
                               "achievement_rule.manage",
-                              "achievement.review",
-                              "memory.read",
-                              "memory.write",
-                              "artifact.read",
-                              "delivery.send",
-                              "mcp.use"
+                              "achievement.review"
                             ]
                           },
                           "effect": {
@@ -896,12 +876,7 @@
                               "session_cleanup.manage",
                               "primary_owner.transfer",
                               "achievement_rule.manage",
-                              "achievement.review",
-                              "memory.read",
-                              "memory.write",
-                              "artifact.read",
-                              "delivery.send",
-                              "mcp.use"
+                              "achievement.review"
                             ]
                           },
                           "effect": {
@@ -1073,12 +1048,7 @@
                               "session_cleanup.manage",
                               "primary_owner.transfer",
                               "achievement_rule.manage",
-                              "achievement.review",
-                              "memory.read",
-                              "memory.write",
-                              "artifact.read",
-                              "delivery.send",
-                              "mcp.use"
+                              "achievement.review"
                             ]
                           },
                           "effect": {
@@ -8253,12 +8223,7 @@
                               "session_cleanup.manage",
                               "primary_owner.transfer",
                               "achievement_rule.manage",
-                              "achievement.review",
-                              "memory.read",
-                              "memory.write",
-                              "artifact.read",
-                              "delivery.send",
-                              "mcp.use"
+                              "achievement.review"
                             ]
                           },
                           "effect": {
@@ -8374,12 +8339,7 @@
                               "session_cleanup.manage",
                               "primary_owner.transfer",
                               "achievement_rule.manage",
-                              "achievement.review",
-                              "memory.read",
-                              "memory.write",
-                              "artifact.read",
-                              "delivery.send",
-                              "mcp.use"
+                              "achievement.review"
                             ]
                           },
                           "effect": {
@@ -8551,12 +8511,7 @@
                               "session_cleanup.manage",
                               "primary_owner.transfer",
                               "achievement_rule.manage",
-                              "achievement.review",
-                              "memory.read",
-                              "memory.write",
-                              "artifact.read",
-                              "delivery.send",
-                              "mcp.use"
+                              "achievement.review"
                             ]
                           },
                           "effect": {
@@ -8667,12 +8622,7 @@
                     "session_cleanup.manage",
                     "primary_owner.transfer",
                     "achievement_rule.manage",
-                    "achievement.review",
-                    "memory.read",
-                    "memory.write",
-                    "artifact.read",
-                    "delivery.send",
-                    "mcp.use"
+                    "achievement.review"
                   ]
                 },
                 "roles": {
@@ -8724,8 +8674,7 @@
                   "enum": [
                     "role",
                     "scope",
-                    "resource",
-                    "unavailable"
+                    "resource"
                   ]
                 }
               },
@@ -8992,12 +8941,7 @@
                               "session_cleanup.manage",
                               "primary_owner.transfer",
                               "achievement_rule.manage",
-                              "achievement.review",
-                              "memory.read",
-                              "memory.write",
-                              "artifact.read",
-                              "delivery.send",
-                              "mcp.use"
+                              "achievement.review"
                             ]
                           },
                           "effect": {
@@ -9113,12 +9057,7 @@
                               "session_cleanup.manage",
                               "primary_owner.transfer",
                               "achievement_rule.manage",
-                              "achievement.review",
-                              "memory.read",
-                              "memory.write",
-                              "artifact.read",
-                              "delivery.send",
-                              "mcp.use"
+                              "achievement.review"
                             ]
                           },
                           "effect": {
@@ -9290,12 +9229,7 @@
                               "session_cleanup.manage",
                               "primary_owner.transfer",
                               "achievement_rule.manage",
-                              "achievement.review",
-                              "memory.read",
-                              "memory.write",
-                              "artifact.read",
-                              "delivery.send",
-                              "mcp.use"
+                              "achievement.review"
                             ]
                           },
                           "effect": {
@@ -9449,12 +9383,7 @@
                               "session_cleanup.manage",
                               "primary_owner.transfer",
                               "achievement_rule.manage",
-                              "achievement.review",
-                              "memory.read",
-                              "memory.write",
-                              "artifact.read",
-                              "delivery.send",
-                              "mcp.use"
+                              "achievement.review"
                             ]
                           },
                           "effect": {
@@ -9570,12 +9499,7 @@
                               "session_cleanup.manage",
                               "primary_owner.transfer",
                               "achievement_rule.manage",
-                              "achievement.review",
-                              "memory.read",
-                              "memory.write",
-                              "artifact.read",
-                              "delivery.send",
-                              "mcp.use"
+                              "achievement.review"
                             ]
                           },
                           "effect": {
@@ -9747,12 +9671,7 @@
                               "session_cleanup.manage",
                               "primary_owner.transfer",
                               "achievement_rule.manage",
-                              "achievement.review",
-                              "memory.read",
-                              "memory.write",
-                              "artifact.read",
-                              "delivery.send",
-                              "mcp.use"
+                              "achievement.review"
                             ]
                           },
                           "effect": {
@@ -9924,12 +9843,7 @@
                     "session_cleanup.manage",
                     "primary_owner.transfer",
                     "achievement_rule.manage",
-                    "achievement.review",
-                    "memory.read",
-                    "memory.write",
-                    "artifact.read",
-                    "delivery.send",
-                    "mcp.use"
+                    "achievement.review"
                   ]
                 },
                 "result": {
@@ -9938,8 +9852,7 @@
                     "allow",
                     "deny",
                     "unset",
-                    "conditional",
-                    "unavailable"
+                    "conditional"
                   ]
                 },
                 "sources": {
@@ -10015,12 +9928,7 @@
                           "session_cleanup.manage",
                           "primary_owner.transfer",
                           "achievement_rule.manage",
-                          "achievement.review",
-                          "memory.read",
-                          "memory.write",
-                          "artifact.read",
-                          "delivery.send",
-                          "mcp.use"
+                          "achievement.review"
                         ]
                       },
                       "effect": {
@@ -10180,12 +10088,7 @@
                           "session_cleanup.manage",
                           "primary_owner.transfer",
                           "achievement_rule.manage",
-                          "achievement.review",
-                          "memory.read",
-                          "memory.write",
-                          "artifact.read",
-                          "delivery.send",
-                          "mcp.use"
+                          "achievement.review"
                         ]
                       },
                       "effect": {
@@ -42728,12 +42631,7 @@
                 "session_cleanup.manage",
                 "primary_owner.transfer",
                 "achievement_rule.manage",
-                "achievement.review",
-                "memory.read",
-                "memory.write",
-                "artifact.read",
-                "delivery.send",
-                "mcp.use"
+                "achievement.review"
               ]
             }
           },
@@ -42807,12 +42705,7 @@
                 "session_cleanup.manage",
                 "primary_owner.transfer",
                 "achievement_rule.manage",
-                "achievement.review",
-                "memory.read",
-                "memory.write",
-                "artifact.read",
-                "delivery.send",
-                "mcp.use"
+                "achievement.review"
               ]
             }
           },

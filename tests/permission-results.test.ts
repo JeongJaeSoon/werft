@@ -7,7 +7,6 @@ import {
   INSTALLATION_CONFIG,
   type PermissionPolicy,
 } from "../packages/contracts/src/index.ts";
-import { judgedAction } from "../packages/platform/src/access-control/action-rules.ts";
 import {
   ASSIGNABLE_ACTIONS,
   emptyPermissionPolicy,
@@ -144,7 +143,7 @@ test("so do they under every grant and denial that can be assigned", async () =>
 const LISTS =
   /\.test\.ts$|\/testing\/|\/(action-rules|permission-policy|openapi|schema-shared)\.ts$/;
 
-test("the server asks for every action, or the action is one nothing uses yet", async () => {
+test("the server asks for every action", async () => {
   const uncalled = new Set<AuthorizationAction>(AUTHORIZATION_ACTION_VALUES);
   // A settings save and an import ask for the action each definition names.
   for (const { change } of Object.values(INSTALLATION_CONFIG))
@@ -162,8 +161,5 @@ test("the server asks for every action, or the action is one nothing uses yet", 
         if (source.includes(`"${action}"`)) uncalled.delete(action);
     }
   }
-  // Its page lists these under "not used yet", and the policy refuses them.
-  expect([...uncalled]).toEqual(
-    AUTHORIZATION_ACTION_VALUES.filter((action) => !judgedAction(action)),
-  );
+  expect([...uncalled]).toEqual([]);
 });

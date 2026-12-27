@@ -334,12 +334,6 @@ export const AUTHORIZATION_ACTION_VALUES = [
   "achievement_rule.manage",
   // Confirming or rejecting an achievement: managers and its agent's admins.
   "achievement.review",
-  "memory.read",
-  "memory.write",
-  "artifact.read",
-  "delivery.send",
-  // A run's call to a workspace MCP server, and which connection it uses.
-  "mcp.use",
 ] as const;
 export const authorizationActionSchema = z.enum(AUTHORIZATION_ACTION_VALUES);
 

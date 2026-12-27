@@ -128,8 +128,6 @@ export function createPermissionService({
               sources: paths,
               ...(kept.length ? { not_applied: kept } : {}),
             };
-            if (check === "unavailable")
-              return { ...row, result: "unavailable" };
             if (permissionEffect(action, paths) === "deny")
               return { ...row, result: "deny" };
             if (action === "workspace.read") return { ...row, result: "allow" };

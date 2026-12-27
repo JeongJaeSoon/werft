@@ -7,7 +7,6 @@ import {
   type AuthorizationResource,
   type AuthorizationSubject,
   type AuthorizationSurface,
-  accessAxisOf,
   actionAppliesTo,
   authorizationRequestSchema,
   conversationIdSchema,
@@ -33,7 +32,6 @@ import {
   AGENT_READ_ACTIONS,
   authorityScopes,
   CONVERSATION_ACTIONS,
-  judgedAction,
   type Needs,
   needsOf,
   OUT_OF_SHARE_ACTIONS,
@@ -278,7 +276,6 @@ export function mustRecord(
   return (
     decision.outcome !== "allow" ||
     RECORDED_ALLOW_ACTIONS.has(request.action) ||
-    accessAxisOf(request.action) !== null ||
     request.subject.justification !== undefined ||
     (request.subject.surface.kind === "slack" &&
       request.action === "session.submit")
@@ -730,7 +727,7 @@ export function createAuthorizationPolicy(
     const { subject, action, resource } = parsed.data;
     const scope = scopeOf(action);
     const needs = needsOf(action);
-    if (!judgedAction(action) || !actionAppliesTo(action, resource.kind)) {
+    if (!actionAppliesTo(action, resource.kind)) {
       return ["error", []];
     }
     if (subject.principal === null) return ["no_requester", []];
@@ -1411,15 +1408,6 @@ export function createAuthorizationPolicy(
           };
       const parsed = authorizationRequestSchema.safeParse(request);
       if (
-        !decisions &&
-        options?.record !== false &&
-        accessAxisOf(request.action) !== null
-      ) {
-        // An access act takes effect only once recorded, so a policy
-        // assembled without its log refuses every one.
-        return refusedUnrecorded(decision);
-      }
-      if (
         !decisions ||
         options?.record === false ||
         (options?.record === "deny" && decision.outcome === "allow") ||
@@ -1474,12 +1462,11 @@ function refusedUnrecorded(
   decision: AuthorizationDecision,
 ): AuthorizationDecision {
   if (decision.outcome === "deny") return decision;
-  const { redact: _summary, access, ...unrecorded } = decision;
+  const { redact: _summary, ...unrecorded } = decision;
   return {
     ...unrecorded,
     outcome: "deny",
     reason_code: "error",
     effective_scopes: [],
-    ...(access && { access: { ...access, granted: null } }),
   };
 }

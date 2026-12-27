@@ -106,11 +106,6 @@ const MATRIX: Record<AuthorizationAction, [Target, string]> = {
   "primary_owner.transfer": [onWorkspace, PRIMARY_OWNER],
   "achievement_rule.manage": [onWorkspace, MANAGERS],
   "achievement.review": [onAgent, STAFF],
-  "memory.read": [on("memory"), NOBODY],
-  "memory.write": [on("memory"), NOBODY],
-  "artifact.read": [on("artifact"), NOBODY],
-  "delivery.send": [onSession, NOBODY],
-  "mcp.use": [on("mcp_server"), NOBODY],
 };
 
 async function cells(
@@ -168,7 +163,6 @@ describe("the permission matrix", () => {
     for (const row of permissionMatrix) {
       const [, got] = MATRIX[row.action];
       const holds = (column: Column) => got[COLUMNS.indexOf(column)] === "o";
-      if (row.check === "unavailable") expect(got).toBe(NOBODY);
       const needs = needsOf(row.action);
       if (row.check === "role") {
         expect({

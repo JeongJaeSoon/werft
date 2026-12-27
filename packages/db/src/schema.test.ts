@@ -2,8 +2,6 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   ADMISSION_STATE_VALUES,
-  AUTHORIZATION_ACTION_VALUES,
-  actionAppliesTo,
   CREDENTIAL_REF_PATTERN as CONTRACT_CREDENTIAL_REF_PATTERN,
   RESOURCE_KIND_VALUES as CONTRACT_RESOURCE_KIND_VALUES,
   RECEIPT_STATUS_VALUES,
@@ -17,8 +15,6 @@ import {
   CREDENTIAL_REF_PATTERN,
   checkpoints,
   events,
-  GRANT_ACTION_RESOURCE_KINDS,
-  GRANT_ACTION_VALUES,
   GRANT_RESOURCE_KIND_VALUES,
   idempotencyKeys,
   receiptStatus,
@@ -52,29 +48,11 @@ describe("database schema", () => {
     expect(receiptStatus.enumValues).toEqual([...RECEIPT_STATUS_VALUES]);
   });
 
-  test("grants hold only actions the contract defines", () => {
-    const contract: readonly string[] = AUTHORIZATION_ACTION_VALUES;
-    expect(
-      GRANT_ACTION_VALUES.filter((action) => !contract.includes(action)),
-    ).toEqual([]);
-  });
-
   test("grants name only resource kinds the contract defines", () => {
     const known: readonly string[] = CONTRACT_RESOURCE_KIND_VALUES;
     expect(
       GRANT_RESOURCE_KIND_VALUES.filter((kind) => !known.includes(kind)),
     ).toEqual([]);
-  });
-
-  test("grants admit an action on a resource kind exactly when the contract does", () => {
-    const disagree = GRANT_ACTION_VALUES.flatMap((action) =>
-      GRANT_RESOURCE_KIND_VALUES.filter(
-        (kind) =>
-          GRANT_ACTION_RESOURCE_KINDS[action].includes(kind) !==
-          actionAppliesTo(action, kind),
-      ).map((kind) => `${action} on ${kind}`),
-    );
-    expect(disagree).toEqual([]);
   });
 
   test("applies the migration twice without changing the schema", async () => {

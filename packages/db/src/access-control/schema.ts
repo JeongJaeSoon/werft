@@ -1,8 +1,5 @@
 import {
   ACTOR_KIND_VALUES,
-  type AccessAxis,
-  type AccessGranted,
-  type AccessRule,
   AGENT_IDENTITY_PROVIDER_VALUES,
   AGENT_IDENTITY_STATUS_VALUES,
   AUTH_ATTEMPT_KIND_VALUES,
@@ -755,15 +752,15 @@ export const authzDecisions = pgTable(
     justificationReference: text("justification_reference"),
     policyVersion: text("policy_version").notNull(),
     requestId: text("request_id").notNull(),
-    // Access decisions; null on every other row, save the turn an audit read
-    // of tool calls opened.
-    accessAxis: text("access_axis").$type<AccessAxis>(),
+    // The turn an audit read of tool calls opened, in turn_id. Nothing writes
+    // the rest of these, down to rule_position.
+    accessAxis: text("access_axis"),
     sessionId: uuid("session_id"),
     turnId: integer("turn_id"),
     // The delegation chain, earliest agent first.
     via: jsonb().$type<{ agent_id: string; release_id: string }[]>(),
-    granted: jsonb().$type<AccessGranted>(),
-    ruleMode: text("rule_mode").$type<AccessRule["mode"]>(),
+    granted: jsonb(),
+    ruleMode: text("rule_mode"),
     accessPolicyRevision: integer("access_policy_revision"),
     ruleId: uuid("rule_id"),
     rulePosition: integer("rule_position"),

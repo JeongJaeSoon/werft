@@ -150,12 +150,6 @@
     "ok": "primary_owner owner",
     "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
   },
-  "workspace: memory.read": {
-    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
-  },
-  "workspace: memory.write": {
-    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
-  },
   "assigned agent: api_key.manage": {
     "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
     "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
@@ -250,12 +244,6 @@
     "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
     "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
   },
-  "assigned agent: memory.read": {
-    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
-  },
-  "assigned agent: memory.write": {
-    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
-  },
   "assigned agent's session by a person: member.manage": {
     "ok": "primary_owner owner",
     "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
@@ -300,12 +288,6 @@
     "ok": "primary_owner owner",
     "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
     "not_found": "holding_team_manager holding_team_member agent_member outsider"
-  },
-  "assigned agent's session by a person: artifact.read": {
-    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
-  },
-  "assigned agent's session by a person: delivery.send": {
-    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
   },
   "assigned agent's session by a person: session.submit to GitHub": {
     "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
@@ -356,12 +338,6 @@
     "ok": "primary_owner owner",
     "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
     "not_found": "holding_team_manager holding_team_member agent_member outsider"
-  },
-  "assigned agent's session by a key: artifact.read": {
-    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
-  },
-  "assigned agent's session by a key: delivery.send": {
-    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
   },
   "assigned agent's session by a key: session.submit to GitHub": {
     "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
@@ -419,9 +395,6 @@
   "assigned agent's channel: session.submit": {
     "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_member agent_key managing_team_manager_key managing_team_member_key",
     "agent_private": "holding_team_manager holding_team_member outsider"
-  },
-  "assigned agent's channel: delivery.send": {
-    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
   },
   "assigned agent's channel changed: session.submit": {
     "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
@@ -576,12 +549,6 @@
     "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member",
     "role": "holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
   },
-  "unpublished agent: memory.read": {
-    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
-  },
-  "unpublished agent: memory.write": {
-    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
-  },
   "unpublished agent's session by a person: member.manage": {
     "ok": "primary_owner owner",
     "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
@@ -626,12 +593,6 @@
     "ok": "primary_owner owner",
     "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
     "not_found": "holding_team_manager holding_team_member agent_member outsider"
-  },
-  "unpublished agent's session by a person: artifact.read": {
-    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
-  },
-  "unpublished agent's session by a person: delivery.send": {
-    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
   },
   "unpublished agent's session by a person: session.submit to GitHub": {
     "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
@@ -682,12 +643,6 @@
     "ok": "primary_owner owner",
     "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
     "not_found": "holding_team_manager holding_team_member agent_member outsider"
-  },
-  "unpublished agent's session by a key: artifact.read": {
-    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
-  },
-  "unpublished agent's session by a key: delivery.send": {
-    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
   },
   "unpublished agent's session by a key: session.submit to GitHub": {
     "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
@@ -745,9 +700,6 @@
   "unpublished agent's channel: session.submit": {
     "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
     "agent_private": "holding_team_manager holding_team_member agent_member outsider"
-  },
-  "unpublished agent's channel: delivery.send": {
-    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
   },
   "unpublished agent's channel changed: session.submit": {
     "ok": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_key managing_team_manager_key managing_team_member_key",
@@ -901,12 +853,6 @@
     "ok": "primary_owner owner holding_team_manager",
     "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
   },
-  "held agent: memory.read": {
-    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
-  },
-  "held agent: memory.write": {
-    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
-  },
   "held agent's session by a person: member.manage": {
     "ok": "primary_owner owner",
     "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
@@ -943,12 +889,6 @@
   "held agent's session by a person: session.admin_close_pull_requests": {
     "ok": "primary_owner owner",
     "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
-  },
-  "held agent's session by a person: artifact.read": {
-    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
-  },
-  "held agent's session by a person: delivery.send": {
-    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
   },
   "held agent's session by a person: session.submit to GitHub": {
     "ok": "primary_owner owner holding_team_manager holding_team_member agent_member agent_key",
@@ -991,12 +931,6 @@
   "held agent's session by a key: session.admin_close_pull_requests": {
     "ok": "primary_owner owner",
     "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
-  },
-  "held agent's session by a key: artifact.read": {
-    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
-  },
-  "held agent's session by a key: delivery.send": {
-    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
   },
   "held agent's session by a key: session.submit to GitHub": {
     "ok": "primary_owner owner holding_team_manager holding_team_member agent_member agent_key",
@@ -1046,9 +980,6 @@
   "held agent's channel: session.submit": {
     "ok": "primary_owner owner holding_team_manager holding_team_member agent_member agent_key",
     "agent_private": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member outsider managing_team_manager_key managing_team_member_key"
-  },
-  "held agent's channel: delivery.send": {
-    "error": "primary_owner owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member holding_team_manager holding_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
   },
   "held agent's channel changed: session.submit": {
     "ok": "primary_owner owner holding_team_manager holding_team_member agent_key",

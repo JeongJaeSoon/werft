@@ -1,7 +1,6 @@
 import {
   ADMISSION_STATE_VALUES,
   AUDIENCE_KIND_VALUES,
-  type AuthorizationAction,
   LOOK_AROUND_UNPOSTED_REASON_VALUES,
   RECEIPT_STATUS_VALUES,
   SESSION_SCOPE_VALUES,
@@ -30,8 +29,7 @@ export const sessionStatus = pgEnum("session_status", SESSION_STATUS_VALUES);
 export const admissionState = pgEnum("admission_state", ADMISSION_STATE_VALUES);
 export const receiptStatus = pgEnum("receipt_status", RECEIPT_STATUS_VALUES);
 
-// The actions a grants row may hold, which its CHECK constraints pin: a
-// subset of the contract's AUTHORIZATION_ACTION_VALUES.
+// The actions a grants row may hold, as its CHECK constraints pin them.
 export const GRANT_ACTION_VALUES = [
   "workspace.read",
   "workspace.manage",
@@ -48,7 +46,7 @@ export const GRANT_ACTION_VALUES = [
   "memory.write",
   "artifact.read",
   "delivery.send",
-] as const satisfies readonly AuthorizationAction[];
+] as const;
 // Still exported from here, as before the contracts held it.
 export { AUDIENCE_KIND_VALUES };
 export const GRANT_RESOURCE_KIND_VALUES = [

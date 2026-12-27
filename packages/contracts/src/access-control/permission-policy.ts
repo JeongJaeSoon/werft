@@ -77,7 +77,7 @@ export const permissionMatrixRowSchema = z.strictObject({
   primary_owner: z.boolean(),
   outside_share: z.boolean(),
   assignable: z.boolean(),
-  check: z.enum(["role", "scope", "resource", "unavailable"]),
+  check: z.enum(["role", "scope", "resource"]),
 });
 
 export const workspacePermissionsSchema = permissionPolicySnapshotSchema.extend(
@@ -150,7 +150,7 @@ export const effectivePermissionsSchema = z.strictObject({
   permissions: z.array(
     z.strictObject({
       action: authorizationActionSchema,
-      result: z.enum(["allow", "deny", "unset", "conditional", "unavailable"]),
+      result: z.enum(["allow", "deny", "unset", "conditional"]),
       sources: z.array(permissionSourceSchema),
       /** Saved denials that do not apply while they are the primary owner. */
       not_applied: z.array(permissionSourceSchema).optional(),

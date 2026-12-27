@@ -15,7 +15,6 @@ import {
 } from "@werft-ai/contracts";
 import { parseDocument, stringify } from "yaml";
 import {
-  judgedAction,
   needsOf,
   OUT_OF_SHARE_ACTIONS,
   scopeOf,
@@ -79,13 +78,7 @@ export const permissionMatrix = AUTHORIZATION_ACTION_VALUES.map((action) => {
     primary_owner: needs?.workspace === "primary_owner",
     outside_share: OUT_OF_SHARE_ACTIONS.has(action),
     assignable: ASSIGNABLE_ACTIONS.has(action),
-    check: !judgedAction(action)
-      ? "unavailable"
-      : scope
-        ? "scope"
-        : needs
-          ? "role"
-          : "resource",
+    check: scope ? "scope" : needs ? "role" : "resource",
   } as const;
 });
 

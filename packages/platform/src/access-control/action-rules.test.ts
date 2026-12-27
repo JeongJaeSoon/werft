@@ -7,7 +7,6 @@ import {
   ACTION_SCOPES,
   AGENT_READ_ACTIONS,
   CONVERSATION_ACTIONS,
-  judgedAction,
   needsOf,
   OUT_OF_SHARE_ACTIONS,
   RECORDED_ALLOW_ACTIONS,
@@ -198,19 +197,5 @@ describe("readOnlyAction", () => {
     for (const action of ["session.peek", "workspace.read.all", "", "read"]) {
       expect(readOnlyAction(action)).toBe(false);
     }
-  });
-});
-
-describe("judgedAction", () => {
-  test("the actions the policy has no way to judge, and only those", () => {
-    expect(
-      AUTHORIZATION_ACTION_VALUES.filter((action) => !judgedAction(action)),
-    ).toEqual([
-      "memory.read",
-      "memory.write",
-      "artifact.read",
-      "delivery.send",
-      "mcp.use",
-    ]);
   });
 });

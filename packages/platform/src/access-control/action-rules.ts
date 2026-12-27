@@ -16,11 +16,8 @@ import {
  */
 export type Needs = { readonly [K in RelationKind]?: RelationTo<K> };
 
-/**
- * How the policy judges one action. An action judged by none of `scope`,
- * `sharedScope`, `needs` or `judged` is refused.
- */
-type ActionRule = {
+/** How the policy judges one action. */
+type Rule = {
   /**
    * The session scope it needs. Each scope names one action: the edge
    * records a refusal of that scope under it.
@@ -49,6 +46,14 @@ type ActionRule = {
    */
   readOnly?: true;
 };
+/** Every action names at least one way to judge it. */
+type ActionRule = Rule &
+  (
+    | Required<Pick<Rule, "scope">>
+    | Required<Pick<Rule, "sharedScope">>
+    | Required<Pick<Rule, "needs">>
+    | Required<Pick<Rule, "judged">>
+  );
 
 // One row per action, so adding an action is adding its row.
 const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
@@ -151,11 +156,6 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "primary_owner.transfer": { needs: { workspace: "primary_owner" } },
   "achievement_rule.manage": { needs: { workspace: "owner" } },
   "achievement.review": { needs: { workspace: "owner", agent: "team_member" } },
-  "memory.read": {},
-  "memory.write": {},
-  "artifact.read": {},
-  "delivery.send": {},
-  "mcp.use": {},
 };
 
 const RULES = Object.entries(ACTION_RULES) as [
@@ -226,16 +226,6 @@ const READ_ONLY_ACTIONS: ReadonlySet<string> = actionsWhere(
  */
 export function readOnlyAction(action: string): boolean {
   return READ_ONLY_ACTIONS.has(action);
-}
-
-/** Whether the policy has a way to judge the action at all. */
-export function judgedAction(action: AuthorizationAction): boolean {
-  const rule = ACTION_RULES[action];
-  return (
-    scopeOf(action) !== undefined ||
-    rule.needs !== undefined ||
-    rule.judged !== undefined
-  );
 }
 
 function within(

@@ -230,7 +230,6 @@ test("the matrix says what each role starts with, quietly where it has nothing, 
     [row({ scope: "sessions:write", check: "scope" }), "공유된 것만", false],
     [row({ action: "session.read", check: "resource" }), "그때 확인", false],
     [row({ action: "workspace.read", check: "resource" }), "허용", false],
-    [row({ action: "mcp.use", check: "unavailable" }), "사용 불가", true],
     [row({ action: "member.manage", roles: ["owner"] }), "권한 없음", true],
   ] as const;
   renderAt(page, serve({ matrix: rows.map(([entry]) => entry) }));
@@ -766,7 +765,6 @@ test("a member's access says each result with a dot and a word, and where it was
     ["agent.create", "allow", "허용", "done"],
     ["session.read", "conditional", "그때 확인", "wait"],
     ["member.manage", "unset", "권한 없음", "idle"],
-    ["mcp.use", "unavailable", "사용 불가", "idle"],
   ] as const;
   renderAt(
     page,
