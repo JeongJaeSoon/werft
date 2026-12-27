@@ -19,6 +19,7 @@ import { sessions } from "../schema.ts";
 import {
   actionableOfSession,
   sessionMadeUnderLinkKey,
+  wordsFrom,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
@@ -392,9 +393,8 @@ async function heldAt(
   // them at far above what it starts compiling a statement at.
   while (last.length > 0) {
     const copies = await idsOf(sql`
-      SELECT id FROM sessions WHERE forked_from_session_id IN ${idsIn(last)}
-      UNION SELECT session_id FROM session_carried_turns
-        WHERE from_session_id IN ${idsIn(last)}`);
+      SELECT w.session_id AS id FROM ${wordsFrom} w
+      WHERE w.source_id IN ${idsIn(last)}`);
     last = copies.filter((id) => !held.has(id));
     for (const id of last) held.set(id, { id, relation: "copy" });
   }

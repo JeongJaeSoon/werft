@@ -25,6 +25,7 @@ import {
   permissionGrants,
   queueMessages,
   receipts,
+  sessionCarriedTurns,
   sessionLinks,
   sessionShares,
   sessions,
@@ -1039,7 +1040,7 @@ test("a turn is not told of a later one's calls, unless that one ran first", asy
   expect(await read()).toEqual({ tools: [], beforeOrIn: true });
 });
 
-test("an audit read is told of a call by an unrecorded connection alone, and of one in a session the workspace was copied from", async () => {
+test("an audit read is told of a call by an unrecorded connection alone, and of one in a session whose words this one holds", async () => {
   const { ownerId } = await state();
   const accounts = (of: string) =>
     auditReads(db).auditMcpAccounts(ownerId, of, "1");
@@ -1060,14 +1061,27 @@ test("an audit read is told of a call by an unrecorded connection alone, and of 
   expect(await accounts(sessionId)).toEqual({ tools: [], beforeOrIn: false });
   await call(sessionId);
   expect(await accounts(sessionId)).toMatchObject({ beforeOrIn: true });
+  await call(sessionId, "user");
 
   // Copied from it before, and copied again: the calls each came after.
-  const forkOf = async (source: string, at: number) => {
+  const forkOf = async (source: string, at: number, carried = false) => {
     const id = await privateSession(owner);
     await db
       .update(sessions)
-      .set({ forkedFromSessionId: source, createdAt: minutes(at) })
+      .set({
+        ...(carried ? {} : { forkedFromSessionId: source }),
+        createdAt: minutes(at),
+      })
       .where(eq(sessions.id, id));
+    if (carried) {
+      // As a purge leaves it: which session, and none of its words.
+      await db.insert(sessionCarriedTurns).values({
+        sessionId: id,
+        position: 0,
+        fromSessionId: source,
+        saidAt: minutes(at),
+      });
+    }
     await db
       .insert(turns)
       .values({ sessionId: id, sequence: 1, message: "go", status: "running" })
@@ -1076,10 +1090,15 @@ test("an audit read is told of a call by an unrecorded connection alone, and of 
   };
   const before = await forkOf(sessionId, -1);
   expect(await accounts(before)).toEqual({ tools: [], beforeOrIn: false });
+  expect(await ownAccountsUsedIn(db, before)).toEqual([]);
   const copied = await forkOf(sessionId, 1);
   const again = await forkOf(copied, 2);
-  for (const id of [copied, again]) {
+  const carried = await forkOf(sessionId, 1, true);
+  const carriedAgain = await forkOf(carried, 2, true);
+  const copyOfCarried = await forkOf(carried, 2);
+  for (const id of [copied, again, carried, carriedAgain, copyOfCarried]) {
     // Its own turn of the same number called none of them.
     expect(await accounts(id)).toEqual({ tools: [], beforeOrIn: true });
+    expect(await ownAccountsUsedIn(db, id)).toEqual([""]);
   }
 });

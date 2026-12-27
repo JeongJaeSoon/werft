@@ -385,9 +385,10 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
     VALUES (${id}, 'other-app', ${randomBytes(20).toString("hex")})`);
   await db.execute(sql`
     INSERT INTO session_carried_turns (session_id, position, from_session_id,
-      asked, asked_by, answered, said_at)
-    VALUES (${id}, 1, gen_random_uuid(), ${words}, ${words}, ${words},
-      now())`);
+      asked, asked_by, answered, said_at, sources)
+    SELECT ${id}, p, ${randomUUID()}::uuid, ${words}, ${words}, ${words}, now(),
+      ${JSON.stringify({ direct: [words], inherited: [] })}::jsonb
+    FROM generate_series(0, 1) p`);
   await db.execute(sql`
     INSERT INTO session_stops (session_id, idempotency_key, cancelled)
     VALUES (${id}, ${randomUUID()}, 0)`);
@@ -570,6 +571,8 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
 const ROWS_OF: Partial<Record<keyof typeof PURGED_BY, (s: Seeded) => SQL>> = {
   pending_requests: (s) => sql`session_id = ${s.sessionId}::uuid
     AND NOT (kind = 'permission' AND (answer ->> 'decision') = 'deny')`,
+  session_carried_turns: (s) => sql`session_id = ${s.sessionId}::uuid
+    AND (position > 0 OR num_nonnulls(asked, asked_by, answered, sources) > 0)`,
   turn_continuations: (s) => sql`turn_id IN (SELECT t.id FROM turns t
     WHERE t.session_id = ${s.sessionId}::uuid)`,
   worker_credentials: (s) => sql`attempt_id = ${s.attemptId}`,
@@ -922,6 +925,11 @@ describe("the rows of a purged session", () => {
       Object.entries(await purgedRowsOf(s)).filter(([, rows]) => rows > 0),
     ).toEqual([]);
     expect(await purgedRowsOf(other)).toEqual(untouched);
+    // Which session it carried on is still told, on one row.
+    expect(
+      await count(sql`SELECT count(*)::int AS n FROM session_carried_turns
+        WHERE session_id = ${s.sessionId}::uuid`),
+    ).toBe(1);
   });
 
   test("a kept table loses no row, and the sessions row stays", async () => {

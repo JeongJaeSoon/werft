@@ -49,6 +49,7 @@ import {
   openedSession,
 } from "../testing/hiding.ts";
 import { idOf } from "../testing/people.ts";
+import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
 import {
@@ -285,6 +286,57 @@ describe("a deletion carried out", () => {
     expect(await refusals()).toBe(1);
     expect(await pass()).toEqual({ finished: 0, waiting: 0, failed: 0 });
   });
+
+  test.each([
+    ["forked", copyOf],
+    ["carried on", carriedOn],
+  ] as const)(
+    "a session goes with the conversation whose words it holds, though the one between them, %s, was cleaned up",
+    async (_, open) => {
+      const word = randomUUID();
+      const mine = await hidingThread(db, world, thread());
+      const middle = await open(db, world, mine.sessionId, world.admin);
+      const last = await carriedOn(
+        db,
+        world,
+        middle,
+        world.admin,
+        undefined,
+        word,
+      );
+      await db.execute(sql`UPDATE sessions SET admission_state = 'closed',
+        status = 'stopped' WHERE id = ${middle}::uuid`);
+      await db.execute(sql`
+        DELETE FROM queue_messages WHERE session_id = ${middle}::uuid`);
+      await db.execute(sql`UPDATE turns SET status = 'completed'
+        WHERE session_id = ${middle}::uuid`);
+      await seedSessionCleanup(db, {
+        sessionId: middle,
+        workspaceId: world.workspaceId,
+        state: "deleted",
+        purgeAfter: new Date(0),
+      });
+      await purgeSessions();
+      expect(
+        await count(sql`session_cleanups
+          WHERE session_id = ${middle}::uuid AND state = 'purged'`),
+      ).toBe(1);
+
+      const id = await hidden(mine.sessionId);
+      expect(await sessionHidingOf(db, last)).toBe(id);
+      await hidingOf().restore({
+        ...actIn(world, world.primaryOwner),
+        hiddenId: id,
+      });
+      expect(await sessionHidingOf(db, last)).toBeNull();
+
+      await bookDue(await hidden(mine.sessionId));
+      await pass();
+      await purgeSessions();
+      expect(await pass()).toEqual({ finished: 1, waiting: 0, failed: 0 });
+      expect(await rowsHolding(db, word)).toEqual({});
+    },
+  );
 
   test("[보안] every column a word could be put in is decided on, and none is that is gone", async () => {
     // Text of any kind, but for what a constraint keeps to a set of values.

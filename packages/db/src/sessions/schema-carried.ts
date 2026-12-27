@@ -12,7 +12,8 @@ import { sessions, type turns } from "./schema.ts";
 
 /**
  * What was said in the session a session carries on from, a row a turn,
- * oldest first: a copy, which goes when this session's content does.
+ * oldest first: a copy, whose words go when this session's content does. The
+ * first row stays, emptied, for `from_session_id` alone (words-from.ts).
  * `from_session_id` is that session on every row, whichever session the words
  * were first said in. No foreign key to it: the words outlive it.
  */

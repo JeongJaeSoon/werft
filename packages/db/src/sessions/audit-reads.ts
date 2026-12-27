@@ -21,6 +21,7 @@ import {
   turnContinuations,
   turns,
 } from "./schema.ts";
+import { wordsFrom } from "./words-from.ts";
 
 /** A title cut or made from a deleted first message reads as none. */
 export function withheldTitle(
@@ -322,8 +323,8 @@ async function auditMcpAccounts(
   sessionId: string,
   turnId: string,
 ): Promise<AuditMcpAccounts> {
-  // `ran`: the session until a later turn starts, and those its workspace was
-  // copied from, each up to the copy. What runs on after the turn ends is
+  // `ran`: the session until a later turn starts, and those whose words it
+  // holds, each up to when they were taken. What runs on after the turn ends is
   // stored on it until then, and its calls name no turn. receipts has no
   // index on its session; the owner's, over those times, keeps the read to
   // those rows. A refused call may name no owner: nothing was asked on
@@ -341,17 +342,17 @@ async function auditMcpAccounts(
         FROM ${turns} t JOIN ${turns} n ON n.session_id = t.session_id
           AND n.sequence > t.sequence AND n.started_at > t.started_at
         WHERE t.session_id = ${sessionId} AND t.sequence = ${Number(turnId)}
-      ), ran(id, source, since, until, own, began) AS (
-        SELECT s.id, s.forked_from_session_id, s.created_at,
+      ), ran(id, since, until, own, began) AS (
+        SELECT s.id, s.created_at,
           coalesce((SELECT min(started_at) FROM later), now())
             + interval '1 minute', true, t.started_at
         FROM ${turns} t JOIN ${sessions} s ON s.id = t.session_id
         WHERE s.owner_id = ${ownerId} AND t.session_id = ${sessionId}
           AND t.sequence = ${Number(turnId)}
         UNION ALL
-        SELECT s.id, s.forked_from_session_id, s.created_at, ran.since, false,
-          NULL
-        FROM ran JOIN ${sessions} s ON s.id = ran.source
+        SELECT s.id, s.created_at, ran.since, false, NULL
+        FROM ran JOIN ${wordsFrom} w ON w.session_id = ran.id
+        JOIN ${sessions} s ON s.id = w.source_id
         WHERE s.owner_id = ${ownerId}
       )
       SELECT CASE WHEN ran.own THEN coalesce(r.target_ref ->> 'turn_id',

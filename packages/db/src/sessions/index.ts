@@ -507,6 +507,7 @@ export {
   warmLaunchStore,
 } from "./warm-launches.ts";
 export { withheldEventPayload } from "./withheld-events.ts";
+export { wordsFrom } from "./words-from.ts";
 export {
   closedReasonMark,
   endedTurnMark,
