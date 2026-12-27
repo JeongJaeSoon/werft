@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { slackStartChannelSchema } from "../agents/surfaces.ts";
-import { conversationTurnRequesterSchema } from "../conversations/conversation-turns.ts";
+import { conversationTurnRequesterSchema } from "../shared/conversation-turn-requester.ts";
 import {
   agentIdSchema,
   pageSchema,

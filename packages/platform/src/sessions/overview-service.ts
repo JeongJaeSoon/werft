@@ -4,7 +4,7 @@ import type {
   OverviewQuery,
   OverviewResponse,
 } from "@werft-ai/contracts";
-import type { ConversationChannels } from "../access-control/channel-names.ts";
+import type { ConversationChannels } from "../access-control/index.ts";
 import {
   type AuthorizationPolicy,
   type Caller,
