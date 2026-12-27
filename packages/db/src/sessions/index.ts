@@ -417,10 +417,12 @@ export {
   answerableTurnAt,
   answerSurfaceOf,
   answersSaid,
+  attemptChecksFiles,
   attemptsJoined,
   budgetRefusalOfTurn,
   budgetRefusedOnTurn,
   capacityWaitMark,
+  checkpointRevisionOfTurn,
   cutTurnRetryOf,
   executionsJoined,
   firstAnswerableTurn,
@@ -470,6 +472,7 @@ export {
 } from "./turn-projections.ts";
 export {
   collectObjectsAgain,
+  collectObjectsOfSessionsAgain,
   inputTurnOfSession,
   latestTurnSources,
   lockSessionForSourceInput,

@@ -12,7 +12,7 @@ import {
 } from "@werft-ai/platform";
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { OPEN_TURN_STATUSES } from "../control-shared.ts";
-import { DB_NOW, fromDbNow } from "../db-clock.ts";
+import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   sessionEndingNotices,
@@ -136,10 +136,11 @@ export async function unsavedAtPoll(
 }
 
 /**
- * The telling Slack never took, in the console's inbox of whoever the last
+ * The telling no thread has, in the console's inbox of whoever the last
  * turn's work was for, once a stretch. When it counts as told: once one of
  * them has seen it, or from when it was put there after
- * `UNSAVED_RULES.unseenMs`; null until then.
+ * `UNSAVED_RULES.unseenMs`, which is also how it ends when there is no one
+ * to tell; null until then.
  */
 async function inInbox(tx: Database, session: SessionRow) {
   const [told] = await tx
@@ -158,8 +159,16 @@ async function inInbox(tx: Database, session: SessionRow) {
     .where(and(eq(sessions.id, session.id), savesStillFail()))
     .limit(1);
   if (told !== undefined) return told.at;
-  const { lastRanTurn } = await contextCoverage(tx, session);
-  if (lastRanTurn === null) return null;
+  const { lastRanTurn, unsavedTurn } = await contextCoverage(tx, session);
+  // No turn ran since the last telling or fresh start (`savesStillFail`):
+  // there is no one's work to tell of, and waiting would keep the seat.
+  if (
+    lastRanTurn === null ||
+    lastRanTurn <=
+      Math.max(unsavedTurn ?? 0, session.contextResetTurnSequence ?? 0)
+  ) {
+    return dbNow(tx);
+  }
   const [turn] = await tx
     .select({ id: turns.id })
     .from(turns)

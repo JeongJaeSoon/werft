@@ -865,6 +865,8 @@ const NOT_THE_CHECKOUT: Record<string, string> = {
     "readdir of its own temporary workspace and home",
   "apps/worker/src/session-checkpoints.test.ts":
     "readdir of its own temporary workspace",
+  "apps/worker/src/turn-files.test.ts":
+    "lists the temporary directory it lays a turn's files out in",
   "apps/worker/src/workspace-capture.test.ts":
     "git ls-files in the temporary repository it captures",
   "apps/worker/src/workspace.test.ts":
