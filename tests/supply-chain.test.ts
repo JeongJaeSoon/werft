@@ -786,17 +786,24 @@ describe("images.yml supply-chain", () => {
       );
       return [...copied, ...mounted]
         .filter((path) => !ownSource.test(path))
-        .map((path) =>
-          statSync(join(root, path)).isDirectory() ? `${path}/new` : path,
-        );
+        .map((path) => {
+          // `x.g[z]` takes x.gz when it is there: the build fetches it.
+          const named = path.replace(/\[(.)\]/g, "$1");
+          if (named !== path) return named;
+          return statSync(join(root, path)).isDirectory()
+            ? `${path}/new`
+            : path;
+        });
     });
     expect(taken).toContain("apps/worker/python-requirements.txt");
+    expect(taken).toContain("package-advisories-v1.gz");
     for (const input of [
       ...new Set(taken),
       "scripts/agent-sdk-compat/bun.lock",
       "apps/worker/src/image-runtime.ts",
       ".github/scripts/image-tools-session.ts",
       ".github/scripts/npm-audit.ts",
+      ".github/scripts/package-advisories-fetch.sh",
       "apps/worker/Dockerfile",
       ".dockerignore",
       "bun.lock",
