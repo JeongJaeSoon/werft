@@ -3457,7 +3457,7 @@
                 "const": "permission"
               },
               "reason": {
-                "description": "On `deny`, why the call was refused; the model is given it. An `allow` with a reason is refused (400, `error.details.reason_code` `note_not_accepted`) and the request stays open: the model would read the words as an instruction from whoever answered. At most 8192 bytes of UTF-8, not whitespace alone.",
+                "description": "On `deny`, why the call was refused, for the record: the denial stops the turn, and the model is not given it. An `allow` with a reason is refused (400, `error.details.reason_code` `note_not_accepted`) and the request stays open: the model would read the words as an instruction from whoever answered. At most 8192 bytes of UTF-8, not whitespace alone.",
                 "type": "string",
                 "minLength": 1
               },
@@ -17585,6 +17585,28 @@
                         "reason"
                       ],
                       "additionalProperties": false
+                    },
+                    "session_allow": {
+                      "description": "What an allow with `remember: \"session\"` would stop asking about for the rest of the session: each rule is a tool and, with `rule_content`, the part of its input the rule covers. Absent when the request takes no such allow, when the caller may not give one, and from a server older than the field.",
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "tool_name": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "rule_content": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "tool_name"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -17972,6 +17994,28 @@
                         "reason"
                       ],
                       "additionalProperties": false
+                    },
+                    "session_allow": {
+                      "description": "What an allow with `remember: \"session\"` would stop asking about for the rest of the session: each rule is a tool and, with `rule_content`, the part of its input the rule covers. Absent when the request takes no such allow, when the caller may not give one, and from a server older than the field.",
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "tool_name": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "rule_content": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "tool_name"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -18134,6 +18178,507 @@
                   "additionalProperties": false
                 }
               ]
+            }
+          },
+          "settled": {
+            "description": "The session's requests a person decided, and those a denial beside them closed, oldest first: the latest 200 of them. Each request is `answerable: false`. Absent when there is none, and from a server older than the field.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "request": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "request_id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "turn_id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "attempt_id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "created_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "expires_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "state": {
+                          "description": "`waiting`: the turn that asked is still open on it. `parked`: that turn stopped with its checkpoint and the session is paused; an answer before `expires_at` still counts, whichever worker asked, and resumes the turn once its group is closed.",
+                          "type": "string",
+                          "enum": [
+                            "waiting",
+                            "parked"
+                          ]
+                        },
+                        "park_at": {
+                          "description": "When the platform parks the turn if this is still unanswered; sooner when every execution slot is taken and a session waits for one. Null when it does not park: it waits for its worker until it expires.",
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "group": {
+                          "description": "The turn the request was asked in, as `turn_id`: a parked turn resumes once every request of its group is answered or expired, and they expire together.",
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "on_expiry": {
+                          "description": "On a parked request: what happens if its group expires with nothing answered, as things stand now. `carry_on`: the requests count as declined and the turn goes on with that. `hold`: the session stays paused (see `expired`). It can change before then, as a person takes over the pause.",
+                          "type": "string",
+                          "enum": [
+                            "carry_on",
+                            "hold"
+                          ]
+                        },
+                        "expired": {
+                          "description": "On a parked request that expired unanswered while its session stays paused on it: it still takes an answer. Not counted in `pending_request_count`.",
+                          "type": "boolean",
+                          "const": true
+                        },
+                        "answerable": {
+                          "description": "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
+                          "type": "boolean"
+                        },
+                        "closed_reason": {
+                          "description": "Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, an admin hiding its conversation or a change of its managing team. It takes no answer again, turned on again or not.",
+                          "type": "string",
+                          "enum": [
+                            "agent_emergency_stopped",
+                            "workspace_emergency_stopped",
+                            "agent_deleted",
+                            "conversation_hidden",
+                            "managing_team_changed"
+                          ]
+                        },
+                        "kind": {
+                          "type": "string",
+                          "const": "permission"
+                        },
+                        "tool": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "input": {},
+                        "summary": {
+                          "description": "What the tool does and to what, as message keys (`presentPendingRequest`): the same line a Slack card shows over the raw `input`.",
+                          "type": "object",
+                          "properties": {
+                            "verb": {
+                              "type": "object",
+                              "properties": {
+                                "key": {
+                                  "type": "string",
+                                  "enum": [
+                                    "action.tool.runCommand",
+                                    "action.tool.editFile",
+                                    "action.tool.writeFile",
+                                    "action.tool.readFile",
+                                    "action.tool.findFiles",
+                                    "action.tool.searchContents",
+                                    "action.tool.readWebPage",
+                                    "action.tool.searchWeb",
+                                    "action.tool.openPullRequest",
+                                    "action.tool.updatePullRequest",
+                                    "action.tool.commentPullRequest",
+                                    "action.tool.closePullRequest",
+                                    "action.tool.reopenPullRequest",
+                                    "action.tool.mergePullRequest",
+                                    "action.tool.attachRepository",
+                                    "action.tool.postToThread",
+                                    "action.tool.handOffWork",
+                                    "action.tool.answerAgent",
+                                    "action.tool.useTool",
+                                    "action.tool.useMcpTool"
+                                  ]
+                                },
+                                "params": {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "key"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "target": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "excerpt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "folder": {
+                              "description": "The folder a command or a search was called in, or a file tool given a path that is not whole: a path within the session's workspace ending in `/`, `.` for the workspace itself, and null for a place outside it. Absent for any other tool, and when the worker did not say.",
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "details": {
+                              "description": "Named values of the request, in the order to list them: `change` is the file the tool writes, `branch` the branch a push goes to and `reason` the first line of what the agent wrote about a command. A value the request does not carry has no entry. Absent when there is none.",
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string",
+                                    "enum": [
+                                      "change",
+                                      "reason"
+                                    ]
+                                  },
+                                  "value": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "value"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "verb",
+                            "target",
+                            "excerpt"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "classifier": {
+                          "description": "Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn, or in the turn that continues it when the session parked first; it is never remembered for the session. The third call in a row that auto mode refuses waits for the answer itself: unless the session parked first, an allow runs that call.",
+                          "type": "object",
+                          "properties": {
+                            "verdict": {
+                              "type": "string",
+                              "enum": [
+                                "blocked",
+                                "unavailable"
+                              ]
+                            },
+                            "reason": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 1000
+                            }
+                          },
+                          "required": [
+                            "verdict",
+                            "reason"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "session_allow": {
+                          "description": "What an allow with `remember: \"session\"` would stop asking about for the rest of the session: each rule is a tool and, with `rule_content`, the part of its input the rule covers. Absent when the request takes no such allow, when the caller may not give one, and from a server older than the field.",
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "tool_name": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "rule_content": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "tool_name"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "request_id",
+                        "turn_id",
+                        "attempt_id",
+                        "created_at",
+                        "expires_at",
+                        "kind",
+                        "tool",
+                        "input"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "request_id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "turn_id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "attempt_id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "created_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "expires_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "state": {
+                          "description": "`waiting`: the turn that asked is still open on it. `parked`: that turn stopped with its checkpoint and the session is paused; an answer before `expires_at` still counts, whichever worker asked, and resumes the turn once its group is closed.",
+                          "type": "string",
+                          "enum": [
+                            "waiting",
+                            "parked"
+                          ]
+                        },
+                        "park_at": {
+                          "description": "When the platform parks the turn if this is still unanswered; sooner when every execution slot is taken and a session waits for one. Null when it does not park: it waits for its worker until it expires.",
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "group": {
+                          "description": "The turn the request was asked in, as `turn_id`: a parked turn resumes once every request of its group is answered or expired, and they expire together.",
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "on_expiry": {
+                          "description": "On a parked request: what happens if its group expires with nothing answered, as things stand now. `carry_on`: the requests count as declined and the turn goes on with that. `hold`: the session stays paused (see `expired`). It can change before then, as a person takes over the pause.",
+                          "type": "string",
+                          "enum": [
+                            "carry_on",
+                            "hold"
+                          ]
+                        },
+                        "expired": {
+                          "description": "On a parked request that expired unanswered while its session stays paused on it: it still takes an answer. Not counted in `pending_request_count`.",
+                          "type": "boolean",
+                          "const": true
+                        },
+                        "answerable": {
+                          "description": "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
+                          "type": "boolean"
+                        },
+                        "closed_reason": {
+                          "description": "Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, an admin hiding its conversation or a change of its managing team. It takes no answer again, turned on again or not.",
+                          "type": "string",
+                          "enum": [
+                            "agent_emergency_stopped",
+                            "workspace_emergency_stopped",
+                            "agent_deleted",
+                            "conversation_hidden",
+                            "managing_team_changed"
+                          ]
+                        },
+                        "kind": {
+                          "type": "string",
+                          "const": "question"
+                        },
+                        "questions": {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "question_id": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "prompt": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "options": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "option_id": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "label": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  },
+                                  "required": [
+                                    "option_id",
+                                    "label"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "multi_select": {
+                                "type": "boolean"
+                              },
+                              "allow_free_text": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "question_id",
+                              "prompt",
+                              "options",
+                              "multi_select",
+                              "allow_free_text"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "request_id",
+                        "turn_id",
+                        "attempt_id",
+                        "created_at",
+                        "expires_at",
+                        "kind",
+                        "questions"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "outcome": {
+                  "type": "string",
+                  "enum": [
+                    "allowed",
+                    "allowed_session",
+                    "denied",
+                    "answered",
+                    "cancelled_beside_denied"
+                  ],
+                  "description": "`allowed_session`: allowed for the rest of the session. `cancelled_beside_denied`: nobody decided it; another request its turn waited on beside it was denied, which stopped that turn."
+                },
+                "decided_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                },
+                "decided_by": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "user_id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "display_name": {
+                          "description": "Null for a person with no display name of their own.",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "photo_url": {
+                          "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                          "type": "string"
+                        },
+                        "active": {
+                          "type": "boolean",
+                          "description": "False once their membership of the workspace, or their account, is disabled."
+                        }
+                      },
+                      "required": [
+                        "user_id",
+                        "display_name",
+                        "active"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Who decided it; null for a request nobody decided, and where the server does not know the person."
+                },
+                "answers": {
+                  "description": "Only for `answered`: what was picked.",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "question_id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "selected_option_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "typed": {
+                        "type": "boolean",
+                        "description": "Whether an answer was typed; its text is not listed here."
+                      }
+                    },
+                    "required": [
+                      "question_id",
+                      "selected_option_ids",
+                      "typed"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "request",
+                "outcome",
+                "decided_at",
+                "decided_by"
+              ],
+              "additionalProperties": false
             }
           }
         },
@@ -18391,6 +18936,28 @@
                             "reason"
                           ],
                           "additionalProperties": false
+                        },
+                        "session_allow": {
+                          "description": "What an allow with `remember: \"session\"` would stop asking about for the rest of the session: each rule is a tool and, with `rule_content`, the part of its input the rule covers. Absent when the request takes no such allow, when the caller may not give one, and from a server older than the field.",
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "tool_name": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "rule_content": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "tool_name"
+                            ],
+                            "additionalProperties": false
+                          }
                         }
                       },
                       "required": [
@@ -137808,7 +138375,7 @@
           "Pending requests"
         ],
         "summary": "Answer a pending permission or question request",
-        "description": "Answers one pending request by `request_id`: a permission with `action` `allow` or `deny` (a denial may carry a `reason`, which the model is given; an `allow` takes none), a question with one answer per question, by option ids or free text where the question allows it. The answer is stored and the request closes at once: the pending list drops it and a `status` event ends the wait. The worker then hands the answer to the engine, and the receipt settles when it reports: `succeeded` once delivered, `failed` if the request expired (`REQUEST_EXPIRED`) or was cancelled (`REQUEST_STALE`, with why in its message: an interrupt, a park, a shutdown, the worker refusing the answer, or the engine having closed the request already) first, `unknown` if the execution ended before it reported or the engine no longer knew the request, so it may or may not have acted on the answer.\n\nA parked request (`state: parked`) is answered the same way, whichever worker asked. The answer is kept until every request of its `group` is answered or expired; the one that closes the group resumes the session (`resumed: true`), and the receipt settles once the turn that resumes it has the answer. `waiting_for` counts the group's requests still open. A parked request that expired unanswered while its session stays paused on it (`expired: true` in the list) still takes an answer, which carries the turn on with the session's other expired requests declined; once the session is resumed, written to or paused by a person instead, it answers `REQUEST_EXPIRED`. A session paused by a person rather than by its park keeps the answer and stays paused. A request an emergency stop of its agent cancelled takes no answer, the agent turned on again or not: 409 `REQUEST_EXPIRED` with `reason_code: agent_emergency_stopped`, and nothing changes; one an emergency stop of its workspace cancelled answers the same with `reason_code: workspace_emergency_stopped`, and one a change of its agent's managing team cancelled with `reason_code: managing_team_changed`.\n\nSeeing a session is not answering for it. Who answers depends on where the request's turn was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), its agent's admins and the workspace's admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. An agent's admin answers even where the session is not shared with them. Only a signed-in person answers: an API key gets 403 (`reason_code: web_session_required`) before the body is read, and the request stays open for a person who may answer it. Anyone else the session is visible to gets 403 (`reason_code: role`) and the request stays open; anyone it is not visible to, 404.\n\n**Auth:** console only (cookie session); not for external callers; scope `sessions:approve`. **Idempotency-Key:** required.",
+        "description": "Answers one pending request by `request_id`: a permission with `action` `allow` or `deny` (a denial may carry a `reason`, kept for the record; an `allow` takes none), a question with one answer per question, by option ids or free text where the question allows it.\n\nA denial stops the turn as an interrupt does (`terminal_reason: request_denied`) and cancels the turn's other open requests (`closed_reason: beside_denied`): its receipt is `succeeded` at once, and the session rests until a person sends a message, which goes on with what was refused told to the model. A message a person sent before the denial does so at once (`resumed: true` when the session was paused).\n\nAny other answer is stored and the request closes at once: the pending list drops it and a `status` event ends the wait. The worker then hands the answer to the engine, and the receipt settles when it reports: `succeeded` once delivered, `failed` if the request expired (`REQUEST_EXPIRED`) or was cancelled (`REQUEST_STALE`, with why in its message: an interrupt, a park, a shutdown, the worker refusing the answer, or the engine having closed the request already) first, `unknown` if the execution ended before it reported or the engine no longer knew the request, so it may or may not have acted on the answer.\n\nA parked request (`state: parked`) is answered the same way, whichever worker asked. The answer is kept until every request of its `group` is answered or expired; the one that closes the group resumes the session (`resumed: true`), and the receipt settles once the turn that resumes it has the answer. `waiting_for` counts the group's requests still open. A parked request that expired unanswered while its session stays paused on it (`expired: true` in the list) still takes an answer, which carries the turn on with the session's other expired requests declined; once the session is resumed, written to or paused by a person instead, it answers `REQUEST_EXPIRED`. A session paused by a person rather than by its park keeps the answer and stays paused. A request an emergency stop of its agent cancelled takes no answer, the agent turned on again or not: 409 `REQUEST_EXPIRED` with `reason_code: agent_emergency_stopped`, and nothing changes; one an emergency stop of its workspace cancelled answers the same with `reason_code: workspace_emergency_stopped`, and one a change of its agent's managing team cancelled with `reason_code: managing_team_changed`.\n\nSeeing a session is not answering for it. Who answers depends on where the request's turn was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), its agent's admins and the workspace's admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. An agent's admin answers even where the session is not shared with them. Only a signed-in person answers: an API key gets 403 (`reason_code: web_session_required`) before the body is read, and the request stays open for a person who may answer it. Anyone else the session is visible to gets 403 (`reason_code: role`) and the request stays open; anyone it is not visible to, 404.\n\n**Auth:** console only (cookie session); not for external callers; scope `sessions:approve`. **Idempotency-Key:** required.",
         "x-scope": "sessions:approve",
         "security": [
           {
