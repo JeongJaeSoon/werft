@@ -59,6 +59,7 @@ const PEOPLE = [
   { id: "U0MATE", team_id: FOLLOW_UP_TEAM },
   { id: "U0BOT", team_id: FOLLOW_UP_TEAM, is_bot: true },
   { id: "U0GUEST", team_id: FOLLOW_UP_TEAM, is_restricted: true },
+  { id: "U0PARTNER", team_id: "T0PARTNER" },
 ];
 
 export async function codeChannelHandoffs(
@@ -96,6 +97,8 @@ export async function codeChannelHandoffs(
       [CODE]: ["U0ASKER", "U0BOT"],
     } as Record<string, string[]>,
     up: true,
+    /** The channels whose people it does not name now. */
+    silentOn: [] as string[],
     archived: [] as string[],
     /** Whether it takes an edit of a line. */
     edits: true,
@@ -107,14 +110,44 @@ export async function codeChannelHandoffs(
     if (method.toLowerCase().includes("archive")) {
       slack.archived.push(String(init?.body ?? ""));
     }
+    const channel = sent.get("channel") ?? "";
+    if (
+      method === "conversations.members" &&
+      slack.silentOn.includes(channel)
+    ) {
+      return new Response(null, { status: 503 });
+    }
+    if (method === "chat.postEphemeral") {
+      const line = JSON.parse(String(init?.body));
+      w.toldAlone.push({
+        channelId: line.channel,
+        userId: line.user,
+        text: line.text,
+      });
+    }
     return Response.json({
       ok: true,
+      user: PEOPLE.find(({ id }) => id === sent.get("user")),
+      messages: [{ ts: sent.get("ts"), user: "U0ASKER", text: "Go on." }],
       members:
         method === "users.list"
           ? PEOPLE
           : (slack.in[sent.get("channel") ?? ""] ?? []),
     });
   };
+  w.slackAnswers.fetch = answer as typeof fetch;
+  const [app] = await sql<{ id: string }>(
+    "SELECT id FROM slack_apps WHERE agent_id = $1",
+    agentId,
+  );
+  await schema.createPostgresSecretStore(w.db, w.secretKey).put(
+    {
+      workspaceId,
+      owner: { kind: "slack_app", id: app?.id ?? "" },
+      purpose: "slack_bot_token",
+    },
+    randomUUID(),
+  );
   const deps = {
     db: w.db,
     apiUrl: "http://slack.invalid/api/",
@@ -235,6 +268,7 @@ export async function codeChannelHandoffs(
     h,
     sql,
     slack,
+    slackDeps: { ...deps, sessions, authorization },
     asker,
     receiver,
     pass,

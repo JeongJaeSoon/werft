@@ -36,7 +36,7 @@ import {
   createPostgresMentionTurnRetries,
   createPostgresMentionTurnStatuses,
   createPostgresRoutinePausedLines,
-  createPostgresRoutineRunDownLines,
+  createPostgresRoutineRunLines,
   createPostgresRoutineRunNotices,
   createPostgresRoutineRunTurns,
   createPostgresRoutineStore,
@@ -677,8 +677,9 @@ export function slackConversationTasks(deps: {
   route(turnId: ConversationTurnId): Promise<ConversationRouteOutcome>;
 } {
   const { db, logger } = deps;
-  const { authorization, sessions, channelMembers } =
+  const { authorization, sessions, channelMembers, codeChannels } =
     slackSessionServices(deps);
+  const apps = createPostgresSlackAppStore(db, deps.secretKey);
   const shared = {
     links: createPostgresSessionLinkStore(db),
     authorization,
@@ -688,10 +689,7 @@ export function slackConversationTasks(deps: {
       slack: deps.slack,
       botToken: (workspaceId, agentId) =>
         agentSlackBotToken(
-          {
-            apps: createPostgresSlackAppStore(db, deps.secretKey),
-            secrets: createPostgresSecretStore(db, deps.secretKey),
-          },
+          { apps, secrets: createPostgresSecretStore(db, deps.secretKey) },
           workspaceId,
           agentId,
         ),
@@ -720,7 +718,7 @@ export function slackConversationTasks(deps: {
       db,
       apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(deps.environment),
       ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
-      appStore: createPostgresSlackAppStore(db, deps.secretKey),
+      appStore: apps,
       secrets: () => createPostgresSecretStore(db, deps.secretKey),
       logger,
       access: { authorization, channelMembers },
@@ -751,6 +749,7 @@ export function slackConversationTasks(deps: {
   };
   const routes = {
     ...shared,
+    codeChannels: codeChannels.gate,
     store: createPostgresConversationRoutes(db, deps.secretKey),
   };
   return {
@@ -812,7 +811,7 @@ export function slackRoutineRuns(deps: {
   fetch?: typeof fetch;
 }) {
   const { db, logger } = deps;
-  const { authorization, controls, sessions, channelMembers } =
+  const { authorization, controls, sessions, channelMembers, codeChannels } =
     slackSessionServices(deps);
   const store = createPostgresRoutineStore(db);
   const links = createPostgresSessionLinkStore(db);
@@ -847,7 +846,8 @@ export function slackRoutineRuns(deps: {
       }),
     }),
     notice: createPostgresRoutineRunNotices(db, deps.outbox),
-    serverDown: createPostgresRoutineRunDownLines(db, deps.outbox),
+    ...createPostgresRoutineRunLines(db, deps.outbox),
+    codeChannels: codeChannels.gate,
     members: channelMembers,
     pausedMissed: createPostgresRoutinePausedLines(db, deps.outbox),
     postLookAroundProposals: createPostgresLookAroundPosts(db),

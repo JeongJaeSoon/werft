@@ -74,6 +74,7 @@ export function wireChannelReads(
     recheck: gate.recheck,
     standing: gate.standing,
     outsidersIn,
+    codeChannels: wireCodeChannelGate(deps),
   };
 }
 

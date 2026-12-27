@@ -171,7 +171,8 @@
   ],
   "routes.openTask (standalone)": [
     [
-      "SELECT sl.channel_id,",
+      "SELECT sl.id AS link_id,",
+      "sl.channel_id,",
       "sl.thread_id,",
       "sl.opened_by_ts",
       "FROM sessions s",
@@ -377,7 +378,8 @@
   ],
   "routes.openTask (linked)": [
     [
-      "SELECT sl.channel_id,",
+      "SELECT sl.id AS link_id,",
+      "sl.channel_id,",
       "sl.thread_id,",
       "sl.opened_by_ts",
       "FROM sessions s",
