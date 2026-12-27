@@ -46,6 +46,7 @@ export function registerRestartRoutes(
           );
         // Never answered with `refusals: "thrown"`: the policy's error is.
         case "not_permitted":
+        case "view_only":
         case "restricted":
           throw new SessionServiceError("NOT_FOUND", "Resource not found");
       }

@@ -17,8 +17,9 @@ export interface FileSender {
    * Has the files go under the running turn's answer; asked again for one, it
    * changes nothing. `no_turn`: none is running. `room`: how many more the
    * answer takes, when these are past it and none of them was taken. `shared`:
-   * another organization shares the thread's channel, or is invited to;
-   * `unconfirmed`: whether one does is not known.
+   * taken, for a button that opens them in Werft, as another organization
+   * shares the thread's channel or is invited to it, and files are off there;
+   * `unconfirmed`: taken, and whether one shares it is not known yet.
    */
   pick(
     call: Pick<WerftMcpCall, "sessionId" | "attemptId">,
@@ -37,16 +38,16 @@ const DESCRIPTION = [
   "Pick only what the person asked for or needs, never your working files. A file you do not name here stays in the session. To send a file you made again, name it again: it goes under the new answer, and the earlier one stays as it is.",
 ].join(" ");
 
-const PICKED =
-  "Noted. Once this turn ends, Werft checks the files and puts them under your answer. They are not in Slack yet, and one may be held back: Werft tells the thread if so. In your answer, say what the files are, not that they were uploaded.";
-const IN_WORDS =
-  "None of this call's files were added. Answer in words as usual, and say there that files cannot be posted in this channel, how many there are, and that they can get them in the session. Do not say files were sent.";
-const REFUSED = {
-  no_turn:
-    "Refused: no answer that takes files is being written for the Slack thread now. Do not say files were sent.",
-  shared: `Refused: files cannot be posted in this channel, because it is shared with another organization or one is invited to it. ${IN_WORDS}`,
-  unconfirmed: `Refused: files cannot be posted in this channel now, because Werft could not confirm that no other organization shares it. ${IN_WORDS}`,
+const TAKEN = {
+  picked:
+    "Noted. Once this turn ends, Werft checks the files and puts them under your answer. They are not in Slack yet, and one may be held back: Werft tells the thread if so. In your answer, say what the files are, not that they were uploaded.",
+  shared:
+    "Noted, but files are not posted in this channel, because it is shared with another organization or one is invited to it. Once this turn ends, Werft puts a button under your answer that opens them in the session. In your answer, say what the files are, and that they are not posted here because the channel is shared with another organization.",
+  unconfirmed:
+    "Noted, but Slack did not say whether another organization shares this channel. Once this turn ends, Werft asks again and puts the files under your answer, or a button that opens them in the session. In your answer, say what the files are, not that they were uploaded.",
 };
+const NO_TURN =
+  "Refused: no answer that takes files is being written for the Slack thread now. Do not say files were sent.";
 const tooMany = (room: number) =>
   [
     `Refused: an answer goes with up to ${SENT_FILES_MAX} files, and none of this call's were added.`,
@@ -81,13 +82,10 @@ export function sendFilesPart(sender: FileSender): WerftMcpPart {
           }),
           async call({ paths }, call) {
             const answer = await sender.pick(call, [...new Set(paths)]);
-            if (answer === "picked") {
-              return { content: [{ type: "text", text: PICKED }] };
+            if (typeof answer === "string" && answer !== "no_turn") {
+              return { content: [{ type: "text", text: TAKEN[answer] }] };
             }
-            const text =
-              typeof answer === "string"
-                ? REFUSED[answer]
-                : tooMany(answer.room);
+            const text = answer === "no_turn" ? NO_TURN : tooMany(answer.room);
             return { isError: true, content: [{ type: "text", text }] };
           },
         }),

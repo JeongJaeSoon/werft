@@ -29,6 +29,7 @@ import {
   type MemoryFilesRequest,
   type MemoryHarvestRequest,
   type MemoryHarvestResponse,
+  memoryFolderNameSchema,
   memoryIndexSize,
   memoryPathSchema,
   memoryShownPath,
@@ -40,12 +41,22 @@ import {
 } from "@werft-ai/contracts";
 import type { WorkerGatewayClient } from "@werft-ai/runtime-core";
 
-/** A file of the folder; `revision` is the server's, when it has one. */
+/**
+ * A file of the folder; `revision` is the server's, when it has one. `folder`
+ * is the one of `MemoryFolders` it is in.
+ */
 export type MemoryFolderFile = {
+  folder?: string | undefined;
   path: string;
   body: string;
   revision?: number;
 };
+
+/**
+ * The folders the server divides an agent's memory into, each a directory of
+ * the one folder the engine sees, and the index file it writes over them.
+ */
+export type MemoryFolders = { folders: readonly string[]; index: string };
 
 /**
  * A file a turn left other than the folder was laid out: its bytes now (null
@@ -278,9 +289,12 @@ function tree(root: Buffer): { path: Buffer; directory: boolean }[] {
   }
 }
 
-/** Opens the folder under `home` to writes, so that it can be written. */
-export function openMemoryFolder(home: string): void {
-  for (const entry of tree(Buffer.from(memoryFolderPath(home)))) {
+/**
+ * Opens the folder under `home` to writes, so that it can be written; with
+ * `folder`, that directory of it alone.
+ */
+export function openMemoryFolder(home: string, folder = ""): void {
+  for (const entry of tree(Buffer.from(join(memoryFolderPath(home), folder)))) {
     chmodSync(entry.path, entry.directory ? 0o700 : 0o600);
   }
 }
@@ -296,6 +310,11 @@ export function openMemoryFolder(home: string): void {
  * session wrote it, and goes in again at every harvest from the server's
  * revision the folder had, until it is taken, refused for another reason,
  * or the attempt ends.
+ *
+ * With `several` it holds the server's folders, a directory each, beside the
+ * index the server wrote. A turn then writes one directory at most: nothing
+ * it left anywhere else is handed in, the index included. Without, it is from
+ * a server that knows one folder, and a turn that may write writes all of it.
  *
  * Closing is the mode bits of every directory and file: the engine writes a
  * file by a temporary one beside it and, failing that, in place, so either
@@ -318,14 +337,20 @@ export class MemoryFolder {
   // The session's body of each file the folder had no room for; its base is
   // the server's copy in `files`, or none.
   private readonly deferred = new Map<string, string>();
+  // The directory the turn writes; null for none, "" for the whole folder.
+  private writes: string | null;
 
   constructor(
     private readonly home: string,
     files: readonly MemoryFolderFile[],
+    private readonly several?: MemoryFolders,
   ) {
     this.path = memoryFolderPath(home);
+    this.writes = several === undefined ? "" : null;
     for (const file of files) {
-      this.files.set(file.path, {
+      const path =
+        several === undefined ? file.path : `${file.folder}/${file.path}`;
+      this.files.set(path, {
         body: file.body,
         revision: file.revision ?? null,
       });
@@ -342,13 +367,26 @@ export class MemoryFolder {
     if (!root.startsWith(`${realpathSync(this.home)}${sep}`)) {
       throw new Error(`${this.path} resolves outside ${this.home}`);
     }
+    if (this.several !== undefined) {
+      for (const folder of this.several.folders) {
+        mkdirSync(join(root, memoryFolderNameSchema.parse(folder)), {
+          mode: 0o700,
+        });
+      }
+      if (this.several.folders.length > 0) {
+        writeFileSync(join(root, MEMORY_INDEX_FILE), this.several.index, {
+          flag: "wx",
+          mode: 0o600,
+        });
+      }
+    }
     for (const [path, file] of this.files) {
-      const target = join(root, memoryPathSchema.parse(path));
+      const target = join(root, this.checked(path));
       mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
       writeFileSync(target, file.body, { flag: "wx", mode: 0o600 });
     }
     for (const [path, body] of this.deferred) {
-      const target = join(root, memoryPathSchema.parse(path));
+      const target = join(root, this.checked(path));
       mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
       writeFileSync(target, body, { mode: 0o600 });
     }
@@ -356,13 +394,29 @@ export class MemoryFolder {
     this.laidOut = true;
   }
 
+  /** A file's path under the folder, once it is one a memory file has. */
+  private checked(path: string): string {
+    if (this.several === undefined) return memoryPathSchema.parse(path);
+    const at = path.indexOf("/");
+    const folder = path.slice(0, at);
+    if (!this.several.folders.includes(folder)) {
+      throw new Error(`No memory folder ${memoryShownPath(folder)}`);
+    }
+    return join(folder, memoryPathSchema.parse(path.slice(at + 1)));
+  }
+
   /**
    * Opens the folder to a turn that may write it and closes it for one that
-   * may only read it. An off turn has no folder: it is taken out, and laid
+   * may only read it: of several, the one `folder` names, and none when it
+   * names none of them. An off turn has no folder: it is taken out, and laid
    * out again for a later turn that may read it, as is one that could not be
    * laid out whole before.
    */
-  turnStarts(access: MemoryAccess | undefined): void {
+  turnStarts(access: MemoryAccess | undefined, folder?: string): void {
+    this.writes =
+      this.several === undefined
+        ? ""
+        : (this.several.folders.find((one) => one === folder) ?? null);
     this.cleared = access === "off";
     if (this.cleared) {
       this.laidOut = false;
@@ -370,12 +424,15 @@ export class MemoryFolder {
       return;
     }
     if (!this.laidOut) this.layOut();
-    if (access === "read_write") openMemoryFolder(this.home);
-    else this.close();
+    // Closed first: a turn before may have been let to write another one.
+    this.close();
+    if (access === "read_write" && this.writes !== null) {
+      openMemoryFolder(this.home, this.writes);
+    }
   }
 
   /**
-   * What stands in the folder other than it was laid out. Only a regular
+   * What stands other than it was laid out where the turn writes. Only a regular
    * file named `.md` is a memory file: a link is never followed, so no
    * other file's content is handed in under a memory file's name.
    *
@@ -389,7 +446,8 @@ export class MemoryFolder {
    */
   changes(): MemoryChange[] {
     // Taken out or not whole, its files are not gone: none is named deleted.
-    if (!this.laidOut) return [];
+    if (!this.laidOut || this.writes === null) return [];
+    const top = this.writes === "" ? "" : `${this.writes}/`;
     const found = new Map<string, Buffer>();
     const refused = new Map<
       string,
@@ -414,7 +472,7 @@ export class MemoryFolder {
         names = readdirSync(directory, { encoding: "buffer" });
       } catch {
         unread.push(prefix);
-        refuse(prefix === "" ? MEMORY_HARVEST_WHOLE_TURN_PATH : prefix);
+        refuse(prefix === top ? MEMORY_HARVEST_WHOLE_TURN_PATH : prefix);
         return;
       }
       for (const listed of names) {
@@ -444,8 +502,13 @@ export class MemoryFolder {
         }
       }
     };
-    const root = lstatOrNull(this.path);
-    if (root?.isDirectory() === true) walk(Buffer.from(this.path), "", 1);
+    const written = join(this.path, this.writes);
+    if (
+      lstatOrNull(this.path)?.isDirectory() === true &&
+      lstatOrNull(written)?.isDirectory() === true
+    ) {
+      walk(Buffer.from(written), top, 1);
+    }
     const changes: MemoryChange[] = [];
     for (const [path, body] of found) {
       const had = this.files.get(path);
@@ -473,13 +536,18 @@ export class MemoryFolder {
           at === "" || path === at || (at.endsWith("/") && path.startsWith(at)),
       );
     for (const [path, had] of this.files) {
-      if (!found.has(path) && !unknown(path)) {
+      if (path.startsWith(top) && !found.has(path) && !unknown(path)) {
         changes.push({ path, baseRevision: had.revision, body: null });
       }
     }
     // A deferred new file the turn deleted: the server has none to take out.
     for (const path of this.deferred.keys()) {
-      if (!found.has(path) && !unknown(path) && !this.files.has(path)) {
+      if (
+        path.startsWith(top) &&
+        !found.has(path) &&
+        !unknown(path) &&
+        !this.files.has(path)
+      ) {
         changes.push({ path, baseRevision: null, body: null });
       }
     }
@@ -812,17 +880,22 @@ export function sessionMemoryFolder(
       if (gateway.memoryFiles === undefined) {
         throw new Error("This worker's gateway hands out no memory folder");
       }
-      const { files, dropped } = await gateway.memoryFiles(scope);
-      folder = new MemoryFolder(home, files);
+      const { files, dropped, folders, index } =
+        await gateway.memoryFiles(scope);
+      folder = new MemoryFolder(
+        home,
+        files,
+        folders === undefined ? undefined : { folders, index: index ?? "" },
+      );
       folder.layOut();
       earlier = dropped;
       return folder.path;
     },
     /** What the mount answered of files the session's earlier attempts could not tell. */
     earlierDropped: (): MemoryDropped | undefined => earlier,
-    turnStarts: (access: MemoryAccess | undefined) => {
+    turnStarts: (access: MemoryAccess | undefined, writes?: string) => {
       offTurn = access === "off";
-      folder?.turnStarts(access);
+      folder?.turnStarts(access, writes);
     },
     /**
      * The lines for a turn's input of the folder itself: the index file

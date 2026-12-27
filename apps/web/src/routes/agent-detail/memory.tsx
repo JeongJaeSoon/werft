@@ -64,6 +64,8 @@ import {
 } from "../../components/stacked-cells.ts";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 import { MemorySettings } from "./memory-settings.tsx";
+import { shownBody, shownPath } from "./memory-text.ts";
+import { UnplacedMemory } from "./memory-unplaced.tsx";
 
 /** Rows one read of a list asks for. */
 const PAGE_SIZE = 50;
@@ -112,25 +114,6 @@ const HELD_CAUSE_LABEL = {
   held_apart: "agent.memory.held.cause.held_apart",
   instructions: "agent.memory.held.cause.instructions",
 } as const satisfies Record<Held["cause"], MessageKey>;
-
-// Format, separator, control and private-use characters: a recorded name may
-// carry one meant to reorder or hide what is drawn beside it.
-const UNDRAWN = /[\p{Cc}\p{Cf}\p{Co}\p{Zl}\p{Zp}]/gu;
-
-const named = (char: string) =>
-  `⟨U+${(char.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}⟩`;
-
-/** The path with every character that is not drawn as itself named instead. */
-function shownPath(path: string): string {
-  return path.replace(UNDRAWN, named);
-}
-
-/** A body drawn the same way, its line breaks and tabs kept. */
-function shownBody(body: string): string {
-  return body.replace(UNDRAWN, (char) =>
-    char === "\n" || char === "\t" ? char : named(char),
-  );
-}
 
 function refusalPagesQuery(
   client: ApiClient,
@@ -216,6 +199,7 @@ export function MemoryTab({
   }
   return (
     <div className="flex min-w-0 flex-col gap-8">
+      <UnplacedMemory agentId={agentId} enabled={mounted} />
       <MemorySettings agentId={agentId} enabled={mounted} />
       <IndexNotice agentId={agentId} enabled={mounted} />
       <NotWritten agentId={agentId} enabled={mounted} />

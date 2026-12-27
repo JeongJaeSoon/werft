@@ -22,10 +22,11 @@ import {
 import { SlackApiError, SlackRateLimitedError } from "./slack-api-error.ts";
 import type { CodeChannelGate } from "./slack-code-channel-gate.ts";
 import type { createSlackFileUploader } from "./slack-file-api.ts";
+import { homeLinkButton } from "./slack-home-view.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
 import {
   createSlackMayTell,
-  fileSharingOf,
+  placeSharing,
   type SlackMayTellDeps,
 } from "./slack-may-tell.ts";
 import { sessionUrl } from "./slack-outbox-render.ts";
@@ -60,6 +61,13 @@ export const SLACK_SENT_FILES_MESSAGES: Record<
     shared: (n) =>
       `The work made ${count(n, "file")}. You can see them in the session`,
   },
+};
+
+/** The button to files whose channel does not take them. */
+const GET_FILES: Record<UserLocale, string> = {
+  ko: "Werft에서 파일 받기",
+  ja: "Werftでファイルを受け取る",
+  en: "Get the files in Werft",
 };
 
 /** How a kept file is told of; one with no answer, or stopped, is not. */
@@ -132,7 +140,7 @@ export async function postSlackSentFiles(
   const heldAt = async (
     answer: Answer,
   ): Promise<{ kept: SentFileKept; sure: boolean } | null> => {
-    const sharing = await fileSharingOf(deps, answer);
+    const sharing = await placeSharing(deps, answer, "files");
     if (sharing !== "internal") {
       return { kept: "shared", sure: sharing === "external" };
     }
@@ -203,17 +211,28 @@ export async function postSlackSentFiles(
         const locale = answer.body.locale ?? DEFAULT_USER_LOCALE;
         const says = SLACK_SENT_FILES_MESSAGES[locale];
         const link_url = sessionUrl(deps.consoleOrigin, due.sessionId);
+        const text = (["shared", "unsent", "unsure"] as const)
+          .flatMap((as) => (by[as] === 0 ? [] : [says[as](by[as])]))
+          .join("\n");
         await deps.outbox.enqueue({
           ...place(answer),
           kind: "failure_notice",
           // Not the session's words, so it is not held as they are.
           sessionId: null,
           body: {
-            text: (["shared", "unsent", "unsure"] as const)
-              .flatMap((as) => (by[as] === 0 ? [] : [says[as](by[as])]))
-              .join("\n"),
+            text,
             locale,
             ...(link_url !== undefined && { link_url }),
+            ...(link_url !== undefined &&
+              by.shared > 0 && {
+                blocks: [
+                  { type: "section", text: { type: "mrkdwn", text } },
+                  {
+                    type: "actions",
+                    elements: [homeLinkButton(GET_FILES[locale], link_url)],
+                  },
+                ],
+              }),
           },
           dedupeKey: sentFilesNoticeKey(answer.sessionLinkId, due.turn),
         });

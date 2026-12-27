@@ -1,6 +1,6 @@
 ---
 title: "API で最初のセッションまで"
-description: "curl でセッション作成・回答の読み取り・承認・クローズまでを一通り動かします。"
+description: "curl でセッションを作り、回答を読み、承認し、閉じます。"
 ---
 
 {/*
@@ -10,11 +10,11 @@ comments answer as the demo owner and check results. Keep illustrative commands
 in `sh`, `json`, or `text` blocks. Code blocks must stay byte-identical in the
 en and ja pages, and no comment may hold a star-slash.*/}
 
-このページでは、HTTP API 開発者が `curl` だけでセッションを作り、回答を読み、権限リクエストを人に承認してもらい、セッションを閉じるまでの手順を説明します。一つのターミナルで順番に実行します。
+`curl` だけでセッションを作り、回答を読み、権限リクエストを人に許可してもらい、セッションを閉じます。一つのターミナルで順番に実行します。
 
 ## 準備するもの
 
-`curl`、`jq`、`uuidgen` と Werft サーバーが必要です。サーバーがない場合は手順 1 でローカル試験サーバーを起動します。そのときは `git` と Docker も必要です（[準備するもの](/run-server/dev-server#必要なもの)）。
+`curl`、`jq`、`uuidgen` と Werft サーバーが必要です。サーバーがない場合は手順 1 でローカル試験サーバーを起動し、そのときは `git` と Docker も必要です（[準備するもの](/run-server/dev-server#必要なもの)）。
 
 ## 1. サーバーとキーを用意する [#server-and-key]
 
@@ -31,7 +31,7 @@ API=http://127.0.0.1:3000
 KEY=$(scripts/local.sh demo-key --scopes sessions:read,sessions:write,sessions:control)
 ```
 
-**運用中のサーバーがある場合**は、上の 2 つのブロックの代わりに、サーバーのアドレスと Webコンソールで発行したキーを入れます（[API キー](/api-keys)）。キーには `sessions:read`、`sessions:write`、`sessions:control` の scope が必要です。アドレスに `/v1` は付けません。キーはサーバー側だけで使い、ブラウザーのコード、リポジトリ、ログに入れないでください。
+**運用中のサーバーがある場合**は、上の 2 つのブロックの代わりに、サーバーのアドレスと Webコンソールで発行したキーを入れます（[API キー](/api-keys)）。キーには `sessions:read`、`sessions:write`、`sessions:control` の scope が必要です。アドレスに `/v1` は付けません。キーをブラウザーのコード、リポジトリ、ログに入れないでください。
 
 ```sh
 API=https://werft.example.com
@@ -53,7 +53,7 @@ curl -sS "$API/v1" "${H[@]}" | jq .
 curl -sS "$API/v1/usable-agents" "${H[@]}" | jq '.items[] | {slug, id}'
 ```
 
-仕事を任せるエージェントの id を `WERFT_AGENT_ID` に入れます。`release-notes` はローカル試験サーバーのエージェントです。運用中のサーバーでは、上の一覧の `slug` に置き換えます。
+仕事を任せるエージェントの id を `WERFT_AGENT_ID` に入れます。`release-notes` はローカル試験サーバーのエージェントなので、運用中のサーバーでは上の一覧の `slug` に置き換えます。
 
 ```bash
 AGENT_SLUG=release-notes
@@ -99,7 +99,7 @@ echo "$created" | jq -e '.status == "queued" and .turn_id == "1"'
 ```
 */}
 
-`queued` は受け付けたという意味です。作業用コンテナを起動するため、最初のターンは数十秒かかることがあります。ターンが終わるまで待ちます。
+`queued` は受け付けたという意味です。最初のターンは、作業用コンテナを起動するため数十秒かかることがあります。ターンが終わるまで待ちます。
 
 ```bash
 wait_turn() {
@@ -112,7 +112,7 @@ wait_turn() {
 wait_turn 1
 ```
 
-`completed` と出たら、イベントからエージェントの回答を読みます。ストリームは自分では閉じないので、5 秒後に切断します。そのとき出る `curl: (28) … timed out` はエラーではありません。
+`completed` と出たら、イベントから回答を読みます。ストリームは自分では閉じないので、5 秒後に切断します。そのとき出る `curl: (28) … timed out` はエラーではありません。
 
 ```bash
 read_answers() {
@@ -134,7 +134,7 @@ read_answers | grep -qx 'hello from Werft'
 ```
 */}
 
-`completed` はターンが正常に終わったという意味だけです。仕事が済んだかどうかは、回答とツールの結果で判断します。`failed` と出たら、同じストリームの `error` イベントを確認します。
+`completed` はターンが正常に終わったという意味だけなので、仕事が済んだかどうかは回答とツールの結果で判断します。`failed` と出たら、同じストリームの `error` イベントを確認します。
 
 ## 4. 続けてメッセージを送り、承認をもらう
 
@@ -179,7 +179,7 @@ curl -sS "$API/v1/sessions/$SID/answers" "${WEB[@]}" -H "Idempotency-Key: $(uuid
 ```
 */}
 
-許可するとターンが続きます。終わるまで待ってから回答を読みます。ストリームは最初から届き直すので、前のターンの回答も一緒に出ます。
+許可するとターンが続きます。終わるまで待ってから回答を読みます。ストリームは最初から届き直すので、前のターンの回答も出ます。
 
 ```bash
 wait_turn "$TURN"
@@ -222,7 +222,7 @@ curl -sS "$API/v1/sessions/$SID" "${H[@]}" | jq -e '.admission_state == "closed"
 
 `closed` と出たら完了です。閉じたセッションにはメッセージを送れません（`409 SESSION_CLOSED`）。
 
-ローカル試験サーバーを使い終わったら停止します。このコマンドはそのサーバーの**すべてのデータ**を削除します。
+ローカル試験サーバーを使い終わったら停止します。そのサーバーの**すべてのデータ**が削除されます。
 
 ```bash
 scripts/local.sh down
@@ -240,7 +240,7 @@ scripts/local.sh down
 
 ## 次のステップ
 
-- [HTTP API ガイド](/reference/api-guide): 質問への回答、停止、push、成果物の取得まで、作業ごとの例
+- [HTTP API ガイド](/reference/api-guide): 質問への回答、停止、push、成果物の取得
 - [HTTP API の概要](/reference): 認証、エラー形式、リトライ、ページネーションのルール
 - [セッション開始](/sessions/start): セッション作成のフィールドとエラー
 - [イベントのストリーミング受信](/messages/streaming): イベントの種類と再接続

@@ -293,6 +293,7 @@ async function closeTask(
       case "not_found":
         return "not_found";
       case "actor_inactive":
+      case "view_only":
         return "not_permitted";
       case "replayed":
       case "conflict":

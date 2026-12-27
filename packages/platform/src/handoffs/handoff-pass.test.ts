@@ -55,6 +55,8 @@ describe("what an error means for the handoff", () => {
     ["asker_gone", refused("FORBIDDEN", "disabled")],
     ["asker_gone", refused("FORBIDDEN", "unlinked")],
     ["agent_unavailable", refused("FORBIDDEN", "agent_private")],
+    // They may only view the session by now, which waiting does not change.
+    ["agent_unavailable", refused("FORBIDDEN", "share_view_only")],
     ["agent_unavailable", refused("NOT_FOUND")],
     ["no_budget", refused("AGENT_NOT_RUNNABLE", AGENT_BUDGET_ZERO_REASON)],
     ["agent_paused", refused("AGENT_NOT_RUNNABLE", "agent_inactive")],

@@ -142,6 +142,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   memory_candidate_releases: "released_body_sha256",
   memory_documents: "session_owner_id +path",
   memory_dropped_paths: "-path handed_attempt_id",
+  memory_folders: "key slack_team_id channel_id",
   memory_harvest_answers: "request_sha256 -answer",
   memory_harvest_refusals: "-path body_sha256 cause",
   memory_index_lines: "line_sha256 sources",
@@ -249,7 +250,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   skill_repository_skills:
     "path name description license tree_sha passed_tree_sha listing_issues last_gate notice",
   surface_bindings:
-    "external_surface_id ceiling_actions ceiling_disclosure membership membership_error emergency_stop_reason emergency_stop_prior_mode listen_changed_via",
+    "external_surface_id ceiling_actions ceiling_disclosure membership membership_error emergency_stop_reason emergency_stop_prior_mode listen_changed_via shared_organizations",
 
   // The workspace, its people and its connections.
   api_connection_fields: "env_name placement param_name fake_prefix",

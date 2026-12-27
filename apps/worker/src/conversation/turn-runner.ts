@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import {
   CHANNEL_READ_TOOL_VALUES,
   type ChannelReadTool,
@@ -25,7 +24,7 @@ import type {
   RuntimeModule,
   RuntimeProcessObserver,
 } from "@werft-ai/runtime-core";
-import { MemoryFolder, memoryFolderPath } from "../memory-folder.ts";
+import { MemoryFolder } from "../memory-folder.ts";
 import type { ConversationTelemetry } from "../telemetry/conversation-turn.ts";
 import { NO_TURN_SPANS, type TurnSpans } from "../telemetry/turn-spans.ts";
 import {
@@ -136,7 +135,18 @@ export const FILES_IN_TASKS_INSTRUCTIONS = `${EVERY_TURN_INSTRUCTIONS} They cann
 export const UNCALLED_TURN_INSTRUCTIONS =
   "Nobody called you in this turn, so it cannot set up anything that runs at a set time or again and again, and neither can a task you propose. When that is what someone here wants of you, propose no task for it and do not say you will do it or that you cannot: reply in one or two sentences, asking them to mention you and say it again, since you can draft the routine once they do. Promise nothing else that this turn's tools cannot do. Write what you post in the language of the message you answer.";
 
-/** The same for a turn that may set one more look at its thread. */
+/**
+ * Added for a turn that opens tasks and reads the agent's memory. It only
+ * reads it: what someone wants remembered is written by a task it opens.
+ */
+export const REMEMBER_BY_TASK_INSTRUCTIONS =
+  "This turn can read your memory and not change it. When someone asks you to remember something, or to change or forget what you remember, do not ask them to confirm it: call spawn_task with exactly what to save, change or remove, and have the task write it to your memory, answer once in plain words which memory it is in, and say so if it could not be saved. Until that task has answered, say that you are saving it, never that it is saved. Name no memory file, and no memory you were shown before that is not in your memory now.";
+
+/** Added for a turn that opens tasks and has no memory to read. */
+export const NO_MEMORY_INSTRUCTIONS =
+  "Your memory is off in this conversation. When someone asks you to remember something for later, say that it is off here and that nothing was saved, and open no task for it.";
+
+/** For a turn nobody called that may set one more look at its thread. */
 export const UNCALLED_FOLLOW_UP_INSTRUCTIONS = `Nobody called you in this turn. The one thing it can set for later is one more look at this thread, with ${FOLLOW_UP_TOOL}. It cannot set up anything that runs again and again, and neither can a task you propose: when someone here wants that, propose no task for it and ask them in one or two sentences to mention you and say it again, since you can draft the routine once they do. Promise nothing else that this turn's tools cannot do. Write what you post in the language of this thread.`;
 
 /** Sent once, in the same turn, when the engine ended it with no decision. */
@@ -168,6 +178,8 @@ const startedFor = (turn: ConversationRuntimeTurn) =>
     turnActingTools(turn),
     turn.tasks_read_files === true,
     turnHandoffTools(turn),
+    // Its folders are laid out as it starts, and its engine keeps their index.
+    turn.memory_folders?.key,
   ]);
 
 /**
@@ -225,6 +237,16 @@ export function turnInstructions(turn: ConversationRuntimeTurn) {
           },
         ]
       : []),
+    ...(decisions.includes("spawn_task")
+      ? [
+          {
+            text:
+              turn.memory_folders === undefined
+                ? NO_MEMORY_INSTRUCTIONS
+                : REMEMBER_BY_TASK_INSTRUCTIONS,
+          },
+        ]
+      : []),
     ...(turnRepositoryReadTools(turn).length === 0
       ? []
       : [{ text: REPOSITORY_READ_INSTRUCTIONS }]),
@@ -256,29 +278,27 @@ function goesOn(
     session.startedFor === startedFor(turn) &&
     // No check, or one that could not be made, drops it.
     turn.topic_session === "keep" &&
-    // One started with the memory folder is not for a turn that has none.
-    (turn.memory !== undefined ||
-      !existsSync(memoryFolderPath(session.directory.home))) &&
     session.bytes + bytesOf(continuedText(turn)) + TURN_OVERHEAD_BYTES <=
       maxBytes
   );
 }
 
 /**
- * The agent's memory folder for a new session of the topic: laid out closed,
- * as the turn carries it, and never opened, since a conversation turn only
- * reads it. A folder that cannot be laid out is left out, and the session
- * runs without it. A session the topic keeps goes on with the folder as it
- * was first laid out: laying it out again for each turn belongs with a
- * conversation turn that can write it.
+ * The folders of the agent's memory for a new session of the topic: laid out
+ * closed, as the turn carries them, and never opened, since a conversation
+ * turn only reads them. What cannot be laid out is left out, and the session
+ * runs without it. A session the topic keeps goes on with them as they were
+ * first laid out: laying them out again for each turn belongs with a
+ * conversation turn that can write them.
  */
 function memoryOf(
   directory: TopicSession["directory"],
   turn: ConversationRuntimeTurn,
 ): { memoryDirectory?: string } {
-  if (turn.memory === undefined) return {};
+  if (turn.memory_folders === undefined) return {};
+  const { files, folders, index } = turn.memory_folders;
   try {
-    const folder = new MemoryFolder(directory.home, turn.memory.files);
+    const folder = new MemoryFolder(directory.home, files, { folders, index });
     folder.layOut();
     return { memoryDirectory: folder.path };
   } catch {

@@ -241,6 +241,19 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
     expect(h.steps).toEqual(["bind", "append", "settle:refused"]);
   });
 
+  test("a requester who only views the session now is told to ask in a new thread", async () => {
+    const h = standalone({
+      found: { kind: "standalone" },
+      append: async () => {
+        throw new SessionServiceError("FORBIDDEN", "no", undefined, {
+          reason_code: "share_view_only",
+        });
+      },
+    });
+    expect(await h.run()).toBe("refused");
+    expect(h.told).toEqual(["workViewOnly"]);
+  });
+
   test("a run after a crash finds its own binding: not bound again, still told", async () => {
     const h = standalone({
       found: {
