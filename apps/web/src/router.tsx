@@ -214,17 +214,13 @@ const invite = createRoute({
   component: InviteScreen,
 });
 
-// An invite link sent before the token moved to the fragment. Such a link
-// lives seven days at most: remove this in v0.7.0.
-const inviteByPath = createRoute({
+// No invite link has a path under it: the screen says to ask for a new one,
+// and what followed leaves the address.
+const inviteUnder = createRoute({
   getParentRoute: () => root,
-  path: "/invite/$token",
-  beforeLoad: ({ params }) => {
-    throw redirect({
-      to: "/invite",
-      hash: `token=${encodeURIComponent(params.token)}`,
-      replace: true,
-    });
+  path: "/invite/$rest",
+  beforeLoad: () => {
+    throw redirect({ to: "/invite", replace: true });
   },
 });
 
@@ -799,7 +795,7 @@ const routeTree = root.addChildren([
   providerCallback,
   workspaceMcpCallback,
   invite,
-  inviteByPath,
+  inviteUnder,
   authed.addChildren([
     home,
     inbox,
