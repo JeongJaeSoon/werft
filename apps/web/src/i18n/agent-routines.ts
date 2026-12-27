@@ -29,6 +29,8 @@ export const agentRoutinesKo = {
   "agent.routines.paused.person": "사람이 멈췄습니다.",
   "agent.routines.paused.managing_team_changed":
     "담당 팀이 바뀌어 멈췄습니다. 내용과 보내는 곳을 확인하고 켜세요.",
+  "agent.routines.paused.channel_shared":
+    "보내는 채널을 다른 조직과 함께 쓰게 되어 멈췄습니다. 그 조직 사람도 봐도 되는 내용인지 확인하고 켜세요.",
   "agent.routines.paused.misses": "회차가 이어서 돌지 못해 스스로 멈췄습니다.",
   "agent.routines.paused.ignored":
     "제안을 낸 회차가 세 번 이어서 시작되지 않아 스스로 멈췄습니다.",
@@ -326,6 +328,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.state.unknown": "Unknown",
   "agent.routines.paused.managing_team_changed":
     "Paused because the responsible team changed. Check what it does and where it reports, then turn it on.",
+  "agent.routines.paused.channel_shared":
+    "Paused because the channel it posts in is now shared with another organization. Check that its people may see what it says, then turn it on.",
   "agent.routines.paused.person": "Paused by a person.",
   "agent.routines.paused.misses":
     "Paused itself after runs in a row could not run.",
@@ -632,6 +636,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.state.unknown": "不明",
   "agent.routines.paused.managing_team_changed":
     "担当チームが変わったため停止しました。内容と報告先を確認してからオンにしてください。",
+  "agent.routines.paused.channel_shared":
+    "投稿先のチャンネルを他の組織と共有するようになったため停止しました。その組織の人が見てもよい内容か確認してからオンにしてください。",
   "agent.routines.paused.person": "人が停止しました。",
   "agent.routines.paused.misses":
     "実行できない回が続いたため自動で停止しました。",
