@@ -334,7 +334,7 @@ API는 `GET /v1/agents/{id}/usage`와 `PUT /v1/agents/{id}/usage`다(`If-Match` 
 | `server_too_large` | 단일 서버의 도구 목록만으로 2 MiB 초과 | 서버 쪽 노출 도구를 줄인다 |
 | `tools_unfinished` | 도구 목록 전체 페이지 조회가 20초 안에 끝나지 않음 | 서버 응답을 확인한 뒤 **도구 다시 읽기**를 누른다 |
 
-플랫폼은 Claude 엔진의 tool search를 기본 활성화하므로 도구가 많아도 필요한 정의만 그때 읽는다(`ENABLE_TOOL_SEARCH`로 조정 가능).
+작업 세션은 MCP 도구의 이름만 먼저 알고, 쓸 도구의 정의는 Claude Code의 도구 찾기(`ToolSearch`)로 그때 읽는다. 모델이나 모델을 제공하는 쪽이 도구 찾기를 받지 않으면 모든 정의를 처음부터 싣고 이어 간다.
 
 ### 신원 경계와 외부 Slack 차단
 

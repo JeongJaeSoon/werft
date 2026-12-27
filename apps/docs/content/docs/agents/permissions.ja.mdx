@@ -334,7 +334,7 @@ API では `GET /v1/agents/{id}/usage` と `PUT /v1/agents/{id}/usage` です（
 | `server_too_large` | 単一サーバーのツール一覧だけで 2 MiB 超過 | サーバー側の公開ツールを減らす |
 | `tools_unfinished` | 全ページのツール一覧読み込みが 20 秒を超過 | サーバー応答を確認し **ツールを再読み込み** を押す |
 
-Claude エンジンの tool search は既定で有効なため、ツールが多くても必要な定義だけを読み込む (`ENABLE_TOOL_SEARCH` で変更可)。
+作業セッションは最初に MCP ツールの名前だけを受け取り、使うツールの定義は Claude Code のツール検索 (`ToolSearch`) でそのとき読み込む。モデルやその提供元がツール検索を受け付けない場合は、すべての定義を最初から載せて続ける。
 
 <a id="신원-경계와-외부-slack-차단" />
 ### ID の境界と外部 Slack の遮断

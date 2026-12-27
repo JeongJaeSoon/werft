@@ -334,7 +334,7 @@ Servers and tools have no fixed count cap, but a session loads up to **2 MiB** t
 | `server_too_large` | Single server's tool list exceeds 2 MiB on its own | Reduce exposed tools on the server |
 | `tools_unfinished` | Paginated tool list read did not finish within 20 seconds | Check server response and click **Read tools again** |
 
-Claude engine tool search stays enabled by default so only needed tool definitions are read on demand (configurable via `ENABLE_TOOL_SEARCH`).
+A task session starts with only the names of its MCP tools and reads the definition of a tool when it needs it, with Claude Code's tool search (`ToolSearch`). When the model or its provider does not accept tool search, the session carries every definition from the start and goes on.
 
 <a id="신원-경계와-외부-slack-차단" />
 ### Identity boundary and external Slack blocking

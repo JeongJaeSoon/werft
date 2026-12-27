@@ -1056,7 +1056,12 @@ describe("Claude SDK adapter options", () => {
           };
         };
         expect(optionsOf(served)).toEqual({
-          tools: ["Read", "ListMcpResourcesTool", "ReadMcpResourceTool"],
+          tools: [
+            "Read",
+            "ListMcpResourcesTool",
+            "ReadMcpResourceTool",
+            "ToolSearch",
+          ],
           resourceRules: RESOURCE_RULES,
         });
         expect(
@@ -1067,12 +1072,21 @@ describe("Claude SDK adapter options", () => {
         );
         // Without the werft server the run neither offers nor allows them.
         expect(optionsOf(untrusted)).toEqual({
-          tools: ["Read"],
+          tools: ["Read", "ToolSearch"],
           resourceRules: [],
         });
         expect(
           await hookOf(untrusted)("ReadMcpResourceTool", "toolu_2"),
         ).toMatchObject({
+          hookSpecificOutput: { permissionDecision: "deny" },
+        });
+      });
+
+      test("a run with an MCP tool may search for it; one with none has no search", async () => {
+        expect(await hookOf(served)("ToolSearch", "toolu_1")).toEqual({});
+        expect(await hookOf(untrusted)("ToolSearch", "toolu_2")).toEqual({});
+        const none = { ...untrusted, tools: ["Read"] };
+        expect(await hookOf(none)("ToolSearch", "toolu_3")).toMatchObject({
           hookSpecificOutput: { permissionDecision: "deny" },
         });
       });

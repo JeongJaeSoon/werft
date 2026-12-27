@@ -30,6 +30,12 @@ export const MCP_RESOURCE_TOOLS = [
 ] as const;
 
 /**
+ * The engine's tool that loads an MCP tool's definition by name. Left out of
+ * a run's built-in tools, the engine sends every definition in each request.
+ */
+export const TOOL_SEARCH_TOOL = "ToolSearch";
+
+/**
  * Allow rules for those tools on one server: the engine matches a rule's
  * `server:` content against the call's `server` input, so a call naming
  * another server, or none, is judged as before.

@@ -202,8 +202,8 @@ export function runtimeEnvironment(
       ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" }
       : {}),
     // No ENABLE_TOOL_SEARCH or CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS here:
-    // the engine's tool search is what keeps a session's many workspace MCP
-    // tools out of its context until asked for, so it stays on.
+    // either would turn off the tool search that keeps the definitions of a
+    // session's MCP tools out of its context until asked for.
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
     CLAUDE_CONFIG_DIR: config.claudeConfigDir,
     HOME: config.home,

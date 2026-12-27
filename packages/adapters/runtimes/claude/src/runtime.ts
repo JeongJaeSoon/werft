@@ -32,6 +32,7 @@ import {
   engineAllowedTools,
   MCP_RESOURCE_TOOLS,
   modeSettings,
+  TOOL_SEARCH_TOOL,
 } from "./engine-settings.ts";
 import { MirrorProgress } from "./mirror-progress.ts";
 import { expectedPluginSkills } from "./plugin-skills.ts";
@@ -358,11 +359,14 @@ export function buildSdkOptions(
   // on, so these tools reach no other server's.
   const werftResources = servedTools.size > 0 ? MCP_RESOURCE_TOOLS : [];
   // The built-in `werft` server's tools are in no release's list.
-  const permittedTools = new Set([
-    ...config.tools,
-    ...servedTools,
+  const permittedTools = new Set([...config.tools, ...servedTools]);
+  const engineTools = [
     ...werftResources,
-  ]);
+    ...([...permittedTools].some((tool) => tool.startsWith("mcp__"))
+      ? [TOOL_SEARCH_TOOL]
+      : []),
+  ];
+  for (const tool of engineTools) permittedTools.add(tool);
   // The platform's own tools pass the engine's permission stage by these
   // exact allow rules, never by a hook's allow. Plan mode gets none.
   const ruleAllowed = new Set(
@@ -861,7 +865,7 @@ export function buildSdkOptions(
     tools: [
       ...new Set([
         ...config.tools.filter((tool) => !tool.startsWith("mcp__")),
-        ...werftResources,
+        ...engineTools,
       ]),
     ],
     spawnClaudeCodeProcess: (options) =>
