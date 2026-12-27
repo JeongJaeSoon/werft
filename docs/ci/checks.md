@@ -114,10 +114,10 @@ PR은 바뀐 경로가 닿는 시험 파일이 하나라도 든 domain만 돌린
 
 | domain | job 수 | 서비스 |
 | --- | --- | --- |
-| `db` | 5 | postgres |
-| `sessions` | 3 | postgres |
-| `api` | 3 | postgres, localstack |
-| `surface` | 3 | postgres |
+| `db` | 4 | postgres |
+| `sessions` | 2 | postgres |
+| `api` | 2 | postgres, localstack |
+| `surface` | 2 | postgres |
 | `storage` | 1 | localstack |
 | `docker` | 1 | postgres, docker |
 | `egress` | 1 | docker |
@@ -134,7 +134,7 @@ PR은 바뀐 경로가 닿는 시험 파일이 하나라도 든 domain만 돌린
 
 프로세스를 스스로 여럿 띄우는 domain은 `.github/integration-domains.yml`에 `processes`를 적는다. 지금은 `policy`(1)뿐이다.
 
-**shard 다시 나누기.** 한 shard의 시험 단계(`Tests of this domain`)가 `shard_test_minutes`를 넘으면 `bun .github/scripts/shard-weights.ts --target TARGET_S`을 돌린다. run id를 인자로 받은 run(없으면 최근 main push run)의 `junit-<domain>-<shard>-<attempt>` artifact를 받아 파일별 중앙값 시간을 구하고, domain마다 가장 느린 shard가 `--target`초 안에 드는 가장 적은 shard 수와 `weights`를 YAML로 낸다. shard의 시간은 파일 시간의 합을 프로세스 수로 나눈 값과 가장 긴 파일 가운데 큰 쪽으로 어림한다. PR run을 재사용한 main push run에는 artifact가 없으니, 성공한 PR run의 id를 열 개쯤 준다. 그 조각을 `.github/integration-domains.yml`에 옮기고 `bun .github/scripts/integration-jobs.ts check`로 모든 파일이 한 job에 속하는지 본다. `integration-jobs.ts`는 파일을 큰 것부터 가장 가벼운 shard에 주므로(LPT) 가중치에 없는 파일은 1초로 센다. 한 파일이 shard 하나보다 길면 shard를 늘려도 줄지 않으니 그 파일을 먼저 쪼갠다. shard 하나를 더하면 설치와 서비스 기동으로 약 40초가 더 들고 동시 job 수가 는다. `integration (<domain> i/N)`은 필수 check가 아니고 `integration`이 matrix 전체를 읽으므로 이름이 바뀌어도 ruleset은 그대로다. `ci-reuse.sh`는 shard 수를 고정으로 두지 않고 병합 tree의 matrix 이름을 PR run의 job 이름과 맞댄다. shard 수가 바뀐 뒤에 base를 갱신하지 않은 PR run은 이름이 달라 재사용되지 않고 main push가 직접 돈다.
+**shard 다시 나누기.** 한 shard의 시험 단계(`Tests of this domain`)가 `shard_test_minutes`를 넘으면 `bun .github/scripts/shard-weights.ts --target 330`을 돌린다. run id를 인자로 받은 run(없으면 최근 main push run)의 `junit-<domain>-<shard>-<attempt>` artifact를 받아 파일별 중앙값 시간을 구하고, domain마다 가장 느린 shard가 `--target`초 안에 드는 가장 적은 shard 수와 `weights`를 YAML로 낸다. shard의 시간은 파일 시간의 합을 프로세스 수로 나눈 값과 가장 긴 파일 가운데 큰 쪽으로 어림한다. PR run을 재사용한 main push run에는 artifact가 없으니, 성공한 PR run의 id를 열 개쯤 준다. 그 조각을 `.github/integration-domains.yml`에 옮기고 `bun .github/scripts/integration-jobs.ts check`로 모든 파일이 한 job에 속하는지 본다. `integration-jobs.ts`는 파일을 큰 것부터 가장 가벼운 shard에 주므로(LPT) 가중치에 없는 파일은 1초로 센다. 한 파일이 shard 하나보다 길면 shard를 늘려도 줄지 않으니 그 파일을 먼저 쪼갠다. shard 하나를 더하면 설치와 서비스 기동으로 약 40초가 더 들고 동시 job 수가 는다. `integration (<domain> i/N)`은 필수 check가 아니고 `integration`이 matrix 전체를 읽으므로 이름이 바뀌어도 ruleset은 그대로다. `ci-reuse.sh`는 shard 수를 고정으로 두지 않고 병합 tree의 matrix 이름을 PR run의 job 이름과 맞댄다. shard 수가 바뀐 뒤에 base를 갱신하지 않은 PR run은 이름이 달라 재사용되지 않고 main push가 직접 돈다.
 
 ## 필수가 아닌 gate
 
@@ -224,7 +224,7 @@ gate가 지키는 동작은 어느 경로의 코드로도 바뀔 수 있다. 아
 실측은 `gh api`로 받은 그 기간의 run과 job 시각에서 나왔다. 한 라운드는 성공한 PR run 208개(첫 시도)의 필수 판정 job이 끝난 시각이다. main 실패는 push run 최근 100개의 실패 job을 오류 문장으로 분류했다.
 
 - 실행 시간 예산은 job이 runner를 잡은 뒤의 시간이다. 대기는 들어 있지 않다.
-- 이 저장소는 job이 40개까지 동시에 돈다. 전부 도는 PR run 하나가 job 약 36개, 약 160 job-분을 쓴다. 그래서 시간당 약 15 run이 한계다.
+- 이 저장소는 job이 40개까지 동시에 돈다. 전부 도는 PR run 하나가 job 약 32개, 약 115 job-분을 쓴다. 그래서 시간당 약 20 run이 한계다.
 - job의 `created_at`은 앞 job(`needs`)이 끝난 때다. `created_at`에서 `started_at`까지가 runner를 기다린 시간이다. 앞 job을 기다린 시간은 run이 생긴 때부터 `created_at`까지로, integration job은 약 1.3분이다.
 - job을 더 잘게 나누면 job 하나는 짧아지지만 총량은 줄지 않는다. shard마다 설치와 서비스 기동이 반복되어 조금 는다(나누기 전 약 71 job-분). 대기를 줄이는 것은 run의 수와 run당 job-분이다. job을 더할 때 이 두 수를 PR 본문에 적는다.
 
@@ -242,7 +242,7 @@ gate가 지키는 동작은 어느 경로의 코드로도 바뀔 수 있다. 아
 PR을 여는 쪽이 줄을 줄이는 방법이다.
 
 - push 전에 `gh run list --workflow ci.yml --limit 40 --json status --jq '[.[] | select(.status != "completed")] | length'`로 도는 run을 센다. 8 이상이면 급하지 않은 push를 미룬다.
-- 고칠 것을 모아 한 번에 push한다. 새 push는 앞 run을 취소하지만, 이미 쓴 job-분은 돌아오지 않고 약 160 job-분이 처음부터 다시 든다.
+- 고칠 것을 모아 한 번에 push한다. 새 push는 앞 run을 취소하지만, 이미 쓴 job-분은 돌아오지 않고 약 115 job-분이 처음부터 다시 든다.
 - main에 뒤처지기만 한 PR에는 main을 받지 않는다. 충돌이 있을 때만 받는다.
 - 이어지는 작은 PR은 base를 feature branch로 둔다. 그 PR에서는 `ci.yml`이 돌지 않는다.
 
@@ -261,15 +261,17 @@ gh run list --workflow ci.yml --event pull_request --status success --limit 100 
 | 예산 | 값 | 이유 |
 | --- | --- | --- |
 | `pr_check_wall_minutes` | 10 분 | PR run이 생긴 때부터 `check`가 끝날 때까지. PR 한 라운드의 목표(위 표의 p50 10분)를 run 하나에 건다. job이 runner를 기다린 시간도 들어가므로, 동시 job 한도가 찬 날에는 시험이 빨라도 모든 PR이 넘는다. 이 줄만 넘었으면 run의 job 시각(jobs API의 `started_at`·`completed_at`)으로 기다림인지 본다 |
-| `shard_test_minutes` | 9 분 | integration shard의 시험 단계(junit 총 시간). shard는 `shard-weights.ts --target 480`으로 가장 느린 shard가 8분쯤이 되게 나눈다(12-24 PR run 12개의 파일별 중앙값으로 추정 395~485초). 같은 job이 run마다 1분 안팎 흔들려 1분을 더 둔다 |
-| `integration_file_seconds` | 60 초 | 파일 하나가 shard의 1/8을 넘지 않는다. 넘으면 그 파일이 shard 길이를 정한다 |
-| `unit_file_seconds` | 10 초 | DB, bucket, Docker, server, process를 띄우지 않는 파일(아래 분류). 이보다 길면 단위 시험이 아니라 숨은 integration이다 |
+| `shard_test_minutes` | 7 분 | integration shard의 시험 단계(junit 총 시간). 가장 느린 shard가 5분 30초쯤이 되게 나누고(`--target 330`), 같은 job이 run마다 1분 안팎 흔들려 1분 30초를 더 둔다 |
+| `run_test_minutes` | 240 분 | 모든 시험 파일의 시간을 더한 값. 12-24에서 12-27 사이에 시험은 48% 늘었지만 새 파일이 새 shard로 나뉘어, 파일 하나나 shard 하나를 보는 줄에는 드러나지 않았다. 2026-12-27에 약 200분이었다(run 52129760689). 같은 시험도 run마다 10%쯤 흔들리므로 20%를 더 둔다. 넘으면 늘어난 파일을 먼저 줄이고, 그래도 넘으면 이 값과 shard를 함께 다시 정한다 |
+| `integration_file_seconds` | 330 초 | shard의 목표 시간과 같다. 이보다 긴 파일은 shard를 늘려도 짧아지지 않으므로 나눈다 |
+| `unit_file_seconds` | 120 초 | DB, bucket, Docker, server, process를 띄우지 않는 파일(아래 분류). 가장 긴 것은 저장소의 모듈을 모두 불러 보는 `module-load`의 조각(60~100초)이다 |
 | `unit_part_minutes` | 10 분 | dispatch(`only=check`)와 web만 바꾼 PR의 단위 part. run 50998782480에서 part 다섯이 3.9~9.5분(가장 긴 것이 `unit: slow tests`)이었다. 가장 긴 part가 지금보다 길어지면 넘는다 |
 | `e2e_shard_minutes` | 10 분 | e2e는 PR에서 돌지 않지만 main과 dispatch의 길이를 붙잡는다 |
 | `kind_job_minutes` | 20 분 | `k8s-smoke`. kind cluster와 image 빌드가 대부분이다. 2026-12-22 PR run 12번에서 13.2~16.2분이었다 |
 
 - 층은 시험 피라미드의 첫 셈과 같은 규칙으로 나눈다. 이름이 `.integration.test.*`이거나, 본문이 DB(PGlite, postgres), LocalStack, Docker, `Bun.serve`, `Bun.spawn`, `child_process`를 쓰면 integration이고 나머지는 단위다.
 - 파일 시간은 PR이 고른 domain의 파일만 잰다. 단위 part는 junit을 남기지 않으므로 그 job 길이만 본다.
+- 넘은 수는 모든 domain이 돈 run만 낸다. PR의 결과를 재사용한 main push는 시험을 돌리지 않으므로 보고가 없는 것으로 친다. 전에는 이때 0을 내서 사흘이 이어지지 않았다.
 - main push run에서 넘은 수는 `Over budget <n>` step 이름으로 남는다. 다음 main push가 앞 이틀의 가장 새로운 보고를 읽어, 오늘과 그 이틀이 모두 넘었으면 `ci-budget` 이름표 이슈 하나를 열거나 갱신한다(`upsert-ci-issue.sh`). 보고가 없는 날이 있으면 열지 않는다.
 - 하루에 읽는 것은 최신 run 20개까지다. 그 안에 보고가 없으면 그 날은 판정하지 않고 job 로그에 `undecided`로 남긴다. 이슈를 열지도, 예산을 지켰다고 적지도 않는다.
 - job 제한 시간 취소는 `continue-on-error`가 덮지 못해 CI run 결론이 `cancelled`가 된다. 그래서 `ci-budget`의 step마다 `timeout-minutes`를 두고, 그 합을 job 제한보다 작게 한다. step 제한에 걸리면 실패로 끝난다.

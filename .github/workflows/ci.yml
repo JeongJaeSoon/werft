@@ -966,7 +966,7 @@ jobs:
         run: "true"
       # Reads other runs one request at a time, so it can be slow; the report
       # above is already recorded by then.
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.budget.outputs.over != ''
         timeout-minutes: 3
         continue-on-error: true
         env:
