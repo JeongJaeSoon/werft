@@ -1320,7 +1320,7 @@ export function createPostgresSlackOutboxStore(
                       || ':' || ol.id || ':' || ot.sequence
                   )
                   AND NOT ${owesInstruction("ot", sql.raw("ol"), true)}
-                  AND NOT ${completedWaits("ot", sql.raw("ol"))}
+                  AND NOT ${completedWaits(db, "ot", sql.raw("ol"))}
                   AND NOT ${retryRunAgain("ot")}
                 ORDER BY ot.sequence
                 LIMIT ${limit}
@@ -1345,7 +1345,7 @@ export function createPostgresSlackOutboxStore(
               WHERE o.dedupe_key = ${prefix} || ':' || ${sessionLinks.id} || ':' || ${joinedTurns.sequence}
             )`,
             sql`NOT ${owesInstruction('"turns"', sql.raw('"session_links"'), true)}`,
-            sql`NOT ${completedWaits('"turns"', sql.raw('"session_links"'))}`,
+            sql`NOT ${completedWaits(db, '"turns"', sql.raw('"session_links"'))}`,
           ),
         )
         // Not by turns.id, which walks every turn in the table; within a

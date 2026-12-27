@@ -517,6 +517,69 @@ describe("moving", () => {
     ]);
   });
 
+  test("a finished answer in the thread waits for a later turn there, but not while an approval is awaited, and goes once", async () => {
+    await moved();
+    const turn = async (sequence: number, status: string, channel: string) =>
+      run(
+        `INSERT INTO turns (session_id, sequence, message, status, created_at,
+           slack_message)
+         VALUES ($1, $2, 'go', $3, now() + interval '1 second', $4)`,
+        [
+          work.session,
+          sequence,
+          status,
+          JSON.stringify({ team_id: "T1", channel_id: channel, ts: "950.1" }),
+        ],
+      );
+    const owed = async () =>
+      (await outbox().unansweredTurns(10)).map((due) => [
+        due.turnId,
+        due.channelId,
+      ]);
+    await turn(1, "completed", ORIGIN);
+    await turn(2, "completed", CODE);
+    await turn(3, "running", ORIGIN);
+    await turn(4, "queued", CODE);
+    expect(await owed()).toEqual([]);
+
+    const request = (kind: string) =>
+      run(
+        `INSERT INTO pending_requests (request_id, session_id, turn_id,
+           attempt_id, kind, payload, input_hash, expires_at, parked_at)
+         SELECT $2, $1, id, 'att-1', $2, '{}', 'h', now() + interval '1 day',
+           now() FROM turns WHERE sequence = 3`,
+        [work.session, kind],
+      );
+    await run(
+      `INSERT INTO attempts (id, session_id, execution_id, lease_epoch,
+         execution_generation, auth_revision, state, lease_expires_at)
+       VALUES ('att-1', $1, 'exec-1', 0, 0, 0, 'running',
+         now() + interval '1 hour')`,
+      [work.session],
+    );
+    await request("question");
+    expect(await owed()).toEqual([]);
+    await request("permission");
+    // The channel's own answer still waits: its progress message says more.
+    expect(await owed()).toEqual([[1, ORIGIN]]);
+
+    const link = String((await openLink())[0]?.id);
+    await queue({
+      kind: "reply",
+      key: `reply:${link}:1`,
+      link,
+      channel: ORIGIN,
+      thread: THREAD,
+    });
+    expect(await owed()).toEqual([]);
+    await run("UPDATE pending_requests SET resolved_at = now()");
+    await run("UPDATE turns SET status = 'completed' WHERE sequence > 2");
+    expect(await owed()).toEqual([
+      [3, ORIGIN],
+      [4, CODE],
+    ]);
+  });
+
   test("an answer in the thread leads to no post of the channel, one in the channel does", async () => {
     await moved();
     const link = String((await openLink())[0]?.id);
