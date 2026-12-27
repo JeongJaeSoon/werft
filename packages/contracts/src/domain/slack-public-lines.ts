@@ -6,7 +6,6 @@ const ko = {
   addressesUnopened: "허용되지 않은 주소가 있어 열지 못했어요",
   requestUnanswered: "이 부탁에는 답하지 못했어요",
   taskNotStarted: "작업을 시작하지 못했어요",
-  repliesUndelivered: "전달되지 않은 글이 있어요",
   // Of an account of one person's own. Neither names the service nor says
   // whether it is connected: that is for the person alone.
   confirmationAwaited: "{name} 님의 확인을 기다려요.",
@@ -40,7 +39,6 @@ export const SLACK_PUBLIC_LINES: Readonly<
     addressesUnopened: "許可されていないアドレスがあり、開けませんでした",
     requestUnanswered: "この依頼には答えられませんでした",
     taskNotStarted: "作業を始められませんでした",
-    repliesUndelivered: "届いていないメッセージがあります",
     confirmationAwaited: "{name}さんの確認を待っています。",
     confirmationStopped:
       "{name}さんの確認が必要な作業のため、ここで止めました。",
@@ -60,7 +58,6 @@ export const SLACK_PUBLIC_LINES: Readonly<
     addressesUnopened: "An address that is not allowed could not be opened",
     requestUnanswered: "This request could not be answered",
     taskNotStarted: "The task could not be started",
-    repliesUndelivered: "Some messages were not delivered",
     confirmationAwaited: "Waiting for {name} to confirm.",
     confirmationStopped: "This needs {name} to confirm, so it stopped here.",
     confirmationSkipped: "The part that needs {name} to confirm was not done.",

@@ -15,6 +15,7 @@ import {
   type SlackNoticeMessage,
   type SlackSaid,
   slackMirrorCorrelationIdSchema,
+  slackNoticeMayFallToThread,
   slackNoticeSaid,
   slackNoticeShown,
   slackNoticeText,
@@ -436,7 +437,9 @@ export function createOutboxSlackNoticeSink(
           ...underStop(notice),
           ...link,
           ...(hideBlocks === undefined ? {} : { blocks: hideBlocks }),
-          ...(notice.threadIfRefused ? { thread_if_refused: true } : {}),
+          ...(notice.threadIfRefused && slackNoticeMayFallToThread(tells)
+            ? { thread_if_refused: true }
+            : {}),
           ...(notice.aloneInChannel ? { alone_in_channel: true } : {}),
         },
         dedupeKey: notice.unlessThreadLine

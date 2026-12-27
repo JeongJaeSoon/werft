@@ -59,7 +59,6 @@ import {
   SLACK_INBOUND_MAX_ATTEMPTS,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
-  slackPublicLineText,
   slackWerftWord,
   TASK_CLOSING_DEFAULT,
   TASK_PROPOSAL_OPEN_FOR_MS,
@@ -6234,18 +6233,16 @@ describe.each(ENGINES)(
         UPDATE slack_inbound_events
         SET received_at = received_at - ${minutes} * interval '1 minute'
         WHERE status = 'received'`);
-    const undelivered = () =>
-      db
-        .select({
-          to: schema.slackOutbox.slackUserId,
-          body: schema.slackOutbox.body,
-        })
-        .from(schema.slackOutbox)
-        .where(sql`dedupe_key LIKE '%undelivered:%'`)
-        .orderBy(sql`slack_user_id NULLS FIRST`);
+    const undelivered = async () =>
+      (
+        await db
+          .select({ body: schema.slackOutbox.body })
+          .from(schema.slackOutbox)
+          .where(sql`dedupe_key LIKE '%undelivered:%'`)
+      ).map((row) => row.body);
 
     test.each([false, true])(
-      "replies that waited ten minutes on an opening task end at once: each writer told alone, the thread in one line, muted: %p",
+      "replies that waited ten minutes on an opening task end at once with one line naming their writers, muted: %p",
       async (muted) => {
         const { fixture } = await reservedNotCommitted();
         if (muted) {
@@ -6271,25 +6268,20 @@ describe.each(ENGINES)(
           deferred: 1,
           retried: 0,
         });
-        expect(
-          (await undelivered()).map(({ to, body }) => [
-            to,
-            body.tells,
-            body.text.match(/U0\w+/g),
-          ]),
-        ).toEqual([
-          [null, "everyone.repliesUndelivered", null],
-          ["U0ONE", "replyUndelivered", ["U0ONE"]],
-          ["U0TWO", "replyUndelivered", ["U0TWO"]],
-        ]);
+        const lines = await undelivered();
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toMatchObject({
+          tells: "replyUndelivered",
+          mention_user_ids: ["U0ONE", "U0TWO"],
+          text: expect.stringContaining("<@U0ONE> <@U0TWO>"),
+        });
         slack.messages.length = 0;
         await sendOutbox();
-        // The thread reads that some were not delivered, not whose.
-        const posted = postsIn("100.000100").map(({ text }) => text);
-        expect(posted).toContain(
-          slackPublicLineText("en", "repliesUndelivered"),
-        );
-        expect(posted.join()).not.toMatch(/U0ONE|U0TWO/);
+        expect(
+          postsIn("100.000100").filter((posted) =>
+            posted.text.includes("<@U0ONE> <@U0TWO>"),
+          ),
+        ).toHaveLength(1);
       },
     );
 

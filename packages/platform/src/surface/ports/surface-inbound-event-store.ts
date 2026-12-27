@@ -8,10 +8,10 @@ import type {
 } from "@werft-ai/contracts";
 import type { SurfaceOutboxEntry } from "../../ports/surface-outbox-said.ts";
 
-/** How posts that waited too long end: how old, and what is said of it. */
+/** How posts that waited too long end: how old, and the line for their writers. */
 export type SurfaceInboundExpiry = {
   olderThanMs: number;
-  lines: (writers: string[]) => SurfaceOutboxEntry[];
+  line: (writers: string[]) => SurfaceOutboxEntry;
 };
 
 /**
@@ -221,8 +221,8 @@ export interface SurfaceInboundEventStore {
   ): Promise<boolean>;
   /**
    * Ends the row `processed`, with its thread's other waiting posts received
-   * more than `olderThanMs` ago, and in the same transaction enqueues `lines`
-   * for their writers, bots left out. False when the lease is gone.
+   * more than `olderThanMs` ago, and in the same transaction enqueues `line`
+   * naming their writers, bots left out. False when the lease is gone.
    */
   expire(
     fence: SurfaceInboundFence,

@@ -217,7 +217,7 @@ export const SLACK_NOTICE_KINDS = {
   taskChannelStopped: log("stopped"),
   taskStopOver: log("stopped"),
   taskChannelShared: own("note"),
-  replyUndelivered: ownBeside("not_done", "repliesUndelivered"),
+  replyUndelivered: turn("not_done"),
   returnsUnconfirmed: log("not_done"),
 
   // Work and its thread.
@@ -370,8 +370,8 @@ export const SLACK_NOTICE_KINDS = {
   routineResumeUnlinked: own("your_turn"),
   routineResumeInactive: own("not_done"),
   routineResumeUnavailable: own("not_done"),
-  "schedule.resume_asked": turnOfOne(),
-  "schedule.stop_asked": turnOfOne(),
+  "schedule.resume_asked": turn("your_turn"),
+  "schedule.stop_asked": turn("your_turn"),
   "schedule.routine_stopped": log("stopped"),
   "schedule.look_back": log("note"),
   followUpServerDown: log("not_done"),
@@ -563,7 +563,6 @@ export const SLACK_NOTICE_KINDS = {
   "everyone.addressesUnopened": log("not_done"),
   "everyone.requestUnanswered": log("not_done"),
   "everyone.taskNotStarted": log("not_done"),
-  "everyone.repliesUndelivered": log("not_done"),
   "everyone.confirmationAwaited": going("waiting"),
   "everyone.confirmationStopped": log("stopped"),
   "everyone.confirmationSkipped": log("not_done"),

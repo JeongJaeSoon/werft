@@ -3,6 +3,7 @@ import {
   SLACK_NOTICE_KINDS,
   SLACK_NOTICE_SIGNS,
   type SlackNoticeName,
+  slackNoticeMayFallToThread,
   slackNoticeSaid,
   slackNoticeShown,
 } from "./slack-notice-kinds.ts";
@@ -78,6 +79,65 @@ describe("the standard of a notice", () => {
             name,
             [],
           ]);
+  });
+});
+
+describe("the exceptions decided one by one", () => {
+  // Its readers may be another organization's: a line for everyone there would
+  // tell them of the work the channel no longer shows. Nothing failed, so it
+  // is a note.
+  test("[보안] work that left a channel now shared is told to whoever asked for it, and the thread hears nothing", () => {
+    expect(slackNoticeShown("taskChannelShared")).toMatchObject({
+      kind: "own",
+      sign: "note",
+      to: "one",
+      everyone: null,
+    });
+  });
+
+  // What Slack shows one person alone is gone once they open it again, and
+  // calls no one back. A notice that waits for its person joins these only
+  // with a direct message of it (`surfaceDmRow`); until then the thread has it.
+  test("of what waits for one person, these alone are kept out of the thread", () => {
+    expect(
+      NOTICES.filter(([, { kind, to }]) => kind === "turn" && to === "one").map(
+        ([name]) => name,
+      ),
+    ).toEqual([
+      "tool.reconnect_own",
+      "tool.connect_own",
+      "tool.reconnect",
+      "tool.unconnected",
+      "account.ask",
+      "account.connect",
+      "account.hold",
+      "emoji.pick",
+      "hideAsk",
+    ]);
+  });
+
+  test("a reply that was not delivered is asked for again in the thread, where it calls its writer", () => {
+    expect(slackNoticeShown("replyUndelivered")).toMatchObject({
+      to: "everyone",
+      look: "message",
+    });
+  });
+
+  // Slack did not say who wrote, so a direct message may reach no one either:
+  // the thread is the one place left to say it. Every other notice of one
+  // person's stays unseen by the rest.
+  test("[보안] of the notices one person has, only that the writer is not known may be said in the thread, naming no one and no work", () => {
+    expect(
+      NOTICES.filter(
+        ([name, { to }]) =>
+          to !== "everyone" &&
+          slackNoticeMayFallToThread(name as SlackNoticeName),
+      ).map(([name]) => name),
+    ).toEqual(["authorUnconfirmed"]);
+    for (const locale of LOCALES)
+      expect(SLACK_NOTICE_MESSAGES[locale].authorUnconfirmed).not.toMatch(
+        /[{<]/,
+      );
   });
 });
 
