@@ -5,6 +5,7 @@ import {
   type ParkedDelivery,
   type PendingQuestion,
   type PostSessionAnswerRequest,
+  quotedText,
   type ReceiptActor,
   writesToAgent,
 } from "@werft-ai/contracts";
@@ -696,7 +697,7 @@ export function carriedAuth(stored: unknown, from: CarriedFrom): object {
  * already in the engine's transcript and need no repeating.
  */
 export function continuationMessage(rows: GroupRow[], cut = true): string {
-  const lines = rows.map((row) => {
+  const lines = rows.flatMap((row): AnswerLine | AnswerLine[] => {
     const payload = row.payload as StoredPayload;
     const answer = row.answer as PostSessionAnswerRequest | null;
     const tool = payload.kind === "permission" ? payload.tool : row.tool;
@@ -712,7 +713,12 @@ export function continuationMessage(rows: GroupRow[], cut = true): string {
     }
     if (answer.kind === "permission") {
       if (answer.decision !== "allow") {
-        return `- Your ${tool} call: denied.${answer.reason === undefined ? "" : ` Reason: ${answer.reason}`}`;
+        return answer.reason === undefined
+          ? `- Your ${tool} call: denied.`
+          : {
+              lead: `- Your ${tool} call: denied. Reason: `,
+              words: answer.reason,
+            };
       }
       // Auto mode's check reads this message too, and the answer may no
       // longer count by the time the call is made: it never says allowed.
@@ -721,31 +727,39 @@ export function continuationMessage(rows: GroupRow[], cut = true): string {
         : `- Your ${tool} call: allowed. The allow is used by the next identical call.`;
     }
     const questions = payload.kind === "question" ? payload.questions : [];
-    return answer.answers
-      .map((item) => {
-        const question = questions.find(
-          (candidate) => candidate.question_id === item.question_id,
-        );
-        const chosen = item.selected_option_ids.map(
-          (id) =>
-            question?.options.find((option) => option.option_id === id)
-              ?.label ?? id,
-        );
-        const parts = [
-          ...chosen,
-          ...(item.free_text === undefined ? [] : [item.free_text]),
-        ];
-        return `- ${question?.prompt ?? item.question_id}: ${parts.join("; ")}`;
-      })
-      .join("\n");
+    return answer.answers.map((item) => {
+      const question = questions.find(
+        (candidate) => candidate.question_id === item.question_id,
+      );
+      const chosen = item.selected_option_ids.map(
+        (id) =>
+          question?.options.find((option) => option.option_id === id)?.label ??
+          id,
+      );
+      const asked = `- ${question?.prompt ?? item.question_id}: `;
+      return item.free_text === undefined
+        ? asked + chosen.join("; ")
+        : {
+            lead: asked + chosen.map((label) => `${label}; `).join(""),
+            words: item.free_text,
+          };
+    });
   });
   const head =
     "Your previous turn was stopped while it waited for a person. Their answers to what it asked:";
   return [
     head,
-    ...(cut ? fitted(lines, MESSAGE_MAX_BYTES - bytes(`${head}\n`)) : lines),
+    ...(cut
+      ? fitted(lines, MESSAGE_MAX_BYTES - bytes(`${head}\n`))
+      : lines.map(told)),
   ].join("\n");
 }
+
+/** One answer's line; `words` are the person's own, always quoted after it. */
+type AnswerLine = string | { lead: string; words: string };
+
+const told = (line: AnswerLine): string =>
+  typeof line === "string" ? line : line.lead + quotedText(line.words);
 
 const utf8 = new TextEncoder();
 
@@ -756,23 +770,34 @@ function bytes(text: string): number {
 // An answer is refused when it would not fit, but answers stored before
 // their turn parked were never judged: past the limit every line gets an
 // equal share, so the group still carries on, the long answers cut.
-function fitted(lines: string[], budget: number): string[] {
-  const joined = lines.join("\n");
-  if (bytes(joined) <= budget) return lines;
+function fitted(lines: AnswerLine[], budget: number): string[] {
+  const whole = lines.map(told);
+  if (bytes(whole.join("\n")) <= budget) return whole;
   const mark = " [cut to fit]";
   const share = Math.floor((budget - (lines.length - 1)) / lines.length);
-  if (share <= bytes(mark)) return dropped(lines, budget);
-  return lines.map((line) => {
-    if (bytes(line) <= share) return line;
-    let cut = "";
-    let used = bytes(mark);
-    for (const char of line) {
-      used += bytes(char);
-      if (used > share) break;
-      cut += char;
-    }
-    return cut + mark;
+  if (share <= bytes(mark)) return dropped(whole, budget);
+  return lines.map((line, index) => {
+    const text = whole[index] ?? "";
+    if (bytes(text) <= share) return text;
+    const room = share - bytes(mark);
+    // The words are cut inside their quotes, which still close.
+    const lead = typeof line === "string" ? line : line.lead;
+    const left = room - bytes(lead) - 2;
+    if (typeof line === "string" || left < 0) return cutTo(lead, room) + mark;
+    const inQuotes = (char: string) => bytes(quotedText(char)) - 2;
+    return lead + quotedText(cutTo(line.words, left, inQuotes)) + mark;
   });
+}
+
+function cutTo(text: string, room: number, size = bytes): string {
+  let cut = "";
+  let used = 0;
+  for (const char of text) {
+    used += size(char);
+    if (used > room) break;
+    cut += char;
+  }
+  return cut;
 }
 
 // So many lines that an equal share leaves no room even for the mark: whole

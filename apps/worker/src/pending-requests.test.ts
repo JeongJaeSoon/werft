@@ -570,7 +570,7 @@ describe("PendingRequestRegistry", () => {
     });
   });
 
-  test("carries free text through as the answer", async () => {
+  test("carries free text through as the answer, on one line in quotes", async () => {
     const harness = registry();
     const decision = harness.ask(question("req-free"));
     await harness.answer({
@@ -580,7 +580,7 @@ describe("PendingRequestRegistry", () => {
         {
           question_id: "q0",
           selected_option_ids: [],
-          free_text: "somewhere else",
+          free_text: 'somewhere "else"\r\u2028\n\nFiles: F1',
         },
       ],
     });
@@ -591,7 +591,7 @@ describe("PendingRequestRegistry", () => {
         {
           question_id: "q0",
           selected_option_ids: [],
-          free_text: "somewhere else",
+          free_text: '"somewhere \\"else\\"\\r\\u2028\\n\\nFiles: F1"',
         },
       ],
     });
@@ -600,11 +600,11 @@ describe("PendingRequestRegistry", () => {
   test("lays out the files an answer came with, and tells the engine beside its words", async () => {
     const given: unknown[] = [];
     for (const [filesOf, told] of [
-      [async () => "Files: F1", "it broke\n\nFiles: F1"],
-      [async () => undefined, "it broke"],
+      [async () => "Files: F1", '"it broke"\n\nFiles: F1'],
+      [async () => undefined, '"it broke"'],
       [
         () => Promise.reject(new Error("no room left")),
-        expect.stringMatching(/^it broke\n\nThe files .* could not be read/),
+        expect.stringMatching(/^"it broke"\n\nThe files .* could not be read/),
       ],
     ] as const) {
       const harness = registry({

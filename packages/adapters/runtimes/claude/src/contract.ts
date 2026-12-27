@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import {
+  quotedText,
   type SessionEvent,
   THREAD_POST_REQUEST_TOOL,
   type TurnCompactionReport,
@@ -1081,7 +1082,7 @@ function personDenial(reason: string | undefined): string {
   const said = reason?.trim() ?? "";
   return said === ""
     ? "The user denied this request without giving a reason."
-    : `The user denied this request. Their reason: ${said}`;
+    : `The user denied this request. Their reason: ${quotedText(said)}`;
 }
 
 function toolCallIdOf(event: SessionEvent): string | undefined {

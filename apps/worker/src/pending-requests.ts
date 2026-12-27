@@ -10,6 +10,7 @@ import {
   type PostSessionAnswerRequest,
   pendingQuestionSchema,
   questionAnswerMismatch,
+  quotedText,
   type RegisterPendingRequest,
   type RepositoryAttachOrder,
   type RepositoryAttachResult,
@@ -1084,7 +1085,15 @@ export class PendingRequestRegistry {
     }
     this.close(
       answer.request_id,
-      { kind: "answered", answers: answer.answers },
+      {
+        kind: "answered",
+        // Before Werft's own line on the files that came with them.
+        answers: answer.answers.map((item) =>
+          item.free_text === undefined
+            ? item
+            : { ...item, free_text: quotedText(item.free_text) },
+        ),
+      },
       surface,
       undefined,
       files,
