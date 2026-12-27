@@ -403,6 +403,25 @@ describe("dispatching a workflow", () => {
     expect(JSON.stringify(receipts)).not.toContain(SECRET_INPUT);
   });
 
+  test.each([
+    ["no answer came", null, false, true],
+    ["GitHub failed after it took it", 502, false, true],
+    ["GitHub refused it", 422, false, undefined],
+    ["it was never sent", null, true, undefined],
+  ])(
+    "the receipt of a run where %s says whether it may have started",
+    async (_, status, unsent, unanswered) => {
+      const { service, receipts } = harness({
+        fail: new GitHubCallError("run", status, null, null, null, unsent),
+      });
+      await refusal(
+        service.dispatch(actor, SESSION, { workflow: "ci.yml", ref: "main" }),
+      );
+      expect(receipts.at(-1)?.result).toMatchObject({ status });
+      expect(receipts.at(-1)?.result?.unanswered).toBe(unanswered);
+    },
+  );
+
   test("a run or rerun that waited too long to be sent says nothing was started and to ask again", async () => {
     const { service, receipts, dispatches, sendBefore } = harness({
       fail: new GitHubCallError("run", null, null, null, null, true),

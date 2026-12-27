@@ -769,6 +769,44 @@ describe("GitHub pull requests", () => {
     }
   });
 
+  test.each([
+    [502, true],
+    [422, false],
+  ])(
+    "a write the forge answered %d tells whether it may have been done",
+    async (status, unanswered) => {
+      const stub = Bun.serve({
+        port: 0,
+        fetch(request) {
+          return request.method === "GET"
+            ? Response.json(
+                request.url.includes("/pulls/")
+                  ? { number: 1, title: "t", body: "b", state: "open" }
+                  : [],
+              )
+            : Response.json({ message: "no" }, { status });
+        },
+      });
+      try {
+        const forge = await appForgeAt(stub.port);
+        const pull = { head: "h", base: "main", title: "t", body: "b" };
+        for (const write of [
+          () => forge.createPullRequest(pull),
+          () => forge.updatePullRequest(1, { title: "new" }),
+          () => forge.upsertComment(1, null, "Hi"),
+          () => forge.upsertComment(1, "<!-- werft:s:y -->", "Hi"),
+        ]) {
+          const failed = await write().catch((error: unknown) => error);
+          expect(failed).toBeInstanceOf(ForgeCredentialError);
+          expect((failed as ForgeCredentialError).unanswered).toBe(unanswered);
+        }
+      } finally {
+        await stub.stop(true);
+      }
+    },
+    30_000,
+  );
+
   test("waits out a secondary rate limit by retry-after and a primary one by x-ratelimit-reset", async () => {
     const { forge, warnings } = await appForge();
     await forge.findPullRequestForBranch(head);

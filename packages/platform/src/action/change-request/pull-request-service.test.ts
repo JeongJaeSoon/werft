@@ -828,6 +828,31 @@ describe("the gate", () => {
       details: { refusal: "forge_failed", receipt_id: receiptId(1) },
     });
   });
+
+  test("the receipt of a write that failed says when it may have been done all the same", async () => {
+    for (const [failing, write] of [
+      ["create", () => pullRequestWorld()],
+      ["update", () => opened()],
+      ["comment", () => opened()],
+    ] as const) {
+      for (const unanswered of [true, false]) {
+        const world = write();
+        Object.assign(world, { failing, unanswered });
+        const calls = {
+          create: () => open(world),
+          update: () => update(world, { title: "x" }),
+          comment: () => WRITES.comment?.(world) ?? Promise.resolve(),
+        };
+        expect((await refusalOf(calls[failing]())).details.refusal).toBe(
+          "forge_failed",
+        );
+        expect([failing, world.receipts.at(-1)?.result.unanswered]).toEqual([
+          failing,
+          unanswered ? true : undefined,
+        ]);
+      }
+    }
+  });
 });
 
 const decides = (

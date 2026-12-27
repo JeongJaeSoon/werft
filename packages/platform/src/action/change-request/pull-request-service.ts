@@ -29,6 +29,7 @@ import {
   GitHubGateError,
   type GitHubGrant,
   GitHubUnavailableError,
+  leftUnanswered,
 } from "../../github/ports/github-gate.ts";
 import type {
   Commentable,
@@ -71,6 +72,10 @@ import type { WrittenTextCheck } from "./written-text.ts";
 
 const isForgeFailure = (error: unknown): boolean =>
   error instanceof ForgeCredentialError || error instanceof GitHubCallError;
+
+/** What a failed write's receipt says of whether it may have been done. */
+const doneOrNot = (error: unknown) =>
+  leftUnanswered(error) ? ({ unanswered: true } as const) : {};
 
 /** What each `mergeable_state` GitHub refuses on says, as fact and without advice. */
 const MERGE_STATE_FACTS: Readonly<Record<string, string>> = {
@@ -590,7 +595,7 @@ export function createPullRequestService(
         };
       } catch (error) {
         if (isForgeFailure(error))
-          return await refuse("forge_failed", { base });
+          return await refuse("forge_failed", { base, ...doneOrNot(error) });
         throw error;
       }
     },
@@ -655,7 +660,8 @@ export function createPullRequestService(
       } catch (error) {
         // A reopen GitHub refuses (its branch is gone, or the branch has
         // another open pull request) lands here too.
-        if (isForgeFailure(error)) return await refuse("forge_failed");
+        if (isForgeFailure(error))
+          return await refuse("forge_failed", doneOrNot(error));
         throw error;
       }
       const changed = after.state !== read.state;
@@ -865,6 +871,7 @@ export function createPullRequestService(
             error instanceof GitHubCallError && error.status === 404
               ? "no_pull_request"
               : "forge_failed",
+            doneOrNot(error),
           );
         }
         throw error;
@@ -901,7 +908,10 @@ export function createPullRequestService(
         );
       } catch (error) {
         if (error instanceof ForgeCredentialError) {
-          return await call.refuse("forge_failed", { marker });
+          return await call.refuse("forge_failed", {
+            marker,
+            ...doneOrNot(error),
+          });
         }
         throw error;
       }

@@ -39,9 +39,11 @@ import {
   type RepoRef,
   repoKeyOf,
   type SessionCatalog,
+  unansweredStatus,
 } from "@werft-ai/platform";
 import { branchReadsOf } from "./branch-reads.ts";
 import { ciReadsOf } from "./ci-reads.ts";
+import { githubReason } from "./github-reason.ts";
 import { createInstallationCredentials } from "./installation-credentials.ts";
 import { itemReadsOf } from "./item-reads.ts";
 import { mergeAsyncOf, mergedOf } from "./merge-async.ts";
@@ -263,6 +265,15 @@ export function createGitHubConnection(
         throw failure(logger, what, error);
       }
     }
+    // One that reads before it writes counts as the write: which of the two
+    // went unanswered is not told apart.
+    async function write<T>(what: string, send: () => Promise<T>): Promise<T> {
+      try {
+        return await send();
+      } catch (error) {
+        throw failure(logger, what, error, true);
+      }
+    }
     // The work added with the gate: its errors keep GitHub's status and
     // request id only, never the body, which may echo what was sent.
     async function quiet<T>(what: string, send: () => Promise<T>): Promise<T> {
@@ -416,7 +427,7 @@ export function createGitHubConnection(
             const open = await findPullRequestForBranch(input.head);
             if (open?.state === "open") return { ...open, created: false };
           }
-          throw failure(logger, "pull request create", error);
+          throw failure(logger, "pull request create", error, true);
         }
       },
       async getPullRequest(number) {
@@ -464,7 +475,7 @@ export function createGitHubConnection(
         return { statuses, rateLimit };
       },
       async updatePullRequest(number, { title, state }, edit) {
-        return await call("pull request update", async () => {
+        return await write("pull request update", async () => {
           const at = { ...target, pull_number: number, headers };
           const { data } = await client.request(
             "GET /repos/{owner}/{repo}/pulls/{pull_number}",
@@ -581,7 +592,7 @@ export function createGitHubConnection(
           };
         };
         if (marker === null) {
-          return await call("pull request comment", () => post(body));
+          return await write("pull request comment", () => post(body));
         }
         const text = `${body}\n\n${marker}`;
         // Two first comments for one marker would both find none and both
@@ -589,7 +600,7 @@ export function createGitHubConnection(
         return await oneAtATime(
           `${repo.owner}/${repo.name}#${number}|${marker}`,
           () =>
-            call("pull request comment", async () => {
+            write("pull request comment", async () => {
               let searched = false;
               for (let page = 1; page <= MAX_COMMENT_PAGES; page += 1) {
                 const { data } = await client.request(
@@ -1775,6 +1786,7 @@ function failure(
   logger: Logger | undefined,
   what: string,
   cause: unknown,
+  writes = false,
 ): ForgeCredentialError {
   if (cause instanceof ForgeCredentialError) return cause;
   const status = statusOf(cause);
@@ -1787,43 +1799,10 @@ function failure(
   });
   return new ForgeCredentialError(
     `GitHub ${what} failed${status === undefined ? ` (${error})` : ` (${status})`}`,
+    null,
+    false,
+    writes && unansweredStatus(status),
   );
-}
-
-const REASON_MAX_LENGTH = 200;
-
-/**
- * GitHub's own words for a refused call (a 422 says which field and why).
- * Only the response body is read, and of it only `message` and `errors`, cut
- * short; GitHub does not echo the request's credential there. The field
- * names avoid "message": the log redaction drops keys that look like one.
- * Not for work whose request carries caller values (dispatch inputs).
- */
-function githubReason(cause: unknown): {
-  github_reason?: string;
-  github_errors?: string[];
-} {
-  const data = (cause as { response?: { data?: unknown } })?.response?.data;
-  if (typeof data !== "object" || data === null) return {};
-  const cut = (text: string) => text.slice(0, REASON_MAX_LENGTH);
-  const { message, errors } = data as { message?: unknown; errors?: unknown };
-  const reasons = Array.isArray(errors)
-    ? errors.slice(0, 5).map((entry) =>
-        cut(
-          typeof entry === "string"
-            ? entry
-            : ["resource", "field", "code", "message"]
-                .map((key) => (entry as Record<string, unknown>)?.[key])
-                .filter((part) => typeof part === "string")
-                .join(" "),
-        ),
-      )
-    : [];
-  const kept = reasons.filter((reason) => reason !== "");
-  return {
-    ...(typeof message === "string" ? { github_reason: cut(message) } : {}),
-    ...(kept.length > 0 ? { github_errors: kept } : {}),
-  };
 }
 
 /**

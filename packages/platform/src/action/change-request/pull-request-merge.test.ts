@@ -283,16 +283,17 @@ describe("what GitHub says", () => {
     }
   });
 
-  test("409 is head_moved, 404 no_pull_request, and no answer forge_failed", async () => {
-    for (const [status, refusal] of [
-      [409, "head_moved"],
-      [404, "no_pull_request"],
-      [502, "forge_failed"],
-      [408, "forge_failed"],
+  test("409 is head_moved, 404 no_pull_request, and no answer forge_failed, which its receipt says may have merged", async () => {
+    for (const [status, refusal, unanswered] of [
+      [409, "head_moved", undefined],
+      [404, "no_pull_request", undefined],
+      [502, "forge_failed", true],
+      [408, "forge_failed", true],
     ] as const) {
       const world = opened();
       world.onMerge = failWith(status);
       expect((await refusalOf(merge(world))).details.refusal).toBe(refusal);
+      expect(world.receipts.at(-1)?.result.unanswered).toBe(unanswered);
     }
   });
 

@@ -25,6 +25,7 @@ import {
   type GitHubWork,
   type GitHubWorkContext,
   type GrantWith,
+  leftUnanswered,
 } from "../../github/ports/github-gate.ts";
 import { cleanBody } from "../change-request/pull-request-text.ts";
 import {
@@ -186,6 +187,7 @@ export function createGitHubWorkService(deps: {
         status: error.status,
         github_request_id: error.requestId,
         ...(error.unsent ? { unsent: true } : {}),
+        ...(leftUnanswered(error) ? { unanswered: true } : {}),
       },
       error: null,
     });
