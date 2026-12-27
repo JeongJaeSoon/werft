@@ -82,6 +82,7 @@ import type { WorkerLogger } from "./console-logger.ts";
 import { distinctUntrackedBytes } from "./file-digests.ts";
 import {
   captureOntoChain,
+  type LeftToRemote,
   type RemoteBaseOptions,
   type RemoteCommits,
   repositoryAccess,
@@ -245,14 +246,11 @@ type Bound = {
 };
 
 /** A checkpoint's workspace bundles as its manifest names them. */
-type BundleChain = {
+type BundleChain = LeftToRemote & {
   revision: number;
   /** Oldest first; the last is the manifest's `bundle`. */
   links: readonly ObjectRef[];
   tips: readonly string[];
-  /** Set for a chain that leaves the remote's history out, with its `needs`. */
-  carried?: readonly string[];
-  needs?: readonly string[];
 };
 
 type PublishedCheckpoint = BundleChain & {
@@ -1219,9 +1217,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       root: this.#options.workspaceRoot,
       signal: new AbortController().signal,
       limits: this.#options.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS,
-      ...(this.#bound?.instructions.pin && {
-        instructions: this.#bound.instructions.pin,
-      }),
+      instructions: this.#bound?.instructions.pin,
       restored: this.#bound?.history?.restored,
       // The capture marks a repository-less session's new files tracked
       // first, so no limit on untracked files applies to them.
@@ -1512,13 +1508,9 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
               workspaceLimit,
             ),
           },
-          ...(bound.instructions.pin === undefined
-            ? {}
-            : { instructions: bound.instructions.pin }),
+          instructions: bound.instructions.pin,
           restored: bound.history?.restored,
-          ...(bound.claim.workspace.repository === null
-            ? { markNewFiles: true }
-            : {}),
+          markNewFiles: bound.claim.workspace.repository === null,
           keepBranches: true,
           instructionFiles: this.#options.instructionFiles,
           // The server asks for all of the light checkpoint or none of it.
@@ -1889,10 +1881,8 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         ...(bases.length === 0 ? [] : (previous?.tips ?? [])),
         ...capture.bundle.tips,
       ],
-      ...(capture.remoteBase && {
-        carried: capture.remoteBase.carried,
-        needs: capture.remoteBase.needs,
-      }),
+      carried: capture.remoteBase?.carried,
+      needs: capture.remoteBase?.needs,
       untracked: manifest.workspace.untracked,
       outputs: storedOutputs(outputs),
       seal: async () => {

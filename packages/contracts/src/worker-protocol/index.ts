@@ -1124,11 +1124,10 @@ export const checkpointRequestResponseSchema = z.discriminatedUnion("status", [
     manifest_ref: z.string().min(1),
     // Read at each request; an older API leaves it out for the claim's.
     checkpoint_workspace_limit_bytes: z.number().int().positive().optional(),
-    // Write a manifest that leaves the remote's history out (version 3).
-    // An older API leaves it out, and the worker writes the whole checkpoint.
-    // Older workers listen for `remote_base` or `light_checkpoint` instead and
-    // cannot save every workspace that way, so those names are never to be
-    // sent: they go on writing whole ones.
+    // Write a manifest that leaves the remote's history out (version 3); a
+    // whole one where an older API does not say so. Older workers listen for
+    // `remote_base` or `light_checkpoint` and cannot save every workspace that
+    // way: never send those names, so that they go on writing whole ones.
     leave_out_remote: z.literal(true).optional(),
   }),
   z.object({ status: z.literal("blocked"), ...checkpointRefusalShape }),

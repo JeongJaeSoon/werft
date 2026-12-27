@@ -130,6 +130,13 @@ export async function storedChain(
 
 type CaptureInput = Parameters<typeof captureWorkspace>[0];
 
+/** Set for a light chain: what it holds of the remote's objects, and the
+ * remote's commits it needs. */
+export type LeftToRemote = {
+  carried?: readonly string[] | undefined;
+  needs?: readonly string[] | undefined;
+};
+
 /**
  * A capture that leaves out what the `remote` has, when it is given, onto a
  * chain of its own kind: a light bundle builds only on light ones and a whole
@@ -154,14 +161,10 @@ export async function captureOntoChain(
     remote: RemoteCommits | undefined;
     history?: SessionHistory;
     previous:
-      | {
+      | (LeftToRemote & {
           links: ReadonlyArray<{ bytes: number }>;
           tips: readonly string[];
-          /** Set for a light chain: what it holds of the remote's objects. */
-          carried?: readonly string[];
-          /** Set with `carried`: the remote's commits the chain needs. */
-          needs?: readonly string[];
-        }
+        })
       | undefined;
     maxBundleBytes: number;
     /** Whether the checkpoint stays within what one may keep of a workspace. */

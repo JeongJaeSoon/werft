@@ -201,7 +201,7 @@ async function historyIn(git: Git, repository: string): Promise<History> {
 }
 
 /**
- * Gives the new repository `into` the history `from` holds, as hard links:
+ * Gives the new repository `into` the history of the one at `source` as links:
  * a fetch would pack all of it again, which for a large one is longer than a
  * local git may run, and twice its size. git never writes to an object file
  * it has, so neither repository sees what is done in the other. The refs
@@ -209,14 +209,14 @@ async function historyIn(git: Git, repository: string): Promise<History> {
  */
 async function linkHistory(
   { files, commits }: History,
-  from: string,
+  source: string,
   into: string,
   git: Git,
 ): Promise<void> {
   for (const file of files) {
     const path = join(into, "objects", file);
     await mkdir(dirname(path), { recursive: true });
-    await link(join(from, "objects", file), path);
+    await link(join(source, "objects", file), path);
   }
   for (const commit of commits) {
     await check(

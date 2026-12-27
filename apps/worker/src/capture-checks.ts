@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { open, readdir, writeFile } from "node:fs/promises";
+import { lstat, open, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   MAX_UNRESTORED_PATHS,
@@ -234,6 +234,77 @@ export async function ignoredPaths(
       .filter((path) => UNRESTORED_PATH_PATTERN.test(path))
       .slice(0, MAX_UNRESTORED_PATHS),
   };
+}
+
+/**
+ * Every tracked file on disk against `maxFileBytes`, and what staging would
+ * write into the scratch object store against `maxStagedBytes`: the tracked
+ * files whose disk content differs from the index, by their size on disk (an
+ * upper bound on the loose objects they become). Once a `.gitattributes` has
+ * changed, `--renormalize` may rewrite any tracked file, so every one counts.
+ */
+export async function trackedSizes(
+  git: (
+    args: string[],
+  ) => Promise<{ code: number; stderr: string; stdout: Uint8Array }>,
+  root: string,
+  limits: { maxFileBytes: number; maxStagedBytes: number },
+  signal: AbortSignal,
+): Promise<{ overLimit: boolean; reason: string } | undefined> {
+  const listing = async (args: string[]) => {
+    const listed = await git(["ls-files", "-z", ...args]);
+    if (listed.code !== 0) {
+      throw new OutsideError(
+        "git",
+        `git ls-files failed (exit ${listed.code}): ${listed.stderr.trim()}`,
+      );
+    }
+    return listed.stdout;
+  };
+  const rules = await listing([
+    "--modified",
+    "--others",
+    "--exclude-standard",
+    "--",
+    ":(glob)**/.gitattributes",
+  ]);
+  // Decoded as strictly as the untracked names, or lstat measures a
+  // different file than the one `add -u` is about to write.
+  const tracked = namesOf(await listing(["--cached"]));
+  const modified =
+    rules.byteLength > 0 ? tracked : namesOf(await listing(["--modified"]));
+  if (tracked === undefined || modified === undefined) {
+    return {
+      overLimit: false,
+      reason: "a tracked file's name is not valid UTF-8",
+    };
+  }
+  const changed = new Set(modified.split("\0"));
+  let total = 0;
+  for (const path of new Set(tracked.split("\0"))) {
+    if (path === "") continue;
+    signal.throwIfAborted();
+    const found = await lstat(join(root, path)).catch(() => null);
+    // A link is staged as a blob of its target, which lstat sizes.
+    if (found === null || !(found.isFile() || found.isSymbolicLink())) {
+      continue;
+    }
+    if (found.size > limits.maxFileBytes) {
+      return {
+        overLimit: true,
+        reason: `${path} is ${found.size} bytes, over the ${limits.maxFileBytes} a checkpoint restores`,
+      };
+    }
+    if (!changed.has(path)) continue;
+    total += found.size;
+    if (total > limits.maxStagedBytes) {
+      return {
+        overLimit: true,
+        reason: `the tracked changes are over the ${limits.maxStagedBytes} bytes a checkpoint stages`,
+      };
+    }
+  }
+  return undefined;
 }
 
 /**

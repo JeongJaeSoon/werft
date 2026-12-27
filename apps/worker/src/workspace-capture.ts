@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { lstat, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -27,6 +27,7 @@ import {
   lineEndingProblem,
   namesOf,
   required,
+  trackedSizes,
   unrepresentable,
 } from "./capture-checks.ts";
 import {
@@ -371,7 +372,7 @@ type WorkspaceCaptureInput = {
   bundlePath: string;
   signal: AbortSignal;
   limits?: WorkspaceCaptureLimits;
-  instructions?: InstructionsPin;
+  instructions?: InstructionsPin | undefined;
   /**
    * HEAD of the checkpoint the session went on from. A submodule in it was
    * told from one the session added when it was saved, and the remote may no
@@ -919,6 +920,7 @@ async function captureWorkspaceOnce(
     // Leaves out `chain`'s tips and, for a light bundle, the remote's commits.
     const incremental = async (chain: string[], maxBytes: number) => {
       const negatives = [...remote, ...chain];
+      const onChain = createHash("sha256").update(chain.join()).digest("hex");
       await direct();
       const names: string[] = [];
       const covered: string[] = [];
@@ -947,9 +949,9 @@ async function captureWorkspaceOnce(
               "--force",
               "-a",
               "-m",
-              // Never the tag a capture in the same second made: git leaves
-              // out a ref whose object the chain already has.
-              `Werft checkpoint: ${name} ${randomUUID()}`,
+              // Never a tag the chain has, as one made in the same second
+              // could be: git leaves out a ref whose object it has.
+              `Werft checkpoint: ${name} ${onChain}`,
               `werft/${name}`,
               oid,
             ],
@@ -1356,7 +1358,7 @@ export async function workspaceRefusal(input: {
   root: string;
   signal: AbortSignal;
   limits?: WorkspaceCaptureLimits;
-  instructions?: InstructionsPin;
+  instructions?: InstructionsPin | undefined;
   restored?: string | undefined;
   /** False skips the untracked files, for a capture that marks them first. */
   untracked?: boolean;
@@ -1491,77 +1493,6 @@ async function workspaceMarker(
   } finally {
     await rm(scratch, { force: true, recursive: true });
   }
-}
-
-/**
- * Every tracked file on disk against `maxFileBytes`, and what staging would
- * write into the scratch object store against `maxStagedBytes`: the tracked
- * files whose disk content differs from the index, by their size on disk (an
- * upper bound on the loose objects they become). Once a `.gitattributes` has
- * changed, `--renormalize` may rewrite any tracked file, so every one counts.
- */
-async function trackedSizes(
-  git: (
-    args: string[],
-  ) => Promise<{ code: number; stderr: string; stdout: Uint8Array }>,
-  root: string,
-  limits: WorkspaceCaptureLimits,
-  signal: AbortSignal,
-): Promise<{ overLimit: boolean; reason: string } | undefined> {
-  const listing = async (args: string[]) => {
-    const listed = await git(["ls-files", "-z", ...args]);
-    if (listed.code !== 0) {
-      throw new OutsideError(
-        "git",
-        `git ls-files failed (exit ${listed.code}): ${listed.stderr.trim()}`,
-      );
-    }
-    return listed.stdout;
-  };
-  const rules = await listing([
-    "--modified",
-    "--others",
-    "--exclude-standard",
-    "--",
-    ":(glob)**/.gitattributes",
-  ]);
-  // Decoded as strictly as the untracked names, or lstat measures a
-  // different file than the one `add -u` is about to write.
-  const tracked = namesOf(await listing(["--cached"]));
-  const modified =
-    rules.byteLength > 0 ? tracked : namesOf(await listing(["--modified"]));
-  if (tracked === undefined || modified === undefined) {
-    return {
-      overLimit: false,
-      reason: "a tracked file's name is not valid UTF-8",
-    };
-  }
-  const changed = new Set(modified.split("\0"));
-  let total = 0;
-  for (const path of new Set(tracked.split("\0"))) {
-    if (path === "") continue;
-    signal.throwIfAborted();
-    const found = await lstat(join(root, path)).catch(() => null);
-    // A link is staged as a blob of its target, which lstat sizes.
-    if (found === null || !(found.isFile() || found.isSymbolicLink())) {
-      continue;
-    }
-    if (found.size > limits.maxFileBytes) {
-      return {
-        overLimit: true,
-        reason: `${path} is ${found.size} bytes, over the ${limits.maxFileBytes} a checkpoint restores`,
-      };
-    }
-    if (!changed.has(path)) continue;
-    total += found.size;
-    if (total > limits.maxStagedBytes) {
-      return {
-        overLimit: true,
-        reason: `the tracked changes are over the ${limits.maxStagedBytes} bytes a checkpoint stages`,
-      };
-    }
-  }
-  return undefined;
 }
 
 function lastLine(result: GitResult): string {
