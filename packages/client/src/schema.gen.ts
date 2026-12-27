@@ -26917,6 +26917,8 @@ export interface components {
                     /** Format: uuid */
                     id: string;
                     name: string;
+                    /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                    photo_url?: string;
                 }[];
                 /** @constant */
                 kind: "everyone";
@@ -26926,6 +26928,8 @@ export interface components {
                     /** Format: uuid */
                     id: string;
                     name: string;
+                    /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                    photo_url?: string;
                 }[];
                 /** @constant */
                 kind: "team";
