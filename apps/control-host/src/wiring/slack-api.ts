@@ -116,6 +116,7 @@ import {
   type SlackLastNotice,
   slackBotToken,
   slackPublicUrlsOf,
+  withEditedText,
 } from "./chat-slack.ts";
 import { releaseStartableIn } from "./release-startable.ts";
 import { wireOwnAccountWork } from "./slack-account-asks.ts";
@@ -563,6 +564,7 @@ export const slackRemovalStores = (
 export function slackEventsStores(
   db: Database,
   deletionRecords: DeletionRecords,
+  secretKey: SecretKey,
 ): Pick<
   SlackServicesStageDeps,
   | "inbox"
@@ -573,10 +575,15 @@ export function slackEventsStores(
   | "codeChannels"
   | "memberNotices"
 > {
+  const editedTexts = { secretKey, rewrite: withEditedText };
   return {
     memberNotices: createPostgresMemberNoticeStore(db),
-    inbox: createPostgresSlackInboundEventStore(db),
-    sourceMarks: createPostgresSlackSourceMarkStore(db, deletionRecords),
+    inbox: createPostgresSlackInboundEventStore(db, { editedTexts }),
+    sourceMarks: createPostgresSlackSourceMarkStore(
+      db,
+      deletionRecords,
+      editedTexts,
+    ),
     emoji: {
       ...createPostgresSlackEmojiStore(db),
       ...createPostgresSlackFinishTells(db),

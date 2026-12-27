@@ -1224,6 +1224,7 @@ describe("Slack events service", () => {
         "channel",
         "channel_type",
         "text",
+        "text_withheld",
         "thread_ts",
         "ts",
         "type",
@@ -1261,6 +1262,8 @@ describe("Slack events service", () => {
     const event = (row?.payload as { event: Record<string, unknown> }).event;
     expect(event.bot_id).toBe("B0REVIEW");
     expect(event.text).toBe(`<@${BOT_USER}>`);
+    // Said on the row, so no edit of the message puts its text there.
+    expect(event.text_withheld).toBe(true);
   });
 
   test("in a channel waiting for approval, a user whose id begins with the bot's is not a mention of it", async () => {
@@ -2111,6 +2114,85 @@ describe("Slack edits and deletes", () => {
     for (const row of w.inbox.rows.values()) {
       expect(row).toMatchObject({ status: "processed", payload: null });
     }
+  });
+
+  const JUST_NOW = `${NOW_SECONDS - 5}.000100`;
+
+  test("an edit hands over the text Slack wrote for a message still to come", async () => {
+    const w = world();
+    await w.install();
+    w.readyChannels.set("C0CHAN", "public_channel");
+    const text = `<@${BOT_USER}> a &amp; b`;
+    await w.service.receive(
+      w.signed(
+        w.event({
+          ...EDITED,
+          message: { ...EDITED.message, ts: JUST_NOW, text },
+        }),
+      ),
+    );
+    expect(w.marks.editedOriginals).toEqual([{ agentId: AGENT, text }]);
+  });
+
+  // The message itself is stored without its text there, or not at all, so an
+  // edit of it brings none in.
+  for (const [name, arrange, event] of [
+    [
+      "a channel waiting for approval",
+      (w: ReturnType<typeof world>) => w.pendingChannels.add("G0WAIT"),
+      { channel: "G0WAIT", channel_type: "group" },
+    ],
+    [
+      "a private channel with no approval",
+      () => {},
+      { channel: "G0NEW", channel_type: "group" },
+    ],
+    [
+      "a channel the agent left",
+      (w: ReturnType<typeof world>) => w.leftChannels.add("C0LEFT"),
+      { channel: "C0LEFT", channel_type: "channel" },
+    ],
+  ] as const) {
+    for (const text of ["the secret plan", `<@${BOT_USER}> the secret plan`]) {
+      test(`[보안] an edit in ${name} hands over no text for its message${text.startsWith("<") ? ", mentioned or not" : ""}`, async () => {
+        const w = world();
+        await w.install();
+        arrange(w);
+        await w.service.receive(
+          w.signed(
+            w.event({
+              ...EDITED,
+              ...event,
+              message: { ...EDITED.message, ts: JUST_NOW, text },
+            }),
+          ),
+        );
+        expect(w.marks.edited.size).toBe(1);
+        expect(w.marks.editedOriginals).toEqual([]);
+      });
+    }
+  }
+
+  test("an edit of the agent's own post, or of one too old to still come, hands over no text for it", async () => {
+    const w = world();
+    await w.install();
+    w.readyChannels.set("C0CHAN", "public_channel");
+    const hourAgo = `${NOW_SECONDS - 3601}.000100`;
+    for (const [eventId, message] of [
+      ["Ev0OWN", { ts: JUST_NOW, user: BOT_USER, bot_id: "B0BOT" }],
+      ["Ev0OLD", { ts: hourAgo }],
+    ] as const) {
+      await w.service.receive(
+        w.signed(
+          w.event(
+            { ...EDITED, message: { ...EDITED.message, ...message } },
+            { eventId },
+          ),
+        ),
+      );
+    }
+    expect(w.marks.edited.size).toBe(2);
+    expect(w.marks.editedOriginals).toEqual([]);
   });
 
   test("an edit's new text is read from Slack's escapes once", async () => {

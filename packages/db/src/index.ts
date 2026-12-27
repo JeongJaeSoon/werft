@@ -1219,6 +1219,11 @@ export * from "./surface/conversation-rollout.ts";
 export * from "./surface/conversation-routes.ts";
 export * from "./surface/conversation-tasks.ts";
 export {
+  EDITED_TEXT_RETENTION_MS,
+  type EditedTexts,
+  purgeLateEditedTexts,
+} from "./surface/edited-texts.ts";
+export {
   createPostgresLateFollowUps,
   createPostgresToldFollowUps,
 } from "./surface/follow-up-notices.ts";

@@ -899,7 +899,7 @@ const {
   welcome: slackWelcome,
   tokenRevoked: slackTokenRevoked,
   agentAuthority: createDatabaseAgentAuthority(db),
-  ...slackEventsStores(db, deletionRecords),
+  ...slackEventsStores(db, deletionRecords, secretKey),
   searchPasses: searchPasses(secretKey),
   identities: slackIdentityStore,
   installs: slackStores.installs,

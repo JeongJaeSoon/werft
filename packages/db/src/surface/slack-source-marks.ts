@@ -29,6 +29,11 @@ import {
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { endWaitsOfSource } from "../waits/index.ts";
+import {
+  applyEditedText,
+  type EditedTexts,
+  sealEditedText,
+} from "./edited-texts.ts";
 import { dropSlackFile } from "./session-files.ts";
 import { dropSlackPostAuthors } from "./slack-post-authors.ts";
 import { slackSourceDeletionParticipation } from "./source-deletion-participation.ts";
@@ -98,14 +103,33 @@ const ownPost = (mark: SlackSourceMarkColumns): SQL => sql`EXISTS (
 
 export { lockSlackSourceMark };
 
+const takenBy = async (
+  tx: Database,
+  agentId: string,
+  mark: SlackSourceMark,
+): Promise<boolean> =>
+  rowsOf(
+    await tx.execute(sql`
+      SELECT 1 FROM conversation_inputs
+      WHERE agent_id = ${agentId}::uuid AND slack_team_id = ${mark.teamId}
+        AND slack_channel_id = ${mark.channelId} AND slack_ts = ${mark.ts}`),
+  ).length > 0;
+
 export function createPostgresSlackSourceMarkStore(
   db: Database,
   records: DeletionRecords = "disabled",
+  editedTexts?: EditedTexts,
 ): {
   markDeleted(mark: SlackSourceMark): Promise<"recorded" | "duplicate">;
+  /**
+   * `body` is the edited text as the judgment buffer holds one; `original`
+   * the text as Slack wrote it, given for an agent the message itself may
+   * still come to.
+   */
   markEdited(
     mark: SlackSourceMark,
     body?: string,
+    original?: { agentId: string; text: string },
   ): Promise<"recorded" | "deleted">;
   dropFile(file: Parameters<typeof dropSlackFile>[1]): Promise<void>;
 } {
@@ -197,20 +221,46 @@ export function createPostgresSlackSourceMarkStore(
       );
       return recorded;
     },
-    markEdited(mark, body) {
-      return db.transaction(async (tx) => {
+    async markEdited(mark, body, original) {
+      const recorded = await db.transaction(async (tx) => {
         await tx.execute(lockSlackChannelMarks(mark, "shared"));
         await tx.execute(lockSlackSourceMark(mark));
+        // Kept only for an agent that has not taken the message: the edits of
+        // one that has follow its input.
+        const sealed =
+          editedTexts === undefined ||
+          original === undefined ||
+          (await takenBy(tx, original.agentId, mark))
+            ? null
+            : sealEditedText(
+                editedTexts.secretKey,
+                mark,
+                mark.at,
+                original.text,
+              );
+        // The later edit's text, or none; the same edit, told to another
+        // agent's app, takes away none.
+        const kept = (column: "edited_nonce" | "edited_ciphertext") => {
+          const name = sql.raw(column);
+          return sql`${name} = CASE
+            WHEN EXCLUDED.edited_at > edited_sources.edited_at THEN EXCLUDED.${name}
+            WHEN EXCLUDED.edited_at = edited_sources.edited_at
+              THEN CASE WHEN EXCLUDED.edited_ciphertext IS NULL
+                THEN edited_sources.${name} ELSE EXCLUDED.${name} END
+            ELSE edited_sources.${name} END`;
+        };
         const written = await tx.execute(sql`
-        INSERT INTO edited_sources (workspace_id, team_id, channel_id, ts, edited_at)
-        SELECT ${key(mark)}, ${mark.at.toISOString()}::timestamptz
+        INSERT INTO edited_sources (workspace_id, team_id, channel_id, ts, edited_at,
+          edited_nonce, edited_ciphertext)
+        SELECT ${key(mark)}, ${mark.at.toISOString()}::timestamptz,
+          ${sealed?.nonce ?? null}::bytea, ${sealed?.ciphertext ?? null}::bytea
         WHERE NOT EXISTS (
           SELECT 1 FROM deleted_sources
           WHERE (workspace_id, team_id, channel_id, ts) = (${key(mark)})
         )
         ON CONFLICT (workspace_id, team_id, channel_id, ts) DO UPDATE
           SET edited_at = GREATEST(edited_sources.edited_at, EXCLUDED.edited_at),
-              marked_at = now()
+              marked_at = now(), ${kept("edited_nonce")}, ${kept("edited_ciphertext")}
         RETURNING ts, edited_at,
           edited_at = ${mark.at.toISOString()}::timestamptz AS latest`);
         // A line made from the text before the edit goes, as a deleted
@@ -223,9 +273,8 @@ export function createPostgresSlackSourceMarkStore(
           mark,
           stored === undefined ? undefined : new Date(stored.edited_at),
         );
-        // A buffered message is judged by its latest text, kept only there; an
-        // edit Slack gave with no text leaves none to judge, as a marked
-        // message is never held.
+        // A buffered message is judged by its latest text, its own row's; an
+        // edit Slack gave with no text leaves none to judge.
         if (stored !== undefined) {
           if (body !== undefined) {
             await editBufferedMessage(tx, { ...mark, body });
@@ -236,8 +285,13 @@ export function createPostgresSlackSourceMarkStore(
           }
           await tx.execute(stampedLast("edited_sources", mark));
         }
-        return rowsOf(written).length > 0 ? "recorded" : "deleted";
+        return rowsOf(written).length > 0;
       });
+      if (!recorded) return "deleted";
+      if (editedTexts !== undefined && original !== undefined) {
+        await applyEditedText(db, editedTexts, mark);
+      }
+      return "recorded";
     },
     dropFile: (file) => dropSlackFile(db, file),
   };

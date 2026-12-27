@@ -20,6 +20,9 @@ const slackMessageShape = z.object({
   attachments: z.unknown().optional(),
   bot_id: z.string().optional(),
   channel_type: z.string().optional(),
+  // Set by `withEditedText`: the edit `text` is of, one made before the
+  // message was taken.
+  text_edited_at: z.string().optional(),
   // Set by `createSlackReactionHandler`: the message an emoji asks about.
   reacted: slackReactedSchema.optional(),
   // Set by `recordQuestionAnswer`: what a reply with no mention answers.
@@ -60,6 +63,14 @@ export const slackBodyOf = (message: SlackWords, botUserId: string): string =>
       message.files ?? [],
     ),
   );
+
+/** The edit a message's text is of, for one edited before it was taken. */
+export const editOf = (
+  message: Pick<z.infer<typeof slackMessageSchema>, "text_edited_at">,
+): { editedAt?: string } =>
+  message.text_edited_at === undefined
+    ? {}
+    : { editedAt: message.text_edited_at };
 
 /** A message as it is held to be judged (`heldSlackText`), its files named. */
 export const heldSlackBody = (message: SlackWords): string =>

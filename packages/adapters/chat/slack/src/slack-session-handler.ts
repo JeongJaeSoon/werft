@@ -74,6 +74,7 @@ import {
 } from "./slack-inbox.ts";
 import { mentionsBot, placeOf, withoutBotMention } from "./slack-mention.ts";
 import {
+  editOf,
   heldSlackBody,
   slackBodyOf,
   slackMessageSchema,
@@ -414,6 +415,7 @@ export function createSlackSessionHandler(
         buffered: {
           body: bufferedBody,
           slackUserId: event.user,
+          ...editOf(event),
         },
         ...(judged === "m1" ? { judgment: "m1_engaged" as const } : {}),
       };
@@ -498,6 +500,7 @@ export function createSlackSessionHandler(
         raw: (follower.payload as { event?: unknown }).event,
         text: slackBodyOf(next, agent.botUserId),
         body,
+        edit: editOf(next),
         slackUserId: next.user,
         rule: judgeThreadReply(next.text, agent.botUserId),
         inboundEventId: follower.id,
@@ -562,6 +565,7 @@ export function createSlackSessionHandler(
           topicId,
           ts: reply.ts,
           body: reply.body,
+          ...reply.edit,
           slackUserId: reply.slackUserId,
           rule: reply.rule,
           waitMs,
@@ -866,6 +870,7 @@ export function createSlackSessionHandler(
       const buffered = {
         body: heldSlackBody(event),
         slackUserId: event.user,
+        ...editOf(event),
       };
       if (work === "closed") {
         deps.logger.info("Slack reply of work done held for the judgment", ids);

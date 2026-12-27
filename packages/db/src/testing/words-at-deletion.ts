@@ -61,7 +61,8 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   code_channels:
     "origin_channel_id origin_thread_ts requested_slack_user_id locale refusal channel_id pull_request_shown",
   deleted_sources: "team_id channel_id ts",
-  edited_sources: "team_id channel_id ts",
+  // The text, sealed, goes with its mark.
+  edited_sources: "team_id channel_id ts edited_nonce edited_ciphertext",
   judgment_batches: "slack_team_id slack_channel_id release_id state",
   judgment_buffer_overflows: "slack_team_id slack_channel_id",
   judgment_channel_tallies: "slack_team_id slack_channel_id",

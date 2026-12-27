@@ -17,6 +17,12 @@ import type { Database } from "../queries.ts";
 import { slackInboundEvents, slackInstallations } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
+import {
+  applyEditedText,
+  dropEditedText,
+  type EditedPlace,
+  type EditedTexts,
+} from "./edited-texts.ts";
 import { m1GateOpenForWrite } from "./m1-judgments.ts";
 import { released } from "./slack-shared.ts";
 
@@ -105,14 +111,66 @@ const waiting = sql.raw(`((r.claim_token IS NULL OR r.lease_expires_at <= now())
   AND r.next_attempt_at IS NOT NULL
   AND r.next_attempt_at > now())`);
 
+/** A buffered message was edited after its pass read it. */
+class EditedMeanwhile extends Error {}
+
+const placeIn = (
+  row: { workspaceId: string; teamId: string },
+  message: { channelId: string; ts: string },
+): EditedPlace => ({
+  workspaceId: row.workspaceId,
+  teamId: row.teamId,
+  channelId: message.channelId,
+  ts: message.ts,
+});
+
+/** The message a row is of; its channel and ts null for any other event. */
+const messageOf = {
+  workspaceId: t.workspaceId,
+  teamId: t.teamId,
+  channelId: sql<string | null>`${t.payload}->'event'->>'channel'`,
+  ts: sql<string | null>`${t.payload}->'event'->>'ts'`,
+};
+
 export function createPostgresSlackInboundEventStore(
   db: Database,
   options: {
     logger?: {
       info(message: string, fields?: Record<string, unknown>): void;
     };
+    /** None: an edit that came before its message leaves its text unused. */
+    editedTexts?: EditedTexts;
   } = {},
 ): SurfaceInboundEventStore {
+  const { editedTexts } = options;
+  const applyEdit = async (
+    message: {
+      [K in keyof EditedPlace]: string | null;
+    },
+  ): Promise<void> => {
+    const { workspaceId, teamId, channelId, ts } = message;
+    if (editedTexts === undefined || workspaceId === null) return;
+    if (teamId === null || channelId === null || ts === null) return;
+    await applyEditedText(db, editedTexts, {
+      workspaceId,
+      teamId,
+      channelId,
+      ts,
+    });
+  };
+  /** The row due again at once, its claim not counted, with its edited text. */
+  const giveBackEdited = async (fence: SurfaceInboundFence) => {
+    const [row] = await db
+      .update(t)
+      .set({
+        nextAttemptAt: null,
+        attempts: sql`GREATEST(${t.attempts} - 1, 0)`,
+        ...released,
+      })
+      .where(leaseHeld(fence))
+      .returning(messageOf);
+    if (row !== undefined) await applyEdit(row);
+  };
   return {
     async seen(appId, eventId) {
       const [row] = await db
@@ -158,8 +216,9 @@ export function createPostgresSlackInboundEventStore(
           traceContext: event.traceContext ?? null,
         })
         .onConflictDoNothing({ target: [t.appId, t.eventId] })
-        .returning({ id: t.id });
+        .returning(messageOf);
       if (!row) return "duplicate";
+      if (event.status === "received") await applyEdit(row);
       // After the insert, which has committed unless the caller's
       // transaction holds it: a pass woken now sees the row either way.
       if (event.status === "received") await wakeSlack(db, "inbound");
@@ -303,7 +362,8 @@ export function createPostgresSlackInboundEventStore(
     },
 
     async complete(fence, input) {
-      return db.transaction(async (tx) => {
+      let taken: EditedPlace | null = null;
+      const completed = db.transaction(async (tx) => {
         // What a person who leaves wrote and still waits is not delivered.
         // Before the leave's own end, which clears its payload.
         await tx.execute(sql`
@@ -382,9 +442,14 @@ export function createPostgresSlackInboundEventStore(
               `topic ${input.topicId} is no topic of the event's agent`,
             );
           }
-          await holdBufferedInput(tx, row, input);
+          const { outcome } = await holdBufferedInput(tx, row, input);
+          if (outcome === "edited" && editedTexts !== undefined) {
+            throw new EditedMeanwhile();
+          }
+          if (outcome === "held") taken = placeIn(row, input);
           return true;
         }
+        taken = placeIn(row, received);
         // In a savepoint: a post another turn took already (an older
         // image's receipt, or a pass back after its lease) leaves its row
         // ended with nothing written, not a pass that throws each time.
@@ -402,6 +467,17 @@ export function createPostgresSlackInboundEventStore(
         }
         return true;
       });
+      try {
+        await completed;
+      } catch (error) {
+        if (!(error instanceof EditedMeanwhile)) throw error;
+        await giveBackEdited(fence);
+        return false;
+      }
+      // Once committed, and by itself: a stop between the two leaves it to
+      // its time.
+      if (taken !== null) await dropEditedText(db, taken);
+      return completed;
     },
 
     async expire(fence, { olderThanMs, line }) {
@@ -479,9 +555,11 @@ export function createPostgresSlackInboundEventStore(
           ...released,
         })
         .where(leaseHeld(fence))
-        .returning({ status: t.status });
+        .returning({ status: t.status, ...messageOf });
       if (row === undefined) return "lost";
-      return row.status === "failed" ? "failed" : "retry";
+      if (row.status === "failed") return "failed";
+      await applyEdit(row);
+      return "retry";
     },
 
     async followers(fence, limit) {
@@ -526,7 +604,7 @@ export function createPostgresSlackInboundEventStore(
       const due = sql`now() + make_interval(secs => ${retryInMs / 1000})`;
       // The mark holds while it equals next_attempt_at: any other backoff,
       // an older image's too, writes another next_attempt_at.
-      const rows = await db
+      const [row] = await db
         .update(t)
         .set({
           nextAttemptAt: due,
@@ -536,8 +614,10 @@ export function createPostgresSlackInboundEventStore(
           ...released,
         })
         .where(leaseHeld(fence))
-        .returning({ id: t.id });
-      return rows.length > 0;
+        .returning(messageOf);
+      if (row === undefined) return false;
+      await applyEdit(row);
+      return true;
     },
   };
 }

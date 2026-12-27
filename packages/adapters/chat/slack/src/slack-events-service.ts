@@ -28,25 +28,22 @@ import type {
   SecretStore,
   SurfaceAppEvents,
   SurfaceAppLookup,
+  SurfaceBindingLookup,
   SurfaceInboundEventInput,
   SurfaceInboundEventStore,
+  SurfaceInstallStore,
   SurfaceMirrorEchoes,
   SurfacePeopleKindStore,
-} from "@werft-ai/platform";
-import {
-  isStopRequest,
-  type SurfaceBindingLookup,
-  type SurfaceInstallStore,
 } from "@werft-ai/platform";
 import { z } from "zod";
 import { placeInCodeChannel } from "./slack-code-channel-events.ts";
 import { agentForSlackEvent } from "./slack-decision.ts";
+import { asksStop } from "./slack-edited-text.ts";
 import { heldSlackText } from "./slack-entities.ts";
 import { slackConversationKey } from "./slack-inbox.ts";
-import { mentionsBot, withoutBotMention } from "./slack-mention.ts";
+import { mentionsBot } from "./slack-mention.ts";
 import { postWithFiles } from "./slack-post-files.ts";
 import { slackRequestSignature } from "./slack-signature.ts";
-import { slackThreadCommand } from "./slack-thread-commands.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /**
@@ -54,12 +51,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * 503 instead: under Slack's 3 seconds, so its retry is the one that lands.
  */
 export const SLACK_EVENTS_ACK_DEADLINE_MS = 2_500;
+/** Slack gives up sending a message's event well within this. */
+const ORIGINAL_MAY_COME_MS = 60 * 60_000;
 /** Bounds how long another API replica keeps a deleted app's secret. */
 export const SLACK_SIGNING_SECRET_TTL_MS = 60_000;
 
 /**
- * A Slack message, as Slack names it inside one Werft workspace. Marks keep
- * only this and a time: never the message's text.
+ * A Slack message, as Slack names it inside one Werft workspace. A mark keeps
+ * this and a time.
  */
 export type SlackSourceMark = {
   workspaceId: string;
@@ -79,13 +78,16 @@ export interface SlackSourceMarkStore {
   markDeleted(mark: SlackSourceMark): Promise<"recorded" | "duplicate">;
   /**
    * Keeps the latest edit time of the message; `deleted` when it has a
-   * delete mark, which leaves it unchanged. `body`, the edited text, only
-   * replaces the text of the message held in the judgment buffer, when this
-   * is its latest edit; it is kept nowhere else.
+   * delete mark, which leaves it unchanged. `body`, the edited text, replaces
+   * the text of the message held in the judgment buffer, when this is its
+   * latest edit. `original`, the text as Slack wrote it, takes the place of the
+   * message's own when the agent has not taken the message yet: it is kept
+   * sealed for a few minutes at most, for a message that comes after its edit.
    */
   markEdited(
     mark: SlackSourceMark,
     body?: string,
+    original?: { agentId: string; text: string },
   ): Promise<"recorded" | "deleted">;
   /** A file deleted in Slack: no message has it from here. */
   dropFile(file: {
@@ -335,6 +337,8 @@ function redactedEvent(
     kept.subtype = event.subtype;
   }
   kept.text = mention ? `<@${botUserId}>` : "";
+  // No later edit of the message gives it a text either.
+  kept.text_withheld = true;
   return kept as SlackEventCallback["event"];
 }
 
@@ -432,8 +436,10 @@ type SourceChange = {
   ts: string;
   /** Slack's time of the delete (`event_ts`) or of the edit (`edited.ts`). */
   at: string | undefined;
-  /** An edit's new text. */
+  /** An edit's new text, as the judgment buffer holds one. */
   text?: string;
+  /** The message as it is after the edit, and its text as Slack wrote it. */
+  original?: { text: string; event: SlackEventCallback["event"] };
 };
 
 /**
@@ -454,6 +460,7 @@ function sourceChange(event: SlackEventCallback["event"]): SourceChange | null {
   let ts: string | undefined;
   let at: string | undefined;
   let text: string | undefined;
+  let original: SourceChange["original"];
   if (event.subtype === "message_deleted") {
     at = tsOf(event.event_ts);
     kind = "deleted";
@@ -488,13 +495,29 @@ function sourceChange(event: SlackEventCallback["event"]): SourceChange | null {
         text = heldSlackText(
           postWithFiles({ ...inner, text: inner.text }).text,
         );
+        original = {
+          text: inner.text,
+          event: {
+            ...inner,
+            type: "message",
+            channel: event.channel,
+            channel_type: event.channel_type,
+          } as SlackEventCallback["event"],
+        };
       }
     } else return null;
     ts = tsOf(inner.ts) ?? tsOf(previous?.ts);
   } else return null;
   return channelId === undefined || ts === undefined
     ? null
-    : { kind, channelId, ts, at, ...(text === undefined ? {} : { text }) };
+    : {
+        kind,
+        channelId,
+        ts,
+        at,
+        ...(text === undefined ? {} : { text }),
+        ...(original === undefined ? {} : { original }),
+      };
 }
 
 function hasBotTokens(event: SlackEventCallback["event"]): boolean {
@@ -742,10 +765,29 @@ export function createSlackEventsService(deps: {
               ? now()
               : new Date(envelope.event_time * 1000),
       };
+      // The edited text waits for a message that may still come, and only
+      // where the message's own text would be stored.
+      const { original } = change;
+      const stored =
+        original !== undefined &&
+        now().getTime() - Number(change.ts) * 1000 < ORIGINAL_MAY_COME_MS
+          ? await classify(
+              agentId,
+              app,
+              { ...envelope, event: original.event },
+              go,
+            )
+          : undefined;
+      const waits =
+        original !== undefined &&
+        stored?.status === "received" &&
+        !("redact" in stored)
+          ? { agentId, text: original.text }
+          : undefined;
       await at(() =>
         change.kind === "deleted"
           ? deps.sourceMarks.markDeleted(mark)
-          : deps.sourceMarks.markEdited(mark, change.text),
+          : deps.sourceMarks.markEdited(mark, change.text, waits),
       );
       return { status: "processed", marked: true };
     }
@@ -885,18 +927,7 @@ export function createSlackEventsService(deps: {
     if (event.type === "reaction_added") {
       return emojiOf(app, envelope, agentId, resolved, at);
     }
-    // A bot's is no stop: it keeps its place in its thread. `!restart` put
-    // to the agent stops its work too.
-    const { text } = event;
-    return (event.type === "message" || event.type === "app_mention") &&
-      event.bot_id === undefined &&
-      typeof text === "string" &&
-      (isStopRequest(withoutBotMention(text, resolved.botUserId)) ||
-        slackThreadCommand(
-          { text },
-          resolved.botUserId,
-          event.channel_type === "im" || mentionsBot(text, resolved.botUserId),
-        )?.name === "restart")
+    return asksStop(event, resolved.botUserId)
       ? { status: "received", stopWord: true }
       : { status: "received" };
   }

@@ -97,7 +97,12 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
-import { retireColumns, sqlList, textArrayLiteral } from "../schema-shared.ts";
+import {
+  bytea,
+  retireColumns,
+  sqlList,
+  textArrayLiteral,
+} from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 
 /**
@@ -540,7 +545,9 @@ export const deletedSources = pgTable(
 );
 
 // A Slack message someone edited, kept like a delete mark; a delete of the
-// same message replaces it. Each edit moves both times on.
+// same message replaces it. Each edit moves both times on. The text of the
+// last edit is held sealed only while the message itself may still come
+// (edited-texts.ts).
 export const editedSources = pgTable(
   "edited_sources",
   {
@@ -554,12 +561,21 @@ export const editedSources = pgTable(
     markedAt: timestamp("marked_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    editedNonce: bytea("edited_nonce"),
+    editedCiphertext: bytea("edited_ciphertext"),
   },
   (table) => [
     primaryKey({
       columns: [table.workspaceId, table.teamId, table.channelId, table.ts],
     }),
     index("edited_sources_marked_idx").on(table.markedAt),
+    index("edited_sources_text_idx")
+      .on(table.markedAt)
+      .where(sql`${table.editedCiphertext} IS NOT NULL`),
+    check(
+      "edited_sources_text_check",
+      sql`(${table.editedNonce} IS NULL) = (${table.editedCiphertext} IS NULL)`,
+    ),
   ],
 );
 
