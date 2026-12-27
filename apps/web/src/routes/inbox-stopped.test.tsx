@@ -98,6 +98,36 @@ test.each<[string, string, (number | null)?, string?]>([
   },
 );
 
+test.each([
+  ["expired", "다시 보기로 했지만 하루가 지나도록 보지 못했습니다."],
+  ["needs_person", "다시 보기로 한 때가 됐습니다."],
+  ["same_failure", "다시 보는 일이 세 번 이어서 같은 까닭으로 실패해"],
+  ["budget", "예산이 모자라 다시 보기로 한 일을 멈췄습니다."],
+])(
+  "a stopped time to look again (%s) names no pull request",
+  async (reason, words) => {
+    renderAt("/inbox", {
+      "GET /v1/auth/me": () => json(200, me()),
+      [LIST]: () =>
+        json(200, {
+          items: [],
+          more: false,
+          stopped_waits: [
+            stopped({
+              reason,
+              repository: "",
+              pull_request_number: null,
+              due_at: "2026-12-06T00:00:00.000Z",
+            }),
+          ],
+        }),
+    });
+    const panel = await detail();
+    expect(panel.textContent).toContain(words);
+    expect(panel.textContent).not.toContain("PR");
+  },
+);
+
 const BUDGET = `GET /v1/agents/${AGENT_ID}/budget-limit`;
 const ASK = "워크스페이스 어드민에게 월 예산을 올려 달라고 하세요.";
 

@@ -160,7 +160,7 @@ That line calls [`GET /v1/sessions/{id}/restarts`](/reference/http-api/session-c
 
 When you ask for work that depends on something happening on GitHub, such as "fix CI until it passes" or "address the review when it comes", the agent sets a wait and ends its turn. The Werft server watches GitHub and starts a new turn in the same session once it happens. Nobody has to call the agent again.
 
-A session can wait for these three things only.
+On GitHub, a session can wait for these three things only. To have it look again at a set time, see [Look again once at a set time](#look-again).
 
 | Waits for | Carries on when |
 |---|---|
@@ -197,6 +197,16 @@ When a session's agent opens a PR, it waits for reviews of that PR without being
 - **What it does**: It reads the comments, fixes what they ask for, pushes to the same PR, answers each comment on GitHub, and writes in the thread what it changed. A comment it did not act on gets the reason. It does no other work a review asks for. An approving review does not make it merge the PR: a person asks for that in the conversation.
 - **The next review**: After a fix it waits for the next review. It ends when the PR is merged or closed, when someone presses **Turn off**, or on the end date (seven days). On the end date only that line changes, and nothing new is posted.
 - **When it does not wait**: If you say "don't wait for the review" when you ask, it does not. Once turned off for a PR, it stays off even when the same session pushes again. To start it again, ask for it. In a session that does not meet the [conditions above](#waits), it only opens the PR.
+
+### Look again once at a set time [#look-again]
+
+Ask a task's session, for example, "look at this again in three hours" or "check tomorrow morning". The agent sets the time and answers with its date and hour. When it comes, the Werft server starts a new turn in the same session, and the agent looks at how things stand then and answers in the same thread. The workspace may have shut down in the meantime.
+
+- **The time**: It is set and told in the Slack time zone of the person who asked. When the time zone is not known, only a time counted from now can be set, such as "in three hours". It can be up to a year ahead.
+- **One per session**: Setting another drops the one before, and the agent's answer names the time that was dropped. It looks again once. For work that repeats, make a routine.
+- **Cancel**: Tell the agent it need not look any more, or press **Turn off**.
+- **Who can set one**: The [conditions of a wait](#waits) apply, except the one on the repository. A turn it started can set another, but not after the same answer came three times in a row, or once no person has written for 7 days.
+- **When it is late**: If the agent is paused or the session is busy at that time, it looks as soon as it can within a day. After a day it ends without looking, and the person who asked is told.
 
 ### When a wait stops or ends
 

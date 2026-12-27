@@ -511,6 +511,7 @@ describe("i18n", () => {
     "agent.routines.run.reason.provider_refused",
     "waits.stuck.connection",
     "waits.next.connection",
+    "waits.next.time.connection",
     "agent.followUps.reason.provider_refused",
     "agent.conversations.detail.providerRefused",
     "workspace.webFetchHint",
