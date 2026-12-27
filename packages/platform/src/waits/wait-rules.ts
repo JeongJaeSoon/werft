@@ -59,10 +59,8 @@ export function expiresAtOnArm(input: {
  */
 export const WAIT_TIME_GRACE_MS = 86_400_000;
 
-/** How long a session goes with no person's turn before a chain stops. */
 export const WAIT_CHAIN_QUIET_MS = 7 * 86_400_000;
 
-/** How many woken turns in a row say the same before a chain stops. */
 export const WAIT_CHAIN_SAME_ANSWERS = REPEAT_RUN_STOP_TIMES;
 
 /**

@@ -215,7 +215,6 @@ async function chainOver(
   });
 }
 
-/** The session's open wait for a time, or null. */
 async function openTimeOf(
   tx: Database,
   workspaceId: WorkspaceId,

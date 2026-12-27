@@ -265,7 +265,6 @@ const dayAndTime = (at: Date, timeZone: string | null): string => {
   return `${DAY_OF_WEEK.format(new Date(text.slice(0, 10)))} ${text}`;
 };
 
-/** The tool a session's agent sets the time to look again with. */
 function timeTool(deps: {
   store: Pick<WaitArmStore, "armTime" | "takeBackTime">;
   timeZoneOf: WaitAskerTimeZone;

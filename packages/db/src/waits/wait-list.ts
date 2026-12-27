@@ -119,7 +119,6 @@ function inScope(db: Database, scope: WaitListScope): SQL {
   );
 }
 
-/** The repository and the number a wait's row names, or null for none. */
 export const targetNames = (
   row: Pick<WaitRow, "due_at" | "pull_request_number" | "repository_id"> & {
     repository: string | null;

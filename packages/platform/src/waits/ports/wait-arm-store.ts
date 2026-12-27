@@ -66,7 +66,6 @@ export type WaitArmOutcome =
   | { outcome: "armed"; expiresAt: Date; asker: WaitAskerOfAgent }
   | { outcome: "refused"; reason: WaitArmRefusal };
 
-/** What a session sets to look at again at a time. */
 export type WaitTimeRequest = { id: WaitId; at: WaitTimeAsked; note: string };
 
 export type WaitTimeOutcome =

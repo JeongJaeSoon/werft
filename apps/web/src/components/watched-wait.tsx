@@ -162,7 +162,6 @@ export function dayOf(value: string, locale: Locale): string {
 export const onReply = ({ target }: Wait): boolean =>
   target.kind === "slack_reply";
 
-/** Whether it is the session's one time to look again. */
 export const onTime = ({ target }: Wait): boolean => target.kind === "time";
 
 /** "PR #491", or "commit 1a2b3c4" with no pull request; null for one not opened yet. */
