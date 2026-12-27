@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { AgentId, UserId, WorkspaceId } from "@werft-ai/contracts";
+import {
+  type AgentId,
+  memoryMovedText,
+  type UserId,
+  type WorkspaceId,
+} from "@werft-ai/contracts";
 import type {
   Caller,
   DeletionRecords,
@@ -818,6 +823,226 @@ describe("the memory files that no folder could be chosen for", () => {
         { document_id: a as never, revision: 2 },
       ]),
     ).toBeNull();
+  });
+
+  /** What the channels were told: the plain words, and those for members. */
+  const told = async () =>
+    (
+      await client.query<{
+        channel_id: string;
+        body: { text: string; for_members?: string };
+      }>("SELECT channel_id, body FROM slack_outbox ORDER BY seq")
+    ).rows.map(({ channel_id, body }) => [
+      channel_id,
+      body.text,
+      body.for_members ?? null,
+    ]);
+  const everyone = { kind: "everyone" } as const;
+
+  test("a private channel is told once of what was learned in it going to others, and once of its coming back: who, how many and where only for members", async () => {
+    const s = await scene();
+    const first = await s.channel("C0FIRST", {
+      kind: "channel",
+      ...at("C0FIRST"),
+    });
+    await client.query(
+      "UPDATE users SET display_name = '<!here> Someone', locale = 'en' WHERE id = $1",
+      [idOf(s.admin)],
+    );
+    const from = [said("C0FIRST")];
+    await s.file("a.md", { by: await s.session(), from });
+    const b = await s.file("b.md", { by: await s.session(), from });
+    await s.file("open.md", { by: await s.session() });
+    const [folder] = await memoryFoldersOf(db, s, [
+      { kind: "channel", ...at("C0FIRST") },
+    ]);
+    // One in the channel's folder, one in none.
+    await db
+      .update(memoryDocuments)
+      .set({ scope: "folder", folderId: folder?.id as string })
+      .where(eq(memoryDocuments.id, b));
+    const mover = s.as(s.admin, first);
+    const files = [
+      ...(await s.shown(mover)),
+      { document_id: b as never, revision: 1 },
+    ];
+    const ids = files.map(({ document_id }) => document_id as string);
+    const noticesFor = async (alone: () => Promise<boolean>) =>
+      (await s.store.preview(mover, ids as never, alone)).destinations.flatMap(
+        ({ kind, notices }) => (kind === "everyone" ? notices : []),
+      );
+    const channel = {
+      slack_team_id: "T1",
+      channel_id: "C0FIRST",
+      name: null,
+    };
+    const words = (count: number, person = "<!here> Someone") =>
+      memoryMovedText("en", { person, to: everyone, count });
+    const { plain } = words(2);
+    expect(await noticesFor(async () => true)).toEqual([
+      { channel, text: words(2).members as string, plain: false },
+    ]);
+    for (const alone of [
+      async () => false,
+      () => Promise.reject(new Error("Slack did not answer")),
+    ]) {
+      expect(await noticesFor(alone)).toEqual([
+        { channel, text: plain, plain: true },
+      ]);
+    }
+    expect(await told()).toEqual([]);
+
+    const moved = await s.store.move(mover, everyone, files);
+    const escaped = "&lt;!here&gt; Someone";
+    // Whoever is in the channel as it is sent decides between the two.
+    expect(await told()).toEqual([
+      ["C0FIRST", plain, words(2, escaped).members],
+    ]);
+    // What everyone hears already is no news to the channel.
+    const [one] = files;
+    const on = await s.store.move(mover, s.team, [one as never]);
+    await s.store.moveBack(mover, [on?.[0]?.receipt_id as string]);
+    expect(await told()).toHaveLength(1);
+
+    const receiptOf = (id: string) =>
+      moved?.find(({ document_id }) => document_id === id)
+        ?.receipt_id as string;
+    await s.store.moveBack(mover, [receiptOf(b)]);
+    const back = memoryMovedText(
+      "en",
+      { person: escaped, to: everyone, count: 1 },
+      true,
+    );
+    expect((await told()).slice(1)).toEqual([
+      ["C0FIRST", back.plain, back.members],
+    ]);
+  });
+
+  test("a mover with no name but their email is told of in the plain words alone, and a channel the agent left is told nothing", async () => {
+    const s = await scene();
+    const first = await s.channel("C0FIRST", {
+      kind: "channel",
+      ...at("C0FIRST"),
+    });
+    await client.query(
+      "UPDATE users SET display_name = upper(email) WHERE id = $1",
+      [idOf(s.admin)],
+    );
+    const from = { by: await s.session(), from: [said("C0FIRST")] };
+    const a = await s.file("a.md", from);
+    const b = await s.file("b.md", from);
+    const mover = s.as(s.admin, first);
+    const noticesOf = async (id: string) =>
+      (await s.preview(mover, [id], true)).destinations.flatMap(
+        ({ notices }) => notices,
+      );
+    const move = (id: string) =>
+      s.store.move(mover, everyone, [
+        { document_id: id as never, revision: 1 },
+      ]);
+    expect((await noticesOf(a)).map(({ plain }) => plain)).toEqual([
+      true,
+      true,
+    ]);
+    await move(a);
+    const rows = await told();
+    expect(rows.map(([channelId, , members]) => [channelId, members])).toEqual([
+      ["C0FIRST", null],
+    ]);
+    await client.query(
+      "UPDATE surface_bindings SET status = 'revoked', revoked_at = now() WHERE external_surface_id = 'C0FIRST'",
+    );
+    expect(await noticesOf(b)).toEqual([]);
+    expect((await move(b))?.[0]?.refused).toBeNull();
+    expect(await told()).toEqual(rows);
+  });
+
+  test("a file learned in one private channel alone may go to that channel's folder, by a manager who is in it, and nobody is told", async () => {
+    const s = await scene();
+    const first = await s.channel("C0FIRST", {
+      kind: "channel",
+      ...at("C0FIRST"),
+    });
+    const second = await s.channel("C0SECOND", {
+      kind: "channel",
+      ...at("C0SECOND"),
+    });
+    const by = await s.session();
+    await s.file("one.md", { by, from: [said("C0FIRST")] });
+    await s.file("both.md", { by, from: [said("C0FIRST"), said("C0SECOND")] });
+    await s.file("open.md", { by });
+    const to = (channel_id: string) =>
+      ({ kind: "channel", slack_team_id: "T1", channel_id }) as const;
+    const inside = s.as(s.admin, first, second);
+    const all = await s.shown(inside);
+    for (const { document_id: id } of all) {
+      const { destinations } = await s.preview(inside, [id]);
+      const [, , offered] = destinations;
+      const { path } = (await s.store.readUnplaced(inside, id)) ?? {};
+      expect([path, offered?.kind]).toEqual([
+        path,
+        path === "one.md" ? "channel" : undefined,
+      ]);
+    }
+    const refusals = async (reader: MemoryFileReader, channelId: string) =>
+      (await s.store.move(reader, to(channelId), all))?.map(
+        ({ refused }) => refused,
+      );
+    const none = all.map(() => "not_movable");
+    expect(await refusals(inside, "C0SECOND")).toEqual(none as never);
+    // The same person after they left the channel is told of the file no more.
+    expect((await refusals(s.as(s.admin, second), "C0FIRST"))?.sort()).toEqual([
+      "not_found",
+      "not_found",
+      "not_movable",
+    ]);
+    expect((await refusals(inside, "C0FIRST"))?.sort()).toEqual([
+      "not_movable",
+      "not_movable",
+      null,
+    ] as never);
+    expect((await s.folders())["one.md"]).toBe("channel:T1:C0FIRST");
+    expect(await told()).toEqual([]);
+  });
+
+  test("what is from somebody's one-to-one conversations alone is theirs to put in their own folder or delete, whether or not they manage the agent", async () => {
+    const s = await scene();
+    const plain = await person(db, s.workspaceId, "member");
+    const dm = await s.conversation({ personUserId: idOf(plain) });
+    const inDm = await s.session({ under: dm, by: idOf(plain) });
+    const keeps = await s.file("keeps.md", { by: inDm });
+    const goes = await s.file("goes.md", { by: inDm });
+    await s.file("mixed.md", { by: inDm }, { by: await s.session() });
+    await s.file("no-record.md", {});
+    const own = { ...s.as(plain), manages: false };
+    expect(await s.paths(own)).toEqual(["goes.md", "keeps.md"]);
+    expect(await s.paths(s.as(s.admin))).toEqual(["no-record.md"]);
+    const { destinations } = await s.preview(own, [keeps, goes]);
+    expect(
+      destinations.map(({ kind, people }) => [
+        kind,
+        people.map(({ id }) => id),
+      ]),
+    ).toEqual([["person", [own.userId]]]);
+    const one = (id: string) => [{ document_id: id as never, revision: 1 }];
+    const refused = async (to: Parameters<typeof s.store.move>[1]) =>
+      (await s.store.move(own, to, one(keeps)))?.[0]?.refused;
+    expect([await refused(everyone), await refused(s.team)]).toEqual([
+      "not_movable",
+      "not_movable",
+    ]);
+    expect(await refused({ kind: "person" })).toBeNull();
+    expect((await s.folders())["keeps.md"]).toBe(`person:${own.userId}`);
+    // It stays theirs: not even they put it where others hear it.
+    expect(
+      (await s.store.move({ ...own, manages: true }, everyone, one(keeps)))?.[0]
+        ?.refused,
+    ).toBe("not_movable");
+    expect(await s.store.delete(own, one(goes))).toEqual([
+      { document_id: goes as never, refused: null },
+    ]);
+    expect(await s.paths(own)).toEqual([]);
+    expect(await told()).toEqual([]);
   });
 
   test("deleting takes every revision, is recorded once for all, and is made again after a restore; with no record nothing is deleted", async () => {
