@@ -5522,7 +5522,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Installation settings",
     summary:
       "Test where an engine's own logs, metrics and traces go, and store it when every test went",
-    description: `${SETTINGS_MANAGERS} As \`PUT /v1/monitoring\`, for what the engine writes about itself in sessions and conversations. It has a connection and a credential of its own; the server's stays as it is. Engines started from then on send, and those running go on as they are. Each record carries the ids of its workspace and agent, and its session's or conversation's, as Werft knows them. With \`include_content\` the text of prompts and answers, commands, code and tool results is sent too, with registered secret values masked; without it none of that leaves. Turning it off holds at once for engines that are running. No engine is given the address or the credential: it hands its data to Werft, which sends it.`,
+    description: `${SETTINGS_MANAGERS} As \`PUT /v1/monitoring\`, for what the engine writes about itself in sessions and conversations. It has a connection and a credential of its own; the server's stays as it is. Engines started from then on send, and those running go on as they are. Each record carries the ids of its workspace and agent, and its session's or conversation's, as Werft knows them. With \`include_content\` the text of prompts and answers, commands, code and tool results is sent too, with registered secret values and those of a known format masked, but for DMs, sessions only their starter sees and private channels, as each stands when it is sent; without it only names and values known beforehand leave. Turning it off holds for engines that are running and for what waits to be sent: at once in the api process that answered, within 5 seconds in others. No engine is given the address or the credential: it hands its data to Werft, which sends it.`,
     auth: "session",
     body: "ConnectEngineMonitoringRequest",
     requestExample: {
@@ -5557,7 +5557,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Installation settings",
     summary:
       "Stop sending an engine's own data and delete the stored credential",
-    description: `${SETTINGS_MANAGERS} Writes a \`disconnect_monitoring\` receipt; with no connection it changes nothing. It holds at once, for engines that are running too. What was sent stays with the receiver.`,
+    description: `${SETTINGS_MANAGERS} Writes a \`disconnect_monitoring\` receipt; with no connection it changes nothing. It holds for engines that are running too, at once in the api process that answered and within 5 seconds in others. What was sent stays with the receiver.`,
     auth: "session",
     success: {
       status: 200,
