@@ -28,7 +28,6 @@ export type ArchivedObject = {
   versionId: string;
   /** Of the gzip object as stored. */
   sha256: string;
-  /** How many lines it holds. */
   count: number;
 };
 

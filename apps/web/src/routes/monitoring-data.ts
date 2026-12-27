@@ -34,7 +34,6 @@ export type Source = {
   readonly beta: readonly MonitoringSignal[];
 };
 
-/** What the page does to one source's connection. */
 export function monitoringCalls(client: ApiClient, { engine }: Source) {
   if (engine === undefined)
     return {

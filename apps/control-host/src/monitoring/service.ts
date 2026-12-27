@@ -67,7 +67,6 @@ const refused = (
   reason: Refusal["reason"],
 ): Refusal => ({ outcome: "refused", field, reason });
 
-/** One connection: where it is kept, and what sends through it. */
 export type MonitoringLine = {
   store: MonitoringStore;
   pipeline: Pick<MonitoringPipeline, "test" | "refresh">;

@@ -460,7 +460,6 @@ type HealthRow = {
   p50: number | null;
 };
 
-/** When a connection's model failed last. */
 type FailedAt = { connection_id: string; model: string; at: string };
 const FAILED_AT = "connection_id text, model text, at timestamptz";
 
@@ -486,7 +485,6 @@ export async function modelCallHealth(
       SELECT c.connection_id, c.model, c.ended_as, ${waitOf(picked)} AS ms,
         count(*) AS calls
       FROM ${from} WHERE ${where} AND ${inPeriod(picked)} GROUP BY 1, 2, 3, 4`;
-  /** What the figures of a period are worked out from. */
   type Source = {
     hours: SQL;
     byWait: SQL;

@@ -260,7 +260,6 @@ function useCalls(search: ModelCallsSearch, all: boolean) {
     limit,
     query: picked,
     before,
-    /** What is drawn. */
     whole: before ? old : whole,
     /** The figures of what is listed. */
     shown: range === undefined ? whole : part,
