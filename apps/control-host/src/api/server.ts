@@ -1768,9 +1768,7 @@ const workers = createWorkerGateway({
   // manifest, objects and workspace bundle were read back from S3 (checked by
   // git), and the pointer itself advances inside the turn's own transaction.
   checkpoints: checkpoints.verifier,
-  ...(checkpoints.protocol === undefined
-    ? {}
-    : { checkpointProtocol: checkpoints.protocol }),
+  checkpointProtocol: checkpoints.protocol,
   pending: createPostgresWorkerPendingStore(db),
   noApprover: (turn) =>
     turnNoApprover(
@@ -1968,9 +1966,7 @@ const authorizerListener =
                       : {
                           objectStore:
                             checkpointObjectRouteSigner(checkpointStorage),
-                          ...(objectStoreAt === undefined
-                            ? {}
-                            : { objectStoreAt }),
+                          objectStoreAt,
                         }),
                     token: egressAuthorizer.token,
                   }),
@@ -1995,9 +1991,7 @@ const passwords = new PasswordChecks({
   keys: new AuthAttemptKeys(derivedSecretKey(secretKey, "auth-attempt-keys")),
   rules: settings.signIn.rules,
   logger,
-  ...(settings.signIn.clientIpHeader === undefined
-    ? {}
-    : { clientIpHeader: settings.signIn.clientIpHeader }),
+  clientIpHeader: settings.signIn.clientIpHeader,
 });
 if (settings.signIn.clientIpHeader === undefined) {
   logger.warn(
