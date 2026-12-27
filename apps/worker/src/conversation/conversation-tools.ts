@@ -999,7 +999,8 @@ export class ConversationTools {
     }
     const reason =
       answer.outcome === "refused" ? answer.reason : "turn_not_held";
-    const fix = REFUSAL_FIXES[reason] ?? "";
+    const fix =
+      (REFUSAL_FIXES as Partial<Record<string, string>>)[reason] ?? "";
     return {
       text: `Refused (${reason}); this is not the turn's decision.${fix}`,
       isError: true,

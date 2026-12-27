@@ -1302,6 +1302,19 @@ export type ConversationHandoffToolResponse = z.infer<
   typeof conversationHandoffToolResponseSchema
 >;
 
+/**
+ * A tool's refusal as a runtime reads it when the tool's own schema does not
+ * take it: a later control host may give a reason this release does not know,
+ * or a field beside it, which is dropped.
+ */
+export const conversationToolRefusalReadSchema = z.object({
+  outcome: z.literal("refused"),
+  reason: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/),
+});
+export type ConversationToolRefusalRead = z.infer<
+  typeof conversationToolRefusalReadSchema
+>;
+
 export const CONVERSATION_RUNTIME_ROUTE_PREFIX = "/conversation-runtime";
 /**
  * Where a runtime asks for its bearer, under /internal and alone on the
