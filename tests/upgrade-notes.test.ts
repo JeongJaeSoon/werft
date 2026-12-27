@@ -166,6 +166,39 @@ describe("the next release's upgrade notes", () => {
     );
   });
 
+  const note = each("94S-2/upgrade-compose", compose("일"));
+  const fragment = { "changelog.d/94S-2.md": "### 운영자가 할 일\n\n- y\n" };
+  const made = {
+    "CHANGELOG.md": changelog.replace("## v0.5.0", "## v0.6.0\n\n- x\n\n$&"),
+  };
+  test.each<[string, Record<string, string>, Record<string, string>]>([
+    ["a changelog fragment came with the note", note, fragment],
+    ["there is no note", {}, {}],
+  ])("a version already made is refused when %s", (_, notes, files) => {
+    const root = repository(notes, { ...made, ...files });
+    const before = pages(root);
+    const run = release(root);
+    expect(run.code).toBe(1);
+    expect(run.err).toContain("already has a section for v0.6.0");
+    expect(pages(root)).toEqual(before);
+    for (const path of Object.keys(files)) {
+      expect(existsSync(join(root, path))).toBe(true);
+    }
+  });
+
+  test("a version not made yet collects the unreleased entries with the notes", () => {
+    const root = repository(note, {
+      "CHANGELOG.md": changelog.replace(
+        "## v0.5.0",
+        "## 미출시\n\n### 운영자가 할 일\n\n- x\n\n$&",
+      ),
+    });
+    expect(release(root)).toEqual({ code: 0, err: "" });
+    expect(readFileSync(join(root, "CHANGELOG.md"), "utf8")).toBe(
+      "# 변경 기록\n\n## v0.6.0\n\n### 운영자가 할 일\n\n- x\n\n## v0.5.0\n\n- 옛 항목\n",
+    );
+  });
+
   const good = each("94S-1/upgrade-compose", compose("일"));
   const { "94S-1/upgrade-compose.ja.mdx": _, ...untranslated } = good;
   test.each<[string, Record<string, string>, string]>([

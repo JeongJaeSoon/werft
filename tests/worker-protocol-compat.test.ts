@@ -1,5 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as contracts from "@werft-ai/contracts";
 import { z } from "zod";
@@ -67,6 +77,42 @@ describe("worker protocol against the baseline release", () => {
       "    two",
     ]);
     expect(openProblems([union], [accept(union)])).toEqual([union]);
+  });
+
+  test("a file is deleted once every difference in it is gone, whatever its union's line says", async () => {
+    // A copy: the module reads and deletes the files next to it.
+    const lib = mkdtempSync(join(tmpdir(), "accepted-"));
+    try {
+      const module = join(lib, "worker-protocol-accepted.ts");
+      copyFileSync(
+        join(root, "scripts/lib/worker-protocol-accepted.ts"),
+        module,
+      );
+      writeFileSync(
+        join(lib, "schema-subset.ts"),
+        `export const UNION_REFUSES = ${JSON.stringify(UNION_REFUSES)};\n`,
+      );
+      const union = `/a response $: ${UNION_REFUSES}`;
+      const files = {
+        "gone.ts": [union, "  old"],
+        "half.ts": [union, "  old", "  live"],
+        "live.ts": ["  live"],
+      };
+      mkdirSync(join(lib, "worker-protocol-accepted"));
+      for (const [file, lines] of Object.entries(files)) {
+        writeFileSync(
+          join(lib, "worker-protocol-accepted", file),
+          `export default ${JSON.stringify(lines.map((problem) => ({ problem })))};\n`,
+        );
+      }
+      const { deleteStale } = await import(module);
+      expect(deleteStale([union, "  live"])).toEqual(["gone.ts"]);
+      expect(readdirSync(join(lib, "worker-protocol-accepted")).sort()).toEqual(
+        ["half.ts", "live.ts"],
+      );
+    } finally {
+      rmSync(lib, { recursive: true, force: true });
+    }
   });
 
   test("the baseline names a released version, or none before the first one", () => {
