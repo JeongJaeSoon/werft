@@ -879,6 +879,26 @@ describe("createM1Judge", () => {
       expect(system).toContain('When you are not sure, "tell".');
     });
 
+    test("by whoever gave the work, says so in its tag and is judged by the rule for it", async () => {
+      const { judge, runs } = judgeWith([
+        {
+          outcome: "answered",
+          callId: callId(),
+          value: { decision: "speak", reason: "needs_agent", kind: "tell" },
+        },
+      ]);
+      await judge.judge({
+        ...subjectOf(post("let's move it", "1.1")),
+        grade: "m1_to_task",
+        byGiver: true,
+      });
+      const fact = "written by the one who gave the agent this task";
+      expect(runs[0]?.system).toBe(m1System("", "m1_to_task", [], false, true));
+      expect(runs[0]?.system).toContain(`"${fact}"`);
+      expect(JSON.stringify(runs[0]?.messages)).toContain(`; ${fact}] `);
+      expect(m1System("", "m1_to_task")).not.toContain(fact);
+    });
+
     test("a speak that says tell, says nothing, or says another word records tell", async () => {
       for (const kind of ["tell", undefined, null, "maybe", "ask", "BTW"]) {
         const { record } = await judgedWith({

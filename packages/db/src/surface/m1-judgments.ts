@@ -51,7 +51,7 @@ import {
 } from "../conversations/index.ts";
 import { lastAttemptOfKeys } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
-import { joinTurn, sessionAdmission } from "../sessions/index.ts";
+import { fromTurns, joinTurn, sessionAdmission } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { TxSignal } from "../tx-abort.ts";
 import {
@@ -191,6 +191,21 @@ export async function takeJudgmentForTurn(
       RETURNING id`),
   );
 }
+
+/**
+ * Whether the reply `i` of a judgment is by the person whose request the work
+ * it waits on began with. Never for a judgment of no work going on.
+ */
+const givenByWriter = (judgmentId: SQL) => sql<boolean>`EXISTS (
+  SELECT 1 ${fromTurns("t")}
+  JOIN conversation_judgments wj ON wj.work_session_id = t.session_id
+  LEFT JOIN linked_accounts wa ON wa.workspace_id = i.workspace_id
+    AND wa.user_id = t.actor_id AND wa.provider = 'slack'
+    AND wa.external_tenant = i.slack_team_id AND wa.status = 'active'
+  WHERE wj.id = ${judgmentId} AND wj.grade = 'm1_to_task'
+    AND t.sequence = 1 AND i.requester_kind = 'slack_user'
+    AND i.requester_id = CASE t.requester_kind
+      WHEN 'slack_user' THEN t.requester_id ELSE wa.external_user_id END)`;
 
 const secs = (ms: number) => sql`make_interval(secs => ${ms / 1000})`;
 
@@ -1023,6 +1038,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
                   claim: string | null;
                   unread: UnreadJudgment | null;
                   replier: string | null;
+                  by_giver: boolean;
                   called: boolean;
                   bot_user_ids: string[];
                 }>(
@@ -1033,6 +1049,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
                     COALESCE(i.body, t.message) AS body,
                     CASE WHEN i.requester_kind = 'slack_user'
                       THEN i.requester_id END AS replier,
+                    ${givenByWriter(sql`${row.id}::uuid`)} AS by_giver,
                     ARRAY(
                       SELECT n.external_principal_id FROM agent_identities n
                       JOIN slack_installations s ON s.id = n.installation_id
@@ -1126,6 +1143,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
               channelId: row.slack_channel_id,
               topicId: post.topic_id,
               ...(post.thread_ts === null ? {} : { threadTs: post.thread_ts }),
+              ...(post.by_giver ? { byGiver: true } : {}),
               key: inputId,
               posts: [
                 {
