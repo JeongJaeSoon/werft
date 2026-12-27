@@ -562,15 +562,15 @@ const posted = () =>
 /** The session's first turn, waiting `seconds` for a worker by now. */
 async function waitedToStart(sessionId: string, seconds: number) {
   const since = sql`now() - make_interval(secs => ${seconds})`;
-  await db
-    .update(turns)
-    .set({ createdAt: since })
-    .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)));
-  // A link hears only of turns asked since it was made.
+  // A link hears only of turns asked since it was made: it is dated first.
   await db
     .update(sessionLinks)
     .set({ createdAt: since })
     .where(eq(sessionLinks.sessionId, sessionId));
+  await db
+    .update(turns)
+    .set({ createdAt: since })
+    .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)));
   await db.execute(
     sql`UPDATE unassigned_sessions SET signaled_at = ${since} WHERE session_id = ${sessionId}`,
   );

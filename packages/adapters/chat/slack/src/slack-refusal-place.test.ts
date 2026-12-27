@@ -13,6 +13,7 @@ async function refused(
   aloneInChannel: boolean,
   ephemeral = "ok",
   byDm = false,
+  message: "failed" | "channelOff" = "failed",
 ) {
   const rows: SurfaceOutboxEntry[] = [];
   await createOutboxSlackNoticeSink({
@@ -33,7 +34,7 @@ async function refused(
     threadTs: THREAD,
     slackUserId: "U0ASKER",
     reason: "input_failed",
-    notice: { message: "failed" },
+    notice: { message },
     onceKey: "once",
     threadIfRefused: true,
     ...(aloneInChannel ? { aloneInChannel: true as const } : {}),
@@ -105,5 +106,11 @@ describe("where a refusal only its asker sees is shown", () => {
       ["alone", "U0ASKER", ""],
       ["public", THREAD],
     ]);
+  });
+
+  test("[보안] Slack shows the asker no ephemeral of a notice that is theirs alone: nothing goes to the thread", async () => {
+    expect(
+      await refused(true, "user_not_in_channel", false, "channelOff"),
+    ).toEqual([["alone", "U0ASKER", ""]]);
   });
 });
