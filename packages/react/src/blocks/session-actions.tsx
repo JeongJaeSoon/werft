@@ -30,12 +30,15 @@ import {
   useRef,
   useState,
 } from "react";
+import { useAttachments } from "../attachments.ts";
 import {
   ApprovalCard,
   ApprovalRow,
   Composer,
+  filesUnavailable,
   QuestionCard,
   shortSessionId,
+  useAttaching,
 } from "../components/index.ts";
 import { useMe } from "../me.ts";
 import {
@@ -1255,6 +1258,7 @@ export function SessionComposer({
   const decide = useRecoveryDecision(session.id);
   const answer = useAnswer(session.id);
   const waits = question?.questions[0];
+  const attaching = useAttaching(useAttachments(`session:${session.id}`));
   const sending = decide.isPending || send.isPending || answer.isPending;
   const failure = decide.error ?? answer.error ?? send.error;
   const waiting = useSlowPending(sending);
@@ -1382,9 +1386,16 @@ export function SessionComposer({
         disabledReason={reason}
         pending={sending}
         error={
-          failure && notice?.kind !== "error" ? refused(failure) : undefined
+          failure && notice?.kind !== "error"
+            ? filesUnavailable(failure)
+              ? t("attach.lost")
+              : refused(failure)
+            : undefined
         }
-        onSend={(message) => {
+        attaching={attaching}
+        // An answer to a question is words alone.
+        filesWait={waits === undefined ? undefined : t("attach.wait.question")}
+        onSend={(message, fileIds) => {
           setNotice(null);
           const deliver = async () => {
             if (question !== undefined && waits !== undefined) {
@@ -1410,7 +1421,10 @@ export function SessionComposer({
                 revision: session.revision,
               });
             }
-            await send.mutateAsync({ message });
+            await send.mutateAsync({
+              message,
+              ...(fileIds.length > 0 ? { file_ids: fileIds } : {}),
+            });
             setNotice({ kind: "sent", text: t("session.composer.sent") });
           };
           return keepFocus(deliver());

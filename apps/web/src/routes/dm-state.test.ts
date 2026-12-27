@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { ApiError } from "@werft-ai/client";
 import {
   DM_NOT_STARTED_REASON_VALUES,
+  DM_TASK_REFUSED_VALUES,
   DM_TURN_END_REASON_VALUES,
   type DmTurn,
   dmTurnSchema,
@@ -18,6 +19,7 @@ import {
   queuedLineDueIn,
   refetchWhileOpen,
   sendFailure,
+  taskRefusedKey,
   waitLine,
 } from "./dm-state.ts";
 
@@ -115,6 +117,16 @@ describe("웹 DM 상태 읽기", () => {
     for (const decision of ["route_to_task", "spawn_task"] as const) {
       expect(of({ decision, answer: null })).toBe("handedToTask");
     }
+    const refused = { decision: "spawn_task", answer: null } as const;
+    expect(of({ ...refused, task_refused: "budget" })).toBe("taskRefused");
+  });
+
+  test("일을 시작하지 못한 까닭마다 문구가 있고, 모르는 까닭은 일반 문구로 읽는다", () => {
+    const keys = DM_TASK_REFUSED_VALUES.map(taskRefusedKey);
+    expect(new Set(keys).size).toBe(DM_TASK_REFUSED_VALUES.length);
+    for (const key of keys) expect(Object.hasOwn(ko, key)).toBe(true);
+    expect(taskRefusedKey("a_newer_reason")).toBe("dm.taskRefused.failed");
+    expect(taskRefusedKey("toString")).toBe("dm.taskRefused.failed");
   });
 
   test("끝난 까닭과 처리되지 않은 까닭은 값마다 있는 문구 키를 하나씩 가진다", () => {

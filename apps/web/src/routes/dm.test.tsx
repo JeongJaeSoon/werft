@@ -24,12 +24,14 @@ import { agentListItem } from "../test-support/fake-agents.ts";
 import {
   apiError,
   json,
+  keys,
   me,
   memberMe,
   USER_ID,
 } from "../test-support/fake-api.ts";
 import { workSession, workSessionDetail } from "../test-support/fake-work.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
+import { DM_REFETCH_MS } from "./dm-state.ts";
 
 const { act, renderAt, screen, waitFor, within, fireEvent } =
   await appHarness();
@@ -329,6 +331,105 @@ describe("웹 DM 화면", () => {
     expect(
       api.calls.filter((call) => call.path.endsWith("/dm/messages")),
     ).toHaveLength(2);
+  });
+
+  test("a message's files stand with it; the work it opened tells when it is over and what it made, and work not opened says why", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    const topic = crypto.randomUUID();
+    const opened = workSession("매출 정리", "running");
+    let status: "running" | "idle" = "running";
+    const spawned = (over: Partial<DmTurn> = {}) => [
+      turn({ decision: "spawn_task", answer: null, ...over }),
+    ];
+    const files = [{ id: "f1", name: "매출.csv", bytes: 2048 }];
+    const { services } = renderAt(`/dm/${reviewer.id}`, {
+      ...dmServer({ agents: [reviewer] }),
+      [`GET /v1/agents/${reviewer.id}/dm/messages`]: () =>
+        json(
+          200,
+          conversation([
+            inTopic(topic, {
+              body: "정리해 주세요\n\n📎 매출.csv",
+              files,
+              turns: spawned(),
+              session_ids: [opened.id],
+            }),
+            inTopic(topic, {
+              body: "📎 매출.csv",
+              files,
+              turns: spawned({ task_refused: "budget" }),
+            }),
+          ]),
+        ),
+      [`GET /v1/sessions/${opened.id}`]: () =>
+        json(200, workSessionDetail({ ...opened, status })),
+      [`GET /v1/sessions/${opened.id}/turns`]: () =>
+        json(200, {
+          items: [
+            {
+              turn_id: "1",
+              session_id: opened.id,
+              status: "completed",
+              message: "정리해 주세요",
+              channel: "web",
+              created_by: null,
+              slack_permalink: null,
+              terminal_reason: null,
+              checkpoint_revision: null,
+              created_at: AT,
+              started_at: AT,
+              ended_at: LATER,
+              sent_files: [
+                { id: "h1", path: "out/a.pdf", bytes: 1, state: "ready" },
+                { id: "h2", path: "b.xlsx", bytes: null, state: "preparing" },
+                { id: "h3", path: "c.zip", bytes: null, state: "missing" },
+              ],
+            },
+          ],
+          next_cursor: null,
+        }),
+    });
+    const messages = await pane("글");
+    const card = await waitFor(() => {
+      const found = messages.querySelector("[data-slot=dm-session]");
+      if (!found?.textContent?.includes("진행 중")) throw new Error("not yet");
+      return found;
+    });
+    expect(card.textContent).not.toContain("만든 파일");
+    expect(messages.textContent).not.toContain("📎");
+    const attached = within(messages).getAllByRole("list", {
+      name: "붙인 파일",
+    });
+    expect(attached.map((list) => list.textContent)).toEqual([
+      expect.stringContaining("매출.csv"),
+      expect.stringContaining("매출.csv"),
+    ]);
+    expect(
+      [
+        ...messages.querySelectorAll("[data-outcome=taskRefused][data-failed]"),
+      ].map((line) => line.textContent),
+    ).toEqual([dmKo["dm.taskRefused.budget"]]);
+
+    // Read again by itself until the work is over.
+    const pace = () => {
+      const query = services.queryClient
+        .getQueryCache()
+        .find({ queryKey: keys.session(opened.id) });
+      const interval = query?.observers[0]?.options.refetchInterval;
+      if (typeof interval !== "function" || query === undefined) {
+        throw new Error("the session has no pace");
+      }
+      return interval(query as never);
+    };
+    expect(pace()).toBe(DM_REFETCH_MS);
+    status = "idle";
+    await services.queryClient.refetchQueries({
+      queryKey: keys.session(opened.id),
+      exact: true,
+    });
+    await waitFor(() => expect(card.textContent).toContain("만든 파일 2개"));
+    expect(card.textContent).not.toContain("진행 중");
+    expect(pace()).toBe(false);
   });
 
   test("a conversation with no message says so, and one that cannot be read offers a retry", async () => {

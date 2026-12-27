@@ -1,8 +1,8 @@
-import type { TurnSummary } from "@werft-ai/contracts";
+import { type TurnSummary, withoutFileNames } from "@werft-ai/contracts";
 import { Avatar, Badge, ChatMessage, personInitials } from "@werft-ai/ui";
 import { Bot, ChevronRight, KeyRound, UserRound } from "lucide-react";
 import type { ReactNode } from "react";
-
+import { MessageFileCards } from "../components/index.ts";
 import { isByAgent } from "./session-handoff-lines.ts";
 import { SlackMessageLink, SlackSource } from "./slack-message-link.tsx";
 import { useBlockText } from "./text.ts";
@@ -131,7 +131,10 @@ export function Instruction({
   own,
   named,
   time,
+  sessionId,
 }: {
+  /** The session its files are downloaded from. */
+  readonly sessionId?: string | undefined;
   readonly turn: TurnSummary;
   /** The one that opened the session, once read. */
   readonly opening: TurnSummary | undefined;
@@ -150,6 +153,9 @@ export function Instruction({
   const asker = askerOf(turn, opensFor !== undefined);
   const words = turn.source_deleted_at ? (
     <span className="italic">{t("session.sourceDeleted")}</span>
+  ) : turn.files ? (
+    // The cards name them.
+    withoutFileNames(instructionOf(turn))
   ) : (
     instructionOf(turn)
   );
@@ -236,6 +242,15 @@ export function Instruction({
       source={
         !elsewhere && turn.channel === "slack" && turn.slack_permalink ? (
           <SlackMessageLink href={turn.slack_permalink} />
+        ) : null
+      }
+      files={
+        turn.files && !turn.source_deleted_at ? (
+          <MessageFileCards
+            files={turn.files}
+            sessionId={sessionId}
+            own={own}
+          />
         ) : null
       }
       footer={<UnreadFiles files={turn.unread_files} />}

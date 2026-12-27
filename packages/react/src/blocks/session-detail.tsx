@@ -756,6 +756,7 @@ export function SessionDetail({
             }
           />
           <SessionChat
+            sessionId={id}
             events={events.events}
             state={events.state}
             failedAttempts={events.failedAttempts}

@@ -2,10 +2,12 @@ import {
   type ApiClient,
   type ApiClientOptions,
   createApiClient as createContractClient,
+  fetchUpload,
 } from "@werft-ai/client";
 import { contractValidators, warnOncePerIssue } from "@werft-ai/core/schemas";
 import { readsFormerNames } from "./renamed-fields.ts";
 import { retryingFetch } from "./retry.ts";
+import { xhrUpload } from "./upload.ts";
 
 export interface WebClientOptions extends ApiClientOptions {
   /** Waits between attempts of a GET or HEAD a gateway failed; tests shorten them. */
@@ -24,6 +26,8 @@ export function createApiClient(options: WebClientOptions = {}): ApiClient {
   const client = createContractClient({
     validators: contractValidators,
     onContractMismatch: warnOncePerIssue(),
+    // A caller's own fetch carries the uploads too.
+    upload: options.fetch ? fetchUpload(options.fetch) : xhrUpload,
     ...rest,
     fetch: retryingFetch(fetch, readRetryDelaysMs),
   });

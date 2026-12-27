@@ -2,6 +2,7 @@ import { ApiError } from "@werft-ai/client";
 import type {
   DmMessage,
   DmNotStartedReason,
+  DmTaskRefused,
   DmTopicItem,
   DmTurn,
   DmTurnEndReason,
@@ -118,6 +119,19 @@ export const NOT_STARTED: Readonly<Record<DmNotStartedReason, MessageKey>> = {
   can_start: "dm.notStarted.canStart",
 };
 
+export const TASK_REFUSED: Readonly<Record<DmTaskRefused, MessageKey>> = {
+  no_right: "dm.taskRefused.noRight",
+  budget: "dm.taskRefused.budget",
+  stopped: "dm.taskRefused.stopped",
+  failed: "dm.taskRefused.failed",
+};
+
+export function taskRefusedKey(reason: string): MessageKey {
+  return Object.hasOwn(TASK_REFUSED, reason)
+    ? TASK_REFUSED[reason as DmTaskRefused]
+    : "dm.taskRefused.failed";
+}
+
 // A newer server may send a reason this page does not know yet.
 export function endedKey(reason: string): MessageKey {
   return Object.hasOwn(END_REASON, reason)
@@ -143,6 +157,8 @@ export type Outcome =
   | { readonly kind: "reply"; readonly answer: string | null }
   | { readonly kind: "noReply" }
   | { readonly kind: "handedToTask" }
+  /** The work it asked for did not start; its text and files stay. */
+  | { readonly kind: "taskRefused"; readonly reason: DmTaskRefused }
   | {
       readonly kind: "ended";
       readonly reason: Exclude<DmTurnEndReason, "decided">;
@@ -185,6 +201,8 @@ export function outcomeOf(
     if (turn.decision === "reply")
       return { kind: "reply", answer: turn.answer };
     if (turn.decision === "no_reply") return { kind: "noReply" };
+    if (turn.task_refused !== undefined)
+      return { kind: "taskRefused", reason: turn.task_refused };
     if (turn.decision !== null) return { kind: "handedToTask" };
     return { kind: "ended", reason: "failed" };
   }

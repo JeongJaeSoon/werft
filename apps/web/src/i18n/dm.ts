@@ -11,6 +11,8 @@ export const dmKo = {
   "dm.sessions.none": "없음",
   "dm.session.started": "{agent} 에이전트가 세션을 시작했습니다",
   "dm.session.open": "세션 열기",
+  "dm.session.files": "만든 파일 {count}개",
+  "dm.session.files.one": "만든 파일 1개",
   "dm.topics.title": "주제",
   "dm.topics.empty": "아직 나눈 대화가 없습니다.",
   "dm.topics.more": "주제 더 보기",
@@ -64,6 +66,14 @@ export const dmKo = {
   "dm.slackLink": "Slack에서 보기",
   "dm.noReply": "답하지 않기로 했습니다.",
   "dm.handedToTask": "작업으로 넘겼습니다.",
+  "dm.taskRefused.noRight":
+    "이 에이전트의 세션을 시작할 권한이 없어 일을 시작하지 못했습니다. 쓴 글과 붙인 파일은 이 대화에 남아 있습니다.",
+  "dm.taskRefused.budget":
+    "에이전트가 이번 달에 쓸 예산이 없어 일을 시작하지 못했습니다. 쓴 글과 붙인 파일은 이 대화에 남아 있습니다.",
+  "dm.taskRefused.stopped":
+    "긴급 정지되어 일을 시작하지 못했습니다. 쓴 글과 붙인 파일은 이 대화에 남아 있습니다.",
+  "dm.taskRefused.failed":
+    "일을 시작하지 못했습니다. 쓴 글과 붙인 파일은 이 대화에 남아 있으니 다시 부탁해 보십시오.",
   "dm.wait.retrying": "다시 시도하고 있습니다.",
   "dm.wait.queued": "앞선 요청을 처리하고 있습니다. 곧 답합니다.",
   "dm.ended.deleted": "읽던 글이 지워져 답하지 않았습니다.",
@@ -129,6 +139,8 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.sessions.none": "None",
   "dm.session.started": "{agent} started a session",
   "dm.session.open": "Open session",
+  "dm.session.files": "{count} files made",
+  "dm.session.files.one": "1 file made",
   "dm.topics.title": "Topics",
   "dm.topics.empty": "No messages yet.",
   "dm.topics.more": "More topics",
@@ -184,6 +196,14 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.slackLink": "Open in Slack",
   "dm.noReply": "Chose not to answer.",
   "dm.handedToTask": "Handed this to a task.",
+  "dm.taskRefused.noRight":
+    "The work did not start: you may not start this agent's sessions. Your message and files are still in this conversation.",
+  "dm.taskRefused.budget":
+    "The work did not start: the agent has no budget left for this month. Your message and files are still in this conversation.",
+  "dm.taskRefused.stopped":
+    "The work did not start: an emergency stop is on. Your message and files are still in this conversation.",
+  "dm.taskRefused.failed":
+    "The work did not start. Your message and files are still in this conversation, so you can ask again.",
   "dm.wait.retrying": "Trying again.",
   "dm.wait.queued": "Working through earlier requests. It will answer shortly.",
   "dm.ended.deleted": "Not answered: a message it was reading was deleted.",
@@ -251,6 +271,8 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
   "dm.sessions.none": "なし",
   "dm.session.started": "{agent}がセッションを開始しました",
   "dm.session.open": "セッションを開く",
+  "dm.session.files": "作成したファイル{count}件",
+  "dm.session.files.one": "作成したファイル1件",
   "dm.topics.title": "トピック",
   "dm.topics.empty": "まだ会話はありません。",
   "dm.topics.more": "トピックをさらに表示",
@@ -307,6 +329,14 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
   "dm.slackLink": "Slackで開く",
   "dm.noReply": "返答しないと判断しました。",
   "dm.handedToTask": "タスクに引き継ぎました。",
+  "dm.taskRefused.noRight":
+    "このエージェントのセッションを開始する権限がないため、作業を開始できませんでした。書いた内容と添付ファイルはこの会話に残っています。",
+  "dm.taskRefused.budget":
+    "エージェントの今月の予算が残っていないため、作業を開始できませんでした。書いた内容と添付ファイルはこの会話に残っています。",
+  "dm.taskRefused.stopped":
+    "緊急停止中のため、作業を開始できませんでした。書いた内容と添付ファイルはこの会話に残っています。",
+  "dm.taskRefused.failed":
+    "作業を開始できませんでした。書いた内容と添付ファイルはこの会話に残っているので、もう一度頼んでみてください。",
   "dm.wait.retrying": "再試行しています。",
   "dm.wait.queued": "先の依頼を処理しています。まもなく返答します。",
   "dm.ended.deleted":
