@@ -57,6 +57,7 @@ export {
   TEAM_HOLDING,
   TEAM_NOT_ALLOWED,
   TEAM_NOT_FOUND,
+  TEAM_WITHOUT_MANAGER,
   WORKSPACE_RECLAIMING,
 } from "./service-errors.ts";
 export { watchViewerOf } from "./watches.ts";

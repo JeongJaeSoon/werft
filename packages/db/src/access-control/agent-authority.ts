@@ -11,7 +11,7 @@ import {
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { usageOf as usageDecisionOf } from "../usage/index.ts";
-import { agentRelationOf, agentUsable } from "./relations.ts";
+import { agentRelationOf, agentUsable, teamRelationOf } from "./relations.ts";
 
 export function createDatabaseAgentAuthority(
   db: Database,
@@ -127,6 +127,13 @@ export function createDatabaseAgentAuthority(
         )
         .limit(1);
       return row?.relation ?? null;
+    },
+
+    async relationToTeam(workspaceId, teamId, userId) {
+      if (![workspaceId, teamId, userId].every((v) => UUID.test(v))) {
+        return null;
+      }
+      return teamRelationOf(db, workspaceId, teamId, userId);
     },
 
     async usageOf(workspaceId, agentId, who) {

@@ -85,6 +85,7 @@ export const API_ERROR_DEFINITIONS: Readonly<
   INVITE_USED: row("conflict", 409),
   LAST_ADMIN: row("conflict", 409),
   LAST_AGENT_ADMIN: row("conflict", 409),
+  LAST_TEAM_MANAGER: row("conflict", 409),
   LAUNCH_FAILED: row("conflict", 409),
   LEASE_EXPIRED: row("conflict", 409),
   LINK_EXISTS: row("conflict", 409),

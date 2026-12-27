@@ -58,7 +58,7 @@ import {
   namedPeople,
   newAgentPackages,
   revokeAgentIdentities,
-  teamKeepsAdmin,
+  teamHasManager,
   withoutManager,
 } from "../access-control/index.ts";
 import {
@@ -750,7 +750,7 @@ export function createPostgresAgentStore(
           },
         );
         if (allowed !== "ok") return { outcome: allowed };
-        if (!(await teamKeepsAdmin(tx, input.managingTeam.id.toLowerCase()))) {
+        if (!(await teamHasManager(tx, input.managingTeam.id.toLowerCase()))) {
           return { outcome: "team_empty" };
         }
         const [workspace] = await tx

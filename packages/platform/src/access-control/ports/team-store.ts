@@ -42,7 +42,7 @@ export type TeamDetail = Team & { members: TeamMember[] };
 
 /**
  * Who is changing a team. Each write re-reads, under a share lock, that this
- * person is still a live admin of `workspaceId`.
+ * person is live and may still make it.
  */
 export type TeamActor = {
   principal: Principal;
@@ -81,6 +81,8 @@ export type DeleteTeamResult =
 /**
  * `managing_team_emptied`: removing the person would leave these agents'
  * managing team with no active member, so nothing is written.
+ * `last_team_manager`: people would be left in the team and none of them
+ * would manage it, so nothing is written.
  * `not_member`: the person is not a live member of the team's workspace.
  * `unchanged`: already in (add) or already out (remove); no receipt.
  * `member_disabled`: the person's membership or account is off, so a remove
@@ -94,6 +96,7 @@ export type TeamMembershipResult =
         | "not_found"
         | "not_member"
         | "actor_inactive"
+        | "last_team_manager"
         | "member_disabled";
     };
 
@@ -117,8 +120,16 @@ export interface TeamStore {
    * it manages a live agent.
    */
   delete(input: Write & { teamId: string }): Promise<DeleteTeamResult>;
+  /**
+   * As `role`, a member unless it says; the first active person of a team
+   * nobody manages manages it whatever it says.
+   */
   addMember(
-    input: Write & { teamId: string; userId: string },
+    input: Write & {
+      teamId: string;
+      userId: string;
+      role?: TeamMemberRole | undefined;
+    },
   ): Promise<TeamMembershipResult>;
   removeMember(
     input: Write & { teamId: string; userId: string },

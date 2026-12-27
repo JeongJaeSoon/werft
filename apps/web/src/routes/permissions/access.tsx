@@ -66,6 +66,8 @@ const AREA_OF: Record<AuthorizationAction, Area> = {
   "achievement_rule.manage": "workspace",
   "member.manage": "people",
   "team.manage": "people",
+  "team.members.manage": "people",
+  "team.channel.manage": "people",
   "api_key.manage": "people",
   "api_key.manage_own": "people",
   "account.link": "people",
@@ -74,12 +76,14 @@ const AREA_OF: Record<AuthorizationAction, Area> = {
   "agent.settings_read": "agent",
   "agent.manage": "agent",
   "agent.emergency_stop": "agent",
+  "agent.emergency_resume": "agent",
   "agent.admin.manage": "agent",
   "agent.ownerless.manage": "agent",
   "agent.usage.manage": "agent",
   "agent.budget_read": "agent",
   "agent.budget.manage": "agent",
   "routine.manage": "agent",
+  "routine.pause": "agent",
   "routine.resume": "agent",
   "usage.agent_read": "agent",
   "usage.people_read": "agent",
@@ -315,16 +319,14 @@ const Quiet = ({ children }: { readonly children: ReactNode }) => (
 );
 
 /** What a workspace role may do before any policy. */
-function initial(row: Matrix[number], role: "admin" | "member"): MessageKey {
+function initial(row: Matrix[number], role: "owner" | "member"): MessageKey {
   if (row.check === "unavailable") return "permissions.unavailable";
   if (row.primary_owner && row.roles.includes(role))
     return "permissions.reason";
   if (row.check === "resource" && row.action !== "workspace.read")
     return "permissions.conditional";
   if (!row.roles.includes(role))
-    return row.agent_inside
-      ? "permissions.conditional"
-      : "permissions.noAccess";
+    return row.team_member ? "permissions.conditional" : "permissions.noAccess";
   return row.scope ? "permissions.scope" : "permissions.allow";
 }
 
@@ -334,7 +336,7 @@ const isQuiet = (key: MessageKey) =>
 export function PermissionMatrix({ matrix }: { readonly matrix: Matrix }) {
   const { t } = useI18n();
   const heads = [
-    t("role.admin"),
+    t("role.owner"),
     t("role.member"),
     t("permissions.agentAdmin"),
     t("permissions.assign"),
@@ -355,17 +357,17 @@ export function PermissionMatrix({ matrix }: { readonly matrix: Matrix }) {
           ["locked", t("permissions.actions.locked")],
         ]}
         rows={matrix.map((row) => {
-          const roles = (["admin", "member"] as const).map((role) =>
+          const roles = (["owner", "member"] as const).map((role) =>
             initial(row, role),
           );
-          const agentAdmin = row.agent_admin || row.agent_inside;
+          const agentManager = row.agent_manager;
           return {
             action: row.action,
             scope: row.scope,
             filter: row.assignable ? "assignable" : "locked",
             summary: [
               ...roles.map((key, index) => `${heads[index]} ${t(key)}`),
-              ...(agentAdmin
+              ...(agentManager
                 ? [`${heads[2]} ${t("permissions.conditional")}`]
                 : []),
             ].join(" · "),
@@ -373,7 +375,7 @@ export function PermissionMatrix({ matrix }: { readonly matrix: Matrix }) {
               ...roles.map((key) =>
                 isQuiet(key) ? <Quiet key={key}>{t(key)}</Quiet> : t(key),
               ),
-              agentAdmin ? (
+              agentManager ? (
                 t("permissions.conditional")
               ) : (
                 <Quiet key="none">—</Quiet>

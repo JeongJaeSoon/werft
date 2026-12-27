@@ -146,15 +146,15 @@ export function createMemberService(deps: {
     },
 
     /**
-     * For an agent's admins and the workspace's: the sessions of the agent
-     * that go on without the person who asked for them.
+     * For the people of an agent's teams and the workspace's owners: the
+     * sessions of the agent that go on without the person who asked for them.
      */
     async listDepartedRequesterSessions(
       caller: Caller,
       rawAgentId: string,
     ): Promise<ListDepartedRequesterSessionsResponse> {
       const agentId = rawAgentId.toLowerCase();
-      await requirePermitted(authorization, caller, "agent.manage", {
+      await requirePermitted(authorization, caller, "launch_record.read", {
         kind: "agent",
         id: agentId,
       });

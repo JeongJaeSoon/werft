@@ -57,4 +57,9 @@ export const ACCEPTED: readonly {
     why: "answered only to a runtime that says it takes it (`local_until`)",
     proof: WAITS,
   },
+  {
+    problem: 'error $.error.code: the receiver refuses "LAST_TEAM_MANAGER"',
+    why: "Only the console's team member routes (/v1/teams/{id}/members, a person's session) answer it; no worker protocol route changes a team, so a worker never reads it.",
+    proof: "packages/platform/src/access-control/team-service.test.ts",
+  },
 ];

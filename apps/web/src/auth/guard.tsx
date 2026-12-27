@@ -19,7 +19,7 @@ import {
 
 /** The roles a member can be given; client.test.ts pins it to the contract. */
 export const WORKSPACE_ROLE_VALUES: readonly WorkspaceRole[] = [
-  "admin",
+  "owner",
   "member",
 ];
 
@@ -35,7 +35,7 @@ const OFFERED: MemberVerdict = { allowed: true };
 export function offeredActions(member: MemberRow): MemberActions {
   return (
     member.actions ?? {
-      change_role: { admin: OFFERED, member: OFFERED },
+      change_role: { owner: OFFERED, member: OFFERED },
       disable: OFFERED,
       enable: OFFERED,
     }

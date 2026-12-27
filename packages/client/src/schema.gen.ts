@@ -4037,7 +4037,7 @@ export interface paths {
         };
         /**
          * Sessions that go on without the person who asked for them
-         * @description The agent's open sessions whose requester is no longer a live member of the workspace, newest first, at most 200; `total` counts them all. Only sessions the caller may read are listed, so a private session of a departed member is not. Owners, admins and the agent's admins (`agent.manage` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404.
+         * @description The agent's open sessions whose requester is no longer a live member of the workspace, newest first, at most 200; `total` counts them all. Only sessions the caller may read are listed, so a private session of a departed member is not. Owners and the people of the agent's teams (`launch_record.read` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -5991,7 +5991,7 @@ export interface paths {
         put?: never;
         /**
          * Turn off a wait
-         * @description Ends the wait with `end_reason` `cancelled_by_person` and clears its note, so nothing starts a turn for it any more. The turn it woke that has not started is cancelled with it; one at work goes on to its end, and `turn_goes_on` is then true. Turns people asked for, or another wait woke, are not touched. Those with `routine.manage` on the agent may turn off any of its waits, and the person who asked (`asked_by.user_id`) their own. A wait the caller would not see in GET /v1/watches, or none, answers 404. Writes a `cancel_wait` receipt on the agent. A wait that had ended already is returned as it is with `receipt_id` null and nothing written, so two calls at once end it once. Signed in; API keys are refused.
+         * @description Ends the wait with `end_reason` `cancelled_by_person` and clears its note, so nothing starts a turn for it any more. The turn it woke that has not started is cancelled with it; one at work goes on to its end, and `turn_goes_on` is then true. Turns people asked for, or another wait woke, are not touched. Those with `routine.pause` on the agent may turn off any of its waits, and the person who asked (`asked_by.user_id`) their own. A wait the caller would not see in GET /v1/watches, or none, answers 404. Writes a `cancel_wait` receipt on the agent. A wait that had ended already is returned as it is with `receipt_id` null and nothing written, so two calls at once end it once. Signed in; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -6079,7 +6079,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel an open follow-up
-         * @description Cancels the follow-up: it ends `cancelled` with `end_reason` `cancelled_by_person`, its note cleared, and does not wake. Those with `routine.manage` on the agent may cancel any of its follow-ups, and the person who asked first (`asked_by.user_id`) their own; anyone else who may see the agent gets 403, and whoever may not, or a follow-up of another agent or none, 404. Writes a `cancel_follow_up` receipt on the agent. Two cancels at once end it once: a follow-up that had ended already, however it ended, is returned as it is with `receipt_id` null and nothing written. Signed in; API keys are refused.
+         * @description Cancels the follow-up: it ends `cancelled` with `end_reason` `cancelled_by_person`, its note cleared, and does not wake. Those with `routine.pause` on the agent may cancel any of its follow-ups, and the person who asked first (`asked_by.user_id`) their own; anyone else who may see the agent gets 403, and whoever may not, or a follow-up of another agent or none, 404. Writes a `cancel_follow_up` receipt on the agent. Two cancels at once end it once: a follow-up that had ended already, however it ended, is returned as it is with `receipt_id` null and nothing written. Signed in; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -6467,7 +6467,7 @@ export interface paths {
         put?: never;
         /**
          * Turn an emergency-stopped agent on again
-         * @description Ends the agent's emergency stop: it is `active` again and starts sessions and conversation turns as before. The `reason` is required (empty or blank answers 400). Sessions the stop paused stay paused: each goes on only when a person resumes it, and its cut-off turn only from its [Continue]. What the stop cancelled stays cancelled. An agent no stop holds answers 200 with a null `receipt_id` and nothing written, so a second call changes nothing. Admins and the agent's admins, signed in; API keys are refused. Writes a `reenable_agent` receipt with the reason and the stop it ended.
+         * @description Ends the agent's emergency stop: it is `active` again and starts sessions and conversation turns as before. The `reason` is required (empty or blank answers 400). Sessions the stop paused stay paused: each goes on only when a person resumes it, and its cut-off turn only from its [Continue]. What the stop cancelled stays cancelled. An agent no stop holds answers 200 with a null `receipt_id` and nothing written, so a second call changes nothing. Admins and the agent's admins (`agent.emergency_resume` on the agent), signed in; API keys are refused. Writes a `reenable_agent` receipt with the reason and the stop it ended.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -6659,7 +6659,7 @@ export interface paths {
         put?: never;
         /**
          * Stop a routine
-         * @description Pauses the routine: no run is opened until it is turned on again; a run already open goes on. Whoever may make one in its channel (the workspace's admins, the agent's admins and its managing team's members, by `session.submit` on the agent's live binding there) may stop it, as may those with `routine.manage` on the agent and the person who made the routine, who needs no channel. Writes a `pause_routine` receipt; a routine already paused or ended writes none and `receipt_id` is null. Signed in; API keys are refused.
+         * @description Pauses the routine: no run is opened until it is turned on again; a run already open goes on. Whoever may make one in its channel (the workspace's admins, the agent's admins and its managing team's members, by `session.submit` on the agent's live binding there) may stop it, as may those with `routine.pause` on the agent and the person who made the routine, who needs no channel. Writes a `pause_routine` receipt; a routine already paused or ended writes none and `receipt_id` is null. Signed in; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -6702,7 +6702,7 @@ export interface paths {
         get?: never;
         /**
          * Set the public channels a look-around routine reads
-         * @description Makes `channel_ids` the channels each run of a `look_around` routine reads beside its other places; one left out is dropped. For those with `routine.manage` on the agent; for a routine in a private channel, only one in it now, as `resume` judges it, its 403 `not_channel_member` and `agent_deleted` and its 503 included. Each new channel is judged as Slack has it now: a private one, one another organization shares, or one the agent is turned off in is not taken. The agent joins a new one it is not in, and answers there only when mentioned until an admin sets the channel otherwise; where it could not join, the channel is not taken and no setting for it is left. `refused` names each channel not taken with its `reason` (`private_channel`, `external_shared`, `sharing_unconfirmed`, `channel_off` or `not_in_channel`); the others are saved. A channel the routine reads already is not judged again: a run skips it, and says why, when it may no longer be read. A `task` routine is 400 `sources_not_look_around`. Writes a `set_routine_channels` receipt with the channel ids before and after, and a `set_surface_binding` receipt for each channel joined; the same channels again write none and `receipt_id` is null. Signed in; API keys are refused.
+         * @description Makes `channel_ids` the channels each run of a `look_around` routine reads beside its other places; one left out is dropped. For those with `routine.manage` on the agent, and for its maker while they have `routine.pause` on it and may read the agent; for a routine in a private channel, only one in it now, as `resume` judges it, its 403 `not_channel_member` and `agent_deleted` and its 503 included. Each new channel is judged as Slack has it now: a private one, one another organization shares, or one the agent is turned off in is not taken. The agent joins a new one it is not in, and answers there only when mentioned until an admin sets the channel otherwise; where it could not join, the channel is not taken and no setting for it is left. `refused` names each channel not taken with its `reason` (`private_channel`, `external_shared`, `sharing_unconfirmed`, `channel_off` or `not_in_channel`); the others are saved. A channel the routine reads already is not judged again: a run skips it, and says why, when it may no longer be read. A `task` routine is 400 `sources_not_look_around`. Writes a `set_routine_channels` receipt with the channel ids before and after, and a `set_surface_binding` receipt for each channel joined; the same channels again write none and `receipt_id` is null. Signed in; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.
          */
@@ -7905,7 +7905,7 @@ export interface paths {
         put?: never;
         /**
          * Add a member of the workspace to a team
-         * @description No invite and no acceptance: the person is a member of the team at once. A disabled member is not found. Writes an `add_team_member` receipt naming the person, unless they already were in (`receipt_id` null).
+         * @description Owners and the team's own managers. No invite and no acceptance: the person is in the team at once, as `role` (`member` when left out). In a team nobody active manages, whoever is added becomes its `manager` whatever `role` says. A disabled member is not found. Writes an `add_team_member` receipt naming the person, unless they already were in (`receipt_id` null).
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -7928,7 +7928,7 @@ export interface paths {
         post?: never;
         /**
          * Take a member out of a team
-         * @description What the person held through the team ends from their next request. A disabled member is not changed: 409 MEMBER_DISABLED, nothing written; reactivate them first. Taking out the last active member of a team that manages a live agent answers 409 LAST_AGENT_ADMIN with those agents in `details.agent_ids`, nothing written; add another member first. Writes a `remove_team_member` receipt naming the person, unless they were not in (`receipt_id` null).
+         * @description Owners and the team's own managers. What the person held through the team ends from their next request. A disabled member is not changed: 409 MEMBER_DISABLED, nothing written; reactivate them first. Taking out the last active member of a team that manages a live agent answers 409 LAST_AGENT_ADMIN with those agents in `details.agent_ids`, nothing written; add another member first. Taking out the team's last active manager while other active members stay answers 409 LAST_TEAM_MANAGER, nothing written; make one of them a manager first. Writes a `remove_team_member` receipt naming the person, unless they were not in (`receipt_id` null).
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -7936,8 +7936,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Make a team member a lead or a member
-         * @description Admins. Every member administers the agents whose managing team this is, whatever the role; only in the holding team that took agents which had none does the role decide, where a `lead` administers them and a `member` does not. People join a team as `member`. A person not in the team is 404; a disabled member is 409 MEMBER_DISABLED with nothing written. Writes a `set_team_member_role` receipt naming the person, unless the role is unchanged (`receipt_id` null).
+         * Make someone in a team its manager or a member
+         * @description Owners and the team's own managers. A `manager` of a team manages the agents it is the managing team of or was added to, and who is in the team; a `member` uses those agents, answers what they ask and stops them. Lowering the team's last active manager answers 409 LAST_TEAM_MANAGER, nothing written; make someone else a manager first. A person not in the team is 404; a disabled member is 409 MEMBER_DISABLED with nothing written. Writes a `set_team_member_role` receipt naming the person, unless the role is unchanged (`receipt_id` null).
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -7953,7 +7953,7 @@ export interface paths {
         };
         /**
          * The people and teams who administer an agent
-         * @description Lists the people and the teams named the agent's admins. `managing_team` is the team that manages the agent. Each team has `member_names`: the display names of the active members who administer the agent through it, and nothing else about them. Read by admins, the agent's own admins and the live members of its managing team (`agent.settings_read`); to anyone else the agent does not exist (404).
+         * @description Lists the people and the teams named the agent's admins. `managing_team` is the team that manages the agent. Each team has `member_names`: the display names of its active managers, who manage the agent through it, and nothing else about them. Read by admins, the agent's own admins and the live members of its managing team (`agent.settings_read`); to anyone else the agent does not exist (404).
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -7961,7 +7961,7 @@ export interface paths {
         put?: never;
         /**
          * Name a person or a team an agent's admin
-         * @description Admins and the agent's own admins name a person. A team's members administer the agent while they are in it, so naming a team needs `team.manage` (admins): anyone else gets 403 FORBIDDEN (`details.reason_code` `role`). A role lost during the request is read again when the team is saved: 403 `team_not_allowed` while the caller still administers the agent, `role` once they no longer do. Taking a team off stays with the agent's admins; admin teams added before stay. Writes an `add_agent_admin` receipt unless they already were one (`receipt_id` null).
+         * @description Admins and the agent's own admins name a person. A team's managers manage the agent while they manage the team, so naming a team needs `team.manage` (admins): anyone else gets 403 FORBIDDEN (`details.reason_code` `role`). A role lost during the request is read again when the team is saved: 403 `team_not_allowed` while the caller still administers the agent, `role` once they no longer do. Taking a team off stays with the agent's admins; admin teams added before stay. The team that holds the agents no team was named for is added to none: 403 `team_holding`. Writes an `add_agent_admin` receipt unless they already were one (`receipt_id` null).
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -7984,7 +7984,7 @@ export interface paths {
         post?: never;
         /**
          * Stop a person or a team administering an agent
-         * @description `kind` is `users` or `teams`. Writes a `remove_agent_admin` receipt unless they were not one (`receipt_id` null). The managing team's members administer the agent whatever these rows say, so its last row may go. Only for an agent of the holding team that took agents which had none, removing its only admin, a person or a team, answers 409 LAST_AGENT_ADMIN and changes nothing; add another first. There only the admin rows count, not whether the people in them are still live members.
+         * @description `kind` is `users` or `teams`. Writes a `remove_agent_admin` receipt unless they were not one (`receipt_id` null). The managing team's managers manage the agent whatever these rows say, so its last row may go. Only for an agent of the holding team that took agents which had none, removing its only admin, a person or a team, answers 409 LAST_AGENT_ADMIN and changes nothing; add another first. There only the admin rows count, not whether the people in them are still live members.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -8004,7 +8004,7 @@ export interface paths {
         get?: never;
         /**
          * Set an agent's managing team
-         * @description The managing team's members administer the agent. Admins and the agent's own admins. An admin names any live team; anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A team that is not in the workspace or is deleted is 404 for an admin. `team_id` cannot be null: every agent has a managing team, and this changes which one. A team with no active member answers 409 LAST_AGENT_ADMIN with the agent in `details.agent_ids`, nothing written. The former team's members lose the agent from their next request.
+         * @description The managing team's managers manage the agent. Admins and the agent's own admins. An admin names any live team; anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A team that is not in the workspace or is deleted is 404 for an admin. `team_id` cannot be null: every agent has a managing team, and this changes which one. A team nobody active manages answers 409 LAST_AGENT_ADMIN with `details.reason_code` `team_without_manager` and the agent in `details.agent_ids`, nothing written. The former team's members lose the agent from their next request.
          *
          *     Its settings go over as they are. What is not named in `keep` is cut in the same transaction: the agent's own secrets with their addresses, its own allowed addresses, its own MCP connections, its repositories, the admins named one by one and its API keys, which are revoked. A list left out of `keep`, or `keep` left out, cuts all of its kind, also what was added since the change was previewed; an id that is no longer there is passed over. Its routines are paused (`paused_reason` `managing_team_changed`) and the approvals and questions its sessions wait on and its open requests to allow an address are cancelled, with whoever asked told. What the workspace opens to every agent stays, and running sessions go on without what was cut. A session shared with the team stays with the team that managed the agent when it was shared. Writes a `set_agent_managing_team` receipt that names what was cut, unless the team is unchanged (`receipt_id` null).
          *
@@ -8027,7 +8027,7 @@ export interface paths {
         };
         /**
          * What changing an agent's managing team would do
-         * @description What `PUT /v1/agents/{id}/managing-team` to the team `team_id` would cut, stop and open now, for whoever may make that change; refused as the change is. Writes nothing and holds nothing: what is added after it is read is cut too. `admins` leaves out the new team and its people, who manage the agent through it. A secret is named with its addresses, never its value. A team that manages the agent already is 409 REVISION_CONFLICT.
+         * @description What `PUT /v1/agents/{id}/managing-team` to the team `team_id` would cut, stop and open now, for whoever may make that change; refused as the change is. Writes nothing and holds nothing: what is added after it is read is cut too. `admins` leaves out the new team and its managers, who manage the agent through it. A secret is named with its addresses, never its value. A team that manages the agent already is 409 REVISION_CONFLICT.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -8201,7 +8201,7 @@ export interface paths {
         put?: never;
         /**
          * Name an admin of an agent no one administers
-         * @description Admins (`agent.ownerless.manage`); never an API key. Names a person (`user_id`) or a team (`team_id`) admin of an agent `GET /v1/ownerless-agents` lists. The person must be an enabled member, the team live with at least one enabled member: anything else that would still leave the agent with no live admin is 409 ADMIN_SUBJECT_INACTIVE (`details.reason_code` `user_disabled`, `team_archived` or `team_no_active_member`), and no admin or receipt is written. An id that names no member or team of the workspace is 404. An agent archived through the console or `DELETE /v1/agents/{id}` (which sets `deleted_at`) is 404. An agent that someone administers again, or a row whose `status` is `archived` with no `deleted_at`, is 409 AGENT_NOT_OWNERLESS: read the list again. A team whose members kept changing while it was named (three times over, the naming read 20 of its members and, once it had locked them, none was still an active member of the team) is 409 REVISION_CONFLICT: ask again. Writes an `assign_ownerless_agent_admin` receipt.
+         * @description Admins (`agent.ownerless.manage`); never an API key. Names a person (`user_id`) or a team (`team_id`) admin of an agent `GET /v1/ownerless-agents` lists. The person must be an enabled member, the team live with at least one enabled manager: anything else that would still leave the agent with no live admin is 409 ADMIN_SUBJECT_INACTIVE (`details.reason_code` `user_disabled`, `team_archived` or `team_without_manager`), and no admin or receipt is written. An id that names no member or team of the workspace is 404. An agent archived through the console or `DELETE /v1/agents/{id}` (which sets `deleted_at`) is 404. An agent that someone administers again, or a row whose `status` is `archived` with no `deleted_at`, is 409 AGENT_NOT_OWNERLESS: read the list again. A team whose members kept changing while it was named (three times over, the naming read 20 of its managers and, once it had locked them, none was still an active one) is 409 REVISION_CONFLICT: ask again. Writes an `assign_ownerless_agent_admin` receipt.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -9464,7 +9464,7 @@ export interface components {
                     name: string;
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -9475,7 +9475,7 @@ export interface components {
                     name: string;
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -9497,7 +9497,7 @@ export interface components {
                     groups: string[];
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -9517,7 +9517,7 @@ export interface components {
                     name: string;
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -9528,7 +9528,7 @@ export interface components {
                     name: string;
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -9550,7 +9550,7 @@ export interface components {
                     groups: string[];
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -10585,7 +10585,7 @@ export interface components {
             /** Format: email */
             email: string;
             /** @enum {string} */
-            role: "admin" | "member";
+            role: "owner" | "member";
         };
         AcceptInviteRequest: {
             token: string;
@@ -10597,7 +10597,7 @@ export interface components {
         };
         UpdateMemberRequest: {
             /** @enum {string} */
-            role: "admin" | "member";
+            role: "owner" | "member";
         };
         UpdateSessionRequest: {
             /** @description Stored with runs of whitespace and line breaks collapsed to one space and the ends trimmed; at most 80 characters (grapheme clusters) after that. */
@@ -11294,10 +11294,12 @@ export interface components {
         AddTeamMemberRequest: {
             /** Format: uuid */
             user_id: string;
+            /** @enum {string} */
+            role?: "manager" | "member";
         };
         SetTeamMemberRoleRequest: {
             /** @enum {string} */
-            role: "lead" | "member";
+            role: "manager" | "member";
         };
         AddAgentAdminRequest: {
             /** Format: uuid */
@@ -11432,7 +11434,7 @@ export interface components {
                     name: string;
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -11443,7 +11445,7 @@ export interface components {
                     name: string;
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -11465,7 +11467,7 @@ export interface components {
                     groups: string[];
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -11473,12 +11475,13 @@ export interface components {
             };
             matrix: {
                 /** @enum {string} */
-                action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
-                roles: ("admin" | "member")[];
+                action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                roles: ("owner" | "member")[];
                 scope: ("sessions:read" | "sessions:write" | "sessions:approve" | "sessions:control" | "sessions:recover") | null;
-                agent_admin: boolean;
-                /** @description Whether everyone inside an agent, its admins and its managing team's members, may do it on that agent whatever their role. Absent from a server older than the field. */
-                agent_inside?: boolean;
+                /** @description Whether an agent's managers, or a team's own managers, may do it on that agent or team whatever their role. */
+                agent_manager: boolean;
+                /** @description Whether the members of the team may do it too. Never true where `agent_manager` is false. */
+                team_member: boolean;
                 primary_owner: boolean;
                 outside_share: boolean;
                 assignable: boolean;
@@ -11491,7 +11494,7 @@ export interface components {
                 name: string;
                 email?: string;
                 /** @enum {string} */
-                role: "admin" | "member";
+                role: "owner" | "member";
                 /** @constant */
                 primary_owner?: true;
             }[];
@@ -11532,7 +11535,7 @@ export interface components {
                     name: string;
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -11543,7 +11546,7 @@ export interface components {
                     name: string;
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -11565,7 +11568,7 @@ export interface components {
                     groups: string[];
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -11585,7 +11588,7 @@ export interface components {
                     name: string;
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -11596,7 +11599,7 @@ export interface components {
                     name: string;
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -11618,7 +11621,7 @@ export interface components {
                     groups: string[];
                     permissions: {
                         /** @enum {string} */
-                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                         /** @enum {string} */
                         effect: "allow" | "deny";
                     }[];
@@ -11636,16 +11639,16 @@ export interface components {
             /** Format: uuid */
             user_id: string;
             /** @enum {string} */
-            role: "admin" | "member";
+            role: "owner" | "member";
             revision: number;
             permissions: {
                 /** @enum {string} */
-                action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                 /** @enum {string} */
                 result: "allow" | "deny" | "unset" | "conditional" | "unavailable";
                 sources: {
                     /** @enum {string} */
-                    action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                    action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                     /** @enum {string} */
                     effect: "allow" | "deny";
                     target: {
@@ -11664,7 +11667,7 @@ export interface components {
                 }[];
                 not_applied?: {
                     /** @enum {string} */
-                    action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                    action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
                     /** @enum {string} */
                     effect: "allow" | "deny";
                     target: {
@@ -11686,7 +11689,7 @@ export interface components {
         ApiErrorResponse: {
             error: {
                 /** @enum {string} */
-                code: "BAD_REQUEST" | "UNAUTHORIZED" | "FORBIDDEN" | "BOOTSTRAP_DONE" | "NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "REQUEST_TIMEOUT" | "UNSUPPORTED_CAPABILITY" | "RATE_LIMITED" | "STORAGE_LIMIT_EXCEEDED" | "BUDGET_EXCEEDED" | "WORKSPACE_QUOTA_EXCEEDED" | "INTERNAL_ERROR" | "REVISION_CONFLICT" | "IDEMPOTENCY_CONFLICT" | "MEMORY_REVISION_CURRENT" | "REQUEST_EXPIRED" | "REQUEST_STALE" | "NO_APPROVER" | "SESSION_PAUSED" | "SESSION_RESUMING" | "SESSION_CLOSED" | "SESSION_CLOSING" | "SESSION_STOPPED" | "RECOVERY_REQUIRED" | "CHECKPOINT_UNAVAILABLE" | "PAUSE_COMMITTING" | "PAUSE_CANCELLED" | "CONTROL_SUPERSEDED" | "TURN_NOT_STARTED" | "BACKEND_UNAVAILABLE" | "LAUNCH_FAILED" | "NO_CAPACITY" | "WORKER_OWNERSHIP_LOST" | "CATALOG_MISMATCH" | "SOURCE_DELETED" | "SLACK_NOT_INSTALLED" | "LINK_TEAM_MISMATCH" | "LINK_TAKEN" | "LINK_EXISTS" | "AGENT_IDENTITY_TAKEN" | "CONFIG_TOKEN_INVALID" | "SLACK_APP_CREATING" | "SLACK_APP_GONE" | "AGENT_NOT_ACTIVE" | "SLACK_INSTALL_STATE_INVALID" | "SLACK_INSTALL_DENIED" | "SLACK_INSTALL_REJECTED" | "SLACK_INSTALL_CONFLICT" | "SLACK_LINK_NOT_CONFIGURED" | "GITHUB_LINK_NOT_CONFIGURED" | "INVITE_EXPIRED" | "INVITE_USED" | "LAST_ADMIN" | "LAST_AGENT_ADMIN" | "ADMIN_SUBJECT_INACTIVE" | "AGENT_NOT_OWNERLESS" | "SELF_PROTECTED" | "MEMBER_DISABLED" | "ACCOUNT_DISABLED" | "SCOPE_NOT_GRANTABLE" | "CREDENTIAL_UNBOUND" | "AGENT_NOT_RUNNABLE" | "CREDENTIAL_REF_IN_USE" | "LOGIN_LINK_REQUIRED" | "RELEASE_SPEC_UNAVAILABLE" | "ALREADY_EXISTS" | "NOT_READY" | "CURSOR_EXPIRED" | "LEASE_EXPIRED" | "STALE_EPOCH" | "PUSH_SOURCE_MISSING" | "PUSH_REQUEST_OPEN" | "PUSH_REQUEST_RESOLVED" | "PUSH_REQUEST_DECIDED" | "CHECKPOINT_MOVED" | "PUSH_NOT_PUSHED" | "PULL_REQUEST_MISSING" | "PULL_REQUEST_MERGED" | "PULL_REQUEST_MERGE_BLOCKED" | "PULL_REQUEST_CLOSED" | "GITHUB_REFUSED" | "GITHUB_APP_CONFLICT" | "GITHUB_UNAVAILABLE" | "INSTALLATION_SUSPENDED" | "PENDING_REQUESTS_OPEN" | "MEMORY_ACCESS_ABOVE_CEILING" | "TEAM_MANAGES_AGENTS" | "MCP_SERVER_QUOTA_EXCEEDED" | "VARIABLE_UNRESOLVED" | "VERSION_MISMATCH" | "PRECONDITION_REQUIRED" | "DECISION_MODEL_REQUIRED" | "ENDPOINT_RETIRED";
+                code: "BAD_REQUEST" | "UNAUTHORIZED" | "FORBIDDEN" | "BOOTSTRAP_DONE" | "NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "REQUEST_TIMEOUT" | "UNSUPPORTED_CAPABILITY" | "RATE_LIMITED" | "STORAGE_LIMIT_EXCEEDED" | "BUDGET_EXCEEDED" | "WORKSPACE_QUOTA_EXCEEDED" | "INTERNAL_ERROR" | "REVISION_CONFLICT" | "IDEMPOTENCY_CONFLICT" | "MEMORY_REVISION_CURRENT" | "REQUEST_EXPIRED" | "REQUEST_STALE" | "NO_APPROVER" | "SESSION_PAUSED" | "SESSION_RESUMING" | "SESSION_CLOSED" | "SESSION_CLOSING" | "SESSION_STOPPED" | "RECOVERY_REQUIRED" | "CHECKPOINT_UNAVAILABLE" | "PAUSE_COMMITTING" | "PAUSE_CANCELLED" | "CONTROL_SUPERSEDED" | "TURN_NOT_STARTED" | "BACKEND_UNAVAILABLE" | "LAUNCH_FAILED" | "NO_CAPACITY" | "WORKER_OWNERSHIP_LOST" | "CATALOG_MISMATCH" | "SOURCE_DELETED" | "SLACK_NOT_INSTALLED" | "LINK_TEAM_MISMATCH" | "LINK_TAKEN" | "LINK_EXISTS" | "AGENT_IDENTITY_TAKEN" | "CONFIG_TOKEN_INVALID" | "SLACK_APP_CREATING" | "SLACK_APP_GONE" | "AGENT_NOT_ACTIVE" | "SLACK_INSTALL_STATE_INVALID" | "SLACK_INSTALL_DENIED" | "SLACK_INSTALL_REJECTED" | "SLACK_INSTALL_CONFLICT" | "SLACK_LINK_NOT_CONFIGURED" | "GITHUB_LINK_NOT_CONFIGURED" | "INVITE_EXPIRED" | "INVITE_USED" | "LAST_ADMIN" | "LAST_AGENT_ADMIN" | "LAST_TEAM_MANAGER" | "ADMIN_SUBJECT_INACTIVE" | "AGENT_NOT_OWNERLESS" | "SELF_PROTECTED" | "MEMBER_DISABLED" | "ACCOUNT_DISABLED" | "SCOPE_NOT_GRANTABLE" | "CREDENTIAL_UNBOUND" | "AGENT_NOT_RUNNABLE" | "CREDENTIAL_REF_IN_USE" | "LOGIN_LINK_REQUIRED" | "RELEASE_SPEC_UNAVAILABLE" | "ALREADY_EXISTS" | "NOT_READY" | "CURSOR_EXPIRED" | "LEASE_EXPIRED" | "STALE_EPOCH" | "PUSH_SOURCE_MISSING" | "PUSH_REQUEST_OPEN" | "PUSH_REQUEST_RESOLVED" | "PUSH_REQUEST_DECIDED" | "CHECKPOINT_MOVED" | "PUSH_NOT_PUSHED" | "PULL_REQUEST_MISSING" | "PULL_REQUEST_MERGED" | "PULL_REQUEST_MERGE_BLOCKED" | "PULL_REQUEST_CLOSED" | "GITHUB_REFUSED" | "GITHUB_APP_CONFLICT" | "GITHUB_UNAVAILABLE" | "INSTALLATION_SUSPENDED" | "PENDING_REQUESTS_OPEN" | "MEMORY_ACCESS_ABOVE_CEILING" | "TEAM_MANAGES_AGENTS" | "MCP_SERVER_QUOTA_EXCEEDED" | "VARIABLE_UNRESOLVED" | "VERSION_MISMATCH" | "PRECONDITION_REQUIRED" | "DECISION_MODEL_REQUIRED" | "ENDPOINT_RETIRED";
                 message: string;
                 retryable: boolean;
                 request_id: string;
@@ -14303,7 +14306,7 @@ export interface components {
                 /** Format: email */
                 email: string;
                 /** @enum {string} */
-                role: "admin" | "member";
+                role: "owner" | "member";
                 /** Format: uuid */
                 invited_by: string;
                 /** @enum {string} */
@@ -14387,7 +14390,7 @@ export interface components {
                 created_at: string;
             };
             /** @enum {string} */
-            role: "admin" | "member";
+            role: "owner" | "member";
         };
         ListMembersResponse: {
             items: {
@@ -14397,7 +14400,7 @@ export interface components {
                 email: string;
                 display_name: string;
                 /** @enum {string} */
-                role: "admin" | "member";
+                role: "owner" | "member";
                 disabled_at: string | null;
                 /** Format: date-time */
                 created_at: string;
@@ -14407,7 +14410,7 @@ export interface components {
                 photo_url?: string;
                 actions: {
                     change_role: {
-                        admin: {
+                        owner: {
                             /** @constant */
                             allowed: true;
                         } | {
@@ -14466,7 +14469,7 @@ export interface components {
             }[];
             next_cursor: string | null;
             /** @description The roles the caller may invite someone as now. The same on every page and search. */
-            assignable_roles: ("admin" | "member")[];
+            assignable_roles: ("owner" | "member")[];
         };
         MemberView: {
             /** Format: uuid */
@@ -14475,7 +14478,7 @@ export interface components {
             email: string;
             display_name: string;
             /** @enum {string} */
-            role: "admin" | "member";
+            role: "owner" | "member";
             disabled_at: string | null;
             /** Format: date-time */
             created_at: string;
@@ -15394,7 +15397,7 @@ export interface components {
             result: unknown | null;
             error: {
                 /** @enum {string} */
-                code: "BAD_REQUEST" | "UNAUTHORIZED" | "FORBIDDEN" | "BOOTSTRAP_DONE" | "NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "REQUEST_TIMEOUT" | "UNSUPPORTED_CAPABILITY" | "RATE_LIMITED" | "STORAGE_LIMIT_EXCEEDED" | "BUDGET_EXCEEDED" | "WORKSPACE_QUOTA_EXCEEDED" | "INTERNAL_ERROR" | "REVISION_CONFLICT" | "IDEMPOTENCY_CONFLICT" | "MEMORY_REVISION_CURRENT" | "REQUEST_EXPIRED" | "REQUEST_STALE" | "NO_APPROVER" | "SESSION_PAUSED" | "SESSION_RESUMING" | "SESSION_CLOSED" | "SESSION_CLOSING" | "SESSION_STOPPED" | "RECOVERY_REQUIRED" | "CHECKPOINT_UNAVAILABLE" | "PAUSE_COMMITTING" | "PAUSE_CANCELLED" | "CONTROL_SUPERSEDED" | "TURN_NOT_STARTED" | "BACKEND_UNAVAILABLE" | "LAUNCH_FAILED" | "NO_CAPACITY" | "WORKER_OWNERSHIP_LOST" | "CATALOG_MISMATCH" | "SOURCE_DELETED" | "SLACK_NOT_INSTALLED" | "LINK_TEAM_MISMATCH" | "LINK_TAKEN" | "LINK_EXISTS" | "AGENT_IDENTITY_TAKEN" | "CONFIG_TOKEN_INVALID" | "SLACK_APP_CREATING" | "SLACK_APP_GONE" | "AGENT_NOT_ACTIVE" | "SLACK_INSTALL_STATE_INVALID" | "SLACK_INSTALL_DENIED" | "SLACK_INSTALL_REJECTED" | "SLACK_INSTALL_CONFLICT" | "SLACK_LINK_NOT_CONFIGURED" | "GITHUB_LINK_NOT_CONFIGURED" | "INVITE_EXPIRED" | "INVITE_USED" | "LAST_ADMIN" | "LAST_AGENT_ADMIN" | "ADMIN_SUBJECT_INACTIVE" | "AGENT_NOT_OWNERLESS" | "SELF_PROTECTED" | "MEMBER_DISABLED" | "ACCOUNT_DISABLED" | "SCOPE_NOT_GRANTABLE" | "CREDENTIAL_UNBOUND" | "AGENT_NOT_RUNNABLE" | "CREDENTIAL_REF_IN_USE" | "LOGIN_LINK_REQUIRED" | "RELEASE_SPEC_UNAVAILABLE" | "ALREADY_EXISTS" | "NOT_READY" | "CURSOR_EXPIRED" | "LEASE_EXPIRED" | "STALE_EPOCH" | "PUSH_SOURCE_MISSING" | "PUSH_REQUEST_OPEN" | "PUSH_REQUEST_RESOLVED" | "PUSH_REQUEST_DECIDED" | "CHECKPOINT_MOVED" | "PUSH_NOT_PUSHED" | "PULL_REQUEST_MISSING" | "PULL_REQUEST_MERGED" | "PULL_REQUEST_MERGE_BLOCKED" | "PULL_REQUEST_CLOSED" | "GITHUB_REFUSED" | "GITHUB_APP_CONFLICT" | "GITHUB_UNAVAILABLE" | "INSTALLATION_SUSPENDED" | "PENDING_REQUESTS_OPEN" | "MEMORY_ACCESS_ABOVE_CEILING" | "TEAM_MANAGES_AGENTS" | "MCP_SERVER_QUOTA_EXCEEDED" | "VARIABLE_UNRESOLVED" | "VERSION_MISMATCH" | "PRECONDITION_REQUIRED" | "DECISION_MODEL_REQUIRED" | "ENDPOINT_RETIRED";
+                code: "BAD_REQUEST" | "UNAUTHORIZED" | "FORBIDDEN" | "BOOTSTRAP_DONE" | "NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "REQUEST_TIMEOUT" | "UNSUPPORTED_CAPABILITY" | "RATE_LIMITED" | "STORAGE_LIMIT_EXCEEDED" | "BUDGET_EXCEEDED" | "WORKSPACE_QUOTA_EXCEEDED" | "INTERNAL_ERROR" | "REVISION_CONFLICT" | "IDEMPOTENCY_CONFLICT" | "MEMORY_REVISION_CURRENT" | "REQUEST_EXPIRED" | "REQUEST_STALE" | "NO_APPROVER" | "SESSION_PAUSED" | "SESSION_RESUMING" | "SESSION_CLOSED" | "SESSION_CLOSING" | "SESSION_STOPPED" | "RECOVERY_REQUIRED" | "CHECKPOINT_UNAVAILABLE" | "PAUSE_COMMITTING" | "PAUSE_CANCELLED" | "CONTROL_SUPERSEDED" | "TURN_NOT_STARTED" | "BACKEND_UNAVAILABLE" | "LAUNCH_FAILED" | "NO_CAPACITY" | "WORKER_OWNERSHIP_LOST" | "CATALOG_MISMATCH" | "SOURCE_DELETED" | "SLACK_NOT_INSTALLED" | "LINK_TEAM_MISMATCH" | "LINK_TAKEN" | "LINK_EXISTS" | "AGENT_IDENTITY_TAKEN" | "CONFIG_TOKEN_INVALID" | "SLACK_APP_CREATING" | "SLACK_APP_GONE" | "AGENT_NOT_ACTIVE" | "SLACK_INSTALL_STATE_INVALID" | "SLACK_INSTALL_DENIED" | "SLACK_INSTALL_REJECTED" | "SLACK_INSTALL_CONFLICT" | "SLACK_LINK_NOT_CONFIGURED" | "GITHUB_LINK_NOT_CONFIGURED" | "INVITE_EXPIRED" | "INVITE_USED" | "LAST_ADMIN" | "LAST_AGENT_ADMIN" | "LAST_TEAM_MANAGER" | "ADMIN_SUBJECT_INACTIVE" | "AGENT_NOT_OWNERLESS" | "SELF_PROTECTED" | "MEMBER_DISABLED" | "ACCOUNT_DISABLED" | "SCOPE_NOT_GRANTABLE" | "CREDENTIAL_UNBOUND" | "AGENT_NOT_RUNNABLE" | "CREDENTIAL_REF_IN_USE" | "LOGIN_LINK_REQUIRED" | "RELEASE_SPEC_UNAVAILABLE" | "ALREADY_EXISTS" | "NOT_READY" | "CURSOR_EXPIRED" | "LEASE_EXPIRED" | "STALE_EPOCH" | "PUSH_SOURCE_MISSING" | "PUSH_REQUEST_OPEN" | "PUSH_REQUEST_RESOLVED" | "PUSH_REQUEST_DECIDED" | "CHECKPOINT_MOVED" | "PUSH_NOT_PUSHED" | "PULL_REQUEST_MISSING" | "PULL_REQUEST_MERGED" | "PULL_REQUEST_MERGE_BLOCKED" | "PULL_REQUEST_CLOSED" | "GITHUB_REFUSED" | "GITHUB_APP_CONFLICT" | "GITHUB_UNAVAILABLE" | "INSTALLATION_SUSPENDED" | "PENDING_REQUESTS_OPEN" | "MEMORY_ACCESS_ABOVE_CEILING" | "TEAM_MANAGES_AGENTS" | "MCP_SERVER_QUOTA_EXCEEDED" | "VARIABLE_UNRESOLVED" | "VERSION_MISMATCH" | "PRECONDITION_REQUIRED" | "DECISION_MODEL_REQUIRED" | "ENDPOINT_RETIRED";
                 message: string;
             } | null;
             /** Format: date-time */
@@ -15519,7 +15522,7 @@ export interface components {
                 created_at: string;
             };
             /** @constant */
-            role: "admin";
+            role: "owner";
         };
         LoginResponse: {
             /** Format: uuid */
@@ -15527,7 +15530,7 @@ export interface components {
             /** Format: uuid */
             workspace_id: string;
             /** @enum {string} */
-            role: "admin" | "member";
+            role: "owner" | "member";
             scopes: ("sessions:read" | "sessions:write" | "sessions:approve" | "sessions:control" | "sessions:recover")[];
             /** Format: date-time */
             expires_at: string;
@@ -15553,7 +15556,7 @@ export interface components {
             /** Format: uuid */
             workspace_id: string;
             /** @enum {string} */
-            role: "admin" | "member";
+            role: "owner" | "member";
             scopes: ("sessions:read" | "sessions:write" | "sessions:approve" | "sessions:control" | "sessions:recover")[];
             /** Format: date-time */
             expires_at: string;
@@ -18230,7 +18233,7 @@ export interface components {
                 /** Format: uuid */
                 workspace_id: string;
                 /** @enum {string} */
-                role: "admin" | "member";
+                role: "owner" | "member";
                 scopes: ("sessions:read" | "sessions:write" | "sessions:approve" | "sessions:control" | "sessions:recover")[];
             } | {
                 /** @constant */
@@ -18372,8 +18375,8 @@ export interface components {
                 display_name: string;
             } | null;
             scopes: ("sessions:read" | "sessions:write" | "sessions:approve" | "sessions:control" | "sessions:recover")[];
-            permissions: ("workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use")[];
-            restricted?: ("workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use")[];
+            permissions: ("workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use")[];
+            restricted?: ("workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use")[];
             session_defaults?: {
                 /** @enum {string} */
                 share_scope: "private" | "workspace";
@@ -21499,7 +21502,7 @@ export interface components {
                 /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none, and from an API older than this field. */
                 photo_url?: string;
                 /** @enum {string} */
-                role: "lead" | "member";
+                role: "manager" | "member";
                 added_by: string | null;
                 /** Format: date-time */
                 added_at: string;
@@ -21526,7 +21529,7 @@ export interface components {
                 /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none, and from an API older than this field. */
                 photo_url?: string;
                 /** @enum {string} */
-                role: "lead" | "member";
+                role: "manager" | "member";
             }[];
         };
         GetTeamResponse: components["schemas"]["TeamDetail"] | components["schemas"]["TeamPublicDetail"];
@@ -22070,7 +22073,7 @@ export interface components {
                 id: string;
                 name: string;
                 /** @enum {string} */
-                role: "lead" | "member";
+                role: "manager" | "member";
             }[];
             next_cursor: string | null;
             workspace_admins?: {
@@ -27905,7 +27908,7 @@ export interface operations {
                      *         },
                      *         "created_at": "2026-10-01T09:00:00Z"
                      *       },
-                     *       "role": "admin"
+                     *       "role": "owner"
                      *     }
                      */
                     "application/json": components["schemas"]["BootstrapResponse"];
@@ -28107,7 +28110,7 @@ export interface operations {
                      * @example {
                      *       "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *       "workspace_id": "9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98",
-                     *       "role": "admin",
+                     *       "role": "owner",
                      *       "scopes": [
                      *         "sessions:read",
                      *         "sessions:write",
@@ -28538,7 +28541,7 @@ export interface operations {
                      *       "outcome": "signed_in",
                      *       "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *       "workspace_id": "9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98",
-                     *       "role": "admin",
+                     *       "role": "owner",
                      *       "scopes": [
                      *         "sessions:read",
                      *         "sessions:write",
@@ -41717,7 +41720,7 @@ export interface operations {
                      *         "kind": "user",
                      *         "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "workspace_id": "9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98",
-                     *         "role": "admin",
+                     *         "role": "owner",
                      *         "scopes": [
                      *           "sessions:read",
                      *           "sessions:write",
@@ -56140,7 +56143,7 @@ export interface operations {
             };
             /**
              * @description - `ALREADY_EXISTS`: A resource with the same identity already exists; the operation names which field must be unique.
-             *     - `LAST_AGENT_ADMIN`: The change would leave an agent with no admin: its managing team with no active member, or, for an agent of the holding team, no admin person or team. `details.agent_ids`, when present, names the agents. Add a member or another admin first.
+             *     - `LAST_AGENT_ADMIN`: The change would leave an agent with no admin: a managing team that nobody active is in or manages, or, for an agent of the holding team, no admin person or team. `details.agent_ids`, when present, names the agents. Add a member or another admin first.
              */
             409: {
                 headers: {
@@ -82219,7 +82222,7 @@ export interface operations {
                      *         {
                      *           "action": "agent.create",
                      *           "roles": [
-                     *             "admin",
+                     *             "owner",
                      *             "member"
                      *           ],
                      *           "agent_admin": false,
@@ -83164,7 +83167,7 @@ export interface operations {
                      *         {
                      *           "id": "019a0000-0000-7000-8000-00000000b0a1",
                      *           "name": "research admins",
-                     *           "role": "lead"
+                     *           "role": "manager"
                      *         }
                      *       ],
                      *       "next_cursor": null
@@ -83271,7 +83274,7 @@ export interface operations {
                      *           "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *           "email": "ada@example.com",
                      *           "display_name": "Ada Owner",
-                     *           "role": "lead",
+                     *           "role": "manager",
                      *           "added_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *           "added_at": "2026-10-23T09:00:00Z",
                      *           "disabled_at": null
@@ -84214,7 +84217,8 @@ export interface operations {
             };
             /**
              * @description - `MEMBER_DISABLED`: The membership is disabled. Enable it before changing the role.
-             *     - `LAST_AGENT_ADMIN`: The change would leave an agent with no admin: its managing team with no active member, or, for an agent of the holding team, no admin person or team. `details.agent_ids`, when present, names the agents. Add a member or another admin first.
+             *     - `LAST_AGENT_ADMIN`: The change would leave an agent with no admin: a managing team that nobody active is in or manages, or, for an agent of the holding team, no admin person or team. `details.agent_ids`, when present, names the agents. Add a member or another admin first.
+             *     - `LAST_TEAM_MANAGER`: The change would leave people in the team and nobody active who manages it. Make another of its members a manager first.
              */
             409: {
                 headers: {
@@ -84225,7 +84229,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"] & {
                         error?: {
                             /** @enum {string} */
-                            code?: "MEMBER_DISABLED" | "LAST_AGENT_ADMIN";
+                            code?: "MEMBER_DISABLED" | "LAST_AGENT_ADMIN" | "LAST_TEAM_MANAGER";
                         };
                     };
                 };
@@ -84268,7 +84272,7 @@ export interface operations {
             content: {
                 /**
                  * @example {
-                 *       "role": "lead"
+                 *       "role": "manager"
                  *     }
                  */
                 "application/json": components["schemas"]["SetTeamMemberRoleRequest"];
@@ -84375,7 +84379,10 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `MEMBER_DISABLED`: The membership is disabled. Enable it before changing the role. */
+            /**
+             * @description - `MEMBER_DISABLED`: The membership is disabled. Enable it before changing the role.
+             *     - `LAST_TEAM_MANAGER`: The change would leave people in the team and nobody active who manages it. Make another of its members a manager first.
+             */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -84385,7 +84392,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"] & {
                         error?: {
                             /** @enum {string} */
-                            code?: "MEMBER_DISABLED";
+                            code?: "MEMBER_DISABLED" | "LAST_TEAM_MANAGER";
                         };
                     };
                 };
@@ -84833,7 +84840,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `LAST_AGENT_ADMIN`: The change would leave an agent with no admin: its managing team with no active member, or, for an agent of the holding team, no admin person or team. `details.agent_ids`, when present, names the agents. Add a member or another admin first. */
+            /** @description - `LAST_AGENT_ADMIN`: The change would leave an agent with no admin: a managing team that nobody active is in or manages, or, for an agent of the holding team, no admin person or team. `details.agent_ids`, when present, names the agents. Add a member or another admin first. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -85009,7 +85016,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `LAST_AGENT_ADMIN`: The change would leave an agent with no admin: its managing team with no active member, or, for an agent of the holding team, no admin person or team. `details.agent_ids`, when present, names the agents. Add a member or another admin first. */
+            /** @description - `LAST_AGENT_ADMIN`: The change would leave an agent with no admin: a managing team that nobody active is in or manages, or, for an agent of the holding team, no admin person or team. `details.agent_ids`, when present, names the agents. Add a member or another admin first. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -85207,7 +85214,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `LAST_AGENT_ADMIN`: The change would leave an agent with no admin: its managing team with no active member, or, for an agent of the holding team, no admin person or team. `details.agent_ids`, when present, names the agents. Add a member or another admin first.
+             * @description - `LAST_AGENT_ADMIN`: The change would leave an agent with no admin: a managing team that nobody active is in or manages, or, for an agent of the holding team, no admin person or team. `details.agent_ids`, when present, names the agents. Add a member or another admin first.
              *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.
              */
             409: {
@@ -86624,7 +86631,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `ADMIN_SUBJECT_INACTIVE`: The person is disabled, the team is deleted, or the naming found no enabled member in the team (a member who joins while it is named may be missed: ask again). `details.reason_code` says which.
+             * @description - `ADMIN_SUBJECT_INACTIVE`: The person is disabled, the team is deleted, or the naming found no enabled manager in the team (one named while it is asked may be missed: ask again). `details.reason_code` says which.
              *     - `AGENT_NOT_OWNERLESS`: Someone administers the agent again, or its row is archived without being deleted. Read the list of agents no one administers again.
              *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The session wording above does not apply: this request takes no revision, so do not add `expected_revision`. Three times over, the naming read 20 of the team's members and, once it had locked them, none was still an active member of the team. Send the same request again.
              */

@@ -153,8 +153,8 @@ export const budgetReserveNotice = (
         : "budgetReserve";
 
 const BUDGET_ZERO_NOTICE = {
-  admin: "agentBudgetZeroAdmin",
-  agent_admin: "agentBudgetZeroAgentAdmin",
+  owner: "agentBudgetZeroAdmin",
+  agent_manager: "agentBudgetZeroAgentAdmin",
   member: "agentBudgetZeroMember",
 } as const satisfies Record<BudgetZeroReader["role"], SlackNoticeMessage>;
 
@@ -180,7 +180,7 @@ export function budgetZeroNotice(
   if (reader === null) return { message: "agentUnavailable" };
   const { role, admins, more_admins } = reader;
   const message = BUDGET_ZERO_NOTICE[role];
-  if (role !== "admin") return { message, admins: { admins, more_admins } };
+  if (role !== "owner") return { message, admins: { admins, more_admins } };
   return budgetUrl === undefined
     ? { message }
     : { message, link_url: budgetUrl };

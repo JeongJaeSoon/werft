@@ -44,7 +44,6 @@ import {
   ACTOR_INACTIVE,
   type AuthorizationPolicy,
   type Caller,
-  MANAGING_TEAM_EMPTIED,
   NOT_FOUND,
   OUTRANKED,
   type Principal,
@@ -54,6 +53,7 @@ import {
   TEAM_HOLDING,
   TEAM_NOT_ALLOWED,
   TEAM_NOT_FOUND,
+  TEAM_WITHOUT_MANAGER,
 } from "../access-control/index.ts";
 import {
   connectionModels,
@@ -307,7 +307,7 @@ const REFUSALS = {
   team_not_found: TEAM_NOT_FOUND,
   team_not_allowed: TEAM_NOT_ALLOWED,
   team_holding: TEAM_HOLDING,
-  team_empty: () => MANAGING_TEAM_EMPTIED([]),
+  team_empty: () => TEAM_WITHOUT_MANAGER([]),
 };
 type Refusal = keyof typeof REFUSALS;
 

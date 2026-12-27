@@ -66,10 +66,13 @@ export const permissionMatrixRowSchema = z.strictObject({
   action: authorizationActionSchema,
   roles: z.array(workspaceRoleSchema),
   scope: sessionScopeSchema.nullable(),
-  agent_admin: z.boolean(),
-  agent_inside: z.boolean().optional().meta({
+  agent_manager: z.boolean().meta({
     description:
-      "Whether everyone inside an agent, its admins and its managing team's members, may do it on that agent whatever their role. Absent from a server older than the field.",
+      "Whether an agent's managers, or a team's own managers, may do it on that agent or team whatever their role.",
+  }),
+  team_member: z.boolean().meta({
+    description:
+      "Whether the members of the team may do it too. Never true where `agent_manager` is false.",
   }),
   primary_owner: z.boolean(),
   outside_share: z.boolean(),

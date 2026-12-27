@@ -1,4 +1,4 @@
-import { relationHolds } from "@werft-ai/contracts";
+import { relationHolds, type TeamMemberRole } from "@werft-ai/contracts";
 import type {
   AgentAdminChangeResult,
   AgentAdminStore,
@@ -37,6 +37,7 @@ import {
   agentRelationThrough,
   hasAgentRelation,
   liveMember,
+  type TeamKind,
   withoutManager,
 } from "./relations.ts";
 
@@ -170,30 +171,32 @@ async function listAdmins(
       ),
     )
     .orderBy(asc(users.displayName), asc(users.id));
-  const inTeam = (teamId: string) =>
-    members.filter((member) => member.teamId === teamId);
+  // Of a team, only those it makes managers of the agent.
+  const managersIn = (teamId: string, team: TeamKind) =>
+    members
+      .filter(
+        (member) =>
+          member.teamId === teamId &&
+          relationHolds(
+            "agent",
+            agentRelationThrough(member.role, team, true),
+            "manager",
+          ),
+      )
+      .map((member) => member.name);
   return {
     users: people,
     teams: teams.map((team) => ({
       ...team,
-      memberNames: inTeam(team.teamId).map((member) => member.name),
+      memberNames: managersIn(team.teamId, "staffing"),
     })),
     managingTeam: {
       teamId: managing.teamId,
       name: managing.name,
-      memberNames: inTeam(managing.teamId)
-        .filter((member) =>
-          relationHolds(
-            "agent",
-            agentRelationThrough(
-              member.role,
-              managing.holdsUnassigned ? "holding" : "staffing",
-              true,
-            ),
-            "manager",
-          ),
-        )
-        .map((member) => member.name),
+      memberNames: managersIn(
+        managing.teamId,
+        managing.holdsUnassigned ? "holding" : "staffing",
+      ),
     },
   };
 }
@@ -338,7 +341,7 @@ async function change(
       }
     } else if (add) {
       const [team] = await tx
-        .select({ id: memberTeams.id })
+        .select({ holding: memberTeams.holdsUnassigned })
         .from(memberTeams)
         .where(
           and(
@@ -349,13 +352,15 @@ async function change(
         )
         .for("share");
       if (!team) return { outcome: "subject_not_found" };
-      // An admin team makes all its members admins, so only a team manager
-      // lends one. The role is the one lockPeople holds now, not the one the
+      // An added team makes its managers this agent's, so only who manages
+      // every team lends one. The role is the one lockPeople holds now, not the one the
       // service saw. Rows already there stay.
       const me = people.find((p) => p.userId === actor.userId);
       if (!roleHolds(me?.role, "team.manage")) {
         return { outcome: "team_not_allowed" };
       }
+      // As a managing team, it is nobody's to name (managingTeamAllowed).
+      if (team.holding) return { outcome: "team_holding" };
       const inserted = await tx
         .insert(agentAdminTeams)
         .values({
@@ -410,7 +415,7 @@ async function ownerlessAgent(tx: Database, agentId: string) {
 // Rolls back an admin row that still left no live admin.
 const stillOwnerless = new TxSignal("still_ownerless");
 
-// Every sampled team member went between the unlocked read and the locks:
+// Every sampled team manager went between the unlocked read and the locks:
 // others may be live, and a fresh read may find them.
 const sampleGone = new TxSignal("sample_gone");
 export const SAMPLE_ATTEMPTS = 3;
@@ -418,12 +423,12 @@ export const SAMPLE_ATTEMPTS = 3;
 /**
  * `assignOwnerlessOnce`, again while a full sample of the team went
  * meanwhile; `subject_changing` once the attempts run out. `readMembers` is
- * the unlocked read of the team's live members; tests stand in for it.
+ * the unlocked read of the team's live managers; tests stand in for it.
  */
 export async function assignOwnerless(
   db: Database,
   input: Parameters<AgentAdminStore["assignOwnerless"]>[0],
-  readMembers: typeof liveTeamMemberIds = liveTeamMemberIds,
+  readMembers: typeof liveTeamManagerIds = liveTeamManagerIds,
 ): Promise<AssignOwnerlessResult> {
   for (let attempt = 1; ; attempt++) {
     try {
@@ -448,7 +453,7 @@ export async function assignOwnerless(
 async function assignOwnerlessOnce(
   db: Database,
   input: Parameters<AgentAdminStore["assignOwnerless"]>[0],
-  readMembers: typeof liveTeamMemberIds,
+  readMembers: typeof liveTeamManagerIds,
 ): Promise<AssignOwnerlessResult> {
   const { actor, subject } = input;
   if (!UUID.test(input.agentId)) return { outcome: "not_found" };
@@ -512,7 +517,10 @@ async function assignOwnerlessOnce(
         if (!added) return { outcome: "not_ownerless" };
       } else {
         const [team] = await tx
-          .select({ archivedAt: memberTeams.archivedAt })
+          .select({
+            archivedAt: memberTeams.archivedAt,
+            holding: memberTeams.holdsUnassigned,
+          })
           .from(memberTeams)
           .where(
             and(
@@ -523,6 +531,7 @@ async function assignOwnerlessOnce(
           .for("share");
         if (!team) return { outcome: "subject_not_found" };
         if (team.archivedAt !== null) return inactive("team_archived");
+        if (team.holding) return { outcome: "team_holding" };
         // Live as read under the people locks above; someone added since
         // was not locked and does not count.
         const live = people
@@ -540,6 +549,7 @@ async function assignOwnerlessOnce(
                   and(
                     eq(memberTeamMembers.teamId, subjectId),
                     inArray(memberTeamMembers.userId, live),
+                    managesTeam,
                     isNull(memberTeamMembers.removedAt),
                   ),
                 )
@@ -547,7 +557,7 @@ async function assignOwnerlessOnce(
                 .for("share");
         if (!someone) {
           if (members.length === TEAM_MEMBERS_LOCKED) throw sampleGone.abort();
-          return inactive("team_no_active_member");
+          return inactive("team_without_manager");
         }
         const [added] = await tx
           .insert(agentAdminTeams)
@@ -582,20 +592,25 @@ async function assignOwnerlessOnce(
   } catch (error) {
     if (stillOwnerless.caught(error)) {
       return inactive(
-        subject.kind === "user" ? "user_disabled" : "team_no_active_member",
+        subject.kind === "user" ? "user_disabled" : "team_without_manager",
       );
     }
     throw error;
   }
 }
 
-// One live member is enough to name a team; a few more keep a suspension of
+// One live manager is enough to name a team; a few more keep a suspension of
 // one of them from refusing the naming, and the cap keeps a large team from
 // locking every member (or passing a bind parameter per member).
 export const TEAM_MEMBERS_LOCKED = 20;
 
-/** Some of the team's live members, unlocked: who the naming locks first. */
-async function liveTeamMemberIds(
+const managesTeam = eq(
+  memberTeamMembers.role,
+  "manager" satisfies TeamMemberRole,
+);
+
+/** Some of the team's live managers, unlocked: who the naming locks first. */
+async function liveTeamManagerIds(
   tx: Database,
   workspaceId: string,
   teamId: string,
@@ -625,6 +640,7 @@ async function liveTeamMemberIds(
     .where(
       and(
         eq(memberTeamMembers.teamId, teamId),
+        managesTeam,
         isNull(memberTeamMembers.removedAt),
       ),
     )

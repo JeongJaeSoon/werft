@@ -29,6 +29,15 @@ export interface AgentAuthority {
     userId: string,
   ): Promise<RelationTo<"agent"> | null>;
   /**
+   * The relation a live member of the workspace has to one of its live teams;
+   * null for none. Without it nobody is anyone to a team.
+   */
+  relationToTeam?(
+    workspaceId: string,
+    teamId: string,
+    userId: string,
+  ): Promise<RelationTo<"team"> | null>;
+  /**
    * The agent a release was made for; null for none. Without it a start on
    * a binding or a link that names a release is refused.
    */

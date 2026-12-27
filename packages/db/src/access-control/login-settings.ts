@@ -428,7 +428,7 @@ export function createPostgresLoginSettingsStore(
         .where(
           and(
             eq(memberships.workspaceId, workspaceId),
-            eq(memberships.role, "admin"),
+            eq(memberships.role, "owner"),
             isNull(memberships.disabledAt),
             isNull(users.disabledAt),
             isNotNull(users.passwordHash),

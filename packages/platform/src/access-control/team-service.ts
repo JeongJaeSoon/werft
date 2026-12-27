@@ -1,4 +1,5 @@
 import type {
+  AddTeamMemberRequest,
   CreateTeamRequest,
   DeleteTeamResponse,
   GetTeamResponse,
@@ -11,6 +12,7 @@ import type {
   TeamChangeResponse,
   TeamDetail as TeamDetailView,
   TeamListItem as TeamListItemView,
+  TeamMemberRole,
   TeamPublicDetail,
   TeamView,
   UpdateTeamRequest,
@@ -26,15 +28,16 @@ import type {
 } from "./ports/team-store.ts";
 import { requirePermitted, wouldAllow } from "./require-permitted.ts";
 import {
+  LAST_TEAM_MANAGER,
   MANAGING_TEAM_EMPTIED,
   NOT_FOUND,
   SessionServiceError,
 } from "./service-errors.ts";
 
 // Teams. Reading which teams there are and who is in them asks
-// `workspace.read`; every other route asks the policy for `team.manage` on the
-// workspace (admin), and the store re-reads that role under a share lock in
-// the transaction that writes.
+// `workspace.read`; making and deleting one asks the policy for `team.manage`
+// on the workspace, and a change of one for its own action on that team. The
+// store judges the same again under its locks, in the transaction that writes.
 
 type AgentIds = { agentIds: readonly string[] };
 
@@ -46,7 +49,7 @@ const REFUSALS = {
   actor_inactive: () =>
     new SessionServiceError(
       "FORBIDDEN",
-      "The caller no longer holds team.manage",
+      "The caller may no longer change this team",
       undefined,
       { reason_code: "role" },
     ),
@@ -60,6 +63,7 @@ const REFUSALS = {
       "MEMBER_DISABLED",
       "The member is disabled; reactivate them first",
     ),
+  last_team_manager: LAST_TEAM_MANAGER,
   managing_team_emptied: (result: AgentIds) =>
     MANAGING_TEAM_EMPTIED(result.agentIds),
   conflict: () =>
@@ -152,14 +156,25 @@ export function createTeamService(deps: {
   const { authorization, store } = deps;
   const newId = deps.newId ?? (() => crypto.randomUUID());
 
-  async function manager(caller: Caller): Promise<TeamActor> {
-    await requirePermitted(authorization, caller, "team.manage", {
-      kind: "workspace",
-      id: caller.ownerId,
-    });
+  type TeamAction = "team.members.manage" | "team.channel.manage";
+
+  /** One who may make and delete teams, or do `on.action` to that team. */
+  async function manager(
+    caller: Caller,
+    on?: { teamId: string; action: TeamAction },
+  ): Promise<TeamActor> {
+    await (on
+      ? requirePermitted(authorization, caller, on.action, {
+          kind: "team",
+          id: on.teamId,
+        })
+      : requirePermitted(authorization, caller, "team.manage", {
+          kind: "workspace",
+          id: caller.ownerId,
+        }));
     const userId = caller.actor?.userId;
     const workspaceId = caller.actor?.workspaceId;
-    // The policy grants team.manage to people only; this keeps a write from
+    // The policy grants these to people only; this keeps a write from
     // ever lacking the person who made it.
     if (caller.subject.principal?.kind !== "user" || !userId || !workspaceId) {
       throw new SessionServiceError(
@@ -172,36 +187,19 @@ export function createTeamService(deps: {
     return { principal: caller, workspaceId, userId };
   }
 
-  /** A signed-in person who is in the team or manages teams, else refused. */
-  async function channelNamer(caller: Caller, teamId: string) {
-    const userId = caller.actor?.userId;
-    const workspaceId = caller.actor?.workspaceId;
-    if (caller.subject.principal?.kind !== "user" || !userId || !workspaceId) {
-      throw new SessionServiceError(
-        "FORBIDDEN",
-        "Only a signed-in person names a team's channel",
-        undefined,
-        { reason_code: "role" },
-      );
-    }
-    if (!(await store.isMember(workspaceId, teamId, userId))) {
-      await requirePermitted(authorization, caller, "team.manage", {
-        kind: "workspace",
-        id: caller.ownerId,
-      });
-    }
-    return { userId, workspaceId };
-  }
-
   async function changeMember(
     caller: Caller,
     teamId: string,
     userId: string,
     add: boolean,
+    role?: TeamMemberRole,
   ): Promise<TeamChangeResponse> {
-    const actor = await manager(caller);
+    const actor = await manager(caller, {
+      teamId,
+      action: "team.members.manage",
+    });
     const receiptId = newId();
-    const input = { actor, receiptId, teamId, userId };
+    const input = { actor, receiptId, teamId, userId, role };
     const result = accepted(
       add ? await store.addMember(input) : await store.removeMember(input),
       {
@@ -317,7 +315,10 @@ export function createTeamService(deps: {
       teamId: string,
       request: UpdateTeamRequest,
     ): Promise<TeamChangeResponse> {
-      const actor = await manager(caller);
+      const actor = await manager(caller, {
+        teamId,
+        action: "team.members.manage",
+      });
       const receiptId = newId();
       const result = accepted(
         await store.rename({ actor, receiptId, teamId, name: request.name }),
@@ -334,22 +335,28 @@ export function createTeamService(deps: {
     // found, as the PUT answers; the refusal for the role comes first, so a
     // person who may not name it learns nothing of which teams exist.
     async requireChannelSearch(caller: Caller, teamId: string): Promise<void> {
-      const { workspaceId } = await channelNamer(caller, teamId);
+      const { workspaceId } = await manager(caller, {
+        teamId,
+        action: "team.channel.manage",
+      });
       if (!(await store.get(workspaceId, teamId))) throw NOT_FOUND();
     },
 
-    // The team's own members name it as well as the managers: they administer
-    // its agents, and the first one published asks for it.
+    // Everyone in the team names it: the first of its agents published asks
+    // for it.
     async setManagingChannel(
       caller: Caller,
       teamId: string,
       request: SetTeamManagingChannelRequest,
     ): Promise<TeamChangeResponse> {
-      const { userId, workspaceId } = await channelNamer(caller, teamId);
+      const actor = await manager(caller, {
+        teamId,
+        action: "team.channel.manage",
+      });
       const receiptId = newId();
       const result = accepted(
         await store.setManagingChannel({
-          actor: { principal: caller, workspaceId, userId },
+          actor,
           receiptId,
           teamId,
           channelId: request.channel_id,
@@ -386,7 +393,10 @@ export function createTeamService(deps: {
       userId: string,
       request: SetTeamMemberRoleRequest,
     ): Promise<TeamChangeResponse> {
-      const actor = await manager(caller);
+      const actor = await manager(caller, {
+        teamId,
+        action: "team.members.manage",
+      });
       const receiptId = newId();
       const result = accepted(
         await store.setMemberRole({
@@ -403,8 +413,11 @@ export function createTeamService(deps: {
       };
     },
 
-    addTeamMember: (caller: Caller, teamId: string, userId: string) =>
-      changeMember(caller, teamId, userId, true),
+    addTeamMember: (
+      caller: Caller,
+      teamId: string,
+      { user_id, role }: AddTeamMemberRequest,
+    ) => changeMember(caller, teamId, user_id, true, role),
     removeTeamMember: (caller: Caller, teamId: string, userId: string) =>
       changeMember(caller, teamId, userId, false),
   };

@@ -54,7 +54,7 @@ export async function seedModelCalls(
   );
   await query(
     `INSERT INTO memberships (workspace_id, user_id, role)
-     VALUES ($1, $2, 'admin'), ($1, $3, 'member'), ($1, $4, 'member'), ($1, $5, 'admin')`,
+     VALUES ($1, $2, 'owner'), ($1, $3, 'member'), ($1, $4, 'member'), ($1, $5, 'owner')`,
     [workspace, admin, member, stranger, talker],
   );
   const agents = Array.from({ length: AGENTS }, (_, n) => ({
@@ -90,8 +90,8 @@ export async function seedModelCalls(
   const own = agents[0];
   if (own === undefined) throw new Error("no agent");
   await query(
-    `INSERT INTO member_team_members (id, workspace_id, team_id, user_id)
-     VALUES (gen_random_uuid(), $1, $2, $3)`,
+    `INSERT INTO member_team_members (id, workspace_id, team_id, user_id, role)
+     VALUES (gen_random_uuid(), $1, $2, $3, 'manager')`,
     [workspace, own.team, member],
   );
   await query(

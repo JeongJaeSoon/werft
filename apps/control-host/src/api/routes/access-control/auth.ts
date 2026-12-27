@@ -347,7 +347,7 @@ export function registerPublicAuthRoutes(
       {
         user_id: user.id,
         workspace: workspaceView(workspace),
-        role: "admin",
+        role: "owner",
       },
       201,
     );
@@ -1450,7 +1450,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
           login_session_id: session.sessionId as WebSessionId,
         },
         workspace: workspaceView(workspace),
-        ...(principal.role === "admin" && {
+        ...(principal.role === "owner" && {
           workspace_primary_owner:
             workspace.primaryOwnerUserId && workspace.primaryOwnerName
               ? {

@@ -16,8 +16,6 @@ import {
   type RelationTo,
   relationHolds,
   type SessionScope,
-  scopesForRole,
-  type WorkspaceRole,
 } from "@werft-ai/contracts";
 import type {
   GuestDoor,
@@ -33,8 +31,10 @@ import type { SurfaceBindingLookup } from "../surface/ports/surface-binding-stor
 import {
   ACTION_SCOPES,
   AGENT_READ_ACTIONS,
+  authorityScopes,
   CONVERSATION_ACTIONS,
   judgedAction,
+  type Needs,
   needsOf,
   OUT_OF_SHARE_ACTIONS,
   RECORDED_ALLOW_ACTIONS,
@@ -231,26 +231,7 @@ export {
   scopeOf,
 };
 
-const isAdmin = (role: string) => relationHolds("workspace", role, "admin");
-
-function within(
-  scopes: readonly SessionScope[],
-  role: WorkspaceRole,
-): SessionScope[] {
-  const ceiling = new Set(scopesForRole(role));
-  return scopes.filter((scope) => ceiling.has(scope));
-}
-
-function authorityScopes(reading: {
-  principal: AuthenticatedPrincipal;
-  keyCreator?: { role: WorkspaceRole };
-}): SessionScope[] {
-  const { principal, keyCreator } = reading;
-  if (principal.kind === "user")
-    return within(principal.scopes, principal.role);
-  if (keyCreator) return within(principal.scopes, keyCreator.role);
-  return [...principal.scopes];
-}
+const isAdmin = (role: string) => relationHolds("workspace", role, "owner");
 
 // A personal key looks as its creator; an agent key is no member and looks as
 // itself.
@@ -376,6 +357,30 @@ export function createAuthorizationPolicy(
       "agent",
       await agents.relationTo(workspaceId, agentId, userId),
       needed,
+    );
+  }
+  /** Whether the person is, to the agent or the team asked about, who `needs` says. */
+  async function holdsNeeded(
+    needs: Needs,
+    resource: AuthorizationResource,
+    workspaceId: string,
+    userId: string,
+  ): Promise<boolean> {
+    if (resource.kind === "team") {
+      return (
+        needs.team !== undefined &&
+        resource.id !== null &&
+        relationHolds(
+          "team",
+          await agents.relationToTeam?.(workspaceId, resource.id, userId),
+          needs.team,
+        )
+      );
+    }
+    if (needs.agent === undefined) return false;
+    const agentId = await agentOfResource(resource);
+    return (
+      agentId !== null && holdsAgent(workspaceId, agentId, userId, needs.agent)
     );
   }
   async function staffsSessionAgent(
@@ -1009,22 +1014,15 @@ export function createAuthorizationPolicy(
         !(
           needs.workspace !== undefined &&
           relationHolds("workspace", held, needs.workspace)
-        )
+        ) &&
+        !(await holdsNeeded(
+          needs,
+          resource,
+          principal.workspace_id,
+          principal.id,
+        ))
       ) {
-        const agentId =
-          needs.agent === undefined ? null : await agentOfResource(resource);
-        if (
-          needs.agent === undefined ||
-          agentId === null ||
-          !(await holdsAgent(
-            principal.workspace_id,
-            agentId,
-            principal.id,
-            needs.agent,
-          ))
-        ) {
-          return ["role", scopes];
-        }
+        return ["role", scopes];
       }
     } else if (scope === undefined || !scopes.includes(scope)) {
       return ["role", scopes];

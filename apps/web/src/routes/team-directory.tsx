@@ -50,7 +50,7 @@ import { useI18n } from "../i18n/i18n.tsx";
 type MyTeam = ListMyTeamsResponse["items"][number];
 
 export const TEAM_ROLE_LABEL = {
-  lead: "teams.directory.role.lead",
+  manager: "teams.directory.role.manager",
   member: "teams.directory.role.member",
 } as const satisfies Record<TeamMemberRole, string>;
 
@@ -300,7 +300,9 @@ function TeamDetail({
   // Leads first, each part in the order the team came in.
   const people = detail?.members
     .filter((person) => !("disabled_at" in person && person.disabled_at))
-    .sort((a, b) => Number(b.role === "lead") - Number(a.role === "lead"));
+    .sort(
+      (a, b) => Number(b.role === "manager") - Number(a.role === "manager"),
+    );
   const loading = <Skeleton label={t("status.loading.title")} />;
   const facts = [
     row.myRole
@@ -359,8 +361,8 @@ function TeamDetail({
                       </span>
                     ) : null}
                   </span>
-                  {person.role === "lead" ? (
-                    <Badge>{t("teams.directory.role.lead")}</Badge>
+                  {person.role === "manager" ? (
+                    <Badge>{t("teams.directory.role.manager")}</Badge>
                   ) : null}
                 </li>
               );

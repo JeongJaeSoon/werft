@@ -436,7 +436,7 @@ function AdminPicker({
       .flatMap((page) => page.items)
       .filter(
         (member) =>
-          member.role === "admin" &&
+          member.role === "owner" &&
           member.disabled_at === null &&
           member.user_id !== self,
       ) ?? [];

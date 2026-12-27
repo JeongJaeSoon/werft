@@ -95,7 +95,7 @@ export async function countLiveAdmins(db: Database): Promise<number> {
     .innerJoin(users, eq(users.id, memberships.userId))
     .where(
       and(
-        eq(memberships.role, "admin"),
+        eq(memberships.role, "owner"),
         isNull(memberships.disabledAt),
         isNull(users.disabledAt),
       ),
@@ -251,10 +251,10 @@ export async function bootstrapAdmin(
       .onConflictDoNothing();
     await tx
       .insert(memberships)
-      .values({ workspaceId: workspace.id, userId: user.id, role: "admin" })
+      .values({ workspaceId: workspace.id, userId: user.id, role: "owner" })
       .onConflictDoUpdate({
         target: [memberships.workspaceId, memberships.userId],
-        set: { role: "admin", disabledAt: null },
+        set: { role: "owner", disabledAt: null },
       });
     // The only live admin, and one with a password: the emergency admin and
     // the primary owner, of a new installation and of a recovered one.
@@ -315,7 +315,7 @@ export async function bootstrapAdmin(
           user_id: user.id,
           existing_user: restored !== undefined,
           sessions_revoked: revoked.length,
-          ...newAdminResult("admin", user.id, null),
+          ...newAdminResult("owner", user.id, null),
         },
       });
     }
@@ -565,7 +565,7 @@ export async function issueOperatorPasswordReset(
       // No actor: a receipt's actor is a principal, and the CLI is none.
       result: {
         issued_by: "operator_cli",
-        target_role: "admin",
+        target_role: "owner",
         expires_at: row.expiresAt.toISOString(),
       },
     });

@@ -491,7 +491,7 @@ export const memberActionsSchema = z
   .object({
     change_role: z
       .object({
-        admin: memberVerdictSchema,
+        owner: memberVerdictSchema,
         member: memberVerdictSchema,
       })
       .strict(),

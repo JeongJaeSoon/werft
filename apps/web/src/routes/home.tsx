@@ -195,7 +195,7 @@ export function HomeScreen() {
   return (
     <Page
       title={t("nav.home")}
-      description={role === "admin" ? t("home.intro") : undefined}
+      description={role === "owner" ? t("home.intro") : undefined}
     >
       {settled ? null : <HomeSkeleton />}
       {/* Mounted from the start, so each section's own read is the one
@@ -209,7 +209,7 @@ export function HomeScreen() {
         <HomeCost />
         <HomeTimeline />
         {/* A workspace admin reaches every agent and team from the menu. */}
-        {role === "admin" ? null : (
+        {role === "owner" ? null : (
           <>
             <AdministeredAgents showEmpty={false} />
             {/* Without member.manage there is no 구성원 item in the sidebar;

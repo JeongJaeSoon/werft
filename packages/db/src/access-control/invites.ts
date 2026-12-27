@@ -492,7 +492,7 @@ async function changeMemberRole(
         and(
           eq(memberships.workspaceId, actor.workspaceId),
           or(
-            eq(memberships.role, "admin"),
+            eq(memberships.role, "owner"),
             eq(memberships.userId, userId),
             eq(memberships.userId, actor.userId),
           ),

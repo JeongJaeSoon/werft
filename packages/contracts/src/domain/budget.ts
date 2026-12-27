@@ -64,7 +64,7 @@ export type NamedAdmins = { admins: readonly string[]; more_admins: number };
 
 /** What a member of the workspace who called an agent with no budget is to it. */
 export type BudgetZeroReader = NamedAdmins & {
-  role: "admin" | "agent_admin" | "member";
+  role: "owner" | "agent_manager" | "member";
 };
 
 /** The admins to ask, as one phrase; "" when there is none to name. */

@@ -4,7 +4,7 @@ import { roleLabel } from "../auth/guard.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 
 const ROLE_VARIANT = {
-  admin: "blue",
+  owner: "blue",
   member: "gray",
 } as const satisfies Record<WorkspaceRole, BadgeProps["variant"]>;
 

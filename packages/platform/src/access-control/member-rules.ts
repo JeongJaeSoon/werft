@@ -111,7 +111,7 @@ export function memberActions(
     memberVerdict(actor, target, { kind: "change_role", role });
   return {
     change_role: {
-      admin: changeTo("admin"),
+      owner: changeTo("owner"),
       member: changeTo("member"),
     },
     disable: memberVerdict(actor, target, { kind: "disable" }),

@@ -24,11 +24,11 @@ export const SESSION_SCOPE_VALUES = [
 ] as const;
 export const sessionScopeSchema = z.enum(SESSION_SCOPE_VALUES);
 
-export const WORKSPACE_ROLE_VALUES = ["admin", "member"] as const;
+export const WORKSPACE_ROLE_VALUES = ["owner", "member"] as const;
 export const workspaceRoleSchema = z.enum(WORKSPACE_ROLE_VALUES);
 /** The roles that manage the workspace and everything in it. */
 export const WORKSPACE_MANAGER_ROLES = [
-  "admin",
+  "owner",
 ] as const satisfies readonly (typeof WORKSPACE_ROLE_VALUES)[number][];
 export function isWorkspaceManager(role: string | null | undefined): boolean {
   return WORKSPACE_MANAGER_ROLES.some((manager) => manager === role);
@@ -37,13 +37,13 @@ export function isWorkspaceManager(role: string | null | undefined): boolean {
 export type SessionScope = z.infer<typeof sessionScopeSchema>;
 export type WorkspaceRole = z.infer<typeof workspaceRoleSchema>;
 
-// Admin gets everything; member everything but recovery.
+// An owner gets everything; a member everything but recovery.
 const MEMBER_SCOPES = SESSION_SCOPE_VALUES.filter(
   (scope) => scope !== "sessions:recover",
 );
 
 export function scopesForRole(role: WorkspaceRole): readonly SessionScope[] {
-  return role === "admin" ? SESSION_SCOPE_VALUES : MEMBER_SCOPES;
+  return role === "owner" ? SESSION_SCOPE_VALUES : MEMBER_SCOPES;
 }
 
 /**
@@ -175,7 +175,7 @@ export const RESOURCE_KIND_VALUES = [
   "artifact",
   // A workspace MCP server; its id is the server's uuid.
   "mcp_server",
-  // Receipt targets only: no action is granted on a key or a team.
+  // Receipt targets only: no action is granted on a key.
   "api_key",
   "team",
   // Receipt targets only: a stored extension bundle.
@@ -201,7 +201,12 @@ export const AUTHORIZATION_ACTION_VALUES = [
   "audit_log.read",
   // Invites, roles, offboarding and taking over what a member leaves behind.
   "member.manage",
+  // Making a team, deleting one, and adding one to an agent.
   "team.manage",
+  // One team's name, who is in it and who of them manages it.
+  "team.members.manage",
+  // The Slack channel one team's agents announce themselves in.
+  "team.channel.manage",
   // Issuing and revoking agent keys: on the workspace, any agent's; on an
   // agent, that agent's.
   "api_key.manage",
@@ -218,8 +223,10 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // GitHub, Slack) read without changing them.
   "agent.settings_read",
   "agent.manage",
-  // Stopping all of an agent's work at once, and turning it on again.
+  // Stopping all of an agent's work at once.
   "agent.emergency_stop",
+  // Turning a stopped agent on again.
+  "agent.emergency_resume",
   "agent.admin.manage",
   // The workspace's agents no one administers, and naming an admin of one:
   // the workspace's admins.
@@ -237,6 +244,8 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // members now; a manager's way is binding.manage.
   "binding.reenable",
   "routine.manage",
+  // Pausing a routine, and ending a watch or a follow-up someone else asked for.
+  "routine.pause",
   // Turning a paused routine on again, the one routine move Slack may make.
   "routine.resume",
   "session.read",

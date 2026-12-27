@@ -159,7 +159,7 @@ function Person() {
       description={me?.user?.email}
       end={
         label ? (
-          <Badge variant={role === "admin" ? "violet" : "gray"}>{label}</Badge>
+          <Badge variant={role === "owner" ? "violet" : "gray"}>{label}</Badge>
         ) : undefined
       }
     >

@@ -35,7 +35,7 @@ export const commonKo = {
   "operations.recent": "최근 {days}일",
   "operations.usageEmpty": "이 기간에 시작한 세션이 없습니다.",
 
-  "role.admin": "어드민",
+  "role.owner": "어드민",
   "role.member": "구성원",
 
   "status.loading.title": "불러오는 중입니다",
@@ -126,7 +126,7 @@ export const commonEn: Record<keyof typeof commonKo, string> = {
   "operations.recent": "Last {days} days",
   "operations.usageEmpty": "No sessions started in this period.",
 
-  "role.admin": "Admin",
+  "role.owner": "Admin",
   "role.member": "Member",
 
   "status.loading.title": "Loading",
@@ -219,7 +219,7 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
   "operations.recent": "直近{days}日",
   "operations.usageEmpty": "この期間に開始したセッションはありません。",
 
-  "role.admin": "管理者",
+  "role.owner": "管理者",
   "role.member": "メンバー",
 
   "status.loading.title": "読み込み中です",

@@ -847,7 +847,7 @@ export async function enqueueSlackTurnAnswers(deps: {
     // page that sets the budget, in place of the session's link.
     const budgetUrl =
       refusal != null &&
-      turn.budgetZeroReader?.role === "admin" &&
+      turn.budgetZeroReader?.role === "owner" &&
       (alone !== null || turn.channelId.startsWith("D")) &&
       (refusal.zero === true ||
         (turn.budgetTellable === true &&

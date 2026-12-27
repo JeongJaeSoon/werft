@@ -68,7 +68,7 @@ export function MyTeams({
                     </Link>
                   </TextLink>
                   <Badge
-                    variant={team.role === "lead" ? "blue" : "gray"}
+                    variant={team.role === "manager" ? "blue" : "gray"}
                     className="ml-auto shrink-0"
                   >
                     {t(`teams.role.${team.role}`)}

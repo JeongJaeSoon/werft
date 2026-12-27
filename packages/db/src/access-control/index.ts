@@ -68,7 +68,7 @@ export {
 } from "./locked-relations.ts";
 export {
   lockTeamsForRule,
-  teamKeepsAdmin,
+  teamHasManager,
 } from "./managing-team-keep-one.ts";
 export { newAdminTold } from "./new-admins.ts";
 export {

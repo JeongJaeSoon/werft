@@ -3,6 +3,7 @@ import type {
   ManagingTeamKeep,
   ManagingTeamReview,
   ManagingTeamReviewPart,
+  TeamMemberRole,
 } from "@werft-ai/contracts";
 import type {
   AgentTeamChangeRecord,
@@ -52,7 +53,7 @@ import { lockAgentKeyIssue } from "./api-keys.ts";
 import {
   emptiedByTrigger,
   lockTeamsForRule,
-  teamKeepsAdmin,
+  teamHasManager,
 } from "./managing-team-keep-one.ts";
 import { lockPeople } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
@@ -200,14 +201,14 @@ async function judgeMove(
   );
   if (allowed !== "ok") return { outcome: allowed };
   if (before.teamId === teamId) return { outcome: "unchanged" as const };
-  if (!(await teamKeepsAdmin(tx, teamId))) {
+  if (!(await teamHasManager(tx, teamId))) {
     return { outcome: "team_empty" as const, agentIds: [agentId] };
   }
   return { outcome: "ok" as const, from: before.teamId, to: teamId };
 }
 
-/** Whether the person whose admin row is read is in the live team `teamId`. */
-const inTeam = (tx: Database, teamId: string) =>
+/** Whether the person whose admin row is read manages the live team `teamId`. */
+const managesTeam = (tx: Database, teamId: string) =>
   inArray(
     agentAdmins.userId,
     tx
@@ -216,6 +217,7 @@ const inTeam = (tx: Database, teamId: string) =>
       .where(
         and(
           eq(memberTeamMembers.teamId, teamId),
+          eq(memberTeamMembers.role, "manager" satisfies TeamMemberRole),
           isNull(memberTeamMembers.removedAt),
         ),
       ),
@@ -236,7 +238,7 @@ async function namedAdmins(db: Database, agent: AgentRef, teamId: string) {
         WHERE m.user_id = ${userId} AND m.removed_at IS NULL
           AND t.workspace_id = ${agent.workspaceId}::uuid AND t.archived_at IS NULL
         ORDER BY t.name, t.id)`,
-      through: sql<boolean>`${inTeam(db, teamId)}`,
+      through: sql<boolean>`${managesTeam(db, teamId)}`,
     })
     .from(agentAdmins)
     .where(
@@ -359,8 +361,8 @@ const kept = (ids: readonly string[] | undefined): Kept =>
   new Set(ids?.map((id) => id.toLowerCase()));
 
 /**
- * Takes the named admins away but those kept. One of the new team, and that
- * team itself, manages the agent through it: their rows always go, and are
+ * Takes the named admins away but those kept. A manager of the new team, and
+ * that team itself, manages the agent through it: their rows always go, and are
  * not among those answered.
  */
 async function cutAdmins(

@@ -231,7 +231,7 @@ export function useNavGroups(): readonly [work: NavGroup, admin: NavGroup] {
   // The address itself still opens for anyone until the first-screen change
   // sends everyone else on to the inbox; the two share this one condition.
   const admin: NavItem[] =
-    useRole() === "admin"
+    useRole() === "owner"
       ? [{ to: "/", label: "nav.home", icon: LayoutDashboard }]
       : [];
   admin.push(

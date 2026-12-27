@@ -47,7 +47,7 @@ export const heldKindOf = (
   role: WorkspaceRole | null,
 ): HeldKind | null =>
   kind === "member" ||
-  (kind !== "guest" && relationHolds("workspace", role, "admin"))
+  (kind !== "guest" && relationHolds("workspace", role, "owner"))
     ? null
     : kind;
 

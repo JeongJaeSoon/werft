@@ -136,7 +136,7 @@ export function registerTeamRoutes(
     const changed = await teams.addTeamMember(
       context.get("caller"),
       params.team_id,
-      body.user_id,
+      body,
     );
     return jsonWithSchema(context, teamChangeResponseSchema, changed);
   });

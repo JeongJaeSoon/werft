@@ -121,7 +121,7 @@ export const bootstrapResponseSchema = z
     workspace: workspaceSchema,
     /** Bootstrap makes the first admin; a workspace nobody can manage or
      * recover is not a workspace this operation is allowed to leave behind. */
-    role: z.literal("admin"),
+    role: z.literal("owner"),
   })
   .strict();
 

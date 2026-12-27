@@ -66,9 +66,11 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
   LAST_ADMIN:
     "워크스페이스에는 어드민이 한 명 이상 있어야 합니다 — 다른 사람을 먼저 어드민으로 바꾸세요.",
   LAST_AGENT_ADMIN:
-    "이 변경으로 관리자가 없는 에이전트가 생깁니다 — 담당 팀에 활성 구성원을 남기거나 먼저 추가하세요.",
+    "이 변경으로 관리자가 없는 에이전트가 생깁니다 — 담당 팀에 활성 팀 관리자를 먼저 두세요.",
+  LAST_TEAM_MANAGER:
+    "팀 관리자는 한 명 이상 있어야 합니다 — 먼저 다른 사람을 팀 관리자로 정하세요.",
   ADMIN_SUBJECT_INACTIVE:
-    "비활성 사람이나 활성 구성원이 없는 팀은 관리자로 정할 수 없습니다 — 활성 구성원이나 그런 사람이 있는 팀을 고르세요.",
+    "비활성 사람이나 활성 팀 관리자가 없는 팀은 관리자로 정할 수 없습니다 — 활성인 사람이나 팀 관리자가 있는 팀을 고르세요.",
   AGENT_NOT_OWNERLESS:
     "이 에이전트는 이미 관리자가 있거나 보관됐습니다 — 목록을 다시 확인하세요.",
   SCOPE_NOT_GRANTABLE:
@@ -225,9 +227,11 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
   LAST_ADMIN:
     "A workspace needs at least one admin — make someone else an admin first.",
   LAST_AGENT_ADMIN:
-    "This change would leave an agent with no admin — keep an active member in its responsible team, or add one first.",
+    "This change would leave an agent with no admin — make sure its responsible team has an active manager first.",
+  LAST_TEAM_MANAGER:
+    "A team keeps at least one manager — make someone else a team manager first.",
   ADMIN_SUBJECT_INACTIVE:
-    "A disabled person or a team with no active member can't be the admin — pick an active member or a team that has one.",
+    "A disabled person or a team with no active manager can't be the admin — pick an active person or a team that has one.",
   AGENT_NOT_OWNERLESS:
     "This agent already has an admin or is archived — check the list again.",
   SCOPE_NOT_GRANTABLE:
@@ -401,9 +405,11 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
   LAST_ADMIN:
     "ワークスペースには管理者が 1 人以上必要です — 先に他の人を管理者にしてください。",
   LAST_AGENT_ADMIN:
-    "この変更では管理者のいないエージェントが生じます — 担当チームに有効なメンバーを残すか、先に追加してください。",
+    "この変更では管理者のいないエージェントが生じます — 先に担当チームに有効なチーム管理者を置いてください。",
+  LAST_TEAM_MANAGER:
+    "チームには管理者が 1 人以上必要です — 先に別の人をチーム管理者にしてください。",
   ADMIN_SUBJECT_INACTIVE:
-    "無効な人や有効なメンバーのいないチームは管理者にできません — 有効なメンバーか、そういう人がいるチームを選んでください。",
+    "無効な人や有効なチーム管理者のいないチームは管理者にできません — 有効な人か、チーム管理者がいるチームを選んでください。",
   AGENT_NOT_OWNERLESS:
     "このエージェントにはすでに管理者がいるか、アーカイブされています — 一覧を確認し直してください。",
   SCOPE_NOT_GRANTABLE:

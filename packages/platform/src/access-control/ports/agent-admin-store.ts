@@ -18,7 +18,7 @@ export type AgentAdmins = {
   teams: {
     teamId: string;
     name: string;
-    /** Its active members' display names, never anything else of them. */
+    /** Its active managers' display names, never anything else of them. */
     memberNames: (string | null)[];
     createdBy: string | null;
     createdAt: Date;
@@ -46,16 +46,18 @@ export type AgentAdminChangeResult =
         | "actor_inactive"
         /** A team to add by an actor whose role, read in the transaction, does not manage teams. */
         | "team_not_allowed"
+        /** The holding team of migration 0243, which is added to no agent. */
+        | "team_holding"
         | "last_admin";
     };
 
 /**
  * `subject_not_found`: no member or team by that id in the workspace.
  * `subject_inactive`: a disabled person, a deleted team, or a team the
- * naming found no active member in.
+ * naming found no active manager in.
  * `not_ownerless`: the agent is archived, or someone administers it now.
  * `subject_changing`: the team's members kept changing under the naming
- * (a full sample it read had no active team member left once locked,
+ * (a full sample it read had no active team manager left once locked,
  * every attempt); asking again may succeed.
  */
 export type AssignOwnerlessResult =
@@ -67,6 +69,7 @@ export type AssignOwnerlessResult =
         | "subject_not_found"
         | "not_ownerless"
         | "subject_changing"
+        | "team_holding"
         | "actor_inactive";
     };
 

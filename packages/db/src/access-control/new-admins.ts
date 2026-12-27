@@ -14,7 +14,7 @@ export const newAdminResult = (
   userId: string,
   byUserId: string | null,
 ) =>
-  role === "admin"
+  role === "owner"
     ? { new_admin: { user_id: userId, by_user_id: byUserId } }
     : {};
 
@@ -46,7 +46,7 @@ export function newAdminTold() {
     LEFT JOIN users maker
       ON maker.id::text = r.result #>> '{new_admin,by_user_id}'
     WHERE r.operation IN ${makesAdmin()}
-      AND m.workspace_id::text = r.owner_id AND m.role = 'admin'
+      AND m.workspace_id::text = r.owner_id AND m.role = 'owner'
       AND m.user_id::text IS DISTINCT FROM
         CASE r.operation WHEN 'accept_invite'
           THEN r.result #>> '{new_admin,user_id}'

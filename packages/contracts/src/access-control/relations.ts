@@ -9,7 +9,7 @@
  * that keeps the agents no team was named for are to those agents.
  */
 export const RELATIONS = {
-  workspace: { primary_owner: ["admin"], admin: ["member"], member: [] },
+  workspace: { primary_owner: ["owner"], owner: ["member"], member: [] },
   team: { manager: ["member"], member: [] },
   agent: {
     manager: ["team_member"],
@@ -21,7 +21,7 @@ export const RELATIONS = {
 
 /** Each kind's relations, from the one that holds the others down. */
 export const RELATION_VALUES = {
-  workspace: ["primary_owner", "admin", "member"],
+  workspace: ["primary_owner", "owner", "member"],
   team: ["manager", "member"],
   agent: ["manager", "team_member", "team_viewer", "member"],
 } as const satisfies { [K in RelationKind]: readonly RelationTo<K>[] };

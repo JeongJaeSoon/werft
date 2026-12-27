@@ -186,7 +186,7 @@ export function AgentInstructions({
   // console; anyone else's whole body fits REQUEST_BODY_MAX_BYTES, so the
   // instructions get what the rest of it leaves.
   const max =
-    role === "admin" || text === null || !base
+    role === "owner" || text === null || !base
       ? REPOSITORY_INSTRUCTIONS_MAX_BYTES
       : REQUEST_BODY_MAX_BYTES -
         (utf8.encode(

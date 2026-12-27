@@ -188,7 +188,7 @@ export function useHomeTodos(now: number, live = true) {
   const managesAgents = useHasPermission("agent.manage");
   const administered = useQuery({
     ...administeredAgentsQuery(client),
-    enabled: role !== undefined && role !== "admin",
+    enabled: role !== undefined && role !== "owner",
   });
   const slackActions = useQuery({
     ...agentSlackActionsQuery(client),
@@ -234,7 +234,7 @@ export function useHomeTodos(now: number, live = true) {
     ? []
     : (costs.data?.rows.flatMap((row) =>
         row.key !== null &&
-        (role === "admin" ||
+        (role === "owner" ||
           administered.data?.items.some((agent) => agent.id === row.key))
           ? [{ id: row.key, name: row.label ?? row.key }]
           : [],

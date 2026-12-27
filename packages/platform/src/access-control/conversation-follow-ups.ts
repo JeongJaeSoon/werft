@@ -91,7 +91,7 @@ function itemOf(row: FollowUpListed): FollowUpItem {
  * The follow-ups an agent's turns set, from the console. Whoever sees the
  * agent, its admins alike, reads and counts those in the conversations
  * conversation.view gives them. Cancelling is for those with
- * `routine.manage` on the agent and for the person who asked; one the list
+ * `routine.pause` on the agent and for the person who asked; one the list
  * would not show them is 404 to them.
  */
 export function createConversationFollowUpService(deps: {
@@ -238,7 +238,7 @@ export function createConversationFollowUpService(deps: {
         row.askedBy.kind === "user" &&
         row.askedBy.id.toLowerCase() === person.toLowerCase();
       if (!asker) {
-        await requirePermitted(authorization, caller, "routine.manage", {
+        await requirePermitted(authorization, caller, "routine.pause", {
           kind: "agent",
           id: agentId,
         });

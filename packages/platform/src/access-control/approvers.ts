@@ -45,7 +45,7 @@ export type ApproverRule = {
   notify: "requester" | "agent_admins" | null;
 };
 
-const WHOEVER_STAFFS = { agent: "team_member", workspace: "admin" } as const;
+const WHOEVER_STAFFS = { agent: "team_member", workspace: "owner" } as const;
 
 const APPROVERS: Readonly<Record<ApprovalPlace, ApproverRule>> = {
   // A request tells of the session, which nobody but its starter sees.

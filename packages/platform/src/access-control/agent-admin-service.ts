@@ -19,12 +19,12 @@ import {
   ADMIN_SUBJECT_INACTIVE,
   AGENT_NOT_OWNERLESS,
   LAST_AGENT_ADMIN,
-  MANAGING_TEAM_EMPTIED,
   NOT_FOUND,
   SessionServiceError,
   TEAM_HOLDING,
   TEAM_NOT_ALLOWED,
   TEAM_NOT_FOUND,
+  TEAM_WITHOUT_MANAGER,
 } from "./service-errors.ts";
 
 // What each refusal a store of an agent's admins or managing team answers
@@ -44,7 +44,7 @@ const REFUSALS = {
   team_not_allowed: TEAM_NOT_ALLOWED,
   team_holding: TEAM_HOLDING,
   team_empty: (result: { agentIds: readonly string[] }) =>
-    MANAGING_TEAM_EMPTIED(result.agentIds),
+    TEAM_WITHOUT_MANAGER(result.agentIds),
   last_admin: LAST_AGENT_ADMIN,
   subject_inactive: (result: { reason: AdminSubjectInactiveReason }) =>
     ADMIN_SUBJECT_INACTIVE(result.reason),
@@ -141,8 +141,8 @@ export function createAgentAdminService(deps: {
     add: boolean,
   ): Promise<AgentAdminChangeResponse> {
     await onAgent(caller, agentId);
-    // An admin team makes every member of it an admin, so lending one needs
-    // the people who manage teams, not just this agent's admin. Removing a
+    // An added team makes its managers the agent's, so lending one needs the
+    // people who manage teams, not just this agent's admin. Removing a
     // team, and either direction for people, stays with agent.admin.manage.
     const lendsTeam = add && kind === "teams";
     if (lendsTeam) {
@@ -206,7 +206,7 @@ export function createAgentAdminService(deps: {
     /**
      * Names a person or a team admin of an agent no one administers. Refused
      * for a disabled person, a deleted team, or a team the naming found no
-     * active member in (one who joins meanwhile may be missed).
+     * active manager in (one who joins meanwhile may be missed).
      */
     async assignOwnerlessAgentAdmin(
       caller: Caller,

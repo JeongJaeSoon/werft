@@ -70,8 +70,12 @@ export const permissionMatrix = AUTHORIZATION_ACTION_VALUES.map((action) => {
             workspaceHolds(role, action, true),
           ),
     scope: scope ?? null,
-    agent_admin: needs?.agent === "manager" || needs?.agent === "team_member",
-    agent_inside: needs?.agent === "team_viewer",
+    agent_manager: needs?.agent !== undefined || needs?.team !== undefined,
+    team_member:
+      (needs?.agent !== undefined &&
+        relationHolds("agent", "team_member", needs.agent)) ||
+      (needs?.team !== undefined &&
+        relationHolds("team", "member", needs.team)),
     primary_owner: needs?.workspace === "primary_owner",
     outside_share: OUT_OF_SHARE_ACTIONS.has(action),
     assignable: ASSIGNABLE_ACTIONS.has(action),

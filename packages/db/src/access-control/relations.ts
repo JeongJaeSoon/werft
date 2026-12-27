@@ -49,8 +49,8 @@ export type AgentTeamNeed = Exclude<RelationTo<"agent">, "member">;
  * for, and does nothing on them.
  */
 const THROUGH_TEAM = {
-  staffing: { lead: "manager", member: "manager" },
-  holding: { lead: "manager", member: "team_viewer" },
+  staffing: { manager: "manager", member: "team_member" },
+  holding: { manager: "manager", member: "team_viewer" },
 } as const satisfies Record<string, Record<TeamMemberRole, AgentTeamNeed>>;
 export type TeamKind = keyof typeof THROUGH_TEAM;
 
@@ -233,6 +233,33 @@ export function someoneHolds(
  */
 export function withoutManager(db: Database) {
   return sql<boolean>`(${agents.status} <> 'archived' and not ${someoneHolds(db, agents.workspaceId, agents.id, "manager")})`;
+}
+
+/**
+ * The relation `userId`, a live member of the workspace, has to one of its
+ * live teams; null for none.
+ */
+export async function teamRelationOf(
+  db: Database,
+  workspaceId: string,
+  teamId: string,
+  userId: string,
+): Promise<TeamMemberRole | null> {
+  const [row] = await db
+    .select({ role: memberTeamMembers.role })
+    .from(memberTeamMembers)
+    .innerJoin(memberTeams, eq(memberTeams.id, memberTeamMembers.teamId))
+    .where(
+      and(
+        eq(memberTeams.workspaceId, workspaceId),
+        eq(memberTeams.id, teamId.toLowerCase()),
+        isNull(memberTeams.archivedAt),
+        eq(memberTeamMembers.userId, userId.toLowerCase()),
+        isNull(memberTeamMembers.removedAt),
+        liveMember(db, workspaceId, userId.toLowerCase()),
+      ),
+    );
+  return TEAM_MEMBER_ROLE_VALUES.find((role) => role === row?.role) ?? null;
 }
 
 const adminRow = alias(memberships, "admin_membership");

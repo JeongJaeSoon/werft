@@ -191,7 +191,7 @@ async function setAccess(
           ? and(
               eq(memberships.workspaceId, workspaceId),
               or(
-                eq(memberships.role, "admin"),
+                eq(memberships.role, "owner"),
                 inArray(memberships.userId, [userId, actor.userId]),
               ),
             )

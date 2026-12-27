@@ -2793,7 +2793,7 @@ export const API_ROUTE_DECLARATIONS = [
       example: {
         user_id: EXAMPLE_USER_ID,
         workspace: EXAMPLE_WORKSPACE,
-        role: "admin",
+        role: "owner",
       },
     },
     errors: [400, 401, 403, 409, 413, 429, 503],
@@ -2844,7 +2844,7 @@ export const API_ROUTE_DECLARATIONS = [
       example: {
         user_id: EXAMPLE_USER_ID,
         workspace_id: EXAMPLE_WORKSPACE.id,
-        role: "admin",
+        role: "owner",
         scopes: ALL_SCOPES,
         expires_at: "2026-10-25T09:00:00Z",
       },
@@ -2949,7 +2949,7 @@ export const API_ROUTE_DECLARATIONS = [
         outcome: "signed_in",
         user_id: EXAMPLE_USER_ID,
         workspace_id: EXAMPLE_WORKSPACE.id,
-        role: "admin",
+        role: "owner",
         scopes: ALL_SCOPES,
         expires_at: "2026-10-25T09:00:00Z",
       },
@@ -5554,7 +5554,7 @@ export const API_ROUTE_DECLARATIONS = [
           kind: "user",
           id: EXAMPLE_USER_ID,
           workspace_id: EXAMPLE_WORKSPACE.id,
-          role: "admin",
+          role: "owner",
           scopes: ALL_SCOPES,
         },
         user: {
@@ -8558,7 +8558,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Sessions that go on without the person who asked for them",
     description:
-      "The agent's open sessions whose requester is no longer a live member of the workspace, newest first, at most 200; `total` counts them all. Only sessions the caller may read are listed, so a private session of a departed member is not. Owners, admins and the agent's admins (`agent.manage` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404.",
+      "The agent's open sessions whose requester is no longer a live member of the workspace, newest first, at most 200; `total` counts them all. Only sessions the caller may read are listed, so a private session of a departed member is not. Owners and the people of the agent's teams (`launch_record.read` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404.",
     auth: "session",
     success: {
       status: 200,
@@ -11043,7 +11043,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Turn off a wait",
     description:
-      "Ends the wait with `end_reason` `cancelled_by_person` and clears its note, so nothing starts a turn for it any more. The turn it woke that has not started is cancelled with it; one at work goes on to its end, and `turn_goes_on` is then true. Turns people asked for, or another wait woke, are not touched. Those with `routine.manage` on the agent may turn off any of its waits, and the person who asked (`asked_by.user_id`) their own. A wait the caller would not see in GET /v1/watches, or none, answers 404. Writes a `cancel_wait` receipt on the agent. A wait that had ended already is returned as it is with `receipt_id` null and nothing written, so two calls at once end it once. Signed in; API keys are refused.",
+      "Ends the wait with `end_reason` `cancelled_by_person` and clears its note, so nothing starts a turn for it any more. The turn it woke that has not started is cancelled with it; one at work goes on to its end, and `turn_goes_on` is then true. Turns people asked for, or another wait woke, are not touched. Those with `routine.pause` on the agent may turn off any of its waits, and the person who asked (`asked_by.user_id`) their own. A wait the caller would not see in GET /v1/watches, or none, answers 404. Writes a `cancel_wait` receipt on the agent. A wait that had ended already is returned as it is with `receipt_id` null and nothing written, so two calls at once end it once. Signed in; API keys are refused.",
     auth: "session",
     success: {
       status: 200,
@@ -11163,7 +11163,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Cancel an open follow-up",
     description:
-      "Cancels the follow-up: it ends `cancelled` with `end_reason` `cancelled_by_person`, its note cleared, and does not wake. Those with `routine.manage` on the agent may cancel any of its follow-ups, and the person who asked first (`asked_by.user_id`) their own; anyone else who may see the agent gets 403, and whoever may not, or a follow-up of another agent or none, 404. Writes a `cancel_follow_up` receipt on the agent. Two cancels at once end it once: a follow-up that had ended already, however it ended, is returned as it is with `receipt_id` null and nothing written. Signed in; API keys are refused.",
+      "Cancels the follow-up: it ends `cancelled` with `end_reason` `cancelled_by_person`, its note cleared, and does not wake. Those with `routine.pause` on the agent may cancel any of its follow-ups, and the person who asked first (`asked_by.user_id`) their own; anyone else who may see the agent gets 403, and whoever may not, or a follow-up of another agent or none, 404. Writes a `cancel_follow_up` receipt on the agent. Two cancels at once end it once: a follow-up that had ended already, however it ended, is returned as it is with `receipt_id` null and nothing written. Signed in; API keys are refused.",
     auth: "session",
     success: {
       status: 200,
@@ -11771,7 +11771,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Turn an emergency-stopped agent on again",
     description:
-      "Ends the agent's emergency stop: it is `active` again and starts sessions and conversation turns as before. The `reason` is required (empty or blank answers 400). Sessions the stop paused stay paused: each goes on only when a person resumes it, and its cut-off turn only from its [Continue]. What the stop cancelled stays cancelled. An agent no stop holds answers 200 with a null `receipt_id` and nothing written, so a second call changes nothing. Admins and the agent's admins, signed in; API keys are refused. Writes a `reenable_agent` receipt with the reason and the stop it ended.",
+      "Ends the agent's emergency stop: it is `active` again and starts sessions and conversation turns as before. The `reason` is required (empty or blank answers 400). Sessions the stop paused stay paused: each goes on only when a person resumes it, and its cut-off turn only from its [Continue]. What the stop cancelled stays cancelled. An agent no stop holds answers 200 with a null `receipt_id` and nothing written, so a second call changes nothing. Admins and the agent's admins (`agent.emergency_resume` on the agent), signed in; API keys are refused. Writes a `reenable_agent` receipt with the reason and the stop it ended.",
     auth: "session",
     body: "AgentEmergencyStopRequest",
     requestExample: { reason: "The leak is closed" },
@@ -12040,7 +12040,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Stop a routine",
     description:
-      "Pauses the routine: no run is opened until it is turned on again; a run already open goes on. Whoever may make one in its channel (the workspace's admins, the agent's admins and its managing team's members, by `session.submit` on the agent's live binding there) may stop it, as may those with `routine.manage` on the agent and the person who made the routine, who needs no channel. Writes a `pause_routine` receipt; a routine already paused or ended writes none and `receipt_id` is null. Signed in; API keys are refused.",
+      "Pauses the routine: no run is opened until it is turned on again; a run already open goes on. Whoever may make one in its channel (the workspace's admins, the agent's admins and its managing team's members, by `session.submit` on the agent's live binding there) may stop it, as may those with `routine.pause` on the agent and the person who made the routine, who needs no channel. Writes a `pause_routine` receipt; a routine already paused or ended writes none and `receipt_id` is null. Signed in; API keys are refused.",
     auth: "session",
     success: {
       status: 200,
@@ -12085,7 +12085,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Set the public channels a look-around routine reads",
     description:
-      "Makes `channel_ids` the channels each run of a `look_around` routine reads beside its other places; one left out is dropped. For those with `routine.manage` on the agent; for a routine in a private channel, only one in it now, as `resume` judges it, its 403 `not_channel_member` and `agent_deleted` and its 503 included. Each new channel is judged as Slack has it now: a private one, one another organization shares, or one the agent is turned off in is not taken. The agent joins a new one it is not in, and answers there only when mentioned until an admin sets the channel otherwise; where it could not join, the channel is not taken and no setting for it is left. `refused` names each channel not taken with its `reason` (`private_channel`, `external_shared`, `sharing_unconfirmed`, `channel_off` or `not_in_channel`); the others are saved. A channel the routine reads already is not judged again: a run skips it, and says why, when it may no longer be read. A `task` routine is 400 `sources_not_look_around`. Writes a `set_routine_channels` receipt with the channel ids before and after, and a `set_surface_binding` receipt for each channel joined; the same channels again write none and `receipt_id` is null. Signed in; API keys are refused.",
+      "Makes `channel_ids` the channels each run of a `look_around` routine reads beside its other places; one left out is dropped. For those with `routine.manage` on the agent, and for its maker while they have `routine.pause` on it and may read the agent; for a routine in a private channel, only one in it now, as `resume` judges it, its 403 `not_channel_member` and `agent_deleted` and its 503 included. Each new channel is judged as Slack has it now: a private one, one another organization shares, or one the agent is turned off in is not taken. The agent joins a new one it is not in, and answers there only when mentioned until an admin sets the channel otherwise; where it could not join, the channel is not taken and no setting for it is left. `refused` names each channel not taken with its `reason` (`private_channel`, `external_shared`, `sharing_unconfirmed`, `channel_off` or `not_in_channel`); the others are saved. A channel the routine reads already is not judged again: a run skips it, and says why, when it may no longer be read. A `task` routine is 400 `sources_not_look_around`. Writes a `set_routine_channels` receipt with the channel ids before and after, and a `set_surface_binding` receipt for each channel joined; the same channels again write none and `receipt_id` is null. Signed in; API keys are refused.",
     auth: "session",
     body: "SetRoutineChannelsRequest",
     requestExample: { channel_ids: ["C0123456789", "C0987654321"] },
@@ -13548,7 +13548,7 @@ export const API_ROUTE_DECLARATIONS = [
         matrix: [
           {
             action: "agent.create",
-            roles: ["admin", "member"],
+            roles: ["owner", "member"],
             agent_admin: false,
             scope: null,
             primary_owner: false,
@@ -13739,7 +13739,7 @@ export const API_ROUTE_DECLARATIONS = [
           {
             id: EXAMPLE_TEAM_ID,
             name: EXAMPLE_TEAM.name,
-            role: "lead",
+            role: "manager",
           },
         ],
         next_cursor: null,
@@ -13768,7 +13768,7 @@ export const API_ROUTE_DECLARATIONS = [
             user_id: EXAMPLE_USER_ID,
             email: "ada@example.com",
             display_name: "Ada Owner",
-            role: "lead",
+            role: "manager",
             added_by: EXAMPLE_USER_ID,
             added_at: "2026-10-23T09:00:00Z",
             disabled_at: null,
@@ -13902,7 +13902,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Teams",
     summary: "Add a member of the workspace to a team",
     description:
-      "No invite and no acceptance: the person is a member of the team at once. A disabled member is not found. Writes an `add_team_member` receipt naming the person, unless they already were in (`receipt_id` null).",
+      "Owners and the team's own managers. No invite and no acceptance: the person is in the team at once, as `role` (`member` when left out). In a team nobody active manages, whoever is added becomes its `manager` whatever `role` says. A disabled member is not found. Writes an `add_team_member` receipt naming the person, unless they already were in (`receipt_id` null).",
     auth: "session",
     body: "AddTeamMemberRequest",
     requestExample: { user_id: EXAMPLE_TEAM_MEMBER_ID },
@@ -13922,7 +13922,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Teams",
     summary: "Take a member out of a team",
     description:
-      "What the person held through the team ends from their next request. A disabled member is not changed: 409 MEMBER_DISABLED, nothing written; reactivate them first. Taking out the last active member of a team that manages a live agent answers 409 LAST_AGENT_ADMIN with those agents in `details.agent_ids`, nothing written; add another member first. Writes a `remove_team_member` receipt naming the person, unless they were not in (`receipt_id` null).",
+      "Owners and the team's own managers. What the person held through the team ends from their next request. A disabled member is not changed: 409 MEMBER_DISABLED, nothing written; reactivate them first. Taking out the last active member of a team that manages a live agent answers 409 LAST_AGENT_ADMIN with those agents in `details.agent_ids`, nothing written; add another member first. Taking out the team's last active manager while other active members stay answers 409 LAST_TEAM_MANAGER, nothing written; make one of them a manager first. Writes a `remove_team_member` receipt naming the person, unless they were not in (`receipt_id` null).",
     auth: "session",
     success: {
       status: 200,
@@ -13939,7 +13939,9 @@ export const API_ROUTE_DECLARATIONS = [
       },
     },
     errors: [401, 403, 404, 409, 503],
-    errorCodes: { 409: ["MEMBER_DISABLED", "LAST_AGENT_ADMIN"] },
+    errorCodes: {
+      409: ["MEMBER_DISABLED", "LAST_AGENT_ADMIN", "LAST_TEAM_MANAGER"],
+    },
     idempotent: false,
   },
   {
@@ -13947,12 +13949,12 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/teams/{team_id}/members/{user_id}",
     operationId: "setTeamMemberRole",
     tag: "Teams",
-    summary: "Make a team member a lead or a member",
+    summary: "Make someone in a team its manager or a member",
     description:
-      "Admins. Every member administers the agents whose managing team this is, whatever the role; only in the holding team that took agents which had none does the role decide, where a `lead` administers them and a `member` does not. People join a team as `member`. A person not in the team is 404; a disabled member is 409 MEMBER_DISABLED with nothing written. Writes a `set_team_member_role` receipt naming the person, unless the role is unchanged (`receipt_id` null).",
+      "Owners and the team's own managers. A `manager` of a team manages the agents it is the managing team of or was added to, and who is in the team; a `member` uses those agents, answers what they ask and stops them. Lowering the team's last active manager answers 409 LAST_TEAM_MANAGER, nothing written; make someone else a manager first. A person not in the team is 404; a disabled member is 409 MEMBER_DISABLED with nothing written. Writes a `set_team_member_role` receipt naming the person, unless the role is unchanged (`receipt_id` null).",
     auth: "session",
     body: "SetTeamMemberRoleRequest",
-    requestExample: { role: "lead" },
+    requestExample: { role: "manager" },
     success: {
       status: 200,
       schema: "TeamChangeResponse",
@@ -13960,7 +13962,7 @@ export const API_ROUTE_DECLARATIONS = [
       example: { team: EXAMPLE_TEAM, receipt_id: EXAMPLE_RECEIPT_ID },
     },
     errors: [400, 401, 403, 404, 409, 413, 503],
-    errorCodes: { 409: ["MEMBER_DISABLED"] },
+    errorCodes: { 409: ["MEMBER_DISABLED", "LAST_TEAM_MANAGER"] },
     idempotent: false,
   },
   {
@@ -13970,7 +13972,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "The people and teams who administer an agent",
     description:
-      "Lists the people and the teams named the agent's admins. `managing_team` is the team that manages the agent. Each team has `member_names`: the display names of the active members who administer the agent through it, and nothing else about them. Read by admins, the agent's own admins and the live members of its managing team (`agent.settings_read`); to anyone else the agent does not exist (404).",
+      "Lists the people and the teams named the agent's admins. `managing_team` is the team that manages the agent. Each team has `member_names`: the display names of its active managers, who manage the agent through it, and nothing else about them. Read by admins, the agent's own admins and the live members of its managing team (`agent.settings_read`); to anyone else the agent does not exist (404).",
     auth: "session",
     success: {
       status: 200,
@@ -13987,7 +13989,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Name a person or a team an agent's admin",
     description:
-      "Admins and the agent's own admins name a person. A team's members administer the agent while they are in it, so naming a team needs `team.manage` (admins): anyone else gets 403 FORBIDDEN (`details.reason_code` `role`). A role lost during the request is read again when the team is saved: 403 `team_not_allowed` while the caller still administers the agent, `role` once they no longer do. Taking a team off stays with the agent's admins; admin teams added before stay. Writes an `add_agent_admin` receipt unless they already were one (`receipt_id` null).",
+      "Admins and the agent's own admins name a person. A team's managers manage the agent while they manage the team, so naming a team needs `team.manage` (admins): anyone else gets 403 FORBIDDEN (`details.reason_code` `role`). A role lost during the request is read again when the team is saved: 403 `team_not_allowed` while the caller still administers the agent, `role` once they no longer do. Taking a team off stays with the agent's admins; admin teams added before stay. The team that holds the agents no team was named for is added to none: 403 `team_holding`. Writes an `add_agent_admin` receipt unless they already were one (`receipt_id` null).",
     auth: "session",
     body: "AddAgentAdminRequest",
     requestExample: { team_id: EXAMPLE_TEAM_ID },
@@ -14007,7 +14009,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Stop a person or a team administering an agent",
     description:
-      "`kind` is `users` or `teams`. Writes a `remove_agent_admin` receipt unless they were not one (`receipt_id` null). The managing team's members administer the agent whatever these rows say, so its last row may go. Only for an agent of the holding team that took agents which had none, removing its only admin, a person or a team, answers 409 LAST_AGENT_ADMIN and changes nothing; add another first. There only the admin rows count, not whether the people in them are still live members.",
+      "`kind` is `users` or `teams`. Writes a `remove_agent_admin` receipt unless they were not one (`receipt_id` null). The managing team's managers manage the agent whatever these rows say, so its last row may go. Only for an agent of the holding team that took agents which had none, removing its only admin, a person or a team, answers 409 LAST_AGENT_ADMIN and changes nothing; add another first. There only the admin rows count, not whether the people in them are still live members.",
     auth: "session",
     success: {
       status: 200,
@@ -14029,7 +14031,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Set an agent's managing team",
     description:
-      "The managing team's members administer the agent. Admins and the agent's own admins. An admin names any live team; anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A team that is not in the workspace or is deleted is 404 for an admin. `team_id` cannot be null: every agent has a managing team, and this changes which one. A team with no active member answers 409 LAST_AGENT_ADMIN with the agent in `details.agent_ids`, nothing written. The former team's members lose the agent from their next request.\n\nIts settings go over as they are. What is not named in `keep` is cut in the same transaction: the agent's own secrets with their addresses, its own allowed addresses, its own MCP connections, its repositories, the admins named one by one and its API keys, which are revoked. A list left out of `keep`, or `keep` left out, cuts all of its kind, also what was added since the change was previewed; an id that is no longer there is passed over. Its routines are paused (`paused_reason` `managing_team_changed`) and the approvals and questions its sessions wait on and its open requests to allow an address are cancelled, with whoever asked told. What the workspace opens to every agent stays, and running sessions go on without what was cut. A session shared with the team stays with the team that managed the agent when it was shared. Writes a `set_agent_managing_team` receipt that names what was cut, unless the team is unchanged (`receipt_id` null).",
+      "The managing team's managers manage the agent. Admins and the agent's own admins. An admin names any live team; anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A team that is not in the workspace or is deleted is 404 for an admin. `team_id` cannot be null: every agent has a managing team, and this changes which one. A team nobody active manages answers 409 LAST_AGENT_ADMIN with `details.reason_code` `team_without_manager` and the agent in `details.agent_ids`, nothing written. The former team's members lose the agent from their next request.\n\nIts settings go over as they are. What is not named in `keep` is cut in the same transaction: the agent's own secrets with their addresses, its own allowed addresses, its own MCP connections, its repositories, the admins named one by one and its API keys, which are revoked. A list left out of `keep`, or `keep` left out, cuts all of its kind, also what was added since the change was previewed; an id that is no longer there is passed over. Its routines are paused (`paused_reason` `managing_team_changed`) and the approvals and questions its sessions wait on and its open requests to allow an address are cancelled, with whoever asked told. What the workspace opens to every agent stays, and running sessions go on without what was cut. A session shared with the team stays with the team that managed the agent when it was shared. Writes a `set_agent_managing_team` receipt that names what was cut, unless the team is unchanged (`receipt_id` null).",
     auth: "session",
     body: "SetAgentManagingTeamRequest",
     requestExample: {
@@ -14053,7 +14055,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "What changing an agent's managing team would do",
     description:
-      "What `PUT /v1/agents/{id}/managing-team` to the team `team_id` would cut, stop and open now, for whoever may make that change; refused as the change is. Writes nothing and holds nothing: what is added after it is read is cut too. `admins` leaves out the new team and its people, who manage the agent through it. A secret is named with its addresses, never its value. A team that manages the agent already is 409 REVISION_CONFLICT.",
+      "What `PUT /v1/agents/{id}/managing-team` to the team `team_id` would cut, stop and open now, for whoever may make that change; refused as the change is. Writes nothing and holds nothing: what is added after it is read is cut too. `admins` leaves out the new team and its managers, who manage the agent through it. A secret is named with its addresses, never its value. A team that manages the agent already is 409 REVISION_CONFLICT.",
     auth: "session",
     query: "PreviewManagingTeamChangeQuery",
     success: {
@@ -14326,7 +14328,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Name an admin of an agent no one administers",
     description:
-      "Admins (`agent.ownerless.manage`); never an API key. Names a person (`user_id`) or a team (`team_id`) admin of an agent `GET /v1/ownerless-agents` lists. The person must be an enabled member, the team live with at least one enabled member: anything else that would still leave the agent with no live admin is 409 ADMIN_SUBJECT_INACTIVE (`details.reason_code` `user_disabled`, `team_archived` or `team_no_active_member`), and no admin or receipt is written. An id that names no member or team of the workspace is 404. An agent archived through the console or `DELETE /v1/agents/{id}` (which sets `deleted_at`) is 404. An agent that someone administers again, or a row whose `status` is `archived` with no `deleted_at`, is 409 AGENT_NOT_OWNERLESS: read the list again. A team whose members kept changing while it was named (three times over, the naming read 20 of its members and, once it had locked them, none was still an active member of the team) is 409 REVISION_CONFLICT: ask again. Writes an `assign_ownerless_agent_admin` receipt.",
+      "Admins (`agent.ownerless.manage`); never an API key. Names a person (`user_id`) or a team (`team_id`) admin of an agent `GET /v1/ownerless-agents` lists. The person must be an enabled member, the team live with at least one enabled manager: anything else that would still leave the agent with no live admin is 409 ADMIN_SUBJECT_INACTIVE (`details.reason_code` `user_disabled`, `team_archived` or `team_without_manager`), and no admin or receipt is written. An id that names no member or team of the workspace is 404. An agent archived through the console or `DELETE /v1/agents/{id}` (which sets `deleted_at`) is 404. An agent that someone administers again, or a row whose `status` is `archived` with no `deleted_at`, is 409 AGENT_NOT_OWNERLESS: read the list again. A team whose members kept changing while it was named (three times over, the naming read 20 of its managers and, once it had locked them, none was still an active one) is 409 REVISION_CONFLICT: ask again. Writes an `assign_ownerless_agent_admin` receipt.",
     auth: "session",
     body: "AddAgentAdminRequest",
     requestExample: { team_id: EXAMPLE_TEAM_ID },

@@ -110,24 +110,41 @@ export const LAST_AGENT_ADMIN = () =>
 
 /**
  * The change would leave these agents' managing team with no active member,
- * and so the agents with no admin through it. A new agent has no id yet: its
- * list is empty.
+ * and so the agents with no admin through it.
  */
 export const MANAGING_TEAM_EMPTIED = (agentIds: readonly string[]) =>
   new SessionServiceError(
     "LAST_AGENT_ADMIN",
-    agentIds.length === 0
-      ? "The managing team has no active member; add one first"
-      : "No active member would be left in the managing team of these agents; add one first",
+    "No active member would be left in the managing team of these agents; add one first",
     undefined,
     { agent_ids: [...agentIds] },
   );
 
-/** A disabled person, a deleted team, or a team the naming found no active member in. */
+/**
+ * A team that nobody active manages is no agent's managing team: the agent
+ * would have no manager through it. A new agent has no id yet: its list is
+ * empty.
+ */
+export const TEAM_WITHOUT_MANAGER = (agentIds: readonly string[]) =>
+  new SessionServiceError(
+    "LAST_AGENT_ADMIN",
+    "Nobody manages that team; name a team manager first",
+    undefined,
+    { reason_code: "team_without_manager", agent_ids: [...agentIds] },
+  );
+
+/** People stay in the team, and one of them manages it. */
+export const LAST_TEAM_MANAGER = () =>
+  new SessionServiceError(
+    "LAST_TEAM_MANAGER",
+    "This is the team's last manager; make someone else in it a manager first",
+  );
+
+/** A disabled person, a deleted team, or a team the naming found no active manager in. */
 export const ADMIN_SUBJECT_INACTIVE = (reason: AdminSubjectInactiveReason) =>
   new SessionServiceError(
     "ADMIN_SUBJECT_INACTIVE",
-    "That person or team has no active member to administer the agent",
+    "That person is disabled, or nobody active manages that team",
     undefined,
     { reason_code: reason },
   );

@@ -44,7 +44,7 @@ export function useFoundRows(
   // words typed before, are not theirs, and are not listed, or Enter would
   // open one of them.
   const waiting = typed.trim() !== "" && q !== typed.trim();
-  const workspaceAdmin = useRole() === "admin";
+  const workspaceAdmin = useRole() === "owner";
   const agents = useQuery({
     queryKey: [...queryKeysOf(client).agents, "search", q ?? null],
     queryFn: () =>

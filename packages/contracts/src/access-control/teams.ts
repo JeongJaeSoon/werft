@@ -26,7 +26,7 @@ export const teamIdSchema = z.uuid();
  * A `lead` administers every agent the team manages; a `member` does not.
  * Only admins set it (`team.manage`).
  */
-export const TEAM_MEMBER_ROLE_VALUES = ["lead", "member"] as const;
+export const TEAM_MEMBER_ROLE_VALUES = ["manager", "member"] as const;
 export const teamMemberRoleSchema = z.enum(TEAM_MEMBER_ROLE_VALUES);
 export const TEAM_NAME_MAX = 100;
 export const teamNameSchema = z.string().trim().min(1).max(TEAM_NAME_MAX);
@@ -111,7 +111,11 @@ export const setTeamManagingChannelRequestSchema = z
   .object({ channel_id: teamSlackChannelIdSchema.nullable() })
   .strict();
 export const addTeamMemberRequestSchema = z
-  .object({ user_id: userIdSchema })
+  .object({
+    user_id: userIdSchema,
+    /** Left out: `member`. */
+    role: teamMemberRoleSchema.optional(),
+  })
   .strict();
 export const setTeamMemberRoleRequestSchema = z
   .object({ role: teamMemberRoleSchema })
@@ -264,12 +268,12 @@ export const OWNERLESS_REASON_VALUES = ["no_admin", "admins_inactive"] as const;
 
 /**
  * `details.reason_code` of 409 ADMIN_SUBJECT_INACTIVE: the person is
- * disabled, the team is deleted, or no active member is in the team.
+ * disabled, the team is deleted, or no active person manages the team.
  */
 export const ADMIN_SUBJECT_INACTIVE_REASON_VALUES = [
   "user_disabled",
   "team_archived",
-  "team_no_active_member",
+  "team_without_manager",
 ] as const;
 
 /**
@@ -363,6 +367,7 @@ export type AssignOwnerlessAgentAdminResponse = z.infer<
   typeof assignOwnerlessAgentAdminResponseSchema
 >;
 export type TeamMemberRole = z.infer<typeof teamMemberRoleSchema>;
+export type AddTeamMemberRequest = z.infer<typeof addTeamMemberRequestSchema>;
 export type SetTeamMemberRoleRequest = z.infer<
   typeof setTeamMemberRoleRequestSchema
 >;

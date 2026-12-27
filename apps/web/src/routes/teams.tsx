@@ -714,7 +714,7 @@ function TeamMembers({
     onError: (error, { role: next }) =>
       notify(refusalText(t, error, "team.manage", role), {
         tone: "error",
-        persistent: next === "lead",
+        persistent: next === "manager",
       }),
   });
 
@@ -891,8 +891,10 @@ function TeamMembers({
                         <Text as="span" weight="medium">
                           {name}
                         </Text>
-                        {member.role === "lead" ? (
-                          <Badge variant="blue">{t("teams.role.lead")}</Badge>
+                        {member.role === "manager" ? (
+                          <Badge variant="blue">
+                            {t("teams.role.manager")}
+                          </Badge>
                         ) : null}
                       </span>
                     </TableCell>
@@ -990,14 +992,15 @@ function TeamMembers({
         cancelLabel={t("common.cancel")}
         busy={changeRole.isPending}
         onConfirm={() => {
-          if (promoting) changeRole.mutate({ member: promoting, role: "lead" });
+          if (promoting)
+            changeRole.mutate({ member: promoting, role: "manager" });
         }}
       />
     </SettingsSection>
   );
 }
 
-const TEAM_ROLES: readonly TeamMemberRole[] = ["lead", "member"];
+const TEAM_ROLES: readonly TeamMemberRole[] = ["manager", "member"];
 
 type TeamRoleFilter = "all" | TeamMemberRole;
 

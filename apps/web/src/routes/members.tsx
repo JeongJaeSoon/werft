@@ -541,7 +541,7 @@ function MemberTable({
         <MemberTableFrame label={t("members.tableLabel")}>
           {items.map((member) => {
             const disabled = member.disabled_at !== null;
-            const nextRole = member.role === "admin" ? "member" : "admin";
+            const nextRole = member.role === "owner" ? "member" : "owner";
             const state = t(
               disabled ? "members.state.suspended" : "members.state.active",
             );
@@ -666,7 +666,7 @@ function MemberTable({
                           }}
                         >
                           {t(
-                            nextRole === "admin"
+                            nextRole === "owner"
                               ? "members.promote"
                               : "members.demote",
                           )}
@@ -716,14 +716,14 @@ function MemberTable({
           if (!open && !busy) setAsking(false);
         }}
         title={t(
-          asked?.role === "admin"
+          asked?.role === "owner"
             ? "members.promoteTitle"
             : asked?.role === "member"
               ? "members.demoteTitle"
               : "members.disableTitle",
           { name: asked?.member.display_name ?? "" },
         )}
-        consequence={(asked?.role === "admin"
+        consequence={(asked?.role === "owner"
           ? (["members.promoteConsequence"] as const)
           : asked?.role === "member"
             ? (["members.demoteConsequence"] as const)
@@ -739,7 +739,7 @@ function MemberTable({
           </span>
         ))}
         confirmLabel={t(
-          asked?.role === "admin"
+          asked?.role === "owner"
             ? "members.promote"
             : asked?.role === "member"
               ? "members.demote"

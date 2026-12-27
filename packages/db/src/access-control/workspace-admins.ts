@@ -18,7 +18,7 @@ export const namedWorkspaceAdmins = (workspaceId: SQLWrapper) =>
     SELECT u.display_name AS name,
       row_number() OVER (ORDER BY m.created_at, u.id) AS place
     FROM ${memberships} m JOIN ${users} u ON u.id = m.user_id
-    WHERE m.workspace_id = ${workspaceId} AND m.role = 'admin'
+    WHERE m.workspace_id = ${workspaceId} AND m.role = 'owner'
       AND m.disabled_at IS NULL AND u.disabled_at IS NULL) a)`;
 
 /**
@@ -32,8 +32,8 @@ export const budgetZeroReader = (
   userId: SQL,
 ) => sql<BudgetZeroReader | null>`(
   SELECT ${namedWorkspaceAdmins(workspaceId)} || jsonb_build_object('role',
-    CASE WHEN rm.role = 'admin' THEN 'admin'
-      WHEN ${hasAgentRelation(db, workspaceId, userId, agentId, "manager")} THEN 'agent_admin'
+    CASE WHEN rm.role = 'owner' THEN 'owner'
+      WHEN ${hasAgentRelation(db, workspaceId, userId, agentId, "manager")} THEN 'agent_manager'
       ELSE 'member' END)
   FROM ${memberships} rm JOIN ${users} ru ON ru.id = rm.user_id
   WHERE rm.workspace_id = ${workspaceId} AND rm.user_id = ${userId}
