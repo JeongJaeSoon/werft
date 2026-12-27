@@ -14,7 +14,7 @@ export const requestsKo = {
   "request.allowMore": "다른 허용 방법",
   "request.allowOnce": "이번만 허용",
   "request.allowSession": "이 세션 동안 모두 허용: {rules}",
-  "request.rule.startingWith": "{start}{to} 시작하는 명령",
+  "request.rule.startingWith": "앞부분이 {start}인 명령",
   "request.rule.command": "{command} 명령",
   "request.rule.within": "{tool}({within})",
   "request.alreadyAllowed": "이미 허용된 요청입니다.",

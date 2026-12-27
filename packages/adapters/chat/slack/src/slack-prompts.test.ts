@@ -137,7 +137,7 @@ describe("Slack prompt cards", () => {
 
     test("an offered rule adds a button between Allow and Deny, with a plain_text confirm naming the rule", () => {
       const copies = {
-        ko: "이 세션이 끝날 때까지 다음을 묻지 않고 허용해요: git status로 시작하는 명령",
+        ko: "이 세션이 끝날 때까지 다음을 묻지 않고 허용해요: 앞부분이 git status인 명령",
         ja: "このセッションが終わるまで、次を確認せずに許可します: git status で始まるコマンド",
         en: "Until this session ends, this is allowed without asking: commands that start with git status",
       } as const;
@@ -147,7 +147,7 @@ describe("Slack prompt cards", () => {
         en: "Allow for session",
       } as const;
       const warnings = {
-        ko: "'이 세션 동안 허용'을 누르면 이 세션 동안 git status로 시작하는 명령은 다시 묻지 않아요",
+        ko: "'이 세션 동안 허용'을 누르면 이 세션 동안 앞부분이 git status인 명령은 다시 묻지 않아요",
         ja: "「このセッション中は許可」を押すと、このセッション中は git status で始まるコマンドを再び確認しません",
         en: 'With "Allow for session", you are not asked again in this session about commands that start with git status',
       } as const;
@@ -199,7 +199,7 @@ describe("Slack prompt cards", () => {
           ).blocks,
         );
       for (const [tool, rule, words] of [
-        ["Bash", "gh *", "gh로 시작하는 명령은 다시"],
+        ["Bash", "gh *", "앞부분이 gh인 명령은 다시"],
         ["Bash", "npm test", "npm test 명령은 다시"],
         // Its own `*` is no "starts with".
         ["Bash", "git * main:*", "git * main:* 명령은 다시"],

@@ -1,5 +1,4 @@
 import {
-  koreanParticle,
   type PendingRememberRule,
   presentPendingRequest,
   ruleCovers,
@@ -22,10 +21,7 @@ export function sessionRuleWords(
         case "tool_within":
           return t("request.rule.within", { tool, within: covers.within });
         case "commands_starting":
-          return t("request.rule.startingWith", {
-            start: covers.start,
-            to: koreanParticle(covers.start, "으로", "로"),
-          });
+          return t("request.rule.startingWith", { start: covers.start });
         case "command":
           return t("request.rule.command", { command: covers.command });
       }

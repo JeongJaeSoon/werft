@@ -23,8 +23,8 @@ const RULE_COPY: Readonly<
   >
 > = {
   ko: {
-    startingWith: (start) =>
-      `${start}${koreanParticle(start, "으로", "로")} 시작하는 명령`,
+    // No particle on a command: which one is right depends on how it is read.
+    startingWith: (start) => `앞부분이 ${start}인 명령`,
     command: (command) => `${command} 명령`,
     only: (named, within) => `${named}(${within})`,
     named: (verb) => verb,
