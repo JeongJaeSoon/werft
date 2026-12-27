@@ -12,11 +12,13 @@ import type {
   ListOwnerlessAgentsResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
+import { AgentFace } from "@werft-ai/react/components";
 import {
   Alert,
   AlertDescription,
   Badge,
   Button,
+  Code,
   Combobox,
   Dialog,
   DialogClose,
@@ -26,7 +28,7 @@ import {
   DialogHeader,
   DialogTitle,
   EmptyState,
-  formatTimestamp,
+  formatTableDateTime,
   Page,
   RowList,
   SettingRow,
@@ -112,11 +114,14 @@ function OwnerlessAgents() {
           <SettingRow
             key={agent.id}
             title={
-              <TextLink asChild className="[overflow-wrap:anywhere]">
-                <Link to="/agents/$id" params={{ id: agent.id }}>
-                  {agent.name}
-                </Link>
-              </TextLink>
+              <span className="flex min-w-0 items-center gap-2">
+                <AgentFace agent={agent} />
+                <TextLink asChild className="[overflow-wrap:anywhere]">
+                  <Link to="/agents/$id" params={{ id: agent.id }}>
+                    {agent.name}
+                  </Link>
+                </TextLink>
+              </span>
             }
             badge={
               <Badge variant="amber">
@@ -127,14 +132,18 @@ function OwnerlessAgents() {
                 )}
               </Badge>
             }
-            description={`${agent.slug} · ${
-              // A later reconciler pass marks it; until then there is no date.
-              agent.ownerless_since
-                ? t("ownerlessAgents.since", {
-                    at: formatTimestamp(agent.ownerless_since, locale),
-                  })
-                : t("ownerlessAgents.sinceUnknown")
-            }`}
+            description={
+              <>
+                <Code>{agent.slug}</Code>
+                {" · "}
+                {/* A later reconciler pass marks it; until then there is no date. */}
+                {agent.ownerless_since
+                  ? t("ownerlessAgents.since", {
+                      at: formatTableDateTime(agent.ownerless_since, locale),
+                    })
+                  : t("ownerlessAgents.sinceUnknown")}
+              </>
+            }
             actions={
               <Button
                 type="button"

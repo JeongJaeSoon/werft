@@ -327,6 +327,9 @@ export const AUTHORIZATION_REASON_VALUES = [
   // A Slack press whose value names a session or a link other than the
   // ones of the message pressed: judged before the policy, kept as its deny.
   "surface_mismatch",
+  // Asked for in a Slack channel another organization shares, where the
+  // workspace's admins let no agent be called. Kept as the policy's deny too.
+  "shared_channel_off",
   "agent_ceiling",
   // A private agent used by someone outside its teams, admins and managers.
   // A start is answered as a missing release instead.
@@ -474,6 +477,12 @@ export const authorizationSubjectSchema = z
     /** An audit read's kind of reason and its record kept outside Werft. */
     justification_category: z.enum(AUDIT_READ_CATEGORY_VALUES).optional(),
     justification_reference: z.string().min(1).max(200).optional(),
+    /**
+     * The request changes nothing (an HTTP GET or HEAD) and takes no copy out
+     * (an export). It decides nothing; it only tells the record apart from a
+     * change under the same action.
+     */
+    read_only: z.literal(true).optional(),
   })
   .strict();
 

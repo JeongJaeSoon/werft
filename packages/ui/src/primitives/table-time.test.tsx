@@ -5,7 +5,7 @@ import { inTimeZone } from "../test-support/time-zone.ts";
 
 const { act, render, waitFor } = await setupDom();
 // Radix decides at import time whether a DOM exists; see test-support/dom.ts.
-const { TableTime } = await import("./table-time.tsx");
+const { TableDay, TableTime } = await import("./table-time.tsx");
 
 const NOW = Date.parse("2026-11-11T14:42:00+09:00");
 const AT = "2026-11-11T09:42:00+09:00";
@@ -108,6 +108,40 @@ describe("TableTime", () => {
       expect(cell(OLDER)).toEqual([older, hover]);
     },
   );
+
+  test("a day heads its rows, which then say the clock alone and the day in the hover", () => {
+    setSystemTime(new Date(NOW));
+    try {
+      const { container } = render(
+        <table>
+          <tbody>
+            <TableDay value={AT} columns={2} />
+            <tr>
+              <td>
+                <TableTime value={AT} clockAlone />
+              </td>
+            </tr>
+            <TableDay value={OLDER} locale="en" columns={2} />
+          </tbody>
+        </table>,
+      );
+      const days = [...container.querySelectorAll("th")];
+      expect(
+        days.map((day) => [day.textContent, day.scope, day.colSpan]),
+      ).toEqual([
+        ["오늘", "rowgroup", 2],
+        ["Nov 9", "rowgroup", 2],
+      ]);
+      const time = container.querySelector("time");
+      expect(time?.textContent).toBe("09:42");
+      expect(
+        document.getElementById(time?.getAttribute("aria-describedby") ?? "")
+          ?.textContent,
+      ).toBe("오늘 09:42");
+    } finally {
+      setSystemTime();
+    }
+  });
 
   test("열어 둔 화면은 서울 자정에 오늘을 어제로 바꾸고, 칸이 여럿이어도 timer는 하나다", async () => {
     // 2026-12-17 23:59:00 in Seoul.

@@ -376,7 +376,7 @@ describe("나눠 보기 카드", () => {
       />,
       "ja",
     );
-    expect(ja.getByText("チーム別の内訳")).toBeTruthy();
+    expect(ja.getByRole("table", { name: "チーム別の内訳" })).toBeTruthy();
     expect(
       ja.getByText("この期間に費用を使ったチームはありません。"),
     ).toBeTruthy();

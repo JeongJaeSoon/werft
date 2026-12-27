@@ -363,7 +363,12 @@ export function createHandoffPress(
         host.failed(pressed, error);
         await deps.slack
           .updateView(botToken, { viewId, view: only(words.unavailable) })
-          .catch(() => host.tell(pressed, words.unavailable));
+          .catch(() =>
+            host.tell(pressed, {
+              tells: "handoff.unavailable",
+              text: words.unavailable,
+            }),
+          );
       }
       host.handled(agentId, host.ok(`handoff_view:${result}`));
     });

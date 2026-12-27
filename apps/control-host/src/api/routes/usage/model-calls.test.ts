@@ -7,6 +7,7 @@ import {
   modelCallBusyResponseSchema,
   modelCallConnectionsResponseSchema,
   modelCallDetailResponseSchema,
+  modelCallDurationResponseSchema,
   modelCallFindResponseSchema,
   modelCallListResponseSchema,
   modelCallSummaryResponseSchema,
@@ -24,6 +25,7 @@ import {
   createDatabaseIdentityReader,
   createPostgresDecisionLog,
   createPostgresModelCallStore,
+  createPostgresSessionShareStore,
   createPostgresUsageReader,
   deletedSources,
   events,
@@ -36,6 +38,8 @@ import {
   modelCalls,
   sessionShares,
   sessions,
+  slackInstallations,
+  surfaceBindings,
   toolCalls,
   turns,
   users,
@@ -44,10 +48,14 @@ import {
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
+  conversationChannels,
   createAuthorizationPolicy,
   createModelCallService,
   createUsageService,
   type IdentityStore,
+  type StartChannelAnswer,
+  type StartChannelQuestion,
+  searchedChannels,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
@@ -84,6 +92,20 @@ const hex = (hash: Uint8Array) => Buffer.from(hash).toString("hex");
 const roleOf = (who: Person): WorkspaceRole =>
   who === "admin" ? "admin" : "member";
 
+/** What Slack says of a channel: C0GONE is one it says nothing of. */
+const channelNamed = ({
+  channelId,
+  viewerUserId,
+}: StartChannelQuestion): StartChannelAnswer =>
+  channelId === "C0OPEN"
+    ? { name: "deploys", is_private: false }
+    : channelId === "C0GONE"
+      ? { name: null, is_private: true, unconfirmed: true }
+      : {
+          name: viewerUserId === PEOPLE.lead ? "secret-ops" : null,
+          is_private: true,
+        };
+
 let client: PGlite;
 let db: schema.Database;
 let app: ReturnType<typeof createApiApp>;
@@ -119,6 +141,7 @@ beforeAll(async () => {
   const authorization = createAuthorizationPolicy({
     identity: createDatabaseIdentityReader(db),
     agents: createDatabaseAgentAuthority(db),
+    sessions: createPostgresSessionShareStore(db),
     decisions: createPostgresDecisionLog(db),
   });
   app = createApiApp({
@@ -164,6 +187,14 @@ beforeAll(async () => {
         createModelCallService({
           authorization,
           store: createPostgresModelCallStore(db),
+          channels: conversationChannels({
+            named: async (question) => channelNamed(question),
+            botName: async () => null,
+          }),
+          channelsSearched: searchedChannels({
+            namedInSearch: async (viewer, places) =>
+              places.map((place) => channelNamed({ ...viewer, ...place })),
+          }),
           connectionIds: () => ["conn-a", "conn-b", "conn-idle"],
           traceIds: {
             turn: (sessionId, turn) => `trace-${sessionId}-${turn}`,
@@ -197,6 +228,8 @@ beforeEach(async () => {
     modelCallDayHours,
     modelCallDayPlaces,
     modelCallDaySums,
+    surfaceBindings,
+    slackInstallations,
   ]) {
     await db.delete(table);
   }
@@ -370,24 +403,32 @@ test("only the admin is told of connections with no call they may see, and each 
   ]);
 });
 
-/** All each path tells `who`; a file's lines too. */
-async function everything(who: Person, id: string) {
-  const answers: string[] = [];
-  for (const path of [
-    ...["1h", "24h", "7d", "30d"].flatMap((period) => [
-      `/summary?scope=all&period=${period}`,
-      `/duration?scope=all&period=${period}`,
-      `/connections?period=${period}`,
-      `/busy?scope=all&period=${period}`,
-      `?scope=all&period=${period}&sort=longest`,
-      `/file?scope=all&period=${period}`,
-    ]),
+const ofPeriods = (periods: readonly string[]) =>
+  periods.flatMap((period) => [
+    `/summary?scope=all&period=${period}`,
+    `/duration?scope=all&period=${period}`,
+    `/connections?period=${period}`,
+    `/busy?scope=all&period=${period}`,
+    `?scope=all&period=${period}&sort=longest`,
+    `/file?scope=all&period=${period}`,
+  ]);
+/** Every path there is to be told of calls, in parts a slow runner answers well within one test's time limit. */
+const PATHS = {
+  "an hour and a day": () => ofPeriods(["1h", "24h"]),
+  "a week and a month": () => ofPeriods(["7d", "30d"]),
+  "a search and one call": (id: string) => [
     `/summary?${EVERY}&result=busy&result=succeeded&model=model-a`,
     `/summary?${EVERY}&q=secret`,
     `?${EVERY}&q=secret`,
     `/find?number=${id}`,
     `/${id}`,
-  ]) {
+  ],
+} as const;
+
+/** All each of `paths` tells `who`; a file's lines too. */
+async function toldBy(who: Person, paths: readonly string[]) {
+  const answers: string[] = [];
+  for (const path of paths) {
     const response = await get(who, path);
     expect(response.status, path).toBe(200);
     answers.push(`${path} ${await response.text()}`);
@@ -395,12 +436,138 @@ async function everything(who: Person, id: string) {
   return answers;
 }
 
-test("a call one may not see changes no answer at all, nor does its number answer unlike one there is none of", async () => {
-  const it = await calls();
-  const before = {
-    lead: await everything("lead", it.calls.ownA),
-    admin: await everything("admin", it.calls.ownA),
+test("a channel's call is named by its channel as a session is, one never renamed too, and a private one's only to who is in it", async () => {
+  const installationId = randomUUID();
+  await db
+    .insert(slackInstallations)
+    .values({ id: installationId, workspaceId, appId: "A0", teamId: "T0TEAM" });
+  const channelCall = async (channelId: string, channelName?: string) => {
+    const id = randomUUID() as ConversationId;
+    // Public as far as the bindings know: Slack is asked what it is now.
+    await db.insert(surfaceBindings).values({
+      id: randomUUID(),
+      workspaceId,
+      agentId: AGENTS.a,
+      installationId,
+      surfaceKind: "public_channel",
+      externalSurfaceId: channelId,
+      mode: "on",
+      ceilingActions: [],
+      ceilingDisclosure: "full",
+    });
+    await db.insert(conversations).values({
+      id,
+      workspaceId,
+      agentId: AGENTS.a,
+      kind: "channel",
+      teamId: "T0TEAM",
+      channelId,
+      ...(channelName === undefined ? {} : { channelName }),
+    });
+    return call({ conversationId: id });
   };
+  const [open, held, gone] = [
+    await channelCall("C0OPEN"),
+    // The name kept from its last rename is no word on who may read it.
+    await channelCall("G0HELD", "secret-ops"),
+    await channelCall("C0GONE"),
+  ];
+  const told = async (who: Person) => {
+    const { items } = await read(who, `?${EVERY}`, modelCallListResponseSchema);
+    const { call: opened } = await read(
+      who,
+      `/${held}`,
+      modelCallDetailResponseSchema,
+    );
+    const file = await (await get(who, `/file?${EVERY}`)).text();
+    return {
+      places: new Map(
+        items.map((item) => [item.id, [item.place_label, item.place_private]]),
+      ),
+      whole: JSON.stringify([items, opened]) + file,
+    };
+  };
+  const [lead, admin] = [await told("lead"), await told("admin")];
+  expect(lead.places.get(open)).toEqual(["deploys", undefined]);
+  expect(lead.places.get(held)).toEqual(["secret-ops", undefined]);
+  expect(admin.places.get(open)).toEqual(["deploys", undefined]);
+  expect(admin.places.get(held)).toEqual([null, true]);
+  expect(admin.places.get(gone)).toEqual([null, undefined]);
+  expect(admin.whole).toContain("deploys");
+  expect(admin.whole).not.toContain("secret-ops");
+  expect(admin.whole).not.toContain("G0HELD");
+
+  // A text is looked for in the names each is told, by every read alike.
+  const LEFT_OUT = "Some Slack channel names could not be checked";
+  const found = async (who: Person, period: string, text = "&q=Secret-OPS") => {
+    const query = `?scope=all&period=${period}${text}`;
+    const list = await read(who, query, modelCallListResponseSchema);
+    const summary = await read(
+      who,
+      `/summary${query}`,
+      modelCallSummaryResponseSchema,
+    );
+    const duration = await read(
+      who,
+      `/duration${query}`,
+      modelCallDurationResponseSchema,
+    );
+    const busy = await read(who, `/busy${query}`, modelCallBusyResponseSchema);
+    const file = await (await get(who, `/file${query}&language=en`)).text();
+    const [, ...lines] = file.trim().split("\n");
+    return {
+      listed: list.items.map(({ id }) => id),
+      counted: summary.period_call_count,
+      filed: lines.filter((line) => !line.includes(LEFT_OUT)).length,
+      // Whether each says that calls may be left out.
+      gaps: [
+        ...[list, summary, duration, busy].map(
+          (answer) => answer.channels_unconfirmed ?? false,
+        ),
+        lines.at(-1)?.includes(LEFT_OUT) ?? false,
+      ],
+    };
+  };
+  const all = (gap: boolean) => [gap, gap, gap, gap, gap];
+  for (const period of ["24h", "30d"]) {
+    expect(await found("lead", period)).toEqual({
+      listed: [held],
+      counted: 1,
+      filed: 1,
+      gaps: all(true),
+    });
+    // A name kept from them reads as one there is none of.
+    const none = { listed: [], counted: 0, filed: 0, gaps: all(true) };
+    expect(await found("admin", period)).toEqual(none);
+    expect(await found("admin", period, "&q=nowhere")).toEqual(none);
+    expect((await found("admin", period, "")).gaps).toEqual(all(false));
+  }
+
+  // Only the channels with a call in the period are looked in.
+  await db
+    .update(modelCalls)
+    .set({ endedAt: ago(3 * DAY) })
+    .where(eq(modelCalls.exchangeId, gone));
+  for (const [period, gap] of [
+    ["24h", false],
+    ["30d", true],
+  ] as const) {
+    expect((await found("lead", period)).gaps).toEqual(all(gap));
+    expect((await found("admin", period)).gaps).toEqual(all(gap));
+  }
+
+  // One recorded as private is told of to nobody not known to be in it.
+  await db
+    .update(surfaceBindings)
+    .set({ surfaceKind: "private_channel" })
+    .where(eq(surfaceBindings.externalSurfaceId, "C0GONE"));
+  for (const who of ["lead", "admin"] as const) {
+    expect((await found(who, "30d")).gaps).toEqual(all(false));
+  }
+});
+
+/** Calls neither the agent's admin nor the workspace's may see. */
+async function hiddenCalls() {
   const secret = await session("other", "secret plan");
   await narrow(secret);
   const hidden = await dm("member", AGENTS.a);
@@ -433,8 +600,33 @@ test("a call one may not see changes no answer at all, nor does its number answe
     }
   }
   const [firstHidden = ""] = sent;
-  for (const who of ["lead", "admin"] as const) {
-    expect(await everything(who, it.calls.ownA)).toEqual(before[who]);
+  return { secret, firstHidden };
+}
+
+const SHUT_OUT = ["lead", "admin"] as const;
+
+test.each(
+  SHUT_OUT.flatMap((who) =>
+    (Object.keys(PATHS) as (keyof typeof PATHS)[]).map(
+      (part) => [who, part] as const,
+    ),
+  ),
+)(
+  "a call one may not see changes no answer at all: %s, %s",
+  async (who, part) => {
+    const it = await calls();
+    const paths = PATHS[part](it.calls.ownA);
+    const before = await toldBy(who, paths);
+    await hiddenCalls();
+    expect(await toldBy(who, paths)).toEqual(before);
+  },
+);
+
+test.each(SHUT_OUT)(
+  "the number of a call one may not see answers as one there is none of: %s",
+  async (who) => {
+    await calls();
+    const { secret, firstHidden } = await hiddenCalls();
     const unknown = await (
       await get(who, `/find?number=${randomUUID()}`)
     ).text();
@@ -451,16 +643,16 @@ test("a call one may not see changes no answer at all, nor does its number answe
     );
     expect(shut).toEqual(none as NonNullable<typeof none>);
     expect(shut?.status).toBe(404);
-  }
-  // What was hidden is there for whom it is.
-  const theirs = await read(
-    "other",
-    `/find?number=${secret}`,
-    modelCallFindResponseSchema,
-  );
-  expect(theirs).toMatchObject({ found: "session" });
-  expect(theirs.items).toHaveLength(8);
-});
+    // What was hidden is there for whom it is.
+    const theirs = await read(
+      "other",
+      `/find?number=${secret}`,
+      modelCallFindResponseSchema,
+    );
+    expect(theirs).toMatchObject({ found: "session" });
+    expect(theirs.items).toHaveLength(8);
+  },
+);
 
 /** All that is told `who` of the calls `query` keeps. */
 async function keptBy(
@@ -582,44 +774,48 @@ test("an agent's id and its name find its calls for one told of it", async () =>
   }
 });
 
-test("[보안] a session's title is told and looked through as the sessions list serves it, from the days added up and from the calls", async () => {
-  const source = { team_id: "T1", channel_id: "C1", ts: "1700000001.000001" };
-  const made = await session("lead", "Zebra stripes");
-  const given = await session("lead", "Yellow submarine");
-  for (const sessionId of [made, given]) {
-    await db.insert(turns).values({
-      sessionId,
-      sequence: 1,
-      message: "go",
-      status: "completed",
-      actorId: PEOPLE.lead,
-      sources: { direct: [source], inherited: [] },
-    });
-    for (const day of [0, 2, 3]) {
-      await call({ sessionId, endedAt: ago(day * DAY + HOUR) });
+test.each([
+  ["the calls", false],
+  ["the days added up", true],
+])(
+  "[보안] a session's title is told and looked through as the sessions list serves it, from %s",
+  async (_, added) => {
+    const source = { team_id: "T1", channel_id: "C1", ts: "1700000001.000001" };
+    const made = await session("lead", "Zebra stripes");
+    const given = await session("lead", "Yellow submarine");
+    for (const sessionId of [made, given]) {
+      await db.insert(turns).values({
+        sessionId,
+        sequence: 1,
+        message: "go",
+        status: "completed",
+        actorId: PEOPLE.lead,
+        sources: { direct: [source], inherited: [] },
+      });
+      for (const day of [0, 2, 3]) {
+        await call({ sessionId, endedAt: ago(day * DAY + HOUR) });
+      }
     }
-  }
-  await db
-    .update(sessions)
-    .set({ titleSource: "generated" })
-    .where(eq(sessions.id, made));
-  const [ofMade = ""] = (
-    await read("lead", `/find?number=${made}`, modelCallFindResponseSchema)
-  ).items.map(({ id }) => id);
-  // A lead's calls are read one by one, and an admin's month from its days.
-  const month = (who: Person, query: string) =>
-    keptBy(who, query, ["all"], ["30d"]);
-  const answers = async (who: Person) => ({
-    zebra: await month(who, "q=zebra"),
-    yellow: (await month(who, "q=yellow")).join(),
-    none: await month(who, "q=no-such-name"),
-    everywhere: [
-      ...(await month(who, "")),
-      await (await get(who, `/find?number=${made}`)).text(),
-      await (await get(who, `/${ofMade}`)).text(),
-    ].join(),
-  });
-  for (const added of [false, true]) {
+    await db
+      .update(sessions)
+      .set({ titleSource: "generated" })
+      .where(eq(sessions.id, made));
+    const [ofMade = ""] = (
+      await read("lead", `/find?number=${made}`, modelCallFindResponseSchema)
+    ).items.map(({ id }) => id);
+    // A lead's calls are read one by one, and an admin's month from its days.
+    const month = (who: Person, query: string) =>
+      keptBy(who, query, ["all"], ["30d"]);
+    const answers = async (who: Person) => ({
+      zebra: await month(who, "q=zebra"),
+      yellow: (await month(who, "q=yellow")).join(),
+      none: await month(who, "q=no-such-name"),
+      everywhere: [
+        ...(await month(who, "")),
+        await (await get(who, `/find?number=${made}`)).text(),
+        await (await get(who, `/${ofMade}`)).text(),
+      ].join(),
+    });
     if (added) await addUpModelCallDays(db, { budgetMs: 60_000 });
     for (const who of ["lead", "admin"] as const) {
       await db.delete(deletedSources);
@@ -642,11 +838,9 @@ test("[보안] a session's title is told and looked through as the sessions list
       expect(after.everywhere).toContain("Yellow");
       expect(after.everywhere).toContain(ofMade);
     }
-  }
-  expect((await db.select().from(modelCallAddedDays)).length).toBeGreaterThan(
-    0,
-  );
-});
+    expect((await db.select().from(modelCallAddedDays)).length > 0).toBe(added);
+  },
+);
 
 test("recording began, for everyone and whatever they pick, with the workspace's own first call", async () => {
   const since = async (who: Person, query = "scope=all&period=24h") =>

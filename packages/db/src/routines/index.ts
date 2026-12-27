@@ -21,6 +21,10 @@ export {
   createPostgresLookAroundStops,
   createPostgresRoutineStore,
 } from "./routine-store.ts";
+export {
+  lockRoutinesOfChannel,
+  pauseRoutinesOfChannel,
+} from "./shared-channel-routines.ts";
 
 export async function readStartingRoutines(
   db: Database,

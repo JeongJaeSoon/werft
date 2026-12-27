@@ -86,7 +86,7 @@ const CONFIG: InstallationConfig = {
   packages_min_release_age_days: unsaved(7),
   budget_time_zone: unsaved("UTC"),
   slack_channel_kind_check_utc_minute: unsaved(240),
-  slack_channel_kind_check_interval_hours: unsaved(24),
+  slack_channel_kind_check_interval_hours: unsaved(1),
   session_archive: { available: false, reason: "unversioned" },
 };
 

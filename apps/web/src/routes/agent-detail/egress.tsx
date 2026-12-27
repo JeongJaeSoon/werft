@@ -11,15 +11,22 @@ import {
   Badge,
   Code,
   EmptyState,
-  formatTimestamp,
+  formatTableDateTime,
   MoreLink,
   RowLines,
-  RowList,
-  RowListItem,
   SettingsSection,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableFacts,
+  TableHead,
+  TableHeader,
+  TableRow,
+  TableTime,
   Text,
 } from "@werft-ai/ui";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
 import { useHasPermission } from "../../auth/guard.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
@@ -118,12 +125,14 @@ function AllowedAddresses({ agentId }: { readonly agentId: string }) {
     const names = used
       .filter(({ hosts }) => hosts.some((host) => host.open && at(host)))
       .map(secretName);
-    return names.length === 0 ? null : (
-      <Text as="span" variant="meta" className="wrap-anywhere">
-        {t("secrets.attached", { names: names.join(", ") })}
-      </Text>
-    );
+    return names.length === 0 ? null : names.join(", ");
   };
+  const scopeOf = (agentId: string | null) =>
+    t(
+      agentId === null
+        ? "agentEgress.scope.workspace"
+        : "agentEgress.scope.agent",
+    );
   const cut = (cuts?.addresses ?? []).filter(
     (row) =>
       !items.some(
@@ -140,7 +149,7 @@ function AllowedAddresses({ agentId }: { readonly agentId: string }) {
       description={t("agentEgress.allowed.description")}
       actions={
         managesWorkspace ? (
-          <MoreLink asChild size="control">
+          <MoreLink asChild size="control" arrow>
             <Link to="/settings/workspace/network-access">
               {t("agentEgress.settings")}
             </Link>
@@ -151,71 +160,119 @@ function AllowedAddresses({ agentId }: { readonly agentId: string }) {
       {items.length + withSecret.length + cut.length === 0 ? (
         <EmptyState framed size="sm" title={t("agentEgress.allowed.empty")} />
       ) : (
-        <RowList variant="joined" aria-label={title}>
-          {items.map((row) => (
-            <RowListItem key={row.id}>
-              <RowLines>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Text as="span" weight="medium" className="wrap-anywhere">
-                    <Code size="inherit">{addressOf(row.host, row.port)}</Code>
-                  </Text>
-                  <Badge>
-                    {t(
-                      row.agent_id === null
-                        ? "agentEgress.scope.workspace"
-                        : "agentEgress.scope.agent",
-                    )}
-                  </Badge>
-                  {row.kind === "block" ? (
-                    <Badge variant="red">
-                      {t("networkAccess.block.badge")}
-                    </Badge>
-                  ) : blockedOver(row, items) ? (
-                    <Badge variant="amber">
-                      {t("networkAccess.block.overrides")}
-                    </Badge>
-                  ) : null}
-                  {row.network === "private" ? (
-                    <Badge variant="amber">{t("agentEgress.private")}</Badge>
-                  ) : null}
-                </div>
-                <RulesLine
-                  row={row}
-                  unnarrowed={narrowsNothing(row, items, true)}
+        <TableContainer label={title} framed>
+          <Table aria-label={title} stackOnPhone>
+            <TableHeader>
+              <TableRow>
+                <TableHead scope="col">
+                  {t("agentEgress.column.address")}
+                </TableHead>
+                <TableHead scope="col">
+                  {t("agentEgress.column.scope")}
+                </TableHead>
+                <TableHead scope="col">
+                  {t("agentEgress.column.secret")}
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {items.map((row) => (
+                <AddressRow
+                  key={row.id}
+                  address={addressOf(row.host, row.port)}
+                  scope={scopeOf(row.agent_id)}
+                  secret={attached((host) => covers(row, host))}
+                  badges={
+                    <>
+                      {row.kind === "block" ? (
+                        <Badge variant="red">
+                          {t("networkAccess.block.badge")}
+                        </Badge>
+                      ) : blockedOver(row, items) ? (
+                        <Badge variant="amber">
+                          {t("networkAccess.block.overrides")}
+                        </Badge>
+                      ) : null}
+                      {row.network === "private" ? (
+                        <Badge variant="amber">
+                          {t("agentEgress.private")}
+                        </Badge>
+                      ) : null}
+                    </>
+                  }
+                >
+                  <RulesLine
+                    row={row}
+                    unnarrowed={narrowsNothing(row, items, true)}
+                  />
+                </AddressRow>
+              ))}
+              {withSecret.map((host) => (
+                <AddressRow
+                  key={addressOf(host.host, host.port)}
+                  address={addressOf(host.host, host.port)}
+                  scope={t("secrets.openedWith")}
+                  secret={attached((other) => sameAddress(other, host))}
                 />
-                {attached((host) => covers(row, host))}
-              </RowLines>
-            </RowListItem>
-          ))}
-          {withSecret.map((host) => (
-            <RowListItem key={addressOf(host.host, host.port)}>
-              <RowLines>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Text as="span" weight="medium" className="wrap-anywhere">
-                    <Code size="inherit">
-                      {addressOf(host.host, host.port)}
-                    </Code>
-                  </Text>
-                  <Badge>{t("secrets.openedWith")}</Badge>
-                </div>
-                {attached((other) => sameAddress(other, host))}
-              </RowLines>
-            </RowListItem>
-          ))}
-          {cut.map((row) => (
-            <RowListItem key={row.id}>
-              <div className="flex flex-wrap items-center gap-2">
-                <Text as="span" weight="medium" className="wrap-anywhere">
-                  <Code size="inherit">{addressOf(row.host, row.port)}</Code>
-                </Text>
-                <Badge>{t("agentEgress.scope.agent")}</Badge>
-                <CutBadge />
-              </div>
-            </RowListItem>
-          ))}
-        </RowList>
+              ))}
+              {cut.map((row) => (
+                <AddressRow
+                  key={row.id}
+                  address={addressOf(row.host, row.port)}
+                  scope={t("agentEgress.scope.agent")}
+                  secret={null}
+                  badges={<CutBadge />}
+                />
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
       )}
     </SettingsSection>
+  );
+}
+
+function AddressRow({
+  address,
+  scope,
+  secret,
+  badges,
+  children,
+}: {
+  readonly address: string;
+  readonly scope: string;
+  /** The secrets that go with its requests. */
+  readonly secret: string | null;
+  readonly badges?: ReactNode;
+  readonly children?: ReactNode;
+}) {
+  const { t } = useI18n();
+  return (
+    <TableRow>
+      <TableCell
+        className="py-2 whitespace-normal"
+        summary={
+          <TableFacts
+            facts={[
+              scope,
+              secret === null ? null : t("secrets.attached", { names: secret }),
+            ]}
+          />
+        }
+      >
+        <RowLines>
+          <span className="flex flex-wrap items-center gap-2">
+            <Code className="wrap-anywhere">{address}</Code>
+            {badges}
+          </span>
+          {children}
+        </RowLines>
+      </TableCell>
+      <TableCell>{scope}</TableCell>
+      <TableCell className="wrap-anywhere whitespace-normal">
+        {secret === null ? "—" : <Code>{secret}</Code>}
+      </TableCell>
+    </TableRow>
   );
 }
 
@@ -352,45 +409,99 @@ function RefusedAddresses({ agentId }: { readonly agentId: string }) {
       {items.length === 0 ? (
         <EmptyState framed size="sm" title={t("agentEgress.denied.empty")} />
       ) : (
-        <RowList variant="joined" aria-label={title}>
-          {items.map((line) => {
-            const fix = fixOf(line, secrets.data?.connections);
-            return (
-              <RowListItem key={`${line.host}:${line.port}`}>
-                <RowLines>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Text as="span" weight="medium" className="wrap-anywhere">
-                      <Code size="inherit">
-                        {addressOf(line.host, line.port)}
-                      </Code>
-                    </Text>
-                    {allowedSince(line, rows) ? (
-                      <AllowedBadge />
-                    ) : asked ? (
-                      <RequestState
-                        request={asked.get(addressOf(line.host, line.port))}
-                      />
-                    ) : null}
-                  </div>
-                  <Text as="span" variant="meta">
-                    {t("agentEgress.denied.summary", {
-                      count: String(line.denied_turns),
-                      first: formatTimestamp(line.first_denied_at, locale),
-                      last: formatTimestamp(line.last_denied_at, locale),
-                    })}
-                  </Text>
-                  <DenialLines line={line} />
-                  {fix === null ? null : (
-                    <Text as="span" variant="sub" className="text-foreground">
-                      {t(fix)}
-                    </Text>
-                  )}
-                </RowLines>
-                {action(line)}
-              </RowListItem>
-            );
-          })}
-        </RowList>
+        <TableContainer label={title} framed>
+          <Table aria-label={title} stackOnPhone>
+            <TableHeader>
+              <TableRow>
+                <TableHead scope="col">
+                  {t("agentEgress.column.address")}
+                </TableHead>
+                <TableHead scope="col" variant="numeric">
+                  {t("agentEgress.column.turns")}
+                </TableHead>
+                <TableHead scope="col" variant="nowrap">
+                  {t("agentEgress.column.last")}
+                </TableHead>
+                <TableHead scope="col">
+                  {t("agentEgress.column.request")}
+                </TableHead>
+                <TableHead scope="col" variant="actions">
+                  <span className="sr-only">
+                    {t("settings.column.actions")}
+                  </span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {items.map((line) => {
+                const fix = fixOf(line, secrets.data?.connections);
+                const address = addressOf(line.host, line.port);
+                const state = allowedSince(line, rows) ? (
+                  <AllowedBadge />
+                ) : asked ? (
+                  <RequestState request={asked.get(address)} />
+                ) : null;
+                return (
+                  <TableRow key={address}>
+                    <TableCell
+                      className="py-2 whitespace-normal"
+                      summary={
+                        <TableFacts
+                          facts={[
+                            t("agentEgress.denied.turns", {
+                              count: line.denied_turns,
+                            }),
+                            t("agentEgress.denied.last", {
+                              last: formatTableDateTime(
+                                line.last_denied_at,
+                                locale,
+                              ),
+                            }),
+                            state,
+                          ]}
+                        />
+                      }
+                    >
+                      <RowLines>
+                        <Code className="wrap-anywhere">{address}</Code>
+                        <Text as="span" variant="meta">
+                          {t("agentEgress.denied.first", {
+                            first: formatTableDateTime(
+                              line.first_denied_at,
+                              locale,
+                            ),
+                          })}
+                        </Text>
+                        <DenialLines line={line} />
+                        {fix === null ? null : (
+                          <Text
+                            as="span"
+                            variant="sub"
+                            className="text-foreground"
+                          >
+                            {t(fix)}
+                          </Text>
+                        )}
+                      </RowLines>
+                    </TableCell>
+                    <TableCell variant="numeric">{line.denied_turns}</TableCell>
+                    <TableCell variant="nowrap">
+                      <TableTime value={line.last_denied_at} locale={locale} />
+                    </TableCell>
+                    <TableCell className="whitespace-normal">{state}</TableCell>
+                    <TableCell
+                      variant="actions"
+                      keepOnPhone
+                      className="whitespace-normal"
+                    >
+                      {action(line)}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </TableContainer>
       )}
       <PagedListFooter list={lines} />
     </SettingsSection>

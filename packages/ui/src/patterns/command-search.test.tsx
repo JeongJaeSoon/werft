@@ -1,7 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { useState } from "react";
 
-import { setupDom, setupUser } from "../test-support/dom.ts";
+import { resizeViewport, setupDom, setupUser } from "../test-support/dom.ts";
 
 const { render, waitFor, fireEvent } = await setupDom();
 // Radix decides at import time whether a DOM exists; loaded any earlier, its
@@ -44,6 +44,7 @@ function Harness({
         placeholder="화면 찾기"
         emptyMessage="찾은 것이 없습니다"
         hint="↑↓ 고르기 · Enter 열기 · Esc 닫기"
+        closeLabel="닫기"
         resultCountMessage={(count) => `${count}개 찾음`}
       />
     </>
@@ -329,6 +330,24 @@ describe("CommandSearch", () => {
     const user = await openFrom(getByText);
     await user.type(input() as HTMLInputElement, "배포");
     expect(labels()).toEqual(["결제 웹훅"]);
+  });
+
+  test("폰에는 없는 키의 안내 대신 닫기 ×가 있다", async () => {
+    const { getByText, queryByText, queryByRole } = render(<Harness />);
+    const user = await openFrom(getByText);
+    expect(queryByText(/Esc 닫기/)).not.toBeNull();
+    expect(queryByRole("button", { name: "닫기" })).toBeNull();
+    await resizeViewport(390);
+    try {
+      expect(queryByText(/Esc 닫기/)).toBeNull();
+      expect(input()?.hasAttribute("aria-describedby")).toBe(false);
+      await user.click(
+        queryByRole("button", { name: "닫기" }) as HTMLButtonElement,
+      );
+      expect(input()).toBeNull();
+    } finally {
+      await resizeViewport(1280);
+    }
   });
 
   test("end는 줄 끝에 놓인다", async () => {

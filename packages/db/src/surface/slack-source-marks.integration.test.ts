@@ -129,7 +129,8 @@ integration("Slack source marks on PostgreSQL", () => {
         .where(eq(editedSources.workspaceId, workspaceId)),
     ).toEqual([]);
     const held = await db.execute(
-      sql`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory'`,
+      sql`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory'
+        AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
     );
     expect(held.rows).toEqual([{ n: 0 }]);
   });

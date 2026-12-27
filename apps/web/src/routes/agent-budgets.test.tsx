@@ -5,7 +5,7 @@ import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import { budgetMonth, byUrgency, runsOutOn } from "./agent-budgets.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
 type Row = ListAgentBudgetsResponse["items"][number];
 
@@ -223,7 +223,6 @@ describe("에이전트 예산 탭", () => {
       "환산한 비용",
       "쓴 정도",
       "상태",
-      "이 속도면 다 쓰는 날",
     ]);
     expect(cellsOf(budgets)[0]?.slice(2, 6)).toEqual([
       "$100.00",
@@ -234,6 +233,45 @@ describe("에이전트 예산 탭", () => {
     expect(
       document.querySelector('[data-card="budget"]')?.textContent,
     ).toContain("청구된 비용 $10.00 · 환산한 비용 $20.00");
+  });
+
+  test("다 쓰는 날 열은 이번 달에 다 쓰거나 이미 다 쓴 에이전트가 있을 때만 있다", async () => {
+    setSystemTime(NOW);
+    for (const [other, there] of [
+      [row("새 이", 100, 0), false],
+      [row("빨리 쓰는 이", 100, 60), true],
+      [row("다 쓴 이", 50, 50), true],
+    ] as const) {
+      renderAt("/operations/limits", {
+        "GET /v1/auth/me": () => json(200, me()),
+        "GET /v1/agent-budgets": () => page([row("문서 지기", 100, 40), other]),
+      });
+      expect(
+        within(await table()).queryByRole("columnheader", {
+          name: "이 속도면 다 쓰는 날",
+        }) !== null,
+      ).toBe(there);
+      cleanup();
+    }
+  });
+
+  test("쓴 것이 없으면 막대 없이 0%라고만 쓴다", async () => {
+    setSystemTime(NOW);
+    renderAt("/operations/limits", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/agent-budgets": () =>
+        page([row("문서 지기", 100, 40), row("새 이", 100, 0)]),
+    });
+    const lines = [...(await table()).querySelectorAll("tbody tr")];
+    expect(
+      lines.map((line) => [
+        line.querySelectorAll("td")[4]?.textContent,
+        line.querySelector('[data-slot="meter-mark"]') !== null,
+      ]),
+    ).toEqual([
+      ["40%", true],
+      ["0%", false],
+    ]);
   });
 
   test("스무 줄 뒤의 에이전트는 단추를 눌러 보고, 답이 여러 쪽이어도 모두 읽어 한 번씩만 센다", async () => {

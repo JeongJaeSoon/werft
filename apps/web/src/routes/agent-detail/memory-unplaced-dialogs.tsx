@@ -30,11 +30,9 @@ import { ArrowRight, ChevronRight, TriangleAlert, X } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { refusalText, useRole } from "../../auth/guard.tsx";
 import { FormError } from "../../components/auth-page.tsx";
-import { useNamed } from "../../components/change-managing-team.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { reasonCode, reasonRefusal } from "../../components/refusal.ts";
 import { type Translate, useI18n } from "../../i18n/i18n.tsx";
-import { withParticle } from "../../i18n/korean-particle.ts";
 import {
   asShown,
   nameOf,
@@ -99,8 +97,8 @@ export function MoveFiles({
         <SheetContent
           title={title}
           closeLabel={t("common.close")}
+          closeButton={false}
           onCloseAutoFocus={returnFocus}
-          className="max-h-[90dvh] [--werft-control-height:--spacing(11)]"
         >
           {form}
         </SheetContent>
@@ -299,7 +297,6 @@ function Destinations({
   readonly onPick: (kind: MemoryDestination["kind"]) => void;
 }) {
   const { t } = useI18n();
-  const named = useNamed();
   const titleId = useId();
   return (
     <Part title={t("agent.memory.unplaced.whereTo")} titleId={titleId}>
@@ -314,13 +311,11 @@ function Destinations({
             <SettingRow
               key={to.kind}
               title={folderName(t, to)}
-              description={
+              description={t(
                 to.kind === "team"
-                  ? t("agent.memory.unplaced.teamLine", {
-                      teamWith: named(to.team_name, withParticle),
-                    })
-                  : t("agent.memory.unplaced.everyoneLine")
-              }
+                  ? "agent.memory.unplaced.teamLine"
+                  : "agent.memory.unplaced.everyoneLine",
+              )}
               control={<RadioGroupItem value={to.kind} />}
             />
           ))}

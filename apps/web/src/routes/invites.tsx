@@ -7,6 +7,7 @@ import {
   RowAction,
   StatusText,
   TableCell,
+  TableFacts,
   TableHead,
   TableRow,
   TableTime,
@@ -21,7 +22,6 @@ import {
 } from "../api/queries.ts";
 import { useHasPermission, useRole } from "../auth/guard.tsx";
 import { FormError } from "../components/auth-page.tsx";
-import { INACTIVE_ROW_CLASS } from "../components/inactive-member.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { MemberTableFrame, SummaryDot } from "../components/member-table.tsx";
 import { RoleBadge } from "../components/role-badge.tsx";
@@ -181,10 +181,14 @@ function InviteTable({
         >
           {items.map((invite) => {
             const lapsed = invite.status === "expired";
-            const state = t(
-              lapsed
-                ? "members.invites.state.expired"
-                : "members.invites.state.pending",
+            const state = (
+              <StatusText status={lapsed ? "idle" : "wait"}>
+                {t(
+                  lapsed
+                    ? "members.invites.state.expired"
+                    : "members.invites.state.pending",
+                )}
+              </StatusText>
             );
             const sender = senders.data?.items.find(
               (member) => member.user_id === invite.invited_by,
@@ -199,22 +203,19 @@ function InviteTable({
               <TableRow
                 key={invite.id}
                 inactive={lapsed}
-                className={lapsed ? INACTIVE_ROW_CLASS : undefined}
                 data-invite-id={invite.id}
               >
                 <TableCell
                   summary={
-                    <>
-                      {state}
-                      {sender ? (
-                        <>
-                          <SummaryDot />
-                          {t("members.invites.column.sender")} {sender}
-                        </>
-                      ) : null}
-                      <SummaryDot />
-                      {expires}
-                    </>
+                    <TableFacts
+                      facts={[
+                        state,
+                        sender
+                          ? `${t("members.invites.column.sender")} ${sender}`
+                          : null,
+                        expires,
+                      ]}
+                    />
                   }
                 >
                   <span className="flex min-w-0 items-center gap-1.5">
@@ -226,11 +227,7 @@ function InviteTable({
                     )}
                   </span>
                 </TableCell>
-                <TableCell>
-                  <StatusText status={lapsed ? "idle" : "wait"}>
-                    {state}
-                  </StatusText>
-                </TableCell>
+                <TableCell>{state}</TableCell>
                 <TableCell className="text-muted-foreground">
                   {sender}
                 </TableCell>

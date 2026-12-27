@@ -3,7 +3,7 @@ import type {
   SentFileState,
   SessionId,
 } from "@werft-ai/contracts";
-import type { SurfaceOutboxEntry } from "../../ports/surface-outbox-store.ts";
+import type { SurfaceOutboxRow } from "../../ports/surface-outbox-store.ts";
 import type { SurfaceToldPlace } from "./told-place.ts";
 
 /** A turn whose agent picked files to go under its answer. */
@@ -22,10 +22,10 @@ export type SentFile = {
 
 /**
  * What holds a turn's files back wherever its answer went. `stopped`: an
- * emergency stop since they were picked, ended or not. `hidden`: their session
- * is hidden now.
+ * emergency stop since they were picked, ended or not. `gone`: their session is
+ * hidden or their agent deleted.
  */
-export type SentFilesHeld = "stopped" | "hidden";
+export type SentFilesHeld = "stopped" | "gone";
 
 /** One turn's files, all of them, claimed to be brought a step further. */
 export type SentFilesDue = SentFilesOf & {
@@ -40,7 +40,7 @@ export type SentFilesDue = SentFilesOf & {
   linkId: string;
   /** The turn's answer as the outbox has it; null while it has none. */
   answer:
-    | (SurfaceOutboxEntry & {
+    | (SurfaceOutboxRow & {
         id: string;
         status: string;
         told: SurfaceToldPlace | null;

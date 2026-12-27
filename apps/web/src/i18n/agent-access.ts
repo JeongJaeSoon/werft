@@ -18,8 +18,15 @@ export const agentAccessKo = {
   "agentEgress.denied.description":
     "이 에이전트의 세션이 접속하려다 막힌 주소와 그 까닭입니다.",
   "agentEgress.denied.empty": "막힌 기록이 없습니다.",
-  "agentEgress.denied.summary":
-    "턴 {count}개에서 막힘 · 처음 {first} · 마지막 {last}",
+  "agentEgress.denied.turns": "턴 {count}개에서 막힘",
+  "agentEgress.denied.first": "처음 {first}",
+  "agentEgress.denied.last": "마지막 {last}",
+  "agentEgress.column.address": "주소",
+  "agentEgress.column.scope": "허용한 곳",
+  "agentEgress.column.secret": "붙는 비밀 값",
+  "agentEgress.column.turns": "막힌 턴",
+  "agentEgress.column.last": "마지막 시도",
+  "agentEgress.column.request": "요청",
   "agentEgress.state.none": "요청 없음",
   "agentEgress.state.open": "요청함",
   "agentEgress.state.allowed": "허용됨",
@@ -42,7 +49,7 @@ export const agentAccessKo = {
   "agentEgress.request.pending": "요청하는 중…",
   "agentEgress.request.sent": "{address} 허용을 요청했습니다.",
   "agentEgress.request.alreadyRequested":
-    "이미 요청함: 이 에이전트가 {address}을(를) 이미 요청했습니다.",
+    "이미 요청함: 이 에이전트가 {address} 주소를 이미 요청했습니다.",
   "agentEgress.error.already_allowed":
     "이미 허용됨: 워크스페이스 전체나 이 에이전트에 이 주소가 이미 허용되어 있습니다.",
   "agentEgress.error.not_denied":
@@ -53,7 +60,7 @@ export const agentAccessKo = {
   "agent.missing.slack": "Slack이 아직 연결되지 않았습니다",
   "agent.missing.github": "GitHub가 아직 연결되지 않았습니다",
   "agent.missing.connect": "연결하기",
-  "agentWebSearch.title": "웹 검색",
+  "agentWeb.title": "웹 검색·읽기",
   "agentWebSearch.label": "이 에이전트의 웹 검색",
   "agentWebSearch.hint":
     "워크스페이스가 웹 검색을 켜 두었을 때만 이 에이전트에서 끌 수 있습니다. 워크스페이스 어드민만 바꿉니다.",
@@ -63,6 +70,7 @@ export const agentAccessKo = {
   "agentWebSearch.savedOn":
     "이 에이전트가 다시 워크스페이스의 웹 검색 설정을 따릅니다.",
   "agentWebSearch.savedOff": "이 에이전트는 이제 웹 검색을 쓰지 않습니다.",
+  "agentChannelSearch.title": "Slack 채널 검색",
   "agentChannelSearch.label": "이 에이전트의 Slack 채널 검색",
   "agentChannelSearch.hint":
     "켜면 Slack에서 부를 때 들어가지 않은 공개 채널의 글도 찾아 답합니다. 끄면 들어가 있는 채널만 읽습니다.",
@@ -97,8 +105,15 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.denied.description":
     "The addresses this agent's sessions were refused, and why.",
   "agentEgress.denied.empty": "No refusal is recorded.",
-  "agentEgress.denied.summary":
-    "Refused in {count} turns · first {first} · last {last}",
+  "agentEgress.denied.turns": "Refused in {count} turns",
+  "agentEgress.denied.first": "First {first}",
+  "agentEgress.denied.last": "last {last}",
+  "agentEgress.column.address": "Address",
+  "agentEgress.column.scope": "Allowed for",
+  "agentEgress.column.secret": "Secrets sent",
+  "agentEgress.column.turns": "Turns refused",
+  "agentEgress.column.last": "Last attempt",
+  "agentEgress.column.request": "Request",
   "agentEgress.state.none": "Not requested",
   "agentEgress.state.open": "Requested",
   "agentEgress.state.allowed": "Allowed",
@@ -132,7 +147,7 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agent.missing.slack": "Slack isn't connected yet",
   "agent.missing.github": "GitHub isn't connected yet",
   "agent.missing.connect": "Connect",
-  "agentWebSearch.title": "Web search",
+  "agentWeb.title": "Web search and reading",
   "agentWebSearch.label": "Web search for this agent",
   "agentWebSearch.hint":
     "You can turn it off for this agent only while the workspace has web search on. Only workspace admins change it.",
@@ -142,6 +157,7 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agentWebSearch.savedOn":
     "This agent follows the workspace's web search setting again.",
   "agentWebSearch.savedOff": "This agent no longer uses web search.",
+  "agentChannelSearch.title": "Slack channel search",
   "agentChannelSearch.label": "Slack channel search for this agent",
   "agentChannelSearch.hint":
     "While on, called in Slack it also finds posts in public channels it is not in. While off, it reads only the channels it is in.",
@@ -178,8 +194,15 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.denied.description":
     "このエージェントのセッションが接続しようとして拒否されたアドレスと、その理由です。",
   "agentEgress.denied.empty": "拒否の記録はありません。",
-  "agentEgress.denied.summary":
-    "{count} 回のターンで拒否 · 最初 {first} · 最後 {last}",
+  "agentEgress.denied.turns": "{count} 回のターンで拒否",
+  "agentEgress.denied.first": "最初 {first}",
+  "agentEgress.denied.last": "最後 {last}",
+  "agentEgress.column.address": "アドレス",
+  "agentEgress.column.scope": "許可した範囲",
+  "agentEgress.column.secret": "付くシークレット",
+  "agentEgress.column.turns": "拒否されたターン",
+  "agentEgress.column.last": "最後の試行",
+  "agentEgress.column.request": "申請",
   "agentEgress.state.none": "申請なし",
   "agentEgress.state.open": "申請済み",
   "agentEgress.state.allowed": "許可済み",
@@ -213,7 +236,7 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
   "agent.missing.slack": "Slackがまだ接続されていません",
   "agent.missing.github": "GitHubがまだ接続されていません",
   "agent.missing.connect": "接続する",
-  "agentWebSearch.title": "Web 検索",
+  "agentWeb.title": "Web 検索と読み取り",
   "agentWebSearch.label": "このエージェントの Web 検索",
   "agentWebSearch.hint":
     "ワークスペースが Web 検索をオンにしているときだけ、このエージェントでオフにできます。変更できるのはワークスペースの管理者だけです。",
@@ -224,6 +247,7 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
     "このエージェントは再びワークスペースの Web 検索の設定に従います。",
   "agentWebSearch.savedOff":
     "このエージェントは Web 検索を使わなくなりました。",
+  "agentChannelSearch.title": "Slack チャンネルの検索",
   "agentChannelSearch.label": "このエージェントの Slack チャンネル検索",
   "agentChannelSearch.hint":
     "オンのとき、Slack で呼ばれると参加していない公開チャンネルの投稿も探して答えます。オフのときは、参加しているチャンネルだけを読みます。",

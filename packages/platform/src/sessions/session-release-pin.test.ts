@@ -10,7 +10,10 @@ import {
   scopesForRole,
   type TurnDetail,
 } from "@werft-ai/contracts";
-import { SessionServiceError } from "../access-control/index.ts";
+import {
+  SessionServiceError,
+  type SessionToolsGate,
+} from "../access-control/index.ts";
 import {
   callerFor,
   createAuthorizationPolicy,
@@ -103,6 +106,8 @@ function setup(
     turns?: TurnRecord<TurnDetail>[];
     /** Names a Slack start channel; absent, the dep is left out. */
     slackChannels?: SessionStartChannels;
+    /** Whether the start's channel lets it clone; absent, the dep is left out. */
+    tools?: SessionToolsGate;
     /** Idempotency keys of messages accepted earlier. */
     appendedKeys?: string[];
     /** The release's GitHub settings. */
@@ -329,6 +334,7 @@ function setup(
     ...(options.slackChannels === undefined
       ? {}
       : { slackChannels: options.slackChannels }),
+    ...(options.tools === undefined ? {} : { tools: options.tools }),
     limits: options.limits ?? {
       storageLimitBytes: 1e15,
       sessionCostLimitUsd: 1_000,
@@ -388,6 +394,42 @@ describe("a session pinned to an agent release", () => {
       release_id: "rel-1",
     });
     expect(accepted[0]?.agentReleaseId).toBe("rel-1");
+  });
+
+  test("starts with no repository where its channel keeps connected tools off, which for handed work is the giver's channel", async () => {
+    const parentConversationId = crypto.randomUUID();
+    const giverAgentId = crypto.randomUUID();
+    const places: Parameters<SessionToolsGate>[0][] = [];
+    const { service, caller, accepted } = setup({
+      tools: async (of) => {
+        places.push(of);
+        return places.length === 1
+          ? { refused: null, shared: true }
+          : { refused: "shared_tools_channel_off" };
+      },
+    });
+    const start = (given: object, attached: string[] = []) =>
+      service.createSession(caller, {
+        idempotencyKey: crypto.randomUUID(),
+        body: { ...body, attached_repository_ids: attached },
+        ...given,
+      });
+    // The console's own start is in no channel.
+    await start({});
+    await start({ parentConversationId });
+    // The agent's GitHub settings would refuse the attached one.
+    await start({ parentConversationId }, ["docs"]);
+    await start({ parentConversationId, giverAgentId });
+    expect(
+      accepted.map((input) =>
+        input.repository === "none" ? "none" : input.repository?.id,
+      ),
+    ).toEqual(["app", "app", "none", "none"]);
+    expect(places).toEqual([
+      { agentId: AGENT, parentConversationId },
+      { agentId: AGENT, parentConversationId },
+      { agentId: giverAgentId, parentConversationId },
+    ]);
   });
 
   test("takes its derived title from the message, or from what the start says it is cut from", async () => {

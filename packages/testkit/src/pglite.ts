@@ -9,7 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PGlite } from "@electric-sql/pglite";
+import { messages, PGlite, type Transaction } from "@electric-sql/pglite";
 import { migrate } from "@werft-ai/db/migrate";
 import { drizzle } from "drizzle-orm/pglite";
 import { DEFAULT_AGENT_BUDGETS_SQL } from "./agent-budgets.ts";
@@ -115,6 +115,9 @@ export async function migratedDataDir(
   const base = new PGlite();
   try {
     await migrate(drizzle(base), { migrationsFolder });
+    // The dump is of a running server. Without this, every copy replays the
+    // migrations' WAL when it starts, which is 40% of its start.
+    await base.exec("CHECKPOINT");
     const dump = await base.dumpDataDir("none");
     await writeCached(path, dump);
     return dump;
@@ -123,13 +126,303 @@ export async function migratedDataDir(
   }
 }
 
+type Fields = Record<string, unknown>;
+
+/** A file, directory, device or pipe of Emscripten's in-memory file system. */
+interface FsNode extends Fields {
+  name: string;
+  parent: FsNode;
+  /** The next node in the same slot of the name table. */
+  name_next?: FsNode;
+  /** The bytes of a file, or the nodes of a directory by name. */
+  contents?: Uint8Array | Record<string, FsNode> | null;
+  pipe?: { buckets: Fields[] };
+}
+
+interface FsStream extends Fields {
+  node: FsNode;
+  shared: Fields;
+}
+
+/** Everything Emscripten's in-memory file system keeps between two calls. */
+interface FsState {
+  root: FsNode;
+  nameTable: (FsNode | undefined)[];
+  streams: (FsStream | undefined)[];
+  nextInode: number;
+  currentPath: string;
+  open(path: unknown, ...rest: unknown[]): unknown;
+}
+
+const HEAP_CHUNK = 64 * 1024;
+const NO_BYTES = new Uint8Array(HEAP_CHUNK);
+
+const sameBytes = (a: Uint8Array, b: Uint8Array) => Buffer.compare(a, b) === 0;
+
+const childrenOf = (directory: FsNode) =>
+  directory.contents as Record<string, FsNode>;
+
+/** Every node that has a name, which is all but pipes and removed files. */
+function namedNodes(fs: FsState): FsNode[] {
+  const nodes: FsNode[] = [];
+  for (const first of fs.nameTable) {
+    for (let node = first; node; node = node.name_next) nodes.push(node);
+  }
+  return nodes;
+}
+
 /**
- * A fresh in-memory PGlite with every migration applied, as if it had been
- * created and migrated on the spot. Starting one and running the migrations
- * costs about a second on a CI runner and many times that on a loaded
- * machine; loading a migrated data directory costs a tenth of it. The
- * migrations therefore run once per set of migrations, the data directory
- * is kept in the temp directory, and every caller gets its own copy.
+ * Remembers the whole state of an idle PGlite and returns what puts it back.
+ *
+ * PostgreSQL runs here as one WebAssembly process, so all it knows is in two
+ * places: the module's memory (settings, role, prepared statements, locks,
+ * caches, the open transaction) and the in-memory files (tables, sequences,
+ * catalogs, roles, WAL). Both go back byte for byte, whatever was run in
+ * between, so nothing has to be listed to be reset.
+ *
+ * Returns false, with the database left as it was, when a library was loaded
+ * since: it stays linked into the module, outside those two.
+ */
+function remember(client: PGlite): () => boolean {
+  const wasm = client.Module;
+  const fs = wasm.FS as unknown as FsState;
+
+  const heap: Uint8Array[] = [];
+  for (let at = 0; at < wasm.HEAPU8.length; at += HEAP_CHUNK) {
+    const chunk = wasm.HEAPU8.subarray(at, at + HEAP_CHUNK);
+    heap.push(sameBytes(chunk, NO_BYTES) ? NO_BYTES : chunk.slice());
+  }
+
+  let libraryLoaded = false;
+  const open = fs.open;
+  fs.open = (path, ...rest) => {
+    if (String(path).endsWith(".so")) libraryLoaded = true;
+    return open(path, ...rest);
+  };
+
+  const { nextInode, currentPath } = fs;
+  const nameTable = [...fs.nameTable];
+  const streams = fs.streams.map(
+    (stream) =>
+      stream && {
+        stream,
+        fields: { ...stream },
+        shared: { ...stream.shared },
+      },
+  );
+  const named = new Set(namedNodes(fs));
+  // A pipe or a file removed while open is reachable only from its streams.
+  const opened = fs.streams.flatMap((stream) => stream?.node ?? []);
+  const nodes = new Map(
+    [...named, ...opened].map((node) => {
+      const { contents, pipe } = node;
+      const bytes = contents instanceof Uint8Array ? contents.slice() : null;
+      const buckets = pipe?.buckets.map((bucket) => ({ ...bucket }));
+      return [node, { fields: { ...node }, bytes, buckets }];
+    }),
+  );
+
+  /** Whether `node` is where it was, under the name it had. */
+  const inPlace = (node: FsNode) => {
+    const kept = nodes.get(node)?.fields;
+    return kept?.name === node.name && kept.parent === node.parent;
+  };
+
+  return () => {
+    if (libraryLoaded) return false;
+    // Memory that grew since stays, empty, as if there had been more of it
+    // from the start.
+    for (let at = 0; at < wasm.HEAPU8.length; at += HEAP_CHUNK) {
+      const bytes = heap[at / HEAP_CHUNK] ?? NO_BYTES;
+      const chunk = wasm.HEAPU8.subarray(at, at + HEAP_CHUNK);
+      if (!sameBytes(chunk, bytes)) chunk.set(bytes);
+    }
+    // Directories are corrected by the names that changed: walking one that
+    // holds a thousand numbered files takes longer than all the rest.
+    const found = new Set(namedNodes(fs));
+    const moved = [...found].filter((node) => !inPlace(node));
+    for (const node of moved) delete childrenOf(node.parent)[node.name];
+    for (const [node, { fields, bytes, buckets }] of nodes) {
+      const missing = named.has(node) && !(found.has(node) && inPlace(node));
+      Object.assign(node, fields);
+      if (missing) childrenOf(node.parent)[node.name] = node;
+      const contents = node.contents as Uint8Array;
+      if (bytes && !sameBytes(contents, bytes)) contents.set(bytes);
+      if (node.pipe && buckets) {
+        node.pipe.buckets = buckets.map((bucket) => ({ ...bucket }));
+      }
+    }
+    Object.assign(fs, { nextInode, currentPath });
+    fs.nameTable.splice(0, fs.nameTable.length, ...nameTable);
+    fs.streams.length = 0;
+    for (const kept of streams) {
+      if (kept) {
+        Object.assign(kept.stream, kept.fields);
+        Object.assign(kept.stream.shared, kept.shared);
+      }
+      fs.streams.push(kept?.stream);
+    }
+    return true;
+  };
+}
+
+/** An open database and what returns it to the state it was opened in. */
+interface Opened {
+  readonly client: PGlite;
+  readonly putBack: () => boolean;
+}
+
+async function openMigrated(agentBudgets: boolean): Promise<Opened> {
+  migrated ??= migratedDataDir();
+  const client = new PGlite({ loadDataDir: await migrated });
+  await client.waitReady;
+  // Before the state is remembered: almost every test fires a trigger, and a
+  // library loaded later would keep the database from being used again.
+  await client.exec("LOAD 'plpgsql'");
+  if (agentBudgets) await client.exec(DEFAULT_AGENT_BUDGETS_SQL);
+  return { client, putBack: remember(client) };
+}
+
+/**
+ * The databases closed by their tests, by `agentBudgets`. Two of a kind: some
+ * tests hold two at a time, and each takes a few hundred megabytes.
+ */
+const idle = { true: [] as Opened[], false: [] as Opened[] };
+const MOST_IDLE = 2;
+
+/**
+ * What a test may use of a database another test gets afterwards. Anything
+ * else reaches state PGlite keeps outside the database (listeners, parsers,
+ * the module itself), so a database it was used on is not used again.
+ */
+const REUSABLE_AFTER: ReadonlySet<PropertyKey> = new Set([
+  "constructor",
+  "describeQuery",
+  "dumpDataDir",
+  "exec",
+  "isInTransaction",
+  "query",
+  "sql",
+  "transaction",
+  "waitReady",
+]);
+
+/**
+ * `opened` for one test. Closing it hands the database back instead of
+ * shutting it down, and from then on every call through this object fails as
+ * on a closed PGlite, so a test that runs on past its end cannot reach the
+ * database of the next one. What a test assigns to it (a spy) stays on this
+ * object.
+ */
+function lease(opened: Opened, kept: Opened[]): PGlite {
+  const { client } = opened;
+  let ended = false;
+  let running = 0;
+  let spent = false;
+  let stopped = false;
+
+  const close = async () => {
+    if (ended) throw new Error("PGlite is closed");
+    ended = true;
+    if (stopped) {
+      // It may not shut down either, which is nothing to the test it served.
+      await client.close().catch(() => {});
+    } else if (
+      spent ||
+      running > 0 ||
+      client.isInTransaction() ||
+      kept.length >= MOST_IDLE
+    ) {
+      await client.close();
+    } else {
+      kept.push(opened);
+    }
+  };
+
+  /**
+   * An engine that stopped halfway (a WebAssembly trap) answers wrongly from
+   * then on, and `putBack` cannot tell or mend it: where its stack stood is in
+   * neither the memory nor the files. All it leaves to see is an error that is
+   * not one of PostgreSQL's answers.
+   */
+  const failed = (error: unknown) => {
+    if (!(error instanceof messages.DatabaseError)) stopped = true;
+  };
+
+  /** `client.transaction`, whose handle runs statements and adds listeners. */
+  const transaction = async (run: (tx: Transaction) => Promise<unknown>) => {
+    // What `run` throws to roll back says nothing of the engine.
+    let thrown: { error: unknown } | undefined;
+    try {
+      return await client.transaction(async (tx) => {
+        const { listen } = tx;
+        tx.listen = (...args) => {
+          spent = true;
+          return listen(...args);
+        };
+        for (const name of ["exec", "query", "sql", "rollback"] as const) {
+          const method = tx[name] as (...args: unknown[]) => Promise<never>;
+          tx[name] = async (...args: unknown[]) => {
+            try {
+              return await method(...args);
+            } catch (error) {
+              failed(error);
+              throw error;
+            }
+          };
+        }
+        try {
+          return await run(tx);
+        } catch (error) {
+          thrown = { error };
+          throw error;
+        }
+      });
+    } catch (error) {
+      if (thrown?.error !== error) failed(error);
+      throw error;
+    }
+  };
+
+  const call = (method: (...args: never[]) => unknown, args: unknown[]) => {
+    if (ended) return Promise.reject(new Error("PGlite is closed"));
+    const result = method.apply(client, args as never[]);
+    if (!(result instanceof Promise)) return result;
+    running += 1;
+    // A transaction has told its own errors from the engine's.
+    if (method !== transaction) result.catch(failed);
+    return result.finally(() => {
+      running -= 1;
+    });
+  };
+
+  return new Proxy({} as PGlite, {
+    get(own, name) {
+      if (Object.hasOwn(own, name)) return Reflect.get(own, name);
+      if (name === "close" || name === Symbol.asyncDispose) return close;
+      if (name === "closed") return ended || client.closed;
+      if (name === "ready") return !ended && client.ready;
+      const value =
+        name === "transaction" ? transaction : Reflect.get(client, name);
+      if (value === undefined || name === "constructor") return value;
+      if (!REUSABLE_AFTER.has(name)) spent = true;
+      return typeof value === "function"
+        ? (...args: unknown[]) => call(value, args)
+        : value;
+    },
+    has: (own, name) => Object.hasOwn(own, name) || name in client,
+    getPrototypeOf: () => PGlite.prototype,
+  });
+}
+
+/**
+ * An in-memory PGlite with every migration applied, as if it had been
+ * created and migrated on the spot. Running the migrations costs about a
+ * second on a CI runner and opening a copy of a migrated data directory a
+ * few tenths, so the migrations run once per set of migrations (the data
+ * directory is kept in the temp directory), and a database closed by its
+ * test is put back as it was opened (`remember`) and given to the next one
+ * in this process. Two databases open at the same time are never the same.
  *
  * Agents inserted into it get a monthly budget (DEFAULT_AGENT_BUDGETS_SQL);
  * `agentBudgets: false` leaves the schema as the migrations made it, with
@@ -138,11 +431,9 @@ export async function migratedDataDir(
 export async function migratedPGlite(
   options: { agentBudgets?: boolean } = {},
 ): Promise<PGlite> {
-  migrated ??= migratedDataDir();
-  const client = new PGlite({ loadDataDir: await migrated });
-  await client.waitReady;
-  if (options.agentBudgets !== false) {
-    await client.exec(DEFAULT_AGENT_BUDGETS_SQL);
-  }
-  return client;
+  const agentBudgets = options.agentBudgets !== false;
+  const kept = idle[`${agentBudgets}`];
+  const last = kept.pop();
+  if (last?.putBack()) return lease(last, kept);
+  return lease(await openMigrated(agentBudgets), kept);
 }

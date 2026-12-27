@@ -1,6 +1,5 @@
 import { type components, isApiError } from "@werft-ai/client";
 import {
-  Button,
   Field,
   FieldLabel,
   NativeSelect,
@@ -8,14 +7,12 @@ import {
 } from "@werft-ai/ui";
 import { useId } from "react";
 import { worthAsking } from "../api/retry.ts";
+import { type GoTo, ListPagination } from "../components/list-pages.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 
 type AgentPage = components["schemas"]["ListAgentGitHubRepositoriesResponse"];
 export type InstalledRepository = AgentPage["repositories"][number];
-
-/** The page size the console asks for; GitHub allows up to 100. */
-export const INSTALLED_PER_PAGE = 30;
 
 const UNAVAILABLE: Record<string, MessageKey> = {
   no_author_app: "github.repo.pickNoApp",
@@ -98,49 +95,37 @@ export function InstallationSelect({
   );
 }
 
+/**
+ * The page holding row `from`. GitHub's pages all start a page's length
+ * apart, so in a window made taller or shorter the row is on the page shown
+ * rather than its first.
+ */
+export const pageHolding = (from: number, perPage: number): number =>
+  Math.floor((from - 1) / perPage) + 1;
+
+/** The way on from one of GitHub's pages. */
 export function InstalledPageNav({
   page,
-  shown,
-  onPage,
+  busy,
+  goTo,
 }: {
-  readonly page: Pick<AgentPage, "page" | "per_page" | "total_count">;
-  readonly shown: number;
-  readonly onPage: (page: number) => void;
+  readonly page: Pick<AgentPage, "page" | "per_page" | "total_count"> & {
+    readonly repositories: readonly unknown[];
+  };
+  readonly busy: boolean;
+  readonly goTo: GoTo;
 }) {
-  const { t } = useI18n();
-  if (page.total_count <= page.per_page && page.page <= 1) return null;
-  const from = (page.page - 1) * page.per_page + 1;
-  const to = from + shown - 1;
   return (
-    <nav
-      aria-label={t("github.repo.pickTitle")}
-      className="flex items-center justify-end gap-2"
-    >
-      <span className="text-caption text-subtle-foreground">
-        {t("github.repo.pageOf", {
-          from: Math.min(from, page.total_count),
-          to: Math.max(to, 0),
-          total: page.total_count,
-        })}
-      </span>
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        disabled={page.page <= 1}
-        onClick={() => onPage(page.page - 1)}
-      >
-        {t("github.repo.previousPage")}
-      </Button>
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        disabled={page.page * page.per_page >= page.total_count}
-        onClick={() => onPage(page.page + 1)}
-      >
-        {t("github.repo.nextPage")}
-      </Button>
-    </nav>
+    <ListPagination
+      list={{
+        items: page.repositories,
+        start: (page.page - 1) * page.per_page + 1,
+        total: page.total_count,
+        hasNext: page.page * page.per_page < page.total_count,
+        perPage: page.per_page,
+        busy,
+        goTo,
+      }}
+    />
   );
 }

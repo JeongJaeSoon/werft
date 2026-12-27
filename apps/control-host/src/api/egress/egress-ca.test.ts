@@ -27,6 +27,7 @@ import {
   SessionServiceError,
   signEgressLeaf,
 } from "@werft-ai/platform";
+import { openTools } from "@werft-ai/platform/testing/session-tools";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { errorOf } from "../../testing/api-error.ts";
@@ -417,7 +418,7 @@ describe("the routes as the server registers them", () => {
         installationHosts: async () => [],
         objectStoreUrl: null,
         secretKey: key,
-        observePlace: { observe: async () => undefined },
+        tools: openTools,
         github: {},
       },
       async () => new Response("rest", { status: 418 }),

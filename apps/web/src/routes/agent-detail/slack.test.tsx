@@ -186,7 +186,7 @@ const openSettings = async (
     await screen.findByRole("button", { name: `${channel} 메뉴` }),
   );
   await user.click(await screen.findByRole("menuitem", { name: "채널 설정" }));
-  return screen.findByRole("dialog", { name: `${channel} 설정` });
+  return screen.findByRole("dialog", { name: `${channel} · 채널 설정` });
 };
 
 describe("Slack management", () => {
@@ -516,16 +516,10 @@ describe("Slack management", () => {
       "Slack 앱",
       "위험 구역",
     ]);
-    // As on the GitHub tab, Manage holds the danger zone alone.
-    expect(
-      within(within(nav).getByRole("group", { name: "관리" }))
-        .getAllByRole("link")
-        .map((link) => link.textContent),
-    ).toEqual(["위험 구역"]);
     expect(
       within(nav).getByRole("link", { name: "Slack" }).getAttribute("href"),
     ).toBe("#slack-overview");
-    expect(within(status).getByText("연결됨").dataset.slot).toBe("badge");
+    expect(within(status).getByText("연결됨").dataset.slot).toBe("status-text");
     const danger = within(nav).getByRole("link", { name: "위험 구역" });
     expect(danger.getAttribute("href")).toBe("#slack-danger");
     await user.click(danger);
@@ -2193,7 +2187,7 @@ describe("Slack management", () => {
       "위험 구역",
     ]);
     const token = screen.getByRole("region", { name: "Slack 앱 생성" });
-    expect(within(token).getByText("토큰 확인됨")).toBeDefined();
+    expect(within(token).getByText("확인됨")).toBeDefined();
     // One token: its state, name and link are the section's own, not a row
     // in a box under it, and only this section says where it is registered.
     expect(within(token).queryByRole("list") === null).toBe(true);
@@ -3482,10 +3476,10 @@ describe("Slack management", () => {
     expect(toggle.getAttribute("aria-checked")).toBe("true");
   });
 
-  for (const [label, app, installed, tone] of [
-    ["만들기 전", null, false, "neutral"],
-    ["설치 대기", APP, false, "neutral"],
-    ["연결됨", APP, true, "success"],
+  for (const [label, app, installed, dot] of [
+    ["만들기 전", null, false, "idle"],
+    ["설치 대기", APP, false, "idle"],
+    ["연결됨", APP, true, "done"],
     [
       "재설치 필요",
       {
@@ -3496,26 +3490,27 @@ describe("Slack management", () => {
         },
       },
       false,
-      "caution",
+      "wait",
     ],
   ] as const) {
     test(`shows ${label} from API state`, async () => {
       renderAt(DETAIL, routes(app, installed));
       expect((await screen.findAllByText(label)).length).toBeGreaterThan(0);
-      // The card names the state in a badge beside the title, as GitHub's.
+      // The card names the state in a word beside the title, with its dot.
       const card = screen.getByRole("region", { name: "Slack" });
-      const badge = within(card).getByText(label);
-      expect(badge.dataset.slot).toBe("badge");
-      expect(badge.className.includes(`--werft-tone-${tone}-bg`)).toBe(true);
+      const dotOf = (state: HTMLElement) =>
+        state
+          .querySelector("[data-slot=status-dot]")
+          ?.getAttribute("data-status");
+      expect(dotOf(within(card).getByText(label))).toBe(dot);
       if (installed) expect(card.textContent).toContain("·");
-      // The app's row reads its state from the same tone table.
+      // The app's row reads its state from the same table.
       if (app) {
         const rows = within(screen.getByRole("region", { name: "Slack 앱" }))
           .getAllByText(label)
-          .filter((node) => node.dataset.slot === "badge");
+          .filter((node) => node.dataset.slot === "status-text");
         expect(rows.length).toBeGreaterThan(0);
-        for (const row of rows)
-          expect(row.className.includes(`--werft-tone-${tone}-bg`)).toBe(true);
+        for (const row of rows) expect(dotOf(row)).toBe(dot);
       }
       // Before an install there are no channels to list.
       const nav = screen.getByRole("navigation", { name: "Slack 구역" });
@@ -3735,7 +3730,7 @@ describe("Slack management", () => {
         false,
         { reason_code: "events_url_unset" },
       ],
-      text: "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 운영자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 어드민이 설정 > 연결·도구 > 앱 연동 > Slack의 이벤트 입구 주소를 적으세요.",
+      text: "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 운영자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 어드민이 설정 > 연결·도구 > 앱 연동 > Slack의 'Slack 알림을 받는 주소'를 적으세요.",
       absent: [],
     },
     {
@@ -3794,7 +3789,7 @@ describe("Slack management", () => {
         { reason_code: "events_url_unset" },
       ],
       lang: "ja",
-      text: "Slack がイベントを送る https アドレスが分かりません。運用者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はワークスペースの管理者が 設定 > 連携・ツール > アプリ連携 > Slack のイベントの入口アドレスを入力してください。",
+      text: "Slack がイベントを送る https アドレスが分かりません。運用者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はワークスペースの管理者が 設定 > 連携・ツール > アプリ連携 > Slack の「Slack の通知を受け取るアドレス」を入力してください。",
       absent: [],
     },
     {
@@ -4438,7 +4433,7 @@ describe("Slack private channel states", () => {
     );
     expect(removals()).toBe(0);
     await user.click(within(dialog).getByRole("button", { name: "빼기" }));
-    await screen.findByText("채널 ID: C3을(를) 목록에서 뺐습니다.");
+    await screen.findByText("채널 ID: C3 채널을 목록에서 뺐습니다.");
     await waitFor(() => expect(within(list).queryByText("삭제됨")).toBeNull());
     expect(removals()).toBe(1);
   });

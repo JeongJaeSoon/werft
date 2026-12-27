@@ -17,11 +17,8 @@ import {
   workspaces,
 } from "../schema.ts";
 import { seedLoginProvider } from "../testing/login-provider.ts";
-import { idOf, joinTeam, newTeam, person } from "../testing/people.ts";
-import { createPostgresInviteStore } from "./invites.ts";
 import { createPostgresLoginMethodStore } from "./login-methods.ts";
 import { disableLoginProvider } from "./login-providers.ts";
-import { createPostgresTeamStore } from "./member-teams.ts";
 import { createPostgresProfileStore } from "./profiles.ts";
 
 const ISSUER = "https://accounts.example.invalid";
@@ -108,6 +105,15 @@ const photo = (contentType: Photo["contentType"] = "image/png"): Photo => ({
   contentType,
   bytes: randomBytes(40),
 });
+
+/** The stored photo's version, whether or not the person is still a member. */
+async function versionOf(userId: string) {
+  const [row] = await db
+    .select({ version: userPhotos.version })
+    .from(userPhotos)
+    .where(eq(userPhotos.userId, userId));
+  return row?.version ?? null;
+}
 
 const naming = (person: Person, displayName: string) => ({
   ...person,
@@ -241,9 +247,7 @@ describe("a person's photo", () => {
     const stored = await read();
     expect(stored?.contentType).toBe("image/png");
     expect(Buffer.from(stored?.bytes ?? [])).toEqual(Buffer.from(first.bytes));
-    expect(await profiles.photoVersion(person.userId)).toBe(
-      stored?.version as string,
-    );
+    expect(await versionOf(person.userId)).toBe(stored?.version as string);
 
     const second = photo("image/webp");
     await profiles.syncPhoto(source, second);
@@ -256,7 +260,7 @@ describe("a person's photo", () => {
 
     await profiles.syncPhoto(source, null);
     expect(await read()).toBeNull();
-    expect(await profiles.photoVersion(person.userId)).toBeNull();
+    expect(await versionOf(person.userId)).toBeNull();
   });
 
   test("the same photo again writes nothing", async () => {
@@ -283,7 +287,7 @@ describe("a person's photo", () => {
     const other = await linked(person, OTHER_ISSUER);
     await profiles.syncPhoto(giver.source, photo());
     await profiles.syncPhoto(other.source, null);
-    expect(await profiles.photoVersion(person.userId)).not.toBeNull();
+    expect(await versionOf(person.userId)).not.toBeNull();
   });
 
   test("a photo that arrives for a person who is no longer there is not stored", async () => {
@@ -308,7 +312,7 @@ describe("a person's photo", () => {
       { ...leftSource, userId: never.userId },
     ]) {
       await profiles.syncPhoto(source, photo());
-      expect(await profiles.photoVersion(source.userId)).toBeNull();
+      expect(await versionOf(source.userId)).toBeNull();
     }
   });
 
@@ -319,7 +323,7 @@ describe("a person's photo", () => {
     const { source } = await linked(person, issuer);
     await profiles.syncPhoto(source, photo());
     expect(await disableLoginProvider(db, provider.id)).not.toBeNull();
-    expect(await profiles.photoVersion(person.userId)).not.toBeNull();
+    expect(await versionOf(person.userId)).not.toBeNull();
   });
 
   test("two accounts with one subject are told apart by their issuer", async () => {
@@ -363,36 +367,28 @@ describe("a person's photo", () => {
     expect(await read(without)).toBeUndefined();
   });
 
-  test("the member list and a team name each person's own version, and none for a person without a photo", async () => {
-    const workspaceId = await newWorkspace();
-    const admin = await person(db, workspaceId, "admin");
-    const other = await person(db, workspaceId, "member");
-    const without = await person(db, workspaceId, "member");
-    for (const who of [admin, other]) {
-      const { source } = await linked({ userId: idOf(who) });
-      await profiles.syncPhoto(source, photo());
+  test("a workspace reads its own people's versions: none for one without a photo, and none for another workspace's", async () => {
+    const first = await newPerson();
+    const second = await newPerson("Lee", first);
+    const without = await newPerson("Park", first);
+    const elsewhere = await newPerson("Choi");
+    for (const who of [first, second, elsewhere]) {
+      await profiles.syncPhoto((await linked(who)).source, photo());
     }
-    const teamId = await newTeam(db, admin);
-    for (const who of [admin, other, without]) {
-      await joinTeam(db, admin, teamId, who);
-    }
-    const own = new Map<string, string | null>();
-    for (const who of [admin, other, without]) {
-      own.set(idOf(who), await profiles.photoVersion(idOf(who)));
-    }
-    // Two versions and a null.
-    expect(new Set(own.values()).size).toBe(3);
-    const versions = (
-      rows: readonly { userId: string; photoVersion?: string | null }[] = [],
-    ) => new Map(rows.map((row) => [row.userId, row.photoVersion ?? null]));
-    const list = await createPostgresInviteStore(db).listMembers(workspaceId, {
-      limit: 50,
-    });
-    expect(list.items).toHaveLength(3);
-    expect(versions(list.items)).toEqual(own);
-    const team = await createPostgresTeamStore(db).get(workspaceId, teamId);
-    expect(team?.members).toHaveLength(3);
-    expect(versions(team?.members)).toEqual(own);
+    const everyone = [first, second, without, elsewhere].map(
+      ({ userId }) => userId,
+    );
+    const own = await profiles.photoVersions(first.workspaceId, everyone);
+    expect(own).toEqual(
+      new Map([
+        [first.userId, await versionOf(first.userId)],
+        [second.userId, await versionOf(second.userId)],
+      ]) as Map<string, string>,
+    );
+    expect(new Set(own.values()).size).toBe(2);
+    expect([
+      ...(await profiles.photoVersions(elsewhere.workspaceId, everyone)).keys(),
+    ]).toEqual([elsewhere.userId]);
   });
 
   test("only the person's own workspace reads it", async () => {
@@ -417,11 +413,11 @@ describe("unlinking the account that gave the photo", () => {
       (await methods.list(person.userId, randomUUID())).methods,
     ).toContainEqual(expect.objectContaining({ id, photoSource: true }));
     expect(await unlink(person, id)).toMatchObject({ outcome: "unlinked" });
-    expect(await profiles.photoVersion(person.userId)).toBeNull();
+    expect(await versionOf(person.userId)).toBeNull();
     expect(await nameOf(person)).toBe("Kim");
 
     await profiles.syncPhoto(source, photo());
-    expect(await profiles.photoVersion(person.userId)).toBeNull();
+    expect(await versionOf(person.userId)).toBeNull();
   });
 
   test("its photo still on its way is not stored for the account linked in its place", async () => {
@@ -430,7 +426,7 @@ describe("unlinking the account that gave the photo", () => {
     expect(await unlink(person, id)).toMatchObject({ outcome: "unlinked" });
     await linked(person, source.issuer);
     await profiles.syncPhoto(source, photo());
-    expect(await profiles.photoVersion(person.userId)).toBeNull();
+    expect(await versionOf(person.userId)).toBeNull();
   });
 
   test("a person without a photo unlinks as before", async () => {
@@ -456,6 +452,6 @@ describe("unlinking the account that gave the photo", () => {
     expect(await unlink(person, other.id)).toMatchObject({
       outcome: "unlinked",
     });
-    expect(await profiles.photoVersion(person.userId)).not.toBeNull();
+    expect(await versionOf(person.userId)).not.toBeNull();
   });
 });

@@ -25,13 +25,18 @@ export * from "./slack-dated-notices.ts";
 export * from "./slack-emoji.ts";
 export * from "./slack-filled-notices.ts";
 export * from "./slack-handoff-line.ts";
-export { slackMcpRefusalText } from "./slack-mcp-refusal.ts";
+export { slackMcpRefusalSaid } from "./slack-mcp-refusal.ts";
 export * from "./slack-member-cache.ts";
 export * from "./slack-memory-notices.ts";
 export * from "./slack-notice.ts";
+export * from "./slack-notice-kinds.ts";
 export * from "./slack-notices.ts";
 export * from "./slack-own-account.ts";
-export { ownAccountsUnusedText } from "./slack-own-account-notice.ts";
+export { ownAccountsUnusedLines } from "./slack-own-account-notice.ts";
+export {
+  type SlackPublicLine,
+  slackPublicLineText,
+} from "./slack-public-lines.ts";
 export * from "./slack-restart-notice.ts";
 export * from "./slack-routine-notice.ts";
 export * from "./slack-scheduled-line.ts";

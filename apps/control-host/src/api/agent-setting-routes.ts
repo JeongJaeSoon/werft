@@ -15,6 +15,7 @@ import {
   createPostgresMemoryRefusalListStore,
   createPostgresRoutineStore,
   createPostgresShadowDayResultStore,
+  createPostgresSharedChannelReader,
   createPostgresSurfaceBindingStore,
   createPostgresWorkspaceEmergencyStopStore,
   repositoryDockerNoticesFor,
@@ -99,7 +100,10 @@ export function agentSettingRoutes(deps: {
     agents,
     store: createPostgresMemoryRefusalListStore(db, deps.deletionRecords),
   });
-  const sharingOf = channelSharingNow({ sharing: deps.channelSharing });
+  const sharingOf = channelSharingNow({
+    sharing: deps.channelSharing,
+    switchesOf: createPostgresSharedChannelReader(db).switchesOf,
+  });
   const memoryFiles = createMemoryFileService({
     authorization,
     agents,
@@ -110,7 +114,7 @@ export function agentSettingRoutes(deps: {
       channelNamed: (question) => deps.startChannels.named(question),
       async membersAlone(channel) {
         const [sharing, outsiders] = await Promise.all([
-          sharingOf(channel),
+          sharingOf(channel, "recall"),
           deps.channelReads.outsidersIn(channel),
         ]);
         return sharing === "internal" && outsiders === "absent";

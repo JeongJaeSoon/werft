@@ -606,6 +606,7 @@ test("required check only accepts verified product or documentation results", ()
     BASELINE: "success",
     ORDER: "success",
     EVENT: "pull_request",
+    PLANNED_AS: "pull_request",
     DOCS: "skipped",
     TESTS: "true",
     DOCS_ONLY: "false",
@@ -757,7 +758,7 @@ test("product results bind named jobs to the plan and selection", () => {
   expect(bindings).toEqual({
     RESULTS: `\${{ toJSON(needs) }}`,
     ONLY: `\${{ github.event.inputs.only || 'all' }}`,
-    EVENT: `\${{ github.event_name }}`,
+    EVENT: `\${{ needs.changes.outputs.planned_as }}`,
   });
   expect(productVerdict(productNeeds())).toBe(0);
   expect(productVerdict(productNeeds(), "all", "")).not.toBe(0);
@@ -1149,6 +1150,7 @@ test("a pull request that plans no integration domain skips it by an explicit ve
     BASELINE: "success",
     ORDER: "success",
     EVENT: "pull_request",
+    PLANNED_AS: "pull_request",
     DOCS: "skipped",
     TESTS: "true",
     DOCS_ONLY: "false",
@@ -1165,6 +1167,9 @@ test("a pull request that plans no integration domain skips it by an explicit ve
     exitCode: 0,
     stdout: `check: ${skipped}\n`,
   });
+  // A manual run of a branch, planned as its pull request.
+  const manual = { EVENT: "workflow_dispatch", BASELINE: "skipped" };
+  expect(verdict("check", { ...check, ...manual, ORDER: "skipped" })).toBe(0);
   for (const [job, env] of [
     ["integration", integration],
     ["check", check],
@@ -1182,6 +1187,7 @@ test("a pull request that plans no integration domain skips it by an explicit ve
         verdict(job, {
           ...env,
           EVENT: event,
+          PLANNED_AS: event,
           BASELINE: "skipped",
           ORDER: order,
         }),
@@ -1309,7 +1315,7 @@ test("integration refuses cancelled heavy jobs even after every domain passed", 
     `\${{ needs.changes.outputs.conformance }}`,
   );
   expect(env?.QUICKSTART).toBe(`\${{ needs.quickstart-gate.result }}`);
-  expect(env?.EVENT).toBe(`\${{ github.event_name }}`);
+  expect(env?.EVENT).toBe(`\${{ needs.changes.outputs.planned_as }}`);
   expect(env?.ONLY).toBe(`\${{ github.event.inputs.only || 'all' }}`);
 });
 
@@ -1486,7 +1492,7 @@ test("e2e and quickstart start only with work, and the gate holds their results 
     `\${{ needs.quickstart.result }}`,
   );
   for (const gate of ["e2e-gate", "quickstart-gate"]) {
-    expect(env(gate)?.EVENT).toBe(`\${{ github.event_name }}`);
+    expect(env(gate)?.EVENT).toBe(`\${{ needs.changes.outputs.planned_as }}`);
   }
 });
 
@@ -1838,11 +1844,20 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
       "e2e",
       "quickstart (docs/quickstart.md)",
       "workspace-quota",
+      "web-snapshots",
+      "web-e2e",
       "conformance (claude_agent_sdk)",
       "e2e-like x",
     ]),
   ).toEqual(
-    ["conformance", "e2e", "quickstart", "workspace-quota"].map(
+    [
+      "conformance",
+      "e2e",
+      "quickstart",
+      "web-e2e",
+      "web-snapshots",
+      "workspace-quota",
+    ].map(
       (s) =>
         `- failed: \`${s}\`; reproduce with \`gh workflow run ci.yml --ref main -f only=${s}\``,
     ),
@@ -1994,7 +2009,14 @@ esac
       rmSync(dir, { recursive: true, force: true });
     }
   }
-  const suites = ["conformance", "e2e", "quickstart", "workspace-quota"];
+  const suites = [
+    "conformance",
+    "e2e",
+    "quickstart",
+    "workspace-quota",
+    "web-e2e",
+    "web-snapshots",
+  ];
   const started = (only: string) =>
     `workflow run ci.yml --ref main -f only=${only} -f allow_parallel=true`;
   const run = { id: 5, head_sha: "a".repeat(40), event: "workflow_dispatch" };
@@ -2021,6 +2043,8 @@ esac
         "Workspace suite against a quota-capable daemon",
       ),
     ],
+    "web-e2e": [passed("web-e2e", "Scenes in the browser")],
+    "web-snapshots": [passed("web-snapshots", "Screens against the baseline")],
   };
   const all = suites.flatMap((s) => rows[s] ?? []);
 
@@ -2037,6 +2061,7 @@ esac
     expect(r.calls).not.toContain("workflow run");
     expect(r.out).toContain("conformance: passed in ci.yml run 5");
     expect(r.out).toContain("workspace-quota: passed in ci.yml run 5");
+    expect(r.out).toContain("web-snapshots: passed in ci.yml run 5");
     const some = dispatchWith({ workflow_runs: [run] }, [
       ...(rows.conformance ?? []),
       ...(rows.quickstart ?? []),
@@ -2051,7 +2076,7 @@ esac
   test("a job missing, or a lookup that fails, runs it", () => {
     expect(
       dispatchWith({ workflow_runs: [run] }, all.slice(0, -1)).calls,
-    ).toContain(started("workspace-quota"));
+    ).toContain(started("web-snapshots"));
     const lookup = dispatchWith({ workflow_runs: [run] }, all, true);
     for (const only of suites) expect(lookup.calls).toContain(started(only));
   });
@@ -2072,7 +2097,7 @@ test("every e2e shard runs, and the required e2e check waits for all of them", (
     matrix: { shard: [1, 2, 3] },
   });
   expect(job?.if).toBe(
-    `!cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.conformance == 'true') && needs.changes.outputs.product == 'true' && contains(fromJSON('["all","e2e"]'), github.event.inputs.only || 'all')`,
+    `!cancelled() && (needs.changes.outputs.planned_as == 'workflow_dispatch' || needs.changes.outputs.conformance == 'true') && needs.changes.outputs.product == 'true' && contains(fromJSON('["all","e2e"]'), github.event.inputs.only || 'all')`,
   );
   expect(job?.steps.find((s) => s.id === "scenario")?.run).toBe(
     `tests/e2e/run.sh --shard \${{ matrix.shard }}`,

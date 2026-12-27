@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { auditAuthorKindSchema } from "../access-control/authorization.ts";
+import { slackStartChannelSchema } from "../agents/surfaces.ts";
 import {
   CONVERSATION_CALL_REFUSED_BY_VALUES,
   INITIATOR_VALUES,
@@ -60,9 +61,10 @@ export const CONVERSATION_TURN_PLACE_VALUES = ["channel", "dm"] as const;
 
 /**
  * Why a message or an answer comes with no text: not for this reader
- * (`withheld`, from an older server alone), Slack's read still on its way (`loading`), Slack could not be
- * read or Werft's copy is gone (`unavailable`), gone from Slack (`deleted`),
- * too far into a long thread for one read to reach (`not_loaded`).
+ * (`withheld`: in a channel not confirmed to be theirs to see), Slack's read still on its way (`loading`), Slack could
+ * not be read or Werft's copy is gone (`unavailable`), gone from Slack
+ * (`deleted`), too far into a long thread for one read to reach, or past the
+ * threads one page of the list reads (`not_loaded`).
  */
 export const CONVERSATION_TURN_BODY_STATE_VALUES = [
   "withheld",
@@ -71,6 +73,7 @@ export const CONVERSATION_TURN_BODY_STATE_VALUES = [
   "unavailable",
   "deleted",
 ] as const;
+const bodyStateSchema = z.enum(CONVERSATION_TURN_BODY_STATE_VALUES);
 
 /** Only a Werft user is named; a Slack id never leaves Slack. */
 const knownConversationTurnRequesterSchema = z.discriminatedUnion("kind", [
@@ -186,16 +189,41 @@ export const conversationTurnItemSchema = z
     thread_task_session_id: sessionIdSchema.nullable(),
     place: z.enum(CONVERSATION_TURN_PLACE_VALUES),
     /**
-     * The one line the agent wrote on why it decided as it did. Null with no
-     * decision.
+     * Its Slack channel as the reader may see it: `name` null for a private
+     * one they are not in, whose `slack_thread` is null too. Null for a DM
+     * and for a channel Slack could not say anything of; absent from an
+     * older server and an audit read.
+     */
+    slack_channel: slackStartChannelSchema.nullable().optional(),
+    /**
+     * The one line the agent wrote on why it decided as it did, in a turn's
+     * own read. Null with no decision or `withheld`, and always in the list.
      */
     decision_reason: z.string().nullable(),
+    /**
+     * The first part of the message the turn answers, in one line, read as a
+     * turn's own read reads it. Null for a turn no message asked for, or whose
+     * message Werft holds no record of. In the list alone, and absent from an
+     * older server.
+     */
+    asked: z
+      .object({
+        body: z.string().nullable(),
+        /** Null exactly when `body` is there. */
+        body_state: bodyStateSchema.nullable(),
+      })
+      .strict()
+      .nullable()
+      .optional(),
     /**
      * The read tools the turn was let use, each once, first used first: names
      * alone, never what they read. Null for a turn from before they were kept.
      */
     read_tools: z.array(z.string()).nullable(),
-    /** Always false: kept for a console older than the server. */
+    /**
+     * In a turn's own read, whether what was said in it is `withheld`; always
+     * false in the list, whose `asked` says it.
+     */
     withheld: z.boolean(),
   })
   .strict();
@@ -224,8 +252,6 @@ export const CONVERSATION_TURN_MESSAGE_SOURCE_VALUES = [
   "web",
   "slack",
 ] as const;
-
-const bodyStateSchema = z.enum(CONVERSATION_TURN_BODY_STATE_VALUES);
 
 /**
  * One turn as its row reads, with what was said: the message it answered

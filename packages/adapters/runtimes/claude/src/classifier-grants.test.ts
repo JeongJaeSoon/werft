@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { approvalInputHash } from "@werft-ai/runtime-core";
-import { CARRIED, ClassifierGrants, ELSEWHERE } from "./classifier-grants.ts";
+import {
+  CARRIED,
+  ClassifierGrants,
+  ELSEWHERE,
+  TELL_PLAINLY,
+} from "./classifier-grants.ts";
 
 /** A call made at the top of the workspace, where the allows here are for. */
 const HERE = (folder: string | null | undefined) => folder === ".";
@@ -180,7 +185,7 @@ describe("an allow carried from a parked turn", () => {
       );
       const key = grants.keyOf("Bash", INPUT, undefined) as string;
       expect(grants.refusalOf(key)).toBe(
-        `${said} It was not run, and the same call stays refused until a person sends a new message. Do not make it again: if you still need it, tell them why and ask.`,
+        `${said} It was not run, and the same call stays refused until a person sends a new message. Do not make it again: if you still need it, tell them why and ask. ${TELL_PLAINLY}`,
       );
     },
   );

@@ -6,6 +6,11 @@ export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
 export { hideSessions, unhideSessions } from "./admin-hidden.ts";
 export type { ApprovalWaitNotice } from "./approval-reminders.ts";
 export { spendCallApproval } from "./approval-spends.ts";
+export {
+  askedSlackScopes,
+  lockAskedSlackScopes,
+  saveAskedSlackScopes,
+} from "./asked-slack-scopes.ts";
 export { type AskerKindParticipation, askerNow } from "./asker-now.ts";
 export { requestAttemptRelaunch } from "./attempt-relaunch.ts";
 export {
@@ -116,6 +121,7 @@ export {
   secretOwnerWorkspace,
 } from "./installation-settings.ts";
 export { createJudgmentExchangeLedger } from "./judgment-exchanges.ts";
+export { lateStarts, stillToStart } from "./late-start.ts";
 export { launchRuntimeColumns } from "./launch-binding.ts";
 export { launchable, launchRefusal, withinBudget } from "./launch-gate.ts";
 export { earlierConfigs } from "./legacy-configs.ts";
@@ -429,7 +435,6 @@ export {
   capacityWaitMark,
   checkpointRevisionOfTurn,
   cutTurnRetryOf,
-  executionsJoined,
   firstAnswerableTurn,
   firstAnswerableTurnRow,
   firstTurnActor,
@@ -472,7 +477,6 @@ export {
   type WaitingTurnAlias,
   waitingTurnColumns,
   withoutNullNotes,
-  workerLaunchesJoined,
   workspaceToolsSkippedOfTurn,
 } from "./turn-projections.ts";
 export {

@@ -508,6 +508,8 @@ const ADDED: Readonly<Record<string, string>> = {
   GIT_HTTP_PROXY_AUTHMETHOD:
     "git's own variable, written into the engine's environment and the worker's own git's, and never read: it makes that git send the egress trace ID to the proxy with its first request. Its value is a code constant, and no operator sets it",
   GIT_SSL_CAINFO: TOOL_TRUST,
+  PACKAGE_ADVISORIES_URL:
+    "a fact of the network, not a behavior switch: where the api fetches the list of packages known to be malicious, for an installation that reaches outside only through an address of its own. The operator who narrows the api's outbound addresses sets it beside them. It takes no value that turns the checks off",
   PGPASSWORD:
     "pg's own variable, which the driver sends when DATABASE_URL names no password. The api reads it only to refuse compose.core.yml's public app password, as it does the one in the URL; it sets nothing of Werft's",
   PUSH_SCRATCH_DIR:

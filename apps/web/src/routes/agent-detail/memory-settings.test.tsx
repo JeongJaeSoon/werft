@@ -132,6 +132,38 @@ describe("에이전트 기억 탭의 기억 설정", () => {
     },
   );
 
+  test("a refused save goes back to the setting that is saved, with the reason, even when it cannot be read again", async () => {
+    let refuse = (_: Response) => {};
+    let reads = 0;
+    const { api } = renderAt(TAB, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${ACCESS}`]: () => {
+        reads += 1;
+        return reads === 1
+          ? json(200, {
+              memory_access: "read_only",
+              workspace_ceiling: "read_write",
+            })
+          : apiError(503, "UNAVAILABLE", "not now");
+      },
+      [`PUT ${ACCESS}`]: () =>
+        new Promise<Response>((resolve) => {
+          refuse = resolve;
+        }),
+    });
+    const user = await setupUser();
+    expect(await picked()).toEqual(["읽기 전용"]);
+    await user.click(await option("끄기"));
+    await waitFor(async () => expect(await picked()).toEqual(["끄기"]));
+    refuse(apiError(500, "INTERNAL", "not saved"));
+    await waitFor(async () => expect(await picked()).toEqual(["읽기 전용"]));
+    expect(screen.queryAllByRole("alert").length).toBeGreaterThan(0);
+    await waitFor(() => expect(reads).toBe(2));
+    expect(await picked()).toEqual(["읽기 전용"]);
+    expect(api.calls.filter((call) => call.method === "PUT")).toHaveLength(1);
+  });
+
   test("an api without the route shows no setting, and the list of what was not written still answers", async () => {
     renderAt(TAB, {
       ...agentServer().routes,

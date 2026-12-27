@@ -9,7 +9,7 @@ outcome: "コンソールと SSE が安全な経路で届くか確認します"
 
 ## 作業内容 [#무엇을-하게-되나]
 
-ネットワーク運用者がリモート bootstrap 前に SSH tunnel または制限されたネットワーク上の TLS アクセス経路を構成し、コンソール・API・SSE の動作を確認します。Slack を連携する設置では、Slack が呼び出す経路だけを開く公開 https 入口も併せて構成します。
+リモートから初めて接続する前に、SSH tunnel または制限されたネットワークの TLS アクセス経路を用意し、コンソール・API・SSE の動作を確認します。Slack を連携する場合は、Slack が呼び出す経路だけを開く公開 https 入口も用意します。
 
 ## 準備 [#준비물]
 
@@ -21,7 +21,7 @@ outcome: "コンソールと SSE が安全な経路で届くか確認します"
 
 ### Compose: SSH tunnel [#compose-ssh-tunnel]
 
-reverse proxy を置かずに接続する場合は SSH port-forward を使います。
+reverse proxy なしで直接接続する場合は SSH port-forward を使います。
 
 ```bash
 ssh -N -L 3000:127.0.0.1:3000 <user>@<server>
@@ -31,21 +31,23 @@ ssh -N -L 3000:127.0.0.1:3000 <user>@<server>
 
 ### Compose: TLS reverse proxy [#compose-tls-reverse-proxy]
 
-Compose 設置では API（既定 3000）と PostgreSQL（既定 5432）がホスト loopback にのみ開きます。ファイアウォールは SSH と選んだ TLS endpoint のみ許可し、PostgreSQL はサーバー内部だけで使い、Docker socket は scheduler が worker 管理にのみ使ってホスト TCP socket は有効にしません。
+Compose 設置では API（既定 3000）と PostgreSQL（既定 5432）はホスト loopback にのみ開きます。ファイアウォールは SSH と選んだ TLS endpoint だけを許可します。PostgreSQL はサーバー内部だけで使い、Docker socket は scheduler だけが使い、ホストの TCP socket は有効にしません。
 
-内部 DNS 名で API とコンソールを公開する場合は `127.0.0.1:3000` の前面に reverse proxy を置き、次の規則を満たします。設定例全体は下の [公開入口](#공개-입구-slack-경로만-열기) にあるコンソール入口 `server` ブロックを使います。
+内部 DNS 名で API とコンソールを開くには、`127.0.0.1:3000` の前に次の規則を守る reverse proxy を置きます。設定例全体は [公開入口](#공개-입구-slack-경로만-열기) のコンソール入口 `server` ブロックです。
 
-- **アクセス制限と TLS**: 接続元を VPN 帯域や IP allowlist に絞り（同一サーバーからの試験リクエストを許可する場合は loopback も明記）、TLS は proxy で終端します。
-- **`Host` ヘッダーの維持**: ブラウザが送った `Host` をポート含めそのまま upstream へ渡します。API は状態を変更するブラウザ要求で `Origin` の host と `Host` が異なると拒否するため、書き換えるとコンソール上の変更が失敗します。
-- **SSE 設定**: イベントストリームは長時間接続を維持するため、`proxy_buffering` とリクエスト buffering を無効にし、read・send timeout を 1 時間以上に設定します。
+- **アクセス制限と TLS**: VPN 帯域や IP allowlist からだけ接続できるようにし（同じサーバーから試験リクエストを送るなら loopback も加えます）、TLS は proxy で終端します。
+- **`Host` ヘッダーの維持**: ブラウザが送った `Host` をポートも含めてそのまま upstream へ渡します。API は状態を変更するブラウザ要求で `Origin` の host と `Host` が異なると拒否するため、書き換えるとコンソールでの変更が失敗します。
+- **SSE 設定**: イベントストリームは接続を長く維持するため、`proxy_buffering` とリクエスト buffering を無効にし、read・send timeout を 1 時間以上に延ばします。
 
 ### 公開入口: Slack の経路だけを開く [#공개-입구-slack-경로만-열기]
 
-Slack イベントとボタン・モーダル（interaction）を受信するには Slack から届く公開 https 入口が必要です。Slack が呼ぶのは `POST /v1/slack/events/{agent_id}` と `POST /v1/slack/interactions/{agent_id}` だけで、どちらも cookie や API key ではなくエージェントアプリの signing secret 署名を検証します。公開入口はこの経路だけを api に転送し、それ以外は proxy で `404` を返します（Slack OAuth redirect はブラウザが `CONSOLE_ORIGIN` へ戻るため公開入口には開きません）。
+Slack イベントとボタン・モーダル（interaction）を受け取るには、Slack から届く公開 https 入口が必要です。Slack が呼ぶのは `POST /v1/slack/events/{agent_id}` と `POST /v1/slack/interactions/{agent_id}` だけで、どちらも cookie や API key ではなくエージェントアプリの signing secret 署名で確認します。公開入口はこの二つの経路だけを api に渡し、それ以外は proxy で `404` を返します。Slack OAuth redirect はブラウザがコンソールアドレス `CONSOLE_ORIGIN` へ戻るものなので、公開入口には開きません。
 
-api の 3000 番ポートはコンソールと `/v1` API を受け、worker 用の `/internal` は 3200 番だけで受けます（3000 番の `/internal` には api が `404` を返します）。3200 番は Compose ではホストにバインドせず、chart ではクラスタ内の ClusterIP Service にのみ開きます。多層防御のため、公開入口（Slack 経路のみ）とコンソール入口（VPN・IP allowlist 内）は別の DNS 名に分け、コンソール入口でも `/internal` を遮断します。Bun はバックスラッシュを `/` に変換して `/internal` 規則をすり抜け得るため、どの proxy でもパスに `\` または `%5C` を含む要求は `400` で遮断します。
+api の 3000 番ポートはコンソールと `/v1` API を受け、worker 用の `/internal` は 3200 番だけで受けます（3000 番の `/internal` には api が `404` を返します）。3200 番は Compose ではホストにバインドせず、chart ではクラスタ内の ClusterIP Service にのみ開きます。
 
-1. Compose サーバーの nginx で公開入口とコンソール入口を分けて設定します。`<hooks-host>` は公開 DNS 名、`<console-host>` は `CONSOLE_ORIGIN` の host、`<allowed-cidr>` はコンソール許可帯域、証明書パスは組織の値に置き換えます。
+それでも、公開入口（Slack 経路のみ）とコンソール入口（VPN・IP allowlist 内）は別の DNS 名に分け、コンソール入口でも `/internal` を遮断します。Bun がバックスラッシュを `/` に変え、リクエストが `/internal` 規則をすり抜けることがあるため、どの proxy でもパスに `\` や `%5C` を含むリクエストは `400` で遮断します。
+
+1. Compose サーバーの nginx で公開入口とコンソール入口を分けます。`<hooks-host>` は公開 DNS 名、`<console-host>` は `CONSOLE_ORIGIN` の host、`<allowed-cidr>` はコンソールの許可帯域に置き換え、証明書パスも合わせます。
 
 ```nginx
 # Public entry: only the two request URLs Slack calls reach the API.
@@ -98,15 +100,15 @@ server {
 }
 ```
 
-- 公開入口は nginx がデコード・正規化したパス（`$uri`）が Slack 経路と小文字 UUID の `agent_id` に一致するときだけ転送し、query は渡しません。`..` やバックスラッシュを混ぜても Slack 経路以外は届かず、他パスは `404`、`POST` 以外は `403` を返します。
-- コンソール入口は `/internal` と配下を `404` で遮断します。nginx は `/%69nternal/x` や `/x/../internal/x` を正規化してから `location` を選び、バックスラッシュ（`\`、`%5C`）は `400` で遮断します。
+- 公開入口は、nginx がデコード・正規化したパス（`$uri`）が Slack 経路のどちらかと小文字 UUID の `agent_id` のときだけ転送し、query は渡しません。`..` やバックスラッシュを混ぜても api には Slack 経路しか届きません。それ以外は `404`、`POST` 以外のメソッドは `403` です。
+- コンソール入口は `/internal` と配下を `404` で遮断します。nginx は `/%69nternal/x` と `/x/../internal/x` を正規化してから `location` を選び、バックスラッシュ（`\`、`%5C`）を含むリクエストは `400` で遮断します。
 - `Host` にはポートを保持する `$http_host` を使います（`$host` はポートを落とすため 443 以外のポートで `Origin` 検査に失敗します）。コンソール入口では SSE buffering を無効化し read・send timeout を 1 時間にします。
 
-2. 公開入口の DNS 名がコンソールと異なる場合は、管理者が **設定 > 連携・ツール > アプリ連携 > Slack** の「イベント入口アドレス」に `https://<hooks-host>` を保存します（パス prefix なしで host のみ指定）。保存すると既存エージェントアプリすべてに新アドレスを送信して結果を表示し、失敗したアプリは **送信失敗したアプリを再送信** から再送できます。
+2. 公開入口の DNS 名がコンソールと異なる場合は、管理者が **設定 > 連携・ツール > アプリ連携 > Slack** の「Slack の通知を受け取るアドレス」に `https://<hooks-host>` を保存します（パス prefix なしで host のみ）。保存すると、既存のエージェントアプリすべてに新しいアドレスを送り、結果を表示します。失敗したアプリは **送信失敗したアプリを再送信** で送り直します。
 
-Cloudflare Tunnel のようなトンネルで公開入口を作る場合も、公開 hostname には Slack 経路だけを `http://127.0.0.1:3000` へ転送して残りを `404` とし、コンソールは別の制限付き hostname に分けます。
+Cloudflare Tunnel のようなトンネルを使う場合も同じです。公開 hostname は Slack の二つの経路だけを `http://127.0.0.1:3000` へ渡して残りを `404` とし、コンソールはアクセスを制限した別の hostname に置きます。
 
-3. 公開入口へ下のリクエストを送り、最初の行だけ api 応答（署名なしで 4xx、`application/json`）になり、残りがすべて proxy の `404`（nginx は `text/html`）であることを確認します。他の行で `application/json` が返ったら直ちに公開入口を止めて規則を修正します。
+3. 公開入口へ次のリクエストを送ります。最初の行だけが api の応答（署名がないため 4xx、`application/json`）で、残りはすべて proxy の `404`（nginx は `text/html`）でなければなりません。ほかの行で `application/json` が返ったら、直ちに公開入口を止めて規則を修正します。
 
 ```bash
 for p in /v1/slack/events/00000000-0000-0000-0000-000000000000 /v1/auth/login-methods / /internal/x /%69nternal/x /x/../internal/x '/x/..\internal/x'; do
@@ -116,10 +118,10 @@ done
 
 ### Kubernetes: 内部 ALB [#kubernetes-내부망-alb]
 
-AWS では `deploy/helm/werft/values-aws.example.yaml` を環境別ファイルへコピーし、プレースホルダー（account id、ARN、host、digest）を埋めて `values.yaml` に重ねて適用します。
+AWS では `deploy/helm/werft/values-aws.example.yaml` を設置ごとのファイルへコピーし、プレースホルダー（account id、ARN、host、digest）を埋めて `values.yaml` に重ねます。
 
-- **内部ネットワーク専用 ALB**: サンプルの Ingress annotation `scheme` は `internal` であり、`internet-facing` に変更しないでください（`render-check` が `internet-facing` を拒否します）。適用後、ALB が内部サブネットに作成されたことを確認します（**AWS 専用**）。
-- 下の `helm lint` と `helm template` はローカルでの render 検証、`helm upgrade --install` は実 AWS リソースへの適用です（**AWS 専用**）。
+- **内部ネットワーク専用 ALB**: サンプルの Ingress annotation `scheme` は `internal` です。`internet-facing` に変更しないでください（`render-check` が拒否します）。適用後、ALB が内部サブネットに作成されたことを確認します（**AWS 専用**）。
+- 下の `helm lint` と `helm template` はローカルで render だけを検証し、`helm upgrade --install` は実際の AWS リソースに適用します（**AWS 専用**）。
 
 ```bash
 helm lint deploy/helm/werft -f deploy/helm/werft/values-aws.example.yaml   # render only
@@ -131,11 +133,11 @@ helm upgrade --install werft deploy/helm/werft \
 
 ### Webコンソールと `/internal` [#웹-콘솔과-internal]
 
-Webコンソールは api の 3000 番で配信され、`ingress.console.enabled: true`（既定 `false`）を有効にすると Ingress が `/`（Prefix）を api Service へ転送します。chart は `/` の前に `/internal`（Prefix）規則を置き、`alb.ingress.kubernetes.io/actions.block-internal` の fixed-response（`404`、`text/plain`）で遮断します。AWS Load Balancer Controller は長い Prefix を先に評価するため `/internal` 配下は ALB が `404` を返し、`render-check` が規則順と api Service `http`（3000）宛先を検査します。
+Webコンソールは api が 3000 番で配信します。`ingress.console.enabled: true`（既定 `false`）で有効にすると、Ingress が `/`（Prefix）を api Service へ送ります。chart は `/` の前に `/internal`（Prefix）規則を置き、`alb.ingress.kubernetes.io/actions.block-internal` の fixed-response（`404`、`text/plain`）で遮断します。AWS Load Balancer Controller は長い Prefix を先に評価するため、`/internal` と配下には ALB が `404` を返します。`render-check` がこの規則の順序と api Service `http`（3000）の宛先を検査します。
 
-この遮断規則は ALB 専用のため、`ingress.className` が `alb` でない場合や `/internal` を迂回し得る annotation（`alb.ingress.kubernetes.io/` の `actions.*`・`conditions.*`・`transforms.*`・`group.*`、`kubernetes.io/ingress.class`）が `ingress.annotations` にある場合、chart は render を拒否します。コンソールを有効化する際は、`alb` IngressClass の `IngressClassParams` が他 Ingress との group 共有を強制していないかも確認します（**AWS 専用**）。
+この遮断は ALB でだけ働きます。そのため、`ingress.className` が `alb` でない場合や、`/internal` を迂回し得る annotation（`alb.ingress.kubernetes.io/` の `actions.*`・`conditions.*`・`transforms.*`・`group.*`、`kubernetes.io/ingress.class`）が `ingress.annotations` にある場合、chart は render を拒否します。`alb` IngressClass の `IngressClassParams` がほかの Ingress と同じ group を強制していないかも確認します（**AWS 専用**）。
 
-1. 環境別 values ファイルでコンソール Ingress を有効化して適用します（無効にすると `/` と `/internal` の規則が両方外れ、`/v1`・`/docs`・`/healthz`・`/readyz` は残ります）。
+1. 設置ごとの values ファイルでコンソール Ingress を有効にして適用します（無効にすると `/` と `/internal` の規則が両方外れ、`/v1`・`/docs`・`/healthz`・`/readyz` は残ります）。
 
 ```yaml
 ingress:
@@ -144,13 +146,16 @@ ingress:
     enabled: true
 ```
 
-2. 適用後、内部ネットワークから確認します（**AWS 専用**）。`curl -s -o /dev/null -w '%{http_code}\n' https://<host>/` は `200`、`curl -si -X POST https://<host>/internal/worker/x` は `404` で、`content-type: text/plain` かつ `x-request-id` ヘッダーがないことを確認します（api の `404` は `application/json` で `x-request-id` が付きます）。
+2. 内部ネットワークからコンソールと `/internal` の遮断を確認します（**AWS 専用**）。`curl -s -o /dev/null -w '%{http_code}\n' https://<host>/` は `200` でなければなりません。`curl -si -X POST https://<host>/internal/worker/x` は `404` で、ヘッダーに `content-type: text/plain` があり `x-request-id` がないことを確認します（api の `404` は `application/json` で `x-request-id` が付きます）。
 
-3. percent-encoding・dot segment・バックスラッシュ正規化の挙動を [確認](#확인) のループで点検します（**AWS 専用**）。ALB の path pattern では `%` を使えないため `/%69nternal/x` は api に届き得ますが、api は未デコードのパスが `/internal` で始まる場合のみ worker ルートへ送り、エンコード変形には `404` `NOT_FOUND`（`application/json`）を返します（ALB が `text/plain` `404` を返しても安全です）。一方 dot segment（`/x/../internal/x`、`/%2e/internal/x`）とバックスラッシュ（`/internal\x`、`/x/..\internal/x`）は Bun が `/internal/…` へ正規化するため、ALB が `404`（`text/plain`）または `400` などの独自エラーで遮断する必要があります。3000 番の api は `/internal` に `404` `NOT_FOUND` を返すため worker ルートには到達しませんが、dot segment やバックスラッシュで `application/json` が返った場合は ALB 規則が漏れているためコンソール Ingress を無効にします。
+3. percent-encoding・dot segment・バックスラッシュを含むパスを [確認](#확인) のループで点検します（**AWS 専用**）。dot segment やバックスラッシュのパスに `application/json` が返ったら、ALB 規則が漏れているためコンソール Ingress を無効にします。
+
+   - **エンコード**: ALB の path pattern では `%` を使えないため、`/%69nternal/x` は api まで届くことがあります。api はデコードしていないパスが `/internal` で始まる場合だけ worker ルートへ送り、エンコードした変形には `404` `NOT_FOUND`（`application/json`）を返します。ALB が `text/plain` `404` で遮断しても安全です。
+   - **dot segment とバックスラッシュ**: `/x/../internal/x`、`/%2e/internal/x`、`/internal\x`、`/x/..\internal/x` は Bun が `/internal/…` へ正規化するため、必ず ALB が `404`（`text/plain`）か `400` などの独自エラーで遮断する必要があります。api まで届いても、3000 番は `/internal` に `404` `NOT_FOUND` を返すため worker ルートには到達しません。
 
 ## 確認 [#확인]
 
-コンソール入口（`<console-host>` または AWS ALB `<host>`）に対して次のループを実行し、`/internal` と変形パスが遮断されることを確認します。上の nginx 例ではバックスラッシュを含む行が `400`、残りが `404` になり、どの行も `application/json` になりません。
+コンソール入口（`<console-host>` または AWS ALB の `<host>`）に次のループを実行し、`/internal` と変形パスが遮断されることを確認します。上の nginx 例ではバックスラッシュを含む二行が `400`、残りが `404` で、どの行も `application/json` ではありません。
 
 ```bash
 for p in /internal/x /%69nternal/x /x/../internal/x /%2e/internal/x '/internal\x' '/x/..\internal/x'; do
@@ -158,23 +163,23 @@ for p in /internal/x /%69nternal/x /x/../internal/x /%2e/internal/x '/internal\x
 done
 ```
 
-選んだ経路で次も確認します（実際の内部 DNS・VPN・AWS ALB 経路はこの文書のローカル確認だけでは証明できません）。
+選んだ経路で次も確認します。実際の内部 DNS・VPN・AWS ALB の経路は、ローカルの確認だけでは証明できません。
 
 - `/readyz`、`/docs`、`/docs/scalar.js` と Webコンソールが正常に応答する。
-- 認証済みイベントストリーム（SSE）へ `curl -sSN --max-time 5` を実行し、イベントが即座に届くことを確認する（時間制限終了と切断を区別する）。
-- allowlist 外からは遮断され、ログイン cookie と変更要求の `Origin` 検査が動作する。
+- ログイン済みのイベントストリーム（SSE）に `curl -sSN --max-time 5` でリクエストすると、イベントがすぐに届く（時間制限による終了と切断を区別する）。
+- allowlist の外からは接続が遮断され、ログイン cookie と変更リクエストの `Origin` 検査が動作する。
 
 ## よくある問題 [#자주-막히는-곳]
 
-- **ブラウザが TLS 接続を遮断する**: プライベート CA や証明書チェーンがクライアントに信頼登録されていません。CA をクライアントの信頼ストアへ登録します。
-- **Webコンソールの変更要求が拒否される**: reverse proxy が `Host` を upstream 値で上書きしたか `$host` でポートを落とし、`Origin` 検査に失敗しています。`proxy_set_header Host $http_host;` を維持します。
-- **ALB 正規化試験で dot segment やバックスラッシュ経路が `application/json` を返す**: ALB が該当パスを api に通しています。直ちに `ingress.console.enabled` を `false` に戻します。
+- **ブラウザが TLS 接続を遮断する**: クライアントがプライベート CA や証明書チェーンを信頼していません。CA を信頼ストアへ追加します。
+- **Webコンソールの変更リクエストが拒否される**: reverse proxy が `Host` を upstream の host で上書きしたか、`$host` でポートを落としたため、`Origin` 検査に失敗しました。`proxy_set_header Host $http_host;` を維持します。
+- **ALB の点検で dot segment やバックスラッシュのパスが `application/json` を返す**: ALB がそのパスを api に渡しています。直ちに `ingress.console.enabled` を `false` に戻します。
 
 ## 元に戻す [#되돌리기]
 
 - **SSH tunnel**: トンネルを起動したターミナルで終了します。
-- **TLS reverse proxy・公開入口**: proxy 設定をバックアップへ戻し、公開入口の `server` ブロック（またはトンネル規則）を削除します（以降 Slack イベントは届きません）。
-- **Kubernetes ALB コンソール**: 環境別 values で `ingress.console.enabled` を `false` に戻して適用し、`/internal` と authorizer が外部公開されていないことを確認します。
+- **TLS reverse proxy・公開入口**: proxy 設定をバックアップに戻し、公開入口の `server` ブロック（またはトンネル規則）を削除します。それ以降 Slack イベントは届きません。
+- **Kubernetes ALB コンソール**: 設置ごとの values で `ingress.console.enabled` を `false` に戻して適用し、`/internal` と authorizer が外部に開いていないことを確認します。
 
 ## 次に読む [#다음에-읽을-곳]
 

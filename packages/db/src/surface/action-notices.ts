@@ -2,10 +2,14 @@ import { randomUUID } from "node:crypto";
 import {
   DEFAULT_USER_LOCALE,
   type SlackNoticeMessage,
-  slackNoticeText,
+  type SlackNoticeName,
+  slackNoticeSaid,
   type UserLocale,
 } from "@werft-ai/contracts";
-import type { CallerLimitDimension } from "@werft-ai/platform";
+import {
+  type CallerLimitDimension,
+  surfaceOutboxSaid,
+} from "@werft-ai/platform";
 import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
@@ -35,6 +39,7 @@ export async function enqueueNoApproverNotice(
   input: {
     sessionId: string;
     requestId: string;
+    tells: SlackNoticeName;
     text: string;
     locale: UserLocale;
   },
@@ -49,13 +54,15 @@ export async function enqueueNoApproverNotice(
       agentId: link.agentId,
       slackAppId: link.slackAppId,
       installationId: link.installationId,
-      kind: "failure_notice",
+      ...surfaceOutboxSaid({
+        kind: "failure_notice",
+        body: { tells: input.tells, text: input.text, locale: input.locale },
+      }),
       channelId: link.channelId,
       threadTs: link.threadTs,
       slackUserId: null,
       sessionId: input.sessionId,
       sessionLinkId: link.id,
-      body: { text: input.text, locale: input.locale },
       dedupeKey: noApproverNoticeDedupeKey(link.id, input.requestId),
     })
     .onConflictDoNothing({ target: slackOutbox.dedupeKey })
@@ -193,18 +200,20 @@ export async function enqueueCallerLimitedNotice(
       agentId: link.agentId,
       slackAppId: link.slackAppId,
       installationId: link.installationId,
-      kind: "notice",
+      ...surfaceOutboxSaid({
+        kind: "notice",
+        body: {
+          ...slackNoticeSaid(locale, {
+            message: CALLER_LIMITED_NOTICE[input.dimension],
+          }),
+          locale,
+        },
+      }),
       channelId: link.channelId,
       threadTs: link.threadTs,
       slackUserId: reader.slackUserId,
       sessionId: null,
       sessionLinkId: null,
-      body: {
-        text: slackNoticeText(locale, {
-          message: CALLER_LIMITED_NOTICE[input.dimension],
-        }),
-        locale,
-      },
       dedupeKey: `notice:caller_limited:${input.onceKey}`,
     })
     .onConflictDoNothing({ target: slackOutbox.dedupeKey })

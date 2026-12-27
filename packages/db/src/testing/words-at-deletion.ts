@@ -212,6 +212,9 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   monitoring_metric_turns: "source told",
   monitoring_signal_states: "source signal failure_reason",
   outcome_refresh_quotas: "quota_key",
+  package_advisory_list: "content sha256",
+  // Only what a public registry gave under that name: no private package's.
+  package_versions: "registry name version",
   pending_deletion_records: "record_id body",
   repository_docker_notices: "repository_id config_commit",
   slack_outbox_rate_blocks: "scope",
@@ -237,7 +240,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   agent_versions: "card content_sha256",
   agent_workspace_mcp_server_tools: "blocked",
   agents:
-    "slug name active_release_id description draft_failure draft_connection_id slack_allowed_bot_user_ids model_migration_failure emergency_stop_reason",
+    "slug name active_release_id description draft_failure draft_connection_id slack_allowed_bot_user_ids model_migration_failure emergency_stop_reason character_kind character_color",
   channel_contexts: "team_id channel_id",
   extension_attachments: "scope name",
   extension_bundles: "name digest label manifest git gate",
@@ -251,7 +254,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   skill_repository_skills:
     "path name description license tree_sha passed_tree_sha listing_issues last_gate notice",
   surface_bindings:
-    "external_surface_id ceiling_actions ceiling_disclosure membership membership_error emergency_stop_reason emergency_stop_prior_mode listen_changed_via",
+    "external_surface_id ceiling_actions ceiling_disclosure membership membership_error emergency_stop_reason emergency_stop_prior_mode listen_changed_via shared_organizations",
 
   // The workspace, its people and its connections.
   api_connection_fields: "env_name placement param_name fake_prefix",

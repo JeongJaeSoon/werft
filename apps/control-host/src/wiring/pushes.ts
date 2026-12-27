@@ -39,6 +39,7 @@ export function wirePushes(
       logger: StructuredLogger;
       secretKey: SecretKey;
       sessions: Parameters<typeof createSessionPush>[0]["store"];
+      tools: Parameters<typeof createSessionPush>[0]["tools"];
       git: Omit<Parameters<typeof wireGitPusher>[0], "roomOf" | "scanner">;
     },
 ) {
@@ -54,6 +55,7 @@ export function wirePushes(
   const records = createPostgresSessionPushes(db);
   const push = createSessionPush({
     store: deps.sessions,
+    tools: deps.tools,
     policy: (authorization: AuthorizationPolicy) =>
       createSessionPushPolicy({
         authorization,

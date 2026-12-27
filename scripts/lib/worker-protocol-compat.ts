@@ -36,6 +36,8 @@ export type ContractsModule = {
     response: Schema;
   };
   apiErrorResponseSchema: Schema;
+  // Absent from a release whose worker read errors with the schema above.
+  apiErrorResponseReadSchema?: Schema;
 };
 
 /** The workers' routes and the conversation runtime's, which share paths. */
@@ -122,7 +124,12 @@ export function describeProtocol(
         },
       ]),
     ),
-    error: message(z, contracts.apiErrorResponseSchema, responseIo),
+    error: message(
+      z,
+      (responseIo === "input" && contracts.apiErrorResponseReadSchema) ||
+        contracts.apiErrorResponseSchema,
+      responseIo,
+    ),
   };
 }
 

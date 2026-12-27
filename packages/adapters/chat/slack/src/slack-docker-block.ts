@@ -5,6 +5,7 @@ import {
   type SlackBlockActionsPayload,
   type SlackDockerValue,
   slackDockerValueSchema,
+  slackNoticeSaid,
   type UserLocale,
 } from "@werft-ai/contracts";
 import { repositoryDockerBlockedText } from "@werft-ai/platform";
@@ -35,13 +36,13 @@ const DOCKER_BLOCK_NOTICES = {
   unavailable: "dockerBlockUnavailable",
 } as const;
 
-/** A notice's line, with [Block] under it when it is the Docker notice. */
+/** A notice, with [Block] under it when it is the Docker notice. */
 export function withDockerActions(
-  line: unknown,
+  said: unknown[],
   body: { docker_agent_id?: string },
   locale: UserLocale | null | undefined,
 ) {
-  if (body.docker_agent_id === undefined) return [line];
+  if (body.docker_agent_id === undefined) return said;
   const value: SlackDockerValue = { a: body.docker_agent_id };
   const block = button(
     SLACK_NOTICE_MESSAGES[locale ?? DEFAULT_USER_LOCALE].dockerBlock,
@@ -49,7 +50,7 @@ export function withDockerActions(
     JSON.stringify(value),
     "danger",
   );
-  return [line, { type: "actions", elements: [block] }];
+  return [...said, { type: "actions", elements: [block] }];
 }
 
 /** The agent a [Block] value names; null for a value that is not one. */
@@ -103,7 +104,7 @@ export function createDockerPress(
           })) ?? { result: "unavailable" as const };
         if (outcome.result !== "blocked") {
           const message = DOCKER_BLOCK_NOTICES[outcome.result];
-          await host.tell(pressed, SLACK_NOTICE_MESSAGES[locale][message]);
+          await host.tell(pressed, slackNoticeSaid(locale, { message }));
         } else {
           const text = repositoryDockerBlockedText(locale, outcome.name);
           await host.edit(botToken, {

@@ -20,7 +20,7 @@ const ALLOWED_LINES = [
   "apps/docs/content/docs/integrations/meta.en.json:2",
   // Still says "작업 중" until the open pull requests that rewrite the ui
   // gallery merge.
-  "packages/ui/src/__fixtures__/app-nav-examples.tsx:146",
+  "packages/ui/src/__fixtures__/app-nav-examples.tsx:139",
 ];
 
 // Outside the catalogs (i18n.test.ts reads those) the same names sit in

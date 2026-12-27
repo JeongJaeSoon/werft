@@ -3,10 +3,11 @@
 // turn's lease and report, and the stops are the real ones.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type {
-  ConversationTopicId,
-  ConversationTurnId,
-  HandoffId,
+import {
+  type ConversationTopicId,
+  type ConversationTurnId,
+  type HandoffId,
+  SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
@@ -24,6 +25,7 @@ import {
   HAND_OFF_TOOL,
   HANDOFF_AGENTS_TOOL,
   READ_HANDOFFS_TOOL,
+  RETURNS_LATE_MS,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
@@ -629,6 +631,13 @@ describe("[보안] as it comes back, the server asks again", () => {
       },
     ],
     [
+      "another organization came into the channel since the work was handed on",
+      () =>
+        sql(
+          "UPDATE surface_bindings SET external_shared = true, shared_since = now()",
+        ),
+    ],
+    [
       "the person who asked was deactivated",
       () =>
         sql(
@@ -736,6 +745,28 @@ describe("[보안] as it comes back, the server asks again", () => {
       expect(await h.wakes()).toEqual({ ...QUIET, queued: 1 });
     },
   );
+
+  test("[보안] in a channel Slack never tells of, it is given up late, and the thread hears so once", async () => {
+    const { thread } = await cameBack();
+    h.now.sharing = null;
+    const said = async () =>
+      (
+        await w.client.query<{ thread_ts: string }>(
+          "SELECT thread_ts FROM slack_outbox WHERE body ->> 'text' = $1",
+          [SLACK_NOTICE_MESSAGES.en.returnsUnconfirmed],
+        )
+      ).rows;
+    expect(await h.wakes()).toEqual(QUIET);
+    expect(await said()).toEqual([]);
+    await sql(
+      "UPDATE agent_handoffs SET ended_at = now() - make_interval(secs => $1)",
+      RETURNS_LATE_MS / 1000 + 1,
+    );
+    expect(await h.wakes()).toEqual({ ...QUIET, given_up: 1 });
+    expect(await h.wakes()).toEqual(QUIET);
+    expect(await said()).toEqual([{ thread_ts: thread.threadTs }]);
+    expect(await wokenTurns()).toBe(0);
+  });
 
   test("the post that asked is deleted: nothing of the work is told", async () => {
     const { asked } = await cameBack();
@@ -887,7 +918,7 @@ describe("a stop reaches the work handed on from a thread", () => {
     surfaceUserId: null,
     sessionId: null,
     sessionLinkId: null,
-    body: { text: "Stopped." },
+    body: { tells: "workStopped" as const, text: "Stopped." },
     dedupeKey: onceKey,
   });
 

@@ -119,7 +119,7 @@ describe("RemoveButton", () => {
 });
 
 describe("StatValue", () => {
-  test("숫자 크기의 Geist Mono 500, 고정폭 숫자이고 asChild로 문단이 된다", () => {
+  test("숫자 크기에 굵기 600, 고정폭 숫자이고 asChild로 문단이 된다", () => {
     const { getByText } = render(
       <StatValue asChild={true}>
         <p>128</p>
@@ -128,13 +128,7 @@ describe("StatValue", () => {
     const figure = getByText("128");
     expect(figure.tagName).toBe("P");
     expect(figure.getAttribute("data-slot")).toBe("stat-value");
-    for (const name of [
-      "font-mono",
-      "font-medium",
-      "text-number",
-      "tracking-normal",
-      "tabular-nums",
-    ])
+    for (const name of ["font-semibold", "text-number", "tabular-nums"])
       expect(classesOf(figure)).toContain(name);
   });
 });

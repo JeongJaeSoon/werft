@@ -98,6 +98,7 @@ Werft provides no delete API for API keys. The content of a session or conversat
 | Session events | PostgreSQL / `session-archive/` | Indefinite | Moved from DB by archive job; deleted by purge | Session rules "Move history of sessions idle for" / "Delete unused sessions" |
 | Authorization decisions, tool call audits, outbound access (addresses reached, addresses blocked, requests sent through a registered connection) | PostgreSQL | Indefinite. The audit log shows only those within the default `90`d (`30`–`3650`d) | None | `POST /v1/workspaces/{id}/audit-retention` (the period shown) |
 | How each worker was decided to run, what set an agent moving, and removals of a Slack app | PostgreSQL | Indefinite | None | None |
+| Installed versions of public packages (`package_versions`, `session_package_versions`) | PostgreSQL | Indefinite. When each version was first and last installed, and the versions each session installed. A version fetched without waiting also says why | The per-session rows go when unused sessions are cleaned up or a conversation is deleted. The version rows stay (they name no session) | None |
 | [Copy of the audit log](#감사-기록의-사본) | Checkpoint bucket `audit-log/` | Only where it is turned on; indefinite | None. An operator deletes from the bucket | Session rule "Keep a copy of the audit log in file storage" |
 | Login sessions | PostgreSQL | `14`d (latest `10` per user) | Re-login or reconciler `30`d past expiry | None |
 | Slack private channel member cache | PostgreSQL | `5`m | Reconciler, membership change, or app uninstall | None |

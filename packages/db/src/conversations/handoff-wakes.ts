@@ -7,6 +7,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   type DueInThread,
+  type FollowUpRecord,
   type FollowUpWake,
   type FollowUpWakeInput,
   handoffReturnsInput,
@@ -92,7 +93,16 @@ function endOf({ state, end_reason: endReason }: EndedWake) {
 
 export function createPostgresTopicHandoffWakes(
   db: Database,
-  parts: AskerKindParticipation,
+  parts: AskerKindParticipation & {
+    /** Tells the topic's thread that what came back was not brought there. */
+    tellUnconfirmed(
+      tx: Database,
+      topic: Pick<
+        FollowUpRecord,
+        "workspaceId" | "agentId" | "topicId" | "armedTurnId"
+      >,
+    ): Promise<void>;
+  },
 ) {
   async function dueInThread(returns: TopicReturns): Promise<DueTopicReturns> {
     const { workspaceId, giverAgentId, conversationId, topicId } = returns;
@@ -196,11 +206,20 @@ export function createPostgresTopicHandoffWakes(
         if (place.stopped) return waitFor("connection");
         if (live === null) return giveUp();
         if (at.kind === "channel") {
-          // A share heard since the caller asked counts too.
-          if (live.external_shared || input.sharing === "external") {
+          if (live.shared_since || input.sharing === "external") {
             return giveUp();
           }
-          if (input.sharing === null) return waitFor("sharing");
+          if (input.sharing === null) {
+            if (returns.late) {
+              await parts.tellUnconfirmed(tx, {
+                workspaceId,
+                agentId: giverAgentId,
+                topicId: thread.topic_id,
+                armedTurnId: returns.giverTurnId as ConversationTurnId,
+              });
+            }
+            return waitFor("sharing");
+          }
           if (
             live.surface_kind === "private_channel" &&
             input.asker !== "member"

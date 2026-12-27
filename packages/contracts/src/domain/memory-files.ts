@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { photoUrlSchema } from "../shared/named-person.ts";
 import {
   MEMORY_BODY_MAX_BYTES,
   MEMORY_FOLDER_KIND_VALUES,
@@ -10,7 +11,9 @@ import {
 /** Most names a folder or a destination gives; its count counts them all. */
 export const MEMORY_DESTINATION_NAMES = 20;
 
-const personSchema = z.object({ id: z.uuid(), name: z.string() }).strict();
+const personSchema = z
+  .object({ id: z.uuid(), name: z.string(), photo_url: photoUrlSchema })
+  .strict();
 const peopleSchema = z.array(personSchema).max(MEMORY_DESTINATION_NAMES);
 
 /** A Slack channel by its ids; `name` is null where Werft was not told it. */

@@ -1,4 +1,8 @@
-import type { SlackInteractionValue, UserLocale } from "@werft-ai/contracts";
+import type {
+  SlackInteractionValue,
+  SlackSaid,
+  UserLocale,
+} from "@werft-ai/contracts";
 import type { SurfaceConversationScope } from "@werft-ai/platform";
 import type { SlackInteractionOutcome } from "./slack-interactions.ts";
 import { slackOutboxGuard } from "./slack-outbox-render.ts";
@@ -20,7 +24,7 @@ export type Pressed = PressPlace &
     botToken: string;
     locale: UserLocale;
     /** For a press made elsewhere than in the thread: where it is told. */
-    say?: (text: string, linkUrl?: string) => Promise<void>;
+    say?: (said: SlackSaid, linkUrl?: string) => Promise<void>;
   };
 
 /**
@@ -50,7 +54,7 @@ export type PressHost = {
   /** `blocks`: what is shown in place of the text and its link. */
   tell(
     pressed: Pressed,
-    text: string,
+    said: SlackSaid,
     linkUrl?: string,
     blocks?: unknown[],
   ): Promise<void>;

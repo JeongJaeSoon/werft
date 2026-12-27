@@ -29,7 +29,8 @@ import {
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { createSlackMayTell, type SlackMayTellDeps } from "./slack-may-tell.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
-import { sessionUrl, slackWerftNoticeLine } from "./slack-outbox-render.ts";
+import { sessionUrl } from "./slack-outbox-render.ts";
+import { slackWerftSaid } from "./slack-werft-said.ts";
 
 /** What Slack's own refusals come to; any other it gives is `open_failed`. */
 const REFUSED: Readonly<Record<string, CodeChannelRefusal>> = {
@@ -119,8 +120,8 @@ export function createSlackCodeChannelPass(
     );
     const link_url = sessionUrl(deps.consoleOrigin, row.sessionId);
     // Naming a channel or a person that the text guard would take out.
-    const block =
-      mrkdwn === undefined ? null : slackWerftNoticeLine(mrkdwn, locale);
+    const said =
+      mrkdwn === undefined ? null : slackWerftSaid(notice.message, mrkdwn);
     return deps.outbox.enqueue({
       workspaceId: row.workspaceId,
       agentId: row.agentId,
@@ -133,11 +134,12 @@ export function createSlackCodeChannelPass(
       sessionId: null,
       sessionLinkId: at.linkId,
       body: {
+        tells: notice.message,
         text,
         locale,
-        ...(block === null
+        ...(said === null
           ? link_url !== undefined && { link_url }
-          : { blocks: [block] }),
+          : { blocks: said }),
       },
       dedupeKey,
     });
@@ -404,6 +406,7 @@ export function createSlackCodeChannelPass(
     // It says what the session did, so who reads there is judged as for its
     // answers, whatever kind of channel the work came from.
     const may =
+      (await deps.sharingOf(row, "tools")) === "internal" &&
       (await deps.codeChannels.ofLink(row.linkId)) === "yes" &&
       (row.told === null || (await mayTell(row.told)) === "yes");
     if (!may) return store.retry(row.id, PULL_REQUEST_AGAIN_MS);

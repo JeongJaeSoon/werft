@@ -1,7 +1,13 @@
 import { SLACK_CHANNEL_INTERNAL_FRESH_MS } from "@werft-ai/contracts";
-import type { PersonalPostGuests } from "@werft-ai/platform";
+import {
+  type PersonalPostGuests,
+  type SessionToolsPlace,
+  type SharedChannelSwitches,
+  sharedChannelRefusal,
+  sharingHeard,
+} from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
 import { conversationChannelOf } from "../conversations/index.ts";
 import type { SlackAudience } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
@@ -23,11 +29,30 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { turnEndsWait, wokenTurnAsker } from "../waits/index.ts";
 import { linkDetached } from "./detached-threads.ts";
+import { workspaceSharedChannelUses } from "./shared-channel-use.ts";
 import {
   channelHasOutsiderNow,
   channelReadByMembersNow,
 } from "./slack-channel-left.ts";
 import { agentAccountOn } from "./surface-binding-record.ts";
+
+/**
+ * The id of the binding a link's thread is judged by: the agent's live one of
+ * the channel in the same Slack workspace, so a thread begun before the app
+ * was installed again goes on under it, else the one the link was made on.
+ */
+const bindingNowOf = (
+  link: Record<
+    "installationId" | "agentId" | "channelId" | "surfaceBindingId",
+    AnyPgColumn
+  >,
+) => sql`coalesce((
+  SELECT nb.id FROM surface_bindings nb
+  JOIN slack_installations ni ON ni.id = nb.installation_id
+  JOIN slack_installations li ON li.team_id = ni.team_id
+  WHERE li.id = ${link.installationId} AND nb.agent_id = ${link.agentId}
+    AND nb.external_surface_id = ${link.channelId} AND nb.revoked_at IS NULL
+  LIMIT 1), ${link.surfaceBindingId})`;
 
 // Whether the outer statement's `session_links` thread answering its `turns`
 // row is one outsiders read whoever is in its channel: a guest or a person of
@@ -37,7 +62,7 @@ const readOutside = sql`(
   coalesce(${turnAskedByOutsider}, false)
   OR NOT EXISTS (
     SELECT 1 FROM surface_bindings sb
-    WHERE sb.id = ${sessionLinks.surfaceBindingId}
+    WHERE sb.id = ${bindingNowOf(sessionLinks)}
       AND (sb.surface_kind = 'dm'
         OR (sb.surface_kind IS NOT NULL AND NOT sb.external_shared)))
 )`;
@@ -145,6 +170,7 @@ export type SessionSlackChannel = {
   externalSharedAt: Date | null;
   /** The channel's switch: `paused` is on, and stopped for a guest. */
   agentAccount: "on" | "off" | "paused";
+  sharedTools: boolean;
 };
 
 const placeOf = (
@@ -173,7 +199,13 @@ const sharing = {
   channelId: surfaceBindings.externalSurfaceId,
   surfaceKind: surfaceBindings.surfaceKind,
   externalShared: surfaceBindings.externalShared,
-  externalSharedAt: surfaceBindings.externalSharedAt,
+  // What a binding no longer live heard is not known of the channel now.
+  externalSharedAt: sql<Date | null>`CASE
+    WHEN ${surfaceBindings.revokedAt} IS NULL
+    THEN ${surfaceBindings.externalSharedAt} END`.mapWith(
+    surfaceBindings.externalSharedAt,
+  ),
+  sharedTools: surfaceBindings.sharedTools,
   agentAccount: sql<"on" | "off" | "paused">`CASE
     WHEN ${surfaceBindings.revokedAt} IS NOT NULL OR NOT ${agentAccountOn()}
       THEN 'off'
@@ -225,7 +257,7 @@ export async function sessionSlackChannels(
           .from(sessionLinks)
           .innerJoin(
             surfaceBindings,
-            eq(surfaceBindings.id, sessionLinks.surfaceBindingId),
+            eq(surfaceBindings.id, bindingNowOf(sessionLinks)),
           )
           .where(eq(sessionLinks.sessionId, input.sessionId));
   if (input.channelId !== null) {
@@ -247,7 +279,7 @@ export async function slackThreadPlace(
     .from(sessionLinks)
     .innerJoin(
       surfaceBindings,
-      eq(surfaceBindings.id, sessionLinks.surfaceBindingId),
+      eq(surfaceBindings.id, bindingNowOf(sessionLinks)),
     )
     .where(eq(sessionLinks.id, linkId));
   return { place: placeOf(channel, Date.now()), channel: channel ?? null };
@@ -266,7 +298,7 @@ async function channelsNotLeft(
   const linked = await db
     .select({ ...sharing, left: sql<boolean>`${linkDetached()}` })
     .from(l)
-    .innerJoin(surfaceBindings, eq(surfaceBindings.id, l.surfaceBindingId))
+    .innerJoin(surfaceBindings, eq(surfaceBindings.id, bindingNowOf(l)))
     .where(eq(l.sessionId, input.sessionId));
   const attached = linked.flatMap(({ left, ...channel }) =>
     left ? [] : [channel],
@@ -352,6 +384,32 @@ export async function sessionSlackPlace(
     if (places.includes(place)) return place;
   }
   return "internal";
+}
+
+/**
+ * Whether one channel lets a session use connected tools (`SessionToolsPlace`).
+ * One that does while it is shared is asked about again as often as one that
+ * is not: another organization may have joined since.
+ */
+function toolsIn(
+  channel: SessionSlackChannel | undefined,
+  workspace: SharedChannelSwitches,
+  now: number,
+): SessionToolsPlace {
+  const place = placeOf(channel, now);
+  if (place === "internal") return "open";
+  if (place !== "external") return place;
+  const refused = sharedChannelRefusal("tools", {
+    sharing: sharingHeard(
+      { externalShared: true, heardAt: channel?.externalSharedAt ?? null },
+      now,
+    ),
+    workspace,
+    channel: { tools: channel?.sharedTools === true, files: false },
+  });
+  if (refused === null) return "shared";
+  if (refused === "unconfirmed") return "stale";
+  return refused === "workspace_off" ? refused : "channel_off";
 }
 
 type PlaceInput = {
@@ -485,6 +543,30 @@ export async function agentChannelAudience(
 export const slackSessionPlaceParticipation = {
   place: async (db: Database, input: PlaceInput): Promise<SessionSlackPlace> =>
     sessionSlackPlace(db, await channelInput(db, input)),
+  tools: async (
+    db: Database,
+    input: Omit<PlaceInput, "sessionId"> & { sessionId: string | null },
+  ): Promise<SessionToolsPlace> => {
+    const channels = await everyChannel(db, await channelInput(db, input));
+    if (channels.length === 0) return "open";
+    const [bound] = known(channels);
+    if (bound === undefined) return "unconfirmed";
+    const workspace = await workspaceSharedChannelUses(db, bound.workspaceId);
+    const places = channels.map((channel) =>
+      toolsIn(channel, workspace, Date.now()),
+    );
+    // The channel that lets it least decides.
+    for (const place of [
+      "workspace_off",
+      "channel_off",
+      "unconfirmed",
+      "stale",
+      "shared",
+    ] as const) {
+      if (places.includes(place)) return place;
+    }
+    return "open";
+  },
   channelsEverIn: async (
     db: Database,
     input: Omit<PlaceInput, "sessionId"> & { sessionId: string | null },

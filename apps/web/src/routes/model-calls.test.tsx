@@ -225,6 +225,71 @@ describe("모델 호출 탭", () => {
     expect(asked(shown, "/duration")).toEqual([]);
   });
 
+  test("[자세히]는 세 숫자가 무엇으로 이루어졌는지 펴고, 고른 것이 이 브라우저에 남으며, 걸린 시간은 펼 때만 묻는다", async () => {
+    localStorage.clear();
+    const shown = at();
+    const user = await setupUser();
+    const parts = () =>
+      [...document.querySelectorAll("[data-slot=call-figures] dl > div")].map(
+        (part) => part.textContent,
+      );
+    const more = await screen.findByRole("button", { name: "자세히" });
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect(parts()).toEqual([]);
+    expect(asked(shown, "/duration")).toEqual([]);
+    await user.click(more);
+    await waitFor(() =>
+      expect(parts()).toEqual([
+        "성공2",
+        "모델이 붐빔1",
+        "사람이 멈춤1",
+        "캐시 읽기60",
+        "입력20",
+        "캐시 쓰기20",
+        "출력50",
+        "중앙값0.9초",
+        "95%가 이 안에2.0초",
+        "걸린 시간 중앙값1.9초",
+      ]),
+    );
+    expect(asked(shown, "/duration")).toHaveLength(1);
+
+    cleanup();
+    at();
+    await user.click(await screen.findByRole("button", { name: "간단히" }));
+    expect(parts()).toEqual([]);
+    cleanup();
+    at();
+    expect(await screen.findByRole("button", { name: "자세히" })).toBeTruthy();
+    localStorage.clear();
+  });
+
+  test("값이 하나뿐인 필터는 없고, 주소가 고른 것이면 지울 수 있게 남는다", async () => {
+    at();
+    await list();
+    const filter = await screen.findByRole("complementary", { name: "필터" });
+    await within(filter).findByText("하던 일");
+    expect(within(filter).queryByText("에이전트")).toBeNull();
+    expect(within(filter).queryByText("연결")).toBeNull();
+    cleanup();
+    at(`?agent=${AGENT}`);
+    await list();
+    expect(
+      await screen.findByRole("checkbox", { name: /배포 지기/ }),
+    ).toBeTruthy();
+  });
+
+  test("실패한 호출을 열면 모델 회사가 준 번호가 보이고, 성공한 호출에는 없다", async () => {
+    at(`?call=${CALLS[1]?.id}`);
+    const dialog = await screen.findByRole("dialog", { name: "호출 상세" });
+    expect(await within(dialog).findByText("HTTP 529")).toBeTruthy();
+    cleanup();
+    at(`?call=${CALLS[0]?.id}`);
+    const other = await screen.findByRole("dialog", { name: "호출 상세" });
+    await within(other).findByText("시도 번호");
+    expect(within(other).queryByText(/HTTP/)).toBeNull();
+  });
+
   test("합계가 늦어도 목록은 보이고, 합계를 못 읽으면 그 자리에만 다시 시도가 있다", async () => {
     let answer: (response: Response) => void = () => {};
     const held = new Promise<Response>((resolve) => {
@@ -291,7 +356,20 @@ describe("모델 호출 탭", () => {
   });
 
   test("거르개는 주소에 남고, CSV는 보이는 것과 같은 조건으로 받는다", async () => {
-    const shown = at("?period=7d");
+    const both = summary();
+    const [busy] = both.filters.connections;
+    if (busy === undefined) throw new Error("no connection");
+    const two = {
+      [`${BASE}/summary`]: () =>
+        json(200, {
+          ...both,
+          filters: {
+            ...both.filters,
+            connections: [busy, { ...busy, key: "사내 연결" }],
+          },
+        }),
+    };
+    const shown = at("?period=7d", two);
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: /^실패 1개/ }));
     const failed = ["busy", "refused", "model_error", "interrupted"];
@@ -480,6 +558,36 @@ describe("모델 호출 탭", () => {
     expect(within(dialog).queryByRole("heading", heading)).toBeNull();
   });
 
+  test("Slack 대화의 호출은 채널 이름으로, 볼 수 없는 채널이면 비공개 채널이라고만, 이름을 모르면 대화라고 나온다", async () => {
+    const chat = {
+      kind: "m2",
+      session_id: null,
+      conversation_id: crypto.randomUUID(),
+      conversation_kind: "channel",
+      turn_sequence: null,
+      turn_call: null,
+      place_label: null,
+    } as const;
+    const items = [
+      call("14:12:00", { ...chat, place_label: "deploys" }),
+      call("13:30:00", { ...chat, place_private: true }),
+      call("13:10:00", chat),
+    ];
+    at("", { [BASE]: () => json(200, page(items)) });
+    const [, ...rows] = within(await list()).getAllByRole("row");
+    expect(
+      rows.map((row) =>
+        ["#deploys", "비공개 채널", "대화"].map(
+          (place) => within(row).queryAllByText(place).length > 0,
+        ),
+      ),
+    ).toEqual([
+      [true, false, expect.any(Boolean)],
+      [false, true, expect.any(Boolean)],
+      [false, false, true],
+    ]);
+  });
+
   test("볼 수 없는 에이전트는 삭제된 것이라고 하지 않고, 에이전트로 가는 링크도 번호도 없다", async () => {
     const chat = {
       kind: "m2",
@@ -641,6 +749,45 @@ describe("모델 호출 탭", () => {
     await waitFor(() =>
       expect(asked(shown, "").at(-1)?.has("slow")).toBe(false),
     );
+  });
+
+  test("이름을 확인하지 못한 채널이 있으면 일부가 빠졌을 수 있다고 그래프 위에, 찾은 것이 없으면 빈 목록에만 알린다", async () => {
+    const LEFT_OUT =
+      "이름을 확인하지 못한 Slack 채널이 있어 일부 호출이 빠졌을 수 있습니다.";
+    const gap = { channels_unconfirmed: true as const };
+    const search = "?q=릴리스";
+    at(search, {
+      [`${BASE}/summary`]: () => json(200, summary(gap)),
+      [BASE]: () => json(200, { ...page(CALLS), ...gap }),
+    });
+    const found = await list();
+    const over = await screen.findByText(LEFT_OUT, { exact: false });
+    expect(
+      over.compareDocumentPosition(await graph()) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(over.compareDocumentPosition(found)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    cleanup();
+
+    at(search, {
+      [`${BASE}/summary`]: () => json(200, { ...EMPTY, ...gap }),
+      [BASE]: () => json(200, { ...page([]), ...gap }),
+    });
+    await screen.findByText("조건에 맞는 호출이 없습니다");
+    await waitFor(() => {
+      const [told, ...more] = screen.queryAllByText(LEFT_OUT);
+      expect(more).toHaveLength(0);
+      expect(
+        screen.getByRole("region", { name: "호출" }).contains(told ?? null),
+      ).toBe(true);
+    });
+    cleanup();
+
+    at(search);
+    await list();
+    expect(screen.queryAllByText(LEFT_OUT, { exact: false })).toHaveLength(0);
   });
 });
 

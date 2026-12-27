@@ -64,6 +64,7 @@ import { sessionListKo } from "./session-list.ts";
 import { sessionTaskKo } from "./session-task.ts";
 import { settingsKo } from "./settings.ts";
 import { settingsTransferKo } from "./settings-transfer.ts";
+import { sharedChannelsKo } from "./shared-channels.ts";
 import { shellKo } from "./shell.ts";
 import { skillLibraryKo } from "./skill-library.ts";
 import { skillRepositoriesKo } from "./skill-repositories.ts";
@@ -102,7 +103,7 @@ export const slackKo = {
   "slack.error.consoleOrigin":
     "콘솔의 공개 주소(CONSOLE_ORIGIN)가 설정되지 않아 Slack 앱을 만들 수 없습니다. 운영자에게 설정을 요청하세요.",
   "slack.error.eventsUrl":
-    "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 운영자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 어드민이 설정 > 연결·도구 > 앱 연동 > Slack의 이벤트 입구 주소를 적으세요.",
+    "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 운영자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 어드민이 설정 > 연결·도구 > 앱 연동 > Slack의 'Slack 알림을 받는 주소'를 적으세요.",
   "slack.error.creating":
     "앱을 만드는 중입니다. 잠시 뒤 새로고침하면 결과가 보입니다.",
   "slack.error.notInstalled": "Slack 앱을 설치한 뒤 채널을 연결하세요.",
@@ -175,7 +176,7 @@ export const slackKo = {
     "지금 설정({settings})으로는 Slack 세션이 시작되지 못합니다. 그 설정의 저장소가 카탈로그에서 빠졌거나 워크스페이스 상한이 허용하지 않거나, 에이전트의 GitHub 설정을 읽을 수 없기 때문입니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. 연결은 할 수 있습니다. GitHub 설정을 확인하고 상세 설정에서 다시 저장하면 새 설정이 만들어집니다.",
   "slack.issuerChanged.title": "다른 Slack 사용자가 만든 앱입니다",
   "slack.issuerChanged.body":
-    "앱을 만든 Slack 사용자({previous})와 지금 App Configuration Token의 사용자({user})가 다릅니다. 이 토큰으로는 앱을 설치하거나 고치지 못할 수 있습니다. 설치가 실패하면 {previous}의 토큰을 다시 등록하거나 {user}를 앱 공동 작업자로 추가하세요. 앱을 Slack에서 이미 지웠다면 위험 구역에서 앱을 삭제하고 다시 설치하세요.",
+    "앱을 만든 Slack 사용자({previous})와 지금 App Configuration Token의 사용자({user})가 다릅니다. 이 토큰으로는 앱을 설치하거나 고치지 못할 수 있습니다. 설치가 실패하면 {previous}의 토큰을 다시 등록하거나 {user} 님을 앱 공동 작업자로 추가하세요. 앱을 Slack에서 이미 지웠다면 위험 구역에서 앱을 삭제하고 다시 설치하세요.",
   "slack.settingsUnavailable.title": "Slack에서는 세션을 시작할 수 없습니다",
   "slack.settingsUnavailable.body":
     "지금 설정({settings})의 모델 연결이 꺼졌거나, 그 모델이 연결의 모델 목록에서 빠졌습니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. 상세 설정에서 쓸 수 있는 연결과 모델을 골라 저장하면 새 설정이 만들어집니다.",
@@ -213,7 +214,7 @@ export const slackKo = {
   "slack.activateFirst": "에이전트를 먼저 켠 뒤 Slack 앱을 만들 수 있습니다.",
   "slack.channels": "채널",
   "slack.sectionNav": "Slack 구역",
-  "slack.manage": "관리",
+  "slack.creation": "Slack 앱 생성",
   "slack.saved": "채널 사용 설정을 저장했습니다.",
   "slack.homeSaved": "홈 채널을 지정했습니다.",
   "slack.channelConnected": "채널을 연결했습니다.",
@@ -427,7 +428,7 @@ export const slackKo = {
   "slack.inactive": "비활성",
   "slack.channelMenu": "{channel} 메뉴",
   "slack.channelSettings": "채널 설정",
-  "slack.channelSettingsOf": "{channel} 설정",
+  "slack.channelSettingsOf": "{channel} · 채널 설정",
   "slack.emergencyStop.action": "긴급 정지",
   "slack.emergencyStop.lift": "긴급 정지 풀기",
   "slack.emergencyStop.badge": "긴급 정지됨",
@@ -543,6 +544,7 @@ export const ko = {
   ...skillReviewKo,
   ...agentSkillsKo,
   ...agentSlackKo,
+  ...sharedChannelsKo,
   ...skillRepositoryWaitKo,
   ...githubKo,
   ...githubDeliveriesKo,

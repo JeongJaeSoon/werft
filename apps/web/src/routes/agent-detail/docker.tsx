@@ -7,20 +7,26 @@ import type {
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
+  Code,
   ConfirmDialog,
-  Field,
-  FieldLabel,
   formatTimestamp,
-  RadioGroup,
-  RadioGroupItem,
   RowLines,
   RowList,
   RowListItem,
   Section,
+  SegmentedControl,
+  SegmentedControlItem,
   StatusText,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
   Text,
 } from "@werft-ai/ui";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { agentListsFilter, queryKeysOf } from "../../api/queries.ts";
 import { useRole } from "../../auth/guard.tsx";
 import { useManagesAgent } from "../../components/agent-access.tsx";
@@ -68,13 +74,29 @@ function RepositoryStatus({ read }: Pick<RepositoryConfigStatus, "read">) {
   );
 }
 
+/** The read's status, and under it the names in the file no session can take. */
+function RepositoryState({ read }: Pick<RepositoryConfigStatus, "read">) {
+  const { t } = useI18n();
+  return (
+    <span className="flex flex-col">
+      <RepositoryStatus read={read} />
+      {read?.unusable_names?.length ? (
+        <Text as="span" variant="sub">
+          {t("agent.docker.unusableNames", {
+            names: read.unusable_names.join(", "),
+          })}
+        </Text>
+      ) : null}
+    </span>
+  );
+}
+
 export function AgentDocker({ detail }: { readonly detail: AgentDetail }) {
   const { t } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const role = useRole();
   const manages = useManagesAgent();
-  const group = useId();
   const [confirming, setConfirming] = useState(false);
   const {
     agent,
@@ -137,28 +159,29 @@ export function AgentDocker({ detail }: { readonly detail: AgentDetail }) {
                 </Text>
               ) : null}
             </RowLines>
-            <RadioGroup
+            <SegmentedControl
               aria-label={title}
               value={policy}
-              disabled={!manages || save.isPending}
               onValueChange={(next) => {
+                if (next === policy) return;
                 if (next === "blocked") setConfirming(true);
                 else if (next === "repository") save.mutate(next);
               }}
             >
               {(["repository", "blocked"] as const).map((value) => (
-                <Field key={value} orientation="horizontal" className="w-auto">
-                  <RadioGroupItem id={`${group}-${value}`} value={value} />
-                  <FieldLabel htmlFor={`${group}-${value}`}>
-                    {t(
-                      value === "blocked"
-                        ? "agent.docker.blocked"
-                        : "agent.docker.repository",
-                    )}
-                  </FieldLabel>
-                </Field>
+                <SegmentedControlItem
+                  key={value}
+                  value={value}
+                  disabled={!manages || save.isPending}
+                >
+                  {t(
+                    value === "blocked"
+                      ? "agent.docker.blocked"
+                      : "agent.docker.repository",
+                  )}
+                </SegmentedControlItem>
               ))}
-            </RadioGroup>
+            </SegmentedControl>
           </RowListItem>
         </RowList>
         {save.error ? (
@@ -167,30 +190,64 @@ export function AgentDocker({ detail }: { readonly detail: AgentDetail }) {
           </Text>
         ) : null}
         {configs?.length ? (
-          <RowList variant="joined" aria-label={t("agent.docker.list")}>
-            {configs.map(({ repository, read }) => (
-              <RowListItem key={repository}>
-                <RowLines className="wrap-anywhere">
-                  <span>
-                    {repository}
-                    {read?.docker == null
-                      ? null
-                      : ` · ${t(read.docker ? "agent.docker.yes" : "agent.docker.no")}`}
-                  </span>
-                  <Text as="span" variant="sub">
-                    <RepositoryStatus read={read} />
-                  </Text>
-                  {read?.unusable_names?.length ? (
-                    <Text as="span" variant="sub">
-                      {t("agent.docker.unusableNames", {
-                        names: read.unusable_names.join(", "),
-                      })}
-                    </Text>
-                  ) : null}
-                </RowLines>
-              </RowListItem>
-            ))}
-          </RowList>
+          <>
+            <h3 className="mt-2 font-semibold text-control">
+              {t("agent.docker.list")}
+            </h3>
+            <TableContainer label={t("agent.docker.list")} framed>
+              <Table stackOnPhone aria-label={t("agent.docker.list")}>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead scope="col" ratio={2}>
+                      {t("agent.docker.column.repository")}
+                    </TableHead>
+                    <TableHead scope="col" ratio={1}>
+                      {title}
+                    </TableHead>
+                    <TableHead scope="col" ratio={3}>
+                      {t("agent.docker.column.status")}
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {configs.map(({ repository, read }) => (
+                    <TableRow key={repository}>
+                      <TableCell
+                        summary={
+                          <span className="flex flex-col whitespace-normal wrap-anywhere">
+                            {read?.docker == null ? null : (
+                              <span>
+                                {t(
+                                  read.docker
+                                    ? "agent.docker.yes"
+                                    : "agent.docker.no",
+                                )}
+                              </span>
+                            )}
+                            <RepositoryState read={read} />
+                          </span>
+                        }
+                      >
+                        <Code size="inherit">{repository}</Code>
+                      </TableCell>
+                      <TableCell>
+                        {read?.docker == null
+                          ? "—"
+                          : t(
+                              read.docker
+                                ? "agent.packages.on"
+                                : "agent.packages.off",
+                            )}
+                      </TableCell>
+                      <TableCell className="whitespace-normal wrap-anywhere">
+                        <RepositoryState read={read} />
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          </>
         ) : null}
         <ConfirmDialog
           role="alertdialog"

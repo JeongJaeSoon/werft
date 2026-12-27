@@ -500,9 +500,9 @@ describe("an emergency stop of a channel", () => {
         status: "pending",
         errorCode: null,
         body: {
+          tells: "emergencyStop",
           text: SLACK_NOTICE_MESSAGES.ja.emergencyStop,
           locale: "ja",
-          look: "notice",
         } as never,
       },
     ]);

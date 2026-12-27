@@ -31,12 +31,13 @@ async function run(args: string[], env: Record<string, string> = {}) {
   return { exitCode, stderr, stdout };
 }
 
-// A loop never ends by itself: read its output until the line shows, then stop it.
+// A loop never ends by itself: read its output until the line has shown
+// `times` times, then stop it.
 async function runUntil(
   args: string[],
   env: Record<string, string>,
   needle: string,
-  waitMs = 20_000,
+  times = 1,
 ) {
   const child = Bun.spawn(
     [process.execPath, "run", `${import.meta.dir}/main.ts`, ...args],
@@ -52,9 +53,9 @@ async function runUntil(
     for await (const chunk of stream) seen += decoder.decode(chunk);
   };
   const readers = [drain(child.stdout), drain(child.stderr)];
-  const deadline = Date.now() + waitMs;
+  const deadline = Date.now() + 20_000;
   while (
-    !seen.includes(needle) &&
+    seen.split(needle).length <= times &&
     child.exitCode === null &&
     Date.now() < deadline
   ) {
@@ -106,11 +107,13 @@ describe("control host executable", () => {
   test(
     "--serve refuses to run outside the pass loop",
     async () => {
-      for (const role of ["scheduler", "reconciler", "slack"]) {
-        const { exitCode, stderr } = await run([role, "--serve"]);
-        expect(exitCode, role).not.toBe(0);
-        expect(stderr, role).toContain("no IPC channel");
-      }
+      await Promise.all(
+        ["scheduler", "reconciler", "slack"].map(async (role) => {
+          const { exitCode, stderr } = await run([role, "--serve"]);
+          expect(exitCode, role).not.toBe(0);
+          expect(stderr, role).toContain("no IPC channel");
+        }),
+      );
     },
     TIMEOUT_MS,
   );
@@ -121,29 +124,31 @@ describe("control host executable", () => {
       // Without DATABASE_URL every role refuses, each in its own words: the
       // API before any listener, the loops before any pass, a pass before
       // it touches anything.
-      const api = await run(["api"]);
-      expect(api.exitCode).not.toBe(0);
-      expect(api.stderr).toContain("DATABASE_URL is required");
-      for (const args of [
-        ["reconciler"],
-        ["reconciler", "--once"],
-        ["reconciler", "--once", "--dry-run"],
-        ["scheduler"],
-        ["scheduler", "--once"],
-        ["slack"],
-        ["slack", "--once"],
-      ]) {
-        const { exitCode, stderr } = await run(args);
-        expect(exitCode, args.join(" ")).not.toBe(0);
-        expect(stderr, args.join(" ")).toContain(
-          "DATABASE_URL or QUEUE_DATABASE_URL is required",
-        );
-        // A pass's error is its stack alone, not the runtime's print of it
-        // with the source lines around it.
-        if (args.includes("--once")) {
-          expect(stderr, args.join(" ")).not.toMatch(/^\s*\d+ \| /m);
-        }
-      }
+      await Promise.all(
+        [
+          ["api"],
+          ["reconciler"],
+          ["reconciler", "--once"],
+          ["reconciler", "--once", "--dry-run"],
+          ["scheduler"],
+          ["scheduler", "--once"],
+          ["slack"],
+          ["slack", "--once"],
+        ].map(async (args) => {
+          const { exitCode, stderr } = await run(args);
+          expect(exitCode, args.join(" ")).not.toBe(0);
+          expect(stderr, args.join(" ")).toContain(
+            args[0] === "api"
+              ? "DATABASE_URL is required"
+              : "DATABASE_URL or QUEUE_DATABASE_URL is required",
+          );
+          // A pass's error is its stack alone, not the runtime's print of it
+          // with the source lines around it.
+          if (args.includes("--once")) {
+            expect(stderr, args.join(" ")).not.toMatch(/^\s*\d+ \| /m);
+          }
+        }),
+      );
     },
     TIMEOUT_MS,
   );
@@ -188,8 +193,8 @@ describe("control host executable", () => {
   test("the scheduler loop names a removed turn tool call count once, not once per pass", async () => {
     const dir = await mkdtemp(join(tmpdir(), "control-host-scheduler-"));
     try {
-      // Nothing answers on the address: every pass fails, and the loop
-      // gives up after a few of them.
+      // Nothing answers on the address: every pass fails. The second pass has
+      // said all it says by the time it fails.
       const seen = await runUntil(
         ["scheduler"],
         {
@@ -203,11 +208,10 @@ describe("control host executable", () => {
           WORKER_IMAGE: "werft-worker:main-test",
           WORKER_MAX_TURN_TOOL_CALLS: "4646",
         },
-        "giving up after consecutive failed passes",
-        35_000,
+        " pass failed",
+        2,
       );
-      expect(seen).toContain("giving up after consecutive failed passes");
-      expect(seen.split(" pass failed").length - 1).toBeGreaterThan(1);
+      expect(seen.split(" pass failed").length - 1).toBe(2);
       expect(
         seen.split("Ignored removed settings: WORKER_MAX_TURN_TOOL_CALLS")
           .length - 1,
@@ -353,24 +357,26 @@ describe("control host executable", () => {
         ["MOCK_SLACK_OIDC_ISSUER", "https://slack-issuer.example"],
         ["MOCK_GITHUB_API_URL", "https://github-proxy.example/api"],
       ] as const;
-      for (const [name, value] of cases) {
-        // Nothing answers on the database address: a start that reached the
-        // wait for it would sit there for its whole budget.
-        const api = await run(["api"], {
-          DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
-          PLATFORM_SECRET_KEY: "ab".repeat(32),
-          CHECKPOINT_OBJECT_STORE: "disabled",
-          [name]: value,
-        });
-        expect(api.exitCode, name).not.toBe(0);
-        expect(api.stderr, name).toContain(
-          `${name} is for test stacks only and this installation is production (INSTALLATION_PROFILE): remove it from its configuration`,
-        );
-        expect(`${api.stdout}${api.stderr}`, name).not.toContain(
-          "Waiting for the database",
-        );
-        expect(`${api.stdout}${api.stderr}`, name).not.toContain(".example");
-      }
+      await Promise.all(
+        cases.map(async ([name, value]) => {
+          // Nothing answers on the database address: a start that reached the
+          // wait for it would sit there for its whole budget.
+          const api = await run(["api"], {
+            DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
+            PLATFORM_SECRET_KEY: "ab".repeat(32),
+            CHECKPOINT_OBJECT_STORE: "disabled",
+            [name]: value,
+          });
+          expect(api.exitCode, name).not.toBe(0);
+          expect(api.stderr, name).toContain(
+            `${name} is for test stacks only and this installation is production (INSTALLATION_PROFILE): remove it from its configuration`,
+          );
+          expect(`${api.stdout}${api.stderr}`, name).not.toContain(
+            "Waiting for the database",
+          );
+          expect(`${api.stdout}${api.stderr}`, name).not.toContain(".example");
+        }),
+      );
     },
     TIMEOUT_MS,
   );

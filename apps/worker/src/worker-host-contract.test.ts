@@ -590,6 +590,11 @@ describe("WorkerHost over a run that implements the contract itself", () => {
       gateway.bootstrapClaim = async (request) => ({
         ...(await claim(request)),
         workspace,
+        session_environment: [
+          { name: "STAGE", value: "test", source: "api_connection" },
+          // The platform's own value stands over any that comes in.
+          { name: "GRADLE_USER_HOME", value: "/w", source: "api_connection" },
+        ],
       });
       const handed: unknown[] = [];
       const warnings: string[] = [];
@@ -599,6 +604,7 @@ describe("WorkerHost over a run that implements the contract itself", () => {
         gateway,
         packageManagers: async (_token, _github, modules) => {
           handed.push(modules);
+          return { GRADLE_USER_HOME: "/home/worker/.gradle" };
         },
         repositoryRoutes: async (given) => {
           handed.push(given);
@@ -612,8 +618,8 @@ describe("WorkerHost over a run that implements the contract itself", () => {
         },
         runtimes: {
           launcherFor: () => ({
-            start: () => {
-              handed.push("started");
+            start: ({ sessionEnvironment }) => {
+              handed.push(sessionEnvironment);
               return run;
             },
           }),
@@ -627,7 +633,7 @@ describe("WorkerHost over a run that implements the contract itself", () => {
       expect(handed).toEqual([
         workspace,
         outcome === "written" ? ["github.com/o/app", "github.com/o/docs"] : [],
-        "started",
+        { STAGE: "test", GRADLE_USER_HOME: "/home/worker/.gradle" },
       ]);
       expect(summary.turns.map((turn) => turn.status)).toEqual(["completed"]);
       expect(warnings.includes("worker.repository_routes.not_written")).toBe(
@@ -670,6 +676,7 @@ describe("WorkerHost over a run that implements the contract itself", () => {
       gateway,
       packageManagers: async (_token, _github, given) => {
         modules.push(given);
+        return {};
       },
       repositoryRoutes: async (given) => {
         routed.push(structuredClone(given));

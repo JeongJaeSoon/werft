@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { DEFAULT_USER_LOCALE, type UserLocale } from "@werft-ai/contracts";
+import {
+  DEFAULT_USER_LOCALE,
+  SLACK_FEATURES,
+  type SlackFeatureCatalog,
+  type UserLocale,
+  type WorkspaceRole,
+} from "@werft-ai/contracts";
 import {
   MEMBER_NOTICE_KINDS,
   MEMBER_NOTICE_WINDOW_MS,
@@ -20,6 +26,12 @@ import { MEMBER_NOTICE_RECEIPT_OPERATIONS } from "../schema-shared.ts";
 import { insertSystemReceipt } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import {
+  approversOfNewScopes,
+  appsToApprove,
+  askedScopesOf,
+  onNewSlackScopes,
+} from "./slack-scope-asks.ts";
 
 /** Longer than any send: a try older than this died with its process. */
 const SEND_LOST_AFTER_MS = 5 * 60_000;
@@ -49,9 +61,18 @@ const unreachable = (to: Recipient): MemberNoticeSkip | null => {
  * every such notice but an app's last (`takeLastNotice`): who may be told, and
  * that they are told once, is decided here and again as it is sent.
  */
-export async function enqueueMemberNotice(
+export const enqueueMemberNotice = (
   db: Database,
   input: MemberNoticeInput,
+): Promise<MemberNoticeQueued> => queueNotice(db, input);
+
+async function queueNotice(
+  db: Database,
+  input: Omit<MemberNoticeInput, "kind" | "facts"> & {
+    kind: MemberNotice["kind"];
+    /** As the row keeps them, which a claim may turn into what is said. */
+    facts: Record<string, unknown>;
+  },
 ): Promise<MemberNoticeQueued> {
   const [to] = rowsOf<
     Recipient & { slack_app_id: string; installation_id: string }
@@ -255,6 +276,7 @@ const owedByReceipt = sql`
 /** The notices of the workspaces' own Slack apps, and their one-time sends. */
 export function createPostgresMemberNoticeStore(
   db: Database,
+  catalog: SlackFeatureCatalog = SLACK_FEATURES,
 ): MemberNoticeStore {
   // Whether person `u` sees the agent notice `n` names, as it is sent.
   const agentShown = agentUsable(
@@ -307,6 +329,19 @@ export function createPostgresMemberNoticeStore(
       return queued;
     },
 
+    collectScopeAsks: () =>
+      onNewSlackScopes(db, catalog, async (tx, scopes) => {
+        for (const person of await approversOfNewScopes(tx, catalog, scopes)) {
+          await queueNotice(tx, {
+            ...person,
+            sourceKey: `slack_scopes:${scopes.join(",")}`,
+            kind: "slack_apps_to_approve",
+            // Counted anew at each try.
+            facts: { scopes },
+          });
+        }
+      }),
+
     claim: () =>
       db.transaction(async (tx) => {
         const close = (
@@ -340,14 +375,24 @@ export function createPostgresMemberNoticeStore(
               workspace_name: string;
               slack_app_id: string;
               slack_user_id: string;
-              notice: MemberNotice;
+              user_id: string;
+              role: WorkspaceRole | null;
+              notice:
+                | Exclude<MemberNotice, { kind: "slack_apps_to_approve" }>
+                | {
+                    kind: "slack_apps_to_approve";
+                    facts: { scopes: string[] };
+                  };
               locale: UserLocale | null;
               connected: boolean;
             }
           >(
             await tx.execute(sql`
               SELECT n.id, n.workspace_id, w.name AS workspace_name,
-                     n.slack_app_id, n.slack_user_id, u.locale,
+                     n.slack_app_id, n.slack_user_id, n.user_id, u.locale,
+                     (SELECT m.role FROM memberships m
+                      WHERE m.workspace_id = n.workspace_id
+                        AND m.user_id = n.user_id) AS role,
                      jsonb_build_object('kind', n.kind, 'facts',
                        CASE WHEN n.facts ? 'agent_name'
                            AND ${agentShown} IS NOT TRUE
@@ -364,6 +409,10 @@ export function createPostgresMemberNoticeStore(
               WHERE n.status = 'pending'
                 AND n.next_attempt_at <= clock_timestamp()
                 AND n.kind IN (${sqlLiterals(MEMBER_NOTICE_KINDS)})
+                -- One naming a scope this build does not ask for is left to
+                -- the build that does: only it can count the apps.
+                AND (n.kind <> 'slack_apps_to_approve'
+                  OR n.facts -> 'scopes' <@ ${JSON.stringify(askedScopesOf(catalog))}::jsonb)
               ORDER BY n.next_attempt_at, n.id
               LIMIT 1
               FOR UPDATE OF n SKIP LOCKED`),
@@ -380,6 +429,26 @@ export function createPostgresMemberNoticeStore(
             await close(row.id, "skipped", skip);
             continue;
           }
+          let notice: MemberNotice;
+          if (row.notice.kind === "slack_apps_to_approve") {
+            const count = await appsToApprove(
+              tx,
+              catalog,
+              row.notice.facts.scopes,
+              {
+                workspaceId: row.workspace_id,
+                userId: row.user_id,
+                role: row.role,
+              },
+            );
+            if (count === 0) {
+              await close(row.id, "skipped", "nothing_to_approve");
+              continue;
+            }
+            notice = { kind: row.notice.kind, facts: { count } };
+          } else {
+            notice = row.notice;
+          }
           const [taken] = await tx
             .update(slackMemberNotices)
             .set({
@@ -391,7 +460,7 @@ export function createPostgresMemberNoticeStore(
             .returning({ attempts: slackMemberNotices.attempts });
           if (!taken) throw new Error(`member notice ${row.id} vanished`);
           return {
-            ...row.notice,
+            ...notice,
             id: row.id,
             workspaceId: row.workspace_id,
             workspaceName: row.workspace_name,

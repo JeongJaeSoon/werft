@@ -5,8 +5,10 @@ import type { ComponentProps, ReactNode } from "react";
 
 const { render } = await setupDom();
 const { WerftProvider } = await import("../../provider.tsx");
-const { QueueHistoryChart, historyRows, lastMinutes, seriesPath } =
-  await import("./queue-history.tsx");
+const { QueueHistoryChart, historyRows, lastMinutes } = await import(
+  "./queue-history.tsx"
+);
+const { trendPath } = await import("./usage-trend.tsx");
 const { QUEUE_HISTORY_MESSAGES } = await import("./queue-history-messages.ts");
 
 const DAY = 1440;
@@ -30,7 +32,6 @@ function chart(
   return withPlatform(
     <QueueHistoryChart
       history={undefined}
-      seats={{ used: 4, limit: 10 }}
       span="hour"
       onSpanChange={() => {}}
       {...props}
@@ -54,10 +55,9 @@ function day(tail: readonly (number | null)[], rest: number | null = null) {
 
 describe("the seats line", () => {
   test("a minute with no sample breaks the line; a lone minute is a dot", () => {
-    expect(seriesPath([2, null, 1, 0], 2)).toBe(
-      "M0.5 0.00h0M2.5 50.00h0L3.5 100.00",
-    );
-    expect(seriesPath([null, null], 2)).toBe("");
+    expect(trendPath([2, null, 1, 0], 2)).toBe("M0 0.00h0M2 50.00L3 100.00");
+    expect(trendPath([null, null], 2)).toBe("");
+    expect(trendPath([1], 2)).toBe("M0.5 50.00h0");
   });
 
   test("the last hour is the day's last 60 minutes, starting at their time", () => {
@@ -110,8 +110,13 @@ describe("QueueHistoryChart", () => {
       }),
     ).toBeTruthy();
     expect(view.container.querySelectorAll("tbody tr")).toHaveLength(24);
-    expect(view.getByText("4 / 10")).toBeTruthy();
+    // Named only where there is one.
+    const gaps = "빈칸: 기록 없음";
+    expect(view.getByText(gaps)).toBeTruthy();
     view.unmount();
+    const whole = chart({ history: day([1], 1) });
+    expect(whole.queryByText(gaps)).toBeNull();
+    whole.unmount();
     // Told apart without colour: one of the two is dashed.
     const hour = chart({ history });
     expect(
@@ -140,18 +145,13 @@ describe("QueueHistoryChart", () => {
   test("says nothing is recorded yet rather than drawing an empty plot", () => {
     const { container, getByText } = chart({ history: day([], null) });
     expect(getByText(QUEUE_HISTORY_MESSAGES.ko.empty)).toBeTruthy();
-    expect(container.querySelector("svg[role=img]")).toBeNull();
+    expect(container.querySelector("[role=img]")).toBeNull();
   });
 
   test("while it is read there is neither a plot nor words that nothing was recorded", () => {
-    const { container, queryByText } = chart({ seats: undefined });
-    expect(container.querySelector("svg[role=img]")).toBeNull();
+    const { container, queryByText } = chart({});
+    expect(container.querySelector("[role=img]")).toBeNull();
     expect(queryByText(QUEUE_HISTORY_MESSAGES.ko.empty)).toBeNull();
-  });
-
-  test("seats that could not be read leave no figure behind", () => {
-    const { queryByText } = chart({ history: day([1]), seats: null });
-    expect(queryByText(QUEUE_HISTORY_MESSAGES.ko.figure)).toBeNull();
   });
 
   test("speaks the provider's locale", () => {

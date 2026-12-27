@@ -1,6 +1,5 @@
 import { z } from "zod";
-import { displayNameSchema } from "../access-control/workspaces.ts";
-import { timestampSchema, userIdSchema } from "../shared/index.ts";
+import { personSchema, timestampSchema } from "../shared/index.ts";
 import { EGRESS_PRESET_IDS } from "./egress-presets.ts";
 import { isStorableIdentifier } from "./workspace-mcp.ts";
 
@@ -91,19 +90,18 @@ export const egressDestinationSchema = z
     /**
      * `credential_route`: a credential is carried to this address for the
      * workspace, and requests Werft carries it on keep going through that
-     * route. Absent otherwise.
+     * route. `packages_route`: a public package registry, which this address
+     * neither opens nor shuts; an agent fetches packages while its public
+     * registries setting is on. Absent otherwise.
      */
-    notice: z.literal("credential_route").optional(),
+    notice: z.enum(["credential_route", "packages_route"]).optional(),
     /**
      * A model connection's endpoint no other route holds: the session's code
      * may also call it itself, without the installation's key, and those
      * calls are not counted in its usage or cost. Absent otherwise.
      */
     direct_calls: z.literal(true).optional(),
-    created_by: z
-      .object({ user_id: userIdSchema, display_name: displayNameSchema })
-      .strict()
-      .nullable(),
+    created_by: personSchema.nullable(),
     created_at: timestampSchema,
   })
   .strict();

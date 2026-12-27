@@ -122,7 +122,7 @@ test.each([
     expect(row?.dedupeKey).toBe("failure:link-1:3");
     expect(row?.body.text).toBe(`${said} ${beside}`);
     expect(texts(row?.body.blocks)).toEqual([
-      `section: ${said}`,
+      `section: 🛑 ${said}`,
       `context: ${beside}`,
       "actions",
     ]);
@@ -182,7 +182,7 @@ test.each([
         `context: ${OUTSIDE[locale][which]}`,
         "actions",
       ]);
-      expect(`section: ${row?.body.text}`).toBe(
+      expect(`section: 🛑 ${row?.body.text}`).toBe(
         `${said} ${OUTSIDE[locale][which]}`,
       );
     }
@@ -201,7 +201,7 @@ test("once someone pressed, a gone worker's notice keeps its own words, and the 
     "하던 턴이 끊겼습니다. 마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
   );
   expect(texts(notice.blocks)).toEqual([
-    "section: 하던 턴이 끊겼습니다.",
+    "context: ℹ️ 하던 턴이 끊겼습니다.",
     "context: 마지막 저장 지점에서 이어서 하고 있어요",
   ]);
 });
@@ -233,7 +233,7 @@ test.each([
     expect(row?.body.text).toBe(said);
     // The words name the button by the label it carries.
     expect(said).toContain(`[${label}]`);
-    expect(texts(row?.body.blocks)).toEqual([`section: ${said}`, "actions"]);
+    expect(texts(row?.body.blocks)).toEqual([`section: 🛑 ${said}`, "actions"]);
     const [go, open] = buttons(row?.body.blocks) as {
       action_id?: string;
       value?: string;
@@ -262,7 +262,7 @@ test("once someone pressed, a storage outage's notice keeps its own words, and t
   });
   expect(notice.text).toBe(SLACK_NOTICE_MESSAGES.ko.storageUnavailable);
   expect(texts(notice.blocks)).toEqual([
-    `section: ${SLACK_NOTICE_MESSAGES.ko.storageUnavailable}`,
+    `context: ℹ️ ${SLACK_NOTICE_MESSAGES.ko.storageUnavailable}`,
     "context: 마지막 저장 지점에서 이어서 하고 있어요",
   ]);
 });
@@ -352,7 +352,7 @@ test.each([
     ]);
     expect(row?.body.text).toBe(`${said} ${beside}`);
     expect(texts(row?.body.blocks)).toEqual([
-      `section: ${said}`,
+      `section: 🛑 ${said}`,
       `context: ${beside}`,
       "actions",
     ]);

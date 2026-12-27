@@ -450,6 +450,7 @@ export const SESSION_TABLE_ITEM = {
   session_model_usage: "usage",
   session_opened_files: "conversation",
   session_outcomes: "places",
+  session_package_versions: "history",
   session_pre_metering_cost: "usage",
   session_progress_notes: "conversation",
   session_pushes: "places",

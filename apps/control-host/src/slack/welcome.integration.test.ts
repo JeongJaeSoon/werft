@@ -58,6 +58,7 @@ import {
   createAuthorizationPolicy,
   createSurfaceBindingService,
   SecretKey,
+  type SurfaceOutboxEntry,
 } from "@werft-ai/platform";
 import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -379,7 +380,7 @@ function outboxPass() {
       botToken,
       consoleOrigin: null,
     }),
-    sharingOf: async () => null,
+    sharingOf: async () => "internal",
     logger,
     consoleOrigin: null,
     batchSize: 10,
@@ -672,7 +673,11 @@ describe.each(ENGINES)("the deployment welcome on %s", (engine) => {
     const [row] = await outboxRows();
     if (!row) throw new Error("no welcome");
     const { slackAppId: appId, slackUserId: surfaceUserId, ...columns } = row;
-    const queued = { ...columns, appId, surfaceUserId };
+    const queued = {
+      ...columns,
+      appId,
+      surfaceUserId,
+    } as SurfaceOutboxEntry;
     const outbox = createPostgresSlackOutboxStore(db);
     // Another channel: this one heard its welcome already.
     const entry = {

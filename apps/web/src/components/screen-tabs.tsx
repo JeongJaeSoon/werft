@@ -6,6 +6,8 @@ export interface ScreenTab {
   readonly to: NonNullable<LinkProps["to"]>;
   readonly label: MessageKey;
   readonly count?: number | undefined;
+  /** The count is of what waits for the reader. */
+  readonly waits?: boolean | undefined;
 }
 
 /** The screens that share one page title, as tabs with an address each. */
@@ -29,6 +31,7 @@ export function ScreenTabs({
           asChild
           current={tab.to === current}
           count={tab.count}
+          countTone={tab.waits ? "attention" : undefined}
         >
           <Link to={tab.to} activeOptions={{ exact: true }}>
             {t(tab.label)}

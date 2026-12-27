@@ -1,4 +1,7 @@
-import type { WerftConfigMoment } from "@werft-ai/contracts";
+import {
+  quotedText as quoted,
+  type WerftConfigMoment,
+} from "@werft-ai/contracts";
 import { usableEnv } from "./env.ts";
 import {
   type EnvironmentRun,
@@ -7,7 +10,6 @@ import {
   environmentMoment,
   environmentStopped,
   hasDueCommands,
-  quoted,
   type RepositoryCommands,
   type TurnHandOver,
 } from "./environment-rule.ts";

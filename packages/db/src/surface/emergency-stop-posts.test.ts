@@ -38,6 +38,7 @@ import {
   stoppableThread,
 } from "../testing/emergency-stops.ts";
 import { settleSession } from "../testing/sessions.ts";
+import { externalSharingRecords } from "./external-sharing.ts";
 import { tellHeldSharedChannelNotices } from "./shared-channel-notices.ts";
 import { createPostgresSlackFinishTells } from "./slack-finish-tells.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
@@ -252,13 +253,23 @@ describe.each(STOP_REACHES)("[보안] a stop of the %s", (reach) => {
   });
 
   test("lets through the edit of a message Slack holds, which never puts up another", async () => {
-    for (const kind of ["progress", "handoff_line"] as const) {
-      const progressKey = `held:${kind}:${reach}`;
+    // Taking a line down names no session (enqueueSlackLateStarts).
+    const down: PostSet = {
+      sessionId: null,
+      sessionLinkId: null,
+      body: { text: "It starts late.", remove_post: true },
+    };
+    for (const [kind, as] of [
+      ["progress", {}],
+      ["progress", down],
+      ["handoff_line", {}],
+    ] as const) {
+      const progressKey = `held:${randomUUID()}`;
       await post(kind, { progressKey, status: "sent", slackTs: "810.1" });
-      const waiting = await post(kind, { progressKey });
+      const waiting = await post(kind, { ...as, progressKey });
       await under(reach, async () => {
         expect((await stateOf(waiting.id))?.status).toBe("pending");
-        const edit = await post(kind, { progressKey, claimed: true });
+        const edit = await post(kind, { ...as, progressKey, claimed: true });
         expect([kind, await begin(edit)]).toMatchObject([
           kind,
           { progress: { ts: "810.1", reposted: true } },
@@ -613,6 +624,46 @@ describe("[보안] what a message that asked for work shows and leads to", () =>
       }
     });
   });
+
+  test("a stop and calls turned off in a shared channel each keep every emoji off", async () => {
+    const wanted = async (placed: string) => {
+      await client.query("UPDATE slack_request_marks SET placed = $1", [
+        placed,
+      ]);
+      return (await slackRequestMarksDue(db, 10)).map((mark) => mark.wanted);
+    };
+    const calls = (on: boolean) =>
+      client.query(
+        "UPDATE workspaces SET settings = settings || $1::jsonb WHERE id = $2",
+        [JSON.stringify({ shared_channel_calls: on }), place.workspaceId],
+      );
+    const share = (externalShared: boolean) =>
+      db
+        .update(surfaceBindings)
+        .set({ externalShared, externalSharedAt: new Date() })
+        .where(eq(surfaceBindings.id, place.bindingId));
+    await asked("raising_hand");
+    await turnIs("running");
+    await share(true);
+    try {
+      expect(await wanted("{raising_hand}")).toEqual(["eyes"]);
+      await under("channel", async () => {
+        // The stop alone leaves one that says nothing of work going on.
+        expect(await wanted("{raising_hand}")).toEqual([]);
+        await calls(false);
+        expect(await wanted("{raising_hand}")).toEqual(["none"]);
+        expect(await wanted("{eyes}")).toEqual(["none"]);
+      });
+      await goesOn();
+      await turnIs("running");
+      expect(await wanted("{raising_hand}")).toEqual(["none"]);
+      await calls(true);
+      expect(await wanted("{raising_hand}")).toEqual(["eyes"]);
+    } finally {
+      await calls(true);
+      await share(false);
+    }
+  });
 });
 
 describe("[보안] the line of a channel shared with another organization", () => {
@@ -664,6 +715,61 @@ describe("[보안] the line of a channel shared with another organization", () =
         false,
       );
       expect(await stateOf(line)).toEqual(ENDED);
+      await db.delete(slackOutbox);
+    }
+  });
+
+  test("the share takes the thread from its task, and the line held back by a stop is still told while the task is open", async () => {
+    const at = (seconds: number) => new Date(Date.now() + seconds * 1_000);
+    const hear = (shared: boolean, when: Date) =>
+      externalSharingRecords(db).recordExternalShared(
+        place.agentId,
+        place.channelId,
+        shared,
+        when,
+        shared ? ["T0OTHER"] : [],
+      );
+    const task = (admissionState: "active" | "closed") =>
+      db
+        .update(sessions)
+        .set({ admissionState, pauseReason: null })
+        .where(eq(sessions.id, place.sessionId));
+    for (const [i, reach] of STOP_REACHES.entries()) {
+      await hear(false, at(3 * i));
+      await db
+        .update(sessionLinks)
+        .set({ revokedAt: null, closedAt: null, closedReason: null })
+        .where(eq(sessionLinks.id, place.linkId));
+      let line = "";
+      await under(reach, async () => {
+        line = (
+          await post("notice", {
+            dedupeKey: `notice:channel_shared:${place.linkId}`,
+          })
+        ).id;
+        expect(await hear(true, at(3 * i + 1))).toBe("external");
+        expect(await takenByPass()).not.toContain(line);
+      });
+      const [link] = await db
+        .select({ revokedAt: sessionLinks.revokedAt })
+        .from(sessionLinks)
+        .where(eq(sessionLinks.id, place.linkId));
+      expect(link?.revokedAt).not.toBeNull();
+      expect([reach, await stateOf(line)]).toEqual([reach, ENDED]);
+
+      await task("closed");
+      expect(await begin(await post("reply", { claimed: true }))).not.toBe(
+        false,
+      );
+      expect([reach, await stateOf(line)]).toEqual([reach, ENDED]);
+      await task("active");
+      expect(await begin(await post("reply", { claimed: true }))).not.toBe(
+        false,
+      );
+      expect([reach, await stateOf(line)]).toEqual([
+        reach,
+        { status: "pending", code: null },
+      ]);
       await db.delete(slackOutbox);
     }
   });

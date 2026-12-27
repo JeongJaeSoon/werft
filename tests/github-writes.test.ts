@@ -140,6 +140,7 @@ const FORGE: Record<keyof GitHubApi, "read" | "write"> = {
   getRepository: "read",
   getBranchHead: "read",
   hasBranch: "read",
+  history: "read",
   readTree: "read",
   readBlob: "read",
   findPullRequestForBranch: "read",

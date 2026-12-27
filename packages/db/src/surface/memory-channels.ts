@@ -4,7 +4,7 @@ import {
   slackEscaped,
   type UserLocale,
 } from "@werft-ai/contracts";
-import { asWerftNotice } from "@werft-ai/platform";
+import { surfaceOutboxSaid } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import type { MemoryChannels, SlackChannelAt } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
@@ -68,19 +68,22 @@ export const memoryChannels: MemoryChannels = {
       agentId,
       slackAppId: at.slack_app_id,
       installationId: at.installation_id,
-      kind: "channel_scope_notice",
+      ...surfaceOutboxSaid({
+        kind: "channel_scope_notice",
+        body: {
+          tells: "memory.moved",
+          text: words.plain,
+          ...(words.members === null
+            ? {}
+            : { for_members: slackEscaped(words.members) }),
+          locale,
+        },
+      }),
       channelId,
       threadTs: "",
       slackUserId: null,
       sessionId: null,
       sessionLinkId: null,
-      body: asWerftNotice({
-        text: words.plain,
-        ...(words.members === null
-          ? {}
-          : { for_members: slackEscaped(words.members) }),
-        locale,
-      }),
       dedupeKey: `memory-moved:${notice.id}:${slackTeamId}:${channelId}`,
     });
     await wakeSlack(tx, "outbox");

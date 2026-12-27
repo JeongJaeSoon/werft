@@ -41,10 +41,10 @@ export const skillReviewKo = {
   "skills.workspace.follows": "현재 버전 따라감",
   "skills.workspace.none": "워크스페이스 범위에는 지정하지 않았습니다.",
   "skills.reviewPage.title": "{name} {version}",
-  "skills.reviewPage.against": "앞 승인 버전 {version}과 비교합니다.",
+  "skills.reviewPage.against": "앞 승인 버전({version})과 비교합니다.",
   "skills.reviewPage.first":
     "앞 승인 버전이 없어 모든 파일이 새로 추가된 것으로 보입니다.",
-  "skills.reviewPage.trigger": "{trigger}로 들어온 커밋 {commit}",
+  "skills.reviewPage.trigger": "커밋 {commit} · 들어온 계기: {trigger}",
   "skills.reviewPage.files": "파일 {count}개",
   "skills.reviewPage.filesDescription":
     "저장될 트리의 모든 파일입니다. scripts/ 아래 파일과 실행 비트가 있는 파일을 먼저 보입니다.",
@@ -92,9 +92,9 @@ export const skillReviewKo = {
   "skills.reviewPage.reject": "거절",
   "skills.reviewPage.approving": "승인하는 중…",
   "skills.reviewPage.rejecting": "거절하는 중…",
-  "skills.reviewPage.approved": "{version}을(를) 승인했습니다.",
-  "skills.reviewPage.rejected": "{version}을(를) 거절했습니다.",
-  "skills.reviewPage.rejectTitle": "{version}을(를) 거절할까요?",
+  "skills.reviewPage.approved": "{version} 버전을 승인했습니다.",
+  "skills.reviewPage.rejected": "{version} 버전을 거절했습니다.",
+  "skills.reviewPage.rejectTitle": "{version} 버전을 거절할까요?",
   "skills.reviewPage.rejectDescription":
     "거절한 버전은 에이전트에 지정할 수 없습니다. 이미 지정된 버전이면 세션 시작을 막습니다.",
   "skills.refused.self_review":

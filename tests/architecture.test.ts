@@ -833,6 +833,7 @@ const SHARED_PLATFORM_PORTS = [
   "deletion-records.ts",
   "outbound-http.ts",
   "setting-section.ts",
+  "surface-outbox-said.ts",
   "surface-outbox-store.ts",
 ];
 
@@ -1898,6 +1899,7 @@ const CLASS_ERROR_CODES = {
   ReleaseIdentityError: "RELEASE_UNIDENTIFIED",
   RoutineTransitionRefusedError: "ROUTINE_TRANSITION_REFUSED",
   RuntimeMismatch: "RUNTIME_UNAVAILABLE",
+  SharedToolsError: "FORBIDDEN",
   SkillSetMismatchError: "EXTENSION_INVALID",
   UnidentifiedComponentError: "EXTENSION_INVALID",
   UnsupportedRuntime: "RUNTIME_UNAVAILABLE",

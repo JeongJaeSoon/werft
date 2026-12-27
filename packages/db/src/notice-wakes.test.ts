@@ -156,7 +156,10 @@ const waitNotice = (w: World) => ({
   turnRowId: 1,
   stage: "parked" as const,
   recipient: { userId: w.userId, as: "requester" as const },
-  text: () => "waiting on your approval",
+  said: () => ({
+    tells: "approvalWaitParked" as const,
+    text: "waiting on your approval",
+  }),
 });
 
 const WRITERS: Record<string, (tx: Database, w: World) => Promise<string>> = {
@@ -164,6 +167,7 @@ const WRITERS: Record<string, (tx: Database, w: World) => Promise<string>> = {
     enqueueNoApproverNotice(tx, {
       sessionId: w.sessionId,
       requestId: "req-1",
+      tells: "noApprover",
       text: "no one may answer this",
       locale: "en",
     }),
