@@ -1,3 +1,4 @@
+import { CONVERSATION_TOPIC_SESSION_IDLE_MS } from "@werft-ai/contracts";
 import type * as schema from "@werft-ai/db";
 import {
   addUpModelCallDays,
@@ -15,6 +16,7 @@ import {
   createPostgresTaskCloses,
   createPostgresTaskProposalMessages,
   createPostgresTaskProposalStore,
+  createPostgresTopicSessionLedger,
   type Database,
   deleteExpiredWebSessions,
   expireOverdueInterrupts,
@@ -282,6 +284,9 @@ export async function reconcilerPass(
     store: createPostgresConversationRuntimeTokenStore(db),
   });
   if (!dryRun) {
+    await createPostgresTopicSessionLedger(db).forgetIdle(
+      new Date(Date.now() - CONVERSATION_TOPIC_SESSION_IDLE_MS),
+    );
     await cardTokenPurgeStep(db, logger);
     await withDeletionRecords(logger, environment, async (records) => {
       await runPendingDeletionRecords({ db, logger, records });

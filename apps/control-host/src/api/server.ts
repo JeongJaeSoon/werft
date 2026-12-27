@@ -1709,6 +1709,7 @@ const conversationReads = wireConversationReads({
   channels: channelReads,
   agents,
   identities: slackIdentityStore,
+  topicSessionMoved: () => counters.topicSessionsMoved.add(),
 });
 const agentMemory = startAgentMemory(db, deletionRecords, sessionPlace, logger);
 const conversationTurns = createConversationRuntimeTurns({

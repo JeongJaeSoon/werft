@@ -166,6 +166,7 @@ chart はアラートルールを含みません。Prometheus ルールの例は
 | `werft_model_call_records_dropped_total` | counter | なし | モデル呼び出しがどう終わったかの記録のうち、egress proxy が破棄した数。proxy は api が受け取れない間、記録を 10,000 件までメモリに置き、超えると新しい記録を破棄します。破棄した数は次の記録と一緒に届きます。呼び出しと費用は変わりません |
 | `werft_model_call_days_unlike_total` | counter | なし | モデル呼び出しの30日分の読み取りのうち、日ごとに集計しておいた値が呼び出しと合わなかった数。その場合は呼び出しを直接数えて答えるので、画面の値は正しいままです。一日を集計した直後に遅れて書かれた呼び出しがあると何回か増え、reconciler がその日を集計し直すと止まります。増え続ける場合は、集計しておいた値を信頼できません |
 | `werft_malicious_packages_blocked_total` | counter | なし | セッションが取得しようとして拒否された、[悪意があると知られているパッケージ](/run-server/self-hosting/explanation/isolation#malicious-packages)のバージョンの数。セッションの実行試行一つにつき、同じバージョンは一度だけ数えます。どのパッケージかは失敗した `fetch_package` receipt にあります |
+| `werft_conversation_topic_sessions_moved_total` | counter | なし | 前のターンのエンジンを別の応答サーバーが持っていたため、新しいエンジンで始めたスレッドの次のターンの数。その応答サーバーが再起動した場合も数えます。答えは変わらず、エンジンの起動時間が余分にかかります |
 
 <a id="otlp-이름" />
 ## OTLP の名前
@@ -234,6 +235,7 @@ chart はアラートルールを含みません。Prometheus ルールの例は
 | `werft_model_call_records_dropped_total` | `werft.model_call.records_dropped` | `{record}` |
 | `werft_model_call_days_unlike_total` | `werft.model_call.days_unlike` | `{read}` |
 | `werft_malicious_packages_blocked_total` | `werft.malicious_packages.blocked` | `{package}` |
+| `werft_conversation_topic_sessions_moved_total` | `werft.conversation.topic_sessions.moved` | `{turn}` |
 
 <a id="라벨-규칙" />
 ## label の規則

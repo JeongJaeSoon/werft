@@ -23,6 +23,7 @@ import {
   releaseAgent,
   TEST_MODEL,
 } from "@werft-ai/db/testing/spec-pins";
+import { turnReported, turnTaken } from "@werft-ai/db/testing/topic-turn-rows";
 import {
   type AgentRecord,
   type ConversationChannelBinding,
@@ -362,12 +363,19 @@ describe("wireConversationReads", () => {
     });
     const { agentId } = await releaseAgent(db, first);
     let last: unknown = null;
-    const { topicSessionChecks } = wireConversationReads({
-      db,
-      catalog: PRESS_CATALOG,
-      store: { previousTurn: () => Promise.resolve(last) },
-      logger: { warn() {} },
-    } as unknown as Parameters<typeof wireConversationReads>[0]);
+    let moved = 0;
+    // An API process each time: what one kept of the session, the next reads.
+    const checks = () =>
+      wireConversationReads({
+        db,
+        catalog: PRESS_CATALOG,
+        store: { previousTurn: () => Promise.resolve(last) },
+        logger: { warn() {} },
+        topicSessionMoved: () => {
+          moved += 1;
+        },
+      } as unknown as Parameters<typeof wireConversationReads>[0])
+        .topicSessionChecks;
     const conversations = schema.createPostgresConversationStore(db);
     const place = { teamId: "T1", channelId: "C1" };
     const conversation = await conversations.findOrCreateConversation({
@@ -386,19 +394,21 @@ describe("wireConversationReads", () => {
       conversation_id: conversation.id,
       topic_id: topic.id,
     };
-    const told = async () => {
+    const told = async (runtime: string = scope.topic_id) => {
       const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
-      const out = await topicSessionChecks.handOut(
+      const runtimeId = conversationRuntimeIdSchema.parse(runtime);
+      await turnTaken(db, { turn_id: turnId, scope }, runtimeId, new Date());
+      const out = await checks().handOut(
         {
           turn_id: turnId,
           scope,
           input: { text: "hi" },
           fresh_input: { text: "hi" },
         } as ConversationRuntimeTurn,
-        conversationRuntimeIdSchema.parse(scope.topic_id),
+        runtimeId,
         true,
       );
-      topicSessionChecks.ended(turnId, true);
+      await turnReported(db, turnId, true, new Date());
       last = {
         turnId,
         ended: true,
@@ -448,6 +458,9 @@ describe("wireConversationReads", () => {
       .set({ name: "docs keeper" })
       .where(eq(schema.agents.id, agentId));
     expect((await told()).notice).toContain('Your name is "docs keeper".');
+    expect(moved).toBe(0);
+    await told(crypto.randomUUID());
+    expect(moved).toBe(1);
 
     expect(
       await schema.activeAgentCard(db, crypto.randomUUID(), agentId),

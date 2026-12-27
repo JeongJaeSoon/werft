@@ -166,6 +166,7 @@ The chart ships no alerting rules. Example Prometheus rules are in [Collect metr
 | `werft_model_call_records_dropped_total` | counter | None | Records of how a model call ended that the egress proxies dropped. While the api cannot take them, each proxy holds up to 10,000 records in memory and drops new ones past that. The count arrives with the next record. The calls and their cost are not affected |
 | `werft_model_call_days_unlike_total` | counter | None | 30-day reads of the model calls in which the totals added up per day did not match the calls. Such a read counts the calls themselves, so what the screen shows is right. A call written late can raise it a few times just after its day is added up, until the reconciler adds that day up again. If it keeps rising, the totals cannot be trusted |
 | `werft_malicious_packages_blocked_total` | counter | None | Versions of [packages known to be malicious](/run-server/self-hosting/explanation/isolation#malicious-packages) that sessions asked for and were refused. One attempt of a session counts the same version once. The failed `fetch_package` receipt names the package |
+| `werft_conversation_topic_sessions_moved_total` | counter | None | Next turns of a thread that started a new engine because another response server held the one of the turn before. A response server that restarted counts too. The answer is the same; starting the engine takes extra time |
 
 <a id="otlp-이름" />
 ## OTLP names
@@ -234,6 +235,7 @@ The chart ships no alerting rules. Example Prometheus rules are in [Collect metr
 | `werft_model_call_records_dropped_total` | `werft.model_call.records_dropped` | `{record}` |
 | `werft_model_call_days_unlike_total` | `werft.model_call.days_unlike` | `{read}` |
 | `werft_malicious_packages_blocked_total` | `werft.malicious_packages.blocked` | `{package}` |
+| `werft_conversation_topic_sessions_moved_total` | `werft.conversation.topic_sessions.moved` | `{turn}` |
 
 <a id="라벨-규칙" />
 ## Label rules

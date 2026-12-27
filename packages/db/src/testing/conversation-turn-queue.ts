@@ -127,6 +127,22 @@ export async function conversationTurnQueueFixture(db: Database) {
           ${enrolled ? "socket" : null}, ${enrolled ? randomUUID() : null}::uuid)`);
       return { id, seat, origin };
     },
+
+    /** The token's runtime asked for a turn at `at`. */
+    async asked(token: ConversationRuntimeToken, at: Date): Promise<void> {
+      await db.execute(sql`
+        UPDATE conversation_runtime_tokens
+        SET reported_at = ${at.toISOString()}::timestamptz
+        WHERE id = ${token.id}::uuid`);
+    },
+
+    /** The token marked taken back and nothing else: its leases stand. */
+    async takeBack(token: ConversationRuntimeToken): Promise<void> {
+      await db.execute(sql`
+        UPDATE conversation_runtime_tokens
+        SET revoked_at = now(), revoke_reason = 'operator'
+        WHERE id = ${token.id}::uuid`);
+    },
   };
 }
 
