@@ -7,11 +7,14 @@ import {
   SESSION_REFUSED_LIMIT_VALUES,
   type SessionRefusedLimit,
   UNFINISHED_TURN_STATUSES,
+  WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
 import {
   REQUESTER_REFUSALS_TOLD,
   SHARED_TOOLS_HINTS,
   type SurfaceUnansweredTurn,
+  WERFT_CODE_CHANNEL_TOOL,
+  WERFT_PROGRESS_TOOL,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { budgetMonthStartInstant } from "../limits/index.ts";
@@ -829,6 +832,29 @@ const isToolCall = (x: SQL) => {
     AND jsonb_typeof(${call} -> 'name') = 'string'
     AND ${call} -> 'input' IS NOT NULL, false)`;
 };
+// Calls that do none of a turn's work: the move itself, finding the tool for
+// it, and the note of what the agent does.
+const MOVE_TOOL = `mcp__${WERFT_MCP_SERVER}__${WERFT_CODE_CHANNEL_TOOL}`;
+const NO_WORK_TOOLS = [
+  MOVE_TOOL,
+  `mcp__${WERFT_MCP_SERVER}__${WERFT_PROGRESS_TOOL}`,
+  "ToolSearch",
+];
+/**
+ * Whether the turn numbered `sequence` of `session` did no more than have the
+ * work moved to a code channel, so what it said is no result.
+ */
+export const turnOnlyMoved = (session: SQL, sequence: SQL) => {
+  const w = sql.raw("w");
+  const name = sql`${readField(w, "tool_call")} ->> 'name'`;
+  return sql<boolean>`coalesce((
+    SELECT bool_or(${name} = ${MOVE_TOOL})
+      AND bool_and(${name} IN (${sqlLiterals(NO_WORK_TOOLS)}))
+    FROM turns mt JOIN events w ON w.session_id = mt.session_id
+      AND w.turn_id = mt.id AND w.type = 'tool_use' AND ${isToolCall(w)}
+    WHERE mt.session_id = ${session} AND mt.sequence = ${sequence}), false)`;
+};
+
 // After-turn result `e` has something to say: as finalReplyText reads its
 // events, text after the last tool call since the turn's previous such
 // result.

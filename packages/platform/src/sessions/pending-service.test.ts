@@ -106,7 +106,10 @@ describe("listAnswerable", () => {
 
 describe("an allow for the whole session", () => {
   const rules = [{ tool_name: "Bash", rule_content: "ls:*" }];
-  const listed = async (may: { once: boolean; lasting: boolean }) => {
+  const listed = async (may: {
+    once: boolean;
+    lasting: boolean;
+  }): Promise<unknown[]> => {
     const authorization = {
       async authorize({ action, resource }: AuthorizationRequest) {
         const allowed =
