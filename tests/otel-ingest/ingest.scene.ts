@@ -577,14 +577,14 @@ test(
     const since = await psql("select now()");
     const said = { message: `marksaid${hex(6)}`, reply: `markreply${hex(6)}` };
     await directMessage("otel-ingest-talk", said.message, said.reply);
-    const turnId = await poll("the turn to end", 180_000, async () => {
+    const conversationId = await poll("the turn to end", 180_000, async () => {
       const id = await psql(
-        `select id from conversation_turns where ended_at is not null and created_at > '${since}'`,
+        `select conversation_id from conversation_turns where ended_at is not null and created_at > '${since}'`,
       );
       return id === "" ? null : id;
     });
     await engineSent("werft.session_id", sessionId, env.agentId);
-    await engineSent("werft.conversation_turn_id", turnId, await dmAgent());
+    await engineSent("werft.conversation_id", conversationId, await dmAgent());
     const all = allReceived("engine-");
     expect(placesIn(all, { ...marks, ...said })).toEqual([]);
     expect(all).not.toMatch(/"key":"(user|organization|host|session)\./);

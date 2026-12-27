@@ -149,7 +149,7 @@ Once the **Claude Code** card is connected, Claude Code in sessions and conversa
 | Metrics | Token counts, estimated cost, active time, lines changed |
 | Traces (beta) | Spans that connect the model requests and tool runs of one turn. Claude Code may change their names and shape |
 
-- **Search by session and agent.** Every record carries `werft.session_id` and `werft.agent_id`, which the Werft server has verified. For a conversation answered without a session it carries `werft.conversation_turn_id`. The session id, user email and account ids that Claude Code writes are dropped.
+- **Search by session and agent.** Every record carries `werft.session_id` and `werft.agent_id`, which the Werft server has verified. For a conversation answered without a session it carries `werft.conversation_id`. The session id, user email and account ids that Claude Code writes are dropped.
 - **Costs are estimates.** Claude Code works them out itself, so they can differ from what you are billed. For budgets and costs, use [usage in Werft](/usage-and-limits).
 - **Include conversations and code** is off. When it is on, the text in the table below goes to the destination. The worker masks registered secret values and values that look like secrets before it sends them.
 - **Turning something on applies to Claude Code started afterwards.** A session that was already running sends from the first turn after its Claude Code starts again. When you disconnect, or turn off an item or **Include conversations and code**, the API drops that data at once, from running sessions too.

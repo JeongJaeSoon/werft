@@ -182,28 +182,31 @@ describe("moving a day of model calls", () => {
     expect(await everywhere()).toEqual(before);
   });
 
-  test("a call that changed after it was read stays with the rest of its part", async () => {
-    const id = await workspace();
-    const changed = await call(id, on(40));
-    await call(id, on(40, 1));
-    await checkDays();
-    const { hold } = bucket;
-    bucket.hold = async (...of) => {
-      await hold(...of);
-      await db
-        .update(modelCalls)
-        .set({ inputTokens: 8 })
-        .where(eq(modelCalls.exchangeId, changed));
-    };
+  test.each([
+    ["changed", 2, sql`UPDATE ${modelCalls} SET input_tokens = 8`],
+    ["was deleted", 1, sql`DELETE FROM ${modelCalls}`],
+  ])(
+    "a call that %s after it was read is in no part of what was read",
+    async (_, kept, statement) => {
+      const id = await workspace();
+      const one = await call(id, on(40));
+      await call(id, on(40, 1));
+      await checkDays();
+      const { hold } = bucket;
+      bucket.hold = async (...of) => {
+        await hold(...of);
+        await db.execute(sql`${statement} WHERE exchange_id = ${one}`);
+      };
 
-    expect(await move()).toMatchObject({ calls: 0, failed: 1 });
+      expect(await move()).toMatchObject({ calls: 0, failed: 1 });
 
-    expect(await left()).toBe(2);
-    expect(await db.$count(modelCallArchives)).toBe(0);
-    bucket.hold = hold;
-    expect(await move()).toMatchObject({ calls: 2, failed: 0 });
-    expect(await everywhere()).toHaveLength(2);
-  });
+      expect(await left()).toBe(kept);
+      expect(await db.$count(modelCallArchives)).toBe(0);
+      bucket.hold = hold;
+      expect(await move()).toMatchObject({ calls: kept, failed: 0 });
+      expect(await everywhere()).toHaveLength(kept);
+    },
+  );
 
   test("a day that fails holds up no other", async () => {
     const [one, other] = [await workspace(), await workspace()];

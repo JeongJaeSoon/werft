@@ -149,7 +149,7 @@ stdout 로그는 줄마다 JSON 한 개를 출력하며 최상위에 `timestamp`
 | 메트릭 | 토큰 수, 추정 비용, 작업한 시간, 바뀐 줄 수 |
 | 트레이스 (베타) | 턴 하나의 모델 요청과 도구 실행을 잇는 span. Claude Code가 이름과 모양을 바꿀 수 있다 |
 
-- **세션과 에이전트로 찾는다.** 자료마다 Werft 서버가 확인한 `werft.session_id`와 `werft.agent_id`를 붙인다. 세션 없이 답하는 대화에는 `werft.conversation_turn_id`를 붙인다. Claude Code가 적어 보낸 세션 번호, 사용자 이메일, 계정 번호는 버린다.
+- **세션과 에이전트로 찾는다.** 자료마다 Werft 서버가 확인한 `werft.session_id`와 `werft.agent_id`를 붙인다. 세션 없이 답하는 대화에는 `werft.conversation_id`를 붙인다. Claude Code가 적어 보낸 세션 번호, 사용자 이메일, 계정 번호는 버린다.
 - **비용은 추정값이다.** Claude Code가 스스로 셈한 값이라 실제 청구액과 다를 수 있다. 예산과 비용은 [Werft의 사용량](/usage-and-limits)으로 본다.
 - **대화와 코드 포함**은 꺼져 있다. 켜면 아래 표의 글이 전송 대상으로 나간다. 등록한 비밀 값과 비밀로 보이는 값은 worker가 가린 뒤 보낸다.
 - **켜거나 더하는 변경은 새로 뜨는 Claude Code부터 적용된다.** 이미 떠 있던 세션은 Claude Code가 다시 뜬 뒤의 턴부터 보낸다. 연결을 해제하거나 항목이나 **대화와 코드 포함**을 끄면, 떠 있는 Claude Code가 보내는 자료도 API가 바로 버린다.
