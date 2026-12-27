@@ -235,15 +235,26 @@ describe("setting a time", () => {
     expect(await db.select().from(agentWaits)).toEqual([]);
   });
 
-  test("the turn changing while the time zone is asked sets nothing", async () => {
-    const call = await running();
-    const outcome = await store().armTime(call, inMinutes(5), async () => {
-      await endTurn(db, world.sessionId, call.sequence, "completed");
-      return "Asia/Seoul";
-    });
-    expect(outcome).toEqual({ outcome: "refused", reason: "no_turn" });
-    expect(await db.select().from(agentWaits)).toEqual([]);
-  });
+  test.each([false, true])(
+    "the turn ending while the time zone is asked sets nothing, a next one running: %s",
+    async (next) => {
+      const call = await running();
+      const outcome = await store().armTime(call, inMinutes(5), async () => {
+        await endTurn(db, world.sessionId, call.sequence, "completed");
+        if (next) {
+          await sendInput(db, world.asker, world.sessionId, "something else");
+          const last = (await turnsOf(db, world.sessionId)).at(-1);
+          await db
+            .update(turns)
+            .set({ status: "running", attemptId: call.attemptId })
+            .where(eq(turns.id, last?.id ?? ""));
+        }
+        return "Asia/Seoul";
+      });
+      expect(outcome).toEqual({ outcome: "refused", reason: "no_turn" });
+      expect(await db.select().from(agentWaits)).toEqual([]);
+    },
+  );
 });
 
 describe("the time coming", () => {
