@@ -6,7 +6,12 @@ import {
   expect,
   test,
 } from "bun:test";
-import { routineNoticeText, type UserLocale } from "@werft-ai/contracts";
+import {
+  routineNoticeSaid,
+  routineNoticeText,
+  type SlackNoticeName,
+  type UserLocale,
+} from "@werft-ai/contracts";
 import type { SurfaceOutboxClaim } from "@werft-ai/platform";
 import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import { createRowDelivery } from "./outbox-delivery.ts";
@@ -23,6 +28,7 @@ const THREAD_TS = "1761300000.000100";
 function routineRow(input: {
   threadTs: string;
   text: string;
+  tells?: SlackNoticeName;
   locale?: UserLocale;
   routineId?: string;
 }): SurfaceOutboxClaim {
@@ -42,6 +48,7 @@ function routineRow(input: {
     sessionLinkId: null,
     body: {
       text: input.text,
+      ...(input.tells && { tells: input.tells }),
       locale: input.locale ?? "en",
       ...(input.routineId === undefined ? {} : { routine_id: input.routineId }),
     },
@@ -51,19 +58,19 @@ function routineRow(input: {
 
 describe("a routine run's first line", () => {
   test.each([
-    ["ko", "ℹ️ 루틴 · 매일 보고 · 민수", "멈춤"],
-    ["ja", "ℹ️ ルーティン · 매일 보고 · 민수", "停止"],
-    ["en", "ℹ️ Routine · 매일 보고 · 민수", "Pause"],
+    ["ko", "⏳ 루틴 · 매일 보고 · 민수", "멈춤"],
+    ["ja", "⏳ ルーティン · 매일 보고 · 민수", "停止"],
+    ["en", "⏳ Routine · 매일 보고 · 민수", "Pause"],
   ] as const)(
     "in %s is Werft's grey line naming the routine and its maker, with [Pause] under it",
     (locale, line, label) => {
       const routineId = crypto.randomUUID();
-      const text = routineNoticeText(locale, {
+      const said = routineNoticeSaid(locale, {
         kind: "run_started",
         name: "매일 보고",
         createdBy: "민수",
       });
-      const claim = routineRow({ threadTs: "", text, locale, routineId });
+      const claim = routineRow({ threadTs: "", ...said, locale, routineId });
       expect(slackOutboxPresentation(claim)).toEqual({
         kind: "blocks",
         fallback: false,
