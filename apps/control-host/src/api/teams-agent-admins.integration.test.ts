@@ -84,6 +84,7 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
               store: createPostgresAgentStore(db),
               catalog,
               runtimes: TEST_RUNTIMES,
+              relationTo: createDatabaseAgentAuthority(db).relationTo,
             }),
           );
           registerAgentUsageRoutes(
