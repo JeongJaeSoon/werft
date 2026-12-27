@@ -42,6 +42,7 @@ import {
 import {
   attachedRepositoryEnvironment,
   claimRepositoryEnvironment,
+  withRepositoryInstructions,
 } from "./repository-commands.ts";
 import { parkDueRequests } from "./timed-park.ts";
 
@@ -420,6 +421,71 @@ test("a session a person starts from a suggestion has the commands and values", 
   ]);
 });
 
+const fenceOf = ({ scope }: { scope: WorkerScope }) => ({
+  sessionId: scope.session_id,
+  attemptId: scope.attempt_id,
+  leaseEpoch: scope.lease_epoch,
+  executionGeneration: scope.execution_generation,
+  authRevision: scope.auth_revision,
+});
+
+/** The turn's message as a server that makes stand-ins with `key` hands it. */
+const handed = (
+  worker: { scope: WorkerScope },
+  sequence: number,
+  key: SecretKey | null,
+) =>
+  withRepositoryInstructions(
+    db,
+    fenceOf(worker),
+    { sequence },
+    { message: "hello" },
+    key,
+  );
+
+test("a worker's first turn says what each stand-in is for, and no later one does", async () => {
+  const { sessionId } = await sessionWithConfig();
+  await db.delete(schema.repositoryConfigs);
+  const key = SecretKey.fromHex(randomBytes(32).toString("hex"), "test");
+  await keyedConnection(sessionId);
+  const turn = await firstTurn(sessionId);
+  const { gateway, worker, input } = turn;
+
+  const first = await handed(worker, 1, key);
+  expect(first).toStartWith("=== API connections: start ===\n");
+  expect(first).toContain(
+    '- SERVICE_KEY: connection "Service", https://api.example.invalid, as `Authorization: Bearer $SERVICE_KEY`\n',
+  );
+  expect(first).toEndWith("\n\nhello");
+  // A server with no key to make them from set none.
+  expect(await handed(worker, 1, null)).toBe("hello");
+
+  // A name blocked since is not in the session, so nothing is said of it.
+  await db.update(schema.apiConnectionFields).set({ envName: "EDITOR" });
+  expect(await handed(worker, 1, key)).toBe("hello");
+  await db.update(schema.apiConnectionFields).set({ envName: "SERVICE_KEY" });
+  // Nor on an agent with no shell to read a variable in.
+  const [session] = await db
+    .select({ spec: schema.sessions.specSource })
+    .from(schema.sessions)
+    .where(eq(schema.sessions.id, sessionId));
+  if (!session?.spec) throw new Error("no spec");
+  const setTools = (tools: string[]) =>
+    db
+      .update(schema.sessions)
+      .set({ specSource: { ...session.spec, tools } })
+      .where(eq(schema.sessions.id, sessionId));
+  await setTools(["Read"]);
+  expect(await handed(worker, 1, key)).toBe("hello");
+  await setTools(["Read", "Bash"]);
+
+  const checkpoint = checkpointOf(sessionId, 0);
+  await end(turn, input.turn_id, "completed", null, checkpoint);
+  const next = await gateway.nextInput(worker.principal, worker.scope);
+  expect(next.input?.message).toBe("second input");
+  expect(await handed(worker, 2, key)).toBe("hello");
+});
+
 /** A keyed workspace connection of the session's workspace. */
 async function keyedConnection(sessionId: string) {
   const [session] = await db
@@ -511,15 +577,11 @@ test.each(["stays", "goes"] as const)(
     expect(keyed.session_environment?.map(({ name }) => name)).toEqual([
       ...GITHUB_STAND_IN_NAMES,
     ]);
+    // Nor a word of the connection or its address.
+    expect(await handed(worker, 1, secretKey)).toBe("hello");
     // Nor a repository attached during the run.
     await attachedAt(worker.scope, "a".repeat(40));
-    const fence = {
-      sessionId,
-      attemptId: worker.scope.attempt_id,
-      leaseEpoch: worker.scope.lease_epoch,
-      executionGeneration: worker.scope.execution_generation,
-      authRevision: worker.scope.auth_revision,
-    };
+    const fence = fenceOf(worker);
     expect(await attachedRepositoryEnvironment(db, fence)).toEqual([]);
     const checkpoint = checkpointOf(sessionId, 0);
     await end(turn, input.turn_id, "failed", null, checkpoint);
@@ -530,6 +592,8 @@ test.each(["stays", "goes"] as const)(
     if (what === "stays") {
       // As text: this worker's engine was started without them.
       expect(next.message).toContain(publicValue);
+      // Nor told of a stand-in it was started without.
+      expect(await handed(worker, 2, secretKey)).not.toContain("SERVICE_KEY");
       expect(await attachedRepositoryEnvironment(db, fence)).toEqual([
         { repository_id: "sample-app", env: { STAGE: publicValue } },
       ]);

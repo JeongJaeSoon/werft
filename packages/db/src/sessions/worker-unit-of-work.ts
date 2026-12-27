@@ -2187,6 +2187,7 @@ export function createPostgresWorkerUnitOfWork(
               fence,
               turn,
               delivered,
+              options.secretKey ?? null,
             ),
             deliveryStartedAt,
             actorId: turn.actorId,
