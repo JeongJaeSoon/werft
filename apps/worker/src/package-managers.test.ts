@@ -96,7 +96,7 @@ describe("packageManagerFiles", () => {
     });
   });
 
-  test("Maven mirrors Central alone, and Gradle sends both of Central's names to the relay", () => {
+  test("Maven mirrors Central alone, and Gradle sends each of Central's names to the relay", () => {
     expect(files.maven).toContain("<mirrorOf>central</mirrorOf>");
     expect(files.maven).toContain(
       "<url>http://127.0.0.1:41000/packages/maven/</url>",
@@ -104,9 +104,31 @@ describe("packageManagerFiles", () => {
     expect(files.gradle).toContain(
       'def route = "http://127.0.0.1:41000/packages/maven/"',
     );
-    expect(files.gradle).toContain(
-      String.raw`'^https?://(repo\\.maven\\.apache\\.org|repo1\\.maven\\.org)/maven2/?$'`,
+    // Groovy reads each doubled backslash as one.
+    const central = new RegExp(
+      (/ central = ~'(.+)'/.exec(files.gradle)?.[1] ?? "").replaceAll(
+        "\\\\",
+        "\\",
+      ),
     );
+    for (const host of [
+      "repo.maven.apache.org",
+      "repo.apache.maven.org",
+      "repo1.maven.org",
+      "maven-central.storage.googleapis.com",
+      "maven-central.storage-download.googleapis.com",
+      "maven-central-asia.storage.googleapis.com",
+      "maven-central-asia.storage-download.googleapis.com",
+      "maven-central-eu.storage.googleapis.com",
+      "maven-central-eu.storage-download.googleapis.com",
+    ]) {
+      expect([host, central.test(`https://${host}/maven2/`)]).toEqual([
+        host,
+        true,
+      ]);
+    }
+    expect(central.test("https://maven.example.com/maven2/")).toBe(false);
+    expect(central.test("https://repo1xmaven.org/maven2/")).toBe(false);
   });
 
   test("Java programs are told the session's home, a repository's own Maven options kept", () => {

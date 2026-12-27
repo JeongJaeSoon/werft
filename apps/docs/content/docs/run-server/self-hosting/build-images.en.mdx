@@ -103,7 +103,7 @@ When a repository `.npmrc` sets `registry=https://registry.npmjs.org/` and user 
 | pnpm 9.15.0 | Repo value wins | Env var wins | `config get` ignores flag | Same precedence as npm |
 | yarn 1.22.22 | Ignored (`registry.yarnpkg.com`) | Ignored | CLI wins | `YARN_REGISTRY` wins (`registry.yarnpkg.com` blocked) |
 
-When a repo pins a registry, override it on the command line in sessions—for example `npm ci --registry <route>/packages/npm/`. The worker passes only an allowlisted set of environment variables to the engine and does not set `npm_config_registry`; for yarn 1, use `--registry` or `YARN_REGISTRY`.
+When a repo pins a registry, override it on the command line in sessions—for example `npm ci --registry <route>/packages/npm/`. The worker passes only an allowlisted set of environment variables to the engine and does not set `npm_config_registry`. Whatever its registry, yarn 1 asks the public registry for the files directly and is refused, so use `npm install` or `bun install`.
 
 The shipped `bun install` fetches metadata through the `packages` route, but requests tarballs directly from `dist.tarball` (`https://registry.npmjs.org/...`), which the forward proxy blocks with `403`. Because Bun lacks an equivalent to npm's `replace-registry-host` (default `npmjs`), it cannot install public npm packages directly. Use `npm`.
 
@@ -136,7 +136,7 @@ To enable GitHub Packages (private npm and RubyGems), set these two. The API ope
 ## Troubleshooting
 
 - **Shipped Bun `403` error**: `bun install` requests `dist.tarball` URLs directly and is blocked by the proxy. Use the image's `npm`.
-- **Repository `.npmrc` conflict**: npm, pnpm, and yarn follow different registry precedence rules. Check the table above and pass `--registry` or `YARN_REGISTRY`.
+- **Repository `.npmrc` conflict**: npm, pnpm, and yarn follow different registry precedence rules. Check the table above and pass `--registry`.
 - **`Permission denied` or `failed to map segment` in a build from source**: A Docker session cannot run a program from `/tmp`. See [Where fetched packages go, and `noexec` on `/tmp`](#package-directories).
 
 <a id="되돌리기" />

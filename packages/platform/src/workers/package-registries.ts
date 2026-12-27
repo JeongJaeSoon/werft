@@ -28,13 +28,34 @@ export const PUBLIC_PACKAGE_REGISTRIES = {
 /**
  * Every name those registries answer on. No session reaches one directly,
  * whatever addresses its workspace allows: packages come through the route,
- * where they are checked. `repo1.maven.org` is Maven Central's other name.
+ * where they are checked. A name that only redirects to one of these needs
+ * no line. Google's copies are the mirrors Maven Central itself lists, in
+ * https://repo.maven.apache.org/maven2/.meta/repository-metadata.xml.
  */
 export const PUBLIC_PACKAGE_HOSTS: readonly string[] = [
   ...Object.values(PUBLIC_PACKAGE_REGISTRIES).map(
     (url) => new URL(url).hostname,
   ),
+  "registry.npmjs.com",
+  "registry.yarnpkg.com",
+  "yarn.npmjs.org",
+  "api.rubygems.org",
+  "bundler.rubygems.org",
+  "index.rubygems.org",
+  "www.rubygems.org",
+  "sum.golang.google.cn",
+  "cloudfront-index.crates.io",
+  "cloudfront-static.crates.io",
+  "fastly-index.crates.io",
+  "fastly-static.crates.io",
+  "repo.apache.maven.org",
   "repo1.maven.org",
+  "maven-central.storage.googleapis.com",
+  "maven-central.storage-download.googleapis.com",
+  "maven-central-asia.storage.googleapis.com",
+  "maven-central-asia.storage-download.googleapis.com",
+  "maven-central-eu.storage.googleapis.com",
+  "maven-central-eu.storage-download.googleapis.com",
 ];
 
 /**

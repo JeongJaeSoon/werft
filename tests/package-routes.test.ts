@@ -233,6 +233,30 @@ describe("npm registries through the worker's relay", () => {
     60_000,
   );
 
+  test.each([["npm"], ["bun"]])(
+    "%s installs what a yarn.lock names at Yarn's own address",
+    async (tool) => {
+      if (missing(tool)) return;
+      const app = await folder(`${tool}-from-yarn`);
+      await writeFile(
+        join(app, "package.json"),
+        '{"name":"app","dependencies":{"relay-public":"^1.0.0"}}',
+      );
+      await writeFile(
+        join(app, "yarn.lock"),
+        '# yarn lockfile v1\n\n\nrelay-public@^1.0.0:\n  version "1.0.0"\n  resolved "https://registry.yarnpkg.com/relay-public/-/relay-public-1.0.0.tgz"\n',
+      );
+      const { code, output } = await run([tool, "install"], app);
+      expect({ code, output }).toMatchObject({ code: 0 });
+      expect(
+        await Bun.file(
+          join(app, "node_modules/relay-public/package.json"),
+        ).json(),
+      ).toEqual({ name: "relay-public", version: "1.0.0" });
+    },
+    60_000,
+  );
+
   test("Bun installs a public package, and its lockfile names no relay address", async () => {
     const app = await folder("bun-app");
     await writeFile(join(app, "package.json"), '{"name":"app"}');

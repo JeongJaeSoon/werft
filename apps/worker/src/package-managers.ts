@@ -70,7 +70,7 @@ function bundlerKey(setting: string): string {
  * leaves every other repository as the build has it.
  */
 const gradleInit = (route: string) => `def route = "${route}"
-def central = ~'^https?://(repo\\\\.maven\\\\.apache\\\\.org|repo1\\\\.maven\\\\.org)/maven2/?$'
+def central = ~'^https?://(repo\\\\.maven\\\\.apache\\\\.org|repo\\\\.apache\\\\.maven\\\\.org|repo1\\\\.maven\\\\.org|maven-central(-eu|-asia)?\\\\.storage(-download)?\\\\.googleapis\\\\.com)/maven2/?$'
 def toRoute = { repositories ->
     repositories.withType(MavenArtifactRepository).configureEach { repo ->
         if (repo.url.toString() ==~ central) {

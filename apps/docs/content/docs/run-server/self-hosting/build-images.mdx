@@ -96,7 +96,7 @@ worker가 기록하는 `.npmrc`는 user 수준이므로 저장소의 `.npmrc`에
 | pnpm 9.15.0 | 저장소 값이 이김 | 환경 변수가 이김 | `config get` 옵션 미지원 | npm과 같은 순서 |
 | yarn 1.22.22 | 읽지 않음(`registry.yarnpkg.com`) | 읽지 않음 | CLI가 이김 | `YARN_REGISTRY`가 이김(`registry.yarnpkg.com` 미허용) |
 
-저장소가 registry를 고정했다면 세션에서 `npm ci --registry <route>/packages/npm/`처럼 CLI 옵션으로 덮는다. worker는 정해진 목록의 환경 변수만 engine에 넘기므로 `npm_config_registry`를 주입하지 않으며, yarn 1은 `--registry` 또는 `YARN_REGISTRY`를 사용한다.
+저장소가 registry를 고정했다면 세션에서 `npm ci --registry <route>/packages/npm/`처럼 CLI 옵션으로 덮는다. worker는 정해진 목록의 환경 변수만 engine에 넘기므로 `npm_config_registry`를 주입하지 않는다. yarn 1은 registry를 바꿔도 파일을 공개 레지스트리에 직접 요청해 거절되므로 `npm install`이나 `bun install`을 쓴다.
 
 출하 이미지의 `bun install`은 metadata를 `packages` route에서 받지만 tarball은 metadata의 `dist.tarball`(`https://registry.npmjs.org/...`)로 직접 요청해 forward proxy에서 `403`으로 막힌다. Bun에는 npm의 `replace-registry-host`(기본값 `npmjs`)에 해당하는 설정이 없어 공개 npm 패키지 설치에 사용할 수 없다. `npm`을 쓴다.
 
@@ -126,7 +126,7 @@ GitHub Packages(사설 npm·RubyGems)를 쓰려면 아래 두 가지를 설정�
 ## 자주 막히는 곳
 
 - **출하 Bun의 `403` 실패**: `bun install`이 `dist.tarball` 주소를 직접 요청해 proxy에서 차단된다. 이미지에 든 `npm`을 사용한다.
-- **저장소 `.npmrc` 충돌**: npm·pnpm·yarn의 registry 우선순위가 다르다. 위 표를 확인하고 `--registry` 또는 `YARN_REGISTRY`를 사용한다.
+- **저장소 `.npmrc` 충돌**: npm·pnpm·yarn의 registry 우선순위가 다르다. 위 표를 확인하고 `--registry`를 사용한다.
 - **소스 빌드의 `Permission denied`나 `failed to map segment`**: Docker 세션은 `/tmp`에서 프로그램을 실행하지 못한다. [받은 패키지가 놓이는 곳과 `/tmp`의 `noexec`](#package-directories)를 본다.
 
 ## 되돌리기

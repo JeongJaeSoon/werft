@@ -103,7 +103,7 @@ worker が書き出す `.npmrc` はユーザー単位の設定のため、リポ
 | pnpm 9.15.0 | リポジトリ値が優先 | 環境変数が優先 | `config get` は未対応 | npm と同じ順序 |
 | yarn 1.22.22 | 読まない（`registry.yarnpkg.com`） | 読まない | CLI が優先 | `YARN_REGISTRY` が優先（`registry.yarnpkg.com` は拒否） |
 
-リポジトリが registry を固定している場合は、セッション内で `npm ci --registry <route>/packages/npm/` のように CLI オプションで上書きします。worker は許可一覧の環境変数だけを engine に渡すため `npm_config_registry` を設定しません。yarn 1 は `--registry` または `YARN_REGISTRY` を使います。
+リポジトリが registry を固定している場合は、セッション内で `npm ci --registry <route>/packages/npm/` のように CLI オプションで上書きします。worker は許可一覧の環境変数だけを engine に渡すため `npm_config_registry` を設定しません。yarn 1 は registry を変えてもファイルを公開レジストリに直接リクエストして拒否されるため、`npm install` か `bun install` を使います。
 
 出荷イメージの `bun install` は metadata を `packages` route から取得しますが、tarball は metadata の `dist.tarball`（`https://registry.npmjs.org/...`）へ直接アクセスするため forward proxy で `403` になります。Bun には npm の `replace-registry-host`（既定 `npmjs`）に相当する設定がないため、公開 npm パッケージのインストールには使えません。`npm` を使います。
 
@@ -136,7 +136,7 @@ GitHub Packages（プライベート npm・RubyGems）を使うには、次の�
 ## よくある問題
 
 - **出荷 Bun の `403` 失敗**: `bun install` が `dist.tarball` の URL へ直接リクエストするため proxy で拒否されます。イメージに入っている `npm` を使います。
-- **リポジトリ `.npmrc` との競合**: npm・pnpm・yarn で registry 優先順位が異なります。上の表を確認し、`--registry` または `YARN_REGISTRY` を指定します。
+- **リポジトリ `.npmrc` との競合**: npm・pnpm・yarn で registry 優先順位が異なります。上の表を確認し、`--registry` を指定します。
 - **ソースからのビルドの `Permission denied` や `failed to map segment`**: Docker のセッションは `/tmp` からプログラムを実行できません。[取得したパッケージの置き場所と `/tmp` の `noexec`](#package-directories)を見ます。
 
 <a id="되돌리기" />
