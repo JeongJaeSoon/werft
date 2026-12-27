@@ -11,7 +11,8 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { sessions, turns } from "../schema.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
-import { idOf, newWorkspaceAdmin } from "../testing/people.ts";
+import { idOf, newWorkspaceAdmin, person } from "../testing/people.ts";
+import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { markSession, SESSION_COLUMNS } from "../testing/session-marks.ts";
 import {
   claimLaunch,
@@ -125,7 +126,7 @@ test("a session carried on has of its source's row what the definition says it c
   );
 });
 
-test("one not there is not carried on, as one of another workspace is not", async () => {
+test("one not there is not carried on, as one of another workspace, one they may not see and one cleaned up are not", async () => {
   const [admin, other] = [
     await newWorkspaceAdmin(db),
     await newWorkspaceAdmin(db),
@@ -135,7 +136,18 @@ test("one not there is not carried on, as one of another workspace is not", asyn
     agentReleaseId: await fixtureRelease(db, other.ownerId),
   });
   const agentReleaseId = await fixtureRelease(db, admin.ownerId);
-  for (const sessionId of [theirs, randomUUID()]) {
+  const unseen = await queuedSession(db, {
+    principal: await person(db, admin.ownerId, "admin"),
+    agentReleaseId,
+    shareScope: "private",
+  });
+  const cleaned = await queuedSession(db, { principal: admin, agentReleaseId });
+  await seedSessionCleanup(db, {
+    sessionId: cleaned,
+    workspaceId: admin.ownerId,
+    state: "deleted",
+  });
+  for (const sessionId of [theirs, unseen, cleaned, randomUUID()]) {
     expect(
       await carryOn(admin, agentReleaseId, { sessionId, turns: [] }),
     ).toEqual({ outcome: "carry_refused", reason: "not_found" });

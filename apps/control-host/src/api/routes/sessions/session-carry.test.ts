@@ -23,6 +23,7 @@ import {
   agents,
   agentUsage,
   createPostgresConversationStore,
+  createPostgresSessionReader,
   createPostgresSessionShareStore,
   createPostgresSessionStops,
   type Database,
@@ -547,6 +548,16 @@ describe("with the team that manages the agent", () => {
     const teammate = await person(db, world.workspaceId, "member");
     await joinFixtureTeam(db, world.workspaceId, idOf(teammate));
     expect(await team_refused(world.asker)).toBeNull();
+    // A key of theirs shows it to nobody else.
+    const byKey = await createPostgresSessionReader(db).getSession(
+      world.workspaceId,
+      source,
+      { userId: idOf(world.asker), apiKeyId: randomUUID(), agentIds: [] },
+    );
+    expect(byKey?.carry_on).toEqual({
+      private_refused: null,
+      team_refused: "not_in_team",
+    });
     const id = await carriedOn(await carry(world.asker, TEAM));
     expect(await carriedTurns(teammate, id)).toMatchObject([SAID]);
     expect((await detail(teammate, id)).carried_from?.session_id).toBeNull();
