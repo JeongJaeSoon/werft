@@ -12885,7 +12885,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "Why the task closed: `completed`, `cancelled`, `failed` or `abandoned`. Null while it is open, and while a close drains."
+                    "description": "Why the task closed: `completed`, `cancelled`, `failed` or `abandoned`. Null while it is open, while a close drains, and when the close gave no reason, as a person's through the API does."
                   },
                   "closed_by": {
                     "anyOf": [
@@ -12902,7 +12902,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "Who closed it, by kind: `requester` (a person who may control the session), `pull_request_event`, `idle_rule` (its time rules) or `operator`. Null without `closed_reason`, and when the close's record does not say."
+                    "description": "Who closed it, by kind: `requester` (a person who may control the session), `pull_request_event`, `idle_rule` (its time rules) or `operator`. Null until it is closed, and when the close's record does not say."
                   },
                   "closed_at": {
                     "description": "When the task closed: the time `closed_reason` was recorded. Null while it is open, and for a task that closed before the server kept the time; absent on an older server.",
@@ -27419,6 +27419,7 @@
                           "api_key",
                           "team",
                           "extension_bundle",
+                          "skill",
                           "conversation",
                           "user"
                         ]
@@ -27755,25 +27756,8 @@
                     "properties": {
                       "kind": {
                         "type": "string",
-                        "enum": [
-                          "workspace",
-                          "session",
-                          "invite",
-                          "agent",
-                          "agent_release",
-                          "surface_binding",
-                          "session_link",
-                          "dispatch",
-                          "memory",
-                          "routine",
-                          "artifact",
-                          "mcp_server",
-                          "api_key",
-                          "team",
-                          "extension_bundle",
-                          "conversation",
-                          "user"
-                        ]
+                        "minLength": 1,
+                        "description": "What kind of thing the command was on. Known values are listed by the write side, but a newer server may return a value this version does not know: show it as is."
                       },
                       "id": {
                         "type": "string",

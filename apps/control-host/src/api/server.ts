@@ -554,7 +554,14 @@ const objectStoreUrl =
     : (checkpointStorage.endpoint ??
       `https://${checkpointObjectStoreHost(checkpointStorage)}`);
 
-const pool = createApiPool(databaseUrl, logger, undefined, tracer);
+const counters = apiCounters(logger);
+const pool = createApiPool(
+  databaseUrl,
+  logger,
+  undefined,
+  tracer,
+  counters.dbConnectionWaits.observe,
+);
 // Before anything below reads it: the passes that run once per start leave
 // what they could not read to the next start.
 await startupWait(
@@ -1892,7 +1899,6 @@ const workers = createWorkerGateway({
 });
 // Shared by every listener below, so the count is the process's.
 const ambiguousPaths = ambiguousPathGuard(logger);
-const counters = apiCounters(logger);
 const authorizerListener =
   egressAuthorizer === null
     ? undefined

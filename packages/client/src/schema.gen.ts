@@ -12329,9 +12329,9 @@ export interface components {
                 estimated_close_rule: ("idle" | "quiet_after_limit") | null;
                 /** @description When its time rules set it aside: open, its workspace reclaimable. A turn queued clears it. Null otherwise; absent on an older server. */
                 dormant_since?: string | null;
-                /** @description Why the task closed: `completed`, `cancelled`, `failed` or `abandoned`. Null while it is open, and while a close drains. */
+                /** @description Why the task closed: `completed`, `cancelled`, `failed` or `abandoned`. Null while it is open, while a close drains, and when the close gave no reason, as a person's through the API does. */
                 closed_reason: ("completed" | "cancelled" | "failed" | "abandoned") | null;
-                /** @description Who closed it, by kind: `requester` (a person who may control the session), `pull_request_event`, `idle_rule` (its time rules) or `operator`. Null without `closed_reason`, and when the close's record does not say. */
+                /** @description Who closed it, by kind: `requester` (a person who may control the session), `pull_request_event`, `idle_rule` (its time rules) or `operator`. Null until it is closed, and when the close's record does not say. */
                 closed_by: ("requester" | "pull_request_event" | "idle_rule" | "operator") | null;
                 /** @description When the task closed: the time `closed_reason` was recorded. Null while it is open, and for a task that closed before the server kept the time; absent on an older server. */
                 closed_at?: string | null;
@@ -15412,7 +15412,7 @@ export interface components {
             } | {
                 resource: {
                     /** @enum {string} */
-                    kind: "workspace" | "session" | "invite" | "agent" | "agent_release" | "surface_binding" | "session_link" | "dispatch" | "memory" | "routine" | "artifact" | "mcp_server" | "api_key" | "team" | "extension_bundle" | "conversation" | "user";
+                    kind: "workspace" | "session" | "invite" | "agent" | "agent_release" | "surface_binding" | "session_link" | "dispatch" | "memory" | "routine" | "artifact" | "mcp_server" | "api_key" | "team" | "extension_bundle" | "skill" | "conversation" | "user";
                     id: string;
                 };
                 workspace_id: string | null;
@@ -15457,8 +15457,8 @@ export interface components {
                 request_id: string | null;
             } | {
                 resource: {
-                    /** @enum {string} */
-                    kind: "workspace" | "session" | "invite" | "agent" | "agent_release" | "surface_binding" | "session_link" | "dispatch" | "memory" | "routine" | "artifact" | "mcp_server" | "api_key" | "team" | "extension_bundle" | "conversation" | "user";
+                    /** @description What kind of thing the command was on. Known values are listed by the write side, but a newer server may return a value this version does not know: show it as is. */
+                    kind: string;
                     id: string;
                 };
                 workspace_id: string | null;
