@@ -57,8 +57,9 @@ export async function clockOfSessionTurn(
 }
 
 /**
- * A conversation turn is on the clock of whoever it answers, or was woken
- * for. One nobody called for goes by the last person its topic answered.
+ * A conversation turn a routine's run opened is on the routine's clock. Any
+ * other is on that of whoever it answers, or was woken for, and one nobody
+ * called for goes by the last person its topic answered.
  */
 export async function clockOfConversationTurn(
   db: Database,
@@ -67,11 +68,19 @@ export async function clockOfConversationTurn(
   const [turn] = rowsOf<{
     workspace_id: string;
     agent_id: string;
+    time_zone: string | null;
     kind: string | null;
     id: string | null;
   }>(
     await db.execute(sql`
       SELECT t.workspace_id::text AS workspace_id, t.agent_id::text AS agent_id,
+        (SELECT r.time_zone FROM routines r
+          WHERE r.id = CASE WHEN t.requester_kind = 'routine'
+            THEN t.requester_id::uuid
+            -- The turn that reads a channel for a run is the agent's own.
+            ELSE (SELECT run.routine_id FROM look_around_channels c
+              JOIN routine_runs run ON run.id = c.run_id
+              WHERE c.turn_id = t.id) END) AS time_zone,
         coalesce(woke.asked_by_kind, own.kind, before.kind) AS kind,
         coalesce(woke.asked_by_id, own.id, before.id) AS id
       FROM conversation_turns t
@@ -87,12 +96,12 @@ export async function clockOfConversationTurn(
       WHERE t.id = ${turnId}::uuid
       LIMIT 1`),
   );
-  return turn === undefined
-    ? null
-    : personOf(
-        { workspaceId: turn.workspace_id, agentId: turn.agent_id },
-        turn,
-      );
+  if (turn === undefined) return null;
+  if (turn.time_zone !== null) return { timeZone: turn.time_zone };
+  return personOf(
+    { workspaceId: turn.workspace_id, agentId: turn.agent_id },
+    turn,
+  );
 }
 
 /** Who a turn's own row says asked for it: no row for a turn of no person. */
