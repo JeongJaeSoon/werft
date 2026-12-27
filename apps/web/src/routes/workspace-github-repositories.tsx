@@ -281,6 +281,8 @@ export function RepositorySheet({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        phone="page"
+        backLabel={t("github.sheet.close")}
         className="top-0 right-0 left-auto flex h-dvh max-h-dvh w-full max-w-full translate-x-0 translate-y-0 flex-col gap-4 overflow-y-auto rounded-none border-y-0 border-r-0 p-4 sm:max-w-[40rem]"
         onCloseAutoFocus={focusBack(opener)}
       >
@@ -290,7 +292,12 @@ export function RepositorySheet({
             <DialogDescription>{t("github.sheet.hint")}</DialogDescription>
           </DialogHeader>
           <DialogClose asChild>
-            <Button type="button" variant="outline" size="sm">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="max-md:hidden"
+            >
               {t("github.sheet.close")}
             </Button>
           </DialogClose>

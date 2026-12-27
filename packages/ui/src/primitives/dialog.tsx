@@ -1,13 +1,15 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, X } from "lucide-react";
 import {
   type ComponentProps,
   createContext,
   type JSX,
   type ReactNode,
+  type Ref,
   useContext,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 
 import { cn } from "../foundations/cn.ts";
 import { useMergedRef, usePhoneWindow } from "../foundations/phone-window.ts";
@@ -85,17 +87,26 @@ export function DialogOverlay({
   );
 }
 
+/** A title beside a phone page's way back: two lines of a long one. */
+export const PAGE_TITLE_CLASS =
+  "m-0 min-w-0 py-2 line-clamp-2 wrap-anywhere text-part leading-6";
+
+/** Where the window around it has its title drawn: beside a phone page's way back. */
+const TitlePlaceContext = createContext<HTMLElement | null>(null);
+
 /** The line at the top of a phone's page window: the way back, then its name. */
 export function WindowBack({
   label,
   children,
+  ref,
 }: {
   /** The button's name, in the screen's language: "뒤로". */
   readonly label: string;
   readonly children?: ReactNode;
+  readonly ref?: Ref<HTMLDivElement> | undefined;
 }): JSX.Element {
   return (
-    <div data-slot="window-back" className="md:hidden">
+    <div ref={ref} data-slot="window-back" className="md:hidden">
       <DialogClose asChild>
         <Button type="button" variant="ghost" size="icon" aria-label={label}>
           <ChevronLeft aria-hidden="true" className="size-5" />
@@ -113,9 +124,18 @@ export type DialogContentProps = ComponentProps<
   /** A search, whose field keeps the focus as it opens on a phone. */
   readonly keepFocus?: boolean | undefined;
 } & (
-    | { readonly phone?: "sheet" | undefined; readonly backLabel?: undefined }
+    | {
+        readonly phone?: "sheet" | undefined;
+        readonly backLabel?: undefined;
+        /** Draws a × on a phone, under this name: for contents with no cancel button. */
+        readonly closeLabel?: string | undefined;
+      }
     // For what is only looked at; give it an address, which Back leaves.
-    | { readonly phone: "page"; readonly backLabel: string }
+    | {
+        readonly phone: "page";
+        readonly backLabel: string;
+        readonly closeLabel?: undefined;
+      }
   );
 
 export function DialogContent({
@@ -124,6 +144,7 @@ export function DialogContent({
   keepFocus,
   phone = "sheet",
   backLabel,
+  closeLabel,
   ref,
   children,
   onOpenAutoFocus,
@@ -131,6 +152,7 @@ export function DialogContent({
   ...props
 }: DialogContentProps): JSX.Element {
   const close = useContext(CloseWindowContext);
+  const [titlePlace, setTitlePlace] = useState<HTMLElement | null>(null);
   const onPhone = usePhoneWindow({ kind: phone, close, keepFocus });
   const mergedRef = useMergedRef(onPhone.ref, ref);
   return (
@@ -155,9 +177,24 @@ export function DialogContent({
         }}
       >
         {onPhone.phone && backLabel !== undefined ? (
-          <WindowBack label={backLabel} />
+          <WindowBack label={backLabel} ref={setTitlePlace} />
         ) : null}
-        {children}
+        <TitlePlaceContext.Provider value={titlePlace}>
+          {children}
+        </TitlePlaceContext.Provider>
+        {onPhone.phone && closeLabel !== undefined ? (
+          <DialogClose asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              data-slot="window-close"
+              aria-label={closeLabel}
+            >
+              <X aria-hidden="true" />
+            </Button>
+          </DialogClose>
+        ) : null}
       </DialogPrimitive.Content>
     </DialogPortal>
   );
@@ -170,7 +207,7 @@ export function DialogHeader({
   return (
     <div
       data-slot="dialog-header"
-      className={cn("flex flex-col gap-2 text-left", className)}
+      className={cn("flex flex-col gap-2 text-left empty:hidden", className)}
       {...props}
     />
   );
@@ -200,15 +237,26 @@ export function DialogFooter({
 
 export function DialogTitle({
   className,
+  inPlace = false,
   ...props
-}: ComponentProps<typeof DialogPrimitive.Title>): JSX.Element {
-  return (
+}: ComponentProps<typeof DialogPrimitive.Title> & {
+  /** For a window that lays out the line of the way back itself. */
+  readonly inPlace?: boolean | undefined;
+}): JSX.Element {
+  const place = useContext(TitlePlaceContext);
+  const besideBack = place !== null && !inPlace;
+  const title = (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn("font-semibold text-control leading-5", className)}
+      className={cn(
+        "font-semibold text-control leading-5",
+        besideBack && PAGE_TITLE_CLASS,
+        className,
+      )}
       {...props}
     />
   );
+  return besideBack ? createPortal(title, place) : title;
 }
 
 export function DialogDescription({

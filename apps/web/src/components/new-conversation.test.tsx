@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { resizeViewport, setupUser } from "@werft-ai/ui/test-support/dom";
 import { agentOverviewKo as agentsKo } from "../i18n/agent-overview.ts";
 import { apiError, json, me, RECEIPT_ID } from "../test-support/fake-api.ts";
 import { workAgent, workRoutes } from "../test-support/fake-work.ts";
@@ -163,6 +163,22 @@ describe("the new conversation dialog", () => {
     expect((posted()[0]?.body as { message: string }).message).toBe(
       "첫 줄\n둘째 줄",
     );
+  });
+
+  test("on a phone Enter breaks the line and no key is told of", async () => {
+    const { posted } = start();
+    const { user, dialog, text } = await openDialog();
+    expect(dialog.textContent).toContain("Shift+Enter");
+    await resizeViewport(390);
+    try {
+      expect(dialog.textContent).not.toContain("Enter");
+      expect(dialog.textContent).toContain("세션 제목이 됩니다");
+      await user.type(text, "첫 줄{Enter}둘째 줄");
+      expect(text.value).toBe("첫 줄\n둘째 줄");
+      expect(posted()).toEqual([]);
+    } finally {
+      await resizeViewport(1280);
+    }
   });
 
   test("a stopped agent can't be picked; the first that can is", async () => {

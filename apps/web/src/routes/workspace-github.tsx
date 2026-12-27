@@ -64,6 +64,7 @@ import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { AgentNames } from "../components/using-agents.tsx";
+import { useOpened } from "../components/window-steps.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { SECTION_TARGET } from "./agent-detail/slack/shared.ts";
 import { appsKey, gitHubAppsQuery } from "./github-apps-data.ts";
@@ -273,7 +274,7 @@ function GitHubCard({
   // Apart from the Apps: it decides where every App's webhook enters.
   const canSetWebhook = useHasPermission("installation.settings.manage");
   const [adding, setAdding] = useState<AddAppStep | null>(null);
-  const [sheet, setSheet] = useState(false);
+  const sheet = useOpened("repositories");
   // The button a dialog opened from, to focus again as it closes.
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   const add = (step: AddAppStep, from: HTMLElement) => {
@@ -363,7 +364,7 @@ function GitHubCard({
               connections={connections}
               onOpen={(from) => {
                 setOpener(from);
-                setSheet(true);
+                sheet.setOpen(true);
               }}
             />
           </>
@@ -381,8 +382,8 @@ function GitHubCard({
           }}
         />
         <RepositorySheet
-          open={sheet}
-          onOpenChange={setSheet}
+          open={sheet.open}
+          onOpenChange={sheet.setOpen}
           opener={opener}
           connections={connections}
           onOutcome={onOutcome}

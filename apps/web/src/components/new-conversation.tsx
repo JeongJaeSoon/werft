@@ -32,6 +32,7 @@ import {
   RadioGroupItem,
   Text,
   Textarea,
+  useEnterSends,
 } from "@werft-ai/ui";
 import { SquarePen } from "lucide-react";
 import {
@@ -221,11 +222,14 @@ export function NewConversation({
   };
 
   // Enter sends and Shift+Enter breaks the line, as the console's composer.
+  const enterSends = useEnterSends();
   const onTextKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (
+      !enterSends ||
       event.key !== "Enter" ||
       event.shiftKey ||
-      event.nativeEvent.isComposing
+      event.nativeEvent.isComposing ||
+      event.keyCode === 229
     )
       return;
     event.preventDefault();
@@ -322,7 +326,7 @@ export function NewConversation({
                     key={each.id}
                     orientation="horizontal"
                     data-agent={each.id}
-                    className="min-h-10 items-center px-3 hover:bg-hover has-data-[state=checked]:bg-hover"
+                    className="min-h-10 items-center px-3 hover:bg-hover has-data-[state=checked]:bg-picked"
                   >
                     <RadioGroupItem
                       id={`${itemId}-${each.id}`}
@@ -373,7 +377,8 @@ export function NewConversation({
               }}
             />
             <FieldDescription id={hintId}>
-              {t("shell.start.hint")} {t("shell.start.titleNote")}
+              {enterSends ? `${t("shell.start.hint")} ` : null}
+              {t("shell.start.titleNote")}
             </FieldDescription>
             <FieldError>
               {missing === "text"

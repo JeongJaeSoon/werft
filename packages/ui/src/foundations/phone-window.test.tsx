@@ -5,7 +5,7 @@ import { resizeViewport, setupDom, setupUser } from "../test-support/dom.ts";
 
 const { act, fireEvent, render, waitFor } = await setupDom({ width: 390 });
 const { Button } = await import("../primitives/button.tsx");
-const { Dialog, DialogContent, DialogTitle } = await import(
+const { Dialog, DialogContent, DialogHeader, DialogTitle } = await import(
   "../primitives/dialog.tsx"
 );
 const { Sheet, SheetContent } = await import("../primitives/sheet.tsx");
@@ -82,6 +82,52 @@ describe("a window on a phone", () => {
         .querySelector("[data-slot=window-back] button")
         ?.getAttribute("aria-label"),
     ).toBe("뒤로");
+  });
+
+  test("a page has its title beside the way back and nowhere else; what rises over it keeps its own", async () => {
+    const { baseElement } = render(
+      <Dialog open>
+        <DialogContent
+          phone="page"
+          backLabel="뒤로"
+          aria-describedby={undefined}
+        >
+          <DialogHeader>
+            <DialogTitle>저장소</DialogTitle>
+          </DialogHeader>
+          <Dialog open>
+            <DialogContent closeLabel="닫기" aria-describedby={undefined}>
+              <DialogTitle>브랜치</DialogTitle>
+            </DialogContent>
+          </Dialog>
+        </DialogContent>
+      </Dialog>,
+    );
+    const titles = () =>
+      [...baseElement.querySelectorAll("h2")].map((title) => [
+        title.textContent,
+        title.closest("[data-slot=window-back]") !== null,
+      ]);
+    expect(titles()).toEqual([
+      ["저장소", true],
+      ["브랜치", false],
+    ]);
+    const named = baseElement.querySelector("[data-phone-window=page]");
+    expect(
+      document.getElementById(named?.getAttribute("aria-labelledby") ?? "")
+        ?.textContent,
+    ).toBe("저장소");
+    const closes = () =>
+      baseElement.querySelectorAll("[data-slot=window-close]").length;
+    expect(closes()).toBe(1);
+    // happy-dom tells of leaving a width only after it told of being in it.
+    await resizeViewport(389);
+    await resizeViewport(1280);
+    expect(titles()).toEqual([
+      ["저장소", false],
+      ["브랜치", false],
+    ]);
+    expect(closes()).toBe(0);
   });
 
   test("does not take the focus into a field, which would raise the keyboard", () => {

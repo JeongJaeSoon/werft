@@ -1,4 +1,4 @@
-import { Search } from "lucide-react";
+import { Search, X } from "lucide-react";
 import {
   type JSX,
   type KeyboardEvent,
@@ -10,7 +10,15 @@ import {
 } from "react";
 
 import { cn } from "../foundations/cn.ts";
-import { Dialog, DialogContent, DialogTitle } from "../primitives/dialog.tsx";
+import { PHONE_QUERY } from "../foundations/phone-window.ts";
+import { useMediaQuery } from "../foundations/use-media-query.ts";
+import { Button } from "../primitives/button.tsx";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+} from "../primitives/dialog.tsx";
 
 /*
  * The search dialog the sidebar's search row and ⌘K open: one line to type
@@ -61,8 +69,13 @@ export interface CommandSearchProps {
   /** The input's placeholder and name. */
   readonly placeholder: string;
   readonly emptyMessage: ReactNode;
-  /** The keys, under the list, e.g. "↑↓ 고르기 · Enter 열기 · Esc 닫기". */
+  /**
+   * The keys, under the list, e.g. "↑↓ 고르기 · Enter 열기 · Esc 닫기". A
+   * phone has none of them, and closes it with a × beside the field.
+   */
   readonly hint: ReactNode;
+  /** The name of that ×. */
+  readonly closeLabel: string;
   /** Read out in a polite status region when the list's size changes. */
   readonly resultCountMessage?: ((count: number) => string) | undefined;
 }
@@ -98,6 +111,7 @@ export function CommandSearch({
   placeholder,
   emptyMessage,
   hint,
+  closeLabel,
   resultCountMessage,
 }: CommandSearchProps): JSX.Element {
   // The dialog opens without a trigger of Radix's own, so Radix has nowhere to
@@ -136,6 +150,7 @@ export function CommandSearch({
           placeholder={placeholder}
           emptyMessage={emptyMessage}
           hint={hint}
+          closeLabel={closeLabel}
           resultCountMessage={resultCountMessage}
           onQueryChange={onQueryChange}
           onSelect={(item) => {
@@ -154,6 +169,7 @@ function CommandSearchBody({
   placeholder,
   emptyMessage,
   hint,
+  closeLabel,
   resultCountMessage,
   onQueryChange,
   onSelect,
@@ -163,10 +179,12 @@ function CommandSearchBody({
   | "placeholder"
   | "emptyMessage"
   | "hint"
+  | "closeLabel"
   | "resultCountMessage"
   | "onQueryChange"
   | "onSelect"
 >): JSX.Element {
+  const phone = useMediaQuery(PHONE_QUERY, false);
   const [query, setQuery] = useState("");
   // The row pointed at is kept by its id, not its place: rows the caller adds
   // above it do not move the pointer to another row. Gone, or none yet, the
@@ -252,7 +270,7 @@ function CommandSearchBody({
           aria-expanded={true}
           aria-controls={listId}
           aria-activedescendant={activeId}
-          aria-describedby={hintId}
+          aria-describedby={phone ? undefined : hintId}
           placeholder={placeholder}
           value={query}
           onChange={(event) => {
@@ -266,6 +284,19 @@ function CommandSearchBody({
           // `!` over an app's own rule for every focused input.
           className="h-full min-w-0 flex-1 border-0 bg-transparent text-control text-foreground outline-hidden! placeholder:text-muted-foreground"
         />
+        {phone ? (
+          <DialogClose asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="-mr-2"
+              aria-label={closeLabel}
+            >
+              <X aria-hidden="true" />
+            </Button>
+          </DialogClose>
+        ) : null}
       </div>
       {/* Kept when empty, so aria-controls always names the list. */}
       <div
@@ -302,7 +333,7 @@ function CommandSearchBody({
                 data-active={index === at || undefined}
                 className={cn(
                   "flex min-h-9 max-md:min-h-11 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground",
-                  "data-[active]:bg-hover",
+                  "data-[active]:bg-picked",
                   "[&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:stroke-[1.5] [&>svg]:text-muted-foreground [&>[data-slot=avatar]]:shrink-0",
                 )}
                 onPointerMove={() => {
@@ -347,12 +378,14 @@ function CommandSearchBody({
           ? emptyMessage
           : (resultCountMessage?.(visible.length) ?? "")}
       </div>
-      <p
-        id={hintId}
-        className="m-0 border-t px-4 py-2 text-caption text-subtle-foreground leading-4"
-      >
-        {hint}
-      </p>
+      {phone ? null : (
+        <p
+          id={hintId}
+          className="m-0 border-t px-4 py-2 text-caption text-subtle-foreground leading-4"
+        >
+          {hint}
+        </p>
+      )}
     </>
   );
 }

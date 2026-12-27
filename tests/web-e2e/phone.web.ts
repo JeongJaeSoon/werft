@@ -257,6 +257,7 @@ const PAGES: Readonly<Record<string, string>> = {
   "the judging model": "/achievements/rules?judge=open",
   "a model's price": `${settings("model-connections")}?price=anthropic%3Ahanbit%2Fhanbit-internal-small`,
   "a model connection": `${settings("model-connections")}?connection=anthropic`,
+  "the repositories": `${settings("integrations/github")}?repositories=open`,
 };
 
 const TOP_WINDOW =
@@ -344,8 +345,9 @@ const lines = (where: string, faults: readonly PhoneFault[]) =>
   faults.map(({ rule, what }) => `${where}: ${rule} ${what}`);
 
 /**
- * What is wrong with where the window on top stands: it fits the edges, and
- * its buttons are in sight at its foot.
+ * What is wrong with where the window on top stands: it fits the edges, its
+ * buttons are in sight at its foot, one place closes it, and what covers the
+ * screen has its title beside the way back.
  */
 async function misplaced(page: Page, selector = TOP_WINDOW) {
   const at = await page
@@ -369,8 +371,34 @@ async function misplaced(page: Page, selector = TOP_WINDOW) {
             !feet.some((foot) => foot.contains(button)),
         ),
       ].map((node) => node.textContent);
+      // One place closes a window: the arrow, a ×, or a button that says so.
+      const ways = [...window.querySelectorAll("button")]
+        .filter(
+          (button) =>
+            button.checkVisibility() &&
+            !button.closest("[role=tablist], table, li, fieldset") &&
+            (button.closest("[data-slot=window-back]") !== null ||
+              button.querySelector("svg.lucide-x") !== null ||
+              /^(취소|닫기|완료|キャンセル)$/.test(button.textContent.trim())),
+        )
+        .map(
+          (button) =>
+            button.getAttribute("aria-label") ?? button.textContent.trim(),
+        );
+      const title = document.getElementById(
+        window.getAttribute("aria-labelledby") ?? "",
+      );
+      const beside = window.querySelector("[data-slot=window-back] button");
       return {
         loose,
+        ways,
+        /** The title is on the line of the way back, or this is no page. */
+        titled:
+          beside === null ||
+          (title !== null &&
+            (title.getBoundingClientRect().width <= 1 ||
+              title.getBoundingClientRect().top <
+                beside.getBoundingClientRect().bottom)),
         kind: window.getAttribute("data-phone-window"),
         left,
         right: innerWidth - right,
@@ -382,7 +410,12 @@ async function misplaced(page: Page, selector = TOP_WINDOW) {
     (side) => Math.abs(at[side]) > 0.5,
   );
   const tooHigh = at.kind === "page" ? at.top !== 0 : at.top < 24;
-  return at.kind === null || off.length > 0 || tooHigh || at.loose.length > 0
+  return at.kind === null ||
+    off.length > 0 ||
+    tooHigh ||
+    at.loose.length > 0 ||
+    at.ways.length !== 1 ||
+    !at.titled
     ? [JSON.stringify(at)]
     : [];
 }

@@ -720,6 +720,17 @@
       background: var(--werft-color-surface);
     }
 
+    /* A window with nothing to cancel: the title keeps clear of its ×. */
+    [data-slot="window-close"] {
+      position: absolute;
+      top: var(--werft-space-1);
+      right: var(--werft-space-1);
+    }
+    [data-phone-window]:has(> [data-slot="window-close"])
+      > [data-slot="dialog-header"] {
+      padding-right: var(--werft-space-8);
+    }
+
     /* The buttons stay at the window's foot while what is above scrolls. */
     [data-phone-window]
       :is(

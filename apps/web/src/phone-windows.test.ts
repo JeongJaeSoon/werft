@@ -28,6 +28,7 @@ const PAGES: Readonly<Record<string, number>> = {
   "apps/web/src/routes/model-prices.tsx": 1,
   "apps/web/src/routes/operations.tsx": 1,
   "apps/web/src/routes/slack-app-approvals.tsx": 1,
+  "apps/web/src/routes/workspace-github-repositories.tsx": 1,
   "packages/react/src/components/operations/model-calls/call-detail.tsx": 1,
   // The panel beside a list, drawn by the eight below.
   "packages/ui/src/patterns/detail-panel.tsx": 1,
@@ -71,7 +72,7 @@ const SHEETS: Readonly<Record<string, number>> = {
   "apps/web/src/routes/teams.tsx": 2,
   "apps/web/src/routes/workspace-danger.tsx": 1,
   "apps/web/src/routes/workspace-github-app-dialogs.tsx": 2,
-  "apps/web/src/routes/workspace-github-repositories.tsx": 3,
+  "apps/web/src/routes/workspace-github-repositories.tsx": 2,
   "apps/web/src/routes/workspace-github-user-link.tsx": 2,
   "packages/ui/src/patterns/command-search.tsx": 1,
   // Every ConfirmDialog and FormDialog.
@@ -112,13 +113,13 @@ describe("the console's windows on a phone", () => {
     expect(own).toEqual([]);
   });
 
-  test("seventeen show one thing and cover the screen", () => {
+  test("eighteen show one thing and cover the screen", () => {
     expect(windows(pages)).toEqual(PAGES);
     const panels = [...files].flatMap(([path, text]) =>
       count(text, /<DetailPanel\b/g) > 0 ? [path] : [],
     );
     expect(panels.sort()).toEqual(PANELS);
-    expect(Object.keys(PAGES).length - 1 + PANELS.length).toBe(17);
+    expect(Object.keys(PAGES).length - 1 + PANELS.length).toBe(18);
   });
 
   test("every other rises from the bottom, and a new one is written down", () => {

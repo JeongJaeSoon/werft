@@ -8,7 +8,7 @@ const { render } = await setupDom();
 const { DangerZone, DangerZoneRow } = await import("../index.ts");
 
 describe("DangerZone", () => {
-  test("빨간 제목이 이름인 구역 하나에 빨간 테두리 목록으로 행을 둔다", () => {
+  test("빨간 제목이 이름인 구역 하나에 다른 카드와 같은 목록으로 행을 둔다", () => {
     const { getByRole } = render(
       <DangerZone title="위험 구역">
         <DangerZoneRow
@@ -23,7 +23,8 @@ describe("DangerZone", () => {
     const heading = getByRole("heading", { level: 2, name: "위험 구역" });
     expect(heading.className).toContain("text-destructive");
     const list = region.querySelector("ul");
-    expect(list?.className).toContain("border-destructive");
+    expect(list?.className).toContain("shadow-card");
+    expect(list?.className).not.toContain("destructive");
     // 64 above the zone, less the gap a flex parent already adds.
     expect(region.className).toContain(
       "mt-[calc(var(--werft-space-16)-var(--werft-stack-gap,0px))]",

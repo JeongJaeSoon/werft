@@ -121,7 +121,12 @@ export function CallDetail({
       >
         {/* On a phone it shares the line of the way back. */}
         <div className="sticky top-0 z-3 -mx-6 flex h-14 items-center justify-between gap-2 bg-popover px-6 max-md:-mt-18 max-md:ml-8 max-md:-mr-4 max-md:pr-4 max-md:pl-1">
-          <DialogTitle ref={title} tabIndex={-1} className="outline-none">
+          <DialogTitle
+            ref={title}
+            tabIndex={-1}
+            inPlace
+            className="outline-none max-md:text-part"
+          >
             {m.detail}
           </DialogTitle>
           <div className="-mr-1.5 flex items-center gap-1">
@@ -597,7 +602,7 @@ function NearCall({
       onClick={onOpen}
       className={cn(
         LINE_BUTTON,
-        "grid min-h-9 w-full grid-cols-[--spacing(18)_minmax(0,1fr)_auto_--spacing(14)] items-center gap-3 text-caption hover:bg-hover aria-[current]:bg-active aria-[current]:font-medium max-md:min-h-11",
+        "grid min-h-9 w-full grid-cols-[--spacing(18)_minmax(0,1fr)_auto_--spacing(14)] items-center gap-3 text-caption hover:bg-hover aria-[current]:bg-picked aria-[current]:font-medium max-md:min-h-11",
       )}
     >
       <span className="whitespace-nowrap text-subtle-foreground">

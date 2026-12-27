@@ -695,6 +695,7 @@ export function Gallery({ openDialog }: GalleryProps = {}): JSX.Element {
         placeholder="에이전트, 세션, 화면 찾기"
         emptyMessage="찾은 것이 없습니다"
         hint="↑↓ 고르기 · Enter 열기 · Esc 닫기"
+        closeLabel="닫기"
         resultCountMessage={(count) => `${count}개 찾음`}
       />
 

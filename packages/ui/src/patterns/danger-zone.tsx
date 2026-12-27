@@ -24,12 +24,10 @@ export type DangerZoneProps = Omit<ComponentProps<"section">, "title"> & {
 
 /**
  * The last section of a settings screen, holding what is hard to undo:
- * a red heading over one red-bordered box, a row per action. The danger
- * foreground holds AA on every surface in both themes (tokens.css test), so
- * the border drawn in it clears the 3:1 a component edge needs. Every zone
+ * a red heading over a card like any other, a row per action. Every zone
  * looks the same: the zone keeps 64px above itself, `className` on the
  * section only places it on the page (scroll and focus targets), and the
- * heading, gap and box sit in a wrapper it cannot reach.
+ * heading, gap and card sit in a wrapper it cannot reach.
  */
 export function DangerZone({
   title,
@@ -52,7 +50,7 @@ export function DangerZone({
       {...props}
     >
       {/* A page may zero the row padding so unframed rows sit on its edge;
-          rows inside the red box need it back, as in SettingsSection. */}
+          rows inside the card need it back, as in SettingsSection. */}
       <div className="flex flex-col gap-(--werft-space-heading) [--werft-row-padding-x:var(--werft-space-4)]">
         <Heading
           id={headingId}
@@ -60,12 +58,7 @@ export function DangerZone({
         >
           {title}
         </Heading>
-        <RowList
-          variant="joined"
-          className="border border-destructive shadow-none [&>li]:border-b-[var(--werft-tone-danger-border)]"
-        >
-          {children}
-        </RowList>
+        <RowList variant="joined">{children}</RowList>
       </div>
     </section>
   );

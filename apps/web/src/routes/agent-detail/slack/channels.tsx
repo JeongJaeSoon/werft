@@ -1234,6 +1234,7 @@ export function SlackChannels({
       </Dialog>
       <Dialog open={picking} onOpenChange={setPicking}>
         <DialogContent
+          closeLabel={t("common.close")}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             (locked

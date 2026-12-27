@@ -18,6 +18,7 @@ import {
   DialogPortal,
   DialogTitle,
   DialogTrigger,
+  PAGE_TITLE_CLASS,
   WindowBack,
 } from "./dialog.tsx";
 
@@ -163,9 +164,7 @@ export function SheetContent({
       >
         {page ? (
           <WindowBack label={closeLabel}>
-            <DialogTitle className="min-w-0 truncate text-part">
-              {title}
-            </DialogTitle>
+            <DialogTitle className={PAGE_TITLE_CLASS}>{title}</DialogTitle>
           </WindowBack>
         ) : (
           <div

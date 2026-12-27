@@ -11,7 +11,7 @@
 - `react`·`react-dom`은 쓰는 쪽 앱의 것을 쓴다(peerDependencies). 두 벌이 되면 hook이 깨진다.
 - 런타임 의존성은 shadcn/ui가 쓰는
   `@radix-ui/react-checkbox`·`@radix-ui/react-dialog`·`@radix-ui/react-radio-group`·`@radix-ui/react-slot`·`@radix-ui/react-tabs`·`class-variance-authority`·`clsx`·`tailwind-merge`,
-  아이콘 `lucide-react`뿐이다. 런타임에 import하는 패키지는 devDependencies가 아니라 여기에 둔다.
+  아이콘 `lucide-react`, 명령과 코드에 색을 나누는 `unbash`·`highlight.js`뿐이다. 런타임에 import하는 패키지는 devDependencies가 아니라 여기에 둔다.
   예외는 `fonts.css`가 `@import`하는 `pretendard`다. 배포물에는 폰트를 싣지 않으므로(아래 "배포 산출물") devDependencies에 둔다.
 - Radix는 `src/primitives/` 안에서만 import한다. Dialog 구현이 둘이 되지 않게 하려는 것이다.
 - `src/package.test.ts`가 이 경계를 검사한다. 새 의존성을 넣으려면 그 테스트를 먼저 고쳐야 한다.
@@ -176,7 +176,8 @@ Tailwind에는 `theme.css`가 이어 붙인다(`--color-surface: var(--werft-col
 - **무엇을 하는 창**(만들기, 고치기, 고르기, 확인)은 아래에서 올라온다. 따로 정하지 않으면 이쪽이다. 입력이 길면 키만 커진다.
 - 단추 옆에 뜨는 ⋯ 메뉴와 설명 풍선은 창이 아니다.
 - 창에서 이어지는 창은 같은 자리에서 내용이 바뀌고, 휴대폰의 뒤로 가기는 맨 위의 창 하나만 닫는다.
-- 취소 단추가 있는 창에는 ×를 두지 않는다. 글을 적기 시작한 창은 바깥을 눌러도 닫히지 않는다. 되돌릴 수 없는 창은 빨간 단추를 고른 채로 열지 않고, 열린 뒤 0.3초 동안 누름을 받지 않는다.
+- 화면 전체로 열리는 창의 제목은 화살표 옆에 두 줄까지 선다. `DialogTitle`이 스스로 그리로 간다.
+- 닫는 자리는 창마다 꼭 하나다. 취소 단추가 있으면 ×를 두지 않고, 없으면 폰에서 `closeLabel`로 ×를 둔다. 글을 적기 시작한 창은 바깥을 눌러도 닫히지 않는다. 되돌릴 수 없는 창은 빨간 단추를 고른 채로 열지 않고, 열린 뒤 0.3초 동안 누름을 받지 않는다.
 
 새 창은 `apps/web/src/phone-windows.test.ts`의 목록에 적어야 통과한다. 선 자리와 글자 크기, 누를 자리(44px)는 `tests/web-e2e/phone.web.ts`가 390과 360에서 잰다. 32px·40px로 그린 단추는 `TOUCH_CLASS`가 44px까지 눌리게 한다.
 
