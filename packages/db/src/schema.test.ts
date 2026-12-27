@@ -314,6 +314,7 @@ describe("database schema", () => {
       "scheduler_pass_totals",
       "secret_values",
       "session_achievements",
+      "session_carried_turns",
       "session_cleanup_sweep",
       "session_cleanups",
       "session_commit_attributions",

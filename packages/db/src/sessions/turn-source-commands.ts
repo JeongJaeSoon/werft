@@ -13,6 +13,7 @@ import {
   type SourcesColumn,
   sourcesColumn,
 } from "./session-fragments.ts";
+import { allTurnSources } from "./turn-projections.ts";
 
 /** The sources of the session's latest turn that has any. */
 export async function latestTurnSources(
@@ -69,7 +70,7 @@ export const turnsHoldPlace = (
   workspaceId: Expression,
 ) =>
   condition(sql`EXISTS (
-    SELECT 1 FROM turns st JOIN sessions ss ON ss.id = st.session_id
+    SELECT 1 FROM ${allTurnSources} st JOIN sessions ss ON ss.id = st.session_id
     WHERE st.sources IS NOT NULL
       AND ${held(holds(sourcesColumn("st.sources")))}
       AND ss.workspace_id = ${workspaceId})`);

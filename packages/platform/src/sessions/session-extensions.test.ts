@@ -199,6 +199,7 @@ function setup(options: {
       countSessions: unreached,
       getSession: async () => options.session ?? null,
       listTurns: unreached,
+      carriedTurns: unreached,
       getTurn: unreached,
       getReceipt: unreached,
       hiddenAgentRefs: unreached,

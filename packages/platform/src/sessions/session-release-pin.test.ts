@@ -306,6 +306,7 @@ function setup(
         viewers.push(viewer);
         return options.session ?? null;
       },
+      carriedTurns: async () => [],
       listTurns: async () => ({
         items: options.turns ?? [],
         next_cursor: null,

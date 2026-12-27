@@ -2351,6 +2351,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sessions/{id}/share/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the people and teams it could be shared with may do
+         * @description For whoever may change who sees the session (POST /v1/sessions/{id}/share), before they do. Name people in `user_ids` and teams in `team_ids`, comma-separated. `continue` is that they could send the session more work once it is shared with them; `view` that they could only read it, because the session has read memory they cannot read or they may not use its agent. A team is `continue` when all its current members are. A person or team the session cannot be shared with is left out of the answer. `memory_team_ids` names the teams whose memory the session has read. The answer is of now: each message is judged again when it is sent.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["getSessionShareAccess"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sessions/{id}/audit-read": {
         parameters: {
             query?: never;
@@ -2975,6 +2997,50 @@ export interface paths {
          *     **Scope:** `sessions:read` (API key or cookie session).
          */
         get: operations["listSessionTurns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sessions/{id}/carry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Carry a session on in a new one
+         * @description Starts a new session of the same agent that takes along what was said in this one, and queues `message` as its turn `1`. Whoever can read the session may carry it on, those who may only view it included; the new session is the caller's own, and the session it carries on is left as it is. Only what people wrote and the agent answered goes along, since the session was last started over; its files, tool calls, results, model and repositories do not. The new session's agent is given the last 100,000 characters of it, and is told when there was more. `GET /v1/sessions/{id}/carried-turns` on the new session reads what went along, and its detail names this one in `carried_from`. This session's detail says in `carry_on` whether the caller could carry it on now.
+         *
+         *     **Scope:** `sessions:write` (API key or cookie session). **Idempotency-Key:** required.
+         */
+        post: operations["carrySession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sessions/{id}/carried-turns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What a session carries on from another
+         * @description Lists, oldest first, what was said in the session this one carries on: a copy taken when it was started, so it stays when that session goes on, is hidden or is deleted. Whoever can read this session reads it. Empty for a session that carries none on. It changes nothing.
+         *
+         *     **Scope:** `sessions:read` (API key or cookie session).
+         */
+        get: operations["listCarriedTurns"];
         put?: never;
         post?: never;
         delete?: never;
@@ -9783,6 +9849,15 @@ export interface components {
                 expire_after_seconds?: number;
             };
         };
+        CarrySessionRequest: {
+            /** @description At most 32768 bytes of UTF-8, not whitespace alone */
+            message: string;
+            /**
+             * @description Who sees the new session: `private`, the caller alone, or `workspace`, the team that manages the agent. `workspace` is taken only of a session that is itself private, from someone in that team. Omitted, `private`. It is not remembered as the caller's choice for new sessions.
+             * @enum {string}
+             */
+            share_scope?: "private" | "workspace";
+        };
         ListSessionsQuery: {
             cursor?: string;
             /** @default 50 */
@@ -10082,6 +10157,10 @@ export interface components {
             cursor?: string;
             /** @default 50 */
             limit: number;
+        };
+        SessionShareAccessQuery: {
+            user_ids?: string;
+            team_ids?: string;
         };
         CountSessionsQuery: {
             /** @description Keeps sessions reporting any of these comma-separated statuses, including derived `needs_input`. For example, `idle,stopped,failed`. */
@@ -12776,6 +12855,17 @@ export interface components {
                 created_at: string;
                 revision: number;
             }[];
+            /** @description The session whose conversation this one carries on (`GET /v1/sessions/{id}/carried-turns` lists what was said there). `readable` is false when the caller may not read that session now, cleaned up included: its `session_id` and `title` are then null, and the words stay. `title` is null also for a session with no title or one withheld for its deleted Slack message. Null for a session that carries none on. Absent from a server older than the field. */
+            carried_from?: {
+                session_id: string | null;
+                title: string | null;
+                readable: boolean;
+            } | null;
+            /** @description Why `POST /v1/sessions/{id}/carry` would refuse the caller for the session as it stands: `private_refused` for a private session, `team_refused` for one shared with the team that manages the agent. Null where the session is no reason to refuse; whether the caller may use the agent and whether it runs are judged beside it. Absent from a server older than the field. */
+            carry_on?: {
+                private_refused: ("admin_terminated" | "execution_revoked" | "source_deleted" | "awaiting_takeover" | "handed_work" | "preview" | "private_channel" | "nothing_said" | "not_private" | "no_team" | "not_in_team") | null;
+                team_refused: ("admin_terminated" | "execution_revoked" | "source_deleted" | "awaiting_takeover" | "handed_work" | "preview" | "private_channel" | "nothing_said" | "not_private" | "no_team" | "not_in_team") | null;
+            };
             /** @description Whether `PATCH /v1/sessions/{id}` would rename the session for the caller now, as its policy judges it: in a workspace, with `sessions:write`, the person who started it or an admin of the workspace or of its agent. Always false for an API key, because the route takes a cookie session only. Absent from a server older than the field. */
             renamable?: boolean;
             /** @description Whether the caller may pause, resume, restart, terminate, close or recover the session now; with `view_only` true, only whether they may interrupt, pause, terminate or close it. When false, whoever may send it a message may still interrupt its turn. Absent from a server older than the field. */
@@ -12817,6 +12907,20 @@ export interface components {
         ListTurnsResponse: {
             items: components["schemas"]["TurnSummary"][];
             next_cursor: string | null;
+        };
+        ListCarriedTurnsResponse: {
+            items: {
+                /** @description What a person wrote; null when the platform or an agent wrote the turn's input. */
+                asked: string | null;
+                /** @description Who wrote it, by their name when the session was carried on. */
+                asked_by: string | null;
+                /** @description What the agent said in answer; null when it said nothing. */
+                answered: string | null;
+                /** Format: date-time */
+                said_at: string;
+                /** @description True when the Slack message the turn came from was deleted: its words are then null. */
+                withheld: boolean;
+            }[];
         };
         TurnSummary: {
             turn_id: string;
@@ -14005,6 +14109,22 @@ export interface components {
              * @enum {string}
              */
             audience?: "workspace" | "managing_team" | "agent_users" | "channel_members";
+        };
+        SessionShareAccess: {
+            users: {
+                /** Format: uuid */
+                user_id: string;
+                /** @enum {string} */
+                access: "continue" | "view";
+            }[];
+            teams: {
+                /** Format: uuid */
+                team_id: string;
+                /** @enum {string} */
+                access: "continue" | "view";
+            }[];
+            /** @description The teams whose memory the session has read. People who cannot read that memory only view the session. */
+            memory_team_ids: string[];
         };
         SetSessionShareResponse: {
             share: components["schemas"]["SessionShare"];
@@ -45226,6 +45346,129 @@ export interface operations {
             };
         };
     };
+    getSessionShareAccess: {
+        parameters: {
+            query?: {
+                user_ids?: string;
+                team_ids?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The session's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What each may do. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "users": [
+                     *         {
+                     *           "user_id": "019a0000-0000-7000-8000-0000000000c2",
+                     *           "access": "view"
+                     *         }
+                     *       ],
+                     *       "teams": [
+                     *         {
+                     *           "team_id": "019a0000-0000-7000-8000-00000000b0a1",
+                     *           "access": "continue"
+                     *         }
+                     *       ],
+                     *       "memory_team_ids": [
+                     *         "019a0000-0000-7000-8000-00000000b0a1"
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SessionShareAccess"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
     auditReadSession: {
         parameters: {
             query?: never;
@@ -49104,6 +49347,302 @@ export interface operations {
                             code?: "BAD_REQUEST";
                         };
                     };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Scope: the credential does not hold `sessions:read`, checked before the body or the resource is read. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    carrySession: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required, 1–255 characters; a UUID per user intent works. A retry with the same key and the same body returns the original response and runs the command once; the same key with a different body answers `409 IDEMPOTENCY_CONFLICT`. A missing or invalid key answers `400 BAD_REQUEST`, after the body is read. */
+                "Idempotency-Key": string;
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path: {
+                /** @description The session's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "message": "Go on from here and write the summary for the team.",
+                 *       "share_scope": "private"
+                 *     }
+                 */
+                "application/json": components["schemas"]["CarrySessionRequest"];
+            };
+        };
+        responses: {
+            /** @description The new session and its first turn are stored; `receipt_id` tracks the acceptance. */
+            201: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
+                     *       "turn_id": "1",
+                     *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c",
+                     *       "receipt_status": "accepted",
+                     *       "status": "queued"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["CreateSessionResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema; the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /**
+             * @description - `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:write`, checked before the body or the resource is read. `details.reason_code` says why: `agent_private` (the caller cannot use the agent), `agent_deleted`, `admin_terminated`, `requester_inactive` (the person who asked for the session is disabled), `preview` (a preview session), `private_channel` (a session of a private channel), and for `share_scope` `workspace`, `not_private` (the session is already seen by others), `no_team` (no team manages the agent) or `not_in_team` (the caller is not in that team). A session whose execution an operator revoked is refused with no reason code.
+             *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a merge or a close of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
+             */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN" | "GITHUB_REFUSED";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /**
+             * @description - `IDEMPOTENCY_CONFLICT`: This `Idempotency-Key` was already used for this operation and resource with a different body. Use a new key for a new intent.
+             *     - `RELEASE_SPEC_UNAVAILABLE`: The connection the agent's settings name is disabled or gone, or its model left the connection's list; choose a connection and a model it offers in the agent's settings and save. `error.details.reason_code` is `connection_missing` or `model_removed`. `release_unreadable`: the settings were stored by a newer build and this build cannot read them (`details.release_id`, and `details.unreadable` `policy_pins_unreadable` or `row_unreadable`); upgrade to a newer build, or restore earlier settings from the agent's change history.
+             *     - `AGENT_NOT_RUNNABLE`: The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `release_unapproved` (the settings named never ran as the agent's own) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace admin sets one; a session's next message and its resume answer this too). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`ownerless`) is not refused for that.
+             *     - `SOURCE_DELETED`: A Slack message the input or the session drew on was deleted, so no turn is made from it. A session stopped for it (attention SOURCE_DELETED) takes no input and does not resume; close is the only control left. The Slack message the session began from, or one its words rest on, was deleted.
+             *     - `REQUEST_STALE`: The request was made against state that has since moved on. `details.reason_code` is `nothing_said`: nothing was said since the session was last started over.
+             */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "IDEMPOTENCY_CONFLICT" | "RELEASE_SPEC_UNAVAILABLE" | "AGENT_NOT_RUNNABLE" | "SOURCE_DELETED" | "REQUEST_STALE";
+                        };
+                    };
+                };
+            };
+            /**
+             * @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB, or `message` is longer than 32 KiB of UTF-8.
+             *     - `STORAGE_LIMIT_EXCEEDED`: Accepting this message would exceed the installation's storage limit (`GET /v1/limits`). Retrying does not free space.
+             */
+            413: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "PAYLOAD_TOO_LARGE" | "STORAGE_LIMIT_EXCEEDED";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNSUPPORTED_CAPABILITY`: This installation or the session's runtime cannot serve the request. Another agent handed the session its work (`handed_work`), or the agent's settings cannot run a new session, as for `POST /v1/sessions`. */
+            422: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNSUPPORTED_CAPABILITY";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listCarriedTurns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The session's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Everything that went along. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "asked": "Which of these reports is still missing?",
+                     *           "asked_by": "Example User",
+                     *           "answered": "The one for the second week.",
+                     *           "said_at": "2026-10-11T08:12:00Z",
+                     *           "withheld": false
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListCarriedTurnsResponse"];
                 };
             };
             /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */

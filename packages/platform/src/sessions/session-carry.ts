@@ -1,0 +1,149 @@
+import {
+  type CarrySessionRequest,
+  type CreateSessionResponse,
+  eventText,
+  type ListCarriedTurnsResponse,
+  PAGE_LIMIT_MAX,
+  type SseEvent,
+  type TurnSummary,
+} from "@werft-ai/contracts";
+import {
+  agentPrivateError,
+  type Caller,
+  NOT_FOUND,
+} from "../access-control/index.ts";
+import type { CarriedTurn } from "./ports/session-unit-of-work.ts";
+import type { sessionReads } from "./session-reads.ts";
+import { agentDeletedError } from "./session-refusals.ts";
+import type { SessionServiceDeps } from "./session-service-deps.ts";
+import type { sessionStart } from "./session-start.ts";
+
+const EVENT_PAGE_BYTES = 4 * 1024 * 1024;
+
+/** What a person wrote of the turn; null where the platform or an agent did. */
+function askedIn(turn: TurnSummary): string | null {
+  const { requester } = turn;
+  if (
+    turn.routine !== null ||
+    requester?.carried === true ||
+    requester?.by_agent === true ||
+    requester?.kind === "agent" ||
+    // One from before a requester was recorded tells by its surface alone.
+    (requester === null && turn.channel === null)
+  ) {
+    return null;
+  }
+  const text =
+    turn.person_message === undefined ? turn.message : turn.person_message;
+  return text?.trim() ? text : null;
+}
+
+/**
+ * The words of a session that one carrying it on takes, oldest first: what
+ * people wrote and the agent answered, as `turns` and `events` show them to
+ * whoever carries it on. Left out are tool calls and what they returned, a
+ * subagent's words, what the platform wrote, input nobody has begun on, and a
+ * turn whose message was deleted.
+ */
+export function carriedWords(
+  turns: readonly TurnSummary[],
+  events: Iterable<SseEvent>,
+): CarriedTurn[] {
+  const answers = new Map<string, string[]>();
+  for (const { event, data } of events) {
+    if (event !== "assistant" || data.turn_id == null) continue;
+    const own = data.data as { parent_tool_use_id?: unknown } | null;
+    if (own?.parent_tool_use_id != null) continue;
+    const text = eventText(data.data);
+    if (!text?.trim()) continue;
+    answers.set(data.turn_id, [...(answers.get(data.turn_id) ?? []), text]);
+  }
+  return turns
+    .filter((turn) => turn.source_deleted_at === null && turn.started_at)
+    .map((turn) => ({
+      turn: Number(turn.turn_id),
+      asked: askedIn(turn),
+      askedBy: turn.created_by?.display_name ?? turn.requester?.name ?? null,
+      answered: answers.get(turn.turn_id)?.join("\n\n") ?? null,
+    }))
+    .filter(({ asked, answered }) => asked !== null || answered !== null);
+}
+
+/** Carrying a session on in a new one: its words go along and nothing else. */
+export function sessionCarry(
+  { reader }: Pick<SessionServiceDeps, "reader">,
+  {
+    listTurns,
+    readEvents,
+  }: Pick<ReturnType<typeof sessionReads>, "listTurns" | "readEvents">,
+  { createSession }: ReturnType<typeof sessionStart>,
+) {
+  async function turnsOf(actor: Caller, sessionId: string) {
+    const turns: TurnSummary[] = [];
+    let cursor: string | null | undefined;
+    do {
+      const page = await listTurns(actor, sessionId, {
+        limit: PAGE_LIMIT_MAX,
+        ...(cursor ? { cursor } : {}),
+      });
+      turns.push(...page.items);
+      cursor = page.next_cursor;
+    } while (cursor);
+    return turns;
+  }
+
+  async function answersIn(actor: Caller, sessionId: string) {
+    const answers: SseEvent[] = [];
+    let after: string | undefined;
+    for (;;) {
+      const page = await readEvents(actor, sessionId, {
+        limit: PAGE_LIMIT_MAX,
+        maxBytes: EVENT_PAGE_BYTES,
+        ...(after === undefined ? {} : { after }),
+      });
+      answers.push(...page.items.filter(({ event }) => event === "assistant"));
+      after = page.items.at(-1)?.id;
+      if (!page.more || after === undefined) return answers;
+    }
+  }
+
+  return {
+    async carrySession(
+      actor: Caller,
+      sessionId: string,
+      input: {
+        idempotencyKey: string;
+        body: CarrySessionRequest;
+        traceContext?: string;
+      },
+    ): Promise<CreateSessionResponse> {
+      const turns = await turnsOf(actor, sessionId);
+      const source = await reader.getSession(actor.ownerId, sessionId);
+      if (source === null) throw NOT_FOUND();
+      if (source.agent === null) throw agentPrivateError();
+      if (source.agent.archived) throw agentDeletedError();
+      return createSession(actor, {
+        ...input,
+        carry: {
+          sessionId: source.id,
+          turns: carriedWords(turns, await answersIn(actor, sessionId)),
+        },
+        body: {
+          agent_id: source.agent.id,
+          message: input.body.message,
+          share_scope: input.body.share_scope ?? "private",
+          remember_share_scope: false,
+        },
+      });
+    },
+
+    async listCarriedTurns(
+      actor: Caller,
+      sessionId: string,
+    ): Promise<ListCarriedTurnsResponse> {
+      // Whoever may read the session's turns reads what it carries on.
+      await listTurns(actor, sessionId, { limit: 1 });
+      return { items: await reader.carriedTurns(actor.ownerId, sessionId) };
+    },
+  };
+}

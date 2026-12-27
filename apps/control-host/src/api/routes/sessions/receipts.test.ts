@@ -81,6 +81,7 @@ function app(
       },
       getSession: async () => null,
       listTurns: async () => null,
+      carriedTurns: async () => [],
       getTurn: async () => null,
       getReceipt,
       hiddenAgentRefs,

@@ -48,6 +48,7 @@ function pause(
       countSessions: notReached,
       getSession: notReached,
       listTurns: notReached,
+      carriedTurns: notReached,
       getTurn: notReached,
       getReceipt: notReached,
       hiddenAgentRefs: notReached,

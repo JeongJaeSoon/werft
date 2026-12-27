@@ -76,6 +76,7 @@ import {
   lockCallerLimit,
   lockPreviewManager,
   lockRequester,
+  lockSessionReach,
   lockSessionWriting,
   lockStartPermission,
   lockWritePermission,
@@ -185,6 +186,13 @@ import {
   workspaceStopRefusesStart,
 } from "./runnable-gates.ts";
 import { countVisibleSessions } from "./session-agent-counts.ts";
+import {
+  carriedTurnViews,
+  carryLinksOf,
+  lockCarried,
+  takeCarried,
+  writeCarried,
+} from "./session-carries.ts";
 import { sessionDetailFlags } from "./session-detail-flags.ts";
 import {
   type ArchivedEventCache,
@@ -351,6 +359,9 @@ export function createPostgresSessionUnitOfWork(
           input.fork === undefined
             ? undefined
             : await lockForkSource(tx, input.fork.id, forkAsker);
+        const carriedOn =
+          input.carry &&
+          (await lockCarried(tx, scope.principal, input.carry.sessionId));
         // Keys from before workspaces have no settings.
         const workspaceId = input.principal.actor?.workspaceId;
         // The workspace's row before the agent's, whoever asks.
@@ -411,6 +422,19 @@ export function createPostgresSessionUnitOfWork(
           (await lockSessionWriting(tx, requester, forkSource, usage)) !== "ok"
         ) {
           return { outcome: "fork_not_copied", status: null };
+        }
+        // Reading it is enough: whoever may only view it carries it on too.
+        if (
+          input.carry !== undefined &&
+          (carriedOn === undefined ||
+            (await lockSessionReach(
+              tx,
+              requester,
+              carriedOn,
+              usage?.allowed === true,
+            )) !== "ok")
+        ) {
+          return { outcome: "carry_refused", reason: "not_found" };
         }
         if (await workspaceStopRefusesStart(tx, scope, workspaceId)) {
           return { outcome: "not_runnable", reason: "workspace_stopped" };
@@ -483,6 +507,18 @@ export function createPostgresSessionUnitOfWork(
         if (input.handoffId !== undefined && handed === null) {
           return { outcome: "handoff_ended" };
         }
+        const carried =
+          input.carry && carriedOn
+            ? await takeCarried(tx, carriedOn, input.carry, {
+                userId: requester.userId,
+                apiKeyId: requester.apiKeyId,
+                team: input.shareScope === undefined,
+              })
+            : null;
+        if (carried?.refused) {
+          return { outcome: "carry_refused", reason: carried.refused };
+        }
+        const readBefore = carried?.readBefore ?? input.readBefore;
         // What its surface refuses the input for, with the locks that takes:
         // after all of those above, before the task count's and the policy's.
         const surfaceRefusal = await participation.startRefused(tx, {
@@ -490,7 +526,7 @@ export function createPostgresSessionUnitOfWork(
           releaseId: input.agentReleaseId,
           threadLinkId: input.threadLinkId,
           from,
-          readBefore: input.readBefore,
+          readBefore,
         });
         if (surfaceRefusal !== null) return { outcome: surfaceRefusal };
         const refused = await admitInput(tx, {
@@ -554,7 +590,9 @@ export function createPostgresSessionUnitOfWork(
           scope: handed ? "private" : input.shareScope,
           remember: input.rememberShareScope,
         });
-        const { readBefore } = input;
+        if (carried !== null && carriedOn) {
+          await writeCarried(tx, sessionId, carriedOn, carried.rows);
+        }
         const taken = { workspaceId, sessionId, from, readBefore };
         const passedOn =
           handed ?? (await wokeTheTurn(tx, handedWork, input.wokenBy));
@@ -576,7 +614,9 @@ export function createPostgresSessionUnitOfWork(
           ...callerRecord(callerLimit, input.callerSubject),
           given: withAuthors(
             await participation.startSources(tx, taken),
-            passedOn?.textAuthors,
+            carriedOn
+              ? await handedWork.heardIn(tx, carriedOn.id)
+              : passedOn?.textAuthors,
           ),
           handedOn: input.task !== undefined,
         });
@@ -1682,6 +1722,7 @@ export function createPostgresSessionReader(
                 ? null
                 : await readSessionTask(tx, sessionId, closeParticipation),
             ...(await forkLinksOf(tx, sources, row, viewer)),
+            ...(await carryLinksOf(tx, sources, row, viewer)),
           };
         },
         { isolationLevel: "repeatable read", accessMode: "read only" },
@@ -1689,6 +1730,9 @@ export function createPostgresSessionReader(
     },
 
     ...auditReads(db),
+
+    carriedTurns: (ownerId, sessionId) =>
+      carriedTurnViews(db, sources, ownerId, sessionId),
 
     async listTurns(ownerId: string, sessionId: string, query: ListTurnsQuery) {
       const cursor = query.cursor ? decodeTurnCursor(query.cursor) : null;

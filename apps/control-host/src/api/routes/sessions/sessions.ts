@@ -45,7 +45,7 @@ import {
 
 // The request span is active while a route runs; a turn it queues keeps that
 // span's traceparent as text so the worker can link back to the request.
-function requestTraceContext(): { traceContext?: string } {
+export function requestTraceContext(): { traceContext?: string } {
   const span = currentSpanContext();
   return span === undefined ? {} : { traceContext: formatTraceparent(span) };
 }

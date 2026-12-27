@@ -564,6 +564,8 @@ describe("OpenAPI document", () => {
         "/v1/sessions/{id}/achievements",
         "/v1/sessions/{id}/answers",
         "/v1/sessions/{id}/audit-read",
+        "/v1/sessions/{id}/carried-turns",
+        "/v1/sessions/{id}/carry",
         "/v1/sessions/{id}/checkpoints",
         "/v1/sessions/{id}/close",
         "/v1/sessions/{id}/egress-accesses",
@@ -594,6 +596,7 @@ describe("OpenAPI document", () => {
         "/v1/sessions/{id}/restarts",
         "/v1/sessions/{id}/resume",
         "/v1/sessions/{id}/share",
+        "/v1/sessions/{id}/share/access",
         "/v1/sessions/{id}/terminate",
         "/v1/sessions/{id}/turns",
         "/v1/sessions/{id}/turns/{turn_id}",
@@ -1088,6 +1091,7 @@ describe("OpenAPI document", () => {
     expect(checked).toBeGreaterThan(withMessage.length);
     expect(withMessage.sort()).toEqual([
       "post /v1/sessions",
+      "post /v1/sessions/{id}/carry",
       "post /v1/sessions/{id}/messages",
     ]);
   });

@@ -1,0 +1,36 @@
+import {
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
+import { sessions, type turns } from "./schema.ts";
+
+/**
+ * What was said in the session a session carries on from, a row a turn,
+ * oldest first: a copy, which goes when this session's content does.
+ * `from_session_id` is that session on every row, whichever session the words
+ * were first said in. No foreign key to it: the words outlive it.
+ */
+export const sessionCarriedTurns = pgTable(
+  "session_carried_turns",
+  {
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id, { onDelete: "cascade" }),
+    position: integer().notNull(),
+    fromSessionId: uuid("from_session_id").notNull(),
+    // What a person wrote, and their name then; null for a turn nobody wrote.
+    asked: text(),
+    askedBy: text("asked_by"),
+    // What the agent said in answer; null when it said nothing.
+    answered: text(),
+    saidAt: timestamp("said_at", { withTimezone: true }).notNull(),
+    // As the turn's own: a direct one that was deleted withholds the row.
+    sources: jsonb().$type<(typeof turns.$inferSelect)["sources"]>(),
+  },
+  (table) => [primaryKey({ columns: [table.sessionId, table.position] })],
+);

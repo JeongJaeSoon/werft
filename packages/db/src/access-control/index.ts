@@ -149,11 +149,11 @@ export {
   sessionStarter,
   sessionVisibilityBranches,
   sessionVisibleTo,
+  shareScope,
   submittedSessionsInShare,
   turnPlace,
   turnPlacesWithoutChannels,
   turnRowPlace,
-  writeStartShare,
 } from "./session-shares.ts";
 export {
   agentSpans,
@@ -169,6 +169,7 @@ export {
   lockSessionWriting,
   type SessionWrite,
 } from "./session-writer.ts";
+export { writeStartShare } from "./start-share.ts";
 export { requesterAuthOf, turnSubmitter } from "./turn-submission.ts";
 export { namedPeople, userDisplayName } from "./user-names.ts";
 export { budgetZeroReader, namedWorkspaceAdmins } from "./workspace-admins.ts";

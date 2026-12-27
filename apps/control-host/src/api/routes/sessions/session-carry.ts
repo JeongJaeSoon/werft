@@ -1,0 +1,43 @@
+import {
+  carrySessionRequestSchema,
+  createSessionResponseSchema,
+  listCarriedTurnsResponseSchema,
+  sessionIdParamsSchema,
+} from "@werft-ai/contracts";
+import type { SessionService } from "@werft-ai/platform";
+import {
+  type ApiRouter,
+  apiRoute,
+  jsonWithSchema,
+  parseJsonBody,
+} from "../../app.ts";
+import { mapped, requireIdempotencyKey, requireParams } from "../errors.ts";
+import { requestTraceContext } from "./sessions.ts";
+
+/** Carrying a session on in a new one, and what one carries on. */
+export function registerSessionCarryRoutes(
+  router: ApiRouter,
+  service: Pick<SessionService, "carrySession" | "listCarriedTurns">,
+) {
+  apiRoute(router, "carrySession", async (context) => {
+    const params = requireParams(context, sessionIdParamsSchema);
+    const idempotencyKey = requireIdempotencyKey(context);
+    const body = await parseJsonBody(context, carrySessionRequestSchema);
+    const created = await mapped(() =>
+      service.carrySession(context.get("caller"), params.id, {
+        idempotencyKey,
+        body,
+        ...requestTraceContext(),
+      }),
+    );
+    return jsonWithSchema(context, createSessionResponseSchema, created, 201);
+  });
+
+  apiRoute(router, "listCarriedTurns", async (context) => {
+    const params = requireParams(context, sessionIdParamsSchema);
+    const carried = await mapped(() =>
+      service.listCarriedTurns(context.get("caller"), params.id),
+    );
+    return jsonWithSchema(context, listCarriedTurnsResponseSchema, carried);
+  });
+}

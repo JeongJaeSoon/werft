@@ -2,7 +2,6 @@ import {
   type ConversationKind,
   type ConversationTopicId,
   type ListAuditTargetsResponse,
-  type NewSessionShareScope,
   type PendingRequestKind,
   type SessionRelation,
   type SessionShareScope,
@@ -88,7 +87,10 @@ import {
 } from "./conversation-visibility.ts";
 import { guestsAlone } from "./guest-work.ts";
 import { outsideKindOfUser } from "./linked-slack-accounts.ts";
-import { sessionsOnlyViewedBy } from "./memory-folder-readers.ts";
+import {
+  sessionAccessOf,
+  sessionsOnlyViewedBy,
+} from "./memory-folder-readers.ts";
 import { lockPeople } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
 import {
@@ -842,48 +844,6 @@ export async function ownerPrivateChannels(
   });
 }
 
-/**
- * The share a new session starts with, and its creator's choice for the
- * next one, in the transaction that makes the session. No row is the
- * workspace default.
- */
-export async function writeStartShare(
-  tx: Database,
-  start: {
-    sessionId: string;
-    ownerId: string;
-    actor: { workspaceId: string | null; userId: string | null } | undefined;
-    scope: "private" | "private_channel" | undefined;
-    remember: NewSessionShareScope | undefined;
-  },
-): Promise<void> {
-  const { actor } = start;
-  if (start.scope !== undefined) {
-    if (!actor?.workspaceId) {
-      throw new Error("a share scope needs the session's workspace");
-    }
-    await tx.insert(sessionShares).values({
-      sessionId: start.sessionId,
-      ownerId: start.ownerId,
-      workspaceId: actor.workspaceId,
-      scope: start.scope,
-    });
-  }
-  if (start.remember === undefined) return;
-  if (!actor?.workspaceId || !actor.userId) {
-    throw new Error("a remembered share scope needs the person's membership");
-  }
-  await tx
-    .update(memberships)
-    .set({ newSessionShareScope: start.remember })
-    .where(
-      and(
-        eq(memberships.workspaceId, actor.workspaceId),
-        eq(memberships.userId, actor.userId),
-      ),
-    );
-}
-
 async function sessionChannels(
   db: Database,
   ownerId: string,
@@ -1056,6 +1016,7 @@ export function createPostgresSessionShareStore(
       );
     },
 
+    accessOf: (...asked) => sessionAccessOf(db, ...asked),
     set: (input) => setShare(db, input),
 
     async listForAdmin(ownerId, limit) {

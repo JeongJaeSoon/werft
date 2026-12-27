@@ -83,6 +83,7 @@ export const SESSION_TABLES_ON_PURGE = {
   // A routine's run history, no text; the sessions row it names stays.
   routine_runs: "keep",
   session_achievements: "keep",
+  session_carried_turns: "purge",
   session_cleanups: "keep",
   session_commit_attributions: "keep",
   session_ending_notices: "purge",

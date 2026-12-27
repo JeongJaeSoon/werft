@@ -1,3 +1,4 @@
+import type { SessionShareAccess } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
@@ -5,14 +6,20 @@ import {
   memberTeamMembers,
   memberTeams,
   memoryFolders,
+  users,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { insideAgent, liveMember, workspaceManager } from "./administers.ts";
+import {
+  agentUsable,
+  insideAgent,
+  liveMember,
+  workspaceManager,
+} from "./administers.ts";
 import { uuidIn, uuidOrNull } from "./conversation-visibility.ts";
 
-/** Who asks, as a session's viewer is known. */
+/** Who asks, as a session's viewer is known; a person may be a column. */
 type Viewer = {
-  userId: string | null;
+  userId: string | SQL | null;
   apiKeyId: string | null;
   keyAgentId?: string | null;
 };
@@ -25,7 +32,9 @@ type Viewer = {
  * but for the agent's own of the team that manages it.
  */
 const heldFor = (db: Database, viewer: Viewer, folder: SQL): SQL => {
-  const userId = uuidOrNull(viewer.userId);
+  const { userId: person } = viewer;
+  const userId =
+    typeof person === "string" || person === null ? uuidOrNull(person) : person;
   const managing = sql`EXISTS (SELECT 1 FROM ${agents} fa WHERE fa.id = ${folder}.agent_id AND fa.managing_team_id = ${folder}.team_id)`;
   if (userId === null) {
     const keyAgentId = uuidOrNull(viewer.keyAgentId ?? null);
@@ -65,6 +74,24 @@ export const memoryFolderToldTo = (
 };
 
 /**
+ * With `SELECT … FROM source` after it, the team's and persons' folders `mf`
+ * the sessions were ever handed, themselves or in one they were forked from.
+ */
+const withSources = (sessionIds: readonly string[]): SQL => sql`
+      WITH RECURSIVE source(root, id) AS (
+        SELECT s.id, s.id FROM sessions s
+        WHERE ${uuidIn(sql`s.id`, sessionIds)}
+        UNION
+        SELECT source.root, s.forked_from_session_id
+        FROM source JOIN sessions s ON s.id = source.id
+        WHERE s.forked_from_session_id IS NOT NULL
+      )`;
+const handedFolders = sql`FROM source
+      JOIN turns ht ON ht.session_id = source.id
+      JOIN ${memoryFolders} mf ON mf.id = ANY(ht.memory_folder_ids)
+      WHERE mf.kind IN ('team', 'person')`;
+
+/**
  * Those of the sessions that were ever handed a team's or a person's folder
  * that `viewer` is not among the readers of now, themselves or in a session
  * they were forked from: the transcript holds what was in it, and an answer to
@@ -78,20 +105,83 @@ export async function sessionsOnlyViewedBy(
 ): Promise<Set<string>> {
   if (sessionIds.length === 0) return new Set();
   const rows = rowsOf<{ id: string }>(
-    await db.execute(sql`
-      WITH RECURSIVE source(root, id) AS (
-        SELECT s.id, s.id FROM sessions s
-        WHERE ${uuidIn(sql`s.id`, sessionIds)}
-        UNION
-        SELECT source.root, s.forked_from_session_id
-        FROM source JOIN sessions s ON s.id = source.id
-        WHERE s.forked_from_session_id IS NOT NULL
-      )
-      SELECT DISTINCT source.root AS id FROM source
-      JOIN turns ht ON ht.session_id = source.id
-      JOIN ${memoryFolders} mf ON mf.id = ANY(ht.memory_folder_ids)
-      WHERE mf.kind IN ('team', 'person')
+    await db.execute(sql`${withSources(sessionIds)}
+      SELECT DISTINCT source.root AS id ${handedFolders}
         AND (${heldFor(db, viewer, sql`mf`)}) IS NOT TRUE`),
   );
   return new Set(rows.map(({ id }) => id));
+}
+
+/**
+ * What `SessionShareStore.accessOf` answers. A team nobody is in now only
+ * views a session that was handed a folder: who joins it may be no reader.
+ */
+export async function sessionAccessOf(
+  db: Database,
+  ownerId: string,
+  sessionId: string,
+  of: { userIds: readonly string[]; teamIds: readonly string[] },
+): Promise<SessionShareAccess> {
+  const none = { users: [], teams: [], memory_team_ids: [] };
+  if (uuidOrNull(sessionId) === null) return none;
+  const [session] = rowsOf<{
+    workspace_id: string | null;
+    agent_id: string | null;
+    memory_team_ids: string[];
+    held: boolean;
+  }>(
+    await db.execute(sql`${withSources([sessionId])}
+      SELECT s.workspace_id, r.agent_id,
+        ARRAY(SELECT DISTINCT mf.team_id ${handedFolders} AND mf.kind = 'team') AS memory_team_ids,
+        EXISTS (SELECT 1 ${handedFolders}) AS held
+      FROM sessions s LEFT JOIN agent_releases r ON r.id = s.agent_release_id
+      WHERE s.id = ${sessionId}::uuid AND s.owner_id = ${ownerId}`),
+  );
+  if (!session?.workspace_id) return none;
+  const { workspace_id: workspaceId, agent_id: agentId } = session;
+  const person = sql`named.person`;
+  const uses =
+    agentId === null
+      ? sql`true`
+      : agentUsable(
+          db,
+          workspaceId,
+          { userId: person, keyAgentId: null },
+          sql`${agentId}::uuid`,
+        );
+  const rows = rowsOf<{
+    user_id: string | null;
+    team_id: string | null;
+    continues: boolean;
+  }>(
+    await db.execute(sql`${withSources([sessionId])}, named AS (
+        SELECT u.id AS user_id, NULL::uuid AS team_id, u.id AS person
+        FROM ${users} u
+        WHERE ${uuidIn(sql`u.id`, of.userIds)}
+          AND ${liveMember(db, workspaceId, sql`u.id`)}
+        UNION ALL
+        SELECT NULL, nt.id, nm.user_id FROM ${memberTeams} nt
+        LEFT JOIN ${memberTeamMembers} nm ON nm.team_id = nt.id
+          AND nm.removed_at IS NULL AND ${liveMember(db, workspaceId, sql`nm.user_id`)}
+        WHERE ${uuidIn(sql`nt.id`, of.teamIds)}
+          AND nt.workspace_id = ${workspaceId}::uuid AND nt.archived_at IS NULL
+      )
+      SELECT named.user_id, named.team_id, bool_and(
+        CASE WHEN named.person IS NULL THEN ${!session.held}
+        ELSE ${uses} AND NOT EXISTS (SELECT 1 ${handedFolders}
+          AND (${heldFor(db, { userId: person, apiKeyId: null }, sql`mf`)}) IS NOT TRUE)
+        END) AS continues
+      FROM named GROUP BY named.user_id, named.team_id
+      ORDER BY named.user_id, named.team_id`),
+  );
+  const access = (continues: boolean) => (continues ? "continue" : "view");
+  return {
+    users: rows.flatMap(({ user_id, continues }) =>
+      user_id === null ? [] : [{ user_id, access: access(continues) }],
+    ),
+    teams: rows.flatMap(({ team_id, continues }) =>
+      team_id === null ? [] : [{ team_id, access: access(continues) }],
+    ),
+    memory_team_ids: session.memory_team_ids,
+  };
 }

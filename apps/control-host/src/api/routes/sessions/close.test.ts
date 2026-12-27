@@ -48,6 +48,7 @@ function close(
       countSessions: notReached,
       getSession: notReached,
       listTurns: notReached,
+      carriedTurns: notReached,
       getTurn: notReached,
       getReceipt: notReached,
       hiddenAgentRefs: notReached,

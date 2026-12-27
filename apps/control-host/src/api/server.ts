@@ -429,6 +429,7 @@ import { registerPauseRoutes } from "./routes/sessions/pause.ts";
 import { registerPendingRoutes } from "./routes/sessions/pending.ts";
 import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
 import { registerRestartRoutes } from "./routes/sessions/restart.ts";
+import { registerSessionCarryRoutes } from "./routes/sessions/session-carry.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
 import { registerTurnToolCallRoutes } from "./routes/sessions/turn-tool-calls.ts";
@@ -2126,6 +2127,7 @@ const app = createApiApp({
     registerAgentWorkspaceMcpRoutes(router, agentWorkspaceMcp, workspaceMcp);
     registerAgentPullRequestRoutes(router, agentPullRequest);
     registerSessionRoutes(router, sessions);
+    registerSessionCarryRoutes(router, sessions);
     registerSessionOutputRoutes(router, sessionOutputs);
     registerTurnToolCallRoutes(router, {
       authorization,

@@ -214,6 +214,7 @@
 | `retired_catalog_mcp_notices` | `sessions` | Kiel |
 | `scheduler_pass_totals` | `sessions` | Kiel. 한 행. scheduler pass가 끝날 때 자기 길이·단계별 시간·처리 수를 더하고, metrics 역할이 scrape 때 읽는다(`sessions/scheduler-pass-totals.ts`) |
 | `session_achievements` | `sessions` | Kiel |
+| `session_carried_turns` | `sessions` | Kiel. 다른 세션에서 이어 온 말. 턴마다 한 행. 새 세션의 내용과 함께 지워진다 |
 | `session_cleanup_sweep` | `sessions` | Kiel |
 | `session_cleanups` | `sessions` | Kiel |
 | `session_commit_attributions` | `sessions` | Kiel |

@@ -4,6 +4,7 @@ import type {
   AuditAuthorKind,
   AuthorizationSubject,
   BudgetOwnerKind,
+  CarriedTurnView,
   ConversationId,
   ConversationTurnId,
   CountSessionsQuery,
@@ -19,6 +20,7 @@ import type {
   ReceiptRead,
   RequesterAuth,
   RoutineScheduleInput,
+  SESSION_CARRY_REFUSALS,
   SessionDetail,
   SessionExtension,
   SessionRefusedLimit,
@@ -200,6 +202,12 @@ export type AcceptSessionInput = {
    * in the same. A fork not copied yet opens nothing (`fork_not_copied`).
    */
   fork?: { id: string; linkId?: string };
+  /**
+   * The session carries on another's conversation: its words as the requester
+   * was shown them just before. Which of them go, and whether the requester
+   * still sees that session, is judged again over its locked row.
+   */
+  carry?: { sessionId: string; turns: readonly CarriedTurn[] };
   // The session does work another agent handed on: the handoff's id. Who
   // handed it and from where is read from that record, held here.
   handoffId?: string;
@@ -207,7 +215,21 @@ export type AcceptSessionInput = {
   limits: InputLimitsSource;
 };
 
+/** What was said in turn `turn` of a session another carries on. */
+export type CarriedTurn = {
+  turn: number;
+  asked: string | null;
+  askedBy: string | null;
+  answered: string | null;
+};
+
+/** `not_found`: the requester does not see the session (any more). */
+export type CarryRefusal =
+  | "not_found"
+  | (typeof SESSION_CARRY_REFUSALS)[number];
+
 export type AcceptSessionResult =
+  | { outcome: "carry_refused"; reason: CarryRefusal }
   /** The handoff no longer waits for a session: its giver was stopped. */
   | { outcome: "handoff_ended" }
   /** `status` is where the fork stands; null when the owner has no such fork. */
@@ -545,6 +567,8 @@ export interface SessionReader {
     items: TurnRecord[];
     next_cursor: string | null;
   } | null>;
+  /** What was said in the session `sessionId` carries on; empty for none. */
+  carriedTurns(ownerId: string, sessionId: string): Promise<CarriedTurnView[]>;
   // null when the session or the turn is not visible to the owner.
   getTurn(
     ownerId: string,

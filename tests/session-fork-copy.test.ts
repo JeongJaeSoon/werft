@@ -492,7 +492,8 @@ describe("a checkpoint copied for a fork", () => {
     let clock = 0;
     const copier = createSessionForkCopier({
       codecs,
-      digestParts, // Every look at the time is a second later: the second object is late.
+      digestParts,
+      // Every look at the time is a second later: the second object is late.
       now: () => {
         clock += 1_000;
         return clock;

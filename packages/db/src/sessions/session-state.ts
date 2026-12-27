@@ -255,7 +255,7 @@ export const SESSION_COLUMN_ITEM = {
   takeoverRequiredAt: "lifecycle",
   agentReleaseId: "agent_settings",
   preview: "lifecycle",
-  closedToGuests: "share",
+  closedToGuests: "sources",
   toldChannelIds: "sources",
   foundBySearch: "sources",
   runtimeSpec: "agent_settings",
@@ -439,6 +439,7 @@ export const SESSION_TABLE_ITEM = {
   retired_catalog_mcp_notices: "lifecycle",
   routine_runs: "history",
   session_achievements: "history",
+  session_carried_turns: ["conversation", "sources", "origin"],
   session_cleanups: "lifecycle",
   session_commit_attributions: "places",
   session_ending_notices: "lifecycle",
@@ -504,6 +505,9 @@ const taken = <Name extends string>(
 
 /** The sessions columns a fork copies as they are. */
 export const FORKED_COLUMNS = taken(SESSION_COLUMN_ITEM, "fork", "copy");
+
+/** The sessions columns one that carries another on copies as they are. */
+export const CARRIED_COLUMNS = taken(SESSION_COLUMN_ITEM, "carry", "copy");
 
 /** The parts of a checkpoint a fork's copy of it leaves out. */
 export const PARTS_NOT_FORKED = taken(CHECKPOINT_PART_ITEM, "fork", "fresh");

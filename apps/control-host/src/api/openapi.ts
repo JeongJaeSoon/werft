@@ -76,6 +76,7 @@ import {
   bootstrapRequestSchema,
   bootstrapResponseSchema,
   CREDENTIAL_LIFETIME_DEFAULT_DAYS,
+  carrySessionRequestSchema,
   channelReadingRequestSchema,
   channelReadingResponseSchema,
   checkSkillRepositoryResponseSchema,
@@ -251,6 +252,7 @@ import {
   listAuditEventsQuerySchema,
   listAuditEventsResponseSchema,
   listAuditTargetsResponseSchema,
+  listCarriedTurnsResponseSchema,
   listConnectionOptionsResponseSchema,
   listConversationHideRequestsResponseSchema,
   listConversationTurnsQuerySchema,
@@ -522,6 +524,8 @@ import {
   sessionIdParamsSchema,
   sessionOutputParamsSchema,
   sessionRepositorySchema,
+  sessionShareAccessQuerySchema,
+  sessionShareAccessSchema,
   sessionShareSchema,
   sessionSummarySchema,
   sessionUsageResponseSchema,
@@ -728,6 +732,7 @@ const requestComponents = {
   PermissionPreviewRequest: permissionPreviewRequestSchema,
   ReplaceWorkspacePermissionsRequest: permissionPolicySnapshotSchema,
   CreateSessionRequest: createSessionRequestSchema,
+  CarrySessionRequest: carrySessionRequestSchema,
   ListSessionsQuery: listSessionsQuerySchema,
   ListAgentsQuery: listAgentsQuerySchema,
   ListUsableAgentsQuery: listUsableAgentsQuerySchema,
@@ -761,6 +766,7 @@ const requestComponents = {
   ListHiddenConversationsQuery: listHiddenConversationsQuerySchema,
   ConversationHidingQuery: conversationHidingQuerySchema,
   AuditTargetsQuery: auditTargetsQuerySchema,
+  SessionShareAccessQuery: sessionShareAccessQuerySchema,
   CountSessionsQuery: countSessionsQuerySchema,
   TimelineQuery: timelineQuerySchema,
   LimitsQuery: limitsQuerySchema,
@@ -930,6 +936,7 @@ const responseComponents = {
   SessionDurability: sessionDurabilitySchema,
   PostSessionMessageResponse: postSessionMessageResponseSchema,
   ListTurnsResponse: listTurnsResponseSchema,
+  ListCarriedTurnsResponse: listCarriedTurnsResponseSchema,
   TurnSummary: turnSummarySchema,
   TurnDetail: getTurnResponseSchema,
   SseEvent: sseEventSchema,
@@ -941,6 +948,7 @@ const responseComponents = {
     listDepartedRequesterSessionsResponseSchema,
   ListFrozenSessionsResponse: listFrozenSessionsResponseSchema,
   SessionShare: sessionShareSchema,
+  SessionShareAccess: sessionShareAccessSchema,
   SetSessionShareResponse: setSessionShareResponseSchema,
   AuditReadResponse: auditReadResponseSchema,
   ListAdminSessionsResponse: listAdminSessionsResponseSchema,
@@ -6241,6 +6249,35 @@ export const API_ROUTE_DECLARATIONS = [
     idempotent: false,
   },
   {
+    method: "get",
+    path: "/v1/sessions/{id}/share/access",
+    operationId: "getSessionShareAccess",
+    tag: "Sessions",
+    summary: "What the people and teams it could be shared with may do",
+    description:
+      "For whoever may change who sees the session (POST /v1/sessions/{id}/share), before they do. Name people in `user_ids` and teams in `team_ids`, comma-separated. `continue` is that they could send the session more work once it is shared with them; `view` that they could only read it, because the session has read memory they cannot read or they may not use its agent. A team is `continue` when all its current members are. A person or team the session cannot be shared with is left out of the answer. `memory_team_ids` names the teams whose memory the session has read. The answer is of now: each message is judged again when it is sent.",
+    auth: "session",
+    query: "SessionShareAccessQuery",
+    success: {
+      status: 200,
+      schema: "SessionShareAccess",
+      description: "What each may do.",
+      example: {
+        users: [
+          { user_id: "019a0000-0000-7000-8000-0000000000c2", access: "view" },
+        ],
+        teams: [
+          {
+            team_id: "019a0000-0000-7000-8000-00000000b0a1",
+            access: "continue",
+          },
+        ],
+        memory_team_ids: ["019a0000-0000-7000-8000-00000000b0a1"],
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
     method: "post",
     path: "/v1/sessions/{id}/audit-read",
     operationId: "auditReadSession",
@@ -7043,6 +7080,84 @@ export const API_ROUTE_DECLARATIONS = [
       },
     },
     errors: [400, 401, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/sessions/{id}/carry",
+    operationId: "carrySession",
+    tag: "Sessions",
+    summary: "Carry a session on in a new one",
+    description:
+      "Starts a new session of the same agent that takes along what was said in this one, and queues `message` as its turn `1`. Whoever can read the session may carry it on, those who may only view it included; the new session is the caller's own, and the session it carries on is left as it is. Only what people wrote and the agent answered goes along, since the session was last started over; its files, tool calls, results, model and repositories do not. The new session's agent is given the last 100,000 characters of it, and is told when there was more. `GET /v1/sessions/{id}/carried-turns` on the new session reads what went along, and its detail names this one in `carried_from`. This session's detail says in `carry_on` whether the caller could carry it on now.",
+    scope: "write",
+    body: "CarrySessionRequest",
+    requestExample: {
+      message: "Go on from here and write the summary for the team.",
+      share_scope: "private",
+    },
+    success: {
+      status: 201,
+      schema: "CreateSessionResponse",
+      description:
+        "The new session and its first turn are stored; `receipt_id` tracks the acceptance.",
+      example: {
+        session_id: EXAMPLE_SESSION_ID,
+        turn_id: "1",
+        receipt_id: EXAMPLE_RECEIPT_ID,
+        receipt_status: "accepted",
+        status: "queued",
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 422, 503],
+    errorCodes: {
+      400: ["BAD_REQUEST"],
+      403: ["FORBIDDEN", "GITHUB_REFUSED"],
+      409: [
+        "IDEMPOTENCY_CONFLICT",
+        "RELEASE_SPEC_UNAVAILABLE",
+        "AGENT_NOT_RUNNABLE",
+        "SOURCE_DELETED",
+        "REQUEST_STALE",
+      ],
+      413: ["PAYLOAD_TOO_LARGE", "STORAGE_LIMIT_EXCEEDED"],
+    },
+    errorNotes: {
+      FORBIDDEN:
+        "`details.reason_code` says why: `agent_private` (the caller cannot use the agent), `agent_deleted`, `admin_terminated`, `requester_inactive` (the person who asked for the session is disabled), `preview` (a preview session), `private_channel` (a session of a private channel), and for `share_scope` `workspace`, `not_private` (the session is already seen by others), `no_team` (no team manages the agent) or `not_in_team` (the caller is not in that team). A session whose execution an operator revoked is refused with no reason code.",
+      SOURCE_DELETED:
+        "The Slack message the session began from, or one its words rest on, was deleted.",
+      REQUEST_STALE:
+        "`details.reason_code` is `nothing_said`: nothing was said since the session was last started over.",
+      UNSUPPORTED_CAPABILITY:
+        "Another agent handed the session its work (`handed_work`), or the agent's settings cannot run a new session, as for `POST /v1/sessions`.",
+    },
+  },
+  {
+    method: "get",
+    path: "/v1/sessions/{id}/carried-turns",
+    operationId: "listCarriedTurns",
+    tag: "Messages & turns",
+    summary: "What a session carries on from another",
+    description:
+      "Lists, oldest first, what was said in the session this one carries on: a copy taken when it was started, so it stays when that session goes on, is hidden or is deleted. Whoever can read this session reads it. Empty for a session that carries none on. It changes nothing.",
+    scope: "read",
+    success: {
+      status: 200,
+      schema: "ListCarriedTurnsResponse",
+      description: "Everything that went along.",
+      example: {
+        items: [
+          {
+            asked: "Which of these reports is still missing?",
+            asked_by: "Example User",
+            answered: "The one for the second week.",
+            said_at: "2026-10-11T08:12:00Z",
+            withheld: false,
+          },
+        ],
+      },
+    },
+    errors: [401, 404, 503],
   },
   {
     method: "get",
