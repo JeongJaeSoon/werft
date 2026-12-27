@@ -825,11 +825,11 @@ export const sessionTaskSchema = z.object({
   }),
   closed_reason: taskClosedReasonSchema.nullable().meta({
     description:
-      "Why the task closed: `completed`, `cancelled`, `failed` or `abandoned`. Null while it is open, and while a close drains.",
+      "Why the task closed: `completed`, `cancelled`, `failed` or `abandoned`. Null while it is open, while a close drains, and when the close gave no reason, as a person's through the API does.",
   }),
   closed_by: z.enum(TASK_CLOSED_BY_VALUES).nullable().meta({
     description:
-      "Who closed it, by kind: `requester` (a person who may control the session), `pull_request_event`, `idle_rule` (its time rules) or `operator`. Null without `closed_reason`, and when the close's record does not say.",
+      "Who closed it, by kind: `requester` (a person who may control the session), `pull_request_event`, `idle_rule` (its time rules) or `operator`. Null until it is closed, and when the close's record does not say.",
   }),
   closed_at: timestampSchema.nullable().optional().meta({
     description:

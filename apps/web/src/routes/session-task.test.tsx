@@ -147,21 +147,28 @@ describe("a task's closing rules and closed reason", () => {
     expect(box.textContent).not.toContain("상한에 닿아서");
   });
 
-  test("past its limits with quiet days no fewer than idle days, the quiet rule is left out", async () => {
-    show({
-      task: {
-        ...open,
-        closing: { ...open.closing, idle_days: 3, quiet_after_limit_days: 9 },
-        turns: 40,
-        limits_reached: true,
-      },
-    });
-    const box = await screen.findByRole("region", { name: "닫는 조건" });
-    expect(box.textContent).toContain(
-      "활동 없이 3일이 지나면 작업 공간을 내려 둡니다.",
-    );
-    expect(box.textContent).not.toContain("상한에 닿아서");
-  });
+  test.each([9, 3])(
+    "past its limits with %d quiet days against 3 idle days, the quiet rule is left out",
+    async (quiet) => {
+      show({
+        task: {
+          ...open,
+          closing: {
+            ...open.closing,
+            idle_days: 3,
+            quiet_after_limit_days: quiet,
+          },
+          turns: 40,
+          limits_reached: true,
+        },
+      });
+      const box = await screen.findByRole("region", { name: "닫는 조건" });
+      expect(box.textContent).toContain(
+        "활동 없이 3일이 지나면 작업 공간을 내려 둡니다.",
+      );
+      expect(box.textContent).not.toContain("상한에 닿아서");
+    },
+  );
 
   test("a task whose close drains shows neither box", async () => {
     show({
