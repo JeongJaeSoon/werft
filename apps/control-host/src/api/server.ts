@@ -2337,6 +2337,7 @@ const ingestListener = startTelemetryIngest(
   {
     db,
     pipeline: monitoringPipeline.pipeline,
+    engine: monitoringPipeline.engine,
     logger: monitoringPipeline.local,
     guard: ambiguousPaths,
     conversationRuntime,

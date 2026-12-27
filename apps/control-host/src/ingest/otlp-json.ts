@@ -1,11 +1,12 @@
-// OTLP/HTTP JSON ExportTraceServiceRequest -> IngestSpan[]. Only what the
-// listener rewrites and forwards is read; anything malformed throws
+// The OTLP/HTTP JSON requests of the three signals. Only what the listener
+// rewrites and forwards is read; anything malformed throws
 // OtlpDecodeError, which the listener answers with 400.
 
 import type {
   IngestAttributes,
   IngestAttributeValue,
   IngestSpan,
+  OtlpTemporality,
 } from "@werft-ai/observability";
 
 export class OtlpDecodeError extends Error {}
@@ -137,21 +138,32 @@ function spanOf(
   };
 }
 
-export function decodeTraceRequest(body: string): IngestSpan[] {
+const LEVELS = {
+  spans: ["resourceSpans", "scopeSpans", "spans"],
+  logs: ["resourceLogs", "scopeLogs", "logRecords"],
+  metrics: ["resourceMetrics", "scopeMetrics", "metrics"],
+} as const;
+
+/** Every record of a request, with the resource and scope it stands under. */
+function recordsOf(body: string, of: keyof typeof LEVELS) {
   let parsed: unknown;
   try {
     parsed = JSON.parse(body);
   } catch {
     throw new OtlpDecodeError("The body is not valid JSON");
   }
-  const request = object(parsed, "request");
-  const spans: IngestSpan[] = [];
-  for (const rs of list(request.resourceSpans, "resourceSpans")) {
-    const resourceSpans = object(rs, "resourceSpans entry");
+  const [byResource, byScope, named] = LEVELS[of];
+  const records: {
+    record: unknown;
+    resource: IngestAttributes;
+    scope: IngestSpan["scope"];
+  }[] = [];
+  for (const entry of list(object(parsed, "request")[byResource], byResource)) {
+    const group = object(entry, `${byResource} entry`);
     const resource = attributes(
-      resourceSpans.resource === undefined
+      group.resource === undefined
         ? undefined
-        : object(resourceSpans.resource, "resource").attributes,
+        : object(group.resource, "resource").attributes,
       "resource attributes",
     );
     // Every span repeats its resource, so a large one multiplies the work of
@@ -159,10 +171,10 @@ export function decodeTraceRequest(body: string): IngestSpan[] {
     if (Buffer.byteLength(JSON.stringify(resource)) > MAX_RESOURCE_BYTES) {
       throw new OtlpDecodeError("The resource attributes are too large");
     }
-    for (const ss of list(resourceSpans.scopeSpans, "scopeSpans")) {
-      const scopeSpans = object(ss, "scopeSpans entry");
+    for (const scoped of list(group[byScope], byScope)) {
+      const inScope = object(scoped, `${byScope} entry`);
       const rawScope =
-        scopeSpans.scope === undefined ? {} : object(scopeSpans.scope, "scope");
+        inScope.scope === undefined ? {} : object(inScope.scope, "scope");
       const version = rawScope.version;
       const scope = {
         name: text(rawScope.name, "scope name", "").slice(0, MAX_SCOPE_CHARS),
@@ -170,10 +182,103 @@ export function decodeTraceRequest(body: string): IngestSpan[] {
           ? { version: version.slice(0, MAX_SCOPE_CHARS) }
           : {}),
       };
-      for (const span of list(scopeSpans.spans, "spans")) {
-        spans.push(spanOf(span, resource, scope));
-      }
+      for (const record of list(inScope[named], named))
+        records.push({ record, resource, scope });
     }
   }
-  return spans;
+  return records;
+}
+
+export const decodeTraceRequest = (body: string): IngestSpan[] =>
+  recordsOf(body, "spans").map(({ record, resource, scope }) =>
+    spanOf(record, resource, scope),
+  );
+
+const msOf = (value: unknown, what: string) =>
+  Number(nanos(value, what)) / 1_000_000;
+
+export interface IngestLog {
+  readonly atMs: number;
+  readonly body: string;
+  readonly severity: { readonly number: number; readonly text: string };
+  readonly traceId?: string;
+  readonly spanId?: string;
+  readonly attributes: IngestAttributes;
+}
+
+export const decodeLogsRequest = (body: string): IngestLog[] =>
+  recordsOf(body, "logs").map(({ record }) => {
+    const log = object(record, "log record");
+    const said = log.body === undefined ? undefined : anyValue(log.body);
+    return {
+      atMs: msOf(log.timeUnixNano ?? log.observedTimeUnixNano, "timeUnixNano"),
+      body: said === undefined ? "" : String(said),
+      severity: {
+        number: int(log.severityNumber, "severityNumber", 0),
+        text: text(log.severityText, "severityText", ""),
+      },
+      // Both or neither: a record outside any span has them empty.
+      ...(log.traceId && log.spanId
+        ? {
+            traceId: hexId(log.traceId, "traceId", TRACE_ID),
+            spanId: hexId(log.spanId, "spanId", SPAN_ID),
+          }
+        : {}),
+      attributes: attributes(log.attributes, "log attributes"),
+    };
+  });
+
+const TEMPORALITIES: Readonly<Record<number, OtlpTemporality>> = {
+  1: "delta",
+  2: "cumulative",
+};
+
+export interface IngestMetric {
+  readonly name: string;
+  readonly unit: string;
+  readonly description: string;
+  readonly temporality: OtlpTemporality;
+  readonly points: readonly {
+    readonly attributes: IngestAttributes;
+    readonly startMs: number;
+    readonly atMs: number;
+    readonly value: number;
+  }[];
+}
+
+/** Counters, the one kind an engine counts by; `unread` is how many were not. */
+export function decodeMetricsRequest(body: string): {
+  metrics: IngestMetric[];
+  unread: number;
+} {
+  const all = recordsOf(body, "metrics");
+  const metrics = all.flatMap(({ record }) => {
+    const metric = object(record, "metric");
+    if (metric.sum === undefined) return [];
+    const sum = object(metric.sum, "sum");
+    const temporality =
+      TEMPORALITIES[int(sum.aggregationTemporality, "temporality", 0)];
+    if (temporality === undefined || sum.isMonotonic !== true) return [];
+    return [
+      {
+        name: text(metric.name, "metric name"),
+        unit: text(metric.unit, "unit", ""),
+        description: text(metric.description, "description", ""),
+        temporality,
+        points: list(sum.dataPoints, "dataPoints").map((entry) => {
+          const point = object(entry, "data point");
+          const value = Number(point.asDouble ?? point.asInt);
+          if (!Number.isFinite(value))
+            throw new OtlpDecodeError("A data point must be a number");
+          return {
+            attributes: attributes(point.attributes, "point attributes"),
+            startMs: msOf(point.startTimeUnixNano, "startTimeUnixNano"),
+            atMs: msOf(point.timeUnixNano, "timeUnixNano"),
+            value,
+          };
+        }),
+      },
+    ];
+  });
+  return { metrics, unread: all.length - metrics.length };
 }

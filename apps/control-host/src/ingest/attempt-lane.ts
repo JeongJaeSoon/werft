@@ -33,6 +33,14 @@ export function attemptIdentity(attempt: IngestAttempt): SpanIdentity {
   };
 }
 
+const attemptEngineIds = (attempt: IngestAttempt) => ({
+  "werft.session_id": attempt.sessionId,
+  "session.id": attempt.sessionId,
+  "gen_ai.conversation.id": attempt.sessionId,
+  ...(attempt.workspaceId && { "werft.workspace_id": attempt.workspaceId }),
+  ...(attempt.agentId && { "werft.agent_id": attempt.agentId }),
+});
+
 /**
  * The credential and fence as they stand now; a lost attempt's spans are
  * taken, marked fenced, for `graceMs` after it lost the session.
@@ -68,6 +76,7 @@ export function attemptLane(deps: {
       rateKey: attempt.attemptId,
       traceIds: () => deps.turns.traceIdsOf(attempt),
       identity: attemptIdentity(attempt),
+      engine: attemptEngineIds(attempt),
       fenced,
       ownProcess: false,
     };

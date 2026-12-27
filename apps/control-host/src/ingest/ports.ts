@@ -8,10 +8,13 @@ import type {
   ConversationRuntimeId,
   ConversationTurnId,
   ConversationTurnLeaseId,
+  MonitoringSignal,
 } from "@werft-ai/contracts";
 import type {
   IngestSpan,
   LogRecord,
+  OtlpLog,
+  OtlpMetric,
   OtlpResource,
   TraceId,
 } from "@werft-ai/observability";
@@ -25,6 +28,8 @@ export interface IngestAttempt {
   readonly executionGeneration: number;
   /** Null for a session created before workspaces: it goes to the install tenant. */
   readonly workspaceId: string | undefined;
+  /** None for a session of no agent. */
+  readonly agentId: string | undefined;
   /** `lost` carries the moment the attempt stopped owning the session. */
   readonly fence:
     | { readonly state: "held" }
@@ -111,6 +116,11 @@ export interface IngestGrant {
   /** Null for one of the server's own processes, which starts traces of its own. */
   traceIds(): Promise<ReadonlySet<TraceId> | null>;
   readonly identity: SpanIdentity;
+  /**
+   * Stamped on what the engine itself wrote: whose it is, and the session or
+   * conversation it was in. Null for a sender that runs no engine.
+   */
+  readonly engine: Readonly<Record<string, string>> | null;
   readonly fenced: boolean;
   /**
    * One of the server's own processes, whose words stdout shows as they are.
@@ -136,6 +146,20 @@ export interface SpanSink {
   send(spans: readonly IngestSpan[]): Promise<void>;
 }
 
+/** Where what an engine wrote goes on to, by the connection as it stands now. */
+export interface EngineSink {
+  /** The engine, as every record of it is said to come from. */
+  readonly resource: OtlpResource;
+  /** The attributes that carry the words of a conversation, code or a tool. */
+  readonly contentAttributes: ReadonlySet<string>;
+  wanted(signal: MonitoringSignal): boolean;
+  includesContent(): boolean;
+  /** None of the three waits. */
+  spans(spans: readonly IngestSpan[]): void;
+  log(log: OtlpLog): void;
+  metric(metric: OtlpMetric): void;
+}
+
 /** Where lines of other processes go on to; `wanted` is false while nowhere. */
 export interface LineSink {
   wanted(): boolean;
@@ -146,6 +170,7 @@ export interface LineSink {
 export type DropReason =
   | "foreign_trace"
   | "unread_line"
+  | "unread_metric"
   | "rate_limited"
   | "queue_full"
   | "send_failed";

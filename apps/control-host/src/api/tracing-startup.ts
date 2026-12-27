@@ -13,13 +13,14 @@ import {
 } from "@werft-ai/observability";
 import { readableSpanOf } from "@werft-ai/observability/otel";
 import type { ConversationRuntimeEnrollmentService } from "@werft-ai/platform";
+import type { EngineTelemetry } from "@werft-ai/runtime-core";
 import {
   LoggedDropCounter,
   postgresAttemptAuthenticator,
   postgresTurnTraceDirectory,
 } from "../ingest/adapters.ts";
 import { withCallNumbers } from "../ingest/call-numbers.ts";
-import type { LineSink } from "../ingest/ports.ts";
+import type { EngineSink, LineSink } from "../ingest/ports.ts";
 import { type IngestListener, startIngestListener } from "../ingest/start.ts";
 import type { MonitoringPipeline } from "../monitoring/pipeline.ts";
 import type { AmbiguousPathGuard } from "./ambiguous-path.ts";
@@ -31,6 +32,24 @@ export const linesTo = (
 ): LineSink => ({
   wanted: () => pipeline.wants("logs"),
   write: (record, resource) => pipeline.log(otlpLogOf(record, resource)),
+});
+
+/** Where what an engine writes about itself goes. */
+export const engineTo = ({
+  pipeline,
+  telemetry,
+}: {
+  pipeline: MonitoringPipeline;
+  telemetry: Pick<EngineTelemetry, "contentAttributes">;
+}): EngineSink => ({
+  resource: pipeline.resource,
+  contentAttributes: new Set(telemetry.contentAttributes),
+  wanted: pipeline.wants,
+  includesContent: () => pipeline.sends()?.includeContent ?? false,
+  spans: (spans) =>
+    pipeline.spanExporter.export(spans.map(readableSpanOf), () => {}),
+  log: pipeline.log,
+  metric: pipeline.metric,
 });
 
 /**
@@ -48,6 +67,7 @@ export function startTelemetryIngest(
       MonitoringPipeline,
       "log" | "spanExporter" | "wants"
     >;
+    readonly engine?: Parameters<typeof engineTo>[0] | undefined;
     /** Writes to stdout alone, so nothing said of a request here is sent on. */
     readonly logger: Pick<StructuredLogger, "info" | "warn" | "withContext">;
     readonly guard: AmbiguousPathGuard;
@@ -81,6 +101,7 @@ export function startTelemetryIngest(
     ),
     lines: linesTo(pipeline),
     spansWanted: () => pipeline.wants("traces"),
+    engine: deps.engine && engineTo(deps.engine),
     drops: new LoggedDropCounter(logger),
     guard: deps.guard,
     logger,
