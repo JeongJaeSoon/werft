@@ -430,14 +430,14 @@ export type RoutinePassDeps = {
   codeChannels: CodeChannelJudge;
   /**
    * One line in the run's thread at `ts`, written once: what it was to do did
-   * not go to the thread's work, for who is in its code channel. `again`:
-   * another run is to come, which asks anew.
+   * not go to the thread's work, `sessionId`, for who is in its code channel.
+   * `again`: another run is to come, which asks anew.
    */
   codeChannelHeld(
     open: Pick<OpenRoutineRun, "routine" | "run">,
     place: RoutineRunPlace,
     ts: string,
-    again: boolean,
+    work: { sessionId: string; again: boolean },
   ): Promise<void>;
   /**
    * Takes [Pause] off the line of a run that is over and says how it came
@@ -1044,7 +1044,10 @@ export async function runRoutinePass(
           routine.state === "on" &&
           routine.nextRunAt !== null &&
           !nextFailStreak(routine.consecutiveMisses, "failed").stop;
-        await deps.codeChannelHeld(open, place, threadId, again);
+        await deps.codeChannelHeld(open, place, threadId, {
+          sessionId: work.sessionId,
+          again,
+        });
         await deps.turns.settle(turnId, "refused");
         return fail(run, "code_channel_audience");
       }

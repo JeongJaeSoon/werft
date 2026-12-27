@@ -37,9 +37,12 @@ export type HandoffSources = InputSources &
   MemoryReaders &
   CutTurnRequesterParticipation &
   AskerKindParticipation & {
-    /** What others' own sessions posted in the session's threads since the
-     * last turn its engine holds: one the save has (`through`), or one this
-     * attempt ran. */
+    /**
+     * What others' own sessions posted in the session's threads since the last
+     * turn its engine holds: one the save has (`through`), or one this attempt
+     * ran. Else the posts of its own, of any earlier turn, that an emergency
+     * stop kept from its thread.
+     */
     threadPosts: (
       tx: Database,
       turn: { sessionId: string; sequence: number },
