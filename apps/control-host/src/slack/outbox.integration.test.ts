@@ -150,6 +150,8 @@ const PERSON = "U0OWNER";
 const STRANGER = "U0STRANGER";
 const CHANNEL = "C0OPS";
 const THREAD = "100.000100";
+/** What a transaction adds around its statements; EXPLAIN takes none of it. */
+const TRANSACTION = /^(begin|commit|SET LOCAL)\b/i;
 const CONSOLE = "https://console.example";
 // Made here, at runtime: the fake only checks it is the one it handed out.
 const BOT_CREDENTIAL = `bot-${randomBytes(12).toString("hex")}`;
@@ -933,6 +935,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         schema,
         logger: {
           logQuery: (query, params) => {
+            if (TRANSACTION.test(query)) return;
             plans.push(JSON.stringify({ query, params }));
           },
         },
@@ -3371,6 +3374,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
           schema,
           logger: {
             logQuery: (query, params) => {
+              if (TRANSACTION.test(query)) return;
               plans.push(JSON.stringify({ query, params }));
             },
           },

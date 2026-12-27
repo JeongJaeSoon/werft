@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { EXCHANGE_REFUSED_BY } from "@werft-ai/platform";
-import { budgetRefusalLog, budgetRefuserOf } from "./authorizer-refusals.ts";
+import {
+  budgetRefusalLog,
+  budgetRefuserOf,
+  refusedOf,
+} from "./authorizer-refusals.ts";
+import { createProxyLogger } from "./logger.ts";
 import { refusalOf } from "./provider-line-hold.ts";
 
 // The ledger open's 403 as the API's problem body carries it.
@@ -52,6 +57,25 @@ describe("budgetRefuserOf", () => {
       ),
     ).toEqual({ refusedBy: "account", budgetOwner: null });
   });
+});
+
+test("a refusal of a code and fields this proxy does not know is a refusal with no cause named", () => {
+  const body = refusalOf({
+    error: {
+      code: "sign_in_expired",
+      message: "The sign-in to the tracker server has expired.",
+      who: "an agent admin",
+      next: "ask_person",
+      id: "e_3f0c1b7e",
+    },
+  });
+  expect(
+    refusedOf(
+      new Response(null, { status: 403 }),
+      body,
+      createProxyLogger("error", () => {}),
+    ),
+  ).toEqual({ kind: "refused", status: 403, said: "egress token refused" });
 });
 
 describe("budgetRefusalLog", () => {
