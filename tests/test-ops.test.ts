@@ -2298,7 +2298,8 @@ exec "${bun}" "$@"
     expect(off.stderr).toContain("upgrade: done");
     expect(off.exitCode).toBe(0);
     expect((await run(["start"], env)).exitCode).toBe(0);
-  });
+    // Four commands, about a second each on a busy machine.
+  }, 15_000);
 
   test("reset takes the runtime's volume and network down too, turned off or not", async () => {
     await deployedSameWorker();
