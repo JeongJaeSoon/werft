@@ -208,12 +208,17 @@ export type SessionThreadNotices = {
    */
   tellSavesFailing(
     tx: Database,
-    input: FailingSaves & { sessionId: string },
+    input: FailingSaves & { sessionId: string; repository: boolean },
   ): Promise<Date | null | "undelivered">;
   /** A worker went without what it could not save after that turn. */
   enqueueUnsavedWorkNotice(
     tx: Database,
-    input: { sessionId: string; turnSequence: number; savedAt: Date | null },
+    input: {
+      sessionId: string;
+      turnSequence: number;
+      savedAt: Date | null;
+      repository: boolean;
+    },
   ): Promise<number>;
   /** Only a muted thread: the others hear the cut turn's own line. */
   enqueueMutedUnsavedDrainNotice(

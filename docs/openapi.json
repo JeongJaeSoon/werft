@@ -5810,6 +5810,36 @@
         ],
         "additionalProperties": false
       },
+      "GitHubSetupSkipRequest": {
+        "type": "object",
+        "properties": {
+          "github_setup_skipped": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "github_setup_skipped"
+        ],
+        "additionalProperties": false
+      },
+      "GitHubSetupSkipResponse": {
+        "type": "object",
+        "properties": {
+          "github_setup_skipped": {
+            "type": "boolean"
+          },
+          "receipt_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "required": [
+          "github_setup_skipped",
+          "receipt_id"
+        ],
+        "additionalProperties": false
+      },
       "AgentPublicWebRead": {
         "type": "object",
         "properties": {
@@ -22159,6 +22189,10 @@
                     "default": false,
                     "type": "boolean"
                   },
+                  "github_setup_skipped": {
+                    "default": false,
+                    "type": "boolean"
+                  },
                   "achievement_judge": {
                     "type": "object",
                     "properties": {
@@ -22255,6 +22289,7 @@
                   "shared_channel_calls",
                   "shared_channel_tools",
                   "shared_channel_files",
+                  "github_setup_skipped",
                   "achievement_judge"
                 ],
                 "additionalProperties": false
@@ -27751,6 +27786,7 @@
               "set_public_web_read",
               "set_agent_public_web_read",
               "set_new_agent_packages",
+              "set_github_setup_skipped",
               "set_channel_reading",
               "set_shared_channels",
               "set_agent_channel_search",
@@ -28544,6 +28580,10 @@
                     "default": false,
                     "type": "boolean"
                   },
+                  "github_setup_skipped": {
+                    "default": false,
+                    "type": "boolean"
+                  },
                   "achievement_judge": {
                     "type": "object",
                     "properties": {
@@ -28640,6 +28680,7 @@
                   "shared_channel_calls",
                   "shared_channel_tools",
                   "shared_channel_files",
+                  "github_setup_skipped",
                   "achievement_judge"
                 ],
                 "additionalProperties": false
@@ -44073,6 +44114,10 @@
                         "default": false,
                         "type": "boolean"
                       },
+                      "github_setup_skipped": {
+                        "default": false,
+                        "type": "boolean"
+                      },
                       "achievement_judge": {
                         "type": "object",
                         "properties": {
@@ -44169,6 +44214,7 @@
                       "shared_channel_calls",
                       "shared_channel_tools",
                       "shared_channel_files",
+                      "github_setup_skipped",
                       "achievement_judge"
                     ],
                     "additionalProperties": false
@@ -45528,6 +45574,9 @@
             "type": "string",
             "format": "date-time",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "pull_requests_ever": {
+            "type": "boolean"
           },
           "groups": {
             "type": "array",
@@ -99064,6 +99113,331 @@
                 },
                 "schema": {
                   "$ref": "#/components/schemas/NewAgentPackagesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "- `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "PAYLOAD_TOO_LARGE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workspaces/{id}/github-setup-skip": {
+      "post": {
+        "operationId": "setGitHubSetupSkipped",
+        "tags": [
+          "Workspace settings"
+        ],
+        "summary": "Leave GitHub out of the workspace's first steps (admin)",
+        "description": "Whether the console's first steps leave out connecting the GitHub App, for every admin of the workspace. It connects and disconnects nothing: a GitHub App connected later still shows as connected. Writes a `set_github_setup_skipped` receipt with the values before and after. The current value is `workspace.settings.github_setup_skipped` in GET /v1/auth/me.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The workspace's id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "github_setup_skipped": true
+              },
+              "schema": {
+                "$ref": "#/components/schemas/GitHubSetupSkipRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved; the value as stored and the receipt's id.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "github_setup_skipped": true,
+                  "receipt_id": "019a0000-0000-7000-8000-0000000000c7"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubSetupSkipResponse"
                 }
               }
             }
@@ -227019,7 +227393,8 @@
                   "cost_of_merged_sessions_usd": "1.380000",
                   "cost_per_merged_pr_usd": "2.110000",
                   "conversation_cost_usd": "0.100000",
-                  "conversation_cost_complete": true
+                  "conversation_cost_complete": true,
+                  "pull_requests_ever": true
                 },
                 "schema": {
                   "$ref": "#/components/schemas/UsageOutcomesResponse"

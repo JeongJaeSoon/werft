@@ -792,7 +792,7 @@ describe("성과 규칙", () => {
       ],
       [
         "문서기본 제공",
-        "document · out/ 파일 · 저장되는 칸: 공통 + 경로·크기 · 쓰는 규칙: 설계 문서 작성",
+        "document · 결과 파일 · 저장되는 칸: 공통 + 경로·크기 · 쓰는 규칙: 설계 문서 작성",
         "",
       ],
       [
@@ -991,7 +991,7 @@ describe("성과 규칙", () => {
     }) as HTMLSelectElement;
     expect([...typeSelect.options].map((option) => option.textContent)).toEqual(
       [
-        "document — 문서 (근거: out/ 파일)",
+        "document — 문서 (근거: 결과 파일)",
         "bugfix_pr — 버그 수정 PR (근거: PR)",
         "solved_talk — 대화로 해결 (근거: 대화)",
         "새 종류 만들기…",

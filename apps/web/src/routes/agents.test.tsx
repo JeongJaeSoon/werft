@@ -30,7 +30,8 @@ import {
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { act, render, renderAt, screen, waitFor, within } = await appHarness();
+const { act, fireEvent, render, renderAt, screen, waitFor, within } =
+  await appHarness();
 // After the DOM exists: Radix picks a no-op layout effect when loaded before
 // it, and its dialogs then never reach the page.
 const { agentRefusal } = await import("../components/agent-refusal.ts");
@@ -115,9 +116,15 @@ async function publishIn(dialog: ReturnType<typeof within>) {
   return button;
 }
 
+async function typeSlug(user: User, slug: string) {
+  const field = screen.getByLabelText("식별자");
+  await user.clear(field);
+  await user.type(field, slug);
+}
+
 async function toJobStep(user: User) {
   await user.type(await screen.findByLabelText("이름"), "결제 담당");
-  await user.type(screen.getByLabelText("식별자"), "billing");
+  await typeSlug(user, "billing");
   await user.click(screen.getByRole("button", { name: "다음" }));
   await atStep("하는 일");
 }
@@ -2049,7 +2056,7 @@ describe("새 에이전트", () => {
     const user = await setupUser();
     await atStep("이름");
     await user.type(await screen.findByLabelText("이름"), "결제 담당");
-    await user.type(screen.getByLabelText("식별자"), "billing");
+    await typeSlug(user, "billing");
     expect(
       screen.getByText(
         "목록과 상세 화면에 보입니다. 모델에게는 전해지지 않습니다.",
@@ -2062,7 +2069,10 @@ describe("새 에이전트", () => {
     expect(
       screen.getByRole("button", { name: /^1\. 이름\s*, 완료$/ }),
     ).toBeDefined();
-    // How the agent works is written later, in its settings tab.
+    await user.type(
+      screen.getByLabelText("에이전트 지침 (선택)"),
+      "환불 문의에 답한다.",
+    );
     expect(screen.queryByLabelText("역할")).toBeNull();
     expect(screen.queryByLabelText("에이전트 지시문")).toBeNull();
     const model = screen.getByLabelText("모델") as HTMLSelectElement;
@@ -2096,6 +2106,8 @@ describe("새 에이전트", () => {
         // A new card follows the person's language until a language is chosen.
         language: "follow-user",
         capabilities: { mcp: null },
+        // The first settings hold them, so the preview runs on them.
+        agents_md: "환불 문의에 답한다.",
       },
       // Left as it was: an agent starts with a budget of 0.
       monthly_budget_usd: 0,
@@ -2254,12 +2266,39 @@ describe("새 에이전트", () => {
     expect(slug.value).toBe("refunds");
   });
 
-  test("영문이 없는 이름은 식별자를 비워 두고, 빈 칸은 다음으로 넘기지 않는다", async () => {
+  test.each(["결제 담당", "経理アシスタント"])(
+    "영문이 없는 이름(%s)에는 쓸 수 있는 식별자가 하나 들어 있고 고칠 수 있다",
+    async (typed) => {
+      const { api } = renderAt("/agents/new", {
+        ...meOk,
+        ...agentServer().routes,
+      });
+      const user = await setupUser();
+      const name = (await screen.findByLabelText("이름")) as HTMLInputElement;
+      const slug = screen.getByLabelText("식별자") as HTMLInputElement;
+      await user.type(name, typed);
+      const suggested = slug.value;
+      expect(suggested).toMatch(/^agent-[0-9a-f]{6}$/);
+      await user.type(name, "2호");
+      expect(slug.value).toBe("2");
+      await user.clear(name);
+      expect(slug.value).toBe("");
+      await user.type(name, typed);
+      expect(slug.value).toBe(suggested);
+      await user.click(screen.getByRole("button", { name: "다음" }));
+      await atStep("하는 일");
+      await fillJob(user);
+      await atStep("시험");
+      expect(posted(api, "/v1/agents")).toMatchObject({ slug: suggested });
+    },
+  );
+
+  test("식별자를 비우면 다음으로 넘기지 않는다", async () => {
     renderAt("/agents/new", { ...meOk, ...agentServer().routes });
     const user = await setupUser();
     await user.type(await screen.findByLabelText("이름"), "결제 담당");
     const slug = screen.getByLabelText("식별자") as HTMLInputElement;
-    expect(slug.value).toBe("");
+    await user.clear(slug);
     await user.click(screen.getByRole("button", { name: "다음" }));
     await waitFor(() => expect(slug.getAttribute("aria-invalid")).toBe("true"));
     expect(currentStep()).toBe("1. 이름");
@@ -2383,6 +2422,74 @@ describe("새 에이전트", () => {
     const patch = api.calls.find((c) => c.method === "PATCH");
     const card = (patch?.body as { card: { rules?: unknown } }).card;
     expect(card.rules).toEqual(rules);
+  });
+
+  test("지침을 비워 두면 보내지 않고, 돌아와 적으면 그 지침으로 다시 저장하며, 손대지 않으면 다른 곳에서 고친 지침을 그대로 둔다", async () => {
+    const server = agentServer();
+    const { api, history } = renderAt("/agents/new", {
+      ...meOk,
+      ...server.routes,
+    });
+    const user = await setupUser();
+    const field = () =>
+      screen.getByLabelText<HTMLTextAreaElement>("에이전트 지침 (선택)");
+    const sent = () =>
+      patchesOf(api).map(
+        (call) => (call.body as { card: { agents_md?: string } }).card,
+      );
+    const again = async () => {
+      await user.click(
+        screen.getByRole("button", { name: "저장하고 시험하기" }),
+      );
+      await atStep("시험");
+    };
+    await toJobStep(user);
+    await fillJob(user);
+    await atStep("시험");
+    expect(
+      (posted(api, "/v1/agents") as { card: object }).card,
+    ).not.toHaveProperty("agents_md");
+
+    act(() => history.back());
+    await atStep("하는 일");
+    await user.type(field(), "문의를 분류한다.");
+    await again();
+    expect(sent().at(-1)?.agents_md).toBe("문의를 분류한다.");
+
+    const last = server.versions.at(-1) as (typeof server.versions)[number];
+    server.versions.push({
+      ...last,
+      id: "7e8f9a0b-1c2d-4e3f-8a4b-5c6d7e8f9a0b",
+      version_no: last.version_no + 1,
+      card: { ...last.card, agents_md: "다른 어드민이 고친 지침" },
+    });
+    act(() => history.back());
+    await atStep("하는 일");
+    expect(field().value).toBe("문의를 분류한다.");
+    await user.selectOptions(screen.getByLabelText("답변 언어"), "en");
+    await again();
+    expect(sent().at(-1)?.agents_md).toBe("다른 어드민이 고친 지침");
+  });
+
+  test("요청에 담을 수 없게 긴 지침은 얼마나 줄일지 말하고 저장을 막는다", async () => {
+    renderAt("/agents/new", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      ...agentServer().routes,
+    });
+    const user = await setupUser();
+    await toJobStep(user);
+    await pickModel(user);
+    const field = screen.getByLabelText("에이전트 지침 (선택)");
+    const save = screen.getByRole<HTMLButtonElement>("button", {
+      name: "저장하고 시험하기",
+    });
+    expect(save.disabled).toBe(false);
+    fireEvent.change(field, { target: { value: "가".repeat(22_000) } });
+    await waitFor(() => expect(save.disabled).toBe(true));
+    expect(
+      field.closest("[data-slot=field]")?.querySelector("[role=alert]")
+        ?.textContent,
+    ).toMatch(/바이트를 넘어 저장할 수 없습니다. [\d,]+바이트를 줄이세요/);
   });
 
   test("어드민은 만들 때 월 예산을 정하고, 저장한 초안의 예산만 고치면 예산만 바꿔 보낸다", async () => {
@@ -2607,7 +2714,7 @@ describe("새 에이전트", () => {
     });
     const user = await setupUser();
     await user.type(await screen.findByLabelText("이름"), "결제 담당");
-    await user.type(screen.getByLabelText("식별자"), "billing");
+    await typeSlug(user, "billing");
     await user.type(screen.getByLabelText("설명 (선택)"), DESCRIPTION);
     await user.click(screen.getByRole("button", { name: "다음" }));
     await atStep("하는 일");
@@ -5446,7 +5553,7 @@ describe("새 에이전트: 브라우저 history", () => {
     openInBrowser("/agents/new", { ...meOk, ...agentServer().routes });
     const user = await setupUser();
     await user.type(await screen.findByLabelText("이름"), "  결제 담당 ");
-    await user.type(screen.getByLabelText("식별자"), "billing");
+    await typeSlug(user, "billing");
     await user.click(screen.getByRole("button", { name: "다음" }));
     await atStep("하는 일");
     await fillJob(user);

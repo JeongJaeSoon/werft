@@ -257,6 +257,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // Whether a workspace's new agents start with the public package registries
   // on, changed; the result holds the value before and after.
   "set_new_agent_packages",
+  // The GitHub step of the workspace's first steps left out for every admin,
+  // or put back; the result holds the value before and after.
+  "set_github_setup_skipped",
   // How a workspace's agents read Slack channels, changed; the result holds
   // the values before and after.
   "set_channel_reading",

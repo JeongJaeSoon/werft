@@ -557,7 +557,8 @@ function listed(query: {
 /**
  * The outputs tab, one list: the files the session changed, its pull
  * requests and reviews, its pushes, then its `out/` files; achievements and
- * GitHub refusals under them. Reports what the tab's count shows: every row.
+ * GitHub refusals under them. Without a repository the `out/` files are what
+ * the session was for, so they come first. Reports what the tab's count shows: every row.
  */
 export function SessionOutputsPanel({
   session,
@@ -588,14 +589,17 @@ export function SessionOutputsPanel({
     : lengths.reduce<number>((sum, length) => sum + (length ?? 0), 0);
   const refused = (refusals.data?.items.length ?? 0) > 0;
   useEffect(() => onSummary?.({ count, refused }), [onSummary, count, refused]);
+  const files = <SessionOutputs session={session} />;
+  const repository = hasRepository(session);
   return (
     <>
       {/* One list across its parts: a line under every row but the last. */}
       <div className="flex min-w-0 flex-col [&>:last-child_li:last-child]:border-b-0">
+        {repository ? null : files}
         <SessionChangedFiles session={session} changed={changed} />
         <SessionPullRequests session={session} outcomes={outcomes} />
         <SessionGitHubWork session={session} work={work} />
-        <SessionOutputs session={session} />
+        {repository ? files : null}
       </div>
       <SessionAchievements session={session} />
       <SessionGitHubRefusals session={session} />

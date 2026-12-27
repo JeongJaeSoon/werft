@@ -64,12 +64,13 @@ function wordsAfter(
  * gone, a task from before them has none, nor has one they did not fit.
  */
 const NOTES = [
-  ...[true, false].flatMap((changes) =>
-    USER_LOCALE_VALUES.map((language) => ({ changes, language })),
-  ),
-  { changes: true, language: null },
-  NO_PROPOSAL_NOTES,
-];
+  { changes: true, repository: true },
+  { changes: false, repository: false },
+  // With no language either, it is `NO_PROPOSAL_NOTES`: the last.
+  { changes: false, repository: true },
+].flatMap((work) =>
+  [...USER_LOCALE_VALUES, null].map((language) => ({ ...work, language })),
+);
 
 function proposalWords(
   message: string,

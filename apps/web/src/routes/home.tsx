@@ -19,8 +19,9 @@ import {
   invitesQuery,
   myTeamsQuery,
 } from "../api/queries.ts";
-import { useHasPermission, useMe, useRole } from "../auth/guard.tsx";
+import { useHasPermission, useRole } from "../auth/guard.tsx";
 import { AdministeredAgents } from "../components/agent-admins.tsx";
+import { FormError } from "../components/auth-page.tsx";
 import { MyTeams } from "../components/my-teams.tsx";
 import { UnansweredAgentsNotice } from "../components/unanswered-agents.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
@@ -119,10 +120,12 @@ export function HomeScreen() {
   // Installing the GitHub App is the workspace managers' alone.
   const installsGitHub = useHasPermission("workspace.manage");
   const githubApp = useGitHubSettings(installsGitHub);
-  const githubSkip = useGitHubSkip(useMe()?.workspace?.id ?? "");
+  const githubSkip = useGitHubSkip();
+  const github = githubStep(githubApp, githubSkip.skip);
+  // Skipped, it comes back once the App is connected after all.
   const githubSteps: readonly Step[] =
-    installsGitHub && !githubSkip.skipped
-      ? [githubStep(githubApp, githubSkip.skip)]
+    installsGitHub && (!githubSkip.skipped || github.state === "done")
+      ? [github]
       : [];
   const steps: readonly Step[] = [
     {
@@ -202,7 +205,9 @@ export function HomeScreen() {
           already on its way rather than a second one asked when it shows. */}
       <div hidden={!settled} className="contents">
         <UnansweredAgentsNotice />
-        {checklistShown ? <Checklist steps={steps} /> : null}
+        {checklistShown ? (
+          <Checklist steps={steps} failure={githubSkip.failure} />
+        ) : null}
         <HomeDayResult />
         <HomeNow now={now} />
         <HomeTodos list={todos} />
@@ -246,7 +251,13 @@ function HomeSkeleton() {
   );
 }
 
-function Checklist({ steps }: { readonly steps: readonly Step[] }) {
+function Checklist({
+  steps,
+  failure,
+}: {
+  readonly steps: readonly Step[];
+  readonly failure: string | null;
+}) {
   const { t } = useI18n();
   const done = steps.filter((step) => step.state === "done").length;
   const next = steps.find((step) => step.state !== "done");
@@ -290,6 +301,7 @@ function Checklist({ steps }: { readonly steps: readonly Step[] }) {
           }))}
         />
       </Card>
+      {failure ? <FormError>{failure}</FormError> : null}
     </Section>
   );
 }

@@ -60,11 +60,19 @@ const FAILING_COPY: Record<UserLocale, string> = {
   en: `I can't save what changed in this work. ${SAVES_FAILING_OUTCOME.en} If there are changes you need to keep, ask me to push them to GitHub now.`,
 };
 
+const FAILING_NO_REPOSITORY_COPY: Record<UserLocale, string> = {
+  ko: "이 작업에서 바꾼 것을 저장하지 못하고 있어요. 계속 다시 저장해 볼게요. 끝내 저장하지 못하면 작업을 멈추고, 저장하지 못한 파일과 대화는 사라져요. 꼭 남겨야 하는 것이 있으면 지금 여기에 보내 달라고 말해 주세요.",
+  ja: "この作業で変更した内容を保存できていません。保存は引き続き試します。最後まで保存できないと作業を止め、保存できなかったファイルと会話は失われます。残しておきたいものがあれば、今のうちにここに投稿するよう伝えてください。",
+  en: "I can't save what changed in this work. I'll keep trying. If it still can't be saved, the work stops, and the files and conversation that weren't saved are lost. If there is anything you need to keep, ask me to post it here now.",
+};
+
 /** What the thread hears before anything is lost. */
 export function savesFailingNoticeText(
   locale: UserLocale | null | undefined,
+  repository: boolean,
 ): string {
-  return FAILING_COPY[locale ?? DEFAULT_USER_LOCALE];
+  const copy = repository ? FAILING_COPY : FAILING_NO_REPOSITORY_COPY;
+  return copy[locale ?? DEFAULT_USER_LOCALE];
 }
 
 /** One post per turn the work was given up through. */
@@ -77,31 +85,44 @@ export function unsavedWorkDedupeKey(
   return `checkpoint-unsaved:${workspaceId}:${sessionId}:${turnSequence}:${sessionLinkId}`;
 }
 
-const DROPPED_COPY: Record<UserLocale, (savedAt: string) => string> = {
-  ko: (savedAt) =>
-    `저장이 계속 실패해서 이 작업을 멈춰 두었어요. 다시 말을 걸면 마지막으로 저장한 때(${savedAt})부터 이어 가요. 그 뒤에 바꾼 파일과 커밋, 나눈 이야기는 에이전트에게 남아 있지 않아요. 이미 GitHub에 올린 것은 그대로 있어요.`,
-  ja: (savedAt) =>
-    `保存に失敗し続けたため、この作業を止めました。もう一度話しかけると、最後に保存した時点（${savedAt}）から続けます。その後に変更したファイルとコミット、やり取りした内容はエージェントに残っていません。すでに GitHub に push したものはそのまま残っています。`,
-  en: (savedAt) =>
-    `This work was stopped because it kept failing to save. Send a message and it goes on from the last save (${savedAt}). The agent no longer has the files and commits changed or the conversation held after that. What was already pushed to GitHub is still there.`,
+/** What ends the line of a session with a repository. */
+const PUSHED_COPY: Record<UserLocale, string> = {
+  ko: " 이미 GitHub에 올린 것은 그대로 있어요.",
+  ja: "すでに GitHub に push したものはそのまま残っています。",
+  en: " What was already pushed to GitHub is still there.",
+};
+
+const DROPPED_COPY: Record<
+  UserLocale,
+  (savedAt: string, repository: boolean) => string
+> = {
+  ko: (savedAt, repository) =>
+    `저장이 계속 실패해서 이 작업을 멈춰 두었어요. 다시 말을 걸면 마지막으로 저장한 때(${savedAt})부터 이어 가요. 그 뒤에 바꾼 파일${repository ? "과 커밋" : ""}, 나눈 이야기는 에이전트에게 남아 있지 않아요.`,
+  ja: (savedAt, repository) =>
+    `保存に失敗し続けたため、この作業を止めました。もう一度話しかけると、最後に保存した時点（${savedAt}）から続けます。その後に変更したファイル${repository ? "とコミット" : ""}、やり取りした内容はエージェントに残っていません。`,
+  en: (savedAt, repository) =>
+    `This work was stopped because it kept failing to save. Send a message and it goes on from the last save (${savedAt}). The agent no longer has the files ${repository ? "and commits " : ""}changed or the conversation held after that.`,
 };
 
 /** The files "may": the next worker takes a folder that is still there as is. */
 const NEVER_SAVED_COPY: Record<UserLocale, string> = {
-  ko: "저장이 계속 실패해서 이 작업을 멈춰 두었어요. 저장된 것이 없어서, 다시 말을 걸면 새로 시작해요. 하던 작업은 기억하지 못하고, 바꾼 파일은 남아 있지 않을 수 있어요. 이미 GitHub에 올린 것은 그대로 있어요.",
-  ja: "保存に失敗し続けたため、この作業を止めました。保存されたものがないため、もう一度話しかけると新しく始めます。これまでの作業は覚えておらず、変更したファイルは残っていないことがあります。すでに GitHub に push したものはそのまま残っています。",
-  en: "This work was stopped because it kept failing to save. Nothing was saved, so your next message makes a new start. The agent won't remember what it was doing, and the files it changed may be gone. What was already pushed to GitHub is still there.",
+  ko: "저장이 계속 실패해서 이 작업을 멈춰 두었어요. 저장된 것이 없어서, 다시 말을 걸면 새로 시작해요. 하던 작업은 기억하지 못하고, 바꾼 파일은 남아 있지 않을 수 있어요.",
+  ja: "保存に失敗し続けたため、この作業を止めました。保存されたものがないため、もう一度話しかけると新しく始めます。これまでの作業は覚えておらず、変更したファイルは残っていないことがあります。",
+  en: "This work was stopped because it kept failing to save. Nothing was saved, so your next message makes a new start. The agent won't remember what it was doing, and the files it changed may be gone.",
 };
 
 /** What the thread hears once a worker went without what it could not save. */
 export function unsavedWorkNoticeText(
   locale: UserLocale | null | undefined,
   savedAt: Date | null,
+  repository: boolean,
 ): string {
   const lang = locale ?? DEFAULT_USER_LOCALE;
-  return savedAt === null
-    ? NEVER_SAVED_COPY[lang]
-    : DROPPED_COPY[lang](slackDateTime(savedAt));
+  const lost =
+    savedAt === null
+      ? NEVER_SAVED_COPY[lang]
+      : DROPPED_COPY[lang](slackDateTime(savedAt), repository);
+  return repository ? `${lost}${PUSHED_COPY[lang]}` : lost;
 }
 
 const WENT_ON_COPY: Record<UserLocale, (savedAt: string) => string> = {

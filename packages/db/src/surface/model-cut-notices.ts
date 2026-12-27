@@ -462,7 +462,7 @@ export async function tellNotSaved(
  */
 export async function tellSavesFailing(
   tx: Database,
-  input: FailingSaves & { sessionId: string },
+  input: FailingSaves & { sessionId: string; repository: boolean },
 ): Promise<Date | null | "undelivered"> {
   const { sessionId } = input;
   const link = await sessionNoticeThread(tx, sessionId, "through_mute");
@@ -478,7 +478,7 @@ export async function tellSavesFailing(
     const written = await enqueueThreadNotice(tx, sessionId, {
       throughMute: true,
       tells: "save.failing",
-      text: savesFailingNoticeText,
+      text: (locale) => savesFailingNoticeText(locale, input.repository),
       dedupeKey,
     });
     return written === 0 ? "undelivered" : null;
@@ -493,12 +493,18 @@ export async function tellSavesFailing(
 /** The thread hears that a worker went without what it could not save. */
 export function enqueueUnsavedWorkNotice(
   tx: Database,
-  input: { sessionId: string; turnSequence: number; savedAt: Date | null },
+  input: {
+    sessionId: string;
+    turnSequence: number;
+    savedAt: Date | null;
+    repository: boolean;
+  },
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
     throughMute: true,
     tells: "save.dropped",
-    text: (locale) => unsavedWorkNoticeText(locale, input.savedAt),
+    text: (locale) =>
+      unsavedWorkNoticeText(locale, input.savedAt, input.repository),
     dedupeKey: (workspaceId, linkId) =>
       unsavedWorkDedupeKey(
         workspaceId,

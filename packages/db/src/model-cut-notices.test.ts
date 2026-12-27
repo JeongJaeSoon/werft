@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  slackDateTime,
   WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
   WORKSPACE_STASH_NOT_RESTORED_SUBTYPE,
 } from "@werft-ai/contracts";
@@ -1517,7 +1518,12 @@ describe("a session stopped at a claim because its model left the list", () => {
 
 describe("a session whose saves keep failing", () => {
   const failing = (sessionId: string) =>
-    tellSavesFailing(db, { sessionId, pointerRevision: 1, unsavedTurn: null });
+    tellSavesFailing(db, {
+      sessionId,
+      pointerRevision: 1,
+      unsavedTurn: null,
+      repository: true,
+    });
   const notSaved = (
     sessionId: string,
     more: Partial<Parameters<typeof tellNotSaved>[1]> = {},
@@ -1559,7 +1565,7 @@ describe("a session whose saves keep failing", () => {
       expect(await failing(w.sessionId)).toBeNull();
       expect(await failing(w.sessionId)).toBeNull();
       const post = await sending();
-      expect(post.texts).toEqual([savesFailingNoticeText("en")]);
+      expect(post.texts).toEqual([savesFailingNoticeText("en", true)]);
       // On its way: not known to have arrived.
       expect(await failing(w.sessionId)).toBeNull();
 
@@ -1661,7 +1667,9 @@ describe("a session whose saves keep failing", () => {
     await earlier.taken("1762650000.000100");
 
     expect(await failing(w.sessionId)).toBeNull();
-    expect((await sending()).texts).toEqual([savesFailingNoticeText("en")]);
+    expect((await sending()).texts).toEqual([
+      savesFailingNoticeText("en", true),
+    ]);
   });
 
   test("a workspace over its limit has said so by its own line, for that reason only", async () => {
@@ -1696,11 +1704,100 @@ describe("a session whose saves keep failing", () => {
     const creator = await w.person("creator", { locale: "ko" });
     await w.startSession(creator);
     await w.thread(creator, { muted: true });
-    const input = { sessionId: w.sessionId, turnSequence: 4, savedAt: NOW };
+    const input = {
+      sessionId: w.sessionId,
+      turnSequence: 4,
+      savedAt: NOW,
+      repository: true,
+    };
     await enqueueUnsavedWorkNotice(db, input);
     await enqueueUnsavedWorkNotice(db, input);
-    expect((await sending()).texts).toEqual([unsavedWorkNoticeText("ko", NOW)]);
+    expect((await sending()).texts).toEqual([
+      unsavedWorkNoticeText("ko", NOW, true),
+    ]);
   });
+
+  const at = slackDateTime(NOW);
+  test.each([
+    [
+      "ko",
+      "이 작업에서 바꾼 것을 저장하지 못하고 있어요. 계속 다시 저장해 볼게요. 끝내 저장하지 못하면 작업을 멈추고, 저장하지 못한 파일과 대화는 사라져요. 꼭 남겨야 하는 것이 있으면 지금 여기에 보내 달라고 말해 주세요.",
+      `저장이 계속 실패해서 이 작업을 멈춰 두었어요. 다시 말을 걸면 마지막으로 저장한 때(${at})부터 이어 가요. 그 뒤에 바꾼 파일, 나눈 이야기는 에이전트에게 남아 있지 않아요.`,
+      "저장이 계속 실패해서 이 작업을 멈춰 두었어요. 저장된 것이 없어서, 다시 말을 걸면 새로 시작해요. 하던 작업은 기억하지 못하고, 바꾼 파일은 남아 있지 않을 수 있어요.",
+    ],
+    [
+      "en",
+      "I can't save what changed in this work. I'll keep trying. If it still can't be saved, the work stops, and the files and conversation that weren't saved are lost. If there is anything you need to keep, ask me to post it here now.",
+      `This work was stopped because it kept failing to save. Send a message and it goes on from the last save (${at}). The agent no longer has the files changed or the conversation held after that.`,
+      "This work was stopped because it kept failing to save. Nothing was saved, so your next message makes a new start. The agent won't remember what it was doing, and the files it changed may be gone.",
+    ],
+    [
+      "ja",
+      "この作業で変更した内容を保存できていません。保存は引き続き試します。最後まで保存できないと作業を止め、保存できなかったファイルと会話は失われます。残しておきたいものがあれば、今のうちにここに投稿するよう伝えてください。",
+      `保存に失敗し続けたため、この作業を止めました。もう一度話しかけると、最後に保存した時点（${at}）から続けます。その後に変更したファイル、やり取りした内容はエージェントに残っていません。`,
+      "保存に失敗し続けたため、この作業を止めました。保存されたものがないため、もう一度話しかけると新しく始めます。これまでの作業は覚えておらず、変更したファイルは残っていないことがあります。",
+    ],
+  ] as const)(
+    "with no repository, none of the three lines speaks of GitHub (%s)",
+    async (locale, failingText, droppedText, neverSavedText) => {
+      const w = await world();
+      const creator = await w.person("creator", { locale });
+      await w.startSession(creator);
+      await w.thread(creator);
+      const { sessionId } = w;
+      const repository = false;
+      await tellSavesFailing(db, {
+        sessionId,
+        pointerRevision: 1,
+        unsavedTurn: null,
+        repository,
+      });
+      expect((await sending()).texts).toEqual([failingText]);
+      const dropped = { sessionId, repository };
+      await enqueueUnsavedWorkNotice(db, {
+        ...dropped,
+        turnSequence: 4,
+        savedAt: NOW,
+      });
+      expect((await sending()).texts).toEqual([droppedText]);
+      await enqueueUnsavedWorkNotice(db, {
+        ...dropped,
+        turnSequence: 5,
+        savedAt: null,
+      });
+      expect((await sending()).texts).toEqual([neverSavedText]);
+    },
+  );
+
+  test.each([
+    [
+      "ko",
+      " 꼭 남겨야 하는 변경이 있으면 지금 GitHub에 올려 달라고 말해 주세요.",
+      "파일과 커밋, ",
+      " 이미 GitHub에 올린 것은 그대로 있어요.",
+    ],
+    [
+      "en",
+      " If there are changes you need to keep, ask me to push them to GitHub now.",
+      "files and commits changed",
+      " What was already pushed to GitHub is still there.",
+    ],
+    [
+      "ja",
+      "残しておきたい変更があれば、今のうちに GitHub へ push するよう伝えてください。",
+      "ファイルとコミット、",
+      "すでに GitHub に push したものはそのまま残っています。",
+    ],
+  ] as const)(
+    "with a repository, all three still say what is on GitHub (%s)",
+    (locale, failingEnd, commits, pushed) => {
+      expect(savesFailingNoticeText(locale, true)).toEndWith(failingEnd);
+      const dropped = unsavedWorkNoticeText(locale, NOW, true);
+      expect(dropped).toContain(commits);
+      expect(dropped).toEndWith(pushed);
+      expect(unsavedWorkNoticeText(locale, null, true)).toEndWith(pushed);
+    },
+  );
 });
 
 describe("a session held after repeated drains", () => {

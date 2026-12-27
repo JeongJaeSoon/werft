@@ -54,6 +54,9 @@ function failsToSave(session: SessionRow): boolean {
   );
 }
 
+const hasRepository = (session: SessionRow): boolean =>
+  session.repositoryMode === "repository";
+
 const toldForSec = (): SQL<number | null> =>
   sql<number | null>`extract(epoch FROM ${DB_NOW} - ${sessions.unsavedToldAt})`;
 
@@ -107,13 +110,13 @@ export async function unsavedAtPoll(
       sessionId: session.id,
       pointerRevision: session.checkpointRevision,
       unsavedTurn: session.unsavedTurnSequence,
+      repository: hasRepository(session),
     };
     if (!leaves) {
       await notices.tellNotSaved(tx, {
         ...stretch,
         tooLarge:
           pending === checkpointBlockReasonSchema.enum.workspace_too_large,
-        repository: session.repositoryMode === "repository",
       });
       return null;
     }
@@ -259,6 +262,7 @@ export async function leaveUnsaved(
     sessionId: session.id,
     turnSequence: lastRanTurn,
     savedAt,
+    repository: hasRepository(session),
   });
   return {
     unsavedTurnSequence: lastRanTurn,

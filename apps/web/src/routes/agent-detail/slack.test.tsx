@@ -4728,7 +4728,7 @@ describe("M1 judgment records behind the Slack tab", () => {
     await screen.findByRole("table", { name: "채널별 판단" });
     const text = document.body.textContent ?? "";
     expect(text).toContain(
-      "판단이 너무 잦거나 드물면 먼저 제안하기 설정, 저장소의 에이전트 지침(AGENTS.md)으로 맞춥니다. 판단 비용은 이 에이전트의 월 예산에서 나갑니다.",
+      "판단이 너무 잦거나 드물면 먼저 제안하기 설정이나 에이전트 지침으로 맞춥니다. 판단 비용은 이 에이전트의 월 예산에서 나갑니다.",
     );
     expect(text).not.toContain("시간당 판단 상한");
   });
@@ -5149,7 +5149,7 @@ describe("M1 judgment records behind the Slack tab", () => {
     ).toBeDefined();
     expect(screen.queryByRole("table", { name: "채널별 판단" })).toBeNull();
     expect(document.body.textContent).toContain(
-      "판단 지침은 저장소의 AGENTS.md로 정합니다.",
+      "판단에는 에이전트 지침을 씁니다. 저장소를 연결하면 저장소의 AGENTS.md도 함께 씁니다.",
     );
   });
 
