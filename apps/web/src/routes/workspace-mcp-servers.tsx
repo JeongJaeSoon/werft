@@ -57,7 +57,11 @@ import {
   useI18n,
 } from "../i18n/i18n.tsx";
 import { FormDialog } from "./settings-entries.tsx";
-import { ConnectImported, uncheckedState } from "./workspace-mcp-connect.tsx";
+import {
+  ConnectImported,
+  PrivateAddressDialog,
+  uncheckedState,
+} from "./workspace-mcp-connect.tsx";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -736,6 +740,23 @@ export function SetClient({
   );
 }
 
+type RegisterBody = { name: string; url: string } & (
+  | {
+      auth_kind: "bearer";
+      token: string;
+      accepted_auth_kinds?: (typeof CONNECTION_KINDS)[number][];
+    }
+  | {
+      auth_kind: "oauth";
+      scope?: string;
+      accepted_auth_kinds?: (typeof CONNECTION_KINDS)[number][];
+    }
+  | { auth_kind: "none" }
+);
+
+const unacknowledged = (refusal: ApiError) =>
+  reasonCode(refusal) === "private_address_unacknowledged";
+
 function RegisterServer({
   open,
   onOpenChange,
@@ -761,9 +782,19 @@ function RegisterServer({
   const [alsoOauth, setAlsoOauth] = useState(true);
   const [alsoBearer, setAlsoBearer] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The private address the person said they run; another one is asked about.
+  const [confirmed, setConfirmed] = useState<string | null>(null);
+  // The request the server answered as private, sent again once confirmed.
+  const [held, setHeld] = useState<{
+    readonly url: string;
+    /** What to register; none while the address is only being checked. */
+    readonly body?: RegisterBody;
+  } | null>(null);
   const reset = () => {
     setUrl("");
     setFound(null);
+    setConfirmed(null);
+    setHeld(null);
     setError(null);
     setAlsoOauth(true);
     setAlsoBearer(false);
@@ -771,41 +802,29 @@ function RegisterServer({
   const discover = useMutation<
     DiscoverWorkspaceMcpServerResponse,
     ApiError,
-    string
+    { url: string; acknowledge_private?: true }
   >({
-    mutationFn: (target) =>
-      unwrap(
-        client.POST("/v1/workspace/mcp-servers/discover", {
-          body: { url: target },
-        }),
-      ),
-    onSuccess: (answer) => {
+    mutationFn: (body) =>
+      unwrap(client.POST("/v1/workspace/mcp-servers/discover", { body })),
+    onSuccess: (answer, asked) => {
+      setHeld(null);
+      setConfirmed(asked.acknowledge_private ? answer.url : null);
       setFound(answer);
       setUrl(answer.url);
       setKind(answer.oauth === null ? "bearer" : "oauth");
     },
-    onError: (failure) => setError(workspaceMcpRefusal(t, failure, role)),
+    onError: (failure, asked) => {
+      if (unacknowledged(failure)) {
+        setHeld({ url: asked.url });
+        return;
+      }
+      setHeld(null);
+      setError(workspaceMcpRefusal(t, failure, role));
+    },
   });
   const create = useServerWrite(
-    (
-      api,
-      body:
-        | {
-            name: string;
-            url: string;
-            auth_kind: "bearer";
-            token: string;
-            accepted_auth_kinds?: (typeof CONNECTION_KINDS)[number][];
-          }
-        | {
-            name: string;
-            url: string;
-            auth_kind: "oauth";
-            scope?: string;
-            accepted_auth_kinds?: (typeof CONNECTION_KINDS)[number][];
-          }
-        | { name: string; url: string; auth_kind: "none" },
-    ) => unwrap(api.POST("/v1/workspace/mcp-servers", { body })),
+    (api, body: RegisterBody & { acknowledge_private?: true }) =>
+      unwrap(api.POST("/v1/workspace/mcp-servers", { body })),
     {
       onDone: (server) => {
         reset();
@@ -824,9 +843,24 @@ function RegisterServer({
           ),
         });
       },
-      onRefused: setError,
+      onRefused: (text, refusal) => {
+        if (unacknowledged(refusal)) return;
+        setHeld(null);
+        setError(text);
+      },
     },
   );
+  const register = (body: RegisterBody, sure = confirmed === body.url) =>
+    create.mutate(
+      { ...body, ...(sure ? { acknowledge_private: true } : {}) },
+      {
+        onError: (refusal) => {
+          if (unacknowledged(refusal)) setHeld({ url: body.url, body });
+        },
+        // The settled write and its token leave the mutation cache.
+        onSettled: () => create.reset(),
+      },
+    );
   const oauth = found?.oauth ?? null;
   return (
     <FormDialog
@@ -853,7 +887,7 @@ function RegisterServer({
       onSubmit={(form) => {
         setError(null);
         if (found === null) {
-          discover.mutate(url.trim());
+          discover.mutate({ url: url.trim() });
           return;
         }
         const name = String(form.get("name")).trim();
@@ -862,26 +896,23 @@ function RegisterServer({
           return;
         }
         if (kind === "none") {
-          create.mutate({ name, url: found.url, auth_kind: "none" });
+          register({ name, url: found.url, auth_kind: "none" });
           return;
         }
         if (kind === "bearer") {
-          create.mutate(
-            {
-              name,
-              url: found.url,
-              auth_kind: "bearer",
-              token: String(form.get("token")),
-              ...(alsoOauth && found.oauth !== null
-                ? { accepted_auth_kinds: [...CONNECTION_KINDS] }
-                : {}),
-            },
-            { onSettled: () => create.reset() },
-          );
+          register({
+            name,
+            url: found.url,
+            auth_kind: "bearer",
+            token: String(form.get("token")),
+            ...(alsoOauth && found.oauth !== null
+              ? { accepted_auth_kinds: [...CONNECTION_KINDS] }
+              : {}),
+          });
           return;
         }
         const scope = String(form.get("scope") ?? "").trim();
-        create.mutate({
+        register({
           name,
           url: found.url,
           auth_kind: "oauth",
@@ -905,8 +936,9 @@ function RegisterServer({
           value={url}
           onChange={(event) => {
             setUrl(event.target.value);
-            // A changed URL has not been discovered.
+            // A changed URL has not been discovered, nor confirmed.
             setFound(null);
+            setConfirmed(null);
           }}
         />
         <FieldDescription>
@@ -1035,6 +1067,18 @@ function RegisterServer({
           ) : null}
         </>
       )}
+      <PrivateAddressDialog
+        url={held?.url ?? null}
+        busy={discover.isPending || create.isPending}
+        onCancel={() => setHeld(null)}
+        onConfirm={() => {
+          if (held === null) return;
+          setError(null);
+          if (held.body === undefined)
+            discover.mutate({ url: held.url, acknowledge_private: true });
+          else register(held.body, true);
+        }}
+      />
     </FormDialog>
   );
 }

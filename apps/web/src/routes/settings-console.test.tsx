@@ -171,7 +171,7 @@ describe("모델 연결", () => {
     await user.type(within(dialog).getByLabelText("id"), "free");
     await user.type(within(dialog).getByLabelText("키 값"), "example-key");
     await user.click(within(dialog).getByRole("button", { name: "만들기" }));
-    await screen.findByText("free를 만들었습니다.");
+    await screen.findByText("free 연결을 만들었습니다.");
     expect(writes(api.calls).map((call) => call.body)).toEqual([
       {
         id: "free",
@@ -251,7 +251,7 @@ describe("모델 연결", () => {
     await user.type(within(dialog).getByLabelText("id"), "official");
     await user.type(within(dialog).getByLabelText("키 값"), "example-key");
     await user.click(within(dialog).getByRole("button", { name: "만들기" }));
-    await screen.findByText("official를 만들었습니다.");
+    await screen.findByText("official 연결을 만들었습니다.");
     expect(
       writes(api.calls).map((call) => [call.method, call.path, call.body]),
     ).toEqual([
@@ -369,7 +369,7 @@ describe("모델 연결", () => {
     );
     await user.type(within(dialog).getByLabelText("키 값"), "example-key");
     await user.click(within(dialog).getByRole("button", { name: "만들기" }));
-    await screen.findByText("litellm-proxy를 만들었습니다.");
+    await screen.findByText("litellm-proxy 연결을 만들었습니다.");
     expect(
       writes(api.calls).map((call) => [call.method, call.path, call.body]),
     ).toEqual([
@@ -385,6 +385,149 @@ describe("모델 연결", () => {
         },
       ],
     ]);
+  });
+
+  describe("a private endpoint", () => {
+    const ENDPOINT = "http://llm.internal.example.com:4000";
+    const SENT = {
+      id: "own-models",
+      kind: "litellm",
+      endpoint: ENDPOINT,
+      auth_kind: "api_key",
+      value: "example-key",
+    };
+    const ASKS = {
+      ko: ["사설 주소에 연결할까요?", "세션의 대화 전체와 이 연결의 키"],
+      en: [
+        "Connect to a private address?",
+        "each session's whole conversation and this connection's key",
+      ],
+      ja: [
+        "プライベートアドレスに接続しますか？",
+        "セッションの会話全体とこの接続のキー",
+      ],
+    } as const;
+    /** An API that takes the endpoint only with the acknowledgement. */
+    const privateApi = () => ({
+      ...routes(),
+      [`POST ${CONNECTIONS}`]: async (sent: Request) =>
+        ((await sent.clone().json()) as { acknowledge_private?: boolean })
+          .acknowledge_private === true
+          ? json(201, CHANGE("own-models"))
+          : apiError(400, "VALIDATION_FAILED", "private", false, {
+              reason_code: "private_address_unacknowledged",
+            }),
+    });
+    /** Fills the form in by its fields' names, whatever the language. */
+    const send = async (
+      endpoint = ENDPOINT,
+      open = "연결 추가",
+      submit = "만들기",
+    ) => {
+      const user = await setupUser();
+      await user.click(await screen.findByRole("button", { name: open }));
+      const dialog = await screen.findByRole("dialog");
+      const field = (name: string) => {
+        const found = dialog.querySelector<HTMLInputElement>(
+          `[name="${name}"]`,
+        );
+        if (found === null) throw new Error(`no field ${name}`);
+        return found;
+      };
+      await user.type(field("id"), "own-models");
+      await user.selectOptions(field("kind"), "litellm");
+      await user.type(field("endpoint"), endpoint);
+      await user.type(field("value"), "example-key");
+      await user.click(within(dialog).getByRole("button", { name: submit }));
+      return { user, dialog };
+    };
+    const bodies = (api: {
+      calls: readonly { method: string; path: string; body?: unknown }[];
+    }) => writes(api.calls).map((call) => call.body);
+
+    test("[보안] is made only once the person confirms, and the dialog says what is sent there", async () => {
+      const { api } = renderAt(CONNECTIONS_PAGE, privateApi() as never);
+      const { user } = await send();
+      const confirm = await screen.findByRole("dialog", { name: ASKS.ko[0] });
+      expect(confirm.textContent).toContain("llm.internal.example.com:4000");
+      expect(confirm.textContent).toContain(ASKS.ko[1]);
+      expect(bodies(api)).toEqual([SENT]);
+      await user.click(
+        within(confirm).getByRole("button", { name: "사설 주소로 연결" }),
+      );
+      await screen.findByText("own-models 연결을 만들었습니다.");
+      expect(bodies(api)).toEqual([
+        SENT,
+        { ...SENT, acknowledge_private: true },
+      ]);
+    });
+
+    test("[보안] canceling sends nothing, and another address is asked for again", async () => {
+      const { api } = renderAt(CONNECTIONS_PAGE, privateApi() as never);
+      const { user, dialog } = await send();
+      await user.click(
+        within(
+          await screen.findByRole("dialog", { name: ASKS.ko[0] }),
+        ).getByRole("button", { name: "취소" }),
+      );
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("dialog", { name: ASKS.ko[0] }) === null,
+        ).toBe(true),
+      );
+      expect(bodies(api)).toEqual([SENT]);
+      const endpoint = within(dialog).getByLabelText("엔드포인트");
+      await user.clear(endpoint);
+      await user.type(endpoint, "http://other.internal.example.com");
+      await user.click(within(dialog).getByRole("button", { name: "만들기" }));
+      const confirm = await screen.findByRole("dialog", { name: ASKS.ko[0] });
+      expect(confirm.textContent).toContain("other.internal.example.com");
+      expect(bodies(api).at(-1)).toEqual({
+        ...SENT,
+        endpoint: "http://other.internal.example.com",
+      });
+    });
+
+    for (const [locale, open, submit] of [
+      ["en", "Add connection", "Create"],
+      ["ja", "接続を追加", "作成"],
+    ] as const) {
+      test(`asks in ${locale}`, async () => {
+        renderAt(CONNECTIONS_PAGE, privateApi() as never, locale);
+        await send(ENDPOINT, open, submit);
+        const confirm = await screen.findByRole("dialog", {
+          name: ASKS[locale][0],
+        });
+        expect(confirm.textContent).toContain(ASKS[locale][1]);
+      });
+    }
+
+    for (const [kind, endpoint] of [
+      ["loopback", "http://localhost:4000"],
+      ["link-local", "http://link-local.example.com"],
+      ["metadata", "http://metadata.example.com"],
+      ["installation component", "http://api:3200"],
+    ] as const) {
+      test(`[보안] a ${kind} address is refused with its reason and offers no confirm`, async () => {
+        const { api } = renderAt(CONNECTIONS_PAGE, {
+          ...routes(),
+          [`POST ${CONNECTIONS}`]: () =>
+            apiError(400, "VALIDATION_FAILED", "refused", false, {
+              reason_code: "address_not_allowed",
+            }),
+        });
+        const { dialog } = await send(endpoint);
+        expect(
+          await within(dialog).findByText(
+            /loopback·link-local·metadata 주소나 이 설치의 구성 요소 주소로 풀리면 거절합니다/,
+          ),
+        ).toBeDefined();
+        expect(
+          screen.queryByRole("dialog", { name: ASKS.ko[0] }) === null,
+        ).toBe(true);
+        expect(bodies(api)).toEqual([{ ...SENT, endpoint }]);
+      });
+    }
   });
 
   test("the form offers no openai_responses kind and says nothing of Codex", async () => {
@@ -526,7 +669,7 @@ describe("모델 연결", () => {
     await user.click(
       within(confirm).getByRole("button", { name: "사용 중지" }),
     );
-    await screen.findByText("console-key를 사용 중지했습니다.");
+    await screen.findByText("console-key 연결을 사용 중지했습니다.");
     expect(writes(api.calls).map((call) => [call.path, call.body])).toEqual([
       [`${CONNECTIONS}/console-key/credential`, { value: "rotated-key" }],
       [`${CONNECTIONS}/console-key/disable`, null],
@@ -794,7 +937,7 @@ describe("모델 연결", () => {
           reason_code: "provider_answered",
           provider_status: 429,
         }),
-        "공급자가 모델 목록 요청에 HTTP 429로 답했습니다.",
+        "공급자가 모델 목록 요청에 HTTP 상태 429 응답을 보냈습니다.",
       ],
       [
         "a refused key",
@@ -912,7 +1055,7 @@ describe("모델 연결", () => {
       await user.click(
         within(confirm).getByRole("button", { name: "사용 중지" }),
       );
-      await screen.findByText("console-key를 사용 중지했습니다.");
+      await screen.findByText("console-key 연결을 사용 중지했습니다.");
       expect(writes(api.calls).map((call) => call.path)).toEqual([DISABLE]);
     });
 
@@ -995,7 +1138,7 @@ describe("모델 연결", () => {
       await user.click(
         within(confirm).getByRole("button", { name: "사용 중지" }),
       );
-      await screen.findByText("console-key를 사용 중지했습니다.");
+      await screen.findByText("console-key 연결을 사용 중지했습니다.");
       expect(writes(api.calls).map((call) => call.path)).toEqual([DISABLE]);
     });
 
@@ -1031,7 +1174,7 @@ describe("모델 연결", () => {
       }) as HTMLButtonElement;
       expect(button.disabled === false).toBe(true);
       await user.click(button);
-      await screen.findByText("console-key를 사용 중지했습니다.");
+      await screen.findByText("console-key 연결을 사용 중지했습니다.");
       expect(writes(api.calls).map((call) => call.path)).toEqual([DISABLE]);
       release();
     });
@@ -1157,7 +1300,7 @@ describe("모델 연결", () => {
       const table = await screen.findByRole("table", { name: "연결" });
       await choose(user, table, "off-key", "다시 켜기");
       const confirm = await screen.findByRole("dialog");
-      expect(confirm.textContent).toContain("off-key를 다시 켤까요?");
+      expect(confirm.textContent).toContain("off-key 연결을 다시 켤까요?");
       expect(writes(api.calls)).toEqual([]);
 
       await user.click(within(confirm).getByRole("button", { name: "취소" }));
@@ -1172,7 +1315,7 @@ describe("모델 연결", () => {
           name: "다시 켜기",
         }),
       );
-      await screen.findByText("off-key를 다시 켰습니다.");
+      await screen.findByText("off-key 연결을 다시 켰습니다.");
       expect(writes(api.calls).map((call) => [call.path, call.body])).toEqual([
         [ENABLE, null],
       ]);
@@ -1206,7 +1349,7 @@ describe("모델 연결", () => {
           name: "다시 켜기",
         }),
       );
-      await screen.findByText("off-key를 다시 켰습니다.");
+      await screen.findByText("off-key 연결을 다시 켰습니다.");
       await waitFor(() =>
         expect(rowOf(table, "off-key").textContent).toContain("사용 중"),
       );
@@ -1395,7 +1538,7 @@ describe("모델 연결", () => {
     await user.type(key, "8");
     expect(create.getAttribute("aria-disabled")).toBeNull();
     await user.click(create);
-    await screen.findByText("keyed를 만들었습니다.");
+    await screen.findByText("keyed 연결을 만들었습니다.");
     expect(writes(api.calls).map((call) => call.body)).toEqual([
       {
         id: "keyed",
@@ -1441,7 +1584,7 @@ describe("모델 연결", () => {
           within(confirm).getByRole("button", { name: "사용 중지" }),
         );
       },
-      "console-key를 사용 중지했습니다.",
+      "console-key 연결을 사용 중지했습니다.",
     );
   });
 
@@ -1525,7 +1668,7 @@ describe("설정의 모델 연결", () => {
     await user.type(within(dialog).getByLabelText("id"), "fresh");
     await user.type(within(dialog).getByLabelText("키 값"), "example-key");
     await user.click(within(dialog).getByRole("button", { name: "만들기" }));
-    await screen.findByText("fresh를 만들었습니다.");
+    await screen.findByText("fresh 연결을 만들었습니다.");
     expect(writes(api.calls).map((call) => [call.method, call.path])).toEqual([
       ["POST", CONNECTIONS],
     ]);
