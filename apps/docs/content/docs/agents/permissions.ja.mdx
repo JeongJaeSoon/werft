@@ -296,7 +296,7 @@ API では `GET /v1/agents/{id}/usage` と `PUT /v1/agents/{id}/usage` です（
 | `403` | API キー呼び出し (Web セッションの管理者専用) |
 | `404` | アーカイブ済みエージェント (`deleted_at` あり) またはワークスペース外の人・チーム |
 | `409 AGENT_NOT_OWNERLESS` | すでに管理者がいる、または `deleted_at` なしで `status` のみ `archived` |
-| `409 ADMIN_SUBJECT_INACTIVE` | 無効ユーザー、アーカイブチーム、有効メンバーなし (`team_no_active_member` 競合時は再試行) |
+| `409 ADMIN_SUBJECT_INACTIVE` | 無効ユーザー、アーカイブチーム、有効メンバーなし (`team_without_manager` 競合時は再試行) |
 | `409 REVISION_CONFLICT` | 有効メンバー 20 人以上のチームでロック競合が 3 回発生 (再試行) |
 
 ## 外部サービスのキー

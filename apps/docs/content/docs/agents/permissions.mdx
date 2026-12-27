@@ -296,7 +296,7 @@ API는 `GET /v1/agents/{id}/usage`와 `PUT /v1/agents/{id}/usage`다(`If-Match` 
 | `403` | API 키 호출 (웹 세션 어드민 전용) |
 | `404` | 보관된 에이전트(`deleted_at` 있음) 또는 워크스페이스에 없는 사람·팀 |
 | `409 AGENT_NOT_OWNERLESS` | 이미 관리자가 있거나 `deleted_at` 없이 `status`만 `archived`인 에이전트 |
-| `409 ADMIN_SUBJECT_INACTIVE` | 비활성 사용자, 보관 팀, 활성 구성원 없는 팀 (동시 변경 `team_no_active_member` 시 재시도) |
+| `409 ADMIN_SUBJECT_INACTIVE` | 비활성 사용자, 보관 팀, 활성 구성원 없는 팀 (동시 변경 `team_without_manager` 시 재시도) |
 | `409 REVISION_CONFLICT` | 활성 구성원 20명 이상 팀에서 잠금 경합 3회 발생 (재시도) |
 
 ## 외부 서비스의 키

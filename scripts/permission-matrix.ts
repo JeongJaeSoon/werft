@@ -71,7 +71,13 @@ export async function across(
 const near = (person: Person): World => ({
   agents: {
     relationTo: async (_w, _a, userId) =>
-      userId !== PEOPLE.outside ? "manager" : null,
+      userId === PEOPLE.outside
+        ? null
+        : userId === PEOPLE.team_member
+          ? "team_member"
+          : userId === PEOPLE.team
+            ? "team_viewer"
+            : "manager",
   },
   sessions: {
     frozen: async () => true,
@@ -117,6 +123,7 @@ const TARGETS = [
   on("artifact"),
   on("mcp_server"),
   on("user"),
+  on("team"),
 ];
 
 /** What the policy answers one person, with the rules assigned to them. */
@@ -132,15 +139,19 @@ export function personCell(
   );
 }
 
-/** Workspace admin, agent admin, member, whether it can be assigned. */
+/**
+ * Workspace owner, manager and member of the team (or the agent), any other
+ * member, whether it can be assigned.
+ */
 export async function actionCells(
   action: AuthorizationAction,
-): Promise<[Cell, Cell, Cell, Cell]> {
+): Promise<[Cell, Cell, Cell, Cell, Cell]> {
   const cell = (person: Person) => personCell(person, action);
   const admin = await cell("admin");
   return [
     admin === "no" && (await cell("primary")) !== "no" ? "primary" : admin,
     await cell("agent_admin"),
+    await cell("team_member"),
     await cell("outside"),
     ASSIGNABLE_ACTIONS.has(action) ? "yes" : "no",
   ];

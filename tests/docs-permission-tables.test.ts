@@ -150,7 +150,7 @@ test("every action has one row, under the console's name, with the policy's answ
   );
   for (const locale of LOCALES) {
     const rows = rowsUnder(locale, "all-actions");
-    expect(rows.map((row) => row.slice(0, 5)).sort()).toEqual(
+    expect(rows.map((row) => row.slice(0, 6)).sort()).toEqual(
       expected
         .map(({ action, cells }) => [
           actionName(locale, action),
@@ -160,7 +160,7 @@ test("every action has one row, under the console's name, with the policy's answ
     );
     // A cell that depends on something says on what.
     const unexplained = rows.filter(
-      (row) => row.includes(CELL_WORDS[locale].if) && row[5] === "",
+      (row) => row.includes(CELL_WORDS[locale].if) && row[6] === "",
     );
     expect(unexplained).toEqual([]);
   }
@@ -237,11 +237,16 @@ test("what each relation to an agent lets a person do", async () => {
           scope: "private",
           agentKey: false,
           personless: false,
-          workspaceAdmin: who.role === "admin",
+          workspaceAdmin: who.role === "owner",
           named: who.userId === PEOPLE.agent_admin,
           usageTeams:
             listed && who.userId === PEOPLE.outside ? [randomUUID()] : [],
-          teams: [],
+          teams:
+            who.userId === PEOPLE.team_member
+              ? [{ teamId: randomUUID(), relation: "team_member" }]
+              : who.userId === PEOPLE.team
+                ? [{ teamId: randomUUID(), relation: "team_viewer" }]
+                : [],
         }),
     },
   });
@@ -266,7 +271,7 @@ test("what each relation to an agent lets a person do", async () => {
           reason(person, action, target, world);
         return [
           ...(await cellsOf(
-            ["admin", "agent_admin", "outside"],
+            ["admin", "agent_admin", "team_member", "team", "outside"],
             [agentOpenTo(true)],
             ask,
           )),
@@ -313,7 +318,11 @@ test("what someone who sees a session may do on it", async () => {
           reason(person, action, onSession, world);
         return [
           await across("outside", made(PEOPLE.outside), ask),
-          ...(await cellsOf(["outside", "agent_admin", "admin"], others, ask)),
+          ...(await cellsOf(
+            ["outside", "agent_admin", "team_member", "admin"],
+            others,
+            ask,
+          )),
         ];
       }),
     ),
@@ -346,9 +355,13 @@ test("who answers a request, by where it was asked", async () => {
           },
           {
             userId,
-            role: userId === PEOPLE.admin ? "admin" : "member",
+            role: userId === PEOPLE.admin ? "owner" : "member",
             relationToAgent: async () =>
-              userId === PEOPLE.agent_admin ? "manager" : null,
+              userId === PEOPLE.agent_admin
+                ? "manager"
+                : userId === PEOPLE.team_member
+                  ? "team_member"
+                  : null,
           },
           { answerMembership: async () => membership },
         ),
@@ -361,9 +374,13 @@ test("who answers a request, by where it was asked", async () => {
     await Promise.all(
       places.map((place) =>
         Promise.all(
-          [requester, PEOPLE.agent_admin, PEOPLE.admin, PEOPLE.outside].map(
-            (userId) => answer(place, userId),
-          ),
+          [
+            requester,
+            PEOPLE.agent_admin,
+            PEOPLE.team_member,
+            PEOPLE.admin,
+            PEOPLE.outside,
+          ].map((userId) => answer(place, userId)),
         ),
       ),
     ),

@@ -61,7 +61,7 @@ async function resultsOf(person: Person, policy: PermissionPolicy) {
       kind: "user",
       id: PEOPLE.admin,
       workspace_id: WORKSPACE,
-      role: "admin",
+      role: "owner",
       scopes: [],
     },
     { kind: "web" },
@@ -85,7 +85,7 @@ async function disagreements(assigned: PermissionPolicy["assignments"]) {
   for (const group of [
     ["primary"],
     ["admin"],
-    ["agent_admin", "team", "outside"],
+    ["agent_admin", "team_member", "team", "outside"],
   ] as const satisfies readonly (readonly Person[])[]) {
     const results = await Promise.all(
       group.map((person) => resultsOf(person, policy)),
