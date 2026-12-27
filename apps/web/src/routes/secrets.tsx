@@ -69,6 +69,9 @@ function Secrets() {
     ),
     onOutcome: setOutcome,
   });
+  const [before, between, after] = t("secrets.elsewhere").split(
+    /\{(?:mcp|integrations)\}/,
+  );
   return (
     <Page
       title={t("secrets.title")}
@@ -131,19 +134,19 @@ function Secrets() {
             />
           )}
           <Text variant="meta">
-            {t("secrets.onlyOne")} {t("secrets.elsewhere.mcp")}{" "}
+            {t("secrets.onlyOne")} {before}
             <Link asChild>
               <RouterLink to="/settings/workspace/mcp-servers">
                 {t("settings.mcp.nav")}
               </RouterLink>
             </Link>
-            {" · "}
-            {t("secrets.elsewhere.integrations")}{" "}
+            {between}
             <Link asChild>
               <RouterLink to="/settings/workspace/integrations/slack">
                 {t("integrations.nav")}
               </RouterLink>
             </Link>
+            {after}
           </Text>
         </TabsContent>
         <TabsContent

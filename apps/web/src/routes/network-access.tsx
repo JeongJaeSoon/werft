@@ -29,7 +29,6 @@ import {
   FieldLegend,
   FieldSet,
   formatTableDateTime,
-  formatTimestamp,
   Input,
   Link,
   NativeSelect,
@@ -45,6 +44,7 @@ import {
   TableBody,
   TableCell,
   TableContainer,
+  TableFacts,
   TableHead,
   TableHeader,
   TableRow,
@@ -55,7 +55,7 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { Plus } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { Fragment, useId, useRef, useState } from "react";
 import { agentsQuery, scopedKey } from "../api/queries.ts";
 import { useHasPermission, useRole } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
@@ -88,6 +88,7 @@ import {
 } from "./network-access-rules.tsx";
 import { NewAgentPackages } from "./new-agent-packages.tsx";
 import { WorkspacePublicWebRead } from "./public-web-read.tsx";
+import { secretAddress } from "./secrets-data.ts";
 import { FormDialog } from "./settings-entries.tsx";
 import { WebFetchPreflight } from "./workspace-settings.tsx";
 import { WebSearchSetting } from "./workspace-web-search.tsx";
@@ -298,22 +299,19 @@ function NetworkAccess() {
             onOutcome={setOutcome}
             queryKey={networkAccessKey(client)}
           />
-          <SettingsSection
-            title={t("networkAccess.tab.allowed")}
-            description={
-              <>
-                {t("networkAccess.otherPaths")}{" "}
-                <Link asChild>
-                  <RouterLink
-                    to="/settings/workspace/network-access"
-                    search={{ tab: "web" }}
-                  >
-                    {t("networkAccess.tab.web")}
-                  </RouterLink>
-                </Link>
-              </>
-            }
-          >
+          {/* No heading: the tab above says the same words. */}
+          <div className="flex min-w-0 flex-col gap-(--werft-space-heading) [--werft-row-padding-x:var(--werft-space-4)]">
+            <Text variant="sub">
+              {t("networkAccess.otherPaths")}{" "}
+              <Link asChild>
+                <RouterLink
+                  to="/settings/workspace/network-access"
+                  search={{ tab: "web" }}
+                >
+                  {t("networkAccess.tab.web")}
+                </RouterLink>
+              </Link>
+            </Text>
             {destinations.isPending ? (
               <Skeleton width="60%" label={t("status.loading.title")} />
             ) : destinations.isError ? (
@@ -328,7 +326,7 @@ function NetworkAccess() {
                 <SearchInput
                   type="search"
                   // Sized for a row: in this column its basis would be a height.
-                  wrapperClassName="flex-none"
+                  wrapperClassName="flex-none max-w-none sm:max-w-60"
                   aria-label={t("networkAccess.filter")}
                   placeholder={t("networkAccess.filter")}
                   value={filter}
@@ -393,7 +391,7 @@ function NetworkAccess() {
                 <TableNotes items={items} />
               </>
             )}
-          </SettingsSection>
+          </div>
           <SettingsSection
             title={t("agent.packages.title")}
             description={t("newAgentPackages.description")}
@@ -501,10 +499,18 @@ function DestinationRow({
     },
   );
   const scope = agentName ?? t("networkAccess.scope.workspace");
-  const allows = allowedText(t, destination);
+  const allows =
+    destination.kind === "block" ? (
+      <Badge variant="red">{allowedText(t, destination)}</Badge>
+    ) : (
+      allowedText(t, destination)
+    );
   const added = `${
     destination.created_by?.display_name ?? t("networkAccess.createdByUnknown")
-  } · ${formatTimestamp(destination.created_at, locale)}`;
+  } · ${formatTableDateTime(destination.created_at, locale, {
+    now: Date.now(),
+    dateAlone: true,
+  })}`;
   // A row a block covers opens nothing, so it says nothing of calls.
   const note =
     destination.kind === "block"
@@ -521,16 +527,13 @@ function DestinationRow({
       <TableCell
         className="whitespace-normal"
         summary={
-          <span className="wrap-anywhere whitespace-normal">
-            {[scope, allows, added].join(" · ")}
-          </span>
+          <TableFacts
+            facts={[scope, <Fragment key="allows">{allows}</Fragment>, added]}
+          />
         }
       >
         <span className="flex flex-wrap items-center gap-2">
-          <Code className="wrap-anywhere">{address}</Code>
-          {destination.kind === "block" ? (
-            <Badge variant="red">{t("networkAccess.block.badge")}</Badge>
-          ) : null}
+          <Code className="wrap-anywhere">{secretAddress(destination)}</Code>
           {overridden ? (
             <Badge variant="amber">{t("networkAccess.block.overrides")}</Badge>
           ) : null}
@@ -662,9 +665,7 @@ function RefusedAddresses({
                       className="whitespace-normal"
                       summary={
                         <span className="whitespace-normal">
-                          {[agent, why, span]
-                            .filter((text) => text !== "")
-                            .join(" · ")}
+                          <TableFacts facts={[agent, why, span]} />
                         </span>
                       }
                     >

@@ -56,7 +56,7 @@ export const networkAccessKo = {
   "networkAccess.table.allows": "허용하는 요청",
   "networkAccess.table.addedBy": "추가한 사람·날짜",
   "networkAccess.table.none": "모두 막음",
-  "networkAccess.table.all": "모든 요청",
+  "networkAccess.table.all": "모두",
   "networkAccess.table.readOnly": "읽기만",
   "networkAccess.table.readOnlyNote":
     "읽기만은 가져오기(GET, HEAD, OPTIONS)만 되고, 보내거나 바꾸는 요청(POST 등)은 막습니다.",
@@ -449,7 +449,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.table.allows": "Allowed requests",
   "networkAccess.table.addedBy": "Added by, on",
   "networkAccess.table.none": "All blocked",
-  "networkAccess.table.all": "All requests",
+  "networkAccess.table.all": "All",
   "networkAccess.table.readOnly": "Read only",
   "networkAccess.table.readOnlyNote":
     "Read only allows GET, HEAD and OPTIONS. Requests that send or change something (POST and the like) are blocked.",
@@ -845,7 +845,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.table.allows": "許可するリクエスト",
   "networkAccess.table.addedBy": "追加者・日付",
   "networkAccess.table.none": "すべてブロック",
-  "networkAccess.table.all": "すべてのリクエスト",
+  "networkAccess.table.all": "すべて",
   "networkAccess.table.readOnly": "読み取りのみ",
   "networkAccess.table.readOnlyNote":
     "読み取りのみは GET・HEAD・OPTIONS だけを通し、送信や変更（POST など）はブロックします。",

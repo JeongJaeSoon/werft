@@ -121,7 +121,10 @@ describe("[보안] an agent's secrets", () => {
       ["SENTRY_TOKEN워크스페이스", 0],
       ["REPORT_API_KEY워크스페이스", 0],
     ]);
-    expect(within(shown[2] as HTMLElement).getByText("안 씀")).toBeDefined();
+    expect(
+      shown[2]?.querySelector("td:not(:first-child) [data-slot=badge]")
+        ?.textContent,
+    ).toBe("안 씀");
     expect(
       screen.queryByRole("link", { name: "워크스페이스 비밀 값" }),
     ).toBeNull();
@@ -383,7 +386,10 @@ describe("[보안] an agent's secrets", () => {
         ),
       );
       const [row] = await rows();
-      expect(within(row as HTMLElement).getByText("막힘")).toBeDefined();
+      expect(
+        row?.querySelector("td:not(:first-child) [data-slot=badge]")
+          ?.textContent,
+      ).toBe("막힘");
       expect(button(row, "api.vendor.example:443 허용 요청")).toBeNull();
       expect(row?.textContent).not.toContain("요청 없음");
     },
