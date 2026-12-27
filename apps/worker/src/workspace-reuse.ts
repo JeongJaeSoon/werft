@@ -245,6 +245,12 @@ export async function resumeSealedVolume(
     manifest_ref: restoring.manifest_ref,
     reused: true,
   });
+  const { began, lostSubmodules } = await readLeftOut(
+    options.objects,
+    logger,
+    restoring.manifest_ref,
+    0,
+  );
   const file = current?.file;
   const plan: RuntimeResumePlan = {
     mode: "resume",
@@ -254,6 +260,8 @@ export async function resumeSealedVolume(
     ...(file && { committedInstructions: () => committedInstructionsOf(file) }),
     ...(current?.changed ? { instructionsChanged: true as const } : {}),
     restoredRevision: restoring.revision,
+    // Gone since an earlier restore; all else is on the volume still.
+    ...(lostSubmodules && { lostSubmodules }),
   };
   return {
     plan,
@@ -270,9 +278,8 @@ export async function resumeSealedVolume(
       history: {
         merged: manifest.workspace.remoteBase?.merged,
         restored: head,
-        began: (
-          await readLeftOut(options.objects, logger, restoring.manifest_ref, 0)
-        ).began,
+        began,
+        lost: lostSubmodules,
       },
       committed: {
         revision: restoring.revision,

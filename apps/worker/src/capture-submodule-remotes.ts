@@ -27,10 +27,15 @@ export const AS_STORED: Array<[string, string]> = [
 
 /**
  * How long a worker waits for the remotes of submodules, over all it asks them
- * for: a save, or a tool held while one is judged, waits `saveMs` at most, and
- * all of them together `allMs` in any `withinMs`. A drain is shorter than that
- * (`drainTimeoutMs`), so what it loses to remotes that stay silent is `allMs`.
- * Past either, a remote is not asked and counts as one that did not answer.
+ * for: a save waits `saveMs` at most, and all of them together `allMs` in any
+ * `withinMs`. A drain is shorter than that (`drainTimeoutMs`), so what it loses
+ * to remotes that stay silent is `allMs`. Past either, a remote is not asked and
+ * counts as one that did not answer.
+ *
+ * A judgement that lets a turn be stopped promises the save after it, which
+ * asks the same again and is tried twice. So it gets half of what a save may
+ * wait, and a third of what is left for all: where it hears its answers in
+ * that, both tries have the time to hear them too.
  */
 export class RemoteWaits {
   /** When any remote was being asked; asked together, they count once. */
@@ -46,8 +51,8 @@ export class RemoteWaits {
     },
   ) {}
 
-  /** What a save that began at `began` may still wait. */
-  leftMs(began: number): number {
+  /** What a save, or a judgement of one, that began at `began` may still wait. */
+  leftMs(began: number, judging = false): number {
     const { saveMs, allMs, withinMs } = this.limits;
     const now = performance.now();
     const waited = (since: number) =>
@@ -56,7 +61,11 @@ export class RemoteWaits {
           all + Math.max(0, Math.min(to, now) - Math.max(from, since)),
         0,
       );
-    return Math.min(saveMs - waited(began), allMs - waited(now - withinMs));
+    const own = waited(began);
+    const all = allMs - (waited(now - withinMs) - own);
+    return (
+      (judging ? Math.min(saveMs / 2, all / 3) : Math.min(saveMs, all)) - own
+    );
   }
 
   async during<T>(ask: () => Promise<T>): Promise<T> {
@@ -92,6 +101,16 @@ export function askedAt(url: string): string | undefined {
   return host === undefined ? undefined : `https://${host}/${path}`;
 }
 
+/** What a submodule's repository has already, for a remote to give the rest. */
+type History = {
+  objects: string;
+  shallow: string;
+  commits: readonly string[];
+};
+
+/** `left` as `ownCommits` reads it, and whether every remote gave its history. */
+type MissingWithHistory = { left: string | undefined; whole: boolean };
+
 /**
  * What the remotes of submodules say, during one save, that they have: the only
  * word on which it leaves a session's commit out. No answer is kept for the
@@ -101,12 +120,15 @@ export function askedAt(url: string): string | undefined {
  */
 export class RemoteAnswers {
   readonly #tips = new Map<string, Promise<string[] | undefined>>();
+  readonly #missing = new Map<string, Promise<MissingWithHistory>>();
   readonly #began = performance.now();
 
   constructor(
     private readonly access: SubmoduleAccess | undefined,
     private readonly signal: AbortSignal,
     private readonly waits = new RemoteWaits(),
+    /** Whether a save is only judged here, and comes after. */
+    private readonly judging = false,
   ) {}
 
   /** Its branches' and tags' objects; undefined when it does not say. */
@@ -126,16 +148,31 @@ export class RemoteAnswers {
   }
 
   /**
-   * Hands `read` the object directory of a repository made for it, with the
-   * commits the branches at `addresses` have beyond `had`, and whether every
-   * remote gave its own. A server gives out a commit by its id after no branch
-   * has it any more, so asking for one says nothing; its branches' history does.
+   * What `missing` answers over the object directory of a repository made for
+   * it, with the commits the branches at `addresses` have beyond `had`. A
+   * server gives out a commit by its id after no branch has it any more, so
+   * asking for one says nothing; its branches' history does. `state` is all
+   * else that answer goes by: the same is not asked twice in one save, which
+   * may take several captures.
    */
-  async withHistory<T>(
+  async missingWithHistory(
     addresses: readonly string[],
-    had: { objects: string; shallow: string; commits: readonly string[] },
-    read: (objects: string, whole: boolean) => Promise<T>,
-  ): Promise<T> {
+    had: History,
+    state: unknown,
+    missing: (objects: string) => Promise<string | undefined>,
+  ): Promise<MissingWithHistory> {
+    const key = JSON.stringify([addresses, had, state]);
+    const answer =
+      this.#missing.get(key) ?? this.#fetchHistory(addresses, had, missing);
+    this.#missing.set(key, answer);
+    return await answer;
+  }
+
+  async #fetchHistory(
+    addresses: readonly string[],
+    had: History,
+    missing: (objects: string) => Promise<string | undefined>,
+  ): Promise<MissingWithHistory> {
     const into = await mkdtemp(join(tmpdir(), "werft-submodule-remote-"));
     const env = {
       GIT_DIR: into,
@@ -166,7 +203,7 @@ export class RemoteAnswers {
         );
         whole &&= fetched !== undefined;
       }
-      return await read(join(into, "objects"), whole);
+      return { left: await missing(join(into, "objects")), whole };
     } finally {
       await rm(into, { force: true, recursive: true });
     }
@@ -182,7 +219,7 @@ export class RemoteAnswers {
     args: (url: string) => string[],
     env: Record<string, string> = {},
   ): Promise<GitResult | undefined> {
-    const deadlineMs = Math.ceil(this.waits.leftMs(this.#began));
+    const deadlineMs = Math.ceil(this.waits.leftMs(this.#began, this.judging));
     if (deadlineMs <= 0) return undefined;
     try {
       const remote = this.#remote(address);
@@ -242,6 +279,7 @@ export const submoduleGrounds = (
   options: Pick<SessionCheckpointsOptions, "clonedCommit" | "remoteBase">,
   bound: { claim: SubmoduleAccess; history?: SessionHistory } | undefined,
   waits: RemoteWaits,
+  judging = false,
 ) => ({
   began: [bound?.history?.began, options.clonedCommit?.()],
   restored: bound?.history?.restored,
@@ -249,6 +287,7 @@ export const submoduleGrounds = (
     { ...options.remoteBase, ...bound?.claim },
     new AbortController().signal,
     waits,
+    judging,
   ),
 });
 

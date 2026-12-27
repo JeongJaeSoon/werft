@@ -266,21 +266,21 @@ async function ownCommits(
         const args = ["rev-parse", "--path-format=absolute", "--git-path"];
         return (await required(git([...args, name]), "rev-parse")).trimEnd();
       };
-      const tracked = git([
-        ...["for-each-ref", "--format=%(objectname)", "refs/remotes"],
-      ]);
-      left = await remotes.withHistory(
+      const refs = linesOf(await required(git(["show-ref", "--head"]), "refs"));
+      const fetched = await remotes.missingWithHistory(
         addresses.filter((_, at) => tips[at] !== undefined),
         {
           objects: await path("objects"),
           shallow: await path("shallow"),
-          commits: linesOf(await required(tracked, "for-each-ref")),
+          commits: refs.flatMap(
+            (ref) => /^(\S+) refs\/remotes\//.exec(ref)?.[1] ?? [],
+          ),
         },
-        (objects, whole) => {
-          answered &&= whole;
-          return missing({ objects });
-        },
+        { refs, named, held },
+        (objects) => missing({ objects }),
       );
+      left = fetched.left;
+      answered &&= fetched.whole;
     }
   }
   if (left === undefined) return UNREAD;

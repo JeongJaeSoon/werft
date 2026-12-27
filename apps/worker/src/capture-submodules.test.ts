@@ -27,7 +27,7 @@ import {
 import {
   RemoteAnswers,
   RemoteWaits,
-  type SubmoduleAccess,
+  type SubmoduleRemotes,
 } from "./capture-submodule-remotes.ts";
 import {
   restoreCheckpointTree,
@@ -54,7 +54,7 @@ let server: GitHttpServer;
 /** Whether the submodule's remote answers at all; a function answers itself. */
 let answers: boolean | ((url: URL) => Response | undefined);
 /** What the claim gave the session, for the capture to reach remotes by. */
-let submodules: SubmoduleAccess | undefined;
+let submodules: SubmoduleRemotes;
 /** The address of the submodule's repository. */
 let address: string;
 const git = isolatedGit(() => scratch);
@@ -506,11 +506,28 @@ describe("a submodule the repository came with", () => {
   });
 
   test("is kept once a branch of its remote has moved on, but not once it has started over", async () => {
-    await update();
     const source = join(scratch, "lib");
+    await git(source, "checkout", "--quiet", "-b", "gone");
+    await writeFile(join(source, "gone.txt"), "gone\n");
+    await commit(source, "gone", "gone.txt");
+    await git(source, "push", "--quiet", address, "gone");
+    await update();
+    await git(source, "push", "--quiet", "--delete", address, "gone");
+    await git(source, "checkout", "--quiet", "main");
     await writeFile(join(source, "lib.txt"), "newest\n");
     await commit(source, "newest", "lib.txt");
     await git(source, "push", "--quiet", address, "main");
+    // What a save has asked goes for the commits it asked it for, and no other.
+    const { signal } = new AbortController();
+    submodules = new RemoteAnswers(undefined, signal);
+    expect(await capture()).toMatchObject({ status: "captured" });
+    const asked = server.requests.length;
+    expect(await capture()).toMatchObject({ status: "captured" });
+    expect(server.requests).toHaveLength(asked);
+    await git(lib, "branch", "--quiet", "again", "origin/gone");
+    expect(await capture()).toMatchObject({ status: "refused" });
+    await git(lib, "branch", "--quiet", "-D", "again");
+    submodules = undefined;
     const temporary = process.env.TMPDIR;
     const into = await mkdtemp(join(scratch, "tmp-"));
     process.env.TMPDIR = into;

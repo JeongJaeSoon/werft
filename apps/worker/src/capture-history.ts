@@ -17,6 +17,8 @@ export type SessionHistory = {
   restored?: string | undefined;
   /** The commit an earlier run's clone began on, none of it the session's. */
   began?: string | undefined;
+  /** Submodules earlier checkpoints went without, told at every restore. */
+  lost?: { count: number; paths: string[] } | undefined;
   /** The emails the session commits with. */
   authors?: readonly string[];
 };

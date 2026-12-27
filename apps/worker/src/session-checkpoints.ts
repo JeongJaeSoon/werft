@@ -70,7 +70,7 @@ import {
   type RuntimeResumePlan,
   type WorkerCheckpointPort,
 } from "./checkpoint.ts";
-import { readLeftOut, storeLeftOut } from "./checkpoint-left-out.ts";
+import { readKept, readLeftOut, storeLeftOut } from "./checkpoint-left-out.ts";
 import {
   CheckpointBundleRefused,
   clearWorkspace,
@@ -450,16 +450,19 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     const store = await this.#openFreshStore(claim, signal, engineDirectory);
     signal.throwIfAborted();
     const cloned = this.#options.instructionsCommit?.();
+    const { began, lostSubmodules } = await readKept(this.#options, claim);
     this.#bound = {
       claim,
       instructions: InstructionsPins.of(cloned),
       runtime,
       store,
+      history: { began, lost: lostSubmodules },
       ...(cloned ? { remote: { commits: [cloned] } } : {}),
     };
     return {
       mode: "new",
       ...(store.mirror === undefined ? {} : { sessionStore: store.mirror }),
+      ...(lostSubmodules && { lostSubmodules }),
     };
   }
 
@@ -799,7 +802,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
               head: tree.staged.head,
               signal,
             });
-      const { began, ...left } = await readLeftOut(
+      const { began, lostSubmodules, ...left } = await readLeftOut(
         this.#options.objects,
         this.#options.logger,
         restoring.manifest_ref,
@@ -811,7 +814,12 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         runtime,
         store,
         remote: known,
-        history: { merged: light?.merged, restored: tree?.staged.head, began },
+        history: {
+          merged: light?.merged,
+          restored: tree?.staged.head,
+          began,
+          lost: lostSubmodules,
+        },
         committed: {
           revision: restoring.revision,
           // What a light chain holds of the remote's objects is not in its
@@ -839,25 +847,21 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         workspace_only: workspaceOnly,
         replaced_base: replaced,
       });
-      const merged = replacedBase && {
-        replacedBase: { ...replacedBase, revision: restoring.revision },
+      const opened = {
+        ...(store.mirror === undefined ? {} : { sessionStore: store.mirror }),
+        ...instructions,
+        ...(replacedBase && {
+          replacedBase: { ...replacedBase, revision: restoring.revision },
+        }),
+        ...(lostSubmodules && { lostSubmodules }),
       };
-      if (workspaceOnly) {
-        return {
-          mode: "new",
-          ...(store.mirror === undefined ? {} : { sessionStore: store.mirror }),
-          ...instructions,
-          ...merged,
-        };
-      }
+      if (workspaceOnly) return { mode: "new", ...opened };
       return {
         mode: "resume",
         resume: manifest.resume,
-        ...(store.mirror === undefined ? {} : { sessionStore: store.mirror }),
-        ...instructions,
+        ...opened,
         ...(current?.changed ? { instructionsChanged: true as const } : {}),
         restoredRevision: restoring.revision,
-        ...merged,
         ...left,
       };
     } finally {
@@ -1221,7 +1225,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       signal: new AbortController().signal,
       limits: this.#options.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS,
       instructions: this.#bound?.instructions.pin,
-      ...submoduleGrounds(this.#options, this.#bound, this.#remoteWaits),
+      ...submoduleGrounds(this.#options, this.#bound, this.#remoteWaits, true),
       // The capture marks a repository-less session's new files tracked
       // first, so no limit on untracked files applies to them.
       untracked: this.#bound?.claim.workspace.repository !== null,
@@ -1846,6 +1850,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     await storeLeftOut(capture, {
       root: this.#options.workspaceRoot,
       began: this.#options.clonedCommit?.() ?? bound.history?.began,
+      lost: bound.history?.lost,
       manifestRef,
       put: (key, bytes) => this.#putUnlessBusy(context, key, bytes),
       logger: this.#captureLogger(context),

@@ -1,4 +1,5 @@
 import {
+  type BootstrapClaimResponse,
   type StashLeftOut,
   unrestoredPathsOf,
   WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
@@ -24,15 +25,20 @@ type LeftOutPaths = { count: number; paths: string[] };
  * files or commits it goes without, and how many stash entries could not be
  * carried. Undefined when nothing was left out. `began` goes with it, the
  * commit with submodules that the session's work started from, by which later
- * runs know which of their commits came with the repository.
+ * runs know which of their commits came with the repository. So does `before`,
+ * the lost submodules the restore this work goes on from read: the conversation
+ * that was told of them may not be the one the next restore opens.
  */
 export function leftOutRecord(
   capture: Pick<WorkspaceCapture, "ignored" | "stashLeftOut" | "submodules">,
   began?: string,
+  before: LeftOutPaths = { count: 0, paths: [] },
 ): Uint8Array | undefined {
   const { ignored, stashLeftOut, submodules } = capture;
   const filled = submodules && showable(submodules.filled);
-  const lost = submodules && showable(submodules.lost);
+  const names = [...new Set([...before.paths, ...(submodules?.lost ?? [])])];
+  const unnamed = before.count - before.paths.length;
+  const lost = showable(names, names.length + unnamed);
   if (
     ignored.count === 0 &&
     [stashLeftOut, filled, lost, began].every((one) => one === undefined)
@@ -61,6 +67,8 @@ export async function storeLeftOut(
     root: string;
     /** The commit the session's work started from. */
     began: string | null | undefined;
+    /** The lost submodules an earlier restore read. */
+    lost: LeftOutPaths | undefined;
     manifestRef: string;
     put: (key: string, bytes: Uint8Array) => Promise<unknown>;
     logger: WorkerLogger;
@@ -76,7 +84,8 @@ export async function storeLeftOut(
   if (lost > 0) {
     logger.warn("worker.checkpoint.submodules_lost", { count: lost });
   }
-  const record = leftOutRecord(capture, had && began ? began : undefined);
+  const from = had && began ? began : undefined;
+  const record = leftOutRecord(capture, from, to.lost);
   if (record === undefined) return;
   try {
     await put(ignoredPathsKey(manifestRef), record);
@@ -103,6 +112,26 @@ function showable(
 }
 
 /**
+ * What a new conversation on a volume kept as it is still has to know of the
+ * session's last checkpoint, which that volume may have been restored from:
+ * the commit the session began on and the submodules it went without.
+ */
+export async function readKept(
+  { objects, logger }: { objects: CheckpointObjectStore; logger: WorkerLogger },
+  { workspace_restore: last }: BootstrapClaimResponse,
+): Promise<Pick<LeftOut, "began" | "lostSubmodules">> {
+  return last ? await readLeftOut(objects, logger, last.manifest_ref, 0) : {};
+}
+
+type LeftOut = {
+  unrestored?: LeftOutPaths;
+  emptySubmodules?: LeftOutPaths;
+  lostSubmodules?: LeftOutPaths;
+  stashLeftOut?: StashLeftOut;
+  began?: string;
+};
+
+/**
  * What the restore of `manifestRef` left out, read back from beside its
  * manifest, with the stash entries git would not put back. Only what may
  * be shown is read; a missing or unreadable record says nothing about what
@@ -113,13 +142,7 @@ export async function readLeftOut(
   logger: WorkerLogger,
   manifestRef: string,
   stashesSkipped: number,
-): Promise<{
-  unrestored?: LeftOutPaths;
-  emptySubmodules?: LeftOutPaths;
-  lostSubmodules?: LeftOutPaths;
-  stashLeftOut?: StashLeftOut;
-  began?: string;
-}> {
+): Promise<LeftOut> {
   const key = ignoredPathsKey(manifestRef);
   let unrestored: LeftOutPaths | undefined;
   let emptySubmodules: LeftOutPaths | undefined;

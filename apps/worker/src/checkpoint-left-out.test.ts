@@ -48,6 +48,14 @@ test("submodules that were checked out, and those left with commits, are read ba
   expect(await read({ ignored, submodules })).toEqual({
     lostSubmodules: { count: 1, paths: ["vendor/old"] },
   });
+  // With those an earlier restore was told of, each once.
+  const before = { count: 3, paths: ["vendor/older", "vendor/old"] };
+  expect(await read({ ignored, submodules }, undefined, before)).toEqual({
+    lostSubmodules: before,
+  });
+  expect(await read({ ignored }, undefined, before)).toEqual({
+    lostSubmodules: before,
+  });
 });
 
 test("the commit the session began on is read back, and nothing but a commit", async () => {

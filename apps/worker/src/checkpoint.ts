@@ -43,6 +43,8 @@ export type RuntimeResumePlan =
        */
       committedInstructions?: () => string | null;
       replacedBase?: ReplacedWorkspace & { revision: number };
+      /** As for a resume. */
+      lostSubmodules?: { count: number; paths: string[] };
     }
   | {
       mode: "resume";
