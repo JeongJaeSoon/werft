@@ -219,6 +219,18 @@ export async function revokePasswordSessions(
 }
 
 /**
+ * Passwords being closed, ends the password sessions of everyone but who still
+ * signs in with one; how many. An upgrade moves that to the primary owner, and
+ * the sessions of whoever had it are left for the next start.
+ */
+export function endOthersPasswordSessions(db: Database): Promise<number> {
+  return db.transaction(async (tx) => {
+    const keep = emergencyLoginOf(await lockLoginSettings(tx, "share"));
+    return keep === null ? 0 : revokePasswordSessions(tx, { keep });
+  });
+}
+
+/**
  * Passwords being closed, makes the primary owner the one who still signs in
  * with one: the password sessions of whoever did before end. For a caller that
  * holds the settings for update and knows they have a password. Null where

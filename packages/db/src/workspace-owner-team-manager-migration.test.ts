@@ -358,60 +358,6 @@ describe("the emergency login", () => {
     await w.up();
     expect(await chosen(w)).toBe(w.people.admin);
   }, 60_000);
-
-  // Of each person, a session by password, one older than the record of the
-  // method, and one by a provider.
-  const signIn = async (w: Awaited<ReturnType<typeof before>>) => {
-    for (const who of ["primary", "admin"] as const) {
-      const method = async (kind: string) => {
-        const id = randomUUID();
-        await w.client.query(
-          `INSERT INTO login_methods (id, user_id, kind, issuer, subject)
-           VALUES ($1, $2, $3, $4, $4)`,
-          [id, w.people[who], kind, kind === "password" ? null : who],
-        );
-        return id;
-      };
-      for (const [name, methodId] of [
-        ["password", await method("password")],
-        ["old", null],
-        ["provider", await method("oidc")],
-      ] as const) {
-        await w.client.query(
-          `INSERT INTO web_sessions (id, user_id, token_hash, expires_at, login_method_id, user_agent)
-           VALUES (gen_random_uuid(), $1, sha256(convert_to($2, 'UTF8')), now() + interval '1 day', $3, $2)`,
-          [w.people[who], `${who} ${name}`, methodId],
-        );
-      }
-    }
-  };
-  const signedIn = async (w: Awaited<ReturnType<typeof before>>) =>
-    (
-      await w.client.query<{ user_agent: string }>(
-        "SELECT user_agent FROM web_sessions WHERE revoked_at IS NULL ORDER BY user_agent",
-      )
-    ).rows.map((row) => row.user_agent);
-  const PRIMARY = ["primary old", "primary password", "primary provider"];
-  const ALL = ["admin old", "admin password", "admin provider", ...PRIMARY];
-
-  test("moving ends the password sessions of whoever had it, and no other", async () => {
-    const w = await before();
-    await signIn(w);
-    await close(w);
-    await w.up();
-    expect(await signedIn(w)).toEqual(["admin provider", ...PRIMARY]);
-  }, 60_000);
-
-  test("while passwords are open nobody is signed out", async () => {
-    const w = await before();
-    await signIn(w);
-    await w.client.query(
-      "UPDATE login_settings SET password_login = 'on', emergency_admin_user_id = $1",
-      [w.people.admin],
-    );
-    await w.up();
-    expect(await signedIn(w)).toEqual(ALL);
-  }, 60_000);
 });
 
 describe("the roles an owner made, saved with groups", () => {
