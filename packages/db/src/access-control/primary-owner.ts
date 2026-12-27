@@ -123,6 +123,25 @@ export async function transferPrimaryOwner(
   });
 }
 
+/** Written by the migration that made everyone in a team its manager. */
+export async function teamManagersMadeAt(
+  db: Database,
+  workspaceId: string,
+  since: Date,
+): Promise<Date | null> {
+  const at = sql<string>`(${workspaces.settings} ->> 'team_managers_made_at')::timestamptz`;
+  const [row] = await db
+    .select({ at: sql<string>`to_json(${at})` })
+    .from(workspaces)
+    .where(
+      and(
+        eq(workspaces.id, workspaceId),
+        sql`${at} > ${since.toISOString()}::timestamptz`,
+      ),
+    );
+  return row ? new Date(row.at) : null;
+}
+
 /** Read from the receipts, so the upgrade's own naming is told apart. */
 export async function primaryOwnerNamedAt(
   db: Database,

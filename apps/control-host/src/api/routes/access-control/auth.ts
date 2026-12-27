@@ -1406,11 +1406,11 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
       const restricted = [...ASSIGNABLE_ACTIONS].filter(
         (action) => permissionEffect(action, sources) === "deny",
       );
-      const { given, ...notices } = await readPersonalNotices(
-        deps,
-        session,
+      const permissions = permissionsOf(principal.role, primaryOwner, sources);
+      const { given, ...notices } = await readPersonalNotices(deps, session, {
         primaryOwner,
-      );
+        teams: permissions.includes("team.manage"),
+      });
       const photoVersion = await storageMapped(
         async () => (await deps.profiles?.photoVersion(session.userId)) ?? null,
       );
@@ -1462,7 +1462,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
               : null,
         }),
         scopes,
-        permissions: permissionsOf(principal.role, primaryOwner, sources),
+        permissions,
         ...(restricted.length > 0 ? { restricted } : {}),
         session_defaults: {
           share_scope: session.newSessionShareScope ?? "workspace",

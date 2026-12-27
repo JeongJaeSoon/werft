@@ -30,6 +30,35 @@ const banner = () =>
   document.querySelector<HTMLElement>("[data-slot=installation-notice]");
 const shell = () => screen.findByRole("navigation", { name: "주요 메뉴" });
 
+test("an owner is told once that everyone in the teams started as their manager", async () => {
+  const told = /지금 팀에 있던 사람은 모두 팀 관리자로 시작했습니다/;
+  const self = me();
+  const open = () =>
+    renderAt("/", {
+      [ME]: () =>
+        json(200, {
+          ...self,
+          user: self.user && {
+            ...self.user,
+            team_managers_made_at: "2026-12-27T00:00:00.000Z",
+          },
+        }),
+      [NOTICES]: () => json(200, { notices: [] }),
+    });
+  const user = await setupUser();
+  const before = open();
+  expect(await screen.findByText(told)).toBeDefined();
+  expect(
+    screen.getByRole("link", { name: "팀 보기" }).getAttribute("href"),
+  ).toBe("/members/teams");
+  await user.click(screen.getByRole("button", { name: "닫기" }));
+  expect(banner() === null).toBe(true);
+  before.container.remove();
+  open();
+  await shell();
+  expect(banner() === null).toBe(true);
+});
+
 describe("the banner for the new primary owner", () => {
   const TOLD = "이 워크스페이스의 프라이머리 오너가 되었습니다.";
   const named = (since: string) => {

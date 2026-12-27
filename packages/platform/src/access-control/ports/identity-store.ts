@@ -299,6 +299,11 @@ export interface IdentityStore {
     since: Date,
   ): Promise<Date | null>;
   /**
+   * When the upgrade made everyone in the workspace's teams a team manager,
+   * if that was after `since` and some team had more than one; null otherwise.
+   */
+  teamManagersMadeAt(workspaceId: string, since: Date): Promise<Date | null>;
+  /**
    * This person's personal keys that another admin revoked after `since`,
    * newest first. A key they revoked themselves is not among them.
    */

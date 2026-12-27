@@ -3,8 +3,10 @@ import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { teamManagersMadeAt } from "./access-control/primary-owner.ts";
 import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
+import type { Database } from "./queries.ts";
 import { readCatalog } from "./schema-drift.ts";
 import { migrationsWhere } from "./testing/migrations-through.ts";
 import {
@@ -229,6 +231,29 @@ describe("the roles take their new names", () => {
     expect(rows.map((row) => row.user_id).sort()).toEqual(
       [w.people.named, w.people.heldMate].sort(),
     );
+  }, 60_000);
+
+  test("the owners are told when it was, and not where every team has one person", async () => {
+    const w = await before();
+    const madeAt = (since: Date) =>
+      teamManagersMadeAt(drizzle(w.client) as unknown as Database, w.ws, since);
+    const started = new Date(Date.now() - 1000);
+    await w.up();
+    expect((await madeAt(started))?.getTime()).toBeGreaterThan(
+      started.getTime(),
+    );
+    expect(await madeAt(new Date(Date.now() + 60_000))).toBeNull();
+
+    const alone = await before();
+    await alone.client.query(
+      "DELETE FROM member_team_members WHERE team_id = $1 AND user_id <> $2",
+      [alone.teams.managing, alone.people.lead],
+    );
+    await alone.up();
+    const { rows } = await alone.client.query(
+      "SELECT settings FROM workspaces",
+    );
+    expect(rows).toEqual([{ settings: {} }]);
   }, 60_000);
 
   test("a server of the previous release left running reads nobody as more than they were, and writes no former role", async () => {

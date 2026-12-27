@@ -32,6 +32,7 @@ export async function readPersonalNotices(
     identity: Pick<
       IdentityStore,
       | "primaryOwnerNamedAt"
+      | "teamManagersMadeAt"
       | "keysRevokedByAdmin"
       | "primaryOwnerGivenBy"
       | "noticesEndedByOthers"
@@ -44,7 +45,7 @@ export async function readPersonalNotices(
     logger?: Pick<StructuredLogger, "warn"> | undefined;
   },
   { workspaceId, userId }: Pick<ResolvedWebSession, "workspaceId" | "userId">,
-  primaryOwner: boolean,
+  { primaryOwner, teams }: { primaryOwner: boolean; teams: boolean },
 ) {
   const { identity, releasedDeletions } = deps;
   const since = new Date(Date.now() - PERSONAL_NOTICE_MS);
@@ -55,32 +56,47 @@ export async function readPersonalNotices(
       return none;
     });
   const { loginMethods } = deps;
-  const [namedAt, revokedKeys, given, slackEnded, changes, released, admins] =
-    await Promise.all([
-      primaryOwner
-        ? read("Primary owner", () => identity.primaryOwnerNamedAt(...of), null)
-        : null,
-      read("Revoked key", () => identity.keysRevokedByAdmin(...of), []),
-      read(
-        "Primary owner transfer",
-        () => identity.primaryOwnerGivenBy(...of),
-        null,
-      ),
-      primaryOwner
-        ? read("Slack app", () => identity.noticesEndedByOthers(...of), null)
-        : null,
-      loginMethods
-        ? read("Login method", () => loginMethods.changes(...of), [])
-        : [],
-      primaryOwner && releasedDeletions
-        ? read(
-            "Released deletion",
-            () => releasedDeletions(workspaceId, since),
-            null,
-          )
-        : null,
-      read("New admin", () => identity.newAdminsToldTo(...of), []),
-    ]);
+  const [
+    namedAt,
+    revokedKeys,
+    given,
+    slackEnded,
+    changes,
+    released,
+    admins,
+    managersMadeAt,
+  ] = await Promise.all([
+    primaryOwner
+      ? read("Primary owner", () => identity.primaryOwnerNamedAt(...of), null)
+      : null,
+    read("Revoked key", () => identity.keysRevokedByAdmin(...of), []),
+    read(
+      "Primary owner transfer",
+      () => identity.primaryOwnerGivenBy(...of),
+      null,
+    ),
+    primaryOwner
+      ? read("Slack app", () => identity.noticesEndedByOthers(...of), null)
+      : null,
+    loginMethods
+      ? read("Login method", () => loginMethods.changes(...of), [])
+      : [],
+    primaryOwner && releasedDeletions
+      ? read(
+          "Released deletion",
+          () => releasedDeletions(workspaceId, since),
+          null,
+        )
+      : null,
+    read("New admin", () => identity.newAdminsToldTo(...of), []),
+    teams
+      ? read(
+          "Team manager",
+          () => identity.teamManagersMadeAt(workspaceId, since),
+          null,
+        )
+      : null,
+  ]);
   const deletions =
     namedAt &&
     (await read(
@@ -90,6 +106,9 @@ export async function readPersonalNotices(
     ));
   return {
     ...(namedAt && { primary_owner_since: namedAt.toISOString() }),
+    ...(managersMadeAt && {
+      team_managers_made_at: managersMadeAt.toISOString(),
+    }),
     ...(deletions && {
       booked_deletions: {
         count: deletions.count,

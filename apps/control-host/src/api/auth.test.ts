@@ -294,6 +294,12 @@ class MemoryIdentityStore implements IdentityStore {
     if (this.namedAt instanceof Error) throw this.namedAt;
     return this.namedAt && this.namedAt > since ? this.namedAt : null;
   }
+  managersMadeAt: Date | null = null;
+  async teamManagersMadeAt(_: string, since: Date) {
+    return this.managersMadeAt && this.managersMadeAt > since
+      ? this.managersMadeAt
+      : null;
+  }
   revokedKeys: { name: string; revokedAt: Date }[] | Error = [];
   async keysRevokedByAdmin(_: string, __: string, since: Date) {
     if (this.revokedKeys instanceof Error) throw this.revokedKeys;
@@ -1379,6 +1385,29 @@ describe("primary owner transfer", () => {
     expect(await since()).toBeUndefined();
     h.identity.namedAt = new Error("receipts unreadable");
     expect(await since()).toBeUndefined();
+  });
+
+  test("me tells whoever manages the teams when the upgrade made everyone a team manager, for 14 days", async () => {
+    const h = harness();
+    await h.bootstrap();
+    const cookie = cookieOf(await h.login());
+    const told = async () => {
+      const me = await h.app.request("/v1/auth/me", {
+        headers: { Cookie: cookie },
+      });
+      expect(me.status).toBe(200);
+      return authMeResponseSchema.parse(await me.json()).user
+        ?.team_managers_made_at;
+    };
+    expect(await told()).toBeUndefined();
+    const at = new Date(Date.now() - 13 * 24 * 60 * 60 * 1000);
+    h.identity.managersMadeAt = at;
+    expect(await told()).toBe(at.toISOString());
+    for (const membership of h.identity.memberships) membership.role = "member";
+    expect(await told()).toBeUndefined();
+    for (const membership of h.identity.memberships) membership.role = "owner";
+    h.identity.managersMadeAt = new Date(Date.now() - 15 * 24 * 60 * 60 * 1000);
+    expect(await told()).toBeUndefined();
   });
 
   test("me tells a new primary owner of the deletions that are booked, and nobody once their naming is old", async () => {

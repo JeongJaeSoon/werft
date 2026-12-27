@@ -367,6 +367,10 @@ export function InstallationNotices() {
     "werft.primaryOwnerNoticeClosed",
     user?.primary_owner_since,
   );
+  const closeTeamManagers = useDatedNotice(
+    "werft.teamManagersNoticeClosed",
+    user?.team_managers_made_at,
+  );
   const deletions = user?.booked_deletions;
   const released = user?.deletions_released;
   const closeReleased = useLoginNotice(
@@ -425,6 +429,7 @@ export function InstallationNotices() {
     closeChanges !== undefined ||
     closeAdded !== undefined ||
     closeOwnerNotice !== undefined ||
+    closeTeamManagers !== undefined ||
     closeKeysNotice !== undefined ||
     slackAccount !== undefined ||
     closeNotLinked !== undefined ||
@@ -479,6 +484,20 @@ export function InstallationNotices() {
           <Link asChild underline="always">
             <RouterLink to="/account" hash="login-methods">
               {t("shell.loginMethods.open")}
+            </RouterLink>
+          </Link>
+        </PersonalNotice>
+      ) : null}
+      {closeTeamManagers ? (
+        <PersonalNotice
+          slot="team-managers-made"
+          close={closeTeamManagers}
+          closeLabel={t("shell.teamManagersMade.close")}
+        >
+          {t("shell.teamManagersMade")}{" "}
+          <Link asChild underline="always">
+            <RouterLink to="/members/teams">
+              {t("shell.teamManagersMade.open")}
             </RouterLink>
           </Link>
         </PersonalNotice>

@@ -123,7 +123,7 @@ export interface paths {
         put?: never;
         /**
          * Create the first admin and default workspace, or recover an admin
-         * @description Allowed only with a live setup link, which the `admin bootstrap-owner` command issues for one email address only while no live admin exists (an admin whose account or membership is disabled is not live). `email` must be the address the link was issued for. The link is spent in the same transaction that makes the admin. On an empty installation it creates the workspace and writes a `bootstrap_admin` receipt naming the link. On an installation that already has users it adds or restores the admin in the existing workspace, ignores workspace_name and workspace_slug, revokes every web session in the workspace and writes a `recover_admin` receipt.
+         * @description Allowed only with a live setup link, which the `admin bootstrap-owner` command issues for one email address only while no live admin exists (an admin whose account or membership is disabled is not live). `email` must be the address the link was issued for. The link is spent in the same transaction that makes the admin. On an empty installation it creates the workspace and writes a `bootstrap_owner` receipt naming the link. On an installation that already has users it adds or restores the admin in the existing workspace, ignores workspace_name and workspace_slug, revokes every web session in the workspace and writes a `recover_owner` receipt.
          *
          *     **Auth:** public; no credential. **Idempotency-Key:** ignored.
          */
@@ -3929,7 +3929,7 @@ export interface paths {
         put?: never;
         /**
          * Disable a member of the workspace
-         * @description In the same transaction: the membership is disabled, every web session of the person is revoked (open event streams end), their personal keys in the workspace are revoked, and the turns they asked for stop: queued ones are cancelled, running ones interrupted and parked ones given up, while other people's turns go on. Their open private sessions freeze: they take no input, answers or resume until the person is enabled again. Admins may end them from `GET /v1/workspace/frozen-sessions`. Sessions shared with anyone else stay open to their other writers. Agent keys are untouched. Disabling yourself answers 403 SELF_PROTECTED, the last live admin 409 LAST_OWNER. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), already disabled (200, nothing written), the last live admin (409), the primary owner (409 REVISION_CONFLICT, `details.reason_code: primary_owner`), whoever else still signs in with a password while that is closed (`emergency_login`). Writes a `disable_member` receipt unless the membership was already disabled (`receipt_id` null). Never refused for the agents it leaves with no admin: `agents_left_without_manager` names them, and their approval requests answer as no one can approve until their managing team has an active member again.
+         * @description In the same transaction: the membership is disabled, every web session of the person is revoked (open event streams end), their personal keys in the workspace are revoked, and the turns they asked for stop: queued ones are cancelled, running ones interrupted and parked ones given up, while other people's turns go on. Their open private sessions freeze: they take no input, answers or resume until the person is enabled again. Admins may end them from `GET /v1/workspace/frozen-sessions`. Sessions shared with anyone else stay open to their other writers. Agent keys are untouched. Disabling yourself answers 403 SELF_PROTECTED, the last live admin 409 LAST_OWNER. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), already disabled (200, nothing written), the last live admin (409), the primary owner (409 REVISION_CONFLICT, `details.reason_code: primary_owner`), whoever else still signs in with a password while that is closed (`emergency_login`). Writes a `disable_member` receipt unless the membership was already disabled (`receipt_id` null). Never refused for the agents it leaves with no active manager: `agents_left_without_manager` names them. The active people of their teams still answer what they ask; an owner names a manager.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -18335,6 +18335,8 @@ export interface components {
                     change: "linked" | "unlinked";
                     method: string | null;
                 }[];
+                /** Format: date-time */
+                team_managers_made_at?: string;
                 owners_added?: {
                     /** Format: date-time */
                     at: string;

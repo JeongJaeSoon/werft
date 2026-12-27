@@ -15,6 +15,7 @@ const read = async (
       {
         identity: {
           primaryOwnerNamedAt: async () => null,
+          teamManagersMadeAt: async () => null,
           keysRevokedByAdmin: async () => [],
           primaryOwnerGivenBy: async () => null,
           noticesEndedByOthers: async () => null,
@@ -24,7 +25,7 @@ const read = async (
         logger: { warn: (message) => warned.push(message) },
       },
       { workspaceId: randomUUID(), userId: randomUUID() },
-      false,
+      { primaryOwner: false, teams: false },
     );
   return { changed, warned, ...(added && { added }) };
 };

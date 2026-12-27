@@ -478,6 +478,12 @@ export const authMeResponseSchema = z
           )
           .exactOptional(),
         /**
+         * For whoever manages the workspace's teams: when the upgrade made
+         * everyone in them a team manager, for 14 days after it. The console
+         * shows a notice from it.
+         */
+        team_managers_made_at: z.iso.datetime().exactOptional(),
+        /**
          * For an admin: the admins added in the last 14 days, newest first,
          * but a role they changed, their own joining by an invite and those
          * from before they were an admin. The console shows a notice from it.

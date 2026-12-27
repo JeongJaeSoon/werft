@@ -59,6 +59,18 @@ UPDATE "member_team_members" AS mm
 SET "role" = 'manager'
 FROM "member_teams" AS t
 WHERE t."id" = mm."team_id" AND (NOT t."holds_unassigned" OR mm."role" = 'lead');--> statement-breakpoint
+-- When it happened, for the console to tell the owners to pick who stays a
+-- manager; where every team has one person there is nothing to pick.
+UPDATE "workspaces" AS w
+SET "settings" = w."settings" || jsonb_build_object('team_managers_made_at', now())
+WHERE w."id" IN (
+  SELECT t."workspace_id"
+  FROM "member_teams" AS t
+  JOIN "member_team_members" AS mm ON mm."team_id" = t."id" AND mm."removed_at" IS NULL
+  WHERE t."archived_at" IS NULL AND NOT t."holds_unassigned"
+  GROUP BY t."id"
+  HAVING count(*) > 1
+);--> statement-breakpoint
 ALTER TABLE "memberships" ADD CONSTRAINT "memberships_role_check" CHECK ("memberships"."role" IN ('owner', 'member'));--> statement-breakpoint
 ALTER TABLE "invites" ADD CONSTRAINT "invites_role_check" CHECK ("invites"."role" IN ('owner', 'member'));--> statement-breakpoint
 ALTER TABLE "member_team_members" ADD CONSTRAINT "member_team_members_role_check" CHECK ("member_team_members"."role" IN ('manager','member'));--> statement-breakpoint

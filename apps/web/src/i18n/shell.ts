@@ -142,6 +142,10 @@ export const shellKo = {
   "shell.adminsAdded.many.operator": "{name} 님(서버 운영자가 지정)",
   "shell.adminsAdded.open": "구성원 보기",
   "shell.adminsAdded.close": "닫기",
+  "shell.teamManagersMade":
+    "지금 팀에 있던 사람은 모두 팀 관리자로 시작했습니다. 팀마다 관리자로 둘 사람만 남겨 주세요.",
+  "shell.teamManagersMade.open": "팀 보기",
+  "shell.teamManagersMade.close": "닫기",
   "shell.keysRevoked.one": "어드민이 내 API 키를 폐기했습니다: {name}",
   "shell.keysRevoked.many": "어드민이 내 API 키 {count}개를 폐기했습니다.",
   "shell.keysRevoked.open": "내 API 키 보기",
@@ -297,6 +301,10 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.adminsAdded.many.operator": "{name} (set by the server's operator)",
   "shell.adminsAdded.open": "See members",
   "shell.adminsAdded.close": "Close",
+  "shell.teamManagersMade":
+    "Everyone who was in a team started as a team manager. In each team, keep only the people who should manage it.",
+  "shell.teamManagersMade.open": "See teams",
+  "shell.teamManagersMade.close": "Close",
   "shell.keysRevoked.one": "An admin revoked your API key: {name}",
   "shell.keysRevoked.many": "An admin revoked {count} of your API keys.",
   "shell.keysRevoked.open": "See my API keys",
@@ -452,6 +460,10 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.adminsAdded.many.operator": "{name} さん（サーバーの運用者が設定）",
   "shell.adminsAdded.open": "メンバーを見る",
   "shell.adminsAdded.close": "閉じる",
+  "shell.teamManagersMade":
+    "チームにいた人は全員、チーム管理者として始まりました。チームごとに、管理者にする人だけを残してください。",
+  "shell.teamManagersMade.open": "チームを見る",
+  "shell.teamManagersMade.close": "閉じる",
   "shell.keysRevoked.one": "管理者があなたの API キーを失効しました: {name}",
   "shell.keysRevoked.many":
     "管理者があなたの API キー {count} 件を失効しました。",
