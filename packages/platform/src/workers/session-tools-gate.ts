@@ -45,7 +45,7 @@ const REFUSED = {
 } as const satisfies Partial<Record<SessionToolsPlace, SharedToolsRefusal>>;
 
 const OFF_HERE_HINT =
-  "Connected tools (MCP servers, API connections and GitHub, cloning and fetching included) are off here, because this channel is shared with another organization. They work in a direct message with you. Say so if asked, and never name what is connected.";
+  "Connected tools (MCP servers, API connections and GitHub, cloning and fetching included) are off here, because this channel is shared with another organization. They work in a direct message with you. When a request needs them, say so in your answer, and never name what is connected.";
 
 /**
  * What the agent is told of a call refused for its channel: that it is off

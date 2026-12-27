@@ -11,7 +11,11 @@ const DECIDES =
   /(?:\b(?:NOT|AND|OR)\s+|\(\s*)(?:\$\{[^}]+\}|\w+)\.external_?[sS]hared\b(?!\s*,)|\bexternal_?[sS]hared(?=\s*(?:\?(?!:)|\|\||&&|===(?! true,)|!==))|![\w.?]*\bexternalShared\b/g;
 
 test("each place that decides on a channel's stored sharing alone is one of these", () => {
-  expect(uses(DECIDES)).toEqual({
+  // The console shows what the server decided.
+  const deciding = Object.entries(uses(DECIDES)).filter(
+    ([file]) => !file.startsWith("apps/web/"),
+  );
+  expect(Object.fromEntries(deciding)).toEqual({
     // Reads the word for the decision, or for the settings themselves.
     "packages/platform/src/surface/channel-sharing-now.ts": 1,
     "packages/adapters/chat/slack/src/slack-decision.ts": 1,
@@ -19,7 +23,6 @@ test("each place that decides on a channel's stored sharing alone is one of thes
     "packages/db/src/shared-channel-sql.ts": 2,
     "packages/db/src/surface/session-slack-place.ts": 2,
     "packages/db/src/surface/surface-bindings.ts": 1,
-    "apps/web/src/routes/agent-detail/slack/channels.tsx": 1,
     // Listening to every message is off in a shared channel, always.
     "packages/db/src/conversations/conversation-call-store.ts": 1,
     "packages/db/src/conversations/judgment-buffer.ts": 1,

@@ -152,7 +152,7 @@ A call that already ran is not undone. A permission check that ends in an error 
 
 ## `gh` and `git push` inside a session [#session-github]
 
-When GitHub is on for the agent, it can also use GitHub with `gh`, scripts and `git`. Shared and private sessions (DM, only me) work the same, and so do `github.com` and GitHub Enterprise Server. GitHub sees the authoring GitHub App, and the real token never enters the session.
+When GitHub is on for the agent, it can also use GitHub with `gh`, scripts and `git`. Shared and private sessions (DM, only me) work the same, and so do `github.com` and GitHub Enterprise Server. GitHub sees the authoring GitHub App, and the real token never enters the session. A session of a [channel shared with another organization](/integrations/slack#shared-channels) uses GitHub, cloning and fetching included, only while **Use connected tools** is on.
 
 | Action | Name GitHub sees | Where the key is attached | Record | What is stopped |
 | --- | --- | --- | --- | --- |

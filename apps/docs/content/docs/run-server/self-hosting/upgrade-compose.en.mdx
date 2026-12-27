@@ -256,6 +256,15 @@ From this release, a session that was cut off before all of its work was saved a
 - If a session was waiting for a person's message when you rolled back to `v0.6.20`, leave it as it is until you upgrade again. It then goes on with the next message. If you press **Start over** in the meantime, it starts without the earlier conversation. After any other recovery decision, it may not go on from its last checkpoint even once you upgrade.
 - To hear early of sessions that cannot be saved, set an alert on `werft_sessions_unsaved`.
 
+<a id="다른-조직과-함께-쓰는-채널을-스위치로-정하는-릴리스" />
+#### Release that adds switches for channels shared with another organization
+
+From this release, three switches decide what an agent may do in [Slack channels shared with another organization](/integrations/slack#shared-channels). Call agents starts on. Use connected tools and Upload files start off.
+
+- **To use connected tools (MCP servers, API connections and GitHub) or file uploads in these channels, turn them on after the upgrade.** A workspace admin allows them under **Settings > Connections & tools > App integrations > Slack**, in **Channels shared with another organization**. An agent admin then turns them on channel by channel in **Channel settings** on the agent's **Slack** tab. Cloning and fetching a repository count as connected tools.
+- Sessions and routines in channels that were already shared when you upgrade go on as they were. When another organization joins or is invited after the upgrade, routines that post in that channel are paused, and tasks started before that continue on the web.
+- After a rollback to an earlier release the three switches are not used, and agents answer again even where Call agents was off. When you upgrade again the saved values apply as they were, so check which channels have them on.
+
 <a id="v0619-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.19`
 

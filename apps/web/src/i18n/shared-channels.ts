@@ -55,7 +55,7 @@ export const sharedChannelsEn: Record<keyof typeof sharedChannelsKo, string> = {
     "Saved the settings for channels shared with another organization.",
   "sharedChannels.badge": "Shared with another organization",
   "sharedChannels.row.off":
-    "The agent does not answer in this channel, because this is off in workspace settings.",
+    "Does not answer in this channel, because calling agents here is off in workspace settings.",
   "sharedChannels.row.none":
     "Answers mentions. Connected tools and file uploads are off.",
   "sharedChannels.row.tools": "Answers mentions. Connected tools are on.",
@@ -87,7 +87,7 @@ export const sharedChannelsJa: Record<keyof typeof sharedChannelsKo, string> = {
     "Slack で他の組織と共有しているチャンネルです。ここでエージェントが答えた内容や投稿したものは、その組織の人にも見えます。エージェントを呼び出せるのは自社のメンバーだけです。",
   "sharedChannels.calls": "エージェントの呼び出し",
   "sharedChannels.callsHint":
-    "オフにすると、これらのチャンネルではすべてのエージェントが答えず、ルーティンの結果も投稿しません。",
+    "オフにすると、これらのチャンネルではどのエージェントも答えず、ルーティンの結果も投稿しません。",
   "sharedChannels.tools": "接続したツールの使用",
   "sharedChannels.toolsHint":
     "オンにすると、エージェント管理者がチャンネルごとにオンにできます。ツールで見つけた会社の情報は、他の組織の人にも見えます。",

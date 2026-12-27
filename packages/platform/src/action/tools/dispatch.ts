@@ -210,7 +210,7 @@ export function gitHubCallRefusal(
 }
 
 /**
- * The pipeline every tool shares:the feature gate, argument validation, the
+ * The pipeline every tool shares: the feature gate, argument validation, the
  * tool's handler, and the envelope. Authorization, credentials and receipts
  * stay with the services the handlers call.
  */
