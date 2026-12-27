@@ -108,6 +108,7 @@ const OURS: Record<string, string> = {
   "next-line-value": `password:\n  ${long}\n`,
   "log-url-login": `https://ada@${host}`,
   "log-bearer": "Bearer abc",
+  "inline-value": `12:password: ${fakeSecret("strong-password")} # old`,
   "generic-id-value": `creds_id = "${uuid("id")}"`,
 };
 
@@ -138,6 +139,58 @@ describe("the rules of Werft", () => {
       expect(covers(found(without), own.start, own.end)).toBe(false);
     },
   );
+});
+
+describe("a setting in what a tool was given and gave back", () => {
+  const lines: Record<string, (name: string, value: string) => string> = {
+    grep: (name, value) => `a/b.yml:12:  ${name}: ${value}`,
+    diff: (name, value) => `-${name}: x\n+${name}: ${value}`,
+    "numbered lines": (name, value) => `     3→${name}: ${value}\n     4→b: 1`,
+    comment: (name, value) => `// ${name}: ${value}`,
+    log: (name, value) => `10:00:00 INFO ${name}: ${value}`,
+    echo: (name, value) => `echo ${name}: ${value} >> a.yml`,
+    "a line in a command": (name, value) =>
+      `printf "a: b\\n${name}: ${value}\\nc: 1\\n"`,
+    "a quoted value in one": (name, value) =>
+      `node -e "f('${name}: \\"${value}\\"')"`,
+    object: (name, value) => `f({ a: 1, ${name}: '${value}', b: 2 })`,
+    "a mapping on one line": (name, value) => `{a: 1, ${name}: ${value}}`,
+    list: (name, value) => `- **${name}:** ${value}`,
+    sentence: (name, value) => `${name}: ${value} 입니다.`,
+  };
+
+  test.each(Object.entries(lines))("is hidden: %s", (what, line) => {
+    for (const [at, name] of ["password", "DB_PASSWORD", "api_key"].entries()) {
+      for (const value of [
+        fakeSecret("strong-password", at),
+        word(`${what} ${at}`),
+      ]) {
+        const text = line(name, value);
+        const start = text.lastIndexOf(value);
+        const found = findSecrets(text, "answer");
+        expect(covers(found, start, start + value.length)).toBe(true);
+      }
+    }
+  });
+
+  test("is left when it is a word, a name in code, a number or a date", () => {
+    for (const value of [
+      "required",
+      "sha256-hashed",
+      "clientSecretOf",
+      "hashToken(input.token)",
+      "options.credential.accessToken,",
+      "2026-12-27",
+    ]) {
+      for (const line of Object.values(lines)) {
+        const text = line("password", value);
+        const found = findSecrets(text, "answer").filter(
+          ({ rule }) => rule === "inline-value",
+        );
+        expect([text, found]).toEqual([text, []]);
+      }
+    }
+  });
 });
 
 describe("the parts of the generic rule of gitleaks", () => {

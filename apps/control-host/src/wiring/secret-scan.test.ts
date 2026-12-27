@@ -156,10 +156,11 @@ describe("a scan that did not end is a failure, never `scanned`", () => {
 
   test("a search that fails", async () => {
     const failed = { kind: "failed", reason: "timeout", detail: "TIME_LIMIT" };
-    for (const scanner of [skillSecretScanner(), textSecretScanner()]) {
-      const scan = whileChecksFail(() => scanner.scan([text("a", secret)]));
-      expect(await scan).toEqual(failed);
-    }
+    const files = [text("a", secret)];
+    const skill = whileChecksFail(() => skillSecretScanner().scan(files));
+    expect(await skill).toEqual(failed);
+    const written = whileChecksFail(() => textSecretScanner().scan(files));
+    expect(await written).toEqual(failed);
   });
 
   test("a text past its time limit, beside requests and on the thread", async () => {

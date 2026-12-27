@@ -25,6 +25,8 @@ const SECRET_NAME =
 // Words and what joins them: `the.session-token`, `Set by the server.`
 const WORD = "(?:[A-Z]?[a-z]{1,15}|[A-Z]{1,15})";
 const WORDS = `^${WORD}(?:[^0-9A-Za-z]+${WORD})*[^0-9A-Za-z]*$`;
+// Also `clientSecretOf`. Few random characters read as such syllables.
+const CODE_WORD = `(?:${WORD}|[A-Z]?[a-z]{2,15}(?:[A-Z][a-z]{1,15}){1,6})`;
 
 // Where a value goes, as code and templates write it: `${input.token}`,
 // `{{ token }}`, `$TOKEN`, `<your-token>`. The reference has to be all there is,
@@ -168,6 +170,24 @@ const RULES: readonly Rule[] = [
     regex: `(?im)(?:^[ \\t]*[\\w.-]*${SECRET_NAME}"?[ \\t]*:[ \\t]*(${WORD_CHARACTER}{8,}?),?[ \\t]*\\r?$|^[ \\t]*[\\w.-]*${SECRET_NAME}"?[ \\t]*:[ \\t]*\\[[^\\]\\n]{1,40}\\][ \\t]+(\\S{6,})[ \\t]*\\r?$|${SECRET_NAME}=(=[0-9a-z_=+/-]{16,})|${SECRET_NAME}=\\$'([^'\\n]{4,})')`,
     // A word, a reference to a value kept elsewhere, an address.
     except: [WORDS, `^${REFERENCE}`, "^[a-z][a-z0-9+.-]{0,31}://[^@]*$"],
+  },
+  {
+    id: "inline-value",
+    description: "Random characters behind a secret name, anywhere on a line",
+    class: "assigned",
+    keywords: ["token", "secret", "password", "credential", "key"],
+    // The output of grep or a diff, a comment, a sentence, an object, or a line
+    // written in a command (`printf "a: b\npassword: value\n"`).
+    regex: `(?i)${SECRET_NAME}(?:\\*\\*)?[ \\t]*:(?:\\*\\*)?[ \\t]*\\\\*["']?(${WORD_CHARACTER}{6,})`,
+    // A word, several also with a number at their end (`sha256-hashed`), what
+    // code is named and calls (`hashToken(input.token)`), and a date.
+    except: [
+      `^[^0-9A-Za-z]*${CODE_WORD}[^0-9A-Za-z]*$`,
+      `^[^0-9A-Za-z]*${CODE_WORD}[0-9]{0,4}(?:[^0-9A-Za-z]+${CODE_WORD}[0-9]{0,4})+[^0-9A-Za-z]*$`,
+      "^[0-9]+(?:[^0-9A-Za-z]+[0-9]+)+[^0-9A-Za-z]*$",
+      `^${REFERENCE}`,
+      "^[a-z][a-z0-9+.-]{0,31}://[^@]*$",
+    ],
   },
   {
     id: "quoted-header",
