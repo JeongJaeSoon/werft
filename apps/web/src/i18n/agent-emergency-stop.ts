@@ -56,7 +56,9 @@ export const agentEmergencyStopKo = {
   "agent.estop.channelOffOpen":
     "채널의 긴급 정지를 풀면 바로 새 글을 보낼 수 있습니다.",
   "agent.estop.channelOthers":
-    "다른 긴급 정지도 이 세션을 멈추고 있습니다. 모두 풀려야 이어서 쓸 수 있습니다.",
+    "다른 긴급 정지도 함께 걸려 있습니다. 모두 풀린 뒤 [다시 시작]을 누르면 이어서 쓸 수 있습니다. 저절로 이어지지는 않습니다.",
+  "agent.estop.channelOthersOpen":
+    "다른 긴급 정지도 함께 걸려 있습니다. 모두 풀리면 바로 새 글을 보낼 수 있습니다.",
   "agent.estop.channelWhy": "채널에서 에이전트가 긴급 정지됨",
   "agent.estop.sessionLine": "긴급 정지 · {who} · {at} · 이유: {reason}",
   "agent.estop.sessionLineUnknown": "긴급 정지 · {at} · 이유: {reason}",
@@ -130,7 +132,9 @@ export const agentEmergencyStopEn: Record<
   "agent.estop.channelOffOpen":
     "You can send new messages as soon as the channel's emergency stop is lifted.",
   "agent.estop.channelOthers":
-    "Another emergency stop holds this session too. You can write here again only once all of them are lifted.",
+    "Another emergency stop is also in effect. Once all of them are lifted, press Resume to write here again. It does not go on by itself.",
+  "agent.estop.channelOthersOpen":
+    "Another emergency stop is also in effect. You can send new messages as soon as all of them are lifted.",
   "agent.estop.channelWhy": "The agent is emergency-stopped in the channel",
   "agent.estop.sessionLine": "Emergency stop · {who} · {at} · Reason: {reason}",
   "agent.estop.sessionLineUnknown": "Emergency stop · {at} · Reason: {reason}",
@@ -203,7 +207,9 @@ export const agentEmergencyStopJa: Record<
   "agent.estop.channelOffOpen":
     "チャンネルの緊急停止を解除すると、すぐに新しいメッセージを送れます。",
   "agent.estop.channelOthers":
-    "ほかの緊急停止もこのセッションを止めています。すべて解除されるまで続けて書けません。",
+    "ほかの緊急停止もかかっています。すべて解除された後、[再開] を押すと続けて書けます。自動では続きません。",
+  "agent.estop.channelOthersOpen":
+    "ほかの緊急停止もかかっています。すべて解除されると、すぐに新しいメッセージを送れます。",
   "agent.estop.channelWhy": "チャンネルでエージェントが緊急停止中",
   "agent.estop.sessionLine": "緊急停止 · {who} · {at} · 理由: {reason}",
   "agent.estop.sessionLineUnknown": "緊急停止 · {at} · 理由: {reason}",

@@ -618,7 +618,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
       false,
       false,
       "channel",
-      "others",
+      "othersOpen",
     ],
     [
       "볼 수 없는 에이전트도 멈춰 있으면",
@@ -641,6 +641,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
     async (_name, admission_state, unread, only, whose, says) => {
       const ways = {
         others: agentEmergencyStopKo["agent.estop.channelOthers"],
+        othersOpen: agentEmergencyStopKo["agent.estop.channelOthersOpen"],
         way: agentEmergencyStopKo["agent.estop.channelOff"],
         agent: agentEmergencyStopKo["agent.estop.noticeText"],
       };

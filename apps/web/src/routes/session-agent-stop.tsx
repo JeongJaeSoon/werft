@@ -266,11 +266,13 @@ export function useAgentStopOnSession(id: string): {
                 })
           }
           meta={t(
-            !alone
-              ? "agent.estop.channelOthers"
-              : paused
+            alone
+              ? paused
                 ? "agent.estop.channelOff"
-                : "agent.estop.channelOffOpen",
+                : "agent.estop.channelOffOpen"
+              : paused
+                ? "agent.estop.channelOthers"
+                : "agent.estop.channelOthersOpen",
           )}
         />
       ),
