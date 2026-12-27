@@ -39,6 +39,7 @@ import { lockChannelKind } from "./channel-scope.ts";
 import { giveUpAnswers } from "./m1-judgments.ts";
 import { slackSessionThreadNotices } from "./model-cut-notices.ts";
 import { noticeLocale } from "./notice-locale.ts";
+import { stopSentFiles } from "./sent-files-hold.ts";
 import { closeHeldOfFailedMirror } from "./slack-input-holds.ts";
 import { touchSlackThreadStatus } from "./slack-thread-status.ts";
 
@@ -389,7 +390,7 @@ export async function cancelAgentPosts(
   await giveUpAnswers(tx, sql`j.agent_id = ${agentId}::uuid`);
   await giveUpTurns(tx, sql`t.agent_id = ${agentId}::uuid`, "agent");
   await withdrawStoppedLookArounds(tx, sql`p.agent_id = ${agentId}::uuid`);
-  return cancelPostsOf(tx, sql`agent_id = ${agentId}::uuid`);
+  return stopPostsOf(tx, sql`agent_id = ${agentId}::uuid`);
 }
 
 /** The same for every post of the workspace, whatever its agent. */
@@ -408,7 +409,16 @@ export async function cancelWorkspacePosts(
     tx,
     sql`p.workspace_id = ${workspaceId}::uuid`,
   );
-  return cancelPostsOf(tx, sql`workspace_id = ${workspaceId}::uuid`);
+  return stopPostsOf(tx, sql`workspace_id = ${workspaceId}::uuid`);
+}
+
+/**
+ * Cancels the posts of `covered`, columns a session's link has too. The files
+ * that go under an answer later have no post yet, and are stopped before.
+ */
+async function stopPostsOf(tx: Database, covered: SQL): Promise<number> {
+  await stopSentFiles(tx, covered);
+  return cancelPostsOf(tx, covered);
 }
 
 /**
@@ -505,7 +515,7 @@ export async function cancelChannelPosts(
   // The agent's through any of its installs in the channel's Slack team
   // (one whose binding is gone too, as a refused channel's notice is), and
   // never another agent's an install went on to.
-  return cancelPostsOf(
+  return stopPostsOf(
     tx,
     sql`agent_id = ${place.agentId}::uuid
         AND installation_id IN (${installsOf(place.installationIds)})

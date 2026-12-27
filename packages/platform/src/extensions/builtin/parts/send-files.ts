@@ -1,0 +1,99 @@
+import { SENT_FILES_MAX, TURN_FILE_MAX_BYTES } from "@werft-ai/contracts";
+import { workspacePathProblem } from "@werft-ai/runtime-core";
+import { z } from "zod";
+import { type WerftMcpCall, type WerftMcpPart, werftTool } from "../part.ts";
+
+export const WERFT_SEND_FILES_TOOL = "send_files";
+
+export interface FileSender {
+  /**
+   * Whether the session's answers go to a Slack thread its app may post files
+   * in, from a worker that checks them first.
+   */
+  availableTo(
+    call: Pick<WerftMcpCall, "sessionId" | "attemptId">,
+  ): Promise<boolean>;
+  /**
+   * Has the files go under the running turn's answer; asked again for one, it
+   * changes nothing. `no_turn`: none is running. `room`: how many more the
+   * answer takes, when these are past it and none of them was taken. `shared`:
+   * another organization shares the thread's channel, or is invited to;
+   * `unconfirmed`: whether one does is not known.
+   */
+  pick(
+    call: Pick<WerftMcpCall, "sessionId" | "attemptId">,
+    paths: readonly string[],
+  ): Promise<
+    "picked" | "no_turn" | "shared" | "unconfirmed" | { room: number }
+  >;
+}
+
+const TELL_LEFT_OUT =
+  "If a file the person should get is still left out, say in your answer how many are not in Slack and that they can get them in the session. When all of them go, such as in one archive, there is nothing to say.";
+
+const DESCRIPTION = [
+  "Has files from this session's `out/` folder put in the Slack thread, in one post right under the answer you are writing.",
+  `Save each file in \`out/\` first, then name it here by its path, such as "out/report.xlsx". Up to ${SENT_FILES_MAX} files an answer, ${TURN_FILE_MAX_BYTES / (1024 * 1024)} MB each: put more than that in one archive. ${TELL_LEFT_OUT}`,
+  "Pick only what the person asked for or needs, never your working files. A file you do not name here stays in the session. To send a file you made again, name it again: it goes under the new answer, and the earlier one stays as it is.",
+].join(" ");
+
+const PICKED =
+  "Noted. Once this turn ends, Werft checks the files and puts them under your answer. They are not in Slack yet, and one may be held back: Werft tells the thread if so. In your answer, say what the files are, not that they were uploaded.";
+const IN_WORDS =
+  "None of this call's files were added. Answer in words as usual, and say there that files cannot be posted in this channel, how many there are, and that they can get them in the session. Do not say files were sent.";
+const REFUSED = {
+  no_turn:
+    "Refused: no answer that takes files is being written for the Slack thread now. Do not say files were sent.",
+  shared: `Refused: files cannot be posted in this channel, because it is shared with another organization or one is invited to it. ${IN_WORDS}`,
+  unconfirmed: `Refused: files cannot be posted in this channel now, because Werft could not confirm that no other organization shares it. ${IN_WORDS}`,
+};
+const tooMany = (room: number) =>
+  [
+    `Refused: an answer goes with up to ${SENT_FILES_MAX} files, and none of this call's were added.`,
+    room === 0
+      ? "It has that many already and takes no more."
+      : `It takes ${room} more: put these in one archive in \`out/\` and name that, or pick fewer.`,
+    TELL_LEFT_OUT,
+  ].join(" ");
+
+export function sendFilesPart(sender: FileSender): WerftMcpPart {
+  return {
+    tools: [
+      {
+        ...werftTool({
+          name: WERFT_SEND_FILES_TOOL,
+          description: DESCRIPTION,
+          input: z.strictObject({
+            paths: z
+              .array(
+                z
+                  .string()
+                  .max(1_024)
+                  .refine(
+                    (path) =>
+                      path.startsWith("out/") &&
+                      workspacePathProblem(path) === undefined,
+                    'must be a file in out/, such as "out/report.xlsx"',
+                  ),
+              )
+              // No max here: `tooMany` says more than a schema error would.
+              .min(1),
+          }),
+          async call({ paths }, call) {
+            const answer = await sender.pick(call, [...new Set(paths)]);
+            if (answer === "picked") {
+              return { content: [{ type: "text", text: PICKED }] };
+            }
+            const text =
+              typeof answer === "string"
+                ? REFUSED[answer]
+                : tooMany(answer.room);
+            return { isError: true, content: [{ type: "text", text }] };
+          },
+        }),
+        writes: true,
+        availableTo: (call) => sender.availableTo(call),
+      },
+    ],
+  };
+}

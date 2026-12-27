@@ -41,6 +41,7 @@ afterAll(async () => {
 const BODY = {
   text: "what was said",
   blocks: [{ type: "divider" }],
+  files: [{ id: "F0", title: "a.csv" }],
   locale: "ko",
 };
 const EMPTIED = { text: "", locale: "ko" };
@@ -66,6 +67,53 @@ async function row(appId: string, kind: string, status: string, ts = "1.1") {
     ],
   );
   return id;
+}
+
+/** A session begun on the web, in a thread of the install, with a file each way. */
+async function filesOf(appId: string) {
+  const [session, link] = [randomUUID(), randomUUID()];
+  await client.query(
+    `INSERT INTO sessions (id, owner_id, workspace_id, repository_mode,
+       agent_release_id)
+     VALUES ($1, $2::uuid, $2::uuid, 'none', 'rel-1')`,
+    [session, WORKSPACE],
+  );
+  await client.query(
+    `INSERT INTO session_links (id, workspace_id, owner_id, session_id,
+       installation_id, surface_binding_id, surface_ref, channel_id,
+       thread_id, opened_by_ts, agent_id, release_id, report_mode)
+     SELECT $1::uuid, $2::uuid, $2::uuid, $3, i.id, gen_random_uuid(),
+       $1::uuid::text, 'C0ONE', $1::uuid::text, '1.1', $2::uuid, 'rel-1', 'per_step'
+     FROM slack_installations i WHERE i.app_id = $4`,
+    [link, WORKSPACE, session, appId],
+  );
+  await client.query(
+    `INSERT INTO session_opened_files (session_id, file_id, turn_sequence,
+       workspace_id, team_id, channel_id, ts, name)
+     VALUES ($1, 'F1', 1, $2, 'T0ONE', 'C0ONE', '1.1', 'b.csv')`,
+    [session, WORKSPACE],
+  );
+  await client.query(
+    `INSERT INTO session_sent_files (id, session_id, turn_sequence, attempt_id,
+       link_id, position, path, state, kept)
+     VALUES (gen_random_uuid(), $1, 1, 'att-1', $2, 0, 'out/c.csv', 'kept',
+       'refused')`,
+    [session, link],
+  );
+  return async () => ({
+    opened: (
+      await client.query(
+        "SELECT file_id, name FROM session_opened_files WHERE session_id = $1",
+        [session],
+      )
+    ).rows,
+    sent: (
+      await client.query(
+        "SELECT path FROM session_sent_files WHERE session_id = $1",
+        [session],
+      )
+    ).rows,
+  });
 }
 
 const bodyOf = async (id: string) =>
@@ -97,6 +145,10 @@ describe("the body of an outbox row", () => {
       await row(KEPT.appId, "reply", "uncertain"),
       await row(KEPT.appId, "input_notice", "sent"),
     ];
+    const [myFiles, otherFiles] = [
+      await filesOf(REMOVED.appId),
+      await filesOf(KEPT.appId),
+    ];
     expect(
       await createPostgresSlackInstallStore(db).revokeInstallation(REMOVED),
     ).toBe("revoked");
@@ -109,6 +161,15 @@ describe("the body of an outbox row", () => {
     expect(run).toEqual({ finished: 1, waiting: 0, failed: 0 });
     for (const id of mine) expect(await bodyOf(id)).toEqual(EMPTIED);
     for (const id of others) expect(await bodyOf(id)).toEqual(BODY);
+    // Nor the names of files, which a session begun elsewhere keeps.
+    expect(await myFiles()).toEqual({
+      opened: [{ file_id: "F1", name: null }],
+      sent: [],
+    });
+    expect(await otherFiles()).toEqual({
+      opened: [{ file_id: "F1", name: "b.csv" }],
+      sent: [{ path: "out/c.csv" }],
+    });
   });
 
   test("of a removed install's card is not drawn again", async () => {

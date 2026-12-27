@@ -161,7 +161,7 @@ import {
 } from "./detached-threads.ts";
 import {
   emergencyStopAtSend,
-  ofSilencedTurn,
+  silenced,
   stopCovers,
 } from "./emergency-stop-hold.ts";
 import { ANSWER_LATE_CODE, lateAnswer, lateTried } from "./late-answers.ts";
@@ -326,7 +326,7 @@ const lateOfGone = (row: SQL) => sql`(
 // cards, any of its turn's; for a task or routine proposal's post, its
 // proposal not expired. Checked again at claim, since a row can wait out
 // a backoff after any of it changed.
-const addressed = (
+export const addressed = (
   db: Database,
   alias: "c" | '"slack_outbox"',
   noticeVersions: readonly SlackNoticeVersionEntry[],
@@ -347,7 +347,7 @@ const addressed = (
     JOIN slack_installations bi ON bi.id = b.installation_id
     WHERE ${stopCovers(row)} AND b.emergency_stopped_at IS NOT NULL
   ))
-  AND NOT ${ofSilencedTurn(row)}
+  AND NOT ${silenced(row)}
   AND NOT ${lateOfGone(row)}
   AND ${lateAnswer(row, expression(sql`${row}.session_id`))} IS NULL
   AND (${row}.kind <> 'channel_notice' OR ${channelNoticeCurrent(row, noticeVersions)})
@@ -2268,7 +2268,7 @@ export function createPostgresSlackOutboxStore(
               eq(t.status, "pending"),
               sql`${t.leaseExpiresAt} > now()`,
               // Silenced since the claim: left for closeUnaddressed to end.
-              sql`NOT ${ofSilencedTurn(outboxRow('"slack_outbox"'))}`,
+              sql`NOT ${silenced(outboxRow('"slack_outbox"'))}`,
             ),
           )
           .for("update");

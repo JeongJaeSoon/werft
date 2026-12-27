@@ -98,8 +98,8 @@ const shape = (items: ReturnType<typeof chatItems>) =>
             ? ["reminder", item.state, item.due, item.live ?? false]
             : item.kind === "reminded"
               ? ["reminded", item.text]
-              : item.kind === "lateForSlack"
-                ? ["lateForSlack"]
+              : item.kind === "lateForSlack" || item.kind === "unsentFiles"
+                ? [item.kind]
                 : [
                     "tool",
                     item.name,
@@ -578,6 +578,28 @@ describe("chatItems for what the engine said after its turn ended", () => {
       ["reply", "The build passed.", false],
       ["reply", "The tests passed.", false],
     ]);
+  });
+
+  test("has the files of its answer that Slack did not get once, under it", () => {
+    const end = (id: string, minute: string) =>
+      frame(id, "1", minute, { event: "result", data: { type: "result" } });
+    const [first, later] = after as [SessionEventFrame, SessionEventFrame];
+    const events = [first, end("1-end", "2"), later, end("2-end", "4")];
+    const files = [{ path: "out/a.csv", reason: "unchecked" as const }];
+    const asked = turn("1", "Build it", null);
+    const kinds = (one: typeof asked) =>
+      chatItems(events, [one], format).map((item) =>
+        item.kind === "unsentFiles" ? item.files : item.kind,
+      );
+    expect(kinds({ ...asked, unsent_files: files })).toEqual([
+      "user",
+      "reply",
+      files,
+      "reply",
+    ]);
+    expect(
+      kinds({ ...turn("1", "", DELETED_AT), unsent_files: files }),
+    ).toEqual(["user", "reply"]);
   });
 
   test("holds it back with the rest of a turn whose Slack message was deleted", () => {
@@ -1603,8 +1625,9 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
       requester: asked("user", {}),
       created_by: person,
       unread_files: [
-        { name: "trace.zip", reason: "unsupported" as const },
+        { name: "trace.zip", reason: "outsider" as const },
         { name: null, reason: "too_large" as const },
+        { name: "21.csv", reason: "too_many" as const },
       ],
     };
     const unread = (item: Element) =>
@@ -1612,8 +1635,9 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
         (line) => line.textContent,
       );
     const said = [
-      "trace.zip · 그림, PDF, 텍스트 파일이 아닙니다",
-      "이름 없는 파일 · 20MB를 넘습니다",
+      "trace.zip · 다른 조직 사람이 올린 파일은 열지 않습니다",
+      "이름 없는 파일 · 64MB를 넘습니다",
+      "21.csv · 메시지 하나에서 앞의 20개까지만 읽습니다",
     ];
     expect(unread(show(over))).toEqual(said);
     const folded = show({ ...over, person_message: null, brief });
