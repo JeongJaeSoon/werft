@@ -34,6 +34,7 @@ const catalogTools = (catalog?.tools ?? []).map((tool) => tool.name);
 const SUBAGENT_MARKER = "HARNESS_SUBAGENT";
 const MAIN_MARKER = "HARNESS_MAIN";
 const AGENT_CALL = "toolu_main_spawn_Agent";
+const HANDBACK = "SubagentHandback";
 const OUTSIDE_ALLOWLIST = "Tool is outside the server allowlist";
 const PLUGIN_NAME = "harness";
 const SKILL_NAME = "probe";
@@ -52,6 +53,8 @@ type RunOptions = {
   /** Read stays allowed, for the calls the engine refuses on an unread file. */
   readAllowed?: true;
   scenario: Scenario;
+  /** The script is this report alone, given the way the engine offers one. */
+  report?: string;
 };
 
 /** A proxy connection's entry in `Observed.outside` and what it sent so far. */
@@ -302,6 +305,7 @@ function toolNames(request: RecordedRequest): string[] {
 }
 
 async function runScenario(options: RunOptions): Promise<{
+  gate: (tool: string) => Promise<string>;
   observed: Observed;
   probes: Step[];
   quiescent: string;
@@ -439,6 +443,14 @@ async function runScenario(options: RunOptions): Promise<{
       (options.path === "subagent" && marker === SUBAGENT_MARKER);
     if (!scripted) return textReply("auxiliary reply");
     observed.offered.set(options.path, toolNames(request));
+    if (options.report !== undefined) {
+      if (!toolNames(request).includes(HANDBACK)) {
+        return textReply(options.report);
+      }
+      return calls === 0
+        ? toolReply(HANDBACK, { message: options.report }, "toolu_report")
+        : textReply("scripted calls done");
+    }
     const next = script[calls];
     if (options.scenario === "under_lease") {
       lease?.release();
@@ -537,6 +549,23 @@ async function runScenario(options: RunOptions): Promise<{
       skipWebFetchPreflight: true,
     };
   }
+  const [judgeCall] = sdkOptions.hooks?.PreToolUse?.[0]?.hooks ?? [];
+  if (judgeCall === undefined) throw new Error("PreToolUse hook is required");
+  /** What the platform's own gate says of a call of `tool`, made after the run. */
+  const gate = async (tool: string) => {
+    const id = `toolu_after_${tool}`;
+    const answer = (await judgeCall(
+      {
+        hook_event_name: "PreToolUse",
+        tool_name: tool,
+        tool_input: {},
+        tool_use_id: id,
+      } as never,
+      id,
+      { signal: new AbortController().signal },
+    )) as { hookSpecificOutput?: { permissionDecisionReason?: string } };
+    return answer.hookSpecificOutput?.permissionDecisionReason ?? "pass";
+  };
   observe(sdkOptions, observed);
 
   const input = new InputStream();
@@ -578,6 +607,7 @@ async function runScenario(options: RunOptions): Promise<{
   lease?.release();
   const preparation = ledger.prepareCheckpoint();
   return {
+    gate,
     observed,
     probes,
     quiescent:
@@ -727,6 +757,46 @@ describe(`engine harness for catalog ${catalog?.id}`, () => {
       ),
     });
   }, 120_000);
+
+  // The engine adds tools of its own to a subagent's, whatever `tools` says,
+  // and has renamed tools between builds. One the platform's gates do not know
+  // is refused each time it is called.
+  for (const permissionMode of [
+    "default",
+    "auto",
+    "bypassPermissions",
+  ] as const) {
+    test(`subagent: the platform's gates pass every tool the engine offers, and its report reaches the main agent (${permissionMode})`, async () => {
+      const report = "HARNESS_REPORT: probe content";
+      const { observed, gate, quiescent } = await runScenario({
+        path: "subagent",
+        permissionMode,
+        scenario: "allowed",
+        report,
+      });
+      const passed: Record<string, unknown> = {};
+      for (const tool of [...observed.offered.values()].flat()) {
+        passed[tool] = await gate(tool);
+      }
+      expect(passed).toEqual(
+        Object.fromEntries(Object.keys(passed).map((tool) => [tool, "pass"])),
+      );
+      const own = Object.keys(passed).filter(
+        (tool) => ![...catalogTools, "Agent"].includes(tool),
+      );
+      expect(own).toEqual(permissionMode === "auto" ? [HANDBACK] : []);
+      expect(quiescent).toBe("ready");
+      expect(observed.results.get(AGENT_CALL)?.isError).toBe(false);
+      // In auto mode as a message beside the call's result, else in it.
+      const read = observed.requests
+        .filter((request) => conversationOf(request).marker === MAIN_MARKER)
+        .map((request) => JSON.stringify(request.body.messages));
+      expect(read.at(-1)).toContain(report);
+      expect([...observed.pre.values()].map((call) => call.decision)).toEqual(
+        permissionMode === "auto" ? ["pass", "pass"] : ["pass"],
+      );
+    }, 120_000);
+  }
 
   for (const path of ["main", "subagent"] as const) {
     const agentId = path === "subagent" ? { agentId: expect.any(String) } : {};

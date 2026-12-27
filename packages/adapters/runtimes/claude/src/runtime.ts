@@ -343,6 +343,18 @@ function approverNote(note: string): string {
   return `The user approved this tool call and gave you this instruction with the approval. Follow it from here on:\n${note}`;
 }
 
+const SUBAGENT_TOOL = "Agent";
+
+/**
+ * What the engine adds by itself to a subagent's tools, whatever `tools` says:
+ * in auto mode a subagent's report reaches its caller through this call alone.
+ */
+const SUBAGENT_OWN_TOOLS = ["SubagentHandback"];
+
+const startsSubagents = (config: ClaudeRuntimeConfig) =>
+  config.tools.includes(SUBAGENT_TOOL) &&
+  config.disallowedTools?.includes(SUBAGENT_TOOL) !== true;
+
 export function buildSdkOptions(
   config: ClaudeRuntimeConfig,
   hooks: RuntimeHooks,
@@ -362,6 +374,7 @@ export function buildSdkOptions(
     ...config.tools,
     ...servedTools,
     ...werftResources,
+    ...(startsSubagents(config) ? SUBAGENT_OWN_TOOLS : []),
   ]);
   // The platform's own tools pass the engine's permission stage by these
   // exact allow rules, never by a hook's allow. Plan mode gets none.
