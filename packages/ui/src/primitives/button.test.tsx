@@ -25,18 +25,37 @@ const repeats = (button: HTMLElement): boolean =>
   fireEvent.keyDown(button, { key: "Enter", repeat: true });
 
 describe("Button", () => {
-  test("a busy one keeps its label's room and is read by what it does", () => {
+  test("a busy one keeps its label's room and the focus, is read by what it does and takes no press", () => {
+    let pressed = 0;
     const draw = (busy: string | false) => (
-      <Button type="button" busy={busy}>
+      <Button
+        type="button"
+        busy={busy}
+        disabled={busy !== false}
+        onClick={() => {
+          pressed += 1;
+        }}
+      >
         Save
       </Button>
     );
     const view = render(draw(false));
     const button = view.getByRole("button", { name: "Save" });
+    button.focus();
     view.rerender(draw("Saving…"));
     expect(view.getByRole("button", { name: "Saving…" }) === button).toBe(true);
-    expect(button.querySelector(".invisible")?.textContent).toBe("Save");
+    expect(button.querySelector(".contents")?.textContent).toBe("Save");
     expect(button.querySelector('[data-slot="busy"]')).not.toBeNull();
+    expect(document.activeElement === button).toBe(true);
+    expect([
+      button.matches(":disabled"),
+      button.getAttribute("aria-disabled"),
+    ]).toEqual([false, "true"]);
+    fireEvent.click(button);
+    expect(pressed).toBe(0);
+    view.rerender(draw(false));
+    fireEvent.click(button);
+    expect(pressed).toBe(1);
   });
 
   test("once는 두 번 누름의 둘째 클릭과 누르고 있는 Enter를 버린다", () => {

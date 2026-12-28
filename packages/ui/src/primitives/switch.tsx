@@ -2,6 +2,7 @@ import * as SwitchPrimitive from "@radix-ui/react-switch";
 import type { ComponentProps, JSX } from "react";
 
 import { cn } from "../foundations/cn.ts";
+import { hearPresses } from "../foundations/pressed.ts";
 import { TOUCH_CLASS } from "../foundations/touch.ts";
 import { useFieldControl } from "./field.tsx";
 
@@ -24,6 +25,7 @@ export function Switch({
   onClick,
   ...props
 }: SwitchProps): JSX.Element {
+  hearPresses();
   const busy =
     props["aria-disabled"] === true || props["aria-disabled"] === "true";
   return (

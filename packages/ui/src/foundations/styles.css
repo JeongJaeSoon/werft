@@ -293,9 +293,46 @@
     opacity: 0.8;
   }
 
-  .werft-status__spinner[data-animated="true"],
-  .werft-button__spinner {
+  .werft-status__spinner[data-animated="true"] {
     animation: werft-spin 900ms linear infinite;
+  }
+
+  /* A busy button looks as it did for 0.2 seconds: a quick answer comes and
+     goes without a flicker. */
+  .werft-button__spinner {
+    animation:
+      werft-spin 900ms linear infinite,
+      werft-button-busy 1ms 200ms both;
+  }
+  .werft-button__busy {
+    animation: werft-button-fade 1ms 200ms both;
+  }
+  .werft-button__held {
+    animation: werft-button-held 1ms 200ms both;
+  }
+  @keyframes werft-button-busy {
+    from {
+      visibility: hidden;
+    }
+    to {
+      visibility: visible;
+    }
+  }
+  @keyframes werft-button-held {
+    from {
+      visibility: visible;
+    }
+    to {
+      visibility: hidden;
+    }
+  }
+  @keyframes werft-button-fade {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0.5;
+    }
   }
 
   /* Same box as the axis icon whose slot it takes, so the text holds still. */
@@ -971,8 +1008,18 @@
    * without its twin here, which is what keeps the repetition honest.
    */
   @media (prefers-reduced-motion: reduce) {
+    /* The wait before they change is not motion. */
+    .werft-button__spinner {
+      animation: werft-button-busy 1ms 200ms both;
+    }
+    .werft-button__busy {
+      animation: werft-button-fade 1ms 200ms both;
+    }
+    .werft-button__held {
+      animation: werft-button-held 1ms 200ms both;
+    }
+
     .werft-status__spinner[data-animated="true"],
-    .werft-button__spinner,
     .werft-skeleton[data-animated="true"] .werft-skeleton__bar,
     .werft-dialog__overlay,
     .werft-dialog,

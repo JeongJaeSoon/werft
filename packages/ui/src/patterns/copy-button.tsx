@@ -10,6 +10,7 @@ import {
 } from "react";
 
 import { writeClipboard } from "../foundations/clipboard.ts";
+import { cn } from "../foundations/cn.ts";
 import { Button, type ButtonProps } from "../primitives/button.tsx";
 
 export type CopyButtonProps = Omit<
@@ -128,6 +129,16 @@ export function CopyButton({
       ? copiedLabel
       : null;
   const text = copied && besideText === null ? copiedLabel : label;
+  /** The one of the two labels not showing now. */
+  const other =
+    besideText === null &&
+    copiedLabel !== label &&
+    typeof label === "string" &&
+    typeof copiedLabel === "string"
+      ? copied
+        ? label
+        : copiedLabel
+      : undefined;
   // A swapped label is a changed name, which is not announced reliably.
   const announced =
     copiedMessage ?? (copiedLabel !== label ? copiedLabel : undefined);
@@ -149,10 +160,31 @@ export function CopyButton({
         aria-describedby={describedBy}
         data-copied={copied ? "" : undefined}
       >
-        {icon === "none" ? null : (
-          <Icon aria-hidden="true" className={iconClassName} />
-        )}
-        {text === undefined || text === null ? null : <span>{text}</span>}
+        <span
+          // Laid out, unseen, so the button is as wide before as after.
+          data-other={other}
+          className={cn(
+            "inline-grid justify-items-center",
+            other !== undefined &&
+              "after:invisible after:h-0 after:overflow-hidden after:content-[attr(data-other)]",
+            other !== undefined && icon !== "none" && "after:ps-6",
+          )}
+        >
+          <span className="inline-flex items-center gap-2">
+            {icon === "none" ? null : (
+              // As wide as the unseen label leaves room for, at any icon size.
+              <span
+                className={cn(
+                  "inline-flex justify-center",
+                  other !== undefined && "w-4",
+                )}
+              >
+                <Icon aria-hidden="true" className={iconClassName} />
+              </span>
+            )}
+            {text === undefined || text === null ? null : <span>{text}</span>}
+          </span>
+        </span>
       </Button>
       {description === undefined ? null : (
         <span id={descriptionId} hidden={true}>

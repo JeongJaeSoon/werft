@@ -3,6 +3,8 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
 import type { UserEvent } from "@testing-library/user-event";
 
+import { forgetPresses } from "../foundations/pressed.ts";
+
 /*
  * Three constraints shape this helper.
  *
@@ -134,6 +136,7 @@ export async function setupDom({
 
   afterEach(() => {
     testingLibrary.cleanup();
+    forgetPresses();
   });
 
   afterAll(async () => {
@@ -151,6 +154,33 @@ export async function setupDom({
       Reflect.get(testingLibrary.within(document.body), key),
   });
   return { ...testingLibrary, screen };
+}
+
+/** The reason beside the button just pressed, once it shows; other alerts may stand on the screen. */
+export async function refusalNote(): Promise<HTMLElement> {
+  const { waitFor } = await import("@testing-library/react");
+  return waitFor(() => {
+    const note = document.querySelector<HTMLElement>("[data-refusal-note]");
+    if (!note) throw new Error("no refusal note shows");
+    return note;
+  });
+}
+
+/** Presses a button that cannot be used yet, and reads why. */
+export async function whyNot(
+  user: UserEvent,
+  button: HTMLElement,
+): Promise<string | null> {
+  if (button.getAttribute("aria-disabled") !== "true")
+    throw new Error("the button can be used");
+  await user.click(button);
+  const { waitFor } = await import("@testing-library/react");
+  return waitFor(() => {
+    // Hidden from readers, who get it as the button's description.
+    const note = document.querySelector('[role="tooltip"]');
+    if (!note) throw new Error("no reason shows");
+    return note.textContent;
+  });
 }
 
 interface HappyDomWindow {

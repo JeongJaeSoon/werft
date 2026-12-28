@@ -20,6 +20,13 @@ export {
   WindowHistoryContext,
 } from "./phone-window.ts";
 export {
+  lastPress,
+  markRefused,
+  type Press,
+  pressCount,
+  standing,
+} from "./pressed.ts";
+export {
   type TimeDisplay,
   TimeDisplayProvider,
   useTimeFormat,

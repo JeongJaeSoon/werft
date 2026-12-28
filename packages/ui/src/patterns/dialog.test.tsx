@@ -327,10 +327,9 @@ describe("ConfirmDialog", () => {
       <ConfirmHarness busy={true} onConfirm={() => calls.push("confirm")} />,
     );
 
-    const button = getByRole("button", {
-      name: "일시 정지",
-    }) as HTMLButtonElement;
-    expect(button.disabled).toBe(true);
+    const button = getByRole("button", { name: "일시 정지" });
+    // Not `disabled`, which would drop the keyboard's place.
+    expect(button.getAttribute("aria-disabled")).toBe("true");
     await user.click(button);
     expect(calls).toEqual([]);
   });

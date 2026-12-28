@@ -8,10 +8,13 @@ import {
   useId,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
 import { cn } from "../foundations/cn.ts";
+import { hearPresses, justSent, pressCount } from "../foundations/pressed.ts";
+import { RefusalNote } from "./refusal-note.tsx";
 
 /*
  * shadcn/ui new-york Field. Changed from upstream: a Field wires itself up.
@@ -248,7 +251,8 @@ export function FieldDescription({
       id={usePartId("description", id)}
       className={cn(
         "font-normal text-caption text-muted-foreground leading-normal group-has-[[data-orientation=horizontal]]/field:text-balance",
-        "nth-last-2:-mt-1 last:mt-0 [[data-variant=legend]+&]:-mt-1",
+        // Counted without the error, which must not move it by coming.
+        "[&:nth-last-child(2_of_:not([hidden],[data-slot=field-error]))]:-mt-1 [&:nth-last-child(1_of_:not([hidden],[data-slot=field-error]))]:mt-0 [[data-variant=legend]+&]:-mt-1",
         "[&>a:hover]:text-link [&>a]:underline [&>a]:underline-offset-4",
         className,
       )}
@@ -257,16 +261,25 @@ export function FieldDescription({
   );
 }
 
+type FieldErrorProps = ComponentProps<"div"> & {
+  /** What a check found, read in its own place below the button. */
+  readonly inPlace?: boolean;
+};
+
 /**
  * Renders nothing without children (an empty string counts as none), so a
  * form can always place it and only fill it when there is an error; only a
  * rendered error marks the control invalid.
+ *
+ * An error that comes of sending the form is said beside the button pressed:
+ * a line here would move the button away from under the pointer. With several,
+ * the first is said, and each control still carries its own.
  */
 export function FieldError({
   className,
   children,
   ...props
-}: ComponentProps<"div">): JSX.Element | null {
+}: FieldErrorProps): JSX.Element | null {
   if (
     children === undefined ||
     children === null ||
@@ -282,16 +295,64 @@ export function FieldError({
   );
 }
 
+/** The sending whose first error is said already. */
+let saidOf = -1;
+
 function FieldErrorMessage({
   className,
   id,
+  inPlace = false,
   ...props
-}: ComponentProps<"div">): JSX.Element {
+}: FieldErrorProps): JSX.Element {
+  hearPresses();
+  const partId = usePartId("error", id);
+  const line = useRef<HTMLDivElement>(null);
+  const [sent, setSent] = useState<HTMLFormElement | null>(null);
+  const [note, setNote] = useState<number | null>(null);
+  // Settled as it comes up: a line that is on screen stays one, or it would
+  // move the button by going.
+  useLayoutEffect(() => {
+    const form = line.current?.closest("form");
+    if (form && !inPlace && justSent(form)) setSent(form);
+  }, [inPlace]);
+  useLayoutEffect(() => {
+    if (!sent) return;
+    const say = () => {
+      const press = pressCount();
+      const first = saidOf !== press;
+      saidOf = press;
+      setNote((now) => (first || now === press ? press : null));
+    };
+    say();
+    // Sent again with the same thing wrong; by then what is right is gone.
+    let again: ReturnType<typeof setTimeout>;
+    const resent = () => {
+      clearTimeout(again);
+      again = setTimeout(say);
+    };
+    sent.addEventListener("submit", resent);
+    return () => {
+      clearTimeout(again);
+      sent.removeEventListener("submit", resent);
+    };
+  }, [sent]);
+  if (sent)
+    return (
+      <>
+        <span data-slot="field-error" id={partId} hidden={true}>
+          {props.children}
+        </span>
+        {note === null ? null : (
+          <RefusalNote key={note}>{props.children}</RefusalNote>
+        )}
+      </>
+    );
   return (
     <div
+      ref={line}
       role="alert"
       data-slot="field-error"
-      id={usePartId("error", id)}
+      id={partId}
       className={cn(
         "font-normal text-caption text-destructive leading-normal",
         className,

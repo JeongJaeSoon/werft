@@ -9,6 +9,7 @@ import type {
 } from "react";
 
 import { cn } from "../foundations/cn.ts";
+import { hearPresses } from "../foundations/pressed.ts";
 import { TOUCH_CLASS } from "../foundations/touch.ts";
 
 /*
@@ -68,7 +69,9 @@ export type ButtonProps = ComponentProps<"button"> &
      * What a press is doing, such as "Saving…", until it is answered. Its
      * words are read out; a spinner stands where the label was, so the button
      * stays as wide. Swapping the label instead moves what is beside it.
-     * Disabling is still the caller's. Not with `asChild`.
+     * It takes no press meanwhile, and keeps the focus: `disabled` gives way
+     * to `aria-disabled`. Nothing is drawn for the first 0.2 seconds, so a
+     * quick answer flickers nothing. Not with `asChild`.
      */
     readonly busy?: ReactNode;
   };
@@ -106,8 +109,10 @@ export function Button({
   once = false,
   busy,
   children,
+  onClickCapture,
   ...props
 }: ButtonProps): JSX.Element {
+  hearPresses();
   const working = busy !== undefined && busy !== null && busy !== false;
   const Comp = asChild ? Slot : "button";
   return (
@@ -115,14 +120,24 @@ export function Button({
       data-slot="button"
       data-size={size ?? undefined}
       data-variant={variant ?? undefined}
-      className={cn(buttonVariants({ variant, size, className }))}
-      onClickCapture={(event: MouseEvent<HTMLButtonElement>) => {
-        if (once || submitsForm(event.currentTarget)) dropRepeatClick(event);
-      }}
+      className={cn(
+        buttonVariants({ variant, size, className }),
+        working && "werft-button__busy",
+      )}
       onKeyDownCapture={(event: KeyboardEvent<HTMLButtonElement>) => {
         if (once || submitsForm(event.currentTarget)) dropKeyRepeat(event);
       }}
       {...props}
+      onClickCapture={(event: MouseEvent<HTMLButtonElement>) => {
+        if (working) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        if (once || submitsForm(event.currentTarget)) dropRepeatClick(event);
+        onClickCapture?.(event);
+      }}
+      {...(working && { disabled: undefined, "aria-disabled": true })}
       // A `…Trigger asChild` overrides data-slot; this mark survives it, so
       // an inactive table row can still find its actions (styles.css).
       data-werft-button=""
@@ -130,7 +145,7 @@ export function Button({
       {working ? (
         <>
           {/* Laid out, unseen: `contents` keeps the button's own gaps. */}
-          <span aria-hidden="true" className="invisible contents">
+          <span aria-hidden="true" className="werft-button__held contents">
             {children}
           </span>
           <span
