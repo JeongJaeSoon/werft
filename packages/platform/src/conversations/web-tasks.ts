@@ -18,7 +18,6 @@ import {
   SessionServiceError,
 } from "../access-control/index.ts";
 import type { SessionService } from "../sessions/index.ts";
-import type { ChannelReadGate } from "./channel-read-gate.ts";
 import {
   type AgentRepositoriesOf,
   type ConversationTaskDraft,
@@ -29,7 +28,7 @@ import {
   taskTerms,
   withReading,
 } from "./conversation-tasks.ts";
-import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
+import type { StoredSourceSet } from "./source-sets.ts";
 
 /** A web message's turn whose spawn_task decision has had no effect yet. */
 export type PendingWebTask = {
@@ -51,6 +50,11 @@ export type PendingWebTask = {
   releaseId: string | null;
   draft: ConversationTaskDraft;
   sources: StoredSourceSet | null;
+  /**
+   * All the model can have seen by then is known: the person's own messages
+   * of the topic from the console, and its answers made of nothing else.
+   */
+  sawTheirsAlone: boolean;
   traceContext: string | null;
   /** As `TakeWebInputRequest.timeZone`, of the message. */
   timeZone: string | null;
@@ -102,13 +106,6 @@ function refusalOf(error: SessionServiceError): DmTaskRefused {
     : "failed";
 }
 
-/** Whether a message in Slack is among the sources, or may be. */
-const fromSlack = (sources: StoredSourceSet | null): boolean =>
-  sources !== null &&
-  (!isStoredSourceSet(sources) ||
-    sources.overflow === true ||
-    [...sources.direct, ...sources.inherited].some(({ ts }) => ts));
-
 type WebTaskDeps = {
   store: WebTaskStore;
   sessions: Pick<SessionService, "createSession">;
@@ -116,7 +113,6 @@ type WebTaskDeps = {
   /** The person's role in the workspace now; null once they have none. */
   roleOf(userId: string, workspaceId: string): Promise<WorkspaceRole | null>;
   repositoriesOf: AgentRepositoriesOf;
-  channelReads: Pick<ChannelReadGate, "standing">;
   logger: {
     info(message: string, fields?: Record<string, unknown>): void;
     warn(message: string, fields?: Record<string, unknown>): void;
@@ -211,15 +207,13 @@ async function openPendingTask(
     return notOpened("refused", "no_right", decision.reason_code);
   }
 
-  const { requestText } = task;
-  const reads = await deps.channelReads.standing(task.turnId);
+  const { requestText, sawTheirsAlone } = task;
   // A session keeps what its input was made of by the Slack message behind it,
-  // and here there is none: a reading made of Slack's messages stays out, so a
-  // deletion of one leaves nothing of it in the session.
-  const readSlack = reads.elsewhere || fromSlack(task.sources);
-  const draft: ConversationTaskDraft = readSlack
-    ? { ...task.draft, goal: requestText, doneWhen: WEB_REQUEST_DONE_WHEN }
-    : task.draft;
+  // and here there is none: a reading that may be made of more than the
+  // person's own words stays out, so a deletion in Slack leaves nothing of it.
+  const draft: ConversationTaskDraft = sawTheirsAlone
+    ? task.draft
+    : { ...task.draft, goal: requestText, doneWhen: WEB_REQUEST_DONE_WHEN };
   try {
     const { session_id: sessionId } = await deps.sessions.createSession(
       caller,
@@ -227,11 +221,11 @@ async function openPendingTask(
         idempotencyKey: `web-task:${task.turnId}`,
         body: {
           agent_release_id: task.releaseId,
-          message: readSlack
-            ? requestText
-            : withReading(requestText, draft, null, () =>
+          message: sawTheirsAlone
+            ? withReading(requestText, draft, null, () =>
                 deps.logger.info("Web task's reading left out: too long", ids),
-              ),
+              )
+            : requestText,
           ...(draft.repository === null
             ? {}
             : {

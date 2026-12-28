@@ -48,7 +48,7 @@ const LEASE_MS = 10 * 60_000;
 export function wireSentFiles(
   deps: Parameters<typeof slackThreadFiles>[0],
   outputs: Pick<SessionOutputSource, "readOutputs">,
-  objects: SentFileObjects | undefined,
+  objects: Parameters<typeof createWorkerSentFiles>[0]["objects"] | undefined,
 ): {
   tool: { fileSender?: FileSender };
   gateway: { sentFiles?: WorkerSentFiles };
@@ -69,7 +69,7 @@ export function wireSentFiles(
   };
   return {
     tool: { fileSender: { availableTo: store.availableTo, pick } },
-    gateway: { sentFiles: createWorkerSentFiles({ store, outputs }) },
+    gateway: { sentFiles: createWorkerSentFiles({ store, outputs, objects }) },
   };
 }
 

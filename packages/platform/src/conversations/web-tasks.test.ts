@@ -30,6 +30,7 @@ function stage(options: {
     releaseId: "release",
     draft: { repository: null },
     sources: null,
+    sawTheirsAlone: false,
     stopped: false,
   } as unknown as PendingWebTask;
   const run = () =>
@@ -59,11 +60,6 @@ function stage(options: {
         },
         roleOf: async () => options.role ?? null,
         repositoriesOf: async () => [],
-        channelReads: {
-          standing: async () => {
-            throw new Error("the reads were looked at");
-          },
-        },
         logger: { info: () => {}, warn: () => {} },
       } as Parameters<typeof spawnWebTask>[0],
       task.turnId,

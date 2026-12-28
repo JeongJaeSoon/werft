@@ -32,6 +32,10 @@ import { markDeletionsReplayed, servedBy } from "../memory/deletion-replay.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { SESSION_TABLES_ON_PURGE } from "../sessions/cleanup-tables.ts";
+import {
+  attachMessageFiles,
+  createPostgresMessageFiles,
+} from "../sessions/message-files.ts";
 import { EMPTIED_BY_DELETION } from "../sessions/receipt-writes.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { putWords, rowsHolding } from "../testing/conversation-words.ts";
@@ -66,6 +70,8 @@ let client: PGlite;
 let db: Database;
 let world: HidingWorld;
 let tick = 0;
+
+const fileId = () => randomUUID().replaceAll("-", "");
 
 const thread = () => {
   tick += 1;
@@ -818,6 +824,27 @@ describe("what an earlier release, which knows of no hiding, opened in a deleted
         ${world.agentId}::uuid, ${dm.conversationId}::uuid,
         ${dm.topicId}::uuid, 'web_input', 'received', 'user',
         ${idOf(world.member)}, ${word})`);
+    // Sent with a file that no session took, another person's file beside it.
+    const [inputId, file, another] = [randomUUID(), fileId(), fileId()];
+    await db.execute(sql`
+      INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,
+        seq, requester_kind, requester_id, client_message_id, body,
+        slack_mirror)
+      VALUES (${inputId}::uuid, ${world.workspaceId}::uuid,
+        ${world.agentId}::uuid, ${dm.topicId}::uuid, 1, 'user',
+        ${idOf(world.member)}, ${inputId}, ${word}, 'not_target')`);
+    const files = createPostgresMessageFiles(db);
+    for (const id of [file, another]) {
+      await files.add({
+        id,
+        workspaceId: world.workspaceId,
+        userId: idOf(world.member),
+        name: "a.csv",
+        bytes: 1,
+        sha256: "a".repeat(64),
+      });
+    }
+    await attachMessageFiles(db, [file], { inputId });
     const inDm = async () =>
       (
         await createPostgresDirectMessageReadStore(db).messages({
@@ -835,6 +862,8 @@ describe("what an earlier release, which knows of no hiding, opened in a deleted
     await pass();
     expect(await stateOf(id)).toBe("deleted");
     expect(await rowsHolding(db, word)).toEqual({});
+    // Its row gone, the next cleanup lets the upload go.
+    expect(await files.waiting([file, another])).toEqual(new Set([another]));
   });
 
   test("is found by the thread's link when no topic is kept of it", async () => {

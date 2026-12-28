@@ -26,6 +26,7 @@ import { installedRuntimeKinds } from "../api/catalog-config.ts";
 import { createWebInputConversationTurns } from "../api/conversation-runtime.ts";
 import { hidingBy } from "../testing/handoffs.ts";
 import {
+  type HeldTurn,
   REPLY,
   SPAWN,
   type WokenTurnWorld,
@@ -225,9 +226,10 @@ test("a file sent in an earlier message of the topic goes with the task a later 
   await w.runNext(SPAWN);
   await w.endings();
   const [, asked, again] = await dm();
-  expect((await sessionOf(asked?.session_ids[0]))?.files).toEqual([
-    "early.csv",
-  ]);
+  const session = await sessionOf(asked?.session_ids[0]);
+  expect(session?.files).toEqual(["early.csv"]);
+  // The whole topic is the person's own: what was made of it goes too.
+  expect(session?.message).toContain("Goal: fix the red check");
   expect((await sessionOf(again?.session_ids[0]))?.files).toBeNull();
 });
 
@@ -279,6 +281,113 @@ test("[보안] what a turn made of Slack's messages stays out of the session it 
   const [message] = (await dm()).slice(-1);
   expect((await sessionOf(message?.session_ids[0]))?.message).toBe(
     "그 채널에서 본 대로 해 줘",
+  );
+});
+
+/** What the topic's first turn saw besides the person's own message. */
+const SEEN: [string, (turn: HeldTurn) => Promise<unknown>][] = [
+  [
+    "a message in Slack",
+    ({ turnId }) =>
+      schema.createPostgresConversationReadToolStore(w.db).addDirectSources(
+        turnId,
+        [
+          {
+            inputId: null,
+            place: { teamId: "T0TEAM", channelId: "C0READ", ts: "1700.0001" },
+          },
+        ],
+        [],
+      ),
+  ],
+  [
+    "more than its sources list",
+    ({ turnId }) =>
+      w.client.query(
+        `UPDATE conversation_turns
+         SET sources = sources || '{"overflow": true}' WHERE id = $1`,
+        [turnId],
+      ),
+  ],
+  [
+    "what a tool read, which tells no source",
+    (held) =>
+      schema
+        .createPostgresConversationReadToolStore(w.db)
+        .admit({ ...held, tool: "list_open_tasks", now: new Date() } as never),
+  ],
+  [
+    "a channel",
+    ({ turnId }) =>
+      w.client.query(
+        `INSERT INTO conversation_turn_channel_reads
+           (turn_id, team_id, channel_id, method, posts)
+         VALUES ($1, 'T0TEAM', 'C0READ', 'history', 0)`,
+        [turnId],
+      ),
+  ],
+  [
+    "that it was called in Slack too",
+    ({ turnId }) =>
+      w.client.query(
+        `INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
+           channel_id, ts, kind, conversation_turn_id)
+         VALUES ($1, $2, 'T0TEAM', 'D0PERSON', $3, 'mention', $4)`,
+        [w.world.workspaceId, w.world.agentId, w.nextTs(), turnId],
+      ),
+  ],
+];
+test.each(SEEN)(
+  "a session holds the person's own words alone once a turn of the topic saw %s",
+  async (_, sees) => {
+    await someone();
+    const first = await post("그 채널에 뭐라고 올라왔는지 알려 줘");
+    await w.runNext(
+      {
+        tool: "reply",
+        body: "합병 상대는 가나상사",
+        reason: "it is what was asked",
+      },
+      sees,
+    );
+    await w.endings();
+    // One more in between, which saw it in that answer alone.
+    await post("짧게 말해 줘", [], first.topic_id);
+    await w.runNext({
+      tool: "reply",
+      body: "가나상사",
+      reason: "it is what was asked",
+    });
+    await w.endings();
+    await post("그럼 그대로 진행해 줘", [], first.topic_id);
+    await w.runNext({ ...SPAWN, goal: "가나상사 자료를 만든다" } as never);
+    await w.endings();
+    const [message] = (await dm()).slice(-1);
+    const sessionId = message?.session_ids[0];
+    expect((await sessionOf(sessionId))?.message).toBe("그럼 그대로 진행해 줘");
+    const { rows } = await w.client.query(
+      "SELECT to_jsonb(s)::text AS kept FROM sessions s WHERE id = $1",
+      [sessionId],
+    );
+    expect(JSON.stringify(rows)).not.toContain("가나상사");
+  },
+);
+
+test("a session holds the person's own words alone where the agent has a memory", async () => {
+  await someone();
+  const file = randomUUID();
+  await w.client.query(
+    `INSERT INTO memory_documents (id, workspace_id, scope, agent_id, path, state)
+     VALUES ($1, $2, 'agent', $3, 'notes.md', 'quarantined')`,
+    [file, w.world.workspaceId, w.world.agentId],
+  );
+  await post("이 파일을 정리해 줘");
+  await w.runNext(SPAWN);
+  await w.endings();
+  await w.client.query("DELETE FROM memory_documents WHERE id = $1", [file]);
+  const [message] = (await dm()).slice(-1);
+  expect((await sessionOf(message?.session_ids[0]))?.message).toBe(
+    "이 파일을 정리해 줘",
   );
 });
 

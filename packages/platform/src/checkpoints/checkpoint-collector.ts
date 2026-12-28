@@ -77,6 +77,15 @@ export const SESSION_ARCHIVE_PREFIX = "session-archive/";
 export const UPLOADS_OBJECT_PREFIX = "uploads/";
 const UPLOADS_READ_AT_ONCE = 1_000;
 
+/**
+ * Under a session's prefix, the files sent in its messages from the console
+ * and those its agent handed over. Neither is a directory v0.6 lists: its
+ * collection deletes what it does not know from the ones it does, and it may
+ * run on this data again after a rollback.
+ */
+export const MESSAGE_FILES_OBJECT_DIRECTORY = "message-files";
+export const HANDED_FILES_OBJECT_DIRECTORY = "handed-files";
+
 // A revision is a 32-bit integer where it is stored; none reaches its end.
 const REVISION_END = 2 ** 31 - 1;
 
@@ -301,14 +310,19 @@ export function createCheckpointCollector(
     sessionId: string,
   ): Promise<StoredObjectVersion[]> {
     if (deps.files === undefined) return [];
-    const directory = `${sessionObjectPrefix(sessionId)}${TURN_FILES_OBJECT_DIRECTORY}/`;
-    const stored = await collector.listVersions(directory);
+    const stored: StoredObjectVersion[] = [];
+    for (const directory of [
+      TURN_FILES_OBJECT_DIRECTORY,
+      MESSAGE_FILES_OBJECT_DIRECTORY,
+    ]) {
+      const prefix = `${sessionObjectPrefix(sessionId)}${directory}/`;
+      stored.push(...(await collector.listVersions(prefix)));
+    }
     if (stored.length === 0) return [];
     const kept = await deps.files.kept(sessionId);
-    return stored.filter(
-      (entry) =>
-        !kept.has(entry.key.slice(directory.length).replace(/\..*$/, "")),
-    );
+    const idOf = (key: string) =>
+      key.slice(key.lastIndexOf("/") + 1).replace(/\..*$/, "");
+    return stored.filter(({ key }) => !kept.has(idOf(key)));
   }
 
   // The one place a hold is lifted (hold-release-paths.test.ts).

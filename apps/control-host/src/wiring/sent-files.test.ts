@@ -371,7 +371,10 @@ async function send(at: Work, paths: string[]) {
   const { fileSender } = wireSentFiles(
     wired(),
     { readOutputs: () => Promise.reject(new Error("not read here")) },
-    { get: async () => undefined },
+    {
+      stream: async () => undefined,
+      putImmutable: () => Promise.reject(new Error("not kept here")),
+    },
   ).tool;
   if (fileSender === undefined) throw new Error("no tool");
   const [tool] = sendFilesPart(fileSender).tools ?? [];
@@ -469,6 +472,20 @@ async function checked(
     outputs: {
       readOutputs: async () =>
         ({ status: "ready", revision, outputs }) as never,
+    },
+    objects: {
+      stream: async (key) => {
+        const bytes = objects.get(key);
+        return bytes && new Blob([Buffer.from(bytes)]).stream();
+      },
+      putImmutable: async (key, body) => {
+        if (objects.has(key)) return { outcome: "duplicate" };
+        if (body instanceof Uint8Array) throw new Error("a whole body");
+        const parts: Uint8Array[] = [];
+        for await (const part of body.open()) parts.push(part);
+        objects.set(key, new Uint8Array(Buffer.concat(parts)));
+        return { outcome: "created", version: "v1" };
+      },
     },
   });
   const ran = { ...at, turn: sequence };
@@ -1150,11 +1167,19 @@ describe("a session no thread is told of", () => {
     const idOf = (path: string) =>
       rows.find((row) => row.path === path)?.id ?? "";
     const store = createPostgresHandedFiles(db);
-    const key = `${at.sessionId}/1/out/a.csv`;
+    // The session's own copy: the checkpoint's goes with its revision, and an
+    // older release's cleanup looks in none but the checkpoint directories.
+    const { rows: ids } = await client.query<{ id: string }>(
+      "SELECT id FROM session_sent_files WHERE path = 'out/a.csv'",
+    );
+    const key = `sessions/${at.sessionId}/handed-files/${ids[0]?.id}`;
     expect(await store.handed(at.sessionId, idOf("out/a.csv"))).toMatchObject({
       path: "out/a.csv",
-      object: { key },
+      object: { key, version: "v1" },
     });
+    expect(new TextDecoder().decode(objects.get(key))).toBe(
+      "out/a.csv of turn 1",
+    );
     expect(await store.handed(other.sessionId, idOf("out/a.csv"))).toBeNull();
     expect(await store.handed(at.sessionId, idOf("out/gone.csv"))).toBeNull();
     expect((await store.objects(at.sessionId)).map((it) => it.key)).toEqual([

@@ -160,7 +160,9 @@ describe("a file attached to a session's message", () => {
       upload: OWNER,
       scopes: null,
     });
-    const key = `${sessionFilesPrefix(SESSION)}F1.bin`;
+    // Beside the directory of Slack's, which an older release's cleanup reads
+    // as its own and empties of files it has no row of.
+    const key = `sessions/${SESSION}/message-files/F1.bin`;
     for (let asked = 0; asked < 2; asked += 1) {
       expect(await files.store(SESSION, "F1")).toMatchObject({
         outcome: "stored",

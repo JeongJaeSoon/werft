@@ -5,7 +5,6 @@ import {
   type MessageFile,
   messageFileName,
   TURN_FILE_MAX_BYTES,
-  TURN_FILES_OBJECT_DIRECTORY,
 } from "@werft-ai/contracts";
 import type { CheckpointObjectStore } from "@werft-ai/runtime-core";
 import {
@@ -16,6 +15,7 @@ import {
   SessionServiceError,
 } from "../access-control/index.ts";
 import {
+  MESSAGE_FILES_OBJECT_DIRECTORY,
   sessionObjectPrefix,
   UPLOADS_OBJECT_PREFIX,
 } from "../checkpoints/index.ts";
@@ -41,7 +41,7 @@ export async function keepMessageFile(
   sessionId: string,
   file: StoredMessageFile,
 ): Promise<string> {
-  const key = `${sessionObjectPrefix(sessionId)}${TURN_FILES_OBJECT_DIRECTORY}/${file.id}.bin`;
+  const key = `${sessionObjectPrefix(sessionId)}${MESSAGE_FILES_OBJECT_DIRECTORY}/${file.id}.bin`;
   if (file.stored) return key;
   const from = uploadKey(file);
   const put = await deps.objects.putImmutable(key, {

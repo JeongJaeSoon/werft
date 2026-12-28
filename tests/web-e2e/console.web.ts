@@ -10,6 +10,7 @@ import { commonEn } from "../../apps/web/src/i18n/common.ts";
 import { errorsEn } from "../../apps/web/src/i18n/errors.ts";
 import { membersEn } from "../../apps/web/src/i18n/members.ts";
 import { shellEn } from "../../apps/web/src/i18n/shell.ts";
+import { MESSAGE_FILES_MAX } from "../../packages/contracts/src/domain/turn-file-unread.ts";
 import { ERROR_GUIDANCE_BY_LOCALE } from "../../packages/react/src/components/feedback/error-guidance.ts";
 import { MODEL_CALLS_MESSAGES } from "../../packages/react/src/components/operations/model-calls/messages.ts";
 import { sessionFilesEn } from "../../packages/react/src/messages/session-files.ts";
@@ -404,8 +405,24 @@ const give = (target: Locator, how: "drop" | "paste", name: string) =>
     { how, name },
   );
 
+/** As many as a message takes with the scene's own four, by their longest names. */
+const LONG_NAMES = Array.from(
+  { length: MESSAGE_FILES_MAX - 4 },
+  (_, at) => `${"n".repeat(249)}${String(at).padStart(2, "0")}.csv`,
+);
+
+/** How far the page, or a scrolling box around `box`, goes sideways. */
+const sideways = (box: Locator) =>
+  box.evaluate((element) => {
+    let most = document.documentElement.scrollWidth - window.innerWidth;
+    for (let at = element.parentElement; at; at = at.parentElement)
+      if (getComputedStyle(at).overflowX !== "visible")
+        most = Math.max(most, at.scrollWidth - at.clientWidth);
+    return most;
+  });
+
 for (const [place, { sent, open: come }] of Object.entries(MESSAGE_BOXES)) {
-  for (const width of [1440, 390]) {
+  for (const width of [2560, 1440, 390]) {
     scene(
       `files picked, dropped and pasted go with a message of ${place} at ${width}, one taken out from the keyboard`,
       async (open) => {
@@ -430,18 +447,26 @@ for (const [place, { sent, open: come }] of Object.entries(MESSAGE_BOXES)) {
         await box
           .getByRole("button", { name: sessionFilesEn["attach.add"] })
           .click();
-        await (await picking).setFiles([
-          { name: "a.csv", mimeType: "text/csv", buffer: Buffer.from("1") },
-          { name: "b.csv", mimeType: "text/csv", buffer: Buffer.from("1") },
-        ]);
+        await (await picking).setFiles(
+          ["a.csv", "b.csv", ...LONG_NAMES].map((name) => ({
+            name,
+            mimeType: "text/csv",
+            buffer: Buffer.from("1"),
+          })),
+        );
+        const cards = box.getByRole("listitem");
+        const uploaded = (last: string) =>
+          cards
+            .filter({ hasText: last })
+            .filter({ hasNotText: /\d%/ })
+            .waitFor();
+        for (const name of LONG_NAMES) await uploaded(name);
+        // Heard now: the names of the last that ended.
+        expect(await sideways(box)).toBeLessThanOrEqual(0);
         await give(box, "drop", "c.svg");
         await give(words, "paste", "d.png");
-        const cards = box.getByRole("listitem");
-        await cards.filter({ hasText: "d.png" }).waitFor();
-        await cards
-          .filter({ hasText: /%/ })
-          .first()
-          .waitFor({ state: "detached" });
+        await uploaded("c.svg");
+        await uploaded("d.png");
 
         const take = box.getByRole("button", {
           name: sessionFilesEn["attach.remove"].replace("{name}", "b.csv"),
@@ -452,11 +477,7 @@ for (const [place, { sent, open: come }] of Object.entries(MESSAGE_BOXES)) {
         expect(
           await words.evaluate((field) => field === document.activeElement),
         ).toBe(true);
-        expect(
-          await page.evaluate(
-            () => document.documentElement.scrollWidth - window.innerWidth,
-          ),
-        ).toBeLessThanOrEqual(0);
+        expect(await sideways(box)).toBeLessThanOrEqual(0);
 
         // With no words: the files alone are a message.
         const refused = page.waitForResponse(
@@ -465,7 +486,7 @@ for (const [place, { sent, open: come }] of Object.entries(MESSAGE_BOXES)) {
         await root.locator("button[type=submit]").click();
         await refused;
         expect(messages[0]).toMatchObject({
-          file_ids: ["a.csv", "c.svg", "d.png"],
+          file_ids: ["a.csv", ...LONG_NAMES, "c.svg", "d.png"],
         });
       },
     );

@@ -331,7 +331,8 @@ function Heard({ files }: { readonly files: readonly AttachedFile[] }) {
           .join(" "),
       );
   }
-  return <output className="sr-only">{heard}</output>;
+  // A field gives its hidden child the width of its words: long file names.
+  return <output className="sr-only w-px!">{heard}</output>;
 }
 
 /** With many files the list scrolls: one just added may say it cannot go. */
