@@ -17,6 +17,7 @@ import {
   dependsOnFolder,
   WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
+import { agentError, agentErrorJson } from "@werft-ai/contracts/agent-error";
 import type {
   EndedCommand,
   RuntimeProcessObserver,
@@ -189,14 +190,26 @@ const ENGINE_LANGUAGE_NAMES = {
 
 // Not a person's refusal: the platform could not record that the
 // checkpoint this turn waits on no longer holds once the tool runs.
-const ADMISSION_GUARD_REFUSED =
-  "The platform could not record that this tool is starting, so it was not run. This is not a user decision.";
+const ADMISSION_GUARD_REFUSED = agentErrorJson(
+  agentError("CALL_NOT_RUN", {
+    fill: { why: "That it was starting could not be recorded" },
+    next: "retry_later",
+  }),
+);
 
-const SKILL_SET_UNCONFIRMED =
-  "The engine's skills did not match the session's, so no tool runs in it. This is not a user decision.";
+const SKILL_SET_UNCONFIRMED = agentErrorJson(
+  agentError("SESSION_NOT_GUARDED", {
+    fill: { why: "the engine's skills are not those of the session" },
+  }),
+);
 
-export const RULES_NOT_LOADED =
-  "This session could not start: the permission rules that guard it could not be loaded, so no tool runs in it. This is not a user decision, and another tool or another try will be refused too. Tell the user, in the language you answer in, that the session could not start and that they should let their admin know.";
+export const RULES_NOT_LOADED = agentErrorJson(
+  agentError("SESSION_NOT_GUARDED", {
+    fill: { why: "the permission rules that guard it could not be loaded" },
+  }),
+);
+
+const TOOL_NOT_GIVEN = agentErrorJson(agentError("TOOL_NOT_GIVEN"));
 
 export function refusedFileNote(
   call: { tool_name: string; tool_use_id: string },
@@ -371,8 +384,12 @@ const MONITOR_TOOL = "Monitor";
  * egress proxy like Bash. Any other source the engine opens itself.
  */
 export const MONITOR_SOURCE_FIELDS = ["command", "ws"] as const;
-export const MONITOR_SOURCE_REFUSED =
-  "Monitor watches a command's output only; other sources are not allowed here";
+export const MONITOR_SOURCE_REFUSED = agentErrorJson(
+  agentError("CALL_NOT_RUN", {
+    fill: { why: "Monitor watches only a command's output here" },
+    next: "fix_call",
+  }),
+);
 
 export function monitorSourceAllowed(input: Record<string, unknown>): boolean {
   return (
@@ -675,7 +692,7 @@ export function buildSdkOptions(
         };
       };
       if (!permittedTools.has(tool)) {
-        return deny("Tool is outside the server allowlist", "not_permitted");
+        return deny(TOOL_NOT_GIVEN, "not_permitted");
       }
       // The call PreToolUse handed a person's allow to, after auto mode
       // refused the same call.
@@ -820,10 +837,7 @@ export function buildSdkOptions(
                 "tool_name" in input &&
                 !permittedTools.has(input.tool_name)
               ) {
-                return deny(
-                  "Tool is outside the server allowlist",
-                  "not_permitted",
-                );
+                return deny(TOOL_NOT_GIVEN, "not_permitted");
               }
               if (
                 toolName === MONITOR_TOOL &&

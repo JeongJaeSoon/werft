@@ -34,6 +34,9 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
   CHANNEL_MEMBER_UNCONFIRMED: asksRequester(
     "Nothing was done: this is a private channel, and it could not be confirmed that the person who asked is in it now.",
   ),
+  DECISION_ONLY: fixable(
+    "Nothing was done: only a tool that decides the turn can be called now.",
+  ),
   DM_NOT_SUPPORTED: asksRequester(
     "Nothing was set: this does not work in a direct message. {instead}",
   ),

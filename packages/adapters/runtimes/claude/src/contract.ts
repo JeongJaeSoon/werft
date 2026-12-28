@@ -8,6 +8,11 @@ import {
   writesToAgent,
 } from "@werft-ai/contracts";
 import {
+  agentError,
+  agentErrorJson,
+  withOutsideText,
+} from "@werft-ai/contracts/agent-error";
+import {
   CLAUDE_AGENT_SDK_VERSION,
   CLAUDE_CODE_VERSION,
   CLAUDE_DESCRIPTOR,
@@ -705,7 +710,10 @@ class ClaudeContractRun implements AgentRun {
     } catch {
       return {
         behavior: "deny",
-        message: "The tool arguments cannot be identified for an approval",
+        message: notRun(
+          "Its arguments could not be read for an approval",
+          "fix_call",
+        ),
       };
     }
     const suggested =
@@ -719,8 +727,10 @@ class ClaudeContractRun implements AgentRun {
       if (!(error instanceof SecretFilterError)) throw error;
       return {
         behavior: "deny",
-        message:
-          "Not run, and nobody was asked: the arguments could not be checked for secrets, so a person cannot be shown them. Call it again; if it is refused again, call it with less text.",
+        message: notRun(
+          "Its arguments could not be checked for secrets in time, so a person cannot be shown them and nobody was asked. Less text is checked faster",
+          "retry_later",
+        ),
       };
     }
     // A question the engine cannot show as one is malformed input, not a
@@ -728,37 +738,35 @@ class ClaudeContractRun implements AgentRun {
     if (request.tool === QUESTION_TOOL && view.kind !== "question") {
       return {
         behavior: "deny",
-        message:
-          "The AskUserQuestion arguments are not a question that can be shown",
+        message: notRun(
+          "Its arguments are not a question that can be shown to a person",
+          "fix_call",
+        ),
       };
     }
     // An allow posts or sends the text as the model wrote it. Where the person
     // would not see all of it, they are not asked, and nothing leaves.
-    const refusal =
-      request.tool === THREAD_POST_REQUEST_TOOL
-        ? { not: "Not posted", again: " and post that" }
-        : writesToAgent(request.tool)
-          ? { not: "Not sent", again: "" }
-          : null;
+    const leaves =
+      request.tool === THREAD_POST_REQUEST_TOOL || writesToAgent(request.tool);
     if (
-      refusal !== null &&
+      leaves &&
       Object.values(request.input).some(
         (value) => typeof value === "string" && holdsUnseen(value),
       )
     ) {
       return {
         behavior: "deny",
-        message: `${refusal.not}, and nobody was asked: this text holds characters people cannot see, or that change the order they read it in, such as zero-width, direction and tag characters. Write it again without them${refusal.again}.`,
+        message: agentErrorJson(agentError("TEXT_UNSEEN")),
       };
     }
     if (
-      refusal !== null &&
+      leaves &&
       view.kind === "permission" &&
       approvalInputHash(request.tool, view.display) !== inputHash
     ) {
       return {
         behavior: "deny",
-        message: `${refusal.not}, and nobody was asked: part of this text is hidden from people, as a password, key or token is. Write it again without that part${refusal.again}.`,
+        message: agentErrorJson(agentError("TEXT_HIDDEN")),
       };
     }
     // What the person is offered is the redacted copy; what the engine is
@@ -833,9 +841,12 @@ class ClaudeContractRun implements AgentRun {
       (answer.kind === "selected" ||
         (answer.kind === "cancelled" && answer.reason === "expired"))
     ) {
+      // It is told beside the engine's own refusal, in words that follow it.
       return { ...decision, byPeople: true };
     }
-    return decision;
+    return decision.behavior === "deny"
+      ? { ...decision, message: refusalOf(answer) }
+      : decision;
   }
 
   private noteUndelivered(
@@ -1122,6 +1133,48 @@ function rememberedBy(
   if (remember === undefined || offer.offered.length === 0) return {};
   if (!sameRules(remember.rules, offer.shown)) return {};
   return { updatedPermissions: sessionRuleUpdate(offer.offered) };
+}
+
+const notRun = (
+  why: string,
+  next: "stop" | "ask_person" | "fix_call" | "retry_later",
+): string =>
+  agentErrorJson(
+    agentError("CALL_NOT_RUN", {
+      fill: { why: why.replace(/\.$/, "") },
+      next,
+    }),
+  );
+
+/** What the model is told of a call that got no allow. */
+function refusalOf(answer: ApprovalAnswer): string {
+  if (answer.kind === "cancelled") {
+    return answer.error === undefined
+      ? notRun(
+          answer.message ?? CANCELLED[answer.reason],
+          answer.reason === "expired"
+            ? "ask_person"
+            : answer.reason === "refused"
+              ? "retry_later"
+              : "stop",
+        )
+      : agentErrorJson(answer.error);
+  }
+  const said = answer.kind === "selected" ? (answer.message?.trim() ?? "") : "";
+  return agentErrorJson(
+    withOutsideText(
+      agentError("REQUEST_DENIED", {
+        fill: {
+          how:
+            said === ""
+              ? " without giving a reason"
+              : ". Their own words are in outside_text",
+        },
+      }),
+      said,
+      (text) => maskOrWithhold(text) ?? "",
+    ),
+  );
 }
 
 // A bare reason reaches the model as a tool error, which real models took for

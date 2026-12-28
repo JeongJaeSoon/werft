@@ -178,6 +178,40 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     who: "merger",
     actor: "werft",
   }),
+  // The engine's own calls, stopped before they ran.
+  CALL_NOT_RUN: told("conflict", {
+    message: "Werft did not run this call. {why}.",
+    next: ["stop", "ask_person", "fix_call", "retry_later"],
+    who: "requester",
+    actor: "werft",
+  }),
+  FILE_NOT_OPENED: told("unavailable", {
+    message: "The file was not opened: {why}.",
+    next: ["ask_person", "retry_later"],
+    who: "requester",
+    actor: "werft",
+  }),
+  FILE_STILL_READ: told("unavailable", {
+    message: "The file is not here yet: Werft is still reading it from Slack.",
+    next: ["retry_later"],
+    actor: "werft",
+  }),
+  REQUEST_DENIED: told("forbidden", {
+    message: "The user denied this request{how}.",
+    next: ["stop"],
+    actor: "person",
+  }),
+  SESSION_NOT_GUARDED: told("internal", {
+    message:
+      "Werft runs no tool in this session: {why}. Every call is refused until an admin has looked at it.",
+    next: ["ask_person"],
+    who: "workspace_admin",
+    actor: "werft",
+  }),
+  TOOL_NOT_GIVEN: final(
+    "Werft did not run this call: this agent was not given that tool.",
+  ),
+
   GUEST_TOOK_PART: told("forbidden", {
     message:
       "Werft did not run this call: the connected tools are off for now, because a guest or someone who could not be confirmed took part in this work. They are on again once a member of the workspace asks to go on.",
@@ -623,6 +657,36 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
   TURN_CUT_OFF: told("internal", {
     message:
       "The turn ended before its answer, because the worker that ran it stopped. What it had done until then may stand.",
+    next: ["check_first"],
+    actor: "werft",
+  }),
+  TURN_FAILED: told("internal", {
+    message:
+      "The turn failed before its answer. What it had done until then may stand.",
+    next: ["check_first"],
+    reason: "unknown",
+  }),
+  TURN_NOT_SAVED: told("unavailable", {
+    message:
+      "The turn was ended before its answer, because Werft's own storage did not answer and the work could not be saved. What it had done outside the workspace stands.",
+    next: ["check_first"],
+    actor: "werft",
+  }),
+  TURN_STALLED: told("limited", {
+    message:
+      "The turn was ended before its answer, because neither a model call nor a tool gave anything for too long. What it had done until then stands.",
+    next: ["check_first"],
+    actor: "werft",
+  }),
+  TURN_STOPPED: told("forbidden", {
+    message:
+      "The turn was ended before its answer, because a person stopped this work. What it had done until then may stand.",
+    next: ["check_first"],
+    actor: "person",
+  }),
+  TURN_TIMED_OUT: told("limited", {
+    message:
+      "The turn was ended before its answer, because it ran for as long as one turn may. What it had done until then stands.",
     next: ["check_first"],
     actor: "werft",
   }),

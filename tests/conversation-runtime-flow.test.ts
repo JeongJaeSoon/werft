@@ -598,7 +598,7 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
       JSON.stringify(
         results.find((block) => block.tool_use_id === "toolu_old_api")?.content,
       ),
-    ).toContain("The read did not arrive; go on without it.");
+    ).toContain("call_unanswered");
   }, 120_000);
 
   test("the model's decision tool call is the turn's decision; an agent requester's turn cannot make one it was not given", async () => {
@@ -729,9 +729,7 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
           block.tool_use_id === "toolu_asked_read",
       ) as { content: unknown; is_error?: boolean } | undefined;
     expect(refused?.is_error).toBe(true);
-    expect(JSON.stringify(refused?.content)).toContain(
-      "Only a decision tool can be called now.",
-    );
+    expect(JSON.stringify(refused?.content)).toContain("decision_only");
     expect(s.tools.decisions.map(({ decision }) => decision.tool)).toEqual([
       "reply",
     ]);

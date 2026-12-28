@@ -1503,8 +1503,9 @@ describe("WorkerHost approvals", () => {
       { behavior: "allow" },
       {
         behavior: "deny",
-        message:
-          'The user denied this request. Their reason: "Not on this workspace"',
+        message: expect.stringContaining(
+          '"outside_text":"Not on this workspace"',
+        ),
       },
       {
         behavior: "allow",

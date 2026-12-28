@@ -633,8 +633,7 @@ describe("checkpoint lease", () => {
     expect(grant.preparation).toEqual(ready);
     const refused = {
       allowed: false,
-      message:
-        "A checkpoint is being saved; no tool may start until it is committed",
+      message: expect.stringContaining("The session is being saved"),
     };
     expect(ledger.toolStarting("toolu_1")).toEqual(refused);
     expect(ledger.permissionStarting("toolu_2")).toEqual(refused);

@@ -532,7 +532,7 @@ describe("Claude SDK adapter options", () => {
     } as Parameters<typeof canUseTool>[2];
     expect(await canUseTool("Bash", { command: "pwd" }, context)).toEqual({
       behavior: "deny",
-      message: "Tool is outside the server allowlist",
+      message: expect.stringContaining("tool_not_given"),
       toolUseID: "tool-1",
     });
     expect(callbackCount).toBe(0);
@@ -662,8 +662,9 @@ describe("Claude SDK adapter options", () => {
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
         permissionDecision: "deny",
-        permissionDecisionReason:
-          "A checkpoint is being saved; no tool may start until it is committed",
+        permissionDecisionReason: expect.stringContaining(
+          "The session is being saved",
+        ),
       },
     });
     grant.lease?.release();
@@ -805,8 +806,9 @@ describe("Claude SDK adapter options", () => {
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
         permissionDecision: "deny",
-        permissionDecisionReason:
-          "The platform could not record that this tool is starting, so it was not run. This is not a user decision.",
+        permissionDecisionReason: expect.stringContaining(
+          "That it was starting could not be recorded",
+        ),
       },
     });
   });
@@ -1214,7 +1216,7 @@ describe("Claude SDK adapter options", () => {
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
         permissionDecision: "deny",
-        permissionDecisionReason: "Tool is outside the server allowlist",
+        permissionDecisionReason: expect.stringContaining("tool_not_given"),
       },
     });
     // Refused before the ledger admitted it, so nothing is left in flight.
@@ -1274,7 +1276,7 @@ describe("Claude SDK adapter options", () => {
         hookSpecificOutput: {
           hookEventName: "PreToolUse",
           permissionDecision: "deny",
-          permissionDecisionReason: "Tool is outside the server allowlist",
+          permissionDecisionReason: expect.stringContaining("tool_not_given"),
         },
       });
       expect(ledger.prepareCheckpoint().status).toBe("ready");
@@ -1973,8 +1975,9 @@ describe("Claude SDK wakeups and Monitor sources", () => {
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
         permissionDecision: "deny",
-        permissionDecisionReason:
-          "Monitor watches a command's output only; other sources are not allowed here",
+        permissionDecisionReason: expect.stringContaining(
+          "Monitor watches only a command's output here",
+        ),
       },
     });
     expect(prechecked).toEqual([]);

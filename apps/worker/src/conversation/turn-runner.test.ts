@@ -1642,7 +1642,7 @@ describe("a conversation turn that ends with no decision", () => {
     // Asked again, the engine may call a decision tool and nothing else.
     expect(checks).toEqual({
       firstRead: null,
-      askedRead: "Only a decision tool can be called now.",
+      askedRead: expect.stringContaining("decision_only"),
       askedReply: null,
     });
     expect(await engine()?.precheck("read_thread")).toBeNull();

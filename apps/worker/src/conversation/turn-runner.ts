@@ -16,6 +16,7 @@ import {
   type ConversationTurnResult,
   SCHEDULED_WORK_TOOL,
 } from "@werft-ai/contracts";
+import { agentError, agentErrorJson } from "@werft-ai/contracts/agent-error";
 import { CONVERSATION_WAIT_TOOL } from "@werft-ai/contracts/conversation-waits";
 import { FOLLOW_UP_TOOL } from "@werft-ai/contracts/follow-ups";
 import type {
@@ -153,7 +154,7 @@ export const UNCALLED_FOLLOW_UP_INSTRUCTIONS = `Nobody called you in this turn. 
 export const DECISION_ASKED_AGAIN =
   "No decision tool was called, so nothing reached the person. Call one decision tool now, and no other tool: to answer, put the answer in reply's body.";
 
-const DECISION_TOOLS_ONLY = "Only a decision tool can be called now.";
+const DECISION_TOOLS_ONLY = agentErrorJson(agentError("DECISION_ONLY"));
 
 const utf8 = new TextEncoder();
 // As a request body carries it: quoted and escaped.
