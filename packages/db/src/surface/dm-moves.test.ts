@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type {
   ConversationInputId,
@@ -261,15 +261,7 @@ describe("moving a message of the talk", () => {
       const dm = await world.person({ linked: false });
       const notes = await work.askedFor(dm, "write the notes");
       const text = new TextEncoder().encode("rows");
-      const id = randomUUID().replaceAll("-", "");
-      await createPostgresMessageFiles(db).add({
-        id,
-        workspaceId: world.workspaceId,
-        userId: dm.userId,
-        name: "march.csv",
-        bytes: text.length,
-        sha256: createHash("sha256").update(text).digest("hex"),
-      });
+      const id = await work.uploaded(dm, "march.csv", text);
       await uploads.putImmutable(`uploads/${world.workspaceId}/${id}`, text);
       const report = await work.askedFor(dm, "read this", [id]);
 

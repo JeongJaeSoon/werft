@@ -1,5 +1,6 @@
 // Test fixtures only: the work a DM's web messages ask for, opened and gone on
 // with by the real start and acceptance.
+import { createHash } from "node:crypto";
 import {
   type ConversationInputId,
   type ConversationTopicId,
@@ -25,7 +26,10 @@ import {
   createPostgresTalkToldStore,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
-import { attachMessageFiles } from "../sessions/message-files.ts";
+import {
+  attachMessageFiles,
+  createPostgresMessageFiles,
+} from "../sessions/message-files.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { createPostgresWebTasks } from "../surface/web-tasks.ts";
 import type { dmTalkWorld } from "./dm-talk.ts";
@@ -171,6 +175,20 @@ export function dmWork(db: Database, world: World) {
     appendMessage,
     effects,
     threadsOf,
+
+    /** A file the person uploaded and sent with no message yet. */
+    async uploaded(dm: Dm, name: string, text: Uint8Array) {
+      const id = crypto.randomUUID().replaceAll("-", "");
+      await createPostgresMessageFiles(db).add({
+        id,
+        workspaceId: world.workspaceId,
+        userId: dm.userId,
+        name,
+        bytes: text.length,
+        sha256: createHash("sha256").update(text).digest("hex"),
+      });
+      return id;
+    },
 
     /** A web message, sent with `files`, whose work a thread of its own does. */
     async askedFor(dm: Dm, text: string, files: readonly string[] = []) {

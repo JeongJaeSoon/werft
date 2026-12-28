@@ -20,6 +20,7 @@ import { createPostgresConversationReadToolStore } from "../conversations/conver
 import { createPostgresTalkFoldStore } from "../conversations/topic-summaries.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { attachMessageFiles } from "../sessions/message-files.ts";
 import { ownAccountHolder } from "../sessions/session-mcp-audience.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork } from "../testing/dm-work.ts";
@@ -32,12 +33,16 @@ let effects: ReturnType<typeof dmWork>["effects"];
 let threadsOf: ReturnType<typeof dmWork>["threadsOf"];
 let createSession: ReturnType<typeof dmWork>["createSession"];
 let saidInThread: ReturnType<typeof dmWork>["saidInThread"];
+let uploaded: ReturnType<typeof dmWork>["uploaded"];
 
 beforeAll(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
   world = await dmTalkWorld(db);
-  ({ effects, threadsOf, createSession, saidInThread } = dmWork(db, world));
+  ({ effects, threadsOf, createSession, saidInThread, uploaded } = dmWork(
+    db,
+    world,
+  ));
 }, 60_000);
 
 afterAll(() => client.close());
@@ -211,6 +216,29 @@ describe("work a web message of the talk asks for", () => {
       // The answers it was told of are named by every post they came from.
       const named = inherited.map(({ place }) => place?.ts);
       expect(named).toEqual(expect.arrayContaining(readPosts.slice(-40)));
+    }, 60_000);
+
+    test("and with the files sent just before it, whose message it then comes from too", async () => {
+      const dm = await world.person({ linked: false });
+      const file = await uploaded(dm, "march.csv", new Uint8Array(3));
+      const sent = await dm.writeOnWeb("here it is");
+      await attachMessageFiles(db, [file], { inputId: sent.receipt.inputId });
+      await dm.decided(sent.turnId, "what shall I do with it?");
+      const { receipt, turnId } = await dm.writeOnWeb("sum it up");
+      await dm.askedForWork(turnId);
+      expect(await effects(dm).spawn(turnId)).toBe("opened");
+      const [thread] = await threadsOf(dm);
+      const { rows } = await client.query<{ id: string; sources: unknown }>(
+        `SELECT f.id, t.sources FROM message_files f
+         JOIN turns t ON t.session_id = f.session_id
+         WHERE f.session_id = $1`,
+        [thread?.session_id],
+      );
+      expect(rows.map(({ id }) => id)).toEqual([file]);
+      const { direct } = sourceSetOf(rows[0]?.sources);
+      expect(direct.map(({ inputId }) => inputId).sort()).toEqual(
+        [sent.receipt.inputId, receipt.inputId].sort(),
+      );
     });
 
     test("[보안] but not an answer made from another channel", async () => {
