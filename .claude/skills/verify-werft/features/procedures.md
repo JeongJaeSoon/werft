@@ -902,7 +902,7 @@ ap_web POST "/v1/agents/$AID/dm/messages" "$(jq -nc --arg b "$SPEC" '{topic_id:n
 ap_web POST "/v1/agents/$AID/dm/messages" '{"topic_id":null,"client_message_id":"t3-on-1","body":"another body"}'
 ```
 
-기대: 1은 409 `AGENT_NOT_RUNNABLE`(`details.reason_code` `dm_off`)이고 세 수가 `0|0|0`이다. 2의 쓰기는 201 `{"id":…,"topic_id":…,"seq":1,"mirror":"not_target","not_started":null}`. 몇 초 뒤 주제 읽기의 글은 `source` `web`이고 턴 하나가 `attempt` 1·`ended`·`reply`·`decided`·`answer` `web dm answer`다. 런타임 로그는 `started`·`ended`(`completed`)·`reported`(`recorded`). 턴 줄은 `requester_kind` `user`, `requester_id`는 owner다. 3의 첫째는 201로 같은 `id`·`seq`, 둘째는 409 `IDEMPOTENCY_CONFLICT`이고 m2 턴 수는 그대로다. 결정 없는 대본(`"steps":[]`)을 쓰면 그 글의 턴이 결정 없이 끝나 다시 시도되고, 셋째 줄이 `gave_up_after_retries`로 끝난다.
+기대: 1은 409 `AGENT_NOT_RUNNABLE`(`details.reason_code` `dm_off`)이고 세 수가 `0|0|0`이다. 2의 쓰기는 201 `{"id":…,"topic_id":…,"seq":1,"mirror":"not_target","not_started":null}`. 몇 초 뒤 주제 읽기의 글은 `source` `web`이고 턴 하나가 `attempt` 1·`ended`·`reply`·`decided`·`answer` `web dm answer`다. 런타임 로그는 `started`·`ended`(`completed`)·`reported`(`recorded`). 턴 줄은 `requester_kind` `user`, `requester_id`는 owner다. 3의 첫째는 201로 같은 `id`·`seq`, 둘째는 409 `IDEMPOTENCY_CONFLICT`이고 m2 턴 수는 그대로다. 결정 없는 대본(`"steps":[]`)을 쓰면 그 글의 턴이 결정 없이 끝나 다시 시도되고, 셋째 줄이 `gave_up_after_retries`로 끝난다. `topic_id`를 null로 쓴 글은 모두 이어지는 한 대화라서 응답의 `topic_id`가 같고, 쓴 차례대로 하나씩 답한다. 아래의 읽기에는 앞의 글도 함께 나오니 마지막 글을 본다.
 
 ```sh
 # Actor: owner. 4) 받은 뒤 시작 전에 끈 글. 런타임을 멈추고 45초(묻는 간격의 두 배) 뒤에 쓴다.

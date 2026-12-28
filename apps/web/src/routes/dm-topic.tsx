@@ -180,7 +180,7 @@ export function ThreadComposer({
 }) {
   return (
     <DmComposer
-      agentId={agent.id}
+      agent={agent}
       topicId={topicId}
       off={off}
       notOn={notOn}

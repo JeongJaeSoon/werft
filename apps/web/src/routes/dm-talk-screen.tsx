@@ -225,7 +225,7 @@ function Talk({
       }
       foot={
         <DmComposer
-          agentId={agentId}
+          agent={agent}
           topicId={null}
           over={requests}
           off={!dmOn(newest)}

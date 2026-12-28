@@ -144,6 +144,18 @@ kind_dm_agent() {
   done
 }
 
+# kind_dm_thread: prints a new topic of that agent's DM, which must have had a
+# message. Messages outside a thread are one talk, whose turns run one at a
+# time; a DM that must run beside another needs a topic of its own, and only
+# Slack or the agent's work opens one. Names no column newer than v0.7.0.
+kind_dm_thread() {
+  k exec deploy/postgres -- psql -U postgres -d sessions -v ON_ERROR_STOP=1 -qAtc \
+    "INSERT INTO conversation_topics (id, workspace_id, agent_id, conversation_id, conversation_kind)
+     SELECT gen_random_uuid(), workspace_id, agent_id, conversation_id, conversation_kind
+     FROM conversation_topics WHERE agent_id = '${agent}' AND conversation_kind = 'dm' LIMIT 1
+     RETURNING id" </dev/null
+}
+
 # out_of_mesh <namespace> <pod>: fails unless the Pod has no istio-proxy or
 # istio-init container (1.31 and later inject the proxy as a native sidecar)
 # and carries both labels that keep it out.
