@@ -82,6 +82,7 @@ import {
 } from "../sessions.ts";
 import { CheckpointTimeline } from "./checkpoint-timeline.tsx";
 import { ContinueTurn } from "./continue-turn.tsx";
+import { useLapseClock } from "./lapse-clock.ts";
 import { LaunchRecords } from "./launch-records.tsx";
 import { requestKeys } from "./request-keys.ts";
 import { takesTyped } from "./request-row.tsx";
@@ -1211,29 +1212,6 @@ export function SessionDetail({
       </DetailPanelRoot>
     </PageFrame>
   );
-}
-
-const TIMER_MAX = 2 ** 31 - 1;
-
-/** Date.now(), read again when the soonest of these requests lapses. */
-function useLapseClock(
-  requests: readonly PendingRequest[] | undefined,
-): number {
-  const [now, setNow] = useState(Date.now);
-  const next = Math.min(
-    ...(requests ?? [])
-      .map((request) => Date.parse(request.expires_at))
-      .filter((at) => at > now),
-  );
-  useEffect(() => {
-    if (!Number.isFinite(next)) return;
-    const id = setTimeout(
-      () => setNow(Date.now()),
-      Math.min(Math.max(0, next - Date.now()), TIMER_MAX),
-    );
-    return () => clearTimeout(id);
-  }, [next]);
-  return now;
 }
 
 /** Names the chat's waiting requests, where focus lands once all are answered. */
