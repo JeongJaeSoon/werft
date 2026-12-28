@@ -2,6 +2,7 @@ import type { DmThreadGroup } from "@werft-ai/contracts";
 import {
   Button,
   ItemCount,
+  TALK_BESIDE_QUERY,
   TOUCH_CLASS,
   useMediaQuery,
   useTimeFormat,
@@ -11,9 +12,6 @@ import { type JSX, type ReactNode, useId } from "react";
 
 import { useMinute } from "../components/index.ts";
 import { useBlockText } from "./text.ts";
-
-/** From here on the threads have a column of their own beside the conversation. */
-const TALK_BESIDE = "(min-width: 75rem)";
 
 /** What a link of a talk carries; the screen draws it with its router. */
 export interface TalkLink {
@@ -44,14 +42,14 @@ export function TalkLayout({
     <div
       data-slot="talk-layout"
       data-side-open={sideOpen || undefined}
-      className="group/talk grid min-h-0 flex-1 grid-cols-1 min-[75rem]:grid-cols-[minmax(0,1fr)_clamp(23.75rem,36%,30rem)]"
+      className="group/talk grid min-h-0 flex-1 grid-cols-1 talk-beside:grid-cols-[minmax(0,1fr)_var(--werft-layout-talk-threads-width)]"
     >
-      <div className="flex min-h-0 min-w-0 flex-col max-[75rem]:group-data-side-open/talk:hidden">
+      <div className="flex min-h-0 min-w-0 flex-col talk-alone:group-data-side-open/talk:hidden">
         {children}
       </div>
       <section
         aria-label={t("talk.threads")}
-        className="mx-auto flex min-h-0 w-full min-w-0 max-w-240 flex-col max-[75rem]:not-group-data-side-open/talk:hidden min-[75rem]:mr-0 min-[75rem]:ml-6 min-[75rem]:w-auto min-[75rem]:border-l min-[75rem]:pl-6"
+        className="mx-auto flex min-h-0 w-full min-w-0 max-w-240 flex-col talk-alone:not-group-data-side-open/talk:hidden talk-beside:mr-0 talk-beside:ml-6 talk-beside:w-auto talk-beside:border-l talk-beside:pl-6"
       >
         {side}
       </section>
@@ -253,7 +251,7 @@ export function ThreadsHead({
   readonly renderBack: RenderTalkLink;
 }): JSX.Element {
   const { t } = useBlockText();
-  const beside = useMediaQuery(TALK_BESIDE, true);
+  const beside = useMediaQuery(TALK_BESIDE_QUERY, true);
   const back = renderBack({
     "aria-label": t(thread && beside ? "talk.back.threads" : "talk.back.talk"),
     children: <ArrowLeft aria-hidden="true" />,
@@ -296,7 +294,7 @@ export function ThreadsButton({
 }): JSX.Element {
   const { t } = useBlockText();
   return (
-    <Button asChild variant="outline" size="sm" className="min-[75rem]:hidden">
+    <Button asChild variant="outline" size="sm" className="talk-beside:hidden">
       {renderLink({
         children: (
           <>
