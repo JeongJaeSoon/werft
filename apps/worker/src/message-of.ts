@@ -1,4 +1,4 @@
-import { AppError, messageOf } from "@werft-ai/runtime-core";
+import { AppError, type CodedError, messageOf } from "@werft-ai/runtime-core";
 
 export { messageOf };
 
@@ -39,21 +39,64 @@ export function loggedAs<E extends object>(error: E, words: string): E {
  * An error as a log line says it. A file error is its code and call: the rest
  * of its message is the name of the file.
  */
-export function loggedMessageOf(error: unknown): string {
-  if (typeof error === "object" && error !== null) {
-    const words = logged.get(error);
-    if (words !== undefined) return words;
-    const { code, syscall } = error as { code?: unknown; syscall?: unknown };
-    if (typeof code === "string" && typeof syscall === "string") {
-      return `${code}: ${syscall}`;
-    }
-  }
-  return messageOf(error);
+export const loggedMessageOf = (error: unknown): string =>
+  markedWordsOf(error) ?? messageOf(error);
+
+function markedWordsOf(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null) return undefined;
+  const words = logged.get(error);
+  if (words !== undefined) return words;
+  const { code, syscall } = error as { code?: unknown; syscall?: unknown };
+  return typeof code === "string" && typeof syscall === "string"
+    ? `${code}: ${syscall}`
+    : undefined;
 }
 
-/** What a log line's `error` field takes: the error, or its sentence for one. */
-export const loggedError = (error: unknown): unknown =>
-  loggedMessageOf(error) === messageOf(error) ? error : loggedMessageOf(error);
+/** Runs a step whose errors are in the worker's own words, as its settings' are. */
+export function inOwnWords<T>(step: () => T): T {
+  try {
+    return step();
+  } catch (error) {
+    throw error instanceof Error
+      ? loggedAs(error, loggedMessageOf(error))
+      : error;
+  }
+}
+
+/**
+ * The error a process ends on, for its last line. Nobody caught it, so nothing
+ * says whose words it has: one that is not the worker's own is its kind and
+ * the places in its stack.
+ */
+export function lastError(thrown: unknown): { error: Error; at: string[] } {
+  const error = thrown instanceof Error ? thrown : new Error("");
+  const words = markedWordsOf(error) ?? "No words of its own";
+  const shown = Object.assign(new Error(words), {
+    name: /^[\w.]{1,64}$/.test(error.name) ? error.name : "Error",
+    // At debug a line has the stack, which starts with the message.
+    stack: undefined,
+  });
+  if (error instanceof AppError) {
+    const { category, code, retryable, source, sourceCode } =
+      error as Partial<CodedError>;
+    Object.assign(shown, { category, code, retryable, source, sourceCode });
+  }
+  return { error: shown, at: placesOf(error) };
+}
+
+/** The files and lines of a stack, which are after the message it repeats. */
+function placesOf({ message, stack = "" }: Error): string[] {
+  const from = stack.indexOf(message);
+  if (from === -1) return [];
+  return stack
+    .slice(from + message.length)
+    .split("\n")
+    .flatMap((line) => {
+      const place = /^\s+at (?:.*\()?([^\s()]+:\d+):\d+\)?$/.exec(line)?.[1];
+      return place === undefined ? [] : [place];
+    })
+    .slice(0, 10);
+}
 
 /** Both of an error's sentences, to go on in another one. */
 export const quotingOf = (error: unknown): Quoting => ({

@@ -6,7 +6,7 @@ import { imageVersion, startProcess } from "@werft-ai/observability";
 import { createWorkerHost } from "./composition.ts";
 import { type WorkerEnvironment, workerConfigFromEnv } from "./config.ts";
 import { createConsoleLogger, WORKER_SERVICE } from "./console-logger.ts";
-import { loggedError } from "./message-of.ts";
+import { inOwnWords, lastError, loggedAs } from "./message-of.ts";
 import { denySameUserInspection } from "./process-hardening.ts";
 import { SecretScrubber, scrubbingLogger } from "./secret-scrubber.ts";
 import { createWorkerLogLines } from "./telemetry/log-lines.ts";
@@ -38,7 +38,7 @@ export async function main(
   environment: NodeJS.ProcessEnv & WorkerEnvironment = process.env,
   onHost?: (host: WorkerHost) => void,
 ): Promise<WorkerRunSummary> {
-  const config = workerConfigFromEnv(environment);
+  const config = inOwnWords(() => workerConfigFromEnv(environment));
   await verifyWorkspace(config.runtime.cwd);
   const logLines = createWorkerLogLines();
   const logger = createConsoleLogger({
@@ -59,15 +59,17 @@ export async function main(
     logger,
   );
   observer.start();
-  const host = createWorkerHost(config, {
-    logger,
-    logLines: logLines.lines,
-    workspaceQuota: {
-      observer,
-      limits: config.workspace.quota,
-      ...measured.host,
-    },
-  });
+  const host = inOwnWords(() =>
+    createWorkerHost(config, {
+      logger,
+      logLines: logLines.lines,
+      workspaceQuota: {
+        observer,
+        limits: config.workspace.quota,
+        ...measured.host,
+      },
+    }),
+  );
   onHost?.(host);
   const release = drainOnSignals(host);
   try {
@@ -108,9 +110,8 @@ export async function verifyWorkspace(directory: string): Promise<void> {
   // the volume.
   const found = await lstat(directory).catch(() => null);
   if (found?.isDirectory() !== true) {
-    throw new Error(
-      `Workspace directory ${directory} does not exist; set WORKER_WORKSPACE_DIR to the path the execution backend mounts`,
-    );
+    const why = `Workspace directory ${directory} does not exist; set WORKER_WORKSPACE_DIR to the path the execution backend mounts`;
+    throw loggedAs(new Error(why), why);
   }
 }
 
@@ -139,7 +140,7 @@ export function uncaughtLog(
     () => host()?.secrets ?? nonce,
   );
   return (message, { event, error }) =>
-    logger.error(event, { message, error: loggedError(error) });
+    logger.error(event, { message, ...lastError(error) });
 }
 
 if (import.meta.main) {

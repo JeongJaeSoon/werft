@@ -247,6 +247,50 @@ test("an answer that is not JSON is named so, by both runtimes", async () => {
   }
 });
 
+test.each(["main.ts", "conversation/main.ts"])(
+  "a process %s runs ends on an engine error with its kind and its places",
+  async (entry) => {
+    const marker = sentence();
+    const at = (path: string) => JSON.stringify(join(import.meta.dir, path));
+    const script = `
+      import { startProcess } from "@werft-ai/observability";
+      import { uncaughtLog } from ${at(entry)};
+      import { ScriptedRun } from ${at("testing/scripted-run.ts")};
+      startProcess({ service: "werft-worker" }, uncaughtLog(process.env, () => undefined));
+      const said = process.env.SAID;
+      const run = new ScriptedRun();
+      run.closing = () => Promise.reject(new TypeError(
+        said + "\\n    at " + said + " (" + said.replaceAll(" ", "-") + ":1:2)",
+        { cause: new Error(said) },
+      ));
+      void run.close();
+      setTimeout(() => {}, 10_000);
+    `;
+    const child = Bun.spawn([process.execPath, "-e", script], {
+      cwd: import.meta.dir,
+      // At debug a line has the most in it.
+      env: { PATH: process.env.PATH ?? "", LOG_LEVEL: "debug", SAID: marker },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [out, err, code] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+
+    expect(code).toBe(1);
+    expect(JSON.parse(err)).toMatchObject({
+      event: "process.unhandled_rejection",
+      error: { kind: "TypeError", message: "No words of its own" },
+      fields: { at: [expect.stringMatching(/:\d+$/), expect.anything()] },
+    });
+    // The last word of the sentence is the one no other text has.
+    expect(out + err).not.toContain(marker.split(" ").at(-1) as string);
+  },
+  20_000,
+);
+
 /** The text of every call to a logger in `source`, arguments and all. */
 function logCalls(source: string): string[] {
   const calls: string[] = [];

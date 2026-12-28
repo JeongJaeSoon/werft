@@ -425,9 +425,14 @@ describe("ConversationHost", () => {
       event: "conversation_runtime.exited",
       error: {
         code: "FORBIDDEN",
-        message: "POST /next-turn failed with FORBIDDEN",
+        kind: "WorkerGatewayRequestError",
+        message: "No words of its own",
       },
-      fields: { reason: "영구 오류라 종료", status: 403 },
+      fields: {
+        at: expect.arrayContaining([expect.stringMatching(/:\d+$/)]),
+        reason: "영구 오류라 종료",
+        status: 403,
+      },
     });
   });
 

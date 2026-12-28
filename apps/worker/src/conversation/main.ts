@@ -14,7 +14,7 @@ import {
   createConsoleLogger,
   type WorkerLogger,
 } from "../console-logger.ts";
-import { loggedError, loggedMessageOf } from "../message-of.ts";
+import { inOwnWords, lastError } from "../message-of.ts";
 import { denySameUserInspection } from "../process-hardening.ts";
 import { createConversationTelemetry } from "../telemetry/conversation-turn.ts";
 import { EngineTelemetryRelay } from "../telemetry/engine-relay.ts";
@@ -55,7 +55,9 @@ export async function main(
   environment: NodeJS.ProcessEnv & ConversationRuntimeEnvironment = process.env,
   door: { tokenFile?: string } = {},
 ): Promise<void> {
-  const config = conversationRuntimeConfigFromEnv(environment);
+  const config = inOwnWords(() =>
+    conversationRuntimeConfigFromEnv(environment),
+  );
   const logLines = createWorkerLogLines();
   const logger = createConsoleLogger({
     level: environment.LOG_LEVEL,
@@ -104,7 +106,7 @@ export async function main(
     requestTimeoutMs: config.requestTimeoutMs,
     turnsAtOnce: room.turns,
   });
-  const runtime = imageRuntime();
+  const runtime = inOwnWords(imageRuntime);
   const telemetry = createConversationTelemetry({
     bearer: bearer,
     runtimeId,
@@ -181,14 +183,24 @@ export async function exitCodeOf(
     logger.error("conversation_runtime.exited", {
       reason: refused ? "영구 오류라 종료" : "오류로 종료",
       ...(refused ? { status: error.status } : {}),
-      error:
-        error instanceof Error
-          ? loggedError(error)
-          : new Error(loggedMessageOf(error)),
+      ...lastError(error),
     });
     return 1;
   }
 }
+
+/** Writes the last line of a runtime that ends on an error nothing caught. */
+export const uncaughtLog =
+  (
+    environment: NodeJS.ProcessEnv,
+  ): NonNullable<Parameters<typeof startProcess>[1]> =>
+  (message, { event, error }) =>
+    createConsoleLogger({
+      level: environment.LOG_LEVEL,
+      service: CONVERSATION_RUNTIME_SERVICE,
+      version: imageVersion(environment),
+      write: (line) => console.error(line),
+    }).error(event, { message, ...lastError(error) });
 
 if (import.meta.main) {
   if (process.argv[2] === "--health") {
@@ -197,7 +209,10 @@ if (import.meta.main) {
   // First: before the launch environment is read and long before the engine,
   // which shares this uid, is started.
   denySameUserInspection();
-  startProcess({ service: CONVERSATION_RUNTIME_SERVICE });
+  startProcess(
+    { service: CONVERSATION_RUNTIME_SERVICE },
+    uncaughtLog(process.env),
+  );
   process.exit(
     await exitCodeOf(
       () => main(),
