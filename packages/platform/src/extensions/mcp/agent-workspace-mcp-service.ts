@@ -64,7 +64,11 @@ function accepted<R extends { outcome: string }>(
   return result as Exclude<R, { outcome: Refusal }>;
 }
 
-function connectionOf(record: WorkspaceMcpServerRecord): AgentMcpConnection {
+/** Which account it is goes to who manages the agent alone. */
+function connectionOf(
+  record: WorkspaceMcpServerRecord,
+  manages: boolean,
+): AgentMcpConnection {
   const { connection } = record;
   // A row left by a disconnect still names the kind it had.
   const authKind = connection.state === "none" ? null : connection.authKind;
@@ -86,7 +90,7 @@ function connectionOf(record: WorkspaceMcpServerRecord): AgentMcpConnection {
             display_name: connection.connectedBy.displayName,
           },
     connected_at: connection.connectedAt?.toISOString() ?? null,
-    ...accountView(connection),
+    ...(manages ? accountView(connection) : {}),
     sign_in_ready: signInReady(record),
     tool_count: heldToolCount(record),
   };
@@ -95,6 +99,7 @@ function connectionOf(record: WorkspaceMcpServerRecord): AgentMcpConnection {
 const listOf = (
   rows: readonly AgentWorkspaceMcpServerRow[],
   connections: readonly WorkspaceMcpServerRecord[],
+  manages: boolean,
 ): AgentWorkspaceMcpServerList => ({
   items: rows.map((row) => ({
     server_id: row.serverId,
@@ -121,18 +126,19 @@ const listOf = (
     ...(row.sessionLeftOut === undefined
       ? {}
       : { session_left_out: row.sessionLeftOut }),
-    ...connectionFor(row.serverId, connections),
+    ...connectionFor(row.serverId, connections, manages),
   })),
 });
 
 function connectionFor(
   serverId: string,
   connections: readonly WorkspaceMcpServerRecord[],
+  manages: boolean,
 ): { icon?: McpServerIcon; agent_connection?: AgentMcpConnection } {
   const record = connections.find((server) => server.id === serverId);
   return record === undefined
     ? {}
-    : { ...iconView(record), agent_connection: connectionOf(record) };
+    : { ...iconView(record), agent_connection: connectionOf(record, manages) };
 }
 
 /**
@@ -159,19 +165,22 @@ export function createAgentWorkspaceMcpService(deps: {
   ) {
     const all = await store.list(workspaceId, agentId);
     if (all === null) throw NOT_FOUND();
-    const rows =
-      !all.some((row) => row.tools.some((tool) => tool.agentAccountOnly)) ||
-      (await manages())
-        ? all
-        : all.map((row) => ({
-            ...row,
-            tools: row.tools.filter((tool) => !tool.agentAccountOnly),
-          }));
     const subject = {
       kind: "agent",
       agentId: agentId.toLowerCase() as AgentId,
     } as const;
-    return listOf(rows, await connections.list(workspaceId, subject));
+    const records = await connections.list(workspaceId, subject);
+    const seesAll =
+      (!all.some((row) => row.tools.some((tool) => tool.agentAccountOnly)) &&
+        records.every(({ connection }) => connection.account === null)) ||
+      (await manages());
+    const rows = seesAll
+      ? all
+      : all.map((row) => ({
+          ...row,
+          tools: row.tools.filter((tool) => !tool.agentAccountOnly),
+        }));
+    return listOf(rows, records, seesAll);
   }
 
   async function agentManager(caller: Caller, agentId: string) {

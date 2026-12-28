@@ -142,6 +142,8 @@ function lastingWords(
   { account: { owner }, lasting_answerable, lasting_days }: Confirm,
 ): string {
   return [
+    // Known only of Google's, the one server whose options are.
+    ...(lasting_days === undefined ? [t("request.confirm.unknown")] : []),
     ...(lasting_answerable === false
       ? [t(`request.confirm.who.${owner}`)]
       : []),

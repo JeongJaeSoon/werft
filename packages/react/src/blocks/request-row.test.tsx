@@ -240,6 +240,11 @@ describe("a call its MCP server asks about", () => {
     fireEvent.click(view.getByRole("button", { name: "Other ways to allow" }));
     return view.getAllByRole("menuitem");
   };
+  /** The letters shown by their codes. */
+  const spelled = (part: Element | null) =>
+    [...(part?.querySelectorAll('[data-slot="unseen-character"]') ?? [])].map(
+      (one) => one.getAttribute("data-code"),
+    );
 
   test("allows this once at one press, and as the server offers behind the arrow", () => {
     const { view, onAllow } = row(trash());
@@ -289,21 +294,63 @@ describe("a call its MCP server asks about", () => {
     expect(view.getByText("Workspace account")).toBeTruthy();
   });
 
-  test("with no one plain option has them all behind the allow", () => {
+  test("of another server has every option behind the allow, as one that lasts", () => {
     const { view, onAllow } = row(
       trash({
         options: [
-          { value: "yes", label: "Yes", kind: "once" },
-          { value: "no", label: "No", kind: "once" },
+          { value: "yes", label: "Yes", kind: "lasting" },
+          { value: "no", label: "No", kind: "lasting" },
         ],
+        lasting_days: undefined,
       }),
     );
     fireEvent.click(view.getByRole("button", { name: /^Allow: / }));
     expect(onAllow).not.toHaveBeenCalled();
     const items = view.getAllByRole("menuitem");
-    expect(items.map((item) => item.textContent)).toEqual(["Yes", "No"]);
+    const lasts =
+      "Werft cannot tell whether an option of this server is for one call only, so it treats each as always allowing. Always allowing applies to every agent that uses this account.";
+    expect(items.map((item) => item.textContent)).toEqual([
+      `Yes${lasts}`,
+      `No${lasts}`,
+    ]);
     fireEvent.click(items[0] as HTMLElement);
     expect(onAllow.mock.calls).toEqual([[{ choice: "yes" }]]);
+  });
+
+  test("spells out letters that cannot be seen, in the server's words and in each option", () => {
+    const { view, title } = row(
+      trash({
+        message: "Move a\u202eb?",
+        options: [
+          { value: "a", label: "Once\u200b here", kind: "once" },
+          { value: "b", label: "Once\u200b there", kind: "once" },
+          { value: "c", label: "Always\u200b", kind: "lasting" },
+        ],
+      }),
+    );
+    fireEvent.click(view.getByRole("button", { name: /^Allow: / }));
+    expect(view.getAllByRole("menuitem").map(spelled)).toEqual([
+      ["\\u{200b}"],
+      ["\\u{200b}"],
+      ["\\u{200b}"],
+    ]);
+    fireEvent.click(title);
+    expect(
+      spelled(view.container.querySelector('[data-slot="server-asks"]')),
+    ).toEqual(["\\u{202e}"]);
+  });
+
+  test("spells them out in an option the reader may not give, too", () => {
+    const { view } = row(
+      trash({
+        options: [
+          { value: "ALLOW_ONCE", label: "Allow once", kind: "once" },
+          { value: "c", label: "Always\u200b", kind: "lasting" },
+        ],
+        lasting_answerable: false,
+      }),
+    );
+    expect(spelled(menu(view)[1] ?? null)).toEqual(["\\u{200b}"]);
   });
 });
 

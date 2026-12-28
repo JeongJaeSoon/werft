@@ -61,7 +61,7 @@ export const mcpConnectionAccountSchema = z
   .strict()
   .meta({
     description:
-      "The account the server knows the connection by. Absent where the server does not say, and from a release before it.",
+      "The account the server knows the connection by. Absent where the server does not say, for a caller who does not manage the account, and from a release before it.",
   });
 export type McpConnectionAccount = z.infer<typeof mcpConnectionAccountSchema>;
 

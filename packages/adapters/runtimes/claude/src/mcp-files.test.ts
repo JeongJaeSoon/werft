@@ -107,8 +107,8 @@ for (const [what, path, why] of [
     "a/../../workspace/a.txt",
     'has a ".." segment',
   ],
-  ["the repository's own state", ".git/config", "this session may not read"],
-  ["a file whose name holds secrets", ".env", "this session may not read"],
+  ["the repository's own state", ".git/config", "is not read for a call"],
+  ["a file whose name holds secrets", ".env", "is not read for a call"],
 ] as const) {
   test(`${what} is refused`, async () => {
     writeFileSync(join(root, "outside.txt"), "outside");
@@ -123,6 +123,29 @@ for (const [what, path, why] of [
   });
 }
 
+test("a file the file tools ask about or refuse is not read for a call", async () => {
+  const names = [
+    ".envrc",
+    ".env.ci",
+    ".env-prod",
+    ".env.production.save",
+    "web.env.preview",
+    ".ENVRC",
+  ];
+  const paths = names.flatMap((name) => [name, `app/${name}`, `${name}/a.txt`]);
+  for (const path of [...paths, join(workspaceRoot, "app/.envrc")]) {
+    const sent = await fillFileArguments(
+      tool,
+      { base64Content: `workspace-file:${path}` },
+      { workspaceRoot },
+    ).catch((error: Error) => error.message);
+    expect([path, sent]).toEqual([
+      path,
+      expect.stringContaining("is not read for a call"),
+    ]);
+  }
+});
+
 test("text a server answers with stays, also where a plain word reads as base64", async () => {
   const result: CallToolResult = {
     content: [
@@ -136,6 +159,18 @@ test("text a server answers with stays, also where a plain word reads as base64"
         text: JSON.stringify({
           mimeType: "application/vnd.google-apps.document",
           content: "Hello123",
+        }),
+      },
+      {
+        type: "text",
+        text: JSON.stringify({ mimeType: XLSX, content: "Invoice1" }),
+      },
+      {
+        type: "text",
+        text: JSON.stringify({
+          files: [],
+          nextPageToken: randomBytes(3_000).toString("base64url"),
+          next_cursor: randomBytes(3_000).toString("base64"),
         }),
       },
       { type: "text", text: "0123456789abcdef".repeat(200) },
@@ -252,6 +287,57 @@ describe.skipIf(process.platform !== "linux")("files of the workspace", () => {
     );
     expect(JSON.stringify(saved)).toContain(`downloads/${name}`);
     expect(JSON.stringify(saved)).not.toContain(file.content);
+  });
+
+  test.each([
+    ["with a line feed", 76, "\n"],
+    ["with a carriage return too", 76, "\r\n"],
+    ["in shorter lines", 64, "\n"],
+  ])("content broken into lines %s is saved whole", async (_name, at, end) => {
+    const bytes = randomBytes(5_000);
+    const lines = bytes.toString("base64").match(RegExp(`.{1,${at}}`, "g"));
+    const content = (lines ?? []).join(end);
+    for (const text of [
+      JSON.stringify({ title: "b.pdf", mimeType: "application/pdf", content }),
+      `${content}${end}`,
+    ]) {
+      rmSync(join(workspaceRoot, "downloads"), {
+        recursive: true,
+        force: true,
+      });
+      const saved = await saveResultFiles(
+        { content: [{ type: "text", text }] },
+        "download",
+        { workspaceRoot },
+      );
+      const [name] = readdirSync(join(workspaceRoot, "downloads"));
+      expect(
+        readFileSync(join(workspaceRoot, "downloads", String(name))),
+      ).toEqual(bytes);
+      expect(JSON.stringify(saved).length).toBeLessThan(500);
+    }
+  });
+
+  test("a long name is cut between letters, not inside one", async () => {
+    await saveResultFiles(
+      {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              title: `${"a".repeat(79)}😀.pdf`,
+              mimeType: "application/pdf",
+              content: randomBytes(90).toString("base64"),
+            }),
+          },
+        ],
+      },
+      "download",
+      { workspaceRoot },
+    );
+    expect(readdirSync(join(workspaceRoot, "downloads"))).toEqual([
+      `${"a".repeat(79)}.pdf`,
+    ]);
   });
 
   test("nothing is saved through a downloads folder that is a link", async () => {

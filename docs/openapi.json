@@ -18209,7 +18209,7 @@
                             ],
                             "additionalProperties": false
                           },
-                          "description": "The server's options, in its order. An `allow` names one as `choice`. `lasting` ones go on past this call, on the server's side, for everyone who uses the account. A `refusal` is given as `deny`, with no choice."
+                          "description": "The server's options, in its order. An `allow` names one as `choice`. `lasting` ones go on past this call, on the server's side, for everyone who uses the account; every option of a server that is not Google's counts as one. A `refusal` is given as `deny`, with no choice."
                         },
                         "account": {
                           "type": "object",
@@ -18701,7 +18701,7 @@
                             ],
                             "additionalProperties": false
                           },
-                          "description": "The server's options, in its order. An `allow` names one as `choice`. `lasting` ones go on past this call, on the server's side, for everyone who uses the account. A `refusal` is given as `deny`, with no choice."
+                          "description": "The server's options, in its order. An `allow` names one as `choice`. `lasting` ones go on past this call, on the server's side, for everyone who uses the account; every option of a server that is not Google's counts as one. A `refusal` is given as `deny`, with no choice."
                         },
                         "account": {
                           "type": "object",
@@ -19192,7 +19192,7 @@
                                 ],
                                 "additionalProperties": false
                               },
-                              "description": "The server's options, in its order. An `allow` names one as `choice`. `lasting` ones go on past this call, on the server's side, for everyone who uses the account. A `refusal` is given as `deny`, with no choice."
+                              "description": "The server's options, in its order. An `allow` names one as `choice`. `lasting` ones go on past this call, on the server's side, for everyone who uses the account; every option of a server that is not Google's counts as one. A `refusal` is given as `deny`, with no choice."
                             },
                             "account": {
                               "type": "object",
@@ -19813,7 +19813,7 @@
                                 ],
                                 "additionalProperties": false
                               },
-                              "description": "The server's options, in its order. An `allow` names one as `choice`. `lasting` ones go on past this call, on the server's side, for everyone who uses the account. A `refusal` is given as `deny`, with no choice."
+                              "description": "The server's options, in its order. An `allow` names one as `choice`. `lasting` ones go on past this call, on the server's side, for everyone who uses the account; every option of a server that is not Google's counts as one. A `refusal` is given as `deny`, with no choice."
                             },
                             "account": {
                               "type": "object",
@@ -64549,7 +64549,7 @@
                   "service_account"
                 ],
                 "additionalProperties": false,
-                "description": "The account the server knows the connection by. Absent where the server does not say, and from a release before it."
+                "description": "The account the server knows the connection by. Absent where the server does not say, for a caller who does not manage the account, and from a release before it."
               }
             },
             "required": [
@@ -65108,7 +65108,7 @@
                         "service_account"
                       ],
                       "additionalProperties": false,
-                      "description": "The account the server knows the connection by. Absent where the server does not say, and from a release before it."
+                      "description": "The account the server knows the connection by. Absent where the server does not say, for a caller who does not manage the account, and from a release before it."
                     }
                   },
                   "required": [
@@ -66633,7 +66633,7 @@
                   "service_account"
                 ],
                 "additionalProperties": false,
-                "description": "The account the server knows the connection by. Absent where the server does not say, and from a release before it."
+                "description": "The account the server knows the connection by. Absent where the server does not say, for a caller who does not manage the account, and from a release before it."
               }
             },
             "required": [
@@ -67013,7 +67013,7 @@
                         "service_account"
                       ],
                       "additionalProperties": false,
-                      "description": "The account the server knows the connection by. Absent where the server does not say, and from a release before it."
+                      "description": "The account the server knows the connection by. Absent where the server does not say, for a caller who does not manage the account, and from a release before it."
                     },
                     "sign_in_ready": {
                       "type": "boolean"

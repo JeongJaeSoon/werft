@@ -1,4 +1,4 @@
-import type { McpConfirmRequest } from "@werft-ai/contracts";
+import { type McpConfirmRequest, WORKSPACE_FILE } from "@werft-ai/contracts";
 import { REDACTED, REPLACEMENT } from "@werft-ai/system";
 import {
   type McpConfirmReply,
@@ -45,10 +45,24 @@ const holdsMask = (value: unknown) => {
   return text.includes(REDACTED) || text.includes(REPLACEMENT);
 };
 
+/** Whether the input has a file's path at the place, a JSON pointer. */
+const showsFile = (input: unknown, at: string): boolean => {
+  const [start, ...keys] = at.split("/");
+  let value = start === "" ? input : undefined;
+  for (const part of keys) {
+    const key = part.replace(/~1/g, "/").replace(/~0/g, "~");
+    value =
+      typeof value === "object" && value !== null && Object.hasOwn(value, key)
+        ? (value as Record<string, unknown>)[key]
+        : undefined;
+  }
+  return typeof value === "string" && value.startsWith(WORKSPACE_FILE);
+};
+
 /**
  * The confirmation to keep with the request, with the account and the call
  * read here rather than taken from the worker. Null when nobody can be asked:
- * the card would hide a part of the call, names another server's, or the
+ * the card would not show the whole call, names another server's, or the
  * call has no connection to go out on.
  */
 export async function mcpConfirmToStore(
@@ -61,6 +75,7 @@ export async function mcpConfirmToStore(
   const { tool, input, confirm } = request;
   const prefix = `mcp__${confirm.server}__`;
   if (!tool.startsWith(prefix) || holdsMask(input)) return null;
+  if (!confirm.contents.every(({ at }) => showsFile(input, at))) return null;
   const state = await deps.store.sessionState({
     ...attempt,
     server: confirm.server,

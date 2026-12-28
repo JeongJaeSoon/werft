@@ -56,14 +56,25 @@ export type McpConfirmReply = {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** A key a laxer parser could read as one of `keys`, and this one does not. */
-const hasLookalike = (record: Record<string, unknown>, keys: string[]) =>
-  Object.keys(record).some((key) => {
-    const known = keys.find(
-      (name) => name.toLowerCase() === key.toLowerCase().replace(/[_-]/g, ""),
-    );
-    return known !== undefined && known !== key;
-  });
+/**
+ * Whether every name in the record is one of `names`, letter for letter. The
+ * server gets what was judged and nothing beside it: how it reads a name that
+ * is not known here cannot be told.
+ */
+export const namesOnly = (
+  record: Record<string, unknown>,
+  names: readonly string[],
+) => Object.keys(record).every((name) => names.includes(name));
+
+const CALL_NAMES = [
+  "name",
+  "arguments",
+  "_meta",
+  "task",
+  "inputResponses",
+  "requestState",
+];
+const ANSWER_NAMES = ["action", "content", "_meta"];
 
 /**
  * The answer in a tool call's params: null when it carries none, and
@@ -74,9 +85,7 @@ export function mcpConfirmReplyOf(
   tool: string,
   params: Record<string, unknown>,
 ): McpConfirmReply | null | "unreadable" {
-  if (hasLookalike(params, ["inputResponses", "requestState", "arguments"])) {
-    return "unreadable";
-  }
+  if (!namesOnly(params, CALL_NAMES)) return "unreadable";
   const { inputResponses, requestState } = params;
   if (requestState !== undefined && typeof requestState !== "string") {
     return "unreadable";
@@ -85,7 +94,7 @@ export function mcpConfirmReplyOf(
   if (!isRecord(inputResponses)) return "unreadable";
   let reply: McpConfirmReply | null = null;
   for (const [key, response] of Object.entries(inputResponses)) {
-    if (!isRecord(response) || hasLookalike(response, ["action", "content"])) {
+    if (!isRecord(response) || !namesOnly(response, ANSWER_NAMES)) {
       return "unreadable";
     }
     const { action, content } = response;

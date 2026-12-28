@@ -1,6 +1,7 @@
 import {
   type McpConfirmReply,
   mcpConfirmReplyOf,
+  namesOnly,
 } from "@werft-ai/system/mcp-confirm";
 import { ENGINE_QUERY, PROVIDER_PATHS } from "./granted-request.ts";
 import { packagePathOf } from "./package-security/package-age.ts";
@@ -336,13 +337,24 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-// A key another parser could read as one of these (a case-insensitive
-// one, say) would let the upstream act on a method the authorizer never saw.
-function hasLookalike(record: Record<string, unknown>, keys: string[]) {
-  return Object.keys(record).some((key) => {
-    const lower = key.toLowerCase();
-    return keys.includes(lower) && key !== lower;
-  });
+const REQUEST_NAMES = ["jsonrpc", "id", "method", "params"];
+const RESPONSE_NAMES = ["jsonrpc", "id", "result", "error"];
+/** What a client answers a ping, a roots listing and a refused question with. */
+const RESULT_NAMES = ["_meta", "roots", "action", "content"];
+
+/** A response that gives the server nothing a person has to agree to. */
+function answersPlainly(message: Record<string, unknown>): boolean {
+  const { result, error } = message;
+  if (!namesOnly(message, RESPONSE_NAMES)) return false;
+  if (result === undefined) return isRecord(error);
+  return (
+    error === undefined &&
+    isRecord(result) &&
+    namesOnly(result, RESULT_NAMES) &&
+    (!Object.hasOwn(result, "action") ||
+      result.action === "decline" ||
+      result.action === "cancel")
+  );
 }
 
 /**
@@ -353,7 +365,7 @@ function hasLookalike(record: Record<string, unknown>, keys: string[]) {
  * (no method) passes as nulls, but not one that accepts what the server
  * asked a person: that answer goes only with the call it is for, as
  * `confirm`, where the authorizer can look for who gave it. null for a body
- * that is none of these.
+ * that is none of these, or that holds a name not known here.
  */
 export function mcpCallOf(
   body: Uint8Array,
@@ -366,27 +378,20 @@ export function mcpCallOf(
   } catch {
     return null;
   }
-  if (!isRecord(message) || hasLookalike(message, ["method", "params"])) {
-    return null;
-  }
+  if (!isRecord(message)) return null;
   const { method, params } = message;
   const canonical = new TextEncoder().encode(JSON.stringify(message));
-  if (method === undefined) {
-    const { result } = message;
-    if (
-      hasLookalike(message, ["result"]) ||
-      (isRecord(result) &&
-        (hasLookalike(result, ["action"]) || result.action === "accept"))
-    ) {
-      return null;
-    }
-    return { call: { method: null, tool: null }, body: canonical };
+  if (!Object.hasOwn(message, "method")) {
+    return answersPlainly(message)
+      ? { call: { method: null, tool: null }, body: canonical }
+      : null;
   }
+  if (!namesOnly(message, REQUEST_NAMES)) return null;
   if (typeof method !== "string" || method === "") return null;
   if (method !== "tools/call") {
     return { call: { method, tool: null }, body: canonical };
   }
-  if (!isRecord(params) || hasLookalike(params, ["name"])) return null;
+  if (!isRecord(params)) return null;
   const { name } = params;
   if (typeof name !== "string" || name === "") return null;
   const confirm = mcpConfirmReplyOf(name, params);

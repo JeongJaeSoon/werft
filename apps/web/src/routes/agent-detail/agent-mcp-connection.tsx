@@ -214,6 +214,7 @@ export function AgentConnection({
         <DriveAccount
           server={server}
           connection={connection}
+          manages={manages}
           actions={
             manages && connection.allowed ? (
               <>
@@ -435,16 +436,21 @@ export function AgentConnection({
 function DriveAccount({
   server,
   connection: { state, account, allowed, connected_by },
+  manages,
   actions,
 }: {
   readonly server: AgentWorkspaceMcpServer;
   readonly connection: AgentMcpConnection;
+  /** Only who does is told which account it is. */
+  readonly manages: boolean;
   readonly actions: ReactNode;
 }) {
   const { t } = useI18n();
   const title = t(
     state === "active"
-      ? "drive.details.noEmail"
+      ? manages
+        ? "drive.details.noEmail"
+        : "drive.agentAccount.connected"
       : state === "needs_reauth"
         ? "drive.agentAccount.again"
         : server.state === "active"
@@ -456,9 +462,11 @@ function DriveAccount({
     : state === "needs_reauth"
       ? "drive.agentAccount.againBody"
       : state === "active"
-        ? account?.service_account
-          ? "drive.agentAccount.key"
-          : "drive.agentAccount.google"
+        ? !manages && account === undefined
+          ? "drive.agentAccount.connectedBody"
+          : account?.service_account
+            ? "drive.agentAccount.key"
+            : "drive.agentAccount.google"
         : server.state === "active"
           ? "drive.agentAccount.workspaceBody"
           : "drive.agentAccount.noneBody";

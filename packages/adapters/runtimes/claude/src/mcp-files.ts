@@ -1,14 +1,12 @@
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
+import { WORKSPACE_FILE } from "@werft-ai/contracts";
 import {
   messageOf,
   readWorkspaceFile,
   writeWorkspaceFile,
 } from "@werft-ai/runtime-core";
 import { sha256Hex } from "@werft-ai/system/mcp-confirm";
-import { isRefusedFile } from "./workspace-permissions.ts";
-
-/** What the model writes, before a path, where a tool takes a file's content. */
-export const WORKSPACE_FILE = "workspace-file:";
+import { isHeldFile } from "./workspace-permissions.ts";
 
 /**
  * Of the files of one call together: as base64, and beside the rest of the
@@ -130,8 +128,10 @@ export async function fillFileArguments(
         ? named.slice(workspaceRoot.length + 1)
         : named
     ).replace(/^(?:\.\/)+/, "");
-    if (isRefusedFile(path)) {
-      throw new Error(`Not sent: ${path} is a file this session may not read.`);
+    if (isHeldFile(path)) {
+      throw new Error(
+        `Not sent: ${path} is not read for a call, because of its name.`,
+      );
     }
     const file = await readWorkspaceFile({ ...place, path, maxBytes: left });
     if (file.status === "refused") {
@@ -220,10 +220,27 @@ const EXTENSIONS: Record<string, string> = {
 /** Text this long that is nothing but base64 is no words of a server's. */
 const SURELY_CONTENT_CHARS = 2048;
 
-const isBase64 = (value: string) =>
-  value.length > 0 &&
-  value.length % 4 === 0 &&
-  /^[A-Za-z0-9+/_-]+={0,2}$/.test(value);
+/** Shorter, and not padded, it may as well be a word (`Invoice1`). */
+const NO_WORD_CHARS = 64;
+
+/** Base64 as mail breaks it into lines, in one line; any other text as it is. */
+function unbroken(value: string): string {
+  const lines = value.replace(/\r?\n$/, "").split(/\r?\n/);
+  const width = lines[0]?.length ?? 0;
+  const last = lines.length - 1;
+  return width >= 60 &&
+    width % 4 === 0 &&
+    lines.every((line, at) =>
+      at === last ? line.length <= width : line.length === width,
+    )
+    ? lines.join("")
+    : value;
+}
+
+const isBase64 = (value: string) => {
+  const line = unbroken(value);
+  return line.length % 4 === 0 && /^[A-Za-z0-9+/_-]+={0,2}$/.test(line);
+};
 const surelyContent = (value: string) =>
   value.length >= SURELY_CONTENT_CHARS &&
   isBase64(value) &&
@@ -232,6 +249,8 @@ const surelyContent = (value: string) =>
 
 /** A field that holds a file's content, in an object that names its type. */
 const CONTENT_KEY = /^(?:base64.*|.*base64|content|data|blob|bytes)$/i;
+/** A field that says where the next page starts, which the model sends back. */
+const PAGE_KEY = /(?:token|cursor)$/i;
 
 /**
  * Short content beside its type. A plain word reads as base64 too, so the
@@ -239,6 +258,7 @@ const CONTENT_KEY = /^(?:base64.*|.*base64|content|data|blob|bytes)$/i;
  */
 function isContentOf(type: string, value: string): boolean {
   if (!isBase64(value)) return false;
+  if (value.length < NO_WORD_CHARS && !value.endsWith("=")) return false;
   const plain = type.split(";")[0]?.trim() ?? "";
   if (
     EXTENSIONS[plain] !== undefined &&
@@ -271,7 +291,9 @@ function plainName(name: string, type: string | undefined): string {
     .replace(/[\p{Cc}\p{Cf}/\\]+/gu, "_")
     .replace(/^[.\s]+/, "")
     .trim()
-    .slice(0, 80);
+    .slice(0, 80)
+    // Half of a letter the cut went through.
+    .replace(/\p{Cs}/gu, "");
   const extension = EXTENSIONS[type?.split(";")[0]?.trim() ?? ""];
   const named = plain === "" ? "file" : plain;
   return extension === undefined || /\.[A-Za-z0-9]{1,8}$/.test(named)
@@ -335,17 +357,21 @@ export async function saveResultFiles(
     if (!isRecord(value)) return value;
     const type = firstText(value, TYPE_KEYS);
     const name = firstText(value, NAME_KEYS) ?? named;
+    const field = (key: string, item: unknown) => {
+      if (typeof item !== "string") return without(item, name);
+      const isFile =
+        !PAGE_KEY.test(key) &&
+        (surelyContent(item) ||
+          (type !== undefined &&
+            CONTENT_KEY.test(key) &&
+            isContentOf(type, item)));
+      return isFile ? save(item, name, type) : item;
+    };
     return Object.fromEntries(
       await Promise.all(
         Object.entries(value).map(async ([key, item]) => [
           key,
-          typeof item === "string" &&
-          (surelyContent(item) ||
-            (type !== undefined &&
-              CONTENT_KEY.test(key) &&
-              isContentOf(type, item)))
-            ? await save(item, name, type)
-            : await without(item, name),
+          await field(key, item),
         ]),
       ),
     );

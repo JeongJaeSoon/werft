@@ -360,17 +360,25 @@ const ENV_EDIT_ASKS_IN_AUTO = [
 ];
 
 /**
- * The file tools on a name a shell line asks for, from the same lists, and on
- * a longer name that ends as one. Relative to the session's directory too, so
- * that no rule repeats its path. These rules take no notice of case.
+ * The names a shell line asks for, from the same lists, and the longer names
+ * that end as one.
  */
-const ENV_FILE_ASKS = [
+const ASKED_FILE_NAMES = [
   ...envFiles.starts.map((start) => `${start.replace("/", "/*")}*`),
   ...[
     ...[...heldEnvWords(), ...OTHER_WORDS].flatMap(joinedEnds),
     ...OTHER_ENDS,
   ].map((name) => `*${name}`),
-].flatMap((name) => [`Read(**/${name})`, `Edit(**/${name})`]);
+];
+
+/**
+ * The file tools on those. Relative to the session's directory too, so that
+ * no rule repeats its path. These rules take no notice of case.
+ */
+const ENV_FILE_ASKS = ASKED_FILE_NAMES.flatMap((name) => [
+  `Read(**/${name})`,
+  `Edit(**/${name})`,
+]);
 
 /**
  * The secrets the read patterns name, refused to the file tools; an env name
@@ -435,6 +443,7 @@ const REFUSED_FILE_NAMES = (() => {
       refusedReadNames().filter((name) => !envNames.includes(name)),
     ),
     code: matcher(codeNames.flatMap((name) => [name, `${name}.*`])),
+    asked: matcher(ASKED_FILE_NAMES),
   };
 })();
 
@@ -442,6 +451,17 @@ const REFUSED_FILE_NAMES = (() => {
 export const isRefusedFile = (path: string) =>
   REFUSED_FILE_NAMES.other.test(path) ||
   (REFUSED_FILE_NAMES.env.test(path) && !REFUSED_FILE_NAMES.code.test(path));
+
+/**
+ * Whether the file tools refuse the file or ask a person about it, for its
+ * name or a folder's on the way to it: what reads a file for the agent with
+ * nobody asked leaves it out.
+ */
+export const isHeldFile = (path: string) =>
+  path
+    .split("/")
+    .map((_, at, parts) => parts.slice(0, at + 1).join("/"))
+    .some((part) => isRefusedFile(part) || REFUSED_FILE_NAMES.asked.test(part));
 
 /** What the names may take of the answer: so many, each cut at its start. */
 const NAMES_TOLD = 5;

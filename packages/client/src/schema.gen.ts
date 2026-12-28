@@ -14391,7 +14391,7 @@ export interface components {
                     server: string;
                     /** @description The MCP server's own words about the call, as the worker passed them on: untrusted text. */
                     message: string;
-                    /** @description The server's options, in its order. An `allow` names one as `choice`. `lasting` ones go on past this call, on the server's side, for everyone who uses the account. A `refusal` is given as `deny`, with no choice. */
+                    /** @description The server's options, in its order. An `allow` names one as `choice`. `lasting` ones go on past this call, on the server's side, for everyone who uses the account; every option of a server that is not Google's counts as one. A `refusal` is given as `deny`, with no choice. */
                     options: {
                         value: string;
                         label: string;
@@ -14532,7 +14532,7 @@ export interface components {
                     server: string;
                     /** @description The MCP server's own words about the call, as the worker passed them on: untrusted text. */
                     message: string;
-                    /** @description The server's options, in its order. An `allow` names one as `choice`. `lasting` ones go on past this call, on the server's side, for everyone who uses the account. A `refusal` is given as `deny`, with no choice. */
+                    /** @description The server's options, in its order. An `allow` names one as `choice`. `lasting` ones go on past this call, on the server's side, for everyone who uses the account; every option of a server that is not Google's counts as one. A `refusal` is given as `deny`, with no choice. */
                     options: {
                         value: string;
                         label: string;
@@ -14672,7 +14672,7 @@ export interface components {
                         server: string;
                         /** @description The MCP server's own words about the call, as the worker passed them on: untrusted text. */
                         message: string;
-                        /** @description The server's options, in its order. An `allow` names one as `choice`. `lasting` ones go on past this call, on the server's side, for everyone who uses the account. A `refusal` is given as `deny`, with no choice. */
+                        /** @description The server's options, in its order. An `allow` names one as `choice`. `lasting` ones go on past this call, on the server's side, for everyone who uses the account; every option of a server that is not Google's counts as one. A `refusal` is given as `deny`, with no choice. */
                         options: {
                             value: string;
                             label: string;
@@ -14852,7 +14852,7 @@ export interface components {
                         server: string;
                         /** @description The MCP server's own words about the call, as the worker passed them on: untrusted text. */
                         message: string;
-                        /** @description The server's options, in its order. An `allow` names one as `choice`. `lasting` ones go on past this call, on the server's side, for everyone who uses the account. A `refusal` is given as `deny`, with no choice. */
+                        /** @description The server's options, in its order. An `allow` names one as `choice`. `lasting` ones go on past this call, on the server's side, for everyone who uses the account; every option of a server that is not Google's counts as one. A `refusal` is given as `deny`, with no choice. */
                         options: {
                             value: string;
                             label: string;
@@ -23427,7 +23427,7 @@ export interface components {
                 connected_at: string | null;
                 granted_scope: string | null;
                 access_expires_at: string | null;
-                /** @description The account the server knows the connection by. Absent where the server does not say, and from a release before it. */
+                /** @description The account the server knows the connection by. Absent where the server does not say, for a caller who does not manage the account, and from a release before it. */
                 account?: {
                     email: string;
                     service_account: boolean;
@@ -23527,7 +23527,7 @@ export interface components {
                     connected_at: string | null;
                     granted_scope: string | null;
                     access_expires_at: string | null;
-                    /** @description The account the server knows the connection by. Absent where the server does not say, and from a release before it. */
+                    /** @description The account the server knows the connection by. Absent where the server does not say, for a caller who does not manage the account, and from a release before it. */
                     account?: {
                         email: string;
                         service_account: boolean;
@@ -23809,7 +23809,7 @@ export interface components {
                 connected_at: string | null;
                 granted_scope: string | null;
                 access_expires_at: string | null;
-                /** @description The account the server knows the connection by. Absent where the server does not say, and from a release before it. */
+                /** @description The account the server knows the connection by. Absent where the server does not say, for a caller who does not manage the account, and from a release before it. */
                 account?: {
                     email: string;
                     service_account: boolean;
@@ -23885,7 +23885,7 @@ export interface components {
                         photo_url?: string;
                     } | null;
                     connected_at: string | null;
-                    /** @description The account the server knows the connection by. Absent where the server does not say, and from a release before it. */
+                    /** @description The account the server knows the connection by. Absent where the server does not say, for a caller who does not manage the account, and from a release before it. */
                     account?: {
                         email: string;
                         service_account: boolean;

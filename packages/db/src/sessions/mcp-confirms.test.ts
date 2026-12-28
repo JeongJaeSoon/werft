@@ -248,6 +248,14 @@ describe("an answer to a server's confirmation", () => {
     expect(await sent(run)).toBe(NOT_GIVEN);
   });
 
+  test("goes with one of the calls that carry it at the same time", async () => {
+    const run = await started();
+    expect(await answer(run, await ask(run), "ALLOW_ONCE")).toBe("ok");
+    expect(
+      (await Promise.all([sent(run), sent(run), sent(run)])).sort(),
+    ).toEqual([NOT_GIVEN, NOT_GIVEN, "sent"]);
+  });
+
   test("goes with no other call, state, question or choice", async () => {
     const run = await started();
     expect(await answer(run, await ask(run), "ALLOW_ONCE")).toBe("ok");
@@ -402,6 +410,27 @@ describe("the choice", () => {
     ).toMatchObject([{ outcome: "allowed", choice: lasting }]);
   });
 
+  test("another server's is an admin's alone, whatever its words say", async () => {
+    const run = await started();
+    const asked = await ask(run, {
+      confirm: {
+        field: "decision",
+        options: [
+          { value: "ALLOW_ONCE", label: "Allow once" },
+          { value: "keep", label: "항상 허용" },
+        ],
+      },
+    });
+    for (const choice of ["ALLOW_ONCE", "keep"]) {
+      expect([choice, await answer(run, asked, choice)]).toEqual([
+        choice,
+        "FORBIDDEN:lasting_choice",
+      ]);
+    }
+    expect(await answer(run, asked, "ALLOW_ONCE", admin)).toBe("ok");
+    expect(await sent(run, { field: "decision" })).toBe("sent");
+  });
+
   test("a lasting one given by an admin who is one no more goes out with nothing", async () => {
     const run = await started();
     const lasting = "ALLOW_RESOURCE_ALWAYS";
@@ -446,6 +475,14 @@ describe("a confirmation nobody is asked about", () => {
     [
       "of a call whose card could not show all of its text",
       { input: { ...ARGS, note: REPLACEMENT } },
+    ],
+    [
+      "of a call with a content named for an argument that is no file",
+      { confirm: { contents: [{ at: "/fileId", sha256: sha256Hex("f2") }] } },
+    ],
+    [
+      "of a call with a content named for an argument it does not have",
+      { confirm: { contents: [{ at: "/other", sha256: sha256Hex("f2") }] } },
     ],
   ])("%s", async (_name, over) => {
     const run = await started();

@@ -73,6 +73,9 @@ export const googleDriveKo = {
   "drive.details.again": "계정 바꾸기",
   "drive.disconnect":
     "저장한 로그인이나 키를 지우고, Google 로그인은 철회도 요청합니다. 에이전트 계정과 각자 연결한 계정은 그대로입니다. 다시 쓰려면 계정을 다시 연결하세요.",
+  "drive.agentAccount.connected": "에이전트 계정으로 연결됨",
+  "drive.agentAccount.connectedBody":
+    "에이전트 계정을 켠 채널과 그 채널의 루틴에서 씁니다.",
   "drive.agentAccount.google":
     "Google 로그인 · 이 계정이 볼 수 있는 폴더와 파일만 봅니다. 에이전트 계정을 켠 채널과 그 채널의 루틴에서 씁니다.",
   "drive.agentAccount.key":
@@ -223,6 +226,9 @@ export const googleDriveEn: Record<keyof typeof googleDriveKo, string> = {
   "drive.details.again": "Change account",
   "drive.disconnect":
     "Deletes the stored sign-in or key, and asks Google to revoke a sign-in. Agent accounts and people's own stay as they are. Connect an account again to go on using it.",
+  "drive.agentAccount.connected": "Connected with the agent's account",
+  "drive.agentAccount.connectedBody":
+    "Used in channels with the agent account on, and in their routines.",
   "drive.agentAccount.google":
     "Google sign-in · It sees only the folders and files this account can. Used in channels with the agent account on, and in their routines.",
   "drive.agentAccount.key":
@@ -379,6 +385,9 @@ export const googleDriveJa: Record<keyof typeof googleDriveKo, string> = {
   "drive.details.again": "アカウントを変更",
   "drive.disconnect":
     "保存したログイン情報やキーを削除し、Googleログインには取り消しも依頼します。エージェントのアカウントと各自が接続したアカウントはそのままです。また使うにはアカウントを接続し直してください。",
+  "drive.agentAccount.connected": "エージェントのアカウントで接続済み",
+  "drive.agentAccount.connectedBody":
+    "エージェントアカウントをオンにしたチャンネルとそのルーティンで使います。",
   "drive.agentAccount.google":
     "Googleログイン · このアカウントが見られるフォルダとファイルだけを見ます。エージェントアカウントをオンにしたチャンネルとそのルーティンで使います。",
   "drive.agentAccount.key":

@@ -407,7 +407,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
 
 // Slack's limits on the fields used here.
 const PLAIN_TEXT_MAX = 3000;
-const BUTTON_TEXT_MAX = 75;
+export const BUTTON_TEXT_MAX = 75;
 const OPTION_TEXT_MAX = 75;
 const LABEL_MAX = 2000;
 const MODAL_TITLE_MAX = 24;

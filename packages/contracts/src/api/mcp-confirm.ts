@@ -13,6 +13,9 @@ export const mcpConfirmOptionSchema = z
   })
   .strict();
 
+/** Before a path, where a tool's argument takes a workspace file's content. */
+export const WORKSPACE_FILE = "workspace-file:";
+
 export const MCP_CONFIRM_MESSAGE_MAX_LENGTH = 4000;
 export const MCP_CONFIRM_OPTIONS_MAX = 10;
 
@@ -58,19 +61,17 @@ export const mcpChoiceDays = (field: string): number | undefined =>
   field === GOOGLE_CHOICE_FIELD ? 90 : undefined;
 
 /**
- * What an option of the server's does. Google's are known by their field: a
- * value of its this version does not know is taken for one that lasts. Any
- * other server's lasts when it says always.
+ * What an option of the server's does. Google's are known by their field and
+ * value. Every other option is taken for one that lasts: what a server writes
+ * on it does not settle what it does.
  */
 export function mcpChoiceKind(
   field: string,
-  option: { value: string; label: string },
+  { value }: { value: string },
 ): (typeof MCP_CHOICE_KINDS)[number] {
-  if (field === GOOGLE_CHOICE_FIELD) {
-    if (option.value === "ALLOW_ONCE") return "once";
-    return /^DENY(?:_|$)/.test(option.value) ? "refusal" : "lasting";
-  }
-  return /always/i.test(`${option.value} ${option.label}`) ? "lasting" : "once";
+  if (field !== GOOGLE_CHOICE_FIELD) return "lasting";
+  if (value === "ALLOW_ONCE") return "once";
+  return /^DENY(?:_|$)/.test(value) ? "refusal" : "lasting";
 }
 
 /** As the API lists it. */
@@ -90,7 +91,7 @@ export const mcpConfirmViewSchema = z.object({
     )
     .meta({
       description:
-        "The server's options, in its order. An `allow` names one as `choice`. `lasting` ones go on past this call, on the server's side, for everyone who uses the account. A `refusal` is given as `deny`, with no choice.",
+        "The server's options, in its order. An `allow` names one as `choice`. `lasting` ones go on past this call, on the server's side, for everyone who uses the account; every option of a server that is not Google's counts as one. A `refusal` is given as `deny`, with no choice.",
     }),
   account: z.object({ owner: z.enum(["workspace", "agent", "user"]) }).meta({
     description:

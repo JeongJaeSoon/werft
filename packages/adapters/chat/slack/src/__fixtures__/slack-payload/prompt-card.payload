@@ -1367,114 +1367,366 @@
     }
   },
   "permission-server-asks-its-own": {
-    "blocks": [
-      {
-        "text": {
-          "text": "👉 <@U0ASKER> *A tool needs your permission*",
-          "type": "mrkdwn"
-        },
-        "type": "section"
-      },
-      {
-        "text": {
-          "emoji": false,
-          "text": "Use the trash_file tool of google-drive",
-          "type": "plain_text"
-        },
-        "type": "section"
-      },
-      {
-        "elements": [
-          {
-            "emoji": false,
-            "text": "The MCP server docs asks you to confirm · Agent account",
-            "type": "plain_text"
-          }
-        ],
-        "type": "context"
-      },
-      {
-        "text": {
-          "emoji": false,
-          "text": "Which copy?",
-          "type": "plain_text"
-        },
-        "type": "section"
-      },
-      {
-        "child_blocks": [
-          {
-            "elements": [
-              {
-                "elements": [
-                  {
-                    "text": "fileId: f1",
-                    "type": "text"
-                  }
-                ],
-                "type": "rich_text_preformatted"
-              }
-            ],
-            "type": "rich_text"
-          }
-        ],
-        "default_collapsed": true,
-        "is_collapsible": true,
-        "title": {
-          "emoji": false,
-          "text": "Raw input",
-          "type": "plain_text"
-        },
-        "type": "container"
-      },
-      {
-        "elements": [
-          {
-            "action_id": "permission.allow_choice:0",
-            "text": {
-              "emoji": false,
-              "text": "The first",
-              "type": "plain_text"
-            },
-            "type": "button",
-            "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\",\"o\":\"a\"}"
-          },
-          {
-            "action_id": "permission.allow_choice:1",
-            "text": {
-              "emoji": false,
-              "text": "The second",
-              "type": "plain_text"
-            },
-            "type": "button",
-            "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\",\"o\":\"b\"}"
-          },
-          {
-            "action_id": "permission.deny",
-            "style": "danger",
-            "text": {
-              "emoji": false,
-              "text": "Deny",
-              "type": "plain_text"
-            },
-            "type": "button",
-            "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\"}"
-          }
-        ],
-        "type": "actions"
-      },
-      {
-        "block_id": "prompt.meta",
-        "elements": [
-          {
-            "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers · <https://console.example/sessions/019a0000|Open on the web>",
+    "en": {
+      "blocks": [
+        {
+          "text": {
+            "text": "👉 <@U0ASKER> *A tool needs your permission*",
             "type": "mrkdwn"
-          }
-        ],
-        "type": "context"
-      }
-    ],
-    "text": "<@U0ASKER> A tool needs your permission\nUse the trash_file tool of google-drive\n<https://console.example/sessions/019a0000|Open on the web>"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "Use the trash_file tool of google-drive",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "The MCP server docs asks you to confirm · Agent account",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "Which copy?",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "child_blocks": [
+            {
+              "elements": [
+                {
+                  "elements": [
+                    {
+                      "text": "fileId: f1",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "rich_text_preformatted"
+                }
+              ],
+              "type": "rich_text"
+            }
+          ],
+          "default_collapsed": true,
+          "is_collapsible": true,
+          "title": {
+            "emoji": false,
+            "text": "Raw input",
+            "type": "plain_text"
+          },
+          "type": "container"
+        },
+        {
+          "elements": [
+            {
+              "action_id": "permission.allow_choice:0",
+              "text": {
+                "emoji": false,
+                "text": "The first",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\",\"o\":\"a\"}"
+            },
+            {
+              "action_id": "permission.allow_choice:1",
+              "text": {
+                "emoji": false,
+                "text": "The second",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\",\"o\":\"b\"}"
+            },
+            {
+              "action_id": "permission.deny",
+              "style": "danger",
+              "text": {
+                "emoji": false,
+                "text": "Deny",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\"}"
+            }
+          ],
+          "type": "actions"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "Werft cannot tell whether an option of this server is for one call only, so it treats each as always allowing. Only an agent admin or a workspace admin can always allow. It applies to every session of this agent.",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "block_id": "prompt.meta",
+          "elements": [
+            {
+              "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers · <https://console.example/sessions/019a0000|Open on the web>",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        }
+      ],
+      "text": "<@U0ASKER> A tool needs your permission\nUse the trash_file tool of google-drive\n<https://console.example/sessions/019a0000|Open on the web>"
+    },
+    "ja": {
+      "blocks": [
+        {
+          "text": {
+            "text": "👉 <@U0ASKER> *ツールの使用許可が必要です*",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "google-driveのtrash_fileツールの使用",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "MCPサーバー docs からの確認 · エージェントのアカウント",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "Which copy?",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "child_blocks": [
+            {
+              "elements": [
+                {
+                  "elements": [
+                    {
+                      "text": "fileId: f1",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "rich_text_preformatted"
+                }
+              ],
+              "type": "rich_text"
+            }
+          ],
+          "default_collapsed": true,
+          "is_collapsible": true,
+          "title": {
+            "emoji": false,
+            "text": "入力の原文",
+            "type": "plain_text"
+          },
+          "type": "container"
+        },
+        {
+          "elements": [
+            {
+              "action_id": "permission.allow_choice:0",
+              "text": {
+                "emoji": false,
+                "text": "The first",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\",\"o\":\"a\"}"
+            },
+            {
+              "action_id": "permission.allow_choice:1",
+              "text": {
+                "emoji": false,
+                "text": "The second",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\",\"o\":\"b\"}"
+            },
+            {
+              "action_id": "permission.deny",
+              "style": "danger",
+              "text": {
+                "emoji": false,
+                "text": "拒否",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\"}"
+            }
+          ],
+          "type": "actions"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "このサーバーの選択肢は今回だけの許可かどうか分からないため、すべて常に許可として扱います。常に許可できるのはエージェント管理者とワークスペースの管理者だけです。このエージェントのすべてのセッションに適用されます。",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "block_id": "prompt.meta",
+          "elements": [
+            {
+              "text": "回答がない場合、<!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>に期限切れになります · <https://console.example/sessions/019a0000|Webで開く>",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        }
+      ],
+      "text": "<@U0ASKER> ツールの使用許可が必要です\ngoogle-driveのtrash_fileツールの使用\n<https://console.example/sessions/019a0000|Webで開く>"
+    },
+    "ko": {
+      "blocks": [
+        {
+          "text": {
+            "text": "👉 <@U0ASKER> *도구 사용 허용이 필요해요*",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "google-drive의 trash_file 도구 사용",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "MCP 서버 docs의 확인 요청 · 에이전트 계정",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "Which copy?",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "child_blocks": [
+            {
+              "elements": [
+                {
+                  "elements": [
+                    {
+                      "text": "fileId: f1",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "rich_text_preformatted"
+                }
+              ],
+              "type": "rich_text"
+            }
+          ],
+          "default_collapsed": true,
+          "is_collapsible": true,
+          "title": {
+            "emoji": false,
+            "text": "입력 원본",
+            "type": "plain_text"
+          },
+          "type": "container"
+        },
+        {
+          "elements": [
+            {
+              "action_id": "permission.allow_choice:0",
+              "text": {
+                "emoji": false,
+                "text": "The first",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\",\"o\":\"a\"}"
+            },
+            {
+              "action_id": "permission.allow_choice:1",
+              "text": {
+                "emoji": false,
+                "text": "The second",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\",\"o\":\"b\"}"
+            },
+            {
+              "action_id": "permission.deny",
+              "style": "danger",
+              "text": {
+                "emoji": false,
+                "text": "거절",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\"}"
+            }
+          ],
+          "type": "actions"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "이 서버의 선택지는 한 번만 허용하는지 알 수 없어 모두 늘 허용으로 봐요. 늘 허용은 에이전트 관리자와 워크스페이스 어드민만 할 수 있어요. 이 에이전트의 모든 세션에 적용돼요.",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "block_id": "prompt.meta",
+          "elements": [
+            {
+              "text": "답하지 않으면 <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>에 만료돼요 · <https://console.example/sessions/019a0000|웹에서 열기>",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        }
+      ],
+      "text": "<@U0ASKER> 도구 사용 허용이 필요해요\ngoogle-drive의 trash_file 도구 사용\n<https://console.example/sessions/019a0000|웹에서 열기>"
+    }
   },
   "permission-write-excerpt": {
     "blocks": [

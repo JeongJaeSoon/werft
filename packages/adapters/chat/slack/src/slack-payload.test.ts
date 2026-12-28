@@ -183,24 +183,29 @@ describe("Slack payload fixtures: cards", () => {
           ),
         ]),
       ),
-      // No one option is the plain allow, and none goes on past the call.
-      "permission-server-asks-its-own": slackPromptMessage(
-        permission(
-          { fileId: "f1" },
-          {
-            tool: TRASH.tool,
-            confirm: {
-              server: "docs",
-              message: "Which copy?",
-              options: [
-                { value: "a", label: "The first", kind: "once" },
-                { value: "b", label: "The second", kind: "once" },
-              ],
-              account: { owner: "agent" },
-            },
-          },
-        ),
-        options("en"),
+      // Not Google's, so no option is the plain allow and each may last.
+      "permission-server-asks-its-own": Object.fromEntries(
+        LOCALES.map((locale) => [
+          locale,
+          slackPromptMessage(
+            permission(
+              { fileId: "f1" },
+              {
+                tool: TRASH.tool,
+                confirm: {
+                  server: "docs",
+                  message: "Which copy?",
+                  options: [
+                    { value: "a", label: "The first", kind: "lasting" },
+                    { value: "b", label: "The second", kind: "lasting" },
+                  ],
+                  account: { owner: "agent" },
+                },
+              },
+            ),
+            options(locale),
+          ),
+        ]),
       ),
       "permission-bash-remember": Object.fromEntries(
         LOCALES.map((locale) => [

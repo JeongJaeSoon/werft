@@ -40,9 +40,17 @@ import {
 } from "../../surface/slack-installations.ts";
 import { createPostgresSurfaceBindingStore } from "../../surface/surface-bindings.ts";
 import { fixtureAgent } from "../../testing/fixture-agent.ts";
-import { fixtureTeam } from "../../testing/fixture-team.ts";
+import {
+  fixtureTeam,
+  holdFixtureTeam,
+  joinFixtureTeam,
+} from "../../testing/fixture-team.ts";
 import { idOf, person } from "../../testing/people.ts";
 import { routineInput } from "../../testing/routines.ts";
+import {
+  activateRelease,
+  makeFixtureRelease,
+} from "../../testing/spec-pins.ts";
 import { createPostgresAgentWorkspaceMcpStore } from "./agent-workspace-mcp.ts";
 import { createPostgresWorkspaceMcpStore } from "./workspace-mcp.ts";
 
@@ -155,6 +163,7 @@ describe("Google Drive's accounts", () => {
       agentId,
       google,
       service,
+      tab,
       connections,
       server,
       clientSecret,
@@ -211,6 +220,84 @@ describe("Google Drive's accounts", () => {
     )
       .map(({ purpose }) => purpose)
       .sort();
+
+  test("an account's email goes to who manages that account, and to nobody else who reads the connection", async () => {
+    const w = await world();
+    const { google, service, tab, admin, manager, agentId, id } = w;
+    const [DESK, TEAM, OWN] = ["desk", "team", "own"].map(
+      (name) => `${name}@example.com`,
+    ) as [string, string, string];
+    for (const owner of [DESK, TEAM, OWN]) {
+      google.put({
+        title: "Notes",
+        mimeType: "text/plain",
+        bytes: new Uint8Array(),
+        owner,
+      });
+    }
+    const seen = async (caller: Caller) =>
+      (await tab.list(caller, agentId)).items[0]?.agent_connection;
+    const signAgentIn = async (by: Caller) => {
+      const { authorization_url } = await service.startAgentOAuth(
+        by,
+        agentId,
+        id,
+      );
+      await service.completeAgentOAuth(
+        by,
+        agentId,
+        id,
+        google.consent(authorization_url, DESK),
+      );
+    };
+    const giveAgentKey = (by: Caller) =>
+      service.putAgentServiceAccount(by, agentId, id, {
+        key: google.serviceAccount(ROBOT),
+      });
+    const signedIn = { email: DESK, service_account: false };
+    const robot = { email: ROBOT, service_account: true };
+
+    await w.signIn(TEAM);
+    const own = await service.startPersonalOAuth(manager, id);
+    await service.completePersonalOAuth(
+      manager,
+      id,
+      google.consent(own.authorization_url, OWN),
+    );
+    for (const [connect, account] of [
+      [signAgentIn, signedIn],
+      [giveAgentKey, robot],
+    ] as const) {
+      await connect(manager);
+      for (const caller of [admin, manager]) {
+        expect(await seen(caller)).toMatchObject({ state: "active", account });
+      }
+    }
+    /** Every address the answers a person may ask for give them. */
+    const told = async (caller: Caller) => {
+      const text = JSON.stringify([
+        await tab.list(caller, agentId),
+        await service.listPersonal(caller),
+        await service.list(caller).catch(() => null),
+      ]);
+      return [DESK, ROBOT, TEAM, OWN].filter((email) => text.includes(email));
+    };
+    expect(await told(manager)).toEqual([ROBOT, OWN]);
+    expect(await told(admin)).toEqual([ROBOT, TEAM]);
+
+    // Of the holding team: inside the agent, and no admin of it.
+    const reader = await person(db, w.ws, "member");
+    await joinFixtureTeam(db, w.ws, idOf(reader));
+    const published = { workspaceId: w.ws, agentId };
+    await activateRelease(db, await makeFixtureRelease(db, published));
+    await holdFixtureTeam(db, w.ws);
+    for (const connect of [signAgentIn, giveAgentKey]) {
+      await connect(admin);
+      expect(await seen(reader)).toMatchObject({ state: "active" });
+      expect(await seen(reader)).not.toHaveProperty("account");
+      expect(await told(reader)).toEqual([]);
+    }
+  });
 
   test("the sign-in is ready once the client is set, and three accounts each connect, live past the hour and disconnect", async () => {
     const w = await world();

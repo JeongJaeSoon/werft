@@ -8,7 +8,13 @@ import {
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
-import { apiError, json, me, USER_ID } from "../test-support/fake-api.ts";
+import {
+  apiError,
+  json,
+  me,
+  memberMe,
+  USER_ID,
+} from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
 const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
@@ -478,6 +484,19 @@ describe("에이전트의 Google Drive 계정", () => {
       for (const text of says) expect(section.textContent).toContain(text);
       cleanup();
     }
+  });
+
+  test("who does not manage the agent is told it has an account, and not that Google kept which", async () => {
+    renderAt(TAB, {
+      ...agent(() => [line({ state: "active", auth_kind: "oauth" })]),
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      // In no team of the agent's, so not one of its admins.
+      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
+    });
+    const said = (await opened()).textContent;
+    expect(said).toContain("에이전트 계정으로 연결됨");
+    expect(said).not.toContain("알려 주지 않음");
+    expect(said).not.toContain("Google 로그인");
   });
 
   test("a key connects the agent's own, apart from the workspace's", async () => {

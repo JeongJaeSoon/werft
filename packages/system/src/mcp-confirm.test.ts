@@ -117,6 +117,11 @@ describe("mcpConfirmReplyOf", () => {
     ["answers in a list", { inputResponses: [accept({ b: "c" })] }],
     ["an answer that is no object", { inputResponses: { a: "accept" } }],
     ["a state that is not text", { requestState: { a: 1 } }],
+    ["a call with a name it does not know", { other: 1 }],
+    [
+      "an answer with a name it does not know",
+      { inputResponses: { a: { action: "decline", other: 1 } } },
+    ],
     ["a lookalike of the answers", { input_responses: {} }],
     ["a lookalike of the state", { RequestState: "state-2" }],
     ["a lookalike of the arguments", { Arguments: { fileId: "f2" } }],

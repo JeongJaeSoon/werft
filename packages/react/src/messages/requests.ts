@@ -35,6 +35,8 @@ export const requestsKo = {
   "request.confirm.who.user": "늘 허용은 이 계정의 본인만 할 수 있습니다.",
   "request.confirm.days":
     "{days}일 뒤에 끝나며, 이 기간은 Google의 규칙입니다.",
+  "request.confirm.unknown":
+    "이 서버의 선택지는 한 번만 허용하는지 알 수 없어 모두 늘 허용으로 봅니다.",
   "request.alreadyAllowed": "이미 허용된 요청입니다.",
   "request.alreadyAllowedSession": "이미 이 세션 동안 허용된 요청입니다.",
   "request.alreadyDenied": "이미 거절된 요청입니다.",
@@ -84,6 +86,8 @@ export const requestsEn: Readonly<Record<RequestsKey, string>> = {
   "request.confirm.who.user":
     "Only the person this account belongs to can always allow.",
   "request.confirm.days": "It lasts {days} days, which is Google's rule.",
+  "request.confirm.unknown":
+    "Werft cannot tell whether an option of this server is for one call only, so it treats each as always allowing.",
   "request.alreadyAllowed": "This request was already allowed.",
   "request.alreadyAllowedSession":
     "This request was already allowed for the session.",
@@ -134,6 +138,8 @@ export const requestsJa: Readonly<Record<RequestsKey, string>> = {
   "request.confirm.who.user":
     "常に許可できるのはこのアカウントの本人だけです。",
   "request.confirm.days": "{days}日後に終わり、この期間はGoogleの規則です。",
+  "request.confirm.unknown":
+    "このサーバーの選択肢は今回だけの許可かどうか分からないため、すべて常に許可として扱います。",
   "request.alreadyAllowed": "すでに許可されたリクエストです。",
   "request.alreadyAllowedSession":
     "すでにこのセッション中は許可されたリクエストです。",
