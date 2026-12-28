@@ -24,6 +24,10 @@ import { uuidOrNull } from "./conversation-visibility.ts";
  */
 export const openedToTeamAt = sql`greatest(sessions.created_at, (SELECT osh.updated_at FROM ${sessionShares} osh WHERE osh.session_id = sessions.id AND osh.scope = 'workspace' AND osh.revision > 0))`;
 
+/** When the session's share last changed; what it says is `readScope`'s to tell. */
+export const shareChangedAt = (sessionId: SQL): SQL =>
+  sql`(SELECT osh.updated_at FROM ${sessionShares} osh WHERE osh.session_id = ${sessionId})`;
+
 /**
  * The moment that says which team sees what the session cost, and counts it as
  * its work. What a team spent goes by when it was spent (session-parts.ts).

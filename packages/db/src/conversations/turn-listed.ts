@@ -23,6 +23,3 @@ export const TURN_UNDELETED = sql`CASE
   WHEN COALESCE(ct.sources ? 'overflow', false) THEN false
   WHEN ${directSourceDeletedAt(allSources("ct.sources"), sql`ct.workspace_id`)} IS NOT NULL THEN false
   ELSE NOT ${ANSWER_DELETED} END`;
-
-/** Whether the conversation's turn `ct` is one another is shown now. */
-export const TURN_LISTED = sql`(${TURN_SAID_HERE} AND ${TURN_UNDELETED})`;

@@ -12,7 +12,7 @@ const NAMING = {
   "access-control/schema.ts": "declares the table",
   "access-control/session-shares.ts": "holds readScope and the share's writes",
   "access-control/session-team.ts":
-    "asks when a share was last opened to the team: never after handed work was made",
+    "asks when a share last changed, or was last opened to the team: never after handed work was made",
   "migration-safety.ts": "names the table",
   "sessions/cleanup-purge.ts": "deletes the row",
   "sessions/cleanup-tables.ts": "names the table",

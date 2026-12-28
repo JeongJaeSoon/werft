@@ -231,7 +231,7 @@ export {
   wokenTurnSource,
   wokenTurns,
 } from "./turn-asks.ts";
-export { TURN_LISTED } from "./turn-listed.ts";
+export { TURN_SAID_HERE, TURN_UNDELETED } from "./turn-listed.ts";
 export { readRepositoryReadTallies } from "./turn-repository-reads.ts";
 export { recordOpenedSession, turnsOpening } from "./turn-sessions.ts";
 export {

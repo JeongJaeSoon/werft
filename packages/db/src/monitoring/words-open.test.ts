@@ -37,7 +37,7 @@ import {
 } from "../testing/hiding.ts";
 import { idOf } from "../testing/people.ts";
 import { seedSessionCleanup } from "../testing/session-cleanups.ts";
-import { wordsOpenIn } from "./words-open.ts";
+import { WORDS_FROM_AT_MOST, wordsOpenIn } from "./words-open.ts";
 
 // Which sessions are open is in access-control's session-door.test.ts.
 
@@ -258,6 +258,13 @@ describe("[보안] the words of what read only what every admin may open leave W
     return id;
   }
 
+  /** The topic without the turn it began with. */
+  async function emptied(topic: HidingTopic) {
+    await db.execute(sql`DELETE FROM conversation_turns
+      WHERE id = ${topic.turnId}::uuid`);
+    return topic;
+  }
+
   test.each(["list_open_tasks", "read_task_progress"])(
     "of a turn that called %s, while every task there is open to them",
     async (tool) => {
@@ -442,16 +449,41 @@ describe("[보안] the words of what read only what every admin may open leave W
     expect(await open(reading, early)).toEqual([false, true]);
   });
 
+  /** Every turn of the topic was over that long ago. */
+  const longOver = (topic: HidingTopic, ago: string) =>
+    db.execute(sql`UPDATE conversation_turns SET
+      created_at = now() - ${ago}::interval, ended_at = now() - ${ago}::interval
+      WHERE topic_id = ${topic.topicId}::uuid`);
+
+  /** So many turns of the topic, a minute apart, the last one long over. */
+  async function manyTurns(
+    topic: HidingTopic,
+    count: number,
+    sources: object | null = null,
+  ) {
+    await db.execute(sql`
+      INSERT INTO conversation_turns (id, workspace_id, agent_id,
+        conversation_id, topic_id, origin, state, requester_kind, requester_id,
+        created_at, ended_at, decision, answer_text, sources)
+      SELECT gen_random_uuid(), ${world.workspaceId}::uuid,
+        ${world.agentId}::uuid, ${topic.conversationId}::uuid,
+        ${topic.topicId}::uuid, 'm2', 'decided', 'user', ${idOf(world.member)},
+        at, at, 'reply', 'an answer', ${sources && JSON.stringify(sources)}::jsonb
+      FROM (SELECT now() - interval '1 day' - n * interval '1 minute' AS at
+        FROM generate_series(1, ${count}) n) times`);
+  }
+
   test("of a turn that read its channel's turns, once twenty newer ones are open", async () => {
     const topic = await hidingThread(db, world, thread());
+    await longOver(topic, "2 hours");
     await turnOf(topic, null, sql`now() - interval '1 hour'`);
     const beside = await hidingThread(db, world, thread());
     const newer = (n: number) => sql`now() - ${n} * interval '1 minute'`;
     const reading = await turnOf(beside, ["read_turns"], newer(0));
-    // With the two the threads began with, nineteen.
-    for (let n = 1; n <= 17; n += 1) await turnOf(beside, [], newer(n));
+    // With the one its thread began with, nineteen.
+    for (let n = 1; n <= 18; n += 1) await turnOf(beside, [], newer(n));
     expect(await open(reading)).toEqual([false]);
-    await turnOf(beside, [], newer(18));
+    await turnOf(beside, [], newer(19));
     expect(await open(reading)).toEqual([true]);
   });
 
@@ -465,7 +497,134 @@ describe("[보안] the words of what read only what every admin may open leave W
       ["read_turns"],
       sql`now() + interval '1 minute'`,
     );
-    expect(await open(reading, after)).toEqual([false, true]);
+    expect(await open(reading, after)).toEqual([false, false]);
+    // Nothing it was shown had read the hidden one.
+    await db.execute(sql`UPDATE conversation_turn_permits SET read_tools = '{}'
+      WHERE turn_id = ${reading}::uuid`);
+    expect(await open(reading, after)).toEqual([true, true]);
+  });
+
+  test.each([2, 3])(
+    "of a turn that read its channel's turns, while all that was read %i reads back is open",
+    async (steps) => {
+      const first = await hidingThread(db, world, thread());
+      await longOver(first, "9 days");
+      const narrow = await turnOf(first, [], sql`now() - interval '8 days'`);
+      let reading = "";
+      for (let step = steps; step > 0; step -= 1) {
+        const ago = (hours: number) =>
+          sql`now() - ${step} * interval '1 day' - ${hours} * interval '1 hour'`;
+        const beside = await hidingThread(db, world, thread());
+        await longOver(beside, `${step} days 23 hours`);
+        // All that the read before it is the only one to have been shown.
+        for (let n = 1; n <= 18; n += 1) await turnOf(beside, [], ago(n));
+        reading = await turnOf(
+          await emptied(await hidingThread(db, world, thread())),
+          ["read_turns"],
+          ago(0),
+        );
+      }
+      expect(await open(reading)).toEqual([true]);
+      await db.execute(sql`UPDATE conversation_turn_permits
+        SET read_tools = NULL WHERE turn_id = ${narrow}::uuid`);
+      expect(await open(reading)).toEqual([false]);
+    },
+  );
+
+  test("of a turn that read its channel's turns, while what those go on from is open", async () => {
+    const topic = await hidingThread(db, world, thread());
+    await longOver(topic, "3 days");
+    const narrow = await turnOf(topic, null, sql`now() - interval '2 days'`);
+    const beside = await hidingThread(db, world, thread());
+    const ago = (n: number) => sql`now() - ${n} * interval '1 minute'`;
+    for (let n = 1; n <= 20; n += 1) await turnOf(beside, [], ago(n));
+    const goingOn = await turnOf(topic, [], ago(5));
+    const reading = await turnOf(beside, ["read_turns"]);
+    expect(await open(goingOn, reading)).toEqual([false, false]);
+    await db.execute(sql`UPDATE conversation_turn_permits SET read_tools = '{}'
+      WHERE turn_id = ${narrow}::uuid`);
+    expect(await open(goingOn, reading)).toEqual([true, true]);
+  });
+
+  test("of a turn shown no turn that said nothing in its channel", async () => {
+    const quiet = await turnOf(await hidingThread(db, world, thread()), null);
+    const reading = await turnOf(await hidingThread(db, world, thread()), [
+      "read_turns",
+    ]);
+    expect(await open(reading)).toEqual([false]);
+    await db.execute(sql`UPDATE conversation_turns SET origin = 'routine_run'
+      WHERE id = ${quiet}::uuid`);
+    expect(await open(reading)).toEqual([true]);
+  });
+
+  test("not of a session, asked with an older turn, whose own turn read what is closed", async () => {
+    const older = await hidingThread(db, world, thread());
+    await longOver(older, "2 days");
+    const early = await turnOf(
+      older,
+      ["read_turns"],
+      sql`now() - interval '1 day'`,
+    );
+    const work = await hidingThread(db, world, thread());
+    await turnOf(await hidingThread(db, world, thread()), null);
+    const late = await turnOf(work, ["read_turns"]);
+    await db.execute(sql`UPDATE conversation_turn_sessions
+      SET turn_id = ${late}::uuid WHERE session_id = ${work.sessionId}::uuid`);
+    expect([
+      ...(await wordsOpenIn(db, [
+        { kind: "turn", id: early },
+        { kind: "session", id: work.sessionId },
+      ])),
+    ]).toEqual([early]);
+  });
+
+  test("of turns that read each other", async () => {
+    const at = sql`${new Date().toISOString()}::timestamptz`;
+    const [one, other] = [
+      await turnOf(await hidingThread(db, world, thread()), ["read_turns"], at),
+      await turnOf(await hidingThread(db, world, thread()), ["read_turns"], at),
+    ];
+    expect(await open(one, other)).toEqual([true, true]);
+    const narrow = await turnOf(
+      await hidingThread(db, world, thread()),
+      null,
+      at,
+    );
+    expect(await open(one, other, narrow)).toEqual([false, false, false]);
+  });
+
+  test("not of a turn that goes on from more than is gone through", async () => {
+    const topic = await hidingThread(db, world, thread());
+    const beside = await hidingThread(db, world, thread());
+    // With the one its thread began with, as many as are.
+    await manyTurns(topic, WORDS_FROM_AT_MOST - 1);
+    expect(await open(topic.turnId, beside.turnId)).toEqual([true, true]);
+    await manyTurns(topic, 1);
+    expect(await open(topic.turnId, beside.turnId)).toEqual([false, true]);
+  });
+
+  test("not of a turn when the turns it was shown are not known", async () => {
+    const topic = await hidingThread(db, world, thread());
+    const reading = await turnOf(topic, ["read_turns"]);
+    const unlisted = { direct: [], inherited: [], overflow: true };
+    await manyTurns(topic, 150, unlisted);
+    expect(await open(reading, topic.turnId)).toEqual([true, true]);
+    await manyTurns(topic, 100, unlisted);
+    expect(await open(reading, topic.turnId)).toEqual([false, true]);
+  });
+
+  test("of a turn that read its thread's work, while what that goes on from is open", async () => {
+    const work = await begunWork(db, world, thread());
+    // Of no channel, so that it is itself no task the turn was shown.
+    const source = await openedSession(db, world, world.member, null);
+    await db.execute(sql`UPDATE sessions
+      SET forked_from_session_id = ${source}::uuid
+      WHERE id = ${work.sessionId}::uuid`);
+    const reading = await turnOf(work, ["read_task_progress"]);
+    const other = await turnOf(work, [], sql`now() - interval '1 day'`);
+    expect(await open(reading, other)).toEqual([true, true]);
+    await remembered(source, null);
+    expect(await open(reading, other)).toEqual([false, true]);
   });
 
   test.each(["channel", "shared_channel"])(

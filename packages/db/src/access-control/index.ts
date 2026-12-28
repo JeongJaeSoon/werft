@@ -167,6 +167,7 @@ export {
   partOf,
   periodAt,
   presentTeamSince,
+  shareChangedAt,
   withinSpans,
 } from "./session-team.ts";
 export {

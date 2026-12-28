@@ -1,4 +1,3 @@
-import { CONVERSATION_READ_LIST_LIMIT } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
 import {
   andOfGiver,
@@ -7,23 +6,17 @@ import {
   inPublicChannel,
   openedToLiveTeam,
   openToWorkspace,
+  shareChangedAt,
   shareScope,
 } from "../access-control/index.ts";
 import { UUID } from "../control-shared.ts";
 import {
   sessionHiddenAt,
-  TURN_LISTED,
   topicHidden,
-  topicHiddenAt,
   wasRead,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import {
-  conversations,
-  conversationTopics,
-  conversationTurns,
-  sessions,
-} from "../schema.ts";
+import { sessions } from "../schema.ts";
 import {
   sessionAlias,
   sessionCleanedUp,
@@ -31,6 +24,7 @@ import {
   sessionNarrowed,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { turnsShownIn } from "./turns-shown.ts";
 
 /** Where words were said: a session, or a turn of a conversation outside any. */
 export type WordsPlace = {
@@ -98,8 +92,6 @@ const called = (tools: SQL): SQL => sql`EXISTS (
   SELECT 1 FROM conversation_turn_permits permit
   WHERE permit.turn_id = t.id AND permit.read_tools && ARRAY[${tools}])`;
 
-const readsTasks = called(sql`'list_open_tasks', 'read_task_progress'`);
-
 /**
  * Whether the conversation's turn `t` was itself given what not every admin
  * may open. Which folders of memory it was handed is not kept, so its
@@ -122,33 +114,12 @@ const turnGivenClosed = sql`(
       AND mf.slack_team_id = mc.team_id AND mf.channel_id = mc.channel_id
     WHERE mc.id = t.conversation_id AND mf.created_at <= ${OVER}))`;
 
-/**
- * The turns the turn `t` was shown by `read_turns`, as rows of `id`, and
- * whether each was `hidden` since: those not older than as many as it is
- * shown that are listed still.
- */
-const turnsShown = sql`(
-  SELECT p.id, p.hidden_at IS NOT NULL AS hidden FROM (
-    SELECT pt.id, ${topicHiddenAt(sql`pt.topic_id`)} AS hidden_at
-    FROM (SELECT coalesce((SELECT ct.ended_at
-        FROM (SELECT ct.* FROM conversation_turns ct
-          WHERE ct.conversation_id = t.conversation_id AND ct.id <> t.id
-            AND ct.ended_at <= ${OVER}
-          ORDER BY ct.ended_at DESC OFFSET 0) ct
-        WHERE ${TURN_LISTED} ORDER BY ct.ended_at DESC
-        OFFSET ${CONVERSATION_READ_LIST_LIMIT - 1} LIMIT 1), '-infinity')
-      AS at OFFSET 0) oldest
-    JOIN conversation_turns pt ON pt.conversation_id = t.conversation_id
-      AND pt.id <> t.id AND pt.ended_at BETWEEN oldest.at AND ${OVER}
-    OFFSET 0) p
-  WHERE p.hidden_at IS NULL OR p.hidden_at > ${BEGAN})`;
-
-/** The sessions in the channels and the threads of the turns in `listed`. */
-const tasksNear = sql`
+/** The sessions in these channels and threads. */
+const tasksNear = (conversationIds: SQL, topicIds: SQL) => sql`
   SELECT cs.parent_conversation_id AS conversation_id, NULL::uuid AS topic_id,
     cs.id
   FROM sessions cs
-  WHERE cs.parent_conversation_id IN (SELECT conversation_id FROM listed)
+  WHERE cs.parent_conversation_id = ANY(${conversationIds})
   UNION ALL
   SELECT NULL, lt.id, l.session_id FROM conversation_topics lt
   JOIN slack_installations i ON i.workspace_id = lt.workspace_id
@@ -156,66 +127,196 @@ const tasksNear = sql`
   JOIN session_links l ON l.installation_id = i.id
     AND l.agent_id = lt.agent_id AND l.session_id IS NOT NULL
     AND l.surface_ref = lt.slack_channel_id || ':' || lt.slack_thread_ts
-  WHERE lt.id IN (SELECT topic_id FROM listed)`;
+  WHERE lt.id = ANY(${topicIds})`;
+
+const epoch = (at: SQL) => sql`extract(epoch FROM ${at})::float8`;
+const uuids = (ids: Iterable<string>) =>
+  sql`${`{${[...ids].join(",")}}`}::uuid[]`;
+
+type Task = {
+  id: string;
+  created_at: number;
+  /** When it was hidden or left its channel: a turn begun after was not shown it. */
+  gone_at: number | null;
+};
 
 /**
- * Those of `tasks_near` that not every admin may open, with when each was
- * hidden or left its channel: a turn begun after was not shown it.
+ * Of these channels the tasks that not every admin may open, and of these
+ * threads every task: each by its channel's or its thread's id.
  */
-const closedTasks = sql`
-  SELECT near.conversation_id, near.topic_id, s.created_at, least(
-    (SELECT cu.deleted_at FROM session_cleanups cu
-      WHERE cu.session_id = s.id AND ${sessionCleanupHid(sql`s.id`)}),
-    ${sessionHiddenAt(sql`s.id`)},
-    CASE WHEN ${sessionNarrowed(sessionAlias("s"))} THEN
-      (SELECT sh.updated_at FROM session_shares sh
-        WHERE sh.session_id = s.id) END) AS gone_at
-  FROM tasks_near near JOIN sessions s ON s.id = near.id
-  WHERE near.id NOT IN ${sessionsOpen(sql`SELECT id FROM tasks_near`)}`;
+async function tasksIn(
+  db: Database,
+  conversationIds: string[],
+  topicIds: string[],
+): Promise<Map<string, Task[]>> {
+  const rows = rowsOf<Task & { place: string }>(
+    await db.execute(sql`
+      WITH near AS MATERIALIZED (
+        ${tasksNear(uuids(conversationIds), uuids(topicIds))}
+      ), open AS MATERIALIZED ${sessionsOpen(sql`SELECT id FROM near`)}
+      SELECT coalesce(near.conversation_id, near.topic_id)::text AS place,
+        s.id::text AS id,
+        ${epoch(sql`s.created_at`)} AS created_at, ${epoch(sql`least(
+          (SELECT cu.deleted_at FROM session_cleanups cu
+            WHERE cu.session_id = s.id AND ${sessionCleanupHid(sql`s.id`)}),
+          ${sessionHiddenAt(sql`s.id`)},
+          CASE WHEN ${sessionNarrowed(sessionAlias("s"))} THEN
+            ${shareChangedAt(sql`s.id`)} END)`)} AS gone_at
+      FROM near JOIN sessions s ON s.id = near.id
+      WHERE near.topic_id IS NOT NULL OR s.id NOT IN (SELECT id FROM open)`),
+  );
+  const tasks = new Map(
+    [...conversationIds, ...topicIds].map((id): [string, Task[]] => [id, []]),
+  );
+  for (const row of rows) tasks.get(row.place)?.push(row);
+  return tasks;
+}
 
-/** Whether the turn `t` may have been shown one of `closed_tasks`. */
-const readClosedTask = sql`(
-  ${readsTasks}
-  AND EXISTS (SELECT 1 FROM closed_tasks k
-    WHERE (k.conversation_id = t.conversation_id OR k.topic_id = t.topic_id)
-      AND k.created_at <= ${OVER}
-      AND (k.gone_at IS NULL OR k.gone_at > ${BEGAN})))`;
+/** What one place read itself, and the places whose words it holds. */
+type Read = { closed: boolean; from: WordsPlace[] };
+
+const CLOSED: Read = { closed: true, from: [] };
+const turn = (id: string): WordsPlace => ({ kind: "turn", id });
+const session = (id: string): WordsPlace => ({ kind: "session", id });
+
+/** The earlier turns of its topic a turn names; each of them names more. */
+const EARLIER_AT_ONCE = 50;
 
 /**
- * What the place `r` goes on from, whose words it holds, as rows of `kind` and
- * `id`. For a conversation's turn: its topic's turns before it, and the work
- * they handed on, whose answers they were told. For a session: the one it was
- * forked from, the turns that gave it work, and both ways, work handed on.
+ * What conversations' turns read, each with what it goes on from: its topic's
+ * turns before it, the work they handed on, whose answers they were told, the
+ * turns it was shown, and its thread's tasks.
  */
-const goesOnFrom = sql`(
-  SELECT 'turn' AS kind, p.id FROM conversation_turns t
-  JOIN conversation_turns p ON p.topic_id = t.topic_id
-  WHERE r.kind = 'turn' AND t.id = r.id AND p.created_at <= ${OVER}
-  UNION ALL
-  SELECT 'session', h.receiver_session_id FROM conversation_turns t
-  JOIN agent_handoffs h ON h.giver_topic_id = t.topic_id
-  WHERE r.kind = 'turn' AND t.id = r.id AND h.receiver_session_id IS NOT NULL
-    AND h.created_at <= ${OVER}
-  UNION ALL
-  SELECT 'session', s.forked_from_session_id FROM sessions s
-  WHERE r.kind = 'session' AND s.id = r.id
-    AND s.forked_from_session_id IS NOT NULL
-  UNION ALL
-  SELECT 'turn', p.id FROM sessions s
-  JOIN conversation_turns p ON p.conversation_id = s.parent_conversation_id
-  WHERE r.kind = 'session' AND s.id = r.id AND (p.routed_session_id = s.id
-    OR p.id IN (SELECT o.turn_id FROM conversation_turn_sessions o
-      WHERE o.session_id = r.id)
-    OR p.id IN (SELECT tp.turn_id FROM task_proposals tp
-      WHERE tp.started_session_id = r.id))
-  UNION ALL
-  SELECT 'session', h.receiver_session_id FROM agent_handoffs h
-  WHERE r.kind = 'session' AND h.giver_session_id = r.id
-    AND h.receiver_session_id IS NOT NULL
-  UNION ALL
-  SELECT CASE WHEN h.giver_turn_id IS NULL THEN 'session' ELSE 'turn' END,
-    coalesce(h.giver_turn_id, h.giver_session_id) FROM agent_handoffs h
-  WHERE r.kind = 'session' AND h.receiver_session_id = r.id)`;
+function turnReads(db: Database) {
+  const shownTo = turnsShownIn(db);
+  const tasksOf = new Map<string, Task[]>();
+  return async (ids: string[]): Promise<Map<string, Read>> => {
+    const rows = rowsOf<{
+      id: string;
+      conversation_id: string;
+      topic_id: string;
+      over: number;
+      began: number;
+      closed: boolean;
+      reads_turns: boolean;
+      reads_tasks: boolean;
+      earlier: string[];
+      handed: string[];
+    }>(
+      await db.execute(sql`
+        SELECT t.id::text AS id, t.conversation_id::text AS conversation_id,
+          t.topic_id::text AS topic_id, ${epoch(OVER)} AS over,
+          ${epoch(BEGAN)} AS began, NOT (
+            ${channelKindOf(sql`oc`)} IS NOT DISTINCT FROM 'public_channel'
+            AND NOT ${topicHidden("tp")}) OR ${turnGivenClosed} AS closed,
+          ${called(sql`'read_turns'`)} AS reads_turns,
+          ${called(sql`'list_open_tasks', 'read_task_progress'`)} AS reads_tasks,
+          ARRAY(SELECT p.id::text FROM conversation_turns p
+            WHERE p.topic_id = t.topic_id AND p.id <> t.id
+              AND p.created_at <= ${OVER}
+            ORDER BY p.created_at DESC, p.id LIMIT ${EARLIER_AT_ONCE}) AS earlier,
+          ARRAY(SELECT h.receiver_session_id::text FROM agent_handoffs h
+            WHERE h.giver_topic_id = t.topic_id
+              AND h.receiver_session_id IS NOT NULL
+              AND h.created_at <= ${OVER}) AS handed
+        FROM conversation_turns t
+        JOIN conversation_topics tp ON tp.id = t.topic_id
+        JOIN conversations oc ON oc.id = t.conversation_id
+        WHERE t.id = ANY(${uuids(ids)})`),
+    );
+    const open = rows.filter((row) => !row.closed);
+    const readers = open.filter((row) => row.reads_tasks);
+    const unread = (of: string[]) =>
+      [...new Set(of)].filter((id) => !tasksOf.has(id));
+    const channels = unread(readers.map((row) => row.conversation_id));
+    const threads = unread(readers.map((row) => row.topic_id));
+    if (channels.length + threads.length > 0) {
+      for (const [id, tasks] of await tasksIn(db, channels, threads)) {
+        tasksOf.set(id, tasks);
+      }
+    }
+    const reads = new Map<string, Read>();
+    // The newest first: what is read for one holds what those before it need.
+    for (const row of open.sort((a, b) => b.over - a.over)) {
+      const tasks = (row.reads_tasks ? [row.conversation_id, row.topic_id] : [])
+        .flatMap((id) => tasksOf.get(id) ?? [])
+        .filter(
+          (task) =>
+            task.created_at <= row.over &&
+            (task.gone_at === null || task.gone_at > row.began),
+        );
+      const shown = row.reads_turns
+        ? await shownTo({ ...row, conversationId: row.conversation_id })
+        : [];
+      if (shown === null) continue;
+      reads.set(row.id, {
+        closed: false,
+        from: [
+          ...[...row.earlier, ...shown].map(turn),
+          ...[...row.handed, ...tasks.map((task) => task.id)].map(session),
+        ],
+      });
+    }
+    return reads;
+  };
+}
+
+/**
+ * What sessions read, each with what it goes on from: the one it was forked
+ * from, the turns that gave it work, and both ways, work handed on.
+ */
+async function sessionReads(
+  db: Database,
+  sessionIds: string[],
+): Promise<Map<string, Read>> {
+  const ids = uuids(sessionIds);
+  const open = rowsOf<{ id: string }>(
+    await db.execute(
+      sql`SELECT o.id::text AS id FROM ${sessionsOpen(sql`SELECT unnest(${ids})`)} o`,
+    ),
+  );
+  const reads = new Map(
+    open.map(({ id }): [string, Read] => [id, { closed: false, from: [] }]),
+  );
+  const from = rowsOf<WordsPlace & { of: string }>(
+    await db.execute(sql`
+      SELECT s.id::text AS of, 'session' AS kind,
+        s.forked_from_session_id::text AS id
+      FROM sessions s
+      WHERE s.id = ANY(${ids}) AND s.forked_from_session_id IS NOT NULL
+      UNION ALL
+      SELECT p.routed_session_id::text, 'turn', p.id::text
+      FROM sessions s JOIN conversation_turns p
+        ON p.conversation_id = s.parent_conversation_id
+        AND p.routed_session_id = s.id
+      WHERE s.id = ANY(${ids})
+      UNION ALL
+      SELECT o.session_id::text, 'turn', o.turn_id::text
+      FROM conversation_turn_sessions o WHERE o.session_id = ANY(${ids})
+      UNION ALL
+      SELECT tp.started_session_id::text, 'turn', tp.turn_id::text
+      FROM task_proposals tp
+      WHERE tp.started_session_id = ANY(${ids}) AND tp.turn_id IS NOT NULL
+      UNION ALL
+      SELECT h.giver_session_id::text, 'session', h.receiver_session_id::text
+      FROM agent_handoffs h
+      WHERE h.giver_session_id = ANY(${ids})
+        AND h.receiver_session_id IS NOT NULL
+      UNION ALL
+      SELECT h.receiver_session_id::text,
+        CASE WHEN h.giver_turn_id IS NULL THEN 'session' ELSE 'turn' END,
+        coalesce(h.giver_turn_id, h.giver_session_id)::text
+      FROM agent_handoffs h WHERE h.receiver_session_id = ANY(${ids})`),
+  );
+  for (const { of, kind, id } of from) reads.get(of)?.from.push({ kind, id });
+  return reads;
+}
+
+/**
+ * How many places are gone through for one. What goes on from more is not
+ * known to have read only what every admin may open.
+ */
+export const WORDS_FROM_AT_MOST = 1_000;
 
 /**
  * The ids of those of `places` whose words may be handed to a tool outside
@@ -227,56 +328,51 @@ export async function wordsOpenIn(
   db: Database,
   places: readonly WordsPlace[],
 ): Promise<ReadonlySet<string>> {
-  const asked = places.filter(({ id }) => UUID.test(id));
-  if (asked.length === 0) return new Set();
-  const rows = rowsOf<{ id: string }>(
-    await db.execute(sql`
-      WITH RECURSIVE asked(kind, id) AS (VALUES ${sql.join(
-        asked.map(({ kind, id }) => sql`(${kind}::text, ${id}::uuid)`),
-        sql`, `,
-      )}), held(place, kind, id) AS (
-        SELECT id, kind, id FROM asked
-        UNION
-        SELECT r.place, before.kind, before.id
-        FROM held r CROSS JOIN LATERAL ${goesOnFrom} before
-      ), shown(turn_id, id, hidden) AS MATERIALIZED (
-        SELECT t.id, more.id, more.hidden FROM (
-          SELECT DISTINCT id FROM held WHERE kind = 'turn') one
-        JOIN conversation_turns t ON t.id = one.id
-        CROSS JOIN LATERAL ${turnsShown} more
-        WHERE ${called(sql`'read_turns'`)}
-      ), judged AS MATERIALIZED (
-        SELECT id FROM held WHERE kind = 'turn' UNION SELECT id FROM shown
-      ), listed AS MATERIALIZED (
-        SELECT t.conversation_id, t.topic_id FROM judged
-        JOIN conversation_turns t ON t.id = judged.id
-        WHERE ${readsTasks}
-      ), tasks_near AS MATERIALIZED (${tasksNear}
-      ), closed_tasks AS MATERIALIZED (${closedTasks}
-      ), read_closed AS MATERIALIZED (
-        SELECT t.id FROM judged JOIN conversation_turns t ON t.id = judged.id
-        WHERE ${turnGivenClosed} OR ${readClosedTask}
-      ), closed AS (
-        SELECT id FROM held WHERE kind = 'session'
-          AND id NOT IN ${sessionsOpen(sql`
-            SELECT id FROM held WHERE kind = 'session'`)}
-        UNION ALL
-        SELECT id FROM held WHERE kind = 'turn' AND id NOT IN (
-          SELECT ot.id FROM ${conversationTurns} ot
-          JOIN ${conversationTopics} tp ON tp.id = ot.topic_id
-          JOIN ${conversations} oc ON oc.id = ot.conversation_id
-          WHERE ot.id IN (SELECT id FROM held WHERE kind = 'turn')
-            AND ${channelKindOf(sql`oc`)} = 'public_channel'
-            AND NOT ${topicHidden("tp")})
-        UNION ALL
-        SELECT id FROM read_closed
-        UNION ALL
-        SELECT shown.turn_id FROM shown
-        WHERE shown.hidden OR shown.id IN (SELECT id FROM read_closed)
-      )
-      SELECT asked.id::text AS id FROM asked
-      WHERE NOT EXISTS (SELECT 1 FROM held JOIN closed ON closed.id = held.id
-        WHERE held.place = asked.id)`),
-  );
-  return new Set(rows.map(({ id }) => id));
+  const keyOf = ({ kind, id }: WordsPlace) => `${kind}:${id}`;
+  const reads = new Map<string, Read>();
+  const readTurns = turnReads(db);
+  const open = new Set<string>();
+  let walks = places
+    .filter(({ id }) => UUID.test(id))
+    .map(({ kind, id }) => {
+      const place = { kind, id: id.toLowerCase() };
+      return { id: place.id, seen: new Set([keyOf(place)]), next: [place] };
+    });
+  while (walks.length > 0) {
+    const unread = new Map<string, WordsPlace>();
+    walks = walks.filter((walk) => {
+      const waiting: WordsPlace[] = [];
+      for (let at = walk.next.pop(); at; at = walk.next.pop()) {
+        const read = reads.get(keyOf(at));
+        if (read === undefined) {
+          waiting.push(at);
+          continue;
+        }
+        if (read.closed) return false;
+        for (const before of read.from) {
+          const key = keyOf(before);
+          if (walk.seen.has(key)) continue;
+          walk.seen.add(key);
+          walk.next.push(before);
+        }
+        if (walk.seen.size > WORDS_FROM_AT_MOST) return false;
+      }
+      for (const place of waiting) unread.set(keyOf(place), place);
+      walk.next = waiting;
+      if (waiting.length === 0) open.add(walk.id);
+      return waiting.length > 0;
+    });
+    const idsOf = (kind: WordsPlace["kind"]) =>
+      [...unread.values()].flatMap((at) => (at.kind === kind ? [at.id] : []));
+    const [turnIds, sessionIds] = [idsOf("turn"), idsOf("session")];
+    const read = {
+      turn: turnIds.length > 0 ? await readTurns(turnIds) : null,
+      session:
+        sessionIds.length > 0 ? await sessionReads(db, sessionIds) : null,
+    };
+    for (const [key, { kind, id }] of unread) {
+      reads.set(key, read[kind]?.get(id) ?? CLOSED);
+    }
+  }
+  return open;
 }
